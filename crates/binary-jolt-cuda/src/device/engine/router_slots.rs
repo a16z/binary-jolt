@@ -656,6 +656,7 @@ impl<F: FnOnce()> MemberHooks for SlotsHooks<'_, F> {
                     .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
                 let tables = [TableAccess::write(&gather.fields)];
                 let ranges_bytes = gather.plan.ranges() * size_of::<F128>();
+                let blocks = (gather.pairs as usize).div_ceil(ROUND_THREADS).clamp(1, 64) as u32;
                 let sink_spec = ExternalSinkSpec {
                     member_idx: 1,
                     batch_round: step.batch_round,
@@ -664,7 +665,7 @@ impl<F: FnOnce()> MemberHooks for SlotsHooks<'_, F> {
                     preweighted: false,
                     reset_wire: step.reset_wire,
                     finish_round: step.finish_round,
-                    blocks: 1,
+                    blocks,
                 };
                 // SAFETY: `gather.fields` and `sink` are leased, bounds-checked, and non-aliasing.
                 unsafe {

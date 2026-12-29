@@ -38,7 +38,8 @@ const SHEET_COLUMNS: usize = 256;
 const FOLD_THREADS: usize = 256;
 #[cfg(feature = "cuda")]
 const FOLD_BLOCKS: usize = 2048;
-const MAX_SHARDS: usize = 4;
+const MAX_FOLD_SHARDS: usize = 16;
+const MAX_ROW_SHARDS: usize = 8;
 
 // Column rules and source kinds in the top byte; the CUDA file has the same.
 const ROW_DIGIT: u32 = 0;
@@ -114,7 +115,7 @@ pub(crate) struct FoldArgs {
     pub(crate) warp_only: u32,
     pub(crate) crossings_bound: u32,
     pub(crate) crossing_src: [u32; 2],
-    pub(crate) pad: u32,
+    pub(crate) row_shards: u32,
     pub(crate) columns: [u32; MAX_COLUMNS],
     pub(crate) passes: [Pass; PASSES],
 }
@@ -368,9 +369,9 @@ impl FoldProgram {
     }
 
     pub(crate) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
-        fold.checked_add(rows)?
-            .checked_add(1)?
-            .checked_mul(shards(cycles))
+        let fold_part = fold.checked_mul(fold_shards(cycles))?;
+        let row_part = rows.checked_add(1)?.checked_mul(row_shards(cycles))?;
+        fold_part.checked_add(row_part)
     }
 
     /// The fold's arguments, or `None` for a cycle count that is not a power
@@ -403,10 +404,8 @@ impl FoldProgram {
         let warp_only = !at.crossings_bound && warp_only(at.cycles, at.constant_suffix);
         let wave_cap = if at.multiprocessors == 0 {
             FOLD_BLOCKS
-        } else if warp_only {
-            4 * at.multiprocessors as usize
         } else {
-            2 * at.multiprocessors as usize
+            4 * at.multiprocessors as usize
         };
         let blocks = at
             .cycles
@@ -437,20 +436,24 @@ impl FoldProgram {
             blocks,
             column_count: self.columns.len() as u32,
             pass_count: self.passes.len() as u32,
-            shards: shards(at.cycles) as u32,
+            shards: fold_shards(at.cycles) as u32,
             route_runs: self.route_runs,
             warp_only: u32::from(warp_only),
             crossings_bound: u32::from(at.crossings_bound),
             crossing_src: self.crossing_src,
-            pad: 0,
+            row_shards: row_shards(at.cycles) as u32,
             columns,
             passes,
         })
     }
 }
 
-pub(crate) fn shards(cycles: usize) -> usize {
-    (cycles / FOLD_THREADS).clamp(1, MAX_SHARDS)
+pub(crate) fn fold_shards(cycles: usize) -> usize {
+    (cycles / FOLD_THREADS).clamp(1, MAX_FOLD_SHARDS)
+}
+
+pub(crate) fn row_shards(cycles: usize) -> usize {
+    (cycles / FOLD_THREADS).clamp(1, MAX_ROW_SHARDS)
 }
 
 fn encode_route_runs(shapes: &[RouterShape]) -> Result<Vec<u64>, Unsupported> {

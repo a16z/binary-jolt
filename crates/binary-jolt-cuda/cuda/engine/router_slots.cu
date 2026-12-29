@@ -1,12 +1,14 @@
 // Engine `router.slots` kernels:
 // - `router_fold_init`: expands split `eq(r_1)` and scatters route weights from `output_weights`.
-// - `router_fold<1|4>`: persistent-wave cycle fold over 4 L2-resident shards with streaming
-//   `__ldcs` reads, cached sheet rows, branchless `BitSums::accumulate`, and a lock-free
-//   per-warp 4-way SMEM write-back cache (`WarpFoldCache`, total static SMEM <= 48 KiB).
+// - `router_fold_row_word<FirstPass, IsNextPc>`: persistent-wave SMEM fold (up to 64 selectors x
+//   64 bits in bank-conflict-free 32-bit SMEM planes) for row-selected `kTrace`/`kNextPc` words,
+//   eliminating global `atomicXor` traffic during the cycle loop and flushing once per block.
+// - `router_fold<1|4>` / `router_fold_warp<1|4>`: 4-blocks/SM cycle fold for remaining dynamic
+//   sources with register-cached sheet-0 rows and 16 L2-resident fold shards.
 // - `router_fold<0>`: bytecode-static sources and the AP exit pass from per-row weight buckets.
-// - `router_fold_merge`: combines shards and restores the high-half bit-32 anchor.
-// - `router_gather_round`: prefix gather round feeding `bje::RoundSink` (`kSinkDirectPoly`).
-// - `router_gather_exit`: prefix gather final claims and weighted exit shares.
+// - `router_fold_merge`: combines fold shards and restores the high-half bit-32 anchor.
+// - `router_gather_round`: multi-block prefix gather round feeding `bje::RoundSink`.
+// - `router_gather_exit`: parallelized prefix gather final claims and weighted exit shares.
 // Short rounds and terminals use `bje_round_multi_plain_quad` and `bje_multi_plain_quad_terminal`
 // in `cuda/engine/round.cu`.
 
@@ -21,20 +23,28 @@ using bje::F128;
 
 constexpr unsigned kColumns = 32;
 constexpr unsigned kDigitsPerWord = 8;
+constexpr unsigned kRowDigits = 8;
 constexpr unsigned kSources = 16;
 constexpr unsigned kFactors = 3;
 constexpr unsigned kPasses = 6;
-constexpr unsigned kShapes = 5;
 constexpr unsigned kTraceWords = 8;
 constexpr unsigned kRowStride = 6;
 constexpr unsigned kFoldWarps = 8;
 constexpr unsigned kFoldThreads = kFoldWarps * 32;
+constexpr unsigned kWordWarps = 16;
+constexpr unsigned kWordThreads = kWordWarps * 32;
+constexpr unsigned kWordMaxSelectors = 64;
 constexpr unsigned kFoldBlocks = 2048;
-constexpr unsigned kMaxShards = 4;
+constexpr unsigned kMaxFoldShards = 16;
+constexpr unsigned kMaxRowShards = 8;
 constexpr unsigned kRoundThreads = 256;
 constexpr unsigned kNone = 0xffffffffu;
 constexpr uint16_t kNone16 = 0xffffu;
 constexpr unsigned FULL = 0xffffffffu;
+
+// Mode flags in `RouterFoldArgs::warp_only`.
+constexpr uint32_t kModeWarpOnly = 1u << 0;
+constexpr uint32_t kModeSkipRowWeights = 1u << 1;
 
 // Source kinds in the top byte, as in `schedule/router_slots/program.rs`.
 constexpr unsigned kTrace = 0, kBytecode = 1, kBits = 2, kCommittedBits = 4, kNextPc = 5;
@@ -98,7 +108,7 @@ struct RouterFoldArgs {
   uint32_t warp_only;
   uint32_t crossings_bound;
   uint32_t crossing_src[2];
-  uint32_t pad;
+  uint32_t row_shards;
   uint32_t columns[kColumns];
   RouterPass passes[kPasses];
 };
@@ -129,6 +139,22 @@ struct PackedDigits {
   }
 };
 
+__device__ __forceinline__ uint64_t select4(const uint64_t (&w)[4], unsigned idx) {
+  return (idx & 2u) ? ((idx & 1u) ? w[3] : w[2]) : ((idx & 1u) ? w[1] : w[0]);
+}
+
+__device__ __forceinline__ uint64_t stored_from_regs(const uint64_t (&row)[4], uint32_t chunk) {
+  const unsigned start = (chunk & 0xffffu) % bjg::router_selector::kSheetColumns;
+  const unsigned indicators = (1u << (chunk >> 16)) - 1u;
+  const unsigned offset = start & 63u;
+  const unsigned word = start >> 6;
+  uint64_t value = select4(row, word) >> offset;
+  if (offset + indicators > 64u && word + 1u < 4u) {
+    value |= select4(row, word + 1u) << (64u - offset);
+  }
+  return value & ((uint64_t(1) << indicators) - 1ull);
+}
+
 __device__ __forceinline__ void load_sheet_row_cs(const uint64_t* rows, uint64_t cycles,
                                                   unsigned sheet, uint64_t cycle,
                                                   uint64_t (&dst)[4]) {
@@ -143,9 +169,11 @@ __device__ __forceinline__ void load_sheet_row_cs(const uint64_t* rows, uint64_t
 
 template <unsigned Groups>
 __device__ __forceinline__ void pack_digits_all(const RouterFoldArgs& a, const uint32_t* columns,
-                                                uint64_t cycle, PackedDigits<Groups>& digits) {
+                                                uint64_t cycle, PackedDigits<Groups>& digits,
+                                                uint64_t (&sheet0)[4], bool& has_sheet0) {
   unsigned cached_sheet = kNone;
   uint64_t sheet_words[4] = {0, 0, 0, 0};
+  has_sheet0 = false;
 #pragma unroll
   for (unsigned group = 0; group < Groups; ++group) {
     const unsigned first = group * kDigitsPerWord;
@@ -160,17 +188,31 @@ __device__ __forceinline__ void pack_digits_all(const RouterFoldArgs& a, const u
         if (sheet != cached_sheet) {
           load_sheet_row_cs(a.rows, a.cycles, sheet, cycle, sheet_words);
           cached_sheet = sheet;
+          if (sheet == 0u) {
+            sheet0[0] = sheet_words[0];
+            sheet0[1] = sheet_words[1];
+            sheet0[2] = sheet_words[2];
+            sheet0[3] = sheet_words[3];
+            has_sheet0 = true;
+          }
         }
         const unsigned col = payload % bjg::router_selector::kSheetColumns;
-        digit = unsigned(sheet_words[col >> 6] >> (col & 63u)) & 1u;
+        digit = unsigned(select4(sheet_words, col >> 6) >> (col & 63u)) & 1u;
       } else if (kind == bjg::router_selector::kChunk) {
         const unsigned y = payload & 0xffffu;
         const unsigned sheet = y / bjg::router_selector::kSheetColumns;
         if (sheet != cached_sheet) {
           load_sheet_row_cs(a.rows, a.cycles, sheet, cycle, sheet_words);
           cached_sheet = sheet;
+          if (sheet == 0u) {
+            sheet0[0] = sheet_words[0];
+            sheet0[1] = sheet_words[1];
+            sheet0[2] = sheet_words[2];
+            sheet0[3] = sheet_words[3];
+            has_sheet0 = true;
+          }
         }
-        const uint64_t value = bjg::router_selector::stored(sheet_words, payload);
+        const uint64_t value = stored_from_regs(sheet_words, payload);
         const unsigned bits = payload >> 16;
 #pragma unroll
         for (unsigned bit = 0; bit < 6; ++bit) {
@@ -189,21 +231,29 @@ __device__ __forceinline__ void pack_digits_all(const RouterFoldArgs& a, const u
 template <bool Statics, unsigned Groups>
 __device__ __forceinline__ uint64_t source_word(const RouterFoldArgs& a, uint32_t source,
                                                 uint64_t cycle, const uint64_t* row,
-                                                const PackedDigits<Groups>& digits) {
+                                                const PackedDigits<Groups>& digits,
+                                                const uint64_t (&sheet0)[4], bool has_sheet0) {
   const unsigned kind = source >> 24;
   const uint32_t payload = source & 0xffffffu;
   if (kind == kNextPc) {
     const uint64_t predicted = row != nullptr ? __ldg(&row[payload >> 8]) : 0;
     if constexpr (Statics) return predicted;
-    return __ldcs(&a.words[payload & 0xffu][cycle]) ^ predicted;
+    return __ldg(&a.words[payload & 0xffu][cycle]) ^ predicted;
   }
   if constexpr (!Statics) {
-    if (kind == kTrace) return __ldcs(&a.words[payload][cycle]);
+    if (kind == kTrace) return __ldg(&a.words[payload][cycle]);
     if (kind == kCommittedBits) {
       const uint64_t* word = a.program + a.luts + payload;
-      const unsigned y = unsigned(__ldg(&word[0])) * 64u;
-      const uint64_t* sheet = bjg::router_selector::sheet_row(a.rows, a.cycles, y, cycle);
-      return (__ldcs(&sheet[(y % 256u) / 64u]) & __ldg(&word[1])) | __ldg(&word[2]);
+      const unsigned w_idx = unsigned(__ldg(&word[0]));
+      uint64_t raw;
+      if (has_sheet0 && w_idx < 4u) {
+        raw = select4(sheet0, w_idx);
+      } else {
+        const unsigned y = w_idx * 64u;
+        const uint64_t* sheet = bjg::router_selector::sheet_row(a.rows, a.cycles, y, cycle);
+        raw = __ldcs(&sheet[(y % 256u) / 64u]);
+      }
+      return (raw & __ldg(&word[1])) | __ldg(&word[2]);
     }
   }
   if (kind == kBytecode) return row != nullptr ? __ldg(&row[payload]) : 0;
@@ -233,6 +283,17 @@ __device__ __forceinline__ unsigned selector(const RouterPass& pass, uint64_t fl
   return value;
 }
 
+__device__ __forceinline__ unsigned selector_row(const RouterPass& pass, uint64_t row_digits) {
+  unsigned value = 0;
+  for (unsigned f = 0; f < pass.factor_count; ++f) {
+    const uint32_t factor = pass.factors[f];
+    const unsigned digit = unsigned(row_digits >> (8u * (factor & 0xffu))) & 0xffu;
+    if (digit == 0u) return kNone;
+    value |= (digit - 1u) << (factor >> 8);
+  }
+  return value;
+}
+
 __device__ __forceinline__ F128 reduce_peers(uint32_t peers, F128 weight) {
   const uint32_t a = __reduce_xor_sync(peers, uint32_t(weight.lo));
   const uint32_t b = __reduce_xor_sync(peers, uint32_t(weight.lo >> 32));
@@ -246,82 +307,6 @@ __device__ __forceinline__ void scatter(F128* fold, uint32_t at, F128 value) {
   atomicXor(reinterpret_cast<unsigned long long*>(&fold[at].lo), value.lo);
   atomicXor(reinterpret_cast<unsigned long long*>(&fold[at].hi), value.hi);
 }
-
-// Per-warp lock-free 4-way SMEM write-back cache for 64-field fold lines (32 KiB total).
-// Only accumulates local XOR deltas and flushes on eviction or kernel exit.
-struct WarpFoldCache {
-  static constexpr unsigned kWays = 4;
-  F128 lines[kFoldWarps][kWays][64];
-};
-
-struct NoFoldCache {};
-
-struct WarpCacheCtrl {
-  uint32_t tags[WarpFoldCache::kWays];
-  unsigned next_evict;
-
-  __device__ __forceinline__ void init() {
-#pragma unroll
-    for (unsigned w = 0; w < WarpFoldCache::kWays; ++w) tags[w] = kNone;
-    next_evict = 0;
-  }
-
-  __device__ __forceinline__ void add_line(WarpFoldCache& smem, unsigned warp, F128* fold,
-                                           uint32_t line_id, unsigned lane, F128 lo, F128 hi) {
-    if (!__any_sync(FULL, (lo.lo | lo.hi | hi.lo | hi.hi) != 0)) return;
-    unsigned way = WarpFoldCache::kWays;
-#pragma unroll
-    for (unsigned w = 0; w < WarpFoldCache::kWays; ++w) {
-      if (tags[w] == line_id) way = w;
-    }
-    if (way == WarpFoldCache::kWays) {
-#pragma unroll
-      for (unsigned w = 0; w < WarpFoldCache::kWays; ++w) {
-        if (tags[w] == kNone && way == WarpFoldCache::kWays) way = w;
-      }
-      if (way == WarpFoldCache::kWays) {
-        way = next_evict;
-        next_evict = (next_evict + 1) & (WarpFoldCache::kWays - 1);
-        const uint32_t old_base = tags[way] << 6;
-        scatter(fold, old_base + lane, smem.lines[warp][way][lane]);
-        scatter(fold, old_base + 32 + lane, smem.lines[warp][way][32 + lane]);
-      }
-      tags[way] = line_id;
-      smem.lines[warp][way][lane] = lo;
-      smem.lines[warp][way][32 + lane] = hi;
-    } else {
-      if (way == next_evict) next_evict = (next_evict + 1) & (WarpFoldCache::kWays - 1);
-      smem.lines[warp][way][lane] = bje::f128_add(smem.lines[warp][way][lane], lo);
-      smem.lines[warp][way][32 + lane] = bje::f128_add(smem.lines[warp][way][32 + lane], hi);
-    }
-  }
-
-  __device__ __forceinline__ void flush(WarpFoldCache& smem, unsigned warp, F128* fold,
-                                        unsigned lane) {
-#pragma unroll
-    for (unsigned w = 0; w < WarpFoldCache::kWays; ++w) {
-      if (tags[w] != kNone) {
-        const uint32_t base = tags[w] << 6;
-        scatter(fold, base + lane, smem.lines[warp][w][lane]);
-        scatter(fold, base + 32 + lane, smem.lines[warp][w][32 + lane]);
-        tags[w] = kNone;
-      }
-    }
-  }
-};
-
-struct NoCacheCtrl {
-  __device__ __forceinline__ void init() {}
-
-  __device__ __forceinline__ void add_line(NoFoldCache&, unsigned, F128* fold, uint32_t line_id,
-                                           unsigned lane, F128 lo, F128 hi) {
-    const uint32_t base = line_id << 6;
-    scatter(fold, base + lane, lo);
-    scatter(fold, base + 32 + lane, hi);
-  }
-
-  __device__ __forceinline__ void flush(NoFoldCache&, unsigned, F128*, unsigned) {}
-};
 
 // Exchange one cycle-index bit with the corresponding source-bit index.
 template <unsigned delta, uint32_t mask>
@@ -355,16 +340,47 @@ __device__ __forceinline__ BitMasks encode(uint64_t word, unsigned lane) {
 struct BitSums {
   F128 low, high;
 
+  // Uniform loop over `group` (identical across all 32 lanes) with broadcast SMEM loads
+  // and branchless masked XOR to avoid warp divergence.
   __device__ __forceinline__ void accumulate(uint32_t group, BitMasks bits,
                                              const F128 (&weights)[32]) {
-    for (uint32_t rest = bits.low & group; rest != 0; rest &= rest - 1) {
-      low = bje::f128_add(low, weights[__ffs(rest) - 1]);
-    }
-    for (uint32_t rest = bits.high & group; rest != 0; rest &= rest - 1) {
-      high = bje::f128_add(high, weights[__ffs(rest) - 1]);
+    const uint32_t lo = bits.low & group, hi = bits.high & group;
+    if (__all_sync(FULL, hi == 0)) {
+      for (uint32_t rest = group; rest != 0; rest &= rest - 1) {
+        const unsigned i = __ffs(rest) - 1;
+        const F128 w = weights[i];
+        const uint64_t ml = 0ull - uint64_t((lo >> i) & 1u);
+        low.lo ^= w.lo & ml;
+        low.hi ^= w.hi & ml;
+      }
+    } else {
+      for (uint32_t rest = group; rest != 0; rest &= rest - 1) {
+        const unsigned i = __ffs(rest) - 1;
+        const F128 w = weights[i];
+        const uint64_t ml = 0ull - uint64_t((lo >> i) & 1u);
+        const uint64_t mh = 0ull - uint64_t((hi >> i) & 1u);
+        low.lo ^= w.lo & ml;
+        low.hi ^= w.hi & ml;
+        high.lo ^= w.lo & mh;
+        high.hi ^= w.hi & mh;
+      }
     }
   }
+
+  __device__ __forceinline__ void emit(F128* fold, uint32_t at) const {
+    scatter(fold, at, low);
+    scatter(fold, at + 32, high);
+  }
 };
+
+__device__ __forceinline__ void smem_xor_f128(uint32_t* acc0, uint32_t* acc1, uint32_t* acc2,
+                                              uint32_t* acc3, unsigned idx, F128 value) {
+  if ((value.lo | value.hi) == 0ull) return;
+  atomicXor(&acc0[idx], uint32_t(value.lo));
+  atomicXor(&acc1[idx], uint32_t(value.lo >> 32));
+  atomicXor(&acc2[idx], uint32_t(value.hi));
+  atomicXor(&acc3[idx], uint32_t(value.hi >> 32));
+}
 
 // One node per distinct selector in a warp. Its leader's thread index encodes
 // both the tile containing the weights and a unique slot for the link.
@@ -383,8 +399,9 @@ struct Segments {
   template <unsigned Groups>
   __device__ __forceinline__ void fold_pass(
       const RouterFoldArgs& a, const RouterPass& pass, const uint32_t* indices, F128* fold,
-      uint64_t cycle, const uint64_t* row, const PackedDigits<Groups>& digits, unsigned h,
-      const F128 (&weights)[kFoldWarps][32], WarpFoldCache& cache, WarpCacheCtrl& cache_ctrl) {
+      uint64_t cycle, const uint64_t* row, const PackedDigits<Groups>& digits,
+      const uint64_t (&sheet0)[4], bool has_sheet0, unsigned h,
+      const F128 (&weights)[kFoldWarps][32]) {
     const unsigned tid = threadIdx.x, lane = tid & 31u, warp = tid >> 5;
     for (unsigned k = tid; k < pass.selectors; k += kFoldThreads) head[k] = kNone;
     if (tid == 0) count = 0;
@@ -404,7 +421,9 @@ struct Segments {
         const unsigned s = __ffs(remaining) - 1;
         if (tid == 0) offsets[n] = __ldg(&indices[pass.src_offset + s]);
         const uint64_t word =
-            h == kNone ? 0 : source_word<false>(a, pass.sources[s], cycle, row, digits);
+            h == kNone ? 0
+                       : source_word<false>(a, pass.sources[s], cycle, row, digits, sheet0,
+                                            has_sheet0);
         const uint32_t nonzero = __ballot_sync(FULL, word != 0);
         if (lane == 0) active[n][warp] = nonzero;
         if (nonzero != 0) bits[n][tid] = encode(word, lane);
@@ -416,15 +435,12 @@ struct Segments {
       }
       if (slot_mask != 0) {
         const unsigned total_tasks = count * n;
-        for (unsigned task = 0; task < total_tasks; ++task) {
+        for (unsigned task = warp; task < total_tasks; task += kFoldWarps) {
           static_assert(kBatch <= 3, "extend the constant divisors for larger source batches");
           const unsigned segment = n == 3 ? task / 3 : (n == 2 ? task / 2 : task);
           const unsigned slot = task - segment * n;
           if (((slot_mask >> slot) & 1u) == 0) continue;
           const unsigned key = keys[segment];
-          const unsigned at = offsets[slot] + __ldg(&indices[pass.sel_offset + key]);
-          const unsigned line_id = at >> 6;
-          if ((((line_id * 0x9e3779b1u) >> 29) & 7u) != warp) continue;
           BitSums sums{};
           for (unsigned node = head[key]; node != kNone;) {
             const unsigned tile = node >> 5;
@@ -435,7 +451,8 @@ struct Segments {
             const unsigned nxt = next[node];
             node = nxt == kNone16 ? kNone : nxt;
           }
-          cache_ctrl.add_line(cache, warp, fold, line_id, lane, sums.low, sums.high);
+          const unsigned at = offsets[slot] + __ldg(&indices[pass.sel_offset + key]);
+          sums.emit(fold, at + lane);
         }
       }
       __syncthreads();
@@ -449,6 +466,158 @@ __device__ __forceinline__ F128* row_weights(const RouterFoldArgs& a) {
   return a.partials + a.fold_fields * a.shards;
 }
 
+// Persistent-wave full-SMEM fold for one row-selected `kTrace` or `kNextPc` source word
+// with `pass.selectors <= 64`. Accumulates into 4 bank-conflict-free 32-bit SMEM planes
+// with zero `__syncthreads()` and zero global fold atomics in the cycle loop, flushing
+// once per CTA at exit.
+template <bool FirstPass, bool IsNextPc>
+__global__ void __launch_bounds__(kWordThreads, 1)
+    router_fold_row_word(const __grid_constant__ RouterFoldArgs a, uint32_t pass_idx,
+                         uint32_t source_idx, uint32_t first_flags) {
+  extern __shared__ uint32_t dyn_smem[];
+  const RouterPass& pass = a.passes[pass_idx];
+  const unsigned n_sel = pass.selectors;
+  const unsigned plane_elems = n_sel * 64u;
+  uint32_t* acc0 = dyn_smem;
+  uint32_t* acc1 = acc0 + plane_elems;
+  uint32_t* acc2 = acc1 + plane_elems;
+  uint32_t* acc3 = acc2 + plane_elems;
+  F128 (*weights)[32] = reinterpret_cast<F128 (*)[32]>(acc3 + plane_elems);
+
+  const unsigned total_u32 = 4u * plane_elems;
+  for (unsigned k = threadIdx.x; k < total_u32; k += kWordThreads) dyn_smem[k] = 0u;
+  __syncthreads();
+
+  const unsigned lane = threadIdx.x & 31u;
+  const unsigned warp = threadIdx.x >> 5;
+  const unsigned shard = blockIdx.x & (a.shards - 1u);
+  const unsigned row_shard = (blockIdx.x + warp) & (a.row_shards - 1u);
+  F128* fold = a.partials + shard * a.fold_fields;
+  const uint32_t* indices = reinterpret_cast<const uint32_t*>(a.program + a.indices);
+  const uint64_t lo_mask = (uint64_t(1) << a.lo_bits) - 1ull;
+  const F128* hi = a.eq + (uint64_t(1) << a.lo_bits);
+  const uint64_t stride = uint64_t(gridDim.x) * kWordThreads;
+  const uint64_t buckets = a.bytecode_rows + 1ull;
+
+  const uint32_t source = pass.sources[source_idx];
+  const uint32_t payload = source & 0xffffffu;
+  const uint64_t* trace_word = a.words[IsNextPc ? (payload & 0xffu) : payload];
+  const unsigned pred_col = IsNextPc ? (payload >> 8) : 0u;
+  const bool do_statics = FirstPass && ((first_flags & 1u) != 0u);
+  const bool do_crossings =
+      FirstPass && ((first_flags & 2u) != 0u) &&
+      (a.history_fault == nullptr || *a.history_fault == 0u);
+
+  for (uint64_t base = uint64_t(blockIdx.x) * kWordThreads; base < a.cycles; base += stride) {
+    const uint64_t i = base + threadIdx.x;
+    F128 weight{0, 0};
+    uint64_t index = a.bytecode_rows;
+    if (i < a.cycles) {
+      const uint64_t fetched = __ldcs(&a.index[i]);
+      index = fetched < a.bytecode_rows ? fetched : a.bytecode_rows;
+      weight = bje::f128_mul(bje::load_nc(&a.eq[i & lo_mask]), bje::load_nc(&hi[i >> a.lo_bits]));
+    }
+    const uint32_t live = __ballot_sync(FULL, (weight.lo | weight.hi) != 0ull);
+    if (live == 0u) continue;
+    const bool valid = ((live >> lane) & 1u) != 0u;
+
+    if constexpr (FirstPass) {
+      if (do_statics) {
+        const uint32_t peers = __match_any_sync(FULL, unsigned(index)) & live;
+        if (valid) {
+          const F128 contribution =
+              (peers & (peers - 1u)) == 0u ? weight : reduce_peers(peers, weight);
+          if (lane == unsigned(__ffs(peers) - 1)) {
+            scatter(row_weights(a) + row_shard * buckets, unsigned(index), contribution);
+          }
+        }
+      }
+    }
+
+    const uint64_t* row = index < a.bytecode_rows ? a.program + index * kRowStride : nullptr;
+    const uint64_t row_digits = row != nullptr ? __ldg(&row[4]) : 0ull;
+    const unsigned h = valid ? selector_row(pass, row_digits) : kNone;
+
+    if constexpr (FirstPass) {
+      if (do_crossings) {
+        const unsigned sel = h != kNone ? __ldg(&indices[pass.sel_offset + h]) : kNone;
+        const uint32_t same_sel = __match_any_sync(FULL, sel);
+        for (unsigned f = 0; f < 2; ++f) {
+          if (a.crossings[f] == nullptr) continue;
+          const bool set =
+              sel != kNone && ((__ldcs(&a.crossings[f][i >> 6]) >> (i & 63u)) & 1ull) != 0ull;
+          uint32_t cleft = __ballot_sync(FULL, set);
+          while (cleft != 0u) {
+            const unsigned leader = __ffs(cleft) - 1;
+            const uint32_t group = __shfl_sync(FULL, same_sel, leader) & cleft;
+            const unsigned at = a.crossing_src[f] + __shfl_sync(FULL, sel, leader);
+            cleft &= ~group;
+            if ((group >> lane) & 1u) {
+              const F128 total =
+                  (group & (group - 1u)) == 0u ? weight : reduce_peers(group, weight);
+              if (lane == leader) scatter(fold, at, total);
+            }
+          }
+        }
+      }
+    }
+
+    uint64_t word = 0ull;
+    if (h != kNone) {
+      word = __ldcs(&trace_word[i]);
+      if constexpr (IsNextPc) {
+        const uint64_t predicted = row != nullptr ? __ldg(&row[pred_col]) : 0ull;
+        word ^= predicted;
+      }
+    }
+    uint32_t left = __ballot_sync(FULL, word != 0ull);
+    if (left == 0u) continue;
+
+    const uint32_t same = __match_any_sync(FULL, h);
+    const uint64_t first_word = __shfl_sync(FULL, word, 0);
+    if (__all_sync(FULL, same == FULL && word == first_word)) {
+      const F128 total = reduce_peers(FULL, weight);
+      const uint32_t high = uint32_t(word >> 32);
+      const uint32_t encoded = high ^ ((0u - (high & 1u)) & ~1u);
+      const unsigned base_lo = h * 64u + lane;
+      if (((word >> lane) & 1ull) != 0ull) smem_xor_f128(acc0, acc1, acc2, acc3, base_lo, total);
+      if (((encoded >> lane) & 1u) != 0u) {
+        smem_xor_f128(acc0, acc1, acc2, acc3, base_lo + 32u, total);
+      }
+      continue;
+    }
+
+    weights[warp][lane] = weight;
+    __syncwarp();
+    const BitMasks bits = encode(word, lane);
+    while (left != 0u) {
+      const unsigned leader = __ffs(left) - 1;
+      const uint32_t group = __shfl_sync(FULL, same, leader) & left;
+      const unsigned sel_h = __shfl_sync(FULL, h, leader);
+      left &= ~group;
+      BitSums sums{};
+      sums.accumulate(group, bits, weights[warp]);
+      const unsigned base_lo = sel_h * 64u + lane;
+      smem_xor_f128(acc0, acc1, acc2, acc3, base_lo, sums.low);
+      smem_xor_f128(acc0, acc1, acc2, acc3, base_lo + 32u, sums.high);
+    }
+    __syncwarp();
+  }
+
+  __syncthreads();
+  const uint32_t src_off = __ldg(&indices[pass.src_offset + source_idx]);
+  for (unsigned idx = threadIdx.x; idx < plane_elems; idx += kWordThreads) {
+    const uint64_t lo = uint64_t(acc0[idx]) | (uint64_t(acc1[idx]) << 32);
+    const uint64_t hi_w = uint64_t(acc2[idx]) | (uint64_t(acc3[idx]) << 32);
+    if ((lo | hi_w) != 0ull) {
+      const unsigned sel_h = idx >> 6;
+      const unsigned bit = idx & 63u;
+      const uint32_t at = src_off + __ldg(&indices[pass.sel_offset + sel_h]) + bit;
+      scatter(fold, at, F128{lo, hi_w});
+    }
+  }
+}
+
 template <unsigned Groups, bool Aggregate>
 __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
   constexpr bool Statics = Groups == 0;
@@ -456,14 +625,12 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
   __shared__ uint32_t columns[kColumns];
   __shared__ F128 weights[kFoldWarps][32];
   __shared__ std::conditional_t<Aggregate, Segments, NoSegments> segments;
-  __shared__ std::conditional_t<Aggregate, WarpFoldCache, NoFoldCache> cache;
-  std::conditional_t<Aggregate, WarpCacheCtrl, NoCacheCtrl> cache_ctrl;
-  cache_ctrl.init();
   for (unsigned i = threadIdx.x; i < kPasses; i += blockDim.x) passes[i] = a.passes[i];
   for (unsigned i = threadIdx.x; i < kColumns; i += blockDim.x) columns[i] = a.columns[i];
   __syncthreads();
   const unsigned lane = threadIdx.x & 31u, warp = threadIdx.x >> 5;
-  const unsigned shard = blockIdx.x & (a.shards - 1);
+  const unsigned shard = (blockIdx.x + warp) & (a.shards - 1u);
+  const unsigned row_shard = (blockIdx.x + warp) & (a.row_shards - 1u);
   F128* fold = a.partials + shard * a.fold_fields;
   const uint32_t* indices = reinterpret_cast<const uint32_t*>(a.program + a.indices);
   const uint64_t lo_mask = (uint64_t(1) << a.lo_bits) - 1;
@@ -473,6 +640,8 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
   const uint64_t items = Statics ? buckets : a.cycles;
   bool has_statics = false;
   for (unsigned p = 0; p < a.pass_count; ++p) has_statics |= passes[p].static_sources != 0;
+  const bool emit_row_weights =
+      !Statics && has_statics && ((a.warp_only & kModeSkipRowWeights) == 0u);
 
   for (uint64_t base = uint64_t(blockIdx.x) * kFoldThreads; base < items; base += stride) {
     const uint64_t i = base + threadIdx.x;
@@ -481,7 +650,7 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
     if (i < items) {
       if constexpr (Statics) {
         index = i;
-        for (unsigned s = 0; s < a.shards; ++s) {
+        for (unsigned s = 0; s < a.row_shards; ++s) {
           weight = bje::f128_add(weight, row_weights(a)[s * buckets + index]);
         }
       } else {
@@ -502,13 +671,13 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
     __syncwarp();
 
     if constexpr (!Statics) {
-      if (has_statics) {
+      if (emit_row_weights) {
         const uint32_t peers = __match_any_sync(FULL, unsigned(index)) & live;
         if ((live >> lane) & 1) {
           const F128 contribution =
               (peers & (peers - 1)) == 0 ? weight : reduce_peers(peers, weight);
           if (lane == unsigned(__ffs(peers) - 1)) {
-            scatter(row_weights(a) + shard * buckets, unsigned(index), contribution);
+            scatter(row_weights(a) + row_shard * buckets, unsigned(index), contribution);
           }
         }
       }
@@ -518,8 +687,10 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
     const uint64_t flags = Statics && row != nullptr ? __ldg(&row[5]) : 0;
     const bool valid = (live >> lane) & 1;
     PackedDigits<Groups> digits{row_digits, {}};
+    uint64_t sheet0[4] = {0, 0, 0, 0};
+    bool has_sheet0 = false;
     if constexpr (!Statics) {
-      if (valid) pack_digits_all<Groups>(a, columns, i, digits);
+      if (valid) pack_digits_all<Groups>(a, columns, i, digits, sheet0, has_sheet0);
     }
 
     for (unsigned p = 0; p < a.pass_count; ++p) {
@@ -554,7 +725,8 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
       if (sources == 0) continue;
       if constexpr (Aggregate) {
         if (segmented && pass.selectors <= Segments::kKeys) {
-          segments.fold_pass(a, pass, indices, fold, i, row, digits, h, weights, cache, cache_ctrl);
+          segments.fold_pass(a, pass, indices, fold, i, row, digits, sheet0, has_sheet0, h,
+                             weights);
           continue;
         }
       }
@@ -565,7 +737,9 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
       for (; sources != 0; sources &= sources - 1) {
         const unsigned s = __ffs(sources) - 1;
         const uint64_t word =
-            sel != kNone ? source_word<Statics>(a, pass.sources[s], i, row, digits) : 0;
+            sel != kNone
+                ? source_word<Statics>(a, pass.sources[s], i, row, digits, sheet0, has_sheet0)
+                : 0;
         uint32_t left = __ballot_sync(FULL, word != 0);
         if (left == 0) continue;
         const uint32_t src = __ldg(&indices[pass.src_offset + s]);
@@ -575,9 +749,8 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
             const F128 total = reduce_peers(FULL, weight);
             const uint32_t high = uint32_t(word >> 32);
             const uint32_t encoded = high ^ ((0u - (high & 1)) & ~1u);
-            const F128 lo = ((word >> lane) & 1) ? total : F128{0, 0};
-            const F128 hi_val = ((encoded >> lane) & 1) ? total : F128{0, 0};
-            cache_ctrl.add_line(cache, warp, fold, (src + sel) >> 6, lane, lo, hi_val);
+            if ((word >> lane) & 1) scatter(fold, src + sel + lane, total);
+            if ((encoded >> lane) & 1) scatter(fold, src + sel + lane + 32, total);
             continue;
           }
         }
@@ -589,13 +762,12 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a) {
           left &= ~group;
           BitSums sums{};
           sums.accumulate(group, bits, weights[warp]);
-          cache_ctrl.add_line(cache, warp, fold, at >> 6, lane, sums.low, sums.high);
+          sums.emit(fold, at + lane);
         }
       }
     }
     __syncwarp();
   }
-  cache_ctrl.flush(cache, warp, fold, lane);
 }
 
 __global__ void __launch_bounds__(kRoundThreads)
@@ -634,13 +806,13 @@ __global__ void __launch_bounds__(kRoundThreads)
 }
 
 template <unsigned Groups>
-__global__ void __launch_bounds__(kFoldThreads, 2)
+__global__ void __launch_bounds__(kFoldThreads, Groups == 4 ? 2 : 4)
     router_fold(const __grid_constant__ RouterFoldArgs a) {
   fold_tiles<Groups, Groups != 0>(a);
 }
 
 template <unsigned Groups>
-__global__ void __launch_bounds__(kFoldThreads, 4)
+__global__ void __launch_bounds__(kFoldThreads, Groups == 4 ? 2 : 4)
     router_fold_warp(const __grid_constant__ RouterFoldArgs a) {
   fold_tiles<Groups, false>(a);
 }
@@ -661,8 +833,8 @@ __global__ void router_fold_merge(const __grid_constant__ RouterFoldArgs a) {
   }
 }
 
-// Each thread owns its pair, binds into its low half, accumulates the pair-weighted
-// degree-2 monomials `[c_0, c_1, c_2]`, and feeds `bje::RoundSink` (`kSinkDirectPoly`).
+// Multi-block prefix gather round: each thread owns its pairs, binds into the low half,
+// accumulates `[c_0, c_1, c_2]`, and finishes via `bje::grid_xor_cta<3>` + `bje::RoundSink`.
 __global__ void __launch_bounds__(kRoundThreads)
     router_gather_round(const __grid_constant__ bje::RouterSlotsGatherRoundArgs a) {
   const unsigned remaining = a.width >> a.round;
@@ -671,7 +843,7 @@ __global__ void __launch_bounds__(kRoundThreads)
                      : F128{0, 0};
   const F128* ranges = a.pairs - uint64_t(a.members) * (1 + a.shares);
   F128 terms[3] = {{0, 0}, {0, 0}, {0, 0}};
-  for (uint64_t j = threadIdx.x; j < a.count; j += blockDim.x) {
+  for (uint64_t j = global_thread(); j < a.count; j += grid_stride()) {
     F128* pair = a.pairs + j * (2 + 2 * a.width);
     const uint64_t member = pair[1].lo;
     if (pair[1].hi != 0 || member >= a.members) continue;
@@ -698,48 +870,88 @@ __global__ void __launch_bounds__(kRoundThreads)
     }
     const F128 coefficient = pair[0];
 #pragma unroll
-    for (unsigned i = 0; i < 3; ++i) terms[i] = bje::f128_add(terms[i], bje::f128_mul(coefficient, message[i]));
+    for (unsigned i = 0; i < 3; ++i) {
+      terms[i] = bje::f128_add(terms[i], bje::f128_mul(coefficient, message[i]));
+    }
   }
-  bje::block_reduce<3>(terms);
-  bje::finish_round_sink<3>(a.sink, terms);
+  if (bje::grid_xor_cta<3>(terms, a.sink.partials, &a.sink.state->arrival_counter)) {
+    bje::finish_round_sink<3>(a.sink, terms);
+  }
 }
 
-__device__ __forceinline__ F128 gather_value(const bje::RouterSlotsGatherExitArgs& a,
-                                             unsigned member, F128 range, F128 r) {
-  if (range.lo > range.hi || range.hi > a.pairs_count) return {0, 0};
-  F128 sum = {0, 0};
-  for (uint64_t j = range.lo; j < range.hi; ++j) {
-    const F128* pair = a.pairs + j * (2 + 2 * a.width);
-    if (pair[1].hi != 0 || pair[1].lo != member) continue;
-    const F128* left = pair + 2;
-    const F128* right = left + a.width;
-    sum = bje::f128_add(sum, bje::f128_mul(pair[0], bje::f128_mul(bje::bind_linear(left[0], left[1], r),
-                                                                  bje::bind_linear(right[0], right[1], r))));
-  }
-  return sum;
+__device__ __forceinline__ F128 gather_pair(const bje::RouterSlotsGatherExitArgs& a,
+                                            unsigned member, uint64_t j, F128 r) {
+  const F128* pair = a.pairs + j * (2 + 2 * a.width);
+  if (pair[1].hi != 0 || pair[1].lo != member) return {0, 0};
+  const F128* left = pair + 2;
+  const F128* right = left + a.width;
+  return bje::f128_mul(pair[0], bje::f128_mul(bje::bind_linear(left[0], left[1], r),
+                                              bje::bind_linear(right[0], right[1], r)));
 }
 
+// One CTA per member receipt or exit share, parallelizing the pair scan across all 256 threads.
 __global__ void __launch_bounds__(kRoundThreads)
     router_gather_exit(const __grid_constant__ bje::RouterSlotsGatherExitArgs a) {
   const F128 r = *a.challenge;
   const F128 alpha = *a.alpha;
-  for (unsigned m = threadIdx.x; m < a.members; m += blockDim.x) {
-    a.receipt[m] = gather_value(a, m, a.ranges[m * (1 + a.shares)], r);
-  }
-  for (unsigned s = threadIdx.x; s < a.shares; s += blockDim.x) {
-    F128 sum = {0, 0};
-    for (unsigned m = 0; m < a.members; ++m) {
-      sum = bje::f128_add(sum, gather_value(a, m, a.ranges[m * (1 + a.shares) + 1 + s], r));
+  F128 acc[1] = {{0, 0}};
+  if (blockIdx.x < a.members) {
+    const unsigned m = blockIdx.x;
+    const F128 range = a.ranges[m * (1 + a.shares)];
+    if (range.lo <= range.hi && range.hi <= a.pairs_count) {
+      for (uint64_t j = range.lo + threadIdx.x; j < range.hi; j += blockDim.x) {
+        acc[0] = bje::f128_add(acc[0], gather_pair(a, m, j, r));
+      }
     }
-    a.out_shares[s] = bje::f128_mul(alpha, sum);
+    bje::block_reduce<1>(acc);
+    if (threadIdx.x == 0) a.receipt[m] = acc[0];
+  } else {
+    const unsigned s = blockIdx.x - a.members;
+    for (unsigned m = 0; m < a.members; ++m) {
+      const F128 range = a.ranges[m * (1 + a.shares) + 1 + s];
+      if (range.lo <= range.hi && range.hi <= a.pairs_count) {
+        for (uint64_t j = range.lo + threadIdx.x; j < range.hi; j += blockDim.x) {
+          acc[0] = bje::f128_add(acc[0], gather_pair(a, m, j, r));
+        }
+      }
+    }
+    bje::block_reduce<1>(acc);
+    if (threadIdx.x == 0) a.out_shares[s] = bje::f128_mul(alpha, acc[0]);
   }
+}
+
+static bool is_row_word_eligible(const RouterPass& pass, unsigned s) {
+  if (pass.exit != 0 || pass.selectors == 0 || pass.selectors > kWordMaxSelectors) return false;
+  for (unsigned f = 0; f < pass.factor_count; ++f) {
+    if ((pass.factors[f] & 0xffu) >= kRowDigits) return false;
+  }
+  const unsigned kind = pass.sources[s] >> 24;
+  return kind == kTrace || kind == kNextPc;
+}
+
+template <bool FirstPass, bool IsNextPc>
+static cudaError_t launch_row_word(const RouterFoldArgs& args, uint32_t pass_idx,
+                                   uint32_t source_idx, uint32_t first_flags, unsigned blocks,
+                                   unsigned smem_bytes, cudaStream_t stream) {
+  if (smem_bytes > 48u * 1024u) {
+    cudaError_t e = cudaFuncSetAttribute(router_fold_row_word<FirstPass, IsNextPc>,
+                                         cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                         int(smem_bytes));
+    if (e != cudaSuccess) {
+      (void)cudaGetLastError();
+      return e;
+    }
+  }
+  router_fold_row_word<FirstPass, IsNextPc>
+      <<<blocks, kWordThreads, smem_bytes, stream>>>(args, pass_idx, source_idx, first_flags);
+  return cudaGetLastError();
 }
 
 }  // namespace
 
 template <unsigned Groups>
 static void launch_cycle_fold(const RouterFoldArgs& args, cudaStream_t stream) {
-  if (args.warp_only) {
+  if ((args.warp_only & kModeWarpOnly) != 0u) {
     router_fold_warp<Groups><<<args.blocks, kFoldThreads, 0, stream>>>(args);
   } else {
     router_fold<Groups><<<args.blocks, kFoldThreads, 0, stream>>>(args);
@@ -747,18 +959,21 @@ static void launch_cycle_fold(const RouterFoldArgs& args, cudaStream_t stream) {
 }
 
 // Zeroes partials and weight, expands `eq` and route weights, then runs the
-// cycle fold, statics fold, and shard merge in one stream sequence.
+// row-word SMEM folds, residual cycle fold, statics fold, and shard merge.
 extern "C" int bje_router_slots_fold(const void* raw_args, void* stream) {
   const auto* args = static_cast<const RouterFoldArgs*>(raw_args);
   const cudaStream_t s = cudaStream_t(stream);
   if (args == nullptr || args->blocks == 0 || args->blocks > kFoldBlocks ||
       args->column_count > kColumns || args->pass_count > kPasses || args->log_t >= 32 ||
-      args->lo_bits > args->log_t || args->shards == 0 || args->shards > kMaxShards ||
-      (args->shards & (args->shards - 1)) != 0 || args->cycles != (uint64_t(1) << args->log_t) ||
-      args->weight == nullptr || args->output_weights == nullptr) {
+      args->lo_bits > args->log_t || args->shards == 0 || args->shards > kMaxFoldShards ||
+      (args->shards & (args->shards - 1)) != 0 || args->row_shards == 0 ||
+      args->row_shards > kMaxRowShards || (args->row_shards & (args->row_shards - 1)) != 0 ||
+      args->cycles != (uint64_t(1) << args->log_t) || args->weight == nullptr ||
+      args->output_weights == nullptr) {
     return int(cudaErrorInvalidValue);
   }
-  const uint64_t partial_fields = (args->fold_fields + args->bytecode_rows + 1) * args->shards;
+  const uint64_t partial_fields =
+      args->fold_fields * args->shards + (args->bytecode_rows + 1) * args->row_shards;
   if (cudaError_t e = cudaMemsetAsync(args->partials, 0, partial_fields * sizeof(F128), s);
       e != cudaSuccess) {
     return int(e);
@@ -773,17 +988,74 @@ extern "C" int bje_router_slots_fold(const void* raw_args, void* stream) {
   router_fold_init<<<grid_for(init_work > 0 ? init_work : 1u), kRoundThreads, 0, s>>>(*args);
   if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
 
-  if (args->column_count <= kDigitsPerWord) {
-    launch_cycle_fold<1>(*args, s);
-  } else {
-    launch_cycle_fold<4>(*args, s);
-  }
-  if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
-
   bool has_statics = false;
   for (unsigned p = 0; p < args->pass_count; ++p) {
     has_statics |= args->passes[p].static_sources != 0;
   }
+
+  RouterFoldArgs rest_args = *args;
+  bool done_statics = false;
+  bool done_crossings = false;
+  if ((args->warp_only & kModeWarpOnly) == 0u) {
+    const uint64_t max_word_blocks = (args->cycles + kWordThreads - 1) / kWordThreads;
+    unsigned target_word_blocks = (args->blocks + 3u) / 4u;
+    if (target_word_blocks < 2u) target_word_blocks = 2u;
+    const unsigned word_blocks = unsigned(
+        max_word_blocks < target_word_blocks ? max_word_blocks : target_word_blocks);
+    for (unsigned p = 0; p < args->pass_count; ++p) {
+      const RouterPass& pass = args->passes[p];
+      unsigned dyn = pass.dynamic_sources;
+      while (dyn != 0u) {
+        const unsigned src_i = unsigned(__builtin_ctz(dyn));
+        dyn &= dyn - 1u;
+        if (!is_row_word_eligible(pass, src_i)) continue;
+        const bool is_next_pc = (pass.sources[src_i] >> 24) == kNextPc;
+        const bool need_statics = has_statics && !done_statics;
+        const bool need_crossings = p == 0u && args->crossings_bound != 0u && !done_crossings;
+        const uint32_t first_flags =
+            (need_statics ? 1u : 0u) | (need_crossings ? 2u : 0u);
+        const unsigned smem_bytes =
+            pass.selectors * 64u * 4u * sizeof(uint32_t) + kWordWarps * 32u * sizeof(F128);
+        cudaError_t e;
+        if (first_flags != 0u) {
+          e = is_next_pc
+                  ? launch_row_word<true, true>(*args, p, src_i, first_flags, word_blocks,
+                                                smem_bytes, s)
+                  : launch_row_word<true, false>(*args, p, src_i, first_flags, word_blocks,
+                                                 smem_bytes, s);
+        } else {
+          e = is_next_pc
+                  ? launch_row_word<false, true>(*args, p, src_i, 0u, word_blocks, smem_bytes, s)
+                  : launch_row_word<false, false>(*args, p, src_i, 0u, word_blocks, smem_bytes, s);
+        }
+        if (e == cudaErrorInvalidValue && smem_bytes > 48u * 1024u) {
+          // GPU lacks opt-in SMEM for this selector count; leave source for Phase 2.
+          continue;
+        }
+        if (e != cudaSuccess) return int(e);
+        rest_args.passes[p].dynamic_sources &= ~(1u << src_i);
+        if (need_statics) done_statics = true;
+        if (need_crossings) done_crossings = true;
+      }
+    }
+  }
+
+  if (done_statics) rest_args.warp_only |= kModeSkipRowWeights;
+  if (done_crossings) rest_args.crossings_bound = 0u;
+
+  bool has_rest = rest_args.crossings_bound != 0u || (has_statics && !done_statics);
+  for (unsigned p = 0; p < rest_args.pass_count; ++p) {
+    has_rest |= rest_args.passes[p].dynamic_sources != 0u;
+  }
+  if (has_rest) {
+    if (rest_args.column_count <= kDigitsPerWord) {
+      launch_cycle_fold<1>(rest_args, s);
+    } else {
+      launch_cycle_fold<4>(rest_args, s);
+    }
+    if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
+  }
+
   if (has_statics) {
     router_fold<0><<<grid_for(args->bytecode_rows + 1), kFoldThreads, 0, s>>>(*args);
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
@@ -798,10 +1070,11 @@ extern "C" int bje_router_slots_gather_round(const bje::RouterSlotsGatherRoundAr
       (args->width & (args->width - 1)) != 0 || args->round >= 31 ||
       (1u << args->round) >= args->width ||
       (args->round != 0 && args->sink.prev_challenge_slot == bje::kAbsent) ||
-      args->sink.joint_degree == 0 || args->sink.joint_degree >= bje::kWireSlots) {
+      args->sink.joint_degree == 0 || args->sink.joint_degree >= bje::kWireSlots ||
+      args->sink.blocks == 0 || args->sink.blocks > bje::kMaxBlocks) {
     return int(cudaErrorInvalidValue);
   }
-  router_gather_round<<<1, kRoundThreads, 0, cudaStream_t(stream)>>>(*args);
+  router_gather_round<<<args->sink.blocks, kRoundThreads, 0, cudaStream_t(stream)>>>(*args);
   return int(cudaGetLastError());
 }
 
@@ -811,6 +1084,8 @@ extern "C" int bje_router_slots_gather_exit(const bje::RouterSlotsGatherExitArgs
       args->alpha == nullptr || (args->shares > 0 && args->out_shares == nullptr)) {
     return int(cudaErrorInvalidValue);
   }
-  router_gather_exit<<<1, kRoundThreads, 0, cudaStream_t(stream)>>>(*args);
+  const unsigned total = args->members + args->shares;
+  if (total == 0) return int(cudaSuccess);
+  router_gather_exit<<<total, kRoundThreads, 0, cudaStream_t(stream)>>>(*args);
   return int(cudaGetLastError());
 }
