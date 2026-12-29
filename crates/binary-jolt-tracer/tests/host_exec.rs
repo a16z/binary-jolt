@@ -248,7 +248,6 @@ fn native_segment_scout_parity() {
         .install(|| backend.trace_keccak(&fixture.guest, fixture.inputs.clone()))
         .unwrap();
     let (mut interpreter, mut native) = fixture.scouts(domains, &[RAM_START_ADDRESS]);
-    let lowest = reference.device.memory_layout.get_lowest_address();
     let mut ports = reference.trace.ports.iter().peekable();
     let mut seconds = reference.trace.second_words.iter().peekable();
     let mut segments = 0;
@@ -270,46 +269,24 @@ fn native_segment_scout_parity() {
         let first = fragment.entry.row as usize;
         let end = fragment.exit.row as usize;
         let mut tape_offset = fragment.entry.tape_cursor;
-        let mut undo = Vec::new();
-        let mut observe = |address, store| {
-            if store {
-                undo.push(((address - lowest) / 8, tape_offset));
-            }
-            tape_offset += 1;
-        };
         for (cycle, row) in (first..end).zip(&reference.trace.rows[first..end]) {
             if let Some(call) = ports.next_if(|call| call.cycle == cycle) {
                 for port in &call.ports {
-                    for lane in 0..port.pre_words.len() {
-                        observe(
-                            port.first_address + lane as u64 * 8,
-                            port.xor_deltas.is_some(),
-                        );
-                    }
+                    tape_offset += port.pre_words.len() as u64;
                 }
             }
-            let (address, store) = match row.ram_access() {
-                RamAccess::NoOp => continue,
-                RamAccess::Read(read) => (read.address, false),
-                RamAccess::Write(write) => (write.address, true),
-            };
-            observe(address, store);
+            if matches!(row.ram_access(), RamAccess::NoOp) {
+                continue;
+            }
+            tape_offset += 1;
             if seconds
                 .next_if(|second| second.row == cycle as u64)
                 .is_some()
             {
-                observe(address + 8, store);
+                tape_offset += 1;
             }
         }
         assert_eq!(tape_offset, fragment.exit.tape_cursor);
-        assert!(native
-            .undo()
-            .iter()
-            .map(|undo| (
-                undo.word,
-                undo.tape_index as u64 + native.data().tape_origin
-            ))
-            .eq(undo));
 
         if segments == 0 {
             assert_eq!(end, SEGMENT_ROWS);

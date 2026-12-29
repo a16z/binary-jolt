@@ -713,7 +713,7 @@ impl RecordBudget {
         added: &[u64],
         joint: &mut JointBudget,
     ) -> Option<bool> {
-        if !joint.checked {
+        if !joint.checked || added.len() != self.counts.len() {
             return None;
         }
         let r = self.reservation.as_ref()?;
@@ -730,6 +730,7 @@ impl RecordBudget {
         let any_added = added.iter().fold(0_u64, |acc, &v| acc | v) != 0;
         let mut m_added = 0_u64;
         if any_added {
+            let caps = r.capacities();
             for (domain, ((&count, &limit), &delta)) in self
                 .counts
                 .iter()
@@ -740,8 +741,9 @@ impl RecordBudget {
                 if delta == 0 {
                     continue;
                 }
+                let cap = caps.get(domain).copied().map_or(0, u64::from);
                 let total = count.checked_add(delta)?;
-                if total > r.capacity(domain) || total > limit {
+                if total > cap || total > limit {
                     return None;
                 }
                 if self.is_m(domain) {
@@ -1019,10 +1021,6 @@ pub(super) struct JointBudget {
 }
 
 impl JointBudget {
-    pub(super) fn current_ram_exponent(&self) -> Option<u8> {
-        self.ram.exponent()
-    }
-
     pub(super) fn pin_first(&mut self, exponent: u8) {
         self.ram = JointRam::Pinned(Some(exponent));
         self.exact_declared = None;

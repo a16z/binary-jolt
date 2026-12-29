@@ -1,3 +1,4 @@
+#ifndef JOLT_X86_SINGLE_TU
 int jolt_base_access(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
                      uint64_t imm, uint64_t row, uint64_t metadata, uint64_t *loaded) {
     return jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
@@ -30,6 +31,7 @@ void jolt_segment_nz_cold(SegmentLog *segment, uint64_t word, uint64_t after) {
     segment->census->nonzero_delta[segment_word_width(word)] += (after != 0) ? 1 : -1;
 }
 #endif
+#endif
 
 static inline int finish_straddle(BaseLog *base, const Mem *m, int store, uint64_t ea,
                                   uint64_t row, uint64_t metadata) {
@@ -48,6 +50,9 @@ static inline int finish_straddle(BaseLog *base, const Mem *m, int store, uint64
 #endif
 }
 
+#ifdef JOLT_X86_SINGLE_TU
+static
+#endif
 int jolt_base_access_straddle(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
                              uint64_t ea, uint64_t row, uint64_t metadata, uint64_t *loaded) {
     // The inline caller admits the first word and guarantees a nonzero shift.
@@ -82,6 +87,9 @@ int jolt_base_access_straddle(BaseMemory *mem, uint64_t site, uint64_t a, uint64
     return finish_straddle(base, &m, store, ea, row, metadata);
 }
 
+#ifdef JOLT_X86_SINGLE_TU
+static
+#endif
 int jolt_base_access_slow(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
                           uint64_t ea, uint64_t row, uint64_t metadata, uint64_t *loaded) {
     BaseLog *base = mem->log;

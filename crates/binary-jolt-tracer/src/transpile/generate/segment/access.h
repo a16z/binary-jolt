@@ -2,7 +2,6 @@ typedef struct {
     uint64_t rows, ports, straddles, tape_words, highest_word, record_start;
     int64_t nonzero_delta[65];
 } Census;
-typedef struct { uint64_t word; size_t tape_index; } Undo;
 typedef struct { uint64_t cycle, post_start, post_count; } PortRecord;
 typedef struct { uint64_t address; const uint64_t *words; size_t len; } PortInput;
 typedef struct { PortInput input[3]; size_t writer; uint64_t post[25]; } SegmentPort;
@@ -12,15 +11,14 @@ typedef struct { uint64_t keccak[4], bigint; } CallCounts;
 typedef struct SegmentLog {
     uint64_t ram_words, ram_span, obs_min_idx, obs_span_idx;
     uint64_t store_lo, store_words, store_span;
-    const uint64_t *tape_start;
     uint64_t store_bias, store_word_bias, ram_word_bias;
     uint64_t *counts;
     uint64_t *tape;
-    Undo *undo;
+    uint8_t *dirty_marks;
     Census *census;
     CallCounts *calls;
     PortRecord *ports;
-    uint64_t *post, *dirty_pages, *dirty_bits;
+    uint64_t *post;
     uint64_t post_origin;
     const uint64_t *post_start;
     int (*port)(void*,void*,uint64_t,size_t,const uint64_t*,SegmentPort*,uint64_t**);
@@ -30,8 +28,8 @@ typedef struct SegmentLog {
 } SegmentLog;
 
 _Static_assert(sizeof(Census)==568 && sizeof(SegmentIoRegion)==32 &&
-               sizeof(SegmentLog)==304 && sizeof(SegmentPort)==280 &&
-               sizeof(Undo)==16 && sizeof(PortRecord)==24, "native segment ABI");
+               sizeof(SegmentLog)==280 && sizeof(SegmentPort)==280 &&
+               sizeof(PortRecord)==24, "native segment ABI");
 
 static inline void segment_count(SegmentLog *log, unsigned domain) {
     if (domain != NO_DOMAIN) ++log->counts[domain];
@@ -52,7 +50,7 @@ static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before
     Census *census = log->census;
     if (word > census->highest_word) census->highest_word = word;
     if (store) {
-        *log->undo++ = (Undo){word, (uint64_t)(log->tape - log->tape_start)};
+        log->dirty_marks[word >> SCOUT_PAGE_WORD_SHIFT] = 1;
         if (__builtin_expect((before == 0) != (after == 0), 0)) {
             census->nonzero_delta[segment_word_width(word)] += (after != 0) ? 1 : -1;
         }
@@ -157,12 +155,10 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
     } \
     if (__builtin_expect(_miss, 0)) { \
         segment->tape = tape; \
-        segment->undo = undo; \
         const int _rc = jolt_segment_access_cold( \
             &base_mem, (SITE), (A), (B), (IMM), (base->source_row - rem) + (ROW_OFF), (META), &m.loaded); \
         ram = node->ram; \
         tape = segment->tape; \
-        undo = segment->undo; \
         if (__builtin_expect(_rc != 0, 0)) { rem -= (ROW_OFF); ip = (PC); RETURN(BASE_ACCESS_ERROR); } \
     } else { \
         if (__builtin_expect(_idx - segment->obs_min_idx > segment->obs_span_idx, 0)) { \
@@ -179,9 +175,8 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
             _post = (_pre & ~(_mask << _shift)) | (((B) & _mask) << _shift); \
         } \
         *_slot = _post; \
-        const size_t _tidx = (size_t)(tape - segment->tape_start); \
         *tape++ = _pre; \
-        *undo++ = (Undo){_word, _tidx}; \
+        segment->dirty_marks[_word >> SCOUT_PAGE_WORD_SHIFT] = 1; \
         if (__builtin_expect((_pre == 0) != (_post == 0), 0)) { \
             jolt_segment_nz_cold(segment, _word, _post); \
         } \

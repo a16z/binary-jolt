@@ -58,6 +58,10 @@ pub(super) static GENERATOR_FINGERPRINT: LazyLock<Hash> = LazyLock::new(|| {
         include_bytes!("../generate/segment/keccak.h"),
         include_bytes!("../generate/segment/port.c"),
         include_bytes!("../generate/segment/reachability.rs"),
+        include_bytes!("../generate/segment_x86.rs"),
+        include_bytes!("../generate/segment_x86/emit.rs"),
+        include_bytes!("../generate/segment_x86/runtime.c"),
+        include_bytes!("../generate/segment_x86/step.rs"),
         include_bytes!("execution/segment.rs"),
     ];
     let mut hasher = Hasher::new();

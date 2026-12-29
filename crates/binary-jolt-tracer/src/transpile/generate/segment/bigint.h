@@ -112,8 +112,8 @@ typedef struct { int64_t u, v, q, r; } SegmentTrans2x2;
 
 // Variable-time 62-bit Bernstein-Yang divsteps. Maintains |u|+|v| <= 2^62 and
 // |q|+|r| <= 2^62 with u*f0+v*g0 == q*f0+r*g0 == 0 (mod 2^62).
-static int64_t segment_divsteps_62_var(int64_t eta, uint64_t f0, uint64_t g0,
-                                       SegmentTrans2x2 *t) {
+static __attribute__((noinline)) int64_t segment_divsteps_62_var(int64_t eta, uint64_t f0, uint64_t g0,
+                                                                 SegmentTrans2x2 *t) {
     // inv256[i] = -(2*i + 1)^(-1) mod 256.
     static const uint8_t inv256[128] = {
         0xFF, 0x55, 0x33, 0x49, 0xC7, 0x5D, 0x3B, 0x11, 0x0F, 0xE5, 0xC3, 0x59, 0xD7, 0xED, 0xCB, 0x21,
@@ -145,7 +145,8 @@ static int64_t segment_divsteps_62_var(int64_t eta, uint64_t f0, uint64_t g0,
             tmp = v; v = r; r = -tmp;
             finv = inv256[(f >> 1) & 127];
         }
-        int limit = eta < 1 ? 2 : (int)eta + 1;
+        int limit = (int)eta + 1;
+        if (limit < 2) limit = 2;
         if (limit > 6) limit = 6;
         if (limit > i) limit = i;
         const unsigned shift = 64 - (unsigned)limit;
@@ -192,11 +193,11 @@ void segment_update_fg_62_const(SegmentSigned62 *__restrict f,
 }
 
 // Maintains d, e in (-2*M, M) while applying t / 2^62 modulo M.
-static inline void segment_update_de_62(SegmentSigned62 *__restrict d,
-                                        SegmentSigned62 *__restrict e,
-                                        const SegmentTrans2x2 *__restrict t,
-                                        const int64_t *__restrict mod62,
-                                        uint64_t modinv62) {
+static __attribute__((noinline)) void segment_update_de_62(SegmentSigned62 *__restrict d,
+                                                           SegmentSigned62 *__restrict e,
+                                                           const SegmentTrans2x2 *__restrict t,
+                                                           const int64_t *__restrict mod62,
+                                                           uint64_t modinv62) {
     const uint64_t M62 = UINT64_MAX >> 2;
     const int64_t u = t->u, v = t->v, q = t->q, r = t->r;
     const uint64_t sd = d->v[4] < 0 ? ~UINT64_C(0) : UINT64_C(0);

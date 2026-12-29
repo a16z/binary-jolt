@@ -131,17 +131,20 @@ static void jolt_segment_keccak_f(uint64_t words[25]) {
     (E)[24] = b4 ^ ((~b0) & b1); c4 ^= (E)[24]; \
 } while (0)
 
-static void jolt_segment_keccak_f(uint64_t words[25]) {
-    uint64_t e[25];
-    uint64_t c0 = words[0] ^ words[5] ^ words[10] ^ words[15] ^ words[20];
-    uint64_t c1 = words[1] ^ words[6] ^ words[11] ^ words[16] ^ words[21];
-    uint64_t c2 = words[2] ^ words[7] ^ words[12] ^ words[17] ^ words[22];
-    uint64_t c3 = words[3] ^ words[8] ^ words[13] ^ words[18] ^ words[23];
-    uint64_t c4 = words[4] ^ words[9] ^ words[14] ^ words[19] ^ words[24];
+static void jolt_segment_keccak_f(uint64_t *__restrict words) {
+    uint64_t a[25], e[25];
+    __builtin_memcpy(a, words, sizeof(a));
+    uint64_t c0 = a[0] ^ a[5] ^ a[10] ^ a[15] ^ a[20];
+    uint64_t c1 = a[1] ^ a[6] ^ a[11] ^ a[16] ^ a[21];
+    uint64_t c2 = a[2] ^ a[7] ^ a[12] ^ a[17] ^ a[22];
+    uint64_t c3 = a[3] ^ a[8] ^ a[13] ^ a[18] ^ a[23];
+    uint64_t c4 = a[4] ^ a[9] ^ a[14] ^ a[19] ^ a[24];
+    #pragma clang loop unroll(full)
     for (unsigned round = 0; round < 24; round += 2) {
-        SEGMENT_KECCAK_ROUND(words, e, segment_keccak_constants[round]);
-        SEGMENT_KECCAK_ROUND(e, words, segment_keccak_constants[round + 1]);
+        SEGMENT_KECCAK_ROUND(a, e, segment_keccak_constants[round]);
+        SEGMENT_KECCAK_ROUND(e, a, segment_keccak_constants[round + 1]);
     }
+    __builtin_memcpy(words, a, sizeof(a));
 }
 
 #undef SEGMENT_KECCAK_ROUND

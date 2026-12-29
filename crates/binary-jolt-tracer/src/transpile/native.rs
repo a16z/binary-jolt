@@ -38,6 +38,96 @@ impl TranspiledProgram {
         )
     }
 
+    #[inline]
+    pub(super) fn run_segment(
+        &self,
+        program: &SourceProgram,
+        cpu: &mut SourceCpu,
+        dimensions: &mut ExecutionDimensions,
+        log: &mut NativeBaseLog,
+        terminal: &mut Option<(TerminalEffect, bool)>,
+        budget: usize,
+    ) -> Result<NativeStop, TranspileError> {
+        let mut x = [0_u64; 32];
+        for (dst, &src) in x.iter_mut().zip(&cpu.x) {
+            *dst = src as u64;
+        }
+        let mut state = NativeState {
+            x,
+            pc: cpu.read_pc(),
+            count: 0,
+        };
+        let mut context = Context {
+            program,
+            cpu,
+            dimensions,
+            error: None,
+        };
+        log.common.loan_ram(context.cpu);
+        let destination = std::ptr::from_mut(log).cast();
+        // SAFETY: state/context live for the synchronous call, and the segment
+        // kernel writes only into the caller-reserved buffers in `log`.
+        let status = unsafe {
+            (self.library.execute)(
+                &raw mut state,
+                budget as u64,
+                destination,
+                (&raw mut context).cast(),
+                self.library.memory,
+            )
+        };
+        if matches!(context.error, Some(TranspileError::CallbackPanicked)) {
+            return Err(TranspileError::CallbackPanicked);
+        }
+        for (dst, src) in context.cpu.x.iter_mut().zip(state.x) {
+            *dst = src as i64;
+        }
+        context.cpu.update_pc(state.pc);
+        let source_rows = state.count as usize;
+        context.cpu.trace_len += source_rows;
+        context.dimensions.trace_length += source_rows;
+        if let Some(error) = context.error {
+            return Err(error);
+        }
+        if status == 1 {
+            return Ok(NativeStop::Budget);
+        }
+        self.finish_segment_stop(status, program, context.cpu, state.pc, terminal)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn finish_segment_stop(
+        &self,
+        status: c_int,
+        program: &SourceProgram,
+        cpu: &mut SourceCpu,
+        pc: u64,
+        terminal: &mut Option<(TerminalEffect, bool)>,
+    ) -> Result<NativeStop, TranspileError> {
+        match status {
+            4 => Ok(NativeStop::Call),
+            2 => Err(SourceTraceError::PcOutsideProgram { pc }.into()),
+            6 => Err(SourceTraceError::EndedWithoutHalt { pc }.into()),
+            _ => {
+                let index = program
+                    .instructions
+                    .iter()
+                    .position(|instruction| instruction.instruction.address() == pc)
+                    .ok_or(SourceTraceError::PcOutsideProgram { pc })?;
+                let kind = program.instructions[index].kind;
+                if status == 0
+                    && TerminalEffect::latch(cpu, kind, |effect, before| {
+                        *terminal = Some((effect, before));
+                    })
+                {
+                    return Ok(NativeStop::Finished);
+                }
+                Err(SourceTraceError::UnsupportedInstruction { pc, kind }.into())
+            }
+        }
+    }
+
     pub(super) fn run_native(
         &self,
         program: &SourceProgram,
@@ -77,7 +167,7 @@ impl TranspiledProgram {
                 log.loan_ram(context.cpu);
                 (self.library.execute, std::ptr::from_mut(*log).cast())
             }
-            NativeOutput::Base(log) | NativeOutput::Segment(log, _) => {
+            NativeOutput::Base(log) => {
                 log.common.loan_ram(context.cpu);
                 log.loan_advice(context.cpu);
                 (self.library.execute, std::ptr::from_mut(*log).cast())
@@ -121,16 +211,7 @@ impl TranspiledProgram {
                     .position(|instruction| instruction.instruction.address() == state.pc)
                     .ok_or(SourceTraceError::PcOutsideProgram { pc: state.pc })?;
                 let kind = program.instructions[index].kind;
-                if status == 0
-                    && match output {
-                        NativeOutput::Segment(_, terminal) => {
-                            TerminalEffect::latch(context.cpu, kind, |effect, before| {
-                                *terminal = Some((effect, before));
-                            })
-                        }
-                        _ => latch_halt(context.cpu, kind),
-                    }
-                {
+                if status == 0 && latch_halt(context.cpu, kind) {
                     return Ok(NativeStop::Finished);
                 }
                 Err(SourceTraceError::UnsupportedInstruction { pc: state.pc, kind }.into())

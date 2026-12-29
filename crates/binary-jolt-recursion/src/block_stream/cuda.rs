@@ -394,7 +394,6 @@ pub(super) fn run_prestarted_scout_checked(
             .with_scout_advice(advice, chunk_cap)?;
         let cutter = builder
             .into_scout_cutter()?
-            .with_chunk0_streaming()
             .with_cancel(Arc::clone(&cancel));
         let source = BlockSource {
             genesis,

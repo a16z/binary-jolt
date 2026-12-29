@@ -29,6 +29,8 @@ const RTLD_NOW: c_int = 2;
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const MADV_WILLNEED: c_int = 3;
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+const MADV_HUGEPAGE: c_int = 14;
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const MADV_POPULATE_READ: c_int = 22;
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const SC_PAGESIZE: c_int = 30;
@@ -209,6 +211,7 @@ fn prefault_loaded_object(symbol: *mut c_void) {
         // `[aligned_start, aligned_start + aligned_len)` lies inside a readable
         // file-backed PT_LOAD segment of that exact loaded shared object.
         unsafe {
+            let _ = madvise(ptr, aligned_len, MADV_HUGEPAGE);
             if madvise(ptr, aligned_len, MADV_POPULATE_READ) != 0 {
                 let _ = madvise(ptr, aligned_len, MADV_WILLNEED);
             }
@@ -436,6 +439,10 @@ impl Source {
         segment: bool,
     ) -> Result<(), TranspileError> {
         let library = path::absolute(library)?;
+        #[cfg(target_arch = "x86_64")]
+        if let Some(x86) = self.x86 {
+            return compile_x86(x86, &library, optimization, native_tuning);
+        }
         let compiler = if segment { SEGMENT_COMPILER } else { NATIVE_CC };
         let mut sources = Vec::new();
         self.for_each_unit(optimization, hot_regions, segment, |name, level, code| {
@@ -477,6 +484,70 @@ impl Source {
         }
         invoke(&mut link)
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn compile_x86(
+    x86: super::generate::X86Source,
+    library: &Path,
+    optimization: Optimization,
+    native_tuning: bool,
+) -> Result<(), TranspileError> {
+    enum UnitKind {
+        C,
+        Asm,
+    }
+    let mut units = Vec::with_capacity(x86.shard_asms.len() + 2);
+    let runtime_path = library.with_file_name("runtime.c");
+    fs::write(&runtime_path, x86.runtime_c)?;
+    units.push((runtime_path, UnitKind::C));
+
+    let dispatch_path = library.with_file_name("dispatch.s");
+    fs::write(&dispatch_path, x86.dispatch_asm)?;
+    units.push((dispatch_path, UnitKind::Asm));
+
+    for (index, asm) in x86.shard_asms.into_iter().enumerate() {
+        let path = library.with_file_name(format!("shard-{index}.s"));
+        fs::write(&path, asm)?;
+        units.push((path, UnitKind::Asm));
+    }
+
+    let objects: Vec<_> = units
+        .into_par_iter()
+        .map(|(source, kind)| {
+            let object = source.with_extension("o");
+            let mut cmd = match kind {
+                UnitKind::C => {
+                    let _ = optimization;
+                    let mut cmd = object_command(
+                        SEGMENT_COMPILER,
+                        Optimization::O3,
+                        native_tuning,
+                        &source,
+                        &object,
+                    );
+                    let _ = cmd.args(["-fno-asynchronous-unwind-tables", "-fno-unwind-tables"]);
+                    cmd
+                }
+                UnitKind::Asm => {
+                    let mut cmd = compiler_command(SEGMENT_COMPILER);
+                    let _ = cmd
+                        .args(["-c", "-x", "assembler"])
+                        .arg(&source)
+                        .arg("-o")
+                        .arg(&object);
+                    cmd
+                }
+            };
+            invoke(&mut cmd)?;
+            Ok(object)
+        })
+        .collect::<Result<_, TranspileError>>()?;
+
+    let mut link = link_command(SEGMENT_COMPILER, &objects, library);
+    #[cfg(target_os = "linux")]
+    let _ = link.arg("-Wl,-s");
+    invoke(&mut link)
 }
 
 pub(super) fn compiler_command(compiler: &str) -> Command {

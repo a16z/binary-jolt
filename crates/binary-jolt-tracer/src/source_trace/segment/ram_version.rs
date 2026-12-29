@@ -82,7 +82,6 @@ pub struct VersionCounts {
     pub trackers: usize,
     pub initial: usize,
     pub marks: usize,
-    pub undo: usize,
     pub copies: usize,
     pub refreshes: usize,
     pub publications: usize,
@@ -135,8 +134,7 @@ impl Tile {
 }
 
 pub(crate) struct DirtyPages {
-    pub(crate) bits: Vec<u64>,
-    pub(crate) pages: Vec<u64>,
+    pub(crate) marks: Vec<u8>,
 }
 
 pub(in crate::source_trace) struct ScheduleMemory<'a>(pub &'a mut DirtyPages);
@@ -178,12 +176,11 @@ impl StepMemory for ScheduleMemory<'_> {
 }
 
 impl DirtyPages {
-    pub(in crate::source_trace) fn new(bitmap_len: usize) -> Self {
+    pub(in crate::source_trace) fn new(page_count: usize) -> Self {
         #[cfg(any(test, feature = "test-utils"))]
         VersionCounts::record(|c| c.trackers += 1);
         Self {
-            bits: vec![0; bitmap_len],
-            pages: Vec::new(),
+            marks: vec![0; page_count],
         }
     }
 
@@ -191,34 +188,60 @@ impl DirtyPages {
     pub(in crate::source_trace) fn mark(&mut self, word: u64) {
         #[cfg(any(test, feature = "test-utils"))]
         VersionCounts::record(|c| c.marks += 1);
-        let page = word / PAGE_WORDS;
-        let (word, bit) = Self::bit(page);
-        let slot = &mut self.bits[word];
-        if *slot & bit == 0 {
-            *slot |= bit;
-            self.pages.push(page);
+        self.marks[(word / PAGE_WORDS) as usize] = 1;
+    }
+
+    pub(in crate::source_trace) fn collect(&self) -> Vec<u64> {
+        let mut pages = Vec::new();
+        let chunks = self.marks.chunks_exact(8);
+        let remainder = chunks.remainder();
+        let base_rem = self.marks.len() - remainder.len();
+        for (chunk_idx, chunk) in chunks.enumerate() {
+            let word = u64::from_ne_bytes([
+                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+            ]);
+            if word != 0 {
+                let base = (chunk_idx * 8) as u64;
+                for (i, &mark) in chunk.iter().enumerate() {
+                    if mark != 0 {
+                        pages.push(base + i as u64);
+                    }
+                }
+            }
         }
-    }
-
-    fn bit(page: u64) -> (usize, u64) {
-        (
-            (page / u64::BITS as u64) as usize,
-            1 << (page % u64::BITS as u64),
-        )
-    }
-
-    pub(in crate::source_trace) fn clear(&mut self) {
-        for page in self.pages.drain(..) {
-            let (word, bit) = Self::bit(page);
-            self.bits[word] &= !bit;
+        for (i, &mark) in remainder.iter().enumerate() {
+            if mark != 0 {
+                pages.push((base_rem + i) as u64);
+            }
         }
+        pages
     }
 
-    pub(super) fn take(&mut self) -> Vec<u64> {
-        let pages = std::mem::take(&mut self.pages);
-        for &page in &pages {
-            let (word, bit) = Self::bit(page);
-            self.bits[word] &= !bit;
+    pub(in crate::source_trace) fn take(&mut self) -> Vec<u64> {
+        let mut pages = Vec::new();
+        let len = self.marks.len();
+        let rem_len = len % 8;
+        let base_rem = len - rem_len;
+        let (head, tail) = self.marks.split_at_mut(base_rem);
+        for (chunk_idx, chunk) in head.chunks_exact_mut(8).enumerate() {
+            let word = u64::from_ne_bytes([
+                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+            ]);
+            if word != 0 {
+                let base = (chunk_idx * 8) as u64;
+                for (i, mark) in chunk.iter_mut().enumerate() {
+                    if *mark != 0 {
+                        *mark = 0;
+                        pages.push(base + i as u64);
+                    }
+                }
+            }
+        }
+        for (i, mark) in tail.iter_mut().enumerate() {
+            if *mark != 0 {
+                *mark = 0;
+                pages.push((base_rem + i) as u64);
+            }
         }
         pages
     }
@@ -478,30 +501,31 @@ impl RamVersion {
     ) -> Self {
         let (backing, touched) = memory.data.flat_parts();
         let ram = &backing[..touched];
-        self.update_serial(
-            pages,
-            |index| {
-                let address = lowest + index * (8 * PAGE_WORDS);
-                if address >= RAM_START_ADDRESS {
-                    return flat_page(ram, (address - RAM_START_ADDRESS) / 8);
-                }
-                (0..PAGE_WORDS)
-                    .map(|offset| {
-                        let address = address + 8 * offset;
-                        if address >= RAM_START_ADDRESS {
-                            ram.get(((address - RAM_START_ADDRESS) / 8) as usize)
-                                .copied()
-                                .unwrap_or(0)
-                        } else if memory.is_observable(address, false) {
-                            memory.peek_doubleword_raw(address)
-                        } else {
-                            0
-                        }
-                    })
-                    .collect()
-            },
-            reverse_stores,
-        )
+        let copy = |index: u64| {
+            let address = lowest + index * (8 * PAGE_WORDS);
+            if address >= RAM_START_ADDRESS {
+                return flat_page(ram, (address - RAM_START_ADDRESS) / 8);
+            }
+            (0..PAGE_WORDS)
+                .map(|offset| {
+                    let address = address + 8 * offset;
+                    if address >= RAM_START_ADDRESS {
+                        ram.get(((address - RAM_START_ADDRESS) / 8) as usize)
+                            .copied()
+                            .unwrap_or(0)
+                    } else if memory.is_observable(address, false) {
+                        memory.peek_doubleword_raw(address)
+                    } else {
+                        0
+                    }
+                })
+                .collect()
+        };
+        if pages.len() >= 16 {
+            self.update(pages, copy, reverse_stores)
+        } else {
+            self.update_serial(pages, copy, reverse_stores)
+        }
     }
 
     pub(in crate::source_trace) fn from_flat(ram: &[u64]) -> Self {

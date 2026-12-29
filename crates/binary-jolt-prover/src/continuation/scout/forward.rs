@@ -220,7 +220,7 @@ impl Forward {
         candidate: Option<&ReplayCursor>,
         terminal: Option<Box<Scout>>,
         bulk_data: SegmentData,
-        live: Option<(&mut BoundaryVersions<'_>, u64, &[u64])>,
+        live: Option<(&mut BoundaryVersions<'_>, u64, &SegmentData)>,
     ) -> Result<(PlannedChunk, usize), ChunkingError> {
         let rows = cut.admitted_rows();
         if cut.record_counts.len() != self.plan.counts.len() {
@@ -277,9 +277,9 @@ impl Forward {
                 slab.interior(self.position, bytecode, &cut, offset, &self.image)?
             };
             if !complete && use_live && candidate.is_none() {
-                if let Some((versions, _, tape)) = live.as_mut() {
+                if let Some((versions, _, data)) = live.as_mut() {
                     let state = versions
-                        .publish_cursor(&exit, tape)
+                        .publish_cursor(&exit, data)
                         .map_err(ChunkingError::from)?;
                     exit.checkpoint.word_zero =
                         state.ram.words_from(0).first().copied().unwrap_or(0);
@@ -345,9 +345,9 @@ impl Forward {
                 if let Some(image) = published_ram {
                     ChunkRam::Boundary(image)
                 } else if use_live {
-                    let (versions, _, tape) = live.ok_or(ChunkingError::Dimension)?;
+                    let (versions, _, data) = live.ok_or(ChunkingError::Dimension)?;
                     let state = versions
-                        .publish_cursor(&self.position, tape)
+                        .publish_cursor(&self.position, data)
                         .map_err(ChunkingError::from)?;
                     let image = Image::new(state.ram)?;
                     self.image = image.clone();
@@ -448,7 +448,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         cursor.as_ref(),
                         None,
                         bulk_data,
-                        Some((&mut versions, start.checkpoint.row, &tail_data.tape)),
+                        Some((&mut versions, start.checkpoint.row, &tail_data)),
                     )
                 })?;
             self.cutter.add_publication(plan.admitted_rows(), pages);
@@ -466,7 +466,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 && cand.checkpoint.row > forward.image_row
             {
                 let state = versions
-                    .publish_cursor(&cand, &tail_data.tape)
+                    .publish_cursor(&cand, &tail_data)
                     .map_err(ChunkingError::from)?;
                 forward.image = Image::new(state.ram)?;
                 forward.image_row = cand.checkpoint.row;

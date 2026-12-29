@@ -375,10 +375,6 @@ enum NativeOutput<'a> {
     Rows(&'a mut [MaybeUninit<SourceTraceRow>]),
     Node(&'a mut NodeLog),
     Base(&'a mut NativeBaseLog),
-    Segment(
-        &'a mut NativeBaseLog,
-        &'a mut Option<(TerminalEffect, bool)>,
-    ),
 }
 
 impl TranspiledProgram {
@@ -619,15 +615,18 @@ impl TranspiledProgram {
         };
         let started = Instant::now();
         let retain_dir = capture.is_none_or(|build| build.retain_binary);
-        let mut library = Library::load(
+        let (load_dir, _ephemeral_dir) = if retain_dir {
+            (directory, None)
+        } else {
+            (None, directory)
+        };
+        let library = Library::load(
             &library_path,
             execution_plan.is_some(),
-            directory,
+            load_dir,
             memory_fn,
         )?;
-        if !retain_dir {
-            library.directory = None;
-        }
+        drop(_ephemeral_dir);
         let load = started.elapsed();
         Ok(Self {
             mode,
