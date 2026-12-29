@@ -6,7 +6,7 @@ use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::family::capacity::{RecordType, Reservation};
 use binary_jolt_arith::straddle::{straddles, Pair};
-use binary_jolt_arith::{BitsRow, Bytecode, Layout};
+use binary_jolt_arith::{BitsRow, Bytecode, Layout, MemoryCall};
 use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -17,7 +17,7 @@ use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::{One, Zero, F128};
 
-/// The reserved crossing classes in increasing ID order, the cycles of their
+/// The reserved crossing and Xbigint classes in increasing ID order, the cycles of their
 /// records class by class over each capacity (0 past the live prefix), and the
 /// Classes range: the columns `a` (each class's live prefix) and `b_1, …, b_t` (the borrows of comparing each
 /// pointer with the next), each of `A_t` bits.
@@ -48,8 +48,8 @@ fn block(cycles: &[u64], live: &[(usize, usize)], allowance: usize, t: usize) ->
     block
 }
 
-/// The reserved crossing classes of `checked`'s zero-knowledge row, with the
-/// cycles of the trace `rows` whose access crosses a word in each class.
+/// The reserved crossing and Xbigint classes of `checked`'s zero-knowledge row, with
+/// the cycles of the trace `rows` whose access crosses a word or that call the flavour.
 pub fn classes<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     (layout, bytecode): (&Layout, &Bytecode),
@@ -61,17 +61,22 @@ pub fn classes<S: BitsCommitmentScheme>(
     }
     let mut cycles = vec![Vec::new(); classes.len()];
     for (cycle, row) in (0_u64..).zip(rows) {
-        let variant = usize::try_from(layout.bytecode_index(row)).ok();
-        let variant = variant.and_then(|index| bytecode.rows().get(index)?.variant);
-        let access = variant.and_then(|v| v.line_for(layout.configuration()).access);
-        let Some(kind) = access.and_then(|access| access.kind) else {
-            continue;
+        let code = usize::try_from(layout.bytecode_index(row)).ok();
+        let code = code.and_then(|index| bytecode.rows().get(index));
+        let ty = if let Some(MemoryCall::Bigint(flavour)) = code.and_then(|code| code.call) {
+            RecordType::Bigint(flavour)
+        } else {
+            let access =
+                code.and_then(|code| code.variant?.line_for(layout.configuration()).access);
+            let Some(kind) = access.and_then(|access| access.kind) else {
+                continue;
+            };
+            let offset = layout.pos(row) & 7;
+            if !straddles(kind, offset) {
+                continue;
+            }
+            RecordType::straddle(Pair { kind, offset }).ok_or_else(shape)?
         };
-        let offset = layout.pos(row) & 7;
-        if !straddles(kind, offset) {
-            continue;
-        }
-        let ty = RecordType::straddle(Pair { kind, offset }).ok_or_else(shape)?;
         let class = classes.iter().position(|class| class.ty() == ty);
         let class = class.and_then(|class| cycles.get_mut(class));
         class.ok_or_else(shape)?.push(cycle);
