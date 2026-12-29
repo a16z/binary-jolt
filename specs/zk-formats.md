@@ -920,7 +920,8 @@ absorb-only block tag. Commitment and opening events have their own tables.
 The following widths count transmitted fields per new event. The supplier
 determines which steps occur. A wider vector at an inherited site still
 uses that site's frame. The intermediate block takes the next expanded
-event ordinal after the stage tape.
+event ordinal `o` after the stage tape, and integer event `k` of
+[S5, Integer pads](zk-bitz.md#integer-pads) takes `o+1+k`.
 
 | Event | Width | Supplier |
 |---|---|---|

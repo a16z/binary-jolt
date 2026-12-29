@@ -3,7 +3,7 @@ use binary_jolt_pcs::backend::TerminalFold;
 use super::super::launch::ScalarPass;
 use super::{
     backend, blocks_for, bridge, bytes, fields, geometry, refuse, ArenaLaunch, Failure, FoldPlace,
-    FoldedWhirError, LevelZeroFold, WhirArena, WhirStream,
+    FoldedWhirError, LevelZeroFold, Stream, WhirArena,
 };
 
 /// Scalar folds of a bridge, an induced level or the terminal proof values.
@@ -16,7 +16,7 @@ pub(in crate::device::whir) struct ScalarFold {
 
 impl ScalarFold {
     pub(in crate::device::whir) fn prepare_zero(
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelZeroFold,
     ) -> Result<(Self, Vec<ArenaLaunch>), Failure> {
@@ -139,7 +139,7 @@ impl ScalarFold {
 
     pub(in crate::device::whir) fn finish_terminal(
         self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         rounds: usize,
     ) -> Result<(Self, TerminalFold), Failure> {
@@ -151,7 +151,7 @@ impl ScalarFold {
     }
 
     pub(super) fn closing(
-        stream: &dyn WhirStream,
+        stream: &Stream,
         place: FoldPlace,
         completed: usize,
         rounds: usize,

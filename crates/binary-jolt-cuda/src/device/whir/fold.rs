@@ -20,7 +20,7 @@ use super::launch::{
 use super::levels::OpeningPlan;
 use super::{
     backend, bytes, element, geometry, refuse, run, ArenaLaunch, Failure, FoldedWhirError, Span,
-    WhirArena, WhirStream, MAX_POSITION_BITS, OOD_SAMPLES,
+    Stream, WhirArena, OOD_SAMPLES,
 };
 use crate::device::encoding::limbs;
 use crate::device::launch::blocks_for;
@@ -33,11 +33,10 @@ pub(super) use scalar::ScalarFold;
 /// The most `κ̄` scales a params bank holds: one per row variable.
 const MAX_ROW_LOG: u64 = 32;
 
-/// Placement inside the "WHIR open" region: index words, then the coordinate
-/// steps, then the sibling digests, then the grind predicate and control words,
-/// then level 0's fold parts.
+/// Placement inside the "WHIR open" region: index words, then the sibling
+/// digests, then the grind predicate and control words, then level 0's fold
+/// parts.
 pub(super) struct OpenLayout {
-    pub(super) steps: u64,
     pub(super) digests: u64,
     pub(super) grind: u64,
     pub(super) fold_start: u64,
@@ -51,9 +50,7 @@ impl OpenLayout {
         base: u64,
         opening: &OpeningPlan,
     ) -> Result<Self, FoldedWhirError> {
-        let steps = align_up(opening.needs.indices).ok_or(FoldedWhirError::Geometry)?;
-        let digests =
-            align_up(steps + u64::from(MAX_POSITION_BITS) * 16).ok_or(FoldedWhirError::Geometry)?;
+        let digests = align_up(opening.needs.indices).ok_or(FoldedWhirError::Geometry)?;
         let grind = digests
             .checked_add(opening.needs.digests)
             .and_then(align_up)
@@ -66,7 +63,6 @@ impl OpenLayout {
         let banks = FoldBanks::new(start, WhirArena::row_count(shape)?, commit.lanes(), opening)?;
         let bytes = banks.affine.end() - base;
         Ok(Self {
-            steps,
             digests,
             grind,
             fold_start,
@@ -216,7 +212,7 @@ pub(super) struct DeviceFold {
 impl DeviceFold {
     /// Initializes the parameter table and plans the first round.
     pub(super) fn prepare(
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         place: FoldPlace,
         (rounds, log_rows): (usize, u32),
@@ -245,7 +241,7 @@ impl DeviceFold {
     }
 
     pub(super) fn prepare_zero(
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelZeroFold,
     ) -> Result<(Self, Vec<ArenaLaunch>), Failure> {
@@ -335,7 +331,7 @@ impl DeviceFold {
 
     pub(super) fn finish_terminal(
         self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         rounds: usize,
     ) -> Result<(ScalarFold, TerminalFold), Failure> {
@@ -355,7 +351,7 @@ impl DeviceFold {
 
 /// Prepares the bridge weight shared by both fold forms.
 fn bridge(
-    stream: &dyn WhirStream,
+    stream: &Stream,
     arena: &WhirArena,
     request: &LevelZeroFold,
 ) -> Result<(FoldPlace, ArenaLaunch), Failure> {
@@ -452,11 +448,7 @@ fn bridge(
 }
 
 /// `count` elements from `offset`.
-pub(super) fn read(
-    stream: &dyn WhirStream,
-    offset: u64,
-    count: usize,
-) -> Result<Vec<F128>, Failure> {
+pub(super) fn read(stream: &Stream, offset: u64, count: usize) -> Result<Vec<F128>, Failure> {
     let mut words = vec![0; 2 * count];
     stream.download(offset, &mut words).map_err(backend)?;
     Ok(fields(words))
