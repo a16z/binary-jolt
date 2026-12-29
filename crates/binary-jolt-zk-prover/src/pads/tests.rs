@@ -140,7 +140,9 @@ fn claimed(terms: &[TensorTerm], tables: &BitzWitness<'_>, flip: Option<(usize, 
     terms.iter().map(term).sum()
 }
 
-// keep: (c) an M proof holds at its sampled pads, and its pad-block chain verifies and opens.
+// keep: (c) an M proof holds at its sampled pads on a tape with skips, its pinned endpoint
+// weights and pad bytes fix the powers of theta and the ordinals, and its pad-block chain
+// verifies and opens.
 #[test]
 fn prime_rows_hold_at_the_pads() {
     let mut witness = Witness::default();
@@ -177,7 +179,8 @@ fn prime_rows_hold_at_the_pads() {
             let mut session = streams.session(Role::Single, 0).unwrap();
             let events: Vec<_> = shape9.events().collect();
             assert!(PrimeRecording::new(fq, &shape(11)).is_err());
-            let raw = integer_pads(&shape9, &plan(&[]), &mut session).unwrap();
+            let [skip, send] = [(Action::Skip, 1), (Action::Send, 1)];
+            let raw = integer_pads(&shape9, &plan(&[skip, send, skip]), &mut session).unwrap();
             let pads: Vec<_> = raw.iter().map(|p| fq.reduce_le_bytes(p)).collect();
             let pool = fq.lease_pool(1).unwrap();
             let run = |sent: &[_]| {
@@ -216,6 +219,17 @@ fn prime_rows_hold_at_the_pads() {
             assert_eq!(draw(&mut *prover), draw(&mut *verifier));
             assert!(holds(&honest, &pads));
             let [pa, pb] = shape9.free_cells();
+            // The endpoint weights `theta^3 eq(rho, 14)` and `theta^4 eq(rho, 15)`, and the
+            // first and last pad bytes, whose events follow the block at ordinal 3.
+            let last = &raw[raw.len() - 1];
+            let ends = [&raw[0][..4], &last[last.len() - 4..]].map(hex::encode);
+            let pinned = [pa, pb].map(|cell| fq.to_canonical(batched.weights[cell]));
+            let weights = [
+                206_135_158_719_782_711_470_845_516_944_574_838,
+                168_615_861_247_285_331_298_747_772_169_472_059,
+            ];
+            assert_eq!(pinned, weights);
+            assert_eq!(ends, ["40040d03", "82f6506d"]);
             let u = pa - 2 * RESIDUAL_ROUNDS - 1;
             for pad in [u - 1, u, u + 1, pa, pb] {
                 let mut moved = pads.clone();
