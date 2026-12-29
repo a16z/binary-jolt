@@ -98,8 +98,21 @@ mod device {
         ) -> Result<(), KeccakGkrError> {
             // Bound the driver's retained host copies even for multi-GiB uploads.
             const CHUNK: usize = 64 * BLOCK;
+            let in_arena = driver.arena().is_some();
             let mut bytes = Vec::new();
             for (half, count) in self.counts.into_iter().enumerate() {
+                #[cfg(target_endian = "little")]
+                if in_arena {
+                    if let Source::Slices(parts) = &self.source {
+                        let states = &parts[half][..count];
+                        if !states.is_empty() {
+                            let raw = crate::device::bytes_of(states.as_flattened());
+                            driver.upload(dst, raw)?;
+                        }
+                        dst += (count.div_ceil(BLOCK) * BLOCK * size_of::<State>()) as u64;
+                        continue;
+                    }
+                }
                 for start in (0..count).step_by(CHUNK) {
                     let n = (count - start).min(CHUNK);
                     bytes.clear();
@@ -125,7 +138,9 @@ mod device {
                         }
                     }
                     driver.upload(dst + (start * size_of::<State>()) as u64, &bytes)?;
-                    driver.synchronize()?;
+                    if !in_arena {
+                        driver.synchronize()?;
+                    }
                 }
                 dst += (count.div_ceil(BLOCK) * BLOCK * size_of::<State>()) as u64;
             }

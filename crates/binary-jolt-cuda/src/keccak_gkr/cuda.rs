@@ -10,7 +10,7 @@ use super::launch::{
     ProductsLaunch, SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch,
 };
 use super::KeccakGkrError;
-use crate::device::DeviceTable;
+use crate::device::{DeviceTable, GpuError};
 
 // SAFETY: device.cu uses these C signatures, opaque stream handles and repr(C) launch records.
 unsafe extern "C" {
@@ -303,6 +303,33 @@ impl<R: Runtime> Driver for CudaDriver<R> {
     }
 
     fn upload(&mut self, dst: Address, bytes: &[u8]) -> Result<(), KeccakGkrError> {
+        if let Some(table) = &self.arena {
+            let base = table.device_mut().addr() as Address;
+            if let Some(offset) = dst
+                .checked_sub(base)
+                .and_then(|d| usize::try_from(d).ok())
+                .filter(|off| {
+                    off.checked_add(bytes.len())
+                        .is_some_and(|end| end <= table.len())
+                })
+            {
+                let map_err = |err: GpuError| match err {
+                    GpuError::Device(fault) | GpuError::NoDevice(fault) => KeccakGkrError::Driver {
+                        operation: fault.call,
+                        status: fault.code,
+                    },
+                    _ => KeccakGkrError::Driver {
+                        operation: "write_host_at",
+                        status: 1,
+                    },
+                };
+                table
+                    .ctx
+                    .write_host_at(table, offset, bytes)
+                    .map_err(map_err)?;
+                return table.ctx.fence_compute_after_copy(table).map_err(map_err);
+            }
+        }
         self.bind()?;
         // The copy may read its source after this call returns, so it reads a copy that the
         // driver keeps until the stream synchronizes, not the caller's slice.

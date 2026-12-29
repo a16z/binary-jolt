@@ -421,6 +421,18 @@ impl ValueLayout {
                     &self.ram,
                     ram_tables,
                     windows,
+                    2,
+                    ([&reg_a[1], &reg_a[2]], [&reg_b[1], &reg_b[2]]),
+                )
+            }
+            (Banks::Paired(reg_a, reg_b), [ValueMember::Registers, ValueMember::Ram])
+                if self.log_t > 4 =>
+            {
+                FoldedValue::with_shared_su(
+                    &self.ram,
+                    ram_tables,
+                    windows,
+                    3,
                     ([&reg_a[1], &reg_a[2]], [&reg_b[1], &reg_b[2]]),
                 )
             }

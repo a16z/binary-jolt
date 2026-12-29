@@ -53,6 +53,7 @@ pub(crate) struct RowArgs {
     pub(crate) words: *const c_void,
     pub(crate) flags: *const c_void,
     pub(crate) patches: *const c_void,
+    pub(crate) status: *const c_void,
     pub(crate) tau: *const c_void,
     pub(crate) bound: [*const c_void; LANE_ROW_VARIABLES - 1],
     pub(crate) eq: RowEq,
@@ -71,6 +72,7 @@ pub(crate) struct DecodeArgs {
     pub(crate) words: *const c_void,
     pub(crate) flags: *const c_void,
     pub(crate) patches: *const c_void,
+    pub(crate) status: *const c_void,
     pub(crate) bound: [*const c_void; LANE_ROW_VARIABLES],
     pub(crate) challenge: *const c_void,
     pub(crate) eq: RowEq,
@@ -86,8 +88,8 @@ pub(crate) struct DecodeArgs {
 }
 
 const _: () = assert!(size_of::<RowEq>() == 48);
-const _: () = assert!(size_of::<RowArgs>() == 160);
-const _: () = assert!(size_of::<DecodeArgs>() == 200);
+const _: () = assert!(size_of::<RowArgs>() == 168);
+const _: () = assert!(size_of::<DecodeArgs>() == 208);
 
 /// Fields of the row inputs at `log_t` with `patches` irregular cycles:
 /// `[cycles, words, flags, patches]`. The words are `[A, B′, C″]` per cycle, two
@@ -121,6 +123,7 @@ impl Seal for DeviceTable<F128> {
 pub struct RowPatches<T = DeviceTable<F128>> {
     flags: T,
     patches: T,
+    status: Option<T>,
     cycles: usize,
     count: usize,
     resident_words: bool,
@@ -138,6 +141,7 @@ impl RowPatches {
     /// `[A, B]` only for a cycle whose whole lane is zero and flagged `LANE_ZERO`.
     /// A constant-operand flag must certify that the corresponding lane is
     /// identically zero or one, including the right-key correction for B.
+    #[cfg(all(test, feature = "cuda"))]
     pub(crate) unsafe fn on_device(
         flags: DeviceTable<F128>,
         patches: DeviceTable<F128>,
@@ -154,10 +158,51 @@ impl RowPatches {
         Ok(Self {
             flags: flags.seal(),
             patches: patches.seal(),
+            status: None,
             cycles,
             count,
             resident_words: true,
         })
+    }
+
+    /// Seals flags, patches, and the device-written status field so row and decode
+    /// kernels read the emitted patch count directly on device without a host sync.
+    ///
+    /// # Safety
+    /// Same as [`Self::on_device`], with the live patch count bounded by `limit`
+    /// and encoded in `status` before these kernels run on the same stream.
+    pub(crate) unsafe fn on_device_deferred(
+        flags: DeviceTable<F128>,
+        patches: DeviceTable<F128>,
+        status: DeviceTable<F128>,
+        cycles: usize,
+        limit: usize,
+    ) -> Result<Self, ScheduleError> {
+        if flags.len() < cycles.div_ceil(16)
+            || status.is_empty()
+            || limit > cycles
+            || limit > patches.len() / ROW_PATCH_FIELDS
+            || !flags.ctx.same_context(&patches.ctx)
+            || !flags.ctx.same_context(&status.ctx)
+        {
+            return Err(ScheduleError::at(0, Failure::TableShape));
+        }
+        Ok(Self {
+            flags: flags.seal(),
+            patches: patches.seal(),
+            status: Some(status.seal()),
+            cycles,
+            count: limit,
+            resident_words: true,
+        })
+    }
+
+    pub(crate) fn status(&self) -> Option<&DeviceTable<F128>> {
+        self.status.as_ref()
+    }
+
+    pub(crate) fn patch_limit(&self) -> usize {
+        self.count
     }
 
     /// Checks the flag byte of every cycle against the `irregular` rows, then
@@ -210,6 +255,7 @@ impl<T> RowPatches<T> {
         Ok(Self {
             flags: flag_table,
             patches: patch_table,
+            status: None,
             cycles: flags.len(),
             count: irregular.len(),
             resident_words: false,
@@ -246,6 +292,7 @@ impl<T> RowPatches<T> {
         RowPatches {
             flags: &self.flags,
             patches: &self.patches,
+            status: self.status.as_ref(),
             cycles: self.cycles,
             count: self.count,
             resident_words: self.resident_words,
@@ -350,11 +397,16 @@ impl<'a, T: Table> RowCore<'a, T> {
         );
         let regions = outer
             .all()
-            .chain([rows.words, flag_table, patch_table, rows.eq]);
+            .chain([rows.words, flag_table, patch_table, rows.eq])
+            .chain(rows.patches.status);
         let valid = sized
             && outer.writable()
             && outer.scratch.region().fields >= SCRATCH_FIELDS
             && outer.tau.region().fields == LANE_ROW_VARIABLES + plan.log_t
+            && rows
+                .patches
+                .status
+                .is_none_or(|status| status.region().fields >= 1)
             && window_fits(rows.eq.region().fields, rows.window, plan.log_t)
             && windows_fit(plan.log_t, outer.eq.region().fields, &windows)
             && disjoint(regions.map(Table::region));
@@ -406,10 +458,15 @@ impl<'a, T: Table> RowCore<'a, T> {
         let tau = step.input(outer.tau)?;
         let scratch = step.input(outer.scratch)?;
         let [flags, patches] = rows.patches.tables();
+        let status = match rows.patches.status {
+            Some(status) => step.input(status)?,
+            None => ptr::null(),
+        };
         let args = RowArgs {
             words: step.input(rows.words)?,
             flags: step.input(flags)?,
             patches: step.input(patches)?,
+            status,
             tau,
             bound,
             eq: RowEq {
@@ -482,12 +539,17 @@ impl<'a, T: Table> RowCore<'a, T> {
         };
         let scratch = step.input(outer.scratch)?;
         let [flags, patches] = rows.patches.tables();
+        let status = match rows.patches.status {
+            Some(status) => step.input(status)?,
+            None => ptr::null(),
+        };
         let pairs = self.prefix.pairs(cycle);
         let blocks = launch_blocks(pairs, lo_bits, MAX_BLOCKS);
         let args = DecodeArgs {
             words: step.input(rows.words)?,
             flags: step.input(flags)?,
             patches: step.input(patches)?,
+            status,
             bound,
             challenge,
             eq: RowEq {
@@ -546,6 +608,9 @@ impl<'a> FoldedOuterRows<'a> {
         let (outer, rows) = (&core.outer, &core.rows);
         let [flags, patches] = rows.patches.tables();
         let mut tables = vec![rows.words, flags, patches, rows.eq];
+        if let Some(status) = rows.patches.status {
+            tables.push(status);
+        }
         tables.extend(outer.a);
         tables.extend([outer.tau, outer.eq, outer.scratch]);
         Self { core, tables }

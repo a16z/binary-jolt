@@ -23,6 +23,7 @@ struct OuterRowArgs {
   const uint64_t* words;
   const uint8_t* flags;
   const F128* patches;
+  const F128* status;
   const F128* tau;
   const F128* bound[ROW_VARIABLES - 1];
   PackedEq eq;
@@ -34,7 +35,15 @@ struct OuterRowArgs {
   uint32_t patch_blocks;
   uint32_t resident_words;
 };
-static_assert(sizeof(OuterRowArgs) == 160, "OuterRowArgs layout");
+static_assert(sizeof(OuterRowArgs) == 168, "OuterRowArgs layout");
+
+__device__ __forceinline__ uint64_t active_patch_count(const F128* status, uint64_t limit) {
+  if (status == nullptr) return limit;
+  const uint64_t lo = ldg_u64(&status->lo);
+  const uint64_t hi = ldg_u64(&status->hi);
+  if (hi != 0 || (lo >> 32) != 0 || lo > limit) return 0;
+  return lo;
+}
 
 __device__ __forceinline__ void row_words(const uint64_t* words, uint64_t cycle, bool resident,
                                           uint64_t (&out)[3]) {
@@ -226,8 +235,9 @@ __global__ void binary_jolt_outer_row_patches(OuterRowArgs args) {
   const bool patches_aligned = is_aligned16(args.patches);
   const uint32_t width = 1u << args.round, above = LANE_ROWS / 2 / width;
   F128Accumulator sums[3];
+  const uint64_t patch_count = active_patch_count(args.status, args.patch_count);
   const uint64_t stride = uint64_t(gridDim.x) * blockDim.x;
-  for (uint64_t p = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x; p < args.patch_count;
+  for (uint64_t p = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x; p < patch_count;
        p += stride) {
     const F128* patch = args.patches + ROW_PATCH * p;
     const uint64_t c = ldg_u64(&patch[0].lo);
@@ -289,6 +299,7 @@ struct OuterDecodeArgs {
   const uint64_t* words;
   const uint8_t* flags;
   const F128* patches;
+  const F128* status;
   const F128* bound[ROW_VARIABLES];
   const F128* challenge;
   PackedEq eq;
@@ -302,7 +313,7 @@ struct OuterDecodeArgs {
   uint32_t resident_words;
   uint32_t reserved;
 };
-static_assert(sizeof(OuterDecodeArgs) == 200, "OuterDecodeArgs layout");
+static_assert(sizeof(OuterDecodeArgs) == 208, "OuterDecodeArgs layout");
 
 // `low[x] = eq(r, x)` over all six row variables, `theta = θ⁴ low[0]` and the
 // 16-byte aligned byte tables of `low` (`lookup.cuh`). Every thread must call it.
@@ -343,16 +354,17 @@ __device__ __forceinline__ void decode_weights(const OuterDecodeArgs& args,
 template <bool PATCHES>
 __device__ __forceinline__ void decode_cycle(const OuterDecodeArgs& args,
                                              const DecodeWeights& weights, bool patches_aligned,
-                                             uint64_t c, uint8_t flag, F128 (&out)[3]) {
+                                             uint64_t patch_count, uint64_t c, uint8_t flag,
+                                             F128 (&out)[3]) {
   if (PATCHES && (flag & LANE_IRREGULAR)) {
-    uint64_t lo = 0, hi = args.patch_count;
+    uint64_t lo = 0, hi = patch_count;
     while (lo < hi) {
       const uint64_t mid = lo + (hi - lo) / 2;
       if (ldg_u64(&args.patches[ROW_PATCH * mid].lo) < c) lo = mid + 1;
       else hi = mid;
     }
     const bool found =
-        lo < args.patch_count && ldg_u64(&args.patches[ROW_PATCH * lo].lo) == c;
+        lo < patch_count && ldg_u64(&args.patches[ROW_PATCH * lo].lo) == c;
 #pragma unroll
     for (int lane = 0; lane < 3; ++lane) {
       F128 value = {0, 0};
@@ -389,11 +401,13 @@ __device__ __forceinline__ F128 decode_bind(F128 low, F128 high, F128 r) {
 template <bool PATCHES>
 __device__ __forceinline__ void decode_bound_pair(const OuterDecodeArgs& args,
                                                   const DecodeWeights& weights,
-                                                  bool patches_aligned, uint64_t c, uint16_t flags,
-                                                  F128 r, F128 (&out)[3]) {
+                                                  bool patches_aligned, uint64_t patch_count,
+                                                  uint64_t c, uint16_t flags, F128 r,
+                                                  F128 (&out)[3]) {
   F128 right[3];
-  decode_cycle<PATCHES>(args, weights, patches_aligned, c, uint8_t(flags), out);
-  decode_cycle<PATCHES>(args, weights, patches_aligned, c + 1, uint8_t(flags >> 8), right);
+  decode_cycle<PATCHES>(args, weights, patches_aligned, patch_count, c, uint8_t(flags), out);
+  decode_cycle<PATCHES>(args, weights, patches_aligned, patch_count, c + 1, uint8_t(flags >> 8),
+                        right);
 #pragma unroll
   for (int lane = 0; lane < 3; ++lane) out[lane] = decode_bind(out[lane], right[lane], r);
 }
@@ -405,6 +419,7 @@ __global__ void binary_jolt_outer_decode(OuterDecodeArgs args) {
   const F128 r =
       BIND ? load_f128_nc(args.challenge, is_aligned16(args.challenge)) : F128{0, 0};
   const bool patches_aligned = PATCHES && is_aligned16(args.patches);
+  const uint64_t patch_count = PATCHES ? active_patch_count(args.status, args.patch_count) : 0;
   const bool has_out = args.out[0] != nullptr;
   const bool aligned_out = has_out && is_aligned16(args.out[0]) && is_aligned16(args.out[1]) &&
                            is_aligned16(args.out[2]);
@@ -423,14 +438,15 @@ __global__ void binary_jolt_outer_decode(OuterDecodeArgs args) {
 #pragma unroll
           for (int lane = 0; lane < 3; ++lane) zero[lane] = one[lane] = F128{};
         } else if constexpr (BIND) {
-          decode_bound_pair<PATCHES>(args, weights, patches_aligned, first, uint16_t(flags), r,
-                                     zero);
-          decode_bound_pair<PATCHES>(args, weights, patches_aligned, first + 2,
+          decode_bound_pair<PATCHES>(args, weights, patches_aligned, patch_count, first,
+                                     uint16_t(flags), r, zero);
+          decode_bound_pair<PATCHES>(args, weights, patches_aligned, patch_count, first + 2,
                                      uint16_t(flags >> 16), r, one);
         } else {
-          decode_cycle<PATCHES>(args, weights, patches_aligned, first, uint8_t(flags), zero);
-          decode_cycle<PATCHES>(args, weights, patches_aligned, first + 1, uint8_t(flags >> 8),
-                                one);
+          decode_cycle<PATCHES>(args, weights, patches_aligned, patch_count, first, uint8_t(flags),
+                                zero);
+          decode_cycle<PATCHES>(args, weights, patches_aligned, patch_count, first + 1,
+                                uint8_t(flags >> 8), one);
         }
         if (has_out) {
 #pragma unroll

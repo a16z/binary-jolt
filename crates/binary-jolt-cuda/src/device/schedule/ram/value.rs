@@ -313,7 +313,7 @@ pub(crate) struct ValueCore<'a, T> {
     pub(super) plan: &'a RamPlan,
     tables: ValueRegions<T>,
     windows: Vec<[usize; 4]>,
-    shared_su: Option<([T; 2], [T; 2])>,
+    shared_su: Option<(usize, [T; 2], [T; 2])>,
 }
 
 impl<'a, T: Table> ValueCore<'a, T> {
@@ -337,25 +337,32 @@ impl<'a, T: Table> ValueCore<'a, T> {
     }
 
     /// Reuses already-bound `[Store, Inc]` banks from the register value member on
-    /// rounds `>= 2` when the batch runs Registers before RAM on the same stream.
+    /// rounds `>= start_round` (`2` for single, `3` for paired) when the batch runs
+    /// Registers before RAM on the same stream.
     pub(crate) fn with_shared_su(
         plan: &'a RamPlan,
         tables: ValueRegions<T>,
         windows: Vec<[usize; 4]>,
+        start_round: usize,
         shared_su: ([T; 2], [T; 2]),
     ) -> Result<Self, ScheduleError> {
         let mut core = Self::new(plan, tables, windows)?;
         let rounds = plan.member().rounds;
         let cycles = 1usize << rounds;
         let (reg_a, reg_b) = shared_su;
-        let sized = rounds > 3
-            && reg_a.iter().all(|t| t.region().fields >= cycles / 4)
-            && reg_b.iter().all(|t| t.region().fields >= cycles / 8)
+        let sized = matches!(start_round, 2 | 3)
+            && rounds > start_round + 1
+            && reg_a
+                .iter()
+                .all(|t| t.region().fields >= cycles >> start_round)
+            && reg_b
+                .iter()
+                .all(|t| t.region().fields >= cycles >> (start_round + 1))
             && disjoint(tables.all().chain(reg_a).chain(reg_b).map(Table::region));
         if !sized {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
-        core.shared_su = Some(shared_su);
+        core.shared_su = Some((start_round, reg_a, reg_b));
         Ok(core)
     }
 
@@ -363,7 +370,7 @@ impl<'a, T: Table> ValueCore<'a, T> {
         let shared = self
             .shared_su
             .into_iter()
-            .flat_map(|(a, b)| a.into_iter().chain(b));
+            .flat_map(|(_, a, b)| a.into_iter().chain(b));
         self.tables.all().chain(shared).collect()
     }
 
@@ -435,8 +442,8 @@ impl<'a, T: Table> ValueCore<'a, T> {
             ptr::null()
         };
         let shared_su = match (self.shared_su, value_mode) {
-            (Some((reg_a, reg_b)), Mode::DecodeBind2 | Mode::Fused) => {
-                let [s, u] = if round.is_multiple_of(2) {
+            (Some((start, reg_a, reg_b)), Mode::DecodeBind2 | Mode::Fused) if round >= start => {
+                let [s, u] = if (round - start).is_multiple_of(2) {
                     reg_a
                 } else {
                     reg_b
@@ -490,8 +497,12 @@ impl<'a, T: Table> ValueCore<'a, T> {
     ) -> Result<Launch, Failure> {
         let last = self.plan.member().rounds - 1;
         let bank = self.tables.bank(step, writes_a(last))?;
-        let bank = if let Some((reg_a, reg_b)) = self.shared_su {
-            let [s, u] = if last.is_multiple_of(2) { reg_a } else { reg_b };
+        let bank = if let Some((start, reg_a, reg_b)) = self.shared_su {
+            let [s, u] = if (last - start).is_multiple_of(2) {
+                reg_a
+            } else {
+                reg_b
+            };
             [bank[0], step.input(s)?, step.input(u)?]
         } else {
             bank
@@ -562,6 +573,7 @@ impl<'a> FoldedValue<'a> {
         plan: &'a RamPlan,
         tables: ValueTables<'a>,
         windows: Vec<[usize; 4]>,
+        start_round: usize,
         shared_su: ([&'a DeviceTable<F128>; 2], [&'a DeviceTable<F128>; 2]),
     ) -> Result<Self, ScheduleError> {
         if tables.trace.log_t() != plan.member().rounds {
@@ -579,7 +591,7 @@ impl<'a> FoldedValue<'a> {
             scratch: tables.scratch,
             address_bits: tables.trace.address_bits(),
         };
-        let core = ValueCore::with_shared_su(plan, regions, windows, shared_su)?;
+        let core = ValueCore::with_shared_su(plan, regions, windows, start_round, shared_su)?;
         let inputs = core.regions();
         Ok(Self { core, inputs })
     }

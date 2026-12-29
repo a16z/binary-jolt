@@ -518,21 +518,31 @@ impl Run {
                 };
                 let support = if alpha.is_zero() || live == 0 {
                     CycleSupport::default()
+                } else if records.par_iter().all(|record| record.flavour.is_some()) {
+                    gather_runs(&cycles, &tile_ranges, |rank, sums| {
+                        sums[0] += alpha * unscaled[rank];
+                    })
+                    .ok_or_else(shape)?
                 } else {
                     // Neutral records read no trace row, so only live ranks
                     // weigh their cycles.
-                    let (mut live, mut ranges) = (Vec::new(), Vec::new());
+                    let (mut live_cycles, mut live_unscaled, mut ranges) = (
+                        Vec::with_capacity(live),
+                        Vec::with_capacity(live),
+                        Vec::with_capacity(tile_ranges.len()),
+                    );
                     for range in &tile_ranges {
-                        let start = live.len();
-                        let ranks = range
-                            .clone()
-                            .filter(|&rank| records[rank].flavour.is_some());
-                        live.extend(ranks.map(|rank| (cycles[rank], unscaled[rank])));
-                        ranges.push(start..live.len());
+                        let start = live_cycles.len();
+                        for rank in range.clone() {
+                            if records[rank].flavour.is_some() {
+                                live_cycles.push(cycles[rank]);
+                                live_unscaled.push(unscaled[rank]);
+                            }
+                        }
+                        ranges.push(start..live_cycles.len());
                     }
-                    let (cycles, unscaled): (Vec<_>, Vec<_>) = live.into_iter().unzip();
-                    gather_runs(&cycles, &ranges, |rank, sums| {
-                        sums[0] += alpha * unscaled[rank];
+                    gather_runs(&live_cycles, &ranges, |rank, sums| {
+                        sums[0] += alpha * live_unscaled[rank];
                     })
                     .ok_or_else(shape)?
                 };

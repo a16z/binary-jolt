@@ -17,6 +17,8 @@ use binary_jolt_verifier::stages::router::cycles::straddle::LinkDraws;
 use jolt_field::{Field, One, Zero, F128};
 use rayon::prelude::*;
 use std::borrow::Cow;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 use super::super::{
     equality, equality_fields, packed, shape_error, Geometry, HostedCyclesCapacity,
@@ -635,12 +637,12 @@ impl<'a> HostedCyclesProgram<'a> {
                     push_support(&mut image, *support_idx, *coeff)?
                 }
                 terms => {
-                    let mut cycles = Vec::new();
-                    let mut vals = Vec::new();
+                    let mut supports = Vec::with_capacity(terms.len());
                     for &(support_idx, coeff) in terms {
                         let support = group.weights.get(support_idx).ok_or_else(shape_error)?;
-                        (cycles, vals) = merge_support(&cycles, &vals, support, coeff);
+                        supports.push((support, coeff));
                     }
+                    let (cycles, vals) = merge_supports(&supports);
                     push_merged(&mut image, &cycles, vals)?
                 }
             };
@@ -696,40 +698,47 @@ impl<'a> HostedCyclesProgram<'a> {
     }
 }
 
-fn merge_support(
-    left_cycles: &[u32],
-    left_vals: &[F128],
-    support: &CycleSupport,
-    scale: F128,
-) -> (Vec<u32>, Vec<F128>) {
-    let right_len: usize = support.segments().map(|(cycles, _)| cycles.len()).sum();
-    let mut cycles = Vec::with_capacity(left_cycles.len() + right_len);
-    let mut vals = Vec::with_capacity(left_vals.len() + right_len);
-    let mut li = 0_usize;
-    for (r_cycles, r_vals) in support.segments() {
-        for (&rc, &raw_v) in r_cycles.iter().zip(r_vals) {
-            let rv = scale * raw_v;
-            while li < left_cycles.len() && left_cycles[li] < rc {
-                cycles.push(left_cycles[li]);
-                vals.push(left_vals[li]);
-                li += 1;
-            }
-            if li < left_cycles.len() && left_cycles[li] == rc {
-                let sum = left_vals[li] + rv;
-                if sum != F128::zero() {
-                    cycles.push(rc);
-                    vals.push(sum);
-                }
-                li += 1;
-            } else if rv != F128::zero() {
-                cycles.push(rc);
-                vals.push(rv);
-            }
+fn merge_supports(supports: &[(&CycleSupport, F128)]) -> (Vec<u32>, Vec<F128>) {
+    let mut total = 0_usize;
+    let mut iters = Vec::with_capacity(supports.len());
+    let mut heap: BinaryHeap<Reverse<(u32, usize)>> = BinaryHeap::with_capacity(supports.len());
+    for (idx, &(support, scale)) in supports.iter().enumerate() {
+        total += support
+            .segments()
+            .map(|(cycles, _)| cycles.len())
+            .sum::<usize>();
+        let mut iter = support
+            .segments()
+            .flat_map(|(cycles, vals)| cycles.iter().copied().zip(vals.iter().copied()));
+        if let Some((cycle, raw)) = iter.next() {
+            heap.push(Reverse((cycle, idx)));
+            iters.push((iter, scale, Some(raw)));
+        } else {
+            iters.push((iter, scale, None));
         }
     }
-    if li < left_cycles.len() {
-        cycles.extend_from_slice(&left_cycles[li..]);
-        vals.extend_from_slice(&left_vals[li..]);
+    let mut cycles = Vec::with_capacity(total);
+    let mut vals = Vec::with_capacity(total);
+    while let Some(Reverse((cycle, _))) = heap.peek().copied() {
+        let mut sum = F128::zero();
+        while let Some(Reverse((top_cycle, idx))) = heap.peek().copied() {
+            if top_cycle != cycle {
+                break;
+            }
+            let _ = heap.pop();
+            let (iter, scale, cur) = &mut iters[idx];
+            if let Some(raw) = cur.take() {
+                sum += *scale * raw;
+            }
+            if let Some((next_cycle, next_raw)) = iter.next() {
+                *cur = Some(next_raw);
+                heap.push(Reverse((next_cycle, idx)));
+            }
+        }
+        if sum != F128::zero() {
+            cycles.push(cycle);
+            vals.push(sum);
+        }
     }
     (cycles, vals)
 }
@@ -739,7 +748,7 @@ mod tests {
     use binary_jolt_kernels::router::cycle::CycleSupport;
     use jolt_field::{One, F128};
 
-    use super::merge_support;
+    use super::merge_supports;
 
     // keep: (c) linear support merge interleaves cycles, sums overlaps, and drops cancellations
     #[test]
@@ -749,12 +758,14 @@ mod tests {
         let b = F128::from_raw(5);
         let c = F128::from_raw(7);
         let scale = F128::from_raw(11);
-        let support = CycleSupport::from_entries(vec![(1, b), (4, a), (6, c)]).unwrap();
-        let (cycles, vals) = merge_support(&[1, 3, 4, 9], &[a, b, scale * a, c], &support, scale);
+        let left =
+            CycleSupport::from_entries(vec![(1, a), (3, b), (4, scale * a), (9, c)]).unwrap();
+        let right = CycleSupport::from_entries(vec![(1, b), (4, a), (6, c)]).unwrap();
+        let (cycles, vals) = merge_supports(&[(&left, F128::one()), (&right, scale)]);
         assert_eq!(cycles, vec![1, 3, 6, 9]);
         assert_eq!(vals, vec![a + scale * b, b, scale * c, c]);
         let unit = CycleSupport::from_entries(vec![(2, F128::one())]).unwrap();
-        let (empty_cycles, empty_vals) = merge_support(&[], &[], &unit, scale);
+        let (empty_cycles, empty_vals) = merge_supports(&[(&unit, scale)]);
         assert_eq!(empty_cycles, vec![2]);
         assert_eq!(empty_vals, vec![scale]);
     }

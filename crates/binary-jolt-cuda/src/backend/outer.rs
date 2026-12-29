@@ -233,15 +233,13 @@ impl ResidentOuter<'_> {
                 },
             )?;
         }
-        let receipt =
-            tracing::info_span!("cuda.outer.resident.status").in_scope(|| status.to_host())?;
-        let count = resident::count(&receipt).ok_or(OuterError::Relation)?;
-        if count > patch_capacity {
-            return Ok(None);
-        }
-        // SAFETY: the receipt waits for patch emission. Tile and block offsets
-        // plus in-block ranks enumerate the flagged cycles exactly once.
-        let patches = unsafe { RowPatches::on_device(flags, patches, cycles, count) }?;
+        // SAFETY: the outer row and decode kernels run on the same stream after
+        // `bj_outer_resident`, read the emitted patch count directly from `status`
+        // clamped to `patch_capacity`, and the host verifies `status` before
+        // returning the proof.
+        let patches = unsafe {
+            RowPatches::on_device_deferred(flags, patches, status, cycles, patch_capacity)
+        }?;
         Ok(Some((patches, cycles)))
     }
 }
@@ -445,51 +443,54 @@ impl OuterLayout {
             Some(plan) if sparse.is_none() && plan.lower_hosted(ctx, members)? => None,
             other => other,
         };
-        if let Some(joint) = sparse.as_ref().map(SparseWriter::joint).or(products) {
-            return joint
-                .prove(
-                    ctx,
-                    &producer,
-                    sparse,
-                    std::mem::take(members),
-                    batch,
-                    challenges,
-                    transcript,
-                    out,
-                )
-                .map(Some);
-        }
-        if !members.is_empty() {
+        let result = if let Some(joint) = sparse.as_ref().map(SparseWriter::joint).or(products) {
+            joint.prove(
+                ctx,
+                &producer,
+                sparse,
+                std::mem::take(members),
+                batch,
+                challenges,
+                transcript,
+                out,
+            )?
+        } else if !members.is_empty() {
             let _span = tracing::info_span!("cuda.outer.run").entered();
-            return self
-                .hosted
-                .prove(
-                    ctx,
-                    &producer,
-                    batch,
-                    challenges,
-                    plan,
-                    transcript,
-                    std::mem::take(members),
-                    out,
-                )
-                .map(Some);
-        }
-        let values = self.values().ok_or(OuterError::Relation)?;
-        let start = EndState::capture(transcript)
-            .map_err(|kind| ScheduleError::Op { op_index: 0, kind })?;
-        let run = {
-            let _span = tracing::info_span!("cuda.outer.run").entered();
-            let prepared = self.lowered.prepare(ctx)?;
-            prepared.run(&start, &values, &producer, TailMode::Auto)?
-        };
-        let _span = tracing::info_span!("cuda.outer.replay").entered();
-        finish_and_replay(self, &values, &run, tau, transcript, out).map(|proof| {
-            Some(DeviceOuterProof {
+            self.hosted.prove(
+                ctx,
+                &producer,
+                batch,
+                challenges,
+                plan,
+                transcript,
+                std::mem::take(members),
+                out,
+            )?
+        } else {
+            let values = self.values().ok_or(OuterError::Relation)?;
+            let start = EndState::capture(transcript)
+                .map_err(|kind| ScheduleError::Op { op_index: 0, kind })?;
+            let run = {
+                let _span = tracing::info_span!("cuda.outer.run").entered();
+                let prepared = self.lowered.prepare(ctx)?;
+                prepared.run(&start, &values, &producer, TailMode::Auto)?
+            };
+            let _span = tracing::info_span!("cuda.outer.replay").entered();
+            let proof = finish_and_replay(self, &values, &run, tau, transcript, out)?;
+            DeviceOuterProof {
                 proof,
                 outcomes: Vec::new(),
-            })
-        })
+            }
+        };
+        if let Some(status) = patches.status() {
+            let receipt =
+                tracing::info_span!("cuda.outer.resident.status").in_scope(|| status.to_host())?;
+            let count = resident::count(&receipt).ok_or(OuterError::Relation)?;
+            if count > patches.patch_limit() {
+                return Err(OuterError::Relation);
+            }
+        }
+        Ok(Some(result))
     }
 }
 

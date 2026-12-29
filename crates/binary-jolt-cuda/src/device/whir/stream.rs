@@ -94,13 +94,6 @@ impl Stream {
         }
     }
 
-    pub(super) fn sync_compute(&self) -> Result<(), GpuError> {
-        match self {
-            Self::Arena(ctx) => ctx.sync_whir_compute(),
-            Self::Worker(worker) => worker.sync_compute(),
-        }
-    }
-
     /// Event-orders `device.compute` after prior work on this stream before
     /// submitting a batched schedule onto `ProofContext`'s compute stream.
     pub(super) fn fence_into_compute(&self) -> Result<(), GpuError> {
@@ -653,23 +646,6 @@ impl WorkerStream {
                 }
                 at += len;
             }
-        }
-        Ok(())
-    }
-
-    fn sync_compute(&self) -> Result<(), GpuError> {
-        self.check_active()?;
-        let mut slot = self
-            .resources
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let Some(guard) = slot.as_mut() else {
-            return Err(OpError::ForeignTable.into());
-        };
-        self.select_device()?;
-        if let Err(error) = self.sync_stream(guard.stream) {
-            guard.unfenced = true;
-            return Err(error);
         }
         Ok(())
     }

@@ -1086,6 +1086,17 @@ impl ProofContext {
         self.write_host_at(table, 0, values)
     }
 
+    #[cfg(feature = "cuda")]
+    pub(crate) fn fence_compute_after_copy<T>(
+        &self,
+        table: &DeviceTable<T>,
+    ) -> Result<(), GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        self.selected(|_, state| self.wait_for_copy(state, std::iter::once(table.lease.index())))
+    }
+
     pub(crate) fn write_host_at<T>(
         &self,
         table: &DeviceTable<T>,
@@ -1253,10 +1264,6 @@ impl ProofContext {
                 })
                 .collect()
         })
-    }
-
-    pub(super) fn sync_whir_compute(&self) -> Result<(), GpuError> {
-        self.selected(|device, state| state.sync_compute_if_needed(device))
     }
 
     fn host_copy(

@@ -555,10 +555,12 @@ impl Shape {
         shape.reduce_cycles(layout, capacities.reduce_family)?;
         shape.expand(capacity)?;
         shape.declare_keccak(keccak::capacity(chains, families)?)?;
-        check_whir_close(checked, &admitted, commit, &shape).map_err(|error| match error {
-            BitzError::Capacity(refusal) => Rv64iPlanError::Capacity(refusal),
-            _ => Rv64iPlanError::Geometry,
-        })?;
+        check_whir_close(checked, &admitted, commit, &shape, None).map_err(
+            |error| match error {
+                BitzError::Capacity(refusal) => Rv64iPlanError::Capacity(refusal),
+                _ => Rv64iPlanError::Geometry,
+            },
+        )?;
         Ok(shape)
     }
 

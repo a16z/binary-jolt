@@ -403,11 +403,7 @@ impl LevelZeroQueries for ResidentLevelZero {
         site: GrindSite,
         snapshot: &PreparedPow,
     ) -> Result<GrindSearch, Failure> {
-        let span = tracing::info_span!("cuda.whir.open.grind");
-        if !span.is_disabled() {
-            self.stream.sync_compute().map_err(backend)?;
-        }
-        let _span = span.entered();
+        let _span = tracing::info_span!("cuda.whir.open.grind").entered();
         grind_on(&self.stream, &self.arena, site, snapshot).map(GrindSearch::Answered)
     }
 

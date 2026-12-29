@@ -56,7 +56,7 @@ use crate::device::schedule::bigint::{
 use crate::device::schedule::ram::ports::{history::HistoryIdentity, FamilyHistory};
 use crate::device::telemetry::{self, Stage};
 use crate::device::{
-    fits, whir, DeviceCopy, DeviceTable, GpuError, OpError, ProofContext, Shape, TableId,
+    fits, whir, ArenaPlan, DeviceCopy, DeviceTable, GpuError, OpError, ProofContext, Shape, TableId,
 };
 
 pub(crate) type StrictScatter =
@@ -230,6 +230,7 @@ pub(crate) fn check_whir_close<S: BitsCommitmentScheme>(
     admitted: &AdmittedArithmetic<'_>,
     commit: &CheckedCommitShape,
     shape: &Shape,
+    arena: Option<&ArenaPlan>,
 ) -> Result<(), BitzError> {
     let plan = commit.plan();
     if plan.hash_suite() != checked.preprocessing().hash_suite()
@@ -258,8 +259,11 @@ pub(crate) fn check_whir_close<S: BitsCommitmentScheme>(
             }
         }
     }
-    let arena = fits(shape)?;
-    if !whir::admits(&arena, commit) {
+    let admitted_whir = match arena {
+        Some(plan) => whir::admits(plan, commit),
+        None => whir::admits(&fits(shape)?, commit),
+    };
+    if !admitted_whir {
         return Err(BitzError::Shape);
     }
     Ok(())
@@ -1043,7 +1047,13 @@ impl CudaSession<'_> {
         {
             return Err(BitzError::Shape);
         }
-        check_whir_close(checked, &admitted, &binding.commit, self.shape)?;
+        check_whir_close(
+            checked,
+            &admitted,
+            &binding.commit,
+            self.shape,
+            Some(&self.context.device().plan),
+        )?;
         let layouts = self.shape.bitz_layouts_for(&binding.families);
         match (admitted.placed_geometry(), layouts) {
             (Some(geometry), Some(layouts)) => {
