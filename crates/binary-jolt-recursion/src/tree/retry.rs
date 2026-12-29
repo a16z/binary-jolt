@@ -6,6 +6,7 @@ use std::cmp::Reverse;
 use binary_jolt_verifier::join::union::MAX_NODE_CHILDREN;
 
 use super::{
+    attempt::{AdviceLookup, ChildAdvice},
     budget_midpoint, over_budget, Error, NodeProof, PipelineResult, Plan, PlanError, Range,
     WidePlan,
 };
@@ -15,6 +16,15 @@ pub(super) type NodeId = usize;
 pub(super) struct Output {
     pub(super) proof: NodeProof,
     shape: Shape,
+    pub(super) advice: Option<ChildAdvice>,
+}
+
+impl Output {
+    pub(super) fn resolve_advice(&mut self) -> AdviceLookup {
+        self.advice
+            .as_mut()
+            .map_or(AdviceLookup::NotQueued, ChildAdvice::resolve)
+    }
 }
 
 enum Shape {
@@ -242,14 +252,12 @@ impl TreeDag {
         Ok(Self { nodes, root: None })
     }
 
-    pub(super) fn planned_base_leaves(&self) -> impl Iterator<Item = (NodeId, Range<usize>)> + '_ {
-        self.nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, node)| {
-                matches!(node.kind, DagKind::Base { .. }) && matches!(node.state, DagState::Ready)
-            })
-            .map(|(id, node)| (id, node.interval.clone()))
+    pub(super) fn interval(&self, id: NodeId) -> &Range<usize> {
+        &self.nodes[id].interval
+    }
+
+    pub(super) fn is_root_candidate(&self, id: NodeId) -> bool {
+        self.nodes[id].parent.is_none()
     }
 
     pub(super) fn is_complete(&self) -> bool {
@@ -327,6 +335,7 @@ impl TreeDag {
         id: NodeId,
         proof: NodeProof,
         children: Vec<Output>,
+        advice: Option<ChildAdvice>,
     ) -> PipelineResult<()> {
         let interval = self.nodes[id].interval.clone();
         let shape = match &self.nodes[id].kind {
@@ -335,7 +344,11 @@ impl TreeDag {
                 Shape::Join(children.into_iter().map(|child| child.shape).collect())
             }
         };
-        self.nodes[id].state = DagState::Done(Some(Output { proof, shape }));
+        self.nodes[id].state = DagState::Done(Some(Output {
+            proof,
+            shape,
+            advice,
+        }));
         match self.nodes[id].parent {
             None => self.root = Some(id),
             Some(parent) => match &mut self.nodes[parent].state {
@@ -559,7 +572,7 @@ impl TreeDag {
             let id = self.pick_next_ready().ok_or(PlanError::Order)?;
             let job = self.take_job(id)?;
             match attempt(job.interval, &job.children, job.retry) {
-                Ok(proof) => self.complete(id, proof, job.children)?,
+                Ok(proof) => self.complete(id, proof, job.children, None)?,
                 Err(error) => self.fail_and_retry(id, job.children, error)?,
             }
         }
@@ -579,7 +592,7 @@ mod tests {
         *,
     };
     use crate::{
-        aggregator::{NodeScopes, PackError},
+        aggregator::PackError,
         guest::GuestImage,
         node::{NodeImage, NodeProver, NodeResult},
         node_rows::{host_row_cap, node_exponent, ram_exponent, NodeRowsError},
@@ -1074,8 +1087,6 @@ mod tests {
         for (refuse_at, expected_phase) in
             [(RefuseAt::Dispatch, "prove"), (RefuseAt::Verify, "verify")]
         {
-            let scopes = NodeScopes::new(&admission, &node_row)
-                .map_err(|code| format!("NodeScopes::new failed ({code})"))?;
             let mut log = Vec::new();
             let mut driver = Driver {
                 prover: PostPrepareRefusal {
@@ -1094,12 +1105,15 @@ mod tests {
                     Ok(())
                 },
                 chunks: Vec::new(),
-                scopes,
             };
             let mut nodes = Nodes {
                 driver: &mut driver,
                 image: &frame,
                 context,
+                base_admission: &admission,
+                node_admission: &admission,
+                advice_worker: None,
+                chunk_shapes: &[],
             };
             let children = [0..1, 1..2, 2..3]
                 .into_iter()
@@ -1111,6 +1125,7 @@ mod tests {
                         expanded_rows: 1,
                     },
                     shape: Shape::Base(interval),
+                    advice: None,
                 })
                 .collect();
             let root = nodes.join(children, false)?;
