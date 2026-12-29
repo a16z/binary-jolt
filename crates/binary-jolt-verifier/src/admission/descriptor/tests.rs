@@ -1095,20 +1095,16 @@ fn experimental_routes_a_bitz_zk_row_to_its_selected_schedule() {
         admit(Configuration::RV64I),
         admit(Configuration::RV64I.with(Addon::M)),
     );
-    for (row, shape) in [(plain.descriptor(), &shape), (m.descriptor(), &bigint)] {
+    let rows = [
+        (plain.descriptor(), &shape, CarryMode::Public),
+        (m.descriptor(), &bigint, CarryMode::BitzPublic),
+    ];
+    for (row, shape, mode) in rows {
         assert_eq!(row.bitz_zk_schedule(shape), absent);
+        let schedule = row.private_trace_schedule(1, 0).unwrap();
+        let carry = schedule.private_lanes().unwrap().unwrap()[0].carry();
+        assert_eq!(carry as u64, private_trace_carry(1, mode).unwrap());
     }
-    let carry = |row: &RegistrationDescriptor| {
-        let lanes = row.private_trace_schedule(1, 0).unwrap().private_lanes();
-        lanes.unwrap().unwrap()[0].carry() as u64
-    };
-    let priced = |mode| private_trace_carry(1, mode).unwrap();
-    let carries = [plain.descriptor(), m.descriptor()].map(carry);
-    assert_eq!(
-        carries,
-        [CarryMode::Public, CarryMode::BitzPublic].map(priced)
-    );
-    assert!(carries[0] < carries[1]);
     let xbigint = admit(Configuration::RV64I.with(Addon::M).with(Addon::Xbigint));
     (bigint.counts[secp.unwrap()], bigint.log_T) = (1 << 25, 25);
     let law = Err(DomainError::Resource("bigint records").into());

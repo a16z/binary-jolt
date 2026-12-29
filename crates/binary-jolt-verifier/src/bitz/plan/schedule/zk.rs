@@ -841,27 +841,18 @@ mod tests {
         let pad = PadBlock::new(&mul.pads(9).unwrap()).unwrap();
         let pads = Chain::block(pad.start, pad.least_split, 9, &pricing, None).unwrap();
         let fixed = mul.fixed_work(&stubs, &pricing).unwrap();
-        let vectors = [([9, 9, 8], 732_199), ([8, 9, 9], 639_860)].map(|(rows, scaled)| {
+        let vectors = [[9, 9, 8], [8, 9, 9]].map(|rows| {
             let y = pads.iter().find(|y| y.splits.rows == rows).unwrap();
             let (work, _) = tuple_work(&Chain::stop(8), y, 9, &version, &stubs, &pricing).unwrap();
-            assert_eq!(work + fixed, scaled);
             work + fixed
         });
-        // The injected sampler estimates at the Xbigint cap and one unit below it.
-        let fits = |sampler, cap| {
-            let limit = weigh(pricing.scale, cap).unwrap();
-            vectors.map(|scaled| scaled + weigh(pricing.scale, sampler).unwrap() <= limit)
-        };
+        assert_eq!(vectors, [732_199, 639_860]);
+        let weight = |count| weigh(pricing.scale, count).unwrap();
+        let fits = |sampler, cap| vectors.map(|work| work + weight(sampler) <= weight(cap));
         let cap = version.zk_work_cap();
-        for (sampler, at_cap, below) in [
-            (130_712, [true, true], [false, true]),
-            (134_405, [false, true], [false, false]),
-        ] {
-            assert_eq!(
-                [fits(sampler, cap), fits(sampler, cap - 1)],
-                [at_cap, below]
-            );
-        }
+        let sweep = [130_712, 134_405].map(|sampler| [cap, cap - 1].map(|c| fits(sampler, c)));
+        let fit = [[[true; 2], [false, true]], [[false, true], [false; 2]]];
+        assert_eq!(sweep, fit);
 
         let mut shape = IntegerShape {
             counts: [0; IntegerClass::COUNT],
