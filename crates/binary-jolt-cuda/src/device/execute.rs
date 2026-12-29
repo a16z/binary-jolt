@@ -8,7 +8,7 @@ mod tests;
 
 use std::ffi::{c_int, c_void};
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::mem::{align_of, size_of, zeroed};
+use std::mem::{size_of, zeroed};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
@@ -251,7 +251,7 @@ struct ExecSegment {
 }
 const _: () = assert!(size_of::<ExecSegment>() == 56);
 
-/// Compact M-extension sidecar emitted by the device executor (24 B, align 8).
+/// Compact RV64M sidecar entry matching the prover's `DeviceMOp` contract.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeviceMOp {
@@ -259,82 +259,13 @@ pub struct DeviceMOp {
     pub cycle: u32,
     pub bc_idx: u32,
     pub opcode: u8,
-    pub pad: [u8; 7],
+    #[expect(
+        clippy::pub_underscore_fields,
+        reason = "C-ABI padding matches CUDA sidecar struct layout"
+    )]
+    pub _pad: [u8; 7],
 }
-
-/// Compact port-call sidecar emitted by the device executor (48 B, align 8).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DevicePortCall {
-    pub first_addr: [u64; 3],
-    pub cycle: u32,
-    pub pre_off: u32,
-    pub post_start: u32,
-    pub advice_code: u16,
-    pub pre_len: u16,
-    pub post_len: u16,
-    pub port_count: u8,
-    pub pad: [u8; 5],
-}
-
-/// Compact straddle sidecar emitted by the device executor (64 B, align 8).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DeviceStraddle {
-    pub ram_index: u64,
-    pub rd_pre: u64,
-    pub inc: u64,
-    pub pre: [u64; 2],
-    pub delta: [u64; 2],
-    pub cycle: u32,
-    pub kind_code: u8,
-    pub offset: u8,
-    pub pad: [u8; 2],
-}
-
-/// Compact Zbc / Xgf128 sidecar emitted by the device executor (72 B, align 8).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DeviceBinaryOp {
-    pub rs1: u64,
-    pub rs2: u64,
-    pub rd_pre: u64,
-    pub inc: u64,
-    pub rs1_hi: u64,
-    pub rs2_hi: u64,
-    pub rd_hi_pre: u64,
-    pub rd_hi_post: u64,
-    pub cycle: u32,
-    pub kind: u8,
-    pub flavour: u8,
-    pub pad: [u8; 2],
-}
-
-/// Per-selector cycle histogram emitted by the device executor (512 B, align 8).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeviceSelectorCounts {
-    pub counts: [u64; SELECTOR_ROWS],
-}
-
-impl Default for DeviceSelectorCounts {
-    fn default() -> Self {
-        Self {
-            counts: [0; SELECTOR_ROWS],
-        }
-    }
-}
-
-/// Compact sidecars read back from the device executor for one chunk.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DeviceSidecars {
-    pub m_ops: Vec<DeviceMOp>,
-    pub port_calls: Vec<DevicePortCall>,
-    pub port_pre_words: Vec<u64>,
-    pub straddles: Vec<DeviceStraddle>,
-    pub binary_ops: Vec<DeviceBinaryOp>,
-    pub selector_counts: DeviceSelectorCounts,
-}
+const _: () = assert!(size_of::<DeviceMOp>() == 24);
 
 /// Device-internal port call record carrying `tape_off` into `chunk.tape`.
 #[repr(C)]
@@ -352,13 +283,86 @@ struct ExecSidecarPortRaw {
 }
 const _: () = assert!(size_of::<ExecSidecarPortRaw>() == 48);
 
-const _: () = {
-    assert!(size_of::<DeviceMOp>() == 24 && align_of::<DeviceMOp>() == 8);
-    assert!(size_of::<DevicePortCall>() == 48 && align_of::<DevicePortCall>() == 8);
-    assert!(size_of::<DeviceStraddle>() == 64 && align_of::<DeviceStraddle>() == 8);
-    assert!(size_of::<DeviceBinaryOp>() == 72 && align_of::<DeviceBinaryOp>() == 8);
-    assert!(size_of::<DeviceSelectorCounts>() == 512 && align_of::<DeviceSelectorCounts>() == 8);
-};
+/// Compact port-call sidecar entry paired with packed `port_pre_words`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DevicePortCall {
+    pub first_addr: [u64; 3],
+    pub cycle: u32,
+    pub pre_off: u32,
+    pub post_start: u32,
+    pub advice_code: u16,
+    pub pre_len: u16,
+    pub post_len: u16,
+    pub port_count: u8,
+    #[expect(
+        clippy::pub_underscore_fields,
+        reason = "C-ABI padding matches CUDA sidecar struct layout"
+    )]
+    pub _pad: [u8; 5],
+}
+const _: () = assert!(size_of::<DevicePortCall>() == 48);
+
+/// Compact Zicclsm straddle sidecar entry.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceStraddle {
+    pub ram_index: u64,
+    pub rd_pre: u64,
+    pub inc: u64,
+    pub pre: [u64; 2],
+    pub delta: [u64; 2],
+    pub cycle: u32,
+    pub kind_code: u8,
+    pub offset: u8,
+    #[expect(
+        clippy::pub_underscore_fields,
+        reason = "C-ABI padding matches CUDA sidecar struct layout"
+    )]
+    pub _pad: [u8; 2],
+}
+const _: () = assert!(size_of::<DeviceStraddle>() == 64);
+
+/// Compact Zbc/Xgf128 sidecar entry (`kind = 0` carryless, `1` GF128).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceBinaryOp {
+    pub rs1: u64,
+    pub rs2: u64,
+    pub rd_pre: u64,
+    pub inc: u64,
+    pub rs1_hi: u64,
+    pub rs2_hi: u64,
+    pub rd_hi_pre: u64,
+    pub rd_hi_post: u64,
+    pub cycle: u32,
+    pub kind: u8,
+    pub flavour: u8,
+    #[expect(
+        clippy::pub_underscore_fields,
+        reason = "C-ABI padding matches CUDA sidecar struct layout"
+    )]
+    pub _pad: [u8; 2],
+}
+const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceSelectorCounts {
+    pub counts: [u64; SELECTOR_ROWS],
+}
+const _: () = assert!(size_of::<DeviceSelectorCounts>() == 512);
+
+/// All five sparse sidecars produced by one validated chunk execution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecSidecars {
+    pub m_ops: Vec<DeviceMOp>,
+    pub port_calls: Vec<DevicePortCall>,
+    pub port_pre_words: Vec<u64>,
+    pub straddles: Vec<DeviceStraddle>,
+    pub binary_ops: Vec<DeviceBinaryOp>,
+    pub selectors: DeviceSelectorCounts,
+}
 
 /// D2H byte breakdown for the sidecars downloaded from the device.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1601,6 +1605,16 @@ impl ExecChunkInput {
         })
     }
 
+    #[cfg(all(test, feature = "test-utils"))]
+    pub(super) fn shrink_segment_m_end_for_test(&mut self, index: usize) -> bool {
+        self.segments.get_mut(index).is_some_and(|seg| {
+            let ok = seg.m_end > seg.m_start;
+            if ok {
+                seg.m_end -= 1;
+            }
+            ok
+        })
+    }
     pub fn h2d_breakdown(&self, program_bytes: usize) -> ExecH2dBreakdown {
         ExecH2dBreakdown {
             program_bytes,
@@ -1630,7 +1644,7 @@ fn slice_u64(buf: &[u64], start: u64, len: u16) -> Result<&[u64], ExecError> {
 }
 
 fn validate_port_header(call: &DevicePortCall) -> Result<PortCall, ExecError> {
-    if call.pad != [0; 5] {
+    if call._pad != [0; 5] {
         return Err(ExecError::Geometry("nonzero DevicePortCall padding"));
     }
     let port_call = PortCall::from_advice_code(u32::from(call.advice_code))
@@ -1683,7 +1697,7 @@ fn unpack_port_sidecars(
             pre_len: e.pre_len,
             post_len: e.post_len,
             port_count: e.port_count,
-            pad: [0; 5],
+            _pad: [0; 5],
         };
         let _ = validate_port_header(&call)?;
         let _ = slice_u64(post_words, u64::from(e.post_start), e.post_len)?;
@@ -1927,7 +1941,7 @@ pub struct ExecRunOutput {
     pub ram_trace: Vec<u64>,
     pub bits0: Vec<BitsRow>,
     pub bits1: Vec<BitsRow>,
-    pub sidecars: DeviceSidecars,
+    pub sidecars: ExecSidecars,
     pub sidecar_d2h: ExecSidecarD2hBreakdown,
     pub stats: ExecStats,
     pub h2d: ExecH2dBreakdown,
@@ -2360,13 +2374,13 @@ impl DeviceExecutor {
             ram_trace,
             bits0,
             bits1,
-            sidecars: DeviceSidecars {
+            sidecars: ExecSidecars {
                 m_ops,
                 port_calls,
                 port_pre_words,
                 straddles,
                 binary_ops,
-                selector_counts: selectors,
+                selectors,
             },
             sidecar_d2h,
             stats,

@@ -578,11 +578,14 @@ the next power of two of its partial bits and quotient digits as its
 auxiliary capacity. The prover's PIOP still discards `theta`, so no
 prover derives `u_*` and the `lambda_i` yet. Only a test derives them as the
 verifier does, by replaying the verifier's prime-field phase on the body of
-the PIOP component alone, since no admitted schedule has a pad block. The
+the PIOP component alone, since release admission selects no schedule with a pad
+block; only the experimental route does. The
 claims on the pad bits are dense weights on `J_bits`, with zero weight on
-every bit of the region that the pad block does not read. Until the private
-trace opens `J_bits`, the verifier refuses a front with pad-bit claims with
-its own error, before it draws the auxiliary coefficients.
+every bit of the region that the pad block does not read. Before it draws
+the auxiliary coefficients, the verifier registers each pad-bit claim as a
+deferred read of the private trace, which the trace's one joint opening
+proves with the other reads. Until the masked integer prover lands, the
+prover leaves the `J_bits` region zero.
 
 #### Committed quotient and binary opening
 
@@ -992,6 +995,27 @@ reads the table as follows.
   Its caller
   `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::RegistrationDescriptor::bitz_zk_schedule`
   enforces the row's record law first, as admission does.
+
+**Readings in the kind-8 front.** On the experimental route the ZK entry selects the schedule
+of its integer reservations with `bitz_zk_schedule`.
+
+- Selection skips a candidate whose pad-block chain needs an auxiliary root that no rate fits,
+  and refuses the reservation when no candidate remains.
+- The selected candidate replaces the clear schedule's prime source, sampler work, work and pad
+  levels. The sites, expected grind, bytes and exponentiations remain the clear schedule's
+  estimates.
+- The auxiliary root is P6's root for the selected chain, not the provisional pricing. Step 3
+  prices every candidate at the provisional capacity exponent `a = max(17, ceil(log2(128P+r)))`,
+  but the committed root has the chain's own capacity. For one MUL on Xbigint the priced
+  exponent is 17 and the root's is 13.
+- Prime replay meters work against the selector's work cap (160,000 with Xbigint), not the
+  clear cap.
+- The entry reprices the clear byte bound from the rebuilt arithmetic, and on an M+Xbigint row
+  it rebuilds the M preparation and its hosting from the swapped arithmetic too.
+- The hidden stage domains run the prime-field phase over the selected pads and record no
+  prime-field row of their own, so the front's pad weights reach the batched target.
+
+Release admission selects no ZK schedule and refuses integer reservations.
 
 **Independent selector vectors (c).** Use the worked MUL geometry under the
 Xbigint model with only M reserved. Restrict this component test to two

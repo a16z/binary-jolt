@@ -726,6 +726,7 @@ __device__ __forceinline__ void accumulate_warp_selector(uint32_t* s_sel, unsign
       s_sel[sel] += static_cast<uint32_t>(__popc(peers));
     }
   }
+  __syncwarp();
 }
 
 __device__ __forceinline__ uint32_t warp_max_u32(uint32_t v) {

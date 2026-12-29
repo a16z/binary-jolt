@@ -4,14 +4,15 @@ use binary_jolt_arith::bytecode::{MemoryCall, Mode};
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::{Addon, Bytecode, BytecodeRow, Configuration, CycleFacts, Layout, Variant};
-use binary_jolt_isa::{BigintFlavour, KeccakCall};
+use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 
 use super::{
     build_exec_args, finalize_selector_counts, pack_expected_records,
-    pack_expected_records_from_offsets, ExecBoundary, ExecCheckpoint, ExecChunkInput,
-    ExecChunkSpec, ExecError, ExecFault, ExecInst, ExecLaunchPointers, ExecOp, ExecPortRecord,
-    ExecProgram, ExecRecordDomains, ExecRecordExpect, ExecRecordSpan, ExecSegment, ExecSegmentSpec,
-    ExecStats, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
+    pack_expected_records_from_offsets, port_call_to_port_cycle, unpack_port_sidecars,
+    ExecBoundary, ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecInst,
+    ExecLaunchPointers, ExecOp, ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRecordExpect,
+    ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts, ExecSidecarPortRaw, ExecStats,
+    PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
 };
 
 fn full_config() -> Configuration {
@@ -453,4 +454,606 @@ fn csr_record_packing_preserves_nonzero_domains() {
     let fin = finalize_selector_counts(raw_sel, 10, 16, 2).unwrap();
     assert_eq!(fin.counts[1], 10);
     assert_eq!(fin.counts[2], 6);
+}
+
+// keep: (c) cumulative fragment_record_offsets and cut.record_counts derive disjoint per-segment sidecar spans
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "unit test verifies deterministic prefix-offset sidecar spans and rejections"
+)]
+fn sidecar_offset_computation_from_fragment_record_offsets() {
+    let layout = Layout::new_with_configuration(5, 16, 0x8000_0000, full_config()).unwrap();
+    let (base, inv) = (0x1000_u64, BigintFlavour::from_slot(0, true).unwrap());
+    let rows: Vec<_> = [
+        (Some(Mode::Mul(MOpcode::MUL)), None),
+        (Some(Mode::Cl(0)), None),
+        (Some(Mode::Gf(1)), None),
+        (None, Some(MemoryCall::Keccak(KeccakCall::KeccakFXor))),
+        (None, Some(MemoryCall::Bigint(inv))),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (mode, call))| BytecodeRow {
+        mode,
+        call,
+        pair: matches!(mode, Some(Mode::Gf(_))),
+        ..row_at(base, i as u64, Variant::ADVICE, 2, 4, 6, 0)
+    })
+    .collect();
+    // Domains: 1=Straddle, 2=M, 3/4=Binary, 5/6=Port, 7=Unassigned.
+    let domains = ExecRecordDomains {
+        starts: (0..5).map(|i| (base + i * 4, Some(i as u8 + 2))).collect(),
+        straddles: [1; RecordType::STRADDLE_CLASSES],
+        count: 8,
+    };
+    let prog = ExecProgram::build(
+        &Bytecode::with_rows_for_test(rows, &layout),
+        &layout,
+        &domains,
+    )
+    .unwrap();
+    let (d0, d2) = ([0, 2, 3, 1, 0, 1, 0, 0], [0, 1, 3, 2, 1, 0, 1, 0]);
+    let dense: Vec<u64> = [d0, [0; 8], d2].into_iter().flatten().collect();
+    let offsets: Vec<u64> = [[0; 8], d0, d0].into_iter().flatten().collect();
+    let totals: Vec<u64> = (0..8).map(|i| d0[i] + d2[i]).collect();
+    let packed = pack_expected_records_from_offsets(&offsets, &totals).unwrap();
+    assert_eq!(
+        packed,
+        pack_expected_records(&dense, &[0, 8, 16], 8).unwrap()
+    );
+
+    let mk = |p: &PackedRecords, ports: Vec<ExecPortRecord>| {
+        let pe = ports.len() as u32;
+        ExecChunkSpec {
+            checkpoints: [0, 10, 12, 24]
+                .map(|row| ExecCheckpoint {
+                    pc: base,
+                    row,
+                    ..Default::default()
+                })
+                .into(),
+            segments: [
+                (0, 0, pe.min(1)),
+                (1, pe.min(1), pe.min(1)),
+                (2, pe.min(1), pe),
+            ]
+            .map(|(i, port_start, port_end)| ExecSegmentSpec {
+                entry_ckpt: i,
+                exit_ckpt: i + 1,
+                port_start,
+                port_end,
+                rec_span: p.spans[i as usize],
+            })
+            .into(),
+            tape: Vec::new(),
+            tape_origin: 0,
+            ports,
+            post_words: vec![0; 29],
+            expected_records: p.entries.clone(),
+            planned_rows: 24,
+            cycles: 24,
+            max_segment_rows: 1024,
+            padding: None,
+        }
+    };
+    let ports = vec![
+        ExecPortRecord {
+            cycle: 3,
+            post_start: 0,
+            post_count: 25,
+        },
+        ExecPortRecord {
+            cycle: 15,
+            post_start: 25,
+            post_count: 4,
+        },
+    ];
+    let chunk = ExecChunkInput::new(&prog, mk(&packed, ports.clone())).unwrap();
+    let exp = ExecSidecarCounts {
+        m: 6,
+        port: 2,
+        straddle: 3,
+        binary: 4,
+    };
+    assert_eq!(chunk.sidecar_counts(), exp);
+    assert_eq!(
+        chunk.segment_sidecar_spans(0),
+        Some([0..3, 0..1, 0..2, 0..1])
+    );
+    assert_eq!(
+        chunk.segment_sidecar_spans(2),
+        Some([3..6, 1..2, 2..3, 1..4])
+    );
+
+    let (mut bad0, mut non_mono, mut unassigned) = (offsets.clone(), totals.clone(), totals);
+    (bad0[0], non_mono[1], unassigned[7]) = (1, 1, 1);
+    assert!(pack_expected_records_from_offsets(&bad0, &unassigned).is_err());
+    assert!(pack_expected_records_from_offsets(&offsets, &non_mono).is_err());
+    let un = pack_expected_records_from_offsets(&offsets, &unassigned).unwrap();
+    assert!(ExecChunkInput::new(&prog, mk(&un, ports)).is_err());
+    assert!(ExecChunkInput::new(&prog, mk(&packed, Vec::new())).is_err());
+}
+
+// keep: (a) port sidecar unpacking computes exact writer xor_deltas and rejects malformed headers or selector sums
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "unit test checks port unpacking, xor deltas, and selector finalization"
+)]
+fn port_unpacking_and_selector_finalization() {
+    let (tape, post): (Vec<u64>, Vec<u64>) = ((100..220).collect(), (500..560).collect());
+    let mk = |call: PortCall, tape_off, cycle, post_start| {
+        let (mut first_addr, mut pre_len, mut post_len, mut port_count) = ([0; 3], 0, 0, 0);
+        for (i, p) in call.ports().enumerate() {
+            first_addr[i] = 0x1000 * (i as u64 + 1);
+            pre_len += p.words as u16;
+            port_count += 1;
+            if p.access.writes() {
+                post_len = p.words as u16;
+            }
+        }
+        ExecSidecarPortRaw {
+            first_addr,
+            tape_off,
+            cycle,
+            post_start,
+            advice_code: call.advice_code() as u16,
+            pre_len,
+            post_len,
+            port_count,
+            _pad: 0,
+        }
+    };
+    let inv = BigintFlavour::from_slot(0, true).unwrap();
+    let raw = [
+        mk(PortCall::Keccak(KeccakCall::KeccakFXor), 5, 11, 0),
+        mk(PortCall::Keccak(KeccakCall::Sha3_256_64), 60, 22, 25),
+        mk(PortCall::Bigint(inv), 80, 33, 29),
+    ];
+    let (calls, pre) = unpack_port_sidecars(&raw, &tape, &post).unwrap();
+    let offs: Vec<_> = calls.iter().map(|c| c.pre_off).collect();
+    assert_eq!((pre.len(), offs.as_slice()), (62, &[0, 42, 54][..]));
+
+    let xor = |a: &[u64], b: &[u64]| a.iter().zip(b).map(|(x, y)| x ^ y).collect::<Vec<_>>();
+    let cyc: Vec<_> = calls
+        .iter()
+        .map(|c| port_call_to_port_cycle(c, &pre, &post).unwrap())
+        .collect();
+    assert_eq!(
+        (cyc[0].cycle, cyc[0].ports[0].pre_words.as_slice()),
+        (11, &tape[5..30])
+    );
+    assert!(cyc[0].ports[1].xor_deltas.is_none());
+    for (got, t, p) in [
+        (&cyc[0].ports[0].xor_deltas, 5..30, 0..25),
+        (&cyc[1].ports[2].xor_deltas, 68..72, 25..29),
+        (&cyc[2].ports[1].xor_deltas, 84..88, 29..33),
+    ] {
+        assert_eq!(*got, Some(xor(&tape[t], &post[p])));
+    }
+
+    let tweaks: [fn(&mut ExecSidecarPortRaw); 5] = [
+        |e| e.first_addr[2] = 1,
+        |e| e._pad = 1,
+        |e| e.pre_len = 41,
+        |e| e.tape_off = 100,
+        |e| e.advice_code = 0xffff,
+    ];
+    for tweak in tweaks {
+        let mut bad = raw[0];
+        tweak(&mut bad);
+        assert!(unpack_port_sidecars(&[bad], &tape, &post).is_err());
+    }
+
+    let mut counts = [0_u64; SELECTOR_ROWS];
+    (counts[0], counts[3]) = (7, 5);
+    let fin = finalize_selector_counts(counts, 12, 32, 2).unwrap();
+    assert_eq!((fin.counts[0], fin.counts[2], fin.counts[3]), (7, 20, 5));
+    assert!(finalize_selector_counts(counts, 13, 32, 2).is_err());
+}
+
+// keep: (c) mixed-family device fixture matches CPU trace.expand across Zbc, Xgf128 (aliased pairs), all 13 RV64M edge paths, Zicclsm straddles, Keccak/Bigint ports, partial tail, and sidecar overflow
+#[cfg(feature = "test-utils")]
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "device parity fixture builds a valid mixed-family ELF and compares every sidecar against CPU trace.expand"
+)]
+fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
+    use std::collections::HashMap;
+    use std::env;
+
+    use binary_jolt_arith::{straddle::kind_code, TraceExponent};
+    use binary_jolt_isa::DecodeMode;
+    use binary_jolt_prover::{
+        continuation::{scout_elf_chunks, RecordBudget},
+        plane::WitnessReader,
+        prover::ProverPreprocessing,
+        test_programs::asm,
+    };
+    use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
+    use binary_jolt_verifier::{
+        admission::{
+            descriptor::{rows, ContinuationScope},
+            Admission, DescriptorPolicy,
+        },
+        program::{MachineConfig, ProgramMode},
+        statement::Statement,
+        whir::WhirBits,
+    };
+    use common::{
+        constants::RAM_START_ADDRESS,
+        jolt_device::{JoltDevice, MemoryConfig},
+    };
+    use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
+
+    use super::{
+        DeviceBinaryOp, DeviceExecutor, DeviceMOp, DeviceStraddle, ExecFaultCode,
+        BINARY_KIND_CARRYLESS, BINARY_KIND_GF,
+    };
+    use crate::device::ffi::{ERROR_INSUFFICIENT_DRIVER, ERROR_NO_DEVICE};
+
+    // Covers classes absent from real blocks 26437503/25694235: Zbc, Xgf128 (with aliased
+    // pairs), and all 13 RV64M opcodes incl. MIN/-1 overflow and div-by-0, plus straddles & ports.
+    let enc = |op: u32, f7: u32, f3: u32, rd: u8, rs1: u8, rs2: u8| {
+        (f7 << 25)
+            | (u32::from(rs2) << 20)
+            | (u32::from(rs1) << 15)
+            | (f3 << 12)
+            | (u32::from(rd) << 7)
+            | op
+    };
+    let (mut words, scratch) = (Vec::new(), RAM_START_ADDRESS + 0x2000);
+    for (rd, v) in [(10, scratch), (11, scratch + 256), (12, scratch + 512)] {
+        words.extend([
+            asm::addi(rd, 0, ((v >> 21) & 0x7ff) as i32),
+            asm::slli(rd, rd, 11),
+            asm::ori(rd, rd, ((v >> 10) & 0x7ff) as i32),
+            asm::slli(rd, rd, 10),
+            asm::ori(rd, rd, (v & 0x3ff) as i32),
+        ]);
+    }
+    words.extend(
+        [(15, 1), (16, -1), (17, 1), (19, 17), (20, -5)]
+            .into_iter()
+            .map(|(r, v)| asm::addi(r, 0, v))
+            .chain((2_u8..8).map(|r| asm::addi(r, 0, i32::from(r) * 0x111)))
+            .chain([asm::slli(15, 15, 63), asm::slli(17, 17, 31)]),
+    );
+    words.extend((0..8).map(|f3| enc(0x33, 1, f3, 21, 15, 19)));
+    for f3 in [4, 5, 6, 7] {
+        words.extend([enc(0x33, 1, f3, 21, 19, 0), enc(0x3b, 1, f3, 21, 19, 0)]);
+    }
+    words.extend([enc(0x33, 1, 4, 21, 15, 16), enc(0x33, 1, 6, 21, 15, 16)]);
+    words.extend([0, 4, 5, 6, 7].map(|f3| enc(0x3b, 1, f3, 21, 17, 16)));
+    words.extend([1, 2, 3].map(|f3| enc(0x33, 5, f3, 22, 15, 19)));
+    words.extend((0..3).map(|f3| enc(0x0b, 0x60, f3, 6, 2, 4)));
+    for (f3, rd, a, b) in [(0, 2, 2, 4), (1, 4, 2, 4), (2, 6, 2, 2), (1, 2, 2, 2)] {
+        words.push(enc(0x0b, 0x60, f3, rd, a, b));
+    }
+    words.extend([
+        asm::sh(10, 19, 7),
+        asm::sw(10, 20, 21),
+        asm::sd(10, 15, 35),
+        asm::lh(25, 10, 7),
+        asm::lhu(25, 10, 7),
+        asm::lw(25, 10, 21),
+        asm::lwu(25, 10, 21),
+        asm::ld(25, 10, 35),
+        asm::lh(0, 10, 7),
+        asm::lw(0, 10, 21),
+        asm::ld(0, 10, 35),
+        asm::sd(10, 19, 0),
+        asm::sd(11, 22, 0),
+        KeccakCall::KeccakF.word(),
+        KeccakCall::KeccakFXor.word(),
+        KeccakCall::Sha3_256_64.word(),
+    ]);
+    for off in [0, 8, 16, 24] {
+        let (r0, r1) = if off == 0 { (19, 25) } else { (0, 0) };
+        words.extend([asm::sd(10, r0, off), asm::sd(11, r1, off)]);
+    }
+    words.extend([
+        BigintFlavour::from_slot(0, false).unwrap().word(),
+        BigintFlavour::from_slot(0, true).unwrap().word(),
+        asm::jolt_success(),
+    ]);
+
+    let (cfg, log_t, elf) = (
+        full_config(),
+        10_u8,
+        build_elf64(&words, &[], StrtabOrder::GnuLd),
+    );
+    let mem = MemoryConfig {
+        max_output_size: 16,
+        stack_size: 256,
+        heap_size: 1 << 16,
+        program_size: Some(4096),
+        ..MemoryConfig::default()
+    };
+    let row = rows::fixture_for_scope(cfg, ProgramMode::Committed, ContinuationScope::TestChunks)
+        .unwrap();
+    let adm = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
+    let pre = preprocess_with_configuration(&elf, mem, DecodeMode::Strict, cfg).unwrap();
+    let (mc, bc) = (
+        pre.memory_config,
+        pre.bytecode.with_continuations().unwrap(),
+    );
+    let mcfg = MachineConfig {
+        program: ProgramMode::Committed,
+        ..Default::default()
+    };
+    let prep = ProverPreprocessing::<WhirBits>::new_descriptor(
+        bc.clone(),
+        pre.image.clone(),
+        mcfg,
+        (),
+        row.digest(),
+        &adm,
+        pre.entry_pc,
+    )
+    .unwrap();
+    let stmt = Statement {
+        continuation: None,
+        device: JoltDevice::new(&mc),
+    };
+    let te = TraceExponent::try_from(u64::from(log_t)).unwrap();
+    let chunks = scout_elf_chunks(&prep, &stmt, elf.clone(), mc, te, None).unwrap();
+    let w = chunks[0].witness();
+    let exec = trace_adapt(
+        &elf,
+        &[],
+        &mc,
+        DecodeMode::Strict,
+        &bc,
+        &pre.image,
+        pre.entry_pc,
+    )
+    .unwrap()
+    .trace;
+    let (n, cycles) = (exec.source_rows, w.cycle_count());
+    assert!(chunks.len() == 1 && n > 60 && n < cycles);
+
+    let bd = RecordBudget::scout_domains_for(&prep, log_t).unwrap();
+    let domains = ExecRecordDomains {
+        starts: bd.starts().to_vec(),
+        straddles: bd.straddles(),
+        count: bd.count(),
+    };
+    let prog = ExecProgram::build(&bc, w.layout(), &domains).unwrap();
+    let pc_dom: HashMap<u64, u8> = bd
+        .starts()
+        .iter()
+        .filter_map(|&(pc, d)| d.map(|d| (pc, d)))
+        .collect();
+    let (bc_rows, lowest, cuts) = (bc.rows(), bc.lowest_address(), [0, 28, 62, n]);
+    let mut regs = [0_u64; 32];
+    regs.copy_from_slice(w.initial_registers());
+    let wz = w
+        .initial_ram()
+        .iter()
+        .find(|&&(i, _)| i == 0)
+        .map_or(0, |&(_, v)| v);
+    let (mut tape, mut ports, mut post) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut ckpts, mut offsets, mut seg_p) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut counts, mut pi, mut si, mut gi, mut cut) = (vec![0_u64; bd.count()], 0, 0, 0, 0);
+    let mk_ck = |regs: &[u64; 32], pc, row, tc| {
+        let mut r = [0_u64; 32];
+        r[..31].copy_from_slice(&regs[1..32]);
+        ExecCheckpoint {
+            registers: r,
+            pc,
+            row,
+            tape_cursor: tc,
+            word_zero: wz,
+        }
+    };
+
+    for (c, f) in exec.facts[..n].iter().enumerate() {
+        let row = &bc_rows[f.bytecode_index as usize];
+        if cut < 3 && c == cuts[cut] {
+            ckpts.push(mk_ck(&regs, row.pc, c as u64, tape.len() as u64));
+            offsets.extend_from_slice(&counts);
+            seg_p.push(ports.len() as u32);
+            cut += 1;
+        }
+        let v = row.variant.unwrap();
+        let is_str = exec.straddles.get(si).is_some_and(|s| s.cycle == c);
+        if is_str {
+            let s = &exec.straddles[si];
+            si += 1;
+            tape.extend_from_slice(&s.words.pre_words);
+            counts[usize::from(bd.straddles()[RecordType::straddle_ordinal(s.pair).unwrap()])] += 1;
+        } else if v.access().is_some() {
+            tape.push(f.ram_pre_value);
+        } else if exec.ports.get(pi).is_some_and(|p| p.cycle == c) {
+            for p in &exec.ports[pi].ports {
+                tape.extend_from_slice(&p.pre_words);
+                if let Some(ds) = &p.xor_deltas {
+                    assert!(p.first_address > lowest);
+                    let post_start = post.len() as u64;
+                    post.extend(p.pre_words.iter().zip(ds).map(|(&pw, &d)| pw ^ d));
+                    ports.push(ExecPortRecord {
+                        cycle: c as u64,
+                        post_start,
+                        post_count: ds.len() as u64,
+                    });
+                }
+            }
+            pi += 1;
+        }
+        assert!(!v.is_store() || f.ram_word_index != 0);
+        if !is_str {
+            if let Some(&dom) = pc_dom.get(&row.pc) {
+                counts[usize::from(dom)] += 1;
+            }
+        }
+        if matches!(row.mode, Some(Mode::Gf(_))) {
+            regs[usize::from(row.rd) + 1] = exec.gf_pairs[gi].rd_hi_post;
+            gi += 1;
+        }
+        if row.rd != 0 && !v.is_store() && row.call.is_none() {
+            regs[usize::from(row.rd)] = f.rd_post_value;
+        }
+    }
+    assert_eq!(regs[1..32], w.final_registers()[1..32]);
+    let end_pc = exec.facts[n - 1].next_pc;
+    ckpts.push(mk_ck(&regs, end_pc, n as u64, tape.len() as u64));
+    seg_p.push(ports.len() as u32);
+
+    let packed = pack_expected_records_from_offsets(&offsets, &counts).unwrap();
+    let segments = (0..3)
+        .map(|i| ExecSegmentSpec {
+            entry_ckpt: i as u32,
+            exit_ckpt: (i + 1) as u32,
+            port_start: seg_p[i],
+            port_end: seg_p[i + 1],
+            rec_span: packed.spans[i],
+        })
+        .collect();
+    let pad = prog
+        .build_padding(&bc, &CycleFacts::stall(&bc, end_pc).unwrap(), wz)
+        .unwrap();
+    let mut chunk = ExecChunkInput::new(
+        &prog,
+        ExecChunkSpec {
+            checkpoints: ckpts,
+            segments,
+            tape,
+            tape_origin: 0,
+            ports,
+            post_words: post.clone(),
+            expected_records: packed.entries,
+            planned_rows: n as u32,
+            cycles: cycles as u32,
+            max_segment_rows: 1024,
+            padding: Some(pad),
+        },
+    )
+    .unwrap();
+
+    // Expected sidecars built directly from CPU `scout_elf_chunks` (`trace.expand`) witness.
+    let mut exp_m = Vec::new();
+    let ir = w.integer_records().unwrap();
+    for op in MOpcode::ALL {
+        for (&cycle, &advice) in ir.cycles(op).iter().zip(ir.advice(op)) {
+            let bc_idx = exec.facts[cycle as usize].bytecode_index;
+            exp_m.push(DeviceMOp {
+                advice,
+                cycle,
+                bc_idx,
+                opcode: op as u8,
+                _pad: [0; 7],
+            });
+        }
+    }
+    exp_m.sort_by_key(|m| m.cycle);
+    let view = match w.reader() {
+        WitnessReader::Narrow(r) => r.common(),
+        WitnessReader::Wide(r) => r.common(),
+    };
+    let mk_bin = |c: usize, kind, flavour, hi: [u64; 4]| {
+        let cw = w.cycle_words(c).unwrap();
+        let inc = w.layout().inc(&w.bits()[c]);
+        DeviceBinaryOp {
+            rs1: cw.rs1_value,
+            rs2: cw.rs2_value,
+            rd_pre: cw.rd_pre_value,
+            inc,
+            rs1_hi: hi[0],
+            rs2_hi: hi[1],
+            rd_hi_pre: hi[2],
+            rd_hi_post: hi[3],
+            cycle: c as u32,
+            kind,
+            flavour,
+            _pad: [0; 2],
+        }
+    };
+    let mut exp_bin = Vec::new();
+    for &(c, fl) in view.carryless_calls().unwrap() {
+        exp_bin.push(mk_bin(c, BINARY_KIND_CARRYLESS, fl, [0; 4]));
+    }
+    for (&(c, fl), gf) in view
+        .gf_calls()
+        .unwrap()
+        .iter()
+        .zip(view.gf_pairs().unwrap())
+    {
+        exp_bin.push(mk_bin(
+            c,
+            BINARY_KIND_GF,
+            fl,
+            [gf.rs1_hi, gf.rs2_hi, gf.rd_hi_pre, gf.rd_hi_post],
+        ));
+    }
+    exp_bin.sort_by_key(|b| b.cycle);
+    let exp_str: Vec<_> = exec
+        .straddles
+        .iter()
+        .map(|s| {
+            let cw = w.cycle_words(s.cycle).unwrap();
+            let delta = s
+                .words
+                .xor_deltas
+                .as_deref()
+                .map_or([0, 0], |d| [d[0], d[1]]);
+            DeviceStraddle {
+                ram_index: exec.facts[s.cycle].ram_word_index,
+                rd_pre: cw.rd_pre_value,
+                inc: w.layout().inc(&w.bits()[s.cycle]),
+                pre: [s.words.pre_words[0], s.words.pre_words[1]],
+                delta,
+                cycle: s.cycle as u32,
+                kind_code: kind_code(s.pair.kind).unwrap(),
+                offset: s.pair.offset,
+                _pad: [0; 2],
+            }
+        })
+        .collect();
+    assert_eq!(
+        (exp_m.len(), exec.ports.len(), exp_str.len(), exp_bin.len()),
+        (23, 5, 11, 10)
+    );
+
+    let executor = match DeviceExecutor::new(0) {
+        Ok(exec) => exec,
+        Err(ExecError::Cuda { status, .. })
+            if matches!(status, ERROR_NO_DEVICE | ERROR_INSUFFICIENT_DRIVER)
+                && env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() =>
+        {
+            return;
+        }
+        Err(err) => panic!("DeviceExecutor::new failed: {err}"),
+    };
+    let out = executor.run_chunk(&prog, &chunk, 1).unwrap();
+    assert_eq!(out.bits0.as_slice(), &w.bits()[..cycles]);
+    if prog.two_sheets() {
+        assert_eq!(out.bits1.as_slice(), &w.bits()[cycles..2 * cycles]);
+    }
+    assert_eq!(out.sidecars.m_ops, exp_m);
+    assert_eq!(out.sidecars.straddles, exp_str);
+    assert_eq!(out.sidecars.binary_ops, exp_bin);
+    assert_eq!(out.sidecars.selectors.counts, *w.variant_cycles());
+    let got_ports: Vec<_> = out
+        .sidecars
+        .port_calls
+        .iter()
+        .map(|c| port_call_to_port_cycle(c, &out.sidecars.port_pre_words, &post).unwrap())
+        .collect();
+    assert_eq!(got_ports, exec.ports);
+
+    assert!(chunk.shrink_segment_m_end_for_test(0));
+    assert!(matches!(
+        executor.run_chunk(&prog, &chunk, 1),
+        Err(ExecError::Fault {
+            code: Some(ExecFaultCode::SidecarOverflow),
+            ..
+        })
+    ));
 }

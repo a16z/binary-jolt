@@ -46,10 +46,7 @@ impl TranspiledProgram {
         mut output: NativeOutput<'_>,
         budget: usize,
     ) -> Result<NativeStop, TranspileError> {
-        let mut x = [0_u64; 32];
-        for (dst, &src) in x.iter_mut().zip(&cpu.x[..32]) {
-            *dst = src as u64;
-        }
+        let x = std::array::from_fn(|i| cpu.x[i] as u64);
         let mut state = NativeState {
             x,
             pc: cpu.read_pc(),
@@ -102,8 +99,8 @@ impl TranspiledProgram {
         if matches!(context.error, Some(TranspileError::CallbackPanicked)) {
             return Err(TranspileError::CallbackPanicked);
         }
-        for (destination, value) in context.cpu.x.iter_mut().zip(state.x) {
-            *destination = value as i64;
+        for (i, value) in state.x.into_iter().enumerate() {
+            context.cpu.x[i] = value as i64;
         }
         context.cpu.update_pc(state.pc);
         let source_rows = state.count as usize;

@@ -13,9 +13,9 @@ use rayon::prelude::*;
 use super::{
     bjg_execute_segments, build_exec_args, check_cuda, finalize_selector_counts,
     record_scratch_stride, unpack_port_sidecars, DeviceBinaryOp, DeviceBuf, DeviceExecutor,
-    DeviceMOp, DeviceSidecars, DeviceStraddle, ExecArgs, ExecBoundary, ExecChunkInput, ExecError,
-    ExecFault, ExecLaunchPointers, ExecProgram, ExecRunOutput, ExecSidecarD2hBreakdown,
-    ExecSidecarPortRaw, ExecStats, StreamAndEvents, EXEC_WORDS, SELECTOR_ROWS,
+    DeviceMOp, DeviceStraddle, ExecArgs, ExecBoundary, ExecChunkInput, ExecError, ExecFault,
+    ExecLaunchPointers, ExecProgram, ExecRunOutput, ExecSidecarD2hBreakdown, ExecSidecarPortRaw,
+    ExecSidecars, ExecStats, StreamAndEvents, EXEC_WORDS, SELECTOR_ROWS,
 };
 use crate::device::ffi::{
     cuda_event_elapsed_time, cuda_event_record, cuda_event_synchronize, cuda_free_host,
@@ -709,6 +709,16 @@ const EXPERIMENTS: &[ExpSpec] = &[
         measure_split: false,
     },
     ExpSpec {
+        name: "02_baseline_sidecars_nodigits",
+        mode: 0,
+        extra_param: 0,
+        skip_digits: true,
+        skip_sidecars: false,
+        use_sorted: false,
+        verify: true,
+        measure_split: false,
+    },
+    ExpSpec {
         name: "20_k8_4w_vec_full",
         mode: 20,
         extra_param: 0,
@@ -805,7 +815,7 @@ const EXPERIMENTS: &[ExpSpec] = &[
         skip_digits: true,
         skip_sidecars: false,
         use_sorted: false,
-        verify: false,
+        verify: true,
         measure_split: false,
     },
     ExpSpec {
@@ -815,7 +825,7 @@ const EXPERIMENTS: &[ExpSpec] = &[
         skip_digits: true,
         skip_sidecars: false,
         use_sorted: false,
-        verify: false,
+        verify: true,
         measure_split: false,
     },
     ExpSpec {
@@ -1011,8 +1021,10 @@ impl DeviceExecutor {
                 ptr::null()
             };
 
-            // Poison outputs and sidecars before verified runs so stale data cannot mask bugs.
-            if exp.verify {
+            let poison_outputs = || -> Result<(), ExecError> {
+                if !exp.verify {
+                    return Ok(());
+                }
                 for buf in &d_words {
                     fill_byte_async(buf, 0xa5, cuda.stream)?;
                 }
@@ -1024,12 +1036,17 @@ impl DeviceExecutor {
                 fill_byte_async(&d_ram_trace, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_bits0, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_bits1, 0xa5, cuda.stream)?;
+                fill_byte_async(&d_boundaries, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_aux_meta16, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_sidecar_m, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_sidecar_port, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_sidecar_straddle, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_sidecar_binary, 0xa5, cuda.stream)?;
-            }
+                Ok(())
+            };
+
+            // Poison outputs and sidecars before warmup so stale data cannot mask bugs.
+            poison_outputs()?;
             d_fault.zero_async(cuda.stream)?;
 
             let mut active_blocks: c_int = 0;
@@ -1076,6 +1093,8 @@ impl DeviceExecutor {
             let mut wall_samples = Vec::with_capacity(timed_iters);
             let mut min_ms = f32::INFINITY;
             for _ in 0..timed_iters {
+                // Poison before every timed run (outside the timed bracket), matching the joint judge.
+                poison_outputs()?;
                 // SAFETY: `cuda.stream`, `cuda.start`, and `cuda.stop` are live on the active device.
                 unsafe {
                     check_cuda(
@@ -1175,13 +1194,13 @@ impl DeviceExecutor {
                     ram_trace,
                     bits0,
                     bits1,
-                    sidecars: DeviceSidecars {
+                    sidecars: ExecSidecars {
                         m_ops,
                         port_calls,
                         port_pre_words,
                         straddles,
                         binary_ops,
-                        selector_counts: selectors,
+                        selectors,
                     },
                     sidecar_d2h,
                     stats,
