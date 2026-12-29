@@ -517,7 +517,7 @@ mod runner {
                                 cycle: cyc,
                                 kind,
                                 flavour,
-                                _pad: [0; 2],
+                                pad: [0; 2],
                             };
                             match row.mode {
                                 Some(Mode::Mul(op)) => m_ops.push(DeviceMOp {
@@ -525,7 +525,7 @@ mod runner {
                                     cycle: cyc,
                                     bc_idx: ref_entry.bc_index,
                                     opcode: op as u8,
-                                    _pad: [0; 7],
+                                    pad: [0; 7],
                                 }),
                                 Some(Mode::Cl(fl)) => {
                                     binary_ops.push(mk_bin(BINARY_KIND_CARRYLESS, fl, [0; 4]));
@@ -557,7 +557,7 @@ mod runner {
                                         cycle: cyc,
                                         kind_code: kc,
                                         offset: parts.pos,
-                                        _pad: [0; 2],
+                                        pad: [0; 2],
                                     });
                                 }
                                 Some(ExpandEvent::Port(mut p)) => {

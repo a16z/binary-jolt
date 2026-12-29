@@ -928,7 +928,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
                 cycle,
                 bc_idx,
                 opcode: op as u8,
-                _pad: [0; 7],
+                pad: [0; 7],
             });
         }
     }
@@ -952,7 +952,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             cycle: c as u32,
             kind,
             flavour,
-            _pad: [0; 2],
+            pad: [0; 2],
         }
     };
     let mut exp_bin = Vec::new();
@@ -992,7 +992,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
                 cycle: s.cycle as u32,
                 kind_code: kind_code(s.pair.kind).unwrap(),
                 offset: s.pair.offset,
-                _pad: [0; 2],
+                pad: [0; 2],
             }
         })
         .collect();

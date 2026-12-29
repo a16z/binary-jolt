@@ -255,7 +255,7 @@ pub struct DeviceMOp {
     pub cycle: u32,
     pub bc_idx: u32,
     pub opcode: u8,
-    pub _pad: [u8; 7],
+    pub pad: [u8; 7],
 }
 const _: () = assert!(size_of::<DeviceMOp>() == 24);
 
@@ -287,7 +287,7 @@ pub struct DevicePortCall {
     pub pre_len: u16,
     pub post_len: u16,
     pub port_count: u8,
-    pub _pad: [u8; 5],
+    pub pad: [u8; 5],
 }
 const _: () = assert!(size_of::<DevicePortCall>() == 48);
 
@@ -303,7 +303,7 @@ pub struct DeviceStraddle {
     pub cycle: u32,
     pub kind_code: u8,
     pub offset: u8,
-    pub _pad: [u8; 2],
+    pub pad: [u8; 2],
 }
 const _: () = assert!(size_of::<DeviceStraddle>() == 64);
 
@@ -322,7 +322,7 @@ pub struct DeviceBinaryOp {
     pub cycle: u32,
     pub kind: u8,
     pub flavour: u8,
-    pub _pad: [u8; 2],
+    pub pad: [u8; 2],
 }
 const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
 
@@ -1589,7 +1589,7 @@ fn slice_u64(buf: &[u64], start: u64, len: u16) -> Result<&[u64], ExecError> {
 }
 
 fn validate_port_header(call: &DevicePortCall) -> Result<PortCall, ExecError> {
-    if call._pad != [0; 5] {
+    if call.pad != [0; 5] {
         return Err(ExecError::Geometry("nonzero DevicePortCall padding"));
     }
     let port_call = PortCall::from_advice_code(u32::from(call.advice_code))
@@ -1642,7 +1642,7 @@ fn unpack_port_sidecars(
             pre_len: e.pre_len,
             post_len: e.post_len,
             port_count: e.port_count,
-            _pad: [0; 5],
+            pad: [0; 5],
         };
         let _ = validate_port_header(&call)?;
         let _ = slice_u64(post_words, u64::from(e.post_start), e.post_len)?;
