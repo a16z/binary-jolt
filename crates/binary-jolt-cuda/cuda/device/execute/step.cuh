@@ -153,7 +153,45 @@ struct SegmentOutcome {
   uint64_t fault_pc;
 };
 
-template <bool Delayed, typename RegFile>
+enum class Probe { Normal, Replay, Encode, Scratch, Warp, Rotate, NoBits, DummyBits, Vector, Quad };
+
+template <Probe P, typename T, typename U>
+__device__ __forceinline__ void emit(T* dst, uint64_t row, U value) {
+  if constexpr (P == Probe::Encode) {
+    asm volatile("" :: "l"(static_cast<uint64_t>(value)));
+  } else if constexpr (P != Probe::Replay) {
+    dst[row] = static_cast<T>(value);
+  }
+}
+
+template <Probe P>
+__device__ __forceinline__ void emit_sheet(uint64_t* dst, uint64_t row, uint64_t x,
+                                           uint64_t y, uint64_t z, uint64_t w) {
+  if constexpr (P == Probe::Vector || P == Probe::Quad) {
+    asm volatile("st.global.v4.u64 [%0], {%1, %2, %3, %4};"
+                 :: "l"(dst + row * 4), "l"(x), "l"(y), "l"(z), "l"(w) : "memory");
+  } else {
+    emit<P>(dst, row * 4, x);
+    emit<P>(dst, row * 4 + 1, y);
+    emit<P>(dst, row * 4 + 2, z);
+    emit<P>(dst, row * 4 + 3, w);
+  }
+}
+
+struct Quad {
+  uint64_t x, y, z;
+
+  __device__ __forceinline__ void push(uint64_t* dst, uint64_t row, uint64_t value) {
+    if ((row & 3u) == 3u) {
+      emit_sheet<Probe::Vector>(dst, row >> 2, x, y, z, value);
+    }
+    x = y;
+    y = z;
+    z = value;
+  }
+};
+
+template <bool Delayed, Probe P = Probe::Normal, typename RegFile>
 __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
                                                                RegFile& regs) {
   // Zero boundary before any early return so reused boundary memory never
@@ -235,6 +273,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
   const bool two_sheets = a.two_sheets != 0;
   const bool zicclsm = a.zicclsm != 0;
 
+  Quad pending[11]{};
+  uint4 indices{};
   for (uint32_t local_row = 0; local_row < rows; ++local_row) {
     const uint64_t abs_row = entry.row + local_row;
     const uint64_t pc_off = pc - a.pc_base;
@@ -681,22 +721,41 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       ++rec_total;
     }
 
-    const uint64_t row_idx = static_cast<uint64_t>(seg.output_offset) + local_row;
+    uint64_t row_idx = static_cast<uint64_t>(seg.output_offset) + local_row;
+    if constexpr (P == Probe::Scratch) {
+      row_idx = seg_idx * 8u + (local_row & 7u);
+    } else if constexpr (P == Probe::Warp) {
+      row_idx = (seg_idx & ~31u) * 1024u + local_row * 32u + (seg_idx & 31u);
+    } else if constexpr (P == Probe::Rotate) {
+      row_idx = seg.output_offset + ((local_row + 4u * seg_idx) & 1023u);
+    }
 
-    if (a.words[0] != nullptr) a.words[0][row_idx] = rs1_val;
-    if (a.words[1] != nullptr) a.words[1][row_idx] = rs2_val;
-    if (a.words[2] != nullptr) a.words[2][row_idx] = rd_pre;
-    if (a.words[3] != nullptr) a.words[3][row_idx] = ram_read_val;
-    if (a.words[4] != nullptr) a.words[4][row_idx] = next_pc;
-    if (a.words[5] != nullptr) a.words[5][row_idx] = inc;
+    if constexpr (P == Probe::Quad) {
+      pending[0].push(a.words[0], row_idx, rs1_val);
+      pending[1].push(a.words[1], row_idx, rs2_val);
+      pending[2].push(a.words[2], row_idx, rd_pre);
+      pending[3].push(a.words[3], row_idx, ram_read_val);
+      pending[4].push(a.words[4], row_idx, next_pc);
+      pending[5].push(a.words[5], row_idx, inc);
+    } else {
+      if (a.words[0] != nullptr) emit<P>(a.words[0], row_idx, rs1_val);
+      if (a.words[1] != nullptr) emit<P>(a.words[1], row_idx, rs2_val);
+      if (a.words[2] != nullptr) emit<P>(a.words[2], row_idx, rd_pre);
+      if (a.words[3] != nullptr) emit<P>(a.words[3], row_idx, ram_read_val);
+      if (a.words[4] != nullptr) emit<P>(a.words[4], row_idx, next_pc);
+      if (a.words[5] != nullptr) emit<P>(a.words[5], row_idx, inc);
+    }
 
     if constexpr (Delayed) {
       const uint64_t own_addr = (ram_index << 3) ^ static_cast<uint64_t>(pos & 7u);
-      if (local_row >= 1u && a.words[6] != nullptr) {
-        a.words[6][row_idx] = prev_addr;
+      if constexpr (P == Probe::Quad) {
+        pending[6].push(a.words[6], row_idx, prev_addr);
+        pending[7].push(a.words[7], row_idx, prev_ft2);
+      } else if (local_row >= 1u && a.words[6] != nullptr) {
+        emit<P>(a.words[6], row_idx, prev_addr);
       }
-      if (local_row >= 2u && a.words[7] != nullptr) {
-        a.words[7][row_idx] = prev_ft2;
+      if (P != Probe::Quad && local_row >= 2u && a.words[7] != nullptr) {
+        emit<P>(a.words[7], row_idx, prev_ft2);
       }
       prev_addr = own_addr;
       prev_ft2 = prev_ft1;
@@ -711,7 +770,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
                            (static_cast<uint64_t>(should_branch) << a.should_branch_shift) |
                            (static_cast<uint64_t>(jalr_low_bit) << a.jalr_low_bit_shift) |
                            (static_cast<uint64_t>(inst.selector) << a.variant_shift);
-        a.digits_lo[row_idx] = d;
+        if constexpr (P == Probe::Quad) pending[8].push(a.digits_lo, row_idx, d);
+        else emit<P>(a.digits_lo, row_idx, d);
       } else {
         uint64_t d_lo = bc_index;
         uint64_t d_hi = 0;
@@ -721,17 +781,24 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         or_shift128(d_lo, d_hi, static_cast<uint64_t>(should_branch), a.should_branch_shift);
         or_shift128(d_lo, d_hi, static_cast<uint64_t>(jalr_low_bit), a.jalr_low_bit_shift);
         or_shift128(d_lo, d_hi, static_cast<uint64_t>(inst.selector), a.variant_shift);
-        a.digits_lo[row_idx] = d_lo;
-        a.digits_hi[row_idx] = d_hi;
+        if constexpr (P == Probe::Quad) pending[8].push(a.digits_lo, row_idx, d_lo);
+        else emit<P>(a.digits_lo, row_idx, d_lo);
+        if constexpr (P == Probe::Quad) pending[9].push(a.digits_hi, row_idx, d_hi);
+        else emit<P>(a.digits_hi, row_idx, d_hi);
       }
     }
 
-    if (a.index != nullptr) {
-      a.index[row_idx] = static_cast<uint32_t>(bc_index);
+    if constexpr (P == Probe::Quad) {
+      indices = make_uint4(indices.y, indices.z, indices.w, static_cast<uint32_t>(bc_index));
+      if ((row_idx & 3u) == 3u) reinterpret_cast<uint4*>(a.index)[row_idx >> 2] = indices;
+    } else if (a.index != nullptr) {
+      emit<P>(a.index, row_idx, static_cast<uint32_t>(bc_index));
     }
     if (a.ram_trace != nullptr) {
       const bool is_store = (inst.flags & kInstFlagStore) != 0;
-      a.ram_trace[row_idx] = ram_index | (static_cast<uint64_t>(is_store) << 63);
+      const uint64_t trace = ram_index | (static_cast<uint64_t>(is_store) << 63);
+      if constexpr (P == Probe::Quad) pending[10].push(a.ram_trace, row_idx, trace);
+      else emit<P>(a.ram_trace, row_idx, trace);
     }
 
     const uint32_t pos_lo = pos & 7u;
@@ -753,17 +820,14 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       apply_bit_chunks(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
                        b1_2, b1_3, two_sheets);
     }
-    uint64_t* dst0 = a.bits0 + row_idx * 4ull;
-    dst0[0] = inc;
-    dst0[1] = b0_1;
-    dst0[2] = b0_2;
-    dst0[3] = b0_3;
-    if (two_sheets && a.bits1 != nullptr) {
-      uint64_t* dst1 = a.bits1 + row_idx * 4ull;
-      dst1[0] = b1_0;
-      dst1[1] = b1_1;
-      dst1[2] = b1_2;
-      dst1[3] = b1_3;
+    if constexpr (P == Probe::DummyBits) {
+      emit_sheet<P>(a.bits0, row_idx, inc, rs1_val, rs2_val, rd_pre);
+      if (two_sheets) emit_sheet<P>(a.bits1, row_idx, next_pc, ram_read_val, rd_pre, inc);
+    } else if constexpr (P != Probe::NoBits) {
+      emit_sheet<P>(a.bits0, row_idx, inc, b0_1, b0_2, b0_3);
+      if (two_sheets && a.bits1 != nullptr) {
+        emit_sheet<P>(a.bits1, row_idx, b1_0, b1_1, b1_2, b1_3);
+      }
     }
 
     pc = next_pc;

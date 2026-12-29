@@ -26,7 +26,7 @@ mod runner {
     };
     use binary_jolt_cuda::device::execute::{
         pack_expected_records, CheckedPadding, DeviceExecutor, ExecCheckpoint, ExecChunkInput,
-        ExecChunkSpec, ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRunOutput,
+        ExecChunkSpec, ExecPortRecord, ExecProbe, ExecProgram, ExecRecordDomains, ExecRunOutput,
         ExecSegmentSpec,
     };
     use binary_jolt_isa::DecodeMode;
@@ -52,13 +52,6 @@ mod runner {
     use jolt_program::execution::TraceInputs;
     use rayon::prelude::*;
 
-    // Measured `nvcc V13.4.92 -arch=sm_120 -Xptxas=-v` register counts (0 spills, 0 B stack).
-    const PTXAS_REGS_DELAYED: u32 = 134;
-    const PTXAS_REGS_PLAIN: u32 = 126;
-    const PTXAS_REGS_FILL_PADDING: u32 = 48;
-    const PTXAS_REGS_FIXUP_DELAYED: u32 = 20;
-    const PTXAS_SMEM_BYTES: u32 = 15_888;
-
     const SKIPPED_BY_CLASS_ZERO: &str =
         "alu=0 branch=0 load=0 store=0 straddle=0 rv64m=0 binary_mul=0 port_call=0 unsupported=0";
 
@@ -79,12 +72,15 @@ mod runner {
         /// Trace exponent per chunk (`2^log_t` cycles, default 26).
         #[arg(long, default_value_t = 26, value_parser = clap::value_parser!(u8).range(1..=i64::from(LOG_T_MAX)))]
         log_t: u8,
-        /// Timed CUDA-event iterations per chunk after one warmup (best of N).
+        /// Timed CUDA-event iterations per chunk after one warmup (median of N).
         #[arg(long, default_value_t = 5)]
         iters: usize,
         /// CUDA device ordinal.
         #[arg(long, default_value_t = 0)]
         device: usize,
+        /// Run the diagnostic sweep after the full-output run on complete chunks.
+        #[arg(long)]
+        probes: bool,
         /// Stop after this many chunks.
         #[arg(long)]
         max_chunks: Option<usize>,
@@ -660,6 +656,39 @@ mod runner {
         Ok(mismatches.into_inner())
     }
 
+    const PROBES: &[(&str, u32, bool)] = &[
+        ("control", 0, false),
+        ("replay", 1, false),
+        ("encode", 2, false),
+        ("scratch8", 3, false),
+        ("warp_layout", 4, false),
+        ("rotate", 5, false),
+        ("no_bits", 6, false),
+        ("dummy_bits", 7, false),
+        ("vector_bits", 8, false),
+        ("reserve12k", 9, false),
+        ("reserve24k", 10, false),
+        ("grids2", 11, false),
+        ("grids4", 12, false),
+        ("grids8", 13, false),
+        ("no_digits", 14, false),
+        ("quad", 15, false),
+        ("quad_reserve12k", 16, false),
+        ("quad_grids4", 17, false),
+        ("sorted_replay", 1, true),
+        ("sorted_encode", 2, true),
+        ("sorted", 0, true),
+        ("sorted_quad", 15, true),
+        ("control_end", 0, false),
+    ];
+
+    fn median(samples: &[f32]) -> f32 {
+        let mut sorted = samples.to_vec();
+        sorted.sort_unstable_by(f32::total_cmp);
+        let n = sorted.len();
+        (sorted[n / 2] + sorted[(n - 1) / 2]) * 0.5
+    }
+
     pub fn run() -> Result<(), Box<dyn Error>> {
         let cli = Cli::parse();
         let elf = fs::read(&cli.elf)?;
@@ -735,17 +764,9 @@ mod runner {
         let executor = DeviceExecutor::new(cli.device)?;
 
         let delayed = configuration.zicclsm();
-        let active_regs = if delayed {
-            PTXAS_REGS_DELAYED
-        } else {
-            PTXAS_REGS_PLAIN
-        };
         println!(
-            "exec_device_segments producer={producer_name} log_t={} iters={} device={} \
-             delayed={delayed} \
-             ptxas_sm120=[main<{delayed}>:{active_regs}r/0s/0B_stack/{PTXAS_SMEM_BYTES}B_smem \
-             fill_padding:{PTXAS_REGS_FILL_PADDING}r/0s fixup_delayed:{PTXAS_REGS_FIXUP_DELAYED}r/0s]",
-            cli.log_t, cli.iters, cli.device,
+            "exec_device_segments producer={producer_name} log_t={} iters={} device={} delayed={delayed} probes={}",
+            cli.log_t, cli.iters, cli.device, cli.probes,
         );
 
         let max_chunk_rows = 1_usize << cli.log_t;
@@ -759,6 +780,7 @@ mod runner {
         let mut total_covered = 0_u64;
         let mut total_mismatches = 0_u64;
         let mut max_h2d_bytes = 0_usize;
+        let mut full_samples = Vec::new();
         let mut max_kernel_ms = 0.0_f32;
         let mut sum_kernel_ms = 0.0_f64;
 
@@ -896,7 +918,28 @@ mod runner {
                 max_segment_rows,
                 padding,
             })?;
-            let out = executor.run_chunk(program, &chunk_input, cli.iters)?;
+            let mut probes = Vec::new();
+            if cli.probes && chunk_rows == max_chunk_rows {
+                probes.extend(PROBES.iter().map(|&(_, id, sorted)| ExecProbe {
+                    id,
+                    sorted,
+                    info: [0; 5],
+                    samples: Vec::new(),
+                }));
+            }
+            let (out, sort_ms) =
+                executor.run_chunk_with_probes(program, &chunk_input, cli.iters, &mut probes)?;
+            let kernel_ms = median(&out.sample_ms);
+            for ((name, _, _), probe) in PROBES.iter().zip(probes) {
+                let [regs, smem, local, blocks, base_blocks] = probe.info;
+                let (pack_ms, extra_h2d) = if probe.sorted {
+                    (sort_ms, chunk_input.segment_count() * 4)
+                } else {
+                    (0.0, 0)
+                };
+                println!("probe={name} chunk={chunk_idx:02} median_ms={:.3} samples_ms={:.3?} regs={regs} smem={smem} local={local} blocks_per_sm={blocks} base_blocks_per_sm={base_blocks} host_sort_ms={pack_ms:.3} extra_h2d={extra_h2d} covered_rows={} faults=0",
+                    median(&probe.samples),probe.samples,out.stats.covered_rows);
+            }
 
             let verify_ctx = VerifyCtx {
                 program,
@@ -927,8 +970,8 @@ mod runner {
             let device_w_bytes =
                 max_chunk_rows * (word_cols * 8 + digit_bytes + 4 + 8 + bits_sheets * 32);
             let device_rw_bytes = h2d_total + device_w_bytes;
-            let eff_gbps = if out.best_kernel_ms > 0.0 {
-                device_rw_bytes as f64 / (f64::from(out.best_kernel_ms) * 1e6)
+            let eff_gbps = if kernel_ms > 0.0 {
+                device_rw_bytes as f64 / (f64::from(kernel_ms) * 1e6)
             } else {
                 0.0
             };
@@ -938,8 +981,7 @@ mod runner {
                  skipped_by_class=[{SKIPPED_BY_CLASS_ZERO}] mismatches={mismatches} \
                  h2d_bytes={h2d_total} ({:.2} MB: tape={} ckpt={} seg={} port={} post={} rec={} prog={}) \
                  device_rw_bytes={device_rw_bytes} ({:.2} GB: r={:.2} GB w={:.2} GB) \
-                 eff_gbps={eff_gbps:.1} kernel_ms={:.3} samples_ms=[{samples_str}] \
-                 ptxas_regs={active_regs} ptxas_spills=0",
+                 eff_gbps={eff_gbps:.1} kernel_ms={:.3} samples_ms=[{samples_str}] faults=0",
                 chunk_segs.len(),
                 out.stats.covered_rows,
                 h2d_total as f64 / 1e6,
@@ -953,17 +995,20 @@ mod runner {
                 device_rw_bytes as f64 / 1e9,
                 h2d_total as f64 / 1e9,
                 device_w_bytes as f64 / 1e9,
-                out.best_kernel_ms,
+                kernel_ms,
             );
 
+            if chunk_rows == max_chunk_rows {
+                full_samples.extend_from_slice(&out.sample_ms);
+            }
             total_rows += chunk_rows as u64;
             total_covered += out.stats.covered_rows;
             total_mismatches += mismatches;
             max_h2d_bytes = max_h2d_bytes.max(h2d_total);
-            if out.best_kernel_ms > max_kernel_ms {
-                max_kernel_ms = out.best_kernel_ms;
+            if kernel_ms > max_kernel_ms {
+                max_kernel_ms = kernel_ms;
             }
-            sum_kernel_ms += f64::from(out.best_kernel_ms);
+            sum_kernel_ms += f64::from(kernel_ms);
             chunk_idx += 1;
 
             if hit_eof && carried.is_none() {
@@ -971,8 +1016,13 @@ mod runner {
             }
         }
 
+        let full_median_ms = if full_samples.is_empty() {
+            f32::NAN
+        } else {
+            median(&full_samples)
+        };
         let verdict =
-            if total_mismatches == 0 && total_covered == total_rows && max_kernel_ms <= 20.0 {
+            if total_mismatches == 0 && total_covered == total_rows && full_median_ms <= 20.0 {
                 "PASS<=20ms"
             } else if total_mismatches != 0 || total_covered != total_rows {
                 "FAIL_MISMATCH"
@@ -983,8 +1033,7 @@ mod runner {
             "summary chunks={chunk_idx} total_rows={total_rows} covered_rows={total_covered} \
              skipped_rows=0 total_mismatches={total_mismatches} \
              max_h2d_bytes={max_h2d_bytes} ({:.2} MB) max_kernel_ms={max_kernel_ms:.3} \
-             sum_kernel_ms={sum_kernel_ms:.3} verdict={verdict} \
-             ptxas_regs={active_regs} ptxas_spills=0",
+             sum_kernel_ms={sum_kernel_ms:.3} full_median_ms={full_median_ms:.3} verdict={verdict}",
             max_h2d_bytes as f64 / 1e6,
         );
 

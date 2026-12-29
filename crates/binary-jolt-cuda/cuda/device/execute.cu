@@ -38,9 +38,8 @@ __device__ __forceinline__ void latch_fault(ExecFault* fault, uint32_t code, uin
   }
 }
 
-template <bool Delayed>
-__global__ void __launch_bounds__(kExecThreads, 6)
-    bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a) {
+template <bool Delayed, Probe P = Probe::Normal>
+__device__ __forceinline__ void execute_thread(const ExecArgs& a, uint32_t seg_idx) {
   __shared__ uint64_t s_regs[31][kExecThreads];
   __shared__ uint64_t s_cov_segs;
   __shared__ uint64_t s_cov_rows;
@@ -54,10 +53,9 @@ __global__ void __launch_bounds__(kExecThreads, 6)
     __syncthreads();
   }
 
-  const uint32_t seg_idx = blockIdx.x * kExecThreads + tid;
   if (seg_idx < a.segment_count) {
     SharedRegFile regs{s_regs, tid};
-    const SegmentOutcome out = execute_segment_body<Delayed>(a, seg_idx, regs);
+    const SegmentOutcome out = execute_segment_body<Delayed, P>(a, seg_idx, regs);
     if (out.fault_code != kFaultNone) {
       latch_fault(a.fault, out.fault_code, seg_idx, out.fault_row, out.fault_pc);
     } else if (a.stats != nullptr) {
@@ -80,6 +78,12 @@ __global__ void __launch_bounds__(kExecThreads, 6)
       }
     }
   }
+}
+
+template <bool Delayed>
+__global__ void __launch_bounds__(kExecThreads, 6)
+    bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a) {
+  execute_thread<Delayed>(a, blockIdx.x * kExecThreads + threadIdx.x);
 }
 
 // Fills cross-segment Zicclsm delayed words (`words[6]` at `local_row == 0`,
@@ -237,3 +241,5 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
 
   return int(cudaGetLastError());
 }
+
+#include "execute/probes.cuh"
