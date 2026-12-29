@@ -55,7 +55,7 @@ def straddleExponents (logT logKRam : ℕ) (ranks : Family → ℕ) (declared : 
 
 /-- **The straddle rectangles of each family**: the load family's `counts .load` rectangles,
 then the store family's `counts .store`.
-`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles` (lines 111-135) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles` (lines 368-392) -/
 def placedStraddles (counts : Family → ℕ) (rects : List StraddleRect) :
     Family → List StraddleRect
   | .load => rects.take (counts .load)
@@ -167,7 +167,7 @@ per-family split is the placement. The verifier recomputes the placement this wa
 (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:812`, segments appended at
 line 605) and reads the straddle rectangles after the Keccak and binary ones
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles`,
-lines 60-82). This link from the verifier's descriptor to `placement` is unproved here: it is not
+lines 157-179). This link from the verifier's descriptor to `placement` is unproved here: it is not
 a field of `ZicclsmAdmitted`, and the Rust spans of each capacity are taken to be
 `dyadicRanges` of the rank count
 (`crates/binary-jolt-arith/src/family/capacity.rs::spans`, lines 91-100). -/

@@ -8,7 +8,7 @@ count. The pointer exists exactly when some opcode has a positive capacity
 (`crates/binary-jolt-arith/src/integer/advice.rs:51-78`, where `AdviceLayout::new` returns
 `None` only for zero reserved ranks, and
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`), and the live counts bind later
-(`crates/binary-jolt-verifier/src/statement/integer.rs:35-49`). With a
+(`crates/binary-jolt-verifier/src/statement/integer.rs:37-51`). With a
 pointer, `read_coverage` reads one contribution
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`), and `prepare` draws the
 pointer certificate (lines 159-191) whatever the live count. A reserved table whose live prefix is

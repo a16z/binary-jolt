@@ -347,7 +347,7 @@ def rv64iCommitted : Choreo.OracleScript SpartanOuterInput O Unit O
 `Rv64iPre`, those of the public mode, and its output claim is `True`: the static openings close
 every claim. Each challenge is charged by the stage that draws it, one `errThen` per `run` line,
 and the error bound is the sum of the stage bounds (`rv64iCommittedStage_errBound`).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 88-102) -/
 def rv64iCommittedStage : Stage O SpartanOuterInput Unit where
   spec := rv64iCommittedSpec admitted view mirror bitsOf staticOf traceOracle staticOracle
   script := rv64iCommitted admitted view mirror bitsOf staticOf traceOracle staticOracle

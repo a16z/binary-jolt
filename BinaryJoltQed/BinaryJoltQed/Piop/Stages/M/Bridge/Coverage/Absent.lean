@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Empty
 # The checks after `router.cycles` with no M coverage
 
 A statement registers M coverage exactly when its configuration has M
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:320-334`, `register_integer`),
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-344`, `register_integer`),
 and the verifier prepares the M read plan only then
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:701-705`). Without coverage the verifier
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782`)

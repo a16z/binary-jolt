@@ -486,7 +486,7 @@ residual `v_head − c_native`, and keeps the committed data. The exit message a
 verifier never checks the gathers' part of `v_head`, which leaves the batch in the residual. Rust
 reads the exit between the head and the tail rounds with no check and sets the residual to the
 head's final value plus `c_native`
-(`crates/binary-jolt-verifier/src/sumcheck/stream.rs:93-120`). -/
+(`crates/binary-jolt-verifier/src/sumcheck/stream.rs:96-123`). -/
 theorem eval_prefixBatch (x : In) (d : O.Data) (c : Fin 2 → F128)
     (head : OracleTranscript B.headSpec) (ex : B.SentExit) (tail : OracleTranscript B.tailSpec)
     (sent : B.SentOut) :

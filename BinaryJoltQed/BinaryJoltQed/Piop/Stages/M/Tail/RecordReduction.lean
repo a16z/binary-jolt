@@ -32,7 +32,7 @@ reads at the record point `ρ`, the digits first
 (`RecordReduction::terminal`, `coverage.rs:347-368`), and the reads become the pointer
 `TensorClaim`s on `O_trace` that `reduce.cycles` checks (`RecordReduction::verifier_claims`,
 `coverage.rs:370-377`; called at
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:224-227`).
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:226-229`).
 Here the output claims say that each read is the multilinear extension of its certificate read
 table at `ρ` (`MRecordPointerClaims`); the linear functional on committed cells that Rust builds
 from it is `reduce.cycles`' business.
@@ -161,7 +161,7 @@ rounds, each of degree `max(d + 1, 3)`, that does not defer its terminal. Its in
 gather weights beside the input claim `c_rec`, its term the verifier's terminal at the sent reads,
 and its output claims the pointer claims. `memory.bytecode` runs it among its hosted senders,
 after the Keccak partitions (none under RV64IM) and before the binary products, Xbigint records
-and Zicclsm port families (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-196`). -/
+and Zicclsm port families (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:189-198`). -/
 def mRecordReductionGroup :
     HostedGroup O (MRecordWeights view × MRecordInput view certificate)
       (MRecordOutput view certificate) where

@@ -74,11 +74,11 @@ each stage the round checks of its decoded rounds come first (they pass on every
    `β`, runs the rounds from the claim `0` to `r = (ρ₁, r₁)` and the value `v'`, receives `az`,
    `bz`, `cz` and checks `v' = β · eq(τ, r) · (az · bz + cz)`.
 2. `router.slots`
-   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:248-251`): it draws
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:258-261`): it draws
    `c = (c_A, c_B)` and `β`, runs the rounds from `β (c_A az + c_B bz + cz + ϑ⁴ eq(ρ₁, 1))` to
    the slot point `x`, where `ϑ = X` is the fixed field element of the lane encoding
    (`Encoding.theta`), receives the five folds `f_ρ` and checks `v' = β ∑_ρ W_ρ(x) f_ρ`.
-3. `router.cycles` (`crates/binary-jolt-verifier/src/verifier.rs:136-139`): it draws `β_ρ`, runs
+3. `router.cycles` (`crates/binary-jolt-verifier/src/verifier.rs:140-143`): it draws `β_ρ`, runs
    the rounds from `∑_ρ β_ρ f_ρ` to the cycle point `r₃`, receives the 18 values `v` and checks
    `v' = ∑_ρ β_ρ eq(r₁, r₃) Source_ρ Select_ρ`, written out per router.
 4. `memory.read` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:45`): it draws `τ`,
@@ -87,7 +87,7 @@ each stage the round checks of its decoded rounds come first (they pass on every
    values and checks, with `p = x_{0:6}` and `e = eq(r₃, r₄)`,
    `v' = β_R s_R e (γ₀ rs1Ra + γ₁ rs2Ra + γ₂ rdWa) registersVal + β_M e ramRa ramVal
    + β_O s_O eq(τ, a_ram) IoMask(a_ram) (ramFinal + ValIo(a_ram, p))`.
-5. `memory.value` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:81-87`): it draws
+5. `memory.value` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:80-86`): it draws
    `γ = (γ_v, γ_f)` and `β = (β_reg, β_ram)`, runs the rounds from
    `β_reg registersVal + β_ram (γ_v (ramVal + ι) + γ_f (ramFinal + ι))`, `ι = M̃₀(a_ram, p)`, to
    `r₅`, receives `rdWa`, `store`, `inc`, `ramRa` and checks, with `ℓ = lt(r₅, r₄)` and the
@@ -99,14 +99,14 @@ each stage the round checks of its decoded rounds come first (they pass on every
    `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`. Here `c_in = ∑_t γ_t c_t` combines the
    claimed values `c_t` of the bytecode terms (`inputClaim`), which `bc` collects from the
    fetched claims of `router.cycles`, the read values and the openings of `memory.value`.
-7. `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/openings.rs:92-93`): it draws `θ`
+7. `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/openings.rs:118-119`): it draws `θ`
    and `β_m`, runs the rounds from `∑_m β_m claim_m` on the record `cyc` to `r₆`, receives the
    column values `C` and checks `v' = ∑_m β_m term_m(r₆, C)`: no member defers on this shape.
    The members `m` are the bytecode read, the RAM address, the bits reduction and the chunk
    mirror; `claim_m` is the claim the member reduces (the address claim `z_bc`, the RAM address
    claims, the column claims and the mirror identities) and `term_m(r₆, C)` the value the
    verifier computes for it from `C` (`CycleBatchMember.claim`, `CycleBatchMember.term`).
-8. `open.columns` (`crates/binary-jolt-verifier/src/verifier/openings.rs:108`): it checks that no
+8. `open.columns` (`crates/binary-jolt-verifier/src/verifier/openings.rs:134`): it checks that no
    family endpoint is present, which holds on this shape, draws `π` and the column point
    `ρ_col = (ρ_0, …, ρ_7)`, and checks against the oracle of the packed trace rows that the
    partials at `ρ_7` of the packed rows at `r₆ ‖ rev π` are those of the columns `C` folded with

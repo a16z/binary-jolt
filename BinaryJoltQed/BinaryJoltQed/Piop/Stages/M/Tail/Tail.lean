@@ -62,9 +62,9 @@ certificate takes them as premises for any `family`; `M.pointerFamily_hold` and
 ## References
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-54` runs `memory.read`, lines
-  81-104 `memory.value` and lines 187-232 `memory.bytecode` with its hosted senders.
-* `crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` runs `reduce.cycles`, lines
-  119-143 `open.columns`, and lines 203-225 the auxiliary opening.
+  81-104 `memory.value` and lines 189-234 `memory.bytecode` with its hosted senders.
+* `crates/binary-jolt-verifier/src/verifier/openings.rs:118-127` runs `reduce.cycles`, lines
+  119-143 `open.columns`, and lines 276-298 the auxiliary opening.
 -/
 
 noncomputable section
@@ -91,8 +91,8 @@ RV64I (`TailInput`), with the claim `Advice(r₃)` of `router.cycles` that `memo
 the run's gather weights and the input claim of the record reduction, the tensor claims of
 `reduce.cycles` other than the pointer claims, and the claim of the auxiliary opening.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 124-146) and `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
-(lines 171-279) -/
+(lines 131-153) and `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+(lines 175-288) -/
 structure MTailInput where
   /-- The slot point `x_s` of `router.slots`; its first six coordinates are the bit point `p`. -/
   x : Fin 17 → F128
@@ -147,7 +147,7 @@ the tail input `x`, the output `y` of `memory.read` and the output `z` of `memor
 the `Advice` claim as the added term, beside the run's gather weights and the input claim of the
 record reduction.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 124-146) -/
+(lines 131-153) -/
 def mBytecodeInputOf (x : MTailInput bview certificate view shape levels otherCount)
     (y : ReadStageOutput bview.admitted) (z : ValueOutput bview.admitted) :
     ConfiguredBytecodeInput bview.admitted Unit ×
@@ -168,7 +168,7 @@ def mBytecodeInputOf (x : MTailInput bview certificate view shape levels otherCo
 claim, the address point and the folds of the configured `memory.bytecode` output `b`: the folds
 `h_e` include the `Advice` term in the router fold (`configuredFold`).
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
-(lines 171-279) -/
+(lines 175-288) -/
 def mCycleRecordOf (x : MTailInput bview certificate view shape levels otherCount)
     (y : ReadStageOutput bview.admitted) (z : ValueOutput bview.admitted)
     (b : ConfiguredBytecodeOutput bview.admitted Unit) : CycleRecord bview.admitted where

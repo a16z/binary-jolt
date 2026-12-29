@@ -10,7 +10,7 @@ exists exactly when some opcode has a positive capacity
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`). This file models the case of a
 configuration with M whose coverage is kept but whose placement has no pointer. **Rust never takes
 this path.** It keeps the registered coverage only when the statement has integer records
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:367-373`), and it builds the read
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:377-383`), and it builds the read
 plan only from kept coverage (`crates/binary-jolt-verifier/src/verifier/lanes.rs:701-705`); a
 placement without a pointer has no integer records, so the verifier drops the coverage and runs the
 check of `M.absentPostCyclesStage` (`M/Bridge/Coverage/Absent.lean`) instead.

@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction
 
 When the M table has reserved ranks, `memory.bytecode` hosts the M record reduction
 (`mRecordReductionGroup`) beside its native address batch
-(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-196`, the senders that
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:189-198`, the senders that
 `memory_bytecode::verify::verify` hosts; the Keccak partitions before it are absent under
 RV64IM). The configured stage with the `Advice` term and this hosted group is
 `configuredBytecodeWithM`; with the member facts of `mRecordReductionMemberFacts` it is
@@ -62,7 +62,7 @@ native address batch extended by the record reduction (`hostExtend`), both block
 of `router.cycles`, and the record reduction's input `c_rec` at the run's gather weights; its
 output claims are the true address claim, the vanishing bytecode mirror residuals and the
 pointer claims at the record point.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:187-232` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:189-234` -/
 def configuredBytecodeWithM :
     Stage O (ConfiguredBytecodeInput view.admitted Unit ×
         (MRecordWeights view × MRecordInput view certificate))

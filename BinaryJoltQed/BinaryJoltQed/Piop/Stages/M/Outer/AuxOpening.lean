@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.AuxHost
 # The auxiliary opening
 
 After the trace opening the verifier opens the auxiliary payload on its own WHIR schedule
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:203-225`, which calls
+(`crates/binary-jolt-verifier/src/verifier/openings.rs:276-298`, which calls
 `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::open_stream`, lines 273-286). The opening
 proves the claim that the auxiliary member of `spartan.outer` left (`AuxOpeningClaim`): at the
 member's point `q`, the 128 partials `P_b` are `Ã(b, q_7, …, q_{n-1})`. With a one-level exponent
@@ -131,7 +131,7 @@ def auxOpeningCheck (aux : AuxClaimOracle levels O) (h : levels.nonterminalCount
 the payload oracle (`auxOpeningScript`); with one level there is no pending claim and it does
 nothing. The choice is made in the script, so the stage has one transcript, the empty one, at
 every schedule. Input claims: `AuxOpeningHolds`. Output claims: none.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:203-225` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:276-298` -/
 def auxOpeningStage (aux : AuxClaimOracle levels O) : Stage O (AuxOpeningClaim levels) Unit where
   spec := OracleProtocolSpec.done
   script := if h : levels.nonterminalCount = 0 then fun _ => outputLine ()
@@ -160,7 +160,7 @@ theorem eval_auxOpeningScript (aux : AuxClaimOracle levels O) (h : levels.nonter
 honest partial at the auxiliary point, as the payload oracle answers it, is the claimed one:
 `P_b = Ã(b, q_7, …, q_{n-1})` for all `b`. With one level there is no pending claim and it checks
 nothing. It keeps the committed data.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:203-225` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:276-298` -/
 theorem eval_auxOpening (aux : AuxClaimOracle levels O) (c : AuxOpeningClaim levels)
     (d : O.Data) :
     ((auxOpeningStage levels aux).script c).eval d ⟨⟩ =

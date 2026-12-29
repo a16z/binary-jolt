@@ -244,7 +244,7 @@ variable {T : ℕ} (boolBits : Fin T → Fin 256 → Bool) (widths : ChunkWidths
 
 /-- The `RdPreValue` of cycle `cycle` read from the table, and zero past the trace. A store
 record's source is this word.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` (lines 178-195) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` (lines 179-196) -/
 def rdPreAt (cycle : ℕ) : Word :=
   if h : cycle < T then (Protocol.laneBase boolBits widths pub ⟨cycle, h⟩).rdPreValue else 0
 
@@ -275,7 +275,7 @@ $\Delta$, zero when absent, is the increment of both lanes of its reconstructed 
 crossing value check establishes this equation bit by bit on the RAM words it reads before each
 cycle. A load row is not constrained: its $\Delta$ field enters neither its update nor the value
 check.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` (lines 178-195),
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` (lines 179-196),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/words.rs::delta_words`
 (lines 49-59) -/
 def DeltasMatch : Prop :=
@@ -310,7 +310,7 @@ theorem reconstruct_filter (row : StraddlePair × Projected) :
 /-- **Reconstruction inverts the projection**: if a semantic record's old words are the scan
 before its cycle and, for a store, its source is the cycle's `RdPreValue`, then the row of its
 public class and its projection reconstructs to its committed part.
-`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::straddle_record` (lines 721-736) -/
+`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::straddle_record` (lines 738-753) -/
 theorem reconstruct_project (family : Piop.Straddle.Family) (record : StraddleRecord)
     (oldLow : record.oldLow = scanWord boolBits widths pub rows record.cycle record.baseWord)
     (oldHigh :
@@ -337,7 +337,7 @@ theorem reconstruct_project (family : Piop.Straddle.Family) (record : StraddleRe
 of a reconstructed record are the words of `Crossing.ramVal` before its cycle at the base word
 and the next word, and a store's source is the cycle's `RdPreValue`. No premise about the row is
 needed: these are the memory equalities of `StraddleRecord.Agrees` on the committed history.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` (lines 178-195) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register` (lines 179-196) -/
 theorem reconstruct_agrees_history
     (hot : ∀ j, ∀ c ∈ constraintChunks widths, Protocol.Tables.OneHot (boolBits j) c.1 c.2)
     (row : StraddlePair × Projected) (record : StraddleRecord)

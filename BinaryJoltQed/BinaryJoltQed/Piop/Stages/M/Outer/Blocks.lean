@@ -13,8 +13,8 @@ of the sparse sources of the integer development (`blockRecords_eq_sparse`).
 
 The steps of the prologue visit the class blocks of the layout, one per reserved opcode, and,
 within a block, the comparison, the decoder and the sign extension that the opcode's class has
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-823`), then the auxiliary coefficients
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:414-426`).
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-825`), then the auxiliary coefficients
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:437-449`).
 
 ## Main definitions
 
@@ -88,7 +88,7 @@ variable (inputOf : Block → ctx.front.Split → DecoderInput)
 /-- **The decoder steps of one block**: the decoder draw for `REM` and `REMW`, with the pieces
 `inputOf block` of the leaf split, and none for another class. The `DecoderBlock` carries the
 block's live count `block.records`, at which its member registers the advice bits.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:772-802` -/
 def blockDecoderSteps (block : Block) : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   if h : block.opcode.shape = .rem then
     [decoderStep
@@ -99,7 +99,7 @@ def blockDecoderSteps (block : Block) : List (DrawStep ctx.front.extended ctx.Fr
 /-- **The steps of one block**, in Rust's order: the comparison draw when the opcode's class has
 a comparison, the decoder steps (`blockDecoderSteps`), and the sign-extension draw when the class
 sign-extends.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-823` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-825` -/
 def blockSteps (block : Block) : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   (match h : block.opcode.integerClass.comparison with
     | some c => [comparisonStep (⟨block.opcode, c, h, block.logCapacity, block.records,
@@ -116,14 +116,14 @@ opcode in opcode order, then the draw of the auxiliary coefficients on the front
 claims and the committed payload. Rust visits one block per reserved class, not the spans of a
 per-class layout (`IntegerLayout::m_blocks`,
 `crates/binary-jolt-verifier/src/bitz/piop/layout.rs:611-615`, used at
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:737-815`, the class-block loop). -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:738-817`, the class-block loop). -/
 def outerSteps : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   ctx.front.plan.layout.classBlocks.flatMap (ctx.blockSteps inputOf) ++
     [auxStep ctx.front.levels ctx.frontAuxClaims Prod.snd]
 
 /-- **The decoder draws of one block** as draws of the sparse prologue: the coefficients
 `c_Q, c_G` for `REM` and `REMW`, with the pieces `inputOf block` of the leaf split, and none for
-another class. `crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
+another class. `crates/binary-jolt-verifier/src/bitz/sparse.rs:772-802` -/
 def blockDecoderDraws (block : Block) : List (SparseDraw ctx.front.extended ctx.FrontOutput) :=
   if h : block.opcode.shape = .rem then
     [decoderDraw
@@ -134,7 +134,7 @@ def blockDecoderDraws (block : Block) : List (SparseDraw ctx.front.extended ctx.
 /-- **The draws of one block** of the sparse prologue, in Rust's order: the comparison draw when
 the opcode's class has a comparison, the decoder draws (`blockDecoderDraws`), and the
 sign-extension draw when the class sign-extends.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:737-815` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:738-817` -/
 def blockSparseDraws (block : Block) : List (SparseDraw ctx.front.extended ctx.FrontOutput) :=
   (match h : block.opcode.integerClass.comparison with
     | some c => [comparisonDraw (⟨block.opcode, c, h, block.logCapacity, block.records,
@@ -154,7 +154,7 @@ def sparseSteps : List (SparseDraw ctx.front.extended ctx.FrontOutput) :=
   ctx.front.plan.layout.classBlocks.flatMap (ctx.blockSparseDraws inputOf)
 
 /-- **The sparse prologue of RV64IM**: the verifier draws the challenges of `sparseSteps` in
-order (`eval_sparsePrologue`). `crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823` -/
+order (`eval_sparsePrologue`). `crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825` -/
 abbrev sparsePrologue :
     Stage ctx.front.extended ctx.FrontOutput
       (WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf))) :=
@@ -162,7 +162,7 @@ abbrev sparsePrologue :
 
 /-- **The draw of `γ` of RV64IM**, after the sparse prologue: the coefficients of the front's
 auxiliary claims over the committed payload, beside the claims `Carry`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:410-422` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:423-445` -/
 abbrev auxDraw (Carry : WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)) →
       ctx.front.extended.Data → Prop) :
     Stage ctx.front.extended (WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)))

@@ -54,7 +54,7 @@ def StraddleSegment.logSize : StraddleSegment → ℕ
 /-- **Digit `digit` of a pointer value**, digits low first: the `widths[digit]` bits of `value`
 above the lower digits.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records`
-(line 694) -/
+(line 711) -/
 def straddlePointerDigit (widths : List ℕ) (value digit : ℕ) : ℕ :=
   value / 2 ^ (widths.take digit).sum % 2 ^ widths.getD digit 0
 
@@ -66,7 +66,7 @@ def straddleIndicator (value width logBlock h : ℕ) : Bool :=
 /-- **The bit the honest writer puts in local cell `x` of `segment`** of a record: bit `x` of a
 store's increment, or the indicator of the pointer digit's value.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records`
-(lines 601-626 for the increment, 676-704 for the pointers) -/
+(lines 618-643 for the increment, 676-704 for the pointers) -/
 def straddleHonestBit (cycleWidths baseWidths : List ℕ) (row : Projected) :
     StraddleSegment → ℕ → Bool
   | .delta, x => (row.delta.getD 0).getLsbD x
@@ -256,7 +256,7 @@ theorem mem_digitBlocks {widths : List ℕ} {digit logBlock : ℕ} (hd : digit <
 /-- **A record the writer can encode**: its cycle is below $T$, its base word below $K$, and it
 carries an increment exactly when it is a store. The writer rejects a pointer value at or above
 $2^n$ (`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records`,
-lines 682-691). -/
+lines 699-708). -/
 def StraddleRecordFits (logT logKRam : ℕ) (family : Family) (row : Projected) : Prop :=
   row.cycle < 2 ^ logT ∧ row.baseWord < 2 ^ logKRam ∧ (row.delta.isSome ↔ family = .store)
 
@@ -389,7 +389,7 @@ This is `Rect::valid_set`
 verifier does not check it: it recomputes the placement with the segment allocator
 (`crates/binary-jolt-arith/src/family/segments.rs::Placement::new`, lines 355-357, called at
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:812`) and splits it per family
-(`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines 111-135),
+(`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines 368-392),
 without running `Rect::valid_set` on the straddle rectangles. The allocator's output has this
 property (`ZicclsmPlacement.valid_of_allocate`). -/
 structure ZicclsmPlacement.Valid : Prop where
@@ -471,7 +471,7 @@ variable (placement ranks logT logKRam declared) (live : Family → ℕ)
 bit of a live rank `g < L` of a declared family whose honest bit is set. Ranks from $L$ up get
 no cells: the writer only walks the live records of each rank span.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records`
-(lines 556-574) -/
+(lines 573-591) -/
 def StraddleWritten (cell : ℕ × ℕ) : Prop :=
   ∃ family, declared family ∧ ∃ g < live family,
     ∃ segment ∈ segmentOrder family (straddleDigitWidths logT) (straddleDigitWidths logKRam),

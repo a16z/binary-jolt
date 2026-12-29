@@ -102,7 +102,7 @@ each stage the round checks of its decoded rounds come first (they pass on every
    image face at `u_row`, that the 128 partials of the static face at the last column coordinate
    (`ρ_bc 7`, `ρ_img 7`) are those of the sent columns. Rust opens these two face claims in the
    WHIR call that opens the trace claim
-   (`crates/binary-jolt-verifier/src/verifier/openings.rs:190-197`).
+   (`crates/binary-jolt-verifier/src/verifier/openings.rs:263-270`).
 
 The PIOP outputs nothing and keeps the committed data `d`. -/
 theorem eval_rv64iCommitted (x₀ : SpartanOuterInput) (d : O.Data)

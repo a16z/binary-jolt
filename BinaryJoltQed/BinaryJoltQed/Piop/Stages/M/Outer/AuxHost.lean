@@ -218,8 +218,8 @@ def auxDrawTranscript (γ : Fin levels.nonterminalCount → F128) :
 /-- **The verifier of the draw of `γ`.** The verifier draws the coefficients `γ`, one per
 nonterminal level, checks nothing, and outputs the claims `x` with `γ`; the committed data does
 not change. With one level it draws nothing, and `γ` is the empty vector.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:167-190`,
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:414-426` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:217-240`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:437-449` -/
 theorem eval_auxDraw (x : In) (d : O.Data) (γ : Fin levels.nonterminalCount → F128) :
     ((auxDrawStage levels claims payloadOf Rest).script x).eval d
         (auxDrawTranscript levels claims payloadOf Rest γ) = ([], ⟨x, γ⟩, d) := by

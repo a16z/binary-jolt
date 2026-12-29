@@ -38,8 +38,8 @@ one, is the record's increment.
 ## References
 
 * `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
-  (lines 178-195): the value identity sums to zero.
-* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:235-240`: the old words are gathered
+  (lines 179-196): the value identity sums to zero.
+* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:236-241`: the old words are gathered
   from `SourceId::RamPre`.
 -/
 
@@ -146,7 +146,7 @@ variable {O : OracleBundle} (view : TableView adm.layout O)
 
 /-- **The store source that the value identity reads is the cycle's `RdPreValue`**, bit by bit,
 at a cycle of the trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 144-150) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 143-149) -/
 theorem straddleSource_store {c : ℕ} (hc : c < 2 ^ adm.layout.logT) :
     Zicclsm.straddleSource adm bitsOf d .store c =
       wordBits (laneBase (bitsOf d) adm.widths adm.pub ⟨c, hc⟩).rdPreValue := by
@@ -178,7 +178,7 @@ theorem straddleOldWords_eq {family : Family} {g lane z : ℕ}
 /-- **A decoded increment bit is whether its committed cell is one**: bit `i` of the decoded
 $\Delta$ of store rank `g` reads cell `i` of segment 0, the cell `Zicclsm.straddleCommitted`
 reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 257-278) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 258-279) -/
 theorem straddleRowsOf_delta_getLsbD (g : ℕ) {i : ℕ} (hi : i < 128) :
     ((adm.straddleRowsOf view d .store g).delta.getD 0).getLsbD i =
       decide (Zicclsm.straddleCommitted adm view d .store g i = 1) := by
@@ -283,7 +283,7 @@ claims, when the value bind's identity holds for every declared family, every st
 decoded $\Delta$ is the increment of both lanes of its rebuilt record. A load row is not
 constrained.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
-(lines 178-195) -/
+(lines 179-196) -/
 theorem deltasMatch_of_valueHolds (pre : ZicclsmPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) :
     Crossing.DeltasMatch (bitsOf d) adm.widths adm.pub
@@ -301,7 +301,7 @@ theorem deltasMatch_of_valueHolds (pre : ZicclsmPre adm view bitsOf d)
 rebuilt records: the value identity supplies `Crossing.DeltasMatch`
 (`deltasMatch_of_valueHolds`), which `zicclsmPre_runEntries` takes.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
-(lines 178-195) -/
+(lines 179-196) -/
 theorem zicclsmPre_runEntries_of_valueHolds (pre : ZicclsmPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) :
     ZicclsmRunEntries adm view bitsOf d :=

@@ -128,7 +128,7 @@ variable {O : OracleBundle} (view : TableView adm.layout O)
 accessor is zero off the cycles of the live records. This premise is unproved here: the port
 tables are parameters, and their tie to the decoded records is the cycle-pointer one-hot relation
 of `reduce.ports` (`RecordRelation::OneHot`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:77-122`). -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:96-141`). -/
 def PortReadsAtRecords (d : O.Data) : Prop :=
   ∀ i k j, H.portRa i d k j ≠ 0 → RecordCycle adm (adm.straddleRowsOf view d) j
 

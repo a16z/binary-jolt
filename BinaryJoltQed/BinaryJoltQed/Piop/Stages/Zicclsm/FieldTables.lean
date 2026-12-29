@@ -36,7 +36,7 @@ $\omega(j, z) = \sum_{g < R, i} \mathrm{eq}(u, g)\, \mathrm{eq}(\theta, i)\, [\t
 This is Rust's `delta_claim`, which reads the record pieces of segment 0 under the window
 $\mathrm{eq}(\theta, \cdot)$, and the claim goes on to `reduce.cycles`.
 
-Rust: `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 257-278)
+Rust: `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 258-279)
 builds the increment claim, `straddle.rs::trace_source` (lines 144-150) names the trace sources,
 and `straddle.rs::backwards` (lines 50-78) the bits each output bit reads.
 
@@ -120,7 +120,7 @@ variable {F : Type} [CommRing F]
 `S`, part 1 on the old word at $A$ and part 2 on the old word at $A + 1$. A load's bit $i < 64$
 reads trace bit $i$ and the old bit `resultBit`; a store's masked bit $i < 128$ reads source bit
 $v$ and old bit $i$ of lane $\lfloor i / 64 \rfloor$.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::backwards` (lines 50-78) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::backwards` (lines 52-80) -/
 def forwardPart (family : Family) (pair : StraddlePair) (S : ℕ → F) (M : ℕ → ℕ → F)
     (c i : ℕ) : F :=
   match family with
@@ -226,7 +226,7 @@ variable (adm : ZicclsmAdmitted) {O : OracleBundle} (view : TableView adm.layout
 /-- **The trace sources of a family**, by cycle and bit: bit `z` at cycle `j` of `RdOut`
 $= \mathrm{RdPre} + \mathrm{Inc}$ for a load and of `RdPreValue` for a store, zero off the
 trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 144-150) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 143-149) -/
 def straddleSource (family : Family) (j z : ℕ) : F128 :=
   if h : j < 2 ^ adm.layout.logT ∧ z < 64 then
     Tables.rdPre adm.widths (bitsField (bitsOf d)) adm.pub ⟨z, h.2⟩ ⟨j, h.1⟩ +
@@ -236,7 +236,7 @@ def straddleSource (family : Family) (j z : ℕ) : F128 :=
 /-- **The old words of a family's ranks**: bit `z` of the RAM word $A + \ell$ of rank `g`
 before its cycle, on the RAM history with the record increments of the decoded rows; zero off
 the RAM or the trace. Rust gathers them as `SourceId::RamPre`
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:235-240`). -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:236-241`). -/
 def straddleOldWords (family : Family) (g lane z : ℕ) : F128 :=
   if h : (adm.straddleRowsOf view d family g).baseWord + lane < 2 ^ adm.layout.logKRam ∧ z < 64 ∧
       (adm.straddleRowsOf view d family g).cycle < 2 ^ adm.layout.logT then
@@ -246,7 +246,7 @@ def straddleOldWords (family : Family) (g lane z : ℕ) : F128 :=
 
 /-- **The committed increment of a family**: bit `i` of rank `g` is the committed cell of local
 cell `i` of segment 0, of $2^7$ cells per record. For a store segment 0 is the increment.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 257-278) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 258-279) -/
 def straddleCommitted (family : Family) (g i : ℕ) : F128 :=
   view.cellValue d (recordCell (adm.placement.rects family) (adm.ranks family) 0 7 g i)
 
@@ -275,7 +275,7 @@ def storeValueTables (m : ℕ) (d : O.Data) (c : Fin (3 + 1)) (x : Fin (2 ^ (m +
 every output bit vanishes against the data that `straddleWitness` reads. This is the statement
 of `Piop.Straddle.ValueHolds` for the decoded table and this witness.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
-(lines 177-254) -/
+(lines 178-255) -/
 def RecordsValueHold (family : Family) : Prop :=
   ∀ g < 2 ^ (adm.table family (adm.straddleRowsOf view d family)).logRecords,
     ∀ i < family.outputWidth, (straddleWitness adm view bitsOf d family).residual
@@ -331,7 +331,7 @@ theorem straddleValuesHold_iff :
 /-- **The cell weight of the store's increment claim** at the point `z = u ‖ θ`: the indicator
 that committed cell `(j, w)` holds bit `i` of a physical rank `g < R`, read at `u` in `g` and at
 `θ` in `i`. Rust reads the record pieces of segment 0 under the window $\mathrm{eq}(\theta, \cdot)$.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 257-278) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 258-279) -/
 def storeDeltaWeight (m : ℕ) (z : Fin (m + 7) → F128) (j : Fin (2 ^ adm.layout.logT))
     (w : Fin (256 * 2 ^ view.logCommittedSheets)) : F128 :=
   mleAt (fun k => z (Fin.castAdd 7 k)) fun g => mleAt (fun k => z (Fin.natAdd m k)) fun i =>
@@ -341,7 +341,7 @@ def storeDeltaWeight (m : ℕ) (z : Fin (m + 7) → F128) (j : Fin (2 ^ adm.layo
 
 /-- **The store's increment claim** for `reduce.cycles`: the weight `storeDeltaWeight` at the
 point `z` and the claimed value `v`.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 257-278) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::delta_claim` (lines 258-279) -/
 def storeDeltaClaim (m : ℕ) (z : Fin (m + 7) → F128) (v : F128) : TensorClaim view :=
   ⟨storeDeltaWeight adm view m z, v⟩
 

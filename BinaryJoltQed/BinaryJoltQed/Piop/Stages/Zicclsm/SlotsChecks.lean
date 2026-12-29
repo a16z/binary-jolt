@@ -28,7 +28,7 @@ five sent folds `f_ρ` at the slot point `x`. The side family adds no check.
 
 * the lane pair: `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:212`;
 * the rounds and the terminal check: `crates/binary-jolt-verifier/src/stages/engine.rs:723-743`;
-* the exit between head and tail: `crates/binary-jolt-verifier/src/sumcheck/stream.rs:93-120`.
+* the exit between head and tail: `crates/binary-jolt-verifier/src/sumcheck/stream.rs:96-123`.
 -/
 
 noncomputable section
@@ -121,7 +121,7 @@ head point `r_h` and the head value `v_head`; then those of the tail rounds deco
 `c_native`, which give `r_t` and `v'`; then the terminal check `v' = β ∑_ρ W_ρ(x) f_ρ` at the
 slot point `x = (r_h, r_t)`. The exit message adds no check. It outputs the input claims, `x`,
 the folds, `α`, the exit fields `e` and the residual `v_head − c_native`.
-`crates/binary-jolt-verifier/src/sumcheck/stream.rs:93-120` -/
+`crates/binary-jolt-verifier/src/sumcheck/stream.rs:96-123` -/
 theorem eval_prefixRouterSlotsSide (y : SlotsPrefixInput logT Γ) (d : O.Data)
     (c coeffs : Fin 2 → F128) (head : OracleTranscript (slotsPrefixBatch N G).headSpec)
     (ex : F128 × G.Extra) (tail : OracleTranscript (slotsPrefixBatch N G).tailSpec)

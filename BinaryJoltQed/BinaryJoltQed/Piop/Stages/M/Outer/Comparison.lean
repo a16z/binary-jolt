@@ -7,11 +7,11 @@ import BinaryJoltQed.Piop.Stages.Scope
 
 Before the batch of `spartan.outer` on RV64IM, the verifier visits every reserved M class in
 opcode order and draws the challenges of its sparse checks
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823`, `SparsePrologue::draw_in`):
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825`, `SparsePrologue::draw_in`):
 * for a division class, a record point `τ ∈ 𝔽^m`, a bit point
-  `ξ ∈ 𝔽^6` and two weights `α, β` (lines 738-768); the comparison check is
+  `ξ ∈ 𝔽^6` and two weights `α, β` (lines 739-769); the comparison check is
   then a hosted member with input claim zero;
-* for a W class, `τ ∈ 𝔽^m` and `ξ ∈ 𝔽^6` (lines 802-814); the
+* for a W class, `τ ∈ 𝔽^m` and `ξ ∈ 𝔽^6` (lines 804-816); the
   sign-extension check is a linear claim of value zero on the destination bits (`RdOut`), which
   no member hosts (`crates/binary-jolt-verifier/src/bitz/sparse/endpoints.rs:246-266`).
 Here `m` is the logarithm of the class capacity. All these draws, the decoder coefficients and the
@@ -81,7 +81,7 @@ namespace ComparisonBlock
 variable {O : OracleBundle} (block : ComparisonBlock O)
 
 /-- **The draws of a comparison**: `τ`, then `ξ`, then `α`, then `β`, `m + 8`
-values in Rust's order (`crates/binary-jolt-verifier/src/bitz/sparse.rs:742-760`). -/
+values in Rust's order (`crates/binary-jolt-verifier/src/bitz/sparse.rs:743-761`). -/
 abbrev Draws : Type := Fin (block.logCapacity + 8) → F128
 
 /-- The record point `τ`, the first `m` draws. -/
@@ -173,7 +173,7 @@ end ComparisonBlock
 
 /-- **A W block**: its opcode, the sign bit `s` of its class, the logarithm `m` of its capacity
 and its records, read from the committed data.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:802-814` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-816` -/
 structure SignExtBlock (O : OracleBundle) where
   /-- The opcode of the block. -/
   opcode : MOpcode
@@ -218,7 +218,7 @@ variable {O : OracleBundle} {In : Type}
 /-- **The comparison draw** of a division block. The verifier draws `τ, ξ, α, β`.
 From records that pass the comparison and true carried claims, the comparison claim holds at
 every draw; from a failing record it holds with probability at most `(m + 7)/|F|`.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:738-768`,
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:739-769`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:400` (loss `m + 7`) -/
 def comparisonDrawStage (block : ComparisonBlock O) (Carry : In → O.Data → Prop) :
     Stage O In (WithValue In block.Draws) :=
@@ -229,7 +229,7 @@ def comparisonDrawStage (block : ComparisonBlock O) (Carry : In → O.Data → P
 /-- **The sign-extension draw** of a W block. The verifier draws `τ, ξ`; the zero claim on
 `RdOut` holds at every draw when every destination word is sign-extended, and otherwise with
 probability at most `(m + 6)/|F|`.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:802-814`,
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-816`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:423` (loss `m + 6`) -/
 def signExtDrawStage (block : SignExtBlock O) (Carry : In → O.Data → Prop) :
     Stage O In (WithValue In block.Draws) :=

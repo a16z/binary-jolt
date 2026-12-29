@@ -67,11 +67,11 @@ outer values from its value claim, and the summed gather claim from its gathers'
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:223-243`: the value bind runs
+* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:233-253`: the value bind runs
   after the outer stream.
 * `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`: the slots are read after
   it.
-* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:199-208`: the value bind hands on the
+* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:200-209`: the value bind hands on the
   store's `delta_claim`.
 -/
 

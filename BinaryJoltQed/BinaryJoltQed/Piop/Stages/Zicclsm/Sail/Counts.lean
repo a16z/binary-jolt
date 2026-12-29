@@ -26,7 +26,7 @@ obligation of `Rv64i.StraddleObligations`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:51-66`: the count
+* `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:52-79`: the count
   table that the record member `LinkCount` reduces.
 * `crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane` (lines 461-474): the
   Variant router adds the two counts at source words 13 and 14.
@@ -150,7 +150,7 @@ private theorem familyLive_countP_kind (family : Family) (isStore : Bool) (j : â
 /-- **The family count of the rebuilt records is the count of the input claims**: at every
 cycle, the number of rebuilt records naming it with a store kind (for the store family) or a
 load kind (for the load family) is the count table that the Variant router reads.
-`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:51-66` -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:52-79` -/
 theorem readingOf_count (family : Family) (j : Fin (2 ^ adm.layout.logT)) :
     (adm.readingOf rows).count family j =
       Constraints.Run.familyCount (adm.straddleRecords bits rows) (decide (family = .store)) j := by

@@ -8,9 +8,9 @@ import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
 The integer front ends with a split of its leaf claim into pieces, one per primitive source of the
 M records (`IntegerStage.claims`). The quotient and gap pieces of the `REM` and `REMW` classes are
 the *decoder pieces*: Rust partitions them out of the bound leaves
-(`crates/binary-jolt-verifier/src/bitz/leaves.rs:265-268`, `BoundLeaves::split_decoder`) and hands
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs:267-270`, `BoundLeaves::split_decoder`) and hands
 them to the sparse prologue of `spartan.outer`, which looks up for each piece the class block of
-its opcode (`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-735`).
+its opcode (`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-736`).
 
 This file reads the two pieces of a class block from the front's split, `decoderInput`, and
 proves that the front's decoder claims on the logical record bits all hold exactly when every
@@ -107,7 +107,7 @@ order, and for each pair: the claim's value is the entry's value, the entry's op
 logical bits equals the entry's projection of the records of that block, with the public dummy
 past the live count. It holds for every context (`decoderRouting`).
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::CompiledLeaves::bind`,
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-735` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-736` -/
 def DecoderRouting : Prop :=
   ∀ split : ctx.front.Split, List.Forall₂
     (fun (c : LogicalClaim ctx.front.plan.system.logBits) (e : DecoderPiece × F128) =>
@@ -137,7 +137,7 @@ def decoderEntry (split : ctx.front.Split) (op : MOpcode) (part : DecoderPart) :
 quotient, `1` the gap), the weight and the claimed value of the decoder entry of the block's
 opcode, or the zero piece when the split has none. Rust looks up the class block of each decoder
 piece by its opcode and fails on a piece with no block
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-724`); here the lookup goes the other way,
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-725`); here the lookup goes the other way,
 and a zero piece is true on any records. -/
 def decoderInput (block : Block) (split : ctx.front.Split) : DecoderInput where
   weight j := ((ctx.decoderEntry split block.opcode (decoderPart j)).map fun e => e.1.weight).getD 0
@@ -265,8 +265,8 @@ the logical record bits all hold exactly when, for every class block of `REM` or
 pieces that `decoderInput` reads from the split hold on the block's records. The proof uses the
 decoder routing of the front (`decoderRouting`), that the entries have distinct sources, and that
 the class blocks have distinct opcodes.
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:265-268`,
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-735` -/
+`crates/binary-jolt-verifier/src/bitz/leaves.rs:267-270`,
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-736` -/
 theorem decoderHandoff_rv64im :
     DecoderHandoff ctx ctx.decoderClassBlock fun b => ctx.decoderInput b.1 := by
   have routing := ctx.decoderRouting
@@ -318,7 +318,7 @@ theorem decoderInput_holds
 decoder draws of `outerStage` are the steps `blockDecoderSteps decoderInput block` of the class
 blocks `block` that `outerSteps` visits; before each, the pieces that `decoderInput` reads from
 the split hold on the block's records.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:771-787` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:772-789` -/
 theorem decoderStep_before
     {y : (ctx.front.Stage × ctx.front.Split) × ctx.front.extended.Data}
     (hy : y ∈ ctx.front.outputLanguage) {block : Block}
@@ -340,7 +340,7 @@ variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable ad
 /-- **The hosted `spartan.outer` of RV64IM at the decoder pieces read from the split** is
 certified, and on every true front output the claim before each of its decoder draws holds: the
 draws of the class blocks that `outerSteps` visits read pieces that hold on the blocks' records.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:737-815` (the decoder draws at 771-803) -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:738-817` (the decoder draws at 771-803) -/
 theorem outerStage_decoder_cert :
     (ctx.outerStage ctx.decoderInput bitsOf bytecode routes Rest).Cert ∧
     ∀ y ∈ ctx.front.outputLanguage, ∀ block ∈ ctx.front.plan.layout.classBlocks,

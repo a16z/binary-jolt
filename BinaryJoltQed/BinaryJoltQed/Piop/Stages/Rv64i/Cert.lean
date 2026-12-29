@@ -385,7 +385,7 @@ theorem rv64iPre_iff_frontChain_pre (x : SpartanOuterInput) (d : O.Data) :
 its output claim is `True`: `open.columns` closes every claim. Each challenge is charged by the
 stage that draws it, one `errThen` per `run` line, and the error bound is the sum of the eight
 stage bounds (`rv64iStage_errBound`).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 88-102) -/
 def rv64iStage : Stage O SpartanOuterInput Unit where
   spec := rv64iProtocolSpec admitted view mirror bitsOf oracle
   script := rv64i admitted view mirror bitsOf oracle

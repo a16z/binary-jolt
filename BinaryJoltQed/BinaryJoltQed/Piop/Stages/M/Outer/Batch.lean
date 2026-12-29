@@ -11,7 +11,7 @@ member, then the auxiliary member when the front committed the auxiliary payload
 (`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241`, `Outer::hosted`, and the member
 shapes of `SparseGeometry::new`, `crates/binary-jolt-verifier/src/bitz/sparse.rs:386-438`).
 No GF(2^128) product member is hosted on RV64IM: those come from the records of Xgf128
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:456-465`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:478-487`).
 
 The merged batch has `N = max (6 + t) n_h` rounds, `n_h` the largest number of rounds of a hosted
 member, and every block is tail-aligned: the native member starts at the native offset
@@ -139,7 +139,7 @@ theorem Batch.MemberFacts.comap {B : Batch O In Out} (h : B.MemberFacts) (f : In
   residual_of_post x := h.residual_of_post (f x)
 
 /-- **The group with no member**: no round, nothing sent, and trivial claims. A sign extension
-hosts no member (`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-814`). -/
+hosts no member (`crates/binary-jolt-verifier/src/bitz/sparse.rs:806-816`). -/
 def HostedGroup.empty : HostedGroup O In Unit where
   Member := Empty
   rounds := 0

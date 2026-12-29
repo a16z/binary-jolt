@@ -17,7 +17,7 @@ live ranks, off the bits that the class reads, or when the cycle or the word is 
 or the RAM; the field table is zero there too (`straddleSource`, `straddleOldWords`). The trace
 gather is thus indexed by the cycles, as `router.cycles` reduces it, and the RAM gathers by the
 words and the cycles, as `memory.read` reads them.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::backwards` (lines 50-78) maps each
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::backwards` (lines 52-80) maps each
 output bit to the trace bit and the old-pair bit it reads.
 
 ## Main definitions
@@ -58,7 +58,7 @@ variable {F : Type} [CommRing F]
 
 /-- **The trace bit that output bit `i` reads**: bit `i` of a load below 64, and for a store
 below 128 the source bit `v` that the mask maps it to.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::backwards` (lines 50-78) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::backwards` (lines 52-80) -/
 def forwardTraceBit (family : Family) (pair : StraddlePair) (i : ℕ) : Option ℕ :=
   match family with
   | .load => if i < 64 then some i else none
@@ -67,7 +67,7 @@ def forwardTraceBit (family : Family) (pair : StraddlePair) (i : ℕ) : Option �
 /-- **The old-pair bit that output bit `i` reads in lane `lane`**: the bit `b` of the pair, which
 is bit `b mod 64` of word `A + ⌊b / 64⌋`, when it lies in word `A` for lane 0 and outside it for
 lane 1. A load's bit below 64 reads `resultBit`, a store's masked bit below 128 reads itself.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::backwards` (lines 50-78) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::backwards` (lines 52-80) -/
 def forwardOldBit (family : Family) (pair : StraddlePair) (lane : Fin 2) (i : ℕ) : Option ℕ :=
   match family with
   | .load =>
@@ -155,7 +155,7 @@ def valueRamCell (family : Family) (lane : Fin 2) (d : O.Data) (g i : ℕ) :
 
 /-- The RAM before each cycle with the record increments, by word bit, word and cycle: the RAM
 source of both old-word gathers (`SourceId::RamPre`,
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:235-240`). -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:236-241`). -/
 def valueRamSource (d : O.Data) (b : Fin (2 ^ 6))
     (k : Fin (2 ^ adm.layout.logKRam) × Fin (2 ^ adm.layout.logT)) : F128 :=
   zicclsmRamVal adm (bitsOf d) (adm.readingOf (adm.straddleRowsOf view d)) k.1 ⟨b.val, b.isLt⟩

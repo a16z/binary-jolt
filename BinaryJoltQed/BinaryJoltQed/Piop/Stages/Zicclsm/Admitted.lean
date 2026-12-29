@@ -155,7 +155,7 @@ structure ZicclsmAdmitted where
   /-- The RAM widths give the header's `log_K_ram`. -/
   logKRam_eq : layout.logKRam = header.logKRam.toNat
   /-- `log K_ram ≥ 5`: `check_layout` rejects a smaller RAM exponent with `RamExponentTooSmall`
-  (`crates/binary-jolt-verifier/src/statement.rs:593-595`). The bound is `min_log_ram`, the
+  (`crates/binary-jolt-verifier/src/statement.rs:610-612`). The bound is `min_log_ram`, the
   larger of the register exponent 5 and the straddle exponent 1
   (`crates/binary-jolt-arith/src/configuration.rs:182-190`). -/
   ramFive : 5 ≤ layout.logKRam
@@ -191,7 +191,7 @@ structure ZicclsmAdmitted where
   of $R - 1$ (`crates/binary-jolt-arith/src/family/capacity/table.rs:76-78`). -/
   records_clog : ∀ family m, occupancy.records family = some m → m = Nat.clog 2 (ranks family)
   /-- The rank count of a declared table fits 32 bits: the descriptor builds a family's table from
-  its capacity with `u32::try_from` (`crates/binary-jolt-verifier/src/statement/straddle.rs:47`). -/
+  its capacity with `u32::try_from` (`crates/binary-jolt-verifier/src/statement/straddle.rs:50`). -/
   ranks_lt : ∀ family m, occupancy.records family = some m → ranks family < 2 ^ 32
   /-- The placement of the families' rectangles. -/
   placement : ZicclsmPlacement
@@ -200,19 +200,19 @@ structure ZicclsmAdmitted where
   /-- The I/O mask and segment word indices. -/
   io : PublicIo
   /-- `io` is the record `PublicIoMemory::new` builds from the statement
-  (`crates/binary-jolt-verifier/src/statement.rs:774`). -/
+  (`crates/binary-jolt-verifier/src/statement.rs:791`). -/
   ioOf : PublicIo.of statement.memoryLayout statement.inputs statement.outputs = .ok io
   /-- The public rows are those of the statement, with the header's final PC. -/
   pub_eq : pub = statementPublicRows statement io header.finalPc layout.logKRam
     layout.logKBytecode
   /-- `ImageOutsideRam` passed: the image region ends by $2^{\mathrm{log\_K\_ram}}$ words.
-  `crates/binary-jolt-verifier/src/statement.rs::Statement::check_memory` (lines 114-116) -/
+  `crates/binary-jolt-verifier/src/statement.rs::Statement::check_memory` (lines 116-118) -/
   imageInRam : statement.program.imageStart + 2 ^ statement.program.logImageWords ≤
     2 ^ header.logKRam.toNat
   /-- `check_final_pc` passed on the header's final PC: it is 4-aligned, at or above `pc_base`,
   and its row lies below $2^{\mathrm{log\_K\_bytecode}}$. Admission runs it for every
-  configuration (`crates/binary-jolt-verifier/src/statement.rs:732-745`, in `check_finish`;
-  `crates/binary-jolt-verifier/src/statement.rs::check_final_pc`, lines 553-585). -/
+  configuration (`crates/binary-jolt-verifier/src/statement.rs:749-762`, in `check_finish`;
+  `crates/binary-jolt-verifier/src/statement.rs::check_final_pc`, lines 570-602). -/
   finalChecked : Verifier.FinalPcChecked statement.program.pcBase statement.program.logKBytecode
     header.finalPc
 
@@ -528,7 +528,7 @@ variable (adm : ZicclsmAdmitted) {O : OracleBundle}
 /-- **The decoded straddle rows of committed data `d`**: each rank of each family read back from
 its pointer and increment cells in the placed rectangles (`decodedRows`).
 `crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_geometries`
-(lines 84-108) -/
+(lines 181-365) -/
 def ZicclsmAdmitted.straddleRowsOf (view : TableView adm.layout O) (d : O.Data) : StraddleRows :=
   decodedRows adm.placement adm.ranks adm.layout.logKRam view d
 

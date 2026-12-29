@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Stages.OracleStageSeq
 
 The integer front of RV64IM takes the claims before the prime choice to the normalized claims that
 `spartan.outer` and the later stages consume. It is three oracle stages in transcript order
-(`crates/binary-jolt-verifier/src/bitz/front.rs:364-409`, `front.rs:437-447`):
+(`crates/binary-jolt-verifier/src/bitz/front.rs:366-412`, `front.rs:437-447`):
 
 ```
 bitzPrefixOStage    prime choice and PIOP over F_q       front.rs:379, front.rs:437
@@ -63,7 +63,7 @@ committed record bits and on an auxiliary payload, in three parts.
 
 1. *The prime and the PIOP over `𝔽_q`* (`bitzPrefixOStage`). The verifier fixes the prime `q`: a
    published Proth prime with no draw, or a prime sampled from raw draws of the transcript
-   (`crates/binary-jolt-verifier/src/bitz/front.rs:379`). Over `𝔽_q` it draws the zero-check
+   (`crates/binary-jolt-verifier/src/bitz/front.rs:382`). Over `𝔽_q` it draws the zero-check
    point and the equation weights together; the prover sends the record rounds of degree two and
    the claimed residues; the verifier draws the claim weights; the prover sends the bit rounds of
    degree two and the final bit value. The verifier checks every round against its target and

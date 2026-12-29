@@ -49,7 +49,7 @@ reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor cla
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:223-243`: the families, in key
+* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:233-253`: the families, in key
   order.
 * `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` (`ValuePoint::draw`): the
   point $z_P$, drawn as `records[m] ++ theta`.
@@ -141,7 +141,7 @@ def FieldsTrue (y : FieldsSent X n e) (d : O.Data) : Prop :=
 
 /-- **The fields** of a family: the prover sends the $3 + e$ fields, the honest ones being the
 tables' readings at the point, and the verifier checks that they sum to zero.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-196` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:188-197` -/
 def fieldsStage : Stage O (PointDrawn X n) (FieldsSent X n e) where
   spec := OracleProtocolSpec.message (Fin (3 + e) → F128) fun _ => OracleProtocolSpec.done
   script :=
@@ -170,7 +170,7 @@ def gatherAcc : GatherAcc O (Gathered X n e) where
 
 /-- **The gather draw** of a family: the verifier draws $(\lambda, \mathrm{lo}, \mathrm{hi})$ and
 the fields fold into the gather sum; the draw charges $1 / |F|$.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-240` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:222-241` -/
 def gatherStage : Stage O (FieldsSent X n e) (Gathered X n e) :=
   drawStage (Fin 3 → F128) (FieldsTrue A T) (gatherAcc A T).Holds
     (Fintype.card F128 : ℝ≥0∞)⁻¹
@@ -224,15 +224,15 @@ reads them (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-240`). 
 structure ValueDraws (n e : ℕ) where
   /-- The point $z_P$ of $n$ coordinates, drawn by the verifier: the $m_P$ record coordinates,
   then the bit-position coordinates
-  (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:163-166`). -/
+  (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:162-165`). -/
   point : Fin n → F128
   /-- The $3 + e$ fields $v_i$ sent by the prover, claimed to be $\tilde T_i(z_P)$; the verifier
-  checks $\sum_i v_i = 0$ (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-195`).
+  checks $\sum_i v_i = 0$ (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:188-196`).
   For a store, $v_3$ is the increment field
-  (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:199-208`). -/
+  (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:200-209`). -/
   fields : Fin (3 + e) → F128
   /-- The coefficients $(\lambda_P, \mathrm{lo}_P, \mathrm{hi}_P)$, drawn by the verifier after the
-  fields (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-224`). -/
+  fields (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:222-225`). -/
   coeffs : Fin 3 → F128
 
 namespace ValueDraws
@@ -240,7 +240,7 @@ namespace ValueDraws
 variable (f : ValueDraws n e)
 
 /-- The family's term $\lambda_P v_0 + \mathrm{lo}_P v_1 + \mathrm{hi}_P v_2$ of the gather sum
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:225-240`). -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:226-241`). -/
 def gather : F128 :=
   ∑ i : Fin 3, f.coeffs i * f.fields (Fin.castAdd e i)
 
@@ -289,7 +289,7 @@ variable {occ : ZicclsmOccupancy}
 
 /-- **The verifier's gather sum** $G$ after the value bind: the gather sum before it plus each
 declared family's term $\lambda_P v_0 + \mathrm{lo}_P v_1 + \mathrm{hi}_P v_2$, loads first.
-`router.slots` reads it (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:244-245`
+`router.slots` reads it (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:254-255`
 pushes each family's gathers). -/
 def gatherSum (y : ValueBindOutput X occ) : F128 :=
   A.claimed y.claims + IfDeclared.elim 0 (fun _ f => f.gather) occ.load y.load +
@@ -314,7 +314,7 @@ end ValueBindOutput
 dimension `m`, its increment field $v_3$ is the true reading $\tilde T_3(z_S)$ of its increment
 table at its value point; with none, no claim. No later stage of the front consumes it: Rust
 pushes it as the committed `delta_claim` of the store family
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:199-208`), which `memory.read`
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:200-209`), which `memory.read`
 reduces. -/
 def ValueBindDeltaHolds {occ : ZicclsmOccupancy} (y : ValueBindOutput X occ) (d : O.Data) :
     Prop :=
@@ -335,7 +335,7 @@ key order, loads first, the verifier draws the point, receives and checks the fi
 the coefficients (`eval_straddleValueBind`). It outputs the claims before it and every declared
 family's values by name (`ValueBindOutput`). Its input claims are `A.Holds` and the value identity
 of each declared family; its output claims are `(valueBindOutputAcc A TL TS occ).Holds`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227-247` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:237-257` -/
 def straddleValueBindStage (occ : ZicclsmOccupancy) : Stage O X (ValueBindOutput X occ) :=
   (valueBindStageAt A TL TS occ.load occ.store).seq
     (passStage (valueBindOutputAcc A TL TS occ).Holds) ValueBindOutput.ofNested
@@ -343,7 +343,7 @@ def straddleValueBindStage (occ : ZicclsmOccupancy) : Stage O X (ValueBindOutput
 /-! ## The verifier's checks -/
 
 /-- The check on a family's fields: they sum to zero
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-195`). -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:188-196`). -/
 def ValueDraws.check (f : ValueDraws n e) : Choreo.VerifierCheck :=
   ⟨"straddle value", decide (∑ i, f.fields i = 0)⟩
 
@@ -413,7 +413,7 @@ family, loads first, the verifier draws the point $z_P$, receives the fields $v_
 $\sum_i v_i = 0$ (`"straddle value"`), then draws the coefficients
 $(\lambda_P, \mathrm{lo}_P, \mathrm{hi}_P)$. It outputs the input claims `x` and each declared
 family's point, fields and coefficients as read off the transcript, and keeps the committed data.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227-247` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:237-257` -/
 theorem eval_straddleValueBind (occ : ZicclsmOccupancy) (x : X) (d : O.Data)
     (load : IfDeclared (fun m => ValueDraws (m + 6) 0) occ.load)
     (store : IfDeclared (fun m => ValueDraws (m + 7) 1) occ.store) :

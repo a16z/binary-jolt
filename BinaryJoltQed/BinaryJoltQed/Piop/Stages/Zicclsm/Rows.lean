@@ -88,7 +88,7 @@ def StraddleRect.cell (rect : StraddleRect) (x : ℕ) : ℕ × ℕ :=
 of each family's segments, in key order. Rust takes them from the descriptor's placement after
 the Keccak and binary families' rectangles.
 `crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles`
-(lines 60-82), `placed_straddles` (lines 111-135) -/
+(lines 157-179), `placed_straddles` (lines 368-392) -/
 structure ZicclsmPlacement where
   /-- `log P_C`, the committed sheet bits. -/
   logCommittedSheets : ℕ
@@ -115,7 +115,7 @@ inductive StraddleSegment where
 
 /-- The digit widths of a pointer of `bits` bits: $\lceil \mathit{bits}/4 \rceil$ balanced
 digits, the wider ones low.
-`crates/binary-jolt-verifier/src/statement/straddle.rs::digit_widths` (lines 24-28) -/
+`crates/binary-jolt-verifier/src/statement/straddle.rs::digit_widths` (lines 27-31) -/
 def straddleDigitWidths (bits : ℕ) : List ℕ := balancedWidths bits ((bits + 3) / 4)
 
 /-- The indicator blocks of a pointer, digits low first and each digit's blocks widest first.
@@ -141,9 +141,9 @@ def rankSpanIndex (ranks g : ℕ) : Option ℕ :=
 `segment`, of $2^{w}$ cells per record, of rank `g`. Segment $s$ and rank span $p$ use rectangle
 $s \cdot P + p$, and the record's cell has index $(g - f) \cdot 2^{w} + x$ in it. A rank outside
 the spans, which is in the implicit suffix $[R, 2^m)$, has no cell.
-`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles` (lines 120-131),
+`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles` (lines 377-388),
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records`
-(lines 556-574, 601-627 and 692-703) -/
+(lines 573-591, 601-627 and 692-703) -/
 def recordCell (rects : List StraddleRect) (ranks segment logWidth g x : ℕ) :
     Option (ℕ × ℕ) :=
   (rankSpanIndex ranks g).bind fun span =>
@@ -207,9 +207,9 @@ def straddlePointer (widths : List ℕ) : ℕ :=
 
 /-- **Every digit of the pointer sets at most one indicator.** The verifier enforces it with
 the `OneHot` member on the cycle pointer
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:77-122`) and the
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:96-141`) and the
 `PortOneHot` member on the base pointer
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:95`). -/
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/members.rs:98`). -/
 def PointerOneHot (widths : List ℕ) : Prop :=
   ∀ digit < widths.length, straddleDigitCount bit block digit (widths.getD digit 0) ≤ 1
 
@@ -296,7 +296,7 @@ def straddleRecordBit (family : Family) (g : ℕ) (segment : StraddleSegment) (l
 /-- **The decoded rows**: rank `g` of `family` decodes to its cycle pointer, its base pointer
 and, for a store, its increment. A rank without cells decodes to the blank row.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::write_straddle_records`
-(lines 545-716) writes the rows that this reads. -/
+(lines 562-733) writes the rows that this reads. -/
 def decodedRows : StraddleRows := fun family g =>
   ⟨straddlePointer (straddleRecordBit placement ranks logKRam view d family g) .cycle
       (straddleDigitWidths logT),

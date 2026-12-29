@@ -11,11 +11,11 @@ import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 # The certificate of the hosted `spartan.outer` of RV64IM
 
 On RV64IM with a reserved M table `spartan.outer` is, in Rust's order
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:396-465`):
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-487`):
 
 1. the sparse prologue: for each reserved M block in opcode order, the comparison draws
    `τ, ξ, α, β`, the decoder coefficients and the sign-extension draws `τ, ξ`
-   (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823`);
+   (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825`);
 2. the auxiliary coefficients `γ`, when the front committed the auxiliary payload
    (`stream.rs:398-410`);
 3. the draw of the native point `τ ∈ F^{6+t}` (`Outer::draw`,
@@ -85,7 +85,7 @@ variable {O : OracleBundle} {X : Type}
 records that pass the comparison to the comparison claim at the draws, with error `(m + 7)/|F|`
 (`comparisonDrawStage_cert`). Its group is the comparison member, whose input claim is the whole
 claim after the draw, so nothing is left unhosted.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:738-768` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:739-769` -/
 def comparisonStep (block : M.ComparisonBlock O) : DrawStep O X where
   Challenge := block.Draws
   initial := 0
@@ -108,7 +108,7 @@ def comparisonStep (block : M.ComparisonBlock O) : DrawStep O X where
 `c_Q, c_G`, from true pieces `proj x` to the true input claim of the decoder member, with error
 `1 / |F|` (`decoderDrawStage_cert`). Its group is the decoder member, whose input claim is the
 combined claim at the coefficients, so nothing is left unhosted.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:772-802` -/
 def decoderStep (B : DecoderBlock O) (proj : X → DecoderInput) : DrawStep O X where
   Challenge := Fin 2 → F128
   initial := 0
@@ -131,8 +131,8 @@ def decoderStep (B : DecoderBlock O) (proj : X → DecoderInput) : DrawStep O X 
 sign-extended destination words to the zero claim on `RdOut`, with error `(m + 6)/|F|`
 (`signExtDrawStage_cert`). No member hosts the claim: its group is empty and the zero claim is
 unhosted. Rust registers it as a native endpoint beside the members' endpoints
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:830-841`).
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-814` -/
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:832-843`).
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:806-816` -/
 def signExtStep (block : M.SignExtBlock O) : DrawStep O X where
   Challenge := block.Draws
   initial := 0
@@ -185,7 +185,7 @@ the auxiliary tables to the true combined claim, with error `1 / |F|`, and none 
 (`auxDrawStage_cert`). Its group is the auxiliary member, whose input claim is the combined claim;
 with one level it has no member and the combined claim holds at every `γ`
 (`auxCombined_eq_of_single`), so nothing is left unhosted.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:167-190` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:217-240` -/
 def auxStep : DrawStep O X where
   Challenge := Fin levels.nonterminalCount → F128
   initial := 0
@@ -259,11 +259,11 @@ the comparison, decoder and auxiliary draws as its hosted members' input claims 
 their output claims; it passes the prologue's state to its output, so the claims that no member
 reads (`prologueUnhosted`: the zero claims of the sign extensions and `Rest`) pass beside it. Rust
 hosts one member per comparison and decoder block, whose input claims are `0` and the combined
-decoder claim (`crates/binary-jolt-verifier/src/bitz/sparse.rs:761-801`, read by
+decoder claim (`crates/binary-jolt-verifier/src/bitz/sparse.rs:762-803`, read by
 `SparseHost::input` at lines 553-555), then the auxiliary member
 (`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241`); the sign-extension claims have no
 member and are registered as native endpoints
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-814` and 839-841). -/
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:806-816` and 839-841). -/
 def hostedBatchBesideUnhosted :
     Stage O (WithValue SpartanOuterInput (Fin (6 + admitted.logT) → F128) × PrologueState steps)
       (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=
@@ -277,7 +277,7 @@ the sparse and auxiliary claims of the integer front, to claims at one batch poi
    comparison challenges `τ, ξ, α, β`, the decoder coefficients `c_Q, c_G` and the sign-extension
    challenges `τ, ξ`, then the auxiliary coefficients `γ`. The prover sends nothing here except
    the grinding nonce, which the stage does not model
-   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:397-420`).
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:410-443`).
 2. *The draw of `τ ∈ F^{6+t}`* (`outerTauStage`): the verifier draws `τ` and checks nothing.
 3. *The batch* (`hostedBatchBesideUnhosted`): the verifier draws one coefficient `β_m` per member.
    The members are the native claim `∑_{i,j} eq(τ, (i, j)) (A B′ + C″)[i, j] = 0` and the hosted
@@ -294,7 +294,7 @@ members' points and the auxiliary partials at the auxiliary member's point
 (`hostedOuterStage_post`). The claims of the prologue that no member reads (`prologueUnhosted`: the
 zero claims of the sign extensions and `Rest`) pass beside the batch. The native member reads the
 lane witness that `route` routes from the bit table and the public rows `rows`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:396-465` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-487` -/
 def hostedOuterStage :
     Stage O (PrologueState steps)
       (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=

@@ -340,7 +340,7 @@ every committed store $\Delta$ of a crossing row is the increment of its reconst
 (`Crossing.DeltasMatch`). The value bind's identity `Zicclsm.StraddleValueHolds` is what
 establishes `DeltasMatch`; that implication is not proved here, so it is a hypothesis.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
-(lines 178-195) -/
+(lines 179-196) -/
 theorem zicclsmPre_runEntries (pre : ZicclsmPre adm view bitsOf d)
     (deltas : Crossing.DeltasMatch (bitsOf d) adm.widths adm.pub
       (adm.crossingRows (adm.straddleRowsOf view d))) :

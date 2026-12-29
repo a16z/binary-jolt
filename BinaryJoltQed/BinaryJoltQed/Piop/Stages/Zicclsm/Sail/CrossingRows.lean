@@ -39,7 +39,7 @@ keeps its discard kind, `Constraints.Run.Epoch1.loadKind`).
 
 ## References
 
-* `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:167-185` (`straddle_class`): the
+* `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:169-187` (`straddle_class`): the
   class of a crossing step is its row's access kind and byte offset.
 * `crates/binary-jolt-arith/src/layout.rs:471-473`: admission rejects a lowest RAM address that
   is not a multiple of 8.
@@ -165,7 +165,7 @@ variable {n : ℕ} {hn : n ≤ 2 ^ adm.layout.logT} {source : Program}
 /-- **The replay puts every crossing Sail step on a crossing row of the same class.** If each
 Sail step replays the row of its cycle and the lowest RAM address is a multiple of 8, then every
 Sail step whose access crosses a word is a crossing row of the trace with the same class.
-`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:167-185` (`straddle_class`) -/
+`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:169-187` (`straddle_class`) -/
 theorem sailCrossingsOnTrace_of_replay (aligned : adm.lowestAddress.toNat % 8 = 0)
     (replay : adm.SailStepsReplayRows bits hn source states) :
     adm.SailCrossingsOnTrace bits hn source states := by

@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Stages.Ports.ReadCert
 
 Rust binds the head of each port's base and its mirror certificate at the RAM address point
 `a_ram` that `memory.read` draws
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:206-212` and `:234-240`). A claim
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:208-214` and `:236-242`). A claim
 about those tables at `a_ram` cannot be moved from another address point: two points can disagree
 on it while the tables are the same. It has to come from the batch of `memory.read`, which binds
 `a_ram` in its first `a` rounds.

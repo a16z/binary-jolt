@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Single
 After the PIOP over `𝔽_q` the prover commits the auxiliary oracle, the bits of the
 nonterminal partial sums of the exponent forest, and the verifier checks the pending query
 through the forest over `𝔽_{2^128}`
-(`crates/binary-jolt-verifier/src/bitz/front.rs:437-456`):
+(`crates/binary-jolt-verifier/src/bitz/front.rs:451-486`):
 
 * the commitment, `auxiliary::commit_stream` (`front.rs:439`): the verifier reads a WHIR
   commitment and binds it to the transcript, and reads nothing when the schedule has one level
@@ -65,7 +65,7 @@ commitment and binds it to the transcript; it draws and checks nothing, and the 
 unchanged (`IntegerStage.sendPartials`). For soundness the output claim is the pending query on
 the original data, whatever the committed payload (`IntegerStage.sentLanguage`); for completeness
 it is also that the payload is the honest one (`IntegerStage.honestLanguage`).
-`crates/binary-jolt-verifier/src/bitz/front.rs:439`,
+`crates/binary-jolt-verifier/src/bitz/front.rs:463`,
 `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:204-221` -/
 def auxSendOStage :
     OStage ctx.Bundle ctx.front.extended (ctx.front.Stage × BitQuery ctx.front.plan.system)

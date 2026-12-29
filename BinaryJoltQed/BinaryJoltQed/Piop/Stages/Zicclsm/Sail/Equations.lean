@@ -38,7 +38,7 @@ bind's identity `Zicclsm.StraddleValueHolds`.
 
 * `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`: the
   record link of kind, address and value.
-* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 144-150): the
+* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 143-149): the
   load source is `RdPre + Inc`.
 -/
 
@@ -73,7 +73,7 @@ variable (adm : ZicclsmAdmitted) {O : OracleBundle} (view : TableView adm.layout
 
 /-- **The load source that the value identity reads is `RdPreValue ⊕ Inc`**, bit by bit, at a
 cycle of the trace: the value the load writes to its destination.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 144-150) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 143-149) -/
 theorem straddleSource_load {c : ℕ} (hc : c < 2 ^ adm.layout.logT) :
     Zicclsm.straddleSource adm bitsOf d .load c =
       wordBits ((laneBase (bitsOf d) adm.widths adm.pub ⟨c, hc⟩).rdPreValue ^^^

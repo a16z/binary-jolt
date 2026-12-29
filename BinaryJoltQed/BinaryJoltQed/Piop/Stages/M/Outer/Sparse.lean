@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Batch
 Before the batch of `spartan.outer` on RV64IM the verifier draws the challenges of the sparse
 checks, block by block in opcode order: for a comparison block `τ, ξ, α, β`, for a decoder block
 the coefficients `c_Q, c_G`, for a sign-extension block `τ, ξ`
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823`, `draw_in`). Each draw is one
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825`, `draw_in`). Each draw is one
 challenge: it checks nothing and turns a claim `Before x` on the committed data into a claim
 `After x c` at the drawn challenge `c` (`SparseDraw`).
 
@@ -209,7 +209,7 @@ variable (steps : List (SparseDraw O X))
 /-- **The sparse prologue**: the verifier draws the challenges of `steps` in order. From the
 claims `x` at which every step's claim before its draw holds, it outputs `x` with the draws, at
 which every step's claim after its draw holds.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823` (`draw_in`) -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825` (`draw_in`) -/
 def sparsePrologueStage : Stage O X (WithValue X (SparseDraws steps)) :=
   (sparseFrom steps id fun _ _ => True).mapOut id (SparseBefore steps)
     fun y d => SparseAfter steps y.claims y.value d
@@ -221,7 +221,7 @@ def sparsePrologueTranscript (c : SparseDraws steps) :
 
 /-- **The verifier of the sparse prologue.** On the draws `c` it checks nothing, outputs the
 claims `x` with `c`, and leaves the committed data unchanged.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825` -/
 theorem eval_sparsePrologue (x : X) (d : O.Data) (c : SparseDraws steps) :
     ((sparsePrologueStage steps).script x).eval d (sparsePrologueTranscript steps c) =
       ([], ⟨x, c⟩, d) :=

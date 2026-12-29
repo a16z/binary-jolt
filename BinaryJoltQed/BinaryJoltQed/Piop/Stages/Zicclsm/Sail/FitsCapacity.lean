@@ -48,9 +48,9 @@ records' old words and increments, not their classes or cycles.
 
 ## References
 
-* `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:167-185` (`straddle_class`): the
+* `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:169-187` (`straddle_class`): the
   class of a crossing step is its row's access kind and byte offset.
-* `crates/binary-jolt-arith/src/family/capacity/entries.rs:322-342` (`class_tiles`): the public
+* `crates/binary-jolt-arith/src/family/capacity/entries.rs:318-352` (`class_tiles`): the public
   tiles of a family, one per class, sized by the header's live counts.
 -/
 
@@ -116,7 +116,7 @@ variable (adm : ZicclsmAdmitted) (bits : adm.layout.BitTable)
 /-- **The crossing class of trace row `j`**: when the configured crossing bit is set, the row's
 access kind with the byte offset of the cycle's RAM address, else `none`. This is the pair that
 the prover classifies the access by.
-`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:167-185` (`straddle_class`) -/
+`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:169-187` (`straddle_class`) -/
 def rowCrossing (j : Fin (2 ^ adm.layout.logT)) : Option StraddlePair :=
   if Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths adm.pub j then
     ((Constraints.Run.laneRow zicclsmConfiguration bits adm.widths adm.pub j).accessKind
@@ -131,7 +131,7 @@ crossing bit is set.
 
 This is a fact about the mask-2 extraction of the Sail run from the trace (the replay of each
 cycle against the represented Sail state). It is not proved here.
-`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:167-185` (`straddle_class`) -/
+`crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:169-187` (`straddle_class`) -/
 def SailCrossingsOnTrace {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) (source : Program)
     (states : Fin (n + 1) → SailState) : Prop :=
   ∀ step : Fin n, ∀ pair, straddlePairOf source (states step.castSucc) = some pair →
@@ -140,7 +140,7 @@ def SailCrossingsOnTrace {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) (source : Pr
 /-- **The declared censuses are the header's live counts.** Admission builds the public tiles of
 each declared crossing family from the class counts of the header's record entries, so the live
 count of class `h` in the decoded table is the header's live count of its record type.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:322-342` (`class_tiles`) -/
+`crates/binary-jolt-arith/src/family/capacity/entries.rs:318-352` (`class_tiles`) -/
 def CensusMatchesHeader {cfg : Bytecode.Configuration} {logT : ℕ}
     (header : Spec.Epoch1.Header cfg logT) : Prop :=
   ∀ family m, adm.occupancy.records family = some m → ∀ h,
@@ -251,7 +251,7 @@ Each bound mirrors one verifier check:
   `crates/binary-jolt-verifier/src/public/routes/builder.rs:107-140`) and the key link of each
   live record to its cycle
   (`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`),
-  against the tiles of `crates/binary-jolt-arith/src/family/capacity/entries.rs:322-342`;
+  against the tiles of `crates/binary-jolt-arith/src/family/capacity/entries.rs:318-352`;
 * an M class and the BitZ slots: the program lists no M instruction, so the run has no M step.
 
 Why it matters: this is the capacity conjunct of `Spec.Epoch1.PublicRun` for the mask-2 PIOP. -/

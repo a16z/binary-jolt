@@ -95,7 +95,7 @@ claim `v_G` that the value bind leaves (`Zicclsm.GatherAcc.claimed`), and the tr
 polynomial `G_T` and the RAM gathers' polynomial `G_R` in the six word-bit variables, each of
 degree at most two in each (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::GATHER_DEGREES`,
 line 37). The value bind adds `λ_P v₀` to the trace gather and `lo_P v₁ + hi_P v₂` to the RAM
-gather of family `P` (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-240`). -/
+gather of family `P` (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:222-241`). -/
 structure ZicclsmSlotGathers (O : OracleBundle) (Γ : Type) where
   /-- The summed claim `v_G` of all gathers. -/
   claim : Γ → F128

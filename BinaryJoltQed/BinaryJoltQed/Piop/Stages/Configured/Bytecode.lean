@@ -17,7 +17,7 @@ rows, with two changes.
 * The input claim has *added router terms* after the 17 native terms: Rust draws one coefficient
   for each added claim after the 17 native ones
   (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::draw_challenges`,
-  lines 355-380). Each added term `a` has a public row value `ρ_a` and a claimed value `c_a`; its
+  lines 384-438). Each added term `a` has a public row value `ρ_a` and a claimed value `c_a`; its
   true value is `∑_k ρ_a(k) R_router[k]`, so it joins the router fold
   (`crates/binary-jolt-verifier/src/public/bytecode.rs::BytecodeWeights::row_parts`, lines
   532-540). The `Advice` consumer and the straddle code are such terms. The draw of the
@@ -63,7 +63,7 @@ open scoped ENNReal
 lowest program address, the panic bit, and the public rows in the configured encoding with their
 packed-row identities and PC range.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
-(lines 49-74) -/
+(lines 50-75) -/
 structure BytecodeView where
   /-- The trace exponent and the chunk widths. -/
   layout : StageLayout
@@ -97,8 +97,8 @@ instance {cfg : Configuration} {w : Layout.ChunkWidths}
 selector of `haltVariant panic`, has zero low 32 immediate bits, and its two source register
 indicators have equal XORs.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-(lines 325-349), which passes `view.configuration()` to `HaltSuccessor::matches_encoded`
-(lines 337-342). -/
+(lines 332-356), which passes `view.configuration()` to `HaltSuccessor::matches_encoded`
+(lines 344-349). -/
 def haltCheck : Bool :=
   match V.pub.finalRow with
   | none => false
@@ -144,7 +144,7 @@ theorem haltCheck_iff : V.haltCheck = true ↔ V.FinalRowHalts := by
 `P (next x)` and the claimed halt to `P (next x)`. It reads only public data. `next` lets the
 check also embed its input.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`
-(lines 354-363) runs the check right before the draw of the coefficients. -/
+(lines 361-370) runs the check right before the draw of the coefficients. -/
 def haltCheckStage {O : OracleBundle} {In Out : Type} (next : In → Out)
     (P : Out → O.Data → Prop) : Stage O In Out :=
   checkStage "public halt" (fun _ => V.haltCheck) next (fun x d => P (next x) d ∧ V.FinalRowHalts)
@@ -158,7 +158,7 @@ variable (L : StageLayout) (A : Type)
 register point `a_reg` (the top five coordinates of the RAM address point), the cycle points
 `r₃`, `r₄`, `r₅` and the 15 fetched claims.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 124-146) -/
+(lines 131-153) -/
 structure Points where
   /-- The slot point `x`; `p = x_{0:6}` is the bit point and the kind points are slices of it. -/
   x : Fin 17 → F128
@@ -226,7 +226,7 @@ def nativeRow {a b : ℕ} (pub : PublicRows a b) (x : Points L) :
 /-- **The claimed value of a native term**, read on the public rows `pub`, as `claimedValue` of
 the RV64I stage.
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`
-(`input_expression`, lines 561-674) -/
+(`input_expression`, lines 565-678) -/
 def nativeClaimed {a b : ℕ} (pub : PublicRows a b) (x : Points L) : BytecodeTerm → F128
   | .imm => x.claims.imm
   | .fallThroughPC => x.claims.fallThroughPC
@@ -256,13 +256,13 @@ def variantLane (y : Fin (Configured.variantCount V.configuration)) : Fin 256 :=
 
 /-- **The sum of the configured variant lanes** of packed row `k`, one at a valid row.
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::membership`
-(lines 513-526) -/
+(lines 517-530) -/
 def laneSum (k : Fin (2 ^ V.layout.logKBytecode)) : F128 :=
   ∑ y, V.column (V.variantLane y) k
 
 /-- **The sum of the configured variant columns at `a`**, the extension of `laneSum`.
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
-(lines 487-511) -/
+(lines 491-515) -/
 def columnSum (a : Fin V.layout.logKBytecode → F128) : F128 :=
   ∑ y, mleAt a (V.column (V.variantLane y))
 
@@ -322,7 +322,7 @@ def SumHolds (x : Input V.layout A) (γ : BytecodeTerm ⊕ A → F128) (bits : V
   V.inputClaim x γ = Hosted.cubeSum (V.summand addedRow x.points γ bits)
 
 /-- **The fold `h_e` of group `e`** at the address point `a`: `∑_{s ∈ e} γ_s ρ̃_s(a)`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 467-501) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 493-530) -/
 def fold (x : Points V.layout) (γ : BytecodeTerm ⊕ A → F128)
     (a : Fin V.layout.logKBytecode → F128) (e : BytecodeGroup) : F128 :=
   ∑ s, if group s = some e then γ s * mleAt a (V.row addedRow x s) else 0
@@ -348,9 +348,9 @@ after the draw on the input record `rec x`. Its term at the sent `z_bc` is
 `z_bc + γ_κ eq(f, a) ∑_y col_y(a)` over the configured variant lanes. The output record is
 `mk ⟨rec x, γ, a, z_bc⟩`, from which `fst` reads the output back.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/mod.rs::MemoryBytecodeBatchSumchecks`
-(lines 20-24), the term
+(lines 21-25), the term
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
-(lines 487-511) -/
+(lines 491-515) -/
 def batch : Batch O (WithValue I (BytecodeTerm ⊕ A → F128)) Out where
   Member := Unit
   rounds := V.layout.logKBytecode
@@ -386,7 +386,7 @@ term, from the input claims of the record `rec x`, and claims `Q` that the draw 
 From false input claims the draw makes the claim after the draw true with probability at most
 `1 / |F|`: the claim is affine in `γ`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::draw_challenges`
-(lines 355-380) -/
+(lines 384-438) -/
 def draw (Q : I → O.Data → Prop) : Stage O I (WithValue I (BytecodeTerm ⊕ A → F128)) :=
   drawStage (BytecodeTerm ⊕ A → F128)
     (fun x d => V.InputHolds addedRow (inp (rec x)) (bitsOf d) ∧ Q x d)
@@ -411,7 +411,7 @@ def stage (fst_mk : ∀ y, fst (mk y) = y) {In : Type} (next : In → J) : Stage
 /-- **The address reduction with a hosted group `G`**: the draw of the coefficients, which
 passes the group's input claims on, then the native batch extended by `G` (`hostExtend`), with
 the native block at the native offset `max b n_h − b`, and the mirror side of the native batch.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:193-198` builds the senders that
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:195-200` builds the senders that
 `memory_bytecode::verify::verify` hosts. -/
 def hostedAddressStage (fst_mk : ∀ y, fst (mk y) = y) {In₁ Out₁ : Type}
     (G : HostedGroup O In₁ Out₁) : Stage O (J × In₁) (Out × Out₁) :=

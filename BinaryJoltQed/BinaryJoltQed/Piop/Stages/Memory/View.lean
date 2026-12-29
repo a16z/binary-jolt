@@ -27,7 +27,7 @@ open BinaryJoltQed.Protocol
 address exponents, the protected RAM word intervals $[s, e)$ that `memory.read` weights
 (`common/src/protected_words.rs::ProtectedWords::ranges`) and the admission check
 `log K_ram ≥ 5`. Rust rejects a smaller exponent with `RamExponentTooSmall`
-(`crates/binary-jolt-verifier/src/statement.rs:593-595`); the bound is the register count's
+(`crates/binary-jolt-verifier/src/statement.rs:610-612`); the bound is the register count's
 exponent, 5, for RV64I and for `RV64I_Zicclsm`
 (`crates/binary-jolt-arith/src/configuration.rs:182-190`). -/
 structure MemoryView where

@@ -68,7 +68,7 @@ theorem toSlotsGathers_post_iff {logT : ℕ} (y : SlotsPrefixOutput logT Γ F128
 cube to the true gather sum `actual` of the value bind. It is the definition of the trace and
 RAM gathers by their gather weights on the committed data, which the prover forms in
 `crates/binary-jolt-prover/src/stages/hosted.rs:624-643` and the verifier binds in
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-240`; for the gathers built from
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:222-241`; for the gathers built from
 the cells of the field tables it holds by construction (`Zicclsm.GatherPolys.sumsTo`). -/
 def SumsTo (actual : Γ → O.Data → F128) : Prop :=
   ∀ g d, Hosted.cubeSum (G.poly g d) = actual g d

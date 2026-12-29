@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Stages.SheetFold
 After `spartan.outer`, the integer argument has left weighted claims on virtual record sources,
 its *endpoints*, and the front has derived its arithmetic claims. With reserved M ranks the
 verifier registers them in two draws
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:320-375`,
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-385`,
 `register_integer`; `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-134`,
 `RegisteredCoverage::register`):
 1. it draws the membership point $\tau \in \mathbb{F}^m$ with $m = \log$ of the reserved ranks
@@ -140,7 +140,7 @@ registration; registration reads that tensor from the claim
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:93-101`, which charges
 `endpoint.claim.omega`). The opcode and the source of each endpoint are public: registration
 checks the gathers' sources against the program's composition
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:359-367`). -/
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:369-377`). -/
 structure RegisteredClaim where
   /-- The weight of bit `b` of the `i`-th record of the endpoint's opcode. -/
   weight : ℕ → Fin (2 ^ wordBits) → F128
@@ -255,18 +255,18 @@ weights (`RegisterView.GatherSumHolds`); its error is $m/q + 1/q$.
 
 Rust keeps the gathers whenever M has reserved ranks, even with zero live records: it tests the
 record pointer (`FamilyDescriptor::has_integer_records`,
-`crates/binary-jolt-verifier/src/statement/integer.rs:21-26`), which the placement keeps when
+`crates/binary-jolt-verifier/src/statement/integer.rs:23-28`), which the placement keeps when
 the live counts drop to zero (`RecordPlacement::pointer`,
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`). Without reserved ranks it draws
 nothing, rejects any endpoint (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:124-128`)
-and drops the gathers (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:368-374`).
+and drops the gathers (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:378-384`).
 Rust also checks public shape conditions that do not depend on the proof: the term budgets
 before the draws (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:94-111`) and the
 gather sources against the composition after them
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:359-367`). The front's
-arithmetic claims (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:348-350`,
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:369-377`). The front's
+arithmetic claims (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:358-360`,
 `front::advice_claims`) are computed before the draws; a caller passes them in `x`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:320-375` (`register_integer`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-385` (`register_integer`),
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-134` (`RegisteredCoverage::register`)
 -/
 def registerIntegerStage (view : RegisterView O)
