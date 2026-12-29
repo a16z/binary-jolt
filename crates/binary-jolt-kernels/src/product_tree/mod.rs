@@ -16,16 +16,24 @@
 //! rounds run on per-block pattern tables, and only the bound children are
 //! materialized afterwards.
 
-#[cfg(all(
-    target_arch = "aarch64",
-    target_feature = "aes",
-    not(feature = "binary-mul-count")
-))]
-#[expect(
-    unsafe_code,
-    reason = "compile-time NEON PMULL intrinsics for product-tree contraction"
-)]
-mod aarch64;
+cfg_select! {
+    all(
+        target_arch = "aarch64",
+        target_feature = "aes",
+        not(feature = "binary-mul-count")
+    ) => {
+        #[expect(
+            unsafe_code,
+            reason = "compile-time NEON PMULL intrinsics for product-tree contraction"
+        )]
+        mod aarch64;
+        use self::aarch64 as kernels;
+    }
+    _ => {
+        mod portable;
+        use self::portable as kernels;
+    }
+}
 mod batch;
 mod dense;
 mod layout;
@@ -43,13 +51,14 @@ pub use leaves::{live_columns, window, BitLeaves, ProductForest, STORED_LEVEL, T
 
 use self::{
     dense::DenseLayer,
+    kernels::quadratic_nodes,
     leaves::WordBank,
     pattern::{PairSums, PatternRounds},
     sparse::SparseColumns,
 };
 use crate::round::recipe::{self, Endpoint, EqEndpoint};
 use crate::round::{coefficients_from_nodes, BinaryField, RoundError};
-use crate::simd::{self, bind as fold_row, mul as mul_four, Sums};
+use crate::simd::{self, mul as mul_four, Sums};
 use jolt_field::{Field, F128};
 use std::sync::OnceLock;
 use thiserror::Error;
@@ -132,32 +141,6 @@ fn pair_evals(values: [F128; 2], slopes: [F128; 2], endpoint: Endpoint) -> [F128
     )
 }
 
-#[inline(always)]
-fn quadratic_nodes([a, b, c]: [F128; 3], endpoint: Endpoint) -> [F128; 4] {
-    #[cfg(all(
-        target_arch = "aarch64",
-        target_feature = "aes",
-        not(feature = "binary-mul-count")
-    ))]
-    {
-        aarch64::quadratic_nodes([a, b, c], endpoint)
-    }
-    #[cfg(not(all(
-        target_arch = "aarch64",
-        target_feature = "aes",
-        not(feature = "binary-mul-count")
-    )))]
-    {
-        let delta = b + c;
-        let at = match endpoint {
-            Endpoint::Zero => a,
-            Endpoint::One => a + delta,
-        };
-        let two = a + simd::double(b + simd::double(c));
-        [at, c, two, two + delta]
-    }
-}
-
 /// Weighted sums of [`product_evals`] over the pairs of one round.
 #[derive(Clone, Copy, Default)]
 struct RoundSums {
@@ -178,17 +161,22 @@ impl RoundSums {
             self.add_linear::<A>(weight, low[0], high[0], endpoint);
             return;
         }
-        #[cfg(all(
-            target_arch = "aarch64",
-            target_feature = "aes",
-            not(feature = "binary-mul-count")
-        ))]
+        self.add_product_of::<A>(weight, low, high, endpoint);
+    }
+
+    /// Adds `weight` times the pair's [`product_evals`].
+    #[inline(always)]
+    fn add_product_of<const A: usize>(
+        &mut self,
+        weight: F128,
+        low: [F128; A],
+        high: [F128; A],
+        endpoint: Endpoint,
+    ) {
         if A == 4 {
-            let low4 = [low[0], low[1], low[2], low[3]];
-            let high4 = [high[0], high[1], high[2], high[3]];
-            self.add_factors_4(aarch64::weighted_pair_evals_endpoints(
-                weight, low4, high4, endpoint,
-            ));
+            let low = std::array::from_fn(|i| low[i]);
+            let high = std::array::from_fn(|i| high[i]);
+            self.add_factors_4(kernels::weighted_pair_evals(weight, low, high, endpoint));
             return;
         }
         let slopes = simd::xor(low, high);
@@ -224,11 +212,6 @@ impl RoundSums {
         self.lanes.fmadd::<A>(evals, [weight; 4]);
     }
 
-    #[cfg(all(
-        target_arch = "aarch64",
-        target_feature = "aes",
-        not(feature = "binary-mul-count")
-    ))]
     #[inline(always)]
     fn add_factors_4(&mut self, [left, right]: [[F128; 4]; 2]) {
         self.lanes.fmadd::<4>(left, right);

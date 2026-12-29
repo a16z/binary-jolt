@@ -1,17 +1,6 @@
-#[cfg(all(
-    target_arch = "aarch64",
-    target_feature = "aes",
-    not(feature = "binary-mul-count")
-))]
-use super::aarch64::Scalar;
-#[cfg(not(all(
-    target_arch = "aarch64",
-    target_feature = "aes",
-    not(feature = "binary-mul-count")
-)))]
-use super::fold_row;
 use super::{
     add_evals,
+    kernels::Scalar,
     leaves::WordBank,
     pattern::PatternRows,
     sparse::{constant_evals, ColumnWeights, SparseColumns},
@@ -209,11 +198,6 @@ impl DenseLayer {
         let (stride, prefix) = Self::tiles(self.folded, initial);
         let plan = DenseFoldPlan::new(storage, stride, prefix, A).map_err(shape)?;
         let evals = if let Some(message) = message {
-            #[cfg(all(
-                target_arch = "aarch64",
-                target_feature = "aes",
-                not(feature = "binary-mul-count")
-            ))]
             let scalar = Scalar::new(challenge);
             self.values
                 .par_chunks_exact_mut(plan.chunk_stride())
@@ -245,24 +229,8 @@ impl DenseLayer {
                             return;
                         }
                         let rows = slice.as_chunks::<A>().0;
-                        #[cfg(all(
-                            target_arch = "aarch64",
-                            target_feature = "aes",
-                            not(feature = "binary-mul-count")
-                        ))]
-                        let (low, high) = (
-                            scalar.bind_row(rows[0], rows[1]),
-                            scalar.bind_row(rows[2], rows[3]),
-                        );
-                        #[cfg(not(all(
-                            target_arch = "aarch64",
-                            target_feature = "aes",
-                            not(feature = "binary-mul-count")
-                        )))]
-                        let (low, high) = (
-                            fold_row(rows[0], rows[1], challenge),
-                            fold_row(rows[2], rows[3], challenge),
-                        );
+                        let low = scalar.bind_row(rows[0], rows[1]);
+                        let high = scalar.bind_row(rows[2], rows[3]);
                         // Both pairs are fully read before this tile writes its prefix.
                         chunk[out..out + A].copy_from_slice(&low);
                         chunk[out + A..out + 2 * A].copy_from_slice(&high);
@@ -352,11 +320,6 @@ impl WordBank {
         point: &[F128],
         endpoint: Option<Endpoint>,
     ) -> Result<(MaterializedLayer, [F128; 4]), ProductTreeError> {
-        #[cfg(all(
-            target_arch = "aarch64",
-            target_feature = "aes",
-            not(feature = "binary-mul-count")
-        ))]
         let scalar = Scalar::new(challenge);
         let fold = |row: usize| {
             let low = self.children(2 * row);
@@ -364,22 +327,7 @@ impl WordBank {
             if low == high {
                 return low;
             }
-            #[cfg(all(
-                target_arch = "aarch64",
-                target_feature = "aes",
-                not(feature = "binary-mul-count")
-            ))]
-            {
-                scalar.bind_row(low, high)
-            }
-            #[cfg(not(all(
-                target_arch = "aarch64",
-                target_feature = "aes",
-                not(feature = "binary-mul-count")
-            )))]
-            {
-                fold_row(low, high, challenge)
-            }
+            scalar.bind_row(low, high)
         };
         let pair = |row| [fold(row), fold(row + 1)];
         // Sparse folds parallelize over groups rather than over column tiles.

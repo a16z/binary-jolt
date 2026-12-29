@@ -179,7 +179,7 @@ pub(super) fn pair_evals_endpoints(
 /// Factors `weight` into `(low[0], high[0])` so the caller can accumulate
 /// `w_left[i] * right[i]` directly into `Sums` without an intermediate `mul_four`.
 #[inline(always)]
-pub(super) fn weighted_pair_evals_endpoints(
+pub(super) fn weighted_pair_evals(
     weight: F128,
     low: [F128; 4],
     high: [F128; 4],
@@ -339,48 +339,7 @@ enum EvalKind {
 }
 
 #[inline(always)]
-fn nibble_sums(s: &[F128; 16]) -> (V, V, V, V, V) {
-    let s0 = pack(s[0]);
-    let s1 = pack(s[1]);
-    let s2 = pack(s[2]);
-    let s3 = pack(s[3]);
-    let s4 = pack(s[4]);
-    let s5 = pack(s[5]);
-    let s6 = pack(s[6]);
-    let s7 = pack(s[7]);
-    let s8 = pack(s[8]);
-    let s9 = pack(s[9]);
-    let s10 = pack(s[10]);
-    let s11 = pack(s[11]);
-    let s12 = pack(s[12]);
-    let s13 = pack(s[13]);
-    let s14 = pack(s[14]);
-    let s15 = pack(s[15]);
-
-    let t0 = xor2(s0, s8);
-    let t1 = xor2(s1, s9);
-    let t2 = xor2(s2, s10);
-    let t3 = xor2(s3, s11);
-    let t4 = xor2(s4, s12);
-    let t5 = xor2(s5, s13);
-    let t6 = xor2(s6, s14);
-    let t7 = xor2(s7, s15);
-    let m3 = xor3(xor3(s8, s9, s10), xor3(s11, s12, s13), xor2(s14, s15));
-
-    let u0 = xor2(t0, t4);
-    let u1 = xor2(t1, t5);
-    let u2 = xor2(t2, t6);
-    let u3 = xor2(t3, t7);
-    let m2 = xor2(xor2(t4, t5), xor2(t6, t7));
-
-    let m_all = xor2(xor2(u0, u1), xor2(u2, u3));
-    let m1 = xor2(u2, u3);
-    let m0 = xor2(u1, u3);
-    (m_all, m0, m1, m2, m3)
-}
-
-#[inline(always)]
-fn nibble_sums_v(s: &[V; 16]) -> (V, V, V, V, V) {
+fn nibble_sums(s: &[V; 16]) -> (V, V, V, V, V) {
     let t0 = xor2(s[0], s[8]);
     let t1 = xor2(s[1], s[9]);
     let t2 = xor2(s[2], s[10]);
@@ -427,6 +386,10 @@ fn contract_nibble(sums: (V, V, V, V, V), sc: ScalarPair, kind: EvalKind) -> V {
     }
 }
 
+/// Active pairs from which round 1 sums the pair weights into the joint
+/// pattern table and contracts it with [`contract_half_joint`].
+pub(super) const HALF_JOINT_MIN_PAIRS: usize = 4096;
+
 /// Contracts the 65,536-entry joint pattern table of round 1 over leaf
 /// children at arity four by factoring each row's affine 4-bit evaluation.
 ///
@@ -436,7 +399,7 @@ pub(super) fn contract_half_joint(
     joint: &[F128],
     tables: &[F128],
     endpoint: Endpoint,
-) -> [F128; 4] {
+) -> Option<[F128; 4]> {
     debug_assert_eq!(joint.len(), 1 << 16);
     debug_assert_eq!(tables.len(), 16);
     debug_assert_eq!(tables[0], ONE);
@@ -459,7 +422,7 @@ pub(super) fn contract_half_joint(
         let mut t_2 = [zero; 16];
         let mut t_3 = [zero; 16];
         for (d, slice) in lo_block.as_chunks::<16>().0.iter().enumerate() {
-            let (m_all, m0, m1, m2, m3) = nibble_sums(slice);
+            let (m_all, m0, m1, m2, m3) = nibble_sums(&slice.map(pack));
             let v0 = sc2.mul_add2(m_all, m0, m1);
             let v_inf = sc2.mul_add2(zero, xor2(m0, m2), xor2(m1, m3));
             let v2 = xor2(v0, double_v(v_inf));
@@ -469,17 +432,13 @@ pub(super) fn contract_half_joint(
             t_3[d] = xor2(v2, v_inf);
         }
         lo_evals[0][lo] = unpack(contract_nibble(
-            nibble_sums_v(&t_ep),
+            nibble_sums(&t_ep),
             sc3,
             EvalKind::Endpoint(endpoint),
         ));
-        lo_evals[1][lo] = unpack(contract_nibble(
-            nibble_sums_v(&t_inf),
-            sc3,
-            EvalKind::Leading,
-        ));
-        lo_evals[2][lo] = unpack(contract_nibble(nibble_sums_v(&t_2), sc3, EvalKind::Two));
-        lo_evals[3][lo] = unpack(contract_nibble(nibble_sums_v(&t_3), sc3, EvalKind::Three));
+        lo_evals[1][lo] = unpack(contract_nibble(nibble_sums(&t_inf), sc3, EvalKind::Leading));
+        lo_evals[2][lo] = unpack(contract_nibble(nibble_sums(&t_2), sc3, EvalKind::Two));
+        lo_evals[3][lo] = unpack(contract_nibble(nibble_sums(&t_3), sc3, EvalKind::Three));
     }
 
     let kinds = [
@@ -492,11 +451,11 @@ pub(super) fn contract_half_joint(
     for (e, &kind) in kinds.iter().enumerate() {
         let mut b_evals = [zero; 16];
         for (b, slice) in lo_evals[e].as_chunks::<16>().0.iter().enumerate() {
-            b_evals[b] = contract_nibble(nibble_sums(slice), sc0, kind);
+            b_evals[b] = contract_nibble(nibble_sums(&slice.map(pack)), sc0, kind);
         }
-        out[e] = unpack(contract_nibble(nibble_sums_v(&b_evals), sc1, kind));
+        out[e] = unpack(contract_nibble(nibble_sums(&b_evals), sc1, kind));
     }
-    out
+    Some(out)
 }
 
 #[cfg(test)]
@@ -504,16 +463,19 @@ mod tests {
     use super::*;
     use crate::product_tree::{mul_four, pair_evals};
 
-    // keep: (c) Factored nibble contraction of round-1 joint buckets matches direct pair_evals sum.
-    #[test]
-    fn contract_half_joint_matches_pair_evals_reference() {
-        let mut seed = 0x517c_c1b7_2722_0a95_9e37_79b9_7f4a_7c15_u128;
-        let mut next = || {
+    fn xorshift(mut seed: u128) -> impl FnMut() -> F128 {
+        move || {
             seed ^= seed << 23;
             seed ^= seed >> 17;
             seed ^= seed << 26;
             F128::from_raw(seed)
-        };
+        }
+    }
+
+    // keep: (c) Factored nibble contraction of round-1 joint buckets matches direct pair_evals sum.
+    #[test]
+    fn contract_half_joint_matches_pair_evals_reference() {
+        let mut next = xorshift(0x517c_c1b7_2722_0a95_9e37_79b9_7f4a_7c15);
         let rho = next();
         let bases = [next(), next(), next(), next()];
         let mut tables = [ZERO; 16];
@@ -549,19 +511,21 @@ mod tests {
                     expected[e] += prod[e] * weight;
                 }
             }
-            assert_eq!(contract_half_joint(&joint, &tables, endpoint), expected);
+            assert_eq!(
+                contract_half_joint(&joint, &tables, endpoint),
+                Some(expected)
+            );
         }
     }
 
-    // keep: (c) NEON quadratic_nodes, weighted pair/LUT kernels and hoisted Scalar match portable formulas.
+    // keep: (c) NEON binds, quadratic nodes and weighted pair and LUT factors match direct polynomial evaluation.
     #[test]
-    fn neon_evals_and_hoisted_scalar_match_portable() {
-        let mut seed = 0x243f_6a88_85a3_08d3_1319_8a2e_0370_7344_u128;
-        let mut next = || {
-            seed ^= seed << 23;
-            seed ^= seed >> 17;
-            seed ^= seed << 26;
-            F128::from_raw(seed)
+    fn neon_kernels_match_polynomial_evaluation() {
+        let mut next = xorshift(0x243f_6a88_85a3_08d3_1319_8a2e_0370_7344);
+        let x = F128::from_raw(2);
+        let point = |endpoint| match endpoint {
+            Endpoint::Zero => ZERO,
+            Endpoint::One => ONE,
         };
         let r = next();
         let scalar = Scalar::new(r);
@@ -573,53 +537,43 @@ mod tests {
             assert_eq!(scalar.bind_row(low, high), expected_bind);
 
             let [a, b, c] = [low[0], low[1], low[2]];
+            let q = |t: F128| a + t * (b + t * c);
             for ep in [Endpoint::Zero, Endpoint::One] {
-                let delta = b + c;
-                let at = match ep {
-                    Endpoint::Zero => a,
-                    Endpoint::One => a + delta,
-                };
-                let two = a + (b + c.mul_x()).mul_x();
-                assert_eq!(quadratic_nodes([a, b, c], ep), [at, c, two, two + delta]);
+                let expected = [q(point(ep)), c, q(x), q(x + ONE)];
+                assert_eq!(quadratic_nodes([a, b, c], ep), expected);
 
                 let slopes: [F128; 4] = std::array::from_fn(|i| low[i] + high[i]);
                 let left = pair_evals([low[0], low[1]], [slopes[0], slopes[1]], ep);
                 let right = pair_evals([low[2], low[3]], [slopes[2], slopes[3]], ep);
                 let expected = mul_four(left, right).map(|v| weight * v);
-                let [wl, wr] = weighted_pair_evals_endpoints(weight, low, high, ep);
+                let [wl, wr] = weighted_pair_evals(weight, low, high, ep);
                 assert_eq!(mul_four(wl, wr), expected);
             }
         }
-        let mut lut_l = [ZERO; 256];
-        let mut lut_r = [ZERO; 256];
-        for i in 0..256 {
-            lut_l[i] = next();
-            lut_r[i] = next();
-        }
+        // Each lookup table is the outer product `lut[i << 4 | j] = t0[i] t1[j]`
+        // of two rows' 4-bit tables, so a pair's product factors into the rows.
+        let rows: [[F128; 16]; 4] = std::array::from_fn(|_| std::array::from_fn(|_| next()));
+        let lut = |t0: &[F128; 16], t1: &[F128; 16]| -> [F128; 256] {
+            std::array::from_fn(|k| t0[k >> 4] * t1[k & 15])
+        };
+        let (lut_l, lut_r) = (lut(&rows[0], &rows[1]), lut(&rows[2], &rows[3]));
         for ep in [Endpoint::Zero, Endpoint::One] {
+            let pair = |t0: &[F128; 16], t1: &[F128; 16], p0: usize, p1: usize| {
+                let values = [t0[p0 & 15], t1[p1 & 15]];
+                let slopes = [values[0] + t0[p0 >> 4], values[1] + t1[p1 >> 4]];
+                pair_evals(values, slopes, ep)
+            };
             for [a, b, c, d] in [
                 [0, 0, 0, 0],
                 [0x3a, 0xf1, 0x84, 0x0c],
                 [0xff, 0xaa, 0x55, 0x77],
             ] {
                 let weight = next();
-                let ref_pair = |lut: &[F128; 256], x: usize, y: usize| {
-                    let lo = (x & 15) << 4;
-                    let hi = x & 0xf0;
-                    let p00 = lut[lo | (y & 15)];
-                    let p11 = lut[hi | (y >> 4)];
-                    let mid = lut[lo | (y >> 4)] + lut[hi | (y & 15)];
-                    let p2 = p00 + mid + p11;
-                    let delta = mid + p2;
-                    let at = match ep {
-                        Endpoint::Zero => p00,
-                        Endpoint::One => p00 + delta,
-                    };
-                    let two = p00 + (mid + p2.mul_x()).mul_x();
-                    [at, p2, two, two + delta]
-                };
-                let expected =
-                    mul_four(ref_pair(&lut_l, a, b), ref_pair(&lut_r, c, d)).map(|v| weight * v);
+                let expected = mul_four(
+                    pair(&rows[0], &rows[1], a, b),
+                    pair(&rows[2], &rows[3], c, d),
+                )
+                .map(|v| weight * v);
                 let [wl, wr] = weighted_lut_nodes(weight, &lut_l, &lut_r, 4, [a, b, c, d], ep);
                 assert_eq!(mul_four(wl, wr), expected);
             }

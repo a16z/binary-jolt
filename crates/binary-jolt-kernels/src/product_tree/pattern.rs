@@ -1,12 +1,7 @@
-#[cfg(not(all(
-    target_arch = "aarch64",
-    target_feature = "aes",
-    not(feature = "binary-mul-count")
-)))]
-use super::mul_four;
 use super::{
     add_evals,
     dense::DenseLayer,
+    kernels::{self, HALF_JOINT_MIN_PAIRS},
     leaves::BlockStreams,
     pair_evals, pattern_rounds, product_evals, quadratic_nodes,
     sparse::{constant_evals, project_columns, ColumnWeights, SparseColumns},
@@ -430,21 +425,7 @@ impl<'a> PatternRounds<'a> {
                 for (i, &weight) in weights.iter().enumerate() {
                     let low = row(2 * i);
                     let high = row(2 * i + 1);
-                    #[cfg(all(
-                        target_arch = "aarch64",
-                        target_feature = "aes",
-                        not(feature = "binary-mul-count")
-                    ))]
-                    if A == 4 {
-                        let low4 = [low[0], low[1], low[2], low[3]];
-                        let high4 = [high[0], high[1], high[2], high[3]];
-                        sums.add_factors_4(super::aarch64::weighted_pair_evals_endpoints(
-                            weight, low4, high4, endpoint,
-                        ));
-                        continue;
-                    }
-                    let slopes = simd::xor(low, high);
-                    sums.add_of::<A>(weight, product_evals(&low, &slopes, endpoint));
+                    sums.add_product_of::<A>(weight, low, high, endpoint);
                 }
             }
         }
@@ -490,12 +471,7 @@ impl<'a> PatternRounds<'a> {
                         .map(u64::to_le_bytes);
                     for (i, &weight) in weights.iter().enumerate() {
                         let [a, b, c, d] = bytes.map(|lane| usize::from(lane[i]));
-                        #[cfg(all(
-                            target_arch = "aarch64",
-                            target_feature = "aes",
-                            not(feature = "binary-mul-count")
-                        ))]
-                        sums.add_factors_4(super::aarch64::weighted_lut_nodes(
+                        sums.add_factors_4(kernels::weighted_lut_nodes(
                             weight,
                             &left,
                             &right,
@@ -503,15 +479,6 @@ impl<'a> PatternRounds<'a> {
                             [a, b, c, d],
                             endpoint,
                         ));
-                        #[cfg(not(all(
-                            target_arch = "aarch64",
-                            target_feature = "aes",
-                            not(feature = "binary-mul-count")
-                        )))]
-                        {
-                            let [low, high] = lut_nodes(&left, &right, 4, [a, b, c, d], endpoint);
-                            sums.add_of::<4>(weight, mul_four(low, high));
-                        }
                     }
                 }
             }
@@ -522,12 +489,7 @@ impl<'a> PatternRounds<'a> {
                     sums.add_one(weight);
                     return;
                 }
-                #[cfg(all(
-                    target_arch = "aarch64",
-                    target_feature = "aes",
-                    not(feature = "binary-mul-count")
-                ))]
-                sums.add_factors_4(super::aarch64::weighted_lut_nodes(
+                sums.add_factors_4(kernels::weighted_lut_nodes(
                     weight,
                     &left,
                     &right,
@@ -535,15 +497,6 @@ impl<'a> PatternRounds<'a> {
                     [a, b, c, d],
                     endpoint,
                 ));
-                #[cfg(not(all(
-                    target_arch = "aarch64",
-                    target_feature = "aes",
-                    not(feature = "binary-mul-count")
-                )))]
-                {
-                    let [low, high] = lut_nodes(&left, &right, bits, [a, b, c, d], endpoint);
-                    sums.add_of::<4>(weight, mul_four(low, high));
-                }
             });
         }
         sums
@@ -652,24 +605,18 @@ impl<'a> PatternRounds<'a> {
         endpoint: Endpoint,
         scratch: &mut HalfBucketScratch,
     ) -> [F128; 4] {
-        #[cfg(all(
-            target_arch = "aarch64",
-            target_feature = "aes",
-            not(feature = "binary-mul-count")
-        ))]
-        {
-            const JOINT_FACTORED_MIN_PAIRS: usize = 4096;
-            let active_pairs: usize = runs.iter().map(Range::len).sum();
-            if active_pairs >= JOINT_FACTORED_MIN_PAIRS && self.weights(z).len() >= 16 {
-                let joint = &mut scratch.joint;
-                if joint.len() == HALF_PATTERNS * HALF_PATTERNS {
-                    joint.fill(ZERO);
-                } else {
-                    joint.clear();
-                    joint.resize(HALF_PATTERNS * HALF_PATTERNS, ZERO);
-                }
-                self.visit_bytes::<2>(z, runs, |key, weight| joint[key] += weight);
-                return super::aarch64::contract_half_joint(joint, tables, endpoint);
+        let HalfBucketScratch {
+            highs,
+            buckets,
+            joint,
+        } = scratch;
+        let use_joint = runs.iter().map(Range::len).sum::<usize>() >= HALF_JOINT_MIN_PAIRS;
+        if use_joint {
+            joint.clear();
+            joint.resize(HALF_PATTERNS * HALF_PATTERNS, ZERO);
+            self.visit_bytes::<2>(z, runs, |key, weight| joint[key] += weight);
+            if let Some(evals) = kernels::contract_half_joint(joint, tables, endpoint) {
+                return evals;
             }
         }
         let entries = 1 << self.pattern_bits(1);
@@ -685,25 +632,16 @@ impl<'a> PatternRounds<'a> {
             pair_evals(values, slopes, endpoint)
         };
         let (low, high) = tables.split_at(2 * entries);
-        let HalfBucketScratch {
-            highs,
-            buckets,
-            joint,
-        } = scratch;
         for (pattern, value) in highs.iter_mut().enumerate() {
             *value = half(high, pattern);
         }
         buckets.fill(LaneSums::default());
-        // Once the pairs outnumber all joint patterns, sum their weights
-        // before multiplying by the four high evaluations. Each low pattern
-        // then contracts a contiguous row of the joint table.
+        // With the joint table, each low pattern contracts a contiguous row
+        // of it against the four high evaluations.
         let mut add = |lo: usize, hi: usize, weight| {
             buckets[lo].fmadd::<4>(highs[hi], [weight; 4]);
         };
-        if runs.iter().map(Range::len).sum::<usize>() >= HALF_PATTERNS * HALF_PATTERNS {
-            joint.clear();
-            joint.resize(HALF_PATTERNS * HALF_PATTERNS, ZERO);
-            self.visit_bytes::<2>(z, runs, |key, weight| joint[key] += weight);
+        if use_joint {
             for (lo, row) in joint.as_chunks::<HALF_PATTERNS>().0.iter().enumerate() {
                 for (hi, &weight) in row.iter().enumerate() {
                     if weight != ZERO {
@@ -914,7 +852,7 @@ const BUCKET_THRESHOLD_LOG: u32 = 2;
 /// from there the buckets' fixed cost (about ten products per pattern) is at
 /// most the direct loop's ten products per pair, and each pair then costs
 /// four fused products instead of four plus ten. Not tuned by measurement.
-const HALF_PATTERNS: usize = 1 << 8;
+pub(super) const HALF_PATTERNS: usize = 1 << 8;
 
 struct HalfBucketScratch {
     highs: Vec<[F128; 4]>,
@@ -976,40 +914,8 @@ fn build_pair_lut(t0: &[F128], t1: &[F128], bits: usize) -> [F128; 256] {
     lut
 }
 
-#[cfg(not(all(
-    target_arch = "aarch64",
-    target_feature = "aes",
-    not(feature = "binary-mul-count")
-)))]
 #[inline(always)]
-fn lut_nodes(
-    left: &[F128; 256],
-    right: &[F128; 256],
-    bits: usize,
-    [a, b, c, d]: [usize; 4],
-    endpoint: Endpoint,
-) -> [[F128; 4]; 2] {
-    let pairs = [
-        lut_coefficients(left, bits, a, b),
-        lut_coefficients(right, bits, c, d),
-    ];
-    #[cfg(all(target_arch = "x86_64", not(feature = "binary-mul-count")))]
-    {
-        let [[_, b, c], [_, e, f]] = pairs;
-        let scaled = simd::mul_word([b, c, e, f], [2, 4, 2, 4]);
-        std::array::from_fn(|i| {
-            let [a, b, c] = pairs[i];
-            let two = a + scaled[2 * i] + scaled[2 * i + 1];
-            let delta = b + c;
-            [endpoint.select(a, a + delta), c, two, two + delta]
-        })
-    }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "binary-mul-count"))))]
-    pairs.map(|p| quadratic_nodes(p, endpoint))
-}
-
-#[inline(always)]
-fn lut_coefficients(lut: &[F128; 256], bits: usize, a: usize, b: usize) -> [F128; 3] {
+pub(super) fn lut_coefficients(lut: &[F128; 256], bits: usize, a: usize, b: usize) -> [F128; 3] {
     let mask = (1 << bits) - 1;
     let low = (a & mask) << bits;
     let high = a & (mask << bits);
