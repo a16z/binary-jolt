@@ -511,12 +511,16 @@ fn chunk_and_node_backend_routes_match_selection() {
 
 #[cfg(feature = "cuda-plan")]
 fn cuda_two_chunk_request(advice: &[u8]) -> ProgramRequest<'_> {
-    const LOG_CUDA_T: u8 = 8;
+    const LOG_CUDA_T: u8 = 14;
     let mut guest = BlockGuest::new();
     let layout = MemoryLayout::try_new(&guest.memory).unwrap();
     guest.address(10, layout.untrusted_advice_start);
-    guest.words.push(asm::ld(6, 10, 0));
-    guest.pad_to((1 << LOG_CUDA_T) + 2);
+    guest.words.extend([
+        asm::ld(6, 10, 0),
+        asm::lui(11, 2),
+        asm::addi(11, 11, -1),
+        asm::bne(11, 0, -4),
+    ]);
     guest.observe_register(6, 7);
     guest.request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, advice)
 }
