@@ -13,6 +13,8 @@ use jolt_field::F128;
 use super::{check_disjoint_device_ranges, PackError};
 use crate::bitz::compact::BigintPayloadLayout;
 #[cfg(feature = "cuda")]
+use crate::device::schedule::SchedulePlan;
+#[cfg(feature = "cuda")]
 use crate::device::{binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch, SUCCESS};
 use crate::device::{DeviceTable, ProofContext};
 
@@ -21,6 +23,10 @@ pub(crate) const X_PORT_SIDE_WORDS: usize = 6;
 const X_MAX_LOGICAL_WORDS: usize = 21;
 const X_TILE: usize = 256;
 const X_FAILURE_BIT: u32 = 1 << 12;
+#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+pub(crate) const X_PACK_REPLAY_LAUNCH: &str = "binary_jolt_launch_x_pack_replay";
+#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+pub(crate) const X_INGRESS_LAUNCH: &str = "binary_jolt_launch_x_ingress";
 
 /// Checked device ABI matching `x_ingress::Launch` in `cuda/bitz/pack/x_ingress.cuh`.
 #[repr(C)]
@@ -227,12 +233,14 @@ impl XIngressPlan {
         })
     }
 
-    /// Packs device-resident Bigint port views into `wide_slab` (`DeviceTable<F128>`).
+    /// Enqueues device-resident Bigint port packing into `wide_slab`
+    /// (`DeviceTable<F128>`). Any kernel error latches `X_FAILURE_BIT` into
+    /// `fault` for deferred host checking.
     #[expect(
         clippy::too_many_arguments,
         reason = "resident device input/scratch/output tables for pack_replay + x_ingress"
     )]
-    pub(crate) fn launch_on_device(
+    pub(crate) fn enqueue_on_device(
         &self,
         ctx: &ProofContext,
         streams_in: &[DeviceBigintStream<'_>],
@@ -388,35 +396,34 @@ impl XIngressPlan {
                 tables.push(s.deltas.ordered_fields());
             }
             ctx.launch("cuda.x.ingress", tables.iter(), |stream| {
-                #[expect(
-                    unsafe_code,
-                    reason = "all input/scratch/output tables belong to ctx, are verified disjoint, and are ordered on stream"
-                )]
-                // SAFETY: all input, scratch, and output tables belong to `ctx`, are verified disjoint, and are ordered on `stream`.
-                let code = unsafe {
-                    binary_jolt_x_pack_replay_launch(
-                        (&raw const pack_args).cast::<c_void>(),
-                        stream,
-                    )
-                };
+                let code = SchedulePlan::bitz_launch(X_PACK_REPLAY_LAUNCH, || {
+                    #[expect(
+                        unsafe_code,
+                        reason = "all input/scratch/output tables belong to ctx, are verified disjoint, and are ordered on stream"
+                    )]
+                    // SAFETY: all input, scratch, and output tables belong to `ctx`, are verified disjoint, and are ordered on `stream`.
+                    unsafe {
+                        binary_jolt_x_pack_replay_launch(
+                            (&raw const pack_args).cast::<c_void>(),
+                            stream,
+                        )
+                    }
+                });
                 if code != SUCCESS {
                     return code;
                 }
-                #[expect(
-                    unsafe_code,
-                    reason = "events was populated on stream by pack_replay_launch"
-                )]
-                // SAFETY: `events` was populated on `stream` by `binary_jolt_x_pack_replay_launch` and all tables are verified disjoint.
-                unsafe {
-                    binary_jolt_x_ingress_launch((&raw const launch).cast::<c_void>(), stream)
-                }
+                SchedulePlan::bitz_launch(X_INGRESS_LAUNCH, || {
+                    #[expect(
+                        unsafe_code,
+                        reason = "events was populated on stream by pack_replay_launch"
+                    )]
+                    // SAFETY: `events` was populated on `stream` by `binary_jolt_x_pack_replay_launch` and all tables are verified disjoint.
+                    unsafe {
+                        binary_jolt_x_ingress_launch((&raw const launch).cast::<c_void>(), stream)
+                    }
+                })
             })
             .map_err(|_| PackError::LaunchGeometry)?;
-            let fault_host = fault.to_host().map_err(|_| PackError::LaunchGeometry)?;
-            let fault_bits = fault_host[0].to_raw() as u32;
-            if fault_bits != 0 {
-                return Err(PackError::KernelFlags { flags: fault_bits });
-            }
             Ok(())
         }
         #[cfg(not(feature = "cuda"))]
@@ -425,9 +432,24 @@ impl XIngressPlan {
             Err(PackError::LaunchGeometry)
         }
     }
+
+    /// Reads back the shared fault latch on an idle stream after X-only packing
+    /// and rejects any nonzero device-latched fault bits.
+    #[cfg(feature = "cuda")]
+    pub(crate) fn check_device_fault(fault: &DeviceTable<F128>) -> Result<(), PackError> {
+        let fault_host = fault.to_host().map_err(|_| PackError::LaunchGeometry)?;
+        let fault_bits = fault_host
+            .first()
+            .ok_or(PackError::LaunchGeometry)?
+            .to_raw() as u32;
+        if fault_bits != 0 {
+            return Err(PackError::KernelFlags { flags: fault_bits });
+        }
+        Ok(())
+    }
 }
 
-/// Borrowed device-resident Bigint stream passed to [`XIngressPlan::launch_on_device`].
+/// Borrowed device-resident Bigint stream passed to [`XIngressPlan::enqueue_on_device`].
 #[derive(Clone, Copy)]
 pub(crate) struct DeviceBigintStream<'a> {
     pub(crate) cls: u32,

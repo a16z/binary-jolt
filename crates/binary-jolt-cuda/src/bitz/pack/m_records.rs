@@ -12,6 +12,8 @@ use jolt_field::F128;
 use super::{check_disjoint_device_ranges, PackError};
 use crate::bitz::compact::PayloadLayout;
 #[cfg(feature = "cuda")]
+use crate::device::schedule::SchedulePlan;
+#[cfg(feature = "cuda")]
 use crate::device::{binary_jolt_m_records_launch, SUCCESS};
 use crate::device::{DeviceTable, ProofContext};
 
@@ -19,6 +21,8 @@ pub(crate) const M_CLASSES: usize = MOpcode::ALL.len();
 pub(crate) const M_TILE: usize = 256;
 pub(crate) const M_STATUS_WORDS: usize = 1 + M_CLASSES;
 pub(crate) const M_FAILURE_BIT: u32 = 1 << 11;
+#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+pub(crate) const M_PACK_LAUNCH: &str = "binary_jolt_launch_m_records";
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -194,13 +198,14 @@ impl MScatterPlan {
         Ok(self)
     }
 
-    /// Packs compact M records on device from resident expanded trace columns
-    /// into `slab` (`DeviceTable<F128>`).
+    /// Enqueues compact M record packing on device from resident expanded trace
+    /// columns into `slab` (`DeviceTable<F128>`). Any kernel error latches
+    /// `M_FAILURE_BIT` into `fault` for deferred host checking.
     #[expect(
         clippy::too_many_arguments,
         reason = "resident device input/scratch/output tables for the 3-phase M scatter"
     )]
-    pub(crate) fn launch_on_device(
+    pub(crate) fn enqueue_on_device(
         &self,
         ctx: &ProofContext,
         class_table: &DeviceTable<u8>,
@@ -351,14 +356,19 @@ impl MScatterPlan {
             ];
             ctx.launch("cuda.m.records", tables.iter(), |stream| {
                 for launch in &phases {
-                    #[expect(
-                        unsafe_code,
-                        reason = "all tables belong to ctx, are verified disjoint, and are ordered on stream"
-                    )]
-                    // SAFETY: all tables belong to `ctx`, are verified disjoint, and are ordered on `stream`.
-                    let code = unsafe {
-                        binary_jolt_m_records_launch((&raw const *launch).cast::<c_void>(), stream)
-                    };
+                    let code = SchedulePlan::bitz_launch(M_PACK_LAUNCH, || {
+                        #[expect(
+                            unsafe_code,
+                            reason = "all tables belong to ctx, are verified disjoint, and are ordered on stream"
+                        )]
+                        // SAFETY: all tables belong to `ctx`, are verified disjoint, and are ordered on `stream`.
+                        unsafe {
+                            binary_jolt_m_records_launch(
+                                (&raw const *launch).cast::<c_void>(),
+                                stream,
+                            )
+                        }
+                    });
                     if code != SUCCESS {
                         return code;
                     }
@@ -366,14 +376,6 @@ impl MScatterPlan {
                 SUCCESS
             })
             .map_err(|_| PackError::LaunchGeometry)?;
-            let status_host = status.to_host().map_err(|_| PackError::LaunchGeometry)?;
-            let fault_host = fault.to_host().map_err(|_| PackError::LaunchGeometry)?;
-            let fault_bits = fault_host[0].to_raw() as u32;
-            if status_host[0] != 0 || fault_bits != 0 {
-                return Err(PackError::KernelFlags {
-                    flags: (status_host[0] as u32) | fault_bits,
-                });
-            }
             Ok(())
         }
         #[cfg(not(feature = "cuda"))]

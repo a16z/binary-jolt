@@ -75,6 +75,14 @@ pub(crate) struct StrictNativeBinding {
     pub(crate) fault: DeviceTable<F128>,
 }
 
+/// Fault-latch ownership for resident BitZ packing: cuts with M blocks share
+/// the latch with `Launch::front`, while X-only cuts verify it after the stream
+/// drains.
+pub(crate) enum StrictFaultBinding {
+    Native(StrictNativeBinding),
+    XOnly(DeviceTable<F128>),
+}
+
 /// Single-owner checked arithmetic view extracted from `CheckedInputs` using
 /// verifier-owned `record_arithmetic`, `bigint_*`, and both live predicates.
 #[derive(Clone, Copy)]
@@ -293,7 +301,7 @@ pub(crate) struct StrictBigintBinding {
     pub(crate) auxiliary: Option<AuxSource>,
     pub(crate) expected: StrictCompletionCounts,
     pub(crate) duplex_token: EndState,
-    pub(crate) native: Option<StrictNativeBinding>,
+    pub(crate) fault: Option<StrictFaultBinding>,
     pub(crate) scatter: Option<StrictScatter>,
 }
 
@@ -304,7 +312,7 @@ impl StrictBigintBinding {
         source: CompactSource,
         commit: CheckedCommitShape,
         duplex_token: EndState,
-        native: Option<StrictNativeBinding>,
+        fault: Option<StrictFaultBinding>,
         scatter: Option<StrictScatter>,
     ) -> Result<Self, BitzError> {
         let admitted = AdmittedArithmetic::from_checked(checked)?;
@@ -314,14 +322,21 @@ impl StrictBigintBinding {
             .checked_shl(families.log_T() as u32)
             .ok_or(BitzError::Shape)?;
         let has_m_blocks = admitted.layout().is_some_and(IntegerLayout::has_m_blocks);
-        if !admitted.is_bigint_route()
-            || source.trace_rows != expected_rows
-            || has_m_blocks != native.is_some()
-            || (has_m_blocks && families.integer_placement().is_none())
-            || native.as_ref().is_some_and(|n| {
-                n.active == 0 || n.active as u64 > expected_rows || n.fault.len() != 1
-            })
-        {
+        let has_x_blocks = admitted
+            .layout()
+            .is_some_and(|layout| layout.bigint_blocks().next().is_some());
+        let valid_fault = match fault.as_ref() {
+            Some(StrictFaultBinding::Native(n)) => {
+                has_m_blocks
+                    && families.integer_placement().is_some()
+                    && n.active != 0
+                    && n.active as u64 <= expected_rows
+                    && n.fault.len() == 1
+            }
+            Some(StrictFaultBinding::XOnly(f)) => !has_m_blocks && has_x_blocks && f.len() == 1,
+            None => !has_m_blocks && !has_x_blocks,
+        };
+        if !admitted.is_bigint_route() || source.trace_rows != expected_rows || !valid_fault {
             return Err(BitzError::Shape);
         }
         Ok(Self {
@@ -334,7 +349,7 @@ impl StrictBigintBinding {
             auxiliary: admitted.auxiliary().cloned(),
             expected: admitted.expected_counts(families),
             duplex_token,
-            native,
+            fault,
             scatter,
         })
     }
@@ -352,7 +367,7 @@ pub(in crate::backend) struct StrictBigintState {
     expected: StrictCompletionCounts,
     observed: StrictCompletionCounts,
     duplex_token: Option<EndState>,
-    native: Option<StrictNativeBinding>,
+    fault: Option<StrictFaultBinding>,
     scatter: Option<StrictScatter>,
     invalidated: bool,
 }
@@ -368,7 +383,10 @@ impl Debug for StrictBigintState {
             .field("expected", &self.expected)
             .field("observed", &self.observed)
             .field("token_live", &self.duplex_token.is_some())
-            .field("native_bound", &self.native.is_some())
+            .field(
+                "native_bound",
+                &matches!(self.fault, Some(StrictFaultBinding::Native(_))),
+            )
             .field("invalidated", &self.invalidated)
             .finish_non_exhaustive()
     }
@@ -383,7 +401,7 @@ impl StrictBigintState {
         self.invalidated = true;
         self.duplex_token = None;
         self.prior_cursor = None;
-        drop(self.native.take());
+        drop(self.fault.take());
         drop(self.scatter.take());
     }
 
@@ -906,25 +924,29 @@ impl CudaSession<'_> {
                 .map_err(|_| device(BitzError::Shape))?
                 .with_hash_suite(checked.preprocessing().hash_suite());
                 let scatter_fault = shared_fault.clone();
-                let native = if has_m {
-                    Some(StrictNativeBinding {
+                let fault_binding = if has_m {
+                    Some(StrictFaultBinding::Native(StrictNativeBinding {
                         active: active_cycles,
                         fault: shared_fault,
-                    })
+                    }))
                 } else {
-                    None
+                    Some(StrictFaultBinding::XOnly(shared_fault))
                 };
                 let ctx = self.context.clone();
                 let mut pending = Some((m_job, x_job, scatter_fault));
+                let mut pinned_fault = None;
+                let mut pinned_m = None;
+                let mut pinned_x = None;
                 let scatter: StrictScatter = Box::new(move |primary, secondary| {
                     let (m_job, x_job, fault) = pending.take().ok_or(BitzError::ScheduleReceipt)?;
+                    let fault: &DeviceTable<F128> = pinned_fault.insert(fault);
                     if primary.capacity() != primary_fields
                         || secondary.as_ref().map(PayloadWriter::capacity) != secondary_fields
                     {
                         return Err(BitzError::Shape);
                     }
-                    let run_x = |writer: PayloadWriter<'_>,
-                                 (x_scratch, x_plan, views): (
+                    let mut run_x = |writer: PayloadWriter<'_>,
+                                     (x_scratch, x_plan, views): (
                         ResidentXPackScratch,
                         XIngressPlan,
                         Vec<ResidentBigintPortView>,
@@ -954,14 +976,17 @@ impl CudaSession<'_> {
                         let tiles_dev = ctx
                             .reserve(x_scratch.tile_counts, x_scratch.tile_words.max(1))
                             .map_err(device_error)?;
-                        writer.write_x_ingress(
+                        let res = writer.write_x_ingress(
                             &ctx,
                             source,
                             &x_plan,
                             &streams,
-                            (&events_dev, &port_side_dev, &tiles_dev, &fault),
+                            (&events_dev, &port_side_dev, &tiles_dev, fault),
                             device_error,
-                        )
+                        );
+                        drop(streams);
+                        let _ = pinned_x.insert((views, events_dev, port_side_dev, tiles_dev));
+                        res
                     };
                     if let Some((
                         m_scratch,
@@ -980,14 +1005,25 @@ impl CudaSession<'_> {
                         let status_dev = ctx
                             .reserve(m_scratch.status, M_STATUS_WORDS)
                             .map_err(device_error)?;
-                        primary.write_m_records(
+                        let m_res = primary.write_m_records(
                             &ctx,
                             source,
                             &m_plan,
                             (&class_table_dev, &indices, [&rs1, &rs2, &rd_pre, &inc]),
-                            (&tiles_dev, &status_dev, &fault),
+                            (&tiles_dev, &status_dev, fault),
                             device_error,
-                        )?;
+                        );
+                        let _ = pinned_m.insert((
+                            class_table_dev,
+                            indices,
+                            rs1,
+                            rs2,
+                            rd_pre,
+                            inc,
+                            tiles_dev,
+                            status_dev,
+                        ));
+                        m_res?;
                         match (secondary, x_job) {
                             (Some(writer), Some(job)) => run_x(writer, job),
                             (None, None) => Ok(()),
@@ -1009,7 +1045,7 @@ impl CudaSession<'_> {
                     source,
                     commit,
                     actual_duplex,
-                    native,
+                    fault_binding,
                     Some(scatter),
                 )
                 .map_err(device)?;
@@ -1037,16 +1073,24 @@ impl CudaSession<'_> {
         let admitted = AdmittedArithmetic::from_checked(checked)?;
         let route = derive_registration_route(checked)?;
         let has_m_blocks = admitted.layout().is_some_and(IntegerLayout::has_m_blocks);
+        let has_x_blocks = admitted
+            .layout()
+            .is_some_and(|layout| layout.bigint_blocks().next().is_some());
+        let valid_fault = match binding.fault.as_ref() {
+            Some(StrictFaultBinding::Native(n)) => {
+                has_m_blocks && n.fault.ctx.same_context(&self.context) && n.fault.len() == 1
+            }
+            Some(StrictFaultBinding::XOnly(f)) => {
+                !has_m_blocks && has_x_blocks && f.ctx.same_context(&self.context) && f.len() == 1
+            }
+            None => !has_m_blocks && !has_x_blocks,
+        };
         if binding.families != *checked.families()
             || binding.route != route
             || binding.suite != checked.preprocessing().hash_suite()
             || binding.auxiliary.as_ref() != admitted.auxiliary()
             || binding.expected != admitted.expected_counts(checked.families())
-            || has_m_blocks != binding.native.is_some()
-            || binding
-                .native
-                .as_ref()
-                .is_some_and(|n| !n.fault.ctx.same_context(&self.context) || n.fault.len() != 1)
+            || !valid_fault
         {
             return Err(BitzError::Shape);
         }
@@ -1095,7 +1139,7 @@ impl CudaSession<'_> {
             expected: binding.expected,
             observed: StrictCompletionCounts::default(),
             duplex_token: Some(binding.duplex_token),
-            native: binding.native,
+            fault: binding.fault,
             scatter: binding.scatter,
             invalidated: false,
         });
@@ -1201,8 +1245,14 @@ impl CudaSession<'_> {
         }
         let proof = state.proof;
         let source = state.source;
-        let native_binding = state.native.take();
-        if geometry.layout.has_m_blocks() != native_binding.is_some() {
+        let (native_binding, x_only_fault) = match state.fault.take() {
+            Some(StrictFaultBinding::Native(native)) => (Some(native), None),
+            Some(StrictFaultBinding::XOnly(fault)) => (None, Some(fault)),
+            None => (None, None),
+        };
+        let has_m = geometry.layout.has_m_blocks();
+        let has_x_only = !has_m && geometry.layout.bigint_blocks().next().is_some();
+        if has_m != native_binding.is_some() || has_x_only != x_only_fault.is_some() {
             telemetry::decline("bitz.missing_placement", true);
             return reject(state, device_error(MissingPlacement));
         }
@@ -1275,8 +1325,16 @@ impl CudaSession<'_> {
                     wire,
                 }),
             );
+            drop(run_scatter);
+            if res.is_err() {
+                let _ = self.context.sync();
+            }
+            drop(scatter);
             drop(expanded_guard);
             res.and_then(|run| {
+                if let Some(x_fault) = x_only_fault.as_ref() {
+                    XIngressPlan::check_device_fault(x_fault).map_err(device)?;
+                }
                 if shared != receipt.is_some() {
                     return Err(device(BitzError::ScheduleReceipt));
                 }
@@ -1290,6 +1348,7 @@ impl CudaSession<'_> {
                 source,
                 layouts,
                 native_binding,
+                x_only_fault,
                 &mut scatter,
                 keccak,
                 wire,

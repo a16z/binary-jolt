@@ -211,7 +211,7 @@ impl<'a> PayloadWriter<'a> {
         let (class_table, indices, [rs1, rs2, rd_pre, inc]) = inputs;
         let (tiles, status, fault) = scratch;
         self.commit_device_write(ctx, source, |slab| {
-            plan.launch_on_device(
+            plan.enqueue_on_device(
                 ctx,
                 class_table,
                 indices,
@@ -245,7 +245,7 @@ impl<'a> PayloadWriter<'a> {
     ) -> Result<(), E> {
         let (events, port_side, tile_counts, fault) = scratch;
         self.commit_device_write(ctx, source, |wide_slab| {
-            plan.launch_on_device(
+            plan.enqueue_on_device(
                 ctx,
                 streams,
                 events,
@@ -271,10 +271,7 @@ impl<'a> PayloadWriter<'a> {
         let before = DeviceTelemetry::local();
         run(self.table)?;
         let work = DeviceTelemetry::local().since(before);
-        // Both device packers read back their device status/fault latch on
-        // stream completion, so a zero-D2H return on a nonempty slab means the
-        // packer returned early without launching work on the GPU.
-        if work.h2d_bytes != 0 || (self.capacity() != 0 && work.d2h_bytes == 0) {
+        if work.launches == 0 || work.h2d_bytes != 0 || work.d2h_bytes != 0 {
             return Err(RecordError::from(CompactError::Shape).into());
         }
         if let Some(destination) = self.completion {
@@ -319,4 +316,101 @@ impl Descriptors {
             self.tables.each_ref(),
         ))
     }
+}
+
+// keep: (b) counted M/X pack launches in WitnessPayload satisfy ProofExecution::complete() without D2H
+#[cfg(all(test, feature = "test-utils"))]
+#[test]
+#[expect(clippy::expect_used, reason = "fixture failures fail the test")]
+fn witness_payload_pack_sequence_completes_proof_execution() {
+    use binary_jolt_prover::state::ProofScope;
+
+    use crate::bitz::pack::m_records::M_PACK_LAUNCH;
+    use crate::bitz::pack::x_ingress::{X_INGRESS_LAUNCH, X_PACK_REPLAY_LAUNCH};
+    #[cfg(feature = "cuda")]
+    use crate::device::schedule::SchedulePlan;
+    use crate::device::telemetry::{ProofExecution, MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE};
+
+    let scope = ProofScope::fixture().expect("fixture scope");
+    let run_proof = |payload: fn()| {
+        let mut proof = ProofExecution {
+            session: 1,
+            proof: 0,
+            cut: None,
+            scope: Some(scope),
+            image: false,
+            integer: true,
+            diagnostic: false,
+            events: Vec::new(),
+        };
+        for stage in [
+            Stage::Ingress,
+            Stage::Commit,
+            Stage::Expand,
+            Stage::Bitz,
+            Stage::Outer,
+            Stage::Slots,
+            Stage::Cycles,
+            Stage::Read,
+            Stage::Value,
+            Stage::Bytecode,
+            Stage::Reduce,
+            Stage::Open,
+        ] {
+            let (_, events) = telemetry::observe(stage, Producer::Batch, || {
+                match stage {
+                    Stage::Ingress => telemetry::copied(MEMCPY_HOST_TO_DEVICE, 64),
+                    Stage::Bitz => {
+                        let _ = telemetry::child(Stage::Bitz, Producer::WitnessMetadata, || {
+                            telemetry::copied(MEMCPY_HOST_TO_DEVICE, 64);
+                            Ok::<_, ()>(())
+                        });
+                        let _ = telemetry::child(Stage::Bitz, Producer::WitnessPayload, || {
+                            payload();
+                            Ok::<_, ()>(())
+                        });
+                        telemetry::called("binary_jolt_launch_bitz_resident");
+                        telemetry::copied(MEMCPY_DEVICE_TO_HOST, 16);
+                    }
+                    _ => telemetry::called("bjg_stub"),
+                }
+                Ok::<_, ()>(())
+            });
+            proof.events.extend(events);
+        }
+        proof
+    };
+
+    assert!(run_proof(|| {
+        #[cfg(feature = "cuda")]
+        let _ = SchedulePlan::bitz_launch(M_PACK_LAUNCH, || 0);
+        for _ in 0..3 {
+            telemetry::called(M_PACK_LAUNCH);
+        }
+        telemetry::called(X_PACK_REPLAY_LAUNCH);
+        telemetry::called(X_INGRESS_LAUNCH);
+    })
+    .complete());
+    assert!(run_proof(|| {
+        for _ in 0..3 {
+            telemetry::called(M_PACK_LAUNCH);
+        }
+    })
+    .complete());
+    assert!(run_proof(|| {
+        telemetry::called(X_PACK_REPLAY_LAUNCH);
+        telemetry::called(X_INGRESS_LAUNCH);
+    })
+    .complete());
+    assert!(!run_proof(|| {
+        telemetry::called("binary_jolt_m_records_launch");
+        telemetry::called("binary_jolt_x_pack_replay_launch");
+        telemetry::called("binary_jolt_x_ingress_launch");
+    })
+    .complete());
+    assert!(!run_proof(|| {
+        telemetry::called(M_PACK_LAUNCH);
+        telemetry::copied(MEMCPY_DEVICE_TO_HOST, 112);
+    })
+    .complete());
 }
