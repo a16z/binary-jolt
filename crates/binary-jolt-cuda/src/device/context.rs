@@ -165,8 +165,17 @@ fn purge_graphs(ordinal: i32, mut should_drop: impl FnMut(&DeviceOwner) -> bool)
 }
 
 #[derive(Debug)]
+struct LiveStatic {
+    claim: Weak<Claim>,
+    len: usize,
+    digest: [u8; 32],
+    type_id: TypeId,
+}
+
+#[derive(Debug)]
 struct Submission {
     uses: Vec<RegionUse>,
+    live_statics: Vec<Option<LiveStatic>>,
     fault: Option<CudaFault>,
     compute_tail: u64,
     compute_complete: u64,
@@ -276,7 +285,14 @@ impl RegionLease {
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        lock(&self.state).uses[self.index].leased = false;
+        let mut state = lock(&self.state);
+        state.uses[self.index].leased = false;
+        if state.live_statics[self.index]
+            .as_ref()
+            .is_some_and(|live| live.claim.strong_count() == 0)
+        {
+            state.live_statics[self.index] = None;
+        }
     }
 }
 
@@ -300,6 +316,7 @@ impl Submission {
     fn new(regions: usize) -> Self {
         Self {
             uses: vec![RegionUse::default(); regions],
+            live_statics: (0..regions).map(|_| None).collect(),
             fault: None,
             compute_tail: 0,
             compute_complete: 0,
@@ -328,6 +345,37 @@ impl Submission {
             return Err(OpError::Overlap { index, live });
         }
         Ok(())
+    }
+
+    fn shared_live_static<T: 'static>(
+        &mut self,
+        ctx: &ProofContext,
+        index: usize,
+        len: usize,
+        digest: [u8; 32],
+    ) -> Result<Option<DeviceTable<T>>, OpError> {
+        let Some(live) = self.live_statics[index].as_ref() else {
+            return Ok(None);
+        };
+        if let Some(claim) = live.claim.upgrade() {
+            if live.len == len && live.digest == digest && live.type_id == TypeId::of::<T>() {
+                return Ok(Some(
+                    DeviceTable::new(ctx.clone(), RegionLease(claim), len).into_read_only(),
+                ));
+            }
+            return Err(OpError::Taken { index });
+        }
+        self.live_statics[index] = None;
+        Ok(None)
+    }
+
+    fn record_live_static<T: 'static>(&mut self, table: &DeviceTable<T>, digest: [u8; 32]) {
+        self.live_statics[table.lease.index()] = Some(LiveStatic {
+            claim: Arc::downgrade(&table.lease.0),
+            len: table.len(),
+            digest,
+            type_id: TypeId::of::<T>(),
+        });
     }
 
     fn prior_uses<'a>(
@@ -669,9 +717,10 @@ impl ProofContext {
         self.claim(&mut state, id.index, placement, len)
     }
 
-    /// Reuses a pinned `0..=u32::MAX` static table already resident on the
-    /// parked device when `(input, offset, bytes, digest)` matches; otherwise
-    /// reserves the table, stages its contents, and authenticates the span.
+    /// Reuses an already-live read-only static handle in this context or a pinned
+    /// `0..=u32::MAX` static table already resident on the parked device when
+    /// `(input, offset, bytes, digest)` matches; otherwise reserves the table,
+    /// stages its contents, and authenticates the span.
     pub(crate) fn bind_static_table<T: DeviceCopy>(
         &self,
         id: TableId<T>,
@@ -686,6 +735,13 @@ impl ProofContext {
         }
         let placement = plan.tables.get(id.index).ok_or(OpError::ForeignTable)?;
         let bytes = u64::try_from(byte_len::<T>(len)?).map_err(|_| OpError::Address)?;
+        {
+            let mut state = lock(&self.inner.state);
+            state.healthy()?;
+            if let Some(shared) = state.shared_live_static(self, id.index, len, digest)? {
+                return Ok(shared);
+            }
+        }
         let tag = placement.input.filter(|_| {
             placement.persistent && !device.arena.is_null() && bytes <= placement.bytes
         });
@@ -697,17 +753,28 @@ impl ProofContext {
                     && entry.digest == digest
             });
             if hit {
-                let table = self.reserve(id, len)?;
-                return Ok(table.into_read_only());
+                let mut state = lock(&self.inner.state);
+                state.healthy()?;
+                if let Some(shared) = state.shared_live_static(self, id.index, len, digest)? {
+                    return Ok(shared);
+                }
+                let table = self
+                    .claim(&mut state, id.index, placement, len)?
+                    .into_read_only();
+                state.record_live_static(&table, digest);
+                return Ok(table);
             }
         }
         let table = self.reserve(id, len)?;
+        if let Some(tag) = tag {
+            lock(&device.static_tables)
+                .retain(|entry| entry.input != tag && entry.offset != placement.offset);
+        }
         stage(&table)?;
         let table = table.into_read_only();
+        lock(&self.inner.state).record_live_static(&table, digest);
         if let Some(tag) = tag {
-            let mut tables = lock(&device.static_tables);
-            tables.retain(|entry| entry.input != tag && entry.offset != placement.offset);
-            tables.push(AuthenticatedStaticTable {
+            lock(&device.static_tables).push(AuthenticatedStaticTable {
                 input: tag,
                 offset: placement.offset,
                 bytes,
