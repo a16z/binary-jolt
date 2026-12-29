@@ -948,7 +948,7 @@ fn front_pads_peak_at_the_admitted_maxima() {
     }
 }
 
-// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct bridge (η), entry, batches and base included, a committed advised row carries the committed pads and the priced advice cells more than a public row, and a row that does not admit the exponent or was not admitted has none
+// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct bridge (η), entry, batches and base included, a committed advised row carries the committed pads and the priced advice cells more than a public row, and a row that does not admit the exponent or the sheets, or was not admitted, has none
 #[test]
 fn the_admitted_zk_row_reads_its_private_schedule() {
     use crate::grinding::GrindBits;
@@ -1050,6 +1050,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         );
     }
     assert!(capped.descriptor().private_trace_schedule(28, 0).is_ok());
+    assert!(row.private_trace_schedule(16, u32::MAX - 16).is_err());
 }
 
 // keep: (e) only experimental routes a ZK single with M, whose present-only record domain stays valid without the clear chunk exception; its BitZ schedule passes the record law (a domain for every nonzero count, the aggregate Xbigint law), then the selector; release refuses the row

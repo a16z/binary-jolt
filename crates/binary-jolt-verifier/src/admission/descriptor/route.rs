@@ -1,5 +1,5 @@
 #[cfg(any(test, feature = "test-utils"))]
-use super::component_map::{carry_mode, covers, joins};
+use super::component_map::{binary_rows, carry_mode, covers, joins};
 #[cfg(any(test, feature = "test-utils"))]
 use super::contains;
 use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, ZK_BACKEND};
@@ -104,8 +104,10 @@ impl DescriptorFields {
         }
         let trace_bits = self.sizes.trace_bits;
         let mode = carry_mode(route, self.program_modes);
-        let joined = !self.joins_static() || joins(mode, trace_bits);
-        Ok((covers((mode, 0), set, self.hash_suite, trace_bits)? && joined).then_some(route))
+        let binary = binary_rows(self.configuration);
+        let joined = !self.joins_static() || joins((mode, binary), trace_bits);
+        let covered = covers((mode, 0, binary), set, self.hash_suite, trace_bits)?;
+        Ok((covered && joined).then_some(route))
     }
 }
 

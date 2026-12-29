@@ -959,16 +959,16 @@ fn private_trace_carry_covers_the_front() {
     }
 }
 
-// keep: (e) the shared plan refuses a front that level 0 cannot carry before any
-// draw: the committed one-sheet front at (log_T, n_bc, log_image_words,
-// log_K_ram) = (16, 20, 16, 31) with 2^(t−3) records per Xgf128 class, 2^(t−5)
-// per Zbc class, 2,048 crossing loads and 1,024 stores needs 3,540 of 3,536
-// cells, and the same reservations on a public program at n_bc = 20 need 2,989
-// of the public 2,965. The public n_bc = 2 front with those binary classes and
-// one crossing load and store about half the allowance each fits at log_T 16,
-// 22 and 28; it is not a maximal front, and wider public fronts fit less.
+// keep: (c) the binary rows' carry holds binary fronts beyond the slack of the rows
+// without binary pads: the committed one-sheet front at (log_T, n_bc,
+// log_image_words, log_K_ram) = (16, 20, 16, 31) with 2^(t−3) records per Xgf128
+// class, 2^(t−5) per Zbc class, 2,048 crossing loads and 1,024 stores needs 3,540
+// cells, 4 more than the committed carry without them, and the same reservations
+// on a public program at n_bc = 20 need 2,989, 24 more than the public carry. Both
+// plan, and so does the public n_bc = 2 front with those binary classes and one
+// crossing load and store about half the allowance each at log_T 16, 22 and 28.
 #[test]
-fn binary_fronts_overrunning_the_carry_are_refused() {
+fn binary_fronts_fit_the_binary_carry() {
     fn front(
         (verifier, statement): &(VerifierPreprocessing<ZkBits>, Statement),
         t: u32,
@@ -1007,14 +1007,8 @@ fn binary_fronts_overrunning_the_carry_are_refused() {
     let committed = VerifierPreprocessing::committed(key.unwrap(), (), &admission);
     let wide = public_front(configuration, 20, 31);
     for front in [&(committed, statement), &wide].map(|f| front(f, 16, [8192, 2048, 2048, 1024])) {
-        let front = front.unwrap();
-        let scheduled = front.schedule().private_level(0).unwrap().unwrap().carry();
-        match front.plan() {
-            Err(EntryError::Opening(OpeningError::Carry { needed, carry })) => {
-                assert!(needed > carry && carry == scheduled, "{needed} of {carry}");
-            }
-            other => panic!("{:?}", other.err()),
-        }
+        let plan = front.and_then(|f| f.plan()).err();
+        assert!(plan.is_none(), "{plan:?}");
     }
 }
 

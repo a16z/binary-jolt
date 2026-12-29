@@ -455,13 +455,13 @@ impl LaneRows {
 
 /// `μ` of the version-1 private single trace of `2^log_rows` committed rows: the
 /// `t_enc + 1` variables of the cutoff `t_enc = max(log_rows, 16)` (`specs/zk-whir.md`,
-/// "Version 1 trace cutoff"). A trace of `2^log_T` cycles on `2^s` sheets has
-/// `log_rows = log_T + s`.
-pub const fn private_trace_mu(log_rows: u32) -> u32 {
+/// "Version 1 trace cutoff"), or `None` when it overflows. A trace of `2^log_T` cycles on
+/// `2^s` sheets has `log_rows = log_T + s`.
+pub const fn private_trace_mu(log_rows: u32) -> Option<u32> {
     if log_rows > 16 {
-        log_rows + 1
+        log_rows.checked_add(1)
     } else {
-        17
+        Some(17)
     }
 }
 
@@ -475,7 +475,7 @@ pub const PRICED_LOG_SHEETS: u32 = 1;
 /// cells of the committed trace, else the row of `log_sheets` up to [`PRICED_LOG_SHEETS`].
 pub fn private_trace_sheets(log_T: u32, log_sheets: u32) -> Option<u32> {
     let log_rows = log_T.checked_add(log_sheets)?;
-    if private_trace_mu(log_rows) == private_trace_mu(log_T) {
+    if private_trace_mu(log_rows)? == private_trace_mu(log_T)? {
         Some(0)
     } else {
         (log_sheets <= PRICED_LOG_SHEETS).then_some(log_sheets)
@@ -537,6 +537,16 @@ pub fn crossing_pads(log_T: u32) -> Option<u64> {
 /// The pads that the straddle family hosts add when they read the records host's private
 /// activity in place of their public tiles, with both straddle kinds present.
 pub const ACTIVITY_PADS: u64 = 11;
+
+/// The most pads that Xgf128 and Zbc classes of any capacities that fit a private front at
+/// `log_T` add (`specs/zk-whir.md`, "Ordinary layout"): 37 sends of the coverage, read,
+/// value, router and outer stages; 43 bytecode outputs; the 146 fields that the growth
+/// route adds to `open.columns`; and per cycle round `t`, one in the Xgf128 RAM read beyond
+/// its 5 fixed, 9 in the bytecode record check, 5 in `reduce.cycles` and one intermediate
+/// slot beyond 48. Each stage's term is its largest growth over the measured placements.
+pub fn binary_pads(log_T: u32) -> u64 {
+    37 + 43 + 146 + 5 + 48 + 16 * u64::from(log_T)
+}
 
 /// The first bit of the Classes range in the shape stream of a public Single:
 /// after the endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p`
@@ -600,9 +610,11 @@ impl CarryMode {
 }
 
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
-/// exponent [`PRICED_BYTECODE_EXPONENT`], plus the committed and advice cells of `mode`.
-pub fn private_trace_carry(log_T: u32, mode: CarryMode) -> Option<u64> {
+/// exponent [`PRICED_BYTECODE_EXPONENT`], plus the committed and advice cells of `mode` and,
+/// on the `binary` rows of a configuration with Zbc or Xgf128, the [`binary_pads`].
+pub fn private_trace_carry(log_T: u32, mode: CarryMode, binary: bool) -> Option<u64> {
     let carry = private_carry(log_T, single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?)?;
+    let carry = carry + if binary { binary_pads(log_T) } else { 0 };
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
     match mode {
