@@ -21,12 +21,12 @@ pub(super) fn pack(tape: &[u64]) -> Result<Vec<u64>, ExecError> {
     let mut packed = vec![0_u64; capacity];
     let (offsets, data) = packed.split_at_mut(groups);
     let (codes, payload) = data.split_at_mut(base - groups);
-    // SAFETY: the payload is an exclusive slice of initialized u64s. Each
-    // slot has AtomicU64 layout and only atomic stores access it until
-    // the parallel iterator joins. No atomic references escape this call.
     const {
         assert!(align_of::<u64>() == align_of::<AtomicU64>());
     }
+    // SAFETY: the payload is an exclusive slice of initialized u64s. Each
+    // slot has AtomicU64 layout and only atomic stores access it until
+    // the parallel iterator joins. No atomic references escape this call.
     let payload = unsafe {
         std::slice::from_raw_parts(payload.as_mut_ptr().cast::<AtomicU64>(), payload.len())
     };

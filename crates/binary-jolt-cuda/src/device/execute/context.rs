@@ -23,7 +23,7 @@ use super::{
     ExecSidecarCounts, ExecSidecarPortRaw, ExecStats, EXEC_WORDS, SELECTOR_ROWS,
 };
 use crate::device::budget::Shape;
-use crate::device::context::{LeaseToken, ProofContext, RegionLease};
+use crate::device::context::{LeaseToken, ProofContext};
 use crate::device::ffi::{cuda_memset_async, SUCCESS};
 use crate::device::table::DeviceTable;
 use crate::device::Device;
@@ -578,12 +578,6 @@ pub fn execute_segments_on_context(
 
     let word_count = if program.zicclsm { EXEC_WORDS } else { 6 };
     let mut word_ptrs = [ptr::null_mut(); EXEC_WORDS];
-    let mut leases: Vec<&RegionLease> = Vec::with_capacity(EXEC_WORDS + 5);
-    leases.push(&program_table.lease);
-    leases.push(&outputs.index.lease);
-    leases.push(&outputs.ram_trace.lease);
-    leases.push(&outputs.committed_rows.lease);
-    leases.push(&outputs.scratch.lease);
     for (idx, dst) in word_ptrs.iter_mut().enumerate().take(word_count) {
         let table = outputs
             .words
@@ -596,7 +590,6 @@ pub fn execute_segments_on_context(
             ));
         }
         *dst = table.device_mut().cast::<u64>();
-        leases.push(&table.lease);
     }
 
     let bits0 = outputs.committed_rows.device_mut().cast::<u64>();
@@ -646,7 +639,23 @@ pub fn execute_segments_on_context(
         (ptrs.stats.cast(), sl.stats.bytes),
         (ptrs.selector_counts.cast(), sl.selector_counts.bytes),
     ];
-    ctx.launch_leases("bjg_execute_segments", leases.into_iter(), |stream| {
+    let leases = [
+        &program_table.lease,
+        &outputs.index.lease,
+        &outputs.ram_trace.lease,
+        &outputs.committed_rows.lease,
+        &outputs.scratch.lease,
+    ]
+    .into_iter()
+    .chain(
+        outputs
+            .words
+            .iter()
+            .take(word_count)
+            .flatten()
+            .map(|table| &table.lease),
+    );
+    ctx.launch_leases("bjg_execute_segments", leases, |stream| {
         for (dst, bytes) in zeros {
             if bytes != 0 {
                 // SAFETY: `dst` lies inside the leased `scratch` arena region for `bytes` bytes.
