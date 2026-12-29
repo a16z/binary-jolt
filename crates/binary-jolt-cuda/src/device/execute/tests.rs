@@ -652,7 +652,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_prover::{
         continuation::{scout_elf_chunks, RecordBudget},
-        plane::WitnessReader,
+        plane::{CycleReader, DigitWord, WitnessReader},
         prover::ProverPreprocessing,
         test_programs::asm,
     };
@@ -673,10 +673,26 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
     use super::{
-        DeviceBinaryOp, DeviceExecutor, DeviceMOp, DeviceStraddle, ExecFaultCode,
+        DeviceBinaryOp, DeviceExecutor, DeviceMOp, DeviceStraddle, ExecFaultCode, ExecRunOutput,
         BINARY_KIND_CARRYLESS, BINARY_KIND_GF,
     };
     use crate::device::ffi::{ERROR_INSUFFICIENT_DRIVER, ERROR_NO_DEVICE};
+
+    fn check_rows<D: DigitWord>(reader: CycleReader<'_, D>, out: &ExecRunOutput, cycles: usize) {
+        let mut expected = vec![[0; EXEC_WORDS]; cycles];
+        reader.trace_words_into(0, &mut expected).unwrap();
+        for (cycle, row) in expected.iter().enumerate() {
+            let actual = out.words.each_ref().map(|column| column[cycle]);
+            assert_eq!(actual, *row, "trace words at cycle {cycle}");
+            assert_eq!(
+                Some(u64::from(out.index[cycle])),
+                reader.bytecode_index(cycle)
+            );
+            let fetch = reader.port_fetch(cycle).unwrap();
+            let ram = fetch.ram_index | (u64::from(fetch.variant.is_store()) << 63);
+            assert_eq!(out.ram_trace[cycle], ram, "RAM trace at cycle {cycle}");
+        }
+    }
 
     // Covers classes absent from real blocks 26437503/25694235: Zbc, Xgf128 (with aliased
     // pairs), and all 13 RV64M opcodes incl. MIN/-1 overflow and div-by-0, plus straddles & ports.
@@ -1002,16 +1018,19 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     );
 
     let executor = match DeviceExecutor::new(0) {
-        Ok(exec) => exec,
         Err(ExecError::Cuda { status, .. })
             if matches!(status, ERROR_NO_DEVICE | ERROR_INSUFFICIENT_DRIVER)
                 && env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() =>
         {
             return;
         }
-        Err(err) => panic!("DeviceExecutor::new failed: {err}"),
+        result => result.unwrap(),
     };
     let out = executor.run_chunk(&prog, &chunk, 1).unwrap();
+    match w.reader() {
+        WitnessReader::Narrow(r) => check_rows(r, &out, cycles),
+        WitnessReader::Wide(r) => check_rows(r, &out, cycles),
+    }
     assert_eq!(out.bits0.as_slice(), &w.bits()[..cycles]);
     if prog.two_sheets() {
         assert_eq!(out.bits1.as_slice(), &w.bits()[cycles..2 * cycles]);
