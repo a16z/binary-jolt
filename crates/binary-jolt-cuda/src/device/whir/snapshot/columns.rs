@@ -84,7 +84,7 @@ fn run_column_pass(
     use binary_jolt_kernels::column_pass::ColumnPassPlan;
 
     use crate::device::encoding::limbs;
-    use crate::device::whir::stream::{ArenaStream, WhirStream};
+    use crate::device::whir::stream::Stream;
     use native::{enqueue_snapshot_columns, BitsColumnsLaunch, BitsColumnsReduceLaunch, DevicePtr};
 
     let plan = ColumnPassPlan::new(cycles, point).map_err(|_| FoldedWhirError::Geometry)?;
@@ -138,7 +138,7 @@ fn run_column_pass(
         out: DevicePtr(base + out),
         out_len: SHEET_COLUMNS as u64,
     };
-    let stream = ArenaStream(ctx.clone());
+    let stream = Stream::Arena(ctx.clone());
     stream.upload(scratch.offset, &equality)?;
     ctx.launch(label, std::iter::empty(), |stream| {
         // SAFETY: the packed row and scratch leases cover the checked ranges.
