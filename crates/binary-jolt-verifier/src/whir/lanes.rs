@@ -13,8 +13,11 @@ use crate::grinding::GrindBits;
 use crate::stages::memory::records;
 use crate::stages::reduce::cycles::columns::{round_count, COLUMNS_DEGREE, PARTIALS};
 use binary_jolt_arith::family::capacity::RecordType;
-use binary_jolt_arith::layout::{chunk_counts, MAX_CHUNKS, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
+use binary_jolt_arith::layout::{
+    chunk_counts, MAX_CHUNKS, MAX_EXECUTION_CHUNK_BITS, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM,
+};
 use binary_jolt_arith::{Configuration, Layout};
+use binary_jolt_isa::BigintFlavour;
 
 /// What each level's lanes hold besides their messages, and on which domain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -572,8 +575,8 @@ pub const ACTIVITY_PADS: u64 = 11;
 /// - the paired register reads of Xgf128, which raise degree 3 to 4 in the `t + 5`
 ///   register rounds and take 3 slots;
 /// - the record checks: `5d + 3` reads (each family's `d` pointer reads and `d + 1`
-///   mirror reads, Xgf128's `d` write reads and IncHi), `3d − 5` slots of the pointer
-///   products, and at most `log_T` rounds of the record degree `max(d + 1, 3)`;
+///   mirror reads, Xgf128's `d` write reads and IncHi), `2·max(d − 2, 0) + max(d − 1, 0)`
+///   slots of the pointer products, and at most `log_T` rounds of the record degree `max(d + 1, 3)`;
 /// - growth onto `2^s` committed sheets, `s` the most that [`private_trace_sheets`]
 ///   admits: `open.columns` with 128 partials and `2(8 + s)` round fields, and one slot for
 ///   each final pair of `reduce.cycles` (5 bytecode folds, 2 RAM terms and at most
@@ -582,7 +585,7 @@ pub fn binary_pads(log_T: u32) -> Option<u64> {
     let wide = |x: usize| u64::try_from(x).ok();
     let t = u64::from(log_T);
     let native = front_pads_at(log_T, MAX_CHUNKS, MAX_CHUNKS, MAX_CHUNKS, MAX_CHUNKS)?
-        - front_pads(log_T, MAX_CHUNKS, MAX_CHUNKS)?;
+        .checked_sub(front_pads(log_T, MAX_CHUNKS, MAX_CHUNKS)?)?;
     let registers = wide(Configuration::RV64I.log_register_count())? + t + 3;
     let d = usize::try_from(log_T).ok()?.min(MAX_CHUNKS);
     let degree = wide(RecordRelation::new(d).ok()?.masked_degree())?;
@@ -595,6 +598,20 @@ pub fn binary_pads(log_T: u32) -> Option<u64> {
     let pairs = 5 + 2 + 2 * MAX_CHUNKS + Layout::POS_RA.len();
     let growth = wide(PARTIALS + COLUMNS_DEGREE * rounds + pairs)?;
     Some(native + 37 + registers + records + growth)
+}
+
+/// The most pads that the Xbigint ports add to a BitZ front when Xgf128 or Zbc classes join
+/// it (`specs/zk-whir.md`, "Ordinary layout"). Every port of every flavour reads the RAM base
+/// pointer, one chunk per RAM read-address chunk. The binary search raises those chunks to
+/// at most `min(log_K_ram, MAX_CHUNKS)` from at least `ceil(log_K_ram / 6)`, the widest
+/// chunk a layout admits, and each extra chunk of a port adds 8 bytecode-batch fields (its
+/// carry, address, direct and mirror reads) and 5 slots.
+pub fn xbigint_port_pads() -> Option<u64> {
+    let ports: usize = BigintFlavour::all().map(|flavour| flavour.ports().len()).sum();
+    let gain = (1..=MAX_LOG_K_RAM)
+        .map(|bits| bits.min(MAX_CHUNKS) - bits.div_ceil(MAX_EXECUTION_CHUNK_BITS))
+        .max()?;
+    u64::try_from(ports.checked_mul(gain)?.checked_mul(8 + 5)?).ok()
 }
 
 /// The first bit of the Classes range in the shape stream of a public Single:
@@ -689,14 +706,21 @@ pub fn bitz_pad_bits(log_T: u32) -> Option<u64> {
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
 /// exponent [`PRICED_BYTECODE_EXPONENT`], and on a BitZ row the [`bitz_pad_bits`] after
 /// them, plus the committed and advice cells of `mode` and, on the `binary` rows of a
-/// configuration with Zbc or Xgf128, the [`binary_pads`].
+/// configuration with Zbc or Xgf128, the [`binary_pads`] and on a BitZ binary row also the
+/// [`xbigint_port_pads`].
 pub fn private_trace_carry(log_T: u32, mode: CarryMode, binary: bool) -> Option<u64> {
+    let bitz = matches!(mode, CarryMode::BitzPublic | CarryMode::BitzCommitted);
     let mut shape_bits = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
-    if matches!(mode, CarryMode::BitzPublic | CarryMode::BitzCommitted) {
+    if bitz {
         shape_bits = shape_bits.checked_add(bitz_pad_bits(log_T)?)?;
     }
-    let carry = private_carry(log_T, shape_bits)?;
-    let carry = carry + if binary { binary_pads(log_T)? } else { 0 };
+    let mut carry = private_carry(log_T, shape_bits)?;
+    if binary {
+        carry = carry.checked_add(binary_pads(log_T)?)?;
+    }
+    if binary && bitz {
+        carry = carry.checked_add(xbigint_port_pads()?)?;
+    }
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
     match mode {

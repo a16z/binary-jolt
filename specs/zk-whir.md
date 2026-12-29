@@ -261,13 +261,13 @@ rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which 
 `ceil(W/128) + 770 + 28 log_T + 70 + 129 + crossing_pads(log_T)`, that is
 `ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, a BitZ trace carry takes `ceil((W+J_bits)/128)`
 shape cells with the `J_bits` allowance below, the binary variant adds `binary_pads(log_T)`,
-and the committed trace carry adds 571, with the crossing pads of
+a BitZ binary variant also adds `xbigint_port_pads()`, and the committed trace carry adds 571, with the crossing pads of
 "Public layout and one offset function". Without the crossing pads the committed carry is 2,100, 2,156
 and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
-crossing pads add 605, 681 and 727. The schedule also has one advised row per
-`log_T`, which a single with advice of a committed program opens: it prices a 4 KiB cap (`a = 12`) and
-carries 355 cells more than the committed row, and admission refuses a zero-knowledge advised row whose
+crossing pads add 605, 681 and 727. The schedule also has a plain and a binary advised row per
+`log_T`, which a single with advice of a committed program opens: each prices a 4 KiB cap (`a = 12`) and
+carries 355 cells more than the committed row of its variant, and admission refuses a zero-knowledge advised row whose
 `advice_bytes_max` exceeds the cap. Public and committed rows carry no advice cells, and
 admission selects the row from the statement's program kind and advice route. The
 `(n_bc, log_K_ram) = (2, 5)` case of the front's
@@ -475,7 +475,7 @@ following coefficient sequence after the main block.
   capacity tiles, and the prover refuses a class whose live count is below its capacity
   with a typed error, since no neutral record fills it yet. A configuration with Zbc or
   Xgf128, which the statement fixes, opens the binary trace rows, whose carry adds the
-  pad growth of those classes over every placement that the binary descriptor admits,
+  pad growth of those classes over the placements that the derivation below covers,
   `binary_pads(log_T)` (`crates/binary-jolt-verifier/src/whir/lanes.rs::binary_pads`).
   Each family is one record member whatever its classes. The capacities charge one cycle
   per record, so each family's call exponent is at most `t = log_T`, and its pointer has
@@ -491,8 +491,8 @@ following coefficient sequence after the main block.
   3. The paired register reads of Xgf128, which raise degree 3 to 4 in the `t + 5`
      register rounds and take 3 slots: `t + 8`.
   4. The record checks: `5d + 3` reads (each family's `d` pointer reads and `d + 1` mirror
-     reads, and the `d` write reads and the IncHi read of Xgf128), `3d − 5` slots of
-     their pointer products, and at most `t` rounds of the record degree `max(d + 1, 3)`,
+     reads, and the `d` write reads and the IncHi read of Xgf128),
+     `2·max(d − 2, 0) + max(d − 1, 0)` slots of their pointer products, and at most `t` rounds of the record degree `max(d + 1, 3)`,
      which raise the bytecode batch by at most that degree per round.
   5. Growth onto `2^s` committed sheets, with `s` the most that the selector admits:
      `open.columns` sends 128 partials and `2(8 + s)` round fields, and the deferred
@@ -501,6 +501,17 @@ following coefficient sequence after the main block.
   At `log_T` 16, 22 and 28, `binary_pads` is 749, 887 and 1,025. The bound is not tight:
   the review's front at `(log_T, n_bc, log_K_ram) = (27, 16, 19)` with Xgf128 classes of
   `2^26` and `2^25` records and a Zbc class of `2^25 − 1` grows by 720 against 1,002.
+  The five terms cover the binary families and the native chunk raise of the RV64I front.
+  On a BitZ front the raise also widens the RAM base pointer that every Xbigint port reads,
+  one chunk per RAM read-address chunk, so the BitZ binary rows add
+  `xbigint_port_pads()` (`crates/binary-jolt-verifier/src/whir/lanes.rs::xbigint_port_pads`):
+  the 25 ports of the 10 flavours, times the largest RAM chunk gain
+  `max_x min(x, 12) − ceil(x/6) = 10` (6 bits is the widest chunk a layout admits),
+  times 13 pads per port and extra chunk, the 8 bytecode-batch fields of its carry, address,
+  direct and mirror reads and 5 slots. That is 3,250 pads at every `log_T`. The per-chunk
+  counts 8 and 5 are measured on MulMod and InvMod fronts at `log_T` 8, 16 and 28, where
+  they held at every chunk gain from 1 to 7; in those fronts no other stage grew beyond
+  the five terms. The bound covers the Xbigint ports and no other BitZ stage.
   The shared plan still refuses a front whose counted shape cells, pads, residual cells and
   bridge exceed the scheduled level-0 carry, with a typed error on both sides before any
   private draw or proof allocation. The derivation bounds the binary growth alone; the
@@ -592,7 +603,8 @@ the cutoff gives the same main block as one sheet at `t`, so the front takes the
 row at `t` and keeps its catalogue price, carry and schedule; that row's padding runs draw
 at least as much as the smaller tail needs. At `(t, s) = (15, 1)` the tail of whole cells
 vanishes, and the opening skips that run's grind and nonce. Otherwise the catalogue holds one row for each `t ≥ 16` with
-`s = 1` and `t + 1 ≤ 31`, for each carry mode, in tables of their own. The carry law
+`s = 1` and `t + 1 ≤ 31`, for each carry mode in a plain and a binary variant, in tables of
+their own. The carry law
 (`crates/binary-jolt-verifier/src/whir/lanes.rs::priced_padding_runs`) prices its padding
 runs over the main block past `2^(t+2)` clear cells, and the certificate composes the row
 with the public front ends at `t + s`, as it composes the clear row of that row exponent.

@@ -284,7 +284,8 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          committed carry adds the {committed} pads of a committed program at the largest admitted \
          image, and an advised carry adds those and the {advice} cells of a genesis with 4 KiB of \
          advice. A BitZ carry takes ceil((W + J_bits)/128) shape cells, with J_bits the integer pad bits' \
-         pricing allowance.\n\n{sites}\n\
+         pricing allowance, and a BitZ binary carry also adds xbigint_port_pads(), a bound on the \
+         pads that the Xbigint ports add when the binary search widens their RAM base pointer.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \

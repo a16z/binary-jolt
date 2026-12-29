@@ -823,9 +823,6 @@ impl RetainedChoices {
         }
         let (_, layout, index, shape, placement) = best.ok_or_else(too_large)?;
         let (_, pointer, _) = pointers.get(index).ok_or_else(too_large)?;
-        if std::env::var_os("Z110_PROBE").is_some() {
-            eprintln!("Z110CHOICE bc={} ram={} d={}", layout.bytecode_ra().len(), layout.ram_ra().len(), pointer.chunks.len());
-        }
         let (binary, keccak) = shape.place(&placement)?;
         Ok(BinaryPlacement {
             layout,
