@@ -558,63 +558,73 @@ impl PreparedSchedule<'_> {
             let enqueue = |dense: &mut Option<DenseTail>, spans: &[Span]| {
                 let mut width = 0;
                 for span in spans {
-                    let status = match span.step {
-                        Step::Interpret(binding) => {
-                            if let (Some(current), Some(slot)) = (dense.as_mut(), binding) {
-                                current.challenge =
-                                    Scalar::Device(&data, slot as usize).prepare()?.0;
+                    let label = match span.step {
+                        Step::Interpret(_) => "sched.interpret",
+                        Step::Grind(_) => "sched.grind",
+                        Step::Produce { .. } => "sched.produce",
+                    };
+                    let run_step = || -> Result<Status, ScheduleError> {
+                        let status = match span.step {
+                            Step::Interpret(binding) => {
+                                if let (Some(current), Some(slot)) = (dense.as_mut(), binding) {
+                                    current.challenge =
+                                        Scalar::Device(&data, slot as usize).prepare()?.0;
+                                }
+                                launch_schedule(span.ops.clone(), width, None)
                             }
-                            launch_schedule(span.ops.clone(), width, None)
-                        }
-                        Step::Grind(bits) => {
-                            // SAFETY: the compute stream orders all uses of the two
-                            // minima and sponge. The prefix reads the staged message
-                            // as an interpreter launch would.
-                            unsafe {
-                                bjg_schedule_grind(
-                                    ops,
-                                    span.ops.start,
-                                    span.ops.end - 1,
-                                    state,
-                                    sponge,
-                                    staging,
-                                    u32::from(width),
-                                    minima,
-                                    ctx.device().multiprocessors,
-                                    bits,
+                            Step::Grind(bits) => {
+                                // SAFETY: the compute stream orders all uses of the two
+                                // minima and sponge. The prefix reads the staged message
+                                // as an interpreter launch would.
+                                unsafe {
+                                    bjg_schedule_grind(
+                                        ops,
+                                        span.ops.start,
+                                        span.ops.end - 1,
+                                        state,
+                                        sponge,
+                                        staging,
+                                        u32::from(width),
+                                        minima,
+                                        ctx.device().multiprocessors,
+                                        bits,
+                                        stream,
+                                    )
+                                }
+                            }
+                            Step::Produce { op, draws } => {
+                                let index = span.ops.start as usize;
+                                let round = matches!(op, Op::AbsorbRound { .. });
+                                let step = ProducerStep {
+                                    index,
+                                    op,
                                     stream,
-                                )
-                            }
-                        }
-                        Step::Produce { op, draws } => {
-                            let index = span.ops.start as usize;
-                            let round = matches!(op, Op::AbsorbRound { .. });
-                            let step = ProducerStep {
-                                index,
-                                op,
-                                stream,
-                                out: if round {
-                                    staging
-                                } else {
-                                    at(plan.commands[index].out)
-                                },
-                                data: &data,
-                                value_slots: plan.schedule.slot_counts().0,
-                                challenges: &plan.challenges[..draws],
-                                inputs,
-                                dense,
-                            };
-                            let (status, native_width) =
-                                catch_unwind(AssertUnwindSafe(|| match job.filter(|_| round) {
-                                    Some(job) => job.enqueue(step),
-                                    None => producer.enqueue(step),
+                                    out: if round {
+                                        staging
+                                    } else {
+                                        at(plan.commands[index].out)
+                                    },
+                                    data: &data,
+                                    value_slots: plan.schedule.slot_counts().0,
+                                    challenges: &plan.challenges[..draws],
+                                    inputs,
+                                    dense,
+                                };
+                                let (status, native_width) = catch_unwind(AssertUnwindSafe(|| {
+                                    match job.filter(|_| round) {
+                                        Some(job) => job.enqueue(step),
+                                        None => producer.enqueue(step),
+                                    }
                                 }))
                                 .unwrap_or(Err(Failure::Sink))
                                 .map_err(|kind| ScheduleError::at(index, kind))?;
-                            width = native_width;
-                            status
-                        }
+                                width = native_width;
+                                status
+                            }
+                        };
+                        Ok(status)
                     };
+                    let status = ctx.time_on_compute(label, run_step)?;
                     if status != SUCCESS {
                         return Ok(status);
                     }
@@ -650,15 +660,17 @@ impl PreparedSchedule<'_> {
                                 .collect(),
                             dense: dense.as_ref().map(DenseTail::key),
                         };
-                        launch_graph(ctx, key, stream, &mut evicted, || enqueue(&mut dense, tail))
+                        ctx.time_on_compute("sched.graph", || {
+                            launch_graph(ctx, key, stream, &mut evicted, || {
+                                enqueue(&mut dense, tail)
+                            })
+                        })
                     }
                     TailMode::Persistent | TailMode::Auto => {
                         let begin = tail.first().map_or(0, |span| span.ops.start);
-                        Ok(launch_schedule(
-                            begin..plan.commands.len() as u32,
-                            2,
-                            dense.as_ref(),
-                        ))
+                        Ok(ctx.time_on_compute("sched.tail", || {
+                            launch_schedule(begin..plan.commands.len() as u32, 2, dense.as_ref())
+                        }))
                     }
                 }
             });

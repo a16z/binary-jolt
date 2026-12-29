@@ -114,7 +114,7 @@ impl ProofContext {
             }
             let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
             let mut check = |op: &'static str, status: Status| state.check(op, status);
-            launch(device.compute, &mut check)?;
+            self.time_on_compute("ingress.staged", || launch(device.compute, &mut check))?;
             for &(_, src_offset, dst_ptr, bytes) in &verified {
                 if bytes == 0 {
                     continue;
@@ -182,7 +182,7 @@ impl CompactIngressPipe<'_> {
     ) -> Result<(), GpuError> {
         self.ctx.selected(|device, state| {
             let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
-            let status = launch(device.compute);
+            let status = self.ctx.time_on_compute(op, || launch(device.compute));
             state.check(op, status)?;
             state.compute_tail = serial;
             Ok(())

@@ -435,6 +435,7 @@ mod tests {
                 },
                 waits: 1,
                 error: None,
+                prior: DeviceTelemetry::default(),
                 ns: None,
             }],
         });

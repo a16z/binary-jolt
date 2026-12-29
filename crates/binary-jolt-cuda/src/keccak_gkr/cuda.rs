@@ -336,10 +336,17 @@ impl<R: Runtime> Driver for CudaDriver<R> {
 
     fn launch(&mut self, launch: &Launch) -> Result<(), KeccakGkrError> {
         self.bind()?;
-        // SAFETY: the engine builds every launch from live allocations of this driver.
-        check("kernel launch", unsafe {
-            self.runtime.launch(self.stream, launch)
-        })
+        let status = match &self.arena {
+            Some(table) => table.ctx.time_on_compute("keccak.launch", || {
+                // SAFETY: the engine builds every launch from live allocations of this driver.
+                unsafe { self.runtime.launch(self.stream, launch) }
+            }),
+            None => {
+                // SAFETY: the engine builds every launch from live allocations of this driver.
+                unsafe { self.runtime.launch(self.stream, launch) }
+            }
+        };
+        check("kernel launch", status)
     }
 
     fn synchronize(&mut self) -> Result<(), KeccakGkrError> {
@@ -386,10 +393,17 @@ impl<R: Runtime> Driver for CudaDriver<R> {
 
     fn shared_tick_step(&mut self, state: Address, round: u32) -> Result<(), KeccakGkrError> {
         self.bind()?;
-        // SAFETY: `state` lies in this driver's live arena allocation.
-        check("bjk_cuda_shared_tick_step", unsafe {
-            self.runtime.shared_tick_step(self.stream, state, round)
-        })
+        let status = match &self.arena {
+            Some(table) => table.ctx.time_on_compute("keccak.shared_tick", || {
+                // SAFETY: `state` lies in this driver's live arena allocation.
+                unsafe { self.runtime.shared_tick_step(self.stream, state, round) }
+            }),
+            None => {
+                // SAFETY: `state` lies in this driver's live arena allocation.
+                unsafe { self.runtime.shared_tick_step(self.stream, state, round) }
+            }
+        };
+        check("bjk_cuda_shared_tick_step", status)
     }
 
     fn shared_tick_finish(&mut self, state: Address) -> Result<(), KeccakGkrError> {

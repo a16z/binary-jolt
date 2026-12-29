@@ -17,7 +17,9 @@ use jolt_field::F128;
 
 use crate::device::error::{CudaFault, GpuError, OpError};
 #[cfg(feature = "cuda")]
-use crate::device::ffi::MEMCPY_DEVICE_TO_DEVICE;
+use crate::device::ffi::{
+    cuda_event_create_with_flags, cuda_event_elapsed_time, MEMCPY_DEVICE_TO_DEVICE,
+};
 use crate::device::ffi::{
     cuda_event_record, cuda_event_synchronize, cuda_graph_exec_destroy, cuda_graph_launch,
     cuda_memcpy, cuda_memcpy_async, cuda_memset_async, cuda_set_device, cuda_stream_synchronize,
@@ -42,6 +44,19 @@ struct ContextInner {
     device: Arc<DeviceInner>,
     state: Arc<Mutex<Submission>>,
     whir: Arc<WhirWorkspace>,
+    #[cfg(feature = "cuda")]
+    timeline: Mutex<Vec<TimelineEntry>>,
+}
+
+#[cfg(feature = "cuda")]
+#[derive(Clone, Copy, Debug)]
+struct TimelineEntry {
+    call: &'static str,
+    seq: u64,
+    syncs_before: u64,
+    syncs_after: u64,
+    start_ev: usize,
+    end_ev: usize,
 }
 
 /// Upper bound on deferred graph executables held before forcing a compute
@@ -598,6 +613,8 @@ impl ProofContext {
             inner: Arc::new(ContextInner {
                 state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
                 whir: Arc::default(),
+                #[cfg(feature = "cuda")]
+                timeline: Mutex::new(Vec::new()),
                 device,
             }),
         };
@@ -880,6 +897,65 @@ impl ProofContext {
         self.launch_indices(call, leases.map(RegionLease::index), kernel)
     }
 
+    pub(crate) fn time_on_compute<R>(&self, call: &'static str, body: impl FnOnce() -> R) -> R {
+        let _ = (self.device(), call);
+        #[cfg(feature = "cuda")]
+        if telemetry::gpu_timeline_enabled() && !telemetry::is_capturing() {
+            return self.time_on_compute_cuda(call, body);
+        }
+        body()
+    }
+
+    #[cfg(feature = "cuda")]
+    fn time_on_compute_cuda<R>(&self, call: &'static str, body: impl FnOnce() -> R) -> R {
+        let device = self.device();
+        let start = Self::alloc_timeline_event(device);
+        let end = Self::alloc_timeline_event(device);
+        let (Some(start_ev), Some(end_ev)) = (start, end) else {
+            if let Some(ev) = start {
+                lock(&device.timeline_events).push(ev.expose_provenance());
+            }
+            if let Some(ev) = end {
+                lock(&device.timeline_events).push(ev.expose_provenance());
+            }
+            return body();
+        };
+        let syncs_before = telemetry::DeviceTelemetry::local().blocking_syncs;
+        let seq = telemetry::next_submission_seq();
+        telemetry::clear_last_kernel();
+        // SAFETY: `start_ev` and `device.compute` belong to the selected device.
+        let _ = unsafe { cuda_event_record(start_ev, device.compute) };
+        let result = body();
+        // SAFETY: `end_ev` and `device.compute` belong to the selected device.
+        let _ = unsafe { cuda_event_record(end_ev, device.compute) };
+        let syncs_after = telemetry::DeviceTelemetry::local().blocking_syncs;
+        let label = if call == "sched.produce" {
+            telemetry::take_last_kernel().unwrap_or(call)
+        } else {
+            call
+        };
+        lock(&self.inner.timeline).push(TimelineEntry {
+            call: label,
+            seq,
+            syncs_before,
+            syncs_after,
+            start_ev: start_ev.expose_provenance(),
+            end_ev: end_ev.expose_provenance(),
+        });
+        result
+    }
+
+    #[cfg(feature = "cuda")]
+    fn alloc_timeline_event(device: &DeviceInner) -> Option<Handle> {
+        if let Some(addr) = lock(&device.timeline_events).pop() {
+            return Some(ptr::with_exposed_provenance_mut(addr));
+        }
+        let mut ev = ptr::null_mut();
+        // SAFETY: creates a timing-enabled CUDA event on the selected device.
+        let status = unsafe { cuda_event_create_with_flags(&raw mut ev, 0) };
+        (status == SUCCESS && !ev.is_null()).then_some(ev)
+    }
+
     fn launch_indices(
         &self,
         call: &'static str,
@@ -889,7 +965,12 @@ impl ProofContext {
         self.selected(|device, state| {
             let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
             self.wait_for_copy(state, indices.clone())?;
-            state.check(call, kernel(device.compute))?;
+            let status = if call == "schedule" {
+                kernel(device.compute)
+            } else {
+                self.time_on_compute(call, || kernel(device.compute))
+            };
+            state.check(call, status)?;
             state.compute_tail = serial;
             for index in indices {
                 state.uses[index].compute = serial;
@@ -1221,6 +1302,130 @@ impl ProofContext {
 }
 
 impl ContextInner {
+    #[cfg(feature = "cuda")]
+    fn emit_gpu_timeline(&self, healthy: bool) {
+        use std::collections::BTreeMap;
+
+        let entries = std::mem::take(&mut *lock(&self.timeline));
+        if entries.is_empty() {
+            return;
+        }
+        if healthy {
+            #[derive(Default)]
+            struct Acc {
+                busy_us: u64,
+                gap_sync_us: u64,
+                gap_async_us: u64,
+                ops: u64,
+                sync_gaps: u64,
+                max_us: u64,
+            }
+            let elapsed_us = |a: usize, b: usize| -> u64 {
+                let mut ms = 0.0f32;
+                // SAFETY: both events were recorded on `device.compute`, which is drained.
+                let status = unsafe {
+                    cuda_event_elapsed_time(
+                        &raw mut ms,
+                        ptr::with_exposed_provenance_mut(a),
+                        ptr::with_exposed_provenance_mut(b),
+                    )
+                };
+                if status == SUCCESS && ms.is_finite() && ms > 0.0 {
+                    (f64::from(ms) * 1000.0).round() as u64
+                } else {
+                    0
+                }
+            };
+            let mut by_stage: BTreeMap<&'static str, Acc> = BTreeMap::new();
+            let mut by_call: BTreeMap<(&'static str, &'static str), Acc> = BTreeMap::new();
+            let mut total_busy_us = 0u64;
+            let mut total_gap_sync_us = 0u64;
+            let mut total_gap_async_us = 0u64;
+            let mut total_sync_gaps = 0u64;
+            let mut prev: Option<TimelineEntry> = None;
+            for entry in &entries {
+                let stage = telemetry::stage_for_submission(entry.seq);
+                let busy = elapsed_us(entry.start_ev, entry.end_ev);
+                total_busy_us = total_busy_us.saturating_add(busy);
+                let (gap_sync, gap_async, is_sync) = if let Some(p) = prev {
+                    let gap = elapsed_us(p.end_ev, entry.start_ev);
+                    if entry.syncs_before > p.syncs_after {
+                        (gap, 0, true)
+                    } else {
+                        (0, gap, false)
+                    }
+                } else {
+                    (0, 0, false)
+                };
+                total_gap_sync_us = total_gap_sync_us.saturating_add(gap_sync);
+                total_gap_async_us = total_gap_async_us.saturating_add(gap_async);
+                total_sync_gaps = total_sync_gaps.saturating_add(u64::from(is_sync));
+                let s = by_stage.entry(stage).or_default();
+                s.busy_us = s.busy_us.saturating_add(busy);
+                s.gap_sync_us = s.gap_sync_us.saturating_add(gap_sync);
+                s.gap_async_us = s.gap_async_us.saturating_add(gap_async);
+                s.ops += 1;
+                s.sync_gaps += u64::from(is_sync);
+                let c = by_call.entry((stage, entry.call)).or_default();
+                c.busy_us = c.busy_us.saturating_add(busy);
+                c.gap_sync_us = c.gap_sync_us.saturating_add(gap_sync);
+                c.gap_async_us = c.gap_async_us.saturating_add(gap_async);
+                c.ops += 1;
+                c.max_us = c.max_us.max(busy);
+                prev = Some(*entry);
+            }
+            let total_span_us = match (entries.first(), entries.last()) {
+                (Some(first), Some(last)) => elapsed_us(first.start_ev, last.end_ev),
+                _ => 0,
+            };
+            let _ = tracing::info_span!(
+                "cuda.chunk.gpu",
+                total_span_us,
+                gpu_busy_us = total_busy_us,
+                gap_sync_us = total_gap_sync_us,
+                gap_async_us = total_gap_async_us,
+                ops = entries.len() as u64,
+                sync_gaps = total_sync_gaps,
+            );
+            let mut stages: Vec<_> = by_stage.into_iter().collect();
+            stages.sort_by_key(|(_, acc)| std::cmp::Reverse(acc.busy_us));
+            for (stage, acc) in stages {
+                let _ = tracing::info_span!(
+                    "cuda.stage.gpu",
+                    stage,
+                    gpu_busy_us = acc.busy_us,
+                    gap_sync_us = acc.gap_sync_us,
+                    gap_async_us = acc.gap_async_us,
+                    ops = acc.ops,
+                    sync_gaps = acc.sync_gaps,
+                );
+            }
+            let mut calls: Vec<_> = by_call
+                .into_iter()
+                .filter(|(_, acc)| acc.busy_us >= 200 || acc.gap_sync_us >= 500)
+                .collect();
+            calls.sort_by_key(|(_, acc)| std::cmp::Reverse(acc.busy_us));
+            for ((stage, call), acc) in calls {
+                let _ = tracing::info_span!(
+                    "cuda.call.gpu",
+                    stage,
+                    call,
+                    gpu_busy_us = acc.busy_us,
+                    calls = acc.ops,
+                    max_us = acc.max_us,
+                    gap_sync_us = acc.gap_sync_us,
+                    gap_async_us = acc.gap_async_us,
+                );
+            }
+        }
+        let mut pool = lock(&self.device.timeline_events);
+        pool.reserve(entries.len() * 2);
+        for entry in entries {
+            pool.push(entry.start_ev);
+            pool.push(entry.end_ev);
+        }
+    }
+
     fn flush_graphs_locked(&self, state: &mut Submission, sync_first: bool) {
         if state.pending_graphs.is_empty() {
             return;
@@ -1272,6 +1477,8 @@ impl Drop for ContextInner {
     fn drop(&mut self) {
         let mut state = lock(&self.state);
         let fenced = self.drain_locked(&mut state);
+        #[cfg(feature = "cuda")]
+        self.emit_gpu_timeline(fenced && state.fault.is_none());
         self.flush_graphs_locked(&mut state, !fenced);
         if fenced && state.fault.is_some() {
             let owner = DeviceOwner::of(&self.device);

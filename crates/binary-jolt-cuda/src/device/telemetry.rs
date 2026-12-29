@@ -18,7 +18,7 @@ use std::fmt::Debug;
 #[cfg(any(test, feature = "test-utils"))]
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-utils", feature = "cuda"))]
 use std::sync::OnceLock;
 #[cfg(any(test, feature = "test-utils"))]
 use std::time::Instant;
@@ -39,6 +39,8 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 static NEXT_THREAD: AtomicU64 = AtomicU64::new(1);
 #[cfg(any(test, feature = "test-utils"))]
 static CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
+#[cfg(feature = "cuda")]
+static GPU_TIMELINE_ENABLED: OnceLock<bool> = OnceLock::new();
 
 macro_rules! bump {
     ($total:ident, $field:ident, $amount:expr) => {{
@@ -84,6 +86,12 @@ struct ProofWindow {
 thread_local! {
     static LOCAL: Cell<DeviceTelemetry> = Cell::default();
     static WAITS: Cell<u64> = const { Cell::new(0) };
+    #[cfg(feature = "cuda")]
+    static SUBMISSION_SEQ: Cell<u64> = const { Cell::new(0) };
+    #[cfg(feature = "cuda")]
+    static STAGE_RANGES: RefCell<Vec<(Stage, std::ops::Range<u64>)>> = const { RefCell::new(Vec::new()) };
+    #[cfg(feature = "cuda")]
+    static LAST_KERNEL: Cell<Option<&'static str>> = const { Cell::new(None) };
     static ATTEMPT: RefCell<Attempt> = RefCell::default();
     static OBSERVATION_DEPTH: Cell<usize> = const { Cell::new(0) };
     static ISOLATED_DEPTH: Cell<usize> = const { Cell::new(0) };
@@ -255,7 +263,7 @@ impl DeviceTelemetry {
         reason = "only cuda launches and telemetry unit tests record calls"
     )
 )]
-pub(crate) fn called(symbol: &str) {
+pub(crate) fn called(symbol: &'static str) {
     if matches!(
         symbol,
         "cudaStreamSynchronize" | "cudaEventSynchronize" | "cudaStreamWaitEvent"
@@ -276,6 +284,8 @@ pub(crate) fn called(symbol: &str) {
         || symbol.starts_with("bje_")
         || symbol.starts_with("binary_jolt_launch_")
     {
+        #[cfg(feature = "cuda")]
+        LAST_KERNEL.set(Some(symbol));
         (false, CAPTURING.get())
     } else {
         return;
@@ -338,6 +348,44 @@ pub(crate) fn attribute_local_h2d(bytes: u64) {
     }
 }
 
+#[cfg(feature = "cuda")]
+pub(crate) fn gpu_timeline_enabled() -> bool {
+    *GPU_TIMELINE_ENABLED.get_or_init(|| std::env::var_os("BINARY_JOLT_GPU_TIMELINE").is_some())
+}
+
+#[cfg(feature = "cuda")]
+pub(crate) fn is_capturing() -> bool {
+    CAPTURING.get()
+}
+
+#[cfg(feature = "cuda")]
+pub(crate) fn clear_last_kernel() {
+    LAST_KERNEL.set(None);
+}
+
+#[cfg(feature = "cuda")]
+pub(crate) fn take_last_kernel() -> Option<&'static str> {
+    LAST_KERNEL.replace(None)
+}
+
+#[cfg(feature = "cuda")]
+pub(crate) fn next_submission_seq() -> u64 {
+    let seq = SUBMISSION_SEQ.get();
+    SUBMISSION_SEQ.set(seq.wrapping_add(1));
+    seq
+}
+
+#[cfg(feature = "cuda")]
+pub(crate) fn stage_for_submission(seq: u64) -> &'static str {
+    STAGE_RANGES.with_borrow(|ranges| {
+        ranges
+            .iter()
+            .rev()
+            .find(|(_, span)| span.contains(&seq))
+            .map_or("between", |(stage, _)| stage.name())
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Ingress,
@@ -353,6 +401,26 @@ pub enum Stage {
     Bytecode,
     Reduce,
     Open,
+}
+
+impl Stage {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Ingress => "Ingress",
+            Self::Commit => "Commit",
+            Self::Expand => "Expand",
+            Self::Bitz => "Bitz",
+            Self::Outer => "Outer",
+            Self::Slots => "Slots",
+            Self::Cycles => "Cycles",
+            Self::Read => "Read",
+            Self::Image => "Image",
+            Self::Value => "Value",
+            Self::Bytecode => "Bytecode",
+            Self::Reduce => "Reduce",
+            Self::Open => "Open",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -401,7 +469,7 @@ pub struct Execution {
     pub traffic: DeviceTelemetry,
     pub waits: u64,
     pub error: Option<String>,
-    prior: DeviceTelemetry,
+    pub(crate) prior: DeviceTelemetry,
     /// Monotonic interval captured only when diagnostic instrumentation is enabled.
     #[cfg(any(test, feature = "test-utils"))]
     pub ns: Option<Range<u64>>,
@@ -659,12 +727,32 @@ fn emit_chunk_telemetry(chunk: DeviceTelemetry) {
     );
 }
 
+fn emit_stage_telemetry(stage: Stage, total: DeviceTelemetry, waits: u64, prior: DeviceTelemetry) {
+    let _ = tracing::info_span!(
+        "cuda.stage.telemetry",
+        stage = stage.name(),
+        direct_launches = total.direct_launches(),
+        graph_launches = total.graph_launches,
+        graph_captured_launches = total.graph_captured_launches,
+        graph_instantiates = total.graph_instantiates,
+        blocking_syncs = total.blocking_syncs,
+        waits,
+        h2d_bytes = total.h2d_bytes,
+        d2h_bytes = total.d2h_bytes,
+        prior_direct_launches = prior.direct_launches(),
+        prior_blocking_syncs = prior.blocking_syncs,
+        prior_graph_instantiates = prior.graph_instantiates,
+    );
+}
+
 /// Each observation excludes the entire interval of its immediate children.
 /// Only explicit producers publish their events into the enclosing batch.
 pub(crate) struct Observation {
     parent: Attempt,
     before: DeviceTelemetry,
     waits: u64,
+    #[cfg(feature = "cuda")]
+    start_seq: u64,
     top_level: bool,
     isolated: bool,
     outermost_isolated: bool,
@@ -738,6 +826,8 @@ impl Observation {
             parent: ATTEMPT.take(),
             before,
             waits: DeviceTelemetry::local_waits(),
+            #[cfg(feature = "cuda")]
+            start_seq: SUBMISSION_SEQ.get(),
             top_level,
             isolated,
             outermost_isolated,
@@ -805,6 +895,29 @@ impl Observation {
         }
         let traffic = after.since(self.before).since(nested);
         let waits = DeviceTelemetry::local_waits() - self.waits - nested_waits;
+        if self.top_level {
+            #[cfg(feature = "cuda")]
+            {
+                if stage == Stage::Ingress {
+                    STAGE_RANGES.with_borrow_mut(Vec::clear);
+                }
+                let end_seq = SUBMISSION_SEQ.get();
+                if self.start_seq < end_seq {
+                    STAGE_RANGES.with_borrow_mut(|ranges| {
+                        ranges.push((stage, self.start_seq..end_seq));
+                    });
+                }
+            }
+            if error.is_none() && (self.in_proof || stage == Stage::Ingress || stage == Stage::Open)
+            {
+                let total = children
+                    .iter()
+                    .fold(traffic, |acc, child| acc.plus(child.traffic));
+                let total_waits =
+                    waits.saturating_add(children.iter().map(|child| child.waits).sum::<u64>());
+                emit_stage_telemetry(stage, total, total_waits, prior);
+            }
+        }
         #[cfg(any(test, feature = "test-utils"))]
         let ns = self.start_ns.map(|start| start..monotonic_ns());
         let attempted = match producer {

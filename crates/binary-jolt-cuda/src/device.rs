@@ -349,6 +349,8 @@ pub(crate) struct DeviceInner {
     pub staging: IngressStaging,
     pub whir_transfer_bytes: usize,
     pub(in crate::device) static_whir: Mutex<Option<AuthenticatedStatic>>,
+    #[cfg(feature = "cuda")]
+    pub(in crate::device) timeline_events: Mutex<Vec<usize>>,
 }
 
 #[derive(Debug, Default)]
@@ -939,6 +941,8 @@ impl DeviceInner {
             staging: IngressStaging::default(),
             whir_transfer_bytes,
             static_whir: Mutex::new(None),
+            #[cfg(feature = "cuda")]
+            timeline_events: Mutex::new(Vec::new()),
         }
     }
 
@@ -1017,7 +1021,8 @@ impl DeviceInner {
         let mut first_error = self.fault();
         let active = self.active.load(Ordering::Acquire);
         #[cfg(feature = "cuda")]
-        let has_staging = self.staging.has_handles();
+        let has_staging =
+            self.staging.has_handles() || !context::lock(&self.timeline_events).is_empty();
         #[cfg(not(feature = "cuda"))]
         let has_staging = false;
         let has_handles = has_staging
@@ -1072,6 +1077,18 @@ impl DeviceInner {
                             }
                         } else {
                             slot.host = ptr::null_mut();
+                        }
+                    }
+                }
+                #[cfg(feature = "cuda")]
+                {
+                    let events = std::mem::take(&mut *context::lock(&self.timeline_events));
+                    for addr in events {
+                        let status = cuda_event_destroy(ptr::with_exposed_provenance_mut(addr));
+                        if status != SUCCESS {
+                            let _ = first_error.get_or_insert_with(|| {
+                                GpuError::from_status("cudaEventDestroy", status)
+                            });
                         }
                     }
                 }
