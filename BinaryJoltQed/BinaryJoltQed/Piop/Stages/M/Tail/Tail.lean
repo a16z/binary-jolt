@@ -25,10 +25,11 @@ record reduction (`configuredBytecodeWithM`); its input carries the run's gather
 record reduction's input claim. `reduce.cycles` is the RV64I stage on a batch shape whose added
 column claims come from the tail input and whose tensor claims a parameter `family` builds from
 the tail input and the record reduction's output; `M.pointerFamily` puts the pointer claims that
-the record reduction leaves among them. `open.columns` is the RV64I stage, with the deferred branch when the family
-record is live and the table grows (`familyDeferred`) and the direct branch otherwise. The
-auxiliary opening checks the partials that the auxiliary member of `spartan.outer` sent against
-the auxiliary oracle; it is empty when the exponent schedule has one level.
+the record reduction leaves among them. `open.columns` is the RV64I stage, with the deferred
+branch when the family record is live and the table grows (`familyDeferred`) and the direct
+branch otherwise. The auxiliary opening checks the partials that the auxiliary member of
+`spartan.outer` sent against the auxiliary oracle; it is empty when the exponent schedule has
+one level.
 `M/Tail/Checks.lean` states the verifier's checks on a full transcript (`eval_rv64imTail`).
 
 ## Main definitions
