@@ -68,6 +68,10 @@ impl PortFamily {
                             None => builder.indexed(Coefficient::One, &[mask, weight], &cycle),
                         }
                     }
+                    if let Some(gate) = gate {
+                        let equality = builder.column(PortColumn::Equality);
+                        self.neutral_words(&mut builder, [mask, equality, gate]);
+                    }
                 } else {
                     let selector = builder.column(live);
                     builder.indexed(Coefficient::One, &[selector], &cycle);
