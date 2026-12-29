@@ -33,7 +33,6 @@ const MAX_MULTI_DOMAIN_LADDER_STATES: usize = 17;
 struct DeclaredKey {
     census: ChunkCensus,
     ram_bits: u8,
-    roles_mask: u8,
     family_rows: Option<u64>,
 }
 
@@ -46,23 +45,8 @@ impl Hash for DeclaredKey {
         self.census.calls.carryless.hash(state);
         self.census.straddles.hash(state);
         self.ram_bits.hash(state);
-        self.roles_mask.hash(state);
         self.family_rows.hash(state);
     }
-}
-
-fn roles_mask(roles: &[Role]) -> u8 {
-    let mut mask = 0_u8;
-    for &role in roles {
-        let bit = match role {
-            Role::Single => 1 << 0,
-            Role::First => 1 << 1,
-            Role::Middle => 1 << 2,
-            Role::Last => 1 << 3,
-        };
-        mask |= bit;
-    }
-    mask
 }
 
 #[derive(Default)]
@@ -181,7 +165,7 @@ impl ChunkCensus {
 /// Outcome of classifying one segment for off-thread joint admission verification.
 pub(in crate::continuation) enum DeferredSegment {
     /// Segment stayed inside already-checked buckets and RAM exponent, and is committed.
-    FastAccepted,
+    FastAccepted { any_added: bool },
     /// Segment requires checking these exact `(census, ram_bits)` probes off-thread.
     NeedProbes {
         joint: Box<JointBudget>,
@@ -259,7 +243,10 @@ impl RecordBudget {
         let Some(joint) = joint else {
             return self.accept_segment(census, added, None);
         };
-        if joint.checked {
+        if self.try_fast_accept_segment(census, added, joint).is_some() {
+            return true;
+        }
+        if joint.checked && self.reservation.is_none() {
             if let Some(m_added) = self.check_added(added, true) {
                 let ram_ok = match &mut joint.ram {
                     JointRam::Pinned(_) => true,
@@ -268,11 +255,7 @@ impl RecordBudget {
                     }
                 };
                 if ram_ok {
-                    if self.reservation.is_some() {
-                        self.add_counts_within_capacity(added, m_added);
-                    } else {
-                        self.add_counts(added, m_added);
-                    }
+                    self.add_counts(added, m_added);
                     return true;
                 }
             }
@@ -369,7 +352,10 @@ impl RecordBudget {
         if added.len() != self.counts.len() {
             return DeferredSegment::SyncRequired;
         }
-        if joint.checked {
+        if let Some(any_added) = self.try_fast_accept_segment(census, added, joint) {
+            return DeferredSegment::FastAccepted { any_added };
+        }
+        if joint.checked && self.reservation.is_none() {
             if let Some(m_added) = self.check_added(added, true) {
                 let ram_ok = match &mut joint.ram {
                     JointRam::Pinned(_) => true,
@@ -378,12 +364,8 @@ impl RecordBudget {
                     }
                 };
                 if ram_ok {
-                    if self.reservation.is_some() {
-                        self.add_counts_within_capacity(added, m_added);
-                    } else {
-                        self.add_counts(added, m_added);
-                    }
-                    return DeferredSegment::FastAccepted;
+                    self.add_counts(added, m_added);
+                    return DeferredSegment::FastAccepted { any_added: true };
                 }
             }
         }
@@ -411,7 +393,7 @@ impl RecordBudget {
                 ram.access = ram.access.max(DynamicRam::word_bits(census.highest_word));
             }
             self.add_counts(added, m_added);
-            return DeferredSegment::FastAccepted;
+            return DeferredSegment::FastAccepted { any_added: true };
         }
         if transitions > 1 {
             if let Some(probes) = self.collect_domain_ladder(added, joint, ram_after) {
@@ -591,13 +573,29 @@ impl JointBudget {
         let metadata = verifier.program().metadata();
         let trace = TraceExponent::try_from(u64::from(self.log_T)).ok()?;
         let bytecode_bits = u8::try_from(metadata.geometry.log_K_bytecode()).ok()?;
-        let mask = roles_mask(roles);
         let mut records: Option<RecordEntries> = None;
         self.choices(minimum).find(|&ram_bits| {
+            let dimensions = Dimensions {
+                trace_bits: self.log_T,
+                ram_bits,
+                bytecode_bits,
+            };
+            if !roles.iter().all(|&role| {
+                self.row
+                    .validate_context::<S>(&DomainContext {
+                        dimensions,
+                        role,
+                        mode: verifier.program().mode(),
+                        parameter_set: self.row.fields().parameter_set,
+                        metadata,
+                    })
+                    .is_ok()
+            }) {
+                return false;
+            }
             let key = DeclaredKey {
                 census: *census,
                 ram_bits,
-                roles_mask: mask,
                 family_rows: self.family_rows,
             };
             if let Some(&cached) = self
@@ -609,47 +607,29 @@ impl JointBudget {
             {
                 return cached;
             }
-            let dimensions = Dimensions {
-                trace_bits: self.log_T,
-                ram_bits,
-                bytecode_bits,
+            let entries = match records.as_ref() {
+                Some(entries) => Some(entries),
+                None => match census.geometry_records() {
+                    Ok(built) => Some(&*records.insert(built)),
+                    Err(_) => None,
+                },
             };
-            let ok = roles.iter().all(|&role| {
-                self.row
-                    .validate_context::<S>(&DomainContext {
-                        dimensions,
-                        role,
-                        mode: verifier.program().mode(),
-                        parameter_set: self.row.fields().parameter_set,
-                        metadata,
-                    })
-                    .is_ok()
-            }) && {
-                let entries = match records.as_ref() {
-                    Some(entries) => Some(entries),
-                    None => match census.geometry_records() {
-                        Ok(built) => Some(&*records.insert(built)),
-                        Err(_) => None,
-                    },
-                };
-                entries.is_some_and(|entries| {
-                    CheckedInputs::of_record_header(
-                        verifier,
-                        &self.genesis,
-                        trace,
-                        ram_bits,
-                        entries.clone(),
-                        metadata.entry_pc,
-                        true,
-                    )
-                    .is_ok_and(|checked| {
-                        self.family_rows.is_none_or(|cap| {
-                            check_family_rows(checked.families().placement().log_rows(), cap)
-                                .is_ok()
-                        })
+            let ok = entries.is_some_and(|entries| {
+                CheckedInputs::of_record_header(
+                    verifier,
+                    &self.genesis,
+                    trace,
+                    ram_bits,
+                    entries.clone(),
+                    metadata.entry_pc,
+                    true,
+                )
+                .is_ok_and(|checked| {
+                    self.family_rows.is_none_or(|cap| {
+                        check_family_rows(checked.families().placement().log_rows(), cap).is_ok()
                     })
                 })
-            };
+            });
             let _ = self
                 .declared_cache
                 .lock()
