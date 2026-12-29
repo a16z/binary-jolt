@@ -231,7 +231,7 @@ impl RegistrationDescriptor {
         let route = self
             .route
             .filter(|r| matches!(r, Route::Single | Route::SingleAdvice));
-        let bitz = fields.configuration.m() || fields.configuration.xbigint();
+        let bitz = fields.bitz();
         let mode = carry_mode(route.unwrap_or(Route::Single), fields.program_modes, bitz);
         let sheets = private_trace_sheets(log_T, log_sheets);
         let (rows, sites) = schedule(mode, sheets.unwrap_or_default());
