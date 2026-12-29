@@ -803,7 +803,9 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
 fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
     let xbigint = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
     let crossings = [asm::sh(12, 7, 7), asm::lhu(13, 12, 7)];
-    let cases: [(_, &[u32], &[(u8, u32)]); 2] = [
+    // Each case: configuration, words after the MUL, (class ID, capacity) of the host's classes.
+    type Case<'a> = (Configuration, &'a [u32], &'a [(u8, u32)]);
+    let cases: [Case<'_>; 2] = [
         (xbigint, &[], &[(19, 4)]),
         (
             xbigint.with(Addon::Zicclsm),
