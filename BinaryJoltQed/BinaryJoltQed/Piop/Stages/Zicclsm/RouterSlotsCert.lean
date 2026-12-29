@@ -35,8 +35,10 @@ Rust tests it only inside `memory.read`.
 * `zicclsmSlotsForm_cert`, `zicclsmSlotsForm_errBound`: either form.
 * `zicclsmSlotsNative_facts`, `routerSlotsZicclsmStage_cert`, `routerSlotsZicclsmStage_errBound`.
 * `zicclsmSlotsForm_false`, `routerSlotsZicclsmStage_of_any_eq_false`,
-  `zicclsmSlotsNative_fold_of_any_eq_false`: with no family the stage is the ordinary batch (same
-  input claims, error bound and certificate), over the configured folds with no records.
+  `routerSlotsZicclsmStage_pre_errBound_cert_of_any_eq_false`,
+  `zicclsmSlotsNative_fold_of_any_eq_false`: with no family the stage is the ordinary batch (moved
+  along the equation of the output types; so the same input claims, error bound and certificate),
+  over the configured folds with no records.
 * `ZicclsmSlotGathers.holds_of_sumsTo`: the value bind's true gather sum gives the gathers'
   input claim, given that the gathers' polynomial sums to it, as the gathers built from the
   field tables' cells do (`Zicclsm/Gathers.lean`).
@@ -196,14 +198,29 @@ theorem zicclsmSlotsForm_false (N : SlotsNative O logT) (G : ZicclsmSlotGathers 
   rfl
 
 /-- **With no straddle family the stage is the ordinary batch** over the mask-2 routes: once
-`adm.occupancy.any = false`, the mask-2 stage has the input claims, the error bound and the
-certificate of `routerSlotsOrdinaryStage` at the mask-2 native data. The stage is
-`zicclsmSlotsForm adm.occupancy.any …` by definition, and `zicclsmSlotsForm_false` is the
-equality of the two stages at `false`. This replaces a heterogeneous equality of the two stages,
-whose output types differ until `adm.occupancy.any` is rewritten to `false`; its output claims
-are compared after that rewrite, through `zicclsmSlotsForm_false`. -/
+`adm.occupancy.any = false`, the mask-2 stage is `routerSlotsOrdinaryStage` at the mask-2 native
+data, moved along the equation of their output types (`ZicclsmSlotsOutput … false` is
+`SlotsOrdinaryOutput`). The two stages have the same input claims, script, output claims, error
+bound and certificate. By `eq_cast_iff_heq` this says what an `HEq` between the two stages says.
+The stage is `zicclsmSlotsForm adm.occupancy.any …` by definition, and `zicclsmSlotsForm_false`
+is the equality of the two stages at `false`. -/
 theorem routerSlotsZicclsmStage_of_any_eq_false (h : adm.occupancy.any = false)
     (G : ZicclsmSlotGathers O Γ)
+    (side : SlotsPrefixInput adm.layout.logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
+    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
+    routerSlotsZicclsmStage adm view bitsOf G side degree_le =
+      cast (by rw [h]; rfl)
+        (routerSlotsOrdinaryStage (zicclsmSlotsNative adm view bitsOf) side degree_le) := by
+  rw [eq_cast_iff_heq]
+  unfold routerSlotsZicclsmStage
+  rw [h]
+  exact HEq.rfl
+
+/-- **With no straddle family the stage has the input claims, error bound and certificate of the
+ordinary batch**: the parts of the stages in `routerSlotsZicclsmStage_of_any_eq_false` whose
+types do not mention the output type, stated as plain equalities. -/
+theorem routerSlotsZicclsmStage_pre_errBound_cert_of_any_eq_false
+    (h : adm.occupancy.any = false) (G : ZicclsmSlotGathers O Γ)
     (side : SlotsPrefixInput adm.layout.logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
     (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
     (routerSlotsZicclsmStage adm view bitsOf G side degree_le).Pre =
