@@ -362,6 +362,8 @@ fn run_recursive(
         "node_digest": hex::encode(scope.node.digest().0),
         "chunks": root.interval.receipt().end,
         "interval": [root.interval.receipt().start, root.interval.receipt().end],
+        "node.distinct_plan_keys": events.distinct_plan_keys(),
+        "estimated_vs_actual_rows": events.estimated_vs_actual_rows(),
         "elapsed_seconds": elapsed.as_secs_f64(),
     });
     if let Some(path) = &args.perfetto {

@@ -302,7 +302,7 @@ mod device {
             let ctx = device.begin().unwrap();
             let start = EndState::capture(&tape()).unwrap();
             let uploaded = layout.upload(&job, &ctx).unwrap();
-            assert_eq!(uploaded.launches().unwrap(), 1);
+            assert_eq!(uploaded.launches().unwrap(), 4 * log_k + 3);
             let run = uploaded.run(&start).unwrap();
             drop(uploaded);
             assert_eq!(run, host.unwrap(), "log T {log_t}, log K {log_k}");
@@ -320,7 +320,7 @@ mod device {
                 let uploaded = layout
                     .upload_resident(&job, &ctx, &trace, &fixture.words, false)
                     .unwrap();
-                assert_eq!(uploaded.launches().unwrap(), 1);
+                assert_eq!(uploaded.launches().unwrap(), 4 * log_k + 3);
                 assert_eq!(uploaded.run(&start).unwrap(), run);
             }
         }
@@ -357,7 +357,7 @@ mod device {
         let staged = compact_layout
             .upload_resident(&compact, &ctx, &trace, &rows, false)
             .unwrap();
-        assert_eq!(staged.launches().unwrap(), 1);
+        assert_eq!(staged.launches().unwrap(), 4 * log_k + 3);
         assert_eq!(staged.run(&start).unwrap(), cpu_checked);
         assert!(staged.run(&start).is_err());
     }
