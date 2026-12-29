@@ -11,7 +11,8 @@ replaced by the configured stage with the record reduction and the auxiliary ope
 * The tensor claims of `reduce.cycles` include the pointer claims, which the record reduction
   leaves at the reads that `memory.bytecode` outputs. They are not claims before the tail: the
   certificate derives them from the true reads (`MRecordPointerClaims`, an output claim of
-  `memory.bytecode`) with the named premise `PointerTensorsHold`.
+  `memory.bytecode`) with the named premise `PointerTensorsHold`; soundness uses its converse,
+  the premise `PointerTensorsDetermine`.
 * The read and value stages run on the configured rows, which `memory.bytecode` also reads, so
   its read and value terms are the openings of those stages (`configuredTrueValue_rs1Ra` and the
   lemmas after it).
@@ -320,7 +321,9 @@ claims before the tail (`MTailInputHolds`) to nothing pending, with the soundnes
 hypotheses: the trace view and the bit table read the same committed data (`TableAgrees`); and
 the pointer claims of `reduce.cycles` hold exactly when the record reduction's reads do
 (`PointerTensorsHold`, `PointerTensorsDetermine`). The two premises about the pointer claims
-hold for the family that Rust builds (`M.rv64imTailOStage_cert_pointerFamily`). -/
+hold for the family that Rust builds when the table view reads the pointer layout's cells and the
+batch size matches (`M.pointerFamily_hold`, `M.pointerFamily_determine`,
+`M.rv64imTailOStage_cert_pointerFamily`). -/
 theorem rv64imTailOStage_cert (agrees : TableAgrees view bitsOf)
     (pointers : PointerTensorsHold family (TensorClaimHolds view))
     (determine : PointerTensorsDetermine family (TensorClaimHolds view)) :

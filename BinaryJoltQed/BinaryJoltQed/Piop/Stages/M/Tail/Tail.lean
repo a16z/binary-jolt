@@ -10,9 +10,10 @@ The RV64IM tail runs six stages after the router stages: `memory.read`, `memory.
 opening. The two memory stages are those of RV64I run on the configured rows, as Rust reads
 one set of public rows. `memory.bytecode` is the configured stage
 with the `Advice` term and the hosted record reduction (`configuredBytecodeWithM`).
-`reduce.cycles` is the RV64I stage on a batch shape whose added column claims include the
-bridge's read-plan claim and whose tensor claims include the pointer claims that the record
-reduction leaves. `open.columns` is the RV64I stage, with the deferred branch when the family
+`reduce.cycles` is the RV64I stage on a batch shape whose added column claims come from the tail
+input and whose tensor claims a parameter `family` builds from the tail input and the record
+reduction's output; `M.pointerFamily` puts the pointer claims that the record reduction leaves
+among them. `open.columns` is the RV64I stage, with the deferred branch when the family
 record is live and the table grows (`familyDeferred`) and the direct branch otherwise. The
 auxiliary opening checks the partials that the auxiliary member of `spartan.outer` sent against
 the auxiliary oracle; it is empty when the exponent schedule has one level.
@@ -48,6 +49,14 @@ the auxiliary oracle; it is empty when the exponent schedule has one level.
   `PointerCellsAgree`. `M.bridgeTable_pointerCellsAgree` proves `PointerCellsAgree` for the
   bridge's committed table `M.bridgeTable bview`; for any other table view it stays a premise
   (`rv64imTailOStage_cert_pointerFamily`).
+
+* The tail input is an intended input of a future composition with the bridge, which this
+  module does not state. `MTailInput` takes any added column claims (`shape.addedCount` may be 0)
+  and a record input independent of the router points, and `MTailInputHolds` ties neither to the
+  bridge. Before reading the tail as the continuation of the Rust bridge, a caller must supply
+  that the added column claims include the bridge's folded read-plan claim, and that the record
+  input's points are the tail's: `x.record.cyclePoint = x.r₃` and
+  `x.record.bitPoint = slice x.x 0 6`.
 
 ## Implementation notes
 
@@ -119,14 +128,16 @@ structure MTailInput where
   posRa1 : F128
   /-- The claim `ShouldBranch(r₃)` of `router.cycles`. -/
   shouldBranch : F128
-  /-- The added column claims of `reduce.cycles`, the bridge's read-plan claim among them. -/
+  /-- The added column claims of `reduce.cycles`. Any array is accepted; in the intended
+  composition the bridge's folded read-plan claim is among them. -/
   added : Fin shape.addedCount → AddedColumnClaim view.traceColumns
   /-- The tensor claims of `reduce.cycles` that the record reduction does not leave. -/
   others : Fin otherCount → TensorClaim view
   /-- The gather weight tables $\Omega_j$ that registration drew in this run, at which the record
   reduction reads `c_rec` (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`). -/
   weights : MRecordWeights bview
-  /-- The input claim `c_rec` of the record reduction, with its public challenges. -/
+  /-- The input claim `c_rec` of the record reduction, with its public challenges. Its points
+  are independent fields; in the intended composition they are `r₃` and the bit point of `x`. -/
   record : MRecordInput bview certificate
   /-- The point and partials that the auxiliary member of `spartan.outer` left. -/
   aux : AuxOpeningClaim levels
@@ -392,7 +403,13 @@ with the record reduction (`n_bc = max b m`), `(2 + t D) / |F|` for `reduce.cycl
 `open.columns` `(2 + 2 n) / |F|` when the family defers and `(s + 1) / |F|` otherwise, and `0`
 for the auxiliary opening. Here `a = log K_ram`, `t = log T`, `b = log K_bc`,
 `m = log_records`, `D_rec = max(d + 1, 3)` for `d` pointer digits, `D` the cycle degree, `n` the
-rounds of the deferred opening and `s = log P_T`. -/
+rounds of the deferred opening and `s = log P_T`.
+
+Nothing here bounds `n = 8 + log P_C`: `view.logCommittedSheets` is unrestricted, and for
+`M.bridgeTable bview` it is the pointer layout's `committedSheetsLog`, so the bound need not be
+below one. Rust's allocator rejects a committed table with `log T + log P_C > 32`
+(`crates/binary-jolt-arith/src/family/segments.rs:19`, `MAX_LOG_ROWS`, checked at line 387),
+which keeps `n` at most 40; the model does not carry that bound. -/
 theorem rv64imTailErrBound_eq :
     rv64imTailErrBound bview certificate view shape levels bitsOf oracle aux =
       (4 * bview.admitted.logKRam + 3 * bview.admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 +

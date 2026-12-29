@@ -20,11 +20,15 @@ may be zero. The certificate `M.RecordView.postCyclesMStage_cert` and the trace 
 file states what changes when the live prefix is empty: the honest prover sends the contribution
 zero, and the coverage identity at every cycle says that the advice selector is zero.
 
-The three coverage cases have separate errors, each in closed form, with $m$ the record dimension
-and $r$ the number of column reads: $(m + 2 + [r > 0])/|F|$ for a reserved table, whatever its
-live count (`M.bridgeRecordView_errBound`); $[r > 0]/|F|$ for a configuration with M and no
-reserved rank (`M.EmptyView.emptyPostCyclesMStage_errBound`); zero without M coverage
-(`M.absentPostCyclesStage_errBound`).
+The coverage cases have separate errors, each in closed form, with $m$ the record dimension and
+$r$ the number of column reads: $(m + 2 + [r > 0])/|F|$ for a reserved table, whatever its live
+count (`M.bridgeRecordView_errBound`), and zero without kept M coverage
+(`M.absentPostCyclesStage_errBound`). A configuration with M and no reserved rank takes the
+zero-error path: Rust drops its coverage
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:378-383`) and runs the absent
+check (`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-783`). The error
+$[r > 0]/|F|$ of `M.EmptyView.emptyPostCyclesMStage_errBound` belongs to a model in which such a
+configuration keeps its coverage, a path Rust never takes.
 
 ## Main statements
 

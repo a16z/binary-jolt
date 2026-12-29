@@ -11,8 +11,11 @@ certificate identities and the coverage identity at every cycle point
 the trace facts alone give the input claims of the M checks after `router.cycles` on the bridge.
 
 This is a proved fact, not a premise: the digit identity holds at every cycle point. It is
-separate from the open premise `PointerTensorsHold` of the RV64IM tail, which concerns the tensor
-claims that the record reduction's reads become, and which no tail certificate consumes yet.
+separate from `PointerTensorsHold`, which concerns the tensor claims that the record reduction's
+reads become. The generic RV64IM tail certificate (`rv64imTailOStage_cert`) takes
+`PointerTensorsHold` as a premise for any tensor-claim family, and `M.pointerFamily_hold` proves
+it for the family that Rust builds, given that the table view reads the pointer layout's cells
+(`PointerCellsAgree`) and the batch size equality.
 
 ## Main statements
 

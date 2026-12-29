@@ -199,8 +199,12 @@ theorem rv64imTailOStage_cert_pointerFamily (agrees : TableAgrees view bitsOf)
 /-- **The certificate of the RV64IM tail on the bridge's committed table**: with the table view
 built from the bridge's pointer layout (`M.bridgeTable`), the bridge's trace (`BridgeView.trace`)
 as the bit table of the memory stages, and the pointer claims of the record reduction among the
-tensor claims of `reduce.cycles` (`M.pointerFamily`), the tail is certified with no premise
-beyond the size of the batch. -/
+tensor claims of `reduce.cycles` (`M.pointerFamily`), the tail is certified. The table agreement
+and the pointer-cell agreement hold by construction, so the explicit premises are the size
+equality `size` and the oracles: `oracle`, a `TraceOracle` of the bridge's committed table whose
+column and trace-row oracles carry proofs that their answers are the committed table's
+evaluations (`ColumnOracle.agrees`, `BitsClaimOracle.agrees`), and the auxiliary payload
+access `aux`. Building `M.bridgeTable` does not build `oracle`; the caller supplies it. -/
 theorem rv64imTailOStage_cert_bridge (oracle : TraceOracle (bridgeTable bview))
     (size : familySize shape = certificate.readCount + otherCount) :
     (rv64imTailOStage bview certificate (bridgeTable bview) shape levels otherCount

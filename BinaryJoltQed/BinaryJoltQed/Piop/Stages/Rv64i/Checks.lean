@@ -93,9 +93,10 @@ each stage the round checks of its decoded rounds come first (they pass on every
    `r₅`, receives `rdWa`, `store`, `inc`, `ramRa` and checks, with `ℓ = lt(r₅, r₄)` and the
    protection weight `w_p`, `v' = β_reg (ℓ rdWa inc + ℓ rdWa store inc)
    + β_ram (γ_v ℓ ramRa store inc + γ_f ramRa store inc + γ_v w_p eq(r₄, r₅) store inc)`.
-6. `memory.bytecode` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-108`): it
-   checks the public halt, draws `γ_t` for each bytecode term and `β`, runs the rounds from
-   `β c_in` on the input `bc` to the address point `a_bc`, receives `z_bc` and checks
+6. `memory.bytecode` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:115-117` for the
+   halt check and the draws, lines 210-216 for the rounds): it checks the public halt, draws
+   `γ_t` for each bytecode term and `β`, runs the rounds from `β c_in` on the input `bc` to the
+   address point `a_bc`, receives `z_bc` and checks
    `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`. Here `c_in = ∑_t γ_t c_t` combines the
    claimed values `c_t` of the bytecode terms (`inputClaim`), which `bc` collects from the
    fetched claims of `router.cycles`, the read values and the openings of `memory.value`.

@@ -41,8 +41,11 @@ reads a view from the bridge's `BridgeView`.
 * `RegisterView.GathersHold`: every gather value is its gather's weighted claim.
 * `RegisterView.GatherSumHolds`: the sum of the gather values is the sum of their weighted
   claims, the claim that `router.slots` in prefix mode checks.
-* `membershipDrawStage`, `gatherCombineStage`, `registerIntegerStage`: the stages, from an input
-  holding the endpoint claims to `Registered`, the input with `CoverageOutput`.
+* `membershipDrawStage`: the membership draw, from an input holding the endpoint claims to that
+  input with the membership point (`WithValue I (Fin view.logRecords → F128)`).
+* `gatherCombineStage`: the gather draw, from the input with the membership point to
+  `Registered`, the input with `CoverageOutput`.
+* `registerIntegerStage`: the two draws in sequence, from the input to `Registered`.
 * `RegisterInput`: endpoint values with other claims beside them.
 -/
 
@@ -199,10 +202,10 @@ variable {I : Type}
 
 /-- **The membership draw.** The verifier draws $\tau \in \mathbb{F}^m$; the `Advice` and `Imm`
 claims at $\tau$ are public functions of $\tau$ (`registeredValue`), so it sends and checks
-nothing. The endpoint claims `claimsOf x` and their weights are fixed before the draw. From true
-endpoint claims and class membership, every registered claim holds at $\tau$; a failed membership
-survives only at a root of the nonzero membership error, with probability at most $m/q$ over
-$\tau$.
+nothing, and outputs its input with $\tau$. The endpoint claims `claimsOf x` and their weights
+are fixed before the draw. From true endpoint claims and class membership, every registered claim
+holds at $\tau$; a failed membership survives only at a root of the nonzero membership error, with
+probability at most $m/q$ over $\tau$.
 `crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:21-30` (`draw_membership`),
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:39-43` (`membership_groups`) -/
 def membershipDrawStage (view : RegisterView O) (claimsOf : I → Fin view.endpointCount →

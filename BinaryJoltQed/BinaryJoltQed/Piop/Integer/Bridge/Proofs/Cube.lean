@@ -48,7 +48,8 @@ lemma cubeWeight_eq_eval (p : Fin n → F128) (i : Fin (2 ^ n)) :
 /-- **The equality extension at a Boolean row is the row's cube weight**: in characteristic two,
 `eq(p, bits j) = ∏ (1 + p_i + j_i)` is the low-bit-first weight `∏ (j_i ? p_i : 1 - p_i)` of row
 `j`, so the two ways the verifier evaluates equality with an integer vertex agree.
-`crates/binary-jolt-verifier/src/points.rs::eq` (lines 86-94) and `eq_index` (lines 98-117) -/
+`crates/binary-jolt-verifier/src/points.rs::eq` (lines 86-94) and `eq_index` (lines 98-108),
+which calls `eq_bits` (lines 112-121) -/
 theorem eq_bits_cubeWeight (p : Fin n → F128) (j : Fin (2 ^ n)) :
     Protocol.eq p (Protocol.bits j) = cubeWeight p j := by
   refine Finset.prod_congr rfl fun i _ => ?_

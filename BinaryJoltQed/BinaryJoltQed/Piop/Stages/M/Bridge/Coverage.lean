@@ -45,8 +45,8 @@ $\mu$ on a certified pointer.
 * `M.pointerCertDrawStage`: the draws of $(c, \beta)$, $\tau$ and $\mu$.
 * `M.readPlanClaimStage`: the draw of the $\gamma_k$.
 * `M.mChecksStage`: the three in sequence, from the input claims to `M.MChecksOutput`.
-* `M.postCyclesMStage`: `M.mChecksStage` beside carried claims, with the nested output that the
-  reserved RV64IM chain reads.
+* `M.postCyclesMStage`: `M.mChecksStage` beside carried claims, with its output read as nested
+  claims (`RecordView.toFolded`).
 * `M.cyclesRecordView`: the view on the output of `M.rv64imRouterCyclesStage`.
 
 `M/Bridge/CoverageCert.lean` certifies the stages and computes their error.

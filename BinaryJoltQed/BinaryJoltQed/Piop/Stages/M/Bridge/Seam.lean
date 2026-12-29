@@ -126,9 +126,10 @@ theorem gathersSum_bridgeGather (bridge : BridgeView O) :
   fun g d j => Integer.Bridge.cubeSum_prefixGatherSummand bridge _ j d
     (Integer.Bridge.gatherWeight_onLive bridge g.membershipPoint g.coefficients j)
 
-/-- **The endpoint claims at the view's own weights**, with the values `values`. The bridge's
-outer seams still hand registration endpoint values only, so `registerThenSlots` registers these
-claims, whose weights are the view's (`Registration.endpointWeight`). -/
+/-- **The endpoint claims at the view's own weights**, with the values `values`.
+`registerThenSlots` takes endpoint values only (`RegisterInput`), so it registers these claims,
+whose weights are the view's (`Registration.endpointWeight`). Composing it after an outer stage
+that hands registration claims with their own weights is future work. -/
 def RegisterView.fixedClaims (values : Fin view.endpointCount → F128) :
     Fin view.endpointCount → RegisteredClaim :=
   fun i => ⟨(view.registration.endpoint i).weight, values i⟩

@@ -59,10 +59,9 @@ The column reads are sent cells in Rust too; the output claims say that they are
 values at $r_3$, which `reduce.cycles` authenticates. After the batch Rust checks that the
 gather's endpoint point is the native branch point
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-685`). `M.rv64imRouterCyclesStage`, whose
-side family is a parameter, does not make this check. The RV64IM stage
-`M.rv64imCyclesConcreteStage` (`M/Bridge/Cycles/Concrete.lean`) makes it as a check of its side
-family (`M.rv64imCyclesSide`), and its output claims say that the routers and the gather read the
-same $r_3$ (`M.rv64imCyclesConcreteStage_pointsAgree`).
+side family is a parameter, does not make this check. A stage that makes it as a check of its
+side family, with output claims saying that the routers and the gather read the same $r_3$, is
+future work.
 
 ## References
 
