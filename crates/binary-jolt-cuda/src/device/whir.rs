@@ -3,9 +3,8 @@
 //!
 //! The commit encodes the resident "committed rows" region into the "WHIR commit
 //! codeword" region and hashes it into the "level-0 Merkle tree" region. The
-//! opening gathers from the codeword when the arena can preserve it through
-//! OPEN. In tighter arenas it regenerates just the queried groups from the
-//! resident rows. Both paths read back only the queried leaves and digests.
+//! arena retains the codeword through OPEN, and opening gathers only the queried
+//! leaves and sibling digests.
 //!
 //! The commit and the opening never copy committed rows to the host. Level 0's
 //! scalar and affine folds run on the device
@@ -53,9 +52,9 @@ use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 use thiserror::Error;
 
+pub use self::arena::admits;
 pub(super) use self::arena::commit_sample_bytes;
 pub(crate) use self::arena::rows_offset;
-pub use self::arena::{admits, trace_retains_codeword};
 use self::arena::{bytes, Span, WhirArena, WhirRegions};
 use self::fold::DeviceFold;
 use self::grind::grind_on;
@@ -69,7 +68,7 @@ use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
 pub(super) use self::levels::OpeningPlan;
 use self::resident::ResidentLevelZero;
-use self::stream::{run, ArenaStream, WhirStream};
+use self::stream::{run, Stream};
 use crate::device::context::lock;
 use crate::device::encoding::limbs;
 use crate::device::expand::Prebuilt;
@@ -105,19 +104,9 @@ pub(super) const AUX_TREE: &str = "auxiliary WHIR Merkle tree";
 pub(super) const AUX_GROUPS: &str = "auxiliary WHIR opening leaves";
 pub(super) const AUX_OPEN: &str = "auxiliary WHIR open";
 
-/// Lanes of one level-zero leaf, and so of one regenerated lane group.
+/// Lanes of one level-zero leaf.
 const LANES: usize = 32;
-const LEAF_BYTES: u64 = 512;
-const LEAF_WORDS: u64 = LEAF_BYTES / 8;
 const DIGEST_BYTES: u64 = 32;
-/// Low position bits tabulated per block in the direct regeneration sum.
-const LOW_BITS: u32 = 8;
-/// The most coordinates `sample_coordinates` forms, and so the most position bits.
-const MAX_POSITION_BITS: u32 = 33;
-/// Target block count across query groups and slabs in the direct sum.
-const REGENERATE_BLOCKS: u64 = 2048;
-/// Queries per direct sum block (8 warps of 4 queries each).
-const REGENERATE_GROUP: u32 = 32;
 /// Below 16,384 cycles (512 KiB of `BitsRow`s), raw H2D is faster than pipelining.
 const MIN_COMPACT_CYCLES: usize = 1 << 14;
 /// Maximum rows per compact tile (16 MiB compact input, 32 MiB expanded output).
@@ -531,7 +520,7 @@ pub(crate) fn commit_claimed_with<T: FieldTranscript<F128>>(
             .get()
             .map(|(_, key)| key.clone());
     }
-    let stream = Arc::new(ArenaStream(ctx.clone()));
+    let stream = Stream::Arena(ctx.clone());
     let (commitment, state) =
         commit_state(stream, arena, rows.rows, shape, transcript, after_encode)?;
     Ok((
@@ -546,7 +535,7 @@ pub(crate) fn commit_claimed_with<T: FieldTranscript<F128>>(
 }
 
 fn commit_state<T: FieldTranscript<F128>>(
-    stream: Arc<dyn WhirStream>,
+    stream: Stream,
     arena: WhirArena,
     rows: usize,
     shape: CheckedCommitShape,
@@ -632,7 +621,7 @@ struct StaticKey {
 
 /// The commit's backend commands: one encode, then any commit samples.
 struct FoldedCommit<'a> {
-    stream: Arc<dyn WhirStream>,
+    stream: Stream,
     arena: WhirArena,
     source: Arc<()>,
     binding: Option<CommitBinding>,
@@ -677,10 +666,8 @@ impl CommitCommands for FoldedCommit<'_> {
         }
         let (slot, bank) = if let Some(slot) = self.arena.commit_samples {
             (slot, Bank::CommitSamples)
-        } else if self.arena.retain_codeword {
-            (self.arena.scratch, Bank::Scratch)
         } else {
-            (self.arena.codeword, Bank::Codeword)
+            (self.arena.scratch, Bank::Scratch)
         };
         let ([at, partials, answers], blocks) = sample_parts(slot, len).map_err(backend)?;
         let mut words: Vec<u64> = samples
@@ -744,7 +731,7 @@ impl CommitCommands for FoldedCommit<'_> {
                 .upload(partials, &factor_words)
                 .map_err(backend)?;
         }
-        run(&*self.stream, &launches)?;
+        run(&self.stream, &launches)?;
         let mut values = [0; 2 * OOD_SAMPLES];
         self.stream
             .download(answers, &mut values)
@@ -787,7 +774,7 @@ impl BackendCommitCommands for FoldedCommit<'_> {
         self.stream
             .upload(self.arena.scratch.offset, &bases)
             .map_err(backend)?;
-        run(&*self.stream, &launches)?;
+        run(&self.stream, &launches)?;
         if let Some(after_encode) = self.after_encode.take() {
             after_encode();
         }
@@ -801,7 +788,7 @@ impl BackendCommitCommands for FoldedCommit<'_> {
             *bytes = word.to_le_bytes();
         }
         let oracle = ResidentLevelZero::new(
-            Arc::clone(&self.stream),
+            self.stream.clone(),
             self.arena.clone(),
             binding.oracle_binding(),
         );
@@ -825,7 +812,6 @@ mod kernels;
 mod launch;
 mod layout;
 mod levels;
-mod nonce_search;
 mod resident;
 pub(crate) mod snapshot;
 pub(in crate::device) mod static_rows;
