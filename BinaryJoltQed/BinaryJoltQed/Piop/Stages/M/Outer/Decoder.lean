@@ -53,13 +53,17 @@ member's degree there.
 * `DecoderBlock.pieces`, `DecoderBlock.claim`, `DecoderBlock.SumHolds`: the pieces with their
   coefficients, the member's input claim, and its truth.
 * `DecoderBlock.member`, `DecoderBlock.poly`, `DecoderBlock.terminal`: the member's data, its
-  polynomial and the verifier's term; `DecoderBlock.member_register`: the member registers its
-  endpoint values at the block's live count.
+  polynomial and the verifier's term.
 * `DecoderOutput`, `DecoderBlock.EndpointsHold`: the endpoint values at the member's point.
 * `decoderDrawStage`: the draw of the two coefficients.
 * `decoderGroup`: the member as a hosted group.
 * `decoderPart`: the part that each piece projects, the quotient then the gap.
 * `DecoderHandoff`: the front's decoder claims are the blocks' pieces (proved in `Handoff.lean`).
+
+## Main statements
+
+* `DecoderBlock.member_register`: the member registers its endpoint values at the block's live
+  count, as Rust's `register` does.
 
 `DecoderCert.lean` proves the certificate of the draw and the member facts.
 -/

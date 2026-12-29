@@ -30,7 +30,7 @@ hypotheses `ProthPrimesPrime` and `PublishedPrimeCountBound`.
 ## Main statements
 
 * `Rv64imContext.SelectedSource.affordable`: such a source is affordable.
-* `Rv64imContext.bitzFrontOStage_cErrBound_lt_one_of_covers`: the front's completeness error is
+* `Rv64imContext.integerFront_cErrBound_lt_one_of_covers`: the front's completeness error is
   at most `0.2555`, so below one.
 -/
 
@@ -101,13 +101,13 @@ end SelectedSource
 /-- **The integer front at a selected plan is complete with error at most `0.2555`**, so below
 one, given that selected plans leave room for one sampler attempt
 (`SelectedPlansAffordable`). -/
-theorem bitzFrontOStage_cErrBound_lt_one_of_covers {hProth : ProthPrimesPrime}
+theorem integerFront_cErrBound_lt_one_of_covers {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (covers : SelectedPlansAffordable)
     (selected : ctx.SelectedSource hProth hCount) :
-    ctx.bitzFrontOStage.cErrBound ≤ 2555 / 10000 ∧ ctx.bitzFrontOStage.cErrBound < 1 :=
-  ⟨ctx.bitzFrontOStage_cErrBound_le_planned selected.toPlannedSource
+    ctx.integerFront.cErrBound ≤ 2555 / 10000 ∧ ctx.integerFront.cErrBound < 1 :=
+  ⟨ctx.integerFront_cErrBound_le_planned selected.toPlannedSource
       (selected.affordable covers),
-    ctx.bitzFrontOStage_cErrBound_lt_one_planned selected.toPlannedSource
+    ctx.integerFront_cErrBound_lt_one_planned selected.toPlannedSource
       (selected.affordable covers)⟩
 
 end Rv64imContext

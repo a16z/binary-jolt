@@ -2319,6 +2319,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
+import BinaryJoltQed.Piop.Stages.M.Bridge.SeamEval
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.M.Front.Cert
@@ -2344,9 +2345,12 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Handoff
 import BinaryJoltQed.Piop.Stages.M.Outer.Hosted
 import BinaryJoltQed.Piop.Stages.M.Outer.HostedRv64im
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
+import BinaryJoltQed.Piop.Stages.M.Outer.Script
 import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
+import BinaryJoltQed.Piop.Stages.M.Script
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
+import BinaryJoltQed.Piop.Stages.M.Tail.Checks
 import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReductionCert

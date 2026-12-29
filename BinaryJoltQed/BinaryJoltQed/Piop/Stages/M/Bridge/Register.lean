@@ -47,6 +47,12 @@ reads a view from the bridge's `BridgeView`.
   `Registered`, the input with `CoverageOutput`.
 * `registerIntegerStage`: the two draws in sequence, from the input to `Registered`.
 * `RegisterInput`: endpoint values with other claims beside them.
+
+## Main statements
+
+* `RegisterView.withClaims_endpointWeight`: the weight of a registered endpoint is read from its
+  claim at the record slots of its opcode, and is zero elsewhere.
+* `RegisterView.withClaims_membershipHolds`: class membership does not depend on the claims.
 -/
 
 noncomputable section

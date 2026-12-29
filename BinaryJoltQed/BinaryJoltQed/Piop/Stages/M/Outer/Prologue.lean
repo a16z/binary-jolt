@@ -28,8 +28,8 @@ errors (`prologueFrom_errBound`).
 * `DrawStep`: one draw of the prologue and the hosted group that reads it.
 * `PrologueState`, `prologueHolds`, `prologueStart`: the claims beside the draws, the claims after
   `k` steps, and the state before the first step.
-* `prologueCarry`, `prologueWrite`: the claims beside the draw of step `i`, and the state after
-  it.
+* `claimsBesideDraw`, `setDraw`: the claims beside the draw of step `i`, and the state after
+  it, with the challenge in its slot.
 * `prologueFrom`: the last `m` steps in sequence.
 * `prologueDrawError`: the error of step `i`.
 * `prologueUnhosted`: the claims after the draws that no hosted member reads.
@@ -139,29 +139,29 @@ theorem prologueHolds_iff_unhosted (s : PrologueState steps) (d : O.Data) :
 
 /-- **The claims beside the draw of step `i`**: those of `prologueHolds i` other than the claim
 before step `i`. -/
-def prologueCarry (i : Fin n) (s : PrologueState steps) (d : O.Data) : Prop :=
+def claimsBesideDraw (i : Fin n) (s : PrologueState steps) (d : O.Data) : Prop :=
   (∀ j : Fin n, j.val < i.val → (steps j).After s.1 (s.2 j) d) ∧
     (∀ j : Fin n, i.val < j.val → (steps j).Before s.1 d) ∧ Rest s.1 d
 
 /-- The state after step `i`: its challenge written into its slot. -/
-def prologueWrite (i : Fin n) (y : WithValue (PrologueState steps) (steps i).Challenge) :
+def setDraw (i : Fin n) (y : WithValue (PrologueState steps) (steps i).Challenge) :
     PrologueState steps :=
   (y.claims.1, Function.update y.claims.2 i y.value)
 
 /-- **The last `m` steps in sequence**, steps `n − m` to `n − 1`; with no step the stage passes
-the claims on. -/
+the claims on. The first of the last `m + 1` steps is step `n − 1 − m`, the step `m` places from
+the end (`Fin.rev`). -/
 def prologueFrom : (m : ℕ) → m ≤ n → Stage O (PrologueState steps) (PrologueState steps)
   | 0, _ => passStage (prologueHolds steps Rest n)
   | m + 1, h =>
-    ((steps ⟨n - (m + 1), by omega⟩).stage Prod.fst
-      (prologueCarry steps Rest ⟨n - (m + 1), by omega⟩)).seq
-      (prologueFrom m (Nat.le_of_succ_le h)) (prologueWrite steps ⟨n - (m + 1), by omega⟩)
+    ((steps (Fin.rev ⟨m, h⟩)).stage Prod.fst (claimsBesideDraw steps Rest (Fin.rev ⟨m, h⟩))).seq
+      (prologueFrom m (Nat.le_of_succ_le h)) (setDraw steps (Fin.rev ⟨m, h⟩))
 
 /-- **The claims before step `i`** are the claim before its draw beside the claims that the
-draw carries (`prologueCarry`). -/
+draw carries (`claimsBesideDraw`). -/
 theorem prologueHolds_iff (i : Fin n) (s : PrologueState steps) (d : O.Data) :
     prologueHolds steps Rest i.val s d ↔
-      (steps i).Before s.1 d ∧ prologueCarry steps Rest i s d := by
+      (steps i).Before s.1 d ∧ claimsBesideDraw steps Rest i s d := by
   refine ⟨fun ⟨a, b, r⟩ => ⟨b i le_rfl, a, fun j hj => b j hj.le, r⟩,
     fun ⟨bi, a, b, r⟩ => ⟨a, fun j hj => ?_, r⟩⟩
   rcases hj.lt_or_eq with hj | hj
@@ -172,11 +172,11 @@ theorem prologueHolds_iff (i : Fin n) (s : PrologueState steps) (d : O.Data) :
 draw at that challenge beside the claims that the draw carried. -/
 theorem prologueHolds_write (i : Fin n) (y : WithValue (PrologueState steps) (steps i).Challenge)
     (d : O.Data) :
-    prologueHolds steps Rest (i.val + 1) (prologueWrite steps i y) d ↔
-      (steps i).After y.claims.1 y.value d ∧ prologueCarry steps Rest i y.claims d := by
-  have other (j : Fin n) (hj : j ≠ i) : (prologueWrite steps i y).2 j = y.claims.2 j :=
+    prologueHolds steps Rest (i.val + 1) (setDraw steps i y) d ↔
+      (steps i).After y.claims.1 y.value d ∧ claimsBesideDraw steps Rest i y.claims d := by
+  have other (j : Fin n) (hj : j ≠ i) : (setDraw steps i y).2 j = y.claims.2 j :=
     Function.update_of_ne hj _ _
-  have same : (prologueWrite steps i y).2 i = y.value := Function.update_self _ _ _
+  have same : (setDraw steps i y).2 i = y.value := Function.update_self _ _ _
   refine ⟨fun ⟨a, b, r⟩ => ⟨same ▸ a i (Nat.lt_succ_self _), fun j hj => ?_,
     fun j hj => b j hj, r⟩,
     fun ⟨ai, a, b, r⟩ => ⟨fun j hj => ?_, fun j hj => b j hj, r⟩⟩
@@ -193,8 +193,8 @@ theorem prologueHolds_write (i : Fin n) (y : WithValue (PrologueState steps) (st
 theorem prologueFrom_pre : ∀ (m : ℕ) (h : m ≤ n) s d,
     (prologueFrom steps Rest m h).Pre s d ↔ prologueHolds steps Rest (n - m) s d
   | 0, _, _, _ => Iff.rfl
-  | m + 1, _, s, d => ((steps _).pre _ _ s d).trans
-    (prologueHolds_iff steps Rest ⟨n - (m + 1), by omega⟩ s d).symm
+  | m + 1, h, s, d => ((steps _).pre _ _ s d).trans
+    (prologueHolds_iff steps Rest (Fin.rev ⟨m, h⟩) s d).symm
 
 /-- **The output claims of the last `m` steps** are the claims after all `n` steps. -/
 theorem prologueFrom_post : ∀ (m : ℕ) (h : m ≤ n) s d,
@@ -213,7 +213,7 @@ theorem prologueFrom_cert : ∀ (m : ℕ) (h : m ≤ n), (prologueFrom steps Res
     rw [(steps _).post, prologueFrom_pre]
     have e : n - m = (n - (m + 1)) + 1 := by omega
     rw [e]
-    exact (prologueHolds_write steps Rest ⟨n - (m + 1), by omega⟩ y d).symm
+    exact (prologueHolds_write steps Rest (Fin.rev ⟨m, h⟩) y d).symm
 
 /-- The error of step `i`, `0` past the last step. -/
 def prologueDrawError (i : ℕ) : ℝ≥0∞ :=

@@ -343,14 +343,14 @@ theorem hostedOuterStage_pre (x : X) (d : O.Data) :
 auxiliary partials are the honest ones at their points); the unhosted claim of every step holds at
 its challenge, which is the zero claim of each sign extension and nothing for the other steps; and
 `Rest`. The comparison, decoder and auxiliary claims are not output claims: the hosted groups
-reduce them to their endpoint claims. -/
-theorem hostedOuterStage_post
-    (y : SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out))
-    (d : O.Data) :
-    (hostedOuterStage bitsOf rows route steps Rest).Post y d ↔
-      (y.1.values = outerTrueValues (bitsOf d) y.1.ρ₁ y.1.r₁ rows route ∧
-        ∀ i, (steps i).group.Post (y.2.2.get i) d) ∧ prologueUnhosted steps Rest y.2.1 d :=
-  and_congr (and_congr Iff.rfl (prologueGroup_post steps y.2 d)) Iff.rfl
+reduce them to their endpoint claims. Stated on the triple of the native output claims `native`,
+the prologue state `s` and the groups' outputs `outs`, which every output of the stage is. -/
+theorem hostedOuterStage_post (native : SpartanOuterOutput admitted) (s : PrologueState steps)
+    (outs : JoinOut n fun i => (steps i).Out) (d : O.Data) :
+    (hostedOuterStage bitsOf rows route steps Rest).Post (native, s, outs) d ↔
+      (native.values = outerTrueValues (bitsOf d) native.ρ₁ native.r₁ rows route ∧
+        ∀ i, (steps i).group.Post (outs.get i) d) ∧ prologueUnhosted steps Rest s d :=
+  and_congr (and_congr Iff.rfl (prologueGroup_post steps s outs d)) Iff.rfl
 
 /-- **The error of the hosted `spartan.outer`**: the sum of the prologue's errors, `(6 + t) / |F|`
 at `τ`, and the hosted batch's `(1 + ∑_j deg_j) / |F|` over its `N = max (6 + t) n_h` rounds,

@@ -5,18 +5,32 @@ import BinaryJoltQed.Piop.Stages.M.Tail.RecordReductionCert
 /-!
 # The RV64IM tail
 
-The RV64IM tail runs six stages after the router stages: `memory.read`, `memory.value`,
-`memory.bytecode` with the M record reduction, `reduce.cycles`, `open.columns` and the auxiliary
-opening. The two memory stages are those of RV64I run on the configured rows, as Rust reads
-one set of public rows. `memory.bytecode` is the configured stage
-with the `Advice` term and the hosted record reduction (`configuredBytecodeWithM`).
-`reduce.cycles` is the RV64I stage on a batch shape whose added column claims come from the tail
-input and whose tensor claims a parameter `family` builds from the tail input and the record
-reduction's output; `M.pointerFamily` puts the pointer claims that the record reduction leaves
-among them. `open.columns` is the RV64I stage, with the deferred branch when the family
-record is live and the table grows (`familyDeferred`) and the direct branch otherwise. The
-auxiliary opening checks the partials that the auxiliary member of `spartan.outer` sent against
-the auxiliary oracle; it is empty when the exponent schedule has one level.
+The RV64IM tail runs six stages after the router stages (`rv64imTail_eq_bind`):
+
+```
+protocol
+  input x
+  run y ← memory.read (mReadInputOf x)
+  run z ← memory.value (valueInputOfRead y.openings)
+  run b ← memory.bytecode with the record reduction (mBytecodeInputOf x y z)
+  run c ← reduce.cycles (mCycleInputOf family x y z b)
+  run u ← open.columns c
+  run w ← the auxiliary opening x.aux
+  output w
+```
+
+The two memory stages are those of RV64I run on the configured rows, as Rust reads one set of
+public rows. `memory.bytecode` is the configured stage with the `Advice` term and the hosted
+record reduction (`configuredBytecodeWithM`); its input carries the run's gather weights and the
+record reduction's input claim. `reduce.cycles` is the RV64I stage on a batch shape whose added
+column claims come from the tail input and whose tensor claims a parameter `family` builds from
+the tail input and the record reduction's output; `M.pointerFamily` puts the pointer claims that
+the record reduction leaves among them. `open.columns` is the RV64I stage, with the deferred
+branch when the family record is live and the table grows (`familyDeferred`) and the direct
+branch otherwise. The auxiliary opening checks the partials that the auxiliary member of
+`spartan.outer` sent against the auxiliary oracle; it is empty when the exponent schedule has
+one level.
+`M/Tail/Checks.lean` states the verifier's checks on a full transcript (`eval_rv64imTail`).
 
 ## Main definitions
 
@@ -37,6 +51,10 @@ the auxiliary oracle; it is empty when the exponent schedule has one level.
 * `rv64imTail_eq_bind`: the block is the six stage scripts bound in order.
 * `auxOpeningStage_errBound`: the auxiliary opening draws nothing.
 * `rv64imTailErrBound_eq`: the error in closed form.
+* `MRouterCycleClaims.routerCycleClaims`, `RouterCycleClaims.mRouterCycleClaims`: the claims of
+  `reduce.cycles` are the router claims and the tensor claims.
+* `rv64imTailOStage_cErrBound`, `rv64imTailOStage_errBound`: the oracle stage has completeness
+  error zero and soundness error `rv64imTailErrBound`.
 
 ## Scope
 
@@ -44,7 +62,7 @@ the auxiliary oracle; it is empty when the exponent schedule has one level.
   rows Rust reads; the dimensions, `protectedWords` and layout come from `bview.admitted`, whose
   rows share `initialRam`, `ioMask` and `valIo` with the configured ones.
 * The pointer claims: the tail certificate (`rv64imTailOStage_cert`) takes `PointerTensorsHold`
-  and `PointerTensorsDetermine` for any `family`, and `M.pointerFamily_hold` and
+  and `PointerTensorsDetermine` for any `family`, and `M.pointerFamily_holds` and
   `M.pointerFamily_determine` prove them for the family that Rust builds from
   `PointerCellsAgree`. `M.bridgeTable_pointerCellsAgree` proves `PointerCellsAgree` for the
   bridge's committed table `M.bridgeTable bview`; for any other table view it stays a premise
@@ -65,7 +83,7 @@ of the tail input (`MTailInput.others`) and the output of the record reduction, 
 the record point `ρ` become the pointer claims. Rust turns the reads into linear functionals on
 the committed cells (`RecordReduction::verifier_claims`); that these functionals hold when the
 reads are true is `PointerTensorsHold`, and the converse is `PointerTensorsDetermine`. The tail
-certificate takes them as premises for any `family`; `M.pointerFamily_hold` and
+certificate takes them as premises for any `family`; `M.pointerFamily_holds` and
 `M.pointerFamily_determine` prove them for the family that Rust builds.
 
 ## References
@@ -133,7 +151,7 @@ structure MTailInput where
   added : Fin shape.addedCount → AddedColumnClaim view.traceColumns
   /-- The tensor claims of `reduce.cycles` that the record reduction does not leave. -/
   others : Fin otherCount → TensorClaim view
-  /-- The gather weight tables $\Omega_j$ that registration drew in this run, at which the record
+  /-- The gather weight tables `Ω_j` that registration drew in this run, at which the record
   reduction reads `c_rec` (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`). -/
   weights : MRecordWeights bview
   /-- The input claim `c_rec` of the record reduction, with its public challenges. Its points
@@ -220,7 +238,7 @@ has true reads at its record point (`MRecordPointerClaims`), then every tensor c
 the reads to Rust's linear functionals on the committed cells
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`,
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::claims`);
-`M.pointerFamily_hold` proves it for the family that Rust builds. -/
+`M.pointerFamily_holds` proves it for the family that Rust builds. -/
 def PointerTensorsHold (holds : TensorClaim view → O.Data → Prop) : Prop :=
   ∀ (others : Fin otherCount → TensorClaim view) (r : MRecordOutput bview certificate) d,
     (∀ j, holds (others j) d) → MRecordPointerClaims bview certificate r d →
@@ -281,13 +299,16 @@ structure MRouterCycleClaims (c : CycleInput view shape) (d : O.Data) : Prop whe
     mirrorSum view shape c d k = ∏ p, digitPoint c.base (mirrorIndex shape.mirror k) p *
       (1 + digitPoint c.base (mirrorIndex shape.mirror k) p)
 
-/-- **The router claims with true tensor claims are `RouterCycleClaims`.** -/
+/-- **The claims of `reduce.cycles` before the tail are the router claims and the tensor claims**:
+the router claims, the added column claims and the mirror identities, with true tensor claims,
+are all the input claims of `reduce.cycles`. -/
 theorem MRouterCycleClaims.routerCycleClaims {c : CycleInput view shape} {d : O.Data}
     (h : MRouterCycleClaims view shape c d) (family : ∀ i, TensorClaimHolds view (c.family i) d) :
     RouterCycleClaims view shape c d :=
   ⟨h.variantBits, h.pos₀, h.pos₁, h.shouldBranch, h.added, family, h.mirror⟩
 
-/-- **`RouterCycleClaims` without its tensor claims.** -/
+/-- **The input claims of `reduce.cycles` give its router claims**: the router claims, the added
+column claims and the mirror identities, whatever the tensor claims. -/
 theorem RouterCycleClaims.mRouterCycleClaims {c : CycleInput view shape} {d : O.Data}
     (h : RouterCycleClaims view shape c d) : MRouterCycleClaims view shape c d :=
   ⟨h.variantBits, h.pos₀, h.pos₁, h.shouldBranch, h.added, h.mirror⟩

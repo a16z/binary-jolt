@@ -41,6 +41,13 @@ routers with the `Advice(r_3)` cell, and the mirrors.
 * `M.RouterCyclesInput.atBit`, `M.cyclesGatherInput`: the gather's input at the native word-bit
   point.
 * `M.rv64imRouterCyclesStage`: the native batch hosted with the M gather member.
+* `M.CycleSources.cyclePoint`, `M.CycleSources.gatherState`, `M.CycleSources.bitPoint`: the cycle
+  point `r₃`, the gather member's input claims and the word-bit point in the stage's output.
+
+## Main statements
+
+* `M.CycleSources.mleAt_source`: a source table read at a point is the source value of the
+  native cells and column reads read at that point.
 
 `M/Bridge/CyclesCert.lean` certifies the stage and computes its error.
 
@@ -163,6 +170,18 @@ def gather : CycleGather O (RouterCyclesInput Γ n) t where
   honestNative y r d e := mleAt r (cycleTable t (T.cell y d e))
   honestWords y r d i := mleAt r (cycleTable t (T.read y d i))
   wordAt_honest y r d j := (T.mleAt_source y d r j _).symm
+
+/-- **The cycle point $r_3$** of the output claims `z` of `router.cycles`: the point of the M
+gather member's output claims. -/
+abbrev cyclePoint {NOut : Type} (z : NOut × T.gather.Out) : Fin t → F128 := z.2.r₃
+
+/-- **The gather member's input claims** in the output claims `z` of `router.cycles`. -/
+abbrev gatherState {NOut : Type} (z : NOut × T.gather.Out) : RouterCyclesInput Γ n := z.2.state
+
+/-- **The word-bit point $r_{\mathrm{bit}}$** at which the M gather member of `router.cycles`
+read its sources. -/
+abbrev bitPoint {NOut : Type} (z : NOut × T.gather.Out) : Fin Integer.Bridge.wordBits → F128 :=
+  z.2.state.pending.bitPoint
 
 end CycleSources
 

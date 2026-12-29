@@ -17,7 +17,7 @@ hypotheses `ProthPrimesPrime` and `PublishedPrimeCountBound` (the published prim
 
 * `selectedPlansAffordable`: every selected plan over admitted capacities with a sampled prime
   leaves room for one sampler attempt.
-* `Stages.Rv64imContext.bitzFrontOStage_cErrBound_lt_one_selected`: at a selected plan the
+* `Stages.Rv64imContext.integerFront_cErrBound_lt_one_selected`: at a selected plan the
   front's completeness error is at most $0.2555$, so below one.
 -/
 
@@ -46,10 +46,10 @@ attempt (`Integer.selectedPlansAffordable` discharges the affordability premise)
 covers an attempt at every lane cursor and the sampler aborts with probability at most $0.2555$
 (`Integer.primeSchedule_abort_le_at`).
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
-theorem bitzFrontOStage_cErrBound_lt_one_selected (ctx : Rv64imContext)
+theorem integerFront_cErrBound_lt_one_selected (ctx : Rv64imContext)
     {hProth : ProthPrimesPrime} {hCount : PublishedPrimeCountBound}
     (selected : ctx.SelectedSource hProth hCount) :
-    ctx.bitzFrontOStage.cErrBound ≤ 2555 / 10000 ∧ ctx.bitzFrontOStage.cErrBound < 1 :=
-  ctx.bitzFrontOStage_cErrBound_lt_one_of_covers selectedPlansAffordable selected
+    ctx.integerFront.cErrBound ≤ 2555 / 10000 ∧ ctx.integerFront.cErrBound < 1 :=
+  ctx.integerFront_cErrBound_lt_one_of_covers selectedPlansAffordable selected
 
 end BinaryJoltQed.Piop.Stages.Rv64imContext

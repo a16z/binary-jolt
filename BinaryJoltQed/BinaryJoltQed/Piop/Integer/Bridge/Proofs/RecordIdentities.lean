@@ -13,7 +13,7 @@ the trace facts alone give the input claims of the M checks after `router.cycles
 This is a proved fact, not a premise: the digit identity holds at every cycle point. It is
 separate from `PointerTensorsHold`, which concerns the tensor claims that the record reduction's
 reads become. The generic RV64IM tail certificate (`rv64imTailOStage_cert`) takes
-`PointerTensorsHold` as a premise for any tensor-claim family, and `M.pointerFamily_hold` proves
+`PointerTensorsHold` as a premise for any tensor-claim family, and `M.pointerFamily_holds` proves
 it for the family that Rust builds, given that the table view reads the pointer layout's cells
 (`PointerCellsAgree`) and the batch size equality.
 

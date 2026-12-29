@@ -143,16 +143,21 @@ contribution.
 (lines 159-219) -/
 def recordInputOfCoverage (w : (bridgeRecordView view certificate T advice).Mirrored) :
     MRecordInput view certificate where
-  bitPoint := w.claims.claims.claims.claims.2.state.pending.bitPoint
-  cyclePoint := w.claims.claims.claims.claims.2.r₃
-  draws := recordDrawVector view certificate w.claims.claims.value w.claims.value w.value
+  bitPoint := T.bitPoint w.input
+  cyclePoint := T.cyclePoint w.input
+  draws := recordDrawVector view certificate w.combined.value w.pointed.point w.mirror
   claim := (bridgeRecordView view certificate T advice).recordClaim w
 
-/-- **The M checks after `router.cycles` give the input claim of the M record reduction.** On
-the output claims of `M.postCyclesMStage` over the bridge view, the record claim
-$c_{\mathrm{rec}}$ that the pointer certificate draws produce is the sum of the record summand
-over the record cube, at the challenges $r_{\mathrm{bit}}, r_3, (c, \beta, \tau, \mu)$ that Rust
-hands to the record reduction.
+/-- **The M checks after `router.cycles` give the input claim of the M record reduction.** Let
+`u` be an output of `M.postCyclesMStage` over the bridge view whose output claims hold, and let
+the gather weights be those of the gather member's input claims, `T.gatherState u.input`. Then
+the record reduction's input built from `u` (`recordInputOfCoverage` of `u.mirrored`: the points
+`T.bitPoint u.input` and `T.cyclePoint u.input`, the draws $(c, \beta, \tau, \mu)$ and the
+record claim $c_{\mathrm{rec}}$) holds (`MRecordClaimHolds`): $c_{\mathrm{rec}}$ is the sum of the
+record summand over the record cube. These are the challenges Rust hands to the record
+reduction. The statement reads the claims through the named accessors `Folded.input`,
+`Folded.mirrored` and `CycleSources.cyclePoint`/`gatherState`/`bitPoint`, which unfold to the
+positional reads of the earlier form by definition.
 
 Premises: `push`, the cycle gather's weight tables are the bridge's pushed weight tables of the
 gather weights $\Omega_j$, which may depend on the gather member's input; `digits`, the direct
@@ -165,12 +170,12 @@ theorem mRecordClaimHolds_of_coverage {Rest : NOut × T.gather.Out → O.Data �
     (u : (bridgeRecordView view certificate T advice).Folded) (d : O.Data)
     (post : (postCyclesMStage (bridgeRecordView view certificate T advice) Rest).Post u d)
     (push : T.PushesRecords view gatherWeights)
-    (digits : DigitsMatchPointer certificate d u.claims.claims.claims.claims.claims.2.r₃)
+    (digits : DigitsMatchPointer certificate d (T.cyclePoint u.input))
     (live : ∀ j, WeightsOnLive view.live
-      (gatherWeights u.claims.claims.claims.claims.claims.2.state j)) :
+      (gatherWeights (T.gatherState u.input) j)) :
     MRecordClaimHolds view certificate
-      (gatherWeights u.claims.claims.claims.claims.claims.2.state)
-      (recordInputOfCoverage view certificate T advice u.claims) d := by
+      (gatherWeights (T.gatherState u.input))
+      (recordInputOfCoverage view certificate T advice u.mirrored) d := by
   have folded : (bridgeRecordView view certificate T advice).FoldedPost Rest u d := post
   unfold MRecordClaimHolds mRecordReductionSummand recordInputOfCoverage
   dsimp only
