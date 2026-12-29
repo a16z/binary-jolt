@@ -164,12 +164,19 @@ local notation "tableZ" => zicclsmPortTable view.toSizedTable G cellsZ
 
 /-- The field tables at the port points as tables in the port draw, with weights that do not
 read the draw. -/
-local notation "drawnZ" => zicclsmPortConstTables view.toSizedTable G cellsZ
+local notation "drawnZ" =>
+  Geometry.LaneTables.affine (zicclsmPortLaneConstTables view.toSizedTable G cellsZ)
+
+/-- The field tables at the port points as lane tables, with zero constants. -/
+local notation "laneZ" => zicclsmPortLaneConstTables view.toSizedTable G cellsZ
+
+/-- The lane tables read each field's own linear part. -/
+local notation "laneZ_aliased" => zicclsmPortLaneConstTables_aliased view.toSizedTable G cellsZ
 
 /-- The port claims of `reduce.cycles`, with the weights at the port draw. -/
 local notation "claimsZ" =>
-  zicclsmDrawnEndpointClaims view.toSizedTable G (zicclsmConstWeights view.toSizedTable G cellsZ)
-    order
+  zicclsmSentEndpointClaims view.toSizedTable G (zicclsmConstWeights view.toSizedTable G cellsZ)
+    (Grouping.id G) order
 
 /-- The public data of the port members, with fixed tiles and pushed-weight tables. -/
 local notation "pubZ" => zicclsmFixedPublics base tile pushW
@@ -178,7 +185,7 @@ local notation "pubZ" => zicclsmFixedPublics base tile pushW
 memory stages read off the port sums. -/
 local notation "tailZ" => zicclsmTailStage adm view.toSizedTable mirror G claimsZ bitsOf
   (zicclsmSumHooks plan pubZ G tableZ r₀ default)
-  (plan.onSums pubZ G tableZ r₀ default) pubZ drawnZ oracle
+  (plan.onSums pubZ G tableZ r₀ default) pubZ laneZ laneZ_aliased oracle
 
 /-- **The claimed halt under mask 2**: the final row of the public program is the halt that the
 statement's panic bit claims. `memory.bytecode` tests it
@@ -275,7 +282,7 @@ theorem rv64iZicclsm_cert_rust (agrees : LayoutTableAgrees view.toSizedTable bit
       (zicclsmTailStage adm view.toSizedTable (rustMirrorSet adm.widths) G
         claimsZ bitsOf
         (zicclsmSumHooks plan pubZ G tableZ r₀ default) (plan.onSums pubZ G tableZ r₀ default)
-        pubZ drawnZ oracle) tailOf fun _ => zicclsmHalts adm) :
+        pubZ laneZ laneZ_aliased oracle) tailOf fun _ => zicclsmHalts adm) :
     (rv64iZicclsmStage adm p view bitsOf (rustMirrorSet adm.widths) H G plan K ν base tile pushW
       r₀ order oracle tailOf).Cert :=
   rv64iZicclsm_cert adm p view bitsOf _ H G plan K ν base tile pushW r₀ order oracle tailOf agrees

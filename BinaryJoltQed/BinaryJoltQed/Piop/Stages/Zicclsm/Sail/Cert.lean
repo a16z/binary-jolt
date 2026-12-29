@@ -102,12 +102,19 @@ local notation "tableZ" => zicclsmPortTable view.toSizedTable G cellsZ
 
 /-- The field tables at the port points as tables in the port draw, with weights that do not
 read the draw. -/
-local notation "drawnZ" => zicclsmPortConstTables view.toSizedTable G cellsZ
+local notation "drawnZ" =>
+  Geometry.LaneTables.affine (zicclsmPortLaneConstTables view.toSizedTable G cellsZ)
+
+/-- The field tables at the port points as lane tables, with zero constants. -/
+local notation "laneZ" => zicclsmPortLaneConstTables view.toSizedTable G cellsZ
+
+/-- The lane tables read each field's own linear part. -/
+local notation "laneZ_aliased" => zicclsmPortLaneConstTables_aliased view.toSizedTable G cellsZ
 
 /-- The port claims of `reduce.cycles`, with the weights at the port draw. -/
 local notation "claimsZ" =>
-  zicclsmDrawnEndpointClaims view.toSizedTable G (zicclsmConstWeights view.toSizedTable G cellsZ)
-    order
+  zicclsmSentEndpointClaims view.toSizedTable G (zicclsmConstWeights view.toSizedTable G cellsZ)
+    (Grouping.id G) order
 
 /-- The public data of the port members, with fixed tiles and pushed-weight tables. -/
 local notation "pubZ" => zicclsmFixedPublics base (zicclsmCensusTile adm) pushW
@@ -128,7 +135,7 @@ local notation "frontZ" => frontChainZicclsm (pZ) view.toSizedTable bitsOf
 
 /-- The mask-2 tail of `rv64iZicclsmStage`. -/
 local notation "tailZ" => zicclsmTailStage adm view.toSizedTable mirror G claimsZ bitsOf
-  hooksZ (plan.onSums pubZ G tableZ r₀ default) pubZ drawnZ oracle
+  hooksZ (plan.onSums pubZ G tableZ r₀ default) pubZ laneZ laneZ_aliased oracle
 
 /-- The `RV64I_Zicclsm` PIOP at the parameters of this section. -/
 local notation "stageZ" => rv64iZicclsmStage adm (pZ) view bitsOf mirror H G plan K ν
@@ -218,7 +225,7 @@ theorem zicclsmBaseWords_of_frontPre
         (tailOf y).ports default)
       (boundsCarriesReadTopCells_of_carryReads carries default d)) family m hm g hg
   have gap := claims m ha hw
-  rw [zicclsmPortDrawnTables_C] at gap
+  rw [zicclsmPortLaneConstTables_affine] at gap
   exact (G.gapDrawn_ofTable (tableZ) default m _ d).symm.trans gap
 
 /-- **The `RV64I_Zicclsm` PIOP is sound for halting Sail runs.** Let a mask-2 admitted context

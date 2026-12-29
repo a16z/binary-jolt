@@ -112,7 +112,7 @@ variable {O : OracleBundle} (A : ZicclsmAdmitted) (bitsOf : O.Data → A.layout.
   [Inhabited K] (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot A.occupancy) →
     Publics (A.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : G.DrawnTables O K)
+  (E : Grouping G) (table : G.LaneTables O K) (hT : table.Aliased E)
 
 /-- **The error of the mask-2 `memory.bytecode` is at most `613 / |F|`** when
 $\log K_{\mathrm{bytecode}} \le 28$; every family of the port geometry has at most 8 cycle
@@ -121,18 +121,19 @@ a family it is the hosted stage's `(M + 3 + 2 max(b, M + 1) + M (d + e)) / |F|`
 (`memoryBytecodeZicclsmHostedStage_errBound_le`) with $M \le 32$ and $d, e \le 8$; without one
 the plain stage's `(2b + 2) / |F|`. -/
 theorem memoryBytecodeZicclsmStage_errBound_le (hb : A.layout.logKBytecode ≤ 28) :
-    (memoryBytecodeZicclsmStage A bitsOf G keyOf pubOf table).errBound ≤
+    (memoryBytecodeZicclsmStage A bitsOf G keyOf pubOf E table hT).errBound ≤
       ((613 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
   cases h : A.occupancy.any
-  · rw [memoryBytecodeZicclsmStage_of_any_eq_false A bitsOf G keyOf pubOf table h,
+  · rw [memoryBytecodeZicclsmStage_of_any_eq_false A bitsOf G keyOf pubOf E table hT h,
       memoryBytecodeZicclsmPlainStage_errBound]
     refine ENNReal.div_le_div_right ?_ _
     exact_mod_cast (show 2 * A.layout.logKBytecode + 2 ≤ 613 by omega)
-  · rw [memoryBytecodeZicclsmStage_of_any A bitsOf G keyOf pubOf table h]
-    refine (memoryBytecodeZicclsmHostedStage_errBound_le A bitsOf G keyOf pubOf table
-      (G.degreeBounds (fun x : ZicclsmBytecodeState A PortIn => keyOf x.claims.2)
-        (fun x : ZicclsmBytecodeState A PortIn => pubOf x.claims.2)
-        table G.cycle_chunks_le G.base_chunks_le)).trans
+  · rw [memoryBytecodeZicclsmStage_of_any A bitsOf G keyOf pubOf E table hT h]
+    have degrees := G.degreeBounds (fun x : ZicclsmBytecodeState A PortIn => keyOf x.claims.2)
+      (fun x : ZicclsmBytecodeState A PortIn => pubOf x.claims.2)
+      table.affine G.cycle_chunks_le G.base_chunks_le
+    refine (memoryBytecodeZicclsmHostedStage_errBound_le A bitsOf G keyOf pubOf E table hT
+      ⟨degrees.lane, degrees.record⟩).trans
       (natCast_div_fieldCard_mono ?_)
     have hM := A.M_le
     have hMd : A.occupancy.M * (8 + 8) ≤ 32 * 16 := Nat.mul_le_mul hM le_rfl
@@ -201,7 +202,7 @@ theorem rv64iZicclsmStage_errBound_le :
   refine (add_le_add (natCast_div_fieldCard_mono (frontChainZicclsm_numerator_le_of_logT adm ht))
     (add_le_add (add_le_add (add_le_add (add_le_add (zicclsmReadErr_le adm.layout ha ht _)
       (zicclsmValueErr_le adm.layout ht))
-      (memoryBytecodeZicclsmStage_errBound_le adm bitsOf G _ _ _ hb))
+      (memoryBytecodeZicclsmStage_errBound_le adm bitsOf G _ _ _ _ _ hb))
       (zicclsmCyclesErr_le adm.layout ht hD))
       (zicclsmOpeningErr_le view.toSizedTable _ view.sheets_le))).trans ?_
   simp only [ENNReal.div_add_div_same, ← Nat.cast_add]
