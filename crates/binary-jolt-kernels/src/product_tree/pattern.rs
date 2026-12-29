@@ -870,7 +870,8 @@ impl HalfBucketScratch {
     }
 }
 
-/// Round zero needs the endpoint, slope, and (for arity four) nodes 2 and 3.
+/// Where a row contraction evaluates: the endpoint, the leading coefficient,
+/// or (for arity four) nodes 2 and 3.
 #[derive(Clone, Copy)]
 pub(super) enum Evaluation {
     Endpoint(Endpoint),

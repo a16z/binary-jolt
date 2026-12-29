@@ -66,8 +66,7 @@ fn mul_x2_v(v: V) -> V {
 }
 
 /// A multiplier with its `x^64` multiple precomputed, so each product costs
-/// four PMULLs and one reduction. It holds a bind challenge, a pair weight, or
-/// a row scalar of the joint contraction.
+/// four PMULLs and one reduction.
 #[derive(Clone, Copy)]
 pub(super) struct Scalar {
     lo: V,
@@ -141,10 +140,7 @@ fn reduce(low: V, mid: V) -> V {
 fn nodes_from_basis(p00: V, p11: V, middle: V, endpoint: Endpoint) -> [F128; 4] {
     let p2 = xor3(p00, middle, p11);
     let delta = xor2(p00, p11);
-    let at = match endpoint {
-        Endpoint::Zero => p00,
-        Endpoint::One => p11,
-    };
+    let at = endpoint.select(p00, p11);
     let two = xor3(p00, double_v(middle), mul_x2_v(p2));
     [
         unpack(at),
@@ -315,7 +311,7 @@ fn contract_nibble(sums: (V, V, V, V, V), sc: ScalarPair, kind: Evaluation) -> V
 /// Active pairs from which round 1 sums the pair weights into the joint
 /// pattern table and contracts it with [`contract_half_joint`]. The
 /// contraction makes one fixed pass over the 65,536-entry table, so it
-/// replaces the half buckets only for blocks with many pairs.
+/// replaces the half buckets only for groups with many pairs.
 pub(super) const HALF_JOINT_MIN_PAIRS: usize = 4096;
 
 /// Contracts the 65,536-entry joint pattern table of round 1 over leaf
@@ -354,9 +350,9 @@ pub(super) fn contract_half_joint(
         let mut t_2 = [zero; 16];
         let mut t_3 = [zero; 16];
         for (d, slice) in lo_block.as_chunks::<16>().0.iter().enumerate() {
-            let (m_all, m0, m1, m2, m3) = nibble_sums(&slice.map(pack));
-            let v0 = sc2.mul_add2(m_all, m0, m1);
-            let v_inf = sc2.mul_add2(zero, xor2(m0, m2), xor2(m1, m3));
+            let sums = nibble_sums(&slice.map(pack));
+            let v0 = contract_nibble(sums, sc2, Evaluation::Endpoint(Endpoint::Zero));
+            let v_inf = contract_nibble(sums, sc2, Evaluation::Leading);
             let v2 = xor2(v0, double_v(v_inf));
             t_ep[d] = if ep_one { xor2(v0, v_inf) } else { v0 };
             t_inf[d] = v_inf;
