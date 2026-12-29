@@ -9,7 +9,7 @@ use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
-use binary_jolt_prover::continuation::{AssembledChunk, PrecomputedExpandInput};
+use binary_jolt_prover::continuation::PrecomputedExpandInput;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, CompactIngressInputs, CycleReader, DigitWord};
 use binary_jolt_prover::prover::{
@@ -163,18 +163,6 @@ impl CudaSession<'_> {
             .map_err(device)?
             .into_read_only();
         Ok(Some(table))
-    }
-
-    /// Installs single-pass expansion inputs emitted for a scouted base chunk
-    /// onto this session's stream inputs before committing it.
-    pub fn prepare_expansion(&self, chunk: &AssembledChunk) -> Result<(), BinaryJoltProverError> {
-        let (Some(stream), Some(layout)) = (self.stream.as_ref(), self.shape.expand_layout())
-        else {
-            return Ok(());
-        };
-        stream
-            .install_scout_chunk(layout, self.context.device().plan.upload_bytes(), chunk)
-            .map_err(device)
     }
 
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]

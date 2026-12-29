@@ -18,8 +18,8 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::{One, Zero, F128};
 
 /// The reserved crossing classes in increasing ID order, the cycles of their
-/// live records class by class, and the Classes range: the columns `a` (each
-/// class's live prefix) and `b_1, …, b_t` (the borrows of comparing each
+/// records class by class over each capacity (0 past the live prefix), and the
+/// Classes range: the columns `a` (each class's live prefix) and `b_1, …, b_t` (the borrows of comparing each
 /// pointer with the next), each of `A_t` bits.
 #[derive(Default)]
 pub struct CrossingRecords {
@@ -28,12 +28,12 @@ pub struct CrossingRecords {
     pub block: Vec<bool>,
 }
 
-fn block(cycles: &[u64], allowance: usize, t: usize) -> Vec<bool> {
+fn block(cycles: &[u64], live: &[(usize, usize)], allowance: usize, t: usize) -> Vec<bool> {
     let mut block = vec![false; (1 + t) * allowance];
-    block
-        .iter_mut()
-        .take(cycles.len())
-        .for_each(|active| *active = true);
+    for &(start, count) in live {
+        let active = block.iter_mut().skip(start).take(count);
+        active.for_each(|active| *active = true);
+    }
     for (i, &x) in cycles.iter().enumerate() {
         let y = cycles.get(i + 1).copied().unwrap_or(0);
         let mut borrow = false;
@@ -76,14 +76,17 @@ pub fn classes<S: BitsCommitmentScheme>(
         let class = class.and_then(|class| cycles.get_mut(class));
         class.ok_or_else(shape)?.push(cycle);
     }
-    for (class, cycles) in classes.iter().zip(&cycles) {
-        if cycles.len() != class.capacity() as usize {
-            return Err(BinaryJoltProverError::DeadCrossings {
-                class: class.ty().id(),
-                live: cycles.len(),
-                capacity: class.capacity(),
-            });
+    // Each class fills its capacity past the live prefix with neutral records
+    // at cycle 0.
+    let (mut live, mut start) = (Vec::with_capacity(classes.len()), 0);
+    for (class, cycles) in classes.iter().zip(&mut cycles) {
+        let capacity = class.capacity() as usize;
+        if cycles.len() > capacity {
+            return Err(shape());
         }
+        live.push((start, cycles.len()));
+        cycles.resize(capacity, 0);
+        start += capacity;
     }
     let cycles = cycles.concat();
     let t = checked.log_T();
@@ -92,7 +95,7 @@ pub fn classes<S: BitsCommitmentScheme>(
         let records = cycles.len();
         return Err(BinaryJoltProverError::CrossingAllowance { records, allowance });
     }
-    let block = block(&cycles, allowance, t);
+    let block = block(&cycles, &live, allowance, t);
     Ok(CrossingRecords {
         classes,
         cycles,

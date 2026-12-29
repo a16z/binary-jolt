@@ -779,19 +779,17 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
                     "1111011101110",
                 ];
                 assert!(columns.eq(expected.map(|column| format!("{column:0<64}"))));
+                // With two pairs each 4-record class holds 3 live records and one neutral.
                 let three = guest(7, 2, public);
-                let (zk, statement) = (&three.preprocessing, &three.statement);
-                let seed = Seed::new([7; 32]);
-                let refused =
-                    binary_jolt_zk_prover::prove(zk, statement, &three.witness, &backend, seed);
-                assert!(matches!(
-                    refused,
-                    Err(BodyError::Prover(BinaryJoltProverError::DeadCrossings {
-                        class: 46,
-                        live: 3,
-                        capacity: 4
-                    }))
-                ));
+                let (zk, statement, witness) =
+                    (&three.preprocessing, &three.statement, &three.witness);
+                let _ = verified(zk, statement, witness, 7);
+                let (checked, _) = WitnessAdmission::new(zk, statement, witness).unwrap();
+                let code = (witness.layout(), witness.bytecode().as_ref());
+                let records = prover::crossing_records(&checked, code, witness.bits()).unwrap();
+                let activity = records.block.iter().take(14);
+                let activity = activity.map(|&bit| char::from(b'0' + u8::from(bit)));
+                assert_eq!(activity.collect::<String>(), "11111111011100");
             }
         }
     }
