@@ -32,6 +32,7 @@ use binary_jolt_tracer::segment::{
     Scout, Segment, SegmentData, SegmentStart, SEGMENT_ROWS,
 };
 use binary_jolt_verifier::{
+    admission::descriptor::DomainError,
     advice::CheckedAdvisedExecution,
     continuation::Continuation,
     error::BinaryJoltVerifierError,
@@ -55,17 +56,19 @@ use super::{
     check_execution_header,
     cut::{CutterBatchSnapshot, PortRam},
     legality::chunk_role,
-    placeholder_snapshot_identity,
+    padding_fact, placeholder_snapshot_identity,
     port_events::PortEvent,
     resources, set_statement_snapshot_out, AssembledChunk, BuiltChunk, ChunkAssembler,
-    ChunkBuilder, ChunkCaps, ChunkCutter, ChunkEnd, ChunkingError, CutChunk, EdgeQuery, PlannedCut,
-    PrecomputedExpandInput, RecycledChunkBuffers, ResidentSnapshot, SealSnapshot,
+    ChunkBuilder, ChunkCaps, ChunkCutter, ChunkEnd, ChunkingError, CutChunk, DeviceAssembledChunk,
+    EdgeQuery, PlannedCut, PrecomputedExpandInput, RecycledChunkBuffers, ResidentSnapshot,
+    SealSnapshot,
 };
 use crate::{
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
+    family::{DeviceSidecars, ResidentBigintSource},
     key::StaticBytecode,
-    plane::BinaryJoltWitness,
+    plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness},
     prover::{advice::AdviceReplay, ProverPreprocessing, WitnessAdmission},
 };
 use expand::{
@@ -409,6 +412,145 @@ impl PlannedChunk {
             role,
             log_K_ram: self.log_K_ram,
         }
+    }
+
+    /// Transfers this planned chunk's segments and boundary state for device
+    /// execution without running host `expand_columns`.
+    pub fn into_device_segments(mut self) -> DevicePlannedChunk {
+        drop(self.preexpanded.take());
+        DevicePlannedChunk(self)
+    }
+}
+
+/// One planned fragment handed to the device executor, with its start and end
+/// per-domain record offset slices for deterministic sidecar indexing.
+pub struct DeviceSegmentFragment<'a> {
+    pub output_offset: usize,
+    pub fragment: Fragment<'a>,
+    pub record_offsets: &'a [u64],
+    pub record_offsets_end: &'a [u64],
+}
+
+/// Compact executor outputs passed to [`ChunkAssembler::assemble_device_planned`].
+pub struct DeviceChunkOutput {
+    pub sidecars: DeviceSidecars,
+    /// Flattened port `post_words` slice indexed by [`crate::family::DevicePortCall::post_start`].
+    pub post_words: Vec<u64>,
+    pub resident_bigint: Option<ResidentBigintSource>,
+}
+
+/// A planned chunk detached for device execution; dropping recycles its
+/// `SegmentData` and record-offset buffers back to the scout.
+pub struct DevicePlannedChunk(PlannedChunk);
+
+impl DevicePlannedChunk {
+    pub fn index(&self) -> usize {
+        self.0.index()
+    }
+
+    pub fn admitted_rows(&self) -> usize {
+        self.0.admitted_rows()
+    }
+
+    pub fn is_terminal(&self) -> bool {
+        self.0.is_terminal()
+    }
+
+    pub fn declared_profile(&self) -> Option<&CapacityProfile> {
+        self.0.declared_profile()
+    }
+
+    pub fn geometry(&self) -> PlannedCut {
+        self.0.geometry()
+    }
+
+    pub fn snapshot_out_log_words(&self) -> Result<Option<u8>, ChunkingError> {
+        self.0.snapshot_out_log_words()
+    }
+
+    pub fn m_record_counts(&self) -> Result<[usize; MOpcode::ALL.len()], ChunkingError> {
+        self.0.m_record_counts()
+    }
+
+    pub fn family_descriptor<S: BitsCommitmentProver>(
+        &self,
+        preprocessing: &ProverPreprocessing<S>,
+        statement: &Statement,
+        log_T: TraceExponent,
+    ) -> Result<FamilyDescriptor, ChunkingError> {
+        self.0.family_descriptor(preprocessing, statement, log_T)
+    }
+
+    pub fn start_pc(&self) -> u64 {
+        self.0.start.pc
+    }
+
+    pub fn end_pc(&self) -> u64 {
+        self.0.end.pc
+    }
+
+    pub fn end_word_zero(&self) -> u64 {
+        self.0.end.word_zero
+    }
+
+    pub fn start_registers(&self) -> &[u64; 32] {
+        &self.0.start.registers
+    }
+
+    pub fn end_registers(&self) -> &[u64; 32] {
+        &self.0.end.registers
+    }
+
+    pub fn bulk_data(&self) -> &SegmentData {
+        &self.0.data
+    }
+
+    pub fn record_counts(&self) -> &[u64] {
+        &self.0.cut.record_counts
+    }
+
+    pub fn fragment_record_offsets(&self) -> &[u64] {
+        &self.0.fragment_record_offsets
+    }
+
+    pub fn fragment_count(&self) -> usize {
+        self.0.fragments.len()
+    }
+
+    pub fn fragment(&self, index: usize) -> Result<DeviceSegmentFragment<'_>, ChunkingError> {
+        let planned = self
+            .0
+            .fragments
+            .get(index)
+            .ok_or(ChunkingError::Dimension)?;
+        let stride = self.0.cut.record_counts.len();
+        let start = index.checked_mul(stride).ok_or(ChunkingError::Dimension)?;
+        let mid = start.checked_add(stride).ok_or(ChunkingError::Dimension)?;
+        let record_offsets = self
+            .0
+            .fragment_record_offsets
+            .get(start..mid)
+            .ok_or(ChunkingError::Dimension)?;
+        let record_offsets_end = if index + 1 < self.0.fragments.len() {
+            let end = mid.checked_add(stride).ok_or(ChunkingError::Dimension)?;
+            self.0
+                .fragment_record_offsets
+                .get(mid..end)
+                .ok_or(ChunkingError::Dimension)?
+        } else {
+            &self.0.cut.record_counts
+        };
+        Ok(DeviceSegmentFragment {
+            output_offset: planned.output_offset,
+            fragment: planned.fragment(&self.0.data)?,
+            record_offsets,
+            record_offsets_end,
+        })
+    }
+
+    /// Exact padding row used for cycles `admitted_rows .. cycles`.
+    pub fn padding_fact(&self, bytecode: &Bytecode) -> Result<CycleFacts, ChunkingError> {
+        padding_fact(bytecode, self.0.cut.ending, self.0.end.pc)
     }
 }
 
@@ -2864,6 +3006,190 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             }
         };
         Ok(AssembledChunk(built))
+    }
+
+    /// Assembles a device-executed planned chunk from compact executor sidecars
+    /// without running host `expand_columns` or allocating dense host `BitsRow` slabs.
+    pub fn assemble_device_planned(
+        &mut self,
+        plan: DevicePlannedChunk,
+        output: DeviceChunkOutput,
+        ram_released: impl FnOnce(),
+    ) -> Result<DeviceAssembledChunk, ChunkingError> {
+        if self.failed {
+            return Err(ChunkingError::Dimension);
+        }
+        self.failed = true;
+        let built = self.assemble_device_planned_inner(plan.0, output, ram_released)?;
+        self.failed = false;
+        Ok(built)
+    }
+
+    fn assemble_device_planned_inner(
+        &mut self,
+        mut plan: PlannedChunk,
+        output: DeviceChunkOutput,
+        ram_released: impl FnOnce(),
+    ) -> Result<DeviceAssembledChunk, ChunkingError> {
+        let index = plan.index();
+        let _span = info_span!("continuation.chunk.device", chunk = index).entered();
+        let (checked, families) = self.preflight_plan(&plan)?;
+        if checked.is_zero_knowledge() {
+            return Err(BinaryJoltProverError::from(
+                BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                    "device-only witness does not support zero knowledge",
+                )),
+            )
+            .into());
+        }
+        let layout = if self.admit {
+            families.layout().clone()
+        } else {
+            checked.layout().clone()
+        };
+        let words = BinaryJoltWitness::ram_words(&layout)?;
+        let pc_out = plan.end.pc;
+        let admitted_rows = plan.admitted_rows();
+        let cycles = self.log_T.cycles();
+        if admitted_rows > cycles {
+            return Err(ChunkingError::Dimension);
+        }
+        let mut sidecars = output.sidecars;
+        let mut final_pc = pc_out;
+        let constant_tail = (admitted_rows < cycles).then_some(admitted_rows);
+        if admitted_rows < cycles {
+            let filler = padding_fact(self.preprocessing.bytecode(), plan.cut.ending, pc_out)?;
+            final_pc = filler.next_pc;
+            let sel_sum: u64 = sidecars.selector_counts.counts.iter().sum();
+            if sel_sum == admitted_rows as u64 {
+                let row = self
+                    .preprocessing
+                    .bytecode()
+                    .rows()
+                    .get(filler.bytecode_index as usize)
+                    .ok_or(ChunkingError::Dimension)?;
+                let variant = row.variant.ok_or(ChunkingError::Dimension)?;
+                let selector = layout
+                    .configuration()
+                    .selector(variant)
+                    .ok_or(ChunkingError::Dimension)?;
+                let slot = sidecars
+                    .selector_counts
+                    .counts
+                    .get_mut(selector)
+                    .ok_or(ChunkingError::Dimension)?;
+                *slot += (cycles - admitted_rows) as u64;
+            } else if sel_sum != cycles as u64 {
+                return Err(ChunkingError::Dimension);
+            }
+        }
+        let declared = plan.cut.sizing.as_mut().and_then(|s| s.declared.take());
+        let capacity_policy =
+            declared.map_or_else(CapacityPolicy::default, CapacityPolicy::Profile);
+        let end_registers = plan.end.registers;
+        let (final_ram, outgoing, next_initial_ram) =
+            match plan.ram.take().ok_or(ChunkingError::Dimension)? {
+                ChunkRam::Boundary(ram) => {
+                    ram_released();
+                    let (final_ram, sparse) = self.run_in_expansion_pool(move || {
+                        let mut final_ram = take_zeroed_ram(None, words);
+                        let mut sparse = Vec::new();
+                        info_span!("continuation.snapshot.sparse_image").in_scope(|| {
+                            ram.copy_into_zeroed_and_sparse_reusing(&mut final_ram, &mut sparse)
+                        })?;
+                        drop(ram);
+                        Ok::<_, ChunkingError>((final_ram, sparse))
+                    })?;
+                    let end = sparse.last().map_or(0, |&(idx, _)| idx as usize + 1);
+                    let (identity, snapshot) = if let Some(snapshots) = self.snapshots {
+                        let cut = u32::try_from(self.index).map_err(|_| ChunkingError::Dimension)?;
+                        let resident = info_span!("continuation.snapshot.total")
+                            .in_scope(|| snapshots.commit_for_cut(cut, &final_ram, end))?;
+                        (resident.identity(), SealSnapshot::Resident(resident))
+                    } else {
+                        info_span!("continuation.snapshot.total")
+                            .in_scope(|| commit_dense(&final_ram, end))?
+                    };
+                    resources::record_sparse(&sparse);
+                    (
+                        Arc::new(final_ram),
+                        Some((admitted_rows as u64, pc_out, identity, snapshot)),
+                        Some(sparse),
+                    )
+                }
+                ChunkRam::Terminal(scout) => {
+                    let final_ram = self.run_in_expansion_pool(move || {
+                        let mut final_ram = take_zeroed_ram(None, words);
+                        scout.copy_final_ram_into_zeroed(&mut final_ram);
+                        drop(scout);
+                        final_ram
+                    });
+                    ram_released();
+                    (Arc::new(final_ram), None, None)
+                }
+            };
+        // Recycle `SegmentData` and record-offset buffers back to the scout before admission.
+        drop(plan);
+        let initial_ram = Arc::new(mem::take(&mut self.initial_ram));
+        let r_in = mem::take(&mut self.registers);
+        let final_registers: Vec<u64> = std::iter::once(0)
+            .chain(end_registers)
+            .take(r_in.len())
+            .collect();
+        let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
+            layout,
+            bytecode: self.preprocessing.shared_bytecode().clone(),
+            cycles,
+            constant_tail,
+            initial_ram,
+            initial_registers: r_in.clone(),
+            final_registers: final_registers.clone(),
+            final_ram,
+            final_pc,
+            capacity_policy,
+            post_words: output.post_words,
+            io: self.statement.device.memory_layout.clone(),
+            sidecars,
+        })?;
+        let (chunk_statement, snapshot_out) =
+            self.build_boundary(r_in, &final_registers, outgoing);
+        let admission = match self.admit_device_chunk(
+            index,
+            &chunk_statement,
+            &witness,
+            output.resident_bigint,
+        ) {
+            Ok(admission) => admission,
+            Err(error) => {
+                if let Some(snapshot) = snapshot_out {
+                    snapshot.cancel();
+                }
+                return Err(error);
+            }
+        };
+        if let Some(sparse) = next_initial_ram {
+            self.initial_ram = sparse;
+        }
+        if let Some(snapshot_out) = chunk_statement
+            .continuation
+            .as_ref()
+            .and_then(Continuation::snapshot_out)
+        {
+            self.snapshot_in = Some(*snapshot_out);
+        }
+        self.registers = final_registers;
+        self.entry_pc = pc_out;
+        self.index += 1;
+        if let Some(advice) = &mut self.advice {
+            drop(advice.replay.take());
+            drop(advice.source.take());
+        }
+        Ok(DeviceAssembledChunk {
+            statement: chunk_statement,
+            witness,
+            snapshot_out,
+            admission,
+        })
     }
 
     /// Advances the chunk boundary without proving the plan. Any pending

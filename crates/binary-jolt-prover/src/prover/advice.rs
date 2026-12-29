@@ -514,7 +514,7 @@ impl GenesisAdvice {
         &self.context
     }
 
-    pub(super) fn replay(&self) -> Option<&AdviceReplay> {
+    pub(crate) fn replay(&self) -> Option<&AdviceReplay> {
         self.source.source.replay()
     }
 }

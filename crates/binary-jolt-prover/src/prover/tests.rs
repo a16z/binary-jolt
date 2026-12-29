@@ -138,7 +138,7 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
                 assert_eq!(gather.source, column.source);
                 for (rank, &cycle) in native.record_cycles.iter().enumerate() {
                     let record = [0, 1].map(|i| F128::from_raw(((rank >> i) & 1) as u128));
-                    let word = column.values.word(cycle);
+                    let word = column.values.word(cycle).unwrap();
                     for bit in 0..64_u64 {
                         if word >> bit & 1 == 1 {
                             let bits = [0, 1, 2, 3, 4, 5]

@@ -16,6 +16,7 @@ use crate::stages::link::ports::{straddle::StraddleRead, PortRecord};
 use crate::state::{
     BinaryProofState, GatherSource, HostMembers, MemberGroup, TakeGatherPiece, TakeHostedOutcomes,
 };
+use binary_jolt_arith::Layout;
 use binary_jolt_kernels::router::cycle::{CycleSupport, SparseCycleColumn};
 use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output;
@@ -327,6 +328,7 @@ pub(crate) struct Run {
     target: Option<F128>,
     pub bound: Bound,
     pub ram_residual: F128,
+    layout: Option<Layout>,
 }
 
 impl Run {
@@ -345,7 +347,10 @@ impl Run {
         sends: &mut impl Sends<F128>,
     ) -> ResultOf<Self> {
         let _span = tracing::info_span!("bitz.bridge.straddle_prefix").entered();
-        let mut run = Self::default();
+        let mut run = Self {
+            layout: Some(checked.layout().clone()),
+            ..Self::default()
+        };
         let mut members: Vec<Box<dyn HostedProver>> = Vec::new();
         for geometry in checked
             .port_families()
@@ -421,7 +426,6 @@ impl Run {
         let _span = tracing::info_span!("bitz.bridge.straddle_cycles").entered();
         let outcomes = kernels.apply_state(TakeHostedOutcomes(MemberGroup::StraddlePrefix));
         let family = family.ok_or_else(shape)?;
-        let witness = family.straddle_witness.as_deref().ok_or_else(shape)?;
         let r_bit = slot_point.get(..6).ok_or_else(shape)?;
         let first = outcomes.first().ok_or_else(shape)?;
         self.alpha = first.coefficient;
@@ -441,7 +445,14 @@ impl Run {
             .map(|r| r.trace.source)
             .collect();
         let plan = self.registrations.plan();
-        let native = NativeColumns::new(witness, log_t, &sources, plan.reads())?;
+        let native = match family.straddle_witness.as_deref() {
+            Some(witness) => NativeColumns::new(witness, log_t, &sources, plan.reads())?,
+            None if family.is_device_only() => {
+                let layout = self.layout.as_ref().ok_or_else(shape)?;
+                NativeColumns::device(layout, log_t, &sources, plan.reads())?
+            }
+            None => return Err(shape()),
+        };
         let trace = 1usize << log_t;
         let alpha = self.alpha;
         let built = self
