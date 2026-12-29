@@ -25,7 +25,9 @@ use binary_jolt_verifier::{
     admission::wire_bound::BackendWireBound,
     admission::AdmissionError,
     advice::{AdviceError, AdvicePolicy, AdviceRegion},
+    bitz::piop::IntegerPads,
     bitz::plan::{IntegerClass, IntegerShape},
+    bitz::prepared::ArithmeticShape,
     commitment::{BitsCommitmentScheme, StaticGeometry},
     domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
@@ -93,8 +95,6 @@ pub enum EntryError {
     Opening(#[from] OpeningError),
     #[error("the crossing classes reserve {records} records, above the allowance of {allowance}")]
     Classes { records: u64, allowance: u64 },
-    #[error("the placement takes 2^{0} sheets; the private trace opens one")]
-    Sheets(usize),
 }
 
 impl From<DomainError> for EntryError {
@@ -490,7 +490,6 @@ pub struct Front<'s> {
     schedule: Schedule,
     advice: Option<(AdviceRegion, Schedule)>,
     join: Option<PrivateJoin>,
-    n_bc: usize,
 }
 
 impl<'s> Front<'s> {
@@ -501,8 +500,8 @@ impl<'s> Front<'s> {
     /// Classes allowance are refused (`specs/zk-whir.md`, "Ordinary layout").
     /// Xgf128 and Zbc classes are checked by their family stages over
     /// capacity tiles; Keccak reservations are refused, and so is a placement
-    /// of more than one sheet, whose sheet selector the private opening does
-    /// not read.
+    /// on more sheets than the private trace schedules price
+    /// (`specs/zk-whir.md`, "Committed sheets").
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
         statement: &'s Statement,
@@ -539,10 +538,8 @@ impl<'s> Front<'s> {
         let row = preprocessing.admission().resolve_row(&row)?;
         let checked = with_bitz(row, checked, &integer, &mut header)?;
         let sheets = checked.families().placement().log_committed_sheets();
-        if sheets != 0 {
-            return Err(EntryError::Sheets(sheets));
-        }
-        let schedule = row.private_trace_schedule(checked.trace_exponent().get().into());
+        let sheets = u32::try_from(sheets).map_err(|_| length())?;
+        let schedule = row.private_trace_schedule(checked.trace_exponent().get().into(), sheets);
         let schedule = schedule.map_err(opening_error)?;
         let advice = if row.fields().continuation_scope == ContinuationScope::SingleAdvised {
             let layout = &statement.device.memory_layout;
@@ -574,7 +571,6 @@ impl<'s> Front<'s> {
             schedule,
             advice,
             join,
-            n_bc: preprocessing.program().metadata().geometry.log_K_bytecode(),
         })
     }
 
@@ -609,6 +605,16 @@ impl<'s> Front<'s> {
         self.checked.integer_pad_bits()
     }
 
+    /// The integer pads of the prime sends, on a schedule with M.
+    pub fn integer_pads(&self) -> Option<&IntegerPads> {
+        self.checked.integer_pads()
+    }
+
+    /// The BitZ schedule of the integer records.
+    pub fn arithmetic(&self) -> Option<&ArithmeticShape> {
+        self.checked.arithmetic()
+    }
+
     /// The cells of a committed program's static table, which a joined claim
     /// weighs after the trace's.
     pub fn static_cells(&self) -> usize {
@@ -630,11 +636,20 @@ impl<'s> Front<'s> {
         let nonce = [0; NONCE_BYTES];
         let _ = self.read(&nonce, commitment, zeros, transcript, &mut counting)?;
         let plan = counting.finish().map_err(ResidualError::from)?;
-        let private = plan.private().map_err(ResidualError::from)?;
-        let t = self.checked.trace_exponent().get().into();
-        let shape = (t, self.n_bc, self.capacity(), self.integer_bits());
-        let _ = Coordinates::new(&self.schedule, shape, private)?;
+        let _ = self.coordinates(plan.private().map_err(ResidualError::from)?)?;
         Ok(plan)
+    }
+
+    /// Where level 0 of this front's private trace holds the fields that the
+    /// opening weighs, with `private` pads and residual cells.
+    pub fn coordinates(&self, private: usize) -> Result<Coordinates, OpeningError> {
+        let checked = &self.checked;
+        let sheets = checked.families().placement().log_committed_sheets();
+        let sheets = u32::try_from(sheets).map_err(|_| OpeningError::Layout)?;
+        let t = checked.trace_exponent().get().into();
+        let (n_bc, integer) = (checked.log_K_bytecode(), self.integer_bits());
+        let shape = (t, sheets, n_bc, self.capacity(), integer);
+        Coordinates::new(&self.schedule, shape, private)
     }
 
     /// An advised row's advice capacity `A` in bytes, else zero.
@@ -681,11 +696,11 @@ impl<'s> Front<'s> {
     ) -> Result<(), EntryError> {
         let nonce = *header.nonce;
         let advice = self.bind_advice(context, &header)?;
-        let capacity = self.capacity();
         let (recorded, at, read) = self.record_header(plan, bytes, context, header)?;
         let Read {
             mut transcript,
             trace,
+            auxiliary,
             ..
         } = read;
         let grinds = Grinds::of(recorded.shape())?;
@@ -694,15 +709,8 @@ impl<'s> Front<'s> {
         let segment = rest.get(..len).unwrap_or(rest);
         let proof = ResidualProof::read(segment, at, &recorded, &grinds)?;
         let claims = residual::verify(&recorded, &proof, &grinds, &mut transcript)?;
-        let private = recorded.relation().layout.num_pads + recorded.cells().count();
-        let shape = (
-            self.checked.trace_exponent().get().into(),
-            context.metadata.geometry.log_K_bytecode(),
-            capacity,
-            self.integer_bits(),
-        );
-        let coordinates = Coordinates::new(&self.schedule, shape, private)?;
-        let coordinates = coordinates.with_statics(self.static_cells());
+        let private = plan.private().map_err(ResidualError::from)?;
+        let coordinates = self.coordinates(private)?.with_statics(self.static_cells());
         let start = at + len;
         let opening = rest.get(len..).unwrap_or_default();
         with_stream(opening, start, |mut stream| -> Result<(), EntryError> {
@@ -733,6 +741,10 @@ impl<'s> Front<'s> {
             let sources = [trace].into_iter().chain(advice).collect();
             let opened = PrivateTrace::open(sources, join, &mut stream, claim, &mut transcript);
             opened.map_err(WhirError::into_verifier)?;
+            if auxiliary {
+                let check = "auxiliary opening";
+                return Err(BinaryJoltVerifierError::HiddenValue { check }.into());
+            }
             Ok(stream.finish()?)
         })
     }
@@ -848,6 +860,7 @@ impl<'s> Front<'s> {
                 end: r.stream.position() - at,
                 transcript: r.transcript,
                 trace: r.trace,
+                auxiliary: r.auxiliary.is_some(),
             })
         })?;
         Ok(read)
@@ -855,11 +868,13 @@ impl<'s> Front<'s> {
 }
 
 /// The stages read by [`Front::read`]: the transcript after them, their
-/// bytes and the trace commitment's state.
+/// bytes, the trace commitment's state and whether they leave an auxiliary
+/// claim.
 struct Read<T> {
     transcript: T,
     end: usize,
     trace: PrivateTrace,
+    auxiliary: bool,
 }
 
 /// The field elements of `answers`, 16 bytes each.
