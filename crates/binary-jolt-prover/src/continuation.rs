@@ -55,6 +55,7 @@ mod scout;
 mod seal;
 pub mod stream;
 mod validate;
+pub use crate::plane::DeviceExecId;
 use advice::ChunkAdvice;
 pub use budget::RecordBudget;
 use capacity::{CapacityPolicy, CapacityProfile};

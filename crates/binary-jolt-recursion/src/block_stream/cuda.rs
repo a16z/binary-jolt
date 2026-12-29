@@ -131,7 +131,7 @@ impl Error for ReleaseStreamError {
 #[derive(Default)]
 struct ExecProgramCache {
     domains: Option<ExecRecordDomains>,
-    programs: Vec<(Layout, Arc<ExecProgram>)>,
+    programs: Vec<([u8; 32], Layout, Arc<ExecProgram>)>,
 }
 
 pub(super) struct Streaming<'a> {
@@ -162,11 +162,16 @@ impl<'a> Streaming<'a> {
         preprocessing: &ProverPreprocessing<WhirBits>,
         layout: &Layout,
     ) -> StreamResult<Arc<ExecProgram>> {
+        let digest = *preprocessing.program().binding_digest();
         let mut cache = self
             .exec_programs
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, existing)) = cache.programs.iter().find(|(l, _)| l == layout) {
+        if let Some((_, _, existing)) = cache
+            .programs
+            .iter()
+            .find(|(d, l, _)| *d == digest && l == layout)
+        {
             return Ok(Arc::clone(existing));
         }
         let domains = if let Some(domains) = &cache.domains {
@@ -177,12 +182,10 @@ impl<'a> Streaming<'a> {
                 .domains
                 .insert(ExecRecordDomains::from_record_domains(&raw))
         };
-        let built = Arc::new(ExecProgram::build(
-            preprocessing.bytecode(),
-            layout,
-            domains,
-        )?);
-        cache.programs.push((layout.clone(), Arc::clone(&built)));
+        let built = Arc::new(ExecProgram::build_bound(preprocessing, layout, domains)?);
+        cache
+            .programs
+            .push((digest, layout.clone(), Arc::clone(&built)));
         Ok(built)
     }
 
@@ -307,12 +310,8 @@ impl CutPlanner for Streaming<'_> {
                 staged.plan()?,
                 staged.cycles(),
             )?;
-            let output = session.execute_device_segments(
-                &program,
-                exec_input,
-                preprocessing.bytecode(),
-                staged.committed_rows(),
-            )?;
+            let output =
+                session.execute_device_segments(preprocessing, &staged, &program, exec_input)?;
             let assembled = staged.finish(preprocessing, output)?;
             #[cfg(feature = "test-utils")]
             if let Some(cut) = cut {

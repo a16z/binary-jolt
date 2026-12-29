@@ -10,6 +10,7 @@ use binary_jolt_prover::prover::backend::{
     KeccakNativeProof, KeccakProverError, PortPartition, RoutedClaims,
 };
 use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
+use binary_jolt_verifier::continuation::Continuation;
 use binary_jolt_verifier::grinding::VectorChallenges;
 
 impl CudaSession<'_> {
@@ -692,7 +693,12 @@ impl ProvingBackend for CudaSession<'_> {
                             .map_err(|_| device(FoldedWhirError::Geometry))?,
                     )
                     .ok_or_else(|| device(FoldedWhirError::Geometry))?;
-                if pending.cycles != expected_cycles
+                let expected_cut = checked.continuation().map_or(0, Continuation::index);
+                if witness.device_exec_id() != Some(pending.exec_id)
+                    || pending.exec_id.program != digest
+                    || pending.exec_id.cut != expected_cut
+                    || pending.exec_id.arena_generation != pending.claimed.generation()
+                    || pending.cycles != expected_cycles
                     || pending.native_rows != expected_native
                     || pending.total_rows != expected_total
                     || witness.cycle_count() != expected_cycles

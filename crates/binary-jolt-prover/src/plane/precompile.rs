@@ -432,6 +432,7 @@ impl BinaryJoltWitness {
             final_pc: self.final_pc,
             device_straddles: None,
             device_port_calls: None,
+            device_exec_id: None,
         }
     }
 }

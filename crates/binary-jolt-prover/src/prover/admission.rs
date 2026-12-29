@@ -704,6 +704,7 @@ impl WitnessAdmission {
             .map_err(BinaryJoltVerifierError::from)?;
         let decoded = family::decode_device_sidecars(
             witness.cycle_count(),
+            configuration.m(),
             witness.port_calls(),
             witness.sidecars(),
         )?;

@@ -68,7 +68,7 @@ use crate::{
     error::BinaryJoltProverError,
     family::{DeviceSidecars, ResidentBigintSource},
     key::StaticBytecode,
-    plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness, SharedWords},
+    plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness, DeviceExecId, SharedWords},
     prover::{advice::AdviceReplay, ProverPreprocessing, WitnessAdmission},
 };
 use expand::{
@@ -431,8 +431,11 @@ pub struct DeviceSegmentFragment<'a> {
     pub record_offsets_end: &'a [u64],
 }
 
-/// Compact executor outputs passed to [`ChunkAssembler::assemble_device_planned`].
+static NEXT_DEVICE_PLAN_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+/// Compact executor outputs passed to [`StagedDeviceChunk::finish`].
 pub struct DeviceChunkOutput {
+    pub exec_id: DeviceExecId,
     pub sidecars: DeviceSidecars,
     /// Flattened port `post_words` slice indexed by [`crate::family::DevicePortCall::post_start`].
     pub post_words: Vec<u64>,
@@ -459,6 +462,9 @@ enum DeviceAdmissionMode {
 /// device and complete assembly via [`Self::finish`].
 pub struct StagedDeviceChunk {
     index: usize,
+    cut: u32,
+    plan_token: u64,
+    program_digest: [u8; 32],
     plan: Option<DevicePlannedChunk>,
     layout: Layout,
     cycles: usize,
@@ -491,6 +497,18 @@ impl StagedDeviceChunk {
         self.index
     }
 
+    pub fn cut_index(&self) -> u32 {
+        self.cut
+    }
+
+    pub fn plan_token(&self) -> u64 {
+        self.plan_token
+    }
+
+    pub fn program_digest(&self) -> [u8; 32] {
+        self.program_digest
+    }
+
     pub fn plan(&self) -> Result<&DevicePlannedChunk, ChunkingError> {
         self.plan.as_ref().ok_or(ChunkingError::Dimension)
     }
@@ -520,6 +538,14 @@ impl StagedDeviceChunk {
     ) -> Result<DeviceAssembledChunk, ChunkingError> {
         let _span = info_span!("continuation.chunk.device.finish", chunk = self.index).entered();
         drop(self.plan.take());
+        let program_digest = *preprocessing.program().binding_digest();
+        if output.exec_id.plan_token != self.plan_token
+            || output.exec_id.cut != self.cut
+            || output.exec_id.program != self.program_digest
+            || output.exec_id.program != program_digest
+        {
+            return Err(ChunkingError::Dimension);
+        }
         let mut sidecars = output.sidecars;
         if let Some(selector) = self.padding_selector {
             let sel_sum: u64 = sidecars.selector_counts.counts.iter().sum();
@@ -548,6 +574,7 @@ impl StagedDeviceChunk {
             post_words: output.post_words,
             io: self.io.clone(),
             sidecars,
+            exec_id: Some(output.exec_id),
         })?;
         let admission_mode = mem::replace(&mut self.admission_mode, DeviceAdmissionMode::Skip);
         let admission = match admission_mode {
@@ -3195,24 +3222,15 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         Ok(staged)
     }
 
-    /// Assembles a device-executed planned chunk from compact executor sidecars
-    /// without running host `expand_columns` or allocating dense host `BitsRow` slabs.
-    pub fn assemble_device_planned(
-        &mut self,
-        plan: DevicePlannedChunk,
-        output: DeviceChunkOutput,
-        ram_released: impl FnOnce(),
-    ) -> Result<DeviceAssembledChunk, ChunkingError> {
-        let staged = self.prepare_device_planned(plan, ram_released)?;
-        staged.finish(self.preprocessing, output)
-    }
-
     fn prepare_device_planned_inner(
         &mut self,
         mut plan: PlannedChunk,
         ram_released: impl FnOnce(),
     ) -> Result<StagedDeviceChunk, ChunkingError> {
         let index = plan.index();
+        let cut = u32::try_from(index).map_err(|_| ChunkingError::Dimension)?;
+        let plan_token = NEXT_DEVICE_PLAN_TOKEN.fetch_add(1, Ordering::Relaxed);
+        let program_digest = *self.preprocessing.program().binding_digest();
         let _span = info_span!("continuation.chunk.device", chunk = index).entered();
         let (checked, families) = self.preflight_plan(&plan)?;
         if checked.is_zero_knowledge() {
@@ -3275,16 +3293,19 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                         Ok::<_, ChunkingError>((final_ram, sparse))
                     })?;
                     let end = sparse.last().map_or(0, |&(idx, _)| idx as usize + 1);
-                    let (identity, snapshot) = if let Some(snapshots) = self.snapshots {
-                        let cut =
-                            u32::try_from(self.index).map_err(|_| ChunkingError::Dimension)?;
-                        let resident = info_span!("continuation.snapshot.total")
-                            .in_scope(|| snapshots.commit_for_cut(cut, &final_ram, end))?;
-                        (resident.identity(), SealSnapshot::Resident(resident))
-                    } else {
-                        info_span!("continuation.snapshot.total")
-                            .in_scope(|| commit_dense(&final_ram, end))?
+                    let Some(snapshots) = self.snapshots else {
+                        return Err(BinaryJoltProverError::from(
+                            BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                                "device chunk boundary requires a resident snapshot provider",
+                            )),
+                        )
+                        .into());
                     };
+                    let cut = u32::try_from(self.index).map_err(|_| ChunkingError::Dimension)?;
+                    let resident = info_span!("continuation.snapshot.total")
+                        .in_scope(|| snapshots.commit_for_cut(cut, &final_ram, end))?;
+                    let (identity, snapshot) =
+                        (resident.identity(), SealSnapshot::Resident(resident));
                     resources::record_sparse(&sparse);
                     (
                         Arc::new(final_ram),
@@ -3360,6 +3381,9 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         self.index += 1;
         Ok(StagedDeviceChunk {
             index,
+            cut,
+            plan_token,
+            program_digest,
             plan: Some(DevicePlannedChunk(plan)),
             layout,
             cycles,

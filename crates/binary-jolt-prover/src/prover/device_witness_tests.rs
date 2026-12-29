@@ -5,7 +5,7 @@
 )]
 
 use super::admission::WitnessAdmission;
-use super::backend::CpuBackend;
+use super::backend::{CpuBackend, ProvingBackend};
 use super::{prove_device_admitted_in, ProverPreprocessing};
 use crate::backend::BinaryJoltBackend;
 use crate::bitz::bridge::members::DevicePrefixGather;
@@ -15,7 +15,10 @@ use crate::commitment::transparent::{
     TransparentStaticOpening, TransparentStaticState,
 };
 use crate::commitment::{BitsCommitmentProver, PcsDispatchError};
-use crate::continuation::{ChunkBuilder, ChunkingError, DeviceChunkOutput};
+use crate::continuation::{
+    ChunkBuilder, ChunkingError, ContinuationSnapshots, DeviceChunkOutput, DeviceExecId,
+    ResidentSnapshot, SnapshotSlotSide,
+};
 use crate::error::BinaryJoltProverError;
 use crate::family::{
     DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceSidecars,
@@ -29,12 +32,14 @@ use crate::stages::hosted::HostedProver;
 use crate::witness_fixtures::asm;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::straddle::Family as StraddleFamily;
-use binary_jolt_arith::{Addon, BitsRow, Configuration, KeccakCall, Layout};
+use binary_jolt_arith::{Addon, BitsRow, Configuration, KeccakCall, Layout, SHEET_COLUMNS};
 use binary_jolt_isa::{BigintFlavour, DecodeMode};
 use binary_jolt_kernels::memory::ports::RamPortAccess;
 use binary_jolt_kernels::source::layout::TraceLayout;
+use binary_jolt_pcs::snapshot::Snapshot;
 use binary_jolt_trace::preprocess_with_configuration;
 use binary_jolt_tracer::{BinaryJoltProgram, SourceTracerBackend};
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::admission::descriptor::rows::{self, RV64IM_ALL_XBIGINT};
 use binary_jolt_verifier::admission::descriptor::DomainError;
@@ -50,6 +55,9 @@ use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
 use binary_jolt_verifier::proof::stream::Stream;
+use binary_jolt_verifier::snapshot::{
+    SnapshotCertificate, SnapshotContext, SnapshotIdentity, SnapshotRequest,
+};
 use binary_jolt_verifier::statement::{FamilyDescriptor, Statement, TraceExponent};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::{merkle::MerkleScratch, params::TraceOpening, WhirBits};
@@ -328,6 +336,78 @@ fn render_and_verify_band_jobs(
     Arc::from(rows)
 }
 
+struct TestResidentSnapshot(Snapshot);
+
+impl ResidentSnapshot for TestResidentSnapshot {
+    fn identity(&self) -> SnapshotIdentity {
+        self.0.identity()
+    }
+
+    fn prove_certificate(
+        self: Box<Self>,
+        context: &SnapshotContext,
+        out: &SnapshotRequest,
+        input: &SnapshotRequest,
+        seals: &[[u8; 32]; 2],
+    ) -> Result<SnapshotCertificate, ChunkingError> {
+        Ok(self.0.prove_certificate(context, out, input, seals)?)
+    }
+}
+
+struct TestSnapshotProvider;
+
+impl ContinuationSnapshots for TestSnapshotProvider {
+    fn commit(
+        &self,
+        image: &[u64],
+        used_words: usize,
+    ) -> Result<Box<dyn ResidentSnapshot>, ChunkingError> {
+        Ok(Box::new(TestResidentSnapshot(Snapshot::commit_extent(
+            image, used_words,
+        )?)))
+    }
+
+    fn columns(
+        &self,
+        _: SnapshotIdentity,
+        _: &[F128],
+    ) -> Result<Option<Box<[F128; SHEET_COLUMNS]>>, BinaryJoltProverError> {
+        Ok(None)
+    }
+
+    fn columns_for_cut(
+        &self,
+        _: u32,
+        _: SnapshotSlotSide,
+        _: SnapshotIdentity,
+        _: &[F128],
+    ) -> Result<Option<Box<[F128; SHEET_COLUMNS]>>, BinaryJoltProverError> {
+        Ok(None)
+    }
+}
+
+struct TestSnapshotBackend(TestSnapshotProvider);
+
+impl ProvingBackend for TestSnapshotBackend {
+    type Sink = ClearSends;
+    type Oracle<S: BitsCommitmentProver> = S::DispatchState;
+    type Resident = ();
+
+    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
+        state
+    }
+
+    fn host_state<S: BitsCommitmentProver>(
+        state: S::DispatchState,
+    ) -> Result<S::DispatchState, S::DispatchState> {
+        Ok(state)
+    }
+
+    fn continuation_snapshots(&self) -> Option<&dyn ContinuationSnapshots> {
+        Some(&self.0)
+    }
+}
+
 // keep: (a) A mask-63 multi-chunk continuation built from DeviceSidecars via prepare_device_planned matches dense statements, admissions, and BandJob strips bit-for-bit.
 #[test]
 fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
@@ -397,12 +477,14 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
     );
 
     let mut dense_iter = dense_chunks.into_iter();
+    let snap_backend = TestSnapshotBackend(TestSnapshotProvider);
     let (device_builder, _) = ChunkBuilder::new(&prep, &statement, trace_exp, None, &params)
         .unwrap()
         .admitting()
         .with_ram_exponent(12)
         .unwrap()
-        .into_prover(&cpu_backend)
+        .into_prover_with_backend(&cpu_backend, &snap_backend)
+        .unwrap()
         .into_parts();
     let _ = device_builder
         .plan_execution(
@@ -420,14 +502,22 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
                     dense_iter.next().unwrap();
                 let staged = assembler.prepare_device_planned(device_plan, || {})?;
                 assert_eq!(staged.committed_rows(), expected_rows.len());
+                let exec_id = DeviceExecId {
+                    plan_token: staged.plan_token(),
+                    cut: staged.cut_index(),
+                    program: staged.program_digest(),
+                    arena_generation: 1,
+                };
                 let assembled = staged.finish(
                     &prep,
                     DeviceChunkOutput {
+                        exec_id,
                         sidecars,
                         post_words,
                         resident_bigint: None,
                     },
                 )?;
+                assert_eq!(assembled.witness().exec_id(), Some(exec_id));
                 assert_eq!(assembled.statement(), &dense_stmt);
                 let checked = assembled
                     .admission()
@@ -444,6 +534,253 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
         )
         .unwrap();
     assert!(dense_iter.next().is_none());
+}
+
+// keep: (b) A mask-63 cut with zero M operations and a live Keccak call builds FamilyWitness and band_jobs cleanly without missing BitZ records.
+#[test]
+fn device_only_mask63_zero_m_with_live_keccak_builds_band_jobs() {
+    let config = RV64IM_ALL_XBIGINT;
+    let row = rows::fixture(config, 2).unwrap();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
+    let memory = MemoryConfig {
+        max_input_size: 0,
+        max_output_size: 8,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 256,
+        heap_size: 0x4000,
+        program_size: Some(0x1000),
+    };
+    let words = [
+        asm::auipc(20, 1),
+        asm::addi(10, 20, 0),
+        asm::addi(11, 20, 64),
+        asm::addi(12, 20, 128),
+        KeccakCall::Sha3_256_64.word(),
+        asm::jolt_success(),
+    ];
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let program = preprocess_with_configuration(&elf, memory, DecodeMode::Strict, config).unwrap();
+    let bytecode = program.bytecode.with_continuations().unwrap();
+    let mem_layout = program.memory_config;
+    let prep = ProverPreprocessing::<WhirBits>::new_descriptor(
+        bytecode,
+        program.image,
+        MachineConfig {
+            program: ProgramMode::Committed,
+            ..MachineConfig::default()
+        },
+        (),
+        row.digest(),
+        &admission,
+        program.entry_pc,
+    )
+    .unwrap();
+    let statement = Statement {
+        continuation: None,
+        device: JoltDevice::new(&mem_layout),
+    };
+    let source = BinaryJoltProgram::from_elf_bytes_with_profile(elf, config.source_profile());
+    let tracer = SourceTracerBackend::for_bytecode(prep.bytecode(), DecodeMode::Strict);
+    let trace_inputs = TraceInputs::new(Vec::new(), Vec::new(), Vec::new(), mem_layout);
+    let params = prep.registered_parameters().unwrap();
+    let trace_exp = TraceExponent::literal::<5>();
+    let cpu_backend = BinaryJoltBackend::optimized();
+
+    let mut dense_chunk = None;
+    let (dense_builder, _) = ChunkBuilder::new(&prep, &statement, trace_exp, None, &params)
+        .unwrap()
+        .admitting()
+        .with_ram_exponent(12)
+        .unwrap()
+        .into_prover(&cpu_backend)
+        .into_parts();
+    let _ = dense_builder
+        .plan_execution(
+            |domains, ram_image| {
+                tracer
+                    .start_scout_with_ram(&source, trace_inputs.clone(), domains, Some(ram_image))
+                    .map_err(ChunkingError::from)
+            },
+            |_| Ok(()),
+            |assembler, plan| {
+                let assembled = assembler.assemble_planned(plan, || {})?;
+                let sidecars = extract_device_sidecars(assembled.witness());
+                assert_eq!(sidecars.0.m_ops.len(), 0);
+                assert_eq!(sidecars.0.port_calls.len(), 1);
+                dense_chunk = Some((
+                    assembled.statement().clone(),
+                    Arc::clone(assembled.committed_bits()),
+                    sidecars,
+                ));
+                Ok(true)
+            },
+        )
+        .unwrap();
+    let (dense_stmt, expected_rows, (sidecars, post_words)) = dense_chunk.unwrap();
+
+    let snap_backend = TestSnapshotBackend(TestSnapshotProvider);
+    let (device_builder, _) = ChunkBuilder::new(&prep, &statement, trace_exp, None, &params)
+        .unwrap()
+        .admitting()
+        .with_ram_exponent(12)
+        .unwrap()
+        .into_prover_with_backend(&cpu_backend, &snap_backend)
+        .unwrap()
+        .into_parts();
+    let _ = device_builder
+        .plan_execution(
+            |domains, ram_image| {
+                tracer
+                    .start_scout_with_ram(&source, trace_inputs.clone(), domains, Some(ram_image))
+                    .map_err(ChunkingError::from)
+            },
+            |_| Ok(()),
+            |assembler, plan| {
+                let staged =
+                    assembler.prepare_device_planned(plan.into_device_segments(), || {})?;
+                let exec_id = DeviceExecId {
+                    plan_token: staged.plan_token(),
+                    cut: staged.cut_index(),
+                    program: staged.program_digest(),
+                    arena_generation: 1,
+                };
+                let assembled = staged.finish(
+                    &prep,
+                    DeviceChunkOutput {
+                        exec_id,
+                        sidecars: sidecars.clone(),
+                        post_words: post_words.clone(),
+                        resident_bigint: None,
+                    },
+                )?;
+                assert_eq!(assembled.statement(), &dense_stmt);
+                let family = assembled.family_witness().unwrap();
+                assert!(family.host_integer_records().unwrap().is_empty());
+                let checked = assembled
+                    .admission()
+                    .unwrap()
+                    .checked_device(&prep, assembled.statement(), assembled.witness(), false)
+                    .unwrap();
+                let _ = render_and_verify_band_jobs(&expected_rows, family, checked.families());
+                Ok(true)
+            },
+        )
+        .unwrap();
+}
+
+// keep: (e) Device chunk assembly rejects missing snapshot providers on outgoing boundaries and mismatched execution identities on finish.
+#[test]
+fn device_only_rejects_missing_snapshot_provider_and_bad_exec_id() {
+    let config = RV64IM_ALL_XBIGINT;
+    let row = rows::fixture(config, 2).unwrap();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
+    let (elf, input, memory) = mask63_continuation_elf();
+    let program = preprocess_with_configuration(&elf, memory, DecodeMode::Strict, config).unwrap();
+    let bytecode = program.bytecode.with_continuations().unwrap();
+    let mem_layout = program.memory_config;
+    let prep = ProverPreprocessing::<WhirBits>::new_descriptor(
+        bytecode,
+        program.image,
+        MachineConfig {
+            program: ProgramMode::Committed,
+            ..MachineConfig::default()
+        },
+        (),
+        row.digest(),
+        &admission,
+        program.entry_pc,
+    )
+    .unwrap();
+    let statement = Statement {
+        continuation: None,
+        device: JoltDevice::new(&mem_layout),
+    };
+    let source = BinaryJoltProgram::from_elf_bytes_with_profile(elf, config.source_profile());
+    let tracer = SourceTracerBackend::for_bytecode(prep.bytecode(), DecodeMode::Strict);
+    let trace_inputs = TraceInputs::new(input, Vec::new(), Vec::new(), mem_layout);
+    let params = prep.registered_parameters().unwrap();
+    let trace_exp = TraceExponent::literal::<6>();
+    let cpu_backend = BinaryJoltBackend::optimized();
+
+    // 1. Outgoing boundary cut without ContinuationSnapshots must fail closed.
+    let (no_snap_builder, _) = ChunkBuilder::new(&prep, &statement, trace_exp, None, &params)
+        .unwrap()
+        .admitting()
+        .with_ram_exponent(12)
+        .unwrap()
+        .into_prover(&cpu_backend)
+        .into_parts();
+    let err = no_snap_builder
+        .plan_execution(
+            |domains, ram_image| {
+                tracer
+                    .start_scout_with_ram(&source, trace_inputs.clone(), domains, Some(ram_image))
+                    .map_err(ChunkingError::from)
+            },
+            |_| Ok(()),
+            |assembler, plan| {
+                let _ = assembler.prepare_device_planned(plan.into_device_segments(), || {})?;
+                Ok(false)
+            },
+        )
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            err,
+            ChunkingError::Prover(BinaryJoltProverError::Verifier(
+                BinaryJoltVerifierError::Descriptor(DomainError::Context(_))
+            ))
+        ),
+        "expected snapshot-provider refusal, got {err:?}"
+    );
+
+    // 2. Mismatched execution identity on StagedDeviceChunk::finish must fail closed.
+    let snap_backend = TestSnapshotBackend(TestSnapshotProvider);
+    let (id_builder, _) = ChunkBuilder::new(&prep, &statement, trace_exp, None, &params)
+        .unwrap()
+        .admitting()
+        .with_ram_exponent(12)
+        .unwrap()
+        .into_prover_with_backend(&cpu_backend, &snap_backend)
+        .unwrap()
+        .into_parts();
+    let err = id_builder
+        .plan_execution(
+            |domains, ram_image| {
+                tracer
+                    .start_scout_with_ram(&source, trace_inputs.clone(), domains, Some(ram_image))
+                    .map_err(ChunkingError::from)
+            },
+            |_| Ok(()),
+            |assembler, plan| {
+                let staged =
+                    assembler.prepare_device_planned(plan.into_device_segments(), || {})?;
+                let bad_id = DeviceExecId {
+                    plan_token: staged.plan_token().wrapping_add(1),
+                    cut: staged.cut_index(),
+                    program: staged.program_digest(),
+                    arena_generation: 1,
+                };
+                let _ = staged.finish(
+                    &prep,
+                    DeviceChunkOutput {
+                        exec_id: bad_id,
+                        sidecars: DeviceSidecars::default(),
+                        post_words: Vec::new(),
+                        resident_bigint: None,
+                    },
+                )?;
+                Ok(false)
+            },
+        )
+        .err()
+        .unwrap();
+    assert!(
+        matches!(err, ChunkingError::Dimension),
+        "expected Dimension refusal on mismatched exec_id, got {err:?}"
+    );
 }
 
 /// Minimal test commitment scheme carrying `BACKEND_ID = Some(3)` (`ZK_BACKEND`)
@@ -779,6 +1116,7 @@ where
             selector_counts,
             ..Default::default()
         },
+        exec_id: None,
     })
     .unwrap();
     (prep, statement, witness)

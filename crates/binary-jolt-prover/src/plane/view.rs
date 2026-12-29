@@ -85,6 +85,16 @@ impl<'a> IntoIterator for InitialRam<'a> {
     }
 }
 
+/// One-use execution identity binding a planned chunk, its device executor
+/// output, its [`DeviceChunkWitness`], and the backend's pending arena claim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceExecId {
+    pub plan_token: u64,
+    pub cut: u32,
+    pub program: [u8; 32],
+    pub arena_generation: u64,
+}
+
 /// The width-independent part of a witness that kernel preparers borrow.
 #[derive(Clone, Copy)]
 pub struct BinaryWitnessView<'a> {
@@ -109,6 +119,7 @@ pub struct BinaryWitnessView<'a> {
     pub(crate) final_pc: u64,
     pub(crate) device_straddles: Option<&'a [DeviceStraddle]>,
     pub(crate) device_port_calls: Option<&'a [PortCycle]>,
+    pub(crate) device_exec_id: Option<&'a DeviceExecId>,
 }
 impl<'a> BinaryWitnessView<'a> {
     pub(crate) fn host_bits(self) -> Result<&'a [BitsRow], BinaryJoltProverError> {
@@ -165,6 +176,11 @@ impl<'a> BinaryWitnessView<'a> {
     pub fn device_port_calls(self) -> Option<&'a [PortCycle]> {
         self.device_port_calls
     }
+
+    /// One-use execution identity when this view comes from a device-executed chunk.
+    pub fn device_exec_id(self) -> Option<DeviceExecId> {
+        self.device_exec_id.copied()
+    }
 }
 
 /// Metadata and compact executor sidecars for constructing a [`DeviceChunkWitness`].
@@ -182,6 +198,7 @@ pub struct DeviceChunkInputs {
     pub post_words: Vec<u64>,
     pub io: MemoryLayout,
     pub sidecars: DeviceSidecars,
+    pub exec_id: Option<DeviceExecId>,
 }
 
 /// Device-resident chunk witness carrying only metadata and compact sidecars
@@ -189,6 +206,7 @@ pub struct DeviceChunkInputs {
 #[derive(Clone)]
 pub struct DeviceChunkWitness {
     pub(crate) id: WitnessId,
+    pub(crate) exec_id: Option<DeviceExecId>,
     pub(crate) layout: Layout,
     pub(crate) trace_layout: Arc<TraceLayout>,
     pub(crate) bytecode: StaticBytecode,
@@ -382,6 +400,7 @@ impl DeviceChunkWitness {
         )?);
         Ok(Self {
             id: WitnessId::new(inputs.capacity_policy),
+            exec_id: inputs.exec_id,
             layout: inputs.layout,
             trace_layout,
             bytecode: inputs.bytecode,
@@ -429,7 +448,12 @@ impl DeviceChunkWitness {
             final_pc: self.final_pc,
             device_straddles: Some(&self.sidecars.straddles),
             device_port_calls: Some(&self.port_calls),
+            device_exec_id: self.exec_id.as_ref(),
         }
+    }
+
+    pub fn exec_id(&self) -> Option<DeviceExecId> {
+        self.exec_id
     }
 
     pub fn trace_exponent(&self) -> Result<TraceExponent, BinaryJoltVerifierError> {

@@ -333,7 +333,6 @@ impl ClaimedRows {
         self.claim.staged.store(true, Ordering::Release);
     }
 
-    #[cfg(all(feature = "test-utils", feature = "cuda"))]
     pub(crate) fn generation(&self) -> u64 {
         self.claim.generation
     }

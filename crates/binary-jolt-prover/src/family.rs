@@ -219,9 +219,13 @@ pub(crate) struct DecodedDeviceSidecars {
 
 pub(crate) fn decode_device_sidecars(
     cycles: usize,
+    has_m: bool,
     port_calls: &[PortCycle],
     sidecars: &DeviceSidecars,
 ) -> Result<DecodedDeviceSidecars, BinaryJoltProverError> {
+    if !has_m && !sidecars.m_ops.is_empty() {
+        return Err(failure("device M op on non-M configuration"));
+    }
     let mut produced = Vec::with_capacity(sidecars.m_ops.len());
     for op in &sidecars.m_ops {
         let cycle = op.cycle as usize;
@@ -233,7 +237,7 @@ pub(crate) fn decode_device_sidecars(
             .ok_or_else(|| failure("unknown device M opcode"))?;
         produced.push((u64::from(op.cycle), opcode, op.advice));
     }
-    let integer = (!produced.is_empty())
+    let integer = has_m
         .then(|| IntegerRecords::new(&produced).map(Arc::new))
         .transpose()
         .map_err(|error| failure(error.to_string()))?;
@@ -937,7 +941,12 @@ impl FamilyWitness {
             cycles,
         )?
         .into();
-        let decoded = decode_device_sidecars(cycles, &port_calls, sidecars)?;
+        let decoded = decode_device_sidecars(
+            cycles,
+            descriptor.layout().configuration().m(),
+            &port_calls,
+            sidecars,
+        )?;
         let precompile_cycles = Arc::new(PrecompileCycles::from_device_sidecars(cycles, sidecars)?);
         Self::from_decoded_device_sidecars(
             descriptor,
@@ -991,7 +1000,9 @@ impl FamilyWitness {
         let placed_straddles = straddle_res?;
         let mut family = match (bigint, decoded.integer) {
             (true, integer) => Self::with_bigint_source(family, bigint_source, integer),
-            (false, Some(integer)) => family.map(|f| f.with_integer_records(integer)),
+            (false, Some(integer)) => family
+                .or_else(|| has_straddles.then(Self::default))
+                .map(|f| f.with_integer_records(integer)),
             (false, None) => family,
         };
         if family.is_none() && (device_bigint_rows.is_some() || has_straddles) {

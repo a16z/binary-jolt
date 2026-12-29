@@ -62,7 +62,9 @@ mod synthetic;
 mod trace_ref;
 pub use trace_ref::CompactIngressInputs;
 mod view;
-pub use view::{BinaryWitnessView, DeviceChunkInputs, DeviceChunkWitness, InitialRam};
+pub use view::{
+    BinaryWitnessView, DeviceChunkInputs, DeviceChunkWitness, DeviceExecId, InitialRam,
+};
 pub(crate) use {
     device_sources::ReplayInput,
     identity::WitnessId,

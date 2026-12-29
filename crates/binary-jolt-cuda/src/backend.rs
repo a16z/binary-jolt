@@ -31,7 +31,9 @@ use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::bitz::auxiliary;
 use binary_jolt_prover::bitz::front::IntegerRun;
 use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
-use binary_jolt_prover::continuation::{ContinuationSnapshots, DeviceChunkOutput};
+use binary_jolt_prover::continuation::{
+    ContinuationSnapshots, DeviceChunkOutput, DeviceExecId, StagedDeviceChunk,
+};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
@@ -46,7 +48,8 @@ use binary_jolt_prover::prover::bigint::{
 #[cfg(doc)]
 use binary_jolt_prover::prover::CpuBackend;
 use binary_jolt_prover::prover::{
-    ClearSends, CpuKernels, ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
+    ClearSends, CpuKernels, ProverPreprocessing, ProvingBackend, TraceCommit, TraceOpeningRequest,
+    TraceRows,
 };
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::router::cycles::LinkWitness;
@@ -130,6 +133,7 @@ pub(super) struct CudaResidentToken {
 
 #[derive(Debug)]
 pub(super) struct PendingDeviceExec {
+    pub(super) exec_id: DeviceExecId,
     pub(super) claimed: ClaimedRows,
     pub(super) expanded: ExpandedTrace,
     pub(super) cycles: usize,
@@ -910,25 +914,39 @@ impl CudaSession<'_> {
     /// Executes scouted segments directly into the proof arena's committed rows,
     /// trace words, bytecode index, and RAM trace tables, returning the compact
     /// sidecars and staging the device witness for `prepare_batch_replay`.
-    pub fn execute_device_segments(
+    pub fn execute_device_segments<S: BitsCommitmentProver>(
         &self,
+        preprocessing: &ProverPreprocessing<S>,
+        staged: &StagedDeviceChunk,
         program: &ExecProgram,
         chunk: ExecChunkInput,
-        bytecode: &Bytecode,
-        total_rows: usize,
     ) -> Result<DeviceChunkOutput, BinaryJoltProverError> {
+        let program_digest = *preprocessing.program().binding_digest();
+        if program.binding_digest() != Some(program_digest)
+            || staged.program_digest() != program_digest
+        {
+            return Err(device(FoldedWhirError::Binding));
+        }
+        let cycles = chunk.cycles() as usize;
+        if cycles != staged.cycles() {
+            return Err(device(FoldedWhirError::Geometry));
+        }
+        let total_rows = staged.committed_rows();
+        let bytecode = preprocessing.bytecode();
         let Some(layout) = self.shape.expand_layout() else {
             return Err(self.fail_device_stage("trace.expand"));
         };
         let Some(rows_offset) = whir::rows_offset(&self.context.device().plan, total_rows) else {
             return Err(self.fail_device_stage("ingress"));
         };
-        drop(
-            self.pending_device_exec
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take(),
-        );
+        if self
+            .pending_device_exec
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+        {
+            return Err(device(FoldedWhirError::Claimed));
+        }
         self.release_retired_front();
         {
             let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
@@ -939,6 +957,12 @@ impl CudaSession<'_> {
         }
         let claimed =
             ClaimedRows::claim(self.context.whir_workspace(), total_rows).map_err(device)?;
+        let exec_id = DeviceExecId {
+            plan_token: staged.plan_token(),
+            cut: staged.cut_index(),
+            program: program_digest,
+            arena_generation: claimed.generation(),
+        };
         #[cfg(any(test, feature = "test-utils"))]
         let diag = self.diagnostic();
         #[cfg(not(any(test, feature = "test-utils")))]
@@ -964,7 +988,6 @@ impl CudaSession<'_> {
             .iter()
             .map(|event| event.traffic.h2d_bytes)
             .sum();
-        let cycles = chunk.cycles() as usize;
         let native_rows = cycles
             .checked_mul(if program.two_sheets() { 2 } else { 1 })
             .ok_or_else(|| device(FoldedWhirError::Geometry))?;
@@ -986,10 +1009,15 @@ impl CudaSession<'_> {
             },
             output.constant_suffix,
         );
-        *self
+        let mut slot = self
             .pending_device_exec
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(PendingDeviceExec {
+            .unwrap_or_else(PoisonError::into_inner);
+        if slot.is_some() {
+            return Err(device(FoldedWhirError::Claimed));
+        }
+        *slot = Some(PendingDeviceExec {
+            exec_id,
             claimed,
             expanded,
             cycles,
@@ -999,8 +1027,10 @@ impl CudaSession<'_> {
             exec_events,
             exec_h2d_bytes,
         });
+        drop(slot);
         self.record(4);
         Ok(DeviceChunkOutput {
+            exec_id,
             sidecars: output.sidecars,
             post_words: chunk.into_post_words(),
             resident_bigint: None,

@@ -12,6 +12,7 @@ use std::mem::{align_of, size_of, zeroed};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
@@ -24,10 +25,12 @@ use binary_jolt_arith::{
 };
 use binary_jolt_isa::{PortCall, PortCycle, PortWords};
 use binary_jolt_kernels::source::layout::TraceLayout;
+use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::continuation::DevicePlannedChunk;
 pub use binary_jolt_prover::family::{
     DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceSidecars, DeviceStraddle,
 };
+use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_tracer::segment::RecordDomains;
 use jolt_field::F128;
 use thiserror::Error;
@@ -553,9 +556,13 @@ fn assign_domain_kind(kinds: &mut [DomainKind], domain: u8, kind: DomainKind) {
     }
 }
 
+static NEXT_EXEC_PROGRAM_ID: AtomicU64 = AtomicU64::new(1);
+
 /// Immutable validated static program table and layout geometry.
 #[derive(Clone, Debug)]
 pub struct ExecProgram {
+    program_id: u64,
+    binding_digest: Option<[u8; 32]>,
     layout: Layout,
     instructions: Vec<ExecInst>,
     pc_base: u64,
@@ -580,6 +587,16 @@ pub struct ExecProgram {
 }
 
 impl ExecProgram {
+    pub fn build_bound<S: BitsCommitmentProver>(
+        preprocessing: &ProverPreprocessing<S>,
+        layout: &Layout,
+        domains: &ExecRecordDomains,
+    ) -> Result<Self, ExecError> {
+        let mut program = Self::build(preprocessing.bytecode(), layout, domains)?;
+        program.binding_digest = Some(*preprocessing.program().binding_digest());
+        Ok(program)
+    }
+
     pub fn build(
         bytecode: &Bytecode,
         layout: &Layout,
@@ -692,6 +709,8 @@ impl ExecProgram {
         }
 
         Ok(Self {
+            program_id: NEXT_EXEC_PROGRAM_ID.fetch_add(1, Ordering::Relaxed),
+            binding_digest: None,
             layout: layout.clone(),
             instructions,
             pc_base: bytecode.pc_base(),
@@ -727,6 +746,10 @@ impl ExecProgram {
 
     pub const fn layout(&self) -> &Layout {
         &self.layout
+    }
+
+    pub const fn binding_digest(&self) -> Option<[u8; 32]> {
+        self.binding_digest
     }
 
     pub const fn instructions_len(&self) -> usize {
@@ -1205,6 +1228,8 @@ pub struct ExecChunkSpec {
 /// Validated, immutable chunk partition ready for device segment execution.
 #[derive(Clone, Debug)]
 pub struct ExecChunkInput {
+    program_id: u64,
+    binding_digest: Option<[u8; 32]>,
     layout: Layout,
     pc_base: u64,
     program_extent: usize,
@@ -1460,6 +1485,8 @@ impl ExecChunkInput {
         }
 
         Ok(Self {
+            program_id: program.program_id,
+            binding_digest: program.binding_digest,
             layout: program.layout.clone(),
             pc_base: program.pc_base,
             program_extent: program.instructions.len(),
@@ -1485,7 +1512,9 @@ impl ExecChunkInput {
     }
 
     fn matches_program(&self, program: &ExecProgram) -> bool {
-        self.layout == program.layout
+        self.program_id == program.program_id
+            && self.binding_digest == program.binding_digest
+            && self.layout == program.layout
             && self.pc_base == program.pc_base
             && self.program_extent == program.instructions.len()
             && self.domain_count == program.domain_count
