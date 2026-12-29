@@ -443,7 +443,10 @@ mod device {
         let device = Device::new(0, &shape).unwrap();
         let ctx = device.begin().unwrap();
         let prepared = declaration.prepare(&ctx, inputs, rows).unwrap();
-        assert_eq!(prepared.launches(TailMode::Auto).unwrap(), 1);
+        assert_eq!(
+            prepared.launches(TailMode::Auto).unwrap(),
+            declaration.lowered.spans.len()
+        );
         prepared.run(start, values, TailMode::Auto).unwrap()
     }
 
@@ -536,7 +539,10 @@ mod device {
             .prepare_with_resident_rows(&ctx, &inputs, &resident)
             .unwrap();
         assert!(ptr::eq(prepared.rows.table(), &raw const resident));
-        assert_eq!(prepared.launches(TailMode::Graph).unwrap(), 1);
+        assert_eq!(
+            prepared.launches(TailMode::Graph).unwrap(),
+            declaration.lowered.spans.len()
+        );
         assert_eq!(
             prepared.run(&start, &values, TailMode::Graph).unwrap(),
             uploaded
