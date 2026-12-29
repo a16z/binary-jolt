@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use binary_jolt_arith::keccak::KeccakPartition;
@@ -11,12 +10,7 @@ use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::bigint::{ResidentBigintBridge, ResidentBigintRun};
 use binary_jolt_prover::prover::ProverPreprocessing;
-use binary_jolt_prover::stages::hosted::device::{
-    BridgeGatherSpec, HostedDeviceSpec, PortCarrierSpec, PortSendSpec, PortTableSpec,
-    SymbolicPortFamily,
-};
-use binary_jolt_prover::stages::hosted::HostedProver;
-use binary_jolt_prover::stages::link::ports::{Lanes, PortRecord, PortWitness};
+use binary_jolt_prover::stages::hosted::device::{BridgeGatherSpec, HostedDeviceSpec};
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_prover::test_programs::{program_fixture_under, Program};
 use binary_jolt_verifier::bitz::bigint::{BigintHeader, BigintPlacement};
@@ -38,12 +32,8 @@ use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
 use binary_jolt_verifier::points::{eq_index, WordLift};
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::RouterCycleValues;
-use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
-use binary_jolt_verifier::stages::link::record::RecordRelation;
-use binary_jolt_verifier::stages::memory::read::ports::RamPortFields;
 use binary_jolt_verifier::stages::reduce::ports::{
-    family_members, FamilyDraws, Functional, PortFamily, PortGeometry as ReducePortGeometry,
-    PortPoints, PortReads, PushedWeight, WordSource,
+    FamilyDraws, PortGeometry as ReducePortGeometry,
 };
 use binary_jolt_verifier::stages::router::cycles::ports::{
     ClassLink, ClassLinkDraw, PortLinkValues,
@@ -52,9 +42,7 @@ use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use binary_jolt_verifier::HashSuite;
 use common::constants::RAM_START_ADDRESS;
-use jolt_field::{Field, One, Zero, F128};
-use jolt_poly::UnivariatePoly;
-use jolt_sumcheck::{ProveRounds, RoundGroupKey, SumcheckError};
+use jolt_field::{Field, Zero, F128};
 use jolt_transcript::ClearDomain;
 
 use super::bridge::{
@@ -71,10 +59,7 @@ use super::registration::{RegistrationGate, RegistrationRoute};
 use super::view::{PortScheduleHandlesInput, ResidentBigintPortView};
 use super::{BigintPortLayout, BigintScheduleError, MixedSlotMember, PREFIX_BIT_SUMS_LEN};
 use crate::continuation_plan::bridge::IntegerBridgeCapacity;
-use crate::device::schedule::bytecode::projection::{Family, Group, ResidentProjection};
-use crate::device::schedule::hosted_records::ports::{
-    CompactPortFamilyImage, PortProjectionPlan, PortSourceBinding,
-};
+use crate::device::schedule::bytecode::projection::{Family, Group};
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
 use crate::device::schedule::ram::ports::{FamilyHistory, Prefix};
 use crate::device::{Device, DeviceTable, DeviceTelemetry, GpuError, OpError, ProofContext, Shape};
@@ -180,73 +165,6 @@ fn sample_native_endpoints(placement: &BigintPlacement) -> Vec<BigintNativeEndpo
         });
     }
     endpoints
-}
-
-struct SyntheticPortSend {
-    family: PortFamily,
-    points: PortPoints,
-    mirror: Vec<Vec<MirrorCoefficients>>,
-    opened: BTreeMap<Functional, usize>,
-    tables: Vec<PortTableSpec>,
-}
-
-struct SymbolicPortCarrier {
-    relation: RecordRelation,
-    family: Arc<SymbolicPortFamily>,
-    member: usize,
-    input: F128,
-    send: Option<SyntheticPortSend>,
-}
-
-impl ProveRounds<F128> for SymbolicPortCarrier {
-    fn num_rounds(&self) -> usize {
-        self.family.members()[self.member].degrees.len()
-    }
-    fn prove_round(
-        &mut self,
-        _bind: Option<F128>,
-        _round: usize,
-        _previous_claim: F128,
-    ) -> Result<UnivariatePoly<F128>, SumcheckError<F128>> {
-        Err(SumcheckError::backend(BigintScheduleError::Shape(
-            "symbolic carrier requires device execution",
-        )))
-    }
-    fn finish_rounds(&mut self, _bind: F128) -> Result<(), SumcheckError<F128>> {
-        Err(SumcheckError::backend(BigintScheduleError::Shape(
-            "symbolic carrier requires device execution",
-        )))
-    }
-}
-
-impl HostedProver for SymbolicPortCarrier {
-    fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
-        Some(HostedDeviceSpec::PortCarrier(PortCarrierSpec {
-            relation: self.relation,
-            kernel: None,
-            symbolic: self.family.member_spec(self.member),
-            send: self.send.as_ref().map(|send| PortSendSpec {
-                family: &send.family,
-                points: &send.points,
-                mirror: &send.mirror,
-                opened: &send.opened,
-                tables: &send.tables,
-                replay: None,
-            }),
-        }))
-    }
-    fn degrees(&self) -> &[usize] {
-        &self.family.members()[self.member].degrees
-    }
-    fn serial_group(&self) -> Option<&RoundGroupKey> {
-        Some(self.family.identity())
-    }
-    fn input_claim(&self) -> F128 {
-        self.input
-    }
-    fn output_claims(&self) -> Result<Vec<F128>, SumcheckError<F128>> {
-        Ok(Vec::new())
-    }
 }
 
 fn declare_test_bigint_ports<S: BitsCommitmentScheme>(
