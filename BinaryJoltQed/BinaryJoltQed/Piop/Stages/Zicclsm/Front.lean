@@ -272,9 +272,12 @@ variable (deg : ∀ d i j, (dataSide d i).degreeOf j ≤ 2)
 /-- **The front of the `RV64I_Zicclsm` verifier**, the stage whose script is the block
 `zicclsmFront` (`zicclsmFront_eq_script`): `spartan.outer`, then the value bind on its output, then
 `router.slots` with the gathers `G` built from the cells `loadCells`, `storeCells` and the side
-family `frontSide`. The value identities and the zero data side claims pass beside the stages that
-do not read them. From a vanishing mask-2 lane residual, true value identities and zero data side
-polynomials (`outerToSlotsZicclsm_pre`), it reduces to the claims of `router.slots`
+family `frontSide`, composed with `Stage.seq`. The claims that a stage does not read pass beside
+it (`Stage.beside`): beside `spartan.outer` the value identities `Zicclsm.StraddleValuesHold` and
+`∀ i, dataSide d i = 0`, beside the value bind `∀ i, dataSide d i = 0`. The value bind reads the
+outer output as it is (`id`), and `router.slots` reads `zicclsmFrontInput v`. From a vanishing
+mask-2 lane residual, true value identities and zero data side polynomials
+(`outerToSlotsZicclsm_pre`), it reduces to the claims of `router.slots`
 (`outerToSlotsZicclsm_post`): the folds at the slot point `x`, the data side polynomials vanishing
 at `x`, the store increment claim and, with a straddle family, the pending straddle claims. -/
 def outerToSlotsZicclsm :
