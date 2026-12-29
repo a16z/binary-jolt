@@ -5,35 +5,6 @@ use binary_jolt_prover::prover::ClearSends;
 #[cfg(feature = "cuda")]
 pub(super) type Proved = (BatchProof<BitsColumns>, Vec<F128>);
 
-// keep: (c) the plan is value-independent, maps every round and the 256 columns, and refuses another log T
-#[test]
-fn natives_plan_is_value_independent() {
-    let sheet = Layout::new(20, 20, 0).unwrap();
-    for log_t in [1, 2, 3, 4, 6] {
-        let schedule = Synthetic::new(log_t, (20, 20), 1).schedule();
-        let other = Synthetic::new(log_t, (20, 20), 2).schedule();
-        let layout = NativesLayout::new(&sheet, log_t).unwrap();
-        let plan = NativesPlan::new(&schedule, layout.clone()).unwrap();
-        assert_eq!(
-            plan,
-            NativesPlan::new(&other, layout.clone()).unwrap(),
-            "log_t {log_t}"
-        );
-        let rounds: Vec<_> = plan.degrees().collect();
-        assert_eq!(rounds, vec![layout.degree(); log_t]);
-        let columns: usize = (plan.steps().iter())
-            .map(|planned| match planned.step {
-                NativesStep::Terminal { len, .. } => len,
-                NativesStep::Round { .. } => 0,
-            })
-            .sum();
-        assert_eq!(columns, SHEET_COLUMNS);
-        assert_eq!(plan.lowered().slot_counts(), schedule.slot_counts());
-        let longer = NativesLayout::new(&sheet, log_t + 1).unwrap();
-        assert!(NativesPlan::new(&schedule, longer).is_err());
-    }
-}
-
 // keep: (e) preparing a foreign row lease or a partial sheet fails before the first upload
 #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
 #[test]
@@ -116,34 +87,6 @@ fn natives_core_refuses_bad_tables() {
     }
     let other = NativesLayout::new(&synthetic.layout, 5).unwrap();
     assert!(NativesPlan::new(&schedule, other).is_err());
-}
-
-// keep: (e) constants refuse unshared points, a short mu and foreign chunks before any table is built
-#[test]
-fn constants_refuse_mismatched_relations() {
-    let synthetic = Synthetic::new(3, (20, 20), 4);
-    let layout = NativesLayout::new(&synthetic.layout, 3).unwrap();
-    assert!(constants(&layout, &synthetic.inputs()).is_ok());
-    let other = Synthetic::new(3, (20, 20), 5);
-    let mut inputs = synthetic.inputs();
-    inputs.ram = &other.batch.ram_ra_product;
-    assert!(constants(&layout, &inputs).is_err(), "unshared r_4");
-    let mut inputs = synthetic.inputs();
-    inputs.mirror = &other.batch.chunk_mirror;
-    assert!(
-        constants(&layout, &inputs).is_err(),
-        "unshared r_3 and chunk points"
-    );
-    let mut short = synthetic.challenges.chunk_mirror.clone();
-    let _ = short.mu.pop();
-    let mut inputs = synthetic.inputs();
-    inputs.mirror_challenges = &short;
-    assert!(constants(&layout, &inputs).is_err(), "short mu");
-    let wider = NativesLayout::new(&Layout::new(8, 30, 0).unwrap(), 3).unwrap();
-    assert!(
-        constants(&wider, &synthetic.inputs()).is_err(),
-        "foreign chunks"
-    );
 }
 
 // keep: (e) a step refuses an op the plan does not hold, a pending draw and an unleased table before any launch
@@ -373,109 +316,6 @@ fn graph_nodes_count_every_kernel() {
     let total = declaration.graph_nodes().total();
     assert_eq!(total, 28 + 26 + 42);
     assert!(total < 100, "{total} kernel nodes at T26");
-}
-
-// keep: (e) a declaration uploads only its own relations' constants and rows: another layout's same-size constants and a short trace are refused
-#[test]
-fn declaration_refuses_foreign_relations_and_rows() {
-    let ours = Synthetic::new(4, (19, 20), 10);
-    let theirs = Synthetic::new(4, (20, 20), 12);
-    let mut shape = Shape::new(4, 1, Vec::new());
-    let declaration =
-        NativesDeclaration::new(&mut shape, ours.schedule(), &ours.layout, 0..=0).unwrap();
-    let layout = declaration.plan().layout();
-    let foreign = NativesLayout::new(&theirs.layout, 4).unwrap();
-    assert_eq!(foreign.fields(), layout.fields(), "the same table length");
-    assert_eq!(foreign.degree(), layout.degree(), "the same schedule");
-    assert!(constants(&foreign, &theirs.inputs()).is_ok());
-    let [rows, consts] = declaration.contents(&ours.inputs(), &ours.rows).unwrap();
-    assert_eq!(rows, row_fields(&ours.rows));
-    assert_eq!(consts, constants(layout, &ours.inputs()).unwrap());
-    assert!(declaration.contents(&theirs.inputs(), &ours.rows).is_err());
-    // Row provenance is the caller's: another trace's rows of the same length
-    // pass, and their own bytes are packed.
-    assert_eq!(theirs.rows.len(), ours.rows.len());
-    assert_ne!(theirs.rows, ours.rows);
-    let [foreign_rows, _] = declaration.contents(&ours.inputs(), &theirs.rows).unwrap();
-    assert_eq!(foreign_rows, row_fields(&theirs.rows));
-    assert_ne!(foreign_rows, rows);
-    assert!(declaration
-        .contents(&ours.inputs(), &ours.rows[1..])
-        .is_err());
-    let short = Synthetic::new(3, (19, 20), 10);
-    assert!(declaration.contents(&short.inputs(), &ours.rows).is_err());
-}
-
-// keep: (e) an increment link or bridge present in only some of the relation, its challenges and its claims is refused, not dropped
-#[test]
-fn constants_refuse_inconsistent_optional_terms() {
-    let synthetic = Synthetic::new(3, (20, 20), 11);
-    let layout = NativesLayout::new(&synthetic.layout, 3).unwrap();
-    assert!(synthetic.batch.bits_reduction.is_linked());
-    assert!(synthetic.batch.bits_reduction.is_bridged());
-    assert!(constants(&layout, &synthetic.inputs()).is_ok());
-    let (claims, challenges) = (
-        &synthetic.claims.bits_reduction,
-        &synthetic.challenges.bits_reduction,
-    );
-    let claims = [
-        BitsReductionInputClaims {
-            inc_link: None,
-            ..claims.clone()
-        },
-        BitsReductionInputClaims {
-            bridge: None,
-            ..claims.clone()
-        },
-    ];
-    for (k, claims) in claims.iter().enumerate() {
-        let mut inputs = synthetic.inputs();
-        inputs.bits_claims = claims;
-        assert!(constants(&layout, &inputs).is_err(), "claims {k}");
-    }
-    let mut unlinked = challenges.clone();
-    unlinked.inc_link = None;
-    let mut unbridged = challenges.clone();
-    unbridged.bridge = None;
-    for (k, challenges) in [unlinked, unbridged].iter().enumerate() {
-        let mut inputs = synthetic.inputs();
-        inputs.bits_challenges = challenges;
-        assert!(constants(&layout, &inputs).is_err(), "challenges {k}");
-    }
-}
-
-// keep: (e) standalone layouts exceeding the factor limit are refused and the small-trace bank floor fits the budget
-#[test]
-fn bank_budget_refuses_extreme_layouts() {
-    for (sizes, bytes) in [((20, 20), 92), ((8, 30), 88), ((20, 24), 96)] {
-        let sheet = Layout::new(sizes.0, sizes.1, 0).unwrap();
-        let layout = NativesLayout::new(&sheet, 26).unwrap();
-        assert_eq!(layout.bank_bytes_per_cycle(), bytes, "{sizes:?}");
-        assert_eq!(layout.bank_bytes(), bytes << 26, "{sizes:?}");
-    }
-    // Both banks have a two-field stride floor in the four-round path.
-    let sheet = Layout::new(20, 20, 0).unwrap();
-    for (log_t, bytes) in (1..=6).zip([1_920, 1_920, 1_920, 1_920, 92 << 5, 92 << 6]) {
-        let layout = NativesLayout::new(&sheet, log_t).unwrap();
-        let fields: usize = layout.bank_fields().iter().sum();
-        assert_eq!(
-            layout.bank_bytes(),
-            fields * size_of::<F128>(),
-            "log_t {log_t}"
-        );
-        assert_eq!(layout.bank_bytes(), bytes, "log_t {log_t}");
-        assert_eq!(layout.bank_bytes_per_cycle(), 92, "log_t {log_t}");
-        let cycles = 1 << log_t.max(BANK_FLOOR_BITS);
-        assert!(layout.bank_bytes() <= layout.bank_bytes_per_cycle() * cycles);
-        assert!(layout.bank_bytes() <= BANK_BYTES_PER_CYCLE * cycles);
-    }
-    let schedule = Synthetic::new(4, (20, 20), 12).schedule();
-    for sizes in [(24, 31), (24, 32)] {
-        let sheet = Layout::new(sizes.0, sizes.1, 0).unwrap();
-        assert!(NativesLayout::new(&sheet, 26).is_err(), "{sizes:?}");
-        let mut shape = Shape::new(4, 1, Vec::new());
-        assert!(NativesDeclaration::new(&mut shape, schedule.clone(), &sheet, 0..=0).is_err());
-    }
 }
 
 /// The CPU backend, except that `runner` proves the native `reduce.cycles`

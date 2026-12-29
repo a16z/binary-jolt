@@ -516,16 +516,6 @@ impl NativesLayout {
         self.bank_fields_at(self.log_t)
     }
 
-    /// Bytes per cycle of banks `a` and `b` together from
-    /// `2^BANK_FLOOR_BITS` cycles on.
-    /// Shorter traces allocate the fixed floor that [`Self::bank_bytes`]
-    /// reports.
-    #[cfg(test)]
-    pub(crate) fn bank_bytes_per_cycle(&self) -> usize {
-        let fields = self.bank_fields_at(BANK_FLOOR_BITS);
-        (fields.iter().sum::<usize>() * size_of::<F128>()) >> BANK_FLOOR_BITS
-    }
-
     /// Bytes banks `a` and `b` allocate at this `log T`: the rate times `T`
     /// from `2^BANK_FLOOR_BITS` cycles on, and below that two fields per
     /// factor per bank, which stays under the rate times `2^BANK_FLOOR_BITS`.

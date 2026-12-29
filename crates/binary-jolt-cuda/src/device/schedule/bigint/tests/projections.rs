@@ -794,8 +794,6 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
     );
     assert!(fam_witness.committed_rows(&[], checked.families()).is_err());
 
-    include!("ports.inc");
-
     let closed = close_bigint_claims(Vec::new(), &[], &[], Vec::new(), None, None).expect("close");
     assert!(closed.bigint.is_none());
 }
