@@ -1,5 +1,6 @@
 use super::*;
 use crate::continuation::capacity::CapacityPolicy;
+use crate::stages::link::ports::straddle::live_reads;
 use binary_jolt_arith::family::capacity::{CapacityError, RecordEntries, RecordEntry};
 use binary_jolt_arith::{keccak::KeccakPartition, FamilyKind};
 use binary_jolt_kernels::memory::ports::RamPortError;
@@ -20,8 +21,9 @@ impl FamilyWitness {
     }
 }
 
-/// Scatter the rank-ordered pointers back to replay order so the cycle
-/// support can coalesce them in linear time, even across interleaved classes.
+/// Scatter the rank-ordered pointers of the live records back to replay order
+/// so the cycle support can coalesce them in linear time, even across
+/// interleaved classes. Neutral records, without a flavour, have no call.
 fn count_records<'a>(
     records: impl ExactSizeIterator<Item = &'a PortRecord>,
     reads: &[StraddleRead],
@@ -30,10 +32,13 @@ fn count_records<'a>(
     if records.len() != reads.len() {
         return Err(shape());
     }
-    let mut entries = vec![(0, F128::default()); reads.len()];
+    let mut entries = vec![(0, F128::default()); live_reads(reads)];
     for (record, read) in records.zip(reads) {
-        let entry = entries.get_mut(read.ordinal).ok_or_else(shape)?;
-        if entry.1 != F128::default() || record.flavour.is_none() {
+        let Some(ordinal) = read.ordinal else {
+            continue;
+        };
+        let entry = entries.get_mut(ordinal).ok_or_else(shape)?;
+        if entry.1 != F128::default() {
             return Err(shape());
         }
         *entry = (record.cycle, F128::one());
