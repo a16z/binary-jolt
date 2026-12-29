@@ -525,9 +525,10 @@ impl<'s> Front<'s> {
                         records += capacity;
                     }
                 }
-                RecordType::StraddleLoad(_) | RecordType::StraddleStore(_) => records += capacity,
+                RecordType::StraddleLoad(_)
+                | RecordType::StraddleStore(_)
+                | RecordType::Keccak(_) => records += capacity,
                 RecordType::GfMultiply(_) | RecordType::CarrylessMultiply(_) => {}
-                RecordType::Keccak(_) => records += capacity,
             }
         }
         let allowance = classes_allowance(shape.0.get().into()).ok_or_else(length)?;
