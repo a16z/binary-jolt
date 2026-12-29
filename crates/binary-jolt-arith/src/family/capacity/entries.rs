@@ -5,6 +5,7 @@ use crate::keccak::KeccakPartition;
 use crate::straddle::{Family, Pair};
 use crate::{AccessKind, Configuration, FamilyKind, Mode};
 use binary_jolt_isa::BigintFlavour;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::slice::Iter;
 
 /// Global wire order is independent of the configured families.
@@ -264,8 +265,8 @@ pub struct RecordEntries<E = RecordEntry> {
     index: [u8; RecordType::COUNT],
 }
 
-impl<E: std::fmt::Debug> std::fmt::Debug for RecordEntries<E> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<E: Debug> Debug for RecordEntries<E> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.debug_tuple("RecordEntries").field(&self.entries).finish()
     }
 }

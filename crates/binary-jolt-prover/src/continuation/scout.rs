@@ -142,17 +142,33 @@ impl SlabCounts {
     }
 
     fn reserve_on(self, scout: &mut Scout, domains: usize) {
-        let pad = |n: usize| n.saturating_add(n / 4);
+        let data = scout.data();
+        let target = |peak: usize, cap: usize, extra: usize| {
+            let needed = peak.saturating_add(extra);
+            if cap >= needed {
+                cap
+            } else {
+                peak.saturating_add(peak / 4).saturating_add(extra)
+            }
+        };
+        let ports_floor = self.checkpoints.saturating_mul(6).min(524_288);
+        let post_floor = self.checkpoints.saturating_mul(48).min(4_194_304);
         scout.reserve_slab(
-            pad(self.tape).saturating_add(65_536),
-            self.checkpoints.saturating_add(16),
-            pad(self.ports)
-                .max(self.checkpoints.saturating_mul(6).min(524_288))
-                .saturating_add(2_048),
-            pad(self.post_words)
-                .max(self.checkpoints.saturating_mul(48).min(4_194_304))
-                .saturating_add(32_768),
-            pad(self.record_counts).saturating_add(domains.saturating_mul(64)),
+            target(self.tape, data.tape.capacity(), 65_536),
+            self.checkpoints
+                .saturating_add(16)
+                .max(data.checkpoints.capacity()),
+            target(self.ports.max(ports_floor), data.ports.capacity(), 2_048),
+            target(
+                self.post_words.max(post_floor),
+                data.post_words.capacity(),
+                32_768,
+            ),
+            target(
+                self.record_counts,
+                data.record_counts.capacity(),
+                domains.saturating_mul(64),
+            ),
         );
     }
 }
@@ -559,8 +575,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             let segments = self.cutter.cycles / SEGMENT_ROWS;
             scout.reserve_slab(
                 segments
-                    .saturating_mul(512)
-                    .min(36_000_000)
+                    .saturating_mul(560)
+                    .min(40_000_000)
                     .saturating_add(65_536),
                 segments.saturating_add(16),
                 segments
@@ -577,7 +593,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             );
             plan.fragments.reserve(peak_fragments);
             plan.fragment_record_offsets.reserve(peak_offsets);
-            advise_large_buffer(plan.fragment_record_offsets.spare_capacity_mut());
         }
         let mut chunk_slab = SlabCounts::default();
         let mut peak_slab = SlabCounts::default();
@@ -989,12 +1004,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             }
             plan.fragments
                 .reserve(peak_fragments.saturating_sub(plan.fragments.len()));
-            let prev_offsets_cap = plan.fragment_record_offsets.capacity();
             plan.fragment_record_offsets
                 .reserve(peak_offsets.saturating_sub(plan.fragment_record_offsets.len()));
-            if plan.fragment_record_offsets.capacity() > prev_offsets_cap {
-                advise_large_buffer(plan.fragment_record_offsets.spare_capacity_mut());
-            }
             replayed?;
             chunk_span =
                 Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
@@ -1261,13 +1272,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     }
                     plan.fragments
                         .reserve((*peak_fragments).saturating_sub(plan.fragments.len()));
-                    let prev_offsets_cap = plan.fragment_record_offsets.capacity();
                     plan.fragment_record_offsets.reserve(
                         (*peak_offsets).saturating_sub(plan.fragment_record_offsets.len()),
                     );
-                    if plan.fragment_record_offsets.capacity() > prev_offsets_cap {
-                        advise_large_buffer(plan.fragment_record_offsets.spare_capacity_mut());
-                    }
                 }
                 if !keep_going {
                     break;

@@ -16,6 +16,8 @@ use binary_jolt_arith::Bytecode;
 
 use crate::segment::RecordDomains;
 
+#[cfg(target_arch = "x86_64")]
+use super::generate::X86Source;
 use super::{
     generate::Source, streaming::TraceLogFn, MemoryFn, NativeBasePlan, Optimization, RunFn,
     TranspileError, NATIVE_CC,
@@ -488,7 +490,7 @@ impl Source {
 
 #[cfg(target_arch = "x86_64")]
 fn compile_x86(
-    x86: super::generate::X86Source,
+    x86: X86Source,
     library: &Path,
     optimization: Optimization,
     native_tuning: bool,

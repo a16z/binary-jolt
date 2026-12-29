@@ -988,19 +988,20 @@ impl<C> Scout<C> {
         post_words: usize,
         record_counts: usize,
     ) {
-        fn reserve_and_advise<T>(vec: &mut Vec<T>, target: usize) {
-            let prev_cap = vec.capacity();
-            let _ = vec.try_reserve(target.saturating_sub(vec.len()));
-            if vec.capacity() > prev_cap {
-                advise_hugepage_spare(vec);
-            }
-        }
         let data = &mut self.data;
-        reserve_and_advise(&mut data.tape, tape);
-        reserve_and_advise(&mut data.checkpoints, checkpoints);
-        reserve_and_advise(&mut data.ports, ports);
-        reserve_and_advise(&mut data.post_words, post_words);
-        reserve_and_advise(&mut data.record_counts, record_counts);
+        let _ = data.tape.try_reserve(tape.saturating_sub(data.tape.len()));
+        let _ = data
+            .checkpoints
+            .try_reserve(checkpoints.saturating_sub(data.checkpoints.len()));
+        let _ = data
+            .ports
+            .try_reserve(ports.saturating_sub(data.ports.len()));
+        let _ = data
+            .post_words
+            .try_reserve(post_words.saturating_sub(data.post_words.len()));
+        let _ = data
+            .record_counts
+            .try_reserve(record_counts.saturating_sub(data.record_counts.len()));
     }
 
     /// Installs a recycled empty slab onto the scout when its current slab is empty,
@@ -1237,34 +1238,6 @@ impl<C> Scout<C> {
         Ok(true)
     }
 }
-
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn advise_hugepage_spare<T>(vec: &mut Vec<T>) {
-    use std::ffi::{c_int, c_void};
-    const HUGE_PAGE_BYTES: usize = 2 * 1024 * 1024;
-    const MIN_ADVISE_BYTES: usize = 4 * 1024 * 1024;
-    const MADV_HUGEPAGE: c_int = 14;
-    unsafe extern "C" {
-        fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
-    }
-    let spare = vec.spare_capacity_mut();
-    let bytes = mem::size_of_val(spare);
-    if bytes < MIN_ADVISE_BYTES {
-        return;
-    }
-    let address = spare.as_mut_ptr().cast::<u8>();
-    let offset = address.align_offset(HUGE_PAGE_BYTES);
-    let length = bytes.saturating_sub(offset) / HUGE_PAGE_BYTES * HUGE_PAGE_BYTES;
-    if length != 0 {
-        // SAFETY: `[address + offset, address + offset + length)` lies inside
-        // the exclusively owned spare capacity of `vec`, and `MADV_HUGEPAGE`
-        // preserves memory contents and allocation validity.
-        let _ = unsafe { madvise(address.add(offset).cast(), length, MADV_HUGEPAGE) };
-    }
-}
-
-#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
-fn advise_hugepage_spare<T>(_vec: &mut Vec<T>) {}
 
 #[cfg(test)]
 mod tests;

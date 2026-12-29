@@ -1157,6 +1157,304 @@ fn emit_store(
     .unwrap();
 }
 
+#[expect(clippy::too_many_arguments, reason = "all static instruction facts for one coalesced LD run")]
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_ld_run(
+    out: &mut String,
+    cold: &mut String,
+    rodata: &mut String,
+    run: &[(usize, &Instruction)],
+    start_row_off: usize,
+    rs1: RegLoc,
+    min_imm: i64,
+    max_imm: i64,
+    segment: &SegmentCodegen,
+    regmap: &RegMap,
+) {
+    let first_id = run[0].0;
+    let span_words = ((max_imm - min_imm) / 8) as u64;
+    emit_ea(out, rs1, min_imm, RAM_START_ADDRESS);
+    writeln!(
+        out,
+        "ror rax,3\ncmp rax,{}\njae .L_rld_cold_{first_id}",
+        mem64(OFF_RAM_WORDS),
+    )
+    .unwrap();
+    if span_words != 0 {
+        writeln!(
+            out,
+            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rld_cold_{first_id}",
+            mem64(OFF_RAM_WORDS),
+        )
+        .unwrap();
+    }
+    writeln!(
+        out,
+        "mov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_rld_obs_{first_id}",
+        mem64(OFF_OBS_MIN),
+        mem64(OFF_OBS_SPAN),
+    )
+    .unwrap();
+    if span_words != 0 {
+        writeln!(
+            out,
+            "add rdx,{span_words}\ncmp rdx,{}\njae .L_rld_obs_{first_id}",
+            mem64(OFF_OBS_SPAN),
+        )
+        .unwrap();
+    }
+    writeln!(out, ".L_rld_aobs_{first_id}:\nlea rax,[r14+rax*8]").unwrap();
+    for (m, &(_, inst)) in run.iter().enumerate() {
+        let o = inst.source_instruction().row().operands;
+        let byte_off = (o.imm as i64) - min_imm;
+        let tape_off = m * 8;
+        let rd = regmap.loc(o.rd.unwrap_or(0));
+        let src = if byte_off == 0 {
+            "[rax]".to_string()
+        } else {
+            format!("[rax+{byte_off}]")
+        };
+        let dst = if tape_off == 0 {
+            "[r13]".to_string()
+        } else {
+            format!("[r13+{tape_off}]")
+        };
+        match rd {
+            RegLoc::Pinned(p) => {
+                writeln!(out, "mov {},{src}\nmov {dst},{}", p.r64, p.r64).unwrap();
+            }
+            RegLoc::Spilled(off) => {
+                writeln!(out, "mov rdx,{src}\nmov {dst},rdx\nmov {},rdx", mem64(off)).unwrap();
+            }
+            RegLoc::Zero => {
+                writeln!(out, "mov rdx,{src}\nmov {dst},rdx").unwrap();
+            }
+        }
+    }
+    writeln!(out, "add r13,{}\n.L_rld_done_{first_id}:", run.len() * 8).unwrap();
+
+    // Cold obs update and per-instruction slow-access fallback.
+    writeln!(cold, ".L_rld_obs_{first_id}:\ncall jolt_x86_obs_update").unwrap();
+    if span_words != 0 {
+        writeln!(
+            cold,
+            "add rax,{span_words}\ncall jolt_x86_obs_update\nsub rax,{span_words}"
+        )
+        .unwrap();
+    }
+    writeln!(
+        cold,
+        "jmp .L_rld_aobs_{first_id}\n.L_rld_cold_{first_id}:"
+    )
+    .unwrap();
+    for (m, &(id, inst)) in run.iter().enumerate() {
+        let o = inst.source_instruction().row().operands;
+        let rd_u8 = o.rd.unwrap_or(0);
+        let rd = regmap.loc(rd_u8);
+        let pc = inst.address();
+        let imm = o.imm as i64;
+        let site = id as u64 | (3_u64 << 32);
+        let meta = segment.access_metadata(pc, Kind::LD, rd_u8);
+        emit_load_reg(cold, "rax", "eax", rs1);
+        writeln!(
+            cold,
+            "xor edx,edx\nlea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_access"
+        )
+        .unwrap();
+        emit_store_reg(cold, rd, "rdx");
+        writeln!(
+            rodata,
+            ".L_desc_{id}:\n.quad {site},{meta},{pc}\n.long {},{}",
+            imm as i32,
+            start_row_off + m
+        )
+        .unwrap();
+    }
+    writeln!(cold, "jmp .L_rld_done_{first_id}").unwrap();
+}
+
+#[expect(clippy::too_many_arguments, reason = "all static instruction facts for one coalesced SD run")]
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_sd_run(
+    out: &mut String,
+    cold: &mut String,
+    rodata: &mut String,
+    run: &[(usize, &Instruction)],
+    start_row_off: usize,
+    rs1: RegLoc,
+    min_imm: i64,
+    max_imm: i64,
+    segment: &SegmentCodegen,
+    regmap: &RegMap,
+) {
+    let first_id = run[0].0;
+    let span_words = ((max_imm - min_imm) / 8) as u64;
+    emit_ea(out, rs1, min_imm, 0);
+    writeln!(
+        out,
+        "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rsd_cold_{first_id}",
+        mem64(OFF_STORE_LO),
+        mem64(OFF_STORE_WORDS),
+    )
+    .unwrap();
+    if span_words != 0 {
+        writeln!(
+            out,
+            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rsd_cold_{first_id}",
+            mem64(OFF_STORE_WORDS),
+        )
+        .unwrap();
+    }
+    writeln!(
+        out,
+        "add rax,{}\nmov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_rsd_obs_{first_id}",
+        mem64(OFF_STORE_BIAS),
+        mem64(OFF_OBS_MIN),
+        mem64(OFF_OBS_SPAN),
+    )
+    .unwrap();
+    if span_words != 0 {
+        writeln!(
+            out,
+            "add rdx,{span_words}\ncmp rdx,{}\njae .L_rsd_obs_{first_id}",
+            mem64(OFF_OBS_SPAN),
+        )
+        .unwrap();
+    }
+    writeln!(out, ".L_rsd_aobs_{first_id}:").unwrap();
+    for (m, &(_, inst)) in run.iter().enumerate() {
+        let o = inst.source_instruction().row().operands;
+        let byte_off = (o.imm as i64) - min_imm;
+        let word_off = (byte_off / 8) as u64;
+        let tape_off = m * 8;
+        let rs2 = regmap.loc(o.rs2.unwrap_or(0));
+        let slot = if byte_off == 0 {
+            "[r14+rax*8]".to_string()
+        } else {
+            format!("[r14+rax*8+{byte_off}]")
+        };
+        let dst = if tape_off == 0 {
+            "[r13]".to_string()
+        } else {
+            format!("[r13+{tape_off}]")
+        };
+        writeln!(out, "mov rdx,{slot}\nmov {dst},rdx").unwrap();
+        match rs2 {
+            RegLoc::Zero => {
+                writeln!(
+                    out,
+                    "mov qword ptr {slot},0\ntest rdx,rdx\njnz .L_rnz_{first_id}_{m}\n.L_ranzm_{first_id}_{m}:"
+                )
+                .unwrap();
+                writeln!(
+                    cold,
+                    ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
+                    mem64(OFF_RAM_WORD_BIAS)
+                )
+                .unwrap();
+                if word_off != 0 {
+                    writeln!(cold, "add rax,{word_off}").unwrap();
+                }
+                writeln!(cold, "call jolt_x86_nz_dec\npop rax\njmp .L_ranzm_{first_id}_{m}").unwrap();
+            }
+            RegLoc::Pinned(p2) => {
+                writeln!(
+                    out,
+                    "mov {slot},{}\ntest rdx,rdx\nsete dl\ntest {},{}\nsete cl\ncmp dl,cl\njne .L_rnz_{first_id}_{m}\n.L_ranzm_{first_id}_{m}:",
+                    p2.r64, p2.r64, p2.r64
+                )
+                .unwrap();
+                writeln!(
+                    cold,
+                    ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
+                    mem64(OFF_RAM_WORD_BIAS)
+                )
+                .unwrap();
+                if word_off != 0 {
+                    writeln!(cold, "add rax,{word_off}").unwrap();
+                }
+                writeln!(
+                    cold,
+                    "call jolt_x86_nz_update\npop rax\njmp .L_ranzm_{first_id}_{m}"
+                )
+                .unwrap();
+            }
+            RegLoc::Spilled(off) => {
+                writeln!(
+                    out,
+                    "mov rcx,{}\nmov {slot},rcx\ntest rdx,rdx\nsete dl\ntest rcx,rcx\nsete cl\ncmp dl,cl\njne .L_rnz_{first_id}_{m}\n.L_ranzm_{first_id}_{m}:",
+                    mem64(off)
+                )
+                .unwrap();
+                writeln!(
+                    cold,
+                    ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
+                    mem64(OFF_RAM_WORD_BIAS)
+                )
+                .unwrap();
+                if word_off != 0 {
+                    writeln!(cold, "add rax,{word_off}").unwrap();
+                }
+                writeln!(
+                    cold,
+                    "call jolt_x86_nz_update\npop rax\njmp .L_ranzm_{first_id}_{m}"
+                )
+                .unwrap();
+            }
+        }
+    }
+    writeln!(
+        out,
+        "add r13,{}\nadd rax,{}\nmov rcx,{}\nmov rdx,rax\nshr rdx,12\nmov byte ptr [rcx+rdx],1",
+        run.len() * 8,
+        mem64(OFF_RAM_WORD_BIAS),
+        mem64(OFF_DIRTY_MARKS),
+    )
+    .unwrap();
+    if span_words != 0 {
+        writeln!(out, "add rax,{span_words}\nshr rax,12\nmov byte ptr [rcx+rax],1").unwrap();
+    }
+    writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
+
+    // Cold obs update and per-instruction slow-access fallback.
+    writeln!(cold, ".L_rsd_obs_{first_id}:\ncall jolt_x86_obs_update").unwrap();
+    if span_words != 0 {
+        writeln!(
+            cold,
+            "add rax,{span_words}\ncall jolt_x86_obs_update\nsub rax,{span_words}"
+        )
+        .unwrap();
+    }
+    writeln!(
+        cold,
+        "jmp .L_rsd_aobs_{first_id}\n.L_rsd_cold_{first_id}:"
+    )
+    .unwrap();
+    for (m, &(id, inst)) in run.iter().enumerate() {
+        let o = inst.source_instruction().row().operands;
+        let rs2 = regmap.loc(o.rs2.unwrap_or(0));
+        let pc = inst.address();
+        let imm = o.imm as i64;
+        let site = id as u64 | (3_u64 << 32) | (1_u64 << 35);
+        let meta = segment.access_metadata(pc, Kind::SD, 0);
+        emit_load_reg(cold, "rax", "eax", rs1);
+        emit_load_reg(cold, "rdx", "edx", rs2);
+        writeln!(
+            cold,
+            "lea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_access"
+        )
+        .unwrap();
+        writeln!(
+            rodata,
+            ".L_desc_{id}:\n.quad {site},{meta},{pc}\n.long {},{}",
+            imm as i32,
+            start_row_off + m
+        )
+        .unwrap();
+    }
+    writeln!(cold, "jmp .L_rsd_done_{first_id}").unwrap();
+}
+
 #[expect(clippy::too_many_arguments, reason = "codegen state for emitting all x86 asm shards")]
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 pub(super) fn emit_asm_shards(
@@ -1169,6 +1467,27 @@ pub(super) fn emit_asm_shards(
     allow_misaligned: bool,
     is_native_call: impl Fn(&Instruction) -> bool,
 ) -> Result<(String, Vec<String>), TranspileError> {
+    let mut min_pc = u64::MAX;
+    let mut max_pc = 0_u64;
+    for &(_, inst) in ordinary {
+        let pc = inst.address();
+        min_pc = min_pc.min(pc);
+        max_pc = max_pc.max(pc);
+    }
+    for &(start, end) in nop_ranges {
+        if end > start {
+            min_pc = min_pc.min(start);
+            max_pc = max_pc.max(end - INSTRUCTION_BYTES);
+        }
+    }
+    let slots = if min_pc <= max_pc {
+        ((max_pc - min_pc) / INSTRUCTION_BYTES) as usize + 1
+    } else {
+        0
+    };
+    let jtab_bounds = (slots > 0 && slots <= MAX_JTAB_SLOTS)
+        .then_some((min_pc, (slots as u64) * INSTRUCTION_BYTES));
+
     let mut shards = Vec::new();
     let mut all_block_pcs: Vec<(u64, usize)> = Vec::with_capacity(blocks.len());
     for &(start, _) in blocks {
@@ -1212,15 +1531,15 @@ pub(super) fn emit_asm_shards(
                 cold.push_str("jmp jolt_x86_slow_step\n");
             }
 
-            for (j, &(index, instruction)) in ordinary[start..end].iter().enumerate() {
-                let is_last = j + 1 == block_len;
+            let block_slice = &ordinary[start..end];
+            let mut j = 0_usize;
+            while j < block_len {
+                let (index, instruction) = block_slice[j];
                 let source = instruction.source_instruction();
                 let kind = source.kind();
                 let o = source.row().operands;
                 let pc = instruction.address();
                 let imm = o.imm as i64;
-                let fallthrough = pc.wrapping_add(INSTRUCTION_BYTES);
-                let target = pc.wrapping_add(imm as u64);
                 let domain = segment.domain(pc);
                 let rd_u8 = o.rd.unwrap_or(0);
                 let rs1_u8 = o.rs1.unwrap_or(0);
@@ -1228,6 +1547,88 @@ pub(super) fn emit_asm_shards(
                 let rd = regmap.loc(rd_u8);
                 let rs1 = regmap.loc(rs1_u8);
                 let rs2 = regmap.loc(rs2_u8);
+
+                // Coalesce runs of consecutive aligned LD or SD sharing one base register.
+                if !is_native_call(instruction)
+                    && matches!(kind, Kind::LD | Kind::SD)
+                    && domain.is_none()
+                    && rs1_u8 != 0
+                    && imm % 8 == 0
+                {
+                    let mut min_imm = imm;
+                    let mut max_imm = imm;
+                    let mut k = 1_usize;
+                    let mut clobbered = kind == Kind::LD && rd_u8 == rs1_u8;
+                    while !clobbered && k < 16 && j + k < block_len {
+                        let (_, next_inst) = block_slice[j + k];
+                        let ns = next_inst.source_instruction();
+                        if is_native_call(next_inst)
+                            || ns.kind() != kind
+                            || segment.domain(next_inst.address()).is_some()
+                        {
+                            break;
+                        }
+                        let no = ns.row().operands;
+                        let nimm = no.imm as i64;
+                        if no.rs1.unwrap_or(0) != rs1_u8 || nimm % 8 != 0 {
+                            break;
+                        }
+                        let cand_min = min_imm.min(nimm);
+                        let cand_max = max_imm.max(nimm);
+                        if cand_max - cand_min > 4088 {
+                            break;
+                        }
+                        min_imm = cand_min;
+                        max_imm = cand_max;
+                        if kind == Kind::LD && no.rd.unwrap_or(0) == rs1_u8 {
+                            clobbered = true;
+                        }
+                        k += 1;
+                    }
+                    if k >= 2 {
+                        let run = &block_slice[j..j + k];
+                        if kind == Kind::LD {
+                            emit_ld_run(
+                                &mut text,
+                                &mut cold,
+                                &mut rodata,
+                                run,
+                                j,
+                                rs1,
+                                min_imm,
+                                max_imm,
+                                segment,
+                                regmap,
+                            );
+                        } else {
+                            emit_sd_run(
+                                &mut text,
+                                &mut cold,
+                                &mut rodata,
+                                run,
+                                j,
+                                rs1,
+                                min_imm,
+                                max_imm,
+                                segment,
+                                regmap,
+                            );
+                        }
+                        let last_fallthrough = run[k - 1].1.address().wrapping_add(INSTRUCTION_BYTES);
+                        j += k;
+                        if j == block_len {
+                            writeln!(text, "sub r12,{block_len}").unwrap();
+                            emit_edge(&mut text, last_fallthrough, next_block_pc, block_starts);
+                        }
+                        continue;
+                    }
+                }
+
+                let is_last = j + 1 == block_len;
+                let fallthrough = pc.wrapping_add(INSTRUCTION_BYTES);
+                let target = pc.wrapping_add(imm as u64);
+                let row_off = j;
+                j += 1;
 
                 if is_native_call(instruction) {
                     if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key) {
@@ -1305,7 +1706,7 @@ pub(super) fn emit_asm_shards(
                         rd,
                         rs1,
                         imm,
-                        j,
+                        row_off,
                         allow_misaligned,
                         domain,
                     );
@@ -1330,7 +1731,7 @@ pub(super) fn emit_asm_shards(
                         rs1,
                         rs2,
                         imm,
-                        j,
+                        row_off,
                         allow_misaligned,
                         domain,
                     );
@@ -1343,8 +1744,8 @@ pub(super) fn emit_asm_shards(
                         emit_cmp(&mut text, rs1, rs2);
                         writeln!(text, "{cc} .L_self_{index}").unwrap();
                         writeln!(cold, ".L_self_{index}:").unwrap();
-                        if j > 0 {
-                            writeln!(cold, "sub r12,{j}").unwrap();
+                        if row_off > 0 {
+                            writeln!(cold, "sub r12,{row_off}").unwrap();
                         }
                         emit_load_imm(&mut cold, "rcx", "ecx", pc);
                         cold.push_str("mov eax,6\njmp jolt_x86_exit\n");
@@ -1380,8 +1781,8 @@ pub(super) fn emit_asm_shards(
                     }
                 } else if kind == Kind::JAL {
                     if repeats && target == pc {
-                        if j > 0 {
-                            writeln!(text, "sub r12,{j}").unwrap();
+                        if row_off > 0 {
+                            writeln!(text, "sub r12,{row_off}").unwrap();
                         }
                         emit_load_imm(&mut text, "rcx", "ecx", pc);
                         text.push_str("mov eax,6\njmp jolt_x86_exit\n");
@@ -1415,8 +1816,8 @@ pub(super) fn emit_asm_shards(
                         emit_load_imm(&mut text, "rdx", "edx", pc);
                         writeln!(text, "cmp rcx,rdx\nje .L_self_{index}").unwrap();
                         writeln!(cold, ".L_self_{index}:").unwrap();
-                        if j > 0 {
-                            writeln!(cold, "sub r12,{j}").unwrap();
+                        if row_off > 0 {
+                            writeln!(cold, "sub r12,{row_off}").unwrap();
                         }
                         emit_load_imm(&mut cold, "rcx", "ecx", pc);
                         cold.push_str("mov eax,6\njmp jolt_x86_exit\n");
@@ -1434,6 +1835,47 @@ pub(super) fn emit_asm_shards(
                             mem64(OFF_SHADOW_DEPTH),
                         )
                         .unwrap();
+                    } else if let Some((jmin, jspan)) = jtab_bounds {
+                        text.push_str("mov rax,rcx\n");
+                        emit_load_imm(&mut text, "rdx", "edx", jmin);
+                        writeln!(text, "sub rax,rdx\ntest eax,3\njnz .L_jc_out_{index}").unwrap();
+                        emit_load_imm(&mut text, "rdx", "edx", jspan);
+                        writeln!(
+                            text,
+                            "cmp rax,rdx\njae .L_jc_out_{index}\n\
+                             lea rdx,[rip+jolt_x86_jtab]\n\
+                             add rdx,rax\n\
+                             movsxd rax,dword ptr [rdx]\n\
+                             add rax,rdx"
+                        )
+                        .unwrap();
+                        if rd_u8 == 1 && block_starts.contains_key(&fallthrough) {
+                            writeln!(
+                                text,
+                                "cmp {},64\njae .L_jc_nosb_{index}\ninc {}",
+                                mem64(OFF_SHADOW_DEPTH),
+                                mem64(OFF_SHADOW_DEPTH),
+                            )
+                            .unwrap();
+                            emit_load_imm(&mut text, "rdx", "edx", fallthrough);
+                            text.push_str("push rdx\ncall rax\n");
+                            emit_edge(&mut text, fallthrough, next_block_pc, block_starts);
+                            writeln!(cold, ".L_jc_nosb_{index}:\njmp rax").unwrap();
+                        } else {
+                            text.push_str("jmp rax\n");
+                        }
+                        writeln!(cold, ".L_jc_out_{index}:\njmp jolt_x86_outside_text").unwrap();
+                    } else if rd_u8 == 1 && block_starts.contains_key(&fallthrough) {
+                        writeln!(
+                            text,
+                            "cmp {},64\njae jolt_x86_dispatch\ninc {}",
+                            mem64(OFF_SHADOW_DEPTH),
+                            mem64(OFF_SHADOW_DEPTH),
+                        )
+                        .unwrap();
+                        emit_load_imm(&mut text, "rdx", "edx", fallthrough);
+                        text.push_str("push rdx\ncall jolt_x86_dispatch\n");
+                        emit_edge(&mut text, fallthrough, next_block_pc, block_starts);
                     } else {
                         text.push_str("jmp jolt_x86_dispatch\n");
                     }
@@ -1968,7 +2410,7 @@ fn emit_dispatch_asm(
                 pc += INSTRUCTION_BYTES;
             }
         }
-        s.push_str(".p2align 2\njolt_x86_jtab:\n");
+        s.push_str(".p2align 2\n.globl jolt_x86_jtab\n.hidden jolt_x86_jtab\njolt_x86_jtab:\n");
         for slot in 0..slots {
             if let Some(idx) = slot_entries[slot] {
                 writeln!(s, ".long jolt_b_{idx}-.").unwrap();

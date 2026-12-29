@@ -7,7 +7,7 @@ use super::{
     Upgrade, FIXED_COLUMNS, SHEET_COLUMNS,
 };
 use crate::integer::placement::RecordPlacement;
-use crate::{Layout, TraceExponent};
+use crate::{Layout, TraceExponent, MAX_CHUNKS};
 use std::{cell::RefCell, ops::ControlFlow};
 
 const MAX_CACHES: usize = 8;
@@ -317,7 +317,7 @@ impl Cache {
                 .zip(&self.prefix)
                 .take_while(|(a, b)| a == b)
                 .count();
-            let mut next_areas = [0u64; crate::MAX_CHUNKS + 1];
+            let mut next_areas = [0u64; MAX_CHUNKS + 1];
             for (slot, group) in next_areas.iter_mut().zip(&self.groups) {
                 *slot = cost.checked_area(&group.ram)?;
             }
