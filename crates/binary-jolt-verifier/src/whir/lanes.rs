@@ -6,7 +6,7 @@ use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
 use crate::bitz::piop::{IntegerPads, RESIDUAL_SLOTS};
-use crate::bitz::plan::{BitzVersion, IntegerClass, PARTIAL_ROW_LOG};
+use crate::bitz::plan::{BitzVersion, IntegerClass, NONTERMINAL_R_MIN};
 use crate::commitment::StaticGeometry;
 use crate::grinding::GrindBits;
 use crate::stages::memory::records;
@@ -147,7 +147,7 @@ pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
 /// committed sheets and a level 0 of `mu` variables, each with whether it is an advice
 /// source's: the trace's at [`PRICED_BYTECODE_EXPONENT`], whose shape stream on an advised
 /// row ends with the prefix column `z` of the capacity whose runs draw the most and on a
-/// BitZ row with the integer pad bits that do, then on an advised row those of
+/// BitZ row with integer pad bits that leave the most unused bits, then on an advised row those of
 /// [`LEAST_ADVICE_BYTES`].
 pub fn priced_padding_runs(
     (log_T, log_sheets): (u32, u32),
@@ -158,8 +158,11 @@ pub fn priced_padding_runs(
     let stream = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
     let (prefixes, advice) = match mode {
         CarryMode::Public | CarryMode::Committed => (vec![0], Vec::new()),
-        // The integer pad bits may end the stream at any bit of a cell.
-        CarryMode::BitzPublic | CarryMode::BitzCommitted => ((0..128).collect(), Vec::new()),
+        // The integer pad bits may end the stream at any bit of a cell; one bit into a cell
+        // leaves the longest run.
+        CarryMode::BitzPublic | CarryMode::BitzCommitted => {
+            (vec![(129 - stream % 128) % 128], Vec::new())
+        }
         CarryMode::Advised => {
             let capacities = LEAST_ADVICE_BYTES.ilog2()..=PRICED_ADVICE_BYTES.ilog2();
             let prefixes = capacities.map(|a| 1 << a).collect();
@@ -616,18 +619,19 @@ impl CarryMode {
     }
 }
 
-/// The most integer pad bits `J_bits = L(b + 136)` that a BitZ front at `log_T` stores
-/// after its shape bits (`specs/zk-bitz.md`, "Integer pads"): those of `2^(log_T + 5)`
-/// records, at most one per cycle in each of the 23 classes, [`RESIDUAL_SLOTS`] equations,
-/// the largest `log_N` and the least row exponent of a split, which gives the widest pads.
-/// A smaller `r_max` needs `log_N <= r_max`, whose fewer pads store fewer bits.
+/// The pricing allowance for the integer pad bits `J_bits = L(b + 136)` that a BitZ front at
+/// `log_T` stores after its shape bits (`specs/zk-bitz.md`, "Integer pads"): the pads of
+/// `2^(log_T + 5)` records, [`RESIDUAL_SLOTS`] equations and the largest `log_N` at the least
+/// split row exponent. It is not attained: admission caps the records of all classes at
+/// `2^log_T`, a class has at most four equations and no selected pad chain has `r_max < 9`,
+/// so an admitted front has `J_bits <= (2 log_T + 95) 255`.
 pub fn bitz_pad_bits(log_T: u32) -> Option<u64> {
     let classes = IntegerClass::COUNT
         .checked_next_power_of_two()?
         .trailing_zeros();
     let records = usize::try_from(log_T.checked_add(classes)?).ok()?;
     let log_N = usize::from(BitzVersion::DEFAULT.log_n_max);
-    let pads = IntegerPads::new(records, RESIDUAL_SLOTS, log_N, PARTIAL_ROW_LOG + 1);
+    let pads = IntegerPads::new(records, RESIDUAL_SLOTS, log_N, NONTERMINAL_R_MIN);
     pads.ok().map(|pads| pads.bits())
 }
 

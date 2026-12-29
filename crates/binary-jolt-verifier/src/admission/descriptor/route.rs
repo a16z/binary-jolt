@@ -88,7 +88,7 @@ impl DescriptorFields {
         let Ok(set) = u8::try_from(self.parameter_set) else {
             return Ok(None);
         };
-        let bitz = self.configuration.m() || self.configuration.xbigint();
+        let bitz = self.bitz();
         let route = match (self.continuation_scope, self.program_modes) {
             (ContinuationScope::SingleOnly, 1 | 2) => Route::Single,
             (ContinuationScope::SingleAdvised, 2) if !bitz => Route::SingleAdvice,
@@ -177,16 +177,18 @@ impl RegistrationDescriptor {
 }
 
 impl DescriptorFields {
+    /// Whether the configuration has M or Xbigint, whose integer arithmetic takes BitZ.
+    pub(super) fn bitz(&self) -> bool {
+        self.configuration.m() || self.configuration.xbigint()
+    }
+
     pub(super) fn permits_chunk_roles(&self) -> bool {
         match self.continuation_scope {
             #[cfg(any(test, feature = "test-utils"))]
             ContinuationScope::TestChunks => true,
             ContinuationScope::Advised => true,
             // The M and Xbigint chunk exception belongs to clear rows only.
-            ContinuationScope::SingleOnly => {
-                self.commitment_backend != ZK_BACKEND
-                    && (self.configuration.m() || self.configuration.xbigint())
-            }
+            ContinuationScope::SingleOnly => self.commitment_backend != ZK_BACKEND && self.bitz(),
             ContinuationScope::SingleAdvised => false,
         }
     }
