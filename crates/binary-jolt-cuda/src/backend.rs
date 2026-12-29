@@ -150,19 +150,13 @@ impl CudaBackend {
         Device::new(ordinal, shape).map(|device| Self { device })
     }
 
-    /// Allocates the arena planned for `shape` while taking ownership of
-    /// single-use pre-initialized streams, events, and pinned upload slabs.
-    pub fn from_handles(handles: DeviceHandles, shape: &Shape) -> Result<Self, GpuError> {
-        Device::from_handles(handles, shape).map(|device| Self { device })
-    }
-
     pub(crate) fn from_handles_with_plan(
         handles: DeviceHandles,
         shape: &Shape,
         plan: ArenaPlan,
         min_capacity: u64,
     ) -> Result<Self, GpuError> {
-        Device::from_handles_with_plan(handles, shape, Some(plan), min_capacity)
+        Device::from_handles_with_plan(handles, shape, plan, min_capacity)
             .map(|device| Self { device })
     }
 

@@ -1,9 +1,14 @@
+#[cfg(feature = "cuda")]
+use std::sync::Arc;
+
 use crate::capability::{
     strict_release_configuration_capability, strict_release_proof_capability, RELEASE_CONFIGURATION,
 };
-use crate::continuation_plan::{AdvisedCut, StrictReleaseStreamPlan};
+use crate::continuation_plan::{AdvisedCut, CutPlanCache};
+#[cfg(feature = "cuda")]
+use crate::continuation_plan::{CompiledCut, ReleaseOracles};
 use crate::device::schedule::router_slots::ResidentPrefixTables;
-use crate::device::{ExpandCapacity, Rv64iPlanError, Shape, StrictReleaseCapacities};
+use crate::device::{fits, ExpandCapacity, Rv64iPlanError, Shape, StrictReleaseCapacities};
 use binary_jolt_arith::{
     integer::MOpcode, Addon, Configuration, CycleFacts, FamilyKind, TraceExponent,
 };
@@ -24,8 +29,11 @@ use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdviceRegion;
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
 use binary_jolt_verifier::commitment::BitsGeometry;
+use binary_jolt_verifier::continuation::Role;
 use binary_jolt_verifier::grinding::RoundBatch;
 use binary_jolt_verifier::proof::{self, LinkPresence};
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::whir::params::ParameterSet;
 use binary_jolt_verifier::whir::WhirBits;
@@ -89,6 +97,12 @@ fn empty_bigint_header() -> BigintHeader {
         integer_counts: [0; MOpcode::ALL.len()],
         counts: [0; 10],
     }
+}
+
+fn oracle_bytes_for(pre: &ProverPreprocessing<WhirBits>, advice: AdviceRegion) -> u64 {
+    fits(&Shape::release_oracles(pre, advice).unwrap())
+        .unwrap()
+        .bytes()
 }
 
 fn strict_shape_for(
@@ -229,12 +243,18 @@ fn strict_release_mask63_panels_and_member_bounds() {
             if panel == (0..5) {
                 let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
                 let cut = AdvisedCut::new(checked.families(), None).unwrap();
-                let stream_plan = StrictReleaseStreamPlan::new(12, &pre, advice, &[cut]).unwrap();
-                assert!(
-                    stream_plan.shape().is_strict_release()
-                        && stream_plan.shape().requires_device()
-                );
-                assert!(stream_plan.arena_bytes > 0);
+                let compiled = CutPlanCache::default()
+                    .plan_working(
+                        &pre,
+                        12,
+                        0,
+                        Role::Single,
+                        &cut,
+                        oracle_bytes_for(&pre, advice),
+                    )
+                    .unwrap();
+                assert!(compiled.shape.is_strict_release() && compiled.shape.requires_device());
+                assert!(compiled.arena.bytes() > 0);
             }
             if panel == (0..10) {
                 let over_cap = Hosting::from_integer_schedule(
@@ -261,6 +281,8 @@ fn strict_release_mask63_resident_prefix() {
     let (pre, statement, final_pc, log_ram) =
         release_mask63_fixture(HashSuite::Sha3_256, DescriptorPolicy::release());
     let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
+    let oracle_bytes = oracle_bytes_for(&pre, advice);
+    let mut cache = CutPlanCache::default();
     for (m, x, exponents, extra_members, shares) in [
         (true, false, [0; 8], 0, 0),
         (false, true, [0; 8], 4, 2),
@@ -291,14 +313,16 @@ fn strict_release_mask63_resident_prefix() {
         let families = checked.families();
         assert_eq!(family_prefix_shares(families), shares);
         let cut = AdvisedCut::new(families, None).unwrap();
-        let plan = StrictReleaseStreamPlan::new(12, &pre, advice, &[cut]).unwrap();
-        let products = plan.shape().outer_products_for(families);
+        let plan = cache
+            .plan_working(&pre, 12, 0, Role::Single, &cut, oracle_bytes)
+            .unwrap();
+        let products = plan.shape.outer_products_for(families);
         assert_eq!(products.is_some(), !families.binary().is_empty());
         if let Some(products) = products {
             assert!(!products.accepts(&[]));
         }
         let slots = plan
-            .shape()
+            .shape
             .router_layouts_for(families)
             .slots
             .as_ref()
@@ -322,7 +346,7 @@ fn strict_release_mask63_resident_prefix() {
         assert!(capacity.reduce_family.is_some());
         let has_straddles = exponents[6] != 0 || exponents[7] != 0;
         if x {
-            let ports = plan.shape().bigint_ports_for(families).unwrap();
+            let ports = plan.shape.bigint_ports_for(families).unwrap();
             assert_eq!(
                 ports.prefix_fields_cap,
                 ResidentPrefixTables::gather_fields(members, shares, capacity.prefix_pairs)
@@ -386,47 +410,58 @@ fn strict_release_multicut_differing_descriptors_both_suites() {
         assert!(!c2.chains().unwrap().has_shared_ticks());
 
         let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
-        let cuts = [
-            AdvisedCut::new(c0.families(), Some(5)).unwrap(),
-            AdvisedCut::new(c1.families(), Some(5)).unwrap(),
-            AdvisedCut::new(c2.families(), None).unwrap(),
-        ];
-        let plan = StrictReleaseStreamPlan::new(12, &pre, advice, &cuts).unwrap();
-        let shape = plan.shape();
-        assert!(shape.is_strict_release() && shape.requires_device());
-
-        assert_eq!(shape.check_strict_release_binding(&c0), Ok(()));
-        assert_eq!(shape.check_strict_release_binding(&c1), Ok(()));
-        assert_eq!(shape.check_strict_release_binding(&c2), Ok(()));
-        assert_eq!(
-            shape.check_strict_release_binding(&undeclared),
-            Err(CapabilityMiss::Continuation)
-        );
-        let e0 = shape
+        let oracle_bytes = oracle_bytes_for(&pre, advice);
+        let cut0 = AdvisedCut::new(c0.families(), Some(5)).unwrap();
+        let cut1 = AdvisedCut::new(c1.families(), Some(5)).unwrap();
+        let cut2 = AdvisedCut::new(c2.families(), None).unwrap();
+        let mut cache = CutPlanCache::default();
+        let p0 = cache
+            .plan_working(&pre, 12, 0, Role::First, &cut0, oracle_bytes)
+            .unwrap();
+        let p1 = cache
+            .plan_working(&pre, 12, 1, Role::Middle, &cut1, oracle_bytes)
+            .unwrap();
+        let p2 = cache
+            .plan_working(&pre, 12, 2, Role::Last, &cut2, oracle_bytes)
+            .unwrap();
+        for (plan, checked) in [(&p0, &c0), (&p1, &c1), (&p2, &c2)] {
+            assert!(plan.shape.is_strict_release() && plan.shape.requires_device());
+            assert_eq!(plan.shape.check_strict_release_binding(checked), Ok(()));
+            assert_eq!(
+                plan.shape.check_strict_release_binding(&undeclared),
+                Err(CapabilityMiss::Continuation)
+            );
+        }
+        let e0 = p0
+            .shape
             .strict_release_expectations_for(Some(c0.families()))
             .unwrap();
-        let e1 = shape
+        let e1 = p1
+            .shape
             .strict_release_expectations_for(Some(c1.families()))
             .unwrap();
-        let e2 = shape
+        let e2 = p2
+            .shape
             .strict_release_expectations_for(Some(c2.families()))
             .unwrap();
         assert!(e0.has_arithmetic && e0.has_shared_ticks && e0.has_reduce_family);
         assert!(e1.has_arithmetic && e1.has_shared_ticks && e1.has_reduce_family);
         assert!(!e2.has_arithmetic && !e2.has_shared_ticks && !e2.has_reduce_family);
 
-        let b0 = shape.bitz_layouts_for(c0.families()).unwrap();
-        let b1 = shape.bitz_layouts_for(c1.families()).unwrap();
+        let b0 = p0.shape.bitz_layouts_for(c0.families()).unwrap();
+        let b1 = p1.shape.bitz_layouts_for(c1.families()).unwrap();
         assert!(b0.fault_slot().is_some());
         assert!(b1.fault_slot().is_some());
-        assert!(shape.bitz_layouts_for(c2.families()).is_none());
+        assert!(p2.shape.bitz_layouts_for(c2.families()).is_none());
 
-        assert!(shape.router_layouts_for(c0.families()).cycles.is_some());
-        assert!(shape.router_layouts_for(c1.families()).cycles.is_some());
-        assert!(shape
+        assert!(p0.shape.router_layouts_for(c0.families()).cycles.is_some());
+        assert!(p1.shape.router_layouts_for(c1.families()).cycles.is_some());
+        assert!(p0
+            .shape
             .memory_layouts_for(c0.families())
             .covers_hosted_ports(&c0));
-        assert!(shape
+        assert!(p1
+            .shape
             .memory_layouts_for(c1.families())
             .covers_hosted_ports(&c1));
 
@@ -542,7 +577,11 @@ struct Occupied {
     witness: BinaryJoltWitness,
     cpu_proof: Vec<u8>,
     #[cfg(feature = "cuda")]
-    plan: StrictReleaseStreamPlan,
+    advice: AdviceRegion,
+    #[cfg(feature = "cuda")]
+    compiled: Arc<CompiledCut>,
+    #[cfg(feature = "cuda")]
+    families: FamilyDescriptor,
 }
 
 enum Occupancy {
@@ -685,18 +724,33 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
     }
     let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
     let cut = AdvisedCut::new(checked.families(), None).unwrap();
-    let plan = StrictReleaseStreamPlan::new(log_t, &pre, advice, &[cut]).unwrap();
-    let memory = plan.shape().memory_layouts_for(checked.families());
+    let compiled = CutPlanCache::default()
+        .plan_working(
+            &pre,
+            log_t,
+            0,
+            Role::Single,
+            &cut,
+            oracle_bytes_for(&pre, advice),
+        )
+        .unwrap();
+    let memory = compiled.shape.memory_layouts_for(checked.families());
     assert_eq!(memory.has_pair_reads(), binary);
     assert_eq!(memory.has_pair_writes(), binary);
     assert!(memory.covers_hosted_ports(&checked));
+    #[cfg(feature = "cuda")]
+    let families = checked.families().clone();
     Occupied {
         pre,
         statement,
         witness,
         cpu_proof,
         #[cfg(feature = "cuda")]
-        plan,
+        advice,
+        #[cfg(feature = "cuda")]
+        compiled,
+        #[cfg(feature = "cuda")]
+        families,
     }
 }
 
@@ -716,38 +770,49 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             statement,
             witness,
             cpu_proof,
-            plan,
+            advice,
+            compiled,
+            ..
         } = occupied(suite);
+        let oracles = ReleaseOracles::new(&pre, advice, 5).unwrap();
+        let oracle_session = oracles.session().unwrap();
         let backend = if suite == HashSuite::Sha3_256 {
-            use crate::device::{fits, DeviceHandles, GpuError, Refusal};
+            use crate::device::{DeviceHandles, GpuError, Refusal};
 
             let small = Shape::new(8, 2, Vec::new());
             let handles = DeviceHandles::for_log_t(0, 8).unwrap();
             let mut grown =
                 CudaBackend::from_handles_with_plan(handles, &small, fits(&small).unwrap(), 0)
                     .unwrap();
-            let target = fits(plan.shape()).unwrap();
+            let target = &compiled.arena;
             let initial_cap = grown.arena_capacity();
             let initial_gen = grown.arena_generation();
             assert!(matches!(
-                grown.replan_in_place(plan.shape(), target.clone(), initial_cap),
+                grown.replan_in_place(&compiled.shape, target.clone(), initial_cap),
                 Err(GpuError::Refused(Refusal::Exceeds { .. }))
             ));
             assert_eq!(grown.arena_generation(), initial_gen);
             grown
-                .replan_in_place(plan.shape(), target.clone(), target.bytes())
+                .replan_in_place(&compiled.shape, target.clone(), target.bytes())
                 .unwrap();
             let grown_gen = grown.arena_generation();
             assert_ne!(grown_gen, initial_gen);
             grown
-                .replan_in_place(plan.shape(), target, grown.arena_capacity())
+                .replan_in_place(&compiled.shape, target.clone(), grown.arena_capacity())
                 .unwrap();
             assert_eq!(grown.arena_generation(), grown_gen);
             grown
         } else {
-            CudaBackend::new(0, plan.shape()).unwrap()
+            CudaBackend::new(0, &compiled.shape).unwrap()
         };
-        let session = plan.session(&backend).unwrap();
+        let session = backend
+            .session_with_oracles(
+                &compiled.shape,
+                Some(&compiled.arena),
+                Some(&oracle_session),
+                oracle_session.working_inputs(&compiled.shape),
+            )
+            .unwrap();
         assert!(session.stage_image(&pre));
 
         // Reuse the session to exercise port-view leases across cuts.
@@ -792,6 +857,10 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             ))
             .unwrap();
         }
+        drop(session);
+        drop(oracle_session);
+        backend.finish_idle().unwrap();
+        oracles.finish().unwrap();
     }
 }
 
@@ -823,9 +892,9 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
             Occupancy::Providers,
         );
         let bitz = case
-            .plan
-            .shape()
-            .bitz_layouts_for(&case.plan.cuts()[0])
+            .compiled
+            .shape
+            .bitz_layouts_for(&case.families)
             .unwrap();
         assert!(bitz.sparse.is_empty());
         assert!(bitz.auxiliary_whir().is_some());
@@ -884,10 +953,21 @@ fn check_binary_empty(case: Occupied) {
         statement,
         witness,
         cpu_proof,
-        plan,
+        advice,
+        compiled,
+        ..
     } = case;
-    let backend = CudaBackend::new(0, plan.shape()).unwrap();
-    let session = plan.session(&backend).unwrap();
+    let oracles = ReleaseOracles::new(&pre, advice, 5).unwrap();
+    let oracle_session = oracles.session().unwrap();
+    let backend = CudaBackend::new(0, &compiled.shape).unwrap();
+    let session = backend
+        .session_with_oracles(
+            &compiled.shape,
+            Some(&compiled.arena),
+            Some(&oracle_session),
+            oracle_session.working_inputs(&compiled.shape),
+        )
+        .unwrap();
     assert!(session.stage_image(&pre));
     for cuts in 1..=2 {
         let gpu_proof = prove_with_untrusted_advice_in(
@@ -920,6 +1000,10 @@ fn check_binary_empty(case: Occupied) {
         ))
         .unwrap();
     }
+    drop(session);
+    drop(oracle_session);
+    backend.finish_idle().unwrap();
+    oracles.finish().unwrap();
 }
 
 // keep: (a) T26 Xbigint cycle+link budgets stay under 1.21 GB with resident-only class-link slots across sampled cut count vectors

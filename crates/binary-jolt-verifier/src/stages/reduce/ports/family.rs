@@ -97,9 +97,15 @@ impl TileTable {
             Family::StraddleStore => FamilyKind::StraddleStore,
         };
         let shape = |_| PortError::Geometry("invalid scalar class table");
-        let tiles = entries
-            .class_tiles(kind)
-            .map_err(|_| PortError::Geometry("invalid scalar class counts"))?;
+        let counts = |_| PortError::Geometry("invalid scalar class counts");
+        // Under activity a class tiles its capacity, its dead ranks neutral.
+        let tiles = if activity {
+            RecordEntries::new(entries.iter().map(|entry| entry.reservation()))
+                .and_then(|reserved| reserved.class_tiles(kind))
+        } else {
+            entries.class_tiles(kind)
+        };
+        let tiles = tiles.map_err(counts)?;
         let live = u32::try_from(tiles.live()).map_err(shape)?;
         let capacity = u32::try_from(entries.family_capacity(kind)).map_err(shape)?;
         let mut table = Self::with_capacity(0, live, capacity)?;
@@ -149,7 +155,7 @@ impl TileTable {
         runs.collect::<Result<_, PortError>>().map(Some)
     }
 
-    pub(crate) fn scalar_tiles(
+    pub fn scalar_tiles(
         &self,
         family: Family,
     ) -> Result<&[DyadicTile<RecordType>], PortError> {
