@@ -161,7 +161,6 @@ fn submit_batch(
     submit: impl FnOnce(&'static str, &mut dyn FnMut(Handle) -> Status) -> Result<(), GpuError>,
 ) -> Result<(), GpuError> {
     use super::kernels::{coefficient_pair, enqueue, enqueue_prefix, BRIDGE_COEFFICIENTS};
-    use crate::device::schedule::submit_graph;
 
     match launches {
         [] => Ok(()),
@@ -171,8 +170,8 @@ fn submit_batch(
                 enqueue_prefix(base, &launches[..1], last, stream)
             })
         }
-        [setup @ .., last] => submit("WHIR graph", &mut |stream| {
-            submit_graph(stream, || enqueue_prefix(base, setup, last, stream))
+        [setup @ .., last] => submit("WHIR batch", &mut |stream| {
+            enqueue_prefix(base, setup, last, stream)
         }),
     }
 }

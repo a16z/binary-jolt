@@ -7,7 +7,7 @@ use binary_jolt_verifier::join::{group::ContextKeys, group::NodeKind, union::Nod
 use binary_jolt_verifier::{
     admission::{
         descriptor::{RegistrationDescriptor, MAX_DESCRIPTOR_BYTES},
-        Admission,
+        Admission, DescriptorPolicy,
     },
     key::ProgramKey,
     whir::WhirBits,
@@ -17,13 +17,12 @@ use binary_jolt_verifier::{
 use crate::block_stream::cuda;
 use crate::{
     aggregator::PackError,
-    aggregator::{AdviceChild, NodeScopes},
     block_stream::{BaseCounters, ChunkPublication, StreamEvent, StreamPurpose},
     continuation::KeyRoute,
     guest::ChunkRequest,
     memory::NODE_ADVICE_BYTES,
     node::{NodeImage, NodeProof, NodeProver, NodeResult},
-    node_rows::{host_row_cap, NodeRowsError},
+    node_rows::{host_row_cap, ChildRowShape, NodeRowsError},
     recursion_root::{self, RootError},
     verify_root, ChunkBackend, ChunkSource, PipelineResult, PrebuiltGuest, ProgramProof,
     ProgramRequest, ProofEvent, RecursionPolicy, RootPin, RootVerification,
@@ -37,16 +36,19 @@ mod attempt;
 mod plan;
 mod retry;
 pub use attempt::NodeAttempt;
+use attempt::{spawn_early_leaves, AdviceWorker, EarlyContext, EarlyStart};
 use retry::{Output, TreeDag};
+use std::thread::{self, Scope};
+use tracing::Span;
 
 #[cfg(feature = "scoped-eth")]
 pub(crate) use geometry::{base_shapes, fixture_advice, measured_node, node_case};
 
 #[cfg(feature = "scoped-eth")]
 mod geometry {
-    use super::{node_input, AdviceChild, Error, PipelineResult, RegistrationDescriptor, Value};
+    use super::{node_input, Error, PipelineResult, RegistrationDescriptor, Value};
     use crate::{
-        aggregator::{encode, NodeRoute, NodeScopes},
+        aggregator::{encode, AdviceChild, NodeRoute, NodeScopes},
         continuation::{KeyRoute, Request},
         guest::fixture::BundleFiles,
         node::{HostNode, ScopedNodeGeometry},
@@ -172,12 +174,10 @@ pub(crate) fn prove<P: NodeProver>(
     if matches!(chunk_backend, ChunkBackend::Cuda { .. }) {
         cuda::validate_source(&chunks, admission)?;
     }
-    let scopes = NodeScopes::new(admission, node_row).map_err(crate::scoped_eth::wire_error)?;
     let mut driver = Driver {
         prover,
         observe,
         chunks: Vec::new(),
-        scopes,
     };
     let image = driver.prover.load(
         guest.image,
@@ -188,12 +188,99 @@ pub(crate) fn prove<P: NodeProver>(
     if guest.key != image.key {
         return Err("node backend returned a different prebuilt key".into());
     }
-    let mut run = Run {
-        image,
-        chunk_count: None,
-        context: None,
-    };
+    let node_admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
     drop(setup);
+    let (root, count, mut driver) = thread::scope(|scope| {
+        prove_stream_and_tree(
+            scope,
+            recursive_entry,
+            chunks,
+            chunk_backend,
+            admission,
+            &node_admission,
+            &image,
+            driver,
+        )
+    })?;
+    driver.prover.finish()?;
+    drop(image.prepared);
+    let first = driver.chunks.first().ok_or("missing first chunk request")?;
+    let request = first.parse().map_err(RootError::Request)?;
+    let base_row = admission
+        .continuation_advice_row(request.configuration)
+        .ok_or("missing base descriptor")?;
+    let base_key = ProgramKey::<WhirBits>::from_bytes_descriptor(
+        &(),
+        base_row.digest(),
+        request.key,
+        admission,
+    )?;
+    let base_pin = RootPin::for_key(&base_key);
+    let started = Instant::now();
+    let verified = verify_root(
+        &RootVerification {
+            chunk_context: first.context(),
+            chunk_request: first.request(),
+            base_descriptor: &base_row.encode(),
+            node_key: &image.key,
+            pin: &base_pin,
+        },
+        &root.frame,
+        admission.policy().continuation,
+        RecursionPolicy::Experimental,
+    )?;
+    if verified.chunk_count != count {
+        return Err("verified root disagrees with the proved continuation".into());
+    }
+    (driver.observe)(ProofEvent::RootVerified {
+        verify_seconds: started.elapsed().as_secs_f64(),
+    })?;
+    Ok(ProgramProof {
+        chunks: driver.chunks,
+        root,
+        interval: verified.interval,
+        node_key: image.key,
+        base_pin,
+    })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "scoped base-stream and recursion-tree inputs"
+)]
+fn prove_stream_and_tree<
+    'scope,
+    'env,
+    P: NodeProver,
+    F: FnMut(ProofEvent<'_>) -> PipelineResult<()>,
+>(
+    scope: &'scope Scope<'scope, 'env>,
+    recursive_entry: Instant,
+    chunks: ChunkSource<'_>,
+    chunk_backend: ChunkBackend,
+    admission: &'env Admission,
+    node_admission: &'env Admission,
+    image: &'env NodeImage<P::Image>,
+    mut driver: Driver<P, F>,
+) -> PipelineResult<(NodeProof, u32, Driver<P, F>)>
+where
+    P::Request: 'scope,
+{
+    let mut run = Run {
+        scope,
+        image,
+        base_admission: admission,
+        node_admission,
+        outer_span: Span::current(),
+        chunk_count: None,
+        buffered: false,
+        context: None,
+        preencoded: Vec::new(),
+        chunk_shapes: Vec::new(),
+        advice_worker: AdviceWorker::spawn(scope, admission, node_admission),
+        dag: None,
+        early: None,
+    };
     let base_counters = BaseCounters::new(recursive_entry);
     let base_mode = match &chunks {
         ChunkSource::Export(_) => "export",
@@ -280,46 +367,7 @@ pub(crate) fn prove<P: NodeProver>(
     drop(base);
     let root = tracing::info_span!("recursion.nodes").in_scope(|| run.dispatch(&mut driver))?;
     let count = run.chunk_count.ok_or("missing recursion schedule")?;
-    driver.prover.finish()?;
-    drop(run.image.prepared);
-    let first = driver.chunks.first().ok_or("missing first chunk request")?;
-    let request = first.parse().map_err(RootError::Request)?;
-    let base_row = admission
-        .continuation_advice_row(request.configuration)
-        .ok_or("missing base descriptor")?;
-    let base_key = ProgramKey::<WhirBits>::from_bytes_descriptor(
-        &(),
-        base_row.digest(),
-        request.key,
-        admission,
-    )?;
-    let base_pin = RootPin::for_key(&base_key);
-    let started = Instant::now();
-    let verified = verify_root(
-        &RootVerification {
-            chunk_context: first.context(),
-            chunk_request: first.request(),
-            base_descriptor: &base_row.encode(),
-            node_key: &run.image.key,
-            pin: &base_pin,
-        },
-        &root.frame,
-        admission.policy().continuation,
-        RecursionPolicy::Experimental,
-    )?;
-    if verified.chunk_count != count {
-        return Err("verified root disagrees with the proved continuation".into());
-    }
-    (driver.observe)(ProofEvent::RootVerified {
-        verify_seconds: started.elapsed().as_secs_f64(),
-    })?;
-    Ok(ProgramProof {
-        chunks: driver.chunks,
-        root,
-        interval: verified.interval,
-        node_key: run.image.key,
-        base_pin,
-    })
+    Ok((root, count, driver))
 }
 
 // The control supplies the final count, so each verified request can be observed
@@ -348,14 +396,19 @@ fn replay_requests_with_counters(
     stream.run_admitted_with_counters(admission, purpose, counters, |event| match event {
         StreamEvent::Chunk(mut chunk) => {
             let index = requests.len();
-            requests.push(observe_request(
+            let row = admission
+                .continuation_advice_row(chunk.configuration)
+                .ok_or("missing base descriptor")?;
+            let request = chunk.encode_in_scope(index, count, row)?;
+            let _ = emit_chunk_event(
                 &mut chunk,
-                admission,
+                row,
                 index,
-                count,
                 ChunkBackend::Cpu.route(),
+                &request,
                 &mut observe,
-            )?);
+            )?;
+            requests.push(request);
             Ok(())
         }
         StreamEvent::Released => observe(ProofEvent::BaseStreamReleased),
@@ -363,22 +416,24 @@ fn replay_requests_with_counters(
     Ok(requests)
 }
 
-fn observe_request(
+fn emit_chunk_event(
     chunk: &mut ChunkPublication<'_>,
-    admission: &Admission,
+    row: &RegistrationDescriptor,
     index: usize,
-    count: u32,
     route: &'static str,
+    request: &ChunkRequest,
     observe: &mut impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
-) -> PipelineResult<ChunkRequest> {
-    let row = admission
-        .continuation_advice_row(chunk.configuration)
-        .ok_or("missing base descriptor")?;
-    let request = chunk.encode_in_scope(index, count, row)?;
+) -> PipelineResult<ChildRowShape> {
     let proof = chunk.proof(index)?;
     let statement = chunk.statement(index)?;
     let certificate = chunk.certificate(index)?;
     let accepted = chunk.chunks.get(index).ok_or(PlanError::Order)?;
+    let shape = ChildRowShape::from_records(
+        accepted.log_T,
+        &accepted.records,
+        proof.len(),
+        certificate.map_or(0, <[u8]>::len),
+    );
     observe(ProofEvent::Chunk {
         index,
         route,
@@ -394,7 +449,7 @@ fn observe_request(
         verify_seconds: accepted.verify_seconds,
     })?;
     chunk.release_chunk(index);
-    Ok(request)
+    Ok(shape)
 }
 
 /// Reads an indexed export: `index.json` and `chunk-<i>/{context.bin,accepted.bin}` per chunk.
@@ -484,64 +539,137 @@ fn plan_leaves(mut chunks: Vec<ChunkBudget>, budget: GroupBudget) -> Result<Plan
     })
 }
 
-struct Run<I> {
-    image: NodeImage<I>,
-    chunk_count: Option<u32>,
-    context: Option<Vec<u8>>,
+fn build_dag(chunks: &[ChunkRequest]) -> PipelineResult<TreeDag> {
+    let flag = env::var("BINARY_JOLT_LEAF_ARITY").ok();
+    if let Some(plan) = WidePlan::new(chunks.len(), flag.as_deref()) {
+        return TreeDag::from_wide(plan);
+    }
+    let estimates: Vec<_> = chunks
+        .iter()
+        .map(|chunk| estimate_chunk(chunk.request.len()))
+        .collect();
+    Ok(TreeDag::from_plan(plan_leaves(
+        estimates,
+        base_group_budget(),
+    )?))
 }
 
-impl<I> Run<I> {
-    fn prepare(&mut self, count: u32) -> PipelineResult<()> {
-        if let Some(expected) = self.chunk_count {
-            if expected != count {
-                return Err("chunk count disagrees with the prepared block".into());
-            }
-        } else {
-            check_chunks(count as usize)?;
-            self.chunk_count = Some(count);
+struct Run<'scope, 'env, P: NodeProver> {
+    scope: &'scope Scope<'scope, 'env>,
+    image: &'env NodeImage<P::Image>,
+    base_admission: &'env Admission,
+    node_admission: &'env Admission,
+    outer_span: Span,
+    chunk_count: Option<u32>,
+    buffered: bool,
+    context: Option<Vec<u8>>,
+    preencoded: Vec<(ChunkRequest, u32)>,
+    chunk_shapes: Vec<ChildRowShape>,
+    advice_worker: AdviceWorker<'scope>,
+    dag: Option<TreeDag>,
+    early: Option<EarlyStart<'scope, P::Request>>,
+}
+
+impl<P: NodeProver> Drop for Run<'_, '_, P> {
+    fn drop(&mut self) {
+        if let Some(early) = self.early.as_ref() {
+            early.cancel();
         }
+        self.advice_worker.cancel();
+        drop(self.early.take());
+    }
+}
+
+impl<'scope, P: NodeProver> Run<'scope, '_, P>
+where
+    P::Request: 'scope,
+{
+    fn prepare(&mut self, count: u32) -> PipelineResult<()> {
+        check_chunks(count as usize)?;
+        self.chunk_count = Some(count);
+        self.buffered = true;
         Ok(())
     }
 
-    fn publish<P: NodeProver<Image = I>, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
+    fn publish<F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
         &mut self,
-        driver: &mut Driver<'_, P, F>,
+        driver: &mut Driver<P, F>,
         mut chunk: ChunkPublication<'_>,
         route: &'static str,
     ) -> PipelineResult<()> {
-        let count = match self.chunk_count {
-            Some(count) => count,
-            None if chunk.last => u32::try_from(chunk.chunks.len())?,
-            None => return Ok(()),
-        };
-        self.prepare(count)?;
-        let received = u32::try_from(chunk.chunks.len())?;
-        if received > count || chunk.last != (received == count) {
-            return Err("published chunk count disagrees with the prepared images".into());
+        if self.chunk_count.is_some() {
+            return Err(PlanError::Order.into());
         }
-        for index in driver.chunks.len()..chunk.chunks.len() {
-            let request = observe_request(
+        let row = self
+            .base_admission
+            .continuation_advice_row(chunk.configuration)
+            .ok_or("missing base descriptor")?;
+        if !chunk.last {
+            for index in self.preencoded.len()..chunk.chunks.len() {
+                let (request, cap) = chunk.encode_invariant(index, row)?;
+                self.advice_worker
+                    .submit_base(index, request.request.clone());
+                self.preencoded.push((request, cap));
+            }
+            return Ok(());
+        }
+        let count = u32::try_from(chunk.chunks.len())?;
+        check_chunks(count as usize)?;
+        self.chunk_count = Some(count);
+        let last = chunk.chunks.len() - 1;
+        if self.preencoded.len() != last || !driver.chunks.is_empty() {
+            return Err(PlanError::Order.into());
+        }
+        let mut requests = Vec::with_capacity(chunk.chunks.len());
+        for (i, (mut req, cap)) in std::mem::take(&mut self.preencoded).into_iter().enumerate() {
+            ChunkPublication::bind_invariant_count(&mut req, i, cap, count)?;
+            requests.push(req);
+        }
+        let terminal = chunk.encode_in_scope(last, count, row)?;
+        self.advice_worker
+            .submit_base(last, terminal.request.clone());
+        requests.push(terminal);
+        for (index, request) in requests.into_iter().enumerate() {
+            self.chunk_shapes.push(emit_chunk_event(
                 &mut chunk,
-                driver.scopes.base,
+                row,
                 index,
-                count,
                 route,
+                &request,
                 &mut driver.observe,
-            )?;
+            )?);
             self.push(driver, request, false)?;
         }
+        let context = self.context.as_deref().ok_or("missing node context")?;
+        let dag = build_dag(&driver.chunks)?;
+        let first = dag.pick_next_ready().map(|id| dag.interval(id).clone());
+        self.dag = Some(dag);
+        self.early = first.and_then(|interval| {
+            spawn_early_leaves::<P>(
+                self.scope,
+                interval,
+                &driver.chunks,
+                &self.chunk_shapes,
+                context,
+                EarlyContext {
+                    image: &self.image.prepared,
+                    base_admission: self.base_admission,
+                    base_advice: self.advice_worker.base_cache(),
+                    parent_span: self.outer_span.clone(),
+                },
+            )
+        });
         Ok(())
     }
 
-    fn push<P: NodeProver<Image = I>, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
+    fn push<F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
         &mut self,
-        driver: &mut Driver<'_, P, F>,
+        driver: &mut Driver<P, F>,
         request: ChunkRequest,
         validate: bool,
     ) -> PipelineResult<()> {
         let count = self.chunk_count.ok_or("missing recursion schedule")?;
-        let end = driver.chunks.len().checked_add(1).ok_or(PlanError::Order)?;
-        if end > count as usize {
+        if driver.chunks.len().checked_add(1).ok_or(PlanError::Order)? > count as usize {
             return Err(PlanError::Order.into());
         }
         if driver.chunks.is_empty() {
@@ -549,7 +677,7 @@ impl<I> Run<I> {
             self.context = Some(node_context(
                 &request,
                 self.image.digest,
-                driver.scopes.base,
+                self.base_admission,
             )?);
         } else if validate {
             let _ = request.parse().map_err(RootError::Request)?;
@@ -558,31 +686,32 @@ impl<I> Run<I> {
         Ok(())
     }
 
-    fn dispatch<P: NodeProver<Image = I>, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
-        &self,
-        driver: &mut Driver<'_, P, F>,
+    fn dispatch<F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
+        &mut self,
+        driver: &mut Driver<P, F>,
     ) -> PipelineResult<NodeProof> {
         let count = self.chunk_count.ok_or("missing recursion schedule")?;
         if driver.chunks.len() != count as usize {
             return Err(PlanError::Order.into());
         }
+        let dag = if self.buffered {
+            for (index, chunk) in driver.chunks.iter().enumerate() {
+                self.advice_worker.submit_base(index, chunk.request.clone());
+            }
+            build_dag(&driver.chunks)?
+        } else {
+            self.dag.take().ok_or("missing live recursion plan")?
+        };
         let mut nodes = Nodes {
             driver,
             image: &self.image.prepared,
             context: self.context.as_deref().ok_or("missing node context")?,
+            base_admission: self.base_admission,
+            node_admission: self.node_admission,
+            advice_worker: Some(&self.advice_worker),
+            chunk_shapes: &self.chunk_shapes,
         };
-        let flag = env::var("BINARY_JOLT_LEAF_ARITY").ok();
-        if let Some(plan) = WidePlan::new(count as usize, flag.as_deref()) {
-            return Ok(nodes.run_dag(TreeDag::from_wide(plan)?)?.proof);
-        }
-        let estimates: Vec<_> = nodes
-            .driver
-            .chunks
-            .iter()
-            .map(|chunk| estimate_chunk(chunk.request.len()))
-            .collect();
-        let plan = plan_leaves(estimates, base_group_budget())?;
-        Ok(nodes.run_dag(TreeDag::from_plan(plan))?.proof)
+        Ok(nodes.run_dag(dag, self.early.take())?.proof)
     }
 }
 
@@ -621,9 +750,13 @@ pub(crate) fn node_input(
 }
 
 struct Nodes<'a, 'scope, P: NodeProver, F> {
-    driver: &'a mut Driver<'scope, P, F>,
+    driver: &'a mut Driver<P, F>,
     image: &'a P::Image,
     context: &'a [u8],
+    base_admission: &'a Admission,
+    node_admission: &'a Admission,
+    advice_worker: Option<&'a AdviceWorker<'scope>>,
+    chunk_shapes: &'a [ChildRowShape],
 }
 
 fn over_budget(error: &(dyn Error + 'static)) -> bool {
@@ -643,11 +776,10 @@ fn budget_midpoint(interval: &Range<usize>, error: &(dyn Error + 'static)) -> Op
     None
 }
 
-struct Driver<'a, P: NodeProver, F> {
+struct Driver<P: NodeProver, F> {
     prover: P,
     observe: F,
     chunks: Vec<ChunkRequest>,
-    scopes: NodeScopes<'a>,
 }
 
 impl NodeProof {

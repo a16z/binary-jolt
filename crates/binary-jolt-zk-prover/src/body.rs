@@ -489,12 +489,9 @@ fn secrets<'s>(
     let mut carry = vec![F128::from_raw(0); W];
     let bits = stall.iter().chain(&classes.block).copied().enumerate();
     let on = bits.filter(|&(_, on)| on).map(|(i, _)| 64 + n_bc + i);
-    let width = shape.map_or(0, |shape| shape.width().get() as usize);
-    let masked = masks.iter().flatten().enumerate().flat_map(|(i, pad)| {
-        let set = move |j: &usize| pad.get(j / 8).is_some_and(|byte| byte >> (j % 8) & 1 == 1);
-        (0..8 * pad.len()).filter(set).map(move |j| i * width + j)
-    });
-    let integer = masked.map(|bit| z + A as usize + bit);
+    let masked = shape.zip(masks.as_deref()).map(|(s, p)| s.set_bits(p));
+    let at = |[bit, _]: [usize; 2]| z + A as usize + bit;
+    let integer = masked.into_iter().flatten().map(at);
     for bit in on.chain((0..length as usize).map(|x| z + x)).chain(integer) {
         *carry.get_mut(bit / 128).ok_or(BodyError::Layout)? += F128::from_raw(1 << (bit % 128));
     }

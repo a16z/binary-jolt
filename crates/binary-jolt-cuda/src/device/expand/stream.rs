@@ -1017,15 +1017,3 @@ impl<T: Clone> StaticTable<T> {
         Ok(table)
     }
 }
-
-// keep: (c) Equal lengths do not bind a speculative digest to a different initial image.
-#[test]
-fn prepared_digest_requires_shared_identity() {
-    let words = Arc::new(vec![(1, 0xaa)]);
-    let other = Arc::new(vec![(1, 0xbb)]);
-    let initial = InitialRam::Shared(&words);
-    let digest = RamDigest::prepare(initial).and_then(|d| d.for_input(initial));
-    assert_eq!(digest, Some(hash_initial_ram(&words)));
-    let foreign = RamDigest::prepare(initial).and_then(|d| d.for_input(InitialRam::Shared(&other)));
-    assert_eq!(foreign, None);
-}

@@ -500,18 +500,12 @@ fn masked_piop<'q, T: PreparedTranscript>(
 /// The batched target, the pad weights and the pad table of a masked PIOP.
 type Masked<'q> = (Residue<'q>, CoefficientTensor<'q>, Vec<u64>);
 
-/// The table of a pad `block`: bit `j` of pad `i` at `i + 2^l j` for its `l`
-/// pad-index coordinates.
+/// The table of a pad `block`, each bit at its [`IntegerPads::bit_index`].
 fn pad_table(block: &IntegerPads, pads: &[Vec<u8>]) -> Option<Vec<u64>> {
     let [pad_log, bit_log] = block.block_logs().map(u32::from);
     let mut table = vec![0u64; 1usize.checked_shl(pad_log + bit_log)?.div_ceil(64)];
-    for (i, pad) in pads.iter().enumerate() {
-        for (k, byte) in pad.iter().enumerate() {
-            for b in (0..8).filter(|b| byte >> b & 1 == 1) {
-                let s = ((8 * k + b) << pad_log) + i;
-                *table.get_mut(s / 64)? |= 1 << (s % 64);
-            }
-        }
+    for [_, s] in block.set_bits(pads) {
+        *table.get_mut(s / 64)? |= 1 << (s % 64);
     }
     Some(table)
 }
