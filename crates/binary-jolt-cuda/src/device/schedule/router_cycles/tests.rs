@@ -1502,8 +1502,8 @@ mod device {
                 let run = unit.run(&start, &fixture.values(), mode).unwrap();
                 assert_eq!(run, host, "log T {log_t}, {mode:?}");
             }
-            assert_eq!(unit.launches(TailMode::Graph).unwrap(), 1);
             let spans = program.graph_nodes().spans;
+            assert_eq!(unit.launches(TailMode::Graph).unwrap(), spans);
             assert_eq!(unit.launches(TailMode::PerRound).unwrap(), spans);
             let mut fields = vec![None; fixture.layout().slots() as usize];
             for (slot, claim) in claims.iter().enumerate() {
