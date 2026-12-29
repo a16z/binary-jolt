@@ -27,6 +27,8 @@ fn session_admits_only_the_allocated_plan() -> Result<(), Box<dyn Error>> {
         admit(&allocated, &allocated_shape, Some(&allocated)),
         refused
     );
+    assert!(super::bitz::check_placement(true, true, false).is_err());
+    assert!(super::bitz::check_placement(true, false, true).is_err());
     Ok(())
 }
 

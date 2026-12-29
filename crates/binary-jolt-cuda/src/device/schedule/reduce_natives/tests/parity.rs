@@ -255,6 +255,13 @@ fn claim_recorder_schedule_is_canonical() {
         let schedule = synthetic.schedule();
         let layout = NativesLayout::new(&synthetic.layout, log_t).unwrap();
         assert_eq!(schedule, canonical(&layout), "log_t {log_t}");
+        let (other, mut bad) = (Synthetic::new(log_t, sizes, 10), synthetic.inputs());
+        bad.ram = &other.batch.ram_ra_product;
+        assert!(constants(&layout, &bad).is_err());
+        let mut claims = synthetic.claims.bits_reduction.clone();
+        (bad, claims.bridge) = (synthetic.inputs(), None);
+        bad.bits_claims = &claims;
+        assert!(constants(&layout, &bad).is_err());
         // The device runs the columns as the one grouped absorb the clear recorder records.
         let plan = NativesPlan::new(&schedule, layout).unwrap();
         let grouped = recorded(

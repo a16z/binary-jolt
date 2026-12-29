@@ -66,6 +66,10 @@ fn target_shape_fits() {
         fits(&Shape::new(26, 32, vec![22])),
         Err(Refusal::Exceeds { .. })
     ));
+    let (mut exact, peak, capacity) = (Shape::new(16, 1, vec![]), DEVICE_BYTES, DEVICE_BYTES);
+    let fill = (peak - fits(&exact).unwrap().bytes()) as usize;
+    let _ = exact.table::<u8>(fill, 0..=u32::MAX).unwrap();
+    assert_eq!(fits(&exact), Err(Refusal::Exceeds { peak, capacity }));
 }
 
 // keep: (a) the reference T26 arena accounts for every live continuation and advice lease.

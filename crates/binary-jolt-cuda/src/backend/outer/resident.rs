@@ -599,6 +599,14 @@ mod crossings {
             let fault = DeviceTable::from_host(&ctx, fault_id, &[failed, 0, 0, 0])
                 .unwrap()
                 .into_read_only();
+            if let [Some(m0), Some(m1)] = &maps {
+                let (mut check, words) = (buffers, [0; 8].map(|_| m0.clone()));
+                check.index = fault.device().addr() as u64;
+                check.trace = [m0.device().addr() as u64; 8];
+                assert!(check.matches_trace(&fault, &words));
+                check.trace[0] = m1.device().addr() as u64;
+                assert!(!check.matches_trace(&fault, &words));
+            }
             let mut args = d.args(buffers, T, capacity);
             let records = masks.map_or([None; 2], |_| [Some((5, 26)), Some((4, 11))]);
             let leases = args

@@ -123,9 +123,6 @@ pub const SCRATCH_POINT: usize = SCRATCH_COLUMNS + SHEET_COLUMNS;
 /// bounds the work per pair for standalone callers.
 pub const BANK_BYTES_PER_CYCLE: usize = 224;
 const MAX_STANDALONE_FACTORS: usize = BANK_BYTES_PER_CYCLE / 6;
-/// Cycle variables from which the bank size is linear in the cycle count.
-/// Below them each factor stride has a floor of two fields.
-pub const BANK_FLOOR_BITS: usize = DECODED + 1;
 
 const THREADS: u64 = 256;
 
@@ -506,13 +503,6 @@ impl NativesLayout {
     /// Fields of banks `a` and `b`.
     pub fn bank_fields(&self) -> [usize; 2] {
         self.bank_fields_at(self.log_t)
-    }
-
-    /// Bytes banks `a` and `b` allocate at this `log T`: the rate times `T`
-    /// from `2^BANK_FLOOR_BITS` cycles on, and below that two fields per
-    /// factor per bank, which stays under the rate times `2^BANK_FLOOR_BITS`.
-    pub fn bank_bytes(&self) -> usize {
-        self.bank_fields().iter().sum::<usize>() * size_of::<F128>()
     }
 
     /// Fields of the run's scratch.
