@@ -67,7 +67,7 @@ pub fn classes<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<
 }
 
 /// Whether the records host checks the activity and order of class `ty`.
-pub(crate) fn hosted(ty: RecordType) -> bool {
+pub fn hosted(ty: RecordType) -> bool {
     ty.straddle_index().is_some() || matches!(ty, RecordType::Bigint(_))
 }
 

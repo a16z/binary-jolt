@@ -796,67 +796,117 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
 }
 
 // keep: (e) three calls of one Xbigint flavour under capacity 4 join the records host with a
-// neutral rank at cycle 0: the verifier's cells decode each rank's pointer from the trace, every
-// rank passes the host's check, and a gap in the activity fails it.
+// neutral rank at cycle 0, alone and between a crossing store and load (IDs 5, 19, 33): the
+// verifier's cells decode each rank's pointer from the trace at host ranks that count the
+// Xbigint capacity, every rank passes the host's check, and a gap in the activity fails it.
 #[test]
 fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
-    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
-    let calls = (3..6).map(|left| Call::MulMod(0, [left, 0, 0, 0], [5, 0, 0, 0]));
-    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
-    let (calls, m) = (calls.collect::<Vec<_>>(), MBlock::Run(&[]));
-    let guest =
-        bigint_fixture::trace_calls_impl::<ZkDriver>(8, &calls, configuration, m, None, &admission);
-    let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
-    let (checked, _) = WitnessAdmission::new(zk, statement, witness).unwrap();
-    let code = (witness.layout(), witness.bytecode().as_ref());
-    let records = prover::crossing_records(&checked, code, witness.bits()).unwrap();
-    let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
-    assert!(classes.eq([(19, 4)]));
-    let cycles = &records.cycles;
-    assert!(cycles.len() == 4 && cycles[0] > 0 && cycles[..3].is_sorted() && cycles[3] == 0);
-    let cells = checked.families().pointer_cells(&records.classes).unwrap();
-    let bits = prover::family_commitment(zk, statement, witness)
-        .unwrap()
-        .1
-        .unwrap()
-        .1;
-    for (rank, &cycle) in (0..).zip(cycles) {
-        let mut pointer = 0;
-        let read = |(column, row): (usize, u64)| bits[row as usize][column / 64] >> (column % 64);
-        cells
-            .indicators(rank, |mask, cell| pointer ^= mask * (read(cell) & 1))
-            .unwrap();
-        assert_eq!(pointer, cycle);
+    let xbigint = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let crossings = [asm::sh(12, 7, 7), asm::lhu(13, 12, 7)];
+    let cases: [(_, &[u32], &[(u8, u32)]); 2] = [
+        (xbigint, &[], &[(19, 4)]),
+        (
+            xbigint.with(Addon::Zicclsm),
+            &crossings,
+            &[(5, 1), (19, 4), (33, 1)],
+        ),
+    ];
+    for (configuration, words, expected) in cases {
+        let calls = (3..6).map(|left| Call::MulMod(0, [left, 0, 0, 0], [5, 0, 0, 0]));
+        let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+        let (calls, m) = (calls.collect::<Vec<_>>(), MBlock::Run(words));
+        let guest = bigint_fixture::trace_calls_impl::<ZkDriver>(
+            8,
+            &calls,
+            configuration,
+            m,
+            None,
+            &admission,
+        );
+        let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
+        let (checked, _) = WitnessAdmission::new(zk, statement, witness).unwrap();
+        let code = (witness.layout(), witness.bytecode().as_ref());
+        let records = prover::crossing_records(&checked, code, witness.bits()).unwrap();
+        let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
+        assert!(classes.eq(expected.iter().copied()));
+        let starts: Vec<_> = (records.classes.iter())
+            .scan(0, |first, class| {
+                *first += class.capacity() as usize;
+                Some(*first - class.capacity() as usize)
+            })
+            .collect();
+        let bigint = starts[expected.iter().position(|&(id, _)| id == 19).unwrap()];
+        let cycles = &records.cycles;
+        let (live, dead) = (&cycles[bigint..bigint + 3], cycles[bigint + 3]);
+        assert!(live.is_sorted() && live[0] > 0 && dead == 0);
+        let cells = checked.families().pointer_cells(&records.classes).unwrap();
+        let bits = prover::family_commitment(zk, statement, witness)
+            .unwrap()
+            .1
+            .unwrap()
+            .1;
+        for (rank, &cycle) in (0..).zip(cycles) {
+            let mut pointer = 0;
+            let read =
+                |(column, row): (usize, u64)| bits[row as usize][column / 64] >> (column % 64);
+            cells
+                .indicators(rank, |mask, cell| pointer ^= mask * (read(cell) & 1))
+                .unwrap();
+            assert_eq!(pointer, cycle);
+        }
+        let t = checked.log_T();
+        let allowance = records.block.len() / (1 + t);
+        // Column h of the block is the borrow b_h of each pointer minus the next one.
+        let borrows = |block: &mut [bool], cycles: &[u64]| {
+            for j in 0..cycles.len() {
+                let (x, y) = (cycles[j], cycles.get(j + 1).copied().unwrap_or(0));
+                let mut borrow = false;
+                for h in 0..t {
+                    let (x, y) = (x >> h & 1 == 1, y >> h & 1 == 1);
+                    borrow = (!x && y) || (x == y && borrow);
+                    block[(h + 1) * allowance + j] = borrow;
+                }
+            }
+        };
+        let mut recomputed = records.block.clone();
+        borrows(&mut recomputed, cycles);
+        assert_eq!(recomputed, records.block);
+        let coefficients: Vec<_> = (0..3 + 3 * t as u128)
+            .map(|k| F128::from_raw(3 + 2 * k))
+            .collect();
+        let field = |on: bool| F128::from_raw(u128::from(on));
+        let holds = |block: &[bool], cycles: &[u64]| {
+            (0..allowance).all(|j| {
+                let a = |i: usize| field(block.get(i) == Some(&true));
+                let x = |i: usize, h| field(cycles.get(i).is_some_and(|c| c >> h & 1 == 1));
+                let next = if starts.contains(&(j + 1)) {
+                    field(false)
+                } else {
+                    a(j + 1)
+                };
+                let lanes = [a(j), next].into_iter();
+                let lanes = lanes
+                    .chain((0..t).map(|h| x(j, h)))
+                    .chain((0..t).map(|h| x(j + 1, h)));
+                let lanes: Vec<_> = lanes.chain((1..=t).map(|h| a(h * allowance + j))).collect();
+                records::check(
+                    &mut ClearDomain,
+                    (field(true), t),
+                    &coefficients,
+                    &lanes,
+                    &field(false),
+                )
+                .is_ok()
+            })
+        };
+        assert!(holds(&records.block, cycles));
+        // A dead rank between live ones, with a zero pointer and its borrows, breaks only the
+        // prefix term.
+        let (mut gap, mut moved) = (records.block.clone(), cycles.clone());
+        (gap[bigint + 1], moved[bigint + 1]) = (false, 0);
+        borrows(&mut gap, &moved);
+        assert!(!holds(&gap, &moved));
     }
-    let t = checked.log_T();
-    let allowance = records.block.len() / (1 + t);
-    let coefficients: Vec<_> = (0..3 + 3 * t as u128)
-        .map(|k| F128::from_raw(3 + 2 * k))
-        .collect();
-    let field = |on: bool| F128::from_raw(u128::from(on));
-    let holds = |block: &[bool]| {
-        (0..allowance).all(|j| {
-            let a = |i: usize| field(block.get(i) == Some(&true));
-            let x = |i: usize, h| field(cycles.get(i).is_some_and(|c| c >> h & 1 == 1));
-            let lanes = [a(j), if j + 1 < 4 { a(j + 1) } else { field(false) }].into_iter();
-            let lanes = lanes
-                .chain((0..t).map(|h| x(j, h)))
-                .chain((0..t).map(|h| x(j + 1, h)));
-            let lanes: Vec<_> = lanes.chain((1..=t).map(|h| a(h * allowance + j))).collect();
-            records::check(
-                &mut ClearDomain,
-                (field(true), t),
-                &coefficients,
-                &lanes,
-                &field(false),
-            )
-            .is_ok()
-        })
-    };
-    assert!(holds(&records.block));
-    let mut gap = records.block.clone();
-    gap[1] = false;
-    assert!(!holds(&gap));
 }
 
 // keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ

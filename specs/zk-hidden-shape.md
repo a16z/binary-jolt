@@ -328,9 +328,9 @@ in local rank order.
   Boolean borrow `b_(h+1) = (1 − x_h)y_h + (1 + x_h + y_h)b_h`. Require
   `a_(i+1)(1 − b_log_T) = 0`. Thus adjacent live ranks have strictly increasing cycles. Beyond
   the class use zero for the next activity and pointer. The recurrence still runs at the last rank.
-  The crossing classes share one host (Records below): there only the next activity is zero at
-  a class's last rank, and the next pointer is the first pointer of the following class, or zero
-  after the last class.
+  The crossing and Xbigint classes share one host (Records below). There only the next activity
+  is zero at a class's last rank. The next pointer crosses the boundary: it is the first pointer
+  of the following class, or zero after the last class.
 
 The existing trace and family hosts check the following links over the entire reservation.
 
@@ -487,8 +487,8 @@ Rulings for the split reads:
   for the equality factor `e` stays pending. The constant and the `G` terms join the affine target.
 - The later cycle reduction plans the split count, followed by the Xbigint port claims (sent or
   deferred), as the Xbigint suffix of a domain without public digits.
-- Until the capacity prefix lands, `P_B` and `w` use the live prefix, and the activity correction
-  is absent.
+- On a zero-knowledge row, `P_B` and `w` use the class capacity, and the activity correction reads
+  the class's ranks on the records host. A clear row keeps the live prefix and has no correction.
 
 #### Private halt and advice
 

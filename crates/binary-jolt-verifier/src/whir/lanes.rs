@@ -514,7 +514,7 @@ pub fn committed_pads(m: usize, d_bc: usize) -> Option<u64> {
     Some(515 + 2 * m + 4 * u64::from(d_bc >= 2))
 }
 
-/// `A_t`, the crossing records that a private trace row at `log_T` prices:
+/// `A_t`, the crossing and Xbigint records that a private trace row at `log_T` prices:
 /// `2^(log_T − 4)`, and at least the least power of two that admits one record
 /// per crossing class (`specs/zk-whir.md`, "Ordinary layout").
 pub fn classes_allowance(log_T: u32) -> Option<u64> {
@@ -564,7 +564,7 @@ pub fn advice_cells(capacity: u64) -> Option<u64> {
 
 /// `W`, the shape bits of a public Single without advice: the Classes range
 /// of `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`].
-/// The reserved crossing classes fill a prefix of each column. A BitZ front's
+/// The reserved crossing and Xbigint classes fill a prefix of each column. A BitZ front's
 /// integer pad bits `J_bits` follow these bits separately and are not counted here;
 /// the BitZ rows price them with [`bitz_pad_bits`].
 pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {

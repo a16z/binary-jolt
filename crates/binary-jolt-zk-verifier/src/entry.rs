@@ -39,7 +39,7 @@ use binary_jolt_verifier::{
         read_ram_exponent, read_trace_exponent, shape_header, stream::Stream,
         Header as ClearHeader,
     },
-    stages::memory::{bytecode::lookup::wire_allowance, prefix},
+    stages::memory::{bytecode::lookup::wire_allowance, prefix, records::hosted},
     statement::CheckedInputs,
     statement::Statement,
     transcript::{
@@ -497,9 +497,8 @@ pub struct Front<'s> {
 impl<'s> Front<'s> {
     /// The front that `preprocessing` admits at `shape` with `reservations`.
     /// The integer classes run the BitZ front under the row's ZK schedule
-    /// (`specs/zk-bitz.md`, "Planner and admission"). Only the crossing and
-    /// Xbigint classes have a records host, and more of their records than the
-    /// Classes allowance are refused (`specs/zk-whir.md`, "Ordinary layout").
+    /// (`specs/zk-bitz.md`, "Planner and admission"). More records of the
+    /// records host's classes than the Classes allowance are refused (`specs/zk-whir.md`, "Ordinary layout").
     /// Xgf128 and Zbc classes are checked by their family stages over
     /// capacity tiles; Keccak reservations are refused, and so is a placement
     /// on more sheets than the private trace schedules price
@@ -517,16 +516,18 @@ impl<'s> Front<'s> {
         };
         for reservation in &reservations {
             let capacity = u64::from(reservation.capacity());
+            if hosted(reservation.ty()) {
+                records += capacity;
+            }
             match reservation.ty() {
                 RecordType::M(_) | RecordType::Bigint(_) => {
                     let class = integer_class(reservation.ty()).ok_or_else(length)?;
                     *integer.counts.get_mut(class).ok_or_else(length)? = capacity;
-                    if matches!(reservation.ty(), RecordType::Bigint(_)) {
-                        records += capacity;
-                    }
                 }
-                RecordType::StraddleLoad(_) | RecordType::StraddleStore(_) => records += capacity,
-                RecordType::GfMultiply(_) | RecordType::CarrylessMultiply(_) => {}
+                RecordType::StraddleLoad(_)
+                | RecordType::StraddleStore(_)
+                | RecordType::GfMultiply(_)
+                | RecordType::CarrylessMultiply(_) => {}
                 RecordType::Keccak(_) => {
                     return Err(DomainError::Context("reserved classes").into());
                 }

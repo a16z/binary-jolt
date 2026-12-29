@@ -108,7 +108,7 @@ pub fn classes<S: BitsCommitmentScheme>(
     })
 }
 
-/// Sends the host when the row reserves a crossing class: the initial grind,
+/// Sends the host when the row reserves a crossing or Xbigint class: the initial grind,
 /// `log₂ A_t` rounds of `eq(τ,·) Σ_k c_k E_k`, low variable first, then the
 /// exit.
 pub(super) fn prove(
