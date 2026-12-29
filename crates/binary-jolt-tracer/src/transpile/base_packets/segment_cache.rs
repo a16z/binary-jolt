@@ -209,23 +209,6 @@ impl SegmentKey {
     }
 }
 
-pub(super) fn is_safe_cached_library(path: &Path) -> bool {
-    let euid = current_euid();
-    let Some(parent) = path.parent() else {
-        return false;
-    };
-    let Ok(parent_meta) = fs::symlink_metadata(parent) else {
-        return false;
-    };
-    if !parent_meta.is_dir() || parent_meta.uid() != euid || parent_meta.mode() & 0o022 != 0 {
-        return false;
-    }
-    let Ok(meta) = fs::symlink_metadata(path) else {
-        return false;
-    };
-    meta.is_file() && meta.uid() == euid && meta.mode() & 0o022 == 0
-}
-
 pub(super) const fn segment_optimization(optimization: NativeSegmentOptimization) -> Optimization {
     match optimization {
         NativeSegmentOptimization::O1 => Optimization::O1,

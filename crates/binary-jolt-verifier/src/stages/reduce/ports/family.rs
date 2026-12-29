@@ -7,6 +7,7 @@ use crate::bitz::bridge::weights::weighted_tile_mass;
 use crate::points::{eq_index, PointsError};
 use crate::stages::link::pointer::{AuxRead, PointerError, PointerLayout};
 use crate::stages::link::record::RecordCheckError;
+use crate::stages::memory::records::hosted;
 use crate::domain::ActivityRuns;
 use crate::stages::reduce::cycles::family::SharedTable;
 use binary_jolt_arith::family::capacity::{check_capacity, Declared, RecordEntries, RecordType};
@@ -113,7 +114,7 @@ impl TileTable {
             let mut first = 0_u64;
             let mut starts = Vec::new();
             for class in entries.iter().map(|entry| entry.reservation()) {
-                if class.ty().straddle_index().is_some() && class.capacity() > 0 {
+                if hosted(class.ty()) && class.capacity() > 0 {
                     starts.push((class.ty(), first));
                     first += u64::from(class.capacity());
                 }
