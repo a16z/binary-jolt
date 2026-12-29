@@ -98,7 +98,7 @@ use whir::{AUX_CODEWORD, CODEWORD};
 
 /// Single-use pre-initialized CUDA context, streams, events, and pinned upload
 /// slabs for one block's working [`Device`]. Built on a background thread while
-/// CPU admission runs, then moved once into [`Device::from_handles`].
+/// CPU admission runs, then moved once into the working release stream.
 #[derive(Debug)]
 pub struct DeviceHandles {
     ordinal: c_int,
@@ -581,24 +581,13 @@ impl Device {
         Self::allocate(ordinal, plan)
     }
 
-    /// Plans `shape` and allocates its arena while taking ownership of the
-    /// single-use pre-initialized streams, events, and pinned upload slabs.
-    pub fn from_handles(handles: DeviceHandles, shape: &Shape) -> Result<Self, GpuError> {
-        Self::from_handles_with_plan(handles, shape, None, 0)
-    }
-
     pub(crate) fn from_handles_with_plan(
         mut handles: DeviceHandles,
-        shape: &Shape,
-        plan: Option<ArenaPlan>,
+        _shape: &Shape,
+        plan: ArenaPlan,
         min_capacity: u64,
     ) -> Result<Self, GpuError> {
-        let plan_fn = || match plan {
-            Some(plan) => Ok(plan),
-            None => tracing::info_span!("continuation.block.pre.arena_fit")
-                .in_scope(|| fits(shape).map_err(GpuError::from)),
-        };
-        Self::allocate_from_handles(&mut handles, plan_fn, min_capacity)
+        Self::allocate_from_handles(&mut handles, plan, min_capacity)
     }
 
     /// Consumes this device and verifies that no `ProofContext` or table still
@@ -618,13 +607,12 @@ impl Device {
 
     fn allocate_from_handles(
         handles: &mut DeviceHandles,
-        plan: impl FnOnce() -> Result<ArenaPlan, GpuError>,
+        plan: ArenaPlan,
         min_capacity: u64,
     ) -> Result<Self, GpuError> {
         let ordinal = handles.ordinal;
         // SAFETY: bind the initialized device on the calling thread before allocation.
         setup("cudaSetDevice", unsafe { cuda_set_device(ordinal) })?;
-        let plan = plan()?;
         let bytes = usize::try_from(plan.bytes()).map_err(|_| OpError::Address)?;
         let mut device = DeviceInner::empty(ordinal, handles.multiprocessors, plan);
         let needed_uploads = upload_slab_bytes(&device.plan, device.whir_transfer_bytes)?;
