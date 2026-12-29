@@ -29,6 +29,20 @@
 //!   `ExecPreparedChunk::finalize_selector_counts`: lane-owned host-side
 //!   recovery of `PortCycle` (for example when `tape` was compressed before
 //!   H2D) and padding-selector finalization.
+//!
+//! # Consumer-derived zero contract on spare columns and unused fields
+//!
+//! - `bits0` (and `bits1` when `two_sheets`): compared across all 256 bits per
+//!   row against pre-admission `PlannedChunk::expand_cpu_witness`. Native
+//!   columns `(0..66) U layout.direct_columns()` match CPU expansion; every
+//!   sheet-0 gap and trailing spare column must be strictly zero because
+//!   downstream family scatter runs with `rectangles_clear = true` (OR-ing into
+//!   spare rectangles without clearing) and WHIR commits all 256 columns.
+//! - Sidecar unused fields and C ABI padding (`DeviceMOp._pad`,
+//!   `ExecSidecarPortRaw._pad` and `first_addr[port_count..3]`,
+//!   `DeviceStraddle._pad` and load `delta`, `DeviceBinaryOp._pad` and
+//!   carryless `*_hi`, and unused `selector_counts` slots) must all be strictly
+//!   zero so `0xA5` poison bytes can never pass.
 
 #![cfg(feature = "cuda")]
 
@@ -277,6 +291,29 @@ mod runner {
             .zip(&exp_ports[..common])
             .enumerate()
         {
+            let unused_addrs = raw
+                .first_addr
+                .get(usize::from(raw.port_count)..)
+                .unwrap_or(&[]);
+            let raw_header_bad = raw._pad != 0
+                || usize::from(raw.port_count) > raw.first_addr.len()
+                || unused_addrs.iter().any(|&addr| addr != 0);
+            if raw_header_bad {
+                if logged < MAX_PORT_ERR_LOGS {
+                    eprintln!("SIDECAR PORT SPARE/PAD NONZERO[{idx}]: raw={raw:?}");
+                    logged += 1;
+                }
+                mm += 1;
+                if raw._pad == POISON_BYTE
+                    || raw.port_count == POISON_BYTE
+                    || unused_addrs
+                        .iter()
+                        .any(|addr| addr.to_le_bytes().contains(&POISON_BYTE))
+                {
+                    a5 += 1;
+                }
+                continue;
+            }
             match prepared.unpack_port_sidecar_entry(raw) {
                 Ok(got) => {
                     if got != *exp {
@@ -393,6 +430,18 @@ mod runner {
                 let pack_started = Instant::now();
                 let prepared = ExecPreparedChunk::pack(program, spec)?;
                 let host_pack_ms = pack_started.elapsed().as_secs_f64() * 1e3;
+                if prepared.admitted_rows() as usize != meta.admitted_rows
+                    || prepared.cycles() as usize != meta.cycles
+                {
+                    return Err(format!(
+                        "ExecPreparedChunk::pack altered chunk geometry: got {}/{}, expected {}/{}",
+                        prepared.admitted_rows(),
+                        prepared.cycles(),
+                        meta.admitted_rows,
+                        meta.cycles,
+                    )
+                    .into());
+                }
                 let upload_bytes = prepared.upload_bytes();
                 let needed_scratch = prepared.scratch_bytes().max(DEFAULT_SCRATCH_BYTES);
 
@@ -463,7 +512,7 @@ mod runner {
                 let (fault, stats) =
                     read_exec_status(arena.ctx(), &uploaded, arena.scratch_table())?;
                 let expected_segments = prepared.segment_count() as u64;
-                let expected_rows = u64::from(prepared.admitted_rows());
+                let expected_rows = meta.admitted_rows as u64;
                 let cov_ok = stats.covered_segments == expected_segments
                     && stats.covered_rows == expected_rows;
 

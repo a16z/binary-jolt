@@ -445,6 +445,24 @@ pub fn flatten_planned_chunk(
     })
 }
 
+/// Bitmask of the native columns belonging to `sheet` (`(0..66) U layout.direct_columns()`),
+/// matching `binary_jolt_prover::plane::trace_ref::native_sheet_mask`.
+/// Every bit outside this mask is a sheet-0 gap or trailing spare column reserved for
+/// post-execution family placement and committed verbatim by WHIR, so pre-admission
+/// executor output must hold zero in every non-native bit.
+pub fn native_sheet_mask(layout: &Layout, sheet: usize) -> BitsRow {
+    let mut mask = [0_u64; 4];
+    let start = sheet * 256;
+    let end = start + 256;
+    for col in (0..66).chain(layout.direct_columns().iter()) {
+        if (start..end).contains(&col) {
+            let local = col - start;
+            mask[local / 64] |= 1_u64 << (local % 64);
+        }
+    }
+    mask
+}
+
 /// Ground-truth CPU expansion produced by the CPU prover's own witness builder
 /// (`PlannedChunk::expand_cpu_witness`).
 pub struct CpuReference {
@@ -829,6 +847,42 @@ impl CpuReference {
             cycles,
             layout,
         )?;
+        let sheets = 1_usize << witness.layout().log_sheets();
+        let expected_rows = cycles
+            .checked_mul(sheets)
+            .ok_or("CPU witness native sheet row count overflow")?;
+        if witness.bits().len() != expected_rows {
+            return Err(format!(
+                "CPU pre-admission witness bits len {} != expected native rows {expected_rows}",
+                witness.bits().len()
+            )
+            .into());
+        }
+        // Assert by construction that the CPU reference is strictly pre-admission:
+        // every gap and spare column outside `(0..66) U direct_columns()` is zero.
+        for sheet in 0..sheets {
+            let mask = native_sheet_mask(witness.layout(), sheet);
+            let inv_mask = mask.map(|w| !w);
+            if inv_mask == [0; 4] {
+                continue;
+            }
+            let slice = &witness.bits()[sheet * cycles..(sheet + 1) * cycles];
+            let bad_row = slice.par_iter().enumerate().find_map_first(|(row, &bits)| {
+                let leak = [
+                    bits[0] & inv_mask[0],
+                    bits[1] & inv_mask[1],
+                    bits[2] & inv_mask[2],
+                    bits[3] & inv_mask[3],
+                ];
+                (leak != [0; 4]).then_some((row, leak))
+            });
+            if let Some((row, leak)) = bad_row {
+                return Err(format!(
+                    "CPU pre-admission witness has nonzero spare/gap bits in bits{sheet}[{row}]: {leak:#x?}"
+                )
+                .into());
+            }
+        }
         Ok(Self { witness })
     }
 
@@ -880,6 +934,7 @@ impl CpuReference {
             .bits()
             .get(start_row..start_row + cycles)
             .ok_or_else(|| format!("CPU witness missing bits sheet {sheet}"))?;
+        let native_mask = native_sheet_mask(self.witness.layout(), sheet);
         let logged = AtomicU64::new(0);
         let (mm, a5) = got
             .par_chunks(COMPARE_TILE_ROWS)
@@ -896,8 +951,22 @@ impl CpuReference {
                             a5 += 1;
                         }
                         if logged.fetch_add(1, Ordering::Relaxed) < MAX_MISMATCH_LOGS {
+                            let diff = [g[0] ^ e[0], g[1] ^ e[1], g[2] ^ e[2], g[3] ^ e[3]];
+                            let native_diff = [
+                                diff[0] & native_mask[0],
+                                diff[1] & native_mask[1],
+                                diff[2] & native_mask[2],
+                                diff[3] & native_mask[3],
+                            ];
+                            let spare_diff = [
+                                diff[0] & !native_mask[0],
+                                diff[1] & !native_mask[1],
+                                diff[2] & !native_mask[2],
+                                diff[3] & !native_mask[3],
+                            ];
                             eprintln!(
-                                "BITS MISMATCH bits{sheet}[{}]: got={g:#x?} exp={e:#x?}",
+                                "BITS MISMATCH bits{sheet}[{}]: got={g:#x?} exp={e:#x?} \
+                                 native_diff={native_diff:#x?} spare_diff={spare_diff:#x?}",
                                 base + off
                             );
                         }
