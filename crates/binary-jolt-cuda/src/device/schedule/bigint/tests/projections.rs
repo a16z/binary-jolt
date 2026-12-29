@@ -1,7 +1,8 @@
 use super::*;
-use crate::device::schedule::bytecode::projection::Piece;
+use crate::device::schedule::bytecode::projection::{Piece, ResidentProjection};
 use crate::device::ROUTER_CYCLES;
 use binary_jolt_verifier::claims::router_cycle::ports::ClassLinkClaims;
+use binary_jolt_verifier::stages::reduce::ports::PushedWeight;
 use jolt_transcript::ClearDomain;
 
 // keep: (c) C++17 device kernels, ResidentBridge, BigintRecordProjectionPlan (multi+singleton), and unified PortProjectionPlan match CPU oracles
@@ -234,7 +235,6 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
 
     let pf = checked.port_families();
     let mul_geom: &ReducePortGeometry = &pf.families()[0];
-    let inv_geom: &ReducePortGeometry = &pf.families()[1];
     let rels = expected_bigint_port_relations(mul_geom, true).expect("rels");
     assert_eq!(rels.len(), mul_geom.family.members().len() + 2);
 

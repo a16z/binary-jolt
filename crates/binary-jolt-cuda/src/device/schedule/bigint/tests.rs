@@ -11,7 +11,6 @@ use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::bigint::{ResidentBigintBridge, ResidentBigintRun};
 use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_prover::stages::hosted::device::{BridgeGatherSpec, HostedDeviceSpec};
-use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_prover::test_programs::{program_fixture_under, Program};
 use binary_jolt_verifier::bitz::bigint::{BigintHeader, BigintPlacement};
@@ -44,7 +43,6 @@ use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use binary_jolt_verifier::HashSuite;
 use common::constants::RAM_START_ADDRESS;
 use jolt_field::{Field, Zero, F128};
-use jolt_sumcheck::ProveRounds;
 use jolt_transcript::ClearDomain;
 
 use super::bridge::{
@@ -62,7 +60,6 @@ use super::view::{PortScheduleHandlesInput, ResidentBigintPortView};
 use super::{BigintPortLayout, BigintScheduleError, MixedSlotMember, PREFIX_BIT_SUMS_LEN};
 use crate::continuation_plan::bridge::IntegerBridgeCapacity;
 use crate::device::schedule::bytecode::projection::{Family, Group};
-use crate::device::schedule::hosted_records::ports::PortProjectionPlan;
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
 use crate::device::schedule::ram::ports::{FamilyHistory, Prefix};
 use crate::device::{Device, DeviceTable, DeviceTelemetry, GpuError, OpError, ProofContext, Shape};

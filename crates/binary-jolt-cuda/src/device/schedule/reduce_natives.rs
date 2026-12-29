@@ -359,14 +359,6 @@ impl NativesPlan {
             NativesStep::Terminal { .. } => &[Launch::Copy],
         }
     }
-
-    #[cfg(test)]
-    fn degrees(&self) -> impl Iterator<Item = usize> + '_ {
-        self.steps.iter().filter_map(|planned| match planned.step {
-            NativesStep::Round { degree, .. } => Some(degree),
-            NativesStep::Terminal { .. } => None,
-        })
-    }
 }
 
 /// Offsets into the constant table, as `NativesOffsets` in the CUDA source.
