@@ -2345,6 +2345,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
 | [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/M/Bridge/SeamEval.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SeamEval.lean) | The verifier's checks of M registration, then `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
@@ -2375,6 +2376,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Script.lean`](BinaryJoltQed/Piop/Stages/M/Script.lean) | The RV64IM verifier from the integer front to the M checks, as one block | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeCert.lean) | The configured `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeDefs.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeDefs.lean) | The configured bytecode stage `memory.bytecode` | hand-written |
+| [`Piop/Stages/M/Tail/Checks.lean`](BinaryJoltQed/Piop/Stages/M/Tail/Checks.lean) | The verifier's checks on the RV64IM tail | hand-written |
 | [`Piop/Stages/M/Tail/PointerFamily.lean`](BinaryJoltQed/Piop/Stages/M/Tail/PointerFamily.lean) | The tensor claims of `reduce.cycles` under RV64IM | hand-written |
 | [`Piop/Stages/M/Tail/RecordReduction.lean`](BinaryJoltQed/Piop/Stages/M/Tail/RecordReduction.lean) | The M record reduction hosted in `memory.bytecode` | hand-written |
 | [`Piop/Stages/M/Tail/RecordReductionCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/RecordReductionCert.lean) | `memory.bytecode` with the M record reduction is certified | hand-written |
