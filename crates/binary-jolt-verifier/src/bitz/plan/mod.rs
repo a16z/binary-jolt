@@ -31,7 +31,8 @@ pub use arith::Ratio;
 pub use aux::{AuxRoot, ExpectedBytes};
 pub use catalog::{ClassDescriptor, IntegerClass, BIGINT_CLASSES};
 pub use geometry::{
-    AuxLayout, AuxTable, Layer, Level, Levels, TreeShape, LOG_N_LIMIT, PARTIAL_ROW_LOG, R_LOG_LIMIT,
+    AuxLayout, AuxTable, Layer, Level, Levels, TreeShape, LOG_N_LIMIT, NONTERMINAL_R_MIN,
+    PARTIAL_ROW_LOG, R_LOG_LIMIT,
 };
 pub use late::{Placement, SparseDims};
 pub use layout::{Layout, Part, Rectangle};
