@@ -170,26 +170,45 @@ pub(super) struct NodeLog {
 
 const _: () = assert!(size_of::<NodeLog>() == (MOpcode::ALL.len() + 6) * 8);
 
+#[derive(Clone, Copy)]
+pub(super) struct RamBounds {
+    pub(super) ram_end: u64,
+    pub(super) store_floor: u64,
+}
+
+impl RamBounds {
+    pub(super) fn new(cpu: &SourceCpu, code_end: u64) -> Result<Self, TranspileError> {
+        let store_floor = cpu
+            .ram
+            .store_floor(code_end)
+            .ok_or(TranspileError::TraceLog("missing native node store bounds"))?;
+        let heap_end = cpu.ram.jolt_device.memory_layout.heap_end;
+        let ram_end = RAM_START_ADDRESS
+            .checked_add(cpu.ram.data.access_bytes())
+            .ok_or(TranspileError::TraceLog("native node RAM end overflow"))?;
+        Ok(Self {
+            ram_end: ram_end.min(heap_end) & !7,
+            store_floor,
+        })
+    }
+
+    pub(super) const fn ram_bytes(self) -> u64 {
+        self.ram_end.saturating_sub(RAM_START_ADDRESS)
+    }
+}
+
 impl NodeLog {
     pub(super) fn new(
         cpu: &mut SourceCpu,
         table: &InstructionTable,
     ) -> Result<Self, TranspileError> {
-        let store_floor = cpu
-            .ram
-            .store_floor(table.code_end())
-            .ok_or(TranspileError::TraceLog("missing native node store bounds"))?;
-        let heap_end = cpu.ram.jolt_device.memory_layout.heap_end;
-        let ram_bytes = cpu.ram.data.access_bytes();
-        let ram_end = RAM_START_ADDRESS
-            .checked_add(ram_bytes)
-            .ok_or(TranspileError::TraceLog("native node RAM end overflow"))?;
+        let bounds = RamBounds::new(cpu, table.code_end())?;
         Ok(Self {
             next: std::ptr::null_mut(),
             m_counts: [0; MOpcode::ALL.len()],
             ram: std::ptr::null_mut(),
-            ram_end: ram_end.min(heap_end) & !7,
-            store_floor,
+            ram_end: bounds.ram_end,
+            store_floor: bounds.store_floor,
             min_address: u64::MAX,
             max_address: 0,
         })

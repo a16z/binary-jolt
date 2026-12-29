@@ -1,8 +1,6 @@
 use std::{
     collections::HashMap,
-    env,
-    mem::{ManuallyDrop, MaybeUninit},
-    path::Path,
+    mem::MaybeUninit,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, LazyLock, Mutex, OnceLock, RwLock,
@@ -36,28 +34,25 @@ use jolt_program::{
     preprocess::ram::code_region,
 };
 use jolt_riscv::{
-    RamAccess, RamRead, RamWrite, RegisterRead, RegisterState, RegisterWrite,
-    SourceInstructionKind as Kind,
+    RamAccess, RamRead, RegisterRead, RegisterState, RegisterWrite, SourceInstructionKind as Kind,
 };
 use rayon::{prelude::*, ThreadPool, ThreadPoolBuilder};
-use tracer::emulator::{cpu::Cpu, terminal::DummyTerminal};
-use tracing::field::Empty;
 
-use super::super::{
-    base_packets::{
-        release::{BaseKey, NodeArtifact},
-        NativeBasePlan, NodeReplay,
+use super::{
+    super::{
+        base_packets::{check_row_bound, release::BaseKey, NativeBasePlan},
+        checked_device, gf128, TranspileError,
     },
-    checked_device, gf128, NativeBasePacket, NativeBaseProgram, TranspileError, MAX_OVERSHOOT,
+    RamBounds,
 };
 #[cfg(test)]
 use crate::source_trace::MALFORM_PORT;
 use crate::{
     source_trace::{
         latch_halt, port_scratch,
-        ram::{advise_hugepage, RamWords},
-        CallRecords, DecodedInstruction, KeccakTrace, MemoryAccess, PortCapture, SourceCpu,
-        SourceProgram, SourceTracerBackend, CHUNK,
+        ram::{advise_hugepage, AccessWidth, RamWords},
+        DecodedInstruction, KeccakTrace, MemoryAccess, PortCapture, SourceCpu, SourceProgram,
+        SourceTracerBackend,
     },
     BinaryJoltProgram,
 };
@@ -194,7 +189,7 @@ struct FastNodeTable {
 }
 
 impl FastNodeTable {
-    fn try_build(decoded: &[DecodedInstruction], bytecode: &Bytecode) -> Option<Self> {
+    fn build(decoded: &[DecodedInstruction], bytecode: &Bytecode) -> Result<Self, TranspileError> {
         let mut base = u64::MAX;
         let mut highest = None::<u64>;
         for inst in decoded {
@@ -203,42 +198,62 @@ impl FastNodeTable {
             highest = Some(highest.map_or(addr, |h| h.max(addr)));
         }
         let Some(highest) = highest else {
-            return Some(Self {
+            return Ok(Self {
                 base: 0,
                 slots: Vec::new(),
             });
         };
-        if base & 3 != 0 {
-            return None;
+        if !base.is_multiple_of(4) {
+            return Err(TranspileError::TraceLog(
+                "unaligned instruction address in native node table",
+            ));
         }
-        let span = highest.checked_sub(base)?;
-        if span & 3 != 0 {
-            return None;
+        let span = highest.checked_sub(base).ok_or(TranspileError::TraceLog(
+            "native node bytecode address range overflow",
+        ))?;
+        if !span.is_multiple_of(4) {
+            return Err(TranspileError::TraceLog(
+                "unaligned instruction address in native node table",
+            ));
         }
-        let num_slots = usize::try_from((span >> 2).checked_add(1)?).ok()?;
-        if num_slots > MAX_DIRECT_SLOTS {
-            return None;
-        }
+        let num_slots = (span >> 2)
+            .checked_add(1)
+            .and_then(|count| usize::try_from(count).ok())
+            .filter(|&count| count <= MAX_DIRECT_SLOTS)
+            .ok_or(TranspileError::TraceLog(
+                "native node bytecode exceeds direct instruction table capacity",
+            ))?;
         let mut slots = vec![NodeInst::EMPTY; num_slots];
         for (raw_index, inst) in decoded.iter().enumerate() {
             let pc = inst.instruction.address();
-            let offset = pc.checked_sub(base)?;
-            if offset & 3 != 0 {
-                return None;
+            let offset = pc.checked_sub(base).ok_or(TranspileError::TraceLog(
+                "native node instruction address below table base",
+            ))?;
+            if !offset.is_multiple_of(4) {
+                return Err(TranspileError::TraceLog(
+                    "unaligned instruction address in native node table",
+                ));
             }
-            let slot = usize::try_from(offset >> 2).ok()?;
-            let index = u32::try_from(raw_index).ok()?;
+            let slot = usize::try_from(offset >> 2).map_err(|_| {
+                TranspileError::TraceLog("native node instruction slot index overflow")
+            })?;
+            let index = u32::try_from(raw_index)
+                .map_err(|_| TranspileError::TraceLog("native node instruction count overflow"))?;
             let o = inst.operands;
             let imm_u64 = o.imm as u64;
             let imm = imm_u64 as i32;
             if i64::from(imm) as u64 != imm_u64 {
-                return None;
+                return Err(TranspileError::TraceLog(
+                    "native node instruction immediate out of i32 range",
+                ));
             }
             let rs1 = o.rs1.unwrap_or(0);
             let rs2 = o.rs2.unwrap_or(0);
             let rd = o.rd.unwrap_or(0);
             if rs1 >= 32 || rs2 >= 32 || rd >= 32 {
-                return None;
+                return Err(TranspileError::TraceLog(
+                    "native node instruction register out of range",
+                ));
             }
             let lowered_index = bytecode.index_of_pc(pc);
             let m_op = lowered_index
@@ -257,14 +272,26 @@ impl FastNodeTable {
                         Kind::LW => NodeOp::Lw,
                         Kind::LWU => NodeOp::Lwu,
                         Kind::LD => NodeOp::Ld,
-                        _ => return None,
+                        _ => {
+                            return Err(SourceTraceError::UnsupportedInstruction {
+                                pc,
+                                kind: inst.kind,
+                            }
+                            .into())
+                        }
                     },
                     MemoryAccess::Store { .. } => match inst.kind {
                         Kind::SB => NodeOp::Sb,
                         Kind::SH => NodeOp::Sh,
                         Kind::SW => NodeOp::Sw,
                         Kind::SD => NodeOp::Sd,
-                        _ => return None,
+                        _ => {
+                            return Err(SourceTraceError::UnsupportedInstruction {
+                                pc,
+                                kind: inst.kind,
+                            }
+                            .into())
+                        }
                     },
                 }
             } else if let Some(call) = inst.port_call() {
@@ -293,7 +320,7 @@ impl FastNodeTable {
                         | BinaryMultiply::Fmacc128
                         | BinaryMultiply::Fhorner128 => [rd, rs1, rs2]
                             .into_iter()
-                            .all(|r| (2..=30).contains(&r) && r & 1 == 0),
+                            .all(|r| (2..=30).contains(&r) && r.is_multiple_of(2)),
                     };
                 if !valid_regs {
                     NodeOp::Unsupported
@@ -389,7 +416,9 @@ impl FastNodeTable {
                     | NodeOp::Remuw
             );
             if m_op.is_some() && !is_m_op {
-                return None;
+                return Err(TranspileError::TraceLog(
+                    "bytecode M opcode mode on non-M instruction",
+                ));
             }
             let flags = u8::from(o.rs1.is_some())
                 | (u8::from(o.rs2.is_some()) << 1)
@@ -410,13 +439,13 @@ impl FastNodeTable {
                 index,
             };
         }
-        Some(Self { base, slots })
+        Ok(Self { base, slots })
     }
 
     #[inline(always)]
     fn slot_for_pc(&self, pc: u64) -> Option<usize> {
         let delta = pc.checked_sub(self.base)?;
-        if delta & 3 != 0 {
+        if !delta.is_multiple_of(4) {
             return None;
         }
         let slot = (delta >> 2) as usize;
@@ -498,11 +527,12 @@ impl RamLease<'_> {
         }
     }
 
-    fn finish_ok(mut self) -> (Vec<u8>, JoltDevice) {
-        let cpu = self
+    fn finish_ok(mut self, trace_length: usize) -> (Vec<u8>, JoltDevice) {
+        let mut cpu = self
             .cpu
             .take()
             .unwrap_or_else(|| unreachable!("RamLease holds SourceCpu until finish"));
+        cpu.trace_len = trace_length;
         let (advice, ram, _, device) = cpu.finish();
         self.return_ram(ram);
         (advice.into_bytes(), device)
@@ -812,8 +842,7 @@ struct FastBatch {
 }
 
 struct ExpandedBatch {
-    written_direct: usize,
-    fallback_rows: Vec<SourceTraceRow>,
+    written_rows: usize,
     second_words: Vec<SecondWord>,
     ports: Vec<PortCycle>,
     gf_pairs: Vec<GfPairWords>,
@@ -881,89 +910,10 @@ static COMPILE_POOL: LazyLock<Result<ThreadPool, String>> = LazyLock::new(|| {
         .map_err(|error| error.to_string())
 });
 
-struct OwnedBaseProgram {
-    // `base` borrows from `bytecode`; `Drop` drops `base` before freeing `bytecode`.
-    base: ManuallyDrop<NativeBaseProgram<'static>>,
-    bytecode: *mut Bytecode,
-}
-
-// SAFETY: `OwnedBaseProgram` uniquely owns the immutable `Bytecode` heap
-// allocation and `NativeBaseProgram<'static>` is `Send + Sync`.
-unsafe impl Send for OwnedBaseProgram {}
-// SAFETY: shared references only read the immutable `Bytecode` and call
-// thread-safe methods on `NativeBaseProgram`.
-unsafe impl Sync for OwnedBaseProgram {}
-
-impl Drop for OwnedBaseProgram {
-    fn drop(&mut self) {
-        // SAFETY: `base` is dropped strictly before freeing `self.bytecode`,
-        // which was allocated with `Box::into_raw`.
-        unsafe {
-            ManuallyDrop::drop(&mut self.base);
-            drop(Box::from_raw(self.bytecode));
-        }
-    }
-}
-
-impl OwnedBaseProgram {
-    fn compile_owned(
-        program: &BinaryJoltProgram,
-        decode: DecodeMode,
-        bytecode: Box<Bytecode>,
-        protected_words: Option<ProtectedWords>,
-        artifact: Option<&NodeArtifact>,
-    ) -> Result<Self, TranspileError> {
-        let raw = Box::into_raw(bytecode);
-        // SAFETY: `raw` points to a live, immutable heap `Bytecode` that stays
-        // allocated until `OwnedBaseProgram::drop` runs after `base` drops.
-        let bytecode = unsafe { &*raw };
-        let result =
-            NativeBaseProgram::compile_node(program, decode, bytecode, protected_words, artifact);
-        match result {
-            Ok(base) => Ok(Self {
-                base: ManuallyDrop::new(base),
-                bytecode: raw,
-            }),
-            Err(error) => {
-                // SAFETY: `base` was not constructed; reclaim `raw`.
-                unsafe { drop(Box::from_raw(raw)) };
-                Err(error)
-            }
-        }
-    }
-}
-
 pub(super) struct ShardedNodeKernel {
     key: ShardedKey,
     decode: DecodeMode,
-    capture: Capture,
-    first_pc: u64,
-    m_opcodes: Vec<Option<MOpcode>>,
-}
-
-enum Capture {
-    Native(Box<OwnedBaseProgram>),
-    Fast(Box<FastNodeProgram>),
-    Replay(NodeReplay, Box<Bytecode>),
-}
-
-impl Capture {
-    fn source(&self) -> &SourceProgram {
-        match self {
-            Self::Native(owned) => owned.base.source(),
-            Self::Fast(fast) => &fast.source,
-            Self::Replay(replay, _) => &replay.source,
-        }
-    }
-}
-
-struct ExpandedPacket {
-    rows: Vec<SourceTraceRow>,
-    second_words: Vec<SecondWord>,
-    ports: Vec<PortCycle>,
-    gf_pairs: Vec<GfPairWords>,
-    records: ExecutionRecords,
-    m_counts: [u64; MOpcode::ALL.len()],
+    fast: FastNodeProgram,
 }
 
 pub(super) fn compile_sharded_cached(
@@ -1001,14 +951,7 @@ fn build_sharded_kernel(
     decode: DecodeMode,
     protected_words: Option<ProtectedWords>,
 ) -> Result<ShardedNodeKernel, TranspileError> {
-    let span = tracing::info_span!(
-        "tracer.node.build_sharded_kernel",
-        disk_cache = Empty,
-        compile_ms = Empty,
-    )
-    .entered();
-    let artifact = env::var_os("BINARY_JOLT_NODE_CACHE_DIR")
-        .and_then(|root| NodeArtifact::in_dir(Path::new(&root), key.base, key.protected));
+    let _span = tracing::info_span!("tracer.node.build_sharded_kernel").entered();
     let pool = COMPILE_POOL
         .as_ref()
         .map_err(|error| TranspileError::Compile(error.clone()))?;
@@ -1018,71 +961,12 @@ fn build_sharded_kernel(
     let compile_program = Arc::clone(program);
     let compile_bytecode = Box::new(bytecode.clone());
     pool.spawn(move || {
-        let result = match artifact {
-            Some(artifact) => OwnedBaseProgram::compile_owned(
-                &compile_program,
-                decode,
-                compile_bytecode,
-                protected_words,
-                Some(&artifact),
-            )
-            .map(Box::new)
-            .map(Capture::Native),
-            None => match FastNodeProgram::try_prepare(
-                &compile_program,
-                &compile_bytecode,
-                decode,
-                protected_words.clone(),
-            ) {
-                Ok(Some(fast)) => Ok(Capture::Fast(Box::new(fast))),
-                Ok(None) => NodeReplay::prepare(
-                    &compile_program,
-                    &compile_bytecode,
-                    decode,
-                    protected_words,
-                )
-                .map(|replay| Capture::Replay(replay, compile_bytecode)),
-                Err(error) => Err(error),
-            },
-        };
+        let result =
+            FastNodeProgram::prepare(&compile_program, &compile_bytecode, decode, protected_words);
         let _ = tx.send(result);
     });
-    let capture = rx.recv().map_err(|_| TranspileError::Producer)??;
-    let (status, compile_ms) = match &capture {
-        Capture::Native(owned) => {
-            let compile = owned.base.timings().compile;
-            (
-                if compile.is_zero() { "hit" } else { "miss" },
-                compile.as_secs_f64() * 1_000.0,
-            )
-        }
-        Capture::Fast(_) | Capture::Replay(..) => ("disabled", 0.0),
-    };
-    let _ = span.record("disk_cache", status);
-    let _ = span.record("compile_ms", compile_ms);
-    let first_pc = bytecode.decoded_rows().first().map_or(0, |row| row.pc);
-    let m_opcodes = match &capture {
-        Capture::Fast(_) => Vec::new(),
-        Capture::Native(_) | Capture::Replay(..) => capture
-            .source()
-            .instructions
-            .iter()
-            .map(|instruction| {
-                bytecode
-                    .index_of_pc(instruction.instruction.address())
-                    .and_then(|index| bytecode.rows().get(index))
-                    .and_then(|row| row.mode)
-                    .and_then(MOpcode::from_mode)
-            })
-            .collect(),
-    };
-    Ok(ShardedNodeKernel {
-        key,
-        decode,
-        capture,
-        first_pc,
-        m_opcodes,
-    })
+    let fast = rx.recv().map_err(|_| TranspileError::Producer)??;
+    Ok(ShardedNodeKernel { key, decode, fast })
 }
 
 impl ShardedNodeKernel {
@@ -1113,158 +997,18 @@ impl ShardedNodeKernel {
         max_source_rows: usize,
         capture_witness: bool,
     ) -> Result<(TraceOutput<KeccakTrace>, [u64; MOpcode::ALL.len()], u64), TranspileError> {
-        match &self.capture {
-            Capture::Fast(fast) => fast.execute(program, inputs, max_source_rows, capture_witness),
-            Capture::Native(_) | Capture::Replay(..) => {
-                self.execute_packet_fallback(program, inputs, max_source_rows, capture_witness)
-            }
-        }
-    }
-
-    fn execute_packet_fallback(
-        &self,
-        program: &BinaryJoltProgram,
-        inputs: TraceInputs,
-        max_source_rows: usize,
-        capture_witness: bool,
-    ) -> Result<(TraceOutput<KeccakTrace>, [u64; MOpcode::ALL.len()], u64), TranspileError> {
-        let mut final_pc = self.first_pc;
-        let (tx, rx) = mpsc::channel();
-        let mut packet_count = 0_usize;
-        let output = rayon::scope(|scope| {
-            let source = self.capture.source();
-            let emit = |packet: NativeBasePacket| {
-                let ordinal = packet_count;
-                packet_count += 1;
-                final_pc = packet.end().pc;
-                let tx = tx.clone();
-                let m_opcodes = &self.m_opcodes;
-                scope.spawn(move |_| {
-                    let result = expand_base_packet(source, m_opcodes, packet, capture_witness);
-                    let _ = tx.send((ordinal, result));
-                });
-                Ok(())
-            };
-            match &self.capture {
-                Capture::Native(owned) => {
-                    owned
-                        .base
-                        .capture(program, inputs, CHUNK, max_source_rows, emit)
-                }
-                Capture::Replay(replay, bytecode) => {
-                    replay.capture(program, bytecode, inputs, max_source_rows, emit)
-                }
-                Capture::Fast(_) => unreachable!("fast capture uses FastNodeProgram::execute"),
-            }
-        })?;
-        drop(tx);
-
-        let mut expanded: Vec<Option<ExpandedPacket>> = (0..packet_count).map(|_| None).collect();
-        for (ordinal, result) in rx {
-            expanded[ordinal] = Some(result?);
-        }
-        let mut packets = Vec::with_capacity(packet_count);
-        for slot in expanded {
-            packets.push(slot.ok_or(TranspileError::TraceLog(
-                "missing expanded native node packet",
-            ))?);
-        }
-
-        let mut m_counts = [0_u64; MOpcode::ALL.len()];
-        let mut total_rows = 0_usize;
-        let mut total_seconds = 0_usize;
-        let mut total_ports = 0_usize;
-        let mut total_gf_pairs = 0_usize;
-        let mut total_keccak = 0_usize;
-        let mut total_bigint = 0_usize;
-        let mut total_gf = 0_usize;
-        let mut total_carryless = 0_usize;
-        for packet in &packets {
-            for (dst, &src) in m_counts.iter_mut().zip(&packet.m_counts) {
-                *dst += src;
-            }
-            total_rows += packet.rows.len();
-            total_seconds += packet.second_words.len();
-            total_ports += packet.ports.len();
-            total_gf_pairs += packet.gf_pairs.len();
-            total_keccak += packet.records.keccak.len();
-            total_bigint += packet.records.bigint.len();
-            total_gf += packet.records.gf.len();
-            total_carryless += packet.records.carryless.len();
-        }
-
-        let trace = if capture_witness {
-            let mut rows = Vec::with_capacity(total_rows);
-            let mut tail = &mut rows.spare_capacity_mut()[..total_rows];
-            let mut dst_spans = Vec::with_capacity(packets.len());
-            for packet in &packets {
-                let (span, rest) = tail.split_at_mut(packet.rows.len());
-                dst_spans.push(span);
-                tail = rest;
-            }
-            dst_spans
-                .into_par_iter()
-                .zip(packets.par_iter())
-                .for_each(|(dst, packet)| {
-                    for (slot, row) in dst.iter_mut().zip(&packet.rows) {
-                        let _ = slot.write(*row);
-                    }
-                });
-            // SAFETY: every disjoint span was initialized from its packet rows.
-            unsafe { rows.set_len(total_rows) };
-
-            let mut second_words = Vec::with_capacity(total_seconds);
-            let mut ports = Vec::with_capacity(total_ports);
-            let mut gf_pairs = Vec::with_capacity(total_gf_pairs);
-            let mut records = ExecutionRecords {
-                bigint: Vec::with_capacity(total_bigint),
-                keccak: Vec::with_capacity(total_keccak),
-                gf: Vec::with_capacity(total_gf),
-                carryless: Vec::with_capacity(total_carryless),
-            };
-            for mut packet in packets {
-                drop(packet.rows);
-                second_words.append(&mut packet.second_words);
-                ports.append(&mut packet.ports);
-                gf_pairs.append(&mut packet.gf_pairs);
-                records.append(packet.records);
-            }
-            KeccakTrace {
-                rows,
-                second_words,
-                ports,
-                gf_pairs,
-                records: Some(records),
-            }
-        } else {
-            let mut ports = Vec::with_capacity(total_ports);
-            for mut packet in packets {
-                ports.append(&mut packet.ports);
-            }
-            KeccakTrace {
-                ports,
-                ..KeccakTrace::default()
-            }
-        };
-
-        let traced = TraceOutput::with_dimensions(
-            output.dimensions,
-            trace,
-            output.device,
-            None,
-            output.advice_tape,
-        );
-        Ok((traced, m_counts, final_pc))
+        self.fast
+            .execute(program, inputs, max_source_rows, capture_witness)
     }
 }
 
 impl FastNodeProgram {
-    fn try_prepare(
+    fn prepare(
         program: &BinaryJoltProgram,
         bytecode: &Bytecode,
         mode: DecodeMode,
         protected: Option<ProtectedWords>,
-    ) -> Result<Option<Self>, TranspileError> {
+    ) -> Result<Self, TranspileError> {
         if program.elf_bytes().is_empty() {
             return Err(SourceExecutionError::Trace(TraceError::MissingElfBytes).into());
         }
@@ -1293,11 +1037,9 @@ impl FastNodeProgram {
             .into_par_iter()
             .map(|instruction| table.decode(instruction, false))
             .collect();
-        let Some(fast_table) = FastNodeTable::try_build(&decoded, bytecode) else {
-            return Ok(None);
-        };
+        let fast_table = FastNodeTable::build(&decoded, bytecode)?;
         let first_pc = bytecode.decoded_rows().first().map_or(0, |row| row.pc);
-        Ok(Some(Self {
+        Ok(Self {
             source: Arc::new(SourceProgram::from_decoded(decoded, table)),
             table: fast_table,
             memory_init,
@@ -1306,7 +1048,7 @@ impl FastNodeProgram {
             lowest_address: bytecode.lowest_address(),
             allow_misaligned: bytecode.configuration().zicclsm(),
             first_pc,
-        }))
+        })
     }
 
     fn execute(
@@ -1316,9 +1058,7 @@ impl FastNodeProgram {
         max_source_rows: usize,
         capture_witness: bool,
     ) -> Result<(TraceOutput<KeccakTrace>, [u64; MOpcode::ALL.len()], u64), TranspileError> {
-        if max_source_rows > usize::MAX / (1 + MAX_OVERSHOOT as usize) {
-            return Err(TranspileError::TraceLog("invalid native base row bound"));
-        }
+        check_row_bound(max_source_rows)?;
         let device = checked_device(&inputs)?;
         if device.memory_layout.get_lowest_address() != self.lowest_address {
             return Err(TranspileError::Identity);
@@ -1373,7 +1113,7 @@ impl FastNodeProgram {
                 }
             }
             let ports = merge_port_cycles(&keccaks, cold_ports);
-            let (advice, device) = lease.finish_ok();
+            let (advice, device) = lease.finish_ok(dimensions.trace_length);
             let trace = KeccakTrace {
                 ports,
                 ..KeccakTrace::default()
@@ -1385,27 +1125,25 @@ impl FastNodeProgram {
             ));
         }
 
-        let direct_cap = max_source_rows.min(DIRECT_ROW_RESERVE_CAP);
-        let mut rows = Vec::<SourceTraceRow>::new();
-        let direct_enabled = direct_cap > 0 && rows.try_reserve_exact(direct_cap).is_ok();
-        if direct_enabled {
-            advise_hugepage(&mut rows.spare_capacity_mut()[..direct_cap]);
+        if max_source_rows > DIRECT_ROW_RESERVE_CAP {
+            return Err(TranspileError::TraceLog(
+                "native node row bound exceeds direct row slab capacity",
+            ));
         }
+        let mut rows = Vec::<SourceTraceRow>::new();
+        rows.try_reserve_exact(max_source_rows)
+            .map_err(|error| TranspileError::Allocation(error.to_string()))?;
+        advise_hugepage(&mut rows.spare_capacity_mut()[..max_source_rows]);
 
         let (result_tx, result_rx) = mpsc::channel();
         let recycle_pool: Mutex<Vec<RecycledSlab>> = Mutex::new(Vec::new());
         let cancelled = AtomicBool::new(false);
         let mut batch_count = 0_usize;
-        let mut direct_rows_assigned = 0_usize;
         let mut scratch = port_scratch(0);
 
         let run_result: Result<(), TranspileError> = run_in_pool(|| {
             rayon::scope(|scope| {
-                let mut tail: &mut [MaybeUninit<SourceTraceRow>] = if direct_enabled {
-                    &mut rows.spare_capacity_mut()[..direct_cap]
-                } else {
-                    &mut []
-                };
+                let mut tail = &mut rows.spare_capacity_mut()[..max_source_rows];
                 let mut unused_m = [0_u64; MOpcode::ALL.len()];
                 let table = &self.table;
 
@@ -1484,14 +1222,13 @@ impl FastNodeProgram {
                     };
                     let ordinal = batch_count;
                     batch_count += 1;
-                    let dst = if span_rows <= tail.len() {
-                        let (slice, rest) = tail.split_at_mut(span_rows);
-                        tail = rest;
-                        direct_rows_assigned += span_rows;
-                        Some(slice)
-                    } else {
-                        None
+                    let Some((dst, rest)) = tail.split_at_mut_checked(span_rows) else {
+                        cancelled.store(true, Ordering::Relaxed);
+                        return Err(TranspileError::TraceLog(
+                            "native node batch exceeds reserved row slab",
+                        ));
                     };
+                    tail = rest;
                     let result_tx = result_tx.clone();
                     let recycle_pool = &recycle_pool;
                     let cancelled = &cancelled;
@@ -1523,8 +1260,7 @@ impl FastNodeProgram {
         }
 
         let mut m_counts = [0_u64; MOpcode::ALL.len()];
-        let mut written_direct = 0_usize;
-        let mut fallback_rows_total = 0_usize;
+        let mut written_rows = 0_usize;
         let mut total_seconds = 0_usize;
         let mut total_ports = 0_usize;
         let mut total_gf_pairs = 0_usize;
@@ -1536,8 +1272,7 @@ impl FastNodeProgram {
             for (dst, &src) in m_counts.iter_mut().zip(&batch.m_counts) {
                 *dst += src;
             }
-            written_direct += batch.written_direct;
-            fallback_rows_total += batch.fallback_rows.len();
+            written_rows += batch.written_rows;
             total_seconds += batch.second_words.len();
             total_ports += batch.ports.len();
             total_gf_pairs += batch.gf_pairs.len();
@@ -1546,18 +1281,13 @@ impl FastNodeProgram {
             total_gf += batch.records.gf.len();
             total_carryless += batch.records.carryless.len();
         }
-        if written_direct != direct_rows_assigned
-            || written_direct + fallback_rows_total != dimensions.trace_length
-        {
+        if written_rows != dimensions.trace_length {
             return Err(TranspileError::TraceLog(
                 "native node batch row count diverged",
             ));
         }
-        // SAFETY: every element in `0..written_direct` was initialized by its owning worker.
-        unsafe { rows.set_len(written_direct) };
-        if fallback_rows_total != 0 {
-            rows.reserve_exact(fallback_rows_total);
-        }
+        // SAFETY: every element in `0..written_rows` was initialized by its owning worker.
+        unsafe { rows.set_len(written_rows) };
 
         let mut second_words = Vec::with_capacity(total_seconds);
         let mut bigint = Vec::with_capacity(total_bigint);
@@ -1567,9 +1297,6 @@ impl FastNodeProgram {
         let mut keccak_chunks = Vec::with_capacity(batches.len());
         let mut gf_chunks = Vec::with_capacity(batches.len());
         for mut batch in batches {
-            if !batch.fallback_rows.is_empty() {
-                rows.append(&mut batch.fallback_rows);
-            }
             second_words.append(&mut batch.second_words);
             bigint.append(&mut batch.records.bigint);
             carryless.append(&mut batch.records.carryless);
@@ -1603,7 +1330,7 @@ impl FastNodeProgram {
             carryless,
         };
 
-        let (advice, device) = lease.finish_ok();
+        let (advice, device) = lease.finish_ok(dimensions.trace_length);
         let trace = KeccakTrace {
             rows,
             second_words,
@@ -1645,19 +1372,10 @@ impl FastNodeProgram {
 
         let (ram_ptr, ram_bytes, store_floor, ro) = {
             let cpu = lease.cpu();
-            let layout = &cpu.ram.jolt_device.memory_layout;
-            let ram_bytes = layout
-                .heap_end
-                .saturating_sub(RAM_START_ADDRESS)
-                .min(cpu.ram.data.access_bytes())
-                & !7;
-            let store_floor = cpu
-                .ram
-                .store_floor(self.source.table.code_end())
-                .unwrap_or(u64::MAX);
+            let bounds = RamBounds::new(cpu, self.source.table.code_end())?;
             let ro = FastRoRegions::from_device(&cpu.ram.jolt_device);
             let (ram_ptr, _) = cpu.ram.data.native_flat_parts_tracked();
-            (ram_ptr, ram_bytes, store_floor, ro)
+            (ram_ptr, bounds.ram_bytes(), bounds.store_floor, ro)
         };
 
         // Slot 32 is a dead sink for writes to x0 so regs[0] stays 0 without rewriting it.
@@ -1700,7 +1418,7 @@ impl FastNodeProgram {
 
         macro_rules! write_rd {
             ($rd:expr, $val:expr) => {
-                // SAFETY: `FastNodeTable::try_build` enforces `1 <= inst.rd <= 32`.
+                // SAFETY: `FastNodeTable::build` enforces `1 <= inst.rd <= 32`.
                 unsafe {
                     *regs.get_unchecked_mut($rd) = $val;
                 }
@@ -1789,7 +1507,7 @@ impl FastNodeProgram {
                 commit_state!(cur_pc);
                 return Err(SourceTraceError::PcOutsideProgram { pc: cur_pc }.into());
             };
-            // SAFETY: `FastNodeTable::try_build` enforces `rs1 < 32`, `rs2 < 32`, and `1 <= rd <= 32`.
+            // SAFETY: `FastNodeTable::build` enforces `rs1 < 32`, `rs2 < 32`, and `1 <= rd <= 32`.
             let (a, b) = unsafe {
                 (
                     *regs.get_unchecked(usize::from(inst.rs1)),
@@ -2018,13 +1736,15 @@ impl FastNodeProgram {
                         && aligned >= store_floor
                     {
                         let idx = (off >> 3) as usize;
-                        let shift = word_off * 8;
                         // SAFETY: `off < ram_bytes`, in-word, and above `store_floor`.
                         let before = unsafe {
                             let ptr = ram_ptr.add(idx);
                             let old = *ptr;
-                            *ptr =
-                                (old & !(0xffff_ffff_u64 << shift)) | ((b & 0xffff_ffff) << shift);
+                            *ptr = AccessWidth::Word.merge(
+                                old,
+                                word_off,
+                                b & AccessWidth::Word.mask(),
+                            );
                             old
                         };
                         push_old!(before);
@@ -2043,16 +1763,19 @@ impl FastNodeProgram {
                     let aligned = ea & !7;
                     if off < ram_bytes
                         && word_off <= 6
-                        && (allow_misaligned || (ea & 1) == 0)
+                        && (allow_misaligned || ea.is_multiple_of(2))
                         && aligned >= store_floor
                     {
                         let idx = (off >> 3) as usize;
-                        let shift = word_off * 8;
                         // SAFETY: `off < ram_bytes`, in-word, and above `store_floor`.
                         let before = unsafe {
                             let ptr = ram_ptr.add(idx);
                             let old = *ptr;
-                            *ptr = (old & !(0xffff_u64 << shift)) | ((b & 0xffff) << shift);
+                            *ptr = AccessWidth::Halfword.merge(
+                                old,
+                                word_off,
+                                b & AccessWidth::Halfword.mask(),
+                            );
                             old
                         };
                         push_old!(before);
@@ -2070,12 +1793,12 @@ impl FastNodeProgram {
                     let aligned = ea & !7;
                     if off < ram_bytes && aligned >= store_floor {
                         let idx = (off >> 3) as usize;
-                        let shift = (ea & 7) * 8;
                         // SAFETY: `off < ram_bytes` and above `store_floor`.
                         let before = unsafe {
                             let ptr = ram_ptr.add(idx);
                             let old = *ptr;
-                            *ptr = (old & !(0xff_u64 << shift)) | ((b & 0xff) << shift);
+                            *ptr =
+                                AccessWidth::Byte.merge(old, ea & 7, b & AccessWidth::Byte.mask());
                             old
                         };
                         push_old!(before);
@@ -2261,138 +1984,29 @@ impl FastNodeProgram {
                     write_rd!(rd, ((a as i32) >> (b & 31)) as i64 as u64);
                     slot += 1;
                 }
-                NodeOp::Mul => {
+                NodeOp::Mul
+                | NodeOp::Mulh
+                | NodeOp::Mulhsu
+                | NodeOp::Mulhu
+                | NodeOp::Div
+                | NodeOp::Divu
+                | NodeOp::Rem
+                | NodeOp::Remu
+                | NodeOp::Mulw
+                | NodeOp::Divw
+                | NodeOp::Divuw
+                | NodeOp::Remw
+                | NodeOp::Remuw => {
                     if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
                         m_counts[usize::from(inst.m_index)] += 1;
                     }
-                    write_rd!(rd, a.wrapping_mul(b));
-                    slot += 1;
-                }
-                NodeOp::Mulh => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(
-                        rd,
-                        ((i128::from(a as i64) * i128::from(b as i64)) >> 64) as u64
-                    );
-                    slot += 1;
-                }
-                NodeOp::Mulhsu => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(rd, ((i128::from(a as i64) * i128::from(b)) >> 64) as u64);
-                    slot += 1;
-                }
-                NodeOp::Mulhu => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(rd, ((u128::from(a) * u128::from(b)) >> 64) as u64);
-                    slot += 1;
-                }
-                NodeOp::Div => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    let q = if b == 0 {
-                        u64::MAX
-                    } else if b == u64::MAX {
-                        0_u64.wrapping_sub(a)
-                    } else {
-                        ((a as i64) / (b as i64)) as u64
-                    };
-                    write_rd!(rd, q);
-                    slot += 1;
-                }
-                NodeOp::Divu => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(rd, a.checked_div(b).unwrap_or(u64::MAX));
-                    slot += 1;
-                }
-                NodeOp::Rem => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    let r = if b == 0 {
-                        a
-                    } else if b == u64::MAX {
-                        0
-                    } else {
-                        ((a as i64) % (b as i64)) as u64
-                    };
-                    write_rd!(rd, r);
-                    slot += 1;
-                }
-                NodeOp::Remu => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(rd, a.checked_rem(b).unwrap_or(a));
-                    slot += 1;
-                }
-                NodeOp::Mulw => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(rd, (a as u32).wrapping_mul(b as u32) as i32 as i64 as u64);
-                    slot += 1;
-                }
-                NodeOp::Divw => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(
-                        rd,
-                        i64::from(a as i32)
-                            .checked_div(i64::from(b as i32))
-                            .map_or(u64::MAX, |q| q as i32 as i64 as u64)
-                    );
-                    slot += 1;
-                }
-                NodeOp::Divuw => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(
-                        rd,
-                        (a as u32)
-                            .checked_div(b as u32)
-                            .map_or(u64::MAX, |q| q as i32 as i64 as u64)
-                    );
-                    slot += 1;
-                }
-                NodeOp::Remw => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(
-                        rd,
-                        i64::from(a as i32)
-                            .checked_rem(i64::from(b as i32))
-                            .map_or(i64::from(a as i32) as u64, |r| r as i32 as i64 as u64)
-                    );
-                    slot += 1;
-                }
-                NodeOp::Remuw => {
-                    if !CAPTURE_OLD && inst.m_index != NO_M_OPCODE {
-                        m_counts[usize::from(inst.m_index)] += 1;
-                    }
-                    write_rd!(
-                        rd,
-                        (a as u32)
-                            .checked_rem(b as u32)
-                            .map_or((a as u32) as i32 as i64 as u64, |r| r as i32 as i64 as u64)
-                    );
+                    write_rd!(rd, eval_rv64m(inst.op, a, b));
                     slot += 1;
                 }
                 NodeOp::Fmul128 => {
                     let rs1 = usize::from(inst.rs1);
                     let rs2 = usize::from(inst.rs2);
-                    // SAFETY: `try_build` enforces even registers in `2..=30` for GF128 ops.
+                    // SAFETY: `build` enforces even registers in `2..=30` for GF128 ops.
                     let (left_hi, right_hi) =
                         unsafe { (*regs.get_unchecked(rs1 + 1), *regs.get_unchecked(rs2 + 1)) };
                     let left = u128::from(a) | (u128::from(left_hi) << 64);
@@ -2408,7 +2022,7 @@ impl FastNodeProgram {
                 NodeOp::Fmacc128 => {
                     let rs1 = usize::from(inst.rs1);
                     let rs2 = usize::from(inst.rs2);
-                    // SAFETY: `try_build` enforces even registers in `2..=30` for GF128 ops.
+                    // SAFETY: `build` enforces even registers in `2..=30` for GF128 ops.
                     let (left_hi, right_hi, old_lo, old_hi) = unsafe {
                         (
                             *regs.get_unchecked(rs1 + 1),
@@ -2431,7 +2045,7 @@ impl FastNodeProgram {
                 NodeOp::Fhorner128 => {
                     let rs1 = usize::from(inst.rs1);
                     let rs2 = usize::from(inst.rs2);
-                    // SAFETY: `try_build` enforces even registers in `2..=30` for GF128 ops.
+                    // SAFETY: `build` enforces even registers in `2..=30` for GF128 ops.
                     let (left_hi, right_hi, old_lo, old_hi) = unsafe {
                         (
                             *regs.get_unchecked(rs1 + 1),
@@ -2926,7 +2540,7 @@ fn execute_fast_keccak(
         return false;
     }
     let check_ram_write = |addr: u64, words: usize| -> Option<usize> {
-        if addr & 7 != 0 || addr < store_floor {
+        if !addr.is_multiple_of(8) || addr < store_floor {
             return None;
         }
         let off = addr.checked_sub(RAM_START_ADDRESS)?;
@@ -2938,7 +2552,7 @@ fn execute_fast_keccak(
         }
     };
     let read_port = |addr: u64, dst: &mut [u64]| -> bool {
-        if addr & 7 != 0 {
+        if !addr.is_multiple_of(8) {
             return false;
         }
         let span = (dst.len() as u64) * 8;
@@ -3075,18 +2689,61 @@ fn carryless_product_fast(left: u64, right: u64) -> u128 {
     }
 }
 
+#[inline(always)]
+fn eval_rv64m(op: NodeOp, a: u64, b: u64) -> u64 {
+    match op {
+        NodeOp::Mul => a.wrapping_mul(b),
+        NodeOp::Mulh => ((i128::from(a as i64) * i128::from(b as i64)) >> 64) as u64,
+        NodeOp::Mulhsu => ((i128::from(a as i64) * i128::from(b)) >> 64) as u64,
+        NodeOp::Mulhu => ((u128::from(a) * u128::from(b)) >> 64) as u64,
+        NodeOp::Div => {
+            if b == 0 {
+                u64::MAX
+            } else if b == u64::MAX {
+                0_u64.wrapping_sub(a)
+            } else {
+                ((a as i64) / (b as i64)) as u64
+            }
+        }
+        NodeOp::Divu => a.checked_div(b).unwrap_or(u64::MAX),
+        NodeOp::Rem => {
+            if b == 0 {
+                a
+            } else if b == u64::MAX {
+                0
+            } else {
+                ((a as i64) % (b as i64)) as u64
+            }
+        }
+        NodeOp::Remu => a.checked_rem(b).unwrap_or(a),
+        NodeOp::Mulw => (a as u32).wrapping_mul(b as u32) as i32 as i64 as u64,
+        NodeOp::Divw => i64::from(a as i32)
+            .checked_div(i64::from(b as i32))
+            .map_or(u64::MAX, |q| q as i32 as i64 as u64),
+        NodeOp::Divuw => (a as u32)
+            .checked_div(b as u32)
+            .map_or(u64::MAX, |q| q as i32 as i64 as u64),
+        NodeOp::Remw => i64::from(a as i32)
+            .checked_rem(i64::from(b as i32))
+            .map_or(i64::from(a as i32) as u64, |r| r as i32 as i64 as u64),
+        NodeOp::Remuw => (a as u32)
+            .checked_rem(b as u32)
+            .map_or((a as u32) as i32 as i64 as u64, |r| r as i32 as i64 as u64),
+        _ => unreachable!("eval_rv64m called with non-M opcode"),
+    }
+}
+
 #[inline(never)]
 fn expand_fast_batch(
     table: &FastNodeTable,
     mut batch: FastBatch,
-    dst: Option<&mut [MaybeUninit<SourceTraceRow>]>,
+    dst: &mut [MaybeUninit<SourceTraceRow>],
     cancelled: &AtomicBool,
     recycle_pool: &Mutex<Vec<RecycledSlab>>,
 ) -> Result<ExpandedBatch, SourceExecutionError> {
     if cancelled.load(Ordering::Relaxed) {
         return Ok(ExpandedBatch {
-            written_direct: 0,
-            fallback_rows: Vec::new(),
+            written_rows: 0,
             second_words: Vec::new(),
             ports: Vec::new(),
             gf_pairs: Vec::new(),
@@ -3101,22 +2758,9 @@ fn expand_fast_batch(
         .ok_or(TraceError::Backend(
             "native node batch has inverted source rows",
         ))?;
-
-    let is_direct = dst.is_some();
-    let mut fallback_rows = if is_direct {
-        Vec::new()
-    } else {
-        Vec::with_capacity(span_rows)
-    };
-    let out_slice: &mut [MaybeUninit<SourceTraceRow>] = match dst {
-        Some(slice) => {
-            if slice.len() != span_rows {
-                return Err(TraceError::Backend("native node direct slice length mismatch").into());
-            }
-            slice
-        }
-        None => &mut fallback_rows.spare_capacity_mut()[..span_rows],
-    };
+    if dst.len() != span_rows {
+        return Err(TraceError::Backend("native node direct slice length mismatch").into());
+    }
 
     let slots = &table.slots;
     let slots_len = slots.len();
@@ -3160,7 +2804,7 @@ fn expand_fast_batch(
 
     macro_rules! write_rd {
         ($rd:expr, $val:expr) => {
-            // SAFETY: `FastNodeTable::try_build` enforces `1 <= inst.rd <= 32`.
+            // SAFETY: `FastNodeTable::build` enforces `1 <= inst.rd <= 32`.
             unsafe {
                 *regs.get_unchecked_mut($rd) = $val;
             }
@@ -3183,14 +2827,14 @@ fn expand_fast_batch(
         }};
     }
 
-    for out_slot in out_slice.iter_mut() {
+    for out_slot in dst.iter_mut() {
         let Some(&inst) = slots.get(slot) else {
             return Err(SourceTraceError::PcOutsideProgram { pc: cur_pc }.into());
         };
         let pc = base + (slot as u64) * 4;
         let rd = usize::from(inst.rd);
         let arch_rd = inst.rd & 31;
-        // SAFETY: `FastNodeTable::try_build` enforces `rs1 < 32`, `rs2 < 32`, and `arch_rd < 32`.
+        // SAFETY: `FastNodeTable::build` enforces `rs1 < 32`, `rs2 < 32`, and `arch_rd < 32`.
         let (a, b, rd_pre) = unsafe {
             (
                 *regs.get_unchecked(usize::from(inst.rs1)),
@@ -3215,20 +2859,40 @@ fn expand_fast_batch(
                 write_rd!(rd, a.wrapping_sub(b));
                 slot += 1;
             }
-            NodeOp::Ld => {
+            NodeOp::Lb
+            | NodeOp::Lbu
+            | NodeOp::Lh
+            | NodeOp::Lhu
+            | NodeOp::Lw
+            | NodeOp::Lwu
+            | NodeOp::Ld => {
+                let width = match inst.op {
+                    NodeOp::Lb | NodeOp::Lbu => AccessWidth::Byte,
+                    NodeOp::Lh | NodeOp::Lhu => AccessWidth::Halfword,
+                    NodeOp::Lw | NodeOp::Lwu => AccessWidth::Word,
+                    NodeOp::Ld => AccessWidth::Doubleword,
+                    _ => unreachable!(),
+                };
                 let ea = a.wrapping_add(imm);
                 let old = next_old!();
                 let off = ea & 7;
-                let value = if off == 0 {
-                    old
-                } else {
+                let second = if off + u64::from(width.bytes()) > 8 {
                     let sw = next_second!(cycle);
                     second_out.push(SecondWord {
                         row: cycle as u64,
                         pre_value: sw,
                         post_value: sw,
                     });
-                    (old >> (off * 8)) | (sw << ((8 - off) * 8))
+                    Some(sw)
+                } else {
+                    None
+                };
+                let raw = width.extract(old, off, second);
+                let value = match inst.op {
+                    NodeOp::Lb => (raw as u8 as i8 as i64) as u64,
+                    NodeOp::Lh => (raw as u16 as i16 as i64) as u64,
+                    NodeOp::Lw => (raw as u32 as i32 as i64) as u64,
+                    _ => raw,
                 };
                 write_rd!(rd, value);
                 ram_access = RamAccess::Read(RamRead {
@@ -3237,196 +2901,31 @@ fn expand_fast_batch(
                 });
                 slot += 1;
             }
-            NodeOp::Sd => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                let off = ea & 7;
-                let post = if off == 0 {
-                    b
-                } else {
-                    let sw = next_second!(cycle);
-                    let bits = off * 8;
-                    let mask = (1_u64 << bits) - 1;
-                    second_out.push(SecondWord {
-                        row: cycle as u64,
-                        pre_value: sw,
-                        post_value: (sw & !mask) | (b >> ((8 - off) * 8)),
-                    });
-                    let shift = off * 8;
-                    (old & !(u64::MAX << shift)) | (b << shift)
+            NodeOp::Sb | NodeOp::Sh | NodeOp::Sw | NodeOp::Sd => {
+                let width = match inst.op {
+                    NodeOp::Sb => AccessWidth::Byte,
+                    NodeOp::Sh => AccessWidth::Halfword,
+                    NodeOp::Sw => AccessWidth::Word,
+                    NodeOp::Sd => AccessWidth::Doubleword,
+                    _ => unreachable!(),
                 };
-                ram_access = RamAccess::Write(RamWrite {
-                    address: ea & !7,
-                    pre_value: old,
-                    post_value: post,
-                });
-                slot += 1;
-            }
-            NodeOp::Lw => {
                 let ea = a.wrapping_add(imm);
                 let old = next_old!();
                 let off = ea & 7;
-                let raw = if off <= 4 {
-                    old >> (off * 8)
+                let second = if off + u64::from(width.bytes()) > 8 {
+                    Some(next_second!(cycle))
                 } else {
-                    let sw = next_second!(cycle);
-                    second_out.push(SecondWord {
-                        row: cycle as u64,
-                        pre_value: sw,
-                        post_value: sw,
-                    });
-                    (old >> (off * 8)) | (sw << ((8 - off) * 8))
+                    None
                 };
-                write_rd!(rd, (raw as u32 as i32 as i64) as u64);
-                ram_access = RamAccess::Read(RamRead {
-                    address: ea & !7,
-                    value: old,
-                });
-                slot += 1;
-            }
-            NodeOp::Lwu => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                let off = ea & 7;
-                let raw = if off <= 4 {
-                    old >> (off * 8)
-                } else {
-                    let sw = next_second!(cycle);
+                let (write, second_write) = width.store_records(ea, b, old, second);
+                if let Some(second_write) = second_write {
                     second_out.push(SecondWord {
                         row: cycle as u64,
-                        pre_value: sw,
-                        post_value: sw,
-                    });
-                    (old >> (off * 8)) | (sw << ((8 - off) * 8))
-                };
-                write_rd!(rd, u64::from(raw as u32));
-                ram_access = RamAccess::Read(RamRead {
-                    address: ea & !7,
-                    value: old,
-                });
-                slot += 1;
-            }
-            NodeOp::Lh => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                let off = ea & 7;
-                let raw = if off <= 6 {
-                    old >> (off * 8)
-                } else {
-                    let sw = next_second!(cycle);
-                    second_out.push(SecondWord {
-                        row: cycle as u64,
-                        pre_value: sw,
-                        post_value: sw,
-                    });
-                    (old >> (off * 8)) | (sw << ((8 - off) * 8))
-                };
-                write_rd!(rd, (raw as u16 as i16 as i64) as u64);
-                ram_access = RamAccess::Read(RamRead {
-                    address: ea & !7,
-                    value: old,
-                });
-                slot += 1;
-            }
-            NodeOp::Lhu => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                let off = ea & 7;
-                let raw = if off <= 6 {
-                    old >> (off * 8)
-                } else {
-                    let sw = next_second!(cycle);
-                    second_out.push(SecondWord {
-                        row: cycle as u64,
-                        pre_value: sw,
-                        post_value: sw,
-                    });
-                    (old >> (off * 8)) | (sw << ((8 - off) * 8))
-                };
-                write_rd!(rd, u64::from(raw as u16));
-                ram_access = RamAccess::Read(RamRead {
-                    address: ea & !7,
-                    value: old,
-                });
-                slot += 1;
-            }
-            NodeOp::Lb => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                write_rd!(rd, ((old >> ((ea & 7) * 8)) as u8 as i8 as i64) as u64);
-                ram_access = RamAccess::Read(RamRead {
-                    address: ea & !7,
-                    value: old,
-                });
-                slot += 1;
-            }
-            NodeOp::Lbu => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                write_rd!(rd, u64::from((old >> ((ea & 7) * 8)) as u8));
-                ram_access = RamAccess::Read(RamRead {
-                    address: ea & !7,
-                    value: old,
-                });
-                slot += 1;
-            }
-            NodeOp::Sw => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                let off = ea & 7;
-                let val = b & 0xffff_ffff;
-                if off > 4 {
-                    let sw = next_second!(cycle);
-                    let bits = (off - 4) * 8;
-                    let mask = (1_u64 << bits) - 1;
-                    second_out.push(SecondWord {
-                        row: cycle as u64,
-                        pre_value: sw,
-                        post_value: (sw & !mask) | (val >> ((8 - off) * 8)),
+                        pre_value: second_write.pre_value,
+                        post_value: second_write.post_value,
                     });
                 }
-                let shift = off * 8;
-                let post = (old & !(0xffff_ffff_u64 << shift)) | (val << shift);
-                ram_access = RamAccess::Write(RamWrite {
-                    address: ea & !7,
-                    pre_value: old,
-                    post_value: post,
-                });
-                slot += 1;
-            }
-            NodeOp::Sh => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                let off = ea & 7;
-                let val = b & 0xffff;
-                if off > 6 {
-                    let sw = next_second!(cycle);
-                    let mask = 0xff_u64;
-                    second_out.push(SecondWord {
-                        row: cycle as u64,
-                        pre_value: sw,
-                        post_value: (sw & !mask) | (val >> 8),
-                    });
-                }
-                let shift = off * 8;
-                let post = (old & !(0xffff_u64 << shift)) | (val << shift);
-                ram_access = RamAccess::Write(RamWrite {
-                    address: ea & !7,
-                    pre_value: old,
-                    post_value: post,
-                });
-                slot += 1;
-            }
-            NodeOp::Sb => {
-                let ea = a.wrapping_add(imm);
-                let old = next_old!();
-                let shift = (ea & 7) * 8;
-                let post = (old & !(0xff_u64 << shift)) | ((b & 0xff) << shift);
-                ram_access = RamAccess::Write(RamWrite {
-                    address: ea & !7,
-                    pre_value: old,
-                    post_value: post,
-                });
+                ram_access = RamAccess::Write(write);
                 slot += 1;
             }
             NodeOp::Beq => {
@@ -3603,138 +3102,29 @@ fn expand_fast_batch(
                 write_rd!(rd, ((a as i32) >> (b & 31)) as i64 as u64);
                 slot += 1;
             }
-            NodeOp::Mul => {
+            NodeOp::Mul
+            | NodeOp::Mulh
+            | NodeOp::Mulhsu
+            | NodeOp::Mulhu
+            | NodeOp::Div
+            | NodeOp::Divu
+            | NodeOp::Rem
+            | NodeOp::Remu
+            | NodeOp::Mulw
+            | NodeOp::Divw
+            | NodeOp::Divuw
+            | NodeOp::Remw
+            | NodeOp::Remuw => {
                 if inst.m_index != NO_M_OPCODE {
                     m_counts[usize::from(inst.m_index)] += 1;
                 }
-                write_rd!(rd, a.wrapping_mul(b));
-                slot += 1;
-            }
-            NodeOp::Mulh => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(
-                    rd,
-                    ((i128::from(a as i64) * i128::from(b as i64)) >> 64) as u64
-                );
-                slot += 1;
-            }
-            NodeOp::Mulhsu => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(rd, ((i128::from(a as i64) * i128::from(b)) >> 64) as u64);
-                slot += 1;
-            }
-            NodeOp::Mulhu => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(rd, ((u128::from(a) * u128::from(b)) >> 64) as u64);
-                slot += 1;
-            }
-            NodeOp::Div => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                let q = if b == 0 {
-                    u64::MAX
-                } else if b == u64::MAX {
-                    0_u64.wrapping_sub(a)
-                } else {
-                    ((a as i64) / (b as i64)) as u64
-                };
-                write_rd!(rd, q);
-                slot += 1;
-            }
-            NodeOp::Divu => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(rd, a.checked_div(b).unwrap_or(u64::MAX));
-                slot += 1;
-            }
-            NodeOp::Rem => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                let r = if b == 0 {
-                    a
-                } else if b == u64::MAX {
-                    0
-                } else {
-                    ((a as i64) % (b as i64)) as u64
-                };
-                write_rd!(rd, r);
-                slot += 1;
-            }
-            NodeOp::Remu => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(rd, a.checked_rem(b).unwrap_or(a));
-                slot += 1;
-            }
-            NodeOp::Mulw => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(rd, (a as u32).wrapping_mul(b as u32) as i32 as i64 as u64);
-                slot += 1;
-            }
-            NodeOp::Divw => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(
-                    rd,
-                    i64::from(a as i32)
-                        .checked_div(i64::from(b as i32))
-                        .map_or(u64::MAX, |q| q as i32 as i64 as u64)
-                );
-                slot += 1;
-            }
-            NodeOp::Divuw => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(
-                    rd,
-                    (a as u32)
-                        .checked_div(b as u32)
-                        .map_or(u64::MAX, |q| q as i32 as i64 as u64)
-                );
-                slot += 1;
-            }
-            NodeOp::Remw => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(
-                    rd,
-                    i64::from(a as i32)
-                        .checked_rem(i64::from(b as i32))
-                        .map_or(i64::from(a as i32) as u64, |r| r as i32 as i64 as u64)
-                );
-                slot += 1;
-            }
-            NodeOp::Remuw => {
-                if inst.m_index != NO_M_OPCODE {
-                    m_counts[usize::from(inst.m_index)] += 1;
-                }
-                write_rd!(
-                    rd,
-                    (a as u32)
-                        .checked_rem(b as u32)
-                        .map_or((a as u32) as i32 as i64 as u64, |r| r as i32 as i64 as u64)
-                );
+                write_rd!(rd, eval_rv64m(inst.op, a, b));
                 slot += 1;
             }
             NodeOp::Fmul128 | NodeOp::Fmacc128 | NodeOp::Fhorner128 => {
                 let rs1 = usize::from(inst.rs1);
                 let rs2 = usize::from(inst.rs2);
-                // SAFETY: `try_build` enforces even registers in `2..=30` for GF128 ops.
+                // SAFETY: `build` enforces even registers in `2..=30` for GF128 ops.
                 let (rs1_hi, rs2_hi, rd_hi_pre) = unsafe {
                     (
                         *regs.get_unchecked(rs1 + 1),
@@ -3917,17 +3307,8 @@ fn expand_fast_batch(
         });
     }
 
-    let written_direct = if is_direct {
-        span_rows
-    } else {
-        // SAFETY: `fallback_rows` spare capacity of length `span_rows` was initialized above.
-        unsafe { fallback_rows.set_len(span_rows) };
-        0
-    };
-
     Ok(ExpandedBatch {
-        written_direct,
-        fallback_rows,
+        written_rows: span_rows,
         second_words: second_out,
         ports,
         gf_pairs,
@@ -3937,214 +3318,6 @@ fn expand_fast_batch(
             gf: gf_records,
             carryless: carryless_records,
         },
-        m_counts,
-    })
-}
-
-fn expand_base_packet(
-    program: &SourceProgram,
-    m_opcodes: &[Option<MOpcode>],
-    packet: NativeBasePacket,
-    capture_witness: bool,
-) -> Result<ExpandedPacket, SourceExecutionError> {
-    let start = packet.start();
-    let end = packet.end();
-    let span_rows = end
-        .source_row
-        .checked_sub(start.source_row)
-        .ok_or(TraceError::Backend(
-            "native node packet has inverted source rows",
-        ))?;
-    let mut rows = Vec::with_capacity(if capture_witness { span_rows } else { 0 });
-    let mut second_out = Vec::with_capacity(if capture_witness {
-        packet.second_words().len()
-    } else {
-        0
-    });
-    let mut words = packet.old_words().iter().copied();
-    let mut second_in = packet.second_words().iter().copied();
-    let mut calls = CallRecords::new(capture_witness);
-    let mut m_counts = [0_u64; MOpcode::ALL.len()];
-
-    let mut cpu = Cpu::new(Box::new(DummyTerminal::default()));
-    cpu.update_pc(start.pc);
-    for (dst, &src) in cpu.x[..32].iter_mut().zip(&start.registers) {
-        *dst = src as i64;
-    }
-
-    let mut cycle = start.source_row;
-    while cycle < end.source_row {
-        let pc = cpu.read_pc();
-        let index = program
-            .table
-            .lookup(pc)
-            .ok_or(SourceTraceError::PcOutsideProgram { pc })?;
-        if let Some(opcode) = m_opcodes[index as usize] {
-            m_counts[opcode as usize] += 1;
-        }
-        let instruction = &program.instructions[index as usize];
-        let operands = instruction.operands;
-        let read = |register| RegisterRead {
-            register,
-            value: cpu.read_register(register) as u64,
-        };
-        let rs1 = operands.rs1.map(read);
-        let rs2 = operands.rs2.map(read);
-        let rd_pre = operands.rd.map(|r| cpu.read_register(r) as u64);
-        let access = match instruction.access() {
-            None if instruction.port_call().is_some() => {
-                cpu.update_pc(pc.wrapping_add(INSTRUCTION_BYTES));
-                RamAccess::NoOp
-            }
-            None => {
-                program.execute_nonmemory_with_gf(
-                    &mut cpu,
-                    index,
-                    pc,
-                    gf128::multiply,
-                    capture_witness.then_some((cycle as u64, &mut calls)),
-                )?;
-                RamAccess::NoOp
-            }
-            Some(access) => {
-                cpu.update_pc(pc.wrapping_add(INSTRUCTION_BYTES));
-                let ea = rs1.map_or(0, |r| r.value).wrapping_add(operands.imm as u64);
-                let address = ea & !7;
-                let old = words
-                    .next()
-                    .ok_or(TraceError::Backend("native node log ended inside a row"))?;
-                let offset = ea & 7;
-                match access {
-                    MemoryAccess::Load { width, extend } => {
-                        let second = if offset + u64::from(width.bytes()) > 8 {
-                            let sw = second_in
-                                .next()
-                                .filter(|word| word.source_row == cycle)
-                                .ok_or(TraceError::Backend(
-                                    "native node straddle missing second word",
-                                ))?;
-                            if capture_witness {
-                                second_out.push(SecondWord {
-                                    row: cycle as u64,
-                                    pre_value: sw.old,
-                                    post_value: sw.old,
-                                });
-                            }
-                            Some(sw.old)
-                        } else {
-                            None
-                        };
-                        if let Some(rd) = operands.rd {
-                            let value = extend(width.extract(old, offset, second));
-                            cpu.write_register(usize::from(rd), value);
-                        }
-                        RamAccess::Read(RamRead {
-                            address,
-                            value: old,
-                        })
-                    }
-                    MemoryAccess::Store { width } => {
-                        let value = rs2.map_or(0, |r| r.value) & width.mask();
-                        if offset + u64::from(width.bytes()) > 8 {
-                            let sw = second_in
-                                .next()
-                                .filter(|word| word.source_row == cycle)
-                                .ok_or(TraceError::Backend(
-                                    "native node straddle missing second word",
-                                ))?;
-                            if capture_witness {
-                                let bits = (offset + u64::from(width.bytes()) - 8) * 8;
-                                let mask = (1_u64 << bits) - 1;
-                                let post_value = (sw.old & !mask) | (value >> ((8 - offset) * 8));
-                                second_out.push(SecondWord {
-                                    row: cycle as u64,
-                                    pre_value: sw.old,
-                                    post_value,
-                                });
-                            }
-                        }
-                        RamAccess::Write(RamWrite {
-                            address,
-                            pre_value: old,
-                            post_value: width.merge(old, offset, value),
-                        })
-                    }
-                }
-            }
-        };
-        cpu.x[0] = 0;
-        if capture_witness {
-            let rd = operands
-                .rd
-                .zip(rd_pre)
-                .map(|(register, pre_value)| RegisterWrite {
-                    register,
-                    pre_value,
-                    post_value: cpu.read_register(register) as u64,
-                });
-            rows.push(SourceTraceRow::new(
-                index,
-                pc,
-                cpu.read_pc(),
-                RegisterState { rs1, rs2, rd },
-                access,
-            ));
-        }
-        cycle += 1;
-    }
-
-    if words.next().is_some()
-        || second_in.next().is_some()
-        || cycle != end.source_row
-        || cpu.read_pc() != end.pc
-        || cpu.x[..32]
-            .iter()
-            .zip(&end.registers)
-            .any(|(&actual, &expected)| actual as u64 != expected)
-    {
-        return Err(TraceError::Backend("native node log differs from its next checkpoint").into());
-    }
-
-    let ports = packet.port_calls().to_vec();
-    let mut records = calls.execution.unwrap_or_default();
-    if capture_witness {
-        if calls.gf_pairs != packet.gf_pairs() {
-            return Err(
-                TraceError::Backend("native node GF pairs disagree with packet capture").into(),
-            );
-        }
-        for call in &ports {
-            match call.call {
-                PortCall::Keccak(_) => {
-                    records
-                        .keccak
-                        .push(KeccakRecord::from_cycle(call).map_err(|_| {
-                            TraceError::Backend("native node Keccak port call failed validation")
-                        })?);
-                }
-                PortCall::Bigint(flavour) => {
-                    let input = BigintCallRecord::input(flavour, &call.ports).ok_or(
-                        TraceError::Backend("native node bigint port call has invalid operands"),
-                    )?;
-                    let outputs = BigintOutputs::from_words(flavour, input).map_err(|_| {
-                        TraceError::Backend("native node bigint port call failed evaluation")
-                    })?;
-                    records.bigint.push(BigintCallRecord {
-                        flavour,
-                        cycle: call.cycle,
-                        outputs,
-                    });
-                }
-            }
-        }
-    }
-
-    Ok(ExpandedPacket {
-        rows,
-        second_words: second_out,
-        ports,
-        gf_pairs: calls.gf_pairs,
-        records,
         m_counts,
     })
 }
