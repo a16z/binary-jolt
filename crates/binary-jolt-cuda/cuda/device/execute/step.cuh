@@ -614,21 +614,10 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
       if (m_cur >= seg.m_end) return SegmentOutcome{kFaultSidecarOverflow, rows, abs_row, pc};
       const binary_jolt_m::Record rec = binary_jolt_m::encode(inst.aux, rs1_val, rs2_val);
-#ifdef BJG_EXEC_FAULT_SKIP_SIDECAR
-      if (m_cur == 0u) {
-        ++m_cur;
-      } else {
-        a.sidecar_m[m_cur++] = DeviceMOp{
-            rec.advice, static_cast<uint32_t>(row_idx), static_cast<uint32_t>(bc_index), inst.aux,
-            {0u, 0u, 0u, 0u, 0u, 0u, 0u},
-        };
-      }
-#else
       a.sidecar_m[m_cur++] = DeviceMOp{
           rec.advice, static_cast<uint32_t>(row_idx), static_cast<uint32_t>(bc_index), inst.aux,
           {0u, 0u, 0u, 0u, 0u, 0u, 0u},
       };
-#endif
       rd_post = rec.rd;
       pos = static_cast<uint32_t>(rec.position & 63ull);
       should_branch = rec.zero_divisor != 0 ? 1u : 0u;
