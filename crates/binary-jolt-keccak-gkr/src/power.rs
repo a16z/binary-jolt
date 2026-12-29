@@ -1620,12 +1620,23 @@ mod tests {
             }
         }
 
-        // The plan divides by w0, w1 and w4 only.
+        // A zero weight either stops the plan or leaves its sums equal to the direct form.
         for lane in 0..5 {
             let mut sparse = weights.clone();
             sparse[LANE_BITS * (5 + lane) + 7] = F128::zero();
-            let plan = DicksonWeights::try_new(&field, &sparse, &constant);
-            assert_eq!(plan.is_none(), [0, 1, 4].contains(&lane), "lane {lane}");
+            let Some(plan) = DicksonWeights::try_new(&field, &sparse, &constant) else {
+                continue;
+            };
+            let mut enc_sparse = vec![0u64; FIELD_WORDS * BITS];
+            for (j, &w) in sparse.iter().enumerate() {
+                set(&mut enc_sparse, BITS, j, &field.encode(w));
+            }
+            let split_sparse = field.split_row(&enc_sparse, BITS);
+            let expected = field
+                .quad_sums(&split_sparse, &enc_c, rows, BITS, 64, &shifted)
+                .map(|v| eval.eval(&v));
+            let actual = field.quad_sums_dickson(&plan, &eval, rows);
+            assert_eq!(actual.map(|v| eval.eval(&v)), expected, "lane {lane}");
         }
     }
 
