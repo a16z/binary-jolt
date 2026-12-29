@@ -17,8 +17,11 @@ fn integer_pad_bits_follow_the_shape_stream() {
     fields.sizes.trace_bits = 0xffff_fffe;
     let bytes = RegistrationDescriptor::from_fields_unchecked(fields).encode();
     let row = DescriptorPolicy::experimental().admit(&bytes).unwrap();
-    let schedule = row.descriptor().private_trace_schedule(5, 0).unwrap();
-    let at = Coordinates::new(&schedule, (5, 0, 3, 8, 22), 0).unwrap();
+    let schedule = row
+        .descriptor()
+        .private_trace_schedule(Role::Single, 5, 0)
+        .unwrap();
+    let at = Coordinates::new(&schedule, ((Role::Single, 5, 3, 8, 22), 0), 0).unwrap();
     let weights: Vec<_> = (1..=22).map(F128::from_raw).collect();
     let read = |weights: &[F128]| {
         let weights = weights.to_vec();
