@@ -36,6 +36,10 @@ required-features = ["test-utils"]
 name = "exec_device_segments"
 required-features = ["cuda"]
 
+[[example]]
+name = "exec_kernel_judge"
+required-features = ["cuda"]
+
 [[bin]]
 name = "binary-jolt-eth"
 

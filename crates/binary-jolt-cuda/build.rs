@@ -175,6 +175,11 @@ impl Compilation {
             arguments.push("-DBJC_CLMAD_UNIT_GUARD".into());
             arguments.push("-DBJC_CLMAD_OPERAND_BARRIER".into());
         }
+        if key == "device_execute"
+            && env::var_os("CARGO_CFG_EXEC_JUDGE_FAULT_SKIP_SIDECAR").is_some()
+        {
+            arguments.push("-DBJG_EXEC_FAULT_SKIP_SIDECAR".into());
+        }
         arguments.extend(targets.iter().copied().map(OsString::from));
         arguments.push("-I".into());
         arguments.push(match paths {
@@ -622,6 +627,8 @@ fn port_limits(out: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    println!("cargo:rustc-check-cfg=cfg(exec_judge_fault_skip_sidecar)");
+    println!("cargo:rerun-if-env-changed=CARGO_CFG_EXEC_JUDGE_FAULT_SKIP_SIDECAR");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build/engine_codegen.rs");
     println!("cargo:rerun-if-changed=build/nvcc_cache.rs");
