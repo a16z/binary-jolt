@@ -18,7 +18,11 @@ run on the input built from the tail input and the earlier outputs.
 
 * `eval_configuredBytecodeWithM`: the halt check, the round checks of the merged batch and the
   terminal check of `memory.bytecode` with the record reduction, as formulas.
-* `eval_rv64imTail`: the checks of the tail, stage by stage.
+* `eval_rv64imTail_of_stages`: the checks of the tail, as the six stages' evaluations.
+* `eval_rv64imTail`: the checks of the tail with those of `memory.bytecode`, `reduce.cycles`
+  and the auxiliary opening written as formulas; `memory.read`, `memory.value` and
+  `open.columns` stay stage evaluations, since their eval theorems are stated at the program's
+  rows or split by branch.
 
 ## References
 
@@ -187,8 +191,9 @@ def rv64imTailTranscript
           Generic.Transcript.append _ (fun _ => _) trOpen <|
             Generic.Transcript.append _ (fun _ => _) trAux ⟨⟩
 
-/-- **The verifier's checks on the RV64IM tail**, in transcript order, each stage on the input
-built from the tail input `x` and the earlier outputs:
+/-- **The verifier's checks on the RV64IM tail, stage by stage**, in transcript order, each stage
+on the input built from the tail input `x` and the earlier outputs (`eval_rv64imTail` writes the
+checks of `memory.bytecode`, `reduce.cycles` and the auxiliary opening as formulas):
 
 * `memory.read` at the slot's bit point and `r₃` (`eval_memoryRead`);
 * `memory.value` at the output of `memory.read` (`eval_memoryValue`);
@@ -202,7 +207,7 @@ built from the tail input `x` and the earlier outputs:
   (`eval_auxOpening`), none when the schedule has one level.
 
 The tail outputs nothing and keeps the committed data. -/
-theorem eval_rv64imTail (x : MTailInput bview certificate view shape levels otherCount)
+theorem eval_rv64imTail_of_stages (x : MTailInput bview certificate view shape levels otherCount)
     (d : O.Data)
     (trRead : OracleTranscript (memoryReadStage bview.admitted bitsOf bview.bytecode.pub).spec)
     (trValue : OracleTranscript (memoryValueStage bview.admitted bitsOf bview.bytecode.pub).spec)
@@ -232,5 +237,97 @@ theorem eval_rv64imTail (x : MTailInput bview certificate view shape levels othe
     Stage.Cert.eval_bind (cycleReductionStage_cert view shape),
     Stage.Cert.eval_bind (columnOpeningStage_cert view shape oracle),
     Stage.Cert.eval_bind_output (auxOpeningStage_cert levels aux)]
+
+/-- **The verifier's checks on the RV64IM tail**, in transcript order, as formulas where the
+stages' eval theorems give them. On the transcripts of `memory.read` and `memory.value`, the
+challenges, rounds and messages of `memory.bytecode` (`γ_bc`, `β_bc`, the rounds, `z_bc`, the
+certificate reads `v_rec`) and of `reduce.cycles` (`θ`, `β_red`, the rounds, the column values
+`C`), and the transcript of `open.columns`:
+
+1. `memory.read` at the slot's bit point and `r₃` and `memory.value` on its openings, at the
+   configured rows (their stage evaluations: `eval_memoryRead` and `eval_memoryValue` state the
+   checks at the program's rows).
+2. `memory.bytecode` with the record reduction (`eval_configuredBytecodeWithM`): the halt check
+   on the configured rows, the round checks of the merged batch from
+   `β_bc c_in + β_rec c_rec`, which give the batch point `r_bc` with the address point `a_bc` as
+   its last `b` coordinates and the record point `ρ` as its last `m`, and the terminal check
+   `v' = s_bc β_bc (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc)) + s_rec β_rec T_rec(ρ, v_rec)`.
+3. `reduce.cycles` (`eval_cycleReduction`) on the cycle input `cyc`, whose tensor claims include
+   the pointer claims of the reads at `ρ`: the round checks from `σ = ∑_m β_m claim_m`, which give
+   `r₆` and `v₆`, then `v₆ = e` for `e = ∑_m β_m term_m(r₆, C)` over the members that do not
+   defer, unless the family defers.
+4. `open.columns` on the output of `reduce.cycles` (its stage evaluation;
+   `eval_columnOpeningStage` splits it into the deferred and the direct opening).
+5. The auxiliary opening (`eval_auxOpening`): with two levels or more, that every partial at the
+   auxiliary point, as the payload oracle answers it, is the claimed one; with one level,
+   nothing.
+
+The tail outputs nothing and keeps the committed data. -/
+theorem eval_rv64imTail (x : MTailInput bview certificate view shape levels otherCount)
+    (d : O.Data)
+    (trRead : OracleTranscript (memoryReadStage bview.admitted bitsOf bview.bytecode.pub).spec)
+    (trValue : OracleTranscript (memoryValueStage bview.admitted bitsOf bview.bytecode.pub).spec)
+    (γBc : BytecodeTerm ⊕ Unit → F128)
+    (βBc : (mBytecodeBatch bview certificate bitsOf).Member → F128)
+    (roundsBc : OracleTranscript (mBytecodeBatch bview certificate bitsOf).roundsSpec)
+    (zBc : F128) (vRec : Fin certificate.readCount → F128)
+    (θ : CycleCoefficients shape) (βReduce : CycleBatchMember shape.familyCount.isSome → F128)
+    (roundsReduce : OracleTranscript (cycleBatch view shape).roundsSpec)
+    (C : Fin view.traceColumns → F128)
+    (trOpen : OracleTranscript (columnOpeningStage view shape oracle).spec) :
+    (rv64imTail bview certificate view shape levels otherCount family bitsOf oracle aux x).eval d
+        (rv64imTailTranscript bview certificate view shape levels bitsOf oracle aux trRead trValue
+          (configuredBytecodeWithMTranscript bview certificate bitsOf γBc βBc roundsBc zBc vRec)
+          (cycleTranscript view shape θ βReduce roundsReduce C) trOpen ⟨⟩) =
+      -- `memory.read` and `memory.value` at the configured rows
+      let read := ((memoryReadStage bview.admitted bitsOf bview.bytecode.pub).script
+        (mReadInputOf x)).eval d trRead
+      let value := ((memoryValueStage bview.admitted bitsOf bview.bytecode.pub).script
+        (valueInputOfRead read.2.1.openings)).eval d trValue
+      -- `memory.bytecode` with the record reduction: rounds to `r_bc`, then `z_bc` and `v_rec`
+      let xBc := mBytecodeInputOf x read.2.1 value.2.1
+      let B_bc := mBytecodeBatch bview certificate bitsOf
+      let b := bview.admitted.logKBytecode
+      let m := bview.logRecords
+      let claim_bc := βBc (.inl ()) * configuredInputClaim bview.bytecode xBc.1 γBc +
+        βBc (.inr ()) * xBc.2.2.claim
+      let tr_bc := B_bc.decode claim_bc roundsBc
+      let r_bc := B_bc.point tr_bc
+      let aBc := (MemberWindow.last b (le_max_left b m)).point r_bc
+      let ρ := (MemberWindow.last m (le_max_right b m)).point r_bc
+      let s_bc := (MemberWindow.last b (le_max_left b m)).idleScale r_bc
+      let s_rec := (MemberWindow.last m (le_max_right b m)).idleScale r_bc
+      -- `reduce.cycles`: rounds to `r₆`, then the column values `C`
+      let cyc := mCycleInputOf family x read.2.1 value.2.1
+        (⟨xBc.1, γBc, aBc, zBc⟩, ⟨xBc.2.2, ρ, vRec⟩)
+      let B_red := cycleBatch view shape
+      let σ := ∑ m, βReduce m * m.claim cyc θ
+      let tr_red := B_red.decode σ roundsReduce
+      let r₆ := B_red.point tr_red
+      let v₆ := B_red.finalValue σ tr_red
+      let e := ∑ m, if cycleDeferred view shape = some m then 0 else βReduce m * m.term cyc θ r₆ C
+      -- `open.columns` on the output of `reduce.cycles`
+      let opening := ((columnOpeningStage view shape oracle).script
+        ⟨r₆, C, ((cycleDeferred view shape).map fun _ => v₆ - e).map fun ρ' =>
+          ⟨cyc.family, θ.γF, familyWeight βReduce, ρ'⟩⟩).eval d trOpen
+      (read.1 ++ (value.1 ++
+        ((⟨"public halt", nativeHaltCheck bview.bytecode⟩ :: (B_bc.roundChecks claim_bc tr_bc ++
+          [⟨"terminal", decide (B_bc.finalValue claim_bc tr_bc =
+            s_bc * (βBc (.inl ()) * (zBc + γBc (.inl .kappa) *
+              eqFinalOn bview.bytecode.pub aBc * configuredColumnSum bview.bytecode aBc)) +
+            s_rec * (βBc (.inr ()) *
+              mRecordTerminal bview certificate xBc.2.1 xBc.2.2 ρ vRec))⟩])) ++
+        ((B_red.roundChecks σ tr_red ++
+          [⟨"terminal", decide (cycleDeferred view shape ≠ none ∨ v₆ = e)⟩]) ++
+        (opening.1 ++
+          if h : levels.nonterminalCount = 0 then [] else [⟨"auxiliary opening",
+            decide (∀ b, auxPartial levels (aux.f d) x.aux.point b =
+              x.aux.partials ⟨(), h⟩ b)⟩])))),
+        (), d) := by
+  refine (eval_rv64imTail_of_stages bview certificate view shape levels otherCount family bitsOf
+    oracle aux x d trRead trValue _ _ trOpen ⟨⟩).trans ?_
+  dsimp only
+  rw [eval_configuredBytecodeWithM, eval_auxOpening, ← cycleReduction_eq_script,
+    eval_cycleReduction]
 
 end BinaryJoltQed.Piop.Stages
