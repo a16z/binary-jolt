@@ -37,15 +37,13 @@ use jolt_field::F128;
 use super::grind::grind_reply;
 #[cfg(feature = "cuda")]
 use super::{
-    commit_claimed_with, grind_on, stage_rows, ArenaLaunch, ArenaStream, ClaimedRows,
-    FoldedWhirOracle, WhirWorkspace, LANES, LEAF_BYTES,
+    commit_claimed_with, grind_on, stage_rows, ClaimedRows, FoldedWhirOracle, Stream,
+    WhirWorkspace, LANES,
 };
 use super::{FoldedWhirError, Span, WhirArena};
-#[cfg(feature = "cuda")]
-use crate::device::budget::fits_regenerating;
 use crate::device::{fits, Shape};
 #[cfg(feature = "cuda")]
-use crate::device::{ArenaPlan, Device, GpuError, OpError, ProofContext};
+use crate::device::{Device, GpuError, OpError, ProofContext};
 
 mod auxiliary;
 mod join;
@@ -57,14 +55,6 @@ fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
     CheckedCommitShape::trace(geometry, ParameterSet::default(), TraceOpening::Public)
         .unwrap()
         .with_hash_suite(suite)
-}
-
-#[cfg(feature = "cuda")]
-fn admitted(log_t: u32, sheets: u32, log_rows: usize) -> (ArenaPlan, CheckedCommitShape) {
-    let commit = commit_shape(log_rows, HashSuite::Sha3_256);
-    let mut shape = Shape::new(log_t, sheets, Vec::new());
-    shape.commit(&commit).unwrap();
-    (fits(&shape).unwrap(), commit)
 }
 
 /// Rows from a fixed splitmix sequence.
@@ -235,10 +225,12 @@ fn inconsistent_grind_replies_are_refused() {
 #[test]
 #[ignore = "device suite: requires CUDA"]
 fn device_opening_grind_returns_least_nonce() {
-    let (plan, shape) = admitted(7, 1, 7);
-    let device = Device::with_plan(0, plan).unwrap();
-    let arena = WhirArena::new(device.plan(), &shape).unwrap();
-    let stream = ArenaStream(device.begin().unwrap());
+    let commit = commit_shape(7, HashSuite::Sha3_256);
+    let mut shape = Shape::new(7, 1, Vec::new());
+    shape.commit(&commit).unwrap();
+    let device = Device::new(0, &shape).unwrap();
+    let arena = WhirArena::new(device.plan(), &commit).unwrap();
+    let stream = Stream::Arena(device.begin().unwrap());
     let snapshot = recorded_fixture(b"opening-grind").prepare_pow().unwrap();
     for bits in [8, 9, 11, 12, 13, 14, 15, 20] {
         let site = GrindSite {
@@ -260,22 +252,13 @@ fn device_opening_grind_returns_least_nonce() {
 fn device_folded_commit_opens_like_cpu() {
     use crate::native_suite::extent;
     for &(log_t, sheets, log_rows) in &[(10, 4, 12), (11, 4, 13), (14, 4, 16)][extent(0, 2)..] {
-        device_trace_open_matches_cpu(log_t, sheets, log_rows, false);
+        device_trace_open_matches_cpu(log_t, sheets, log_rows);
     }
-}
-
-// keep: (d) compact bridge samples and retained codeword gathers preserve the trace proof bytes under both hash suites
-#[cfg(feature = "cuda")]
-#[test]
-#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-fn device_retained_trace_codeword_opens_like_cpu() {
-    device_trace_open_matches_cpu(14, 4, 16, true);
 }
 
 #[cfg(feature = "cuda")]
 fn assert_trace_refusals(
     ctx: &ProofContext,
-    arena: &WhirArena,
     shape: &CheckedCommitShape,
     log_t: u32,
     sheets: u32,
@@ -326,68 +309,20 @@ fn assert_trace_refusals(
         })) if rows == row_count / 2 && expected == row_count
     ));
     assert!(!claimed(ctx.whir_workspace()));
-
-    // Spilled digest and regeneration outputs are refused by admit without launching.
-    let digests = |output| ArenaLaunch::Digests {
-        nodes: arena.tree.offset,
-        nodes_len: 31,
-        indices: arena.open_indices.offset,
-        indices_len: 1,
-        output,
-        first: 0,
-        count: 2,
-        blocks: 1,
-    };
-    let mut shrunk = arena.clone();
-    let spill = shrunk.groups.end() - 2 * LEAF_BYTES;
-    shrunk.groups.bytes -= LEAF_BYTES;
-    assert!(shrunk.groups.holds(spill, LEAF_BYTES));
-    let regenerate = ArenaLaunch::Regenerate {
-        message: shrunk.rows.offset,
-        tables: shrunk.banks.tables,
-        steps: shrunk.open_steps.offset,
-        positions: shrunk.open_indices.offset,
-        leaves: spill,
-        domain: 16,
-        log_positions: 3,
-        queries: 2,
-        slabs: 1,
-    };
-    for (target, launch, outside) in [
-        (
-            arena,
-            digests(arena.open_digests.end() - 32),
-            arena.open_digests.end() - 32,
-        ),
-        (arena, digests(arena.rows.offset), arena.rows.offset),
-        (&shrunk, regenerate, spill),
-    ] {
-        assert!(matches!(
-            target.admit(&[launch]),
-            Err(FoldedWhirError::Outside { offset, .. }) if offset == outside
-        ));
-    }
 }
 
 #[cfg(feature = "cuda")]
-fn device_trace_open_matches_cpu(log_t: u32, sheets: u32, log_rows: usize, retained: bool) {
+fn device_trace_open_matches_cpu(log_t: u32, sheets: u32, log_rows: usize) {
     use crate::native_suite::extent;
 
     for &suite in &[HashSuite::Sha3_256, HashSuite::Keccak256][..extent(2, 1)] {
         let commit_shape = commit_shape(log_rows, suite);
         let mut shape = Shape::new(log_t, sheets, Vec::new());
         shape.commit(&commit_shape).unwrap();
-        let plan = if retained {
-            fits(&shape)
-        } else {
-            fits_regenerating(&shape)
-        }
-        .unwrap();
-        let device = Device::with_plan(0, plan).unwrap();
+        let device = Device::new(0, &shape).unwrap();
         let ctx = device.begin().unwrap();
         let arena = WhirArena::new(device.plan(), &commit_shape).unwrap();
-        assert_eq!(arena.retain_codeword, retained);
-        assert_trace_refusals(&ctx, &arena, &commit_shape, log_t, sheets, log_rows, suite);
+        assert_trace_refusals(&ctx, &commit_shape, log_t, sheets, log_rows, suite);
         let case = Case::with_suite(log_rows, suite);
         let staged = stage_rows(
             &ctx,

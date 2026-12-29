@@ -592,7 +592,7 @@ impl PreparedInteger {
     }
 
     /// This preparation with `arithmetic` in place of its own.
-    #[cfg(feature = "test-utils")]
+    #[cfg(feature = "prover")]
     pub(crate) fn with_shape(
         &self,
         families: &FamilyDescriptor,
