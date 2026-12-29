@@ -40,6 +40,7 @@ impl Slots<&DeviceTable<F128>> for Leases<'_> {
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda"]
 fn native_chronological_old_words_precede_any_address_bind() -> Result<(), Box<dyn Error>> {
     native_history::<18, 12>(&[(0, 1), (1, 2), (1024, 5), (1025, 9)])?;
+    native_history::<13, 11>(&[(0, 1), (1, 2), (1024, 5), (1025, 9)])?;
     warp_conflict_nonzero_lane()
 }
 
@@ -183,15 +184,18 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
     let mut bad_bits = build_scan(0)?;
     bad_bits.scan.args.x[24] = 31;
     bad_bits.scan.controls.address_bits = 31;
-    let mut bad_width11 = build_scan(0)?;
-    bad_width11.scan.args.x[24] = 11;
-    bad_width11.scan.controls.address_bits = 11;
+    let mut bad_width1 = build_scan(0)?;
+    bad_width1.scan.args.x[24] = 1;
+    bad_width1.scan.controls.address_bits = 1;
+    let mut bad_phase1 = build_scan(0)?;
+    bad_phase1.scan.args.x[1] = 1;
     for rejected in [
         &bad_indexed,
         &bad_scratch,
         &bad_dense,
         &bad_bits,
-        &bad_width11,
+        &bad_width1,
+        &bad_phase1,
     ] {
         // SAFETY: invalid descriptors return cudaErrorInvalidValue before touching the stream.
         let status =
