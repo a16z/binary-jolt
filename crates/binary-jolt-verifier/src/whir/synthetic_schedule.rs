@@ -155,7 +155,14 @@ impl Schedule {
     /// soundness claim: the tail takes this schedule's later levels and sites on the least
     /// power of two of main rows over both messages, and the static table enters with the
     /// trace's level-0 query count when it fits, every position otherwise.
-    pub fn committed_join(&self, mu_s: usize) -> Result<PrivateJoin, WhirError> {
+    ///
+    /// An `advice` source enters third, after the static table, and the tail carries its
+    /// extra rows after the trace's.
+    pub fn committed_join(
+        &self,
+        mu_s: usize,
+        advice: Option<&Schedule>,
+    ) -> Result<PrivateJoin, WhirError> {
         let invalid = WhirError::InvalidSchedule { level: 0 };
         let (Lanes::Private { entry, base, .. }, Some((first, later))) =
             (self.lanes, self.levels.split_first())
@@ -163,8 +170,14 @@ impl Schedule {
             return Err(invalid);
         };
         let lanes = self.private_level(0)?.ok_or(invalid.clone())?;
+        let advised = advice.map(|advice| advice.private_level(0)).transpose()?;
+        let advised = advised
+            .map(|lanes| lanes.ok_or(invalid.clone()))
+            .transpose()?;
         let static_c = mu_s.checked_sub(first.k).ok_or(invalid.clone())?;
         let messages = (1usize << first.c).checked_add(1 << static_c);
+        let message = advised.map_or(0, |advice| advice.coefficients() - advice.extra());
+        let messages = messages.and_then(|m| m.checked_add(message));
         let main = messages.and_then(usize::checked_next_power_of_two);
         let top = main.ok_or(invalid.clone())?.trailing_zeros() as usize;
         let mut mu = top;
@@ -186,7 +199,7 @@ impl Schedule {
         );
         let mut closing = vec![head; mu.saturating_sub(1)];
         closing.push(last);
-        let carry = lanes.extra();
+        let carry = lanes.extra() + advised.map_or(0, |advice| advice.extra());
         let finalizer = FinalizerSites::default();
         let tail = Self {
             mu: top,
@@ -216,7 +229,36 @@ impl Schedule {
             entry,
             rounds: first.fold_grind_bits.clone(),
         };
-        PrivateJoin::new(vec![self.clone(), statics], sites, tail)
+        let sources = [self.clone(), statics].into_iter().chain(advice.cloned());
+        PrivateJoin::new(sources.collect(), sites, tail)
+    }
+
+    /// The private advice source that the experimental policy joins to this trace
+    /// schedule, carrying no soundness claim: [`Self::ADVICE_MU`] packed variables in two
+    /// Johnson levels, the first folding the trace's level-0 `k` with its queries.
+    pub fn private_advice(&self) -> Result<Self, WhirError> {
+        let first = self.levels.first();
+        let first = first.ok_or(WhirError::InvalidSchedule { level: 0 })?;
+        let c = Self::ADVICE_MU.checked_sub(first.k + 3);
+        let c = c.ok_or(WhirError::InvalidSchedule { level: 0 })?;
+        let geometry = BitsGeometry {
+            log_rows: Self::ADVICE_MU - 1,
+        };
+        let levels = [
+            (first.k, c + 3, c + 7, first.queries, None),
+            (3, c, c + 6, Queries::Count(64), None),
+        ];
+        let mut schedule = Self::from_levels(geometry, &levels)?
+            .with_johnson_level(0)?
+            .with_johnson_level(1)?;
+        schedule.lanes = Lanes::Private {
+            carry: 0,
+            entry: None,
+            base: None,
+            finalizer: FinalizerSites::default(),
+        };
+        schedule.check_lanes()?;
+        Ok(schedule)
     }
 }
 
