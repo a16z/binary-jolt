@@ -56,6 +56,20 @@ macro_rules! bump {
     }};
 }
 
+macro_rules! bump {
+    ($total:ident, $field:ident, $amount:expr) => {{
+        let amount = $amount;
+        if amount != 0 {
+            DeviceTelemetry {
+                $field: amount,
+                ..DeviceTelemetry::default()
+            }
+            .add_local();
+            let _ = $total.fetch_add(amount, Ordering::Relaxed);
+        }
+    }};
+}
+
 // The stage audit samples the submitting thread, while device tests also
 // inspect process totals. Publish each WHIR event to both views together.
 macro_rules! whir_counter {
@@ -469,7 +483,7 @@ pub struct Execution {
     pub traffic: DeviceTelemetry,
     pub waits: u64,
     pub error: Option<String>,
-    pub(crate) prior: DeviceTelemetry,
+    prior: DeviceTelemetry,
     /// Monotonic interval captured only when diagnostic instrumentation is enabled.
     #[cfg(any(test, feature = "test-utils"))]
     pub ns: Option<Range<u64>>,
@@ -988,7 +1002,7 @@ pub(crate) fn child<R, E: Debug>(
 mod tests {
     use super::{
         called, capturing, child, copied, decline, graph_executed, observe, phase, DeviceTelemetry,
-        Observation, Outcome, Phase, Producer, ProofExecution, Stage, CAPTURING,
+        Execution, Observation, Outcome, Phase, Producer, ProofExecution, Route, Stage, CAPTURING,
         MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE,
     };
     use std::collections::BTreeMap;
@@ -998,6 +1012,31 @@ mod tests {
     use tracing::span::{Attributes, Id};
     use tracing::Subscriber;
     use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+    impl Execution {
+        pub(crate) fn for_test(
+            stage: Stage,
+            producer: Producer,
+            phase: Phase,
+            attempted: Route,
+            outcome: Outcome,
+            traffic: DeviceTelemetry,
+            waits: u64,
+        ) -> Self {
+            Self {
+                stage,
+                producer,
+                phase,
+                attempted,
+                outcome,
+                traffic,
+                waits,
+                error: None,
+                prior: DeviceTelemetry::default(),
+                ns: None,
+            }
+        }
+    }
 
     // keep: (b) the audit samples thread-local counters for both spans and whole proofs.
     #[test]

@@ -1266,6 +1266,7 @@ impl ProofContext {
         })
     }
 
+
     fn host_copy(
         &self,
         index: usize,
