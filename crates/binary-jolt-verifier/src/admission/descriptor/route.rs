@@ -7,7 +7,6 @@ use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, Z
 use crate::admission::AdmissionError;
 #[cfg(any(test, feature = "test-utils"))]
 use crate::bitz::plan::{zk_schedule, BitzVersion, IntegerShape, ZkInputs, ZkSchedule};
-#[cfg(any(test, feature = "test-utils"))]
 use crate::continuation::Role;
 #[cfg(any(test, feature = "test-utils"))]
 use crate::whir::lanes::PRICED_ADVICE_BYTES;
@@ -20,6 +19,18 @@ pub enum Route {
     SingleAdvice,
     #[cfg(any(test, feature = "test-utils"))]
     TestChunks,
+}
+
+impl Route {
+    /// Whether a `role` proof runs on this route: a single route takes the Single, and a
+    /// chunk route a continuation chunk.
+    pub(super) fn takes(self, role: Role) -> bool {
+        let single = matches!(
+            self,
+            Route::Single | Route::AdvisedSingle | Route::SingleAdvice
+        );
+        single == (role == Role::Single)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +153,9 @@ impl RegistrationDescriptor {
     }
 
     pub fn supports_single_advice(&self) -> bool {
+        if !self.admits_role(Role::Single) {
+            return false;
+        }
         match self.route {
             Some(Route::AdvisedChunks | Route::AdvisedSingle | Route::SingleAdvice) => true,
             Some(Route::Single) => {
@@ -151,6 +165,12 @@ impl RegistrationDescriptor {
             Some(Route::TestChunks) => false,
             None => false,
         }
+    }
+
+    /// Whether a `role` proof may use this row: a zero-knowledge row's route fixes its role
+    /// ([`Route::takes`]), and a clear row leaves roles to its continuation scope.
+    pub fn admits_role(&self, role: Role) -> bool {
+        !self.is_zero_knowledge() || self.route.is_some_and(|route| route.takes(role))
     }
 
     pub fn permits_chunk_roles(&self) -> bool {

@@ -3,14 +3,13 @@
 
 use std::fmt::Write as _;
 
-use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::lanes::CarryMode;
 use binary_jolt_verifier::whir::params::LevelKind;
 use num::bigint::BigUint;
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::candidates::{private_set, Candidates};
+use crate::candidates::{private_set, Candidates, ZK_ROLES};
 use crate::exact::{FIELD_BITS, SYMBOL_BYTES};
 use crate::levels::{Lanes, Level};
 use crate::phases::{COMMIT_SAMPLES, OOD_SAMPLES};
@@ -39,7 +38,7 @@ const SECTIONS: [&str; 5] = [
 ];
 /// The schema and sections of the manifest of `candidates`.
 fn layout(candidates: &Candidates) -> (&'static str, &'static [&'static str]) {
-    match candidates.zk_set() {
+    match candidates.zk_sets() {
         Some(_) => (ZK_SCHEMA, &["private"]),
         None => (SCHEMA, &SECTIONS),
     }
@@ -388,10 +387,10 @@ pub(crate) fn parse_row(
         Role::Trace if value.get("carry").is_some() => {
             // A chunk set's rows are First's until the Middle and Last fronts exist.
             let set = uint(value, "set_id")?;
-            let role = [Chunk::Single, Chunk::First]
-                .into_iter()
+            let sets = candidates.zk_sets().unwrap_or_default();
+            let role = (ZK_ROLES.into_iter())
                 .find(|&role| u64::from(private_set(role)) == set)
-                .filter(|_| candidates.zk_set().is_some())
+                .filter(|&role| sets.contains(&private_set(role)))
                 .ok_or_else(|| bad("unknown parameter set"))?;
             let mode = text(value, "mode")?;
             let mode = (CarryMode::ALL.into_iter())

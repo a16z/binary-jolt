@@ -133,7 +133,7 @@ pub enum ComponentMapError {
     Stale { log_T: u32, level: u32 },
     #[error("the record for log T = {log_T}, level {level} is not its site's private level")]
     Incompatible { log_T: u32, level: u32 },
-    #[error("component {component} is not the admitted Single set")]
+    #[error("component {component} is not the admitted set of its role")]
     Ineligible { component: u8 },
 }
 
@@ -183,7 +183,7 @@ fn schedule((role, mode): Kind, sheets: u32) -> (&'static [ZkTraceRow], &'static
 
 /// The schedule kind of a `role` proof on `route` with program modes `program_modes`: an
 /// advised route opens the advised rows, and otherwise the program kind picks them. A
-/// Single runs on a single route and a chunk on the chunk route only.
+/// Single runs on a single route and a chunk on the chunk route only ([`Route::takes`]).
 pub(super) fn carry_kind(route: Route, role: Role, program_modes: u8) -> Option<Kind> {
     let mode = if matches!(route, Route::SingleAdvice | Route::AdvisedChunks) {
         CarryMode::Advised
@@ -192,8 +192,7 @@ pub(super) fn carry_kind(route: Route, role: Role, program_modes: u8) -> Option<
     } else {
         CarryMode::Committed
     };
-    let single = matches!(route, Route::Single | Route::SingleAdvice);
-    (single == (role == Role::Single)).then_some((role, mode))
+    route.takes(role).then_some((role, mode))
 }
 
 /// Whether `kind`'s schedule on `2^sheets` sheets has a row for every trace exponent of

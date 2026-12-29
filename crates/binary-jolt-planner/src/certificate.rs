@@ -545,7 +545,7 @@ fn replay<T: Send>(
     recorded: usize,
     row: impl Fn(RowId) -> Result<T, CertificateError> + Sync,
 ) -> Result<Vec<T>, ManifestError> {
-    if manifest.candidates.zk_set().is_some() != zk {
+    if manifest.candidates.zk_sets().is_some() != zk {
         return Err(ManifestError::new(if zk {
             "a clear manifest; certify it with `check`"
         } else {

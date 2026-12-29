@@ -180,6 +180,9 @@ impl RegistrationDescriptor {
         context: &DomainContext<'_>,
     ) -> Result<(), DomainError> {
         Self::check_trace_exponent(context.dimensions.trace_bits)?;
+        if !self.admits_role(context.role) {
+            return Err(DomainError::Context("role"));
+        }
         self.validate_metadata::<S>(context.metadata, context.mode)?;
         let fields = &self.fields;
         if context.parameter_set != fields.parameter_set {

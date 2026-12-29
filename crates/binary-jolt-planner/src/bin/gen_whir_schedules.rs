@@ -63,10 +63,10 @@ struct Args {
     /// Certify and print the family opening envelope and backend resources.
     #[arg(long)]
     families: bool,
-    /// Use the zero-knowledge list (set 128, one native private source) and its own
-    /// manifest and table: `--generate` writes both, `--check` requires the search to
-    /// reproduce the manifest and the certified manifest to reproduce the table, and
-    /// neither prints the table. The clear manifest supplies the compared clear rows.
+    /// Use the zero-knowledge list (set 128 for Single rows and set 130 for First rows, one
+    /// native private source each) and its own manifest and table: `--generate` writes
+    /// both, `--check` requires the search to reproduce the manifest and the certified
+    /// manifest to reproduce the table, and neither prints the table. The clear manifest supplies the compared clear rows.
     #[arg(long, conflicts_with_all = ["write_johnson", "table", "join", "compose", "families"])]
     zk: bool,
     /// Worker threads (default: all cores).

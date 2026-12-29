@@ -18,7 +18,7 @@ use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
 use crate::whir::error::WhirError;
 use crate::whir::lanes::{
-    advice_cells, committed_pads, crossing_pads, front_pads, role_pads, PRICED_ADVICE_BYTES,
+    advice_cells, committed_pads, crossing_pads, front_pads, PRICED_ADVICE_BYTES,
 };
 use crate::whir::WhirBits;
 use admission::Admission;
@@ -1062,7 +1062,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .is_ok());
 }
 
-// keep: (e) experimental admits a committed advised Zicclsm ZK chunk row on set 130 with First rows whose carry adds the d, e columns over p and the First pads; set 129, Single schedules, a First placement on a second sheet (MissingParameters) and release refuse
+// keep: (e) experimental admits a committed advised Zicclsm ZK chunk row on set 130 with First rows whose carry adds the d, e columns over p and 259 pads; its row selection and context refuse a Single and the Single row's context a First; set 129, Single schedules, a First placement on a second sheet (MissingParameters) and release refuse
 #[test]
 fn experimental_admits_a_first_chunk_row_on_the_tables_set() {
     let configuration = Configuration::RV64I.with(Addon::Zicclsm);
@@ -1089,7 +1089,32 @@ fn experimental_admits_a_first_chunk_row_on_the_tables_set() {
         lanes.unwrap().unwrap()[0].carry() as u64
     };
     let first = level0(row, Role::First) - level0(single.descriptor(), Role::Single);
-    assert_eq!(first, (1 << 17) / 128 + role_pads(Role::First).unwrap());
+    assert_eq!(first, (1 << 17) / 128 + 259);
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &fields.encode()).unwrap();
+    assert_eq!(admission.advice_row(configuration, false), None);
+    assert_eq!(admission.advice_row(configuration, true), Some(row));
+    let metadata = metadata(configuration, 12, 2, 2);
+    // A role the row takes passes on to the commitment scheme, which WHIR is not.
+    let check = |row: &RegistrationDescriptor, role, error| {
+        let context = DomainContext {
+            dimensions: Dimensions {
+                trace_bits: 17,
+                ram_bits: 16,
+                bytecode_bits: 12,
+            },
+            mode: ProgramMode::Committed,
+            role,
+            parameter_set: row.fields().parameter_set,
+            metadata: &metadata,
+        };
+        let error = Err(DomainError::Context(error));
+        assert_eq!(row.validate_context::<WhirBits>(&context), error);
+    };
+    let (taken, refused) = ("commitment backend", "role");
+    check(row, Role::First, taken);
+    check(row, Role::Single, refused);
+    check(single.descriptor(), Role::Single, taken);
+    check(single.descriptor(), Role::First, refused);
     let missing = WhirError::MissingParameters {
         log_rows: 21,
         parameter_set: 130,

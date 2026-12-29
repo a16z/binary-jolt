@@ -13,12 +13,10 @@ use crate::levels::{Level, Witness};
 use crate::phases::entry_phases;
 use crate::report::group_digits;
 use crate::row::RowId;
-use crate::search::rates;
+use crate::search::{private_kinds, rates};
 use crate::zk_records::{records_text, zk_records};
 use crate::{check, check_zk, johnson_tables, parse_manifest, Candidates, JOHNSON_COMMAND};
-use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::public::routes::lane_routes_fresh;
-use binary_jolt_verifier::whir::lanes::{CarryMode, PRICED_LOG_SHEETS};
 use serde_json::Value;
 
 use super::stage::{Mode, Outcome};
@@ -142,6 +140,9 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
             let stored = records
                 .next()
                 .ok_or_else(|| generator(owner, "a site without a record"))?;
+            if stored["id"]["set"] != set {
+                return Err(generator(owner, "a record of another set than its site"));
+            }
             sites.push(format!(
                 "    ZkSite {{ log_T: {t}, level: {index}, component: {set}, record: {} }},\n",
                 record(&body.level, &entry, &stored)
@@ -154,15 +155,7 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
          /// The starting rate exponent and its domain shrink at each transition.\n\
          const ZK_RATES: (u32, u32) = ({rate}, {shrink});\n",
     );
-    let kinds = [Chunk::Single, Chunk::First]
-        .into_iter()
-        .flat_map(|role| CarryMode::ALL.map(|mode| (role, mode)));
-    // First has no sheeted rows: its admission refuses a placement on a second sheet.
-    let lists_of = kinds.flat_map(|kind| match kind.0 {
-        Chunk::Single => vec![(kind, 0), (kind, PRICED_LOG_SHEETS)],
-        Chunk::First | Chunk::Middle | Chunk::Last => vec![(kind, 0)],
-    });
-    for (kind, sheets) in lists_of {
+    for (kind, sheets) in private_kinds() {
         let (rows, sites) = lists.remove(&(kind, sheets)).unwrap_or_default();
         let mut name = format!("{:?} {}", kind.0, kind.1.name()).to_lowercase();
         let mut upper = name.replace(' ', "_").to_uppercase();

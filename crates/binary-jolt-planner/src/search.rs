@@ -18,7 +18,7 @@ use rayon::prelude::*;
 use std::ops::RangeInclusive;
 use thiserror::Error;
 
-use crate::candidates::Candidates;
+use crate::candidates::{Candidates, ZK_ROLES};
 use crate::cost::{Wire, MAX_BITS, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS};
 use crate::exact::{Bytes, Dyadic};
 use crate::geometry::{level0_layout, successors, Shape, LEAF_WIDTH_MAX};
@@ -393,25 +393,29 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
     d as usize <= MAX_DOMAIN_VARIABLES
 }
 
-/// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
-/// (t, set), statics by `b_s`, snapshots by `s`; or, for the zero-knowledge list, one
-/// private trace row per Single or First carry mode, sheets and `log T` in
-/// `1..=LOG_T_MAX`: one sheet at every `log T`, and for Single up to [`PRICED_LOG_SHEETS`]
-/// where the one-sheet row's level 0 cannot hold them ([`private_trace_sheets`]) and the
-/// rows stay within `LOG_T_MAX`. First has no sheeted rows, and its admission refuses a
-/// placement that needs them.
-pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
-    if candidates.zk_set().is_some() {
-        let kinds = [Chunk::Single, Chunk::First]
-            .into_iter()
-            .flat_map(|role| CarryMode::ALL.map(|mode| (role, mode)));
-        let sheeted = |(role, _): (Chunk, CarryMode)| match role {
+/// Each private row kind with its sheet exponent, in search and emission order: for each
+/// role of [`ZK_ROLES`], its sheet exponents in ascending order and, under each, the carry
+/// modes. Single has sheets up to [`PRICED_LOG_SHEETS`]. First has one sheet, because its
+/// admission refuses a placement that needs a second.
+pub(crate) fn private_kinds() -> impl Iterator<Item = ((Chunk, CarryMode), u32)> {
+    ZK_ROLES.into_iter().flat_map(|role| {
+        let most = match role {
             Chunk::Single => PRICED_LOG_SHEETS,
             Chunk::First | Chunk::Middle | Chunk::Last => 0,
         };
-        let pairs = kinds.flat_map(move |kind| (0..=sheeted(kind)).map(move |s| (s, kind)));
-        return pairs
-            .flat_map(|(sheets, kind)| {
+        (0..=most).flat_map(move |sheets| CarryMode::ALL.map(|mode| ((role, mode), sheets)))
+    })
+}
+
+/// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
+/// (t, set), statics by `b_s`, snapshots by `s`; or, for the zero-knowledge list, one
+/// private trace row per kind and sheets of [`private_kinds`] and `log T` in
+/// `1..=LOG_T_MAX`: one sheet at every `log T`, and more where the one-sheet row's level 0
+/// cannot hold them ([`private_trace_sheets`]) and the rows stay within `LOG_T_MAX`.
+pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
+    if candidates.zk_sets().is_some() {
+        return private_kinds()
+            .flat_map(|(kind, sheets)| {
                 (1..=u32::from(LOG_T_MAX)).filter_map(move |t| {
                     let priced = t + sheets <= u32::from(LOG_T_MAX);
                     let carry = private_trace_carry(t, kind)?;
