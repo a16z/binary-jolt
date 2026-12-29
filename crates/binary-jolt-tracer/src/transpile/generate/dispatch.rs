@@ -69,16 +69,25 @@ pub(super) fn write_base_dispatch(output: &mut String, ids: &[u64], shift: u32, 
              if(undo_start<undo_end){{\n\
              uint64_t *const bits=seg->dirty_bits;\n\
              uint64_t *pages=seg->dirty_pages;\n\
-             uint64_t last0=UINT64_MAX;\n\
-             uint64_t last1=UINT64_MAX;\n\
-             for(const Undo *u=undo_start;u<undo_end;++u){{\n\
-             const uint64_t page=u->word>>SCOUT_PAGE_WORD_SHIFT;\n\
-             if(__builtin_expect(page!=last0&&page!=last1,0)){{\n\
-             last1=last0;last0=page;\n\
+             const Undo *u=undo_start;\n\
+             for(;(size_t)(undo_end-u)>=4;u+=4){{\n\
+             const uint64_t p0=u[0].word>>SCOUT_PAGE_WORD_SHIFT;\n\
+             const uint64_t p1=u[1].word>>SCOUT_PAGE_WORD_SHIFT;\n\
+             const uint64_t p2=u[2].word>>SCOUT_PAGE_WORD_SHIFT;\n\
+             const uint64_t p3=u[3].word>>SCOUT_PAGE_WORD_SHIFT;\n\
+             const uint64_t hit=(bits[p0>>6]>>(p0&63))&(bits[p1>>6]>>(p1&63))\n\
+             &(bits[p2>>6]>>(p2&63))&(bits[p3>>6]>>(p3&63));\n\
+             if(__builtin_expect(!(hit&1),0)){{\n\
+             for(int k=0;k<4;++k){{\n\
+             const uint64_t page=u[k].word>>SCOUT_PAGE_WORD_SHIFT;\n\
              const uint64_t mask=UINT64_C(1)<<(page&63);\n\
              uint64_t *const slot=bits+(page>>6);\n\
-             if(__builtin_expect(!(*slot&mask),0)){{\n\
-             *slot|=mask;*pages++=page;\n}}\n}}\n}}\n\
+             if(!(*slot&mask)){{*slot|=mask;*pages++=page;}}\n}}\n}}\n}}\n\
+             for(;u<undo_end;++u){{\n\
+             const uint64_t page=u->word>>SCOUT_PAGE_WORD_SHIFT;\n\
+             const uint64_t mask=UINT64_C(1)<<(page&63);\n\
+             uint64_t *const slot=bits+(page>>6);\n\
+             if(__builtin_expect(!(*slot&mask),0)){{*slot|=mask;*pages++=page;}}\n}}\n\
              seg->dirty_pages=pages;\n}}\n\
              if(node->max_address!=0&&node->max_address>=base->lowest){{\n\
              const uint64_t hi_word=(node->max_address-base->lowest)>>3;\n\

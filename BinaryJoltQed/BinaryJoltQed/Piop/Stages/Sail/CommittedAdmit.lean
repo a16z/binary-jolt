@@ -32,14 +32,14 @@ checks it models are the registration digest
 (`crates/binary-jolt-verifier/src/key.rs:477-493`) and the descriptor compatibility of the
 metadata (`crates/binary-jolt-verifier/src/key.rs:494`). The header's checks are the
 registration digest the header carries, the trace exponent and the RAM exponent
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:526-551`). The registration
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:539-564`). The registration
 checks are `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:185-192`),
-`validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:173-205`)
+`validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:178-210`)
 and `validate_statement_caps`
 (`crates/binary-jolt-verifier/src/admission/descriptor/production.rs:95-132`) of
 `validate_registration_header`
 (`crates/binary-jolt-verifier/src/statement/registration.rs:521-617`). The binding is
-`check_compiled_geometry` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:386-418`)
+`check_compiled_geometry` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:391-423`)
 on the compiled geometry of the admitted layout. The two checks accept the same inputs under four
 conditions (`committedAdmitRegistered_eq_ok_iff`): the device and header lie within the row's
 limits (`WithinCommittedRow`), the key names the selected registration
@@ -65,11 +65,11 @@ The model omits these Rust checks:
 * on the native stream, the family exponent and record checks of
   `validate_registration_header`, which Rust runs only when the stream supplies no record entries
   (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`); the stream reader
-  supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:688-691`),
+  supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:701-704`),
   since it checked the record block when it read it;
 * after the registration binding, the comparison of the proof's total byte length with a budget
   derived from the checked geometry
-  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`), since the model
+  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:629-630`), since the model
   does not carry the encoded length of the proof.
 
 `StaticEncodes` is a premise about the static table at the stage. The equivalence
@@ -81,7 +81,7 @@ says nothing about Rust's error values.
 The verifier holds a `ProgramKey` (`crates/binary-jolt-verifier/src/key.rs:344-352`): the inner
 program digest, the eight metadata words and the static commitment. Both modes run the same
 admission (`CheckedInputs::check_header_geometry` and `check_finish`,
-`crates/binary-jolt-verifier/src/statement.rs:650-753`) on `preprocessing.program().metadata()`,
+`crates/binary-jolt-verifier/src/statement.rs:657-760`) on `preprocessing.program().metadata()`,
 which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.rs:281-286`).
 `committedAdmit` runs, in Rust's order:
 
@@ -92,7 +92,7 @@ which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.r
   (`crates/binary-jolt-verifier/src/key.rs:247-257`,
   `crates/binary-jolt-arith/src/bytecode/table.rs:96-115`);
 * the header and layout checks of public admission, at the key's `b` and lowest address
-  (`crates/binary-jolt-verifier/src/statement.rs:666-672`);
+  (`crates/binary-jolt-verifier/src/statement.rs:673-679`);
 * the device checks, against the key's lowest address: no trusted or untrusted advice
   (`committedAdviceCheck`), then the checks of `Verifier.checkMemoryBounds`
   (`crates/binary-jolt-verifier/src/statement.rs:133-171`);
@@ -100,7 +100,7 @@ which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.r
   (`crates/binary-jolt-verifier/src/statement.rs:97-118`);
 * the code range of the key's PC base and extent
   (`crates/binary-jolt-verifier/src/statement.rs:119-126`);
-* `check_final_pc` on the key's grid (`crates/binary-jolt-verifier/src/statement.rs:554-586`);
+* `check_final_pc` on the key's grid (`crates/binary-jolt-verifier/src/statement.rs:561-593`);
 * the advice regions and the protected words, which Rust computes in `memory.read`
   (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`), as
   `Verifier.admitChecks` does.
@@ -384,7 +384,7 @@ def committedMemoryBounds (key : CommittedKey) (dev : CommittedDevice) (logKRam 
 /-- **The admission checks of the committed verifier after registration** on a key, a device
 and a header: the checks of `Verifier.admitChecks`, in the same order, with every program field
 read from the key's metadata (`CheckedInputs::check_header_geometry`, `check_finish`,
-`crates/binary-jolt-verifier/src/statement.rs:650-753`), with the advice check of
+`crates/binary-jolt-verifier/src/statement.rs:657-760`), with the advice check of
 `Statement::check_device` before the device checks. Rust runs the registration checks of
 `admit_geometry` first (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`,
 called at `crates/binary-jolt-verifier/src/statement/registration/native.rs:113-122`); this

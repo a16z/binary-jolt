@@ -13,7 +13,7 @@
 //! error, and `finish` reports it.
 
 use crate::residual::Shape;
-use binary_jolt_verifier::domain::{StageDomain, TraceRead};
+use binary_jolt_verifier::domain::{PrimeWork, StageDomain, TraceRead};
 use binary_jolt_verifier::{error::BinaryJoltVerifierError, ClaimDomain};
 use binary_jolt_zk_common::residual::{variables, Cells};
 use binary_jolt_zk_common::rows::{operand, Counter, Event, ObligationId, RowError};
@@ -72,6 +72,16 @@ impl Plan {
     pub fn layout(&self) -> Result<PadLayout, RowError> {
         let sends = (self.steps()).try_fold(0, |_, step| step.map(|step| step.pads.end))?;
         PadLayout::new(sends, self.definitions.len()).map_err(|_| RowError::Overflow)
+    }
+
+    /// The `G + I` pads and the residual cells, which level 0 carries after
+    /// the shape cells.
+    pub fn private(&self) -> Result<usize, RowError> {
+        let cells = Cells {
+            base: 0,
+            k: self.rounds(),
+        };
+        Ok(self.layout()?.num_pads + cells.count())
     }
 
     /// The stage obligations, in list order.
@@ -275,6 +285,10 @@ impl StageDomain for Counting {
 
     fn step(&mut self, event: &EventId<'_>, action: Action) {
         self.event(event, action);
+    }
+
+    fn prime<'q, W: PrimeWork<'q>>(&mut self, work: W) -> Read<W::Output> {
+        crate::prime::record(work)
     }
 }
 
@@ -573,6 +587,10 @@ impl StageDomain for Recording<'_> {
         if let Err(error) = self.open(event, action) {
             self.error = self.error.take().or(Some(error));
         }
+    }
+
+    fn prime<'q, W: PrimeWork<'q>>(&mut self, work: W) -> Read<W::Output> {
+        crate::prime::record(work)
     }
 }
 

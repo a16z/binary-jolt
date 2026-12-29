@@ -410,7 +410,7 @@ impl Levels {
     /// first with at least `ceil(log2 L)` rows, and every row exponent, the terminal's
     /// included, is at most `r_log_cap_for(n)`.
     #[cfg(any(test, feature = "test-utils"))]
-    pub fn blocks(
+    pub(crate) fn blocks(
         n: u8,
         (witness, pads): (&[u8], &[u8]),
         shape: &IntegerPads,
