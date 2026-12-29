@@ -736,7 +736,7 @@ mod tests {
         for (_, lane, omega) in registration.ram.port_weights() {
             let reference = prefix_weights(omega, m, &r_bit, live)?;
             for (read, weight) in reads.iter().zip(reference) {
-                let ordinal = read.ordinal.unwrap();
+                let ordinal = read.ordinal.ok_or("a live read")?;
                 let id = (provider.family(), ordinal, 0, lane);
                 assert_eq!(words[2 * ordinal + lane], (id, alpha * weight));
             }
