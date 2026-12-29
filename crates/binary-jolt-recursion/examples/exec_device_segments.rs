@@ -88,6 +88,12 @@ mod runner {
         /// Stop after this many chunks.
         #[arg(long)]
         max_chunks: Option<usize>,
+        /// Run the Box 1 diagnostic and prototype ablation suite instead of baseline-only execution.
+        #[arg(long, default_value_t = false)]
+        diag_suite: bool,
+        /// Only run the specified 0-based chunk index (skip earlier chunks cleanly via scout).
+        #[arg(long)]
+        only_chunk: Option<usize>,
     }
 
     #[derive(Clone, Copy)]
@@ -848,6 +854,14 @@ mod runner {
                 data
             };
 
+            if cli.only_chunk.is_some_and(|want| chunk_idx != want) {
+                chunk_idx += 1;
+                if hit_eof && carried.is_none() {
+                    break;
+                }
+                continue;
+            }
+
             let log_k_ram = ((max_word + 1).next_power_of_two().trailing_zeros() as usize).max(25);
             let rebuild = cached_program
                 .as_ref()
@@ -896,6 +910,104 @@ mod runner {
                 max_segment_rows,
                 padding,
             })?;
+
+            if cli.diag_suite {
+                let verify_ctx = VerifyCtx {
+                    program,
+                    bytecode,
+                    layout,
+                    expander: &expander,
+                    ref_table: &ref_table,
+                    raw_segments: &chunk_segs,
+                    data: &data,
+                    chunk: &chunk_input,
+                    pad_filler,
+                };
+                let report =
+                    executor.run_diag_suite(program, &chunk_input, cli.iters, |_name, out| {
+                        verify_gpu_output(&verify_ctx, out).map_err(|e| e.to_string())
+                    })?;
+                let p = report.props;
+                println!(
+                    "diag_props chunk={chunk_idx:02} sm_count={} max_smem_per_sm={} \
+                     max_smem_per_block={} l2_bytes={}",
+                    p.sm_count, p.max_smem_per_sm, p.max_smem_per_block, p.l2_bytes,
+                );
+                let cs = report.chunk_stats;
+                let h2d = chunk_input.h2d_breakdown(program.program_bytes());
+                let h2d_total = h2d.total_with_program_bytes();
+                let word_cols = if program.zicclsm() { 8 } else { 6 };
+                let digit_bytes = if program.wide_digits() { 16 } else { 8 };
+                let bits_sheets = if program.two_sheets() { 2 } else { 1 };
+                let device_w_bytes =
+                    max_chunk_rows * (word_cols * 8 + digit_bytes + 4 + 8 + bits_sheets * 32);
+                let device_rw_bytes = h2d_total + device_w_bytes;
+                println!(
+                    "diag_stats chunk={chunk_idx:02} segs={} admitted_rows={} cycles={} \
+                     log_k_ram={log_k_ram} max_rec_per_seg={} segs_gt8_rec={} segs_gt16_rec={} \
+                     segs_with_ports={} segs_non1024={} unaligned16={} unaligned8={} \
+                     sort_ms={:.3} h2d_bytes={h2d_total} tape_words={} tape_zero={} tape_u16={} \
+                     tape_u32={} tape_i32={} tape_eq_prev={} tape_pack2b_bytes={} tape_pack2b_ms={:.3}",
+                    cs.segment_count,
+                    cs.admitted_rows,
+                    cs.cycles,
+                    cs.max_rec_per_seg,
+                    cs.segs_gt_8_rec,
+                    cs.segs_gt_16_rec,
+                    cs.segs_with_ports,
+                    cs.segs_non_1024_rows,
+                    cs.segs_unaligned_16,
+                    cs.segs_unaligned_8,
+                    cs.sort_ms,
+                    cs.tape_words,
+                    cs.tape_zero,
+                    cs.tape_u16,
+                    cs.tape_u32,
+                    cs.tape_i32,
+                    cs.tape_eq_prev,
+                    cs.tape_pack_2bit_bytes,
+                    cs.tape_pack_2bit_ms,
+                );
+                for r in &report.results {
+                    let mut samples_str = String::new();
+                    for (i, &ms) in r.sample_ms.iter().enumerate() {
+                        if i != 0 {
+                            samples_str.push(',');
+                        }
+                        let _ = write!(samples_str, "{ms:.3}");
+                    }
+                    let eff_gbps = if r.median_ms > 0.0 {
+                        device_rw_bytes as f64 / (f64::from(r.median_ms) * 1e6)
+                    } else {
+                        0.0
+                    };
+                    let mm_str = r
+                        .mismatches
+                        .map_or_else(|| String::from("-"), |v| v.to_string());
+                    println!(
+                        "diag chunk={chunk_idx:02} exp={} active_blk_sm={} median_ms={:.3} \
+                         min_ms={:.3} wall_median_ms={:.3} pass1_ms={:.3} pass2_ms={:.3} \
+                         eff_gbps={eff_gbps:.1} fault={} covered={}/{} mismatches={mm_str} \
+                         samples_ms=[{samples_str}]",
+                        r.name,
+                        r.active_blocks_per_sm,
+                        r.median_ms,
+                        r.min_ms,
+                        r.wall_median_ms,
+                        r.pass1_ms,
+                        r.pass2_ms,
+                        r.fault_code,
+                        r.covered_rows,
+                        cs.admitted_rows,
+                    );
+                }
+                chunk_idx += 1;
+                if cli.only_chunk.is_some() || (hit_eof && carried.is_none()) {
+                    break;
+                }
+                continue;
+            }
+
             let out = executor.run_chunk(program, &chunk_input, cli.iters)?;
 
             let verify_ctx = VerifyCtx {
@@ -969,6 +1081,10 @@ mod runner {
             if hit_eof && carried.is_none() {
                 break;
             }
+        }
+
+        if cli.diag_suite {
+            return Ok(());
         }
 
         let verdict =

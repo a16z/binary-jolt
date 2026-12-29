@@ -2,6 +2,7 @@
 //! from checkpoints, an immutable validated program table, the RAM tape, and
 //! port records, checking replay invariants with a sticky device fault.
 
+pub mod diag;
 #[cfg(test)]
 mod tests;
 
