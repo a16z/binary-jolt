@@ -31,12 +31,13 @@ reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor cla
 * `ClaimsWithGatherSum`: claims that carry a claimed and a true gather sum beside other claims.
 * `ValueHolds`: the value identity of a family's field tables on the cube.
 * `pointStage`, `fieldsStage`, `gatherStage`, `familyStage`: the three steps of one family.
-* `gatherAcc`: the gather sum after one family.
-* `valueBindStageAt`: the stage for the declared families with nested output claims, and
-  `valueBindAcc` its output claims; `straddleValueBindStage` is built from it.
+* `gatherClaims`: the gather sum after one family.
+* `ValueBindNested`, `valueBindStageAt`: the nested output claims and the stage for the declared
+  families with them, and `valueBindClaims` its output claims; `straddleValueBindStage` is built
+  from it.
 * `ValueDraws`, `ValueBindOutput`: a family's point, fields and coefficients, and the stage's
   output with the claims before it and each declared family's values by name.
-* `straddleValueBindStage`: the stage with that output, and `valueBindOutputAcc` its output
+* `straddleValueBindStage`: the stage with that output, and `valueBindOutputClaims` its output
   claims, among them the store increment claim `ValueBindDeltaHolds`.
 * `straddleValueBindTranscript`, `straddleValueBindChecks`: the stage's transcript from each
   declared family's values, and its checks.
@@ -159,7 +160,7 @@ def fieldsStage : Stage O (PointDrawn X n) (FieldsSent X n e) where
 $\lambda v_0 + \mathrm{lo}\, v_1 + \mathrm{hi}\, v_2$ to the gather sum, and the true sum adds the
 same combination of the true readings. The other claims gain that each field past the third (the
 store's increment) is the true reading. -/
-def gatherAcc : ClaimsWithGatherSum O (Gathered X n e) where
+def gatherClaims : ClaimsWithGatherSum O (Gathered X n e) where
   claimed y := A.claimed y.claims.claims.claims +
     ∑ i : Fin 3, y.value i * y.claims.value (Fin.castAdd e i)
   actual y d := A.actual y.claims.claims.claims d +
@@ -172,15 +173,17 @@ def gatherAcc : ClaimsWithGatherSum O (Gathered X n e) where
 the fields fold into the gather sum; the draw charges $1 / |F|$.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:222-241` -/
 def gatherStage : Stage O (FieldsSent X n e) (Gathered X n e) :=
-  drawStage (Fin 3 → F128) (FieldsTrue A T) (gatherAcc A T).Holds
+  drawStage (Fin 3 → F128) (FieldsTrue A T) (gatherClaims A T).Holds
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **One straddle family**: the point draw, the fields and the gather draw. -/
 def familyStage : Stage O X (Gathered X n e) :=
   (pointStage A T).seq ((fieldsStage A T).seq (gatherStage A T) id) id
 
-/-- The claims after the value bind of the families `load` and `store`. -/
-def ValueBindOut (X : Type) : Option ℕ → Option ℕ → Type
+/-- The claims after the value bind of the families `load` and `store`, in nested form: the input
+claims, then each declared family's draws, loads first, positionally. `ValueBindOutput` names the
+same claims by field (`ValueBindOutput.ofNested`). -/
+def ValueBindNested (X : Type) : Option ℕ → Option ℕ → Type
   | none, none => X
   | some mL, none => Gathered X (mL + 6) 0
   | none, some mS => Gathered X (mS + 7) 1
@@ -191,26 +194,26 @@ variable (TL : (m : ℕ) → O.Data → Fin (3 + 0) → Fin (2 ^ (m + 6)) → F1
 
 /-- **The claims after the value bind**: the gather sum after each declared family, loads first.
 With no family they are the input claims. -/
-def valueBindAcc : (load store : Option ℕ) → ClaimsWithGatherSum O (ValueBindOut X load store)
+def valueBindClaims : (load store : Option ℕ) → ClaimsWithGatherSum O (ValueBindNested X load store)
   | none, none => A
-  | some mL, none => gatherAcc A (TL mL)
-  | none, some mS => gatherAcc A (TS mS)
-  | some mL, some mS => gatherAcc (gatherAcc A (TL mL)) (TS mS)
+  | some mL, none => gatherClaims A (TL mL)
+  | none, some mS => gatherClaims A (TS mS)
+  | some mL, some mS => gatherClaims (gatherClaims A (TL mL)) (TS mS)
 
 /-- **The value bind of the families `load` and `store` with nested output claims**: the stages
 of the declared families in sequence, loads first, whose output claims nest the input claims and
 each family's draws positionally. The load tables `TL m` and the store tables `TS m` are the field
 tables of a family of record dimension `m`. Its input claims are `A.Holds` and the value identity
-of each declared family, and its output claims are `(valueBindAcc A TL TS load store).Holds`. With
-both families the store's value identity passes beside the load family; with none it is the empty
-stage. `straddleValueBindStage` runs it at the occupancy and names its output. -/
-def valueBindStageAt : (load store : Option ℕ) → Stage O X (ValueBindOut X load store)
+of each declared family, and its output claims are `(valueBindClaims A TL TS load store).Holds`.
+With both families the store's value identity passes beside the load family; with none it is the
+empty stage. `straddleValueBindStage` runs it at the occupancy and names its output. -/
+def valueBindStageAt : (load store : Option ℕ) → Stage O X (ValueBindNested X load store)
   | none, none => passStage A.Holds
   | some mL, none => familyStage A (TL mL)
   | none, some mS => familyStage A (TS mS)
   | some mL, some mS =>
     ((familyStage A (TL mL)).beside (ValueHolds (TS mS))).seq
-      (familyStage (gatherAcc A (TL mL)) (TS mS)) id
+      (familyStage (gatherClaims A (TL mL)) (TS mS)) id
 
 /-- The value identity of every declared family. -/
 def StraddleValuesHold (occ : ZicclsmOccupancy) (d : O.Data) : Prop :=
@@ -296,7 +299,7 @@ def gatherSum (y : ValueBindOutput X occ) : F128 :=
     IfDeclared.elim 0 (fun _ f => f.gather) occ.store y.store
 
 /-- The output with named fields of the nested output claims `y`. -/
-def ofNested : {load store : Option ℕ} → ValueBindOut X load store →
+def ofNested : {load store : Option ℕ} → ValueBindNested X load store →
     ValueBindOutput X ⟨load, store⟩
   | none, none, y => ⟨y, (), ()⟩
   | some m, none, y =>
@@ -323,7 +326,7 @@ def ValueBindDeltaHolds {occ : ZicclsmOccupancy} (y : ValueBindOutput X occ) (d 
 /-- **The claims after the value bind** on the named output: the verifier's gather sum is the true
 gather sum (each family's term at the true readings $\tilde T_i(z_P)$), the claims before it hold
 apart from their gather sum, and a declared store's increment field is the true reading. -/
-def valueBindOutputAcc (occ : ZicclsmOccupancy) :
+def valueBindOutputClaims (occ : ZicclsmOccupancy) :
     ClaimsWithGatherSum O (ValueBindOutput X occ) where
   claimed y := y.gatherSum A
   actual y d := A.actual y.claims d +
@@ -335,11 +338,11 @@ def valueBindOutputAcc (occ : ZicclsmOccupancy) :
 key order, loads first, the verifier draws the point, receives and checks the fields, and draws
 the coefficients (`eval_straddleValueBind`). It outputs the claims before it and every declared
 family's values by name (`ValueBindOutput`). Its input claims are `A.Holds` and the value identity
-of each declared family; its output claims are `(valueBindOutputAcc A TL TS occ).Holds`.
+of each declared family; its output claims are `(valueBindOutputClaims A TL TS occ).Holds`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:237-257` -/
 def straddleValueBindStage (occ : ZicclsmOccupancy) : Stage O X (ValueBindOutput X occ) :=
   (valueBindStageAt A TL TS occ.load occ.store).seq
-    (passStage (valueBindOutputAcc A TL TS occ).Holds) ValueBindOutput.ofNested
+    (passStage (valueBindOutputClaims A TL TS occ).Holds) ValueBindOutput.ofNested
 
 /-! ## The verifier's checks -/
 
@@ -383,22 +386,22 @@ def straddleValueBindTranscript : (occ : ZicclsmOccupancy) →
     OracleTranscript (straddleValueBindStage A TL TS occ).spec
   | ⟨none, none⟩, _, _ =>
     Stage.seqTranscript (valueBindStageAt A TL TS none none)
-      (passStage (valueBindOutputAcc A TL TS _).Holds) (input := ValueBindOutput.ofNested)
+      (passStage (valueBindOutputClaims A TL TS _).Holds) (input := ValueBindOutput.ofNested)
       ⟨⟩ ⟨⟩
   | ⟨some mL, none⟩, load, _ =>
     Stage.seqTranscript (valueBindStageAt A TL TS (some mL) none)
-      (passStage (valueBindOutputAcc A TL TS _).Holds) (input := ValueBindOutput.ofNested)
+      (passStage (valueBindOutputClaims A TL TS _).Holds) (input := ValueBindOutput.ofNested)
       (familyTranscript A (TL mL) load) ⟨⟩
   | ⟨none, some mS⟩, _, store =>
     Stage.seqTranscript (valueBindStageAt A TL TS none (some mS))
-      (passStage (valueBindOutputAcc A TL TS _).Holds) (input := ValueBindOutput.ofNested)
+      (passStage (valueBindOutputClaims A TL TS _).Holds) (input := ValueBindOutput.ofNested)
       (familyTranscript A (TS mS) store) ⟨⟩
   | ⟨some mL, some mS⟩, load, store =>
     Stage.seqTranscript (valueBindStageAt A TL TS (some mL) (some mS))
-      (passStage (valueBindOutputAcc A TL TS _).Holds) (input := ValueBindOutput.ofNested)
+      (passStage (valueBindOutputClaims A TL TS _).Holds) (input := ValueBindOutput.ofNested)
       (((familyStage A (TL mL)).beside (ValueHolds (TS mS))).seqTranscript
-        (familyStage (gatherAcc A (TL mL)) (TS mS)) (input := id)
-        (familyTranscript A (TL mL) load) (familyTranscript (gatherAcc A (TL mL)) (TS mS) store))
+        (familyStage (gatherClaims A (TL mL)) (TS mS)) (input := id)
+        (familyTranscript A (TL mL) load) (familyTranscript (gatherClaims A (TL mL)) (TS mS) store))
       ⟨⟩
 
 /-- **The checks of the value bind**: one check that the fields sum to zero per declared family,
@@ -423,12 +426,12 @@ theorem eval_straddleValueBind (occ : ZicclsmOccupancy) (x : X) (d : O.Data)
       (straddleValueBindChecks occ load store, ⟨x, load, store⟩, d) := by
   rcases occ with ⟨_ | mL, _ | mS⟩
   · exact (Stage.eval_seq (valueBindStageAt A TL TS none none)
-      (passStage (valueBindOutputAcc A TL TS ⟨none, none⟩).Holds) ValueBindOutput.ofNested x d
+      (passStage (valueBindOutputClaims A TL TS ⟨none, none⟩).Holds) ValueBindOutput.ofNested x d
       ⟨⟩ ⟨⟩).trans rfl
   · have family : ((valueBindStageAt A TL TS none (some mS)).script x).eval d
         (familyTranscript A (TS mS) store) = _ := eval_familyStage A (TS mS) x d store
     refine (Stage.eval_seq (valueBindStageAt A TL TS none (some mS))
-      (passStage (valueBindOutputAcc A TL TS ⟨none, some mS⟩).Holds) ValueBindOutput.ofNested
+      (passStage (valueBindOutputClaims A TL TS ⟨none, some mS⟩).Holds) ValueBindOutput.ofNested
       x d
       (familyTranscript A (TS mS) store) ⟨⟩).trans ?_
     dsimp only
@@ -437,7 +440,7 @@ theorem eval_straddleValueBind (occ : ZicclsmOccupancy) (x : X) (d : O.Data)
   · have family : ((valueBindStageAt A TL TS (some mL) none).script x).eval d
         (familyTranscript A (TL mL) load) = _ := eval_familyStage A (TL mL) x d load
     refine (Stage.eval_seq (valueBindStageAt A TL TS (some mL) none)
-      (passStage (valueBindOutputAcc A TL TS ⟨some mL, none⟩).Holds) ValueBindOutput.ofNested
+      (passStage (valueBindOutputClaims A TL TS ⟨some mL, none⟩).Holds) ValueBindOutput.ofNested
       x d
       (familyTranscript A (TL mL) load) ⟨⟩).trans ?_
     dsimp only
@@ -449,18 +452,18 @@ theorem eval_straddleValueBind (occ : ZicclsmOccupancy) (x : X) (d : O.Data)
         (familyTranscript A (TL mL) load) = _ := eval_familyStage A (TL mL) x d load
     have both : ((valueBindStageAt A TL TS (some mL) (some mS)).script x).eval d
         (((familyStage A (TL mL)).beside (ValueHolds (TS mS))).seqTranscript
-          (familyStage (gatherAcc A (TL mL)) (TS mS)) (input := id)
+          (familyStage (gatherClaims A (TL mL)) (TS mS)) (input := id)
           (familyTranscript A (TL mL) load)
-          (familyTranscript (gatherAcc A (TL mL)) (TS mS) store)) = _ :=
+          (familyTranscript (gatherClaims A (TL mL)) (TS mS) store)) = _ :=
       Stage.eval_seq ((familyStage A (TL mL)).beside (ValueHolds (TS mS)))
-        (familyStage (gatherAcc A (TL mL)) (TS mS)) id x d (familyTranscript A (TL mL) load)
-        (familyTranscript (gatherAcc A (TL mL)) (TS mS) store)
+        (familyStage (gatherClaims A (TL mL)) (TS mS)) id x d (familyTranscript A (TL mL) load)
+        (familyTranscript (gatherClaims A (TL mL)) (TS mS) store)
     refine (Stage.eval_seq (valueBindStageAt A TL TS (some mL) (some mS))
-      (passStage (valueBindOutputAcc A TL TS ⟨some mL, some mS⟩).Holds) ValueBindOutput.ofNested
+      (passStage (valueBindOutputClaims A TL TS ⟨some mL, some mS⟩).Holds) ValueBindOutput.ofNested
       x d (((familyStage A (TL mL)).beside (ValueHolds (TS mS))).seqTranscript
-          (familyStage (gatherAcc A (TL mL)) (TS mS)) (input := id)
+          (familyStage (gatherClaims A (TL mL)) (TS mS)) (input := id)
           (familyTranscript A (TL mL) load)
-          (familyTranscript (gatherAcc A (TL mL)) (TS mS) store)) ⟨⟩).trans ?_
+          (familyTranscript (gatherClaims A (TL mL)) (TS mS) store)) ⟨⟩).trans ?_
     dsimp only
     rw [both]
     dsimp only

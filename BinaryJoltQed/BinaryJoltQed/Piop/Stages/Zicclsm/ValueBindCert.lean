@@ -30,7 +30,7 @@ None: the file certifies the stages that `Zicclsm/ValueBind.lean` defines.
 * `prob_accumulate_two_le`: two gather draws, the second error chosen after the first draw.
 * `familyStage_cert`, `familyStage_errBound`: one family, with error $(n_P + 1) / |F|$.
 * `valueBindStageAt_cert`: the stage with nested output is certified.
-* `valueBindOutputAcc_holds_ofNested`: the named output's claims are the nested output's.
+* `valueBindOutputClaims_holds_ofNested`: the named output's claims are the nested output's.
 * `straddleValueBindStage_pre`, `straddleValueBindStage_post`: the stage's claims.
 * `straddleValueBindStage_errBound`, `straddleValueBindStage_cert`: the stage is certified with
   error $\mathrm{valueBindLoss} / |F|$.
@@ -211,7 +211,7 @@ theorem valueBindStageAt_pre (occ : ZicclsmOccupancy) (x : X) (d : O.Data) :
 true, and so are the store's increment field and the other claims. -/
 theorem valueBindStageAt_post (occ : ZicclsmOccupancy) :
     (valueBindStageAt A TL TS occ.load occ.store).Post =
-      (valueBindAcc A TL TS occ.load occ.store).Holds := by
+      (valueBindClaims A TL TS occ.load occ.store).Holds := by
   rcases occ with ⟨_ | mL, _ | mS⟩ <;> rfl
 
 /-- **The error of the value bind with nested output** is `valueBindLoss / |F|`: `(m_L + 7) / |F|`
@@ -252,27 +252,27 @@ theorem valueBindStageAt_cert (occ : ZicclsmOccupancy) :
 
 /-- **The named output carries the nested output claims**: the claims after the value bind hold
 of the named output of nested output claims `y` exactly when they hold of `y`. -/
-theorem valueBindOutputAcc_holds_ofNested :
-    ∀ {load store : Option ℕ} (y : ValueBindOut X load store) (d : O.Data),
-      (valueBindOutputAcc A TL TS ⟨load, store⟩).Holds (ValueBindOutput.ofNested y) d ↔
-        (valueBindAcc A TL TS load store).Holds y d
+theorem valueBindOutputClaims_holds_ofNested :
+    ∀ {load store : Option ℕ} (y : ValueBindNested X load store) (d : O.Data),
+      (valueBindOutputClaims A TL TS ⟨load, store⟩).Holds (ValueBindOutput.ofNested y) d ↔
+        (valueBindClaims A TL TS load store).Holds y d
   | none, none, _, _ => by
-    simp only [ClaimsWithGatherSum.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
-      ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindAcc,
+    simp only [ClaimsWithGatherSum.Holds, valueBindOutputClaims, ValueBindOutput.gatherSum,
+      ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindClaims,
       ValueBindDeltaHolds]
   | some _, none, _, _ => by
-    simp only [ClaimsWithGatherSum.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
-      ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindAcc, gatherAcc,
+    simp only [ClaimsWithGatherSum.Holds, valueBindOutputClaims, ValueBindOutput.gatherSum,
+      ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindClaims, gatherClaims,
       ValueDraws.gather, ValueDraws.trueGather, ValueDraws.ofGathered, IsEmpty.forall_iff,
       ValueBindDeltaHolds]
   | none, some _, _, _ => by
-    simp only [ClaimsWithGatherSum.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
-      ValueBindOutput.ofNested, IfDeclared.elim, add_zero, valueBindAcc, gatherAcc,
+    simp only [ClaimsWithGatherSum.Holds, valueBindOutputClaims, ValueBindOutput.gatherSum,
+      ValueBindOutput.ofNested, IfDeclared.elim, add_zero, valueBindClaims, gatherClaims,
       ValueDraws.gather, ValueDraws.trueGather, ValueDraws.ofGathered, ValueDraws.IncrementTrue,
       ValueBindDeltaHolds]
   | some _, some _, _, _ => by
-    simp only [ClaimsWithGatherSum.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
-      ValueBindOutput.ofNested, IfDeclared.elim, valueBindAcc, gatherAcc, ValueDraws.gather,
+    simp only [ClaimsWithGatherSum.Holds, valueBindOutputClaims, ValueBindOutput.gatherSum,
+      ValueBindOutput.ofNested, IfDeclared.elim, valueBindClaims, gatherClaims, ValueDraws.gather,
       ValueDraws.trueGather, ValueDraws.ofGathered, ValueDraws.IncrementTrue, IsEmpty.forall_iff,
       ValueBindDeltaHolds, and_true]
 
@@ -286,7 +286,7 @@ theorem straddleValueBindStage_pre (occ : ZicclsmOccupancy) (x : X) (d : O.Data)
 /-- **The output claims of the value bind**: the verifier's gather sum is the true gather sum,
 and the store's increment field and the other claims are true. -/
 theorem straddleValueBindStage_post (occ : ZicclsmOccupancy) :
-    (straddleValueBindStage A TL TS occ).Post = (valueBindOutputAcc A TL TS occ).Holds :=
+    (straddleValueBindStage A TL TS occ).Post = (valueBindOutputClaims A TL TS occ).Holds :=
   rfl
 
 /-- **The error of the value bind** is `valueBindLoss / |F|`: `(m_L + 7) / |F|` for a declared load
@@ -304,6 +304,6 @@ theorem straddleValueBindStage_cert (occ : ZicclsmOccupancy) :
     (straddleValueBindStage A TL TS occ).Cert :=
   (valueBindStageAt_cert A TL TS occ).seq (passStage_cert _) fun y d => by
     rw [valueBindStageAt_post]
-    exact (valueBindOutputAcc_holds_ofNested A TL TS y d).symm
+    exact (valueBindOutputClaims_holds_ofNested A TL TS y d).symm
 
 end BinaryJoltQed.Piop.Stages.Zicclsm

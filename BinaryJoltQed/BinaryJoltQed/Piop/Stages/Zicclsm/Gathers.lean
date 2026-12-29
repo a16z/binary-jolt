@@ -285,7 +285,7 @@ coefficients. -/
 def valueBindPolys {A : ClaimsWithGatherSum O X} (P : GatherPolys A)
     (loadCells : (m : ℕ) → FamilyCells O (m + 6) 0 (TL m))
     (storeCells : (m : ℕ) → FamilyCells O (m + 7) 1 (TS m)) (occ : ZicclsmOccupancy) :
-    GatherPolys (valueBindOutputAcc A TL TS occ) where
+    GatherPolys (valueBindOutputClaims A TL TS occ) where
   trace y d := P.trace y.claims d +
     IfDeclared.elim 0 (fun m f => (loadCells m).traceGather f d) occ.load y.load +
     IfDeclared.elim 0 (fun m f => (storeCells m).traceGather f d) occ.store y.store

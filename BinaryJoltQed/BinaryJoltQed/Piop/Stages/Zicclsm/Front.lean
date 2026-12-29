@@ -25,7 +25,7 @@ protocol
       (straddleValueBindStage (zicclsmBindInputClaims adm view bitsOf) TL TS adm.occupancy).script y
     output v, oracles o
   run z, oracles o ← fun _ =>
-    (routerSlotsZicclsmStage adm view bitsOf G (frontSide Delta dataSide) _).script
+    (routerSlotsZicclsmStage adm view bitsOf G (sideWithIncrement Delta dataSide) _).script
       (zicclsmFrontInput v)
   output z, oracles o
 ```
@@ -63,13 +63,14 @@ identity holds (`Zicclsm.StraddleValuesHold`), and that every data side polynomi
 `router.slots` does not read the store increment claim. Rust keeps it as a claim about the
 committed data for a later stage (`delta_claim`,
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:200-209`). Here it passes through the
-stage as one polynomial of the side family `frontSide Delta dataSide`, the one at index `none`:
-the constant `0` when the claim holds and the constant `1` when it does not. `router.slots`
-claims of each side polynomial that it is zero before the stage and that it vanishes at `x`
-after it. For a constant both say that the constant is `0`, that is, that the store increment
-claim holds, so the claim leaves the stage unchanged and the verifier computes nothing for it
-(`frontSide_zero_iff`, `frontSide_post_iff`). The other side polynomials, at `some i`, are the
-data side polynomials `dataSide d i` on the committed data, such as the protection tables
+stage as one polynomial of the side family `sideWithIncrement Delta dataSide`, the data side
+family with the store increment claim added at index `none`: the constant `0` when the claim
+holds and the constant `1` when it does not. `router.slots` claims of each side polynomial that
+it is zero before the stage and that it vanishes at `x` after it. For a constant both say that
+the constant is `0`, that is, that the store increment claim holds, so the claim leaves the stage
+unchanged and the verifier computes nothing for it (`sideWithIncrement_zero_iff`,
+`sideWithIncrement_post_iff`). The other side polynomials, at `some i`, are the data side
+polynomials `dataSide d i` on the committed data, such as the protection tables
 (`bitSlotSide`); their zero claims pass beside the first two lines. No side polynomial carries
 the overlap of the port reads with the native protected stores, which only `memory.read` tests.
 It vanishes on the cube by `portOverlapResidual_eq_zero_of_zicclsmPre`, whose hypotheses are the
@@ -84,7 +85,7 @@ takes the outer claims and the summed gather claim. Its gathers `G` are built fr
 the field tables (`Zicclsm.valueBindPolys`), so their polynomial sums over the word-bit cube to
 the value bind's true gather sum by construction (`GatherPolys.holds_iff`): the claim that flows
 into `router.slots` is the summed claim, and no premise links the two. With no family the summed
-claim is the empty gather sum (`Zicclsm.valueBindOutputAcc_start_claimed`).
+claim is the empty gather sum (`Zicclsm.valueBindOutputClaims_start_claimed`).
 
 ## Main definitions
 
@@ -92,7 +93,8 @@ claim is the empty gather sum (`Zicclsm.valueBindOutputAcc_start_claimed`).
   value bind passes on beside its output.
 * `zicclsmStoreIncrementClaim`: the store increment claim, which the front carries through
   `router.slots`.
-* `frontSide`: the side family of `router.slots`.
+* `sideWithIncrement`: the side family of `router.slots`, the data side family with the store
+  increment claim added.
 * `outerToSlotsZicclsm`: the front as a stage; `zicclsmFrontSpec`, `zicclsmFront`: its messages
   and challenges, and its script as one block.
 * `zicclsmFrontTranscript`: a transcript of the front, from those of the three stages.
@@ -109,7 +111,8 @@ claim is the empty gather sum (`Zicclsm.valueBindOutputAcc_start_claimed`).
   and any data side family `dataSide` with the degree bound `deg` (each polynomial of degree at most
   two in each variable).
 * `outerToSlotsZicclsm_errBound`: its error is `(4t + 61 + valueBindLoss) / |F|`.
-* `frontSide_zero_iff`, `frontSide_post_iff`: the side claims before and after `router.slots`.
+* `sideWithIncrement_zero_iff`, `sideWithIncrement_post_iff`: the side claims before and after
+  `router.slots`.
 
 ## Implementation notes
 
@@ -158,23 +161,24 @@ theorem valueBindDeltaHolds_of_store_eq_none {occ : ZicclsmOccupancy} (h : occ.s
 
 /-- **The claims after the value bind, split**: the summed gather claim, the claims before the
 value bind apart from their gather sum, and the store increment claim. -/
-theorem valueBindOutputAcc_holds_iff (A : ClaimsWithGatherSum O X) {occ : ZicclsmOccupancy}
+theorem valueBindOutputClaims_holds_iff (A : ClaimsWithGatherSum O X) {occ : ZicclsmOccupancy}
     (y : ValueBindOutput X occ) (d : O.Data) :
-    (valueBindOutputAcc A TL TS occ).Holds y d ↔
-      ((valueBindOutputAcc A TL TS occ).claimed y = (valueBindOutputAcc A TL TS occ).actual y d) ∧
+    (valueBindOutputClaims A TL TS occ).Holds y d ↔
+      ((valueBindOutputClaims A TL TS occ).claimed y =
+          (valueBindOutputClaims A TL TS occ).actual y d) ∧
         A.rest y.claims d ∧ ValueBindDeltaHolds TS y d :=
   Iff.rfl
 
 /-- **With no declared family the summed gather claim holds**: the value bind starts from an empty
 gather sum and adds nothing. -/
-theorem valueBindOutputAcc_start_claimed (Pre : X → O.Data → Prop) {occ : ZicclsmOccupancy}
+theorem valueBindOutputClaims_start_claimed (Pre : X → O.Data → Prop) {occ : ZicclsmOccupancy}
     (hl : occ.load = none) (hs : occ.store = none) (y : ValueBindOutput X occ) (d : O.Data) :
-    (valueBindOutputAcc (ClaimsWithGatherSum.start Pre) TL TS occ).claimed y =
-      (valueBindOutputAcc (ClaimsWithGatherSum.start Pre) TL TS occ).actual y d := by
+    (valueBindOutputClaims (ClaimsWithGatherSum.start Pre) TL TS occ).claimed y =
+      (valueBindOutputClaims (ClaimsWithGatherSum.start Pre) TL TS occ).actual y d := by
   obtain ⟨load, store⟩ := occ
   dsimp only at hl hs
   subst hl hs
-  simp only [valueBindOutputAcc, ValueBindOutput.gatherSum, ClaimsWithGatherSum.start,
+  simp only [valueBindOutputClaims, ValueBindOutput.gatherSum, ClaimsWithGatherSum.start,
     IfDeclared.elim, add_zero]
 
 end Zicclsm
@@ -191,16 +195,18 @@ def zicclsmFrontInput {t : ℕ} {occ : ZicclsmOccupancy}
 variable {logT : ℕ} {Γ ι : Type}
 
 open scoped Classical in
-/-- **The side family of `router.slots` in the front.** At `some i` it is the side polynomial
+/-- **The side family of `router.slots` in the front: the data side family with the store
+increment claim added.** At `some i` it is the side polynomial
 `dataSide d i` on the committed data. At `none` it stands for the claim `Carry` about the value
 bind's output, which `router.slots` does not read: it is the constant `0` when `Carry` holds and
 the constant `1` when it does not. `router.slots` claims of each side polynomial that it is zero
 before the stage and that it vanishes at the slot point `x` after it; for this constant both say
-that `Carry` holds (`frontSide_none_iff`). So the claim passes through the stage unchanged, and
-the verifier computes nothing for it. In the front `Carry` is the store increment claim
-(`zicclsmStoreIncrementClaim`), the one claim of the value bind that `router.slots` does not
-consume. -/
-def frontSide (Carry : Γ → O.Data → Prop) (dataSide : O.Data → ι → MvPolynomial (Fin 17) F128) :
+that `Carry` holds (`sideWithIncrement_none_iff`). So the claim passes through the stage
+unchanged, and the verifier computes nothing for it. In the front `Carry` is the store
+increment claim (`zicclsmStoreIncrementClaim`), the one claim of the value bind that
+`router.slots` does not consume. -/
+def sideWithIncrement (Carry : Γ → O.Data → Prop)
+    (dataSide : O.Data → ι → MvPolynomial (Fin 17) F128) :
     SlotsPrefixInput logT Γ → O.Data → Option ι → MvPolynomial (Fin 17) F128
   | y, d, none => MvPolynomial.C (if Carry y.gathers d then 0 else 1)
   | _, d, some i => dataSide d i
@@ -208,33 +214,36 @@ def frontSide (Carry : Γ → O.Data → Prop) (dataSide : O.Data → ι → MvP
 variable (Carry : Γ → O.Data → Prop) (dataSide : O.Data → ι → MvPolynomial (Fin 17) F128)
 
 /-- The side family has degree at most two in each slot variable when the data family has. -/
-theorem degreeOf_frontSide_le (deg : ∀ d i j, (dataSide d i).degreeOf j ≤ 2) :
-    ∀ (y : SlotsPrefixInput logT Γ) d i j, (frontSide Carry dataSide y d i).degreeOf j ≤ 2
+theorem degreeOf_sideWithIncrement_le (deg : ∀ d i j, (dataSide d i).degreeOf j ≤ 2) :
+    ∀ (y : SlotsPrefixInput logT Γ) d i j, (sideWithIncrement Carry dataSide y d i).degreeOf j ≤ 2
   | _, _, none, j => (MvPolynomial.degreeOf_C _ j).trans_le (Nat.zero_le 2)
   | _, d, some i, j => deg d i j
 
 /-- The constant side polynomial is zero, and vanishes at `x`, exactly when `Carry` holds. -/
-theorem frontSide_none_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) (x : Fin 17 → F128) :
-    (frontSide Carry dataSide y d none = 0 ↔ Carry y.gathers d) ∧
-      (MvPolynomial.eval x (frontSide Carry dataSide y d none) = 0 ↔ Carry y.gathers d) := by
-  unfold frontSide
+theorem sideWithIncrement_none_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) (x : Fin 17 → F128) :
+    (sideWithIncrement Carry dataSide y d none = 0 ↔ Carry y.gathers d) ∧
+      (MvPolynomial.eval x (sideWithIncrement Carry dataSide y d none) = 0 ↔
+        Carry y.gathers d) := by
+  unfold sideWithIncrement
   rw [MvPolynomial.C_eq_zero, MvPolynomial.eval_C]
   split_ifs with h <;> simp only [h, one_ne_zero, and_self]
 
 /-- **The side input claims**: the carried claim and the data side claims. -/
-theorem frontSide_zero_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) :
-    (∀ i, frontSide Carry dataSide y d i = 0) ↔
+theorem sideWithIncrement_zero_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) :
+    (∀ i, sideWithIncrement Carry dataSide y d i = 0) ↔
       Carry y.gathers d ∧ ∀ i, dataSide d i = 0 :=
-  ⟨fun h => ⟨((frontSide_none_iff Carry dataSide y d 0).1.mp (h none)), fun i => h (some i)⟩,
-    fun h i => i.casesOn ((frontSide_none_iff Carry dataSide y d 0).1.mpr h.1) h.2⟩
+  ⟨fun h => ⟨(sideWithIncrement_none_iff Carry dataSide y d 0).1.mp (h none),
+      fun i => h (some i)⟩,
+    fun h i => i.casesOn ((sideWithIncrement_none_iff Carry dataSide y d 0).1.mpr h.1) h.2⟩
 
 /-- **The side output claims at the slot point `x`**: the carried claim, passed on, and each
 data side polynomial vanishing at `x`. -/
-theorem frontSide_post_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) (x : Fin 17 → F128) :
-    (∀ i, MvPolynomial.eval x (frontSide Carry dataSide y d i) = 0) ↔
+theorem sideWithIncrement_post_iff (y : SlotsPrefixInput logT Γ) (d : O.Data) (x : Fin 17 → F128) :
+    (∀ i, MvPolynomial.eval x (sideWithIncrement Carry dataSide y d i) = 0) ↔
       Carry y.gathers d ∧ ∀ i, MvPolynomial.eval x (dataSide d i) = 0 :=
-  ⟨fun h => ⟨((frontSide_none_iff Carry dataSide y d x).2.mp (h none)), fun i => h (some i)⟩,
-    fun h i => i.casesOn ((frontSide_none_iff Carry dataSide y d x).2.mpr h.1) h.2⟩
+  ⟨fun h => ⟨(sideWithIncrement_none_iff Carry dataSide y d x).2.mp (h none),
+      fun i => h (some i)⟩,
+    fun h i => i.casesOn ((sideWithIncrement_none_iff Carry dataSide y d x).2.mpr h.1) h.2⟩
 
 /-! ## The three stages -/
 
@@ -251,7 +260,7 @@ def zicclsmBindInputClaims : ClaimsWithGatherSum O (LaneOuterOutput adm.layout.l
 
 /-- The value bind's claims after the declared families. -/
 def zicclsmBindOutputClaims : ClaimsWithGatherSum O (ZicclsmValueBindOutput adm) :=
-  Zicclsm.valueBindOutputAcc (zicclsmBindInputClaims adm view bitsOf)
+  Zicclsm.valueBindOutputClaims (zicclsmBindInputClaims adm view bitsOf)
     (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
     adm.occupancy
 
@@ -272,14 +281,15 @@ variable (deg : ∀ d i j, (dataSide d i).degreeOf j ≤ 2)
 /-- **The front of the `RV64I_Zicclsm` verifier**, the stage whose script is the block
 `zicclsmFront` (`zicclsmFront_eq_script`): `spartan.outer`, then the value bind on its output, then
 `router.slots` with the gathers `G` built from the cells `loadCells`, `storeCells` and the side
-family `frontSide`, composed with `Stage.seq`. The claims that a stage does not read pass beside
-it (`Stage.beside`): beside `spartan.outer` the value identities `Zicclsm.StraddleValuesHold` and
-`∀ i, dataSide d i = 0`, beside the value bind `∀ i, dataSide d i = 0`. The value bind reads the
-outer output as it is (`id`), and `router.slots` reads `zicclsmFrontInput v`. From a vanishing
-mask-2 lane residual, true value identities and zero data side polynomials
-(`outerToSlotsZicclsm_pre`), it reduces to the claims of `router.slots`
-(`outerToSlotsZicclsm_post`): the folds at the slot point `x`, the data side polynomials vanishing
-at `x`, the store increment claim and, with a straddle family, the pending straddle claims. -/
+family `sideWithIncrement`, composed with `Stage.seq`. The claims that a stage does not read pass
+beside it (`Stage.beside`): beside `spartan.outer` the value identities
+`Zicclsm.StraddleValuesHold` and `∀ i, dataSide d i = 0`, beside the value bind
+`∀ i, dataSide d i = 0`. The value bind reads the outer output as it is (`id`), and
+`router.slots` reads `zicclsmFrontInput v`. From a vanishing mask-2 lane residual, true value
+identities and zero data side polynomials (`outerToSlotsZicclsm_pre`), it reduces to the claims
+of `router.slots` (`outerToSlotsZicclsm_post`): the folds at the slot point `x`, the data side
+polynomials vanishing at `x`, the store increment claim and, with a straddle family, the pending
+straddle claims. -/
 def outerToSlotsZicclsm :
     Stage O SpartanOuterInput
       (ZicclsmSlotsOutput adm.layout.logT (ZicclsmValueBindOutput adm) adm.occupancy.any) :=
@@ -292,8 +302,8 @@ def outerToSlotsZicclsm :
           adm.occupancy).beside fun d => ∀ i, dataSide d i = 0) id).seq
     (routerSlotsZicclsmStage adm view bitsOf
       (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-      (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-      (degreeOf_frontSide_le _ dataSide deg))
+      (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+      (degreeOf_sideWithIncrement_le _ dataSide deg))
     zicclsmFrontInput
 
 /-- **The messages and challenges of the front**: those of `spartan.outer` and the value bind,
@@ -305,8 +315,8 @@ abbrev zicclsmFrontSpec : OracleProtocolSpec :=
         adm.occupancy).specThenOutput).append fun _ =>
     (routerSlotsZicclsmStage adm view bitsOf
       (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-      (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-      (degreeOf_frontSide_le _ dataSide deg)).specThenOutput
+      (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+      (degreeOf_sideWithIncrement_le _ dataSide deg)).specThenOutput
 
 /-- **The front of the `RV64I_Zicclsm` verifier as a block**: `spartan.outer` on the empty input,
 the value bind on the outer claims `y`, and `router.slots` on the outer point and values and the
@@ -327,8 +337,8 @@ def zicclsmFront : Interactive.Choreo.OracleScript SpartanOuterInput O
       output v, oracles o
     run z, oracles o ← fun _ => (routerSlotsZicclsmStage adm view bitsOf
       (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-      (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-      (degreeOf_frontSide_le _ dataSide deg)).script (zicclsmFrontInput v)
+      (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+      (degreeOf_sideWithIncrement_le _ dataSide deg)).script (zicclsmFrontInput v)
     output z, oracles o
 
 /-- **The block is the script of the front**, by definition. -/
@@ -348,8 +358,8 @@ theorem zicclsmFront_eq_bind (x₀ : SpartanOuterInput) :
           adm.occupancy).script y).bind fun v => outputLine v).bind fun v =>
       ((routerSlotsZicclsmStage adm view bitsOf
         (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-        (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-        (degreeOf_frontSide_le _ dataSide deg)).script (zicclsmFrontInput v)).bind fun z =>
+        (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+        (degreeOf_sideWithIncrement_le _ dataSide deg)).script (zicclsmFrontInput v)).bind fun z =>
       outputLine z :=
   rfl
 
@@ -366,16 +376,16 @@ theorem outerToSlotsZicclsm_pre (x : SpartanOuterInput) (d : O.Data) :
 
 /-- **The output claims of the front** are those of `router.slots`: the folds `f_ρ = Fold_ρ(x)`
 at the slot point `x`, each side polynomial vanishing at `x` (so the store increment claim and
-the data side polynomials at `x`, `frontSide_post_iff`) and, with a straddle family, the pending
-straddle claims. -/
+the data side polynomials at `x`, `sideWithIncrement_post_iff`) and, with a straddle family, the
+pending straddle claims. -/
 theorem outerToSlotsZicclsm_post
     (z : ZicclsmSlotsOutput adm.layout.logT (ZicclsmValueBindOutput adm) adm.occupancy.any)
     (d : O.Data) :
     (outerToSlotsZicclsm dataSide adm view bitsOf loadCells storeCells deg).Post z d ↔
       (routerSlotsZicclsmStage adm view bitsOf
         (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-        (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-        (degreeOf_frontSide_le _ dataSide deg)).Post z d :=
+        (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+        (degreeOf_sideWithIncrement_le _ dataSide deg)).Post z d :=
   Iff.rfl
 
 /-- **The error of the front** is `(4t + 61 + valueBindLoss) / |F|`: `(4t + 25) / |F|` for
@@ -405,29 +415,29 @@ theorem zicclsmFront_valueBind_pre (y : LaneOuterOutput adm.layout.logT) (d : O.
 side claims are the input claims of `router.slots` at `zicclsmFrontInput v`. The outer values
 are its value claim; the summed gather claim is its gathers' input claim by the construction of
 the gathers (`GatherPolys.holds_iff`), or, with no family, the empty gather sum
-(`Zicclsm.valueBindOutputAcc_start_claimed`); the store increment claim and the data side claims
-are its side claims (`frontSide_zero_iff`). -/
+(`Zicclsm.valueBindOutputClaims_start_claimed`); the store increment claim and the data side claims
+are its side claims (`sideWithIncrement_zero_iff`). -/
 theorem zicclsmFront_slots_pre (v : ZicclsmValueBindOutput adm) (d : O.Data) :
     (Zicclsm.straddleValueBindStage (zicclsmBindInputClaims adm view bitsOf)
         (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
         adm.occupancy).Post v d ∧ (∀ i, dataSide d i = 0) ↔
       (routerSlotsZicclsmStage adm view bitsOf
         (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-        (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-        (degreeOf_frontSide_le _ dataSide deg)).Pre (zicclsmFrontInput v) d := by
+        (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+        (degreeOf_sideWithIncrement_le _ dataSide deg)).Pre (zicclsmFrontInput v) d := by
   rw [Zicclsm.straddleValueBindStage_post]
   unfold routerSlotsZicclsmStage
   cases h : adm.occupancy.any
   · dsimp only [zicclsmSlotsForm, routerSlotsOrdinaryStage, Stage.seq, slotsPrefixDraw,
       drawStage]
-    rw [frontSide_zero_iff, Zicclsm.valueBindOutputAcc_holds_iff]
+    rw [sideWithIncrement_zero_iff, Zicclsm.valueBindOutputClaims_holds_iff]
     obtain ⟨hl, hs⟩ := adm.records_eq_none_of_any_eq_false h
     exact ⟨fun h => ⟨h.1.2.1, h.1.2.2, h.2⟩, fun h =>
-      ⟨⟨Zicclsm.valueBindOutputAcc_start_claimed _ _ _ hl hs v d, h.1, h.2.1⟩, h.2.2⟩⟩
+      ⟨⟨Zicclsm.valueBindOutputClaims_start_claimed _ _ _ hl hs v d, h.1, h.2.1⟩, h.2.2⟩⟩
   · dsimp only [zicclsmSlotsForm, prefixRouterSlotsSideStage, Stage.seq, slotsPrefixDraw,
       drawStage]
-    rw [frontSide_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff,
-      Zicclsm.valueBindOutputAcc_holds_iff]
+    rw [sideWithIncrement_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff,
+      Zicclsm.valueBindOutputClaims_holds_iff]
     exact ⟨fun h => ⟨h.1.2.1, h.1.1, h.1.2.2, h.2⟩,
       fun h => ⟨⟨h.2.1, h.1, h.2.2.1⟩, h.2.2.2⟩⟩
 
@@ -461,8 +471,8 @@ def zicclsmFrontTranscript (τ : Fin (6 + adm.layout.logT) → F128) (β : Unit 
     (store : Zicclsm.IfDeclared (fun m => Zicclsm.ValueDraws (m + 7) 1) adm.occupancy.store)
     (trSlots : OracleTranscript (routerSlotsZicclsmStage adm view bitsOf
       (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-      (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-      (degreeOf_frontSide_le _ dataSide deg)).spec) :
+      (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+      (degreeOf_sideWithIncrement_le _ dataSide deg)).spec) :
     OracleTranscript (zicclsmFrontSpec dataSide adm view bitsOf loadCells storeCells deg) :=
   Stage.seqTranscript (((spartanOuterZicclsmStage adm view bitsOf).beside fun d =>
         Zicclsm.StraddleValuesHold (Zicclsm.loadValueTables adm view bitsOf)
@@ -473,8 +483,8 @@ def zicclsmFrontTranscript (τ : Fin (6 + adm.layout.logT) → F128) (β : Unit 
           adm.occupancy).beside fun d => ∀ i, dataSide d i = 0) id)
     (routerSlotsZicclsmStage adm view bitsOf
       (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-      (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-      (degreeOf_frontSide_le _ dataSide deg)) (input := zicclsmFrontInput)
+      (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+      (degreeOf_sideWithIncrement_le _ dataSide deg)) (input := zicclsmFrontInput)
     (Stage.seqTranscript ((spartanOuterZicclsmStage adm view bitsOf).beside fun d =>
         Zicclsm.StraddleValuesHold (Zicclsm.loadValueTables adm view bitsOf)
           (Zicclsm.storeValueTables adm view bitsOf) adm.occupancy d ∧
@@ -511,8 +521,8 @@ theorem eval_zicclsmFront (x : SpartanOuterInput) (d : O.Data)
     (store : Zicclsm.IfDeclared (fun m => Zicclsm.ValueDraws (m + 7) 1) adm.occupancy.store)
     (trSlots : OracleTranscript (routerSlotsZicclsmStage adm view bitsOf
       (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-      (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-      (degreeOf_frontSide_le _ dataSide deg)).spec) :
+      (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+      (degreeOf_sideWithIncrement_le _ dataSide deg)).spec) :
     (zicclsmFront dataSide adm view bitsOf loadCells storeCells deg x).eval d
         (zicclsmFrontTranscript dataSide adm view bitsOf loadCells storeCells deg τ β rounds sent
           load store trSlots) =
@@ -524,8 +534,8 @@ theorem eval_zicclsmFront (x : SpartanOuterInput) (d : O.Data)
       let v : ZicclsmValueBindOutput adm := ⟨y, load, store⟩
       let slots := ((routerSlotsZicclsmStage adm view bitsOf
         (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-        (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-        (degreeOf_frontSide_le _ dataSide deg)).script (zicclsmFrontInput v)).eval d trSlots
+        (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+        (degreeOf_sideWithIncrement_le _ dataSide deg)).script (zicclsmFrontInput v)).eval d trSlots
       ((B.roundChecks 0 tr ++
             [⟨"terminal", decide (B.finalValue 0 tr =
               β () * (eq τ r * (sent.az * sent.bz + sent.cz)))⟩]) ++
@@ -539,8 +549,8 @@ theorem eval_zicclsmFront (x : SpartanOuterInput) (d : O.Data)
     (Zicclsm.storeValueTables adm view bitsOf) adm.occupancy y d load store
   have keeps := (routerSlotsZicclsmStage_cert adm view bitsOf
     (zicclsmFrontPolys adm view bitsOf loadCells storeCells).slotGathers
-    (frontSide (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
-    (degreeOf_frontSide_le _ dataSide deg)).keeps
+    (sideWithIncrement (zicclsmStoreIncrementClaim adm view bitsOf) dataSide)
+    (degreeOf_sideWithIncrement_le _ dataSide deg)).keeps
   rw [zicclsmFront_eq_script]
   dsimp only [outerToSlotsZicclsm, zicclsmFrontTranscript]
   refine (Stage.eval_seq _ _ _ _ _ _ _).trans ?_
