@@ -1,7 +1,8 @@
-// Single-pass warp-coalesced device segment execution: 32 segments per warp,
-// K=8 row staging in bank-conflict-free shared memory (4 warps/SM on 100 KB
-// carveout), mixed `.wb` / `__stcs` L2 store policy, converged bit-sheet and
-// selector flushes, plus Zicclsm boundary fixup and vectorized padding fill.
+// Single-pass full-line device segment execution: 16 segments per 32-thread warp,
+// K=16 row staging in bank-conflict-free shared memory (5 warps/SM on 100 KB
+// carveout), full 128 B L2-line streaming stores (`__stcs`) for 64-bit tables and
+// 512 B warp-contiguous `bits0`/`bits1` flushes, write-back (`.wb`) for 64 B
+// `index` half-lines, plus Zicclsm boundary fixup and vectorized padding fill.
 
 #include <cstdint>
 #include <cuda_runtime.h>
@@ -15,20 +16,20 @@ using namespace bjc::exec;
 constexpr unsigned kAuxThreads = 256u;
 constexpr uint64_t kMaxFillBlocks = 65535ull;
 
-// Partial-line tables (64 B words/ram_trace, 32 B index) use `.wb` so two consecutive
-// K=8 batches coalesce into one 128 B L2 line; 256 B bits0/bits1 use `__stcs`.
-constexpr int kWordStorePolicy = 1;
-constexpr int kBitsStorePolicy = 0;
+// K=16 writes complete 128 B L2 lines for 64-bit tables and 512 B for bit sheets (`__stcs`),
+// while 32-bit `index` writes 64 B half-lines that coalesce across adjacent batches under `.wb`.
+constexpr int kFullLinePolicy = 0;
+constexpr int kHalfLinePolicy = 1;
 
 template <bool Delayed, bool TwoSheets, bool WriteDigits>
-__global__ void __launch_bounds__(kWarpThreads, 4)
+__global__ void __launch_bounds__(kWarpThreads, 5)
     bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a) {
-  // Static SMEM = 23,040 B (4 blocks/SM on 100 KB carveout with 1 KB driver reserve/block).
-  __shared__ uint64_t s_regs[31][kWarpThreads];
-  __shared__ uint64_t s_w[6][8][kWarpThreads];
-  __shared__ uint32_t s_bc[8][kWarpThreads];
-  __shared__ uint32_t s_ram[8][kWarpThreads];
-  __shared__ uint16_t s_meta[8][kWarpThreads];
+  // Static SMEM = 19,072 B (5 blocks/SM on 100 KB carveout with 1 KB driver reserve/block).
+  __shared__ uint64_t s_regs[31][kSegsPerWarp];
+  __shared__ uint64_t s_w[6][16][kSegsPerWarp];
+  __shared__ uint32_t s_bc[16][kSegsPerWarp];
+  __shared__ uint32_t s_ram[16][kSegsPerWarp];
+  __shared__ uint16_t s_meta[16][kSegsPerWarp];
   __shared__ uint32_t s_sel[kSelectorRows];
 
   const unsigned tid = threadIdx.x;
@@ -39,8 +40,8 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
     __syncwarp();
   }
 
-  const uint32_t seg_idx = blockIdx.x * kWarpThreads + tid;
-  const bool in_grid = seg_idx < a.segment_count;
+  const uint32_t seg_idx = blockIdx.x * kSegsPerWarp + tid;
+  const bool in_grid = (tid < kSegsPerWarp) && (seg_idx < a.segment_count);
 
   WarpRegFile regs{s_regs, tid};
   WarpSegState st;
@@ -51,13 +52,13 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
   const bool zicclsm = a.zicclsm != 0;
   const bool wide_digits = WriteDigits && (a.digits_hi != nullptr);
 
-  for (uint32_t batch = 0; batch < warp_max_rows; batch += 8u) {
+  for (uint32_t batch = 0; batch < warp_max_rows; batch += 16u) {
     const uint64_t batch_c_addr = prev_addr;
     const uint64_t batch_c_ft1 = prev_ft1;
     const uint64_t batch_c_ft2 = prev_ft2;
 
     if (!st.faulted && batch < st.rows) {
-      for (uint32_t r = 0; r < 8u; ++r) {
+      for (uint32_t r = 0; r < 16u; ++r) {
         const uint32_t local_row = batch + r;
         if (local_row >= st.rows) break;
         StepRow row;
@@ -72,9 +73,9 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
           st.fault_pc = st.pc;
           break;
         }
-        // XOR swizzle `tid ^ (r << 1)` pairs with bit-4 segment grouping below for 0 SMEM bank
-        // conflicts across 64-bit `s_w`, 32-bit `s_bc`/`s_ram`, and 16-bit `s_meta`.
-        const unsigned sw = tid ^ (r << 1);
+        // XOR swizzle `tid ^ r` gives 0 bank conflicts on 64-bit `s_w` in replay and both flush
+        // phases, and 0 bank conflicts on 32-bit `s_bc`/`s_ram` in replay and bits flush.
+        const unsigned sw = tid ^ r;
         s_w[0][r][sw] = row.rs1;
         s_w[1][r][sw] = row.rs2;
         s_w[2][r][sw] = row.rd_pre;
@@ -84,6 +85,7 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
         s_bc[r][sw] = row.bc_index;
         s_ram[r][sw] = row.ram_index;
         s_meta[r][sw] = row.meta;
+        if (track_sel) atomicAdd(&s_sel[(row.meta >> 10) & 63u], 1u);
         if constexpr (Delayed) {
           prev_addr = (static_cast<uint64_t>(row.ram_index) << 3) ^ (row.meta & 7u);
           prev_ft2 = prev_ft1;
@@ -95,20 +97,20 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
     __syncwarp();
 
     {
-      const unsigned seg_off = tid >> 2;
-      const unsigned p = tid & 3u;
+      const unsigned seg_off = tid >> 3;
+      const unsigned p = tid & 7u;
       const unsigned r0 = p << 1;
       const unsigned r1 = r0 | 1u;
 
-      for (unsigned s_base = 0; s_base < 16u; s_base += 4u) {
-        const unsigned s = s_base + (seg_off & 3u) + ((seg_off >> 2) << 4);
-        const unsigned sw0 = s ^ (r0 << 1);
-        const unsigned sw1 = sw0 ^ 2u;
+      for (unsigned s_base = 0; s_base < kSegsPerWarp; s_base += 4u) {
+        const unsigned s = s_base + seg_off;
+        const unsigned sw0 = s ^ r0;
+        const unsigned sw1 = sw0 ^ 1u;
         const uint32_t s_out = __shfl_sync(kFullMask, st.out_base, s);
         const uint32_t s_rows = __shfl_sync(kFullMask, st.rows, s);
         const uint32_t s_fault = __shfl_sync(kFullMask, static_cast<uint32_t>(st.faulted), s);
         const uint32_t cnt = (!s_fault && batch < s_rows)
-                                 ? ((s_rows - batch < 8u) ? (s_rows - batch) : 8u)
+                                 ? ((s_rows - batch < 16u) ? (s_rows - batch) : 16u)
                                  : 0u;
         const bool both_vec = ((s_out & 1u) == 0u) && (r1 < cnt);
         const uint64_t base_row = static_cast<uint64_t>(s_out) + batch + r0;
@@ -124,72 +126,72 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
           m1 = s_meta[r1][sw1];
 #pragma unroll
           for (unsigned c = 0; c < 6u; ++c) {
-            st_u4_u64<kWordStorePolicy>(&a.words[c][base_row], s_w[c][r0][sw0], s_w[c][r1][sw1]);
+            st_u4_u64<kFullLinePolicy>(&a.words[c][base_row], s_w[c][r0][sw0], s_w[c][r1][sw1]);
           }
-          st_u2_u32<kWordStorePolicy>(&a.index[base_row], bc0, bc1);
-          st_u4_u64<kWordStorePolicy>(
+          st_u2_u32<kHalfLinePolicy>(&a.index[base_row], bc0, bc1);
+          st_u4_u64<kFullLinePolicy>(
               &a.ram_trace[base_row],
               static_cast<uint64_t>(ram0) | (static_cast<uint64_t>((m0 >> 9) & 1u) << 63),
               static_cast<uint64_t>(ram1) | (static_cast<uint64_t>((m1 >> 9) & 1u) << 63));
           if constexpr (WriteDigits) {
             if (!wide_digits) {
-              st_u4_u64<kWordStorePolicy>(&a.digits_lo[base_row],
-                                          pack_digits_lo_only(a, bc0, ram0, m0),
-                                          pack_digits_lo_only(a, bc1, ram1, m1));
+              st_u4_u64<kFullLinePolicy>(&a.digits_lo[base_row],
+                                         pack_digits_lo_only(a, bc0, ram0, m0),
+                                         pack_digits_lo_only(a, bc1, ram1, m1));
             } else {
               uint64_t dl0, dh0, dl1, dh1;
               pack_digits_wide(a, bc0, ram0, m0, dl0, dh0);
               pack_digits_wide(a, bc1, ram1, m1, dl1, dh1);
-              st_u4_u64<kWordStorePolicy>(&a.digits_lo[base_row], dl0, dl1);
-              st_u4_u64<kWordStorePolicy>(&a.digits_hi[base_row], dh0, dh1);
+              st_u4_u64<kFullLinePolicy>(&a.digits_lo[base_row], dl0, dl1);
+              st_u4_u64<kFullLinePolicy>(&a.digits_hi[base_row], dh0, dh1);
             }
           }
         } else {
           if (r0 < cnt) {
 #pragma unroll
             for (unsigned c = 0; c < 6u; ++c) {
-              st_u64<kWordStorePolicy>(&a.words[c][base_row], s_w[c][r0][sw0]);
+              st_u64<kFullLinePolicy>(&a.words[c][base_row], s_w[c][r0][sw0]);
             }
             bc0 = s_bc[r0][sw0];
             ram0 = s_ram[r0][sw0];
             m0 = s_meta[r0][sw0];
-            st_u32<kWordStorePolicy>(&a.index[base_row], bc0);
-            st_u64<kWordStorePolicy>(&a.ram_trace[base_row],
-                                     static_cast<uint64_t>(ram0) |
-                                         (static_cast<uint64_t>((m0 >> 9) & 1u) << 63));
+            st_u32<kHalfLinePolicy>(&a.index[base_row], bc0);
+            st_u64<kFullLinePolicy>(&a.ram_trace[base_row],
+                                    static_cast<uint64_t>(ram0) |
+                                        (static_cast<uint64_t>((m0 >> 9) & 1u) << 63));
             if constexpr (WriteDigits) {
               if (!wide_digits) {
-                st_u64<kWordStorePolicy>(&a.digits_lo[base_row],
-                                         pack_digits_lo_only(a, bc0, ram0, m0));
+                st_u64<kFullLinePolicy>(&a.digits_lo[base_row],
+                                        pack_digits_lo_only(a, bc0, ram0, m0));
               } else {
                 uint64_t dl0, dh0;
                 pack_digits_wide(a, bc0, ram0, m0, dl0, dh0);
-                st_u64<kWordStorePolicy>(&a.digits_lo[base_row], dl0);
-                st_u64<kWordStorePolicy>(&a.digits_hi[base_row], dh0);
+                st_u64<kFullLinePolicy>(&a.digits_lo[base_row], dl0);
+                st_u64<kFullLinePolicy>(&a.digits_hi[base_row], dh0);
               }
             }
           }
           if (r1 < cnt) {
 #pragma unroll
             for (unsigned c = 0; c < 6u; ++c) {
-              st_u64<kWordStorePolicy>(&a.words[c][base_row + 1ull], s_w[c][r1][sw1]);
+              st_u64<kFullLinePolicy>(&a.words[c][base_row + 1ull], s_w[c][r1][sw1]);
             }
             bc1 = s_bc[r1][sw1];
             ram1 = s_ram[r1][sw1];
             m1 = s_meta[r1][sw1];
-            st_u32<kWordStorePolicy>(&a.index[base_row + 1ull], bc1);
-            st_u64<kWordStorePolicy>(&a.ram_trace[base_row + 1ull],
-                                     static_cast<uint64_t>(ram1) |
-                                         (static_cast<uint64_t>((m1 >> 9) & 1u) << 63));
+            st_u32<kHalfLinePolicy>(&a.index[base_row + 1ull], bc1);
+            st_u64<kFullLinePolicy>(&a.ram_trace[base_row + 1ull],
+                                    static_cast<uint64_t>(ram1) |
+                                        (static_cast<uint64_t>((m1 >> 9) & 1u) << 63));
             if constexpr (WriteDigits) {
               if (!wide_digits) {
-                st_u64<kWordStorePolicy>(&a.digits_lo[base_row + 1ull],
-                                         pack_digits_lo_only(a, bc1, ram1, m1));
+                st_u64<kFullLinePolicy>(&a.digits_lo[base_row + 1ull],
+                                        pack_digits_lo_only(a, bc1, ram1, m1));
               } else {
                 uint64_t dl1, dh1;
                 pack_digits_wide(a, bc1, ram1, m1, dl1, dh1);
-                st_u64<kWordStorePolicy>(&a.digits_lo[base_row + 1ull], dl1);
-                st_u64<kWordStorePolicy>(&a.digits_hi[base_row + 1ull], dh1);
+                st_u64<kFullLinePolicy>(&a.digits_lo[base_row + 1ull], dl1);
+                st_u64<kFullLinePolicy>(&a.digits_hi[base_row + 1ull], dh1);
               }
             }
           }
@@ -203,30 +205,30 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
           const uint64_t oa1 = (static_cast<uint64_t>(ram1) << 3) ^ (m1 & 7u);
           const uint64_t ft0 = a.pc_base + (static_cast<uint64_t>(bc0) << 2) + 4ull;
           const uint64_t ft1 = a.pc_base + (static_cast<uint64_t>(bc1) << 2) + 4ull;
-          const uint64_t sh_addr = __shfl_up_sync(kFullMask, oa1, 1, 4);
-          const uint64_t sh_ft0 = __shfl_up_sync(kFullMask, ft0, 1, 4);
-          const uint64_t sh_ft1 = __shfl_up_sync(kFullMask, ft1, 1, 4);
+          const uint64_t sh_addr = __shfl_up_sync(kFullMask, oa1, 1, 8);
+          const uint64_t sh_ft0 = __shfl_up_sync(kFullMask, ft0, 1, 8);
+          const uint64_t sh_ft1 = __shfl_up_sync(kFullMask, ft1, 1, 8);
           const uint64_t w6_0 = (p == 0u) ? c_addr : sh_addr;
           const uint64_t w6_1 = oa0;
           const uint64_t w7_0 = (p == 0u) ? c_ft2 : sh_ft0;
           const uint64_t w7_1 = (p == 0u) ? c_ft1 : sh_ft1;
           if (both_vec) {
             const bool b0p0 = (batch == 0u && p == 0u);
-            st_u4_u64<kWordStorePolicy>(&a.words[6][base_row], b0p0 ? 0ull : w6_0, w6_1);
-            st_u4_u64<kWordStorePolicy>(&a.words[7][base_row], b0p0 ? 0ull : w7_0,
-                                        b0p0 ? 0ull : w7_1);
+            st_u4_u64<kFullLinePolicy>(&a.words[6][base_row], b0p0 ? 0ull : w6_0, w6_1);
+            st_u4_u64<kFullLinePolicy>(&a.words[7][base_row], b0p0 ? 0ull : w7_0,
+                                       b0p0 ? 0ull : w7_1);
           } else {
             if (r0 < cnt && (batch + r0 >= 1u)) {
-              st_u64<kWordStorePolicy>(&a.words[6][base_row], w6_0);
+              st_u64<kFullLinePolicy>(&a.words[6][base_row], w6_0);
             }
             if (r1 < cnt && (batch + r1 >= 1u)) {
-              st_u64<kWordStorePolicy>(&a.words[6][base_row + 1ull], w6_1);
+              st_u64<kFullLinePolicy>(&a.words[6][base_row + 1ull], w6_1);
             }
             if (r0 < cnt && (batch + r0 >= 2u)) {
-              st_u64<kWordStorePolicy>(&a.words[7][base_row], w7_0);
+              st_u64<kFullLinePolicy>(&a.words[7][base_row], w7_0);
             }
             if (r1 < cnt && (batch + r1 >= 2u)) {
-              st_u64<kWordStorePolicy>(&a.words[7][base_row + 1ull], w7_1);
+              st_u64<kFullLinePolicy>(&a.words[7][base_row + 1ull], w7_1);
             }
           }
         }
@@ -234,27 +236,25 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
     }
 
     {
-      const unsigned group_id = tid >> 3;
-      const unsigned r = tid & 7u;
-      for (unsigned s_base = 0; s_base < 16u; s_base += 2u) {
-        const unsigned s = s_base + (group_id & 1u) + ((group_id >> 1) << 4);
-        const unsigned sw = s ^ (r << 1);
+      const unsigned group_id = tid >> 4;
+      const unsigned r = tid & 15u;
+      for (unsigned s_base = 0; s_base < kSegsPerWarp; s_base += 2u) {
+        const unsigned s = s_base + group_id;
+        const unsigned sw = s ^ r;
         const uint32_t s_out = __shfl_sync(kFullMask, st.out_base, s);
         const uint32_t s_rows = __shfl_sync(kFullMask, st.rows, s);
         const uint32_t s_fault = __shfl_sync(kFullMask, static_cast<uint32_t>(st.faulted), s);
         const uint32_t cnt = (!s_fault && batch < s_rows)
-                                 ? ((s_rows - batch < 8u) ? (s_rows - batch) : 8u)
+                                 ? ((s_rows - batch < 16u) ? (s_rows - batch) : 16u)
                                  : 0u;
         const bool active = r < cnt;
         uint64_t inc_v = 0, b0_1 = 0, b0_2 = 0, b0_3 = 0;
         uint64_t b1_0 = 0, b1_1 = 0, b1_2 = 0, b1_3 = 0;
-        uint32_t sel_v = 0u;
         if (active) {
           inc_v = s_w[5][r][sw];
           const uint32_t bc_v = s_bc[r][sw];
           const uint32_t ram_v = s_ram[r][sw];
           const uint16_t meta_v = s_meta[r][sw];
-          sel_v = (meta_v >> 10) & 63u;
           const uint32_t pos = meta_v & 63u;
           const uint32_t kd = (meta_v >> 6) & 1u;
           const uint32_t sb = (meta_v >> 7) & 1u;
@@ -272,35 +272,32 @@ __global__ void __launch_bounds__(kWarpThreads, 4)
                                         b1_0, b1_1, b1_2, b1_3);
           }
         }
-        if (track_sel) accumulate_converged_selector(s_sel, tid, active, sel_v);
 #pragma unroll
-        for (unsigned pair = 0; pair < 2u; ++pair) {
-          const unsigned half = tid >> 4;
-          const unsigned sub = tid & 15u;
-          const unsigned g = pair * 2u + half;
-          const unsigned src_lane = g * 8u + (sub >> 1);
-          const uint32_t g_base = __shfl_sync(kFullMask, s_out, g * 8u);
-          const uint32_t g_cnt = __shfl_sync(kFullMask, cnt, g * 8u);
+        for (unsigned g = 0; g < 2u; ++g) {
+          // All 32 lanes cooperate on one segment's 16 rows = 512 contiguous bytes (4 L2 lines).
+          const unsigned src_lane = g * 16u + (tid >> 1);
+          const uint32_t g_base = __shfl_sync(kFullMask, s_out, g * 16u);
+          const uint32_t g_cnt = __shfl_sync(kFullMask, cnt, g * 16u);
           const uint64_t q0 = __shfl_sync(kFullMask, inc_v, src_lane);
           const uint64_t q1 = __shfl_sync(kFullMask, b0_1, src_lane);
           const uint64_t q2 = __shfl_sync(kFullMask, b0_2, src_lane);
           const uint64_t q3 = __shfl_sync(kFullMask, b0_3, src_lane);
-          if ((sub >> 1) < g_cnt) {
-            const uint64_t oa = (sub & 1u) ? q2 : q0;
-            const uint64_t ob = (sub & 1u) ? q3 : q1;
-            st_u4_u64<kBitsStorePolicy>(
-                a.bits0 + (static_cast<uint64_t>(g_base) + batch) * 4ull + sub * 2ull, oa, ob);
+          if ((tid >> 1) < g_cnt) {
+            const uint64_t oa = (tid & 1u) ? q2 : q0;
+            const uint64_t ob = (tid & 1u) ? q3 : q1;
+            st_u4_u64<kFullLinePolicy>(
+                a.bits0 + (static_cast<uint64_t>(g_base) + batch) * 4ull + tid * 2ull, oa, ob);
           }
           if constexpr (TwoSheets) {
             const uint64_t p0 = __shfl_sync(kFullMask, b1_0, src_lane);
             const uint64_t p1 = __shfl_sync(kFullMask, b1_1, src_lane);
             const uint64_t p2 = __shfl_sync(kFullMask, b1_2, src_lane);
             const uint64_t p3 = __shfl_sync(kFullMask, b1_3, src_lane);
-            if ((sub >> 1) < g_cnt) {
-              const uint64_t oa = (sub & 1u) ? p2 : p0;
-              const uint64_t ob = (sub & 1u) ? p3 : p1;
-              st_u4_u64<kBitsStorePolicy>(
-                  a.bits1 + (static_cast<uint64_t>(g_base) + batch) * 4ull + sub * 2ull, oa, ob);
+            if ((tid >> 1) < g_cnt) {
+              const uint64_t oa = (tid & 1u) ? p2 : p0;
+              const uint64_t ob = (tid & 1u) ? p3 : p1;
+              st_u4_u64<kFullLinePolicy>(
+                  a.bits1 + (static_cast<uint64_t>(g_base) + batch) * 4ull + tid * 2ull, oa, ob);
             }
           }
         }
@@ -461,7 +458,7 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
     return int(cudaErrorInvalidValue);
   }
 
-  const unsigned blocks = (args->segment_count + kWarpThreads - 1u) / kWarpThreads;
+  const unsigned blocks = (args->segment_count + kSegsPerWarp - 1u) / kSegsPerWarp;
   const bool two_sheets = args->two_sheets != 0;
   const bool write_digits = args->digits_lo != nullptr;
   cudaError_t err = cudaSuccess;

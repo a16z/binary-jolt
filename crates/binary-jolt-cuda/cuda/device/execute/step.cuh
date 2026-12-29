@@ -15,6 +15,7 @@
 namespace bjc::exec {
 
 constexpr unsigned kWarpThreads = 32u;
+constexpr unsigned kSegsPerWarp = 16u;
 constexpr unsigned kFullMask = 0xffffffffu;
 
 static_assert(offsetof(DeviceMOp, advice) == 0 && offsetof(DeviceMOp, cycle) == 8 &&
@@ -320,7 +321,7 @@ __device__ __forceinline__ void pack_digits_wide(const ExecArgs& a, uint32_t bc,
 }
 
 struct WarpRegFile {
-  uint64_t (&table)[31][kWarpThreads];
+  uint64_t (&table)[31][kSegsPerWarp];
   unsigned tid;
 
   __device__ __forceinline__ uint64_t get(uint32_t reg) const { return table[reg - 1u][tid]; }
@@ -872,19 +873,6 @@ __device__ __forceinline__ void finish_warp_seg(const ExecArgs& a, uint32_t seg_
                 static_cast<unsigned long long>(c1));
     }
   }
-}
-
-// Leader-only per-selector accumulation across converged active lanes (race-free without atomics).
-__device__ __forceinline__ void accumulate_converged_selector(uint32_t* s_sel, unsigned tid,
-                                                              bool active, uint32_t sel) {
-  const uint32_t ok_mask = __ballot_sync(kFullMask, active);
-  if (active) {
-    const uint32_t peers = __match_any_sync(ok_mask, sel);
-    if (tid == static_cast<unsigned>(__ffs(peers) - 1)) {
-      s_sel[sel] += static_cast<uint32_t>(__popc(peers));
-    }
-  }
-  __syncwarp();
 }
 
 __device__ __forceinline__ uint32_t warp_max_u32(uint32_t v) {
