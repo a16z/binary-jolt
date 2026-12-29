@@ -1,5 +1,4 @@
 use std::fmt::{Debug, Formatter, Result as FmtResult};
-use std::sync::Arc;
 
 use binary_jolt_pcs::backend::{CheckedCommitShape, PcsExecutionError};
 use binary_jolt_pcs::commit::BackendProverState;
@@ -14,7 +13,7 @@ use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
 use super::{
-    bytes, commit_state, ArenaStream, FoldedWhirError, ResidentLevelZero, Span, WhirArena, LANES,
+    bytes, commit_state, FoldedWhirError, ResidentLevelZero, Span, Stream, WhirArena, LANES,
 };
 use crate::device::{DeviceTable, ProofContext, Refusal, TableId};
 
@@ -127,7 +126,7 @@ impl PopulatedAuxiliaryRows {
         self,
         transcript: &mut T,
     ) -> Result<(WhirCommitment, FoldedAuxiliaryOracle), PcsExecutionError<FoldedWhirError>> {
-        let stream = Arc::new(ArenaStream(self.0.rows.ctx.clone()));
+        let stream = Stream::Arena(self.0.rows.ctx.clone());
         let Self(AuxiliaryRows { rows, arena, shape }) = self;
         let _span = tracing::info_span!("cuda.whir.auxiliary.commit").entered();
         let (commitment, state) = commit_state(stream, arena, rows.len(), shape, transcript, None)?;
