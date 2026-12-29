@@ -872,7 +872,7 @@ impl HalfBucketScratch {
 
 /// Round zero needs the endpoint, slope, and (for arity four) nodes 2 and 3.
 #[derive(Clone, Copy)]
-enum Evaluation {
+pub(super) enum Evaluation {
     Endpoint(Endpoint),
     Two,
     Three,
@@ -914,14 +914,26 @@ fn build_pair_lut(t0: &[F128], t1: &[F128], bits: usize) -> [F128; 256] {
     lut
 }
 
+/// Indices in a pair lookup table of `q(0)`, `q(1)` and the two terms of the
+/// linear coefficient of patterns `a` and `b`'s quadratic.
 #[inline(always)]
-pub(super) fn lut_coefficients(lut: &[F128; 256], bits: usize, a: usize, b: usize) -> [F128; 3] {
+pub(super) fn lut_indices(bits: usize, a: usize, b: usize) -> [usize; 4] {
     let mask = (1 << bits) - 1;
     let low = (a & mask) << bits;
     let high = a & (mask << bits);
-    let p00 = lut[low | (b & mask)];
-    let p11 = lut[high | (b >> bits)];
-    let middle = lut[low | (b >> bits)] + lut[high | (b & mask)];
+    [
+        low | (b & mask),
+        high | (b >> bits),
+        low | (b >> bits),
+        high | (b & mask),
+    ]
+}
+
+#[inline(always)]
+pub(super) fn lut_coefficients(lut: &[F128; 256], bits: usize, a: usize, b: usize) -> [F128; 3] {
+    let [i00, i11, i01, i10] = lut_indices(bits, a, b);
+    let (p00, p11) = (lut[i00], lut[i11]);
+    let middle = lut[i01] + lut[i10];
     [p00, middle, p00 + middle + p11]
 }
 

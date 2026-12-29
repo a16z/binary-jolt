@@ -1,4 +1,7 @@
-use super::{Endpoint, ONE, ZERO};
+use super::{
+    pattern::{lut_indices, Evaluation},
+    Endpoint, ONE, ZERO,
+};
 use jolt_field::F128;
 use std::arch::aarch64::{
     uint64x2_t, vdupq_n_u64, veorq_u64, vextq_u64, vgetq_lane_u64, vmull_high_p64, vmull_p64,
@@ -57,18 +60,14 @@ fn mul_x2_v(v: V) -> V {
     // SAFETY: module cfg guarantees NEON and AES (PMULL).
     unsafe {
         let top2 = vshrq_n_u64::<62>(v);
-        let shl2 = vshlq_n_u64::<2>(v);
         let carry_hi = vextq_u64::<1>(zero_v(), top2);
-        let mod_v = vdupq_n_u64(MODULUS128);
-        let red_lo = vreinterpretq_u64_p128(vmull_high_p64(
-            vreinterpretq_p64_u64(top2),
-            vreinterpretq_p64_u64(mod_v),
-        ));
-        xor3(shl2, carry_hi, red_lo)
+        xor3(vshlq_n_u64::<2>(v), carry_hi, tail(top2))
     }
 }
 
-/// Precomputed `F128` scalar hoisted across a dense or sparse bind round.
+/// A multiplier with its `x^64` multiple precomputed, so each product costs
+/// four PMULLs and one reduction. It holds a bind challenge, a pair weight, or
+/// a row scalar of the joint contraction.
 #[derive(Clone, Copy)]
 pub(super) struct Scalar {
     lo: V,
@@ -78,50 +77,47 @@ pub(super) struct Scalar {
 impl Scalar {
     #[inline(always)]
     pub(super) fn new(r: F128) -> Self {
-        let (lo, hi) = ScalarPair::prepare(r);
-        Self { lo, hi }
+        // SAFETY: module cfg guarantees NEON and AES (PMULL).
+        unsafe {
+            let t = pack(r);
+            let u = veorq_u64(low_to_high(t), tail(t));
+            Self {
+                lo: vzip1q_u64(t, u),
+                hi: vzip2q_u64(t, u),
+            }
+        }
+    }
+
+    /// `self * rhs` before reduction, as `low + mid x^64`.
+    #[inline(always)]
+    fn products(self, rhs: V) -> (V, V) {
+        // SAFETY: module cfg guarantees NEON and AES (PMULL).
+        unsafe {
+            let r_lo = vgetq_lane_u64::<0>(rhs);
+            let p0 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.lo)));
+            let p1 = vreinterpretq_u64_p128(vmull_high_p64(
+                vreinterpretq_p64_u64(rhs),
+                vreinterpretq_p64_u64(self.lo),
+            ));
+            let p2 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.hi)));
+            let p3 = vreinterpretq_u64_p128(vmull_high_p64(
+                vreinterpretq_p64_u64(rhs),
+                vreinterpretq_p64_u64(self.hi),
+            ));
+            (veorq_u64(p0, p1), veorq_u64(p2, p3))
+        }
     }
 
     #[inline(always)]
     fn mul(self, rhs: V) -> V {
-        // SAFETY: module cfg guarantees NEON and AES (PMULL).
-        unsafe {
-            let r_lo = vgetq_lane_u64::<0>(rhs);
-            let p0 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.lo)));
-            let p1 = vreinterpretq_u64_p128(vmull_high_p64(
-                vreinterpretq_p64_u64(rhs),
-                vreinterpretq_p64_u64(self.lo),
-            ));
-            let p2 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.hi)));
-            let p3 = vreinterpretq_u64_p128(vmull_high_p64(
-                vreinterpretq_p64_u64(rhs),
-                vreinterpretq_p64_u64(self.hi),
-            ));
-            let low = veorq_u64(p0, p1);
-            let mid = veorq_u64(p2, p3);
-            xor3(low, low_to_high(mid), tail(mid))
-        }
+        let (low, mid) = self.products(rhs);
+        reduce(low, mid)
     }
 
     #[inline(always)]
     fn mul_add(self, addend: V, rhs: V) -> V {
-        // SAFETY: module cfg guarantees NEON and AES (PMULL).
-        unsafe {
-            let r_lo = vgetq_lane_u64::<0>(rhs);
-            let p0 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.lo)));
-            let p1 = vreinterpretq_u64_p128(vmull_high_p64(
-                vreinterpretq_p64_u64(rhs),
-                vreinterpretq_p64_u64(self.lo),
-            ));
-            let p2 = vreinterpretq_u64_p128(vmull_p64(r_lo, vgetq_lane_u64::<0>(self.hi)));
-            let p3 = vreinterpretq_u64_p128(vmull_high_p64(
-                vreinterpretq_p64_u64(rhs),
-                vreinterpretq_p64_u64(self.hi),
-            ));
-            let low = xor3(addend, p0, p1);
-            let mid = veorq_u64(p2, p3);
-            xor3(low, low_to_high(mid), tail(mid))
-        }
+        let (low, mid) = self.products(rhs);
+        reduce(xor2(addend, low), mid)
     }
 
     #[inline(always)]
@@ -133,15 +129,23 @@ impl Scalar {
     }
 }
 
+/// Reduces `low + mid x^64` to 128 bits.
 #[inline(always)]
-fn quadratic_from_evals(p00: V, p11: V, p2: V, endpoint: Endpoint) -> [F128; 4] {
-    let p1 = xor3(p00, p11, p2);
+fn reduce(low: V, mid: V) -> V {
+    xor3(low, low_to_high(mid), tail(mid))
+}
+
+/// The four nodes of the quadratic `q` with `q(0) = p00`, `q(1) = p11` and
+/// linear coefficient `middle`.
+#[inline(always)]
+fn nodes_from_basis(p00: V, p11: V, middle: V, endpoint: Endpoint) -> [F128; 4] {
+    let p2 = xor3(p00, middle, p11);
     let delta = xor2(p00, p11);
     let at = match endpoint {
         Endpoint::Zero => p00,
         Endpoint::One => p11,
     };
-    let two = xor3(p00, double_v(p1), mul_x2_v(p2));
+    let two = xor3(p00, double_v(middle), mul_x2_v(p2));
     [
         unpack(at),
         unpack(p2),
@@ -152,28 +156,16 @@ fn quadratic_from_evals(p00: V, p11: V, p2: V, endpoint: Endpoint) -> [F128; 4] 
 
 #[inline(always)]
 pub(super) fn quadratic_nodes([a, b, c]: [F128; 3], endpoint: Endpoint) -> [F128; 4] {
-    let av = pack(a);
-    let bv = pack(b);
-    let cv = pack(c);
-    let delta = xor2(bv, cv);
-    let at = match endpoint {
-        Endpoint::Zero => av,
-        Endpoint::One => xor2(av, delta),
-    };
-    let two = xor3(av, double_v(bv), mul_x2_v(cv));
-    [unpack(at), c, unpack(two), unpack(xor2(two, delta))]
+    let (a, b) = (pack(a), pack(b));
+    nodes_from_basis(a, xor3(a, b, pack(c)), b, endpoint)
 }
 
 #[inline(always)]
-pub(super) fn pair_evals_endpoints(
-    low: [F128; 2],
-    high: [F128; 2],
-    endpoint: Endpoint,
-) -> [F128; 4] {
+fn pair_evals_endpoints(low: [F128; 2], high: [F128; 2], endpoint: Endpoint) -> [F128; 4] {
     let p00 = pack(low[0] * low[1]);
     let p11 = pack(high[0] * high[1]);
-    let p2 = pack((low[0] + high[0]) * (low[1] + high[1]));
-    quadratic_from_evals(p00, p11, p2, endpoint)
+    let leading = pack((low[0] + high[0]) * (low[1] + high[1]));
+    nodes_from_basis(p00, p11, xor3(p00, p11, leading), endpoint)
 }
 
 /// Factors `weight` into `(low[0], high[0])` so the caller can accumulate
@@ -193,21 +185,16 @@ pub(super) fn weighted_pair_evals(
     [w_left, right]
 }
 
+/// `q(0)`, `q(1)` and the linear coefficient of a pair's quadratic, read from
+/// its lookup table.
 #[inline(always)]
-fn evals_from_lut_basis(p00: V, p11: V, middle: V, endpoint: Endpoint) -> [F128; 4] {
-    let p2 = xor3(p00, middle, p11);
-    let delta = xor2(p00, p11);
-    let at = match endpoint {
-        Endpoint::Zero => p00,
-        Endpoint::One => p11,
-    };
-    let two = xor3(p00, double_v(middle), mul_x2_v(p2));
-    [
-        unpack(at),
-        unpack(p2),
-        unpack(two),
-        unpack(xor2(two, delta)),
-    ]
+fn lut_basis(lut: &[F128; 256], bits: usize, a: usize, b: usize) -> (V, V, V) {
+    let [i00, i11, i01, i10] = lut_indices(bits, a, b);
+    (
+        pack(lut[i00]),
+        pack(lut[i11]),
+        xor2(pack(lut[i01]), pack(lut[i10])),
+    )
 }
 
 #[inline(always)]
@@ -218,13 +205,8 @@ fn lut_pair_nodes(
     b: usize,
     endpoint: Endpoint,
 ) -> [F128; 4] {
-    let mask = (1 << bits) - 1;
-    let low = (a & mask) << bits;
-    let high = a & (mask << bits);
-    let p00 = pack(lut[low | (b & mask)]);
-    let p11 = pack(lut[high | (b >> bits)]);
-    let middle = xor2(pack(lut[low | (b >> bits)]), pack(lut[high | (b & mask)]));
-    evals_from_lut_basis(p00, p11, middle, endpoint)
+    let (p00, p11, middle) = lut_basis(lut, bits, a, b);
+    nodes_from_basis(p00, p11, middle, endpoint)
 }
 
 /// Factors `weight` into the 3-element left LUT basis `(p00, p11, middle)`
@@ -238,14 +220,9 @@ pub(super) fn weighted_lut_nodes(
     [a, b, c, d]: [usize; 4],
     endpoint: Endpoint,
 ) -> [[F128; 4]; 2] {
-    let mask = (1 << bits) - 1;
-    let lo = (a & mask) << bits;
-    let hi = a & (mask << bits);
-    let p00 = pack(left[lo | (b & mask)]);
-    let p11 = pack(left[hi | (b >> bits)]);
-    let middle = xor2(pack(left[lo | (b >> bits)]), pack(left[hi | (b & mask)]));
+    let (p00, p11, middle) = lut_basis(left, bits, a, b);
     let ws = Scalar::new(weight);
-    let w_left = evals_from_lut_basis(ws.mul(p00), ws.mul(p11), ws.mul(middle), endpoint);
+    let w_left = nodes_from_basis(ws.mul(p00), ws.mul(p11), ws.mul(middle), endpoint);
     let right = lut_pair_nodes(right, bits, c, d, endpoint);
     [w_left, right]
 }
@@ -268,74 +245,23 @@ fn low_to_high(v: V) -> V {
     unsafe { vextq_u64::<1>(zero_v(), v) }
 }
 
+/// Two scalars whose products share one reduction.
 #[derive(Clone, Copy)]
-struct ScalarPair {
-    lo0: V,
-    hi0: V,
-    lo1: V,
-    hi1: V,
-}
+struct ScalarPair(Scalar, Scalar);
 
 impl ScalarPair {
     #[inline(always)]
     fn new(c0: F128, c1: F128) -> Self {
-        let (lo0, hi0) = Self::prepare(c0);
-        let (lo1, hi1) = Self::prepare(c1);
-        Self { lo0, hi0, lo1, hi1 }
+        Self(Scalar::new(c0), Scalar::new(c1))
     }
 
-    #[inline(always)]
-    fn prepare(r: F128) -> (V, V) {
-        // SAFETY: module cfg guarantees NEON and AES (PMULL).
-        unsafe {
-            let t = pack(r);
-            let u = veorq_u64(low_to_high(t), tail(t));
-            (vzip1q_u64(t, u), vzip2q_u64(t, u))
-        }
-    }
-
-    /// Computes `addend + c0 * x0 + c1 * x1` with one shared `tail` reduction.
+    /// Computes `addend + c0 * x0 + c1 * x1` with one shared reduction.
     #[inline(always)]
     fn mul_add2(self, addend: V, x0: V, x1: V) -> V {
-        // SAFETY: module cfg guarantees NEON and AES (PMULL).
-        unsafe {
-            let x0_lo = vgetq_lane_u64::<0>(x0);
-            let p0 = vreinterpretq_u64_p128(vmull_p64(x0_lo, vgetq_lane_u64::<0>(self.lo0)));
-            let p1 = vreinterpretq_u64_p128(vmull_high_p64(
-                vreinterpretq_p64_u64(x0),
-                vreinterpretq_p64_u64(self.lo0),
-            ));
-            let p2 = vreinterpretq_u64_p128(vmull_p64(x0_lo, vgetq_lane_u64::<0>(self.hi0)));
-            let p3 = vreinterpretq_u64_p128(vmull_high_p64(
-                vreinterpretq_p64_u64(x0),
-                vreinterpretq_p64_u64(self.hi0),
-            ));
-
-            let x1_lo = vgetq_lane_u64::<0>(x1);
-            let q0 = vreinterpretq_u64_p128(vmull_p64(x1_lo, vgetq_lane_u64::<0>(self.lo1)));
-            let q1 = vreinterpretq_u64_p128(vmull_high_p64(
-                vreinterpretq_p64_u64(x1),
-                vreinterpretq_p64_u64(self.lo1),
-            ));
-            let q2 = vreinterpretq_u64_p128(vmull_p64(x1_lo, vgetq_lane_u64::<0>(self.hi1)));
-            let q3 = vreinterpretq_u64_p128(vmull_high_p64(
-                vreinterpretq_p64_u64(x1),
-                vreinterpretq_p64_u64(self.hi1),
-            ));
-
-            let low = xor3(xor3(addend, p0, p1), q0, q1);
-            let mid = xor3(veorq_u64(p2, p3), q2, q3);
-            xor3(low, low_to_high(mid), tail(mid))
-        }
+        let (low0, mid0) = self.0.products(x0);
+        let (low1, mid1) = self.1.products(x1);
+        reduce(xor3(addend, low0, low1), xor2(mid0, mid1))
     }
-}
-
-#[derive(Clone, Copy)]
-enum EvalKind {
-    Endpoint(Endpoint),
-    Leading,
-    Two,
-    Three,
 }
 
 #[inline(always)]
@@ -367,18 +293,18 @@ fn nibble_sums(s: &[V; 16]) -> (V, V, V, V, V) {
 }
 
 #[inline(always)]
-fn contract_nibble(sums: (V, V, V, V, V), sc: ScalarPair, kind: EvalKind) -> V {
+fn contract_nibble(sums: (V, V, V, V, V), sc: ScalarPair, kind: Evaluation) -> V {
     let (m_all, m0, m1, m2, m3) = sums;
     match kind {
-        EvalKind::Endpoint(Endpoint::Zero) => sc.mul_add2(m_all, m0, m1),
-        EvalKind::Endpoint(Endpoint::One) => sc.mul_add2(m_all, m2, m3),
-        EvalKind::Leading => sc.mul_add2(zero_v(), xor2(m0, m2), xor2(m1, m3)),
-        EvalKind::Two => sc.mul_add2(
+        Evaluation::Endpoint(Endpoint::Zero) => sc.mul_add2(m_all, m0, m1),
+        Evaluation::Endpoint(Endpoint::One) => sc.mul_add2(m_all, m2, m3),
+        Evaluation::Leading => sc.mul_add2(zero_v(), xor2(m0, m2), xor2(m1, m3)),
+        Evaluation::Two => sc.mul_add2(
             m_all,
             xor2(m0, double_v(xor2(m0, m2))),
             xor2(m1, double_v(xor2(m1, m3))),
         ),
-        EvalKind::Three => sc.mul_add2(
+        Evaluation::Three => sc.mul_add2(
             m_all,
             xor2(m2, double_v(xor2(m0, m2))),
             xor2(m3, double_v(xor2(m1, m3))),
@@ -387,11 +313,17 @@ fn contract_nibble(sums: (V, V, V, V, V), sc: ScalarPair, kind: EvalKind) -> V {
 }
 
 /// Active pairs from which round 1 sums the pair weights into the joint
-/// pattern table and contracts it with [`contract_half_joint`].
+/// pattern table and contracts it with [`contract_half_joint`]. The
+/// contraction makes one fixed pass over the 65,536-entry table, so it
+/// replaces the half buckets only for blocks with many pairs.
 pub(super) const HALF_JOINT_MIN_PAIRS: usize = 4096;
 
 /// Contracts the 65,536-entry joint pattern table of round 1 over leaf
 /// children at arity four by factoring each row's affine 4-bit evaluation.
+///
+/// Each row's table must have entry 0 equal to one and entries summing to
+/// zero, as the round-0 bind leaves it: the contraction never reads entry 3,
+/// which these determine. Debug asserts check both.
 ///
 /// Key layout matches `PatternRounds::visit_bytes::<2>`:
 /// `key = (b << 12) | (a << 8) | (d << 4) | c` for rows `(0, 1, 2, 3)`.
@@ -402,10 +334,10 @@ pub(super) fn contract_half_joint(
 ) -> Option<[F128; 4]> {
     debug_assert_eq!(joint.len(), 1 << 16);
     debug_assert_eq!(tables.len(), 16);
-    debug_assert_eq!(tables[0], ONE);
-    debug_assert_eq!(tables[4], ONE);
-    debug_assert_eq!(tables[8], ONE);
-    debug_assert_eq!(tables[12], ONE);
+    for row in tables.as_chunks::<4>().0 {
+        debug_assert_eq!(row[0], ONE);
+        debug_assert_eq!(row[0] + row[1] + row[2] + row[3], ZERO);
+    }
 
     let sc0 = ScalarPair::new(tables[1] + ONE, tables[2] + ONE);
     let sc1 = ScalarPair::new(tables[5] + ONE, tables[6] + ONE);
@@ -434,18 +366,22 @@ pub(super) fn contract_half_joint(
         lo_evals[0][lo] = unpack(contract_nibble(
             nibble_sums(&t_ep),
             sc3,
-            EvalKind::Endpoint(endpoint),
+            Evaluation::Endpoint(endpoint),
         ));
-        lo_evals[1][lo] = unpack(contract_nibble(nibble_sums(&t_inf), sc3, EvalKind::Leading));
-        lo_evals[2][lo] = unpack(contract_nibble(nibble_sums(&t_2), sc3, EvalKind::Two));
-        lo_evals[3][lo] = unpack(contract_nibble(nibble_sums(&t_3), sc3, EvalKind::Three));
+        lo_evals[1][lo] = unpack(contract_nibble(
+            nibble_sums(&t_inf),
+            sc3,
+            Evaluation::Leading,
+        ));
+        lo_evals[2][lo] = unpack(contract_nibble(nibble_sums(&t_2), sc3, Evaluation::Two));
+        lo_evals[3][lo] = unpack(contract_nibble(nibble_sums(&t_3), sc3, Evaluation::Three));
     }
 
     let kinds = [
-        EvalKind::Endpoint(endpoint),
-        EvalKind::Leading,
-        EvalKind::Two,
-        EvalKind::Three,
+        Evaluation::Endpoint(endpoint),
+        Evaluation::Leading,
+        Evaluation::Two,
+        Evaluation::Three,
     ];
     let mut out = [ZERO; 4];
     for (e, &kind) in kinds.iter().enumerate() {
@@ -518,7 +454,7 @@ mod tests {
         }
     }
 
-    // keep: (c) NEON binds, quadratic nodes and weighted pair and LUT factors match direct polynomial evaluation.
+    // keep: (c) NEON binds and quadratic nodes match direct polynomial evaluation, and weighted pair and LUT factors match products of pair_evals.
     #[test]
     fn neon_kernels_match_polynomial_evaluation() {
         let mut next = xorshift(0x243f_6a88_85a3_08d3_1319_8a2e_0370_7344);
