@@ -435,6 +435,56 @@ fn emit_cmp(out: &mut String, rs1: RegLoc, rs2: RegLoc) {
     }
 }
 
+fn is_alu_kind(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::FENCE
+            | Kind::LUI
+            | Kind::AUIPC
+            | Kind::ADDI
+            | Kind::ADD
+            | Kind::SUB
+            | Kind::ADDIW
+            | Kind::ADDW
+            | Kind::SUBW
+            | Kind::AND
+            | Kind::OR
+            | Kind::XOR
+            | Kind::ANDI
+            | Kind::ORI
+            | Kind::XORI
+            | Kind::SLT
+            | Kind::SLTU
+            | Kind::SLTI
+            | Kind::SLTIU
+            | Kind::SLLI
+            | Kind::SRLI
+            | Kind::SRAI
+            | Kind::SLL
+            | Kind::SRL
+            | Kind::SRA
+            | Kind::SLLIW
+            | Kind::SRLIW
+            | Kind::SRAIW
+            | Kind::SLLW
+            | Kind::SRLW
+            | Kind::SRAW
+            | Kind::MUL
+            | Kind::MULW
+            | Kind::MULH
+            | Kind::MULHU
+            | Kind::MULHSU
+            | Kind::DIV
+            | Kind::REM
+            | Kind::DIVU
+            | Kind::REMU
+            | Kind::DIVW
+            | Kind::REMW
+            | Kind::DIVUW
+            | Kind::REMUW
+    )
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "decoded operands and output target for one ALU instruction"
@@ -450,6 +500,9 @@ fn emit_alu(
     imm: i64,
     label_id: usize,
 ) -> bool {
+    if !is_alu_kind(kind) {
+        return false;
+    }
     if matches!(rd, RegLoc::Zero) {
         return true;
     }

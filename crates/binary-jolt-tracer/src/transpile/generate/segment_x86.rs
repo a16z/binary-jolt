@@ -51,7 +51,7 @@ pub(super) fn generate(
                 .unwrap_or(true)
         })
     };
-    let fixture_ports = plan.is_fixture();
+    let fixture_ports = matches!(plan, NativeBasePlan::Fixture(_));
     let is_native_call = |instruction: &Instruction| -> bool {
         table.native_call(instruction)
             || (fixture_ports
