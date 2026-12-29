@@ -826,7 +826,8 @@ mod tests {
         assert!(zk_schedule(&wide, &version, &OPEN).unwrap().is_some());
     }
 
-    // keep: (c) The price table reproduces the spec's two selector vectors, and the smallest
+    // keep: (c) The price table reproduces the spec's two selector vectors and which of them
+    // fits at the cap and one unit below under each injected sampler estimate, and the smallest
     // reservation, one MULW record, selects an unsplit witness and three pad splits.
     #[test]
     fn selector_vectors_and_the_smallest_reservation() {
@@ -840,11 +841,18 @@ mod tests {
         let pad = PadBlock::new(&mul.pads(9).unwrap()).unwrap();
         let pads = Chain::block(pad.start, pad.least_split, 9, &pricing, None).unwrap();
         let fixed = mul.fixed_work(&stubs, &pricing).unwrap();
-        for (rows, scaled) in [([9, 9, 8], 732_199), ([8, 9, 9], 639_860)] {
+        let vectors = [[9, 9, 8], [8, 9, 9]].map(|rows| {
             let y = pads.iter().find(|y| y.splits.rows == rows).unwrap();
             let (work, _) = tuple_work(&Chain::stop(8), y, 9, &version, &stubs, &pricing).unwrap();
-            assert_eq!(work + fixed, scaled);
-        }
+            work + fixed
+        });
+        assert_eq!(vectors, [732_199, 639_860]);
+        let weight = |count| weigh(pricing.scale, count).unwrap();
+        let fits = |sampler, cap| vectors.map(|work| work + weight(sampler) <= weight(cap));
+        let cap = version.zk_work_cap();
+        let sweep = [130_712, 134_405].map(|sampler| [cap, cap - 1].map(|c| fits(sampler, c)));
+        let fit = [[[true; 2], [false, true]], [[false, true], [false; 2]]];
+        assert_eq!(sweep, fit);
 
         let mut shape = IntegerShape {
             counts: [0; IntegerClass::COUNT],
