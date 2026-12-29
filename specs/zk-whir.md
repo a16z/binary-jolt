@@ -262,7 +262,7 @@ rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which 
 "Public layout and one offset function". Without the crossing pads the committed carry is 2,100, 2,156
 and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
-crossing pads add 594, 670 and 716. The schedule also has one advised row per
+crossing pads add 605, 681 and 727. The schedule also has one advised row per
 `log_T`, which a single with advice of a committed program opens: it prices a 4 KiB cap (`a = 12`) and
 carries 355 cells more than the committed row, and admission refuses a zero-knowledge advised row whose
 `advice_bytes_max` exceeds the cap. Public and committed rows carry no advice cells, and
@@ -477,7 +477,8 @@ following coefficient sequence after the main block.
   error on both sides before any private draw or proof allocation. The committed front at
   `(log_T, n_bc, log_image_words, log_K_ram) = (16, 20, 16, 31)` with 8,192 records in
   each Xgf128 class, 2,048 in each Zbc class, 2,048 crossing loads and 1,024 crossing
-  stores needs 3,529 of the 3,525 scheduled cells and is refused. The public front at
+  stores needs 3,540 of the 3,536 scheduled cells and is refused, and the same
+  reservations on a public program at `n_bc = 20` need 2,989 of the public 2,965. The public front at
   `n_bc = 2` and `log_K_ram = 31` with `2^(t−3)` records in each Xgf128 class, `2^(t−5)`
   in each Zbc class and one crossing load and one store of about half the allowance each
   fits one sheet and the carry at `log_T` 16, 22 and 28; it is not a maximal front. The
@@ -490,7 +491,8 @@ following coefficient sequence after the main block.
   `2 + 3t` fields, three fields for each of its `log₂ A_t` rounds, and the growth of the family
   stages with both straddle kinds present, `13 d_c + 146 + t + (d_c + d_b) r + 2(r − 1)`
   with `d_c = ceil(t/4)` cycle digits, `d_b = 8` base digits at `log_K_ram = 32` and
-  `r = log₂ A_t + 1` straddle table rounds. Every configuration outside BitZ shares the RV64I row: without
+  `r = log₂ A_t + 1` straddle table rounds, and 11 more for the straddle family hosts,
+  which read the host's private activity in place of their public tiles. Every configuration outside BitZ shares the RV64I row: without
   reservations, Xgf128, Xkeccak or both add one send pad to `G`, which `R` covers.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
   padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I

@@ -72,6 +72,9 @@ pub fn family_members(
             if bound.columns.contains(&PortColumn::TraceWeight) {
                 bound.trace.clone_from(&reads.straddle()?.trace);
             }
+            if bound.columns.contains(&PortColumn::Codes) {
+                bound.codes = Some(reads.straddle_codes()?.to_vec());
+            }
             Ok(bound)
         })
         .collect()
