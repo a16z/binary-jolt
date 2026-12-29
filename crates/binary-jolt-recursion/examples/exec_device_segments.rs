@@ -807,7 +807,7 @@ mod runner {
             port_mm,
             slice_mismatches(&out.sidecars.straddles, &exp_straddles, "STRADDLE"),
             slice_mismatches(&out.sidecars.binary_ops, &exp_binary, "BINARY"),
-            slice_mismatches(&out.sidecars.selectors.counts, &exp_selectors, "SELECTOR"),
+            slice_mismatches(&out.sidecars.selector_counts.counts, &exp_selectors, "SELECTOR"),
         ])
     }
 

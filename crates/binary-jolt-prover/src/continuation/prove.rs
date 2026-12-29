@@ -1,6 +1,6 @@
 use super::{
     AssembledChunk, CertificateWorker, ChunkAssembler, ChunkBuilder, ChunkSealer, ChunkWitness,
-    ChunkingError, PendingChunk,
+    ChunkingError, DeviceAssembledChunk, PendingChunk,
 };
 use crate::{
     backend::BinaryJoltBackend,
@@ -283,11 +283,36 @@ impl OverlappedStream {
         sealer: &mut ChunkSealer<'_, S, B>,
         chunk: AssembledChunk,
     ) -> Result<Option<StreamChunk>, ChunkingError> {
+        self.push_with(sealer, |sealer, worker| {
+            sealer.prove_overlapped(chunk, worker)
+        })
+    }
+
+    /// Seals a device-only `chunk` on `sealer`, overlapping any incoming seam
+    /// certificate on the worker.
+    pub fn push_device<S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>>(
+        &mut self,
+        sealer: &mut ChunkSealer<'_, S, B>,
+        chunk: DeviceAssembledChunk,
+    ) -> Result<Option<StreamChunk>, ChunkingError> {
+        self.push_with(sealer, |sealer, worker| {
+            sealer.prove_device_overlapped(chunk, worker)
+        })
+    }
+
+    fn push_with<S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>>(
+        &mut self,
+        sealer: &mut ChunkSealer<'_, S, B>,
+        prove: impl FnOnce(
+            &mut ChunkSealer<'_, S, B>,
+            &mut CertificateWorker,
+        ) -> Result<PendingChunk, ChunkingError>,
+    ) -> Result<Option<StreamChunk>, ChunkingError> {
         if self.failed {
             return Err(ChunkingError::Dimension);
         }
         let seal_start = Instant::now();
-        let pending = match sealer.prove_overlapped(chunk, &mut self.worker) {
+        let pending = match prove(sealer, &mut self.worker) {
             Ok(pending) => pending,
             Err(error) => {
                 self.cancel(sealer);

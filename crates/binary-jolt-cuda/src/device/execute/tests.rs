@@ -1019,7 +1019,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     assert_eq!(out.sidecars.m_ops, exp_m);
     assert_eq!(out.sidecars.straddles, exp_str);
     assert_eq!(out.sidecars.binary_ops, exp_bin);
-    assert_eq!(out.sidecars.selectors.counts, *w.variant_cycles());
+    assert_eq!(out.sidecars.selector_counts.counts, *w.variant_cycles());
     let got_ports: Vec<_> = out
         .sidecars
         .port_calls

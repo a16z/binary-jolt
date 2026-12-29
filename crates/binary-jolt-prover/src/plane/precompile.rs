@@ -430,6 +430,8 @@ impl BinaryJoltWitness {
             initial_registers: &self.initial_registers,
             final_ram: &self.final_ram,
             final_pc: self.final_pc,
+            device_straddles: None,
+            device_port_calls: None,
         }
     }
 }

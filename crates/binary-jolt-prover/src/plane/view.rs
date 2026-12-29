@@ -107,6 +107,8 @@ pub struct BinaryWitnessView<'a> {
     pub(crate) initial_registers: &'a [u64],
     pub(crate) final_ram: &'a Arc<Vec<u64>>,
     pub(crate) final_pc: u64,
+    pub(crate) device_straddles: Option<&'a [DeviceStraddle]>,
+    pub(crate) device_port_calls: Option<&'a [PortCycle]>,
 }
 impl<'a> BinaryWitnessView<'a> {
     pub(crate) fn host_bits(self) -> Result<&'a [BitsRow], BinaryJoltProverError> {
@@ -152,6 +154,16 @@ impl<'a> BinaryWitnessView<'a> {
     /// Successor after the final cycle; it names a valid bytecode row.
     pub fn final_pc(self) -> u64 {
         self.final_pc
+    }
+
+    /// Compact straddle sidecars when this view comes from a [`DeviceChunkWitness`].
+    pub fn device_straddles(self) -> Option<&'a [DeviceStraddle]> {
+        self.device_straddles
+    }
+
+    /// Decoded port calls when this view comes from a [`DeviceChunkWitness`].
+    pub fn device_port_calls(self) -> Option<&'a [PortCycle]> {
+        self.device_port_calls
     }
 }
 
@@ -400,6 +412,8 @@ impl DeviceChunkWitness {
             initial_registers: &self.initial_registers,
             final_ram: &self.final_ram,
             final_pc: self.final_pc,
+            device_straddles: Some(&self.sidecars.straddles),
+            device_port_calls: Some(&self.port_calls),
         }
     }
 

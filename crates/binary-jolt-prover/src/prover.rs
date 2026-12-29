@@ -596,8 +596,13 @@ fn prove_in_execution_with<
             let ((bytes, classes), state) = front(rows, &mut transcript)?;
             return Ok((Start::Written(bytes, classes), state));
         }
-        let replay =
-            proving.prepare_batch_replay(&checked, scope, witness, witness.bits.host().ok())?;
+        let replay = proving.prepare_batch_replay(
+            &checked,
+            scope,
+            witness,
+            family,
+            witness.bits.host().ok(),
+        )?;
         let trace_commit = TraceCommit::<S> {
             setup: &preprocessing.scheme,
             suite: preprocessing.hash_suite(),

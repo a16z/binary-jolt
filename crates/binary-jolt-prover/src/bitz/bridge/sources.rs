@@ -441,6 +441,41 @@ pub(crate) fn gather_tables(
         .ok_or_else(|| failure("missing individual gather"))
 }
 
+/// Computes six-variable gather tables directly from per-record values gathered
+/// on the device, using the exact same projection pass as [`GatherBatch::tables`].
+pub fn gather_tables_from_values(
+    gathers: &[&SourceGather],
+    values: &[&[u64]],
+    live: usize,
+) -> Result<Vec<GatherTables>, VerifierError> {
+    if gathers.len() != values.len() {
+        return Err(failure("device gather value count mismatch"));
+    }
+    for slice in values {
+        if slice.len() != live {
+            return Err(failure("device gather value length mismatch"));
+        }
+    }
+    let requests: Vec<Request<'_>> = gathers
+        .iter()
+        .enumerate()
+        .map(|(source, gather)| Request {
+            source,
+            shape: gather.source.shape(),
+            omega: &gather.omega,
+        })
+        .collect();
+    let plan = Projection::new(live, &requests)?;
+    plan.gather_columns(|source, range, tile| {
+        let src = values
+            .get(source)
+            .and_then(|s| s.get(range.clone()))
+            .ok_or_else(|| failure("device gather slice out of bounds"))?;
+        tile.column(source, range).copy_from_slice(src);
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![expect(

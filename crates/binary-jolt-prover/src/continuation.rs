@@ -78,7 +78,7 @@ pub use profile::{
 pub use prove::{ChunkProver, OverlappedStream, ProvenChunk, StreamChunk};
 pub use scout::{
     DeviceChunkOutput, DevicePlannedChunk, DeviceSegmentFragment, PlannedChunk, ScoutCutter,
-    ScoutTimings, ScoutedExecution, SkippedChunk,
+    ScoutTimings, ScoutedExecution, SkippedChunk, StagedDeviceChunk,
 };
 pub use seal::{
     ChunkSealer, ContinuationSnapshots, ResidentSnapshot, RetirementDropper, SnapshotSlotSide,
@@ -89,7 +89,7 @@ pub use stream::{AsyncStreamPipeline, CertificateWire, CpuStreamError};
 use crate::{
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
-    family::{FamilyWitness, ResidentBigintSource},
+    family::FamilyWitness,
     key::StaticBytecode,
     plane::{BinaryJoltWitness, CompactIngressInputs, DeviceChunkWitness, TraceRef, WitnessTrace},
     prover::{ProverPreprocessing, WitnessAdmission},
@@ -1021,57 +1021,6 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
             None => WitnessAdmission::admit(self.preprocessing, statement, witness, pool)?,
         };
         Ok((witness, Some(admission)))
-    }
-
-    fn admit_device_chunk(
-        &self,
-        index: usize,
-        statement: &Statement,
-        witness: &DeviceChunkWitness,
-        resident_bigint: Option<ResidentBigintSource>,
-    ) -> Result<Option<WitnessAdmission>, ChunkingError> {
-        if !self.should_admit_chunk(index) {
-            return Ok(None);
-        }
-        let pool = self.expansion_pool.as_ref().filter(|_| index > 0);
-        let (_, admission) = match &self.advice {
-            Some(advice) if index == 0 => match advice.replay.as_ref() {
-                Some(replay) => WitnessAdmission::admit_device_genesis(
-                    self.preprocessing,
-                    statement,
-                    witness,
-                    resident_bigint,
-                    replay,
-                    advice.execution.context(),
-                    pool,
-                )?,
-                None if advice.resident_genesis => WitnessAdmission::admit_device_resident_genesis(
-                    self.preprocessing,
-                    statement,
-                    witness,
-                    resident_bigint,
-                    advice.execution.context(),
-                    pool,
-                )?,
-                None => return Err(ChunkingError::Dimension),
-            },
-            Some(advice) => WitnessAdmission::admit_device_imported(
-                self.preprocessing,
-                statement,
-                witness,
-                resident_bigint,
-                advice.execution.context(),
-                pool,
-            )?,
-            None => WitnessAdmission::admit_device_assembled(
-                self.preprocessing,
-                statement,
-                witness,
-                resident_bigint,
-                pool,
-            )?,
-        };
-        Ok(Some(admission))
     }
 }
 

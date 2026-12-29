@@ -22,6 +22,9 @@ use binary_jolt_arith::{
 };
 use binary_jolt_isa::{PortCall, PortCycle, PortWords};
 use binary_jolt_kernels::source::layout::TraceLayout;
+pub use binary_jolt_prover::family::{
+    DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceSidecars, DeviceStraddle,
+};
 use thiserror::Error;
 
 use crate::device::ffi::{
@@ -247,18 +250,6 @@ struct ExecSegment {
 }
 const _: () = assert!(size_of::<ExecSegment>() == 56);
 
-/// Compact RV64M sidecar entry matching the prover's `DeviceMOp` contract.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DeviceMOp {
-    pub advice: u64,
-    pub cycle: u32,
-    pub bc_idx: u32,
-    pub opcode: u8,
-    pub pad: [u8; 7],
-}
-const _: () = assert!(size_of::<DeviceMOp>() == 24);
-
 /// Device-internal port call record carrying `tape_off` into `chunk.tape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -275,74 +266,11 @@ struct ExecSidecarPortRaw {
 }
 const _: () = assert!(size_of::<ExecSidecarPortRaw>() == 48);
 
-/// Compact port-call sidecar entry paired with packed `port_pre_words`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DevicePortCall {
-    pub first_addr: [u64; 3],
-    pub cycle: u32,
-    pub pre_off: u32,
-    pub post_start: u32,
-    pub advice_code: u16,
-    pub pre_len: u16,
-    pub post_len: u16,
-    pub port_count: u8,
-    pub pad: [u8; 5],
-}
+const _: () = assert!(size_of::<DeviceMOp>() == 24);
 const _: () = assert!(size_of::<DevicePortCall>() == 48);
-
-/// Compact Zicclsm straddle sidecar entry.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DeviceStraddle {
-    pub ram_index: u64,
-    pub rd_pre: u64,
-    pub inc: u64,
-    pub pre: [u64; 2],
-    pub delta: [u64; 2],
-    pub cycle: u32,
-    pub kind_code: u8,
-    pub offset: u8,
-    pub pad: [u8; 2],
-}
 const _: () = assert!(size_of::<DeviceStraddle>() == 64);
-
-/// Compact Zbc/Xgf128 sidecar entry (`kind = 0` carryless, `1` GF128).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DeviceBinaryOp {
-    pub rs1: u64,
-    pub rs2: u64,
-    pub rd_pre: u64,
-    pub inc: u64,
-    pub rs1_hi: u64,
-    pub rs2_hi: u64,
-    pub rd_hi_pre: u64,
-    pub rd_hi_post: u64,
-    pub cycle: u32,
-    pub kind: u8,
-    pub flavour: u8,
-    pub pad: [u8; 2],
-}
 const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeviceSelectorCounts {
-    pub counts: [u64; SELECTOR_ROWS],
-}
 const _: () = assert!(size_of::<DeviceSelectorCounts>() == 512);
-
-/// All five sparse sidecars produced by one validated chunk execution.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExecSidecars {
-    pub m_ops: Vec<DeviceMOp>,
-    pub port_calls: Vec<DevicePortCall>,
-    pub port_pre_words: Vec<u64>,
-    pub straddles: Vec<DeviceStraddle>,
-    pub binary_ops: Vec<DeviceBinaryOp>,
-    pub selectors: DeviceSelectorCounts,
-}
 
 /// D2H byte breakdown for the sidecars downloaded from the device.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1886,7 +1814,7 @@ pub struct ExecRunOutput {
     pub ram_trace: Vec<u64>,
     pub bits0: Vec<BitsRow>,
     pub bits1: Vec<BitsRow>,
-    pub sidecars: ExecSidecars,
+    pub sidecars: DeviceSidecars,
     pub sidecar_d2h: ExecSidecarD2hBreakdown,
     pub stats: ExecStats,
     pub h2d: ExecH2dBreakdown,
@@ -2319,13 +2247,13 @@ impl DeviceExecutor {
             ram_trace,
             bits0,
             bits1,
-            sidecars: ExecSidecars {
+            sidecars: DeviceSidecars {
                 m_ops,
                 port_calls,
                 port_pre_words,
                 straddles,
                 binary_ops,
-                selectors,
+                selector_counts: selectors,
             },
             sidecar_d2h,
             stats,

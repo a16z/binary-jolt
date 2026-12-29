@@ -58,7 +58,7 @@ pub struct DeviceMOp {
     pub cycle: u32,
     pub bc_idx: u32,
     pub opcode: u8,
-    pub _pad: [u8; 7],
+    pub pad: [u8; 7],
 }
 
 /// Compact port-call sidecar emitted by the device executor (48 B, align 8).
@@ -73,7 +73,7 @@ pub struct DevicePortCall {
     pub pre_len: u16,
     pub post_len: u16,
     pub port_count: u8,
-    pub _pad: [u8; 5],
+    pub pad: [u8; 5],
 }
 
 /// Compact straddle sidecar emitted by the device executor (64 B, align 8).
@@ -88,7 +88,7 @@ pub struct DeviceStraddle {
     pub cycle: u32,
     pub kind_code: u8,
     pub offset: u8,
-    pub _pad: [u8; 2],
+    pub pad: [u8; 2],
 }
 
 /// Compact Zbc / Xgf128 sidecar emitted by the device executor (72 B, align 8).
@@ -106,7 +106,7 @@ pub struct DeviceBinaryOp {
     pub cycle: u32,
     pub kind: u8,
     pub flavour: u8,
-    pub _pad: [u8; 2],
+    pub pad: [u8; 2],
 }
 
 /// Per-selector cycle histogram emitted by the device executor (512 B, align 8).
@@ -803,6 +803,7 @@ pub struct FamilyWitness {
     device_m_ops: Option<Arc<[DeviceMOp]>>,
     device_binary_ops: Option<Arc<[DeviceBinaryOp]>>,
     device_precompile_cycles: Option<Arc<PrecompileCycles>>,
+    device_port_calls: Option<Arc<[PortCycle]>>,
 }
 
 impl PartialEq for FamilyWitness {
@@ -817,6 +818,7 @@ impl PartialEq for FamilyWitness {
             && self.device_m_ops == other.device_m_ops
             && self.device_binary_ops == other.device_binary_ops
             && self.device_precompile_cycles == other.device_precompile_cycles
+            && self.device_port_calls == other.device_port_calls
             && match (&self.straddle_witness, &other.straddle_witness) {
                 (Some(a), Some(b)) => a.id.same(&b.id),
                 (None, None) => true,
@@ -908,6 +910,14 @@ impl FamilyWitness {
         self.device_precompile_cycles.as_ref()
     }
 
+    /// Port calls for staging resident bigint port views, whether from a device-only
+    /// chunk witness or a host-staged `BigintRecords` source.
+    pub fn port_calls(&self) -> Option<&[PortCycle]> {
+        self.device_port_calls
+            .as_deref()
+            .or_else(|| self.bigint_records().map(|records| records.witness.port_calls()))
+    }
+
     /// Builds a device-only family witness directly from compact executor sidecars.
     pub fn from_device_sidecars(
         descriptor: &FamilyDescriptor,
@@ -916,12 +926,13 @@ impl FamilyWitness {
         resident_bigint: Option<ResidentBigintSource>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
         let cycles = 1_usize << descriptor.log_T();
-        let port_calls = decode_port_calls(
+        let port_calls: Arc<[PortCycle]> = decode_port_calls(
             &sidecars.port_calls,
             &sidecars.port_pre_words,
             post_words,
             cycles,
-        )?;
+        )?
+        .into();
         let decoded = decode_device_sidecars(cycles, &port_calls, sidecars)?;
         let precompile_cycles = Arc::new(PrecompileCycles::from_device_sidecars(cycles, sidecars)?);
         Self::from_decoded_device_sidecars(
@@ -930,6 +941,7 @@ impl FamilyWitness {
             sidecars,
             resident_bigint,
             precompile_cycles,
+            port_calls,
         )
     }
 
@@ -939,6 +951,7 @@ impl FamilyWitness {
         sidecars: &DeviceSidecars,
         resident_bigint: Option<ResidentBigintSource>,
         precompile_cycles: Arc<PrecompileCycles>,
+        port_calls: Arc<[PortCycle]>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
         let bigint = descriptor.layout().configuration().xbigint();
         if !bigint && !descriptor.has_live_records() {
@@ -975,6 +988,7 @@ impl FamilyWitness {
             family.device_m_ops = Some(Arc::from(sidecars.m_ops.as_slice()));
             family.device_binary_ops = Some(Arc::from(sidecars.binary_ops.as_slice()));
             family.device_precompile_cycles = Some(precompile_cycles);
+            family.device_port_calls = Some(port_calls);
         }
         Ok(family)
     }

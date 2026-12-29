@@ -788,6 +788,7 @@ impl WitnessAdmission {
         }
         let sidecars = witness.sidecars();
         let precompile_cycles = Arc::clone(&witness.precompile_cycles);
+        let port_calls = Arc::clone(&witness.port_calls);
         let family = run_in_pool(pool, "device witness admission build", || {
             FamilyWitness::from_decoded_device_sidecars(
                 families,
@@ -795,6 +796,7 @@ impl WitnessAdmission {
                 sidecars,
                 resident_bigint,
                 precompile_cycles,
+                port_calls,
             )
         })??;
         let admission = Self {

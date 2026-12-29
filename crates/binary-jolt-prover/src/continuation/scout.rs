@@ -23,7 +23,7 @@ use std::{
 use binary_jolt_arith::{
     integer::MOpcode,
     straddle::{Pair, StraddleCycle},
-    Bytecode, CycleFacts, Variant, WORD_BYTES,
+    Bytecode, CycleFacts, Layout, Variant, WORD_BYTES,
 };
 use binary_jolt_isa::{PortWords, SecondWord, SourceTraceRow};
 use binary_jolt_pcs::{advise_large_buffer, release_large_slabs, snapshot::Snapshot};
@@ -68,7 +68,7 @@ use crate::{
     error::BinaryJoltProverError,
     family::{DeviceSidecars, ResidentBigintSource},
     key::StaticBytecode,
-    plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness},
+    plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness, SharedWords},
     prover::{advice::AdviceReplay, ProverPreprocessing, WitnessAdmission},
 };
 use expand::{
@@ -437,6 +437,170 @@ pub struct DeviceChunkOutput {
     /// Flattened port `post_words` slice indexed by [`crate::family::DevicePortCall::post_start`].
     pub post_words: Vec<u64>,
     pub resident_bigint: Option<ResidentBigintSource>,
+}
+
+enum DeviceAdmissionMode {
+    Skip,
+    Plain,
+    Genesis {
+        replay: AdviceReplay,
+        context: Arc<CheckedAdvisedExecution>,
+    },
+    ResidentGenesis {
+        context: Arc<CheckedAdvisedExecution>,
+    },
+    Imported {
+        context: Arc<CheckedAdvisedExecution>,
+    },
+}
+
+/// A planned chunk whose boundary RAM copy and outgoing snapshot commit have
+/// already finished on the producer thread, ready to execute segments on the
+/// device and complete assembly via [`Self::finish`].
+pub struct StagedDeviceChunk {
+    index: usize,
+    plan: Option<DevicePlannedChunk>,
+    layout: Layout,
+    cycles: usize,
+    admitted_rows: usize,
+    constant_tail: Option<usize>,
+    padding_selector: Option<usize>,
+    final_pc: u64,
+    capacity_policy: CapacityPolicy,
+    initial_ram: SharedWords,
+    initial_registers: Vec<u64>,
+    final_registers: Vec<u64>,
+    final_ram: Arc<Vec<u64>>,
+    io: MemoryLayout,
+    statement: Statement,
+    snapshot_out: Option<SealSnapshot>,
+    admission_mode: DeviceAdmissionMode,
+}
+
+impl Drop for StagedDeviceChunk {
+    fn drop(&mut self) {
+        if let Some(snapshot) = self.snapshot_out.take() {
+            snapshot.cancel();
+        }
+    }
+}
+
+impl StagedDeviceChunk {
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    pub fn plan(&self) -> Result<&DevicePlannedChunk, ChunkingError> {
+        self.plan.as_ref().ok_or(ChunkingError::Dimension)
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    pub fn cycles(&self) -> usize {
+        self.cycles
+    }
+
+    pub fn statement(&self) -> &Statement {
+        &self.statement
+    }
+
+    /// Recycles the chunk's `SegmentData` buffer and builds the admitted
+    /// [`DeviceAssembledChunk`] from compact device executor sidecars.
+    pub fn finish<S: BitsCommitmentProver>(
+        mut self,
+        preprocessing: &ProverPreprocessing<S>,
+        output: DeviceChunkOutput,
+    ) -> Result<DeviceAssembledChunk, ChunkingError> {
+        let _span = info_span!("continuation.chunk.device.finish", chunk = self.index).entered();
+        drop(self.plan.take());
+        let mut sidecars = output.sidecars;
+        if let Some(selector) = self.padding_selector {
+            let sel_sum: u64 = sidecars.selector_counts.counts.iter().sum();
+            if sel_sum == self.admitted_rows as u64 {
+                let slot = sidecars
+                    .selector_counts
+                    .counts
+                    .get_mut(selector)
+                    .ok_or(ChunkingError::Dimension)?;
+                *slot += (self.cycles - self.admitted_rows) as u64;
+            } else if sel_sum != self.cycles as u64 {
+                return Err(ChunkingError::Dimension);
+            }
+        }
+        let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
+            layout: self.layout.clone(),
+            bytecode: preprocessing.shared_bytecode().clone(),
+            cycles: self.cycles,
+            constant_tail: self.constant_tail,
+            initial_ram: Arc::clone(&self.initial_ram),
+            initial_registers: mem::take(&mut self.initial_registers),
+            final_registers: mem::take(&mut self.final_registers),
+            final_ram: Arc::clone(&self.final_ram),
+            final_pc: self.final_pc,
+            capacity_policy: self.capacity_policy.clone(),
+            post_words: output.post_words,
+            io: self.io.clone(),
+            sidecars,
+        })?;
+        let admission_mode = mem::replace(&mut self.admission_mode, DeviceAdmissionMode::Skip);
+        let admission = match admission_mode {
+            DeviceAdmissionMode::Skip => None,
+            DeviceAdmissionMode::Plain => Some(
+                WitnessAdmission::admit_device_assembled(
+                    preprocessing,
+                    &self.statement,
+                    &witness,
+                    output.resident_bigint,
+                    None,
+                )?
+                .1,
+            ),
+            DeviceAdmissionMode::Genesis { replay, context } => Some(
+                WitnessAdmission::admit_device_genesis(
+                    preprocessing,
+                    &self.statement,
+                    &witness,
+                    output.resident_bigint,
+                    &replay,
+                    &context,
+                    None,
+                )?
+                .1,
+            ),
+            DeviceAdmissionMode::ResidentGenesis { context } => Some(
+                WitnessAdmission::admit_device_resident_genesis(
+                    preprocessing,
+                    &self.statement,
+                    &witness,
+                    output.resident_bigint,
+                    &context,
+                    None,
+                )?
+                .1,
+            ),
+            DeviceAdmissionMode::Imported { context } => Some(
+                WitnessAdmission::admit_device_imported(
+                    preprocessing,
+                    &self.statement,
+                    &witness,
+                    output.resident_bigint,
+                    &context,
+                    None,
+                )?
+                .1,
+            ),
+        };
+        let statement = self.statement.clone();
+        let snapshot_out = self.snapshot_out.take();
+        Ok(DeviceAssembledChunk {
+            statement,
+            witness,
+            snapshot_out,
+            admission,
+        })
+    }
 }
 
 /// A planned chunk detached for device execution; dropping recycles its
@@ -3008,6 +3172,24 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         Ok(AssembledChunk(built))
     }
 
+    /// Copies boundary RAM, commits any outgoing resident snapshot, advances
+    /// chunk-boundary state on the producer thread, and keeps the segment data
+    /// attached so the sealer thread can execute segments on the device and
+    /// finalize with [`StagedDeviceChunk::finish`].
+    pub fn prepare_device_planned(
+        &mut self,
+        plan: DevicePlannedChunk,
+        ram_released: impl FnOnce(),
+    ) -> Result<StagedDeviceChunk, ChunkingError> {
+        if self.failed {
+            return Err(ChunkingError::Dimension);
+        }
+        self.failed = true;
+        let staged = self.prepare_device_planned_inner(plan.0, ram_released)?;
+        self.failed = false;
+        Ok(staged)
+    }
+
     /// Assembles a device-executed planned chunk from compact executor sidecars
     /// without running host `expand_columns` or allocating dense host `BitsRow` slabs.
     pub fn assemble_device_planned(
@@ -3016,21 +3198,15 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         output: DeviceChunkOutput,
         ram_released: impl FnOnce(),
     ) -> Result<DeviceAssembledChunk, ChunkingError> {
-        if self.failed {
-            return Err(ChunkingError::Dimension);
-        }
-        self.failed = true;
-        let built = self.assemble_device_planned_inner(plan.0, output, ram_released)?;
-        self.failed = false;
-        Ok(built)
+        let staged = self.prepare_device_planned(plan, ram_released)?;
+        staged.finish(self.preprocessing, output)
     }
 
-    fn assemble_device_planned_inner(
+    fn prepare_device_planned_inner(
         &mut self,
         mut plan: PlannedChunk,
-        output: DeviceChunkOutput,
         ram_released: impl FnOnce(),
-    ) -> Result<DeviceAssembledChunk, ChunkingError> {
+    ) -> Result<StagedDeviceChunk, ChunkingError> {
         let index = plan.index();
         let _span = info_span!("continuation.chunk.device", chunk = index).entered();
         let (checked, families) = self.preflight_plan(&plan)?;
@@ -3054,35 +3230,26 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         if admitted_rows > cycles {
             return Err(ChunkingError::Dimension);
         }
-        let mut sidecars = output.sidecars;
         let mut final_pc = pc_out;
         let constant_tail = (admitted_rows < cycles).then_some(admitted_rows);
-        if admitted_rows < cycles {
+        let padding_selector = if admitted_rows < cycles {
             let filler = padding_fact(self.preprocessing.bytecode(), plan.cut.ending, pc_out)?;
             final_pc = filler.next_pc;
-            let sel_sum: u64 = sidecars.selector_counts.counts.iter().sum();
-            if sel_sum == admitted_rows as u64 {
-                let row = self
-                    .preprocessing
-                    .bytecode()
-                    .rows()
-                    .get(filler.bytecode_index as usize)
-                    .ok_or(ChunkingError::Dimension)?;
-                let variant = row.variant.ok_or(ChunkingError::Dimension)?;
-                let selector = layout
-                    .configuration()
-                    .selector(variant)
-                    .ok_or(ChunkingError::Dimension)?;
-                let slot = sidecars
-                    .selector_counts
-                    .counts
-                    .get_mut(selector)
-                    .ok_or(ChunkingError::Dimension)?;
-                *slot += (cycles - admitted_rows) as u64;
-            } else if sel_sum != cycles as u64 {
-                return Err(ChunkingError::Dimension);
-            }
-        }
+            let row = self
+                .preprocessing
+                .bytecode()
+                .rows()
+                .get(filler.bytecode_index as usize)
+                .ok_or(ChunkingError::Dimension)?;
+            let variant = row.variant.ok_or(ChunkingError::Dimension)?;
+            let selector = layout
+                .configuration()
+                .selector(variant)
+                .ok_or(ChunkingError::Dimension)?;
+            Some(selector)
+        } else {
+            None
+        };
         let declared = plan.cut.sizing.as_mut().and_then(|s| s.declared.take());
         let capacity_policy =
             declared.map_or_else(CapacityPolicy::default, CapacityPolicy::Profile);
@@ -3128,43 +3295,46 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                     (Arc::new(final_ram), None, None)
                 }
             };
-        // Recycle `SegmentData` and record-offset buffers back to the scout before admission.
-        drop(plan);
         let initial_ram = Arc::new(mem::take(&mut self.initial_ram));
         let r_in = mem::take(&mut self.registers);
         let final_registers: Vec<u64> = std::iter::once(0)
             .chain(end_registers)
             .take(r_in.len())
             .collect();
-        let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
-            layout,
-            bytecode: self.preprocessing.shared_bytecode().clone(),
-            cycles,
-            constant_tail,
-            initial_ram,
-            initial_registers: r_in.clone(),
-            final_registers: final_registers.clone(),
-            final_ram,
-            final_pc,
-            capacity_policy,
-            post_words: output.post_words,
-            io: self.statement.device.memory_layout.clone(),
-            sidecars,
-        })?;
         let (chunk_statement, snapshot_out) =
-            self.build_boundary(r_in, &final_registers, outgoing);
-        let admission = match self.admit_device_chunk(
-            index,
-            &chunk_statement,
-            &witness,
-            output.resident_bigint,
-        ) {
-            Ok(admission) => admission,
-            Err(error) => {
-                if let Some(snapshot) = snapshot_out {
-                    snapshot.cancel();
+            self.build_boundary(r_in.clone(), &final_registers, outgoing);
+        let admission_mode = if !self.should_admit_chunk(index) {
+            if let Some(advice) = &mut self.advice {
+                drop(advice.replay.take());
+                drop(advice.source.take());
+            }
+            DeviceAdmissionMode::Skip
+        } else {
+            match &mut self.advice {
+                Some(advice) if index == 0 => {
+                    drop(advice.source.take());
+                    let context = Arc::clone(advice.execution.context());
+                    match advice.replay.take() {
+                        Some(replay) => DeviceAdmissionMode::Genesis { replay, context },
+                        None if advice.resident_genesis => {
+                            DeviceAdmissionMode::ResidentGenesis { context }
+                        }
+                        None => {
+                            if let Some(snapshot) = snapshot_out {
+                                snapshot.cancel();
+                            }
+                            return Err(ChunkingError::Dimension);
+                        }
+                    }
                 }
-                return Err(error);
+                Some(advice) => {
+                    drop(advice.replay.take());
+                    drop(advice.source.take());
+                    DeviceAdmissionMode::Imported {
+                        context: Arc::clone(advice.execution.context()),
+                    }
+                }
+                None => DeviceAdmissionMode::Plain,
             }
         };
         if let Some(sparse) = next_initial_ram {
@@ -3177,18 +3347,27 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         {
             self.snapshot_in = Some(*snapshot_out);
         }
-        self.registers = final_registers;
+        self.registers = final_registers.clone();
         self.entry_pc = pc_out;
         self.index += 1;
-        if let Some(advice) = &mut self.advice {
-            drop(advice.replay.take());
-            drop(advice.source.take());
-        }
-        Ok(DeviceAssembledChunk {
+        Ok(StagedDeviceChunk {
+            index,
+            plan: Some(DevicePlannedChunk(plan)),
+            layout,
+            cycles,
+            admitted_rows,
+            constant_tail,
+            padding_selector,
+            final_pc,
+            capacity_policy,
+            initial_ram,
+            initial_registers: r_in,
+            final_registers,
+            final_ram,
+            io: self.statement.device.memory_layout.clone(),
             statement: chunk_statement,
-            witness,
             snapshot_out,
-            admission,
+            admission_mode,
         })
     }
 
