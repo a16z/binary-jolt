@@ -1,14 +1,12 @@
-//! Temporary Box 2 diagnostic, sidecar-verified kernel comparison, and 2-bit tape
-//! H2D/unpack benchmark suite for device segment execution.
-//! Deleted before the final single-path commit.
+//! Temporary Box 3 high-speed single-pass & full-line (K=16) diagnostic suite
+//! for device segment execution. Deleted before the final single-path commit.
 
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
 use std::mem::size_of;
 use std::ptr;
 use std::time::Instant;
 
 use binary_jolt_arith::BitsRow;
-use rayon::prelude::*;
 
 use super::{
     bjg_execute_segments, build_exec_args, check_cuda, finalize_selector_counts,
@@ -18,9 +16,8 @@ use super::{
     ExecSidecars, ExecStats, StreamAndEvents, EXEC_WORDS, SELECTOR_ROWS,
 };
 use crate::device::ffi::{
-    cuda_event_elapsed_time, cuda_event_record, cuda_event_synchronize, cuda_free_host,
-    cuda_host_alloc, cuda_memcpy_async, cuda_memset_async, cuda_set_device,
-    cuda_stream_synchronize, Handle, Status, HOST_ALLOC_DEFAULT, MEMCPY_HOST_TO_DEVICE,
+    cuda_event_elapsed_time, cuda_event_record, cuda_event_synchronize, cuda_memset_async,
+    cuda_set_device, cuda_stream_synchronize, Handle, Status,
 };
 
 extern "C" {
@@ -29,15 +26,6 @@ extern "C" {
         max_smem_per_sm: *mut c_int,
         max_smem_per_block: *mut c_int,
         l2_bytes: *mut c_int,
-    ) -> Status;
-
-    fn bjg_exec_unpack_tape_2bit(
-        tags: *const u64,
-        super_offsets: *const u32,
-        payload_u16: *const u16,
-        out_tape: *mut u64,
-        tape_len: u64,
-        stream: Handle,
     ) -> Status;
 
     fn bjg_execute_diag(
@@ -131,58 +119,6 @@ pub struct DiagSuiteReport {
     pub results: Vec<DiagExpResult>,
 }
 
-struct PinnedHostBuf {
-    ptr: Handle,
-    bytes: usize,
-}
-
-impl PinnedHostBuf {
-    fn alloc(bytes: usize) -> Result<Self, ExecError> {
-        if bytes == 0 {
-            return Ok(Self {
-                ptr: ptr::null_mut(),
-                bytes: 0,
-            });
-        }
-        let mut ptr = ptr::null_mut();
-        // SAFETY: `ptr` is a valid writable out pointer for `cudaHostAlloc`.
-        check_cuda("cudaHostAlloc", unsafe {
-            cuda_host_alloc(&raw mut ptr, bytes, HOST_ALLOC_DEFAULT)
-        })?;
-        Ok(Self { ptr, bytes })
-    }
-
-    fn copy_from_bytes(&mut self, offset: usize, src: &[u8]) -> Result<(), ExecError> {
-        let end = offset
-            .checked_add(src.len())
-            .ok_or(ExecError::Overflow("pinned copy end"))?;
-        if end > self.bytes {
-            return Err(ExecError::Geometry("pinned copy out of bounds"));
-        }
-        if !src.is_empty() {
-            // SAFETY: `self.ptr + offset` has `src.len()` writable pinned host bytes, non-overlapping with `src`.
-            unsafe {
-                ptr::copy_nonoverlapping(
-                    src.as_ptr(),
-                    self.ptr.cast::<u8>().add(offset),
-                    src.len(),
-                );
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Drop for PinnedHostBuf {
-    fn drop(&mut self) {
-        if !self.ptr.is_null() {
-            // SAFETY: `self.ptr` was allocated by `cuda_host_alloc` and is freed once.
-            let _ = unsafe { cuda_free_host(self.ptr) };
-            self.ptr = ptr::null_mut();
-        }
-    }
-}
-
 fn fill_byte_async(buf: &DeviceBuf, byte: c_int, stream: Handle) -> Result<(), ExecError> {
     if buf.bytes == 0 {
         return Ok(());
@@ -211,480 +147,6 @@ fn median_f64(values: &[f64]) -> f64 {
     sorted.get(sorted.len() / 2).copied().unwrap_or(0.0)
 }
 
-fn analyze_chunk_and_sort(chunk: &ExecChunkInput) -> (DiagChunkStats, Vec<u32>) {
-    let t_sort = Instant::now();
-    let mut keys: Vec<(u8, u8, u64, u32)> = chunk
-        .segments
-        .iter()
-        .enumerate()
-        .map(|(idx, seg)| {
-            let has_port = u8::from(seg.port_end > seg.port_start);
-            let has_rec = u8::from(seg.rec_end > seg.rec_start);
-            let pc_bucket = chunk
-                .checkpoints
-                .get(seg.entry_ckpt as usize)
-                .map_or(0, |c| c.pc >> 4);
-            (has_port, has_rec, pc_bucket, idx as u32)
-        })
-        .collect();
-    keys.par_sort_unstable();
-    let seg_order: Vec<u32> = keys.into_iter().map(|(_, _, _, idx)| idx).collect();
-    let sort_ms = t_sort.elapsed().as_secs_f64() * 1e3;
-
-    let sc = chunk.sidecar_counts;
-    let stats = DiagChunkStats {
-        segment_count: chunk.segments.len(),
-        admitted_rows: chunk.admitted_rows,
-        cycles: chunk.cycles,
-        sort_ms,
-        sidecar_m: sc.m,
-        sidecar_port: sc.port,
-        sidecar_straddle: sc.straddle,
-        sidecar_binary: sc.binary,
-    };
-    (stats, seg_order)
-}
-
-struct PackedTape2Bit {
-    tags: Vec<u64>,
-    super_offsets: Vec<u32>,
-    payload_u16: Vec<u16>,
-}
-
-impl PackedTape2Bit {
-    fn total_bytes(&self) -> usize {
-        self.tags.len() * size_of::<u64>()
-            + self.super_offsets.len() * size_of::<u32>()
-            + self.payload_u16.len() * size_of::<u16>()
-    }
-}
-
-/// Zero-reallocation 2-pass Rayon 2-bit tape packer matching `bjg_unpack_tape_2bit_kernel`.
-/// Superblock = 256 words (8 x 32-word blocks sharing one `u32` payload offset in `u16`s).
-/// Tags: 00 = 0 (0 u16), 01 = u16 (1 u16), 10 = u32 (2 u16), 11 = u64 (4 u16).
-fn pack_tape_2bit_into(
-    tape: &[u64],
-    tags: &mut Vec<u64>,
-    super_counts: &mut Vec<u32>,
-    super_offsets: &mut Vec<u32>,
-    payload_u16: &mut Vec<u16>,
-) -> Result<(), ExecError> {
-    let n = tape.len();
-    let n_super = n.div_ceil(256);
-    tags.resize(n_super * 8, 0);
-    super_counts.resize(n_super, 0);
-    super_offsets.resize(n_super, 0);
-    if n == 0 {
-        payload_u16.clear();
-        return Ok(());
-    }
-
-    // Pass 1: build 2-bit tag words and per-superblock u16 payload sizes in parallel.
-    tags.par_chunks_mut(8)
-        .zip(super_counts.par_iter_mut())
-        .enumerate()
-        .for_each(|(sb, (sb_tags, sb_cnt))| {
-            let base = sb * 256;
-            let mut cnt = 0_u32;
-            for (b, tag_slot) in sb_tags.iter_mut().enumerate() {
-                let blk_start = base + b * 32;
-                let mut t64 = 0_u64;
-                if blk_start < n {
-                    let blk_end = (blk_start + 32).min(n);
-                    let slice = &tape[blk_start..blk_end];
-                    for (lane, &w) in slice.iter().enumerate() {
-                        if w != 0 {
-                            let (tag, sz): (u64, u32) = if w <= 0xffff {
-                                (1, 1)
-                            } else if w <= 0xffff_ffff {
-                                (2, 2)
-                            } else {
-                                (3, 4)
-                            };
-                            t64 |= tag << (lane * 2);
-                            cnt += sz;
-                        }
-                    }
-                }
-                *tag_slot = t64;
-            }
-            *sb_cnt = cnt;
-        });
-
-    // Sequential prefix sum over superblocks (<= 131K entries, ~0.04 ms).
-    let mut total_u16 = 0_usize;
-    for (off, &cnt) in super_offsets.iter_mut().zip(super_counts.iter()) {
-        *off =
-            u32::try_from(total_u16).map_err(|_| ExecError::Overflow("packed tape u16 offset"))?;
-        total_u16 = total_u16
-            .checked_add(cnt as usize)
-            .ok_or(ExecError::Overflow("packed tape u16 total"))?;
-    }
-    payload_u16.resize(total_u16, 0);
-    if total_u16 == 0 {
-        return Ok(());
-    }
-
-    // Pass 2: split `payload_u16` into disjoint macro-chunks and emit payloads in parallel.
-    let n_tasks = (rayon::current_num_threads().max(1) * 4).min(n_super);
-    let sb_per_task = n_super.div_ceil(n_tasks);
-    let mut slices: Vec<(usize, usize, &mut [u16])> = Vec::with_capacity(n_tasks);
-    let mut rest = payload_u16.as_mut_slice();
-    let mut prev_u16 = 0_usize;
-    let mut sb_start = 0_usize;
-    while sb_start < n_super {
-        let sb_end = (sb_start + sb_per_task).min(n_super);
-        let end_u16 = if sb_end < n_super {
-            super_offsets[sb_end] as usize
-        } else {
-            total_u16
-        };
-        let len_u16 = end_u16 - prev_u16;
-        let (head, tail) = rest.split_at_mut(len_u16);
-        slices.push((sb_start, sb_end, head));
-        rest = tail;
-        prev_u16 = end_u16;
-        sb_start = sb_end;
-    }
-
-    slices.into_par_iter().for_each(|(sb_s, sb_e, out_buf)| {
-        let mut cur = 0_usize;
-        let word_start = sb_s * 256;
-        let word_end = (sb_e * 256).min(n);
-        for &w in &tape[word_start..word_end] {
-            if w == 0 {
-                continue;
-            }
-            if w <= 0xffff {
-                out_buf[cur] = w as u16;
-                cur += 1;
-            } else if w <= 0xffff_ffff {
-                out_buf[cur] = w as u16;
-                out_buf[cur + 1] = (w >> 16) as u16;
-                cur += 2;
-            } else {
-                out_buf[cur] = w as u16;
-                out_buf[cur + 1] = (w >> 16) as u16;
-                out_buf[cur + 2] = (w >> 32) as u16;
-                out_buf[cur + 3] = (w >> 48) as u16;
-                cur += 4;
-            }
-        }
-    });
-
-    Ok(())
-}
-
-fn benchmark_tape_pack_and_h2d(
-    program: &ExecProgram,
-    chunk: &ExecChunkInput,
-    d_tape: &DeviceBuf,
-    cuda: &StreamAndEvents,
-    timed_iters: usize,
-) -> Result<DiagTapeBench, ExecError> {
-    let tape = &chunk.tape;
-    let raw_tape_bytes = tape.len() * size_of::<u64>();
-    let h2d = chunk.h2d_breakdown(program.program_bytes());
-    let total_h2d_raw_bytes = h2d.per_chunk_bytes();
-
-    // 1. Cold host pack (includes Vec allocations + page faults).
-    let mut tags = Vec::new();
-    let mut super_counts = Vec::new();
-    let mut super_offsets = Vec::new();
-    let mut payload_u16 = Vec::new();
-    let t_cold = Instant::now();
-    pack_tape_2bit_into(
-        tape,
-        &mut tags,
-        &mut super_counts,
-        &mut super_offsets,
-        &mut payload_u16,
-    )?;
-    let host_pack_cold_ms = t_cold.elapsed().as_secs_f64() * 1e3;
-
-    // 2. Steady-state host pack (reusing pre-allocated scratch buffers, median of timed_iters).
-    let mut reuse_samples = Vec::with_capacity(timed_iters);
-    for _ in 0..timed_iters {
-        let t0 = Instant::now();
-        pack_tape_2bit_into(
-            tape,
-            &mut tags,
-            &mut super_counts,
-            &mut super_offsets,
-            &mut payload_u16,
-        )?;
-        reuse_samples.push(t0.elapsed().as_secs_f64() * 1e3);
-    }
-    let host_pack_reuse_ms = median_f64(&reuse_samples);
-
-    let packed = PackedTape2Bit {
-        tags,
-        super_offsets,
-        payload_u16,
-    };
-    let packed_tape_bytes = packed.total_bytes();
-    let total_h2d_packed_bytes = total_h2d_raw_bytes
-        .saturating_sub(raw_tape_bytes)
-        .saturating_add(packed_tape_bytes);
-
-    if raw_tape_bytes == 0 {
-        return Ok(DiagTapeBench {
-            raw_tape_bytes,
-            packed_tape_bytes,
-            total_h2d_raw_bytes,
-            total_h2d_packed_bytes,
-            host_pack_cold_ms,
-            host_pack_reuse_ms,
-            ..DiagTapeBench::default()
-        });
-    }
-
-    // Allocate device buffers for packed tape and unpacked verification output.
-    let d_tags = DeviceBuf::alloc_typed::<u64>(packed.tags.len(), "packed tags")?;
-    let d_super =
-        DeviceBuf::alloc_typed::<u32>(packed.super_offsets.len(), "packed super_offsets")?;
-    let d_payload = DeviceBuf::alloc_typed::<u16>(packed.payload_u16.len(), "packed payload_u16")?;
-    let d_unpacked = DeviceBuf::alloc(raw_tape_bytes)?;
-
-    // Helper: time pageable H2D of raw tape.
-    let time_h2d_raw_page = || -> Result<f64, ExecError> {
-        let t0 = Instant::now();
-        // SAFETY: `d_tape` and `tape` both hold `raw_tape_bytes` valid bytes.
-        unsafe {
-            check_cuda(
-                "cudaMemcpyAsync(raw_page)",
-                cuda_memcpy_async(
-                    d_tape.ptr,
-                    tape.as_ptr().cast::<c_void>(),
-                    raw_tape_bytes,
-                    MEMCPY_HOST_TO_DEVICE,
-                    cuda.stream,
-                ),
-            )?;
-            check_cuda(
-                "cudaStreamSynchronize",
-                cuda_stream_synchronize(cuda.stream),
-            )?;
-        }
-        Ok(t0.elapsed().as_secs_f64() * 1e3)
-    };
-    let _ = time_h2d_raw_page()?;
-    let mut raw_page_s = Vec::with_capacity(timed_iters);
-    for _ in 0..timed_iters {
-        raw_page_s.push(time_h2d_raw_page()?);
-    }
-    let h2d_raw_page_ms = median_f64(&raw_page_s);
-
-    // Helper: time pageable H2D of packed tape (tags + super_offsets + payload_u16).
-    let time_h2d_packed_page = || -> Result<f64, ExecError> {
-        let t0 = Instant::now();
-        // SAFETY: each packed slice matches its device buffer byte length.
-        unsafe {
-            if d_tags.bytes != 0 {
-                check_cuda(
-                    "cudaMemcpyAsync(tags_page)",
-                    cuda_memcpy_async(
-                        d_tags.ptr,
-                        packed.tags.as_ptr().cast::<c_void>(),
-                        d_tags.bytes,
-                        MEMCPY_HOST_TO_DEVICE,
-                        cuda.stream,
-                    ),
-                )?;
-            }
-            if d_super.bytes != 0 {
-                check_cuda(
-                    "cudaMemcpyAsync(super_page)",
-                    cuda_memcpy_async(
-                        d_super.ptr,
-                        packed.super_offsets.as_ptr().cast::<c_void>(),
-                        d_super.bytes,
-                        MEMCPY_HOST_TO_DEVICE,
-                        cuda.stream,
-                    ),
-                )?;
-            }
-            if d_payload.bytes != 0 {
-                check_cuda(
-                    "cudaMemcpyAsync(payload_page)",
-                    cuda_memcpy_async(
-                        d_payload.ptr,
-                        packed.payload_u16.as_ptr().cast::<c_void>(),
-                        d_payload.bytes,
-                        MEMCPY_HOST_TO_DEVICE,
-                        cuda.stream,
-                    ),
-                )?;
-            }
-            check_cuda(
-                "cudaStreamSynchronize",
-                cuda_stream_synchronize(cuda.stream),
-            )?;
-        }
-        Ok(t0.elapsed().as_secs_f64() * 1e3)
-    };
-    let _ = time_h2d_packed_page()?;
-    let mut packed_page_s = Vec::with_capacity(timed_iters);
-    for _ in 0..timed_iters {
-        packed_page_s.push(time_h2d_packed_page()?);
-    }
-    let h2d_packed_page_ms = median_f64(&packed_page_s);
-
-    // Pinned host buffers for true PCIe DMA ceiling comparison (raw vs packed).
-    let mut pin_raw = PinnedHostBuf::alloc(raw_tape_bytes)?;
-    // SAFETY: `tape` is initialized `u64` slice of `raw_tape_bytes` bytes.
-    let raw_bytes_slice =
-        unsafe { std::slice::from_raw_parts(tape.as_ptr().cast::<u8>(), raw_tape_bytes) };
-    pin_raw.copy_from_bytes(0, raw_bytes_slice)?;
-
-    let time_h2d_raw_pin = || -> Result<f64, ExecError> {
-        let t0 = Instant::now();
-        // SAFETY: `d_tape` and `pin_raw` both hold `raw_tape_bytes` bytes.
-        unsafe {
-            check_cuda(
-                "cudaMemcpyAsync(raw_pin)",
-                cuda_memcpy_async(
-                    d_tape.ptr,
-                    pin_raw.ptr.cast_const(),
-                    raw_tape_bytes,
-                    MEMCPY_HOST_TO_DEVICE,
-                    cuda.stream,
-                ),
-            )?;
-            check_cuda(
-                "cudaStreamSynchronize",
-                cuda_stream_synchronize(cuda.stream),
-            )?;
-        }
-        Ok(t0.elapsed().as_secs_f64() * 1e3)
-    };
-    let _ = time_h2d_raw_pin()?;
-    let mut raw_pin_s = Vec::with_capacity(timed_iters);
-    for _ in 0..timed_iters {
-        raw_pin_s.push(time_h2d_raw_pin()?);
-    }
-    let h2d_raw_pin_ms = median_f64(&raw_pin_s);
-    drop(pin_raw);
-
-    let mut pin_packed = PinnedHostBuf::alloc(packed_tape_bytes)?;
-    // SAFETY: `tags`, `super_offsets`, and `payload_u16` are initialized POD slices.
-    let (tags_b, super_b, payload_b) = unsafe {
-        (
-            std::slice::from_raw_parts(packed.tags.as_ptr().cast::<u8>(), d_tags.bytes),
-            std::slice::from_raw_parts(packed.super_offsets.as_ptr().cast::<u8>(), d_super.bytes),
-            std::slice::from_raw_parts(packed.payload_u16.as_ptr().cast::<u8>(), d_payload.bytes),
-        )
-    };
-    pin_packed.copy_from_bytes(0, tags_b)?;
-    pin_packed.copy_from_bytes(d_tags.bytes, super_b)?;
-    pin_packed.copy_from_bytes(d_tags.bytes + d_super.bytes, payload_b)?;
-    let d_packed_contig = DeviceBuf::alloc(packed_tape_bytes)?;
-
-    let time_h2d_packed_pin = || -> Result<f64, ExecError> {
-        let t0 = Instant::now();
-        // SAFETY: `d_packed_contig` and `pin_packed` both hold `packed_tape_bytes` bytes.
-        unsafe {
-            check_cuda(
-                "cudaMemcpyAsync(packed_pin)",
-                cuda_memcpy_async(
-                    d_packed_contig.ptr,
-                    pin_packed.ptr.cast_const(),
-                    packed_tape_bytes,
-                    MEMCPY_HOST_TO_DEVICE,
-                    cuda.stream,
-                ),
-            )?;
-            check_cuda(
-                "cudaStreamSynchronize",
-                cuda_stream_synchronize(cuda.stream),
-            )?;
-        }
-        Ok(t0.elapsed().as_secs_f64() * 1e3)
-    };
-    let _ = time_h2d_packed_pin()?;
-    let mut packed_pin_s = Vec::with_capacity(timed_iters);
-    for _ in 0..timed_iters {
-        packed_pin_s.push(time_h2d_packed_pin()?);
-    }
-    let h2d_packed_pin_ms = median_f64(&packed_pin_s);
-    drop(pin_packed);
-    drop(d_packed_contig);
-
-    // Time GPU 2-bit unpack kernel and verify bit-exact equality against `chunk.tape`.
-    fill_byte_async(&d_unpacked, 0xa5, cuda.stream)?;
-    // SAFETY: `d_tags`, `d_super`, `d_payload`, and `d_unpacked` are sized for `tape.len()`.
-    check_cuda("bjg_exec_unpack_tape_2bit(warmup)", unsafe {
-        bjg_exec_unpack_tape_2bit(
-            d_tags.as_ptr(),
-            d_super.as_ptr(),
-            d_payload.as_ptr(),
-            d_unpacked.as_mut_ptr(),
-            tape.len() as u64,
-            cuda.stream,
-        )
-    })?;
-    // SAFETY: `cuda.stream` is live on the active device.
-    check_cuda("cudaStreamSynchronize", unsafe {
-        cuda_stream_synchronize(cuda.stream)
-    })?;
-
-    let mut unpack_samples = Vec::with_capacity(timed_iters);
-    for _ in 0..timed_iters {
-        // SAFETY: `cuda.start`, `cuda.stop`, `cuda.stream`, and all device buffers are live.
-        unsafe {
-            check_cuda(
-                "cudaEventRecord(start)",
-                cuda_event_record(cuda.start, cuda.stream),
-            )?;
-            check_cuda(
-                "bjg_exec_unpack_tape_2bit",
-                bjg_exec_unpack_tape_2bit(
-                    d_tags.as_ptr(),
-                    d_super.as_ptr(),
-                    d_payload.as_ptr(),
-                    d_unpacked.as_mut_ptr(),
-                    tape.len() as u64,
-                    cuda.stream,
-                ),
-            )?;
-            check_cuda(
-                "cudaEventRecord(stop)",
-                cuda_event_record(cuda.stop, cuda.stream),
-            )?;
-            check_cuda("cudaEventSynchronize", cuda_event_synchronize(cuda.stop))?;
-            let mut ms = 0.0_f32;
-            check_cuda(
-                "cudaEventElapsedTime",
-                cuda_event_elapsed_time(&raw mut ms, cuda.start, cuda.stop),
-            )?;
-            unpack_samples.push(ms);
-        }
-    }
-    let gpu_unpack_ms = median_f32(&unpack_samples);
-
-    let unpacked_host: Vec<u64> = d_unpacked.download_vec(tape.len())?;
-    let unpack_mismatches = unpacked_host
-        .par_iter()
-        .zip(tape.par_iter())
-        .filter(|(&a, &b)| a != b)
-        .count() as u64;
-
-    Ok(DiagTapeBench {
-        raw_tape_bytes,
-        packed_tape_bytes,
-        total_h2d_raw_bytes,
-        total_h2d_packed_bytes,
-        host_pack_cold_ms,
-        host_pack_reuse_ms,
-        h2d_raw_page_ms,
-        h2d_packed_page_ms,
-        h2d_raw_pin_ms,
-        h2d_packed_pin_ms,
-        gpu_unpack_ms,
-        unpack_mismatches,
-    })
-}
-
 #[derive(Clone, Copy)]
 struct ExpSpec {
     name: &'static str,
@@ -692,161 +154,118 @@ struct ExpSpec {
     extra_param: u32,
     skip_digits: bool,
     skip_sidecars: bool,
-    use_sorted: bool,
     verify: bool,
     measure_split: bool,
 }
 
 const EXPERIMENTS: &[ExpSpec] = &[
     ExpSpec {
-        name: "01_baseline_sidecars",
-        mode: 0,
+        name: "40_k8_4w_nostores_probe",
+        mode: 40,
         extra_param: 0,
-        skip_digits: false,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: false,
-    },
-    ExpSpec {
-        name: "02_baseline_sidecars_nodigits",
-        mode: 0,
-        extra_param: 0,
-        skip_digits: true,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: false,
-    },
-    ExpSpec {
-        name: "20_k8_4w_vec_full",
-        mode: 20,
-        extra_param: 0,
-        skip_digits: false,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: false,
-    },
-    ExpSpec {
-        name: "21_k8_4w_vec_nodigits",
-        mode: 20,
-        extra_param: 0,
-        skip_digits: true,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: false,
-    },
-    ExpSpec {
-        name: "22_k8_4w_vec_nosidecars",
-        mode: 20,
-        extra_param: 1,
         skip_digits: true,
         skip_sidecars: true,
-        use_sorted: false,
         verify: false,
         measure_split: false,
     },
     ExpSpec {
-        name: "23_k4idx8_6w_vec_full",
-        mode: 23,
-        extra_param: 0,
-        skip_digits: false,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: false,
-    },
-    ExpSpec {
-        name: "24_k4idx8_6w_vec_nodigits",
-        mode: 23,
+        name: "41_k8_4w_stcs_fixsel_widesc",
+        mode: 41,
         extra_param: 0,
         skip_digits: true,
         skip_sidecars: false,
-        use_sorted: false,
         verify: true,
         measure_split: false,
     },
     ExpSpec {
-        name: "25_k4idx8_8w_reg_full",
-        mode: 25,
-        extra_param: 0,
-        skip_digits: false,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: false,
-    },
-    ExpSpec {
-        name: "26_k4idx8_8w_reg_nodigits",
-        mode: 25,
-        extra_param: 0,
-        skip_digits: true,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: false,
-    },
-    ExpSpec {
-        name: "27_k8_6w_hyb_nodigits",
-        mode: 27,
-        extra_param: 0,
-        skip_digits: true,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: false,
-    },
-    ExpSpec {
-        name: "28_twopass_k8_4w_nodigits",
-        mode: 28,
-        extra_param: 0,
-        skip_digits: true,
-        skip_sidecars: false,
-        use_sorted: false,
-        verify: true,
-        measure_split: true,
-    },
-    ExpSpec {
-        name: "29_k4idx8_8w_reg_stnormal",
-        mode: 25,
+        name: "42_k8_4w_stnormal",
+        mode: 41,
         extra_param: 1,
         skip_digits: true,
         skip_sidecars: false,
-        use_sorted: false,
         verify: true,
         measure_split: false,
     },
     ExpSpec {
-        name: "30_k4idx8_8w_reg_stnoalloc",
-        mode: 25,
+        name: "43_k8_4w_stmixed",
+        mode: 41,
         extra_param: 2,
         skip_digits: true,
         skip_sidecars: false,
-        use_sorted: false,
         verify: true,
         measure_split: false,
     },
     ExpSpec {
-        name: "31_k4idx8_8w_reg_sorted",
-        mode: 25,
-        extra_param: 0,
+        name: "44_k8_4w_smem_atomic_sel",
+        mode: 41,
+        extra_param: 3,
         skip_digits: true,
         skip_sidecars: false,
-        use_sorted: true,
         verify: true,
         measure_split: false,
     },
     ExpSpec {
-        name: "32_k8_4w_vec_sorted",
-        mode: 20,
+        name: "45_k16_16seg_5w_stcs",
+        mode: 45,
         extra_param: 0,
         skip_digits: true,
         skip_sidecars: false,
-        use_sorted: true,
         verify: true,
         measure_split: false,
+    },
+    ExpSpec {
+        name: "46_k16_16seg_5w_stnormal",
+        mode: 45,
+        extra_param: 1,
+        skip_digits: true,
+        skip_sidecars: false,
+        verify: true,
+        measure_split: false,
+    },
+    ExpSpec {
+        name: "47_k16_16seg_3w_64kl1",
+        mode: 45,
+        extra_param: 2,
+        skip_digits: true,
+        skip_sidecars: false,
+        verify: true,
+        measure_split: false,
+    },
+    ExpSpec {
+        name: "48_k16_32seg_3w_hyb_stcs",
+        mode: 48,
+        extra_param: 0,
+        skip_digits: true,
+        skip_sidecars: false,
+        verify: true,
+        measure_split: false,
+    },
+    ExpSpec {
+        name: "49_k16_32seg_2w_allsmem",
+        mode: 49,
+        extra_param: 0,
+        skip_digits: true,
+        skip_sidecars: false,
+        verify: true,
+        measure_split: false,
+    },
+    ExpSpec {
+        name: "50_k8_4w_stmixed_prefetch2",
+        mode: 41,
+        extra_param: 4,
+        skip_digits: true,
+        skip_sidecars: false,
+        verify: true,
+        measure_split: false,
+    },
+    ExpSpec {
+        name: "51_twopass_k8_4w_wb_widesc",
+        mode: 51,
+        extra_param: 0,
+        skip_digits: true,
+        skip_sidecars: false,
+        verify: true,
+        measure_split: true,
     },
 ];
 
@@ -888,7 +307,17 @@ impl DeviceExecutor {
             l2_bytes,
         };
 
-        let (chunk_stats, seg_order) = analyze_chunk_and_sort(chunk);
+        let sc = chunk.sidecar_counts;
+        let chunk_stats = DiagChunkStats {
+            segment_count: chunk.segments.len(),
+            admitted_rows: chunk.admitted_rows,
+            cycles: chunk.cycles,
+            sort_ms: 0.0,
+            sidecar_m: sc.m,
+            sidecar_port: sc.port,
+            sidecar_straddle: sc.straddle,
+            sidecar_binary: sc.binary,
+        };
         let timed_iters = benchmark_iters.max(1);
 
         let d_program = DeviceBuf::from_slice(&program.instructions)?;
@@ -898,9 +327,6 @@ impl DeviceExecutor {
         let d_ports = DeviceBuf::from_slice(&chunk.ports)?;
         let d_post_words = DeviceBuf::from_slice(&chunk.post_words)?;
         let d_expected = DeviceBuf::from_slice(&chunk.expected_records)?;
-        let d_seg_order = DeviceBuf::from_slice(&seg_order)?;
-
-        let tape_bench = benchmark_tape_pack_and_h2d(program, chunk, &d_tape, &cuda, timed_iters)?;
 
         let scratch_stride = record_scratch_stride(program.domain_count);
         let scratch_elems = chunk
@@ -955,7 +381,6 @@ impl DeviceExecutor {
                 .ok_or(ExecError::Overflow("aux_meta16 bytes"))?,
         )?;
 
-        let sc = chunk.sidecar_counts;
         let d_sidecar_m = DeviceBuf::alloc_typed::<DeviceMOp>(sc.m as usize, "sidecar_m bytes")?;
         let d_sidecar_port =
             DeviceBuf::alloc_typed::<ExecSidecarPortRaw>(sc.port as usize, "sidecar_port bytes")?;
@@ -1015,11 +440,6 @@ impl DeviceExecutor {
             if exp.skip_sidecars {
                 args.selector_counts = ptr::null_mut();
             }
-            let seg_order_ptr = if exp.use_sorted {
-                d_seg_order.as_ptr::<u32>()
-            } else {
-                ptr::null()
-            };
 
             let poison_outputs = || -> Result<(), ExecError> {
                 if !exp.verify {
@@ -1042,6 +462,7 @@ impl DeviceExecutor {
                 fill_byte_async(&d_sidecar_port, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_sidecar_straddle, 0xa5, cuda.stream)?;
                 fill_byte_async(&d_sidecar_binary, 0xa5, cuda.stream)?;
+                fill_byte_async(&d_selector_counts, 0xa5, cuda.stream)?;
                 Ok(())
             };
 
@@ -1071,7 +492,7 @@ impl DeviceExecutor {
                             &raw const args,
                             exp.mode,
                             exp.extra_param,
-                            seg_order_ptr,
+                            ptr::null(),
                             d_aux_meta16.as_mut_ptr(),
                             active_out,
                             p1_out,
@@ -1234,7 +655,7 @@ impl DeviceExecutor {
         Ok(DiagSuiteReport {
             props,
             chunk_stats,
-            tape_bench,
+            tape_bench: DiagTapeBench::default(),
             results,
         })
     }
