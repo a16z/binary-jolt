@@ -400,6 +400,21 @@ const ABI_STRUCTS: &[(&str, &str, u8, &str)] = &[
       src: *c:const F128*, direct_sink: sink, op_begin: u32, op_end: u32, native_width: u32, \
       action: u32, aux: u32, reserved: u32",
     ),
+    (
+        "RouterSlotsGatherRoundArgs",
+        "RouterSlotsGatherRoundArgs",
+        FLAG_CUDA,
+        "pairs: *m:F128*, sink: sink, count: u32, width: u32, round: u32, members: u32, \
+      shares: u32, pad: u32",
+    ),
+    (
+        "RouterSlotsGatherExitArgs",
+        "RouterSlotsGatherExitArgs",
+        FLAG_CUDA,
+        "pairs: *c:const F128*, ranges: *c:const F128*, receipt: *m:F128*, \
+      out_shares: *m:F128*, challenge: *c:const F128*, alpha: *c:const F128*, \
+      members: u32, width: u32, shares: u32, pairs_count: u32",
+    ),
 ];
 
 /// Single-source `extern "C"` entries: `(name, "param=rust_ty|cpp_ty; ...")`.
@@ -411,6 +426,9 @@ const ABI_ENTRIES: &[(&str, &str)] = &[
     ("bje_tail_run", "args=*const TailArgs|const bje::TailArgs*; stream=Handle|void*"),
     ("bje_schedule_ops", "args=*const ScheduleOpsArgs|const bje::ScheduleOpsArgs*; stream=Handle|void*"),
     ("bje_schedule_grind", "ops=*const EngineCommand|const bje::Command*; index=u32|uint32_t; data=*mut c_void|bje::F128*; state=*mut BatchState|bje::BatchState*; scratch=*mut c_void|void*; sms=u32|uint32_t; bits=u32|uint32_t; stream=Handle|void*"),
+    ("bje_router_slots_fold", "args=*const c_void|const void*; stream=Handle|void*"),
+    ("bje_router_slots_gather_round", "args=*const RouterSlotsGatherRoundArgs|const bje::RouterSlotsGatherRoundArgs*; stream=Handle|void*"),
+    ("bje_router_slots_gather_exit", "args=*const RouterSlotsGatherExitArgs|const bje::RouterSlotsGatherExitArgs*; stream=Handle|void*"),
 ];
 
 fn entry_sig(spec: &str, cpp: bool) -> Result<String, Box<dyn Error>> {
@@ -628,7 +646,8 @@ fn abi_rust() -> Result<String, Box<dyn Error>> {
                  use std::ffi::c_void;\n\
                  use super::{\n\
                      BatchState, EngineCommand, EqJob, FusedRoundArgs, MultiPlainQuadArgs,\n\
-                     MultiPlainQuadTerminalArgs, ScheduleOpsArgs, TailArgs,\n\
+                     MultiPlainQuadTerminalArgs, RouterSlotsGatherExitArgs,\n\
+                     RouterSlotsGatherRoundArgs, ScheduleOpsArgs, TailArgs,\n\
                  };\n\
                  use crate::device::{Handle, Status};\n\n\
                  extern \"C\" {\n",

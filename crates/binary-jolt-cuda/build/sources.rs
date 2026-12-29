@@ -25,7 +25,6 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
     ("device_eq", "cuda/device/eq.cu"),
     ("device_expand", "cuda/device/expand.cu"),
     ("device_ingress_expand", "cuda/device/ingress_expand.cu"),
-    ("device_router_slots", "cuda/device/router_slots.cu"),
     ("device_field", "cuda/device/field.cu"),
     ("device_hosted_records", "cuda/device/hosted_records.cu"),
     ("device_registers", "cuda/device/registers.cu"),
@@ -45,4 +44,5 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
     ("device_bigint_cycles", "cuda/device/bigint_cycles.cu"),
     ("device_engine_eq", "cuda/engine/eq.cu"),
     ("device_engine_round", "cuda/engine/round.cu"),
+    ("device_engine_router_slots", "cuda/engine/router_slots.cu"),
 ];

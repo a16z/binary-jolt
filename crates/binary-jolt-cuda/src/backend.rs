@@ -643,7 +643,7 @@ impl CudaSession<'_> {
     }
 
     /// Publishes pre-built device-resident prefix gather pairs for `proof`'s
-    /// `router.slots` execution (`RouterSlotsProgram::run_resident_prefix`).
+    /// `router.slots` execution (`RouterSlotsPrefix::Bound`).
     pub fn publish_resident_prefix(
         &self,
         proof: ProofScope,

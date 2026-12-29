@@ -9,6 +9,7 @@
 mod decl;
 mod ffi;
 mod plan;
+pub mod router_slots;
 #[cfg(feature = "cuda")]
 mod runner;
 mod tables;
@@ -23,6 +24,7 @@ pub use plan::{
     suffix_fields, suffix_windows, CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule,
     PositiveGrind, RoundOpPlan, BLOCK_THREADS, ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
 };
+pub use router_slots::{RouterSlotsBatch, RouterSlotsPrefix, RouterSlotsRunInputs};
 #[cfg(feature = "cuda")]
 pub use runner::{
     BatchSession, DirectRoundSpec, EqMode, EqProtection, EqSource, ExternalLaunch,

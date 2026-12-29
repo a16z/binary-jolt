@@ -87,6 +87,7 @@ pub(crate) use {
     },
     launch::{
         ops, EqJob, FusedRoundArgs, MultiPlainQuadArgs, MultiPlainQuadShape,
-        MultiPlainQuadTerminalArgs, ScheduleOpsArgs, TailArgs,
+        MultiPlainQuadTerminalArgs, RouterSlotsGatherExitArgs, RouterSlotsGatherRoundArgs,
+        ScheduleOpsArgs, TailArgs,
     },
 };

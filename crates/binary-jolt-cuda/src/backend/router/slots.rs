@@ -39,14 +39,14 @@ use super::{
     device, finish_and_replay, mark_skipped, prover, seed, shape_error,
     straddle_dimensions_from_ports, values, SLOTS,
 };
+use crate::device::engine::{RouterSlotsBatch, RouterSlotsPrefix, RouterSlotsRunInputs};
 use crate::device::schedule::{
     bigint::MixedSlotMember,
     preparation_pool,
     router_slots::{
-        validate_gather, FoldProgram, PrefixInput, ResidentGatherPlan, ResidentPrefixTables,
-        RouterSlotsInputs, RouterSlotsProgram, SlotsStep, TraceOrigin,
+        validate_gather, FoldProgram, ResidentGatherPlan, ResidentPrefixTables, TraceOrigin,
     },
-    ScheduleError, TailMode,
+    ScheduleError,
 };
 use crate::device::{DeviceTable, StreamArtifacts};
 use crate::{CudaSession, Shape};
@@ -68,19 +68,18 @@ fn admit_gather<'a>(
 /// same rounds.
 fn translate(
     plan: &Plan,
-    job: &RouterSlotsProgram,
+    job: &RouterSlotsBatch,
     gathers: usize,
 ) -> Result<(usize, Vec<Action>), ScheduleError> {
-    if job.plan().prefix_members() != gathers {
+    if job.prefix_members() != gathers {
         return Err(shape_error());
     }
-    slot_actions(plan, job.schedule(), job.plan().steps(), gathers)
+    slot_actions(plan, job.schedule(), gathers)
 }
 
 fn slot_actions(
     plan: &Plan,
     schedule: &Schedule,
-    steps: &[(usize, SlotsStep)],
     gathers: usize,
 ) -> Result<(usize, Vec<Action>), ScheduleError> {
     let (cells, inputs) = match plan.inputs().events[..] {
@@ -110,14 +109,34 @@ fn slot_actions(
         Some((action, planned)) if planned == message => Ok(action),
         _ => Err(shape_error()),
     };
-    for &(index, step) in steps {
-        let (message, values) = match (step, schedule.ops().get(index)) {
-            (SlotsStep::Round { .. }, _) if next(Message::Round)? == Action::Send => continue,
-            (SlotsStep::Exit { .. }, Some(&Op::Absorb { values, .. })) => (Message::Exit, values),
-            (SlotsStep::Terminal { .. }, Some(&Op::Absorb { values, .. })) => {
-                (Message::Output, values)
+    let total_rounds = schedule
+        .ops()
+        .iter()
+        .filter(|op| matches!(op, Op::AbsorbRound { .. }))
+        .count();
+    let mut rounds_seen = 0usize;
+    for &op in schedule.ops() {
+        let (message, values) = match op {
+            Op::AbsorbRound { .. } => {
+                if next(Message::Round)? != Action::Send {
+                    return Err(shape_error());
+                }
+                rounds_seen += 1;
+                continue;
             }
-            _ => return Err(shape_error()),
+            Op::Absorb {
+                values,
+                source: FieldSource::Computed,
+                ..
+            } if values.len != 0 => {
+                let message = if rounds_seen < total_rounds {
+                    Message::Exit
+                } else {
+                    Message::Output
+                };
+                (message, values)
+            }
+            _ => continue,
         };
         for slot in values.start..values.start + values.len {
             *slots.get_mut(slot as usize).ok_or_else(shape_error)? = next(message)?;
@@ -229,23 +248,15 @@ fn admit_slots_members<'a>(
 }
 
 enum SelectedSlots<'a> {
-    Host(&'a RouterSlotsProgram, Vec<BridgeGatherSpec<'a>>),
-    Bound(
-        &'a RouterSlotsProgram,
-        DeviceTable<F128>,
-        ResidentGatherPlan,
-    ),
-    ResidentPending(&'a RouterSlotsProgram, Vec<MixedSlotMember<'a>>, usize),
+    Host(&'a RouterSlotsBatch, Vec<BridgeGatherSpec<'a>>),
+    Bound(&'a RouterSlotsBatch, DeviceTable<F128>, ResidentGatherPlan),
+    ResidentPending(&'a RouterSlotsBatch, Vec<MixedSlotMember<'a>>, usize),
 }
 
 enum PreparedSlots<'a> {
-    Host(&'a RouterSlotsProgram, Vec<BridgeGatherSpec<'a>>),
-    Bound(
-        &'a RouterSlotsProgram,
-        DeviceTable<F128>,
-        ResidentGatherPlan,
-    ),
-    Resident(&'a RouterSlotsProgram, ResidentPrefixTables),
+    Host(&'a RouterSlotsBatch, Vec<BridgeGatherSpec<'a>>),
+    Bound(&'a RouterSlotsBatch, DeviceTable<F128>, ResidentGatherPlan),
+    Resident(&'a RouterSlotsBatch, ResidentPrefixTables),
 }
 
 #[derive(Debug)]
@@ -253,8 +264,8 @@ pub(crate) struct SlotsLayout {
     pub(super) origin: TraceOrigin,
     straddle_load: bool,
     fold: Arc<FoldProgram>,
-    native: RouterSlotsProgram,
-    prefix: Option<RouterSlotsProgram>,
+    native: RouterSlotsBatch,
+    prefix: Option<RouterSlotsBatch>,
 }
 
 impl SlotsLayout {
@@ -290,12 +301,8 @@ impl SlotsLayout {
         )
         .map_err(|_| shape_error())?;
         let native_schedule = schedule(&relation)?;
-        let native = RouterSlotsProgram::declare(
-            shape,
-            native_schedule.clone(),
-            &shapes,
-            fold.fields_len(),
-        )?;
+        let native =
+            RouterSlotsBatch::declare(shape, native_schedule.clone(), &shapes, fold.fields_len())?;
         let prefix = if prefix_members == 0 {
             if prefix_shares != 0 {
                 return Err(shape_error());
@@ -309,7 +316,7 @@ impl SlotsLayout {
                 fields,
             };
             let schedule = hosted_schedule(&native_schedule, window)?;
-            let job = RouterSlotsProgram::declare_prefix(
+            let job = RouterSlotsBatch::declare_prefix(
                 shape,
                 schedule,
                 &shapes,
@@ -331,7 +338,7 @@ impl SlotsLayout {
     fn select(
         &self,
         gathers: &[BridgeGatherSpec<'_>],
-    ) -> Result<Option<&RouterSlotsProgram>, ScheduleError> {
+    ) -> Result<Option<&RouterSlotsBatch>, ScheduleError> {
         if gathers.is_empty() {
             return Ok(Some(&self.native));
         }
@@ -345,7 +352,7 @@ impl SlotsLayout {
         &self,
         members: usize,
         exit_shares: usize,
-    ) -> Result<&RouterSlotsProgram, ScheduleError> {
+    ) -> Result<&RouterSlotsBatch, ScheduleError> {
         match &self.prefix {
             Some(job) if job.accepts_resident_prefix(members, exit_shares) => Ok(job),
             _ => Err(ScheduleError::Unsupported {
@@ -488,7 +495,7 @@ impl CudaSession<'_> {
                 Some(job)
                     if all_exits
                         && plan.member_count() == members.len()
-                        && plan.shares() == job.plan().prefix_shares() =>
+                        && plan.shares() == job.prefix_shares() =>
                 {
                     Ok(Some(SelectedSlots::Bound(job, fields, plan)))
                 }
@@ -570,22 +577,7 @@ impl CudaSession<'_> {
             None
         };
         let selected = match selected {
-            SelectedSlots::Host(job, gathers) => {
-                if !members.is_empty() {
-                    let (fields, plan) = job
-                        .stage_prefix_table(self.context(), &gathers)
-                        .map_err(device)?;
-                    self.publish_resident_prefix(proof, fields, plan)
-                        .map_err(device)?;
-                    if let Some((fields, plan)) = self.take_resident_prefix(proof) {
-                        PreparedSlots::Bound(job, fields, plan)
-                    } else {
-                        PreparedSlots::Host(job, gathers)
-                    }
-                } else {
-                    PreparedSlots::Host(job, gathers)
-                }
-            }
+            SelectedSlots::Host(job, gathers) => PreparedSlots::Host(job, gathers),
             SelectedSlots::Bound(job, fields, plan) => PreparedSlots::Bound(job, fields, plan),
             SelectedSlots::ResidentPending(job, mixed_members, exit_shares) => {
                 match self.resident_slot_tables(
@@ -650,23 +642,23 @@ impl CudaSession<'_> {
                 .map_err(|kind| device(ScheduleError::Op { op_index: 0, kind }))?;
             let (mut values, send) =
                 planned_values(job.schedule(), &claims, &actions).map_err(device)?;
-            let call = RouterSlotsInputs {
+            let call = RouterSlotsRunInputs {
                 r_1: batch.router_short.r_1(),
                 output_weights: &columns,
                 start: &start,
                 values: &values,
-                mode: TailMode::Graph,
             };
             let crossings_ref = crossings.as_ref().map(|(maps, inv)| (maps, *inv));
             let pool = preparation_pool().map_err(device)?;
             let (run, terminals) = self.with_router_trace(proof, |trace| {
-                let submit = |prefix: PrefixInput<'_>| {
-                    job.run_resident_input(
+                let submit = |prefix: RouterSlotsPrefix<'_>| {
+                    job.run_resident(
                         self.context(),
                         trace,
                         &layout.fold,
                         call,
-                        (prefix, crossings_ref),
+                        prefix,
+                        crossings_ref,
                         || {
                             if let Some(cycles) = routers.cycles.as_ref() {
                                 pool.install(|| cycles.prepare_codes());
@@ -675,11 +667,13 @@ impl CudaSession<'_> {
                     )
                 };
                 match selected {
-                    PreparedSlots::Host(_, gathers) => submit(PrefixInput::Host(&gathers)),
+                    PreparedSlots::Host(_, gathers) => submit(RouterSlotsPrefix::Host(&gathers)),
                     PreparedSlots::Bound(_, fields, plan) => {
-                        submit(PrefixInput::Bound(fields, &plan))
+                        submit(RouterSlotsPrefix::Bound(fields, &plan))
                     }
-                    PreparedSlots::Resident(_, prefix) => submit(PrefixInput::Resident(&prefix)),
+                    PreparedSlots::Resident(_, prefix) => {
+                        submit(RouterSlotsPrefix::Resident(&prefix))
+                    }
                 }
             })?;
             let reduced =
@@ -751,7 +745,7 @@ impl CudaSession<'_> {
                 let [exit] = reduced.exits.as_slice() else {
                     return Err(device(shape_error()));
                 };
-                let shares = job.plan().prefix_shares();
+                let shares = job.prefix_shares();
                 let prefix_computed = run
                     .records
                     .computed
@@ -906,14 +900,6 @@ mod tests {
         assert_eq!(sent.collect::<Vec<u32>>(), computed);
         let exit = plan.exit().ok_or("no exit")?.1;
         assert_eq!(computed.len(), exit + ROUTERS.len());
-        let mut late = job.plan().steps().to_vec();
-        let exit = late
-            .iter()
-            .position(|(_, step)| matches!(step, SlotsStep::Exit { .. }));
-        let exit = exit.ok_or("no exit")?;
-        let round =
-            (late.iter().skip(exit)).position(|(_, step)| matches!(step, SlotsStep::Round { .. }));
-        late[exit..=exit + round.ok_or("no round")?].rotate_right(1);
         let shape_error = |result| {
             matches!(
                 result,
@@ -923,7 +909,12 @@ mod tests {
                 })
             )
         };
-        assert!(shape_error(slot_actions(&plan, job.schedule(), &late, 2)));
+        let late_window = HostedWindow::Prefix {
+            rounds: GATHER_DEGREES.len() + 1,
+            fields: 3,
+        };
+        let late_schedule = hosted_schedule(declared.native.schedule(), late_window)?;
+        assert!(shape_error(slot_actions(&plan, &late_schedule, 2)));
         assert!(shape_error(translate(&plan, job, 1)));
         assert!(shape_error(translate(&plan, &declared.native, 2)));
         let shape = SlotsShape {

@@ -3,6 +3,7 @@
 //! source words; and each shape's fold index, split into a source-word part and
 //! a selector part whose sum is `RouterShape::fold_index`.
 
+#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
@@ -16,7 +17,6 @@ use binary_jolt_verifier::public::routes::VARIANT_COUNT_SOURCES;
 use jolt_field::F128;
 use thiserror::Error;
 
-use super::super::outer::equality;
 use super::SHAPES;
 use crate::device::expand::{bytecode_words, TraceOrigin};
 
@@ -36,8 +36,9 @@ const FACTORS: usize = 3;
 const SHEET_COLUMNS: usize = 256;
 /// Threads per fold block and the fold grid's cap, as in the CUDA file.
 const FOLD_THREADS: usize = 256;
+#[cfg(feature = "cuda")]
 const FOLD_BLOCKS: usize = 2048;
-const MAX_SHARDS: usize = 16;
+const MAX_SHARDS: usize = 4;
 
 // Column rules and source kinds in the top byte; the CUDA file has the same.
 const ROW_DIGIT: u32 = 0;
@@ -79,9 +80,10 @@ pub(crate) struct Pass {
     pub(crate) dynamic_sources: u32,
 }
 
-/// `RouterFoldArgs` in the CUDA file. The program holds the row table at
-/// word 0, the bit tables at word `luts` and the `u32` fold indices at word
-/// `indices`.
+/// `RouterFoldArgs` in `cuda/engine/router_slots.cu`. The program holds the row
+/// table at word 0, the bit tables at word `luts`, the `u32` fold indices at
+/// word `indices`, and the packed route-weight scatter runs at word `routes`.
+#[cfg(feature = "cuda")]
 #[repr(C)]
 pub(crate) struct FoldArgs {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
@@ -90,45 +92,53 @@ pub(crate) struct FoldArgs {
     pub(crate) program: *const c_void,
     pub(crate) eq: *const c_void,
     pub(crate) fold: *const c_void,
+    pub(crate) weight: *const c_void,
+    pub(crate) output_weights: *const c_void,
     pub(crate) partials: *const c_void,
-    pub(crate) counter: *const c_void,
+    pub(crate) crossings: [*const c_void; 2],
+    pub(crate) history_fault: *const c_void,
     pub(crate) cycles: u64,
     pub(crate) bytecode_rows: u64,
     pub(crate) fold_fields: u64,
     pub(crate) luts: u64,
     pub(crate) indices: u64,
+    pub(crate) routes: u64,
+    pub(crate) r_1: [[u64; 2]; 32],
+    pub(crate) log_t: u32,
     pub(crate) lo_bits: u32,
     pub(crate) blocks: u32,
     pub(crate) column_count: u32,
     pub(crate) pass_count: u32,
     pub(crate) shards: u32,
-    pub(crate) columns: [u32; MAX_COLUMNS],
-    pub(crate) passes: [Pass; PASSES],
+    pub(crate) route_runs: u32,
     pub(crate) warp_only: u32,
     pub(crate) crossings_bound: u32,
     pub(crate) crossing_src: [u32; 2],
-    pub(crate) crossing_pad: u32,
-    pub(crate) crossings: [*const c_void; 2],
-    pub(crate) history_fault: *const c_void,
+    pub(crate) pad: u32,
+    pub(crate) columns: [u32; MAX_COLUMNS],
+    pub(crate) passes: [Pass; PASSES],
 }
 
 const _: () = assert!(size_of::<Pass>() == 28 * 4);
-const _: () = assert!(
-    size_of::<FoldArgs>()
-        == 15 * 8 + 5 * 8 + 6 * 4 + MAX_COLUMNS * 4 + PASSES * 112 + 4 * 4 + 3 * 8
-);
+#[cfg(feature = "cuda")]
+const _: () =
+    assert!(size_of::<FoldArgs>() == 19 * 8 + 70 * 8 + 12 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
 
 /// The device addresses of one fold.
-pub(crate) struct Addresses {
+#[cfg(feature = "cuda")]
+pub(crate) struct Addresses<'a> {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
     pub(crate) index: *const c_void,
     pub(crate) rows: *const c_void,
     pub(crate) program: *const c_void,
     pub(crate) eq: *const c_void,
     pub(crate) fold: *const c_void,
+    pub(crate) weight: *const c_void,
+    pub(crate) output_weights: *const c_void,
     pub(crate) partials: *const c_void,
-    pub(crate) counter: *const c_void,
+    pub(crate) r_1: &'a [F128],
     pub(crate) cycles: usize,
+    pub(crate) multiprocessors: u32,
     pub(crate) constant_suffix: Option<usize>,
     pub(crate) crossings_bound: bool,
     pub(crate) crossings: [*const c_void; 2],
@@ -139,7 +149,8 @@ pub(crate) struct Addresses {
 // memory. At T26, scaling the ~33 ms gain on SHA-2 to 1/128 of the trace gives
 // ~0.26 ms, below the ~0.54 ms slowdown on a padded trace. Keep the one-block
 // minimum and cap the prefix at one grid stride.
-pub(super) fn warp_only(cycles: usize, constant_suffix: Option<usize>) -> bool {
+#[cfg(feature = "cuda")]
+fn warp_only(cycles: usize, constant_suffix: Option<usize>) -> bool {
     let prefix_limit = (cycles / 128).clamp(FOLD_THREADS, FOLD_THREADS * FOLD_BLOCKS);
     constant_suffix.is_some_and(|start| start <= prefix_limit)
 }
@@ -154,6 +165,8 @@ pub struct FoldProgram {
     digest: [u8; 32],
     luts: usize,
     indices: usize,
+    routes: usize,
+    route_runs: u32,
     rows: usize,
     columns: Vec<u32>,
     passes: Vec<Pass>,
@@ -243,6 +256,11 @@ impl FoldProgram {
             let high = pair.get(1).copied().unwrap_or(0);
             u64::from(pair[0]) | u64::from(high) << 32
         }));
+        let routes = words.len();
+        let route_entries = encode_route_runs(shapes)?;
+        let route_runs =
+            u32::try_from(route_entries.len()).map_err(|_| Unsupported("route runs past u32"))?;
+        words.extend(route_entries);
         let fields: Vec<F128> = words
             .chunks(2)
             .map(|pair| {
@@ -276,6 +294,8 @@ impl FoldProgram {
             digest,
             luts,
             indices,
+            routes,
+            route_runs,
             rows: bytecode.len(),
             columns: builder.columns.iter().map(|&(_, rule)| rule).collect(),
             passes,
@@ -310,11 +330,13 @@ impl FoldProgram {
         self.fields.clone()
     }
 
-    pub(super) fn packed_fields(&self) -> &[F128] {
+    #[cfg(feature = "cuda")]
+    pub(crate) fn packed_fields(&self) -> &[F128] {
         &self.fields
     }
 
-    pub(super) fn digest(&self) -> [u8; 32] {
+    #[cfg(feature = "cuda")]
+    pub(crate) fn digest(&self) -> [u8; 32] {
         self.digest
     }
 
@@ -333,17 +355,7 @@ impl FoldProgram {
         self.trace_words
     }
 
-    /// The fold's split equality table of `r_1`: `eq` of its low half of
-    /// coordinates, then of its high half, so cycle `j` weighs
-    /// `lo[j mod 2^lo] hi[j >> lo]`.
-    pub fn equality(r_1: &[F128]) -> Vec<F128> {
-        let (lo, hi) = r_1.split_at(r_1.len() / 2);
-        let mut table = equality(lo);
-        table.extend(equality(hi));
-        table
-    }
-
-    /// The length of [`Self::equality`] at `cycles` cycles.
+    /// The length of the split equality table at `cycles` cycles.
     pub fn equality_len(cycles: usize) -> usize {
         let bits = cycles.max(1).ilog2();
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
@@ -351,11 +363,11 @@ impl FoldProgram {
 
     /// The program starts with three fields per bytecode row. The extra
     /// bucket represents all indices outside that table.
-    pub(super) fn max_rows(program_fields: usize) -> usize {
+    pub(crate) fn max_rows(program_fields: usize) -> usize {
         program_fields / (ROW_STRIDE / 2)
     }
 
-    pub(super) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
+    pub(crate) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
         fold.checked_add(rows)?
             .checked_add(1)?
             .checked_mul(shards(cycles))
@@ -363,12 +375,22 @@ impl FoldProgram {
 
     /// The fold's arguments, or `None` for a cycle count that is not a power
     /// of two or does not fit the kernel.
-    pub(crate) fn args(&self, at: Addresses) -> Option<FoldArgs> {
+    #[cfg(feature = "cuda")]
+    pub(crate) fn args(&self, at: Addresses<'_>) -> Option<FoldArgs> {
         if !at.cycles.is_power_of_two()
             || u32::try_from(at.cycles).is_err()
             || u32::try_from(self.rows).is_err()
         {
             return None;
+        }
+        let log_t = at.cycles.ilog2();
+        if log_t >= 32 || at.r_1.len() != log_t as usize {
+            return None;
+        }
+        let mut r_1 = [[0u64; 2]; 32];
+        for (slot, &coord) in r_1.iter_mut().zip(at.r_1) {
+            let raw = coord.to_raw();
+            *slot = [raw as u64, (raw >> 64) as u64];
         }
         let mut columns = [0; MAX_COLUMNS];
         columns
@@ -378,7 +400,19 @@ impl FoldProgram {
         passes
             .get_mut(..self.passes.len())?
             .copy_from_slice(&self.passes);
-        let word = |offset: usize| offset as u64;
+        let warp_only = !at.crossings_bound && warp_only(at.cycles, at.constant_suffix);
+        let wave_cap = if at.multiprocessors == 0 {
+            FOLD_BLOCKS
+        } else if warp_only {
+            4 * at.multiprocessors as usize
+        } else {
+            2 * at.multiprocessors as usize
+        };
+        let blocks = at
+            .cycles
+            .div_ceil(FOLD_THREADS)
+            .min(wave_cap)
+            .clamp(1, FOLD_BLOCKS) as u32;
         Some(FoldArgs {
             words: at.words,
             index: at.index,
@@ -386,32 +420,83 @@ impl FoldProgram {
             program: at.program,
             eq: at.eq,
             fold: at.fold,
+            weight: at.weight,
+            output_weights: at.output_weights,
             partials: at.partials,
-            counter: at.counter,
+            crossings: at.crossings,
+            history_fault: at.history_fault,
             cycles: at.cycles as u64,
             bytecode_rows: self.rows as u64,
             fold_fields: self.fold_fields as u64,
-            luts: word(self.luts),
-            indices: word(self.indices),
-            lo_bits: at.cycles.ilog2() / 2,
-            blocks: at.cycles.div_ceil(FOLD_THREADS).min(FOLD_BLOCKS) as u32,
+            luts: self.luts as u64,
+            indices: self.indices as u64,
+            routes: self.routes as u64,
+            r_1,
+            log_t,
+            lo_bits: log_t / 2,
+            blocks,
             column_count: self.columns.len() as u32,
             pass_count: self.passes.len() as u32,
             shards: shards(at.cycles) as u32,
-            columns,
-            passes,
-            warp_only: u32::from(!at.crossings_bound && warp_only(at.cycles, at.constant_suffix)),
+            route_runs: self.route_runs,
+            warp_only: u32::from(warp_only),
             crossings_bound: u32::from(at.crossings_bound),
             crossing_src: self.crossing_src,
-            crossing_pad: 0,
-            crossings: at.crossings,
-            history_fault: at.history_fault,
+            pad: 0,
+            columns,
+            passes,
         })
     }
 }
 
-pub(super) fn shards(cycles: usize) -> usize {
+pub(crate) fn shards(cycles: usize) -> usize {
     (cycles / FOLD_THREADS).clamp(1, MAX_SHARDS)
+}
+
+fn encode_route_runs(shapes: &[RouterShape]) -> Result<Vec<u64>, Unsupported> {
+    let mut runs = Vec::new();
+    let mut shape_offset = 0usize;
+    for shape in shapes {
+        let output_limit = 1usize
+            .checked_shl(shape.log_outputs() as u32)
+            .ok_or(Unsupported("output weights past usize"))?;
+        let words: Vec<_> = word_offsets(shape).collect();
+        let selectors: Vec<_> = selector_offsets(shape).collect();
+        let mut cur: Option<(u32, u32, u8)> = None;
+        for entry in shape.route() {
+            let at = shape_offset
+                + (words[entry.source >> SOURCE_BITS]
+                    | selectors[entry.selector]
+                    | (entry.source & 0x3f));
+            let at = u32::try_from(at).map_err(|_| Unsupported("route destination past u32"))?;
+            if entry.column >= output_limit || entry.column >= (1 << 24) {
+                return Err(Unsupported("route column past 24 bits"));
+            }
+            let col = entry.column as u32;
+            match cur {
+                Some((s_at, s_col, len))
+                    if len < u8::MAX
+                        && s_at.checked_add(u32::from(len)) == Some(at)
+                        && s_col.checked_add(u32::from(len)) == Some(col) =>
+                {
+                    cur = Some((s_at, s_col, len + 1));
+                }
+                other => {
+                    if let Some((s_at, s_col, len)) = other {
+                        runs.push(
+                            u64::from(s_at) | (u64::from(s_col) << 32) | (u64::from(len) << 56),
+                        );
+                    }
+                    cur = Some((at, col, 1));
+                }
+            }
+        }
+        if let Some((s_at, s_col, len)) = cur {
+            runs.push(u64::from(s_at) | (u64::from(s_col) << 32) | (u64::from(len) << 56));
+        }
+        shape_offset += shape.fold_len();
+    }
+    Ok(runs)
 }
 
 /// The encoded digit columns read by a resident router stage.
@@ -448,67 +533,6 @@ impl SelectorProgram {
             sheets: builder.sheets(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
         })
-    }
-}
-
-/// Each shape's route weights, scattered over its fold entries as
-/// `RouterShortCore::with_output_weights` scatters them, in shape order.
-/// Returns `None` unless `output_weights` holds exactly `2^log_outputs`
-/// weights for every shape, as `RouterShortCore` requires.
-pub fn route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Option<Vec<F128>> {
-    let mut weights = RouteWeights::default();
-    weights.fill(shapes, output_weights)?;
-    Some(weights.fields)
-}
-
-#[derive(Debug, Default)]
-pub(super) struct RouteWeights {
-    pub(super) fields: Vec<F128>,
-    offsets: Vec<usize>,
-}
-
-impl RouteWeights {
-    pub(super) fn new(shapes: &[RouterShape], fields: usize) -> Self {
-        let scratch = shapes
-            .iter()
-            .map(|shape| shape.sources().len() + shape.selectors())
-            .max()
-            .unwrap_or_default();
-        Self {
-            fields: vec![F128::default(); fields],
-            offsets: Vec::with_capacity(scratch),
-        }
-    }
-
-    pub(super) fn fill(&mut self, shapes: &[RouterShape], output_weights: &[F128]) -> Option<()> {
-        let mut fields = 0usize;
-        for shape in shapes {
-            if 1_usize.checked_shl(shape.log_outputs() as u32) != Some(output_weights.len()) {
-                return None;
-            }
-            fields = fields.checked_add(shape.fold_len())?;
-        }
-        // Scatter adds to the destination, so only the allocation can survive a new draw.
-        self.fields.clear();
-        self.fields.resize(fields, F128::default());
-        let mut remaining = self.fields.as_mut_slice();
-        let offsets = &mut self.offsets;
-        for shape in shapes {
-            let table = remaining.split_off_mut(..shape.fold_len())?;
-            // The first six slots are always the source bit. The other two
-            // disjoint parts are the same offsets the device fold uses.
-            offsets.clear();
-            offsets.extend(word_offsets(shape));
-            offsets.extend(selector_offsets(shape));
-            let (words, selectors) = offsets.split_at(shape.sources().len());
-            for entry in shape.route() {
-                let at = words[entry.source >> SOURCE_BITS]
-                    | selectors[entry.selector]
-                    | (entry.source & 0x3f);
-                table[at] += output_weights[entry.column];
-            }
-        }
-        Some(())
     }
 }
 
