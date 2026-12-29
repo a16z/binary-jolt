@@ -35,9 +35,9 @@ pub struct GpuNodeProver {
 
 struct Arena {
     program: [u8; 32],
-    families: FamilyDescriptor,
     advice_log_words: u8,
     expansion: ExpandCapacity,
+    families: FamilyDescriptor,
     shape: Shape,
     backend: CudaBackend,
 }
@@ -219,11 +219,10 @@ impl NodeProver for GpuNodeProver {
             &prepared.statement.device.memory_layout,
             prepared.advice.len() as u64,
         )?;
-        let program = *pre.program().binding_digest();
         let expansion = ExpandCapacity::of_witness(&prepared.witness).map_err(device)?;
         let shape = Shape::strict_node(pre, &checked, region, expansion).map_err(device)?;
         let plan = GpuNodePlan {
-            program,
+            program: node.program_digest,
             advice_log_words: region.log_words(),
             expansion,
             families: checked.families().clone(),

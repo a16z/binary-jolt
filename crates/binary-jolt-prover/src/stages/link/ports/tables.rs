@@ -119,6 +119,8 @@ impl TableKey {
 /// How one record fills a table's lanes.
 enum Cell<'a> {
     Tile(Option<(&'a TileTable, ClassId)>),
+    /// A straddle record's activity: whether it is live rather than neutral.
+    Active,
     /// Each straddle tile's code on its records.
     Codes(Vec<(DyadicTile<RecordType>, F128)>),
     Mask(usize),
@@ -129,6 +131,22 @@ enum Cell<'a> {
         pointer: Pointer,
         table: PointerTable,
     },
+}
+
+impl Cell<'_> {
+    /// Whether a flag or activity cell is one on `record`.
+    fn selects(&self, record: &PortRecord) -> bool {
+        match self {
+            Self::Flag(flavour) => record.flavour == Some(*flavour),
+            Self::Active => record.flavour.is_some(),
+            Self::Tile(_)
+            | Self::Codes(_)
+            | Self::Mask(_)
+            | Self::Pushed(..)
+            | Self::Word(_)
+            | Self::Pointer { .. } => false,
+        }
+    }
 }
 
 /// A record table's rows from the first record of the range it is filled
@@ -740,11 +758,10 @@ impl PortWitness<'_> {
                     }
                 }
             }
-            Cell::Flag(flavour) => {
-                let target = Some(*flavour);
+            Cell::Flag(_) | Cell::Active => {
                 for (offset, lanes) in rows.chunks_exact_mut(width).enumerate() {
                     let record = self.records.get(start + offset).unwrap_or(empty);
-                    if record.flavour == target {
+                    if cell.selects(record) {
                         lanes.fill(F128::one());
                     }
                 }
@@ -801,13 +818,7 @@ impl PortWitness<'_> {
         };
         Ok(match key.column {
             PortColumn::Tile { class } => Cell::Tile(tiles(class)),
-            // Until neutral records, the activity is the class tiles.
-            PortColumn::Read(Functional::Straddle(StraddleRead::Activity)) => {
-                match &family.selector {
-                    Selector::Tiles(table) => Cell::Tile(tiles(table.class())),
-                    Selector::Flags => return Err(port_error("an activity read without tiles")),
-                }
-            }
+            PortColumn::Read(Functional::Straddle(StraddleRead::Activity)) => Cell::Active,
             PortColumn::Codes => {
                 let reads = self.lane0(lane0, compiled_lane0)?;
                 Cell::Codes(reads.straddle_codes().map_err(port)?.to_vec())
@@ -943,8 +954,8 @@ impl PortWitness<'_> {
                     *cell = (self.pushed)(*port, *view, (call << key.slots) + lane);
                 }
             }
-            Cell::Flag(flavour) => {
-                if record.flavour == Some(*flavour) {
+            Cell::Flag(_) | Cell::Active => {
+                if cell.selects(record) {
                     lanes.fill(F128::one());
                 }
             }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::continuation::capacity::CapacityPolicy;
+use crate::stages::link::ports::straddle::live_reads;
 use binary_jolt_arith::family::capacity::{CapacityError, RecordEntries, RecordEntry};
 use binary_jolt_arith::{keccak::KeccakPartition, FamilyKind};
 use binary_jolt_kernels::memory::ports::RamPortError;
@@ -23,15 +24,16 @@ impl FamilyWitness {
 
 /// Partition rank-ordered records into L2-sized ordinal buckets without
 /// atomics, scatter each bucket locally, and gather into `CycleSupport`.
+/// Neutral records, without a replay ordinal, have no call.
 fn count_slice(
     records: &[PortRecord],
     reads: &[StraddleRead],
 ) -> Result<CycleSupport, KernelError<F128>> {
     let shape = || KernelError::backend(RamPortError::Shape);
-    let n = reads.len();
-    if records.len() != n {
+    if records.len() != reads.len() {
         return Err(shape());
     }
+    let n = live_reads(reads);
     if n == 0 {
         return Ok(CycleSupport::default());
     }
@@ -41,7 +43,8 @@ fn count_slice(
         bucket_size - 1,
         n.div_ceil(bucket_size),
     );
-    let chunk_len = n
+    let chunk_len = reads
+        .len()
         .div_ceil(rayon::current_num_threads().clamp(1, 24))
         .max(1 << 14);
     let parts = records
@@ -52,16 +55,19 @@ fn count_slice(
             let mut local: Vec<_> = (0..num_buckets).map(|_| Vec::with_capacity(cap)).collect();
             let mut overflow: Option<(usize, usize)> = None;
             for (record, read) in recs.iter().zip(rds) {
-                if record.flavour.is_none() || read.ordinal >= n {
+                let Some(ordinal) = read.ordinal else {
+                    continue;
+                };
+                if record.flavour.is_none() || ordinal >= n {
                     return Err(());
                 }
                 let cycle = u32::try_from(record.cycle).unwrap_or_else(|_| {
-                    if overflow.is_none_or(|(ord, _)| read.ordinal < ord) {
-                        overflow = Some((read.ordinal, record.cycle));
+                    if overflow.is_none_or(|(ord, _)| ordinal < ord) {
+                        overflow = Some((ordinal, record.cycle));
                     }
                     0
                 });
-                local[read.ordinal >> shift].push(((read.ordinal & mask) as u32, cycle));
+                local[ordinal >> shift].push(((ordinal & mask) as u32, cycle));
             }
             Ok((local, overflow))
         })

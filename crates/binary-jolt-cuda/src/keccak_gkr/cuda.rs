@@ -8,7 +8,7 @@ use super::launch::{
     SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch,
 };
 use super::KeccakGkrError;
-use crate::device::{cuda_set_device, DeviceTable};
+use crate::device::{cuda_set_device, telemetry, DeviceTable};
 
 // SAFETY: device.cu uses these C signatures, opaque stream handles and repr(C) launch records.
 unsafe extern "C" {
@@ -87,6 +87,7 @@ impl CudaDriver {
 
     pub(super) fn download(&mut self, src: Address, out: &mut [u8]) -> Result<(), KeccakGkrError> {
         self.bind()?;
+        telemetry::called("cudaStreamSynchronize");
         // SAFETY: the call synchronizes the stream before returning, so `out` outlives the copy.
         check("cudaMemcpyAsync", unsafe {
             bjk_cuda_download(
@@ -116,7 +117,10 @@ impl CudaDriver {
         let status = unsafe {
             match launch {
                 Launch::Witness(l) => bjk_cuda_witness(stream, l),
-                Launch::Walk(l) => bjk_cuda_walk(stream, l),
+                Launch::Walk(l) => {
+                    telemetry::called("cudaStreamSynchronize");
+                    bjk_cuda_walk(stream, l)
+                }
                 Launch::Eq(l) => bjk_cuda_eq(stream, l),
                 Launch::Middle(l) => bjk_cuda_middle(stream, l),
                 Launch::Products(l) => bjk_cuda_products(stream, l),
@@ -131,6 +135,7 @@ impl CudaDriver {
 
     pub(super) fn synchronize(&mut self) -> Result<(), KeccakGkrError> {
         self.bind()?;
+        telemetry::called("cudaStreamSynchronize");
         // SAFETY: waits on the context's compute stream; no memory is touched.
         check("cudaStreamSynchronize", unsafe {
             bjk_cuda_synchronize(self.stream())
