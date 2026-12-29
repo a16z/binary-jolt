@@ -152,7 +152,7 @@ These caveats bound what this certificate says.
   makes up to the trace claim (the sheet challenges `π` and `ρ_col`,
   `crates/binary-jolt-verifier/src/verifier/openings.rs:156-169`) and checks the claim against
   an ideal oracle of the packed trace rows (`BitsClaimOracle`). The soundness of the WHIR opening
-  that replaces the oracle (`openings.rs:248-255`) is not in `rv64iStage_errBound`. On plain
+  that replaces the oracle (`openings.rs:263-270`) is not in `rv64iStage_errBound`. On plain
   RV64I no family is present, so Rust expects a row point of `log_rows = log T + log P_T`
   coordinates (`crates/binary-jolt-verifier/src/verifier/commitments.rs:28-32`), the length of
   the fold's row point. The oracle answers the partials of the packed trace rows, while WHIR
@@ -173,7 +173,7 @@ These caveats bound what this certificate says.
   `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::StreamPhases::finish`, lines 24-26,
   through `crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseCursor::finish`, lines
   142-148) rejects a proof unless every planned grinding phase has run.
-  `channel.stream.finish()` (`openings.rs:312`) rejects trailing proof bytes. These checks harden
+  `channel.stream.finish()` (`openings.rs:327`) rejects trailing proof bytes. These checks harden
   the Fiat-Shamir transform and the proof encoding; the PIOP has no counterpart, and leaving them
   out does not weaken its soundness (`Spartan/Outer.lean` states the omission of the nonces).
 * **The configuration is plain RV64I.** The model is the `Configuration::RV64I` instance
