@@ -1,7 +1,7 @@
 //! The records host of a zero-knowledge row (`specs/zk-hidden-shape.md`,
 //! "Activity and coverage" and "Shape columns and check order", Records),
 //! after the stall host: over the global rank `u` of every reserved crossing
-//! class in increasing ID order, `log₂ A_t` rounds of `Σ_u eq(τ,u) Σ_k c_k E_k = 0`
+//! and Xbigint class in increasing ID order, `log₂ A_t` rounds of `Σ_u eq(τ,u) Σ_k c_k E_k = 0`
 //! over the activity `a`, the pointer bits `x_h`, the next pointer bits
 //! `y_h = x_h⁺` and the borrows `b_1, …, b_t`, with `b_0 = 0`, `a⁺` zero at the
 //! last rank of each class and every lane zero from rank `Σ_c B_c` on. The
@@ -19,7 +19,7 @@ use crate::stages::memory::prefix::grind_group;
 use crate::statement::{CheckedInputs, PointerCells};
 use crate::transcript::absorb_send;
 use crate::whir::lanes::classes_allowance;
-use binary_jolt_arith::family::capacity::Reservation;
+use binary_jolt_arith::family::capacity::{RecordType, Reservation};
 use binary_jolt_transcript::event::EventId;
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use jolt_field::{Zero, F128};
@@ -56,16 +56,19 @@ pub const fn loss(variables: usize) -> usize {
     variables + 1
 }
 
-/// The reserved crossing classes of `checked`'s zero-knowledge row in
-/// increasing ID order; a clear row has none.
+/// The reserved crossing and Xbigint classes of `checked`'s zero-knowledge row
+/// in increasing ID order; a clear row has none.
 pub fn classes<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<Vec<Reservation>> {
     if !checked.is_zero_knowledge() {
         return Ok(Vec::new());
     }
     let capacities = checked.declared_capacities()?;
-    let classes = capacities.iter().copied();
-    let crossing = |class: &Reservation| class.ty().straddle_index().is_some() && class.capacity() > 0;
-    Ok(classes.filter(crossing).collect())
+    Ok(capacities.iter().copied().filter(|class| hosted(class.ty()) && class.capacity() > 0).collect())
+}
+
+/// Whether the records host checks the activity and order of class `ty`.
+pub(crate) fn hosted(ty: RecordType) -> bool {
+    ty.straddle_index().is_some() || matches!(ty, RecordType::Bigint(_))
 }
 
 /// The most bytes that the host sends at `log_T` when `classes` is not empty:
@@ -94,7 +97,7 @@ pub fn exit_event(t: usize) -> EventId<'static> {
     exit(STAGE, lanes(t))
 }
 
-/// Runs the host when the row reserves a crossing class and obliges its exit
+/// Runs the host when the row reserves a hosted class and obliges its exit
 /// lanes to the Classes range and the records' pointer indicators at the final
 /// point.
 pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, T: FieldTranscript<F128>, D: StageDomain>(
@@ -117,7 +120,7 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, T: FieldTranscript<F128
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&exit_event(t));
     let lanes = domain.private_vector(sent)?.values;
-    let cells = Arc::new(checked.families().pointer_cells()?);
+    let cells = Arc::new(checked.families().pointer_cells(&classes)?);
     for (lane, read) in lanes.iter().zip(reads(&classes, t, &cells, &rho)) {
         domain.oblige_trace(|_| (lane.clone(), read));
     }
@@ -164,7 +167,7 @@ fn reads<'r>(
 /// pairs: `a` against `c₀a + c₁a⁺ + Σ c_x,h x_h`, each `x_h` against
 /// `c_r,h (y_h + b_h)`, and each `b_j` against
 /// `c_b,j b_j + c_r,j y_j + [j = t] c_g a⁺`.
-fn check<D: StageDomain>(
+pub fn check<D: StageDomain>(
     domain: &mut D,
     (weight, t): (F128, usize),
     coefficients: &[F128],
