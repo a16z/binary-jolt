@@ -2,8 +2,15 @@
 //! from checkpoints, an immutable validated program table, the RAM tape, and
 //! port records, checking replay invariants with a sticky device fault.
 
+mod context;
 #[cfg(test)]
 mod tests;
+
+pub use context::{
+    execute_segments_on_context, poison_exec_outputs, read_committed_sheet, read_exec_raw_sidecars,
+    read_exec_status, upload_exec_chunk, ExecArena, ExecContextOutputs, ExecPreparedChunk,
+    ExecRawSidecars, ExecUploadedChunk,
+};
 
 use std::ffi::{c_int, c_void};
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -24,6 +31,7 @@ use binary_jolt_isa::{PortCall, PortCycle, PortWords};
 use binary_jolt_kernels::source::layout::TraceLayout;
 use thiserror::Error;
 
+use crate::device::error::GpuError;
 use crate::device::ffi::{
     cuda_event_create_with_flags, cuda_event_destroy, cuda_event_record, cuda_free, cuda_malloc,
     cuda_memcpy, cuda_memset_async, cuda_set_device, cuda_stream_create_with_flags,
@@ -47,13 +55,6 @@ const INST_FLAG_SELF_JUMP_CONTINUES: u8 = 1 << 2;
 extern "C" {
     #[link_name = "cudaEventElapsedTime"]
     fn cuda_event_elapsed_time(milliseconds: *mut f32, start: Handle, end: Handle) -> Status;
-    fn bjg_example_decode(
-        packed: *const u64,
-        len: u64,
-        dst: *mut u64,
-        n: u32,
-        stream: Handle,
-    ) -> Status;
     fn bjg_execute_segments(args: *const ExecArgs, stream: Handle) -> Status;
 }
 
@@ -259,34 +260,46 @@ const _: () = assert!(size_of::<ExecSegment>() == 56);
 /// Compact RV64M sidecar entry matching the prover's `DeviceMOp` contract.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
 pub struct DeviceMOp {
     pub advice: u64,
     pub cycle: u32,
     pub bc_idx: u32,
     pub opcode: u8,
-    pub pad: [u8; 7],
+    pub _pad: [u8; 7],
 }
 const _: () = assert!(size_of::<DeviceMOp>() == 24);
 
 /// Device-internal port call record carrying `tape_off` into `chunk.tape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ExecSidecarPortRaw {
-    first_addr: [u64; 3],
-    tape_off: u64,
-    cycle: u32,
-    post_start: u32,
-    advice_code: u16,
-    pre_len: u16,
-    post_len: u16,
-    port_count: u8,
-    _pad: u8,
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
+pub struct ExecSidecarPortRaw {
+    pub first_addr: [u64; 3],
+    pub tape_off: u64,
+    pub cycle: u32,
+    pub post_start: u32,
+    pub advice_code: u16,
+    pub pre_len: u16,
+    pub post_len: u16,
+    pub port_count: u8,
+    pub _pad: u8,
 }
 const _: () = assert!(size_of::<ExecSidecarPortRaw>() == 48);
 
 /// Compact port-call sidecar entry paired with packed `port_pre_words`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
 pub struct DevicePortCall {
     pub first_addr: [u64; 3],
     pub cycle: u32,
@@ -296,13 +309,17 @@ pub struct DevicePortCall {
     pub pre_len: u16,
     pub post_len: u16,
     pub port_count: u8,
-    pub pad: [u8; 5],
+    pub _pad: [u8; 5],
 }
 const _: () = assert!(size_of::<DevicePortCall>() == 48);
 
 /// Compact Zicclsm straddle sidecar entry.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
 pub struct DeviceStraddle {
     pub ram_index: u64,
     pub rd_pre: u64,
@@ -312,13 +329,17 @@ pub struct DeviceStraddle {
     pub cycle: u32,
     pub kind_code: u8,
     pub offset: u8,
-    pub pad: [u8; 2],
+    pub _pad: [u8; 2],
 }
 const _: () = assert!(size_of::<DeviceStraddle>() == 64);
 
 /// Compact Zbc/Xgf128 sidecar entry (`kind = 0` carryless, `1` GF128).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
 pub struct DeviceBinaryOp {
     pub rs1: u64,
     pub rs2: u64,
@@ -331,7 +352,7 @@ pub struct DeviceBinaryOp {
     pub cycle: u32,
     pub kind: u8,
     pub flavour: u8,
-    pub pad: [u8; 2],
+    pub _pad: [u8; 2],
 }
 const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
 
@@ -553,6 +574,8 @@ pub enum ExecError {
         covered_rows: u64,
         expected_rows: u64,
     },
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
 }
 
 /// Record-domain assignment supplied by the scout/budget for per-segment count
@@ -1598,7 +1621,7 @@ fn slice_u64(buf: &[u64], start: u64, len: u16) -> Result<&[u64], ExecError> {
 }
 
 fn validate_port_header(call: &DevicePortCall) -> Result<PortCall, ExecError> {
-    if call.pad != [0; 5] {
+    if call._pad != [0; 5] {
         return Err(ExecError::Geometry("nonzero DevicePortCall padding"));
     }
     let port_call = PortCall::from_advice_code(u32::from(call.advice_code))
@@ -1651,7 +1674,7 @@ fn unpack_port_sidecars(
             pre_len: e.pre_len,
             post_len: e.post_len,
             port_count: e.port_count,
-            pad: [0; 5],
+            _pad: [0; 5],
         };
         let _ = validate_port_header(&call)?;
         let _ = slice_u64(post_words, u64::from(e.post_start), e.post_len)?;
@@ -2087,86 +2110,6 @@ impl DeviceExecutor {
         // SAFETY: selects the CUDA device on the calling thread.
         check_cuda("cudaSetDevice", unsafe { cuda_set_device(ordinal) })?;
         Ok(Self { ordinal })
-    }
-
-    #[doc(hidden)]
-    pub fn measure_tape(&self, raw: &[u64], packed: &[u64]) -> Result<[Vec<f32>; 3], ExecError> {
-        use std::time::Instant;
-        // SAFETY: select the executor's device before allocating local buffers.
-        check_cuda("cudaSetDevice", unsafe { cuda_set_device(self.ordinal) })?;
-        let n = u32::try_from(raw.len()).map_err(|_| ExecError::Overflow("tape length"))?;
-        let cuda = StreamAndEvents::new()?;
-        let out = DeviceBuf::alloc_typed::<u64>(raw.len(), "decoded tape")?;
-        let upload = DeviceBuf::alloc_typed::<u64>(raw.len().max(packed.len()), "packed tape")?;
-        let mut copies = [Vec::new(), Vec::new()];
-        let mut times = Vec::new();
-        for iteration in 0..6 {
-            for (samples, input) in copies.iter_mut().zip([raw, packed]) {
-                let start = Instant::now();
-                // SAFETY: the upload holds the larger of the two input slices.
-                unsafe {
-                    check_cuda(
-                        "cudaMemcpy(tape)",
-                        cuda_memcpy(
-                            upload.ptr,
-                            input.as_ptr().cast(),
-                            std::mem::size_of_val(input),
-                            MEMCPY_HOST_TO_DEVICE,
-                        ),
-                    )?;
-                    check_cuda(
-                        "cudaStreamSynchronize",
-                        cuda_stream_synchronize(ptr::null_mut()),
-                    )?;
-                }
-                if iteration != 0 {
-                    samples.push(start.elapsed().as_secs_f32() * 1000.0);
-                }
-            }
-            // SAFETY: the decoder checks all indices against the actual input length and writes n outputs.
-            unsafe {
-                check_cuda(
-                    "cudaMemsetAsync",
-                    cuda_memset_async(out.ptr, 0xa5, out.bytes, cuda.stream),
-                )?;
-                check_cuda(
-                    "cudaStreamSynchronize",
-                    cuda_stream_synchronize(cuda.stream),
-                )?;
-                check_cuda(
-                    "cudaEventRecord",
-                    cuda_event_record(cuda.start, cuda.stream),
-                )?;
-                check_cuda(
-                    "decode tape",
-                    bjg_example_decode(
-                        upload.as_ptr(),
-                        packed.len() as u64,
-                        out.as_mut_ptr(),
-                        n,
-                        cuda.stream,
-                    ),
-                )?;
-                check_cuda("cudaEventRecord", cuda_event_record(cuda.stop, cuda.stream))?;
-                check_cuda(
-                    "cudaStreamSynchronize",
-                    cuda_stream_synchronize(cuda.stream),
-                )?;
-                if iteration != 0 {
-                    let mut ms = 0.0_f32;
-                    check_cuda(
-                        "cudaEventElapsedTime",
-                        cuda_event_elapsed_time(&raw mut ms, cuda.start, cuda.stop),
-                    )?;
-                    times.push(ms);
-                }
-            }
-        }
-        if out.download_vec::<u64>(raw.len())? != raw {
-            return Err(ExecError::Geometry("tape roundtrip on GPU failed"));
-        }
-        let [raw_ms, packed_ms] = copies;
-        Ok([raw_ms, packed_ms, times])
     }
 
     pub fn run_chunk(

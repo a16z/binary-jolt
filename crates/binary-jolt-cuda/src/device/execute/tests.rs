@@ -10,9 +10,9 @@ use super::{
     build_exec_args, finalize_selector_counts, pack_expected_records,
     pack_expected_records_from_offsets, port_call_to_port_cycle, unpack_port_sidecars,
     ExecBoundary, ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecInst,
-    ExecLaunchPointers, ExecOp, ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRecordExpect,
-    ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts, ExecSidecarPortRaw, ExecStats,
-    PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
+    ExecLaunchPointers, ExecOp, ExecPortRecord, ExecPreparedChunk, ExecProgram, ExecRecordDomains,
+    ExecRecordExpect, ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts,
+    ExecSidecarPortRaw, ExecStats, PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
 };
 
 fn full_config() -> Configuration {
@@ -362,7 +362,7 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     let mut dummy_bound = ExecBoundary::default();
     let mut dummy_fault = ExecFault::default();
     let mut dummy_stats = ExecStats::default();
-    let ptrs = ExecLaunchPointers {
+    let mut ptrs = ExecLaunchPointers {
         program: &raw const dummy_inst,
         checkpoints: &raw const dummy_ckpt,
         segments: &raw const dummy_seg,
@@ -392,6 +392,22 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         build_exec_args(&other_prog, &valid, &ptrs),
         Err(ExecError::Geometry("chunk does not match program"))
     ));
+    ptrs.digits_lo = ptr::null_mut();
+    ptrs.digits_hi = ptr::null_mut();
+    assert!(build_exec_args(&prog, &valid, &ptrs).is_ok());
+
+    let prepared = ExecPreparedChunk::pack(&prog, base_spec()).unwrap();
+    assert_eq!(prepared.admitted_rows(), 4);
+    assert_eq!(prepared.cycles(), 4);
+    assert_eq!(prepared.segment_count(), 2);
+    assert_eq!(prepared.scratch_bytes() % 256, 0);
+    assert!(prepared.scratch_bytes() >= prepared.upload_bytes());
+    assert_eq!(
+        prepared.upload_bytes(),
+        prepared
+            .h2d_breakdown(prog.resident_bytes())
+            .per_chunk_bytes()
+    );
 }
 
 // keep: (c) CSR record-count compression preserves every nonzero domain count and segment sum
@@ -943,7 +959,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
                 cycle,
                 bc_idx,
                 opcode: op as u8,
-                pad: [0; 7],
+                _pad: [0; 7],
             });
         }
     }
@@ -967,7 +983,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             cycle: c as u32,
             kind,
             flavour,
-            pad: [0; 2],
+            _pad: [0; 2],
         }
     };
     let mut exp_bin = Vec::new();
@@ -1007,7 +1023,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
                 cycle: s.cycle as u32,
                 kind_code: kind_code(s.pair.kind).unwrap(),
                 offset: s.pair.offset,
-                pad: [0; 2],
+                _pad: [0; 2],
             }
         })
         .collect();

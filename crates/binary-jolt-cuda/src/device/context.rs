@@ -1029,6 +1029,118 @@ impl ProofContext {
         )
     }
 
+    #[cfg(feature = "cuda")]
+    pub(crate) fn read_slice_at<T: Copy>(
+        &self,
+        table: &DeviceTable<T>,
+        offset: usize,
+        len: usize,
+    ) -> Result<Vec<T>, GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let end = offset.checked_add(len).ok_or(OpError::Address)?;
+        if end > table.len() {
+            return Err(OpError::Capacity {
+                needed: end,
+                capacity: table.len(),
+            }
+            .into());
+        }
+        let mut out: Vec<T> = Vec::with_capacity(len);
+        let src = table.device().wrapping_byte_add(byte_len::<T>(offset)?);
+        let bytes = byte_len::<T>(len)?;
+        self.host_copy(
+            table.lease.index(),
+            out.as_mut_ptr().cast(),
+            src,
+            bytes,
+            MEMCPY_DEVICE_TO_HOST,
+        )?;
+        // SAFETY: `host_copy` initialized `len` contiguous `T` elements.
+        unsafe { out.set_len(len) };
+        Ok(out)
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn read_bytes_at(
+        &self,
+        table: &DeviceTable<u8>,
+        byte_offset: usize,
+        dst: &mut [MaybeUninit<u8>],
+    ) -> Result<(), GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let end = byte_offset.checked_add(dst.len()).ok_or(OpError::Address)?;
+        if end > table.len() {
+            return Err(OpError::Capacity {
+                needed: end,
+                capacity: table.len(),
+            }
+            .into());
+        }
+        let src = table.device().wrapping_byte_add(byte_offset);
+        self.host_copy(
+            table.lease.index(),
+            dst.as_mut_ptr().cast(),
+            src,
+            dst.len(),
+            MEMCPY_DEVICE_TO_HOST,
+        )
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn fill_byte_at(
+        &self,
+        table: &DeviceTable<u8>,
+        byte_offset: usize,
+        len: usize,
+        value: u8,
+    ) -> Result<(), GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let _ = writable_index(table)?;
+        let end = byte_offset.checked_add(len).ok_or(OpError::Address)?;
+        if end > table.len() {
+            return Err(OpError::Capacity {
+                needed: end,
+                capacity: table.len(),
+            }
+            .into());
+        }
+        if len == 0 {
+            return lock(&self.inner.state).healthy();
+        }
+        let dest = table.device_mut().wrapping_byte_add(byte_offset);
+        self.launch_leases("cudaMemsetAsync", std::iter::once(&table.lease), |stream| {
+            // SAFETY: `table` owns `dest..dest + len` exclusively on this context's compute stream.
+            unsafe { cuda_memset_async(dest, i32::from(value), len, stream) }
+        })
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn fill_table_byte<T>(
+        &self,
+        table: &DeviceTable<T>,
+        value: u8,
+    ) -> Result<(), GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let _ = writable_index(table)?;
+        let bytes = byte_len::<T>(table.len())?;
+        if bytes == 0 {
+            return lock(&self.inner.state).healthy();
+        }
+        let dest = table.device_mut();
+        self.launch_leases("cudaMemsetAsync", std::iter::once(&table.lease), |stream| {
+            // SAFETY: `table` owns `dest..dest + bytes` exclusively on this context's compute stream.
+            unsafe { cuda_memset_async(dest, i32::from(value), bytes, stream) }
+        })
+    }
+
     /// Queues query replies before later writes reuse their device banks. The
     /// separate pinned range stays reserved through other compute fences.
     pub(super) fn defer_whir_download(
