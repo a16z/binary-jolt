@@ -384,6 +384,10 @@ pub trait ProvingBackend {
             BitzInput::Shared(adapter) => {
                 adapter.prove_cpu(checked, self, transcript, (None, &mut ClearSends))
             }
+            BitzInput::Device => Err(BinaryJoltProverError::Device(Box::new(IoError::new(
+                ErrorKind::Unsupported,
+                "CPU backend cannot prove a device BitZ front",
+            )))),
         }
     }
 
@@ -422,6 +426,10 @@ pub trait ProvingBackend {
             BitzInput::Shared(adapter) => {
                 adapter.prove_cpu(checked, self, transcript, (Some(wire), sends))
             }
+            BitzInput::Device => Err(BinaryJoltProverError::Device(Box::new(IoError::new(
+                ErrorKind::Unsupported,
+                "CPU backend cannot prove a device BitZ front",
+            )))),
         }
     }
 

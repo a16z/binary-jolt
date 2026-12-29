@@ -41,7 +41,7 @@ use crate::device::table::DeviceCopy;
 use crate::device::whir::snapshot::ContinuationSlots;
 use crate::device::whir::{AuxiliaryWhir, OpeningPlan};
 
-const EXPAND: u32 = 0;
+pub(crate) const EXPAND: u32 = 0;
 pub(crate) const COMMIT: u32 = 1;
 // Populated M proofs expand the trace before the front gathers its records.
 pub(crate) const BITZ_FRONT: u32 = 2;

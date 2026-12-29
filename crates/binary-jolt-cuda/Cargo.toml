@@ -31,6 +31,7 @@ binary-jolt-kernels = { path = "../binary-jolt-kernels" }
 binary-jolt-keccak = { path = "../binary-jolt-keccak", default-features = false }
 binary-jolt-pcs.workspace = true
 binary-jolt-prover = { path = "../binary-jolt-prover", default-features = false }
+binary-jolt-tracer.workspace = true
 binary-jolt-transcript = { workspace = true, features = [
   "prover-grinding",
   "schedule",

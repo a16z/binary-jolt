@@ -462,6 +462,7 @@ pub struct StagedDeviceChunk {
     plan: Option<DevicePlannedChunk>,
     layout: Layout,
     cycles: usize,
+    committed_rows: usize,
     admitted_rows: usize,
     constant_tail: Option<usize>,
     padding_selector: Option<usize>,
@@ -500,6 +501,10 @@ impl StagedDeviceChunk {
 
     pub fn cycles(&self) -> usize {
         self.cycles
+    }
+
+    pub fn committed_rows(&self) -> usize {
+        self.committed_rows
     }
 
     pub fn statement(&self) -> &Statement {
@@ -3223,6 +3228,12 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         } else {
             checked.layout().clone()
         };
+        let committed_rows = 1_usize
+            .checked_shl(
+                u32::try_from(families.placement().log_rows())
+                    .map_err(|_| ChunkingError::Dimension)?,
+            )
+            .ok_or(ChunkingError::Dimension)?;
         let words = BinaryJoltWitness::ram_words(&layout)?;
         let pc_out = plan.end.pc;
         let admitted_rows = plan.admitted_rows();
@@ -3355,6 +3366,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             plan: Some(DevicePlannedChunk(plan)),
             layout,
             cycles,
+            committed_rows,
             admitted_rows,
             constant_tail,
             padding_selector,

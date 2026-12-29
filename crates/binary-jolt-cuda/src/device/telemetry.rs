@@ -302,7 +302,6 @@ pub(crate) fn copied(kind: i32, bytes: usize) {
 /// Attributes H2D bytes already counted in process-wide `H2D_BYTES` on a
 /// background staging thread to the current thread's local observation without
 /// double-counting the process counter.
-#[cfg(any(feature = "cuda", test))]
 pub(crate) fn attribute_local_h2d(bytes: u64) {
     if bytes != 0 {
         DeviceTelemetry {

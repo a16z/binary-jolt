@@ -12,6 +12,7 @@ use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsD
 use binary_jolt_prover::continuation::PrecomputedExpandInput;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, CompactIngressInputs, CycleReader, DigitWord};
+use binary_jolt_prover::prover::backend::ResidentRowHandle;
 use binary_jolt_prover::prover::{
     CpuKernels, ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
 };
@@ -23,7 +24,7 @@ use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::F128;
 
-use super::{device, CudaOracle, CudaResidentRows, CudaSession, DeviceOracle};
+use super::{device, CudaOracle, CudaResidentRows, CudaResidentToken, CudaSession, DeviceOracle};
 use crate::device::telemetry::Stage;
 #[cfg(feature = "cuda")]
 use crate::device::whir::PopulatedAuxiliaryRows;
@@ -40,7 +41,7 @@ use crate::device::{
 impl CudaResidentRows {
     pub(super) fn matches(&self, workspace: &Arc<WhirWorkspace>, host: &Arc<[BitsRow]>) -> bool {
         self.claimed.belongs_to(workspace)
-            && Arc::ptr_eq(&self.host, host)
+            && self.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, host))
             && host.len() == self.claimed.rows()
     }
 }
@@ -50,8 +51,9 @@ impl CudaResidentRows {
 /// replace the region's contents before expansion publishes the trace under
 /// that claim, whether the CPU or the device committed them.
 pub(super) struct StagedRows {
-    /// The staged host rows, held so that their address stays theirs.
-    pub(super) host: Arc<[BitsRow]>,
+    /// The staged host rows, or `None` for device-executed chunks.
+    pub(super) host: Option<Arc<[BitsRow]>>,
+    pub(super) row_count: usize,
     pub(super) claim: RowsClaim,
     pub(super) owner: Arc<()>,
 }
@@ -59,7 +61,8 @@ pub(super) struct StagedRows {
 impl StagedRows {
     pub(super) fn new(resident: &CudaResidentRows) -> Self {
         Self {
-            host: Arc::clone(&resident.host),
+            host: resident.host.clone(),
+            row_count: resident.row_count,
             claim: resident.claimed.share(),
             owner: Arc::new(()),
         }
@@ -69,15 +72,38 @@ impl StagedRows {
     /// and they begin with the witness's `native` rows.
     pub(super) fn holds(&self, workspace: &Arc<WhirWorkspace>, native: &[BitsRow]) -> bool {
         self.claim.belongs_to(workspace)
-            && ptr::eq(self.host.as_ptr(), native.as_ptr())
-            && native.len() <= self.host.len()
+            && self.host.as_ref().is_some_and(|host| {
+                ptr::eq(host.as_ptr(), native.as_ptr()) && native.len() <= host.len()
+            })
+    }
+
+    /// Whether the region still holds `witness`'s rows under `workspace`'s claim.
+    pub(super) fn holds_witness(
+        &self,
+        workspace: &Arc<WhirWorkspace>,
+        witness: BinaryWitnessView<'_>,
+        total_rows: usize,
+    ) -> bool {
+        if !self.claim.belongs_to(workspace) {
+            return false;
+        }
+        match witness.bits() {
+            Ok(native) => self.host.as_ref().is_some_and(|host| {
+                ptr::eq(host.as_ptr(), native.as_ptr()) && native.len() <= host.len()
+            }),
+            Err(_) => {
+                self.host.is_none()
+                    && self.row_count == total_rows
+                    && self.claim.rows() == total_rows
+            }
+        }
     }
 }
 
 impl Debug for StagedRows {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.debug_struct("StagedRows")
-            .field("rows", &self.host.len())
+            .field("rows", &self.row_count)
             .finish_non_exhaustive()
     }
 }
@@ -283,7 +309,8 @@ impl CudaSession<'_> {
                 resident: CudaResidentRows {
                     proof: None,
                     claimed,
-                    host: Arc::clone(host),
+                    host: Some(Arc::clone(host)),
+                    row_count: host.len(),
                 },
             },
             d2d_tables,
@@ -409,6 +436,52 @@ impl CudaSession<'_> {
         Ok(committed)
     }
 
+    pub(super) fn commit_resident_trace_impl<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        commit: TraceCommit<'_, S>,
+        rows: ResidentRowHandle,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
+        let token = rows
+            .downcast::<CudaResidentToken>()
+            .map_err(|_| PcsDispatchError::MissingResidentLease)?;
+        let resident = {
+            let mut slot = self
+                .resident_commits
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            slot.take_if(|(expected, _)| *expected == token.token)
+                .map(|(_, resident)| resident)
+        }
+        .ok_or(PcsDispatchError::MissingResidentLease)?;
+        if resident.host.is_some() || !resident.claimed.belongs_to(self.context.whir_workspace()) {
+            return Err(scheme(FoldedWhirError::Binding));
+        }
+        let proof_id = resident.proof.ok_or_else(|| scheme(FoldedWhirError::Binding))?;
+        let binding = self
+            .proofs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .commit_proof(proof_id)?
+            .ok_or_else(|| scheme(FoldedWhirError::Binding))?;
+        let mut committed = self.track_for(Some(proof_id), Stage::Commit, || {
+            self.measure(1, || {
+                let owner = self.keep_rows_after_commit().then(|| {
+                    let staged = StagedRows::new(&resident);
+                    let owner = Arc::clone(&staged.owner);
+                    *self.staged.lock().unwrap_or_else(PoisonError::into_inner) = Some(staged);
+                    owner
+                });
+                self.commit_claimed_rows(commit, resident, None, transcript, None)
+                    .inspect_err(|_| self.release_staged(owner.as_ref()))
+            })
+        })?;
+        *committed.1.binding() = Some(binding);
+        self.check_strict_bigint_commit_shape(committed.1.device_shape())
+            .map_err(scheme)?;
+        Ok(committed)
+    }
+
     pub(super) fn commit_rows<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         commit: TraceCommit<'_, S>,
@@ -417,6 +490,7 @@ impl CudaSession<'_> {
         execution: CommitExecution,
         after_encode: Option<&mut dyn FnMut()>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
+        let _ = execution;
         let (host, resident) = match rows {
             TraceRows::Host(_) => {
                 return Err(scheme(self.fail_device_stage("whir.commit")));
@@ -433,26 +507,18 @@ impl CudaSession<'_> {
             *self.staged.lock().unwrap_or_else(PoisonError::into_inner) = Some(staged);
             owner
         });
-        self.commit_resident(
-            commit,
-            (host, resident),
-            transcript,
-            execution,
-            owner.as_ref(),
-            after_encode,
-        )
-        .inspect_err(|_| self.release_staged(owner.as_ref()))
+        self.commit_claimed_rows(commit, resident, Some(host), transcript, after_encode)
+            .inspect_err(|_| self.release_staged(owner.as_ref()))
     }
 
     /// Commits ingress's rows on the device, failing closed when the plan does
     /// not admit the commit shape.
-    fn commit_resident<S: BitsCommitmentProver, T: PreparedTranscript>(
+    fn commit_claimed_rows<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         commit: TraceCommit<'_, S>,
-        (host, resident): (&Arc<[BitsRow]>, CudaResidentRows),
+        resident: CudaResidentRows,
+        host: Option<&Arc<[BitsRow]>>,
         transcript: &mut T,
-        _execution: CommitExecution,
-        _expansion_owner: Option<&Arc<()>>,
         after_encode: Option<&mut dyn FnMut()>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let device = S::whir().and_then(|types| {
@@ -464,7 +530,10 @@ impl CudaSession<'_> {
                 .map(|shape| (types, shape))
         });
         let record_rows = self.shape.holds_record_rows().then(|| {
-            let lease = RecordRowsLease::new(&resident.claimed, Arc::clone(host));
+            let lease = match host {
+                Some(host) => RecordRowsLease::new(&resident.claimed, Arc::clone(host)),
+                None => RecordRowsLease::new_device(&resident.claimed),
+            };
             *self
                 .record_rows
                 .lock()

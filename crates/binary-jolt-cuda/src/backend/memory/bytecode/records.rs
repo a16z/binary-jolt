@@ -6,7 +6,7 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
 use binary_jolt_prover::prover::ClearSends;
 use binary_jolt_prover::stages::hosted::device::{
-    DeviceMemberTerminal, HostedDeviceSpec, RecordCheckSpec,
+    DeviceMemberTerminal, HostedDeviceSpec,
 };
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::memory::bytecode::queued_match;
@@ -81,7 +81,10 @@ impl Drop for BoundPortSourcesGuard {
 }
 
 enum Prepared<'a> {
-    Integer(RecordTables<'a>, RecordCheckSpec<'a>),
+    Integer(
+        RecordTables<'a>,
+        &'a binary_jolt_verifier::bitz::bridge::coverage::RecordReduction,
+    ),
     Projection(Box<dyn ResidentProjection + 'a>),
 }
 
@@ -203,6 +206,9 @@ impl RecordBytecodeLayout {
                 let sends = i == group.sender;
                 let matches = match (group.family, member.device_spec()) {
                     (Family::IntegerM, Some(HostedDeviceSpec::RecordCheck(spec))) => {
+                        member.input_claim() == spec.reduction.input_claim()
+                    }
+                    (Family::IntegerM, Some(HostedDeviceSpec::ResidentRecordCheck(spec))) => {
                         member.input_claim() == spec.reduction.input_claim()
                     }
                     (Family::Keccak(partition), Some(HostedDeviceSpec::KeccakLink(spec))) => {
@@ -362,14 +368,20 @@ impl RecordBytecodeLayout {
                 let group = queued.get(plan.range.clone()).ok_or_else(malformed)?;
                 prepared.push(match &plan.producer {
                     Producer::Integer(layout) => {
-                        let Some(HostedDeviceSpec::RecordCheck(spec)) =
-                            group.first().and_then(|m| m.device_spec())
-                        else {
-                            return Err(malformed());
-                        };
                         let rows = record_rows.as_ref().ok_or_else(malformed)?;
-                        let tables = layout.prepare(ctx, &spec, rows).map_err(device)?;
-                        Prepared::Integer(tables, spec)
+                        match group.first().and_then(|m| m.device_spec()) {
+                            Some(HostedDeviceSpec::RecordCheck(spec)) => {
+                                let tables = layout.prepare(ctx, &spec, rows).map_err(device)?;
+                                Prepared::Integer(tables, spec.reduction)
+                            }
+                            Some(HostedDeviceSpec::ResidentRecordCheck(spec)) => {
+                                let tables = layout
+                                    .prepare_resident(ctx, spec.reduction, rows, spec.row_count)
+                                    .map_err(device)?;
+                                Prepared::Integer(tables, spec.reduction)
+                            }
+                            _ => return Err(malformed()),
+                        }
                     }
                     Producer::Port(plan) => Prepared::Projection(plan.prepare(sources, group)?),
                     Producer::Projection(plan) => {
@@ -435,8 +447,8 @@ impl RecordBytecodeLayout {
             let wire = self.schedule.outputs(sender, &slots).map_err(device)?;
             fields.extend_from_slice(wire);
             let projection = match producer {
-                Prepared::Integer(_, spec) => {
-                    senders.push(Box::new(&spec.reduction));
+                Prepared::Integer(_, reduction) => {
+                    senders.push(Box::new(reduction));
                     continue;
                 }
                 Prepared::Projection(projection) => projection,

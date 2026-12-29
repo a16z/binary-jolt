@@ -804,6 +804,7 @@ pub struct FamilyWitness {
     device_binary_ops: Option<Arc<[DeviceBinaryOp]>>,
     device_precompile_cycles: Option<Arc<PrecompileCycles>>,
     device_port_calls: Option<Arc<[PortCycle]>>,
+    device_bigint_rows: Option<Arc<[BigintRows; BIGINT_CLASSES]>>,
 }
 
 impl PartialEq for FamilyWitness {
@@ -819,6 +820,7 @@ impl PartialEq for FamilyWitness {
             && self.device_binary_ops == other.device_binary_ops
             && self.device_precompile_cycles == other.device_precompile_cycles
             && self.device_port_calls == other.device_port_calls
+            && self.device_bigint_rows == other.device_bigint_rows
             && match (&self.straddle_witness, &other.straddle_witness) {
                 (Some(a), Some(b)) => a.id.same(&b.id),
                 (None, None) => true,
@@ -958,15 +960,27 @@ impl FamilyWitness {
             return Ok(None);
         }
         let has_straddles = descriptor.straddle_records().iter().any(Option::is_some);
-        let (family_res, straddle_res) = rayon::join(
-            || Self::new(&decoded.calls, descriptor),
+        let needs_device_bigint_rows =
+            bigint && descriptor.bigint_placement().is_some() && resident_bigint.is_none();
+        let ((family_res, straddle_res), bigint_rows_res) = rayon::join(
             || {
-                has_straddles
-                    .then(|| straddle_records(descriptor, decoded.straddles))
+                rayon::join(
+                    || Self::new(&decoded.calls, descriptor),
+                    || {
+                        has_straddles
+                            .then(|| straddle_records(descriptor, decoded.straddles))
+                            .transpose()
+                    },
+                )
+            },
+            || {
+                needs_device_bigint_rows
+                    .then(|| crate::prover::bigint::encode_device_rows(&port_calls).map(Arc::new))
                     .transpose()
             },
         );
         let family = family_res?;
+        let device_bigint_rows = bigint_rows_res?;
         let live = descriptor.has_bigint_records() || descriptor.has_integer_records();
         let bigint_source = match resident_bigint {
             Some(resident) if bigint && live => Some(BigintRecordSource::Resident(resident)),
@@ -978,6 +992,9 @@ impl FamilyWitness {
             (false, Some(integer)) => family.map(|f| f.with_integer_records(integer)),
             (false, None) => family,
         };
+        if family.is_none() && (device_bigint_rows.is_some() || has_straddles) {
+            family = Some(Self::default());
+        }
         if let Some((straddle_rows, straddle_reads)) = placed_straddles {
             let family = family.as_mut().ok_or_else(|| failure("missing straddle family"))?;
             family.straddles = straddle_rows;
@@ -989,6 +1006,7 @@ impl FamilyWitness {
             family.device_binary_ops = Some(Arc::from(sidecars.binary_ops.as_slice()));
             family.device_precompile_cycles = Some(precompile_cycles);
             family.device_port_calls = Some(port_calls);
+            family.device_bigint_rows = device_bigint_rows;
         }
         Ok(family)
     }
@@ -1149,6 +1167,7 @@ impl FamilyWitness {
         });
         no_integer
             && self.bigint_records().is_none()
+            && self.device_bigint_rows.is_none()
             && descriptor.binary().is_empty()
             && descriptor.keccak_ports().is_empty()
             && self.straddles.iter().all(|records| records.is_empty())
@@ -1410,7 +1429,24 @@ impl FamilyWitness {
                     Some(BigintRecordSource::Resident(_)) => Err(failure(
                         "resident bigint records cannot scatter through host witness",
                     )),
-                    None => Ok(()),
+                    None => {
+                        if let (Some(placement), Some(port_calls), Some(rows)) = (
+                            descriptor.bigint_placement(),
+                            self.device_port_calls.as_deref(),
+                            self.device_bigint_rows.as_deref(),
+                        ) {
+                            crate::prover::bigint::collect_device_jobs(
+                                total_rows,
+                                placement,
+                                descriptor.layout().lowest_address(),
+                                port_calls,
+                                rows,
+                                jobs,
+                            )
+                        } else {
+                            Ok(())
+                        }
+                    }
                 });
             });
             scope.spawn(|_| {

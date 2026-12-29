@@ -14,6 +14,7 @@ pub(crate) struct CompactIngressPipe<'a> {
     dev_slots: [Handle; 2],
     slot_bytes: usize,
     slot_compute: [u64; 2],
+    scratch_index: Option<usize>,
 }
 
 impl ProofContext {
@@ -59,6 +60,65 @@ impl ProofContext {
             dev_slots: [dev_slot_0, dev_slot_1],
             slot_bytes,
             slot_compute: [0, 0],
+            scratch_index: None,
+        })
+    }
+
+    /// Opens a pipelined overlay ingress into `[offset .. offset + total_bytes)`
+    /// using two `slot_bytes` scratch slots inside a disjoint writable `scratch`
+    /// table (`scratch.len() * 8 >= 2 * slot_bytes`).
+    pub(crate) fn begin_overlay_ingress(
+        &self,
+        offset: u64,
+        total_bytes: usize,
+        scratch: &DeviceTable<u64>,
+        slot_bytes: usize,
+    ) -> Result<CompactIngressPipe<'_>, GpuError> {
+        if !self.same_context(&scratch.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let index = writable_index(scratch)?;
+        let device = self.device();
+        let table_bytes = byte_len::<u64>(scratch.len())?;
+        let scratch_bytes = slot_bytes
+            .checked_mul(2)
+            .ok_or_else(|| GpuError::from(OpError::Address))?;
+        let end = offset
+            .checked_add(total_bytes as u64)
+            .ok_or_else(|| GpuError::from(OpError::Address))?;
+        let scratch_start = scratch
+            .device()
+            .addr()
+            .checked_sub(device.arena.addr())
+            .ok_or(OpError::Address)?;
+        let scratch_offset = scratch_start as u64;
+        let scratch_end = scratch_offset
+            .checked_add(scratch_bytes as u64)
+            .ok_or_else(|| GpuError::from(OpError::Address))?;
+        let disjoint = scratch_end <= offset || end <= scratch_offset;
+        if slot_bytes == 0
+            || slot_bytes > device.upload_slot_bytes()
+            || scratch_bytes > table_bytes
+            || end > device.plan.bytes()
+            || scratch_end > device.plan.bytes()
+            || !disjoint
+        {
+            return Err(OpError::Address.into());
+        }
+        let slot = device.upload_next.lock()?;
+        self.selected(|device, state| state.order_copy_after_compute(device, state.compute_tail))?;
+        let base_start = usize::try_from(offset).map_err(|_| OpError::Address)?;
+        let dev_slot_0 = device.arena.wrapping_byte_add(scratch_start);
+        let dev_slot_1 = device.arena.wrapping_byte_add(scratch_start + slot_bytes);
+        let base_addr = device.arena.wrapping_byte_add(base_start).addr() as u64;
+        Ok(CompactIngressPipe {
+            ctx: self,
+            slot,
+            base_addr,
+            dev_slots: [dev_slot_0, dev_slot_1],
+            slot_bytes,
+            slot_compute: [0, 0],
+            scratch_index: Some(index),
         })
     }
 
@@ -239,6 +299,10 @@ impl CompactIngressPipe<'_> {
             let status = launch(dev_addr, device.compute);
             state.check(op, status)?;
             state.compute_tail = serial;
+            if let Some(index) = self.scratch_index {
+                state.uses[index].copy = Some(transfer);
+                state.uses[index].compute = serial;
+            }
             Ok(serial)
         })?;
         self.slot_compute[s] = new_serial;
@@ -298,6 +362,10 @@ impl CompactIngressPipe<'_> {
             let status = launch(dev_addr, meta, device.compute);
             state.check(op, status)?;
             state.compute_tail = serial;
+            if let Some(index) = self.scratch_index {
+                state.uses[index].copy = Some(transfer);
+                state.uses[index].compute = serial;
+            }
             Ok(serial)
         })?;
         self.slot_compute[s] = new_serial;

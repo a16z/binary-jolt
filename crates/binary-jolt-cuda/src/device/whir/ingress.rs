@@ -17,6 +17,7 @@ use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::{BitsRow, Chunk, MAX_CHUNKS, SHEET_COLUMNS};
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandInput};
+use binary_jolt_prover::family::scatter::BandJob;
 use binary_jolt_prover::plane::CompactIngressInputs;
 use rayon::prelude::*;
 #[cfg(feature = "cuda")]
@@ -2424,9 +2425,7 @@ fn try_expand_staged_ingress(
     let expand_tables = d2d.map(|(_, tables)| tables);
 
     telemetry::attribute_local_h2d(staged.h2d_bytes);
-    Arc::get_mut(&mut claimed.claim)
-        .ok_or(FoldedWhirError::Binding)?
-        .staged = true;
+    claimed.mark_staged();
     Ok(Some(StagedIngressResult {
         claimed,
         expand_tables,
@@ -2749,10 +2748,126 @@ fn stage_rows_compact(
     }
 
     drop(pipe);
-    Arc::get_mut(&mut claimed.claim)
-        .ok_or(FoldedWhirError::Binding)?
-        .staged = true;
+    claimed.mark_staged();
     Ok(Some(claimed))
+}
+
+/// Zeroes growth sheets above `native_rows` and overlays rendered family `BandJob`s
+/// directly onto device-resident `committed rows` using `scratch` as a disjoint
+/// double-buffered upload staging slab.
+#[cfg(feature = "cuda")]
+pub(crate) fn overlay_band_jobs(
+    ctx: &ProofContext,
+    offset: u64,
+    native_rows: usize,
+    total_rows: usize,
+    scratch: &DeviceTable<u64>,
+    jobs: &[BandJob<'_>],
+) -> Result<(), FoldedWhirError> {
+    if rows_offset(&ctx.device().plan, total_rows) != Some(offset) || native_rows > total_rows {
+        return Err(FoldedWhirError::Binding);
+    }
+    let total_bytes = total_rows
+        .checked_mul(size_of::<BitsRow>())
+        .ok_or(FoldedWhirError::Geometry)?;
+    let scratch_bytes = scratch
+        .len()
+        .checked_mul(size_of::<u64>())
+        .ok_or(FoldedWhirError::Geometry)?;
+    let slot_bytes = (scratch_bytes / 2).min(ctx.device().upload_slot_bytes()) & !255;
+    if slot_bytes == 0 {
+        return Err(FoldedWhirError::Geometry);
+    }
+
+    let mut pipe = ctx.begin_overlay_ingress(offset, total_bytes, scratch, slot_bytes)?;
+    if total_rows > native_rows {
+        let fill_args = IngressFillArgs {
+            dst: pipe.row_addr(native_rows)?,
+            count: (total_rows - native_rows) as u64,
+            row: [0; 4],
+        };
+        pipe.launch_compute("bjg_ingress_fill_row", |stream| {
+            // SAFETY: `fill_args.dst` spans `[native_rows .. total_rows)` in `committed rows`.
+            unsafe { bjg_ingress_fill_row(&raw const fill_args, stream) }
+        })?;
+    }
+
+    let mut strip_buf: Vec<BitsRow> = Vec::new();
+    for job in jobs {
+        let live_rows = job.live_rows();
+        if live_rows == 0 {
+            continue;
+        }
+        let rect = job.rect();
+        if rect.log_columns > 8 || job.rect_end() > total_rows {
+            return Err(FoldedWhirError::Geometry);
+        }
+        let width = 1_usize << rect.log_columns;
+        let rpr = job.rows_per_record();
+        let cap = overlay_strip_capacity(width, slot_bytes);
+        let target = cap.min(rpr.max(16_384));
+        let strip_rows = (target / rpr) * rpr;
+        if strip_rows == 0 {
+            return Err(FoldedWhirError::Geometry);
+        }
+        let mut local_row = 0;
+        while local_row < live_rows {
+            let count = strip_rows.min(live_rows - local_row);
+            strip_buf.resize(count, [0; 4]);
+            let slice = &mut strip_buf[..count];
+            slice.fill([0; 4]);
+            job.render_strip(slice, local_row)
+                .map_err(|_| FoldedWhirError::Geometry)?;
+            let base_dst = pipe.row_addr(job.rect_start() + local_row)?;
+            let bytes = overlay_packed_bytes(width, count);
+            if width <= 16 {
+                pipe.send_packed_and_compute(
+                    |slot| {
+                        Ok(pack_narrow_rect_trimmed(
+                            slice,
+                            rect.column,
+                            rect.log_columns,
+                            &mut slot[..bytes],
+                        )
+                        .map(|(first_row, trimmed_count, trimmed_bytes)| {
+                            (trimmed_bytes, (first_row, trimmed_count))
+                        }))
+                    },
+                    "bjg_ingress_overlay_rect",
+                    |dev_slot, (first_row, trimmed_count), stream| {
+                        let args = IngressOverlayArgs {
+                            dst: base_dst + (first_row as u64) * 32,
+                            src: dev_slot,
+                            count: trimmed_count as u64,
+                            column: rect.column as u32,
+                            width: width as u32,
+                        };
+                        // SAFETY: `dev_slot` holds trimmed rect words and `dst` spans `trimmed_count` rows.
+                        unsafe { bjg_ingress_overlay_rect(&raw const args, stream) }
+                    },
+                )?;
+            } else {
+                pipe.send_and_compute(
+                    bytes,
+                    |slot| Ok(pack_rect_strip(slice, &rect, slot)),
+                    "bjg_ingress_overlay_rect",
+                    |dev_slot, stream| {
+                        let args = IngressOverlayArgs {
+                            dst: base_dst,
+                            src: dev_slot,
+                            count: count as u64,
+                            column: rect.column as u32,
+                            width: width as u32,
+                        };
+                        // SAFETY: `dev_slot` holds packed rect words and `dst` spans `count` rows.
+                        unsafe { bjg_ingress_overlay_rect(&raw const args, stream) }
+                    },
+                )?;
+            }
+            local_row += count;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(feature = "cuda")]
@@ -3482,7 +3597,11 @@ mod tests {
                 )
             });
             let result = result.unwrap().unwrap();
-            assert!(result.claimed.claim.staged);
+            assert!(result
+                .claimed
+                .claim
+                .staged
+                .load(std::sync::atomic::Ordering::Acquire));
             assert_eq!(events.len(), 1);
             assert_eq!(events[0].traffic.h2d_bytes, h2d_bytes);
             assert!(events[0].traffic.launches > 0);

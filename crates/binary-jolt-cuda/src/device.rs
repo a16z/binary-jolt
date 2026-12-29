@@ -6,7 +6,6 @@ mod context;
 pub(crate) mod encoding;
 pub mod engine;
 mod error;
-#[cfg(feature = "cuda")]
 pub mod execute;
 mod expand;
 mod ffi;
@@ -45,7 +44,7 @@ pub use error::{CudaFault, GpuError, OpError};
 pub(crate) use expand::CpuWords;
 pub(crate) use expand::{
     expand, ConstantSuffix, EarlyPrebuildSlot, ExpandSource, HostScratch, ProgramStatics,
-    RamDigest, ReadPortScratch, StreamInputs,
+    RamDigest, ReadPortScratch, StreamInputs, TraceOrigin, TraceRows,
 };
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;

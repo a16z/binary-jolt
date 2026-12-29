@@ -20,8 +20,9 @@ use crate::state::ProofScope;
 use binary_jolt_arith::family::capacity::ranges;
 use binary_jolt_arith::family::pointer::Pointer;
 use binary_jolt_arith::family::segments::Rect;
+use binary_jolt_arith::integer::bigint::BigintOutputs;
 use binary_jolt_arith::records::BigintCallRecord;
-use binary_jolt_isa::{PortCall, PortCycle};
+use binary_jolt_isa::{BigintFlavour, PortCall, PortCycle};
 #[cfg(feature = "test-utils")]
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::bitz::bigint::pointer::BigintPointer;
@@ -459,7 +460,8 @@ impl BigintRecords {
             .par_iter_mut()
             .zip(grouped.par_iter())
             .enumerate()
-            .try_for_each(|(ordinal, (rows_slot, items))| {
+            .try_for_each(
+            |(ordinal, (rows_slot, items))| -> Result<(), BinaryJoltProverError> {
                 if items.is_empty() {
                     return Ok(());
                 }
@@ -501,6 +503,79 @@ impl BigintRecords {
                 Ok(())
             })
     }
+}
+
+/// Encodes per-class Xbigint advice rows directly from decoded device port calls.
+pub(crate) fn encode_device_rows(
+    port_calls: &[PortCycle],
+) -> Result<[BigintRows; BIGINT_CLASSES], BinaryJoltProverError> {
+    let mut rows = BigintRows::fixture_classes();
+    let mut counts = [0_usize; BIGINT_CLASSES];
+    for call in port_calls {
+        if let PortCall::Bigint(flavour) = call.call {
+            let slot = counts
+                .get_mut(usize::from(flavour.index()))
+                .ok_or_else(shape)?;
+            *slot += 1;
+        }
+    }
+    let mut grouped: [Vec<(&PortCycle, BigintFlavour)>; BIGINT_CLASSES] =
+        counts.map(Vec::with_capacity);
+    for call in port_calls {
+        if let PortCall::Bigint(flavour) = call.call {
+            let ordinal = usize::from(flavour.index());
+            grouped
+                .get_mut(ordinal)
+                .ok_or_else(shape)?
+                .push((call, flavour));
+        }
+    }
+    rows.par_iter_mut()
+        .zip(grouped.par_iter())
+        .enumerate()
+        .try_for_each(
+            |(ordinal, (rows_slot, items))| -> Result<(), BinaryJoltProverError> {
+            if items.is_empty() {
+                return Ok(());
+            }
+            let class = IntegerClass::bigint_arithmetic(ordinal).ok_or_else(shape)?;
+            let stride = rows_slot.stride();
+            let excess = class.logical_bits() % u64::BITS;
+            let total_words = items.len().checked_mul(stride).ok_or_else(shape)?;
+            let mut words = vec![0_u64; total_words];
+            let encode = |(dst, &(call, flavour)): (&mut [u64], &(&PortCycle, BigintFlavour))| {
+                let input = BigintCallRecord::input(flavour, &call.ports).ok_or_else(shape)?;
+                let outputs = BigintOutputs::from_words(flavour, input)
+                    .map_err(crate::bitz::front::error)?;
+                let encoded = class
+                    .encode_outputs(input, &outputs)
+                    .map_err(crate::bitz::front::error)?;
+                let src = encoded.logical_words();
+                if src.len() != stride
+                    || (excess != 0 && src.last().is_some_and(|&last| last >> excess != 0))
+                {
+                    return Err(crate::bitz::front::error(ProverError::Shape));
+                }
+                dst.copy_from_slice(src);
+                Ok::<_, BinaryJoltProverError>(())
+            };
+            if items.len() < 8 {
+                words
+                    .chunks_exact_mut(stride)
+                    .zip(items.iter())
+                    .try_for_each(encode)?;
+            } else {
+                words
+                    .par_chunks_exact_mut(stride)
+                    .zip(items.par_iter())
+                    .with_min_len(4)
+                    .try_for_each(encode)?;
+            }
+            *rows_slot = BigintRows::from_checked_words(class, items.len(), words)
+                .map_err(crate::bitz::front::error)?;
+            Ok(())
+        })?;
+    Ok(rows)
 }
 
 #[cfg(feature = "test-utils")]
@@ -738,6 +813,59 @@ pub(crate) fn collect_jobs<'a>(
             pointers.len(),
             move |idx| {
                 pointers
+                    .get(idx)
+                    .map(|&cycle| cycle as u64)
+                    .ok_or_else(shape)
+            },
+            jobs,
+        )?;
+    }
+    Ok(())
+}
+
+/// Collects Xbigint row-band scatter jobs directly from decoded device port calls and rows.
+pub(crate) fn collect_device_jobs<'a>(
+    total_rows: usize,
+    placement: &'a BigintPlacement,
+    lowest: u64,
+    port_calls: &'a [PortCycle],
+    rows: &'a [BigintRows; BIGINT_CLASSES],
+    jobs: &mut Vec<BandJob<'a>>,
+) -> Result<(), BinaryJoltProverError> {
+    #[cfg(not(target_os = "zkvm"))]
+    if placement
+        .classes()
+        .iter()
+        .any(|class| class.ports().is_some())
+    {
+        return ports::collect_port_cycle_jobs(total_rows, placement, lowest, port_calls, rows, jobs);
+    }
+    #[cfg(target_os = "zkvm")]
+    let _ = lowest;
+    let mut pointers: [Vec<usize>; BIGINT_CLASSES] = Default::default();
+    for call in port_calls {
+        if let PortCall::Bigint(flavour) = call.call {
+            pointers
+                .get_mut(usize::from(flavour.index()))
+                .ok_or_else(shape)?
+                .push(call.cycle);
+        }
+    }
+    for class in placement.classes() {
+        let class_rows = rows.get(class.ordinal()).ok_or_else(shape)?;
+        let class_pointers =
+            std::mem::take(pointers.get_mut(class.ordinal()).ok_or_else(shape)?);
+        if class_pointers.len() != class_rows.len() {
+            return Err(shape());
+        }
+        collect_advice_jobs(total_rows, class, class_rows, jobs)?;
+        let pointer = class.pointer().ok_or_else(shape)?;
+        collect_pointer_jobs(
+            total_rows,
+            pointer,
+            class_pointers.len(),
+            move |idx| {
+                class_pointers
                     .get(idx)
                     .map(|&cycle| cycle as u64)
                     .ok_or_else(shape)

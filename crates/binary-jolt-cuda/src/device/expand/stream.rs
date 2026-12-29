@@ -245,6 +245,7 @@ impl Prebuilt {
 #[derive(Debug, Default)]
 pub(crate) struct StreamInputs {
     pub(super) statics: StaticTable<u64>,
+    pub(crate) exec_program: StaticTable<u64>,
     pub(super) prebuilt: Mutex<Option<Prebuilt>>,
     pub(super) committed: Mutex<Weak<Mutex<Option<Prebuilt>>>>,
     rejected: Mutex<Option<(Weak<[BitsRow]>, ExpandInputError)>>,

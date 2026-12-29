@@ -7,10 +7,12 @@ mod tests;
 
 use std::ffi::{c_int, c_void};
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::mem::{size_of, zeroed};
+use std::iter;
+use std::mem::{align_of, size_of, zeroed};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
+use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
 use binary_jolt_arith::family::capacity::RecordType;
@@ -22,17 +24,29 @@ use binary_jolt_arith::{
 };
 use binary_jolt_isa::{PortCall, PortCycle, PortWords};
 use binary_jolt_kernels::source::layout::TraceLayout;
+use binary_jolt_prover::continuation::DevicePlannedChunk;
 pub use binary_jolt_prover::family::{
     DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceSidecars, DeviceStraddle,
 };
+use binary_jolt_tracer::segment::RecordDomains;
+use jolt_field::F128;
 use thiserror::Error;
 
+use crate::device::context::ProofContext;
+use crate::device::error::{GpuError, OpError};
+use crate::device::expand::{ConstantSuffix, ExpandLayout, StreamInputs};
+#[cfg(not(feature = "cuda"))]
+use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{
     cuda_event_create_with_flags, cuda_event_destroy, cuda_event_elapsed_time, cuda_event_record,
     cuda_event_synchronize, cuda_free, cuda_malloc, cuda_memcpy, cuda_memset_async,
     cuda_set_device, cuda_stream_create_with_flags, cuda_stream_destroy, cuda_stream_synchronize,
     Handle, Status, MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, STREAM_NON_BLOCKING, SUCCESS,
 };
+use crate::device::plan::TableId;
+use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
+use crate::device::table::DeviceTable;
+use crate::device::whir;
 
 pub const NO_RECORD_DOMAIN: u8 = 0xff;
 pub const MAX_ADDRESS_CHUNKS: usize = 12;
@@ -47,8 +61,74 @@ const MAX_CYCLES: u32 = 1_u32 << LOG_T_MAX;
 const INST_FLAG_STORE: u8 = 1 << 0;
 const INST_FLAG_SELF_JUMP_CONTINUES: u8 = 1 << 2;
 
-extern "C" {
-    fn bjg_execute_segments(args: *const ExecArgs, stream: Handle) -> Status;
+#[cfg(feature = "cuda")]
+mod raw {
+    use super::{ExecArgs, GatherSourceArgs, Handle, Status};
+    extern "C" {
+        pub(super) fn bjg_execute_segments(args: *const ExecArgs, stream: Handle) -> Status;
+        pub(super) fn bjg_gather_native_source(
+            args: *const GatherSourceArgs,
+            stream: Handle,
+        ) -> Status;
+    }
+}
+
+unsafe fn call_execute_segments(args: *const ExecArgs, stream: Handle) -> Status {
+    #[cfg(feature = "cuda")]
+    {
+        crate::device::telemetry::called("bjg_execute_segments");
+        // SAFETY: forwarded from caller's validated device pointers.
+        unsafe { raw::bjg_execute_segments(args, stream) }
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = (args, stream);
+        ERROR_NO_DEVICE
+    }
+}
+
+const GATHER_KIND_WORD: u32 = 0;
+const GATHER_KIND_BIT: u32 = 1;
+const GATHER_KIND_AFFINE_WORD_XOR: u32 = 2;
+const GATHER_KIND_POSITION: u32 = 4;
+const GATHER_KIND_INDEX: u32 = 5;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct GatherSourceArgs {
+    record_cycles: *const u32,
+    words_a: *const u64,
+    words_b: *const u64,
+    index: *const u32,
+    bits: *const u64,
+    out: *mut u64,
+    count: u32,
+    cycles: u32,
+    sheets: u32,
+    kind: u32,
+    param0: u32,
+    param1: u32,
+    param2: u32,
+    pad: u32,
+}
+const _: () = assert!(size_of::<GatherSourceArgs>() == 80);
+
+/// Launches `bjg_gather_native_source` on `stream`.
+///
+/// # Safety
+/// Every non-null pointer in `args` must address live device memory for the launch.
+unsafe fn call_gather_native_source(args: *const GatherSourceArgs, stream: Handle) -> Status {
+    #[cfg(feature = "cuda")]
+    {
+        crate::device::telemetry::called("bjg_gather_native_source");
+        // SAFETY: forwarded from caller's validated device pointers.
+        unsafe { raw::bjg_gather_native_source(args, stream) }
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = (args, stream);
+        ERROR_NO_DEVICE
+    }
 }
 
 /// Dense device opcode table mirroring `bjc::exec::ExecOp` in `types.cuh`.
@@ -472,6 +552,8 @@ pub enum ExecError {
         covered_rows: u64,
         expected_rows: u64,
     },
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
 }
 
 /// Record-domain assignment supplied by the scout/budget for per-segment count
@@ -481,6 +563,16 @@ pub struct ExecRecordDomains {
     pub starts: Vec<(u64, Option<u8>)>,
     pub straddles: [u8; RecordType::STRADDLE_CLASSES],
     pub count: usize,
+}
+
+impl ExecRecordDomains {
+    pub fn from_record_domains(domains: &RecordDomains) -> Self {
+        Self {
+            starts: domains.starts().to_vec(),
+            straddles: domains.straddles(),
+            count: domains.count(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1505,6 +1597,176 @@ impl ExecChunkInput {
                 .saturating_mul(size_of::<ExecRecordExpect>()),
         }
     }
+
+    pub fn into_post_words(self) -> Vec<u64> {
+        self.post_words
+    }
+
+    /// Builds a validated [`ExecChunkInput`] directly from a scouted [`DevicePlannedChunk`],
+    /// handling partial/split first and last fragments and short-chunk padding.
+    pub fn from_device_planned(
+        program: &ExecProgram,
+        bytecode: &Bytecode,
+        planned: &DevicePlannedChunk,
+        cycles: usize,
+    ) -> Result<Self, ExecError> {
+        let frag_count = planned.fragment_count();
+        if frag_count == 0 {
+            return Err(ExecError::Geometry("planned chunk has no fragments"));
+        }
+        let admitted_rows = planned.admitted_rows();
+        let cycles_u32 = u32::try_from(cycles).map_err(|_| ExecError::Overflow("cycles"))?;
+        let planned_rows_u32 =
+            u32::try_from(admitted_rows).map_err(|_| ExecError::Overflow("admitted_rows"))?;
+
+        let mut checkpoints = Vec::with_capacity(frag_count + 1);
+        let mut segments = Vec::with_capacity(frag_count);
+        let mut tape = Vec::with_capacity(planned.bulk_data().tape.len());
+        let mut ports = Vec::with_capacity(planned.bulk_data().ports.len());
+        let mut post_words = Vec::with_capacity(planned.bulk_data().post_words.len());
+        let mut expected_records = Vec::new();
+        let mut tape_origin = 0_u64;
+        let mut max_segment_rows = 1_u32;
+
+        for idx in 0..frag_count {
+            let item = planned
+                .fragment(idx)
+                .map_err(|_| ExecError::Geometry("invalid planned fragment"))?;
+            let frag = item.fragment;
+            let entry = ExecCheckpoint {
+                registers: frag.entry.registers,
+                pc: frag.entry.pc,
+                row: frag.entry.row,
+                tape_cursor: frag.entry.tape_cursor,
+                word_zero: frag.entry.word_zero,
+            };
+            let exit = ExecCheckpoint {
+                registers: frag.exit.registers,
+                pc: frag.exit.pc,
+                row: frag.exit.row,
+                tape_cursor: frag.exit.tape_cursor,
+                word_zero: frag.exit.word_zero,
+            };
+            if idx == 0 {
+                tape_origin = entry.tape_cursor;
+                checkpoints.push(entry);
+            }
+            checkpoints.push(exit);
+
+            let rows64 = exit
+                .row
+                .checked_sub(entry.row)
+                .ok_or(ExecError::Geometry("fragment row underflow"))?;
+            let rows32 = u32::try_from(rows64).map_err(|_| ExecError::Overflow("fragment rows"))?;
+            max_segment_rows = max_segment_rows.max(rows32);
+
+            let expected_tape = exit
+                .tape_cursor
+                .checked_sub(entry.tape_cursor)
+                .ok_or(ExecError::Geometry("fragment tape cursor underflow"))?;
+            if expected_tape != frag.tape.len() as u64 {
+                return Err(ExecError::Geometry("fragment tape length mismatch"));
+            }
+            tape.extend_from_slice(frag.tape);
+
+            let port_start =
+                u32::try_from(ports.len()).map_err(|_| ExecError::Overflow("port_start"))?;
+            for port in frag.ports {
+                let src_start = usize::try_from(port.post_start)
+                    .map_err(|_| ExecError::Overflow("port post_start"))?;
+                let src_count = usize::try_from(port.post_count)
+                    .map_err(|_| ExecError::Overflow("port post_count"))?;
+                let src_end = src_start
+                    .checked_add(src_count)
+                    .ok_or(ExecError::Overflow("port post_end"))?;
+                let slice = frag
+                    .post_words
+                    .get(src_start..src_end)
+                    .ok_or(ExecError::Geometry("fragment post_words out of bounds"))?;
+                let rebased = post_words.len() as u64;
+                post_words.extend_from_slice(slice);
+                ports.push(ExecPortRecord {
+                    cycle: port.cycle,
+                    post_start: rebased,
+                    post_count: port.post_count,
+                });
+            }
+            let port_end =
+                u32::try_from(ports.len()).map_err(|_| ExecError::Overflow("port_end"))?;
+
+            if item.record_offsets.len() != item.record_offsets_end.len()
+                || item.record_offsets.len() != program.domain_count as usize
+            {
+                return Err(ExecError::Geometry("fragment record domain count mismatch"));
+            }
+            let rec_start = u32::try_from(expected_records.len())
+                .map_err(|_| ExecError::Overflow("rec_start"))?;
+            let mut rec_total = 0_u32;
+            for (dom, (&start, &end)) in item
+                .record_offsets
+                .iter()
+                .zip(item.record_offsets_end)
+                .enumerate()
+            {
+                let count = end
+                    .checked_sub(start)
+                    .ok_or(ExecError::Geometry("fragment record offset underflow"))?;
+                if count != 0 {
+                    let count_u16 = u16::try_from(count)
+                        .map_err(|_| ExecError::Overflow("fragment domain count"))?;
+                    let dom_u16 = u16::try_from(dom)
+                        .map_err(|_| ExecError::Overflow("fragment domain index"))?;
+                    expected_records.push(ExecRecordExpect {
+                        domain: dom_u16,
+                        count: count_u16,
+                    });
+                    rec_total = rec_total
+                        .checked_add(u32::from(count_u16))
+                        .ok_or(ExecError::Overflow("fragment record total"))?;
+                }
+            }
+            let rec_end = u32::try_from(expected_records.len())
+                .map_err(|_| ExecError::Overflow("rec_end"))?;
+
+            segments.push(ExecSegmentSpec {
+                entry_ckpt: u32::try_from(idx).map_err(|_| ExecError::Overflow("entry_ckpt"))?,
+                exit_ckpt: u32::try_from(idx + 1).map_err(|_| ExecError::Overflow("exit_ckpt"))?,
+                port_start,
+                port_end,
+                rec_span: ExecRecordSpan {
+                    start: rec_start,
+                    end: rec_end,
+                    total: rec_total,
+                },
+            });
+        }
+
+        let padding = if admitted_rows < cycles {
+            let fact = planned
+                .padding_fact(bytecode)
+                .map_err(|_| ExecError::Geometry("failed to derive padding fact"))?;
+            Some(program.build_padding(bytecode, &fact, planned.end_word_zero())?)
+        } else {
+            None
+        };
+
+        Self::new(
+            program,
+            ExecChunkSpec {
+                checkpoints,
+                segments,
+                tape,
+                tape_origin,
+                ports,
+                post_words,
+                expected_records,
+                planned_rows: planned_rows_u32,
+                cycles: cycles_u32,
+                max_segment_rows,
+                padding,
+            },
+        )
+    }
 }
 
 fn slice_u64(buf: &[u64], start: u64, len: u16) -> Result<&[u64], ExecError> {
@@ -2134,7 +2396,7 @@ impl DeviceExecutor {
             d_selector_counts.zero_async(cuda.stream)?;
             // SAFETY: all pointers inside `args` refer to live device allocations sized for `args`.
             check_cuda("bjg_execute_segments(warmup)", unsafe {
-                bjg_execute_segments(&raw const args, cuda.stream)
+                call_execute_segments(&raw const args, cuda.stream)
             })?;
             // SAFETY: `cuda.stream` is a live stream on the active device.
             check_cuda("cudaStreamSynchronize", unsafe {
@@ -2156,7 +2418,7 @@ impl DeviceExecutor {
                 d_selector_counts.zero_async(cuda.stream)?;
                 check_cuda(
                     "bjg_execute_segments",
-                    bjg_execute_segments(&raw const args, cuda.stream),
+                    call_execute_segments(&raw const args, cuda.stream),
                 )?;
                 check_cuda(
                     "cudaEventRecord(stop)",
@@ -2262,4 +2524,532 @@ impl DeviceExecutor {
             sample_ms,
         })
     }
+}
+
+/// Arena-resident outputs produced by [`execute_segments_on_context`].
+pub(crate) struct ArenaExecOutput {
+    pub words: Vec<DeviceTable<u64>>,
+    pub index: DeviceTable<u32>,
+    pub ram_trace: Option<RamTrace>,
+    pub sidecars: DeviceSidecars,
+    pub constant_suffix: Option<ConstantSuffix>,
+}
+
+struct ScratchBump {
+    cursor: usize,
+    cap: usize,
+}
+
+impl ScratchBump {
+    fn new(cap: usize) -> Self {
+        Self { cursor: 0, cap }
+    }
+
+    fn alloc(&mut self, bytes: usize, label: &'static str) -> Result<usize, ExecError> {
+        let start = (self.cursor + 255) & !255;
+        let end = start.checked_add(bytes).ok_or(ExecError::Overflow(label))?;
+        if end > self.cap {
+            return Err(ExecError::Overflow(label));
+        }
+        self.cursor = end;
+        Ok(start)
+    }
+
+    fn alloc_typed<T>(&mut self, count: usize, label: &'static str) -> Result<(usize, usize), ExecError> {
+        let bytes = count
+            .checked_mul(size_of::<T>())
+            .ok_or(ExecError::Overflow(label))?;
+        if bytes == 0 {
+            return Ok((0, 0));
+        }
+        let off = self.alloc(bytes, label)?;
+        Ok((off, bytes))
+    }
+}
+
+const _: () = assert!(align_of::<ExecInst>() == 16 && size_of::<ExecInst>() == 16);
+
+fn pod_bytes<T>(slice: &[T]) -> &[u8] {
+    // SAFETY: only called for `#[repr(C)]` POD structs with initialized fields.
+    unsafe { std::slice::from_raw_parts(slice.as_ptr().cast::<u8>(), std::mem::size_of_val(slice)) }
+}
+
+fn pod_bytes_mut<T>(slice: &mut [T]) -> &mut [u8] {
+    // SAFETY: only called for `#[repr(C)]` POD structs with no invalid bit patterns.
+    unsafe {
+        std::slice::from_raw_parts_mut(
+            slice.as_mut_ptr().cast::<u8>(),
+            std::mem::size_of_val(slice),
+        )
+    }
+}
+
+/// Executes `chunk` directly into the proof arena's `committed rows`, `words`,
+/// `index`, and `ram_trace` tables, using `layout.exec_scratch()` as temporary
+/// staging and returning the decoded host sidecars.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "context, expand layout, optional stream cache, RAM trace slot, rows offset, program, and validated chunk"
+)]
+pub(crate) fn execute_segments_on_context(
+    ctx: &ProofContext,
+    layout: &ExpandLayout,
+    stream: Option<&Arc<StreamInputs>>,
+    ram_trace_id: Option<TableId<F128>>,
+    rows_offset: u64,
+    total_rows: usize,
+    program: &ExecProgram,
+    chunk: &ExecChunkInput,
+) -> Result<ArenaExecOutput, ExecError> {
+    let _span = tracing::info_span!(
+        "cuda.exec.segments",
+        cycles = chunk.cycles,
+        admitted_rows = chunk.admitted_rows,
+        segments = chunk.segments.len()
+    )
+    .entered();
+    if !chunk.matches_program(program) {
+        return Err(ExecError::Geometry("chunk does not match program"));
+    }
+    let cycles = chunk.cycles as usize;
+    if cycles != layout.cycles() {
+        return Err(ExecError::Geometry("chunk cycles mismatch expand layout"));
+    }
+    let native_rows = cycles
+        .checked_mul(if program.two_sheets { 2 } else { 1 })
+        .ok_or(ExecError::Overflow("native_rows"))?;
+    if total_rows < native_rows || whir::rows_offset(&ctx.device().plan, total_rows) != Some(rows_offset) {
+        return Err(ExecError::Geometry("committed rows offset mismatch"));
+    }
+    let word_count = if program.zicclsm { 8 } else { 6 };
+    if layout.words_ids().len() != word_count {
+        return Err(ExecError::Geometry("expand word table count mismatch"));
+    }
+
+    // Upload or reuse the static ExecInst program table.
+    let prog_u64_len = program.instructions.len() * 2;
+    // SAFETY: `ExecInst` is `#[repr(C)]`, 16 bytes, 8-byte aligned, with no padding.
+    let prog_u64 = unsafe {
+        std::slice::from_raw_parts(program.instructions.as_ptr().cast::<u64>(), prog_u64_len)
+    };
+    let prog_tbl = match stream {
+        Some(cache) => cache
+            .exec_program
+            .get(ctx, layout.exec_program(), prog_u64, |id| {
+                let tbl = ctx.reserve(id, prog_u64.len().max(1))?;
+                if !prog_u64.is_empty() {
+                    ctx.write_host_at(&tbl, 0, prog_u64)?;
+                }
+                Ok(tbl)
+            })?,
+        None => {
+            let tbl = ctx.reserve(layout.exec_program(), prog_u64.len().max(1))?;
+            if !prog_u64.is_empty() {
+                ctx.write_host_at(&tbl, 0, prog_u64)?;
+            }
+            tbl.into_read_only()
+        }
+    };
+
+    // Reserve resident output tables (`words`, `index`, and optional `ram_trace`).
+    let words: Vec<DeviceTable<u64>> = layout
+        .words_ids()
+        .iter()
+        .map(|&id| ctx.reserve(id, cycles))
+        .collect::<Result<_, _>>()?;
+    let index = ctx.reserve(layout.index_id(), cycles)?;
+    let ram_bits = program.layout.log_K_ram();
+    let ram_trace_tbl = ram_trace_id
+        .filter(|_| (1..=MAX_POINT_BITS).contains(&ram_bits) && cycles >= 2)
+        .map(|id| ctx.reserve(id, cycles / 2))
+        .transpose()?;
+
+    // Sub-allocate inputs, scratch, and sidecars inside `layout.exec_scratch()`.
+    let scratch_cap_words = layout.exec_scratch_words();
+    let scratch = ctx.reserve(layout.exec_scratch(), scratch_cap_words)?;
+    let scratch_bytes = scratch_cap_words
+        .checked_mul(size_of::<u64>())
+        .ok_or(ExecError::Overflow("exec_scratch bytes"))?;
+    let mut bump = ScratchBump::new(scratch_bytes);
+
+    let (ckpt_off, _) = bump.alloc_typed::<ExecCheckpoint>(chunk.checkpoints.len(), "checkpoints")?;
+    let (seg_off, _) = bump.alloc_typed::<ExecSegment>(chunk.segments.len(), "segments")?;
+    let (tape_off, tape_bytes) = bump.alloc_typed::<u64>(chunk.tape.len(), "tape")?;
+    let (ports_off, ports_bytes) = bump.alloc_typed::<ExecPortRecord>(chunk.ports.len(), "ports")?;
+    let (post_off, post_bytes) = bump.alloc_typed::<u64>(chunk.post_words.len(), "post_words")?;
+    let (exp_off, exp_bytes) =
+        bump.alloc_typed::<ExecRecordExpect>(chunk.expected_records.len(), "expected_records")?;
+
+    // Contiguous zero-initialized region: fault, stats, selector_counts, record_scratch.
+    let scratch_stride = record_scratch_stride(program.domain_count);
+    let rec_scratch_bytes = chunk
+        .segments
+        .len()
+        .checked_mul(scratch_stride as usize)
+        .and_then(|n| n.checked_mul(size_of::<u16>()))
+        .ok_or(ExecError::Overflow("record_scratch"))?
+        .max(16);
+    let fault_off = bump.alloc(size_of::<ExecFault>(), "fault")?;
+    let stats_off = bump.alloc(size_of::<ExecStats>(), "stats")?;
+    let sel_off = bump.alloc(size_of::<[u64; SELECTOR_ROWS]>(), "selector_counts")?;
+    let rec_scratch_off = bump.alloc(rec_scratch_bytes, "record_scratch")?;
+    let zero_end = bump.cursor;
+
+    let (bound_off, bound_bytes) = if program.zicclsm {
+        bump.alloc_typed::<ExecBoundary>(chunk.segments.len(), "boundaries")?
+    } else {
+        (0, 0)
+    };
+    let (fallback_ram_off, fallback_ram_bytes) = if ram_trace_tbl.is_none() {
+        bump.alloc_typed::<u64>(cycles, "fallback_ram_trace")?
+    } else {
+        (0, 0)
+    };
+
+    let sc = chunk.sidecar_counts;
+    let (m_off, m_bytes) = bump.alloc_typed::<DeviceMOp>(sc.m as usize, "sidecar_m")?;
+    let (port_off, port_bytes) =
+        bump.alloc_typed::<ExecSidecarPortRaw>(sc.port as usize, "sidecar_port")?;
+    let (straddle_off, straddle_bytes) =
+        bump.alloc_typed::<DeviceStraddle>(sc.straddle as usize, "sidecar_straddle")?;
+    let (bin_off, bin_bytes) =
+        bump.alloc_typed::<DeviceBinaryOp>(sc.binary as usize, "sidecar_binary")?;
+
+    // Upload inputs and zero scratch.
+    {
+        let _upload = tracing::info_span!("cuda.exec.segments.upload").entered();
+        ctx.write_host_bytes_at(&scratch, ckpt_off, pod_bytes(&chunk.checkpoints))?;
+        ctx.write_host_bytes_at(&scratch, seg_off, pod_bytes(&chunk.segments))?;
+        if tape_bytes != 0 {
+            ctx.write_host_bytes_at(&scratch, tape_off, pod_bytes(&chunk.tape))?;
+        }
+        if ports_bytes != 0 {
+            ctx.write_host_bytes_at(&scratch, ports_off, pod_bytes(&chunk.ports))?;
+        }
+        if post_bytes != 0 {
+            ctx.write_host_bytes_at(&scratch, post_off, pod_bytes(&chunk.post_words))?;
+        }
+        if exp_bytes != 0 {
+            ctx.write_host_bytes_at(&scratch, exp_off, pod_bytes(&chunk.expected_records))?;
+        }
+        ctx.zero_bytes_at(&scratch, fault_off, zero_end - fault_off)?;
+    }
+
+    let base_scratch = scratch.device_mut();
+    let ptr_at = |off: usize, bytes: usize| -> Handle {
+        if bytes == 0 {
+            ptr::null_mut()
+        } else {
+            base_scratch.wrapping_byte_add(off)
+        }
+    };
+
+    let mut word_ptrs = [ptr::null_mut(); EXEC_WORDS];
+    for (dst, tbl) in word_ptrs.iter_mut().zip(&words) {
+        *dst = tbl.device_mut().cast::<u64>();
+    }
+    let ram_trace_ptr = match &ram_trace_tbl {
+        Some(tbl) => tbl.device_mut().cast::<u64>(),
+        None => ptr_at(fallback_ram_off, fallback_ram_bytes).cast::<u64>(),
+    };
+    let rows_start = usize::try_from(rows_offset).map_err(|_| ExecError::Overflow("rows_offset"))?;
+    let bits0 = ctx
+        .device()
+        .arena
+        .wrapping_byte_add(rows_start)
+        .cast::<u64>();
+    let bits1 = if program.two_sheets {
+        bits0.wrapping_byte_add(
+            cycles
+                .checked_mul(size_of::<BitsRow>())
+                .ok_or(ExecError::Overflow("bits1 offset"))?,
+        )
+    } else {
+        ptr::null_mut()
+    };
+
+    let ptrs = ExecLaunchPointers {
+        program: prog_tbl.device().cast::<ExecInst>(),
+        checkpoints: base_scratch.wrapping_byte_add(ckpt_off).cast::<ExecCheckpoint>(),
+        segments: base_scratch.wrapping_byte_add(seg_off).cast::<ExecSegment>(),
+        tape: ptr_at(tape_off, tape_bytes).cast::<u64>(),
+        ports: ptr_at(ports_off, ports_bytes).cast::<ExecPortRecord>(),
+        post_words: ptr_at(post_off, post_bytes).cast::<u64>(),
+        expected_records: ptr_at(exp_off, exp_bytes).cast::<ExecRecordExpect>(),
+        record_scratch: base_scratch.wrapping_byte_add(rec_scratch_off).cast::<u16>(),
+        boundaries: ptr_at(bound_off, bound_bytes).cast::<ExecBoundary>(),
+        fault: base_scratch.wrapping_byte_add(fault_off).cast::<ExecFault>(),
+        stats: base_scratch.wrapping_byte_add(stats_off).cast::<ExecStats>(),
+        words: word_ptrs,
+        digits_lo: ptr::null_mut(),
+        digits_hi: ptr::null_mut(),
+        index: index.device_mut().cast::<u32>(),
+        ram_trace: ram_trace_ptr,
+        bits0,
+        bits1,
+        sidecar_m: ptr_at(m_off, m_bytes).cast::<DeviceMOp>(),
+        sidecar_port: ptr_at(port_off, port_bytes).cast::<ExecSidecarPortRaw>(),
+        sidecar_straddle: ptr_at(straddle_off, straddle_bytes).cast::<DeviceStraddle>(),
+        sidecar_binary: ptr_at(bin_off, bin_bytes).cast::<DeviceBinaryOp>(),
+        selector_counts: base_scratch.wrapping_byte_add(sel_off).cast::<u64>(),
+    };
+    let args = build_exec_args(program, chunk, &ptrs)?;
+
+    {
+        let _run = tracing::info_span!("cuda.exec.segments.kernel").entered();
+        let leases = iter::once(&prog_tbl.lease)
+            .chain(iter::once(&scratch.lease))
+            .chain(words.iter().map(|tbl| &tbl.lease))
+            .chain(iter::once(&index.lease))
+            .chain(ram_trace_tbl.as_ref().map(|tbl| &tbl.lease));
+        ctx.launch_leases("bjg_execute_segments", leases, |stream| {
+            // SAFETY: every pointer in `args` lies in a leased table above or in `committed rows`.
+            unsafe { call_execute_segments(&raw const args, stream) }
+        })?;
+    }
+
+    let (m_ops, raw_ports, straddles, binary_ops, raw_selectors) = {
+        let _dl = tracing::info_span!("cuda.exec.segments.download").entered();
+        let mut fault = ExecFault::default();
+        ctx.read_host_bytes_at(&scratch, fault_off, pod_bytes_mut(std::slice::from_mut(&mut fault)))?;
+        if fault.code != 0 {
+            return Err(ExecError::Fault {
+                code: ExecFaultCode::from_raw(fault.code),
+                raw_code: fault.code,
+                segment: fault.segment,
+                row: fault.row,
+                pc: fault.pc,
+            });
+        }
+        let mut stats = ExecStats::default();
+        ctx.read_host_bytes_at(&scratch, stats_off, pod_bytes_mut(std::slice::from_mut(&mut stats)))?;
+        let expected_segments = chunk.segments.len() as u64;
+        let expected_rows = u64::from(chunk.admitted_rows);
+        if stats.covered_segments != expected_segments || stats.covered_rows != expected_rows {
+            return Err(ExecError::IncompleteCoverage {
+                covered_segments: stats.covered_segments,
+                expected_segments,
+                covered_rows: stats.covered_rows,
+                expected_rows,
+            });
+        }
+
+        let mut m_ops = vec![DeviceMOp::default(); sc.m as usize];
+        if m_bytes != 0 {
+            ctx.read_host_bytes_at(&scratch, m_off, pod_bytes_mut(&mut m_ops))?;
+        }
+        let mut raw_ports = vec![ExecSidecarPortRaw::default(); sc.port as usize];
+        if port_bytes != 0 {
+            ctx.read_host_bytes_at(&scratch, port_off, pod_bytes_mut(&mut raw_ports))?;
+        }
+        let mut straddles = vec![DeviceStraddle::default(); sc.straddle as usize];
+        if straddle_bytes != 0 {
+            ctx.read_host_bytes_at(&scratch, straddle_off, pod_bytes_mut(&mut straddles))?;
+        }
+        let mut binary_ops = vec![DeviceBinaryOp::default(); sc.binary as usize];
+        if bin_bytes != 0 {
+            ctx.read_host_bytes_at(&scratch, bin_off, pod_bytes_mut(&mut binary_ops))?;
+        }
+        let mut raw_selectors = [0_u64; SELECTOR_ROWS];
+        ctx.read_host_bytes_at(&scratch, sel_off, pod_bytes_mut(&mut raw_selectors))?;
+        (m_ops, raw_ports, straddles, binary_ops, raw_selectors)
+    };
+
+    drop(scratch);
+    drop(prog_tbl);
+
+    let (port_calls, port_pre_words) =
+        unpack_port_sidecars(&raw_ports, &chunk.tape, &chunk.post_words)?;
+    let selector_counts = finalize_selector_counts(
+        raw_selectors,
+        chunk.admitted_rows,
+        chunk.cycles,
+        chunk.padding_selector,
+    )?;
+    let constant_suffix = if chunk.admitted_rows < chunk.cycles {
+        let start = (chunk.admitted_rows as usize + 2).max(4).next_power_of_two();
+        (start < cycles).then_some(ConstantSuffix {
+            start,
+            index: chunk.padding.bytecode_index,
+            words: chunk.padding.words,
+        })
+    } else {
+        None
+    };
+
+    let ram_trace = ram_trace_tbl
+        .map(|tbl| RamTrace::from_expansion(tbl, ram_bits, cycles.ilog2() as usize));
+
+    Ok(ArenaExecOutput {
+        words,
+        index,
+        ram_trace,
+        sidecars: DeviceSidecars {
+            m_ops,
+            port_calls,
+            port_pre_words,
+            straddles,
+            binary_ops,
+            selector_counts,
+        },
+        constant_suffix,
+    })
+}
+
+pub(crate) const DEVICE_GATHER_TILE: usize = 1 << 16;
+pub(crate) const DEVICE_GATHER_SCRATCH_WORDS: usize = DEVICE_GATHER_TILE / 2 + DEVICE_GATHER_TILE;
+const DEVICE_GATHER_OUT_OFFSET: usize = DEVICE_GATHER_TILE * size_of::<u32>();
+
+pub(crate) enum DeviceGatherKind<'a> {
+    Word(&'a DeviceTable<u64>),
+    AffineWordXor(&'a DeviceTable<u64>, &'a DeviceTable<u64>),
+    Bit {
+        column: u32,
+    },
+    Position {
+        start: u32,
+        bits: u32,
+        one_hot: u32,
+    },
+    Index(&'a DeviceTable<u32>),
+}
+
+/// Gathers one device-resident native source column at `record_cycles` into host `Vec<u64>`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "explicit validated arena offset, trace geometry, and gather selector"
+)]
+pub(crate) fn gather_native_source_on_context(
+    ctx: &ProofContext,
+    scratch: &DeviceTable<u64>,
+    rows_offset: u64,
+    cycles: usize,
+    sheets: u32,
+    kind: DeviceGatherKind<'_>,
+    record_cycles: &[usize],
+) -> Result<Vec<u64>, GpuError> {
+    if scratch.len() < DEVICE_GATHER_SCRATCH_WORDS {
+        return Err(OpError::Capacity {
+            needed: DEVICE_GATHER_SCRATCH_WORDS,
+            capacity: scratch.len(),
+        }
+        .into());
+    }
+    let cycles_u32 = u32::try_from(cycles).map_err(|_| OpError::Address)?;
+    let rows_off_usize = usize::try_from(rows_offset).map_err(|_| OpError::Address)?;
+    let bits_ptr = ctx
+        .device()
+        .arena
+        .wrapping_byte_add(rows_off_usize)
+        .cast::<u64>()
+        .cast_const();
+    let record_cycles_dev = scratch.device().cast::<u32>();
+    let out_dev = scratch
+        .device_mut()
+        .wrapping_byte_add(DEVICE_GATHER_OUT_OFFSET)
+        .cast::<u64>();
+    let mut cycles_tile: Vec<u32> = Vec::new();
+    let mut values = vec![0_u64; record_cycles.len()];
+    for (tile_idx, tile) in record_cycles.chunks(DEVICE_GATHER_TILE).enumerate() {
+        cycles_tile.clear();
+        cycles_tile.reserve(tile.len());
+        for &cycle in tile {
+            if cycle >= cycles {
+                return Err(OpError::Address.into());
+            }
+            cycles_tile.push(u32::try_from(cycle).map_err(|_| OpError::Address)?);
+        }
+        ctx.write_host_bytes_at(scratch, 0, pod_bytes(&cycles_tile))?;
+        let mut args = GatherSourceArgs {
+            record_cycles: record_cycles_dev,
+            words_a: ptr::null(),
+            words_b: ptr::null(),
+            index: ptr::null(),
+            bits: ptr::null(),
+            out: out_dev,
+            count: u32::try_from(tile.len()).map_err(|_| OpError::Address)?,
+            cycles: cycles_u32,
+            sheets,
+            kind: 0,
+            param0: 0,
+            param1: 0,
+            param2: 0,
+            pad: 0,
+        };
+        match kind {
+            DeviceGatherKind::Word(table) => {
+                args.kind = GATHER_KIND_WORD;
+                args.words_a = table.device().cast::<u64>();
+                ctx.launch_leases(
+                    "bjg_gather_native_source",
+                    [&scratch.lease, &table.lease].into_iter(),
+                    |stream| {
+                        // SAFETY: `scratch` and `table` leases span the kernel accesses.
+                        unsafe { call_gather_native_source(&args, stream) }
+                    },
+                )?;
+            }
+            DeviceGatherKind::AffineWordXor(table_a, table_b) => {
+                args.kind = GATHER_KIND_AFFINE_WORD_XOR;
+                args.words_a = table_a.device().cast::<u64>();
+                args.words_b = table_b.device().cast::<u64>();
+                ctx.launch_leases(
+                    "bjg_gather_native_source",
+                    [&scratch.lease, &table_a.lease, &table_b.lease].into_iter(),
+                    |stream| {
+                        // SAFETY: `scratch`, `table_a`, and `table_b` leases span the accesses.
+                        unsafe { call_gather_native_source(&args, stream) }
+                    },
+                )?;
+            }
+            DeviceGatherKind::Bit { column } => {
+                args.kind = GATHER_KIND_BIT;
+                args.bits = bits_ptr;
+                args.param0 = column;
+                ctx.launch_leases(
+                    "bjg_gather_native_source",
+                    iter::once(&scratch.lease),
+                    |stream| {
+                        // SAFETY: `scratch` lease and caller's live rows claim span the accesses.
+                        unsafe { call_gather_native_source(&args, stream) }
+                    },
+                )?;
+            }
+            DeviceGatherKind::Position {
+                start,
+                bits,
+                one_hot,
+            } => {
+                args.kind = GATHER_KIND_POSITION;
+                args.bits = bits_ptr;
+                args.param0 = start;
+                args.param1 = bits;
+                args.param2 = one_hot;
+                ctx.launch_leases(
+                    "bjg_gather_native_source",
+                    iter::once(&scratch.lease),
+                    |stream| {
+                        // SAFETY: `scratch` lease and caller's live rows claim span the accesses.
+                        unsafe { call_gather_native_source(&args, stream) }
+                    },
+                )?;
+            }
+            DeviceGatherKind::Index(index_table) => {
+                args.kind = GATHER_KIND_INDEX;
+                args.index = index_table.device().cast::<u32>();
+                ctx.launch_leases(
+                    "bjg_gather_native_source",
+                    [&scratch.lease, &index_table.lease].into_iter(),
+                    |stream| {
+                        // SAFETY: `scratch` and `index_table` leases span the kernel accesses.
+                        unsafe { call_gather_native_source(&args, stream) }
+                    },
+                )?;
+            }
+        }
+        let dst_start = tile_idx * DEVICE_GATHER_TILE;
+        let dst = &mut values[dst_start..dst_start + tile.len()];
+        ctx.read_host_bytes_at(scratch, DEVICE_GATHER_OUT_OFFSET, pod_bytes_mut(dst))?;
+    }
+    Ok(values)
 }
