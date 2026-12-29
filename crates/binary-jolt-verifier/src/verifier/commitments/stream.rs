@@ -21,7 +21,7 @@ use crate::{
         sparse::SparsePrologue,
     },
     commitment::{BitsCommitmentScheme, BitsGeometry},
-    domain::{clear_ref, StageDomain, TraceRead},
+    domain::{StageDomain, TraceRead},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{GrindBits, StreamPhases},
     proof::{
@@ -59,7 +59,7 @@ pub struct RouterSession<'a, 'wire, T, St, V = F128> {
     pub trace: St,
     pub log_rows: usize,
     pub genesis: Option<WhirVerifierState>,
-    pub auxiliary: Option<AuxPending>,
+    pub auxiliary: Option<AuxPending<V>>,
     pub arithmetic_claims: Option<Vec<TensorClaim<V>>>,
     pub bigint_claims: Option<Vec<TensorClaim<V>>>,
     pub bigint: Option<RegisteredBigint<V>>,
@@ -399,7 +399,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     domain: &mut D,
 ) -> Read<(
     SpartanOutput<D::Value>,
-    Option<AuxPending>,
+    Option<AuxPending<D::Value>>,
     Vec<ProductEndpoint<D::Value>>,
     Option<SparseEndpoints<D::Value>>,
 )> {
@@ -470,8 +470,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     let pending = match front.and_then(|front| front.auxiliary.take()) {
         Some(committed) => {
             let (endpoint, partials) = hosted.next().ok_or(FrontError::Shape)?;
-            let partials: &Vec<F128> = clear_ref(partials, "auxiliary partials")?;
-            let partials = partials.as_slice().try_into();
+            let partials = partials.clone().try_into();
             let partials = partials.map_err(|_| FrontError::Shape)?;
             let pending = committed.into_pending(&endpoint.point, partials);
             Some(pending.map_err(FrontError::from)?)

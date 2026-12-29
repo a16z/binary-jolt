@@ -35,6 +35,7 @@ mod sheet_fold;
 use crate::node_row_profile::{RowPhase, Span};
 use crate::{
     advice::{AdviceRegion, AdvisedExecutionBinding, CheckedAdvisedExecution},
+    bitz::auxiliary::AuxPending,
     commitment::BitsCommitmentScheme,
     domain::StageDomain,
     error::BinaryJoltVerifierError,
@@ -158,12 +159,13 @@ fn genesis<T, St, V>(
 }
 
 /// What the stages leave a private opening: the transcript through the last
-/// draw before the openings, the stream at the first byte after the stages
-/// and the trace commitment's state.
-pub struct Replayed<'w, T, St> {
+/// draw before the openings, the stream at the first byte after the stages,
+/// the trace commitment's state and the auxiliary claim, if any.
+pub struct Replayed<'w, T, St, V = F128> {
     pub transcript: T,
     pub stream: Stream<'w>,
     pub trace: St,
+    pub auxiliary: Option<AuxPending<V>>,
 }
 
 /// The stages after a bound trace commitment, from the first byte of `stream`
@@ -176,7 +178,7 @@ pub fn replay_bound_stages_in<'w, S: BitsCommitmentScheme, T: SessionTranscript,
     (trace, genesis): (TraceCommitment<T, S::VerifierState>, Option<AdviceRegion>),
     stream: Stream<'w>,
     domain: &mut D,
-) -> Result<Replayed<'w, T, S::VerifierState>, BinaryJoltVerifierError> {
+) -> Result<Replayed<'w, T, S::VerifierState, D::Value>, BinaryJoltVerifierError> {
     let geometry = checked.keccak_link_geometry()?;
     let log_rows = commitments::commitment_geometry(checked)?;
     let read = commitments::stream::read_body;
