@@ -266,7 +266,9 @@ struct ExecArgs {
   ExecFault* fault;
   ExecStats* stats;
 
-  // Outputs (each optional; null disables writing that column)
+  // Digits are optional. Words 6 and 7 require Zicclsm, bits1 a second sheet.
+  // Sparse arrays may be null only when the corresponding capacity is zero.
+  // The caller clears the 64 selector counters before each execution.
   uint64_t* words[kWords];
   uint64_t* digits_lo;
   uint64_t* digits_hi;

@@ -804,6 +804,105 @@ mod runner {
         ])
     }
 
+    fn pack_tape<const SLOTS: usize>(tape: &[u64]) -> Result<(Vec<u64>, f32), Box<dyn Error>> {
+        use std::sync::atomic::AtomicUsize;
+        use std::time::Instant;
+
+        const GROUP: usize = 8192;
+        let groups = tape.len().div_ceil(GROUP);
+        let base = groups + tape.len().div_ceil(4);
+        let mut packed = (0..base + tape.len())
+            .map(|_| AtomicU64::new(0))
+            .collect::<Vec<_>>();
+        let mut samples = Vec::with_capacity(5);
+        let mut used = 0;
+        for pass in 0..6 {
+            let start = Instant::now();
+            let (offsets, data) = packed.split_at_mut(groups);
+            let (codes, payload) = data.split_at_mut(base - groups);
+            let next = AtomicUsize::new(0);
+            tape.par_chunks(GROUP)
+                .zip(offsets.par_iter_mut())
+                .zip(codes.par_chunks_mut(GROUP / 4))
+                .for_each_init(
+                    || {
+                        (
+                            vec![0_u64; SLOTS],
+                            vec![0_u16; SLOTS],
+                            vec![0_u32; GROUP * 2],
+                        )
+                    },
+                    |(keys, refs, literals), ((input, header), dst)| {
+                        keys.fill(0);
+                        let mut n = 0;
+                        for (block, word) in input.chunks(4).zip(dst) {
+                            let mut codes = 0;
+                            for (i, &x) in block.iter().enumerate() {
+                                let code = if x < 0x8000 {
+                                    x as u16
+                                } else {
+                                    let slot = (x.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                                        >> (64 - SLOTS.ilog2()))
+                                        as usize;
+                                    let wide = x > u64::from(u32::MAX);
+                                    let hit = keys[slot] == x;
+                                    let tag = 0x8000 | (u16::from(wide) << 14) | n as u16;
+                                    let code = if hit { refs[slot] } else { tag };
+                                    keys[slot] = x;
+                                    refs[slot] = code;
+                                    literals[n] = x as u32;
+                                    literals[n + 1] = (x >> 32) as u32;
+                                    n += usize::from(!hit) * (1 + usize::from(wide));
+                                    code
+                                };
+                                codes |= u64::from(code) << (16 * i);
+                            }
+                            *word.get_mut() = codes;
+                        }
+                        // Each worker reserves one disjoint, word-aligned span.
+                        let len = n.div_ceil(2);
+                        let off = next.fetch_add(len, Ordering::Relaxed);
+                        *header.get_mut() = ((base + off) * 2) as u64;
+                        if !n.is_multiple_of(2) {
+                            literals[n] = 0;
+                        }
+                        for (dst, &[lo, hi]) in payload[off..off + len]
+                            .iter()
+                            .zip(literals.as_chunks::<2>().0)
+                        {
+                            dst.store(u64::from(lo) | (u64::from(hi) << 32), Ordering::Relaxed);
+                        }
+                    },
+                );
+            used = base + next.into_inner();
+            let _ = std::hint::black_box(&packed[..used]);
+            if pass > 0 {
+                samples.push(start.elapsed().as_secs_f32() * 1e3);
+            }
+        }
+        let finish = Instant::now();
+        packed.truncate(used);
+        let packed = packed
+            .into_iter()
+            .map(AtomicU64::into_inner)
+            .collect::<Vec<_>>();
+        let finish_ms = finish.elapsed().as_secs_f32() * 1e3;
+        let half = |i: usize| (packed[i / 2] >> (32 * (i % 2))) as u32;
+        for (i, &expected) in tape.iter().enumerate() {
+            let code = (packed[groups + i / 4] >> (16 * (i % 4))) as u16;
+            let off = packed[i / GROUP] as usize + usize::from(code & 0x3fff);
+            let got = match code >> 14 {
+                2 => u64::from(half(off)),
+                3 => u64::from(half(off)) | (u64::from(half(off + 1)) << 32),
+                _ => u64::from(code),
+            };
+            if got != expected {
+                return Err(format!("tape roundtrip mismatch at word {i}").into());
+            }
+        }
+        Ok((packed, median(&samples) + finish_ms))
+    }
+
     fn median(samples: &[f32]) -> f32 {
         let mut sorted = samples.to_vec();
         sorted.sort_unstable_by(f32::total_cmp);
@@ -1067,6 +1166,22 @@ mod runner {
             let h2d = out.h2d;
             // `run_chunk` uploads the program table per call until wired to resident storage.
             let h2d_total = h2d.total_with_program_bytes();
+            if chunk_rows == max_chunk_rows {
+                for slots in [512, 2048, 8192] {
+                    let (packed, pack_ms) = match slots {
+                        512 => pack_tape::<512>(&data.tape)?,
+                        2048 => pack_tape::<2048>(&data.tape)?,
+                        _ => pack_tape::<8192>(&data.tape)?,
+                    };
+                    let [raw, compressed, decode] = executor.measure_tape(&data.tape, &packed)?;
+                    let raw_ms = median(&raw);
+                    let copy_ms = median(&compressed);
+                    let decode_ms = median(&decode);
+                    let gain_ms = raw_ms - pack_ms - copy_ms - decode_ms;
+                    let packed_bytes = h2d_total - h2d.tape_bytes + packed.len() * 8;
+                    println!("tape_probe chunk={chunk_idx:02} slots={slots} raw_bytes={h2d_total} packed_bytes={packed_bytes} raw_ms={raw_ms:.3} pack_ms={pack_ms:.3} copy_ms={copy_ms:.3} decode_ms={decode_ms:.3} gain_ms={gain_ms:.3} decode_samples={decode:.3?} cpu_gpu_roundtrip=ok");
+                }
+            }
             let sc = out.sidecar_d2h;
             let sc_total = sc.total_bytes();
             let word_cols = if program.zicclsm() { 8 } else { 6 };

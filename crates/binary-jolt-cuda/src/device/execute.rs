@@ -25,10 +25,10 @@ use binary_jolt_kernels::source::layout::TraceLayout;
 use thiserror::Error;
 
 use crate::device::ffi::{
-    cuda_event_create_with_flags, cuda_event_destroy, cuda_event_elapsed_time, cuda_event_record,
-    cuda_free, cuda_malloc, cuda_memcpy, cuda_memset_async, cuda_set_device,
-    cuda_stream_create_with_flags, cuda_stream_destroy, cuda_stream_synchronize, Handle, Status,
-    MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, STREAM_NON_BLOCKING, SUCCESS,
+    cuda_event_create_with_flags, cuda_event_destroy, cuda_event_record, cuda_free, cuda_malloc,
+    cuda_memcpy, cuda_memset_async, cuda_set_device, cuda_stream_create_with_flags,
+    cuda_stream_destroy, cuda_stream_synchronize, Handle, Status, MEMCPY_DEVICE_TO_HOST,
+    MEMCPY_HOST_TO_DEVICE, STREAM_NON_BLOCKING, SUCCESS,
 };
 
 pub const NO_RECORD_DOMAIN: u8 = 0xff;
@@ -45,6 +45,15 @@ const INST_FLAG_STORE: u8 = 1 << 0;
 const INST_FLAG_SELF_JUMP_CONTINUES: u8 = 1 << 2;
 
 extern "C" {
+    #[link_name = "cudaEventElapsedTime"]
+    fn cuda_event_elapsed_time(milliseconds: *mut f32, start: Handle, end: Handle) -> Status;
+    fn bjg_example_decode(
+        packed: *const u64,
+        len: u64,
+        dst: *mut u64,
+        n: u32,
+        stream: Handle,
+    ) -> Status;
     fn bjg_execute_segments(args: *const ExecArgs, stream: Handle) -> Status;
 }
 
@@ -2078,6 +2087,86 @@ impl DeviceExecutor {
         // SAFETY: selects the CUDA device on the calling thread.
         check_cuda("cudaSetDevice", unsafe { cuda_set_device(ordinal) })?;
         Ok(Self { ordinal })
+    }
+
+    #[doc(hidden)]
+    pub fn measure_tape(&self, raw: &[u64], packed: &[u64]) -> Result<[Vec<f32>; 3], ExecError> {
+        use std::time::Instant;
+        // SAFETY: select the executor's device before allocating local buffers.
+        check_cuda("cudaSetDevice", unsafe { cuda_set_device(self.ordinal) })?;
+        let n = u32::try_from(raw.len()).map_err(|_| ExecError::Overflow("tape length"))?;
+        let cuda = StreamAndEvents::new()?;
+        let out = DeviceBuf::alloc_typed::<u64>(raw.len(), "decoded tape")?;
+        let upload = DeviceBuf::alloc_typed::<u64>(raw.len().max(packed.len()), "packed tape")?;
+        let mut copies = [Vec::new(), Vec::new()];
+        let mut times = Vec::new();
+        for iteration in 0..6 {
+            for (samples, input) in copies.iter_mut().zip([raw, packed]) {
+                let start = Instant::now();
+                // SAFETY: the upload holds the larger of the two input slices.
+                unsafe {
+                    check_cuda(
+                        "cudaMemcpy(tape)",
+                        cuda_memcpy(
+                            upload.ptr,
+                            input.as_ptr().cast(),
+                            std::mem::size_of_val(input),
+                            MEMCPY_HOST_TO_DEVICE,
+                        ),
+                    )?;
+                    check_cuda(
+                        "cudaStreamSynchronize",
+                        cuda_stream_synchronize(ptr::null_mut()),
+                    )?;
+                }
+                if iteration != 0 {
+                    samples.push(start.elapsed().as_secs_f32() * 1000.0);
+                }
+            }
+            // SAFETY: the decoder checks all indices against the actual input length and writes n outputs.
+            unsafe {
+                check_cuda(
+                    "cudaMemsetAsync",
+                    cuda_memset_async(out.ptr, 0xa5, out.bytes, cuda.stream),
+                )?;
+                check_cuda(
+                    "cudaStreamSynchronize",
+                    cuda_stream_synchronize(cuda.stream),
+                )?;
+                check_cuda(
+                    "cudaEventRecord",
+                    cuda_event_record(cuda.start, cuda.stream),
+                )?;
+                check_cuda(
+                    "decode tape",
+                    bjg_example_decode(
+                        upload.as_ptr(),
+                        packed.len() as u64,
+                        out.as_mut_ptr(),
+                        n,
+                        cuda.stream,
+                    ),
+                )?;
+                check_cuda("cudaEventRecord", cuda_event_record(cuda.stop, cuda.stream))?;
+                check_cuda(
+                    "cudaStreamSynchronize",
+                    cuda_stream_synchronize(cuda.stream),
+                )?;
+                if iteration != 0 {
+                    let mut ms = 0.0_f32;
+                    check_cuda(
+                        "cudaEventElapsedTime",
+                        cuda_event_elapsed_time(&raw mut ms, cuda.start, cuda.stop),
+                    )?;
+                    times.push(ms);
+                }
+            }
+        }
+        if out.download_vec::<u64>(raw.len())? != raw {
+            return Err(ExecError::Geometry("tape roundtrip on GPU failed"));
+        }
+        let [raw_ms, packed_ms] = copies;
+        Ok([raw_ms, packed_ms, times])
     }
 
     pub fn run_chunk(

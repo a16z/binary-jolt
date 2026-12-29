@@ -60,8 +60,38 @@ __device__ __forceinline__ void fill_padding(const ExecArgs& a, unsigned block, 
   }
 }
 
+// The rental example uses this grid to measure decoding in the same
+// register and shared-memory footprint as the segment launch.
+__device__ __forceinline__ void unpack_tile(const uint64_t* packed, uint64_t packed_len,
+                                           uint64_t* dst, unsigned n) {
+  constexpr unsigned group = 8192;
+  constexpr unsigned tile = 1024;
+  const unsigned begin = blockIdx.x * tile;
+  const uint64_t base = packed[begin / group];
+  const auto* codes = reinterpret_cast<const uint16_t*>(packed + (n + group - 1) / group);
+  const auto* dict = reinterpret_cast<const uint32_t*>(packed);
+#pragma unroll
+  for (unsigned k = 0; k < tile; k += kExecThreads) {
+    const unsigned i = begin + k + threadIdx.x;
+    if (i < n) {
+      const unsigned code = codes[i];
+      uint64_t v = code;
+      if (code >= 32768) {
+        const uint64_t off = base + (code & 16383);
+        if (off < packed_len * 2) v = dict[off];
+        if (code >= 49152 && off + 1 < packed_len * 2) v |= uint64_t(dict[off + 1]) << 32;
+      }
+      dst[i] = v;
+    }
+  }
+}
+
 __global__ void __launch_bounds__(kExecThreads, 4)
     bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a, unsigned first, unsigned blocks) {
+  if (blocks == 0) {
+    unpack_tile(a.tape, a.tape_origin, a.words[0], a.tape_len);
+    return;
+  }
   if (blockIdx.x >= blocks) {
     fill_padding(a, blockIdx.x - blocks, gridDim.x - blocks);
     return;
@@ -166,4 +196,18 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
   for (auto* ptr : args->words) vectors |= reinterpret_cast<uintptr_t>(ptr);
   if ((vectors & 31u) != 0) return int(cudaErrorInvalidValue);
   return launch_batches(*args, stream);
+}
+
+
+extern "C" int bjg_example_decode(const uint64_t* packed, uint64_t packed_len,
+                                  uint64_t* dst, uint32_t n, cudaStream_t stream) {
+  if (!n || n > (1u << 31) || packed_len < (n + 8191u) / 8192u + (n + 3u) / 4u)
+    return int(cudaErrorInvalidValue);
+  ExecArgs a{};
+  a.tape = packed;
+  a.tape_origin = packed_len;
+  a.words[0] = dst;
+  a.tape_len = n;
+  bjg_exec_segments_kernel<<<(n + 1023u) / 1024u, kExecThreads, 0, stream>>>(a, 0, 0);
+  return int(cudaGetLastError());
 }
