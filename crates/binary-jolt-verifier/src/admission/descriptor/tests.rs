@@ -17,12 +17,12 @@ use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
 use crate::whir::lanes::{
-    advice_cells, committed_pads, crossing_pads, front_pads, PRICED_ADVICE_BYTES,
+    advice_cells, committed_pads, crossing_pads, front_pads, front_pads_at, PRICED_ADVICE_BYTES,
 };
 use crate::whir::WhirBits;
 use admission::Admission;
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
-use binary_jolt_arith::layout::{MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
+use binary_jolt_arith::layout::{MAX_CHUNKS, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 use binary_jolt_arith::{Addon, Layout};
 #[cfg(feature = "test-utils")]
 use common::jolt_device::MemoryLayout;
@@ -936,15 +936,31 @@ fn only_the_experimental_policy_routes_the_scheduled_zk_row() {
     assert_eq!(refused, Err(AdmissionError::JoinUncertified));
 }
 
-// keep: (c) pricing the carry at the two largest admitted exponents covers every accepted pair
+// keep: (c) pricing the carry at the two largest admitted exponents covers every accepted pair, and the binary pads price the largest gain of the read-address chunks that the binary placement search admits
 #[test]
 fn front_pads_peak_at_the_admitted_maxima() {
+    let chunks = |bits: usize| bits.div_ceil(5)..=bits.min(MAX_CHUNKS);
     for log_T in 1..=28 {
         let peak = (1..=MAX_LOG_K_BYTECODE)
             .flat_map(|b| (1..=MAX_LOG_K_RAM).filter_map(move |a| front_pads(log_T, b, a)))
             .max();
         let corner = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM);
         assert_eq!(peak, corner, "log T = {log_T}");
+        let gain = (1..=MAX_LOG_K_BYTECODE)
+            .flat_map(|b| (1..=MAX_LOG_K_RAM).map(move |a| (b, a)))
+            .filter_map(|(b, a)| Some((b, a, front_pads(log_T, b, a)?)))
+            .flat_map(|(b, a, least)| {
+                chunks(b).flat_map(move |d_b| {
+                    chunks(a).filter_map(move |d_a| {
+                        front_pads_at(log_T, b, a, d_b, d_a)?.checked_sub(least)
+                    })
+                })
+            })
+            .max();
+        let priced = front_pads_at(log_T, MAX_CHUNKS, MAX_CHUNKS, MAX_CHUNKS, MAX_CHUNKS)
+            .zip(front_pads(log_T, MAX_CHUNKS, MAX_CHUNKS))
+            .map(|(most, least)| most - least);
+        assert_eq!(gain, priced, "log T = {log_T}");
     }
 }
 

@@ -279,8 +279,8 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          shape cells; the pads of the RV64I front at the largest admitted bytecode and RAM \
          exponents, an allowance of 70 residual cells and the 129 bridge fields; and the crossing \
          pads of the records host over the Classes allowance and of the straddle family stages. A \
-         binary row, of a configuration with Zbc or Xgf128, adds binary_pads(log T), the most pads \
-         of their classes. A \
+         binary row, of a configuration with Zbc or Xgf128, adds binary_pads(log T), a bound on the \
+         pads that their classes add over every placement the binary descriptor admits. A \
          committed carry adds the {committed} pads of a committed program at the largest admitted \
          image, and an advised carry adds those and the {advice} cells of a genesis with 4 KiB of \
          advice.\n\n{sites}\n\

@@ -5,11 +5,14 @@ use super::code::Domain;
 use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
+use crate::bitz::bridge::records::RecordRelation;
 use crate::commitment::StaticGeometry;
 use crate::grinding::GrindBits;
 use crate::stages::memory::records;
+use crate::stages::reduce::cycles::columns::{round_count, COLUMNS_DEGREE, PARTIALS};
 use binary_jolt_arith::family::capacity::RecordType;
-use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
+use binary_jolt_arith::layout::{chunk_counts, MAX_CHUNKS, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
+use binary_jolt_arith::{Configuration, Layout};
 
 /// What each level's lanes hold besides their messages, and on which domain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -487,6 +490,17 @@ pub fn private_trace_sheets(log_T: u32, log_sheets: u32) -> Option<u32> {
 /// pair (`specs/zk-whir.md`, "Ordinary layout").
 pub fn front_pads(log_T: u32, log_K_bytecode: usize, log_K_ram: usize) -> Option<u64> {
     let (d_bytecode, d_ram) = chunk_counts(log_K_bytecode, log_K_ram)?;
+    front_pads_at(log_T, log_K_bytecode, log_K_ram, d_bytecode, d_ram)
+}
+
+/// [`front_pads`] at `d_bytecode` and `d_ram` read-address chunks.
+pub(crate) fn front_pads_at(
+    log_T: u32,
+    log_K_bytecode: usize,
+    log_K_ram: usize,
+    d_bytecode: usize,
+    d_ram: usize,
+) -> Option<u64> {
     let wide = |x: usize| u64::try_from(x).ok();
     let (b, a) = (wide(log_K_bytecode)?, wide(log_K_ram)?);
     let (d_b, d_a) = (wide(d_bytecode)?, wide(d_ram)?);
@@ -538,14 +552,41 @@ pub fn crossing_pads(log_T: u32) -> Option<u64> {
 /// activity in place of their public tiles, with both straddle kinds present.
 pub const ACTIVITY_PADS: u64 = 11;
 
-/// The most pads that Xgf128 and Zbc classes of any capacities that fit a private front at
-/// `log_T` add (`specs/zk-whir.md`, "Ordinary layout"): 37 sends of the coverage, read,
-/// value, router and outer stages; 43 bytecode outputs; the 146 fields that the growth
-/// route adds to `open.columns`; and per cycle round `t`, one in the Xgf128 RAM read beyond
-/// its 5 fixed, 9 in the bytecode record check, 5 in `reduce.cycles` and one intermediate
-/// slot beyond 48. Each stage's term is its largest growth over the measured placements.
-pub fn binary_pads(log_T: u32) -> u64 {
-    37 + 43 + 146 + 5 + 48 + 16 * u64::from(log_T)
+/// The most pads that Xgf128 and Zbc classes add to a private front at `log_T`, over every
+/// placement the binary descriptor admits (`specs/zk-whir.md`, "Ordinary layout"). Each
+/// family is one record member whatever its classes, its call exponent is at most `log_T`
+/// since the capacities charge one cycle per record, and its pointer has at most
+/// `d = min(log_T, 12)` chunks. The bound adds:
+/// - the native read-address chunks, which the binary search raises up to
+///   `min(log_K, MAX_CHUNKS)` from at least `ceil(log_K / 5)`: [`front_pads_at`] at
+///   `MAX_CHUNKS` bits and chunks over [`front_pads`] there, where every term gains most;
+/// - 37 sends: coverage 2, `memory.read` 4, `memory.value` 2, router 21 and outer 8;
+/// - the paired register reads of Xgf128, which raise degree 3 to 4 in the `t + 5`
+///   register rounds and take 3 slots;
+/// - the record checks: `5d + 3` reads (each family's `d` pointer reads and `d + 1`
+///   mirror reads, Xgf128's `d` write reads and IncHi), `3d − 5` slots of the pointer
+///   products, and at most `log_T` rounds of the record degree `max(d + 1, 3)`;
+/// - growth onto `2^s` committed sheets, `s` the most that [`private_trace_sheets`]
+///   admits: `open.columns` with 128 partials and `2(8 + s)` round fields, and one slot for
+///   each final pair of `reduce.cycles` (5 bytecode folds, 2 RAM terms and at most
+///   `2·MAX_CHUNKS + 2` mirrored chunks).
+pub fn binary_pads(log_T: u32) -> Option<u64> {
+    let wide = |x: usize| u64::try_from(x).ok();
+    let t = u64::from(log_T);
+    let native = front_pads_at(log_T, MAX_CHUNKS, MAX_CHUNKS, MAX_CHUNKS, MAX_CHUNKS)?
+        - front_pads(log_T, MAX_CHUNKS, MAX_CHUNKS)?;
+    let registers = wide(Configuration::RV64I.log_register_count())? + t + 3;
+    let d = usize::try_from(log_T).ok()?.min(MAX_CHUNKS);
+    let degree = wide(RecordRelation::new(d).ok()?.masked_degree())?;
+    let d = wide(d)?;
+    let records = 5 * d + 3 + 2 * d.saturating_sub(2) + d.saturating_sub(1) + t * degree;
+    let sheets = (0..u32::BITS)
+        .rev()
+        .find(|&s| private_trace_sheets(log_T, s).is_some())?;
+    let rounds = round_count(usize::try_from(sheets).ok()?);
+    let pairs = 5 + 2 + 2 * MAX_CHUNKS + Layout::POS_RA.len();
+    let growth = wide(PARTIALS + COLUMNS_DEGREE * rounds + pairs)?;
+    Some(native + 37 + registers + records + growth)
 }
 
 /// The first bit of the Classes range in the shape stream of a public Single:
@@ -614,7 +655,7 @@ impl CarryMode {
 /// on the `binary` rows of a configuration with Zbc or Xgf128, the [`binary_pads`].
 pub fn private_trace_carry(log_T: u32, mode: CarryMode, binary: bool) -> Option<u64> {
     let carry = private_carry(log_T, single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?)?;
-    let carry = carry + if binary { binary_pads(log_T) } else { 0 };
+    let carry = carry + if binary { binary_pads(log_T)? } else { 0 };
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
     match mode {

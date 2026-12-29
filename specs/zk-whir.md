@@ -242,9 +242,10 @@ of the private router fold with the chunk product of `reduce.cycles` when
 `d_bc ≥ 2`.
 Both are largest at the largest exponents that descriptor validation admits,
 `n_bc = 28` and `log_K_ram = 32`, where `d_bc = d_ram = 9` and
-`G + I = 770 + 28 log_T`. One row per `log_T` and program kind
+`G + I = 770 + 28 log_T`. One row per `log_T`, program kind and binary variant
 prices every program of that kind at that maximum, and a smaller program zero-fills
-the pads it does not use. A committed program's front adds at most
+the pads it does not use. The binary variant, which a configuration with Zbc or
+Xgf128 opens, adds `binary_pads(log_T)` (see "Public layout and one offset function"). A committed program's front adds at most
 `515 + 2m + 4 [d_bc ≥ 2]` pads over `2^m` image words, exactly that many when
 `n_bc ≥ 2` and one fewer otherwise, since the lookup then adds no product: the 256 columns of
 each static face, the image batch's input claim and `2m` round fields, the
@@ -258,7 +259,8 @@ three exit lanes, and the advice reduction's claim, 256 columns and `max(5, a �
 rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which leaves
 9 spare. The public trace carry is
 `ceil(W/128) + 770 + 28 log_T + 70 + 129 + crossing_pads(log_T)`, that is
-`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, and the committed trace carry adds 571, with the crossing pads of
+`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, the binary variant adds
+`binary_pads(log_T)`, and the committed trace carry adds 571, with the crossing pads of
 "Public layout and one offset function". Without the crossing pads the committed carry is 2,100, 2,156
 and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
@@ -472,25 +474,42 @@ following coefficient sequence after the main block.
   capacity tiles, and the prover refuses a class whose live count is below its capacity
   with a typed error, since no neutral record fills it yet. A configuration with Zbc or
   Xgf128, which the statement fixes, opens the binary trace rows, whose carry adds the
-  most pads of those classes,
-  `binary_pads(log_T) = 279 + 16 log_T` (`crates/binary-jolt-verifier/src/whir/lanes.rs::binary_pads`):
-  37 sends of the coverage, read, value, router and outer stages, 43 bytecode outputs,
-  the 146 fields that the growth route adds to `open.columns`, the 5 fixed rounds of the
-  Xgf128 RAM read and 48 intermediate slots, and per cycle round one more read round, 9
-  rounds of the bytecode record check, 5 of `reduce.cycles` and one more slot. Each term
-  is the largest growth over a sweep of class capacities at `log_T` from 4 to 28,
-  `n_bc` from 2 to 24 and `log_K_ram` from its least to 31, with and without a crossing
-  load and store, so the law is a measured envelope rather than a derivation. The
-  shared plan still refuses a front whose counted shape cells, pads, residual cells and
+  pad growth of those classes over every placement that the binary descriptor admits,
+  `binary_pads(log_T)` (`crates/binary-jolt-verifier/src/whir/lanes.rs::binary_pads`).
+  Each family is one record member whatever its classes. The capacities charge one cycle
+  per record, so each family's call exponent is at most `t = log_T`, and its pointer has
+  at most `d = min(t, 12)` chunks. With binary families the placement search also raises
+  each read-address chunk count from at least `ceil(x/5)` up to `min(x, 12)` for the
+  exponent `x`. The bound adds five terms, each a count the code fixes:
+  1. The native chunk raise: the front at 12 bytecode and RAM bits and 12 chunks each over
+     its front at the least chunk counts, `9t + 63`. Each count gains at most
+     `12 − ceil(12/5) = 9` chunks, in the degree of `reduce.cycles` and in the chunk
+     products of the five bytecode folds and two RAM terms, and both gains peak at 12 bits.
+  2. 37 sends of the coverage (2), `memory.read` (4), `memory.value` (2), router (21) and
+     outer (8) stages.
+  3. The paired register reads of Xgf128, which raise degree 3 to 4 in the `t + 5`
+     register rounds and take 3 slots: `t + 8`.
+  4. The record checks: `5d + 3` reads (each family's `d` pointer reads and `d + 1` mirror
+     reads, and the `d` write reads and the IncHi read of Xgf128), `3d − 5` slots of
+     their pointer products, and at most `t` rounds of the record degree `max(d + 1, 3)`,
+     which raise the bytecode batch by at most that degree per round.
+  5. Growth onto `2^s` committed sheets, with `s` the most that the selector admits:
+     `open.columns` sends 128 partials and `2(8 + s)` round fields, and the deferred
+     `reduce.cycles` residual takes one slot for each final pair of its terminal, at most
+     `5 + 2 + 2·12 + 2 = 33`.
+  At `log_T` 16, 22 and 28, `binary_pads` is 749, 887 and 1,025. The bound is not tight:
+  the review's front at `(log_T, n_bc, log_K_ram) = (27, 16, 19)` with Xgf128 classes of
+  `2^26` and `2^25` records and a Zbc class of `2^25 − 1` grows by 720 against 1,002.
+  The shared plan still refuses a front whose counted shape cells, pads, residual cells and
   bridge exceed the scheduled level-0 carry, with a typed error on both sides before any
-  private draw or proof allocation, and no measured binary front is refused. The
-  committed front at `(log_T, n_bc, log_image_words, log_K_ram) = (16, 20, 16, 31)` with
-  8,192 records in each Xgf128 class, 2,048 in each Zbc class, 2,048 crossing loads and
-  1,024 crossing stores needs 3,540 cells and the same reservations on a public program at
-  `n_bc = 20` need 2,989; the binary rows carry 4,071 and 3,500, where the rows without
-  binary pads carry 3,536 and 2,965. Rows of other configurations keep the carry without
-  binary pads: pricing the pads on every row would raise the bytes of 15 of the 138 rows,
-  such as the committed row at `log_T = 16` from 143,347 to 150,718. The public front at
+  private draw or proof allocation. The derivation bounds the binary growth alone; the
+  crossing classes keep their own bound below. The committed front at
+  `(log_T, n_bc, log_image_words, log_K_ram) = (16, 20, 16, 31)` with 8,192 records in
+  each Xgf128 class, 2,048 in each Zbc class, 2,048 crossing loads and 1,024 crossing
+  stores needs 3,540 cells and the same reservations on a public program at `n_bc = 20`
+  need 2,989; the binary rows carry 4,285 and 3,714, where the rows without binary
+  pads carry 3,536 and 2,965. Rows of other configurations keep the carry without binary
+  pads. The public front at
   `n_bc = 2` and `log_K_ram = 31` with `2^(t−3)` records in each Xgf128 class, `2^(t−5)`
   in each Zbc class and one crossing load and one store of about half the allowance each
   fits one sheet and the carry at `log_T` 16, 22 and 28; it is not a maximal front. Two
