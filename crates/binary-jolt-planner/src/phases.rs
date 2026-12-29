@@ -183,8 +183,11 @@ pub fn entry_phases(
                 separation_error(ell, level.prefix(), samples),
             ));
         }
-        if let RowId::Private { t, mode, .. } = id {
-            out.extend(private_entry(level, (t, mode), ell, samples));
+        if let RowId::Private {
+            t, mode, sheets, ..
+        } = id
+        {
+            out.extend(private_entry(level, ((t, sheets), mode), ell, samples));
             return (out, samples);
         }
         let (units, site) = match (role, level.kind) {
@@ -237,16 +240,21 @@ pub fn entry_phases(
 }
 
 /// A private level 0 after its commit samples (S3, Opening event order): the padding runs
-/// that a row of `mode` prices with positive draw counts, the equation weights, the two packing draws and the entry.
+/// that a row of `mode` on its sheets prices with positive draw counts, the equation weights, the two packing draws and the entry.
 /// The packing claim replaces the bridge, so the entry charges only the mask coefficient
 /// besides the samples, through the same formula as a sampled bridge.
 #[expect(
     clippy::expect_used,
     reason = "a private row has t <= LOG_T_MAX, so its shape bits fit u64"
 )]
-fn private_entry(level: &Level, (t, mode): (u32, CarryMode), ell: u64, samples: u32) -> Vec<Phase> {
+fn private_entry(
+    level: &Level,
+    (rows, mode): ((u32, u32), CarryMode),
+    ell: u64,
+    samples: u32,
+) -> Vec<Phase> {
     let units = |x: u64| Dyadic::units(x);
-    let runs = priced_padding_runs(t, level.k + level.c, mode).expect("t <= LOG_T_MAX");
+    let runs = priced_padding_runs(rows, level.k + level.c, mode).expect("t <= LOG_T_MAX");
     let padding = runs
         .into_iter()
         .map(|(_, run)| run)

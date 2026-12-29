@@ -60,16 +60,17 @@ static void jolt_segment_mulmod(uint64_t out[4], const uint64_t a[4], const uint
         return;
     }
 
-    // Barrett reduction with b = 2^64. Dropping the lowest three limbs of the
-    // product before multiplying by floor(b^8/p) gives an estimate within two
-    // of the quotient. Five limbs therefore hold the residual before correction.
+    // Barrett reduction with b = 2^64. Skipping i + j < 3 omits partial products
+    // totaling < 4*b^4 << b^5, so q_hat stays in [q - 3, q] and the residual
+    // remains < 4*p < b^5 before correction.
     const uint64_t *reciprocal = segment_moduli[prime_slot].reciprocal;
     uint64_t scaled[10] = {0};
     #pragma clang loop unroll(full)
     for (unsigned i = 0; i < 5; ++i) {
         SegmentWide carry = 0;
+        const unsigned j0 = i < 3 ? 3 - i : 0;
         #pragma clang loop unroll(full)
-        for (unsigned j = 0; j < 5; ++j) {
+        for (unsigned j = j0; j < 5; ++j) {
             carry += (SegmentWide)product[i + 3] * reciprocal[j] + scaled[i + j];
             scaled[i + j] = (uint64_t)carry;
             carry >>= 64;
@@ -78,16 +79,18 @@ static void jolt_segment_mulmod(uint64_t out[4], const uint64_t a[4], const uint
     }
     uint64_t rounded[5] = {0};
     #pragma clang loop unroll(full)
-    for (unsigned i = 0; i < 5; ++i) {
+    for (unsigned i = 0; i < 4; ++i) {
         SegmentWide carry = 0;
         #pragma clang loop unroll(full)
-        for (unsigned j = 0; j < 4 && i + j < 5; ++j) {
+        for (unsigned j = 0; j < 4 - i; ++j) {
             carry += (SegmentWide)scaled[i + 5] * modulus[j] + rounded[i + j];
             rounded[i + j] = (uint64_t)carry;
             carry >>= 64;
         }
-        if (i == 0) rounded[4] = (uint64_t)carry;
+        rounded[4] += (uint64_t)carry;
+        if (i > 0) rounded[4] += scaled[i + 5] * modulus[4 - i];
     }
+    rounded[4] += scaled[9] * modulus[0];
     uint64_t remainder[5], reduced[5];
     const uint64_t extended[5] = {modulus[0], modulus[1], modulus[2], modulus[3], 0};
     (void)segment_bigint_sub(remainder, product, rounded, 5);
@@ -232,6 +235,63 @@ static inline void segment_update_de_62(SegmentSigned62 *__restrict d,
     d->v[0] = next_d[0]; d->v[1] = next_d[1]; d->v[2] = next_d[2]; d->v[3] = next_d[3]; d->v[4] = next_d[4];
 }
 
+static inline void segment_init_de_limb(SegmentSigned62 *__restrict dst,
+                                        int64_t coeff,
+                                        const int64_t *__restrict mod62,
+                                        uint64_t modinv62) {
+    const uint64_t M62 = UINT64_MAX >> 2;
+    const uint64_t k = (modinv62 * (uint64_t)coeff) & M62;
+    const int64_t m = -(int64_t)k;
+    SegmentI128 c = ((SegmentI128)coeff + (SegmentI128)m * mod62[0]) >> 62;
+    c += (SegmentI128)m * mod62[1]; dst->v[0] = (int64_t)((uint64_t)c & M62); c >>= 62;
+    c += (SegmentI128)m * mod62[2]; dst->v[1] = (int64_t)((uint64_t)c & M62); c >>= 62;
+    c += (SegmentI128)m * mod62[3]; dst->v[2] = (int64_t)((uint64_t)c & M62); c >>= 62;
+    c += (SegmentI128)m * mod62[4]; dst->v[3] = (int64_t)((uint64_t)c & M62); c >>= 62;
+    dst->v[4] = (int64_t)c;
+}
+
+static inline void segment_update_d_62(SegmentSigned62 *__restrict d,
+                                       const SegmentSigned62 *__restrict e,
+                                       const SegmentTrans2x2 *__restrict t,
+                                       const int64_t *__restrict mod62,
+                                       uint64_t modinv62) {
+    const uint64_t M62 = UINT64_MAX >> 2;
+    const int64_t u = t->u, v = t->v;
+    const uint64_t sd = d->v[4] < 0 ? ~UINT64_C(0) : UINT64_C(0);
+    const uint64_t se = e->v[4] < 0 ? ~UINT64_C(0) : UINT64_C(0);
+    const uint64_t md_init = ((uint64_t)u & sd) + ((uint64_t)v & se);
+    const uint64_t kd = (modinv62 * ((uint64_t)u * (uint64_t)d->v[0] + (uint64_t)v * (uint64_t)e->v[0]) + md_init) & M62;
+    const int64_t md = (int64_t)(md_init - kd);
+    SegmentI128 cd = ((SegmentI128)u * d->v[0] + (SegmentI128)v * e->v[0] + (SegmentI128)md * mod62[0]) >> 62;
+    cd += (SegmentI128)u * d->v[1] + (SegmentI128)v * e->v[1] + (SegmentI128)md * mod62[1];
+    d->v[0] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
+    cd += (SegmentI128)u * d->v[2] + (SegmentI128)v * e->v[2] + (SegmentI128)md * mod62[2];
+    d->v[1] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
+    cd += (SegmentI128)u * d->v[3] + (SegmentI128)v * e->v[3] + (SegmentI128)md * mod62[3];
+    d->v[2] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
+    cd += (SegmentI128)u * d->v[4] + (SegmentI128)v * e->v[4] + (SegmentI128)md * mod62[4];
+    d->v[3] = (int64_t)((uint64_t)cd & M62); cd >>= 62;
+    d->v[4] = (int64_t)cd;
+}
+
+static inline void segment_shrink_fg(SegmentSigned62 *__restrict f,
+                                     SegmentSigned62 *__restrict g,
+                                     int *__restrict len_ptr) {
+    int len = *len_ptr;
+    const int64_t half = (int64_t)(UINT64_C(1) << 61);
+    while (len > 1) {
+        const int64_t fh = f->v[len - 1], fl = f->v[len - 2];
+        const int64_t gh = g->v[len - 1], gl = g->v[len - 2];
+        const int f_ok = (fh == 0 && fl < half) || (fh == -1 && fl > half);
+        const int g_ok = (gh == 0 && gl < half) || (gh == -1 && gl > half);
+        if (!f_ok || !g_ok) break;
+        if (fh == -1) f->v[len - 2] = fl - (int64_t)(UINT64_C(1) << 62);
+        if (gh == -1) g->v[len - 2] = gl - (int64_t)(UINT64_C(1) << 62);
+        --len;
+    }
+    *len_ptr = len;
+}
+
 static inline void segment_signed62_add_mod(SegmentSigned62 *x, const int64_t mod62[5]) {
     const uint64_t M62 = UINT64_MAX >> 2;
     uint64_t c = (uint64_t)x->v[0] + (uint64_t)mod62[0];
@@ -266,35 +326,36 @@ static int jolt_segment_invmod(uint64_t out[4], const uint64_t input[4], unsigne
         (int64_t)(((a[2] >> 58) | (a[3] << 6)) & M62),
         (int64_t)(a[3] >> 56),
     }};
-    SegmentSigned62 d = {{0, 0, 0, 0, 0}};
-    SegmentSigned62 e = {{1, 0, 0, 0, 0}};
+    SegmentSigned62 d, e;
     int64_t eta = -1;
     int len = 5;
 
-    for (;;) {
+    {
         SegmentTrans2x2 t;
         eta = segment_divsteps_62_var(eta, (uint64_t)f.v[0], (uint64_t)g.v[0], &t);
-        segment_update_de_62(&d, &e, &t, mod62, modinv62);
-        switch (len) {
-        case 5: segment_update_fg_62_const(&f, &g, &t, 5); break;
-        case 4: segment_update_fg_62_const(&f, &g, &t, 4); break;
-        case 3: segment_update_fg_62_const(&f, &g, &t, 3); break;
-        case 2: segment_update_fg_62_const(&f, &g, &t, 2); break;
-        default: segment_update_fg_62_const(&f, &g, &t, 1); break;
-        }
-        int64_t g_or = 0;
-        for (int i = 0; i < len; ++i) g_or |= g.v[i];
-        if (g_or == 0) break;
-        while (len > 1) {
-            const int64_t half = (int64_t)(UINT64_C(1) << 61);
-            const int64_t fh = f.v[len - 1], fl = f.v[len - 2];
-            const int64_t gh = g.v[len - 1], gl = g.v[len - 2];
-            const int f_ok = (fh == 0 && fl < half) || (fh == -1 && fl > half);
-            const int g_ok = (gh == 0 && gl < half) || (gh == -1 && gl > half);
-            if (!f_ok || !g_ok) break;
-            if (fh == -1) f.v[len - 2] = fl - (int64_t)(UINT64_C(1) << 62);
-            if (gh == -1) g.v[len - 2] = gl - (int64_t)(UINT64_C(1) << 62);
-            --len;
+        segment_update_fg_62_const(&f, &g, &t, 5);
+        segment_init_de_limb(&d, t.v, mod62, modinv62);
+        if ((g.v[0] | g.v[1] | g.v[2] | g.v[3] | g.v[4]) != 0) {
+            segment_init_de_limb(&e, t.r, mod62, modinv62);
+            segment_shrink_fg(&f, &g, &len);
+            for (;;) {
+                eta = segment_divsteps_62_var(eta, (uint64_t)f.v[0], (uint64_t)g.v[0], &t);
+                switch (len) {
+                case 5: segment_update_fg_62_const(&f, &g, &t, 5); break;
+                case 4: segment_update_fg_62_const(&f, &g, &t, 4); break;
+                case 3: segment_update_fg_62_const(&f, &g, &t, 3); break;
+                case 2: segment_update_fg_62_const(&f, &g, &t, 2); break;
+                default: segment_update_fg_62_const(&f, &g, &t, 1); break;
+                }
+                int64_t g_or = 0;
+                for (int i = 0; i < len; ++i) g_or |= g.v[i];
+                if (g_or == 0) {
+                    segment_update_d_62(&d, &e, &t, mod62, modinv62);
+                    break;
+                }
+                segment_update_de_62(&d, &e, &t, mod62, modinv62);
+                segment_shrink_fg(&f, &g, &len);
+            }
         }
     }
 

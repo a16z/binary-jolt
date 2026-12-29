@@ -501,7 +501,7 @@ fn an_admitted_private_row_opens_through_the_stream() {
     let bytes = RegistrationDescriptor::from_fields_unchecked(fields).encode();
     let admitted = DescriptorPolicy::experimental().admit(&bytes);
     let row = admitted.unwrap().descriptor().clone();
-    let schedule = row.private_trace_schedule(1).unwrap();
+    let schedule = row.private_trace_schedule(1, 0).unwrap();
     let (tags, log_rows) = (vec![TreeTag([0; 11]), TreeTag([1; 11])], 16);
     let (mut rng, initial) = (Words(0x510e_527f_ade6_82d1), Recorded::new(b"admitted"));
     let (words, copy) = (rng.rows(log_rows), schedule.clone());
