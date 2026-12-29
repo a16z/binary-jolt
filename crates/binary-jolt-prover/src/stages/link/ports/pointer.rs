@@ -291,7 +291,9 @@ impl PointerTable {
             | Functional::Straddle(StraddleRead::Padding | StraddleRead::Base) => {
                 return Ok(Self::from_dense(layout, width, &read));
             }
-            Functional::Word(_) | Functional::Flag(_) => {
+            Functional::Word(_)
+            | Functional::Flag(_)
+            | Functional::Straddle(StraddleRead::Activity) => {
                 return Err(port_error("a pointer functional without a read"));
             }
         };

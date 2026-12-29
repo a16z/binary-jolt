@@ -503,14 +503,19 @@ pub fn classes_allowance(log_T: u32) -> Option<u64> {
 /// cycle digits and `d_b = ceil(log_K_ram / 4)` base digits, and its table takes at most
 /// `r = log₂ A + 1` rounds, in which the bytecode batch rises from degree 2 to
 /// `d_c + d_b + 2`, and two more fields for each of those rounds beyond the bytecode's
-/// `log_K_bytecode ≥ 1` rounds (`specs/zk-whir.md`, "Ordinary layout").
+/// `log_K_bytecode ≥ 1` rounds, and [`ACTIVITY_PADS`] (`specs/zk-whir.md`, "Ordinary layout").
 pub fn crossing_pads(log_T: u32) -> Option<u64> {
     let t = u64::from(log_T);
     let host = u64::try_from(records::pads(usize::try_from(log_T).ok()?)?).ok()?;
     let r = u64::from(classes_allowance(log_T)?.ilog2()) + 1;
     let digits = t.div_ceil(4) + u64::try_from(MAX_LOG_K_RAM.div_ceil(4)).ok()?;
-    Some(host + 13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1))
+    let stages = 13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1);
+    Some(host + stages + ACTIVITY_PADS)
 }
+
+/// The pads that the straddle family hosts add when they read the records host's private
+/// activity in place of their public tiles, with both straddle kinds present.
+pub const ACTIVITY_PADS: u64 = 11;
 
 /// The cycle columns of `role`'s shape stream (`specs/zk-hidden-shape.md`, "Shape columns
 /// and check order"): the halt stalls `p` on Single, the suffix `d` and its edge `e` on First
