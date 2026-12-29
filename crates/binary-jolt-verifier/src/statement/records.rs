@@ -4,7 +4,6 @@ use crate::{admission::descriptor::DomainError, bitz::bigint::BigintHeader};
 use binary_jolt_arith::family::capacity::{
     Declared, RecordEntries, RecordEntry, RecordType, Reservation, Reservations,
 };
-use binary_jolt_arith::family::dyadic_tiles::DyadicTiledTable;
 use std::borrow::Cow;
 
 /// The slot projection remains for schedules and pinned images. Only the
@@ -476,22 +475,6 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
             return Ok(Entries::Reserved(reserved));
         }
         self.records().map(Entries::Clear)
-    }
-
-    /// The class tiles of `family`: live counts under clear declarations,
-    /// capacities under reservations.
-    pub fn class_tiles(
-        &self,
-        family: FamilyKind,
-    ) -> Result<DyadicTiledTable<RecordType>, ProofDecodeError> {
-        #[cfg(any(test, feature = "shape-replay"))]
-        if let Some(reserved) = self.families.reservations() {
-            return reserved
-                .class_tiles(family)
-                .map_err(|_| ProofDecodeError::ProofShape);
-        }
-        let tiles = self.records()?.class_tiles(family);
-        tiles.map_err(|_| ProofDecodeError::ProofShape)
     }
 
     /// The clear declarations. Reservations without live counts have none.
