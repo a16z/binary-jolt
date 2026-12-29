@@ -7,10 +7,11 @@ use binary_jolt_arith::{Addon, Bytecode, BytecodeRow, Configuration, CycleFacts,
 use binary_jolt_isa::{BigintFlavour, KeccakCall};
 
 use super::{
-    build_exec_args, pack_expected_records, ExecBoundary, ExecCheckpoint, ExecChunkInput,
+    build_exec_args, finalize_selector_counts, pack_expected_records,
+    pack_expected_records_from_offsets, ExecBoundary, ExecCheckpoint, ExecChunkInput,
     ExecChunkSpec, ExecError, ExecFault, ExecInst, ExecLaunchPointers, ExecOp, ExecPortRecord,
     ExecProgram, ExecRecordDomains, ExecRecordExpect, ExecRecordSpan, ExecSegment, ExecSegmentSpec,
-    ExecStats, EXEC_WORDS, NO_RECORD_DOMAIN,
+    ExecStats, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
 };
 
 fn full_config() -> Configuration {
@@ -360,6 +361,7 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     let mut dummy_bound = ExecBoundary::default();
     let mut dummy_fault = ExecFault::default();
     let mut dummy_stats = ExecStats::default();
+    let mut dummy_sel = [0_u64; SELECTOR_ROWS];
     let ptrs = ExecLaunchPointers {
         program: &raw const dummy_inst,
         checkpoints: &raw const dummy_ckpt,
@@ -379,8 +381,23 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         ram_trace: &raw mut dummy_u64,
         bits0: &raw mut dummy_u64,
         bits1: &raw mut dummy_u64,
+        sidecar_m: ptr::null_mut(),
+        sidecar_port: ptr::null_mut(),
+        sidecar_straddle: ptr::null_mut(),
+        sidecar_binary: ptr::null_mut(),
+        selector_counts: dummy_sel.as_mut_ptr(),
     };
+    assert_eq!(
+        valid.segment_sidecar_spans(0),
+        Some([0..0, 0..0, 0..0, 0..0])
+    );
     assert!(build_exec_args(&prog, &valid, &ptrs).is_ok());
+    let ptrs_null_digits = ExecLaunchPointers {
+        digits_lo: ptr::null_mut(),
+        digits_hi: ptr::null_mut(),
+        ..ptrs
+    };
+    assert!(build_exec_args(&prog, &valid, &ptrs_null_digits).is_ok());
     assert!(matches!(
         build_exec_args(&other_prog, &valid, &ptrs),
         Err(ExecError::Geometry("chunk does not match program"))
@@ -428,4 +445,12 @@ fn csr_record_packing_preserves_nonzero_domains() {
             },
         ]
     );
+    let from_off =
+        pack_expected_records_from_offsets(&[0, 0, 0, 0, 0, 3, 0, 5], &[0, 3, 0, 7]).unwrap();
+    assert_eq!(from_off, packed);
+    let mut raw_sel = [0_u64; SELECTOR_ROWS];
+    raw_sel[1] = 10;
+    let fin = finalize_selector_counts(raw_sel, 10, 16, 2).unwrap();
+    assert_eq!(fin.counts[1], 10);
+    assert_eq!(fin.counts[2], 6);
 }

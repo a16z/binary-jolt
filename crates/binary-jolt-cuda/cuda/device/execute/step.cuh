@@ -14,20 +14,25 @@
 namespace bjc::exec {
 
 // Checks port register alignment/bounds and extracts `(writer_base, writer_words, total_tape_words)`
-// for the four ISA port shapes without local-memory array indexing.
+// and per-port base addresses for the four ISA port shapes without local-memory array indexing.
 template <typename RegFile>
 __device__ __forceinline__ bool resolve_port_call(uint8_t id, const RegFile& regs,
+                                                  uint64_t& addr0, uint64_t& addr1,
+                                                  uint64_t& addr2, uint8_t& port_count,
                                                   uint64_t& writer_base, uint32_t& writer_words,
                                                   uint32_t& total_tape_words) {
   auto check = [](uint64_t base, uint32_t words) -> bool {
     const uint64_t last_off = static_cast<uint64_t>(words - 1u) * 8ull;
     return (base & 7ull) == 0 && base <= UINT64_MAX - last_off;
   };
+  addr0 = addr1 = addr2 = 0;
   switch (id) {
     case 0: {
       // KeccakF: x10 (25 words, read/write).
       const uint64_t b0 = regs.get(10);
       if (!check(b0, 25)) return false;
+      addr0 = b0;
+      port_count = 1u;
       writer_base = b0;
       writer_words = 25;
       total_tape_words = 25;
@@ -38,6 +43,9 @@ __device__ __forceinline__ bool resolve_port_call(uint8_t id, const RegFile& reg
       const uint64_t b0 = regs.get(10);
       const uint64_t b1 = regs.get(11);
       if (!check(b0, 25) || !check(b1, 17)) return false;
+      addr0 = b0;
+      addr1 = b1;
+      port_count = 2u;
       writer_base = b0;
       writer_words = 25;
       total_tape_words = 42;
@@ -49,6 +57,10 @@ __device__ __forceinline__ bool resolve_port_call(uint8_t id, const RegFile& reg
       const uint64_t b1 = regs.get(11);
       const uint64_t b2 = regs.get(12);
       if (!check(b0, 4) || !check(b1, 4) || !check(b2, 4)) return false;
+      addr0 = b0;
+      addr1 = b1;
+      addr2 = b2;
+      port_count = 3u;
       writer_base = b2;
       writer_words = 4;
       total_tape_words = 12;
@@ -59,6 +71,9 @@ __device__ __forceinline__ bool resolve_port_call(uint8_t id, const RegFile& reg
       const uint64_t b0 = regs.get(10);
       const uint64_t b1 = regs.get(11);
       if (!check(b0, 4) || !check(b1, 4)) return false;
+      addr0 = b0;
+      addr1 = b1;
+      port_count = 2u;
       writer_base = b1;
       writer_words = 4;
       total_tape_words = 8;
@@ -155,7 +170,8 @@ struct SegmentOutcome {
 
 template <bool Delayed, typename RegFile>
 __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
-                                                               RegFile& regs) {
+                                                               RegFile& regs,
+                                                               uint32_t* s_selectors) {
   // Zero boundary before any early return so reused boundary memory never
   // exposes a stale row_count to `bjg_exec_fixup_delayed_kernel`.
   if constexpr (Delayed) {
@@ -197,7 +213,14 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
     out.fault_code = kFaultGeometry;
     return out;
   }
-  if (seg.port_start > seg.port_end || seg.port_end > a.total_ports) {
+  if (seg.port_start > seg.port_end || seg.port_end > a.total_ports ||
+      seg.port_end > a.sidecar_port_cap) {
+    out.fault_code = kFaultGeometry;
+    return out;
+  }
+  if (seg.m_start > seg.m_end || seg.m_end > a.sidecar_m_cap ||
+      seg.straddle_start > seg.straddle_end || seg.straddle_end > a.sidecar_straddle_cap ||
+      seg.binary_start > seg.binary_end || seg.binary_end > a.sidecar_binary_cap) {
     out.fault_code = kFaultGeometry;
     return out;
   }
@@ -223,6 +246,9 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
   uint64_t tape_cursor = tape_start;
   uint64_t word_zero = entry.word_zero;
   uint32_t port_cursor = seg.port_start;
+  uint32_t m_cur = seg.m_start;
+  uint32_t straddle_cur = seg.straddle_start;
+  uint32_t binary_cur = seg.binary_start;
   uint32_t rec_total = 0;
   uint16_t* rec_counts =
       a.record_scratch + static_cast<uint64_t>(seg_idx) * a.record_scratch_stride;
@@ -231,12 +257,13 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
   uint64_t prev_ft1 = 0;
   uint64_t prev_ft2 = 0;
 
-  const bool wide_digits = a.digits_hi != nullptr;
+  const bool wide_digits = (a.digits_lo != nullptr) && (a.digits_hi != nullptr);
   const bool two_sheets = a.two_sheets != 0;
   const bool zicclsm = a.zicclsm != 0;
 
   for (uint32_t local_row = 0; local_row < rows; ++local_row) {
     const uint64_t abs_row = entry.row + local_row;
+    const uint64_t row_idx = static_cast<uint64_t>(seg.output_offset) + local_row;
     const uint64_t pc_off = pc - a.pc_base;
     if (pc < a.pc_base || (pc_off & 3ull) != 0) {
       out.fault_code = kFaultPcOutsideProgram;
@@ -260,7 +287,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       return out;
     }
     if (inst.op == kOpInvalid || inst.op == kOpUnsupported ||
-        (inst.rs1 | inst.rs2 | inst.rd) >= 32u) {
+        (inst.rs1 | inst.rs2 | inst.rd) >= 32u || inst.selector >= kSelectorRows) {
       out.fault_code = kFaultInvalidInstruction;
       out.fault_row = abs_row;
       out.fault_pc = pc;
@@ -517,6 +544,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       const uint64_t mask = (width == 8u) ? ~0ull : ((1ull << (width * 8u)) - 1ull);
       const uint32_t shift = offset * 8u;
 
+      uint64_t straddle_d0 = 0;
+      uint64_t straddle_d1 = 0;
       if (!is_store) {
         uint64_t raw = first >> shift;
         if (straddles) {
@@ -561,13 +590,34 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
           if (aligned + 8ull == a.word_zero_address) {
             word_zero = second_post;
           }
+          straddle_d0 = first ^ first_post;
+          straddle_d1 = second ^ second_post;
           inc = 0;
         } else {
           inc = first ^ first_post;
         }
       }
+      if (straddles) {
+        if (straddle_cur >= seg.straddle_end) {
+          return SegmentOutcome{kFaultSidecarOverflow, rows, abs_row, pc};
+        }
+        const uint64_t s_inc =
+            (!is_store && write_rd && inst.rd != 0) ? (rd_pre ^ rd_post) : 0ull;
+        a.sidecar_straddle[straddle_cur++] = DeviceStraddle{
+            expected_idx, rd_pre, s_inc, {first, second}, {straddle_d0, straddle_d1},
+            static_cast<uint32_t>(row_idx), inst.aux, static_cast<uint8_t>(offset), {0u, 0u},
+        };
+      }
     } else if (op == kOpMulM) {
+      if (inst.rd == 0u || inst.aux >= 13u) {
+        return SegmentOutcome{kFaultInvalidInstruction, rows, abs_row, pc};
+      }
+      if (m_cur >= seg.m_end) return SegmentOutcome{kFaultSidecarOverflow, rows, abs_row, pc};
       const binary_jolt_m::Record rec = binary_jolt_m::encode(inst.aux, rs1_val, rs2_val);
+      a.sidecar_m[m_cur++] = DeviceMOp{
+          rec.advice, static_cast<uint32_t>(row_idx), static_cast<uint32_t>(bc_index), inst.aux,
+          {0u, 0u, 0u, 0u, 0u, 0u, 0u},
+      };
       rd_post = rec.rd;
       pos = static_cast<uint32_t>(rec.position & 63ull);
       should_branch = rec.zero_divisor != 0 ? 1u : 0u;
@@ -575,6 +625,12 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       keys_differ = rec.keys_differ != 0 ? 1u : 0u;
       write_rd = true;
     } else if (op == kOpClmul) {
+      if (inst.rd == 0u || inst.aux >= 3u) {
+        return SegmentOutcome{kFaultInvalidInstruction, rows, abs_row, pc};
+      }
+      if (binary_cur >= seg.binary_end) {
+        return SegmentOutcome{kFaultSidecarOverflow, rows, abs_row, pc};
+      }
       const uint64_t zero = a.clmad_zero;
       const uint64_t lo = bjc::clmad_lo(rs1_val ^ zero, rs2_val ^ zero);
       const uint64_t hi = bjc::clmad_hi(rs1_val ^ zero, rs2_val ^ zero);
@@ -585,8 +641,13 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       } else {
         rd_post = (lo >> 63) | (hi << 1);
       }
+      a.sidecar_binary[binary_cur++] = DeviceBinaryOp{
+          rs1_val, rs2_val, rd_pre, rd_pre ^ rd_post, 0ull, 0ull, 0ull, 0ull,
+          static_cast<uint32_t>(row_idx), kBinaryKindCarryless, inst.aux, {0u, 0u},
+      };
       write_rd = true;
     } else if (op == kOpGf128) {
+      if (inst.aux >= 3u) return SegmentOutcome{kFaultInvalidInstruction, rows, abs_row, pc};
       if (inst.rd < 2 || inst.rd > 30 || (inst.rd & 1u) != 0 ||
           inst.rs1 < 2 || inst.rs1 > 30 || (inst.rs1 & 1u) != 0 ||
           inst.rs2 < 2 || inst.rs2 > 30 || (inst.rs2 & 1u) != 0) {
@@ -594,6 +655,9 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         out.fault_row = abs_row;
         out.fault_pc = pc;
         return out;
+      }
+      if (binary_cur >= seg.binary_end) {
+        return SegmentOutcome{kFaultSidecarOverflow, rows, abs_row, pc};
       }
       const bjc::F128 left{rs1_val, regs.get(inst.rs1 + 1u)};
       const bjc::F128 right{rs2_val, regs.get(inst.rs2 + 1u)};
@@ -610,20 +674,25 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
       const bjc::F128 prod = bjc::f128_mul(lhs, rhs, a.clmad_zero);
       const bjc::F128 res{prod.lo ^ addend.lo, prod.hi ^ addend.hi};
+      a.sidecar_binary[binary_cur++] = DeviceBinaryOp{
+          rs1_val, rs2_val, rd_pre, rd_pre ^ res.lo, left.hi, right.hi, old.hi, res.hi,
+          static_cast<uint32_t>(row_idx), kBinaryKindGf, inst.aux, {0u, 0u},
+      };
       regs.set(inst.rd + 1u, res.hi);
       rd_post = res.lo;
       write_rd = true;
     } else if (op == kOpPortCall) {
-      if (inst.aux > 3u) {
+      if (inst.aux > 3u || inst.imm > UINT16_MAX) {
         out.fault_code = kFaultInvalidInstruction;
         out.fault_row = abs_row;
         out.fault_pc = pc;
         return out;
       }
-      uint64_t writer_base = 0;
-      uint32_t writer_words = 0;
-      uint32_t total_tape_words = 0;
-      if (!resolve_port_call(inst.aux, regs, writer_base, writer_words, total_tape_words)) {
+      uint64_t addr0 = 0, addr1 = 0, addr2 = 0, writer_base = 0;
+      uint8_t port_count = 0;
+      uint32_t writer_words = 0, total_tape_words = 0;
+      if (!resolve_port_call(inst.aux, regs, addr0, addr1, addr2, port_count, writer_base,
+                             writer_words, total_tape_words)) {
         out.fault_code = kFaultOutOfBounds;
         out.fault_row = abs_row;
         out.fault_pc = pc;
@@ -635,21 +704,29 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         out.fault_pc = pc;
         return out;
       }
+      const uint64_t tape_off = tape_cursor;
       tape_cursor += total_tape_words;
       if (port_cursor >= seg.port_end) {
-        out.fault_code = kFaultPortOutput;
+        out.fault_code = kFaultSidecarOverflow;
         out.fault_row = abs_row;
         out.fault_pc = pc;
         return out;
       }
-      const ExecPortRecord pr = a.ports[port_cursor++];
+      const ExecPortRecord pr = a.ports[port_cursor];
       if (pr.cycle != abs_row || pr.post_count != writer_words ||
-          pr.post_start > a.post_words_len || pr.post_count > a.post_words_len - pr.post_start) {
+          pr.post_start > a.post_words_len || pr.post_count > a.post_words_len - pr.post_start ||
+          pr.post_start > UINT32_MAX) {
         out.fault_code = kFaultPortOutput;
         out.fault_row = abs_row;
         out.fault_pc = pc;
         return out;
       }
+      a.sidecar_port[port_cursor++] = ExecSidecarPortRaw{
+          {addr0, addr1, addr2}, tape_off, static_cast<uint32_t>(row_idx),
+          static_cast<uint32_t>(pr.post_start), static_cast<uint16_t>(inst.imm),
+          static_cast<uint16_t>(total_tape_words), static_cast<uint16_t>(writer_words),
+          port_count, 0u,
+      };
       if (a.word_zero_address >= writer_base) {
         const uint64_t diff = a.word_zero_address - writer_base;
         if ((diff & 7ull) == 0 && (diff >> 3) < writer_words) {
@@ -681,7 +758,9 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       ++rec_total;
     }
 
-    const uint64_t row_idx = static_cast<uint64_t>(seg.output_offset) + local_row;
+    if (s_selectors != nullptr) {
+      atomicAdd(&s_selectors[inst.selector], 1u);
+    }
 
     if (a.words[0] != nullptr) a.words[0][row_idx] = rs1_val;
     if (a.words[1] != nullptr) a.words[1][row_idx] = rs2_val;
@@ -789,7 +868,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
 
   // Record-count check: exact sparse counts plus sum equality proves all
   // omitted domains have count 0.
-  if (rec_total != seg.rec_total) {
+  if (rec_total != seg.rec_total || m_cur != seg.m_end ||
+      straddle_cur != seg.straddle_end || binary_cur != seg.binary_end) {
     out.fault_code = kFaultRecordCountMismatch;
     out.fault_row = exit_ck.row;
     out.fault_pc = pc;

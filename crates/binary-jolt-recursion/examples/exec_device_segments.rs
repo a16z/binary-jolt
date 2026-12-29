@@ -21,15 +21,20 @@ mod runner {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
+    use binary_jolt_arith::bytecode::Mode;
+    use binary_jolt_arith::integer::MOpcode;
+    use binary_jolt_arith::straddle::kind_code;
     use binary_jolt_arith::{
         BitsBuilder, BitsRow, Bytecode, CycleFacts, Layout, LOG_T_MAX, WORD_BYTES,
     };
+    use binary_jolt_cuda::device::execute::diag::DiagMismatchBreakdown;
     use binary_jolt_cuda::device::execute::{
-        pack_expected_records, CheckedPadding, DeviceExecutor, ExecCheckpoint, ExecChunkInput,
-        ExecChunkSpec, ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRunOutput,
-        ExecSegmentSpec,
+        pack_expected_records, port_call_to_port_cycle, CheckedPadding, DeviceBinaryOp,
+        DeviceExecutor, DeviceMOp, DeviceStraddle, ExecCheckpoint, ExecChunkInput, ExecChunkSpec,
+        ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRunOutput, ExecSegmentSpec,
+        BINARY_KIND_CARRYLESS, BINARY_KIND_GF, SELECTOR_ROWS,
     };
-    use binary_jolt_isa::DecodeMode;
+    use binary_jolt_isa::{DecodeMode, PortCycle};
     use binary_jolt_kernels::source::layout::{DigitPacker, TraceLayout};
     use binary_jolt_prover::continuation::ChunkBuilder;
     use binary_jolt_prover::prover::ProverPreprocessing;
@@ -346,7 +351,22 @@ mod runner {
         pad_filler: Option<(CycleFacts, u64)>,
     }
 
-    fn verify_gpu_output(ctx: &VerifyCtx<'_>, out: &ExecRunOutput) -> Result<u64, Box<dyn Error>> {
+    struct SegVerifyResult {
+        prev_addr: u64,
+        prev_ft1: u64,
+        prev_ft2: u64,
+        rows: usize,
+        m_ops: Vec<DeviceMOp>,
+        ports: Vec<PortCycle>,
+        straddles: Vec<DeviceStraddle>,
+        binary_ops: Vec<DeviceBinaryOp>,
+        selectors: [u64; SELECTOR_ROWS],
+    }
+
+    fn verify_gpu_output(
+        ctx: &VerifyCtx<'_>,
+        out: &ExecRunOutput,
+    ) -> Result<DiagMismatchBreakdown, Box<dyn Error>> {
         let VerifyCtx {
             program,
             bytecode,
@@ -359,29 +379,32 @@ mod runner {
             pad_filler,
         } = *ctx;
         let trace_layout = TraceLayout::new(layout);
-        let packer_u64: Option<DigitPacker<u64>> = if program.wide_digits() {
+        let check_digits = !out.digits_lo.is_empty();
+        let packer_u64: Option<DigitPacker<u64>> = if !check_digits || program.wide_digits() {
             None
         } else {
             Some(trace_layout.fields().packed::<u64>()?.packer())
         };
-        let packer_u128: Option<DigitPacker<u128>> = if program.wide_digits() {
+        let packer_u128: Option<DigitPacker<u128>> = if check_digits && program.wide_digits() {
             Some(trace_layout.fields().packed::<u128>()?.packer())
         } else {
             None
         };
         let bits_builder = BitsBuilder::new(layout, bytecode)?;
         let bc_rows = bytecode.rows();
+        let config = bytecode.configuration();
         let lowest = bytecode.lowest_address();
         let zicclsm = program.zicclsm();
         let two_sheets = program.two_sheets();
-        let wide_digits = program.wide_digits();
+        let wide_digits = check_digits && program.wide_digits();
 
-        let mismatches = AtomicU64::new(0);
+        let row_mismatches = AtomicU64::new(0);
         let n_segs = raw_segments.len();
 
-        // Each segment verifies its own rows and returns its trailing `(last_addr, last_ft1, last_ft2, rows)`
-        // so cross-segment Zicclsm delayed words can be verified sequentially right after.
-        let seg_bounds: Vec<Result<(u64, u64, u64, usize), String>> = (0..n_segs)
+        // Each segment verifies its own rows and collects its reference sidecars + selector
+        // counts so cross-segment Zicclsm boundaries and flat sidecar tables can be verified
+        // sequentially right after.
+        let seg_results: Vec<Result<SegVerifyResult, String>> = (0..n_segs)
             .into_par_iter()
             .map_init(ReplayState::new, |replay_state, seg_idx| {
                 let base = chunk
@@ -394,6 +417,11 @@ mod runner {
                 let mut prev_addr = 0_u64;
                 let mut prev_ft1 = 0_u64;
                 let mut prev_ft2 = 0_u64;
+                let mut seg_m = Vec::new();
+                let mut seg_ports = Vec::new();
+                let mut seg_straddles = Vec::new();
+                let mut seg_binary = Vec::new();
+                let mut seg_sel = [0_u64; SELECTOR_ROWS];
 
                 expander
                     .visit_expand(
@@ -407,6 +435,9 @@ mod runner {
                             let Some(variant) = row.variant else {
                                 return Err(SegmentError::Geometry);
                             };
+                            let sel = config.selector(variant).ok_or(SegmentError::Geometry)?;
+                            seg_sel[sel] += 1;
+
                             let has_second = matches!(event, Some(ExpandEvent::Second(_)));
                             let rs1_val = read_reg(ref_entry.rs1_src, &step);
                             let rs2_val = read_reg(ref_entry.rs2_src, &step);
@@ -447,7 +478,9 @@ mod runner {
                             } else {
                                 BitsRow::default()
                             };
-                            let (ref_dlo, ref_dhi) = if let Some(packer) = packer_u64 {
+                            let (ref_dlo, ref_dhi) = if !check_digits {
+                                (0, 0)
+                            } else if let Some(packer) = packer_u64 {
                                 let d = packer
                                     .pack(u64::from(ref_entry.bc_index), variant, &parts)
                                     .ok_or(SegmentError::Geometry)?;
@@ -469,13 +502,97 @@ mod runner {
                             let own_addr = (parts.ram_index << 3) ^ (u64::from(parts.pos) & 7);
 
                             let c = base + local_row;
+                            let c_u32 = u32::try_from(c).map_err(|_| SegmentError::Geometry)?;
+
+                            // Collect reference sidecars directly from ground-truth bytecode + step + event.
+                            match (row.mode, event) {
+                                (_, Some(ExpandEvent::Second(second))) => {
+                                    let kc = variant
+                                        .line_for(config)
+                                        .access
+                                        .and_then(|access| access.kind)
+                                        .and_then(kind_code)
+                                        .ok_or(SegmentError::Geometry)?;
+                                    let delta = if is_store {
+                                        [
+                                            step.ram_pre_value ^ step.ram_post_value,
+                                            second.pre_value ^ second.post_value,
+                                        ]
+                                    } else {
+                                        [0, 0]
+                                    };
+                                    seg_straddles.push(DeviceStraddle {
+                                        ram_index: parts.ram_index,
+                                        rd_pre,
+                                        inc: if is_store { 0 } else { parts.inc },
+                                        pre: [step.ram_pre_value, second.pre_value],
+                                        delta,
+                                        cycle: c_u32,
+                                        kind_code: kc,
+                                        offset: parts.pos & 7,
+                                        pad: [0; 2],
+                                    });
+                                }
+                                (_, Some(ExpandEvent::Port(mut port))) => {
+                                    port.cycle = c;
+                                    seg_ports.push(port);
+                                }
+                                (Some(Mode::Gf(flavour)), Some(ExpandEvent::GfPair(gf))) => {
+                                    seg_binary.push(DeviceBinaryOp {
+                                        rs1: rs1_val,
+                                        rs2: rs2_val,
+                                        rd_pre,
+                                        inc: parts.inc,
+                                        rs1_hi: gf.rs1_hi,
+                                        rs2_hi: gf.rs2_hi,
+                                        rd_hi_pre: gf.rd_hi_pre,
+                                        rd_hi_post: gf.rd_hi_post,
+                                        cycle: c_u32,
+                                        kind: BINARY_KIND_GF,
+                                        flavour,
+                                        pad: [0; 2],
+                                    });
+                                }
+                                (Some(Mode::Mul(m_op)), None) => {
+                                    let op_idx = MOpcode::ALL
+                                        .iter()
+                                        .position(|&cand| cand == m_op)
+                                        .ok_or(SegmentError::Geometry)?;
+                                    let rec = m_op.encode(rs1_val, rs2_val);
+                                    seg_m.push(DeviceMOp {
+                                        advice: rec.advice,
+                                        cycle: c_u32,
+                                        bc_idx: ref_entry.bc_index,
+                                        opcode: op_idx as u8,
+                                        pad: [0; 7],
+                                    });
+                                }
+                                (Some(Mode::Cl(flavour)), None) => {
+                                    seg_binary.push(DeviceBinaryOp {
+                                        rs1: rs1_val,
+                                        rs2: rs2_val,
+                                        rd_pre,
+                                        inc: parts.inc,
+                                        rs1_hi: 0,
+                                        rs2_hi: 0,
+                                        rd_hi_pre: 0,
+                                        rd_hi_post: 0,
+                                        cycle: c_u32,
+                                        kind: BINARY_KIND_CARRYLESS,
+                                        flavour,
+                                        pad: [0; 2],
+                                    });
+                                }
+                                _ => {}
+                            }
+
                             let mut bad = out.words[0][c] != rs1_val
                                 || out.words[1][c] != rs2_val
                                 || out.words[2][c] != rd_pre
                                 || out.words[3][c] != ref_ram_read
                                 || out.words[4][c] != step.next_pc
                                 || out.words[5][c] != parts.inc
-                                || out.digits_lo[c] != ref_dlo
+                                || (check_digits && out.digits_lo[c] != ref_dlo)
                                 || (wide_digits && out.digits_hi[c] != ref_dhi)
                                 || out.index[c] != ref_entry.bc_index
                                 || out.ram_trace[c] != ref_ram_trace
@@ -490,7 +607,7 @@ mod runner {
                                 }
                             }
                             if bad {
-                                let prev = mismatches.fetch_add(1, Ordering::Relaxed);
+                                let prev = row_mismatches.fetch_add(1, Ordering::Relaxed);
                                 if prev < 5 {
                                     eprintln!(
                                         "MISMATCH seg={seg_idx} cycle={c} pc={:#x} variant={variant:?}",
@@ -507,21 +624,44 @@ mod runner {
                         },
                     )
                     .map_err(|e| format!("segment {seg_idx} replay error: {e}"))?;
-                Ok((prev_addr, prev_ft1, prev_ft2, local_row))
+                Ok(SegVerifyResult {
+                    prev_addr,
+                    prev_ft1,
+                    prev_ft2,
+                    rows: local_row,
+                    m_ops: seg_m,
+                    ports: seg_ports,
+                    straddles: seg_straddles,
+                    binary_ops: seg_binary,
+                    selectors: seg_sel,
+                })
             })
             .collect();
 
-        let mut bounds = Vec::with_capacity(n_segs);
-        for item in seg_bounds {
-            bounds.push(item?);
+        let mut results = Vec::with_capacity(n_segs);
+        for item in seg_results {
+            results.push(item?);
         }
 
-        // Verify cross-segment Zicclsm delayed boundary words.
+        // Verify cross-segment Zicclsm delayed boundary words and aggregate sidecars + selectors.
         let mut prev_a = 0_u64;
         let mut prev_f1 = 0_u64;
         let mut prev_f2 = 0_u64;
-        for (seg_idx, &(last_a, last_f1, last_f2, rows)) in bounds.iter().enumerate() {
-            if rows == 0 {
+        let mut ref_m = Vec::new();
+        let mut ref_ports = Vec::new();
+        let mut ref_straddles = Vec::new();
+        let mut ref_binary = Vec::new();
+        let mut ref_sel = [0_u64; SELECTOR_ROWS];
+
+        for (seg_idx, res) in results.into_iter().enumerate() {
+            ref_m.extend(res.m_ops);
+            ref_ports.extend(res.ports);
+            ref_straddles.extend(res.straddles);
+            ref_binary.extend(res.binary_ops);
+            for (dst, src) in ref_sel.iter_mut().zip(res.selectors) {
+                *dst += src;
+            }
+            if res.rows == 0 {
                 continue;
             }
             if zicclsm {
@@ -532,28 +672,28 @@ mod runner {
                 let exp_w6 = if base >= 1 { prev_a } else { 0 };
                 let exp_w7_0 = if base >= 2 { prev_f2 } else { 0 };
                 if out.words[6][base] != exp_w6 || out.words[7][base] != exp_w7_0 {
-                    let prev = mismatches.fetch_add(1, Ordering::Relaxed);
+                    let prev = row_mismatches.fetch_add(1, Ordering::Relaxed);
                     if prev < 5 {
                         eprintln!("DELAYED BOUNDARY MISMATCH seg={seg_idx} cycle={base}");
                     }
                 }
-                if rows >= 2 {
+                if res.rows >= 2 {
                     let exp_w7_1 = if base + 1 >= 2 { prev_f1 } else { 0 };
                     if out.words[7][base + 1] != exp_w7_1 {
-                        let prev = mismatches.fetch_add(1, Ordering::Relaxed);
+                        let prev = row_mismatches.fetch_add(1, Ordering::Relaxed);
                         if prev < 5 {
                             eprintln!("DELAYED BOUNDARY MISMATCH seg={seg_idx} cycle={}", base + 1);
                         }
                     }
                 }
             }
-            prev_a = last_a;
-            if rows >= 2 {
-                prev_f2 = last_f2;
-                prev_f1 = last_f1;
+            prev_a = res.prev_addr;
+            if res.rows >= 2 {
+                prev_f2 = res.prev_ft2;
+                prev_f1 = res.prev_ft1;
             } else {
                 prev_f2 = prev_f1;
-                prev_f1 = last_f1;
+                prev_f1 = res.prev_ft1;
             }
         }
 
@@ -567,6 +707,11 @@ mod runner {
             let pad_variant = pad_row
                 .variant
                 .ok_or("CPU padding filler row has no variant")?;
+            let pad_sel = config
+                .selector(pad_variant)
+                .ok_or("CPU padding filler has no dense selector")?;
+            ref_sel[pad_sel] += (cycles - admitted) as u64;
+
             let pad0 = bits_builder.bits_row_with_advice(&pad_fact, 0)?;
             let pad_parts = pad0.parts;
             let pad_bits0 = pad0.bits;
@@ -575,7 +720,9 @@ mod runner {
             } else {
                 BitsRow::default()
             };
-            let (pad_dlo, pad_dhi) = if let Some(packer) = packer_u64 {
+            let (pad_dlo, pad_dhi) = if !check_digits {
+                (0, 0)
+            } else if let Some(packer) = packer_u64 {
                 let d = packer
                     .pack(u64::from(pad_fact.bytecode_index), pad_variant, &pad_parts)
                     .ok_or("CPU padding digit pack failed")?;
@@ -645,7 +792,7 @@ mod runner {
                         bad = true;
                     }
                 }
-                if out.digits_lo[c] != pad_dlo
+                if (check_digits && out.digits_lo[c] != pad_dlo)
                     || (wide_digits && out.digits_hi[c] != pad_dhi)
                     || out.index[c] != pad_fact.bytecode_index
                     || out.ram_trace[c] != pad_ram_trace
@@ -655,7 +802,7 @@ mod runner {
                     bad = true;
                 }
                 if bad {
-                    let prev = mismatches.fetch_add(1, Ordering::Relaxed);
+                    let prev = row_mismatches.fetch_add(1, Ordering::Relaxed);
                     if prev < 5 {
                         eprintln!("PADDING MISMATCH cycle={c}");
                     }
@@ -663,7 +810,78 @@ mod runner {
             }
         }
 
-        Ok(mismatches.into_inner())
+        // Verify all 5 sidecars bit-exact against CPU reference.
+        let mut m_mm = ref_m.len().abs_diff(out.sidecars.m_ops.len()) as u64;
+        for (i, (r, g)) in ref_m.iter().zip(&out.sidecars.m_ops).enumerate() {
+            if r != g {
+                if m_mm < 5 {
+                    eprintln!("M SIDECAR MISMATCH idx={i} ref={r:?} gpu={g:?}");
+                }
+                m_mm += 1;
+            }
+        }
+
+        let mut port_mm = ref_ports.len().abs_diff(out.sidecars.port_calls.len()) as u64;
+        for (i, (r, g_call)) in ref_ports.iter().zip(&out.sidecars.port_calls).enumerate() {
+            let g_cycle =
+                port_call_to_port_cycle(g_call, &out.sidecars.port_pre_words, &data.post_words);
+            match g_cycle {
+                Ok(g) if g == *r => {}
+                other => {
+                    if port_mm < 5 {
+                        eprintln!("PORT SIDECAR MISMATCH idx={i} ref={r:?} gpu={other:?}");
+                    }
+                    port_mm += 1;
+                }
+            }
+        }
+
+        let mut straddle_mm = ref_straddles.len().abs_diff(out.sidecars.straddles.len()) as u64;
+        for (i, (r, g)) in ref_straddles
+            .iter()
+            .zip(&out.sidecars.straddles)
+            .enumerate()
+        {
+            if r != g {
+                if straddle_mm < 5 {
+                    eprintln!("STRADDLE SIDECAR MISMATCH idx={i} ref={r:?} gpu={g:?}");
+                }
+                straddle_mm += 1;
+            }
+        }
+
+        let mut binary_mm = ref_binary.len().abs_diff(out.sidecars.binary_ops.len()) as u64;
+        for (i, (r, g)) in ref_binary.iter().zip(&out.sidecars.binary_ops).enumerate() {
+            if r != g {
+                if binary_mm < 5 {
+                    eprintln!("BINARY SIDECAR MISMATCH idx={i} ref={r:?} gpu={g:?}");
+                }
+                binary_mm += 1;
+            }
+        }
+
+        let mut sel_mm = 0_u64;
+        for (i, (&r, &g)) in ref_sel
+            .iter()
+            .zip(&out.sidecars.selector_counts.counts)
+            .enumerate()
+        {
+            if r != g {
+                if sel_mm < 5 {
+                    eprintln!("SELECTOR MISMATCH sel={i} ref={r} gpu={g}");
+                }
+                sel_mm += 1;
+            }
+        }
+
+        Ok(DiagMismatchBreakdown {
+            rows: row_mismatches.into_inner(),
+            m: m_mm,
+            port: port_mm,
+            straddle: straddle_mm,
+            binary: binary_mm,
+            selector: sel_mm,
+        })
     }
 
     pub fn run() -> Result<(), Box<dyn Error>> {
@@ -934,39 +1152,49 @@ mod runner {
                     p.sm_count, p.max_smem_per_sm, p.max_smem_per_block, p.l2_bytes,
                 );
                 let cs = report.chunk_stats;
+                let tb = report.tape_bench;
                 let h2d = chunk_input.h2d_breakdown(program.program_bytes());
                 let h2d_total = h2d.total_with_program_bytes();
                 let word_cols = if program.zicclsm() { 8 } else { 6 };
                 let digit_bytes = if program.wide_digits() { 16 } else { 8 };
                 let bits_sheets = if program.two_sheets() { 2 } else { 1 };
-                let device_w_bytes =
+                let device_w_full =
                     max_chunk_rows * (word_cols * 8 + digit_bytes + 4 + 8 + bits_sheets * 32);
-                let device_rw_bytes = h2d_total + device_w_bytes;
+                let device_w_nodigits = max_chunk_rows * (word_cols * 8 + 4 + 8 + bits_sheets * 32);
                 println!(
                     "diag_stats chunk={chunk_idx:02} segs={} admitted_rows={} cycles={} \
-                     log_k_ram={log_k_ram} max_rec_per_seg={} segs_gt8_rec={} segs_gt16_rec={} \
-                     segs_with_ports={} segs_non1024={} unaligned16={} unaligned8={} \
-                     sort_ms={:.3} h2d_bytes={h2d_total} tape_words={} tape_zero={} tape_u16={} \
-                     tape_u32={} tape_i32={} tape_eq_prev={} tape_pack2b_bytes={} tape_pack2b_ms={:.3}",
+                     log_k_ram={log_k_ram} sort_ms={:.3} h2d_bytes={h2d_total} \
+                     sidecars=[m={} port={} straddle={} binary={}]",
                     cs.segment_count,
                     cs.admitted_rows,
                     cs.cycles,
-                    cs.max_rec_per_seg,
-                    cs.segs_gt_8_rec,
-                    cs.segs_gt_16_rec,
-                    cs.segs_with_ports,
-                    cs.segs_non_1024_rows,
-                    cs.segs_unaligned_16,
-                    cs.segs_unaligned_8,
                     cs.sort_ms,
-                    cs.tape_words,
-                    cs.tape_zero,
-                    cs.tape_u16,
-                    cs.tape_u32,
-                    cs.tape_i32,
-                    cs.tape_eq_prev,
-                    cs.tape_pack_2bit_bytes,
-                    cs.tape_pack_2bit_ms,
+                    cs.sidecar_m,
+                    cs.sidecar_port,
+                    cs.sidecar_straddle,
+                    cs.sidecar_binary,
+                );
+                println!(
+                    "tape_bench chunk={chunk_idx:02} raw_tape_bytes={} packed_tape_bytes={} \
+                     h2d_raw_bytes={} ({:.2} MB) h2d_packed_bytes={} ({:.2} MB) \
+                     pack_cold_ms={:.3} pack_reuse_ms={:.3} \
+                     h2d_raw_page_ms={:.3} h2d_packed_page_ms={:.3} \
+                     h2d_raw_pin_ms={:.3} h2d_packed_pin_ms={:.3} \
+                     gpu_unpack_ms={:.3} unpack_mismatches={}",
+                    tb.raw_tape_bytes,
+                    tb.packed_tape_bytes,
+                    tb.total_h2d_raw_bytes,
+                    tb.total_h2d_raw_bytes as f64 / 1e6,
+                    tb.total_h2d_packed_bytes,
+                    tb.total_h2d_packed_bytes as f64 / 1e6,
+                    tb.host_pack_cold_ms,
+                    tb.host_pack_reuse_ms,
+                    tb.h2d_raw_page_ms,
+                    tb.h2d_packed_page_ms,
+                    tb.h2d_raw_pin_ms,
+                    tb.h2d_packed_pin_ms,
+                    tb.gpu_unpack_ms,
+                    tb.unpack_mismatches,
                 );
                 for r in &report.results {
                     let mut samples_str = String::new();
@@ -976,14 +1204,32 @@ mod runner {
                         }
                         let _ = write!(samples_str, "{ms:.3}");
                     }
+                    let device_rw_bytes = h2d_total
+                        + if r.skip_digits {
+                            device_w_nodigits
+                        } else {
+                            device_w_full
+                        };
                     let eff_gbps = if r.median_ms > 0.0 {
                         device_rw_bytes as f64 / (f64::from(r.median_ms) * 1e6)
                     } else {
                         0.0
                     };
-                    let mm_str = r
-                        .mismatches
-                        .map_or_else(|| String::from("-"), |v| v.to_string());
+                    let mm_str = r.mismatches.map_or_else(
+                        || String::from("-"),
+                        |m| {
+                            format!(
+                                "{} (rows={} m={} port={} straddle={} binary={} sel={})",
+                                m.total(),
+                                m.rows,
+                                m.m,
+                                m.port,
+                                m.straddle,
+                                m.binary,
+                                m.selector,
+                            )
+                        },
+                    );
                     println!(
                         "diag chunk={chunk_idx:02} exp={} active_blk_sm={} median_ms={:.3} \
                          min_ms={:.3} wall_median_ms={:.3} pass1_ms={:.3} pass2_ms={:.3} \
@@ -1021,7 +1267,8 @@ mod runner {
                 chunk: &chunk_input,
                 pad_filler,
             };
-            let mismatches = verify_gpu_output(&verify_ctx, &out)?;
+            let mm = verify_gpu_output(&verify_ctx, &out)?;
+            let mismatches = mm.total();
 
             let mut samples_str = String::new();
             for (i, &ms) in out.sample_ms.iter().enumerate() {

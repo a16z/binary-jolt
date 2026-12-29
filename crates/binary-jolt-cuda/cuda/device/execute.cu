@@ -42,12 +42,19 @@ template <bool Delayed>
 __global__ void __launch_bounds__(kExecThreads, 6)
     bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a) {
   __shared__ uint64_t s_regs[31][kExecThreads];
+  __shared__ uint32_t s_selectors[kSelectorRows];
   __shared__ uint64_t s_cov_segs;
   __shared__ uint64_t s_cov_rows;
 
+  static_assert(kExecThreads == kSelectorRows);
   const unsigned tid = threadIdx.x;
-  if (a.stats != nullptr) {
-    if (tid == 0) {
+  const bool track_stats = a.stats != nullptr;
+  const bool track_selectors = a.selector_counts != nullptr;
+  if (track_stats || track_selectors) {
+    if (track_selectors) {
+      s_selectors[tid] = 0u;
+    }
+    if (track_stats && tid == 0) {
       s_cov_segs = 0;
       s_cov_rows = 0;
     }
@@ -57,19 +64,27 @@ __global__ void __launch_bounds__(kExecThreads, 6)
   const uint32_t seg_idx = blockIdx.x * kExecThreads + tid;
   if (seg_idx < a.segment_count) {
     SharedRegFile regs{s_regs, tid};
-    const SegmentOutcome out = execute_segment_body<Delayed>(a, seg_idx, regs);
+    const SegmentOutcome out = execute_segment_body<Delayed>(
+        a, seg_idx, regs, track_selectors ? s_selectors : nullptr);
     if (out.fault_code != kFaultNone) {
       latch_fault(a.fault, out.fault_code, seg_idx, out.fault_row, out.fault_pc);
-    } else if (a.stats != nullptr) {
+    } else if (track_stats) {
       atomicAdd(reinterpret_cast<unsigned long long*>(&s_cov_segs), 1ull);
       atomicAdd(reinterpret_cast<unsigned long long*>(&s_cov_rows),
                 static_cast<unsigned long long>(out.rows));
     }
   }
 
-  if (a.stats != nullptr) {
+  if (track_stats || track_selectors) {
     __syncthreads();
-    if (tid == 0) {
+    if (track_selectors) {
+      const uint32_t count = s_selectors[tid];
+      if (count != 0u) {
+        atomicAdd(reinterpret_cast<unsigned long long*>(&a.selector_counts[tid]),
+                  static_cast<unsigned long long>(count));
+      }
+    }
+    if (track_stats && tid == 0) {
       if (s_cov_segs != 0) {
         atomicAdd(reinterpret_cast<unsigned long long*>(&a.stats->covered_segments),
                   static_cast<unsigned long long>(s_cov_segs));
@@ -158,7 +173,7 @@ __global__ void __launch_bounds__(kAuxThreads)
   const uint64_t first = static_cast<uint64_t>(a.admitted_rows) +
                          static_cast<uint64_t>(blockIdx.x) * kAuxThreads + threadIdx.x;
   const uint64_t stride = static_cast<uint64_t>(gridDim.x) * kAuxThreads;
-  const bool wide_digits = a.digits_hi != nullptr;
+  const bool wide_digits = (a.digits_lo != nullptr) && (a.digits_hi != nullptr);
   const bool two_sheets = a.two_sheets != 0;
   for (uint64_t row = first; row < a.cycles; row += stride) {
 #pragma unroll
@@ -194,8 +209,14 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
       args->bits0 == nullptr || args->index == nullptr || args->ram_trace == nullptr ||
       args->segment_count == 0 || args->domain_count == 0 ||
       args->record_scratch_stride < args->domain_count || args->admitted_rows > args->cycles ||
-      args->max_segment_rows == 0 || args->bc_chunk_count > kMaxAddressChunks ||
-      args->ram_chunk_count > kMaxAddressChunks) {
+      args->cycles > kMaxCycles || args->max_segment_rows == 0 ||
+      args->max_segment_rows > (UINT32_MAX / kExecThreads) ||
+      args->bc_chunk_count > kMaxAddressChunks || args->ram_chunk_count > kMaxAddressChunks ||
+      args->sidecar_port_cap != args->total_ports ||
+      (args->sidecar_m_cap > 0 && args->sidecar_m == nullptr) ||
+      (args->sidecar_port_cap > 0 && args->sidecar_port == nullptr) ||
+      (args->sidecar_straddle_cap > 0 && args->sidecar_straddle == nullptr) ||
+      (args->sidecar_binary_cap > 0 && args->sidecar_binary == nullptr)) {
     return int(cudaErrorInvalidValue);
   }
   for (unsigned w = 0; w < 6u; ++w) {
