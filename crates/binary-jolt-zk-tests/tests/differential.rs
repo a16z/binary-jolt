@@ -33,7 +33,7 @@ use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::wire_log::{capture, Item, FIELD_KINDS};
 use binary_jolt_prover::prover::{
-    self, prove_with_sends, ProverPreprocessing, StageSink, WitnessAdmission,
+    self, prove_with_sends, CrossingRecords, ProverPreprocessing, StageSink, WitnessAdmission,
 };
 use binary_jolt_prover::test_programs::{
     asm, program_fixture, program_words_fixture_with_facts, Program,
@@ -795,6 +795,85 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     }
 }
 
+/// The records host's classes of `calls` and `words` at log_T 8 under `configuration`, after
+/// checking that the verifier's cells decode each rank's pointer and Keccak flags from the trace,
+/// with `log_T` and a check of every rank against a Classes block, flags and pointers. The next
+/// activity is zero at each class's last rank.
+fn records_host(
+    configuration: Configuration,
+    calls: &[Call],
+    words: &[u32],
+) -> (
+    CrossingRecords,
+    usize,
+    impl Fn(&[bool], &[u8], &[u64]) -> bool,
+) {
+    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let m = MBlock::Run(words);
+    let guest =
+        bigint_fixture::trace_calls_impl::<ZkDriver>(8, calls, configuration, m, None, &admission);
+    let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
+    let (checked, _) = WitnessAdmission::new(zk, statement, witness).unwrap();
+    let code = (witness.layout(), witness.bytecode().as_ref());
+    let records = prover::crossing_records(&checked, code, witness.bits()).unwrap();
+    let cells = checked.families().pointer_cells(&records.classes).unwrap();
+    let bits = prover::family_commitment(zk, statement, witness)
+        .unwrap()
+        .1
+        .unwrap()
+        .1;
+    let t = checked.log_T();
+    for (rank, (&cycle, &flags)) in (0..).zip(records.cycles.iter().zip(&records.flags)) {
+        let mut pointer = 0;
+        let read = |(column, row): (usize, u64)| bits[row as usize][column / 64] >> (column % 64);
+        cells
+            .indicators(rank, |mask, cell| pointer ^= mask * (read(cell) & 1))
+            .unwrap();
+        assert_eq!(pointer, cycle | u64::from(flags) << t);
+    }
+    let ends: Vec<_> = (records.classes.iter())
+        .scan(0, |end, class| {
+            *end += class.capacity() as usize;
+            Some(*end)
+        })
+        .collect();
+    let keccak = records::keccak_ranks(&records.classes);
+    let flagged = records::flags(&records.classes);
+    let allowance = records.block.len() / (1 + t);
+    let coefficients: Vec<_> = (0..records::equations(t, flagged) as u128)
+        .map(|k| F128::from_raw(3 + 2 * k))
+        .collect();
+    let field = |on: bool| F128::from_raw(u128::from(on));
+    let holds = move |block: &[bool], flags: &[u8], cycles: &[u64]| {
+        (0..allowance).all(|j| {
+            let a = |i: usize| field(block.get(i) == Some(&true));
+            let x = |i: usize, h| field(cycles.get(i).is_some_and(|c| c >> h & 1 == 1));
+            let s = (0..flagged).map(|f| field(flags.get(j).is_some_and(|s| s >> f & 1 == 1)));
+            let next = if ends.contains(&(j + 1)) {
+                field(false)
+            } else {
+                a(j + 1)
+            };
+            let lanes = [a(j), next].into_iter().chain(s);
+            let lanes = lanes
+                .chain((0..t).map(|h| x(j, h)))
+                .chain((0..t).map(|h| x(j + 1, h)));
+            let lanes: Vec<_> = lanes.chain((1..=t).map(|h| a(h * allowance + j))).collect();
+            let below = (flagged > 0).then(|| field((j as u64) < keccak));
+            let weight = (field(true), t, below);
+            records::check(
+                &mut ClearDomain,
+                weight,
+                &coefficients,
+                &lanes,
+                &field(false),
+            )
+            .is_ok()
+        })
+    };
+    (records, t, holds)
+}
+
 // keep: (e) three calls of one Xbigint flavour under capacity 4 join the records host with a
 // neutral rank at cycle 0, alone and between a crossing store and load (IDs 5, 19, 33): the
 // verifier's cells decode each rank's pointer from the trace at host ranks that count the
@@ -815,48 +894,15 @@ fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
     ];
     for (configuration, words, expected) in cases {
         let calls = (3..6).map(|left| Call::MulMod(0, [left, 0, 0, 0], [5, 0, 0, 0]));
-        let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
-        let (calls, m) = (calls.collect::<Vec<_>>(), MBlock::Run(words));
-        let guest = bigint_fixture::trace_calls_impl::<ZkDriver>(
-            8,
-            &calls,
-            configuration,
-            m,
-            None,
-            &admission,
-        );
-        let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
-        let (checked, _) = WitnessAdmission::new(zk, statement, witness).unwrap();
-        let code = (witness.layout(), witness.bytecode().as_ref());
-        let records = prover::crossing_records(&checked, code, witness.bits()).unwrap();
+        let (records, t, holds) = records_host(configuration, &calls.collect::<Vec<_>>(), words);
         let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
         assert!(classes.eq(expected.iter().copied()));
-        let starts: Vec<_> = (records.classes.iter())
-            .scan(0, |first, class| {
-                *first += class.capacity() as usize;
-                Some(*first - class.capacity() as usize)
-            })
-            .collect();
-        let bigint = starts[expected.iter().position(|&(id, _)| id == 19).unwrap()];
+        let bigint = (expected.iter().take_while(|&&(id, _)| id != 19))
+            .map(|&(_, capacity)| capacity as usize)
+            .sum::<usize>();
         let cycles = &records.cycles;
         let (live, dead) = (&cycles[bigint..bigint + 3], cycles[bigint + 3]);
         assert!(live.is_sorted() && live[0] > 0 && dead == 0);
-        let cells = checked.families().pointer_cells(&records.classes).unwrap();
-        let bits = prover::family_commitment(zk, statement, witness)
-            .unwrap()
-            .1
-            .unwrap()
-            .1;
-        for (rank, &cycle) in (0..).zip(cycles) {
-            let mut pointer = 0;
-            let read =
-                |(column, row): (usize, u64)| bits[row as usize][column / 64] >> (column % 64);
-            cells
-                .indicators(rank, |mask, cell| pointer ^= mask * (read(cell) & 1))
-                .unwrap();
-            assert_eq!(pointer, cycle);
-        }
-        let t = checked.log_T();
         let allowance = records.block.len() / (1 + t);
         // Column h of the block is the borrow b_h of each pointer minus the next one.
         let borrows = |block: &mut [bool], cycles: &[u64]| {
@@ -873,41 +919,32 @@ fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
         let mut recomputed = records.block.clone();
         borrows(&mut recomputed, cycles);
         assert_eq!(recomputed, records.block);
-        let coefficients: Vec<_> = (0..3 + 3 * t as u128)
-            .map(|k| F128::from_raw(3 + 2 * k))
-            .collect();
-        let field = |on: bool| F128::from_raw(u128::from(on));
-        let holds = |block: &[bool], cycles: &[u64]| {
-            (0..allowance).all(|j| {
-                let a = |i: usize| field(block.get(i) == Some(&true));
-                let x = |i: usize, h| field(cycles.get(i).is_some_and(|c| c >> h & 1 == 1));
-                let next = if starts.contains(&(j + 1)) {
-                    field(false)
-                } else {
-                    a(j + 1)
-                };
-                let lanes = [a(j), next].into_iter();
-                let lanes = lanes
-                    .chain((0..t).map(|h| x(j, h)))
-                    .chain((0..t).map(|h| x(j + 1, h)));
-                let lanes: Vec<_> = lanes.chain((1..=t).map(|h| a(h * allowance + j))).collect();
-                records::check(
-                    &mut ClearDomain,
-                    (field(true), t),
-                    &coefficients,
-                    &lanes,
-                    &field(false),
-                )
-                .is_ok()
-            })
-        };
-        assert!(holds(&records.block, cycles));
+        assert!(holds(&records.block, &records.flags, cycles));
         // A dead rank between live ones, with a zero pointer and its borrows, breaks only the
         // prefix term.
         let (mut gap, mut moved) = (records.block.clone(), cycles.clone());
         (gap[bigint + 1], moved[bigint + 1]) = (false, 0);
         borrows(&mut gap, &moved);
-        assert!(!holds(&gap, &moved));
+        assert!(!holds(&gap, &records.flags, &moved));
+    }
+}
+
+// keep: (e) three Short Keccak calls under capacity 4 join the records host with a neutral
+// rank: the verifier's cells decode each rank's cycle and flags from the trace, every rank
+// passes the host's check, and a live call with its flags cleared, or the neutral rank with
+// both flags set, fails.
+#[test]
+fn records_host_checks_the_keccak_flags() {
+    let configuration = Configuration::RV64I.with(Addon::Xkeccak);
+    let (records, _, holds) = records_host(configuration, &[Call::Keccak; 3], &[]);
+    let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
+    assert!(classes.eq([(1, 4)]));
+    assert!(records.flags[..3].iter().all(|&s| s.is_power_of_two()) && records.flags[3] == 0);
+    assert!(holds(&records.block, &records.flags, &records.cycles));
+    for (rank, tamper) in [(1, 0), (3, 3)] {
+        let mut flags = records.flags.clone();
+        flags[rank] = tamper;
+        assert!(!holds(&records.block, &flags, &records.cycles), "{rank}");
     }
 }
 

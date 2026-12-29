@@ -5,26 +5,29 @@ use super::stall::{prove_rounds, term};
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::family::capacity::{RecordType, Reservation};
+use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::straddle::{straddles, Pair};
 use binary_jolt_arith::{BitsRow, Bytecode, Layout, MemoryCall};
 use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::stages::memory::records::{
-    classes as reserved, draw, exit_event, loss, rounds, STAGE,
+    classes as reserved, draw, exit_event, flags, keccak_ranks, loss, rounds, STAGE,
 };
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::{One, Zero, F128};
 
-/// The reserved crossing and Xbigint classes in increasing ID order, the cycles of their
-/// records class by class over each capacity (0 past the live prefix), and the
+/// The reserved Keccak, crossing and Xbigint classes in increasing ID order, the cycles of their
+/// records class by class over each capacity (0 past the live prefix), each Keccak record's
+/// flags, bit `f` for flavour `f` of its partition (none past the live prefix), and the
 /// Classes range: the columns `a` (each class's live prefix) and `b_1, …, b_t` (the borrows of comparing each
 /// pointer with the next), each of `A_t` bits.
 #[derive(Default)]
 pub struct CrossingRecords {
     pub classes: Vec<Reservation>,
     pub cycles: Vec<u64>,
+    pub flags: Vec<u8>,
     pub block: Vec<bool>,
 }
 
@@ -48,7 +51,7 @@ fn block(cycles: &[u64], live: &[(usize, usize)], allowance: usize, t: usize) ->
     block
 }
 
-/// The reserved crossing and Xbigint classes of `checked`'s zero-knowledge row, with
+/// The reserved Keccak, crossing and Xbigint classes of `checked`'s zero-knowledge row, with
 /// the cycles of the trace `rows` whose access crosses a word or that call the flavour.
 pub fn classes<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
@@ -63,8 +66,20 @@ pub fn classes<S: BitsCommitmentScheme>(
     for (cycle, row) in (0_u64..).zip(rows) {
         let code = usize::try_from(layout.bytecode_index(row)).ok();
         let code = code.and_then(|index| bytecode.rows().get(index));
+        let mut flag = 0;
         let ty = if let Some(MemoryCall::Bigint(flavour)) = code.and_then(|code| code.call) {
             RecordType::Bigint(flavour)
+        } else if let Some(MemoryCall::Keccak(call)) = code.and_then(|code| code.call) {
+            let partition = KeccakPartition::ALL.into_iter().find_map(|partition| {
+                let index = partition
+                    .flavours()
+                    .iter()
+                    .position(|&flavour| flavour == call)?;
+                Some((partition, index))
+            });
+            let (partition, index) = partition.ok_or_else(shape)?;
+            flag = 1 << index;
+            RecordType::Keccak(partition)
         } else {
             let access =
                 code.and_then(|code| code.variant?.line_for(layout.configuration()).access);
@@ -79,7 +94,7 @@ pub fn classes<S: BitsCommitmentScheme>(
         };
         let class = classes.iter().position(|class| class.ty() == ty);
         let class = class.and_then(|class| cycles.get_mut(class));
-        class.ok_or_else(shape)?.push(cycle);
+        class.ok_or_else(shape)?.push((cycle, flag));
     }
     // Each class fills its capacity past the live prefix with neutral records
     // at cycle 0.
@@ -90,10 +105,10 @@ pub fn classes<S: BitsCommitmentScheme>(
             return Err(shape());
         }
         live.push((start, cycles.len()));
-        cycles.resize(capacity, 0);
+        cycles.resize(capacity, (0, 0));
         start += capacity;
     }
-    let cycles = cycles.concat();
+    let (cycles, flags): (Vec<u64>, Vec<u8>) = cycles.concat().into_iter().unzip();
     let t = checked.log_T();
     let allowance = 1 << rounds(t).ok_or_else(shape)?;
     if cycles.len() > allowance {
@@ -104,11 +119,12 @@ pub fn classes<S: BitsCommitmentScheme>(
     Ok(CrossingRecords {
         classes,
         cycles,
+        flags,
         block,
     })
 }
 
-/// Sends the host when the row reserves a crossing or Xbigint class: the initial grind,
+/// Sends the host when the row reserves a Keccak, crossing or Xbigint class: the initial grind,
 /// `log₂ A_t` rounds of `eq(τ,·) Σ_k c_k E_k`, low variable first, then the
 /// exit.
 pub(super) fn prove(
@@ -120,9 +136,9 @@ pub(super) fn prove(
     if records.classes.is_empty() {
         return Ok(());
     }
-    let variables = rounds(t).ok_or_else(shape)?;
+    let (variables, f) = (rounds(t).ok_or_else(shape)?, flags(&records.classes));
     grind(STAGE, (loss(variables), 0), (transcript, wire))?;
-    let (tau, c) = draw(transcript, variables, t)?;
+    let (tau, c) = draw(transcript, variables, (t, f))?;
     let bit = |on: bool| if on { F128::one() } else { F128::zero() };
     let column = |at: usize| {
         let on = |i: usize| records.block.get(at + i) == Some(&true);
@@ -149,16 +165,49 @@ pub(super) fn prove(
             .into_iter()
             .for_each(|last| *last = F128::zero());
     }
+    let flag = |index: usize| {
+        let on = |i: usize| {
+            records
+                .flags
+                .get(i)
+                .is_some_and(|flags| flags >> index & 1 == 1)
+        };
+        (0..1 << variables).map(|i| bit(on(i))).collect::<Vec<_>>()
+    };
     let mut tables = vec![column(0), next];
+    tables.extend((0..f).map(flag));
     tables.extend((0..t).map(|h| pointer(h, 0)));
     tables.extend((0..t).map(|h| pointer(h, 1)));
     tables.extend((1..=t).map(|j| column(j << variables)));
-    let (a, next, x, y, b) = (1, 2, |h| 3 + h, |h| 3 + t + h, |j| 2 + 2 * t + j);
+    let keccak = usize::try_from(keccak_ranks(&records.classes)).map_err(|_| shape())?;
+    tables.extend((f > 0).then(|| (0..1 << variables).map(|i| bit(i < keccak)).collect()));
+    let (a, next, x, y, b) = (
+        1,
+        2,
+        |h| 3 + f + h,
+        |h| 3 + f + t + h,
+        |j| 2 + f + 2 * t + j,
+    );
     let term = |coefficient, factors: &[usize]| term(coefficient, &[&[0], factors].concat());
     let mut terms = vec![term(c[0], &[a]), term(c[0], &[a, a])];
     terms.extend([term(c[1], &[next]), term(c[1], &[next, a])]);
+    let o = c.len() - 1 - 3 * t;
+    if f > 0 {
+        let (s0, s1, k) = (3, 4, 3 + f + 3 * t);
+        terms.extend([term(c[2], &[s0]), term(c[2], &[s0, s0])]);
+        terms.extend([
+            term(c[3], &[s1]),
+            term(c[3], &[s1, s1]),
+            term(c[4], &[s0, s1]),
+        ]);
+        terms.extend([
+            term(c[5], &[k, s0]),
+            term(c[5], &[k, s1]),
+            term(c[5], &[k, a]),
+        ]);
+    }
     for h in 0..t {
-        let (cx, cb, cr) = (c[2 + 3 * h], c[3 + 3 * h], c[4 + 3 * h]);
+        let (cx, cb, cr) = (c[o + 3 * h], c[o + 1 + 3 * h], c[o + 2 + 3 * h]);
         terms.extend([term(cx, &[x(h)]), term(cx, &[a, x(h)])]);
         terms.extend([term(cb, &[b(h + 1)]), term(cb, &[b(h + 1), b(h + 1)])]);
         terms.extend([
@@ -171,9 +220,9 @@ pub(super) fn prove(
             terms.push(term(cr, &[y(h), b(h)]));
         }
     }
-    let gate = c[2 + 3 * t];
+    let gate = c[o + 3 * t];
     terms.extend([term(gate, &[next]), term(gate, &[next, b(t)])]);
-    let host = (exit_event(t), tau.as_slice());
+    let host = (exit_event(t, f), tau.as_slice());
     prove_rounds(host, tables, terms, (transcript, wire), sends)?;
     Ok(())
 }

@@ -328,7 +328,7 @@ in local rank order.
   Boolean borrow `b_(h+1) = (1 − x_h)y_h + (1 + x_h + y_h)b_h`. Require
   `a_(i+1)(1 − b_log_T) = 0`. Thus adjacent live ranks have strictly increasing cycles. Beyond
   the class use zero for the next activity and pointer. The recurrence still runs at the last rank.
-  The crossing and Xbigint classes share one host (Records below). There only the next activity
+  The Keccak, crossing and Xbigint classes share one host (Records below). There only the next activity
   is zero at a class's last rank. The next pointer crosses the boundary: it is the first pointer
   of the following class, or zero after the last class.
 
@@ -643,8 +643,8 @@ allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset functi
 so `W` does not depend on the reservations. Class `c` occupies ranks `S_c` through
 `S_c + B_c − 1` of each column, with `S_c = Σ_(c' < c) B_(c')` over the classes before it in
 ID order. The entry refuses `Σ_c B_c > A_t`. Until Xgf128 and Zbc classes join the records
-host, `Σ_c B_c` and the Classes range cover the reserved Zicclsm crossing and Xbigint classes
-only, and the record host's activity and order checks run over those classes; Xgf128 and Zbc classes stay
+host, `Σ_c B_c` and the Classes range cover the reserved Keccak, Zicclsm crossing and Xbigint
+classes only, and the record host's activity and order checks run over those classes; Xgf128 and Zbc classes stay
 outside them at full capacity ([S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)). Charge `W` separately from pads and masks. Reuse existing pointer,
 payload and Keccak flag cells. WHIR boundary tables and certificate inputs are separate sources
 under [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
@@ -696,8 +696,9 @@ entries that the public role, variant or capacities exclude.
 Each host with private exit lanes sends **one vector** in the listed lane order. Its width
 counts binary field elements. An empty exit has no send, label or event ordinal. Use
 [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding) for framing.
-Write `[condition]` for its public indicator. For a record class let `F_c` count its Keccak
-flag lanes (zero for other families) and `G_c` its packed payload groups below.
+Write `[condition]` for its public indicator. For the records host let `F` count its Keccak
+flag lanes, one per Short flavour when any Keccak class is reserved and zero otherwise, and `G`
+the packed payload groups of its classes below.
 
 | Host and window | Individual degree | Exit width | Ordered terminal reads and opening sources |
 |---|---|---|---|
@@ -705,7 +706,7 @@ flag lanes (zero for other families) and `G_c` its packed payload groups below.
 | Endpoint, before `memory.bytecode` | No rounds | `64 [input] + 64 + n + [output]` | Incoming PC bits if present, `f,h` from the trace, then `e(r_3)` if outgoing |
 | Endpoint lookup, `n` rounds | 2 | `[committed program]` | The role's static `H` at the final point. In public mode derive it locally. Reuse `h,f`. |
 | Cycles, `t` rounds | `max(3,n+1)` | `2 [p present] + 2 [d present] + [e present] + n + 1` | In role column order read each current column followed by its shift for `p,d` only. Then read `x` from trace bytecode indicators and the packed trace increment. Reuse `h`. |
-| Records, one host over every positive `B_c` in ID order, `log₂ A_t` rounds for the crossing classes | 3 | `2 + F_c + 3t + G_c` | `a,a⁺`, flags in flavour order, current pointer bits, next pointer bits, `b_1,...,b_t`, then stored payload groups. Activity and borrows use the new bits. Flags, pointers and payloads use the original record cells. |
+| Records, one host over every positive `B_c` in ID order, `log₂ A_t` rounds for the Keccak, crossing and Xbigint classes | 3 | `2 + F + 3t + G` | `a,a⁺`, flags in flavour order, current pointer bits, next pointer bits, `b_1,...,b_t`, then stored payload groups. Activity and borrows use the new bits. Flags, pointers and payloads use the original record cells. |
 | Advice, only for advised genesis, `log₂ A` rounds | 3 | 3 | `z,z⁺` from the new trace bits, then the packed byte from the advice commitment |
 | Hash variant, one Keccak batch per present side in local order | S2 Keccak schedule for the admitted depth | 0 additional exit lanes | Hash reads below. The linear links add no rounds. |
 
@@ -774,14 +775,19 @@ The following lists fix the equation and source order. A bit check on `v` means 
   in turn check `(1−a)x_h=0`, the next borrow bit and its recurrence. Check the final borrow
   gate, then one neutral equality per payload group. Decode each pointer bit by summing the
   digit indicators whose value has that bit set. The family host still proves one-hotness.
-  The Zicclsm crossing classes and the Xbigint classes are its callers so far. One host proves
+  The Keccak, Zicclsm crossing and Xbigint classes are its callers so far. One host proves
   all their reserved classes, in ID order, over the global rank `j < A_t` of the Classes
   columns, where class `c` holds ranks `S_c` through `S_c + B_c − 1`, and the entry refuses
   `Σ_c B_c > A_t`. It runs after the stall host when at least one such class is reserved, and its events carry member 0. Its `log₂ A_t` rounds depend on `t` alone, so
-  they do not reveal `Σ_c B_c`. Its initial group `τ, c₀, …, c_(2+3t)` has loss
+  they do not reveal `Σ_c B_c`. Without a Keccak class its initial group `τ, c₀, …, c_(2+3t)` has loss
   `log₂ A_t + 1`, like the advice host's, and its exit sends `a, a⁺`, the pointer bits `x_h`,
   the next pointer bits `x_h⁺` and the borrows `b_1..b_t` in that order, with `b_0 = 0` and
-  `b_(h+1)` the borrow out of pointer bit `h` of `x − x⁺`. Every lane is zero from rank
+  `b_(h+1)` the borrow out of pointer bit `h` of `x − x⁺`. With a Keccak class the group adds
+  four coefficients, `c₀, …, c_(6+3t)`, and the exit adds the flags `s_0, s_1` after `a⁺`.
+  The Keccak classes have the lowest hosted IDs, so their ranks come first, and the sum
+  check reads `K (s_0 + s_1 + a) = 0` for the public indicator `K` of those ranks, which the
+  verifier evaluates at the final point. Flag `f` is pointer bit `t + f` of the record's
+  flag cell, and other ranks have no flag cells. Every lane is zero from rank
   `Σ_c B_c` on. The shift `a⁺(j) = a(j+1)` stays inside a class: it is zero at the last rank
   `S_c + B_c − 1` of every class, so the prefix check makes each class's activity a prefix and
   the final gate never compares two classes. The next pointer `x⁺(j) = x(j+1)` crosses class
