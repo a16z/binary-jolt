@@ -10,6 +10,10 @@ constexpr uint32_t kNoRecordDomain = 0xffu;
 constexpr uint32_t kMaxAddressChunks = 12u;
 constexpr uint32_t kStraddleKindSlots = 12u;
 constexpr uint32_t kWords = 8u;
+constexpr uint32_t kSelectorRows = 64u;
+constexpr uint32_t kMaxCycles = 1u << 31;
+constexpr uint8_t kBinaryKindCarryless = 0u;
+constexpr uint8_t kBinaryKindGf = 1u;
 
 // ExecInst::flags bits.
 constexpr uint8_t kInstFlagStore = 1u << 0;
@@ -82,6 +86,7 @@ enum ExecFaultCode : uint32_t {
   kFaultExitMismatch = 11,
   kFaultRecordCountMismatch = 12,
   kFaultBinaryRegisterPair = 13,
+  kFaultSidecarOverflow = 14,
 };
 
 // Compact 16-byte instruction entry indexed by `(pc - pc_base) >> 2`.
@@ -123,8 +128,8 @@ struct ExecRecordExpect {
 };
 static_assert(sizeof(ExecRecordExpect) == 4);
 
-// Per-segment descriptor indexing checkpoints, ports, output rows, and CSR
-// expected record counts.
+// Per-segment descriptor indexing checkpoints, ports, output rows, CSR expected
+// record counts, and disjoint non-atomic sidecar write ranges.
 struct ExecSegment {
   uint32_t entry_ckpt;
   uint32_t exit_ckpt;
@@ -134,8 +139,68 @@ struct ExecSegment {
   uint32_t rec_start;
   uint32_t rec_end;
   uint32_t rec_total;
+  uint32_t m_start;
+  uint32_t m_end;
+  uint32_t straddle_start;
+  uint32_t straddle_end;
+  uint32_t binary_start;
+  uint32_t binary_end;
 };
-static_assert(sizeof(ExecSegment) == 32);
+static_assert(sizeof(ExecSegment) == 56);
+
+// Compact sidecar records matching the prover's `Device*` contract.
+struct DeviceMOp {
+  uint64_t advice;
+  uint32_t cycle;
+  uint32_t bc_idx;
+  uint8_t opcode;
+  uint8_t _pad[7];
+};
+static_assert(sizeof(DeviceMOp) == 24);
+
+// Device-internal port record carrying `tape_off` into `chunk.tape`; host packs
+// `pre_words` from `chunk.tape` into `DevicePortCall`.
+struct ExecSidecarPortRaw {
+  uint64_t first_addr[3];
+  uint64_t tape_off;
+  uint32_t cycle;
+  uint32_t post_start;
+  uint16_t advice_code;
+  uint16_t pre_len;
+  uint16_t post_len;
+  uint8_t port_count;
+  uint8_t _pad;
+};
+static_assert(sizeof(ExecSidecarPortRaw) == 48);
+
+struct DeviceStraddle {
+  uint64_t ram_index;
+  uint64_t rd_pre;
+  uint64_t inc;
+  uint64_t pre[2];
+  uint64_t delta[2];
+  uint32_t cycle;
+  uint8_t kind_code;
+  uint8_t offset;
+  uint8_t _pad[2];
+};
+static_assert(sizeof(DeviceStraddle) == 64);
+
+struct DeviceBinaryOp {
+  uint64_t rs1;
+  uint64_t rs2;
+  uint64_t rd_pre;
+  uint64_t inc;
+  uint64_t rs1_hi;
+  uint64_t rs2_hi;
+  uint64_t rd_hi_pre;
+  uint64_t rd_hi_post;
+  uint32_t cycle;
+  uint8_t kind;
+  uint8_t flavour;
+  uint8_t _pad[2];
+};
+static_assert(sizeof(DeviceBinaryOp) == 72);
 
 // One RA indicator chunk used when writing `BitsRow` directly from the kernel.
 struct ExecBitChunk {
@@ -209,6 +274,11 @@ struct ExecArgs {
   uint64_t* ram_trace;
   uint64_t* bits0;
   uint64_t* bits1;
+  DeviceMOp* sidecar_m;
+  ExecSidecarPortRaw* sidecar_port;
+  DeviceStraddle* sidecar_straddle;
+  DeviceBinaryOp* sidecar_binary;
+  uint64_t* selector_counts;
 
   // Program and chunk scalar parameters
   uint64_t pc_base;
@@ -230,6 +300,10 @@ struct ExecArgs {
   uint32_t max_segment_rows;
   uint32_t domain_count;
   uint32_t record_scratch_stride;
+  uint32_t sidecar_m_cap;
+  uint32_t sidecar_port_cap;
+  uint32_t sidecar_straddle_cap;
+  uint32_t sidecar_binary_cap;
   uint32_t reserved0;
 
   // Digit packing shifts (matching `DigitFields`)
@@ -253,6 +327,6 @@ struct ExecArgs {
   ExecPadding padding;
 };
 
-static_assert(sizeof(ExecArgs) == 680);
+static_assert(sizeof(ExecArgs) == 736);
 
 }  // namespace bjc::exec

@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use binary_jolt_verifier::whir::lanes::CarryMode;
 use binary_jolt_verifier::whir::params::LevelKind;
 use num::bigint::BigUint;
 use serde_json::Value;
@@ -176,9 +177,10 @@ fn row_json(row: &Row) -> Json {
         }
         RowId::Static { b_s } => fields.push(("b_s", int(b_s))),
         RowId::Snapshot { s } => fields.push(("s", int(s))),
-        RowId::Private { t, carry } => fields.extend([
+        RowId::Private { t, carry, mode } => fields.extend([
             ("t", int(t)),
             ("carry", int(carry)),
+            ("mode", Json::Str(mode.name().into())),
             ("set_id", int(ZK_TRACE_SET)),
         ]),
     }
@@ -377,9 +379,13 @@ pub(crate) fn parse_row(
             if Some(uint(value, "set_id")?) != candidates.zk_set().map(u64::from) {
                 return Err(bad("unknown parameter set"));
             }
+            let mode = text(value, "mode")?;
             RowId::Private {
                 t: small(value, "t")?,
                 carry: uint(value, "carry")?,
+                mode: (CarryMode::ALL.into_iter())
+                    .find(|m| m.name() == mode)
+                    .ok_or_else(|| bad("unknown carry mode"))?,
             }
         }
         Role::Trace if value.get("rate").is_some() => {

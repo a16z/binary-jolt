@@ -16,6 +16,8 @@ use crate::bitz::bridge::weights::Omega;
 use crate::stages::link::pointer::{mirror_summand, MirrorCoefficients};
 use crate::stages::link::record::{RecordCheck, RecordRelation};
 use crate::stages::memory::read::ports::RamPortFields;
+use binary_jolt_arith::family::capacity::RecordType;
+use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use jolt_field::{One, Zero, F128};
 
 /// One member read.
@@ -31,6 +33,8 @@ pub enum PortColumn {
     JointTile { class: ClassId },
     /// The trace gather's already live-masked weight at the word-bit point.
     TraceWeight,
+    /// `K_T` on each record of a straddle tile `T`: its class code and offset.
+    Codes,
     /// The pushed weight of port `π`'s virtual view, before activity.
     Pushed { port: usize, view: PortView },
     /// A committed read at the endpoint.
@@ -45,6 +49,8 @@ pub struct PortMember {
     pub(super) point: Vec<F128>,
     pub(super) selector: Selector,
     pub(super) trace: Option<(Omega, Vec<F128>)>,
+    /// The straddle tiles' codes, for a member that reads `Codes`.
+    pub(super) codes: Option<Vec<(DyadicTile<RecordType>, F128)>>,
 }
 
 impl PortMember {
@@ -70,6 +76,7 @@ impl PortMember {
             | PortColumn::Tile { .. }
             | PortColumn::TraceWeight
             | PortColumn::JointTile { .. }
+            | PortColumn::Codes
             | PortColumn::Pushed { .. } => None,
         })
     }
@@ -398,7 +405,7 @@ impl<'a> MemberValues<'a> {
                 .and_then(|beta| beta.mirror)
                 .ok_or_else(missing),
             Coefficient::MirrorConstant(pointer) => Ok(certificate(pointer)?.constant()),
-            Coefficient::StraddleClass => Ok(self.reads.straddle()?.class_sum),
+            Coefficient::StraddleClass => self.reads.straddle()?.class_sum(),
             Coefficient::StraddleAddress => {
                 let [_, alpha] = self.reads.straddle()?.draws.alpha;
                 Ok(alpha)

@@ -1,15 +1,17 @@
 //! The raw-byte advice host of a zero-knowledge advised genesis, after the endpoint
 //! lookup (`specs/zk-hidden-shape.md`, "Shape columns and check order").
 
+use crate::advice::reduction::DEGREE as REDUCTION_DEGREE;
 use crate::advice::AdviceRegion;
 use crate::commitment::BitsCommitmentScheme;
-use crate::domain::{StageDomain, Sum};
+use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::GrindBits;
 use crate::points::{eq, eq_index};
 use crate::proof::stream::{Channel, Source};
 use crate::statement::CheckedInputs;
 use crate::transcript::absorb_send;
+use binary_jolt_arith::SHEET_COLUMNS;
 use binary_jolt_transcript::event::{Encoding, Message, Numbered};
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use jolt_field::{One, Zero, F128};
@@ -32,6 +34,16 @@ pub fn host<S: BitsCommitmentScheme>(
     advice.filter(|_| checked.is_zero_knowledge())
 }
 
+/// The most bytes that the host on `region` and its advice reduction send: the host's
+/// initial nonce, rounds with their nonces and exit lanes, then the reduction's
+/// evaluation, rounds with their nonces and columns.
+pub fn wire_allowance(region: AdviceRegion) -> usize {
+    let variables = region.capacity_bytes().trailing_zeros() as usize;
+    let host = 8 + (16 * DEGREE + 8) * variables + 16 * LANES;
+    let rounds = usize::from(region.log_words());
+    host + 16 * (1 + SHEET_COLUMNS) + (16 * REDUCTION_DEGREE + 8) * rounds
+}
+
 /// The loss of the initial group: `τ` of `variables` coordinates and the linear `c₀..c₃`.
 pub const fn loss(variables: usize) -> usize {
     variables + 1
@@ -47,7 +59,8 @@ pub fn draw(
     Ok((tau, [draw()?, draw()?, draw()?, draw()?]))
 }
 
-/// Runs the host on `region`.
+/// Runs the host on `region` and obliges its exit lanes: `z` and `z⁺` on the shape
+/// stream's prefix column, the byte on the advice source.
 pub fn verify_stream<'a, T: FieldTranscript<F128>, D: StageDomain>(
     region: Option<AdviceRegion>,
     channel: &mut Channel<'a, impl Source<'a>, T>,
@@ -66,7 +79,16 @@ pub fn verify_stream<'a, T: FieldTranscript<F128>, D: StageDomain>(
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&Numbered::new(STAGE).next(Message::Output, Encoding::Vector, LANES));
     let lanes = domain.private_array(sent)?;
-    check(domain, (&tau, &point), coefficients, &lanes, &claim)
+    check(domain, (&tau, &point), coefficients, &lanes, &claim)?;
+    let [z, next, byte] = lanes;
+    let prefix = |shift| TraceRead::Prefix {
+        point: point.clone(),
+        shift,
+    };
+    domain.oblige_trace(|_| (z, prefix(false)));
+    domain.oblige_trace(|_| (next, prefix(true)));
+    domain.oblige_trace(|_| (byte, TraceRead::AdviceBytes { point: point.clone() }));
+    Ok(())
 }
 
 /// Checks the schedule difficulty of an initial host draw group of `loss`

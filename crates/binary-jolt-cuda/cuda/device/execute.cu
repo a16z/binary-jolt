@@ -1,6 +1,5 @@
-// Single-pass device segment execution: one thread per 1,024-row segment,
-// transposed register file in shared memory, exact replay checks with a sticky
-// device fault, and optional Zicclsm boundary fixup and padding-tail fill.
+// Each thread replays one segment and writes complete sectors in cycle order.
+// A disjoint set of blocks fills the padding suffix on the final launch.
 
 #include <cstdint>
 #include <cuda_runtime.h>
@@ -12,8 +11,8 @@ namespace {
 using namespace bjc::exec;
 
 constexpr unsigned kExecThreads = 64u;
-constexpr unsigned kAuxThreads = 256u;
-constexpr uint64_t kMaxFillBlocks = 65535ull;
+constexpr unsigned kBatchBlocks = 256;
+constexpr unsigned kMaxFillBlocks = 4096;
 
 struct SharedRegFile {
   uint64_t (&table)[31][kExecThreads];
@@ -38,15 +37,56 @@ __device__ __forceinline__ void latch_fault(ExecFault* fault, uint32_t code, uin
   }
 }
 
-template <bool Delayed, Probe P = Probe::Normal>
-__device__ __forceinline__ void execute_thread(const ExecArgs& a, uint32_t seg_idx) {
+template <Probe P>
+__device__ __forceinline__ void fill_padding(const ExecArgs& a, unsigned block, unsigned blocks) {
+  const uint32_t first = a.admitted_rows + block * kExecThreads + threadIdx.x;
+  for (uint32_t row = first; row < a.cycles; row += blocks * kExecThreads) {
+#pragma unroll
+    for (unsigned w = 0; w < 6; ++w) a.words[w][row] = a.padding.words[w];
+    if (a.zicclsm) {
+      if (row + 1u < a.cycles) a.words[6][row + 1u] = a.padding.words[6];
+      if (row + 2u < a.cycles) a.words[7][row + 2u] = a.padding.words[7];
+    }
+    if (a.digits_lo) a.digits_lo[row] = a.padding.digit_lo;
+    if (a.digits_hi) a.digits_hi[row] = a.padding.digit_hi;
+    a.index[row] = a.padding.bytecode_index;
+    a.ram_trace[row] = a.padding.ram_trace;
+    const uint64_t* b = a.padding.bits0;
+    store_sector<P>(a.bits0 + row * 4ull, b[0], b[1], b[2], b[3]);
+    if (a.two_sheets) {
+      b = a.padding.bits1;
+      store_sector<P>(a.bits1 + row * 4ull, b[0], b[1], b[2], b[3]);
+    }
+  }
+}
+
+template <Probe P>
+__global__ void __launch_bounds__(kExecThreads, 4)
+    bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a, unsigned first, unsigned blocks) {
+  if (blockIdx.x >= blocks) {
+    fill_padding<P>(a, blockIdx.x - blocks, gridDim.x - blocks);
+    return;
+  }
+  const uint32_t seg_idx = (first + blockIdx.x) * kExecThreads + threadIdx.x;
+  if (a.zicclsm && seg_idx == 0) {
+    a.words[6][0] = 0;
+    a.words[7][0] = 0;
+    if (a.cycles > 1) a.words[7][1] = 0;
+  }
   __shared__ uint64_t s_regs[31][kExecThreads];
+  __shared__ uint32_t s_selectors[kSelectorRows];
   __shared__ uint64_t s_cov_segs;
   __shared__ uint64_t s_cov_rows;
 
+  static_assert(kExecThreads == kSelectorRows);
   const unsigned tid = threadIdx.x;
-  if (a.stats != nullptr) {
-    if (tid == 0) {
+  const bool track_stats = a.stats != nullptr;
+  const bool track_selectors = a.selector_counts != nullptr;
+  if (track_stats || track_selectors) {
+    if (track_selectors) {
+      s_selectors[tid] = 0u;
+    }
+    if (track_stats && tid == 0) {
       s_cov_segs = 0;
       s_cov_rows = 0;
     }
@@ -55,19 +95,27 @@ __device__ __forceinline__ void execute_thread(const ExecArgs& a, uint32_t seg_i
 
   if (seg_idx < a.segment_count) {
     SharedRegFile regs{s_regs, tid};
-    const SegmentOutcome out = execute_segment_body<Delayed, P>(a, seg_idx, regs);
+    const SegmentOutcome out = execute_segment_body<P>(
+        a, seg_idx, regs, track_selectors ? s_selectors : nullptr);
     if (out.fault_code != kFaultNone) {
       latch_fault(a.fault, out.fault_code, seg_idx, out.fault_row, out.fault_pc);
-    } else if (a.stats != nullptr) {
+    } else if (track_stats) {
       atomicAdd(reinterpret_cast<unsigned long long*>(&s_cov_segs), 1ull);
       atomicAdd(reinterpret_cast<unsigned long long*>(&s_cov_rows),
                 static_cast<unsigned long long>(out.rows));
     }
   }
 
-  if (a.stats != nullptr) {
+  if (track_stats || track_selectors) {
     __syncthreads();
-    if (tid == 0) {
+    if (track_selectors) {
+      const uint32_t count = s_selectors[tid];
+      if (count != 0u) {
+        atomicAdd(reinterpret_cast<unsigned long long*>(&a.selector_counts[tid]),
+                  static_cast<unsigned long long>(count));
+      }
+    }
+    if (track_stats && tid == 0) {
       if (s_cov_segs != 0) {
         atomicAdd(reinterpret_cast<unsigned long long*>(&a.stats->covered_segments),
                   static_cast<unsigned long long>(s_cov_segs));
@@ -80,114 +128,19 @@ __device__ __forceinline__ void execute_thread(const ExecArgs& a, uint32_t seg_i
   }
 }
 
-template <bool Delayed>
-__global__ void __launch_bounds__(kExecThreads, 6)
-    bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a) {
-  execute_thread<Delayed>(a, blockIdx.x * kExecThreads + threadIdx.x);
-}
-
-// Fills cross-segment Zicclsm delayed words (`words[6]` at `local_row == 0`,
-// `words[7]` at `local_row == 0, 1`) and the first two padding rows.
-__global__ void __launch_bounds__(kAuxThreads)
-    bjg_exec_fixup_delayed_kernel(const __grid_constant__ ExecArgs a) {
-  const uint32_t idx = blockIdx.x * kAuxThreads + threadIdx.x;
-  if (idx > a.segment_count) return;
-
-  // Find up to two preceding non-empty segments' trailing values.
-  uint64_t prev_addr = 0;
-  uint64_t prev_ft1 = 0;
-  uint64_t prev_ft2 = 0;
-  uint32_t found = 0;
-  for (uint32_t p = idx; p > 0 && found < 2u; --p) {
-    const ExecBoundary b = a.boundaries[p - 1u];
-    if (b.row_count == 0) continue;
-    if (found == 0) {
-      prev_addr = b.last_addr;
-      prev_ft1 = b.last_ft1;
-      if (b.row_count >= 2u) {
-        prev_ft2 = b.last_ft2;
-        found = 2u;
-      } else {
-        found = 1u;
-      }
-    } else {
-      prev_ft2 = b.last_ft1;
-      found = 2u;
-    }
+// Bound the number of simultaneously open output streams. The blocks in
+// each grid cover consecutive segments and always use the original offsets.
+template <Probe P>
+int launch_batches(const ExecArgs& a, cudaStream_t stream, unsigned limit) {
+  const unsigned blocks = (a.segment_count - 1u) / kExecThreads + 1u;
+  const unsigned tail = (a.cycles - a.admitted_rows + kExecThreads - 1u) / kExecThreads;
+  for (unsigned first = 0; first < blocks; first += limit) {
+    const unsigned batch = min(blocks - first, limit);
+    const unsigned fill = first + batch == blocks ? min(tail, kMaxFillBlocks) : 0u;
+    bjg_exec_segments_kernel<P><<<batch + fill, kExecThreads, 0, stream>>>(a, first, batch);
+    if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
   }
-
-  if (idx < a.segment_count) {
-    const ExecBoundary cur = a.boundaries[idx];
-    if (cur.row_count == 0) return;
-    const ExecSegment seg = a.segments[idx];
-    if (seg.entry_ckpt >= a.checkpoint_count || seg.exit_ckpt >= a.checkpoint_count) return;
-    const uint64_t entry_row = a.checkpoints[seg.entry_ckpt].row;
-    const uint64_t exit_row = a.checkpoints[seg.exit_ckpt].row;
-    if (exit_row < entry_row) return;
-    const uint64_t seg_rows = exit_row - entry_row;
-    const uint64_t base = static_cast<uint64_t>(seg.output_offset);
-    if (seg_rows > a.max_segment_rows || base >= a.admitted_rows ||
-        seg_rows > static_cast<uint64_t>(a.admitted_rows) - base) {
-      return;
-    }
-    const uint64_t span_rows = static_cast<uint64_t>(cur.row_count) < seg_rows
-                                   ? static_cast<uint64_t>(cur.row_count)
-                                   : seg_rows;
-    if (span_rows == 0) return;
-    if (a.words[6] != nullptr) {
-      a.words[6][base] = base >= 1ull ? prev_addr : 0ull;
-    }
-    if (a.words[7] != nullptr) {
-      a.words[7][base] = base >= 2ull ? prev_ft2 : 0ull;
-      if (span_rows >= 2ull) {
-        a.words[7][base + 1ull] = base + 1ull >= 2ull ? prev_ft1 : 0ull;
-      }
-    }
-  } else if (a.padding.enabled != 0 && a.admitted_rows < a.cycles) {
-    const uint64_t base = static_cast<uint64_t>(a.admitted_rows);
-    if (a.words[6] != nullptr) {
-      a.words[6][base] = base >= 1ull ? prev_addr : 0ull;
-    }
-    if (a.words[7] != nullptr) {
-      a.words[7][base] = base >= 2ull ? prev_ft2 : 0ull;
-      if (base + 1ull < a.cycles) {
-        a.words[7][base + 1ull] = base + 1ull >= 2ull ? prev_ft1 : 0ull;
-      }
-    }
-  }
-}
-
-__global__ void __launch_bounds__(kAuxThreads)
-    bjg_exec_fill_padding_kernel(const __grid_constant__ ExecArgs a) {
-  const uint64_t first = static_cast<uint64_t>(a.admitted_rows) +
-                         static_cast<uint64_t>(blockIdx.x) * kAuxThreads + threadIdx.x;
-  const uint64_t stride = static_cast<uint64_t>(gridDim.x) * kAuxThreads;
-  const bool wide_digits = a.digits_hi != nullptr;
-  const bool two_sheets = a.two_sheets != 0;
-  for (uint64_t row = first; row < a.cycles; row += stride) {
-#pragma unroll
-    for (unsigned w = 0; w < kWords; ++w) {
-      if (a.words[w] != nullptr) a.words[w][row] = a.padding.words[w];
-    }
-    if (a.digits_lo != nullptr) a.digits_lo[row] = a.padding.digit_lo;
-    if (wide_digits) a.digits_hi[row] = a.padding.digit_hi;
-    if (a.index != nullptr) a.index[row] = a.padding.bytecode_index;
-    if (a.ram_trace != nullptr) a.ram_trace[row] = a.padding.ram_trace;
-    if (a.bits0 != nullptr) {
-      uint64_t* dst = a.bits0 + row * 4ull;
-      dst[0] = a.padding.bits0[0];
-      dst[1] = a.padding.bits0[1];
-      dst[2] = a.padding.bits0[2];
-      dst[3] = a.padding.bits0[3];
-    }
-    if (two_sheets && a.bits1 != nullptr) {
-      uint64_t* dst = a.bits1 + row * 4ull;
-      dst[0] = a.padding.bits1[0];
-      dst[1] = a.padding.bits1[1];
-      dst[2] = a.padding.bits1[2];
-      dst[3] = a.padding.bits1[3];
-    }
-  }
+  return int(cudaSuccess);
 }
 
 }  // namespace
@@ -198,8 +151,14 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
       args->bits0 == nullptr || args->index == nullptr || args->ram_trace == nullptr ||
       args->segment_count == 0 || args->domain_count == 0 ||
       args->record_scratch_stride < args->domain_count || args->admitted_rows > args->cycles ||
-      args->max_segment_rows == 0 || args->bc_chunk_count > kMaxAddressChunks ||
-      args->ram_chunk_count > kMaxAddressChunks) {
+      args->cycles == 0 || args->cycles > kMaxCycles || args->max_segment_rows == 0 ||
+      args->max_segment_rows > (UINT32_MAX / kExecThreads) ||
+      args->bc_chunk_count > kMaxAddressChunks || args->ram_chunk_count > kMaxAddressChunks ||
+      args->selector_counts == nullptr || args->sidecar_port_cap != args->total_ports ||
+      (args->sidecar_m_cap > 0 && args->sidecar_m == nullptr) ||
+      (args->sidecar_port_cap > 0 && args->sidecar_port == nullptr) ||
+      (args->sidecar_straddle_cap > 0 && args->sidecar_straddle == nullptr) ||
+      (args->sidecar_binary_cap > 0 && args->sidecar_binary == nullptr)) {
     return int(cudaErrorInvalidValue);
   }
   for (unsigned w = 0; w < 6u; ++w) {
@@ -211,35 +170,18 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
   if (args->admitted_rows < args->cycles && args->padding.enabled == 0) {
     return int(cudaErrorInvalidValue);
   }
-  const bool delayed = args->zicclsm != 0;
-  if (delayed && (args->boundaries == nullptr || args->words[6] == nullptr ||
-                  args->words[7] == nullptr)) {
-    return int(cudaErrorInvalidValue);
-  }
+  if (args->zicclsm && (!args->words[6] || !args->words[7])) return int(cudaErrorInvalidValue);
 
-  const unsigned blocks = (args->segment_count + kExecThreads - 1u) / kExecThreads;
-  if (delayed) {
-    bjg_exec_segments_kernel<true><<<blocks, kExecThreads, 0, stream>>>(*args);
-  } else {
-    bjg_exec_segments_kernel<false><<<blocks, kExecThreads, 0, stream>>>(*args);
-  }
-  if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
-
-  if (args->padding.enabled != 0 && args->admitted_rows < args->cycles) {
-    const uint64_t rem = static_cast<uint64_t>(args->cycles - args->admitted_rows);
-    const uint64_t needed = (rem + kAuxThreads - 1ull) / kAuxThreads;
-    const unsigned pad_blocks = static_cast<unsigned>(needed < kMaxFillBlocks ? needed : kMaxFillBlocks);
-    bjg_exec_fill_padding_kernel<<<pad_blocks, kAuxThreads, 0, stream>>>(*args);
-    if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
-  }
-
-  if (delayed) {
-    const unsigned fix_blocks = (args->segment_count + 1u + kAuxThreads - 1u) / kAuxThreads;
-    bjg_exec_fixup_delayed_kernel<<<fix_blocks, kAuxThreads, 0, stream>>>(*args);
-    if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
-  }
-
-  return int(cudaGetLastError());
+  // All vector writes use a naturally aligned base in the arena.
+  uintptr_t vectors = reinterpret_cast<uintptr_t>(args->bits0) |
+                      reinterpret_cast<uintptr_t>(args->bits1) |
+                      reinterpret_cast<uintptr_t>(args->ram_trace) |
+                      reinterpret_cast<uintptr_t>(args->digits_lo) |
+                      reinterpret_cast<uintptr_t>(args->digits_hi) |
+                      reinterpret_cast<uintptr_t>(args->index);
+  for (auto* ptr : args->words) vectors |= reinterpret_cast<uintptr_t>(ptr);
+  if ((vectors & 31u) != 0) return int(cudaErrorInvalidValue);
+  return launch_batches<Probe::Normal>(*args, stream, kBatchBlocks);
 }
 
 #include "execute/probes.cuh"
