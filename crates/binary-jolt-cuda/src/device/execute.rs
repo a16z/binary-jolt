@@ -8,6 +8,8 @@ mod tests;
 use std::ffi::{c_int, c_void};
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::mem::{size_of, zeroed};
+#[cfg(test)]
+use std::ops::Range;
 use std::ptr;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
@@ -16,9 +18,9 @@ use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::straddle::{kind_code, Family};
 use binary_jolt_arith::{
     BitsBuilder, BitsRow, Bytecode, BytecodeRow, Chunk, Configuration, CycleFacts, Layout, Variant,
-    WORD_BYTES,
+    LOG_T_MAX, WORD_BYTES,
 };
-use binary_jolt_isa::PortCall;
+use binary_jolt_isa::{PortCall, PortCycle, PortWords};
 use binary_jolt_kernels::source::layout::TraceLayout;
 use thiserror::Error;
 
@@ -33,7 +35,12 @@ pub const NO_RECORD_DOMAIN: u8 = 0xff;
 pub const MAX_ADDRESS_CHUNKS: usize = 12;
 pub const STRADDLE_KIND_SLOTS: usize = 12;
 pub const EXEC_WORDS: usize = 8;
+pub const SELECTOR_ROWS: usize = Variant::SELECTOR_ROWS;
+pub const BINARY_KIND_CARRYLESS: u8 = 0;
+pub const BINARY_KIND_GF: u8 = 1;
 
+const EXEC_THREADS: u32 = 64;
+const MAX_CYCLES: u32 = 1_u32 << LOG_T_MAX;
 const INST_FLAG_STORE: u8 = 1 << 0;
 const INST_FLAG_SELF_JUMP_CONTINUES: u8 = 1 << 2;
 
@@ -112,6 +119,7 @@ pub enum ExecFaultCode {
     ExitMismatch = 11,
     RecordCountMismatch = 12,
     BinaryRegisterPair = 13,
+    SidecarOverflow = 14,
 }
 
 impl ExecFaultCode {
@@ -131,6 +139,7 @@ impl ExecFaultCode {
             11 => Some(Self::ExitMismatch),
             12 => Some(Self::RecordCountMismatch),
             13 => Some(Self::BinaryRegisterPair),
+            14 => Some(Self::SidecarOverflow),
             _ => None,
         }
     }
@@ -153,6 +162,7 @@ impl Display for ExecFaultCode {
             Self::ExitMismatch => "exit_mismatch",
             Self::RecordCountMismatch => "record_count_mismatch",
             Self::BinaryRegisterPair => "binary_register_pair",
+            Self::SidecarOverflow => "sidecar_overflow",
         };
         f.write_str(name)
     }
@@ -228,8 +238,140 @@ struct ExecSegment {
     rec_start: u32,
     rec_end: u32,
     rec_total: u32,
+    m_start: u32,
+    m_end: u32,
+    straddle_start: u32,
+    straddle_end: u32,
+    binary_start: u32,
+    binary_end: u32,
 }
-const _: () = assert!(size_of::<ExecSegment>() == 32);
+const _: () = assert!(size_of::<ExecSegment>() == 56);
+
+/// Compact RV64M sidecar entry matching the prover's `DeviceMOp` contract.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceMOp {
+    pub advice: u64,
+    pub cycle: u32,
+    pub bc_idx: u32,
+    pub opcode: u8,
+    pub _pad: [u8; 7],
+}
+const _: () = assert!(size_of::<DeviceMOp>() == 24);
+
+/// Device-internal port call record carrying `tape_off` into `chunk.tape`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ExecSidecarPortRaw {
+    first_addr: [u64; 3],
+    tape_off: u64,
+    cycle: u32,
+    post_start: u32,
+    advice_code: u16,
+    pre_len: u16,
+    post_len: u16,
+    port_count: u8,
+    _pad: u8,
+}
+const _: () = assert!(size_of::<ExecSidecarPortRaw>() == 48);
+
+/// Compact port-call sidecar entry paired with packed `port_pre_words`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DevicePortCall {
+    pub first_addr: [u64; 3],
+    pub cycle: u32,
+    pub pre_off: u32,
+    pub post_start: u32,
+    pub advice_code: u16,
+    pub pre_len: u16,
+    pub post_len: u16,
+    pub port_count: u8,
+    pub _pad: [u8; 5],
+}
+const _: () = assert!(size_of::<DevicePortCall>() == 48);
+
+/// Compact Zicclsm straddle sidecar entry.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceStraddle {
+    pub ram_index: u64,
+    pub rd_pre: u64,
+    pub inc: u64,
+    pub pre: [u64; 2],
+    pub delta: [u64; 2],
+    pub cycle: u32,
+    pub kind_code: u8,
+    pub offset: u8,
+    pub _pad: [u8; 2],
+}
+const _: () = assert!(size_of::<DeviceStraddle>() == 64);
+
+/// Compact Zbc/Xgf128 sidecar entry (`kind = 0` carryless, `1` GF128).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceBinaryOp {
+    pub rs1: u64,
+    pub rs2: u64,
+    pub rd_pre: u64,
+    pub inc: u64,
+    pub rs1_hi: u64,
+    pub rs2_hi: u64,
+    pub rd_hi_pre: u64,
+    pub rd_hi_post: u64,
+    pub cycle: u32,
+    pub kind: u8,
+    pub flavour: u8,
+    pub _pad: [u8; 2],
+}
+const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceSelectorCounts {
+    pub counts: [u64; SELECTOR_ROWS],
+}
+const _: () = assert!(size_of::<DeviceSelectorCounts>() == 512);
+
+/// All five sparse sidecars produced by one validated chunk execution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecSidecars {
+    pub m_ops: Vec<DeviceMOp>,
+    pub port_calls: Vec<DevicePortCall>,
+    pub port_pre_words: Vec<u64>,
+    pub straddles: Vec<DeviceStraddle>,
+    pub binary_ops: Vec<DeviceBinaryOp>,
+    pub selectors: DeviceSelectorCounts,
+}
+
+/// D2H byte breakdown for the sidecars downloaded from the device.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecSidecarD2hBreakdown {
+    pub m_bytes: usize,
+    pub port_bytes: usize,
+    pub straddle_bytes: usize,
+    pub binary_bytes: usize,
+    pub selector_bytes: usize,
+}
+
+impl ExecSidecarD2hBreakdown {
+    pub const fn total_bytes(self) -> usize {
+        self.m_bytes
+            + self.port_bytes
+            + self.straddle_bytes
+            + self.binary_bytes
+            + self.selector_bytes
+    }
+}
+
+/// Per-chunk sidecar counts derived from expected record counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecSidecarCounts {
+    pub m: u32,
+    pub port: u32,
+    pub straddle: u32,
+    pub binary: u32,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -287,6 +429,7 @@ const _: () = assert!(size_of::<ExecPadding>() == 160);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckedPadding {
     raw: ExecPadding,
+    selector: u8,
     layout: Layout,
     pc_base: u64,
     program_extent: usize,
@@ -324,6 +467,11 @@ struct ExecArgs {
     ram_trace: *mut u64,
     bits0: *mut u64,
     bits1: *mut u64,
+    sidecar_m: *mut DeviceMOp,
+    sidecar_port: *mut ExecSidecarPortRaw,
+    sidecar_straddle: *mut DeviceStraddle,
+    sidecar_binary: *mut DeviceBinaryOp,
+    selector_counts: *mut u64,
 
     pc_base: u64,
     program_extent: u64,
@@ -344,6 +492,10 @@ struct ExecArgs {
     max_segment_rows: u32,
     domain_count: u32,
     record_scratch_stride: u32,
+    sidecar_m_cap: u32,
+    sidecar_port_cap: u32,
+    sidecar_straddle_cap: u32,
+    sidecar_binary_cap: u32,
     reserved0: u32,
 
     ram_shift: u8,
@@ -365,7 +517,7 @@ struct ExecArgs {
 
     padding: ExecPadding,
 }
-const _: () = assert!(size_of::<ExecArgs>() == 680);
+const _: () = assert!(size_of::<ExecArgs>() == 736);
 
 #[derive(Debug, Error)]
 pub enum ExecError {
@@ -403,6 +555,29 @@ pub struct ExecRecordDomains {
     pub count: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DomainKind {
+    Unassigned,
+    M,
+    Port,
+    Straddle,
+    Binary,
+    Ambiguous,
+}
+
+fn assign_domain_kind(kinds: &mut [DomainKind], domain: u8, kind: DomainKind) {
+    if domain == NO_RECORD_DOMAIN {
+        return;
+    }
+    if let Some(slot) = kinds.get_mut(usize::from(domain)) {
+        *slot = match *slot {
+            DomainKind::Unassigned => kind,
+            existing if existing == kind => existing,
+            _ => DomainKind::Ambiguous,
+        };
+    }
+}
+
 /// Immutable validated static program table and layout geometry.
 #[derive(Clone, Debug)]
 pub struct ExecProgram {
@@ -425,6 +600,7 @@ pub struct ExecProgram {
     bc_chunks: [ExecBitChunk; MAX_ADDRESS_CHUNKS],
     ram_chunks: [ExecBitChunk; MAX_ADDRESS_CHUNKS],
     domain_count: u32,
+    domain_kinds: Vec<DomainKind>,
     straddle_domains: [[u8; 8]; STRADDLE_KIND_SLOTS],
 }
 
@@ -483,6 +659,8 @@ impl ExecProgram {
         let bc_chunks = pack_bit_chunks(bc_ra)?;
         let ram_chunks = pack_bit_chunks(ram_ra)?;
 
+        let config = layout.configuration();
+        let mut domain_kinds = vec![DomainKind::Unassigned; domains.count];
         let mut straddle_domains = [[NO_RECORD_DOMAIN; 8]; STRADDLE_KIND_SLOTS];
         for family in Family::ALL {
             for &pair in family.pairs() {
@@ -496,6 +674,9 @@ impl ExecProgram {
                     .ok_or(ExecError::Geometry("straddle ordinal out of bounds"))?;
                 if usize::from(dom) >= domains.count {
                     return Err(ExecError::Geometry("straddle domain out of bounds"));
+                }
+                if config.zicclsm() {
+                    assign_domain_kind(&mut domain_kinds, dom, DomainKind::Straddle);
                 }
                 let row = straddle_domains
                     .get_mut(usize::from(kind_code))
@@ -521,11 +702,18 @@ impl ExecProgram {
             }
         }
 
-        let config = layout.configuration();
         let mut instructions = Vec::with_capacity(decoded.len());
         for (slot, row) in decoded.iter().enumerate() {
             let domain = pc_domains.get(slot).copied().unwrap_or(NO_RECORD_DOMAIN);
-            instructions.push(lower_exec_inst(row, config, domain)?);
+            let inst = lower_exec_inst(row, config, domain)?;
+            let kind = match inst.op {
+                op if op == ExecOp::MulM as u8 => DomainKind::M,
+                op if op == ExecOp::PortCall as u8 => DomainKind::Port,
+                op if op == ExecOp::Clmul as u8 || op == ExecOp::Gf128 as u8 => DomainKind::Binary,
+                _ => DomainKind::Ambiguous,
+            };
+            assign_domain_kind(&mut domain_kinds, domain, kind);
+            instructions.push(inst);
         }
 
         Ok(Self {
@@ -557,6 +745,7 @@ impl ExecProgram {
             ram_chunks,
             domain_count: u32::try_from(domains.count)
                 .map_err(|_| ExecError::Overflow("domain_count"))?,
+            domain_kinds,
             straddle_domains,
         })
     }
@@ -616,6 +805,9 @@ impl ExecProgram {
             .rows()
             .get(index)
             .ok_or(ExecError::Geometry("padding bytecode index out of bounds"))?;
+        if row.mode.is_some() || row.call.is_some() {
+            return Err(ExecError::Geometry("padding row must not emit sidecars"));
+        }
         let variant = row
             .variant
             .ok_or(ExecError::Geometry("padding row has no variant"))?;
@@ -624,6 +816,10 @@ impl ExecProgram {
             .configuration()
             .selector(variant)
             .ok_or(ExecError::Geometry("padding variant not in configuration"))?;
+        let selector_u8 = u8::try_from(selector)
+            .ok()
+            .filter(|&s| usize::from(s) < SELECTOR_ROWS)
+            .ok_or(ExecError::Geometry("padding selector out of bounds"))?;
 
         let first = builder
             .bits_row_with_advice(fact, 0)
@@ -678,6 +874,7 @@ impl ExecProgram {
                 bytecode_index: fact.bytecode_index,
                 enabled: 1,
             },
+            selector: selector_u8,
             layout: self.layout.clone(),
             pc_base: self.pc_base,
             program_extent: self.instructions.len(),
@@ -705,12 +902,11 @@ fn pack_bit_chunks(chunks: &[Chunk]) -> Result<[ExecBitChunk; MAX_ADDRESS_CHUNKS
     Ok(out)
 }
 
-fn port_spec_id(call: MemoryCall) -> Option<u8> {
-    let port_call = match call {
-        MemoryCall::Keccak(k) => PortCall::Keccak(k),
-        MemoryCall::Bigint(b) => PortCall::Bigint(b),
-    };
+fn port_spec_id(port_call: PortCall) -> Option<u8> {
     let ports: Vec<_> = port_call.ports().collect();
+    if ports.iter().any(|p| p.ram_first_word != 0) {
+        return None;
+    }
     match ports.as_slice() {
         [p0] if p0.base_register == 10 && p0.words == 25 && p0.access.writes() => Some(0),
         [p0, p1]
@@ -768,6 +964,9 @@ fn lower_exec_inst(
         .selector(variant)
         .ok_or(ExecError::Geometry("variant missing from configuration"))?;
     let selector = u8::try_from(selector).map_err(|_| ExecError::Overflow("selector"))?;
+    if usize::from(selector) >= SELECTOR_ROWS {
+        return Err(ExecError::Geometry("selector exceeds SELECTOR_ROWS"));
+    }
 
     let access_kind_code = || {
         variant
@@ -778,6 +977,7 @@ fn lower_exec_inst(
             .unwrap_or(0)
     };
     let canonical_target = row.pc_plus_imm == row.pc.wrapping_add(row.imm);
+    let mut imm = row.imm;
 
     let (op, aux) = match variant {
         Variant::NOOP => (ExecOp::Noop, 0),
@@ -822,18 +1022,40 @@ fn lower_exec_inst(
         Variant::SD => (ExecOp::Sd, access_kind_code()),
         Variant::ADVICE => match (row.mode, row.call) {
             (Some(Mode::Mul(opcode)), None) => {
+                if row.rd == 0 {
+                    return Err(ExecError::Geometry("RV64M row has rd == 0"));
+                }
                 let idx = MOpcode::ALL
                     .iter()
                     .position(|&candidate| candidate == opcode)
                     .ok_or(ExecError::Geometry("unknown MOpcode"))?;
                 (ExecOp::MulM, idx as u8)
             }
-            (Some(Mode::Cl(flavour)), None) if flavour < 3 => (ExecOp::Clmul, flavour),
+            (Some(Mode::Cl(flavour)), None) if flavour < 3 => {
+                if row.rd == 0 {
+                    return Err(ExecError::Geometry("carryless row has rd == 0"));
+                }
+                (ExecOp::Clmul, flavour)
+            }
             (Some(Mode::Gf(flavour)), None) if flavour < 3 => (ExecOp::Gf128, flavour),
-            (None, Some(call)) => match port_spec_id(call) {
-                Some(id) => (ExecOp::PortCall, id),
-                None => (ExecOp::Unsupported, 0),
-            },
+            (None, Some(call)) => {
+                let pc = match call {
+                    MemoryCall::Keccak(k) => PortCall::Keccak(k),
+                    MemoryCall::Bigint(b) => PortCall::Bigint(b),
+                };
+                match port_spec_id(pc) {
+                    Some(id) => {
+                        let code = u16::try_from(pc.advice_code())
+                            .map_err(|_| ExecError::Overflow("port advice_code"))?;
+                        if row.imm != 0 && row.imm != u64::from(code) {
+                            return Err(ExecError::Geometry("port call advice code mismatch"));
+                        }
+                        imm = u64::from(code);
+                        (ExecOp::PortCall, id)
+                    }
+                    None => (ExecOp::Unsupported, 0),
+                }
+            }
             _ => (ExecOp::Unsupported, 0),
         },
         Variant::SUCCESS | Variant::EBREAK => (ExecOp::Halt, 0),
@@ -866,7 +1088,7 @@ fn lower_exec_inst(
     }
 
     Ok(ExecInst {
-        imm: row.imm,
+        imm,
         op: op as u8,
         rs1: row.rs1,
         rs2: row.rs2,
@@ -941,6 +1163,43 @@ pub fn pack_expected_records(
     Ok(PackedRecords { entries, spans })
 }
 
+/// Derives CSR per-segment record counts from cumulative `fragment_record_offsets`
+/// (zero at segment 0) and chunk-end `total_record_counts` (`cut.record_counts`).
+pub fn pack_expected_records_from_offsets(
+    fragment_record_offsets: &[u64],
+    total_record_counts: &[u64],
+) -> Result<PackedRecords, ExecError> {
+    let domains = total_record_counts.len();
+    if domains == 0 {
+        return Err(ExecError::Geometry("record domains are required"));
+    }
+    let rows = fragment_record_offsets.chunks_exact(domains);
+    if rows.len() == 0 || !rows.remainder().is_empty() {
+        return Err(ExecError::Geometry(
+            "fragment_record_offsets length invalid",
+        ));
+    }
+    let segs: Vec<&[u64]> = rows.collect();
+    if segs.first().is_none_or(|f| f.iter().any(|&v| v != 0)) {
+        return Err(ExecError::Geometry("first fragment_record_offsets nonzero"));
+    }
+    let (mut dense, mut starts) = (
+        Vec::with_capacity(fragment_record_offsets.len()),
+        Vec::with_capacity(segs.len()),
+    );
+    for (i, cur) in segs.iter().enumerate() {
+        starts.push(dense.len() as u64);
+        let next = segs.get(i + 1).copied().unwrap_or(total_record_counts);
+        for (&a, &b) in cur.iter().zip(next) {
+            dense.push(
+                b.checked_sub(a)
+                    .ok_or(ExecError::Geometry("non-monotone fragment_record_offsets"))?,
+            );
+        }
+    }
+    pack_expected_records(&dense, &starts, domains)
+}
+
 /// Unchecked per-segment descriptor passed to [`ExecChunkInput::new`].
 /// Output row offsets are derived by the checked constructor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -975,6 +1234,7 @@ pub struct ExecChunkInput {
     pc_base: u64,
     program_extent: usize,
     domain_count: u32,
+    domain_kinds: Vec<DomainKind>,
     checkpoints: Vec<ExecCheckpoint>,
     segments: Vec<ExecSegment>,
     tape: Vec<u64>,
@@ -986,6 +1246,8 @@ pub struct ExecChunkInput {
     cycles: u32,
     max_segment_rows: u32,
     padding: ExecPadding,
+    padding_selector: u8,
+    sidecar_counts: ExecSidecarCounts,
 }
 
 /// Exact byte breakdown of the per-chunk H2D upload.
@@ -1025,11 +1287,13 @@ impl ExecChunkInput {
         if spec.segments.is_empty() {
             return Err(ExecError::Geometry("segment list is empty"));
         }
-        if spec.cycles == 0 {
-            return Err(ExecError::Geometry("cycles must be nonzero"));
+        if spec.cycles == 0 || spec.cycles > MAX_CYCLES {
+            return Err(ExecError::Geometry("cycles outside 1..=2^LOG_T_MAX"));
         }
-        if spec.max_segment_rows == 0 {
-            return Err(ExecError::Geometry("max_segment_rows must be nonzero"));
+        if spec.max_segment_rows == 0 || spec.max_segment_rows > u32::MAX / EXEC_THREADS {
+            return Err(ExecError::Geometry(
+                "max_segment_rows outside 1..=u32::MAX/EXEC_THREADS",
+            ));
         }
         if spec.planned_rows > spec.cycles {
             return Err(ExecError::Geometry("planned_rows exceeds cycles"));
@@ -1039,32 +1303,34 @@ impl ExecChunkInput {
         let _ =
             u32::try_from(spec.segments.len()).map_err(|_| ExecError::Overflow("segment_count"))?;
         let _ = u32::try_from(spec.ports.len()).map_err(|_| ExecError::Overflow("total_ports"))?;
+        let _ = u32::try_from(spec.post_words.len())
+            .map_err(|_| ExecError::Overflow("post_words_len"))?;
         let _ = u32::try_from(spec.expected_records.len())
             .map_err(|_| ExecError::Overflow("expected_records_len"))?;
 
-        let padding = if spec.planned_rows < spec.cycles {
+        let (padding, padding_selector) = if spec.planned_rows < spec.cycles {
             let pad = spec
                 .padding
                 .ok_or(ExecError::Geometry("short chunk requires padding"))?;
             if !pad.matches_program(program) {
                 return Err(ExecError::Geometry("padding does not match program layout"));
             }
-            pad.raw
+            (pad.raw, pad.selector)
         } else {
             if spec.padding.is_some() {
                 return Err(ExecError::Geometry("full chunk must not supply padding"));
             }
-            ExecPadding::default()
+            (ExecPadding::default(), 0)
         };
 
         let tape_len = spec.tape.len() as u64;
         let post_words_len = spec.post_words.len() as u64;
-        let domain_count = program.domain_count;
 
         let mut segments = Vec::with_capacity(spec.segments.len());
         let mut offset = 0_u32;
         let mut prev_exit: Option<ExecCheckpoint> = None;
         let mut expected_port_start = 0_u32;
+        let mut totals = ExecSidecarCounts::default();
 
         for seg in &spec.segments {
             let entry = *spec
@@ -1142,23 +1408,47 @@ impl ExecChunkInput {
                 .ok_or(ExecError::Geometry("expected records slice out of bounds"))?;
             let mut prev_dom: Option<u16> = None;
             let mut rec_sum = 0_u32;
+            let mut seg_sc = ExecSidecarCounts::default();
             for entry_rec in rec_slice {
                 if prev_dom.is_some_and(|prev| entry_rec.domain <= prev) {
                     return Err(ExecError::Geometry(
                         "expected record domains not strictly increasing",
                     ));
                 }
-                if u32::from(entry_rec.domain) >= domain_count {
-                    return Err(ExecError::Geometry("expected record domain out of bounds"));
+                let kind = *program
+                    .domain_kinds
+                    .get(usize::from(entry_rec.domain))
+                    .ok_or(ExecError::Geometry("expected record domain out of bounds"))?;
+                if entry_rec.count != 0 {
+                    let count = u32::from(entry_rec.count);
+                    let dst = match kind {
+                        DomainKind::M => &mut seg_sc.m,
+                        DomainKind::Port => &mut seg_sc.port,
+                        DomainKind::Straddle => &mut seg_sc.straddle,
+                        DomainKind::Binary => &mut seg_sc.binary,
+                        DomainKind::Unassigned | DomainKind::Ambiguous => {
+                            return Err(ExecError::Geometry("nonzero count in non-sidecar domain"));
+                        }
+                    };
+                    *dst = dst
+                        .checked_add(count)
+                        .ok_or(ExecError::Overflow("sidecar"))?;
+                    rec_sum = rec_sum
+                        .checked_add(count)
+                        .ok_or(ExecError::Overflow("expected record sum"))?;
                 }
-                rec_sum = rec_sum
-                    .checked_add(u32::from(entry_rec.count))
-                    .ok_or(ExecError::Overflow("expected record sum"))?;
                 prev_dom = Some(entry_rec.domain);
             }
             if rec_sum != seg.rec_span.total || seg.rec_span.total > rows {
                 return Err(ExecError::Geometry("expected record total mismatch"));
             }
+            if seg_sc.port != seg.port_end - seg.port_start {
+                return Err(ExecError::Geometry("segment port count mismatch"));
+            }
+            let add = |a: u32, b: u32, l| a.checked_add(b).ok_or(ExecError::Overflow(l));
+            let m_end = add(totals.m, seg_sc.m, "chunk M sidecar count")?;
+            let straddle_end = add(totals.straddle, seg_sc.straddle, "chunk straddle count")?;
+            let binary_end = add(totals.binary, seg_sc.binary, "chunk binary sidecar count")?;
 
             segments.push(ExecSegment {
                 entry_ckpt: seg.entry_ckpt,
@@ -1169,7 +1459,16 @@ impl ExecChunkInput {
                 rec_start: seg.rec_span.start,
                 rec_end: seg.rec_span.end,
                 rec_total: seg.rec_span.total,
+                m_start: totals.m,
+                m_end,
+                straddle_start: totals.straddle,
+                straddle_end,
+                binary_start: totals.binary,
+                binary_end,
             });
+            totals.m = m_end;
+            totals.straddle = straddle_end;
+            totals.binary = binary_end;
             offset = offset
                 .checked_add(rows)
                 .ok_or(ExecError::Overflow("admitted_rows"))?;
@@ -1190,6 +1489,7 @@ impl ExecChunkInput {
             pc_base: program.pc_base,
             program_extent: program.instructions.len(),
             domain_count: program.domain_count,
+            domain_kinds: program.domain_kinds.clone(),
             checkpoints: spec.checkpoints,
             segments,
             tape: spec.tape,
@@ -1201,6 +1501,11 @@ impl ExecChunkInput {
             cycles: spec.cycles,
             max_segment_rows: spec.max_segment_rows,
             padding,
+            padding_selector,
+            sidecar_counts: ExecSidecarCounts {
+                port: expected_port_start,
+                ..totals
+            },
         })
     }
 
@@ -1209,6 +1514,7 @@ impl ExecChunkInput {
             && self.pc_base == program.pc_base
             && self.program_extent == program.instructions.len()
             && self.domain_count == program.domain_count
+            && self.domain_kinds == program.domain_kinds
     }
 
     pub const fn admitted_rows(&self) -> u32 {
@@ -1223,8 +1529,35 @@ impl ExecChunkInput {
         self.segments.len()
     }
 
+    pub const fn sidecar_counts(&self) -> ExecSidecarCounts {
+        self.sidecar_counts
+    }
+
     pub fn segment_output_offset(&self, index: usize) -> Option<u32> {
         self.segments.get(index).map(|seg| seg.output_offset)
+    }
+
+    #[cfg(test)]
+    pub(super) fn segment_sidecar_spans(&self, index: usize) -> Option<[Range<u32>; 4]> {
+        self.segments.get(index).map(|s| {
+            [
+                s.m_start..s.m_end,
+                s.port_start..s.port_end,
+                s.straddle_start..s.straddle_end,
+                s.binary_start..s.binary_end,
+            ]
+        })
+    }
+
+    #[cfg(all(test, feature = "test-utils"))]
+    pub(super) fn shrink_segment_m_end_for_test(&mut self, index: usize) -> bool {
+        self.segments.get_mut(index).is_some_and(|seg| {
+            let ok = seg.m_end > seg.m_start;
+            if ok {
+                seg.m_end -= 1;
+            }
+            ok
+        })
     }
 
     pub fn h2d_breakdown(&self, program_bytes: usize) -> ExecH2dBreakdown {
@@ -1246,7 +1579,143 @@ impl ExecChunkInput {
     }
 }
 
-/// Device pointers assembled into a checked 680-byte [`ExecArgs`].
+fn slice_u64(buf: &[u64], start: u64, len: u16) -> Result<&[u64], ExecError> {
+    let start = usize::try_from(start).map_err(|_| ExecError::Overflow("port slice"))?;
+    let end = start
+        .checked_add(usize::from(len))
+        .ok_or(ExecError::Overflow("port slice"))?;
+    buf.get(start..end)
+        .ok_or(ExecError::Geometry("port slice out of bounds"))
+}
+
+fn validate_port_header(call: &DevicePortCall) -> Result<PortCall, ExecError> {
+    if call._pad != [0; 5] {
+        return Err(ExecError::Geometry("nonzero DevicePortCall padding"));
+    }
+    let port_call = PortCall::from_advice_code(u32::from(call.advice_code))
+        .ok_or(ExecError::Geometry("unknown port call advice_code"))?;
+    let (mut n, mut pre, mut post, mut writers) = (0_u8, 0_usize, 0_usize, 0_u8);
+    for p in port_call.ports() {
+        n += 1;
+        pre += p.words;
+        if p.access.writes() {
+            (writers, post) = (writers + 1, p.words);
+        }
+    }
+    if writers != 1
+        || call.port_count != n
+        || usize::from(call.pre_len) != pre
+        || usize::from(call.post_len) != post
+    {
+        return Err(ExecError::Geometry("port sidecar shape mismatch"));
+    }
+    if call
+        .first_addr
+        .get(usize::from(n)..)
+        .is_some_and(|rest| rest.iter().any(|&a| a != 0))
+    {
+        return Err(ExecError::Geometry("nonzero unused port first_addr"));
+    }
+    Ok(port_call)
+}
+
+fn unpack_port_sidecars(
+    raw: &[ExecSidecarPortRaw],
+    tape: &[u64],
+    post_words: &[u64],
+) -> Result<(Vec<DevicePortCall>, Vec<u64>), ExecError> {
+    let total_pre = raw.iter().try_fold(0_usize, |a, e| {
+        a.checked_add(usize::from(e.pre_len))
+            .ok_or(ExecError::Overflow("port_pre_words"))
+    })?;
+    let (mut calls, mut pre) = (Vec::with_capacity(raw.len()), Vec::with_capacity(total_pre));
+    for e in raw {
+        if e._pad != 0 {
+            return Err(ExecError::Geometry("nonzero port sidecar padding"));
+        }
+        let call = DevicePortCall {
+            first_addr: e.first_addr,
+            cycle: e.cycle,
+            pre_off: u32::try_from(pre.len()).map_err(|_| ExecError::Overflow("port pre_off"))?,
+            post_start: e.post_start,
+            advice_code: e.advice_code,
+            pre_len: e.pre_len,
+            post_len: e.post_len,
+            port_count: e.port_count,
+            _pad: [0; 5],
+        };
+        let _ = validate_port_header(&call)?;
+        let _ = slice_u64(post_words, u64::from(e.post_start), e.post_len)?;
+        pre.extend_from_slice(slice_u64(tape, e.tape_off, e.pre_len)?);
+        calls.push(call);
+    }
+    Ok((calls, pre))
+}
+
+/// Reconstructs a full [`PortCycle`] (with writer `xor_deltas = pre ^ post`).
+pub fn port_call_to_port_cycle(
+    call: &DevicePortCall,
+    pre_words: &[u64],
+    post_words: &[u64],
+) -> Result<PortCycle, ExecError> {
+    let port_call = validate_port_header(call)?;
+    let call_pre = slice_u64(pre_words, u64::from(call.pre_off), call.pre_len)?;
+    let call_post = slice_u64(post_words, u64::from(call.post_start), call.post_len)?;
+    let (mut ports, mut cur) = (Vec::with_capacity(usize::from(call.port_count)), 0_usize);
+    for (idx, desc) in port_call.ports().enumerate() {
+        let slice = call_pre
+            .get(cur..cur + desc.words)
+            .ok_or(ExecError::Geometry("port pre_words truncated"))?;
+        let &first_address = call
+            .first_addr
+            .get(idx)
+            .ok_or(ExecError::Geometry("port index out of bounds"))?;
+        let xor_deltas = desc
+            .access
+            .writes()
+            .then(|| slice.iter().zip(call_post).map(|(&a, &b)| a ^ b).collect());
+        ports.push(PortWords {
+            first_address,
+            pre_words: slice.to_vec(),
+            xor_deltas,
+        });
+        cur += desc.words;
+    }
+    Ok(PortCycle {
+        cycle: call.cycle as usize,
+        call: port_call,
+        ports,
+    })
+}
+
+fn finalize_selector_counts(
+    mut counts: [u64; SELECTOR_ROWS],
+    admitted_rows: u32,
+    cycles: u32,
+    padding_selector: u8,
+) -> Result<DeviceSelectorCounts, ExecError> {
+    if admitted_rows > cycles {
+        return Err(ExecError::Geometry("admitted_rows exceeds cycles"));
+    }
+    let sum = counts.iter().try_fold(0_u64, |a, &c| {
+        a.checked_add(c).ok_or(ExecError::Overflow("selector sum"))
+    })?;
+    if sum != u64::from(admitted_rows) {
+        return Err(ExecError::Geometry("selector count sum mismatch"));
+    }
+    let pad = u64::from(cycles - admitted_rows);
+    if pad != 0 {
+        let slot = counts
+            .get_mut(usize::from(padding_selector))
+            .ok_or(ExecError::Geometry("padding selector out of bounds"))?;
+        *slot = slot
+            .checked_add(pad)
+            .ok_or(ExecError::Overflow("padding selector count"))?;
+    }
+    Ok(DeviceSelectorCounts { counts })
+}
+
+/// Device pointers assembled into a checked 736-byte [`ExecArgs`].
 struct ExecLaunchPointers {
     program: *const ExecInst,
     checkpoints: *const ExecCheckpoint,
@@ -1266,13 +1735,18 @@ struct ExecLaunchPointers {
     ram_trace: *mut u64,
     bits0: *mut u64,
     bits1: *mut u64,
+    sidecar_m: *mut DeviceMOp,
+    sidecar_port: *mut ExecSidecarPortRaw,
+    sidecar_straddle: *mut DeviceStraddle,
+    sidecar_binary: *mut DeviceBinaryOp,
+    selector_counts: *mut u64,
 }
 
 fn record_scratch_stride(domain_count: u32) -> u32 {
     (domain_count + 7) & !7
 }
 
-/// Builds a checked 680-byte [`ExecArgs`] independently of allocation and
+/// Builds a checked 736-byte [`ExecArgs`] independently of allocation and
 /// benchmark timing.
 fn build_exec_args(
     program: &ExecProgram,
@@ -1291,8 +1765,19 @@ fn build_exec_args(
         || ptrs.index.is_null()
         || ptrs.ram_trace.is_null()
         || ptrs.bits0.is_null()
+        || ptrs.selector_counts.is_null()
     {
         return Err(ExecError::Geometry("missing required device buffer"));
+    }
+    let sc = chunk.sidecar_counts;
+    if (sc.m > 0 && ptrs.sidecar_m.is_null())
+        || (sc.port > 0 && ptrs.sidecar_port.is_null())
+        || (sc.straddle > 0 && ptrs.sidecar_straddle.is_null())
+        || (sc.binary > 0 && ptrs.sidecar_binary.is_null())
+    {
+        return Err(ExecError::Geometry(
+            "missing required sidecar device buffer",
+        ));
     }
     for ptr in &ptrs.words[..6] {
         if ptr.is_null() {
@@ -1333,6 +1818,11 @@ fn build_exec_args(
         ram_trace: ptrs.ram_trace,
         bits0: ptrs.bits0,
         bits1: ptrs.bits1,
+        sidecar_m: ptrs.sidecar_m,
+        sidecar_port: ptrs.sidecar_port,
+        sidecar_straddle: ptrs.sidecar_straddle,
+        sidecar_binary: ptrs.sidecar_binary,
+        selector_counts: ptrs.selector_counts,
 
         pc_base: program.pc_base,
         program_extent: program.instructions.len() as u64,
@@ -1357,6 +1847,10 @@ fn build_exec_args(
         max_segment_rows: chunk.max_segment_rows,
         domain_count: program.domain_count,
         record_scratch_stride: scratch_stride,
+        sidecar_m_cap: sc.m,
+        sidecar_port_cap: sc.port,
+        sidecar_straddle_cap: sc.straddle,
+        sidecar_binary_cap: sc.binary,
         reserved0: 0,
 
         ram_shift: program.ram_shift,
@@ -1392,6 +1886,8 @@ pub struct ExecRunOutput {
     pub ram_trace: Vec<u64>,
     pub bits0: Vec<BitsRow>,
     pub bits1: Vec<BitsRow>,
+    pub sidecars: ExecSidecars,
+    pub sidecar_d2h: ExecSidecarD2hBreakdown,
     pub stats: ExecStats,
     pub h2d: ExecH2dBreakdown,
     pub best_kernel_ms: f32,
@@ -1415,6 +1911,13 @@ impl DeviceBuf {
         // SAFETY: `ptr` is a valid writable out pointer on the selected CUDA device.
         check_cuda("cudaMalloc", unsafe { cuda_malloc(&raw mut ptr, bytes) })?;
         Ok(Self { ptr, bytes })
+    }
+
+    fn alloc_typed<T>(count: usize, label: &'static str) -> Result<Self, ExecError> {
+        let bytes = count
+            .checked_mul(size_of::<T>())
+            .ok_or(ExecError::Overflow(label))?;
+        Self::alloc(bytes)
     }
 
     fn from_slice<T>(slice: &[T]) -> Result<Self, ExecError> {
@@ -1649,6 +2152,18 @@ impl DeviceExecutor {
         let d_bits0 = DeviceBuf::alloc(bits_bytes)?;
         let d_bits1 = DeviceBuf::alloc(if program.two_sheets { bits_bytes } else { 0 })?;
 
+        let sc = chunk.sidecar_counts;
+        let d_sidecar_m = DeviceBuf::alloc_typed::<DeviceMOp>(sc.m as usize, "sidecar_m bytes")?;
+        let d_sidecar_port =
+            DeviceBuf::alloc_typed::<ExecSidecarPortRaw>(sc.port as usize, "sidecar_port bytes")?;
+        let d_sidecar_straddle = DeviceBuf::alloc_typed::<DeviceStraddle>(
+            sc.straddle as usize,
+            "sidecar_straddle bytes",
+        )?;
+        let d_sidecar_binary =
+            DeviceBuf::alloc_typed::<DeviceBinaryOp>(sc.binary as usize, "sidecar_binary bytes")?;
+        let d_selector_counts = DeviceBuf::alloc(size_of::<[u64; SELECTOR_ROWS]>())?;
+
         let mut word_ptrs = [ptr::null_mut(); EXEC_WORDS];
         for (dst, buf) in word_ptrs.iter_mut().zip(&d_words) {
             *dst = buf.as_mut_ptr::<u64>();
@@ -1672,6 +2187,11 @@ impl DeviceExecutor {
             ram_trace: d_ram_trace.as_mut_ptr(),
             bits0: d_bits0.as_mut_ptr(),
             bits1: d_bits1.as_mut_ptr(),
+            sidecar_m: d_sidecar_m.as_mut_ptr(),
+            sidecar_port: d_sidecar_port.as_mut_ptr(),
+            sidecar_straddle: d_sidecar_straddle.as_mut_ptr(),
+            sidecar_binary: d_sidecar_binary.as_mut_ptr(),
+            selector_counts: d_selector_counts.as_mut_ptr(),
         };
         let args = build_exec_args(program, chunk, &ptrs)?;
 
@@ -1683,6 +2203,7 @@ impl DeviceExecutor {
         if benchmark_iters > 1 {
             d_record_scratch.zero_async(cuda.stream)?;
             d_stats.zero_async(cuda.stream)?;
+            d_selector_counts.zero_async(cuda.stream)?;
             // SAFETY: all pointers inside `args` refer to live device allocations sized for `args`.
             check_cuda("bjg_execute_segments(warmup)", unsafe {
                 bjg_execute_segments(&raw const args, cuda.stream)
@@ -1704,6 +2225,7 @@ impl DeviceExecutor {
                 )?;
                 d_record_scratch.zero_async(cuda.stream)?;
                 d_stats.zero_async(cuda.stream)?;
+                d_selector_counts.zero_async(cuda.stream)?;
                 check_cuda(
                     "bjg_execute_segments",
                     bjg_execute_segments(&raw const args, cuda.stream),
@@ -1768,6 +2290,27 @@ impl DeviceExecutor {
             Vec::new()
         };
 
+        let m_ops = d_sidecar_m.download_vec(sc.m as usize)?;
+        let raw_ports: Vec<ExecSidecarPortRaw> = d_sidecar_port.download_vec(sc.port as usize)?;
+        let straddles = d_sidecar_straddle.download_vec(sc.straddle as usize)?;
+        let binary_ops = d_sidecar_binary.download_vec(sc.binary as usize)?;
+        let raw_selectors: [u64; SELECTOR_ROWS] = d_selector_counts.download_pod()?;
+        let (port_calls, port_pre_words) =
+            unpack_port_sidecars(&raw_ports, &chunk.tape, &chunk.post_words)?;
+        let selectors = finalize_selector_counts(
+            raw_selectors,
+            chunk.admitted_rows,
+            chunk.cycles,
+            chunk.padding_selector,
+        )?;
+        let sidecar_d2h = ExecSidecarD2hBreakdown {
+            m_bytes: d_sidecar_m.bytes,
+            port_bytes: d_sidecar_port.bytes,
+            straddle_bytes: d_sidecar_straddle.bytes,
+            binary_bytes: d_sidecar_binary.bytes,
+            selector_bytes: d_selector_counts.bytes,
+        };
+
         Ok(ExecRunOutput {
             words,
             digits_lo,
@@ -1776,6 +2319,15 @@ impl DeviceExecutor {
             ram_trace,
             bits0,
             bits1,
+            sidecars: ExecSidecars {
+                m_ops,
+                port_calls,
+                port_pre_words,
+                straddles,
+                binary_ops,
+                selectors,
+            },
+            sidecar_d2h,
             stats,
             h2d: chunk.h2d_breakdown(program.program_bytes()),
             best_kernel_ms: best_ms,
