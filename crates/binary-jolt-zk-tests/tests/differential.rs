@@ -1190,3 +1190,112 @@ fn kind_8_refuses_xbigint_records_above_the_allowance() {
     };
     assert!(refused.as_ref().is_some_and(classes), "{refused:?}");
 }
+
+#[test]
+fn z120_probe_keccak_pads() {
+    use binary_jolt_arith::keccak::KeccakPartition;
+    use std::collections::BTreeMap;
+    let report = |plan: &Plan| {
+        let mut sends = BTreeMap::<String, usize>::new();
+        for step in plan.steps() {
+            let step = step.unwrap();
+            *sends.entry(step.event.stage.to_string()).or_default() += step.pads.len();
+        }
+        (plan.private().unwrap(), sends)
+    };
+    let all = Configuration::RV64I
+        .with(Addon::Xkeccak)
+        .with(Addon::Zicclsm)
+        .with(Addon::Xgf128)
+        .with(Addon::Zbc);
+    let xk = Configuration::RV64I.with(Addon::Xkeccak);
+    let mut cases = Vec::new();
+    for t in 1..=28u32 {
+        cases.push(("xk", xk, 2usize, t, false));
+    }
+    for t in [6u32, 16, 24] {
+        cases.push(("xk-nbc24", xk, 24, t, false));
+        cases.push(("xk-nbc12", xk, 12, t, false));
+    }
+    for t in [6u32, 8, 12, 16, 22, 28] {
+        cases.push(("all", all, 2, t, false));
+        cases.push(("all-binary", all, 2, t, true));
+    }
+    let mut verifiers = BTreeMap::new();
+    for (name, configuration, n_bc, t, binary) in cases {
+        let (verifier, statement) = verifiers
+            .entry((name.split('-').next().unwrap().to_string(), n_bc))
+            .or_insert_with(|| public_front(configuration, n_bc, 31));
+        let shape = (TraceExponent::try_from(u64::from(t)).unwrap(), 31);
+        let a = classes_allowance(t).unwrap() as u32;
+        let other: Vec<(RecordType, u32)> = if name.starts_with("all") {
+            let mut v: Vec<_> = (0..RecordType::LOAD_CLASSES as u8)
+                .map(|i| (RecordType::StraddleLoad(i), 1))
+                .collect();
+            v.extend((0..(RecordType::STRADDLE_CLASSES - RecordType::LOAD_CLASSES) as u8).map(|i| (RecordType::StraddleStore(i), 1)));
+            if binary && t >= 5 {
+                v.extend((0..3).map(|i| (RecordType::GfMultiply(i), 1 << (t - 3))));
+                v.extend((0..3).map(|i| (RecordType::CarrylessMultiply(i), 1 << (t - 5))));
+            }
+            v
+        } else {
+            Vec::new()
+        };
+        let used: u32 = other.iter().filter(|(ty, _)| ty.straddle_index().is_some()).map(|(_, c)| c).sum();
+        let room = 1u32 << (a - used).ilog2();
+        let make = |keccak: &[(KeccakPartition, u32)]| {
+            let mut classes: Vec<_> = other.clone();
+            classes.extend(keccak.iter().filter(|(_, c)| *c > 0).map(|&(p, c)| (RecordType::Keccak(p), c)));
+            classes.sort_by_key(|(ty, _)| ty.id());
+            Reservations::new(classes.into_iter().map(|(ty, c)| Reservation::new(ty, c).unwrap())).unwrap()
+        };
+        let base = match Front::new(verifier, statement, shape, make(&[])) {
+            Ok(f) => f,
+            Err(e) => {
+                println!("PROBE {name} n={n_bc} t={t} base error {e:?}");
+                continue;
+            }
+        };
+        let (bp, bsends) = report(&base.probe_plan().unwrap());
+        let (s, p) = (KeccakPartition::Short, KeccakPartition::Sponge);
+        let sets = [
+            [(s, 1), (p, 0)],
+            [(s, 0), (p, 1)],
+            [(s, 1), (p, 1)],
+            [(s, room), (p, 0)],
+            [(s, 0), (p, room)],
+            [(s, room / 2), (p, room / 2)],
+            [(s, room / 4), (p, room / 4)],
+            [(s, room / 2), (p, 1)],
+        ];
+        let mut best = (0i64, String::new());
+        for set in sets {
+            if set.iter().any(|(_, c)| *c > 0 && !c.is_power_of_two()) {
+                continue;
+            }
+            let front = match Front::new(verifier, statement, shape, make(&set)) {
+                Ok(f) => f,
+                Err(e) => {
+                    println!("PROBE {name} n={n_bc} t={t} {set:?} error {e:?}");
+                    continue;
+                }
+            };
+            let (pp, sends) = report(&front.probe_plan().unwrap());
+            let gkr = sends.get("keccak.gkr").copied().unwrap_or(0) as i64;
+            let delta = pp as i64 - bp as i64;
+            let mut d = Vec::new();
+            for (stage, w) in &sends {
+                let b = bsends.get(stage).copied().unwrap_or(0);
+                if *w != b {
+                    d.push(format!("{stage}:{}", *w as i64 - b as i64));
+                }
+            }
+            let line = format!("({},{}) delta={delta} gkr={gkr} rest={} {}", set[0].1, set[1].1, delta - gkr, d.join(" "));
+            if delta - gkr > best.0 {
+                best = (delta - gkr, line.clone());
+            }
+            println!("PROBE {name} n={n_bc} t={t} A={a} base={bp} {line}");
+        }
+        println!("BEST {name} n={n_bc} t={t} rest={} :: {}", best.0, best.1);
+    }
+}

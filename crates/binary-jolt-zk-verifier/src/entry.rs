@@ -644,6 +644,18 @@ impl<'s> Front<'s> {
         Ok(plan)
     }
 
+    #[cfg(feature = "test-utils")]
+    pub fn probe_plan(&self) -> Result<Plan, EntryError> {
+        let samples = self.schedule.commit_samples();
+        let commitment = ([0; 32], vec![F128::default(); samples]);
+        let transcript = ShapeReplayTranscript::new();
+        let mut counting = Counting::default();
+        let zeros = (&vec![0; self.stage_allowance][..], 0);
+        let nonce = [0; NONCE_BYTES];
+        let _ = self.read(&nonce, commitment, zeros, transcript, &mut counting)?;
+        Ok(counting.finish().map_err(ResidualError::from)?)
+    }
+
     /// Where level 0 of this front's private trace holds the fields that the
     /// opening weighs, with `private` pads and residual cells.
     pub fn coordinates(&self, private: usize) -> Result<Coordinates, OpeningError> {

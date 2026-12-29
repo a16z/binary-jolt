@@ -535,7 +535,7 @@ pub fn classes_allowance(log_T: u32) -> Option<u64> {
 /// `log_K_bytecode ≥ 1` rounds, and [`ACTIVITY_PADS`] (`specs/zk-whir.md`, "Ordinary layout").
 pub fn crossing_pads(log_T: u32) -> Option<u64> {
     let t = u64::from(log_T);
-    let host = u64::try_from(records::pads(usize::try_from(log_T).ok()?)?).ok()?;
+    let host = u64::try_from(records::pads(usize::try_from(log_T).ok()?, 0)?).ok()?;
     let r = u64::from(classes_allowance(log_T)?.ilog2()) + 1;
     let digits = t.div_ceil(4) + u64::try_from(MAX_LOG_K_RAM.div_ceil(4)).ok()?;
     let stages = 13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1);
