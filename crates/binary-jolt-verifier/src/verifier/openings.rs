@@ -44,17 +44,18 @@ pub(super) struct Stages<'wire, T, St, V> {
     channel: ProofChannel<'wire, T>,
     state: St,
     genesis: Option<WhirVerifierState>,
-    auxiliary: Option<AuxPending>,
+    auxiliary: Option<AuxPending<V>>,
     memory: Memory<V>,
     trace: TraceClaim<V>,
 }
 
 impl<'wire, T, St, V> Stages<'wire, T, St, V> {
-    pub(super) fn into_parts(self) -> Replayed<'wire, T, St> {
+    pub(super) fn into_parts(self) -> Replayed<'wire, T, St, V> {
         Replayed {
             transcript: self.channel.transcript,
             stream: self.channel.stream,
             trace: self.state,
+            auxiliary: self.auxiliary,
         }
     }
 }

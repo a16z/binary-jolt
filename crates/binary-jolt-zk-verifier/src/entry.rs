@@ -25,7 +25,9 @@ use binary_jolt_verifier::{
     admission::wire_bound::BackendWireBound,
     admission::AdmissionError,
     advice::{AdviceError, AdvicePolicy, AdviceRegion},
+    bitz::piop::IntegerPads,
     bitz::plan::{IntegerClass, IntegerShape},
+    bitz::prepared::ArithmeticShape,
     commitment::{BitsCommitmentScheme, StaticGeometry},
     domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
@@ -604,6 +606,16 @@ impl<'s> Front<'s> {
         self.checked.integer_pad_bits()
     }
 
+    /// The integer pads of the prime sends, on a schedule with M.
+    pub fn integer_pads(&self) -> Option<&IntegerPads> {
+        self.checked.integer_pads()
+    }
+
+    /// The BitZ schedule of the integer records.
+    pub fn arithmetic(&self) -> Option<&ArithmeticShape> {
+        self.checked.arithmetic()
+    }
+
     /// The cells of a committed program's static table, which a joined claim
     /// weighs after the trace's.
     pub fn static_cells(&self) -> usize {
@@ -689,6 +701,7 @@ impl<'s> Front<'s> {
         let Read {
             mut transcript,
             trace,
+            auxiliary,
             ..
         } = read;
         let grinds = Grinds::of(recorded.shape())?;
@@ -729,6 +742,10 @@ impl<'s> Front<'s> {
             let sources = [trace].into_iter().chain(advice).collect();
             let opened = PrivateTrace::open(sources, join, &mut stream, claim, &mut transcript);
             opened.map_err(WhirError::into_verifier)?;
+            if auxiliary {
+                let check = "auxiliary opening";
+                return Err(BinaryJoltVerifierError::HiddenValue { check }.into());
+            }
             Ok(stream.finish()?)
         })
     }
@@ -844,6 +861,7 @@ impl<'s> Front<'s> {
                 end: r.stream.position() - at,
                 transcript: r.transcript,
                 trace: r.trace,
+                auxiliary: r.auxiliary.is_some(),
             })
         })?;
         Ok(read)
@@ -851,11 +869,13 @@ impl<'s> Front<'s> {
 }
 
 /// The stages read by [`Front::read`]: the transcript after them, their
-/// bytes and the trace commitment's state.
+/// bytes, the trace commitment's state and whether they leave an auxiliary
+/// claim.
 struct Read<T> {
     transcript: T,
     end: usize,
     trace: PrivateTrace,
+    auxiliary: bool,
 }
 
 /// The field elements of `answers`, 16 bytes each.

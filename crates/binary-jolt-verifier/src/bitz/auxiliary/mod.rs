@@ -236,15 +236,16 @@ fn check_commitment<T: FieldTranscript<F128>>(
     Ok(AuxCommitted { source, state })
 }
 
-/// The root's single claim after the hosted outer sumcheck, waiting for its opening.
+/// The root's single claim after the hosted outer sumcheck, waiting for its opening, with
+/// partials of the stage domain's value `V`.
 #[derive(Debug)]
-pub struct AuxPending {
+pub struct AuxPending<V = F128> {
     state: WhirVerifierState,
-    claim: ColumnsClaim,
+    claim: ColumnsClaim<V>,
 }
 
-impl AuxPending {
-    pub fn claim(&self) -> &ColumnsClaim {
+impl<V> AuxPending<V> {
+    pub fn claim(&self) -> &ColumnsClaim<V> {
         &self.claim
     }
 }

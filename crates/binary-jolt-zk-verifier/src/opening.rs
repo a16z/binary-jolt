@@ -36,6 +36,14 @@ use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use std::sync::Arc;
 use thiserror::Error;
 
+#[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a panic fails the test"
+)]
+mod tests;
+
 const BITS: usize = 128;
 const ZERO: F128 = F128::from_raw(0);
 const ONE: F128 = F128::from_raw(1);
@@ -424,18 +432,10 @@ impl Coordinates {
                 let first = (self.main as u64).checked_mul(BITS as u64);
                 let first = first.and_then(|main| main.checked_add(self.shape_bits));
                 let first = first.ok_or(OpeningError::Layout)?;
-                let mut terms: Vec<Bits> = Vec::new();
-                for (bit, &weight) in (first..).zip(weights) {
-                    let cell = usize::try_from(bit / BITS as u64);
-                    let cell = cell.map_err(|_| OpeningError::Layout)?;
-                    if terms.last().is_none_or(|(last, ..)| *last != cell) {
-                        terms.push((cell, vec![ONE], [ZERO; BITS]));
-                    }
-                    let at = (bit % BITS as u64) as usize;
-                    let slot = terms.last_mut().and_then(|(.., bits)| bits.get_mut(at));
-                    *slot.ok_or(OpeningError::Layout)? = weight;
-                }
-                Ok(bits(terms))
+                Ok(stream(Stream::Dense {
+                    first,
+                    weights: weights.clone(),
+                }))
             }
             TraceRead::Face {
                 start,
@@ -579,13 +579,22 @@ enum Stream {
         shift: bool,
         scales: Vec<F128>,
     },
+    /// Level-0 bits `first + i` of weight `weights[i]`.
+    Dense { first: u64, weights: Vec<F128> },
 }
 
 impl Stream {
     fn scaled(mut self, lambda: F128) -> Self {
         match &mut self {
             Self::Run { scale, .. } => *scale *= lambda,
-            Self::Pointer { scales, .. } => scales.iter_mut().for_each(|s| *s *= lambda),
+            Self::Pointer { scales, .. }
+            | Self::Dense {
+                weights: scales, ..
+            } => {
+                for s in scales.iter_mut() {
+                    *s *= lambda;
+                }
+            }
         }
         self
     }
@@ -639,6 +648,11 @@ impl Stream {
             } => {
                 for (i, weight) in (0..*len).zip(eq_table(point)) {
                     at(first + i, *scale * weight);
+                }
+            }
+            Self::Dense { first, weights } => {
+                for (bit, weight) in (*first..).zip(weights) {
+                    at(bit, *weight);
                 }
             }
             Self::Pointer {

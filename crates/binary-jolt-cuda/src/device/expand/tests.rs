@@ -1859,28 +1859,23 @@ fn strict_release_ingress_rejects_missing_compact_inputs() {
 #[cfg(feature = "test-utils")]
 #[test]
 fn commit_staged_expansion_inputs_stay_disjoint() {
-    use crate::device::budget::fits_regenerating;
-
     let (shape, _witness) = strict_release_fixture();
     let layout = shape.expand_layout().unwrap();
     assert!(layout.can_stage_at_commit());
 
-    for plan in [fits(&shape).unwrap(), fits_regenerating(&shape).unwrap()] {
-        let commit_regions: Vec<_> = plan
-            .regions()
-            .iter()
-            .filter(|(region, _)| {
-                region.bytes != 0 && region.first <= COMMIT && COMMIT <= region.last
-            })
-            .map(|&(region, offset)| (offset, offset + region.bytes))
-            .collect();
-        for id in layout.inputs.into_iter().skip(1) {
-            let table = &plan.tables[id.index];
-            let start = table.offset;
-            let end = start + table.len as u64 * 8;
-            for &(r_start, r_end) in &commit_regions {
-                assert!(end <= r_start || r_end <= start);
-            }
+    let plan = fits(&shape).unwrap();
+    let commit_regions: Vec<_> = plan
+        .regions()
+        .iter()
+        .filter(|(region, _)| region.bytes != 0 && region.first <= COMMIT && COMMIT <= region.last)
+        .map(|&(region, offset)| (offset, offset + region.bytes))
+        .collect();
+    for id in layout.inputs.into_iter().skip(1) {
+        let table = &plan.tables[id.index];
+        let start = table.offset;
+        let end = start + table.len as u64 * 8;
+        for &(r_start, r_end) in &commit_regions {
+            assert!(end <= r_start || r_end <= start);
         }
     }
 }

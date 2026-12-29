@@ -8,7 +8,7 @@
 )]
 
 use crate::hiding::{take, Claims, Hiding, HidingError, RecordError};
-use crate::pads::{pads, PadError};
+use crate::pads::{integer_pads, pads, Masks, PadError};
 use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
 use binary_jolt_arith::family::capacity::RecordEntry;
@@ -16,6 +16,7 @@ use binary_jolt_arith::FamilyKind;
 use binary_jolt_pcs::commit::{commit_private_lanes, commit_static_on, PrivateTree, ProverState};
 use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
 use binary_jolt_prover::backend::BinaryJoltBackend;
+use binary_jolt_prover::bitz::piop::IntegerMask;
 use binary_jolt_prover::commitment::driver::{BitsCommitmentDriver, Commitment, StaticKey};
 use binary_jolt_prover::commitment::PcsDispatchError;
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -27,6 +28,7 @@ use binary_jolt_prover::prover::{
 };
 use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
 use binary_jolt_verifier::advice::AdvicePolicy;
+use binary_jolt_verifier::bitz::piop::IntegerPads;
 use binary_jolt_verifier::commitment::{StaticGeometry, StaticWire};
 use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -389,6 +391,7 @@ pub fn prove_changed<S: Sends<F128>>(
         cells,
         tree,
         carry,
+        integer,
     } = secrets(
         layout,
         (
@@ -396,9 +399,11 @@ pub fn prove_changed<S: Sends<F128>>(
             &classes,
             hidden.as_ref().map(|h| (h.capacity(), h.length())),
         ),
-        &plan,
+        (&plan, front.integer_pads()),
         &mut stream,
     )?;
+    let masks = integer.zip(front.arithmetic());
+    let masks = masks.map(|(pads, arithmetic)| Masks(pads, arithmetic.clone()));
     let advice = committed.map(|(_, _, source)| source);
     let join = front.join().cloned();
     let opened = join.as_ref().map_or(front.schedule(), PrivateJoin::tail);
@@ -441,7 +446,7 @@ pub fn prove_changed<S: Sends<F128>>(
         admitted,
         witness,
         backend,
-        &mut hiding,
+        (&mut hiding, masks.as_ref().map(|m| m as &dyn IntegerMask)),
         front,
         commit,
     )?;
@@ -457,6 +462,7 @@ struct Secrets<'s> {
     /// The fields that level 0 carries: the shape cells, the pads, the cells
     /// and the bridge.
     carry: Vec<F128>,
+    integer: Option<Vec<Vec<u8>>>,
 }
 
 /// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` and
@@ -464,16 +470,18 @@ struct Secrets<'s> {
 /// `stall` column after the endpoint bits `f, h`, which stay zero because no
 /// check opens them, then the Classes range of the crossing records, and on an
 /// advised genesis of `A` bytes with `length` of them the prefix column
-/// `z_x = [x < length]`. The integer pad bits after it stay zero until the
-/// prover masks its prime-field sends.
+/// `z_x = [x < length]`. The bits of the integer pads of `shape` follow, bit
+/// `j` of pad `i` at `i (b+136) + j`.
 fn secrets<'s>(
     (log_T, n_bc, integer): (u32, usize, u64),
     (stall, classes, prefix): (&[bool], &CrossingRecords, Option<(u64, u64)>),
-    plan: &Plan,
+    (plan, shape): (&Plan, Option<&IntegerPads>),
     stream: &mut Session<'s>,
 ) -> Result<Secrets<'s>, BodyError> {
     let pads = pads(plan, stream)?;
     let cells = cells(plan, stream)?;
+    let masks = shape.map(|shape| integer_pads(shape, plan, stream));
+    let masks = masks.transpose()?;
     let tree = stream.standalone(Object::Trace)?;
     let (A, length) = prefix.unwrap_or_default();
     let W = shape_cells((Chunk::Single, log_T, n_bc, A, integer)).ok_or(BodyError::Layout)?;
@@ -482,7 +490,13 @@ fn secrets<'s>(
     let mut carry = vec![F128::from_raw(0); W];
     let bits = stall.iter().chain(&classes.block).copied().enumerate();
     let on = bits.filter(|&(_, on)| on).map(|(i, _)| 64 + n_bc + i);
-    for bit in on.chain((0..length as usize).map(|x| z + x)) {
+    let width = shape.map_or(0, |shape| shape.width().get() as usize);
+    let masked = masks.iter().flatten().enumerate().flat_map(|(i, pad)| {
+        let set = move |j: &usize| pad.get(j / 8).is_some_and(|byte| byte >> (j % 8) & 1 == 1);
+        (0..8 * pad.len()).filter(set).map(move |j| i * width + j)
+    });
+    let integer = masked.map(|bit| z + A as usize + bit);
+    for bit in on.chain((0..length as usize).map(|x| z + x)).chain(integer) {
         *carry.get_mut(bit / 128).ok_or(BodyError::Layout)? += F128::from_raw(1 << (bit % 128));
     }
     carry.extend([&pads[..], &cells, &tree.bridge()?].concat());
@@ -491,6 +505,7 @@ fn secrets<'s>(
         cells,
         tree,
         carry,
+        integer: masks,
     })
 }
 
