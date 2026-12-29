@@ -485,6 +485,7 @@ impl PortWitness<'_> {
                 };
                 Ok(mk(0, 0, has_records, factor))
             }
+            PortColumn::Codes => Err(port_error("straddle codes on the device")),
             PortColumn::TraceWeight => {
                 let kind = self
                     .family

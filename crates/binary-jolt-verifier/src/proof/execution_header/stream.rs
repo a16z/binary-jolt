@@ -129,6 +129,19 @@ impl<'a, E> Header<'a, u64, E> {
         self.bound
     }
 
+    /// Reprices the bound for `checked`, whose BitZ schedule a zero-knowledge proof
+    /// replaced after admission.
+    #[cfg(feature = "test-utils")]
+    pub fn reprice<S: BitsCommitmentScheme>(
+        &mut self,
+        checked: &CheckedInputs<'_, S>,
+    ) -> ResultOf<()> {
+        let kind = super::execution_kind(checked.layout().configuration());
+        let advice = self.advice.as_ref();
+        self.bound = budget(checked, kind, self.offset, self.parameter_set, advice)?;
+        Ok(())
+    }
+
     pub fn stream(&self) -> Stream<'a> {
         Stream::new(self.body, self.offset)
     }

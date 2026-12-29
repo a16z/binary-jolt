@@ -18,7 +18,7 @@ use super::{
         BitzError, PublicInput, Terminal,
     },
     leaves::{self, AdviceKind, BoundPiece, LeavesError, NormalizedLeaves},
-    piop::{LayoutError, PiopError},
+    piop::{IntegerPads, LayoutError, PiopError},
     plan::{BitzPlan, BitzVersion, PlanError},
     prepared::{select_records, ArithmeticShape, PreparedInteger},
     prime::{self, PrimeError},
@@ -76,8 +76,6 @@ pub enum FrontError {
     Auxiliary(#[from] AuxError),
     #[error(transparent)]
     Lease(#[from] LeaseError),
-    #[error("the pad-bit claims need the private trace opening of J_bits")]
-    PadBits,
 }
 
 /// P1–P8 from the declared opcode capacities and admitted pointer.
@@ -329,6 +327,7 @@ pub(crate) fn verify_arithmetic<B: AsRef<[u8]>, T: SessionTranscript>(
     if !version.includes_xbigint() && layout.is_bigint() {
         return Err(FrontError::Shape);
     }
+    let version = &shape.version(version);
     let modulus =
         prime::verify_planned(transcript, &plan.schedule, version, arithmetic.prime_nonce)?;
     modulus.with_lease(|fq| {
@@ -379,6 +378,7 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
         return Err(FrontError::Shape.into());
     }
     let schedule = &shape.plan.schedule;
+    let version = &shape.version(version);
     let modulus = prime::verify_stream(transcript, schedule, version, stream)?;
     modulus
         .with_lease(|fq| {
@@ -387,7 +387,7 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
                 shape,
                 stream: &mut *stream,
                 transcript: &mut *transcript,
-            })??;
+            })?;
             verify_exponent(
                 shape,
                 (fq, instance.tensors, instance.quotient),
@@ -430,10 +430,18 @@ struct Instance<'q> {
     quotient: Option<u128>,
 }
 
-impl<'q, T: SessionTranscript> PrimeWork for Query<'_, 'q, '_, T> {
-    type Output = Result<Instance<'q>, BinaryJoltVerifierError>;
+impl<'q, T: SessionTranscript> PrimeWork<'q> for Query<'_, 'q, '_, T> {
+    type Output = Instance<'q>;
 
-    fn run<P: for<'r> PrimeDomain<'r>>(self, prime: &mut P) -> Self::Output {
+    fn pads(&self) -> (ProofPrime<'q>, Option<&IntegerPads>) {
+        let pads = self.shape.plan.schedule.levels.pads();
+        (*self.fq, pads.map(|(_, pads)| pads))
+    }
+
+    fn run<P: PrimeDomain<'q>>(
+        self,
+        prime: &mut P,
+    ) -> Result<Instance<'q>, BinaryJoltVerifierError> {
         let Self {
             fq,
             shape,

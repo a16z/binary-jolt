@@ -42,7 +42,7 @@ theorem KeepsData.bind {X Y : Type} {p q : OracleProtocolSpec}
 /-- **The BitZ front's head keeps the configured oracles**, in every stage context and from
 every stage data: the prime phase and the integer argument output the oracles they received.
 `crates/binary-jolt-verifier/src/bitz/front.rs:382` (the prime),
-`crates/binary-jolt-verifier/src/bitz/front.rs:443` (the integer argument) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs:451` (the integer argument) -/
 theorem FrontContext.bitzFront_keepsData {system : IntegerSystem} (context : FrontContext system)
     (source : PrimeSource) (stage : context.Stage) :
     KeepsData (context.bitzFront source stage) := fun d tr =>

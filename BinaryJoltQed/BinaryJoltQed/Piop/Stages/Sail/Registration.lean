@@ -10,11 +10,11 @@ the registration it selected (`ProgramKey::from_bytes_descriptor`,
 Rust runs these checks
 in `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which
 the execution header's admission calls
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:696-704`,
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:709-717`,
 `crates/binary-jolt-verifier/src/statement/registration/native.rs:113-122`) before
 `check_header_geometry`. Before them, the header reader checks the registration digest that the
 proof header carries, the trace exponent and the RAM exponent
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:526-551`); after
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:539-564`); after
 `check_header_geometry`, it binds the registration by checking the compiled family geometry
 against the row (`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`).
 This file models all of them and adds them to `committedAdmit`.
@@ -44,18 +44,18 @@ omits these checks:
 * the framing of the proof, its kind and its selection by the advice policy (`inspect`,
   `crates/binary-jolt-verifier/src/format.rs:62-81`; `read_execution_kind`,
   `crates/binary-jolt-verifier/src/proof/execution_header.rs:238-251`; run from
-  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:501`);
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:514`);
 * the decoding of each field and the truncation errors, and the record block, which the model
   takes to be empty (`RegistrationRow.checkProofHeader`);
 * the zero fill that ends the header at a multiple of eight bytes (`padded`,
-  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:159-173`, run at
-  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:571`);
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:172-186`, run at
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:584`);
 * the recheck at preprocessing of the descriptor, the program metadata and the key's hash suite
   against the row (`crates/binary-jolt-verifier/src/preprocessing.rs:83-98`).
 
 The model covers a single execution with no continuation block, on the stream path, which
 supplies the record entries
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:688-691`) so that Rust skips
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:701-704`) so that Rust skips
 the family exponent and record checks
 (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`). On that path the following
 checks pass by construction, and the model does not repeat them: `check_header_continuation`
@@ -70,9 +70,9 @@ budget does not apply to native records. The record block of an RV64I header is 
 `RegistrationRow.checkProofHeader` pass.
 
 After the binding, the header reader checks the parameter set that the binding recorded against
-the row's (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:609-611`), which
+the row's (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:622-624`), which
 holds since both are the row's, and compares the proof's byte count with a budget derived from
-the checked geometry (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`),
+the checked geometry (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:629-630`),
 which the model omits since it does not hold the proof bytes.
 
 ## The static key
@@ -81,7 +81,7 @@ The key reader also decodes the static key and replays its commitment. The stati
 commitment under the static schedule (`Schedule::static_table`,
 `crates/binary-jolt-verifier/src/whir/params.rs:721-770`), whose only level is of kind `Static0`
 and so has no commit-phase out-of-domain samples (`commit_samples`,
-`crates/binary-jolt-verifier/src/whir/params.rs:1108-1122`). Its payload is therefore exactly the
+`crates/binary-jolt-verifier/src/whir/params.rs:1123-1137`). Its payload is therefore exactly the
 32-byte root: the decoder checks only the byte length
 (`crates/binary-jolt-verifier/src/whir/wire.rs:439-451`,
 `crates/binary-jolt-verifier/src/whir/wire.rs:277-289`). The replay starts a static transcript
@@ -301,7 +301,7 @@ inductive HeaderError where
 
 /-! ## The checks -/
 
-/-- `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:185-192`) for a
+/-- `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:186-193`) for a
 single execution, which `admit_geometry` runs first
 (`crates/binary-jolt-verifier/src/statement/registration.rs:463`): a proof needs at least two
 cycles. -/

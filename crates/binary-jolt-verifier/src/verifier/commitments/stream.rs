@@ -21,7 +21,7 @@ use crate::{
         sparse::SparsePrologue,
     },
     commitment::{BitsCommitmentScheme, BitsGeometry},
-    domain::{clear_ref, StageDomain},
+    domain::{StageDomain, TraceRead},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{GrindBits, StreamPhases},
     proof::{
@@ -36,7 +36,7 @@ use crate::{
         router::slots::Output as RouterOutput,
         spartan::lane::{verify::OutputClaims, Output as SpartanOutput},
     },
-    statement::CheckedInputs,
+    statement::{records::Entries, CheckedInputs},
     transcript::SessionTranscript,
     verifier::{
         outer::{verify_outer_stream, OuterShape},
@@ -59,7 +59,7 @@ pub struct RouterSession<'a, 'wire, T, St, V = F128> {
     pub trace: St,
     pub log_rows: usize,
     pub genesis: Option<WhirVerifierState>,
-    pub auxiliary: Option<AuxPending>,
+    pub auxiliary: Option<AuxPending<V>>,
     pub arithmetic_claims: Option<Vec<TensorClaim<V>>>,
     pub bigint_claims: Option<Vec<TensorClaim<V>>>,
     pub bigint: Option<RegisteredBigint<V>>,
@@ -210,9 +210,19 @@ pub(in crate::verifier) fn read_body<
     let products = product
         .iter()
         .map(|endpoint| {
-            phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
-                RegisteredProduct::register(domain, checked.records()?, endpoint, (t, v))
-            })
+            phases.with(
+                &mut channel.stream,
+                &mut channel.transcript,
+                |t, v| match checked.entries()? {
+                    Entries::Clear(records) => {
+                        RegisteredProduct::register(domain, records, endpoint, (t, v))
+                    }
+                    #[cfg(any(test, feature = "shape-replay"))]
+                    Entries::Reserved(records) => {
+                        RegisteredProduct::register(domain, records, endpoint, (t, v))
+                    }
+                },
+            )
         })
         .collect::<Result<Vec<_>, _>>()?;
     for registered in &products {
@@ -389,10 +399,13 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     domain: &mut D,
 ) -> Read<(
     SpartanOutput<D::Value>,
-    Option<AuxPending>,
+    Option<AuxPending<D::Value>>,
     Vec<ProductEndpoint<D::Value>>,
     Option<SparseEndpoints<D::Value>>,
 )> {
+    let pad_bits = arithmetic
+        .as_ref()
+        .and_then(|&(_, shape)| shape.plan.schedule.levels.pads());
     let (mut front, prologue) = if let Some((front, shape)) = arithmetic {
         let bits = shape.sparse.prologue_bits()?;
         let grind = (bits != 0).then(|| GrindBits::new(bits));
@@ -411,11 +424,15 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     } else {
         (None, None)
     };
-    if front
-        .as_deref()
-        .is_some_and(|front| !front.normalized.pads.is_empty())
-    {
-        return Err(FrontError::PadBits.into());
+    let pads = front
+        .as_deref_mut()
+        .map(|front| std::mem::take(&mut front.normalized.pads));
+    for pad in pads.unwrap_or_default() {
+        let (_, shape) = pad_bits.ok_or(FrontError::Shape)?;
+        let weights = shape
+            .bit_weights(&pad.terms)
+            .map_err(|_| FrontError::Shape)?;
+        domain.oblige_trace(|_| (pad.value, TraceRead::Integer { weights }));
     }
     let claims;
     let auxiliary = match front.as_deref_mut() {
@@ -453,8 +470,7 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     let pending = match front.and_then(|front| front.auxiliary.take()) {
         Some(committed) => {
             let (endpoint, partials) = hosted.next().ok_or(FrontError::Shape)?;
-            let partials: &Vec<F128> = clear_ref(partials, "auxiliary partials")?;
-            let partials = partials.as_slice().try_into();
+            let partials = partials.clone().try_into();
             let partials = partials.map_err(|_| FrontError::Shape)?;
             let pending = committed.into_pending(&endpoint.point, partials);
             Some(pending.map_err(FrontError::from)?)

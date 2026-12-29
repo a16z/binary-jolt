@@ -770,7 +770,7 @@ repeating the sample draws in the consuming session.
    program_digest`. The first word is the envelope version from
    `crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::ENVELOPE_VERSION`.
    Use the eight words in
-   `crates/binary-jolt-verifier/src/key/staged.rs::static_transcript_admitted`,
+   `crates/binary-jolt-verifier/src/key/staged.rs::static_session`,
    including the final static row exponent. Append the static commitment as above.
    Replay this before computing K. The key convention byte must agree with scope.
 2. Advice instance = `advice_nonce || R || K || M`. Commit once, complete its
@@ -920,7 +920,8 @@ absorb-only block tag. Commitment and opening events have their own tables.
 The following widths count transmitted fields per new event. The supplier
 determines which steps occur. A wider vector at an inherited site still
 uses that site's frame. The intermediate block takes the next expanded
-event ordinal after the stage tape.
+event ordinal `o` after the stage tape, and integer event `k` of
+[S5, Integer pads](zk-bitz.md#integer-pads) takes `o+1+k`.
 
 | Event | Width | Supplier |
 |---|---|---|
