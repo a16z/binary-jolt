@@ -17,10 +17,10 @@ use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
 use super::levels::OpeningPlan;
-use super::stream::WorkerWhirStream;
+use super::stream::WorkerStream;
 use super::{
-    bytes, commit_state, ArenaStream, Failure, FoldedCommit, FoldedWhirError, ResidentLevelZero,
-    Span, WhirArena, WhirRegions, WhirStream, DIGEST_BYTES, LANES,
+    bytes, commit_state, Failure, FoldedCommit, FoldedWhirError, ResidentLevelZero, Span, Stream,
+    WhirArena, WhirRegions, DIGEST_BYTES, LANES,
 };
 use crate::device::plan::align_up;
 use crate::device::{DeviceTable, GpuError, OpError, ProofContext, Refusal, Shape, TableId};
@@ -219,7 +219,7 @@ impl ContinuationRows {
 pub(crate) struct PopulatedContinuationRows(ContinuationRows);
 
 impl PopulatedContinuationRows {
-    /// Commits this snapshot on a dedicated, isolated [`WorkerWhirStream`]
+    /// Commits this snapshot on a dedicated, isolated [`WorkerStream`]
     /// (private non-blocking CUDA stream, handoff event ordered after
     /// `device.compute`, and private pinned host staging buffer) so async
     /// certificate openings never contend with the main cut's `ProofContext`
@@ -229,14 +229,14 @@ impl PopulatedContinuationRows {
     ) -> Result<FoldedSnapshot, SnapshotExecutionError<FoldedWhirError>> {
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker = Arc::new(
-            WorkerWhirStream::new(self.0.rows.ctx.clone(), cancelled)
+            WorkerStream::new(self.0.rows.ctx.clone(), cancelled)
                 .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?,
         );
         let ordered_rows = self.0.rows.ordered_fields();
         worker
             .fence_from_compute(std::iter::once(&ordered_rows))
             .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
-        let stream: Arc<dyn WhirStream> = Arc::clone(&worker) as Arc<dyn WhirStream>;
+        let stream = Stream::Worker(Arc::clone(&worker));
         let ContinuationRows {
             slot_index,
             rows,
@@ -257,17 +257,11 @@ impl PopulatedContinuationRows {
             after_encode: None,
         };
         let snapshot = BackendSnapshot::commit(&mut backend, input)?;
-        let rows = ResidentPackedRows::new(
-            slot_index,
-            rows,
-            workspace,
-            scratch,
-            Some(Arc::clone(&worker)),
-        );
+        let rows = ResidentPackedRows::new(slot_index, rows, workspace, scratch);
         Ok(FoldedSnapshot {
             snapshot,
+            worker_stream: WorkerDrainGuard(worker),
             rows,
-            worker_stream: worker,
         })
     }
 
@@ -275,7 +269,7 @@ impl PopulatedContinuationRows {
         self,
         transcript: &mut T,
     ) -> Result<(WhirCommitment, FoldedContinuationOracle), Failure> {
-        let stream = Arc::new(ArenaStream(self.0.rows.ctx.clone()));
+        let stream = Stream::Arena(self.0.rows.ctx.clone());
         let ContinuationRows {
             slot_index,
             rows,
@@ -289,7 +283,7 @@ impl PopulatedContinuationRows {
             commitment,
             FoldedContinuationOracle {
                 state,
-                rows: ResidentPackedRows::new(slot_index, rows, workspace, scratch, None),
+                rows: ResidentPackedRows::new(slot_index, rows, workspace, scratch),
             },
         ))
     }
@@ -338,8 +332,10 @@ impl FoldedContinuationOracle {
 
 pub(crate) struct FoldedSnapshot {
     snapshot: BackendSnapshot<ResidentLevelZero>,
+    // Declared before `rows` so any outstanding private-stream kernels finish
+    // before `_workspace` and `rows` release their arena slot leases on any exit path.
+    worker_stream: WorkerDrainGuard,
     rows: ResidentPackedRows,
-    worker_stream: Arc<WorkerWhirStream>,
 }
 
 impl FoldedSnapshot {
@@ -358,12 +354,12 @@ impl FoldedSnapshot {
     /// Returns a thread-safe cancellation hook that immediately invalidates the
     /// private worker stream and scrubs its pinned host transfer buffer.
     pub(crate) fn cancel_hook(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
-        let worker = Arc::clone(&self.worker_stream);
+        let worker = Arc::clone(&self.worker_stream.0);
         Some(Arc::new(move || worker.cancel()) as Arc<dyn Fn() + Send + Sync>)
     }
 
     pub(crate) fn cancel(&self) {
-        self.worker_stream.cancel();
+        self.worker_stream.0.cancel();
     }
 
     pub(crate) fn evaluate_columns(
@@ -380,24 +376,27 @@ impl FoldedSnapshot {
         input: &SnapshotRequest,
         seals: &[[u8; 32]; 2],
     ) -> Result<SnapshotCertificate, SnapshotExecutionError<FoldedWhirError>> {
+        // Destructure `rows` first so reverse drop order drains `worker_stream`
+        // before releasing `_workspace` and `rows` leases on any exit path.
         let Self {
-            snapshot,
             rows,
             worker_stream,
+            snapshot,
         } = self;
-        if worker_stream.is_cancelled() {
-            drop(rows);
+        if worker_stream.0.is_cancelled() {
             return Err(Failure::Backend(FoldedWhirError::Binding).into());
         }
         let ordered_rows = rows.rows.ordered_fields();
         worker_stream
+            .0
             .fence_from_compute(std::iter::once(&ordered_rows))
             .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
+        drop(ordered_rows);
         let proof = snapshot.prove_certificate(context, out, input, seals);
-        if worker_stream.is_cancelled() {
-            drop(rows);
+        if worker_stream.0.is_cancelled() {
             return Err(Failure::Backend(FoldedWhirError::Binding).into());
         }
+        drop(worker_stream);
         drop(rows);
         proof
     }
@@ -422,7 +421,7 @@ impl FoldedSnapshot {
             return Err(Failure::Backend(FoldedWhirError::Binding).into());
         }
         let n = self.identity().n();
-        let worker_stream = Arc::clone(&self.worker_stream);
+        let worker_stream = Arc::clone(&self.worker_stream.0);
         let certificate = self.prove_certificate(context, out, input, seals)?;
         if worker_stream.is_cancelled() {
             return Err(Failure::Backend(FoldedWhirError::Binding).into());
@@ -436,20 +435,15 @@ impl FoldedSnapshot {
     }
 }
 
-struct WorkerDrainGuard(Option<Arc<WorkerWhirStream>>);
+struct WorkerDrainGuard(Arc<WorkerStream>);
 
 impl Drop for WorkerDrainGuard {
     fn drop(&mut self) {
-        if let Some(worker) = &self.0 {
-            worker.drain();
-        }
+        self.0.drain();
     }
 }
 
 struct ResidentPackedRows {
-    // Declared first so any outstanding private-stream kernels finish before
-    // `_workspace` and `rows` release their arena slot leases on any exit path.
-    _drain_before_release: WorkerDrainGuard,
     slot_index: usize,
     _workspace: DeviceTable<u64>,
     rows: DeviceTable<[u64; 4]>,
@@ -463,10 +457,8 @@ impl ResidentPackedRows {
         rows: DeviceTable<[u64; 4]>,
         workspace: DeviceTable<u64>,
         scratch: Span,
-        worker_stream: Option<Arc<WorkerWhirStream>>,
     ) -> Self {
         Self {
-            _drain_before_release: WorkerDrainGuard(worker_stream),
             slot_index,
             _workspace: workspace,
             rows: rows.into_read_only(),
@@ -535,7 +527,7 @@ pub(crate) mod tests {
             fn on_enter(&self, id: &Id, ctx: Context<'_, S>) {
                 if let Some(span) = ctx.span(id).filter(|s| s.name() == self.span) {
                     span.extensions_mut()
-                        .insert((DeviceTelemetry::now(), DeviceTelemetry::local_waits()));
+                        .insert((DeviceTelemetry::local(), DeviceTelemetry::local_waits()));
                 }
             }
 
@@ -546,10 +538,10 @@ pub(crate) mod tests {
                         .remove::<(DeviceTelemetry, u64)>()
                         .unwrap();
                     if cfg!(feature = "cuda") {
-                        let work = DeviceTelemetry::now().since(before);
-                        assert_eq!(work.launches, 1);
+                        let work = DeviceTelemetry::local().since(before);
+                        assert!(work.launches > 1);
                         assert_eq!(DeviceTelemetry::local_waits() - waits, 1, "window receipt");
-                        assert!(work.graph_nodes > 0);
+                        assert_eq!(work.graph_nodes, 0);
                         assert_eq!(work.whir_level_zero_rounds, self.rounds as u64);
                     }
                     let _ = self.count.fetch_add(1, Ordering::Relaxed);

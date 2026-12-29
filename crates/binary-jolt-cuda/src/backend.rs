@@ -109,8 +109,6 @@ use crate::device::whir::{
 #[cfg(feature = "cuda")]
 use crate::device::whir::{ReduceGate, StagedIngress};
 use crate::device::DeviceTable;
-#[cfg(all(test, not(feature = "cuda")))]
-use crate::device::Refusal;
 use crate::device::{
     fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
     GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
@@ -152,19 +150,13 @@ impl CudaBackend {
         Device::new(ordinal, shape).map(|device| Self { device })
     }
 
-    /// Allocates the arena planned for `shape` while taking ownership of
-    /// single-use pre-initialized streams, events, and pinned upload slabs.
-    pub fn from_handles(handles: DeviceHandles, shape: &Shape) -> Result<Self, GpuError> {
-        Device::from_handles(handles, shape).map(|device| Self { device })
-    }
-
     pub(crate) fn from_handles_with_plan(
         handles: DeviceHandles,
         shape: &Shape,
         plan: ArenaPlan,
         min_capacity: u64,
     ) -> Result<Self, GpuError> {
-        Device::from_handles_with_plan(handles, shape, Some(plan), min_capacity)
+        Device::from_handles_with_plan(handles, shape, plan, min_capacity)
             .map(|device| Self { device })
     }
 
@@ -288,17 +280,9 @@ impl CudaBackend {
     }
 }
 
-#[cfg(all(test, not(feature = "cuda")))]
-impl CudaBackend {
-    /// A backend over [`Device::emulated`].
-    pub(crate) fn emulated(shape: &Shape) -> Result<Self, Refusal> {
-        Device::emulated(shape).map(|device| Self { device })
-    }
-}
-
-/// Matches the allocated arena against either placement of the same shape,
-/// skipping a second `fits` pass when a streaming cut's cached placement
-/// matches both the shape's table identity and the installed plan.
+/// Matches the allocated arena against the shape's placement, skipping a
+/// second `fits` pass when a streaming cut's cached placement matches both the
+/// shape's table identity and the installed plan.
 fn admit(
     allocated: &ArenaPlan,
     shape: &Shape,
@@ -309,9 +293,7 @@ fn admit(
             return Ok(());
         }
     }
-    if fits(shape)? != *allocated
-        && !crate::device::fits_regenerating(shape).is_ok_and(|plan| plan == *allocated)
-    {
+    if fits(shape)? != *allocated {
         return Err(OpError::ForeignPlan.into());
     }
     Ok(())

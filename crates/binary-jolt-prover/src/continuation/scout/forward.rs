@@ -550,9 +550,12 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     added,
                     prev.exit.checkpoint.pc,
                 )?;
-                forward
-                    .plan
-                    .add_fragment(&prev.segment, prev.start.checkpoint.row, None, added)?;
+                forward.plan.add_fragment(
+                    &prev.segment,
+                    prev.start.checkpoint.row,
+                    None,
+                    Some(added),
+                )?;
                 forward.position = prev.exit;
                 candidate = Some(prev.exit);
             }

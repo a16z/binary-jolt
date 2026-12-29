@@ -497,26 +497,22 @@ fn chunk_and_node_backend_routes_match_selection() {
     #[cfg(feature = "cuda-plan")]
     {
         assert_eq!(ChunkBackend::cuda(0).route(), "strict_release_cuda");
-        assert_eq!(
-            ChunkBackend::Cuda {
-                ordinal: 0,
-                retain_scout: true,
-            }
-            .route(),
-            "strict_release_cuda"
-        );
         assert_eq!(GpuNodeProver::default().route(), "strict_node_cuda");
     }
 }
 
 #[cfg(feature = "cuda-plan")]
 fn cuda_two_chunk_request(advice: &[u8]) -> ProgramRequest<'_> {
-    const LOG_CUDA_T: u8 = 8;
+    const LOG_CUDA_T: u8 = 14;
     let mut guest = BlockGuest::new();
     let layout = MemoryLayout::try_new(&guest.memory).unwrap();
     guest.address(10, layout.untrusted_advice_start);
-    guest.words.push(asm::ld(6, 10, 0));
-    guest.pad_to((1 << LOG_CUDA_T) + 2);
+    guest.words.extend([
+        asm::ld(6, 10, 0),
+        asm::lui(11, 2),
+        asm::addi(11, 11, -1),
+        asm::bne(11, 0, -4),
+    ]);
     guest.observe_register(6, 7);
     guest.request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, advice)
 }
@@ -581,8 +577,8 @@ fn cuda_chunks_refuse_horizon_mismatch_and_missing_recursive_opt_in() {
 #[test]
 fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
     use crate::{
-        block_stream::cuda::run_strict_release_stream, prove_program_with_backends, ChunkBackend,
-        ChunkSource, CudaChunkError, GpuNodeProver,
+        block_stream::cuda::run_strict_release_stream_with_counters, prove_program_with_backends,
+        ChunkBackend, ChunkSource, CudaChunkError, GpuNodeProver,
     };
     use binary_jolt_cuda::{CapabilityMiss, GpuError};
     use binary_jolt_verifier::admission::{descriptor::RegistrationDescriptor, AdmissionError};
@@ -669,26 +665,28 @@ fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
         );
     }
 
-    let single_error = run_strict_release_stream(
+    // Setup failure cancels the prestarted scout immediately instead of waiting
+    // on cut 0 and masking the device error.
+    let single_error = run_strict_release_stream_with_counters(
         0,
-        false,
         BlockGuest::new().request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, &advice),
         &admission,
         StreamPurpose::Recursive,
+        None,
         |_| panic!("must not publish a single chunk"),
     )
     .unwrap_err();
-    assert_eq!(
-        single_error.downcast_ref::<PlanError>(),
-        Some(&PlanError::Chunks(1))
-    );
+    assert!(matches!(
+        single_error.downcast_ref::<GpuError>(),
+        Some(GpuError::NoDevice(_))
+    ));
 
-    let missing_device = run_strict_release_stream(
+    let missing_device = run_strict_release_stream_with_counters(
         0,
-        false,
         cuda_two_chunk_request(&advice),
         &admission,
         StreamPurpose::Recursive,
+        None,
         |_| panic!("must not fall back to CPU chunk proving"),
     )
     .unwrap_err();
@@ -709,12 +707,12 @@ fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
     ]);
     mixed.pad_to((1 << LOG_CUDA_T) + 2);
     mixed.observe_register(7, 21);
-    let mixed_missing = run_strict_release_stream(
+    let mixed_missing = run_strict_release_stream_with_counters(
         0,
-        true,
         mixed.request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, &advice),
         &admission,
         StreamPurpose::Recursive,
+        None,
         |_| panic!("must not fall back to CPU chunk proving"),
     )
     .unwrap_err();
