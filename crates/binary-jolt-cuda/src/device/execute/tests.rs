@@ -10,9 +10,9 @@ use super::{
     build_exec_args, finalize_selector_counts, pack_expected_records,
     pack_expected_records_from_offsets, port_call_to_port_cycle, unpack_port_sidecars,
     ExecBoundary, ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecInst,
-    ExecLaunchPointers, ExecOp, ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRecordExpect,
-    ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts, ExecSidecarPortRaw, ExecStats,
-    PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
+    ExecLaunchPointers, ExecOp, ExecPortRecord, ExecPreparedChunk, ExecProgram, ExecRecordDomains,
+    ExecRecordExpect, ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts,
+    ExecSidecarPortRaw, ExecStats, PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
 };
 
 fn full_config() -> Configuration {
@@ -363,7 +363,7 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     let mut dummy_fault = ExecFault::default();
     let mut dummy_stats = ExecStats::default();
     let mut dummy_sel = [0_u64; SELECTOR_ROWS];
-    let ptrs = ExecLaunchPointers {
+    let mut ptrs = ExecLaunchPointers {
         program: &raw const dummy_inst,
         checkpoints: &raw const dummy_ckpt,
         segments: &raw const dummy_seg,
@@ -393,16 +393,26 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         Some([0..0, 0..0, 0..0, 0..0])
     );
     assert!(build_exec_args(&prog, &valid, &ptrs).is_ok());
-    let ptrs_null_digits = ExecLaunchPointers {
-        digits_lo: ptr::null_mut(),
-        digits_hi: ptr::null_mut(),
-        ..ptrs
-    };
-    assert!(build_exec_args(&prog, &valid, &ptrs_null_digits).is_ok());
     assert!(matches!(
         build_exec_args(&other_prog, &valid, &ptrs),
         Err(ExecError::Geometry("chunk does not match program"))
     ));
+    ptrs.digits_lo = ptr::null_mut();
+    ptrs.digits_hi = ptr::null_mut();
+    assert!(build_exec_args(&prog, &valid, &ptrs).is_ok());
+
+    let prepared = ExecPreparedChunk::pack(&prog, base_spec()).unwrap();
+    assert_eq!(prepared.admitted_rows(), 4);
+    assert_eq!(prepared.cycles(), 4);
+    assert_eq!(prepared.segment_count(), 2);
+    assert_eq!(prepared.scratch_bytes() % 256, 0);
+    assert!(prepared.scratch_bytes() >= prepared.upload_bytes());
+    assert_eq!(
+        prepared.upload_bytes(),
+        prepared
+            .h2d_breakdown(prog.resident_bytes())
+            .per_chunk_bytes()
+    );
 }
 
 // keep: (c) CSR record-count compression preserves every nonzero domain count and segment sum
@@ -1056,4 +1066,70 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             ..
         })
     ));
+}
+
+// keep: (c) K=8 warp SMEM XOR swizzle and bit-4 segment pairing are conflict-free bijections
+#[test]
+fn k8_smem_swizzle_is_conflict_free_bijection() {
+    // Step 1 replay write: for each row `r`, `tid -> tid ^ (r << 1)` is a bijection on 0..32.
+    for r in 0_u32..8 {
+        let mut seen = 0_u32;
+        for tid in 0_u32..32 {
+            seen |= 1_u32 << (tid ^ (r << 1));
+        }
+        assert_eq!(seen, u32::MAX);
+    }
+
+    // Step 2a word/index flush: 4 iterations x 8 segments cover all 32 segments with 0 bank
+    // conflicts across all 32 banks (32-bit `s_bc`/`s_ram`) and per half-warp (64-bit `s_w`).
+    let mut segs_2a = 0_u32;
+    for s_base in (0_u32..16).step_by(4) {
+        let (mut banks0_all, mut banks1_all) = (0_u32, 0_u32);
+        let (mut lo0, mut hi0, mut lo1, mut hi1) = (0_u16, 0_u16, 0_u16, 0_u16);
+        for tid in 0_u32..32 {
+            let seg_off = tid >> 2;
+            let p = tid & 3;
+            let s = s_base + (seg_off & 3) + ((seg_off >> 2) << 4);
+            let sw0 = s ^ ((p << 1) << 1);
+            let sw1 = sw0 ^ 2;
+            segs_2a |= 1_u32 << s;
+            banks0_all |= 1_u32 << sw0;
+            banks1_all |= 1_u32 << sw1;
+            if tid < 16 {
+                lo0 |= 1_u16 << (sw0 & 15);
+                lo1 |= 1_u16 << (sw1 & 15);
+            } else {
+                hi0 |= 1_u16 << (sw0 & 15);
+                hi1 |= 1_u16 << (sw1 & 15);
+            }
+        }
+        assert_eq!((banks0_all, banks1_all), (u32::MAX, u32::MAX));
+        assert_eq!(
+            (lo0, hi0, lo1, hi1),
+            (u16::MAX, u16::MAX, u16::MAX, u16::MAX)
+        );
+    }
+    assert_eq!(segs_2a, u32::MAX);
+
+    // Step 2b bits flush: 8 iterations x 4 segments cover all 32 segments with 0 bank conflicts.
+    let mut segs_2b = 0_u32;
+    for s_base in (0_u32..16).step_by(2) {
+        let (mut banks_all, mut lo, mut hi) = (0_u32, 0_u16, 0_u16);
+        for tid in 0_u32..32 {
+            let g = tid >> 3;
+            let r = tid & 7;
+            let s = s_base + (g & 1) + ((g >> 1) << 4);
+            let sw = s ^ (r << 1);
+            segs_2b |= 1_u32 << s;
+            banks_all |= 1_u32 << sw;
+            if tid < 16 {
+                lo |= 1_u16 << (sw & 15);
+            } else {
+                hi |= 1_u16 << (sw & 15);
+            }
+        }
+        assert_eq!(banks_all, u32::MAX);
+        assert_eq!((lo, hi), (u16::MAX, u16::MAX));
+    }
+    assert_eq!(segs_2b, u32::MAX);
 }

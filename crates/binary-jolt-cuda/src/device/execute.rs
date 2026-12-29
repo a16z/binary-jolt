@@ -2,9 +2,15 @@
 //! from checkpoints, an immutable validated program table, the RAM tape, and
 //! port records, checking replay invariants with a sticky device fault.
 
-pub mod diag;
+mod context;
 #[cfg(test)]
 mod tests;
+
+pub use context::{
+    execute_segments_on_context, poison_exec_outputs, read_committed_sheet, read_exec_raw_sidecars,
+    read_exec_status, upload_exec_chunk, ExecArena, ExecContextOutputs, ExecPreparedChunk,
+    ExecRawSidecars, ExecUploadedChunk,
+};
 
 use std::ffi::{c_int, c_void};
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -25,6 +31,7 @@ use binary_jolt_isa::{PortCall, PortCycle, PortWords};
 use binary_jolt_kernels::source::layout::TraceLayout;
 use thiserror::Error;
 
+use crate::device::error::GpuError;
 use crate::device::ffi::{
     cuda_event_create_with_flags, cuda_event_destroy, cuda_event_elapsed_time, cuda_event_record,
     cuda_event_synchronize, cuda_free, cuda_malloc, cuda_memcpy, cuda_memset_async,
@@ -254,15 +261,15 @@ const _: () = assert!(size_of::<ExecSegment>() == 56);
 /// Compact RV64M sidecar entry matching the prover's `DeviceMOp` contract.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
 pub struct DeviceMOp {
     pub advice: u64,
     pub cycle: u32,
     pub bc_idx: u32,
     pub opcode: u8,
-    #[expect(
-        clippy::pub_underscore_fields,
-        reason = "C-ABI padding matches CUDA sidecar struct layout"
-    )]
     pub _pad: [u8; 7],
 }
 const _: () = assert!(size_of::<DeviceMOp>() == 24);
@@ -270,22 +277,30 @@ const _: () = assert!(size_of::<DeviceMOp>() == 24);
 /// Device-internal port call record carrying `tape_off` into `chunk.tape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ExecSidecarPortRaw {
-    first_addr: [u64; 3],
-    tape_off: u64,
-    cycle: u32,
-    post_start: u32,
-    advice_code: u16,
-    pre_len: u16,
-    post_len: u16,
-    port_count: u8,
-    _pad: u8,
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
+pub struct ExecSidecarPortRaw {
+    pub first_addr: [u64; 3],
+    pub tape_off: u64,
+    pub cycle: u32,
+    pub post_start: u32,
+    pub advice_code: u16,
+    pub pre_len: u16,
+    pub post_len: u16,
+    pub port_count: u8,
+    pub _pad: u8,
 }
 const _: () = assert!(size_of::<ExecSidecarPortRaw>() == 48);
 
 /// Compact port-call sidecar entry paired with packed `port_pre_words`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
 pub struct DevicePortCall {
     pub first_addr: [u64; 3],
     pub cycle: u32,
@@ -295,10 +310,6 @@ pub struct DevicePortCall {
     pub pre_len: u16,
     pub post_len: u16,
     pub port_count: u8,
-    #[expect(
-        clippy::pub_underscore_fields,
-        reason = "C-ABI padding matches CUDA sidecar struct layout"
-    )]
     pub _pad: [u8; 5],
 }
 const _: () = assert!(size_of::<DevicePortCall>() == 48);
@@ -306,6 +317,10 @@ const _: () = assert!(size_of::<DevicePortCall>() == 48);
 /// Compact Zicclsm straddle sidecar entry.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
 pub struct DeviceStraddle {
     pub ram_index: u64,
     pub rd_pre: u64,
@@ -315,10 +330,6 @@ pub struct DeviceStraddle {
     pub cycle: u32,
     pub kind_code: u8,
     pub offset: u8,
-    #[expect(
-        clippy::pub_underscore_fields,
-        reason = "C-ABI padding matches CUDA sidecar struct layout"
-    )]
     pub _pad: [u8; 2],
 }
 const _: () = assert!(size_of::<DeviceStraddle>() == 64);
@@ -326,6 +337,10 @@ const _: () = assert!(size_of::<DeviceStraddle>() == 64);
 /// Compact Zbc/Xgf128 sidecar entry (`kind = 0` carryless, `1` GF128).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
 pub struct DeviceBinaryOp {
     pub rs1: u64,
     pub rs2: u64,
@@ -338,10 +353,6 @@ pub struct DeviceBinaryOp {
     pub cycle: u32,
     pub kind: u8,
     pub flavour: u8,
-    #[expect(
-        clippy::pub_underscore_fields,
-        reason = "C-ABI padding matches CUDA sidecar struct layout"
-    )]
     pub _pad: [u8; 2],
 }
 const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
@@ -564,6 +575,8 @@ pub enum ExecError {
         covered_rows: u64,
         expected_rows: u64,
     },
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
 }
 
 /// Record-domain assignment supplied by the scout/budget for per-segment count

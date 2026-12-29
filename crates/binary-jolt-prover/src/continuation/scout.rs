@@ -23,7 +23,7 @@ use std::{
 use binary_jolt_arith::{
     integer::MOpcode,
     straddle::{Pair, StraddleCycle},
-    Bytecode, CycleFacts, Variant, WORD_BYTES,
+    Bytecode, CycleFacts, Layout, Variant, WORD_BYTES,
 };
 use binary_jolt_isa::{PortWords, SecondWord, SourceTraceRow};
 use binary_jolt_pcs::{advise_large_buffer, release_large_slabs, snapshot::Snapshot};
@@ -55,7 +55,7 @@ use super::{
     check_execution_header,
     cut::{CutterBatchSnapshot, PortRam},
     legality::chunk_role,
-    placeholder_snapshot_identity,
+    padding_fact, placeholder_snapshot_identity,
     port_events::PortEvent,
     resources, set_statement_snapshot_out, AssembledChunk, BuiltChunk, ChunkAssembler,
     ChunkBuilder, ChunkCaps, ChunkCutter, ChunkEnd, ChunkingError, CutChunk, EdgeQuery, PlannedCut,
@@ -409,6 +409,64 @@ impl PlannedChunk {
             role,
             log_K_ram: self.log_K_ram,
         }
+    }
+
+    pub fn end_word_zero(&self) -> u64 {
+        self.end.word_zero
+    }
+
+    pub fn padding_fact(&self, bytecode: &Bytecode) -> Result<CycleFacts, ChunkingError> {
+        padding_fact(bytecode, self.cut.ending, self.end.pc)
+    }
+
+    pub fn record_counts(&self) -> &[u64] {
+        &self.cut.record_counts
+    }
+
+    pub fn fragment_record_offsets(&self) -> &[u64] {
+        &self.fragment_record_offsets
+    }
+
+    pub fn fragment_count(&self) -> usize {
+        self.fragments.len()
+    }
+
+    pub fn fragment(&self, index: usize) -> Result<Fragment<'_>, ChunkingError> {
+        self.fragments
+            .get(index)
+            .ok_or(ChunkingError::Dimension)?
+            .fragment(&self.data)
+    }
+
+    /// Runs the CPU prover's own witness expansion on this planned chunk
+    /// without dense final RAM materialization or snapshot commitment.
+    pub fn expand_cpu_witness(
+        self,
+        bytecode: StaticBytecode,
+        io: &MemoryLayout,
+        cycles: usize,
+        layout: Layout,
+    ) -> Result<BinaryJoltWitness, ChunkingError> {
+        let final_ram_words = BinaryJoltWitness::ram_words(&layout)?;
+        let initial_registers = vec![0; layout.configuration().register_count()];
+        let request = Expansion {
+            spare: None,
+            port_starts: Vec::new(),
+            port_words: Vec::new(),
+            precompile_records: None,
+            expand_scratch: ExpandInputScratch::default(),
+            record_precompiles: false,
+            layout,
+            bytecode,
+            io,
+            cycles,
+            initial_ram: Vec::new(),
+            initial_registers,
+            final_ram: None,
+            final_ram_words,
+            defer_relayout: false,
+        };
+        Ok(self.expand(request, None)?.witness)
     }
 }
 

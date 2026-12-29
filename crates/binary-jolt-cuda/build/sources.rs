@@ -24,7 +24,6 @@ pub(super) const SOURCES: &[(&str, &str)] = &[
 pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
     ("device_eq", "cuda/device/eq.cu"),
     ("device_execute", "cuda/device/execute.cu"),
-    ("device_execute_diag", "cuda/device/execute/diag.cu"),
     ("device_expand", "cuda/device/expand.cu"),
     ("device_ingress_expand", "cuda/device/ingress_expand.cu"),
     ("device_router_slots", "cuda/device/router_slots.cu"),
