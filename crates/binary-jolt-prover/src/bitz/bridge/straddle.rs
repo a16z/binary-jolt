@@ -12,7 +12,8 @@ use crate::family::FamilyWitness;
 use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::HostedProver;
-use crate::stages::link::ports::{straddle::StraddleRead, PortRecord};
+use crate::stages::link::ports::straddle::{live_reads, StraddleRead};
+use crate::stages::link::ports::PortRecord;
 use crate::state::{
     BinaryProofState, GatherSource, HostMembers, MemberGroup, TakeGatherPiece, TakeHostedOutcomes,
 };
@@ -274,7 +275,7 @@ fn project_memory(
     };
     if provider != other
         || provider != registration.geometry.provider
-        || pairs.len() != reads.len()
+        || pairs.len() != live_reads(reads)
         || !tail.is_empty()
         || r_bit.len() != WORD_BITS
         || low.term_count() != high.term_count()
@@ -308,7 +309,9 @@ fn project_memory(
             0..range.len(),
             F128::one(),
             |local, weight| {
-                let ordinal = reads[range.start + local].ordinal;
+                let Some(ordinal) = reads[range.start + local].ordinal else {
+                    return Ok(());
+                };
                 *pairs.get_mut(ordinal).ok_or_else(shape)? = [
                     ((family, ordinal, 0, 0), s_lo * weight),
                     ((family, ordinal, 0, 1), s_hi * weight),
@@ -493,11 +496,16 @@ impl Run {
                                     |local, weight| {
                                         let rank = range.start + local;
                                         let cycle = records[rank].cycle;
-                                        if cycle >= trace || reads[rank].ordinal >= live {
+                                        if cycle >= trace
+                                            || reads[rank]
+                                                .ordinal
+                                                .is_some_and(|ordinal| ordinal >= live)
+                                        {
                                             return Err(shape());
                                         }
                                         cyc_out[rank - start] = cycle;
-                                        w_out[rank - start] = weight;
+                                        w_out[rank - start] =
+                                            reads[rank].ordinal.map_or(F128::zero(), |_| weight);
                                         Ok(())
                                     },
                                 )?;
@@ -511,7 +519,19 @@ impl Run {
                 let support = if alpha.is_zero() || live == 0 {
                     CycleSupport::default()
                 } else {
-                    gather_runs(&cycles, &tile_ranges, |rank, sums| {
+                    // Neutral records read no trace row, so only live ranks
+                    // weigh their cycles.
+                    let (mut live, mut ranges) = (Vec::new(), Vec::new());
+                    for range in &tile_ranges {
+                        let start = live.len();
+                        let ranks = range
+                            .clone()
+                            .filter(|&rank| records[rank].flavour.is_some());
+                        live.extend(ranks.map(|rank| (cycles[rank], unscaled[rank])));
+                        ranges.push(start..live.len());
+                    }
+                    let (cycles, unscaled): (Vec<_>, Vec<_>) = live.into_iter().unzip();
+                    gather_runs(&cycles, &ranges, |rank, sums| {
                         sums[0] += alpha * unscaled[rank];
                     })
                     .ok_or_else(shape)?
@@ -574,14 +594,14 @@ impl Run {
         let count = family
             .straddle_reads
             .iter()
-            .map(|reads| 2 * reads.len())
+            .map(|reads| 2 * live_reads(reads))
             .sum::<usize>();
         words.resize(start + count, RamMemoryWord::default());
         let mut remaining = &mut words[start..];
         for registration in &self.registrations.0 {
             let reads = &family.straddle_reads[registration.slot];
             let (destination, rest) = remaining
-                .split_at_mut_checked(2 * reads.len())
+                .split_at_mut_checked(2 * live_reads(reads))
                 .ok_or_else(shape)?;
             remaining = rest;
             project_memory(registration, reads, r_bit, self.alpha, destination)?;
@@ -660,7 +680,7 @@ mod tests {
                     }
                 }
                 reads.push(StraddleRead {
-                    ordinal,
+                    ordinal: Some(ordinal),
                     old,
                     source,
                 });
@@ -716,8 +736,9 @@ mod tests {
         for (_, lane, omega) in registration.ram.port_weights() {
             let reference = prefix_weights(omega, m, &r_bit, live)?;
             for (read, weight) in reads.iter().zip(reference) {
-                let id = (provider.family(), read.ordinal, 0, lane);
-                assert_eq!(words[2 * read.ordinal + lane], (id, alpha * weight));
+                let ordinal = read.ordinal.ok_or("a live read")?;
+                let id = (provider.family(), ordinal, 0, lane);
+                assert_eq!(words[2 * ordinal + lane], (id, alpha * weight));
             }
         }
         Ok(())
