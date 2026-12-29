@@ -11,11 +11,16 @@ namespace {
 using namespace bjc::exec;
 
 constexpr unsigned kExecThreads = 64u;
-constexpr unsigned kBatchBlocks = 256;
+constexpr unsigned kBatchBlocks = 342;
+
+template <Probe P>
+constexpr unsigned threads = P == Probe::Warp || P == Probe::WarpBoth || P == Probe::WarpEarly
+                                 ? 32u : P == Probe::Wide ? 128u : 64u;
 constexpr unsigned kMaxFillBlocks = 4096;
 
+template <Probe P>
 struct SharedRegFile {
-  uint64_t (&table)[31][kExecThreads];
+  uint64_t (&table)[31][threads<P>];
   unsigned tid;
 
   __device__ __forceinline__ uint64_t get(uint32_t reg) const {
@@ -39,8 +44,8 @@ __device__ __forceinline__ void latch_fault(ExecFault* fault, uint32_t code, uin
 
 template <Probe P>
 __device__ __forceinline__ void fill_padding(const ExecArgs& a, unsigned block, unsigned blocks) {
-  const uint32_t first = a.admitted_rows + block * kExecThreads + threadIdx.x;
-  for (uint32_t row = first; row < a.cycles; row += blocks * kExecThreads) {
+  const uint32_t first = a.admitted_rows + block * threads<P> + threadIdx.x;
+  for (uint32_t row = first; row < a.cycles; row += blocks * threads<P>) {
 #pragma unroll
     for (unsigned w = 0; w < 6; ++w) a.words[w][row] = a.padding.words[w];
     if (a.zicclsm) {
@@ -52,39 +57,38 @@ __device__ __forceinline__ void fill_padding(const ExecArgs& a, unsigned block, 
     a.index[row] = a.padding.bytecode_index;
     a.ram_trace[row] = a.padding.ram_trace;
     const uint64_t* b = a.padding.bits0;
-    store_sector<P>(a.bits0 + row * 4ull, b[0], b[1], b[2], b[3]);
+    store_sector(a.bits0 + row * 4ull, b[0], b[1], b[2], b[3]);
     if (a.two_sheets) {
       b = a.padding.bits1;
-      store_sector<P>(a.bits1 + row * 4ull, b[0], b[1], b[2], b[3]);
+      store_sector(a.bits1 + row * 4ull, b[0], b[1], b[2], b[3]);
     }
   }
 }
 
 template <Probe P>
-__global__ void __launch_bounds__(kExecThreads, 4)
+__global__ void __launch_bounds__(threads<P>, 256 / threads<P>)
     bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a, unsigned first, unsigned blocks) {
   if (blockIdx.x >= blocks) {
     fill_padding<P>(a, blockIdx.x - blocks, gridDim.x - blocks);
     return;
   }
-  const uint32_t seg_idx = (first + blockIdx.x) * kExecThreads + threadIdx.x;
+  const uint32_t seg_idx = (first + blockIdx.x) * threads<P> + threadIdx.x;
   if (a.zicclsm && seg_idx == 0) {
     a.words[6][0] = 0;
     a.words[7][0] = 0;
     if (a.cycles > 1) a.words[7][1] = 0;
   }
-  __shared__ uint64_t s_regs[31][kExecThreads];
+  __shared__ uint64_t s_regs[31][threads<P>];
   __shared__ uint32_t s_selectors[kSelectorRows];
   __shared__ uint64_t s_cov_segs;
   __shared__ uint64_t s_cov_rows;
 
-  static_assert(kExecThreads == kSelectorRows);
   const unsigned tid = threadIdx.x;
   const bool track_stats = a.stats != nullptr;
   const bool track_selectors = a.selector_counts != nullptr;
   if (track_stats || track_selectors) {
     if (track_selectors) {
-      s_selectors[tid] = 0u;
+      for (unsigned i = tid; i < kSelectorRows; i += threads<P>) s_selectors[i] = 0u;
     }
     if (track_stats && tid == 0) {
       s_cov_segs = 0;
@@ -94,7 +98,7 @@ __global__ void __launch_bounds__(kExecThreads, 4)
   }
 
   if (seg_idx < a.segment_count) {
-    SharedRegFile regs{s_regs, tid};
+    SharedRegFile<P> regs{s_regs, tid};
     const SegmentOutcome out = execute_segment_body<P>(
         a, seg_idx, regs, track_selectors ? s_selectors : nullptr);
     if (out.fault_code != kFaultNone) {
@@ -109,10 +113,12 @@ __global__ void __launch_bounds__(kExecThreads, 4)
   if (track_stats || track_selectors) {
     __syncthreads();
     if (track_selectors) {
-      const uint32_t count = s_selectors[tid];
-      if (count != 0u) {
-        atomicAdd(reinterpret_cast<unsigned long long*>(&a.selector_counts[tid]),
-                  static_cast<unsigned long long>(count));
+      for (unsigned i = tid; i < kSelectorRows; i += threads<P>) {
+        const uint32_t count = s_selectors[i];
+        if (count != 0u) {
+          atomicAdd(reinterpret_cast<unsigned long long*>(&a.selector_counts[i]),
+                    static_cast<unsigned long long>(count));
+        }
       }
     }
     if (track_stats && tid == 0) {
@@ -132,12 +138,12 @@ __global__ void __launch_bounds__(kExecThreads, 4)
 // each grid cover consecutive segments and always use the original offsets.
 template <Probe P>
 int launch_batches(const ExecArgs& a, cudaStream_t stream, unsigned limit) {
-  const unsigned blocks = (a.segment_count - 1u) / kExecThreads + 1u;
-  const unsigned tail = (a.cycles - a.admitted_rows + kExecThreads - 1u) / kExecThreads;
+  const unsigned blocks = (a.segment_count - 1u) / threads<P> + 1u;
+  const unsigned tail = (a.cycles - a.admitted_rows + threads<P> - 1u) / threads<P>;
   for (unsigned first = 0; first < blocks; first += limit) {
     const unsigned batch = min(blocks - first, limit);
     const unsigned fill = first + batch == blocks ? min(tail, kMaxFillBlocks) : 0u;
-    bjg_exec_segments_kernel<P><<<batch + fill, kExecThreads, 0, stream>>>(a, first, batch);
+    bjg_exec_segments_kernel<P><<<batch + fill, threads<P>, 0, stream>>>(a, first, batch);
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
   }
   return int(cudaSuccess);

@@ -120,64 +120,33 @@ __device__ __forceinline__ void or_shift128(uint64_t& lo, uint64_t& hi, uint64_t
   }
 }
 
-enum class Probe { Normal, NoSparse, Streaming, PackedIndex, PackedStreaming, Compact, CompactPacked };
+enum class Probe { Normal, Early, Sheet, Both, Warp, Wide, WarpBoth, NoDigits, WarpEarly };
+
+template <Probe P>
+constexpr bool preload = P == Probe::Early || P == Probe::Both || P == Probe::WarpBoth ||
+                         P == Probe::WarpEarly;
 
 template <Probe P>
 __device__ __forceinline__ void apply_bit_chunks(const ExecBitChunk* chunks, uint8_t count,
                                                  uint64_t index, uint64_t& b0_1, uint64_t& b0_2,
                                                  uint64_t& b0_3, uint64_t& b1_0, uint64_t& b1_1,
                                                  uint64_t& b1_2, uint64_t& b1_3, bool two_sheets) {
-  if constexpr (P == Probe::Compact || P == Probe::CompactPacked) {
+  // Both address widths are bounded by 32 bits in ExecProgram::build.
 #pragma unroll 1
-    for (unsigned i = 0; i < count; ++i) {
-      const ExecBitChunk c = chunks[i];
-      const unsigned digit = (static_cast<uint32_t>(index) >> c.src_shift) & c.mask;
-      const unsigned col = c.col_start + digit - 1u;
-      const uint64_t bit = uint64_t(digit != 0) << (col & 63u);
-      const unsigned w = col >> 6;
-      b0_1 |= w == 1 ? bit : 0;
-      b0_2 |= w == 2 ? bit : 0;
-      b0_3 |= w == 3 ? bit : 0;
+  for (unsigned i = 0; i < count; ++i) {
+    const ExecBitChunk c = chunks[i];
+    const unsigned digit = (static_cast<uint32_t>(index) >> c.src_shift) & c.mask;
+    const unsigned col = c.col_start + digit - 1u;
+    const uint64_t bit = uint64_t(digit != 0) << (col & 63u);
+    const unsigned w = col >> 6;
+    b0_1 |= w == 1 ? bit : 0;
+    b0_2 |= w == 2 ? bit : 0;
+    b0_3 |= w == 3 ? bit : 0;
+    if (two_sheets || (P != Probe::Sheet && P != Probe::Both && P != Probe::WarpBoth)) {
       b1_0 |= w == 4 ? bit : 0;
       b1_1 |= w == 5 ? bit : 0;
       b1_2 |= w == 6 ? bit : 0;
       b1_3 |= w == 7 ? bit : 0;
-    }
-    return;
-  }
-#pragma unroll
-  for (uint8_t i = 0; i < kMaxAddressChunks; ++i) {
-    if (i < count) {
-      const ExecBitChunk c = chunks[i];
-      const uint32_t d =
-          static_cast<uint32_t>(index >> c.src_shift) & static_cast<uint32_t>(c.mask);
-      if (d != 0) {
-        const uint32_t col = static_cast<uint32_t>(c.col_start) + d - 1u;
-        const uint32_t sheet = col >> 8;
-        const uint32_t local = col & 255u;
-        const uint64_t bit = 1ull << (local & 63u);
-        const uint32_t w = local >> 6;
-        if (sheet == 0) {
-          // Address chunks start at column >= 81, so sheet-0 word 0 (Inc) is never hit.
-          if (w == 1u) {
-            b0_1 |= bit;
-          } else if (w == 2u) {
-            b0_2 |= bit;
-          } else {
-            b0_3 |= bit;
-          }
-        } else if (two_sheets) {
-          if (w == 0u) {
-            b1_0 |= bit;
-          } else if (w == 1u) {
-            b1_1 |= bit;
-          } else if (w == 2u) {
-            b1_2 |= bit;
-          } else {
-            b1_3 |= bit;
-          }
-        }
-      }
     }
   }
 }
@@ -189,21 +158,14 @@ struct SegmentOutcome {
   uint64_t fault_pc;
 };
 
-template <Probe P>
 __device__ __forceinline__ void store_sector(uint64_t* dst, uint64_t x, uint64_t y, uint64_t z,
                                              uint64_t w) {
-  if constexpr (P == Probe::Streaming || P == Probe::PackedStreaming) {
-    asm volatile("st.global.L2::evict_first.v4.u64 [%0], {%1, %2, %3, %4};"
-                 :: "l"(dst), "l"(x), "l"(y), "l"(z), "l"(w) : "memory");
-  } else {
-    asm volatile("st.global.v4.u64 [%0], {%1, %2, %3, %4};"
-                 :: "l"(dst), "l"(x), "l"(y), "l"(z), "l"(w) : "memory");
-  }
+  asm volatile("st.global.v4.u64 [%0], {%1, %2, %3, %4};"
+               :: "l"(dst), "l"(x), "l"(y), "l"(z), "l"(w) : "memory");
 }
 
 // A segment owns only [begin,end). Scalar edges keep adjacent threads from
 // touching the same word, including when the segment starts mid-sector.
-template <Probe P>
 struct Quad {
   uint64_t x, y, z;
 
@@ -212,7 +174,7 @@ struct Quad {
     if ((row & ~3u) < begin || (row | 3u) >= end) {
       dst[row] = value;
     } else if ((row & 3u) == 3u) {
-      store_sector<P>(dst + (row - 3u), x, y, z, value);
+      store_sector(dst + (row - 3u), x, y, z, value);
     }
     x = y;
     y = z;
@@ -299,13 +261,18 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
 
   const uint32_t begin = seg.output_offset;
   const uint32_t end = begin + rows;
-  Quad<P> pending[11]{};
-  uint4 indices{}, older{};
+  Quad pending[11]{};
+  uint4 indices{};
 
   const bool wide_digits = a.digits_hi != nullptr;
   const bool two_sheets = a.two_sheets != 0;
   const bool zicclsm = a.zicclsm != 0;
 
+  ExecInst next{};
+  if constexpr (preload<P>) {
+    const uint64_t slot = (pc - a.pc_base) >> 2;
+    if (slot < a.program_extent) next = load_inst(a.program, slot);
+  }
   for (uint32_t local_row = 0; local_row < rows; ++local_row) {
     const uint64_t abs_row = entry.row + local_row;
     const uint32_t row_idx = begin + local_row;
@@ -324,7 +291,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       return out;
     }
 
-    const ExecInst inst = load_inst(a.program, bc_index);
+    const ExecInst inst = preload<P> ? next : load_inst(a.program, bc_index);
     if (inst.op == kOpHalt) {
       out.fault_code = kFaultExitMismatch;
       out.fault_row = exit_ck.row;
@@ -648,7 +615,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         }
         const uint64_t s_inc =
             (!is_store && write_rd && inst.rd != 0) ? (rd_pre ^ rd_post) : 0ull;
-        if constexpr (P != Probe::NoSparse) a.sidecar_straddle[straddle_cur] = DeviceStraddle{
+        a.sidecar_straddle[straddle_cur] = DeviceStraddle{
             expected_idx, rd_pre, s_inc, {first, second}, {straddle_d0, straddle_d1},
             row_idx, inst.aux, static_cast<uint8_t>(offset), {0u, 0u},
         };
@@ -660,7 +627,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
       if (m_cur >= seg.m_end) return SegmentOutcome{kFaultSidecarOverflow, rows, abs_row, pc};
       const binary_jolt_m::Record rec = binary_jolt_m::encode(inst.aux, rs1_val, rs2_val);
-      if constexpr (P != Probe::NoSparse) a.sidecar_m[m_cur] = DeviceMOp{
+      a.sidecar_m[m_cur] = DeviceMOp{
           rec.advice, row_idx, static_cast<uint32_t>(bc_index), inst.aux,
           {0u, 0u, 0u, 0u, 0u, 0u, 0u},
       };
@@ -688,7 +655,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       } else {
         rd_post = (lo >> 63) | (hi << 1);
       }
-      if constexpr (P != Probe::NoSparse) a.sidecar_binary[binary_cur] = DeviceBinaryOp{
+      a.sidecar_binary[binary_cur] = DeviceBinaryOp{
           rs1_val, rs2_val, rd_pre, rd_pre ^ rd_post, 0ull, 0ull, 0ull, 0ull,
           row_idx, kBinaryKindCarryless, inst.aux, {0u, 0u},
       };
@@ -722,7 +689,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
       const bjc::F128 prod = bjc::f128_mul(lhs, rhs, a.clmad_zero);
       const bjc::F128 res{prod.lo ^ addend.lo, prod.hi ^ addend.hi};
-      if constexpr (P != Probe::NoSparse) a.sidecar_binary[binary_cur] = DeviceBinaryOp{
+      a.sidecar_binary[binary_cur] = DeviceBinaryOp{
           rs1_val, rs2_val, rd_pre, rd_pre ^ res.lo, left.hi, right.hi, old.hi, res.hi,
           row_idx, kBinaryKindGf, inst.aux, {0u, 0u},
       };
@@ -770,7 +737,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         out.fault_pc = pc;
         return out;
       }
-      if constexpr (P != Probe::NoSparse) a.sidecar_port[port_cursor] = ExecSidecarPortRaw{
+      a.sidecar_port[port_cursor] = ExecSidecarPortRaw{
           {addr0, addr1, addr2}, tape_off, row_idx,
           static_cast<uint32_t>(pr.post_start), static_cast<uint16_t>(inst.imm),
           static_cast<uint16_t>(total_tape_words), static_cast<uint16_t>(writer_words),
@@ -797,6 +764,10 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       return out;
     }
 
+    if constexpr (preload<P>) {
+      const uint64_t slot = (next_pc - a.pc_base) >> 2;
+      if (slot < a.program_extent) next = load_inst(a.program, slot);
+    }
     if (rec_domain != kNoRecordDomain) {
       if (rec_domain >= a.domain_count) {
         out.fault_code = kFaultRecordCountMismatch;
@@ -831,7 +802,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
     }
 
-    if (a.digits_lo != nullptr) {
+    if (P != Probe::NoDigits && a.digits_lo != nullptr) {
       if (!wide_digits) {
         const uint64_t d = bc_index | (ram_index << a.ram_shift) |
                            (static_cast<uint64_t>(pos) << a.pos_shift) |
@@ -855,18 +826,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
     }
 
     const uint32_t index = static_cast<uint32_t>(bc_index);
-    older = make_uint4(older.y, older.z, older.w, indices.x);
     indices = make_uint4(indices.y, indices.z, indices.w, index);
-    if constexpr (P == Probe::PackedIndex || P == Probe::PackedStreaming || P == Probe::CompactPacked) {
-      if ((row_idx & ~7u) < begin || (row_idx | 7u) >= end) {
-        a.index[row_idx] = index;
-      } else if ((row_idx & 7u) == 7u) {
-        asm volatile("st.global.v8.u32 [%0], {%1,%2,%3,%4,%5,%6,%7,%8};"
-                     :: "l"(a.index + (row_idx - 7u)), "r"(older.x), "r"(older.y), "r"(older.z),
-                        "r"(older.w), "r"(indices.x), "r"(indices.y), "r"(indices.z), "r"(indices.w)
-                     : "memory");
-      }
-    } else if ((row_idx & ~3u) < begin || (row_idx | 3u) >= end) {
+    if ((row_idx & ~3u) < begin || (row_idx | 3u) >= end) {
       a.index[row_idx] = index;
     } else if ((row_idx & 3u) == 3u) {
       reinterpret_cast<uint4*>(a.index)[row_idx >> 2] = indices;
@@ -894,8 +855,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       apply_bit_chunks<P>(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
                        b1_2, b1_3, two_sheets);
     }
-    store_sector<P>(a.bits0 + row_idx * 4ull, inc, b0_1, b0_2, b0_3);
-    if (two_sheets) store_sector<P>(a.bits1 + row_idx * 4ull, b1_0, b1_1, b1_2, b1_3);
+    store_sector(a.bits0 + row_idx * 4ull, inc, b0_1, b0_2, b0_3);
+    if (two_sheets) store_sector(a.bits1 + row_idx * 4ull, b1_0, b1_1, b1_2, b1_3);
 
     pc = next_pc;
   }
