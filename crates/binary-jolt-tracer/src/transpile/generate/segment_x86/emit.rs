@@ -435,6 +435,10 @@ fn emit_cmp(out: &mut String, rs1: RegLoc, rs2: RegLoc) {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "decoded operands and output target for one ALU instruction"
+)]
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_alu(
     out: &mut String,

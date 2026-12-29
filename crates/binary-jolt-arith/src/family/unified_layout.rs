@@ -1024,6 +1024,10 @@ impl UnifiedPlan {
     }
 
     #[cfg(not(target_os = "zkvm"))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "borrows caller scratch buffers to avoid per-probe allocations"
+    )]
     fn replace_on_with(
         &self,
         log_t: TraceExponent,
