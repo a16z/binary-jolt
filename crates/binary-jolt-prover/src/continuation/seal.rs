@@ -656,7 +656,6 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
 
     /// Borrow the ordered seal state for one cut. The working backend must
     /// share the original advice and snapshot provider.
-    #[cfg(feature = "test-utils")]
     pub fn with_cut_backend<C: ProvingBackend<Sink = ClearSends>, T>(
         &mut self,
         proving: &C,
