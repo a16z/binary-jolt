@@ -33,7 +33,6 @@ pub(in crate::transpile) struct X86Source {
     pub shard_asms: Vec<String>,
 }
 
-#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 pub(super) fn generate(
     instructions: &[Instruction],
     entry: u64,
@@ -156,7 +155,7 @@ pub(super) fn generate(
                 let (base, stamp) = reg_hi[usize::from(rs1)];
                 if stamp > 0 && pos + 1 - stamp <= 8 {
                     let addr = base.wrapping_add(o.imm as u64);
-                    if addr & 3 == 0 {
+                    if addr.trailing_zeros() >= 2 {
                         let _ = block_targets.insert(addr);
                     }
                 }
@@ -340,12 +339,12 @@ _Static_assert(sizeof(NodeLog)=={},"native node log ABI");
          _Static_assert(offsetof(Census, highest_word) == 32, \"x86 Census.highest_word\");\n\
          _Static_assert(offsetof(Census, nonzero_delta) == 48, \"x86 Census.nonzero_delta\");\n\
          _Static_assert(offsetof(CallCounts, keccak) == 0 && offsetof(CallCounts, bigint) == 32, \"x86 CallCounts\");",
-        off.base_ram,
-        off.base_min_addr,
-        off.base_max_addr,
-        off.base_source_row,
-        off.base_seg,
-        off.base_lowest,
+        off.ram,
+        off.min_addr,
+        off.max_addr,
+        off.source_row,
+        off.seg,
+        off.lowest,
     )
     .unwrap();
     out.push_str(BASE_MEMORY);

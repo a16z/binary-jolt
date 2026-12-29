@@ -196,7 +196,7 @@ pub(super) fn write_step_tables(
         (Some(&(first, _, _, _)), Some(&(last, _, _, _))) => {
             let span = last.wrapping_sub(first);
             let count = (span >> 2).saturating_add(1);
-            if span & 3 == 0 && count <= MAX_DENSE_STEP_SLOTS as u64 {
+            if span.trailing_zeros() >= 2 && count <= MAX_DENSE_STEP_SLOTS as u64 {
                 Some((first, count as usize))
             } else {
                 None

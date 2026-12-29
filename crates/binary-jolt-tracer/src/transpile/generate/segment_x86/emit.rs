@@ -62,12 +62,12 @@ const OFF_CENSUS_HI_WORD: i32 = 32;
 const OFF_CENSUS_NZ: i32 = 48;
 
 pub(super) struct StructOffsets {
-    pub base_ram: i32,
-    pub base_min_addr: i32,
-    pub base_max_addr: i32,
-    pub base_source_row: i32,
-    pub base_seg: i32,
-    pub base_lowest: i32,
+    pub ram: i32,
+    pub min_addr: i32,
+    pub max_addr: i32,
+    pub source_row: i32,
+    pub seg: i32,
+    pub lowest: i32,
 }
 
 impl StructOffsets {
@@ -75,12 +75,12 @@ impl StructOffsets {
         let m = MOpcode::ALL.len() as i32;
         let node_size = (m + 6) * 8;
         Self {
-            base_ram: (m + 1) * 8,
-            base_min_addr: (m + 4) * 8,
-            base_max_addr: (m + 5) * 8,
-            base_source_row: node_size + 8,
-            base_seg: node_size + 16,
-            base_lowest: node_size + 48,
+            ram: (m + 1) * 8,
+            min_addr: (m + 4) * 8,
+            max_addr: (m + 5) * 8,
+            source_row: node_size + 8,
+            seg: node_size + 16,
+            lowest: node_size + 48,
         }
     }
 }
@@ -412,14 +412,14 @@ fn invert_jcc(cc: &'static str) -> &'static str {
 fn emit_cmp(out: &mut String, rs1: RegLoc, rs2: RegLoc) {
     match (rs1, rs2) {
         (RegLoc::Pinned(p1), RegLoc::Pinned(p2)) => {
-            writeln!(out, "cmp {},{}", p1.r64, p2.r64).unwrap()
+            writeln!(out, "cmp {},{}", p1.r64, p2.r64).unwrap();
         }
         (RegLoc::Pinned(p1), RegLoc::Spilled(o2)) => {
-            writeln!(out, "cmp {},{}", p1.r64, mem64(o2)).unwrap()
+            writeln!(out, "cmp {},{}", p1.r64, mem64(o2)).unwrap();
         }
         (RegLoc::Pinned(p1), RegLoc::Zero) => writeln!(out, "cmp {},0", p1.r64).unwrap(),
         (RegLoc::Spilled(o1), RegLoc::Pinned(p2)) => {
-            writeln!(out, "cmp {},{}", mem64(o1), p2.r64).unwrap()
+            writeln!(out, "cmp {},{}", mem64(o1), p2.r64).unwrap();
         }
         (RegLoc::Spilled(o1), RegLoc::Zero) => writeln!(out, "cmp {},0", mem64(o1)).unwrap(),
         (RegLoc::Spilled(o1), RegLoc::Spilled(o2)) => {
@@ -427,10 +427,10 @@ fn emit_cmp(out: &mut String, rs1: RegLoc, rs2: RegLoc) {
         }
         (RegLoc::Zero, RegLoc::Zero) => out.push_str("xor eax,eax\ncmp rax,0\n"),
         (RegLoc::Zero, RegLoc::Pinned(p2)) => {
-            writeln!(out, "xor eax,eax\ncmp rax,{}", p2.r64).unwrap()
+            writeln!(out, "xor eax,eax\ncmp rax,{}", p2.r64).unwrap();
         }
         (RegLoc::Zero, RegLoc::Spilled(o2)) => {
-            writeln!(out, "xor eax,eax\ncmp rax,{}", mem64(o2)).unwrap()
+            writeln!(out, "xor eax,eax\ncmp rax,{}", mem64(o2)).unwrap();
         }
     }
 }
@@ -2034,10 +2034,10 @@ fn emit_dispatch_asm(
         mem64(OFF_BASE_MEM + 16),
         mem64(OFF_RSP_BASE),
         mem64(OFF_SHADOW_DEPTH),
-        off.base_source_row,
+        off.source_row,
         mem64(OFF_START_ROW),
-        off.base_source_row,
-        off.base_seg,
+        off.source_row,
+        off.seg,
         mem64(OFF_SEG),
     )
     .unwrap();
@@ -2069,7 +2069,7 @@ fn emit_dispatch_asm(
         "mov {},-1\nmov {},0\nmov rax,[rdx+{}]",
         mem64(OFF_MAX_IDX),
         mem64(OFF_OBS_SPAN),
-        off.base_min_addr
+        off.min_addr
     )
     .unwrap();
     emit_load_imm(&mut s, "r10", "r10d", RAM_START_ADDRESS);
@@ -2090,7 +2090,7 @@ fn emit_dispatch_asm(
     writeln!(
         s,
         "mov r12,rsi\nmov r14,[rdx+{}]\nmov r13,[r9+{OFF_SEG_TAPE}]\nmov rcx,[rdi+256]",
-        off.base_ram
+        off.ram
     )
     .unwrap();
 
@@ -2263,7 +2263,7 @@ fn emit_dispatch_asm(
         OFF_BASE_MEM,
         OFF_LOADED,
         mem64(OFF_BASE),
-        off.base_ram,
+        off.ram,
         mem64(OFF_SEG),
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
@@ -2307,10 +2307,10 @@ fn emit_dispatch_asm(
         mem64(OFF_COLD_DESC),
         OFF_BASE_MEM,
         mem64(OFF_BASE),
-        off.base_source_row,
+        off.source_row,
         OFF_BASES,
         mem64(OFF_BASE),
-        off.base_ram,
+        off.ram,
         mem64(OFF_SEG),
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
@@ -2364,7 +2364,7 @@ fn emit_dispatch_asm(
         OFF_BASE_MEM,
         mem64(OFF_COLD_DESC),
         mem64(OFF_BASE),
-        off.base_ram,
+        off.ram,
         mem64(OFF_SEG),
         mem64(OFF_STATE),
     )
@@ -2427,7 +2427,7 @@ fn emit_dispatch_asm(
         mem64(OFF_BUDGET),
         mem64(OFF_BASE),
         mem64(OFF_START_ROW),
-        off.base_source_row,
+        off.source_row,
         mem64(OFF_MAX_IDX),
     )
     .unwrap();
@@ -2438,8 +2438,8 @@ fn emit_dispatch_asm(
          .L_no_fmax:\n\
          mov r10,{}\ncmp r10,{}\njae .L_no_fmin\n\
          shl r10,3",
-        off.base_max_addr,
-        off.base_max_addr,
+        off.max_addr,
+        off.max_addr,
         mem64(OFF_OBS_MIN),
         mem64(OFF_INIT_MIN_IDX),
     )
@@ -2457,10 +2457,10 @@ fn emit_dispatch_asm(
          .L_no_hiw:\n\
          mov eax,{}\nadd rsp,{FRAME_SIZE}\n\
          pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\nret",
-        off.base_min_addr,
-        off.base_min_addr,
-        off.base_max_addr,
-        off.base_lowest,
+        off.min_addr,
+        off.min_addr,
+        off.max_addr,
+        off.lowest,
         mem32(OFF_LOADED),
     )
     .unwrap();

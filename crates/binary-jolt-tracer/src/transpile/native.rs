@@ -92,13 +92,12 @@ impl TranspiledProgram {
         if status == 1 {
             return Ok(NativeStop::Budget);
         }
-        self.finish_segment_stop(status, program, context.cpu, state.pc, terminal)
+        Self::finish_segment_stop(status, program, context.cpu, state.pc, terminal)
     }
 
     #[cold]
     #[inline(never)]
     fn finish_segment_stop(
-        &self,
         status: c_int,
         program: &SourceProgram,
         cpu: &mut SourceCpu,

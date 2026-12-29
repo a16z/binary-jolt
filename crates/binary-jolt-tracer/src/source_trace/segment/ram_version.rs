@@ -193,13 +193,10 @@ impl DirtyPages {
 
     pub(in crate::source_trace) fn collect(&self) -> Vec<u64> {
         let mut pages = Vec::new();
-        let chunks = self.marks.chunks_exact(8);
-        let remainder = chunks.remainder();
+        let (chunks, remainder) = self.marks.as_chunks::<8>();
         let base_rem = self.marks.len() - remainder.len();
-        for (chunk_idx, chunk) in chunks.enumerate() {
-            let word = u64::from_ne_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]);
+        for (chunk_idx, chunk) in chunks.iter().enumerate() {
+            let word = u64::from_ne_bytes(*chunk);
             if word != 0 {
                 let base = (chunk_idx * 8) as u64;
                 for (i, &mark) in chunk.iter().enumerate() {
@@ -220,13 +217,10 @@ impl DirtyPages {
     pub(in crate::source_trace) fn take(&mut self) -> Vec<u64> {
         let mut pages = Vec::new();
         let len = self.marks.len();
-        let rem_len = len % 8;
-        let base_rem = len - rem_len;
-        let (head, tail) = self.marks.split_at_mut(base_rem);
-        for (chunk_idx, chunk) in head.chunks_exact_mut(8).enumerate() {
-            let word = u64::from_ne_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]);
+        let (chunks, tail) = self.marks.as_chunks_mut::<8>();
+        let base_rem = len - tail.len();
+        for (chunk_idx, chunk) in chunks.iter_mut().enumerate() {
+            let word = u64::from_ne_bytes(*chunk);
             if word != 0 {
                 let base = (chunk_idx * 8) as u64;
                 for (i, mark) in chunk.iter_mut().enumerate() {
