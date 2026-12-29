@@ -1620,7 +1620,7 @@ mod tests {
             }
         }
 
-        // A zero weight either stops the plan or leaves its sums equal to the direct form.
+        // With a zero weight, `try_new` may return no plan. A plan it returns must still match.
         for lane in 0..5 {
             let mut sparse = weights.clone();
             sparse[LANE_BITS * (5 + lane) + 7] = F128::zero();

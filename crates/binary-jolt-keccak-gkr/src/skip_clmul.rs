@@ -1,4 +1,4 @@
-// Adapted from leanEthereum/leanVM skip_clmul.rs at 84780fb42 (Tom Wambsgans and nconsigny).
+// Adapted from leanEthereum/leanVM skip_clmul.rs at 84780fb42 (Tom Wambsgans and Nicolas Consigny).
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The four bit-level rounds' sums over a block, by carry-less products on registers of
 //! `L` slice lanes (AVX2+PCLMULQDQ, AVX2+VPCLMULQDQ, and AVX-512+VPCLMULQDQ, where GFNI
