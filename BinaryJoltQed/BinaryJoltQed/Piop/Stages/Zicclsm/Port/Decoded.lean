@@ -22,7 +22,7 @@ read is zero. So the full reads that the padded tables agree with are the decode
 
 ## Main definitions
 
-* `zicclsmStoredValue`, `zicclsmDecodedValue`: a chunk value's stored read and its decoded value.
+* `zicclsmDecodedValue`: a chunk value's decoded value, from the stored reads `zicclsmStoredValue`.
 * `zicclsmDecodedTable`: the equality kernel at the point against the decoded values.
 * `zicclsmAffineWeights`, `zicclsmZeroWeight`: Rust's digit weights and digit-zero constant.
 
@@ -31,6 +31,7 @@ read is zero. So the full reads that the padded tables agree with are the decode
 * `zicclsmAffine_read`: Rust's digit read is the decoded read, for any data.
 * `zicclsmDecodedTable_oneHot`: on a one-hot digit the decoded read is the equality kernel at the
   digit's value.
+* `zicclsmPortSumsMultilinear_decoded`: the port sums of the decoded tables are multilinear.
 * `zicclsmPaddedChunk_gapDrawn`: every member other than `OneHot` and `PortOneHot` has, for the
   padded tables of the chunk model, the gap of the decoded reads.
 -/
@@ -41,7 +42,6 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive MvPolynomial
 open BinaryJoltQed.Protocol
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
@@ -50,17 +50,11 @@ does not commit (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:66-70`)
 def zicclsmZeroValue (w : ℕ) : Fin (2 ^ w) :=
   ⟨0, Nat.two_pow_pos w⟩
 
-variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
+variable {O : OracleBundle} {admitted : MemoryView} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   (view : TableView admitted O) (G : Geometry occ counts) (C : ZicclsmChunkReads G admitted.logT)
   (ω : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
-
-/-- **The stored read of value `v`** of field `f` on lane `i` and record `k`: the weights `ω` of
-the value against the committed cells, the indicator cell of `v` when `v` is nonzero. -/
-def zicclsmStoredValue (s : OccupiedSlot occ) (f : G.Field s) (i : Fin (2 ^ 1))
-    (k : Fin (2 ^ occ.dim s.1)) (d : O.Data) (v : Fin (2 ^ C.width s f)) : F128 :=
-  ∑ j, ∑ z, ω s f i k v j z * view.cells d j z
 
 /-- **The decoded value `v`**: the stored read of a nonzero value, and one plus the stored reads
 of the nonzero values for the zero value, the indicator that an affine layout does not commit. -/
@@ -78,6 +72,24 @@ indicator vector that Rust's `Φ_r` read makes on an affine layout
 def zicclsmDecodedTable (q : ZicclsmPortPoints admitted) (s : OccupiedSlot occ) (f : G.Field s)
     (d : O.Data) (i : Fin (2 ^ 1)) (k : Fin (2 ^ occ.dim s.1)) : F128 :=
   ∑ v, eq ((C.side s f).point q ∘ C.coord s f) (bits v) * zicclsmDecodedValue view G C ω s f i k d v
+
+/-- **The decoded table is the kernel table of the decoded values**, so every statement about
+`zicclsmKernelTable` holds for it. -/
+theorem zicclsmDecodedTable_eq_kernel :
+    zicclsmDecodedTable view G C ω = zicclsmKernelTable G C (zicclsmDecodedValue view G C ω) :=
+  rfl
+
+/-- **The port sums of the decoded tables are multilinear in the points**, with the public data
+`zicclsmChunkPublics`: each port sum is the reading of its values on the cube
+(`zicclsmPortSumsMultilinear_kernel`). -/
+theorem zicclsmPortSumsMultilinear_decoded {PortIn : Type}
+    (base : PortIn → (s : OccupiedSlot occ) →
+      Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
+    (pushW : PortIn → (s : OccupiedSlot occ) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
+      Fin (2 ^ admitted.logKRam) → F128) :
+    ZicclsmPortSumsMultilinear (zicclsmChunkPublics base pushW) G
+      (zicclsmDecodedTable view G C ω) :=
+  zicclsmPortSumsMultilinear_kernel G C _ base pushW
 
 /-- **Rust's digit weights**: each stored value `v` carries $\mathrm{eq}(r, v) + \mathrm{eq}(r, 0)$
 times its cell weights, `AuxRead::digit` on an affine layout

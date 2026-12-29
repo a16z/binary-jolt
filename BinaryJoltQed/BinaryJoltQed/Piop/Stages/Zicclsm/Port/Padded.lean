@@ -42,11 +42,10 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive MvPolynomial
 open BinaryJoltQed.Protocol
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
-variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
+variable {O : OracleBundle} {admitted : MemoryView} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   (view : TableView admitted O) (G : Geometry occ counts)
 
 variable {U : ℕ}

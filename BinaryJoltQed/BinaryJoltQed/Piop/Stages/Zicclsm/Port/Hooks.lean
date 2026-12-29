@@ -11,20 +11,25 @@ Rust's read table `RA_P` and write table `WA_P` are virtual: the port members `P
 Boolean cube (`zicclsmSumHooks`), so that `ZicclsmPortHooksOnCube` holds once the sums on the
 cube read nothing else (`zicclsmPortHooksOnCube_sumHooks`).
 
-For the equality-kernel port tables the sums on the cube read nothing else when the tiles and the
-pushed-weight tables do not depend on the router data (`zicclsmFixedPublics`) and the cycle
-chunks at `r_4` and at `r_5` are one committed chunk read at two points (`ZicclsmChunkTwins`).
+For the equality-kernel port tables (`zicclsmKernelTable`) the sums on the cube read nothing
+else when the tiles and the pushed-weight tables do not depend on the router data
+(`zicclsmFixedPublics`) and the cycle chunks at `r_4` and at `r_5` are one committed chunk read
+at two points (`ZicclsmTableTwins`). This covers the linear chunk tables, whose twin premise is
+`ZicclsmChunkTwins`, and the decoded tables `zicclsmDecodedTable`.
 
 ## Main definitions
 
 * `zicclsmSumHooks`: the read and write tables of the memory stages as the port sums.
 * `zicclsmFixedPublics`: public data whose tiles and pushed-weight tables are fixed.
-* `ZicclsmChunkTwins`: the cycle chunk `i` at `r_4` is the chunk `i` at `r_5` moved to `r_4`.
+* `ZicclsmTableTwins`: the table of cycle chunk `i` at `r_4` is that of chunk `i` at `r_5` moved
+  to `r_4`; `ZicclsmChunkTwins` is the same for the weights of the linear chunk tables.
 
 ## Main statements
 
 * `zicclsmPortHooksOnCube_sumHooks`: the cube agreement from the independence of the sums.
-* `zicclsmPortHooksOnCube_chunks`: the cube agreement for the equality-kernel port tables.
+* `zicclsmPortHooksOnCube_kernel`: the cube agreement for the equality-kernel port tables.
+* `zicclsmPortHooksOnCube_chunks`, `zicclsmPortHooksOnCube_decoded`: the same for the linear
+  chunk tables and for the decoded tables.
 -/
 
 noncomputable section
@@ -179,8 +184,15 @@ def ZicclsmChunkTwins : Prop :=
     q.r₄ = q'.r₅ → zicclsmChunkCells view G C ω q s ((G.shape s).cycleRead i) =
       zicclsmChunkCells view G C ω q' s ((G.shape s).cycleValue i)
 
-local notation "T" => zicclsmPortTable view G (zicclsmChunkCells view G C ω)
-local notation "Pub" => zicclsmFixedPublics base tile pushW
+/-- **The table of cycle chunk `i` at `r_4` is that of chunk `i` at `r_5` moved to `r_4`**, for
+the field tables `table`: the two read the same committed chunk, Rust's
+`Functional::Cycle { point, chunk }` at the points `Read` and `Value`
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:518-536`). -/
+def ZicclsmTableTwins
+    (table : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
+      Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128) : Prop :=
+  ∀ (s : OccupiedSlot occ) (i : Fin (G.shape s).d) (q q' : ZicclsmPortPoints admitted),
+    q.r₄ = q'.r₅ → table q s ((G.shape s).cycleRead i) = table q' s ((G.shape s).cycleValue i)
 
 theorem zicclsmPortTable_congr_cells
     (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
@@ -192,44 +204,55 @@ theorem zicclsmPortTable_congr_cells
   unfold zicclsmPortTable
   rw [h]
 
+/-- **Twin weights give twin tables**: the linear chunk tables of twin weights are twins. -/
+theorem zicclsmTableTwins_chunks (twins : ZicclsmChunkTwins view G C ω) :
+    ZicclsmTableTwins G (zicclsmPortTable view G (zicclsmChunkCells view G C ω)) :=
+  fun s i q q' h => funext fun d => zicclsmPortTable_congr_cells view G _ (twins s i q q' h) d
+
+variable (val : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) →
+    Fin (2 ^ occ.dim s.1) → O.Data → Fin (2 ^ C.width s f) → F128)
+
+local notation "T" => zicclsmKernelTable G C val
+local notation "Pub" => zicclsmFixedPublics base tile pushW
+
 /-- The table of a field depends on the port points only through the batch point it reads. -/
-theorem zicclsmChunkTable_point {s : OccupiedSlot occ} {f : G.Field s}
+theorem zicclsmKernelTable_point {s : OccupiedSlot occ} {f : G.Field s}
     {q q' : ZicclsmPortPoints admitted} (h : (C.side s f).point q = (C.side s f).point q')
     (d : O.Data) : T q s f d = T q' s f d := by
   funext i k
-  simp only [zicclsmPortTable, zicclsmChunkCells, h]
+  simp only [zicclsmKernelTable, h]
 
-theorem zicclsmChunkAccess_cube (r r' : PortIn) (q q' : ZicclsmPortPoints admitted) (d : O.Data)
-    (s : OccupiedSlot occ) (k : Fin (2 ^ admitted.logKRam)) (j : Fin (2 ^ admitted.logT)) :
+theorem zicclsmKernelAccess_cube (r r' : PortIn) (q q' : ZicclsmPortPoints admitted)
+    (d : O.Data) (s : OccupiedSlot occ) (k : Fin (2 ^ admitted.logKRam))
+    (j : Fin (2 ^ admitted.logT)) :
     zicclsmAccessSum Pub G T r (q.atRead k j) d s =
       zicclsmAccessSum Pub G T r' (q'.atRead k j) d s :=
   accessSum_congr fun h hh => accessColumns_map_congr h rfl rfl
-    (fun i => zicclsmChunkTable_point view G C ω (by rw [C.cycleRead_side]; rfl) d)
-    (zicclsmChunkTable_quiet view G C ω (C.heads_quiet s h hh).1 _ _ d)
-    (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).2 i) _ _ d)
+    (fun i => zicclsmKernelTable_point G C val (by rw [C.cycleRead_side]; rfl) d)
+    (zicclsmKernelTable_quiet G C val (C.heads_quiet s h hh).1 _ _ d)
+    (fun i => zicclsmKernelTable_quiet G C val ((C.heads_quiet s h hh).2 i) _ _ d)
 
-theorem zicclsmChunkWritten_cube (r r' : PortIn) (q q' : ZicclsmPortPoints admitted) (d : O.Data)
-    (s : OccupiedSlot occ) (k : Fin (2 ^ admitted.logKRam)) (b : Fin (2 ^ 6))
+theorem zicclsmKernelWritten_cube (r r' : PortIn) (q q' : ZicclsmPortPoints admitted)
+    (d : O.Data) (s : OccupiedSlot occ) (k : Fin (2 ^ admitted.logKRam)) (b : Fin (2 ^ 6))
     (j : Fin (2 ^ admitted.logT)) :
     zicclsmWrittenSum Pub G T r (q.atWritten k b j) d s =
       zicclsmWrittenSum Pub G T r' (q'.atWritten k b j) d s :=
   writeSum_congr fun w hw h hh => writeColumns_map_congr w h rfl
-    (zicclsmChunkTable_quiet view G C ω (C.words_quiet s w hw) _ _ d)
-    (fun i => zicclsmChunkTable_point view G C ω (by rw [C.cycleValue_side]; rfl) d)
-    (zicclsmChunkTable_quiet view G C ω (C.heads_quiet s h hh).1 _ _ d)
-    (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).2 i) _ _ d)
+    (zicclsmKernelTable_quiet G C val (C.words_quiet s w hw) _ _ d)
+    (fun i => zicclsmKernelTable_point G C val (by rw [C.cycleValue_side]; rfl) d)
+    (zicclsmKernelTable_quiet G C val (C.heads_quiet s h hh).1 _ _ d)
+    (fun i => zicclsmKernelTable_quiet G C val ((C.heads_quiet s h hh).2 i) _ _ d)
 
-theorem zicclsmChunkGuarded_cube (twins : ZicclsmChunkTwins view G C ω) (r r' : PortIn)
+theorem zicclsmKernelGuarded_cube (twins : ZicclsmTableTwins G T) (r r' : PortIn)
     (q q' : ZicclsmPortPoints admitted) (d : O.Data) (s : OccupiedSlot occ)
     (k : Fin (2 ^ admitted.logKRam)) (b : Fin (2 ^ 6)) (j : Fin (2 ^ admitted.logT)) :
     zicclsmGuardedSum Pub G T r (q.atGuarded k b j) d s =
       zicclsmWrittenSum Pub G T r' (q'.atWritten k b j) d s :=
   writeSum_congr fun w hw h hh => writeColumns_map_congr w h rfl
-    (zicclsmChunkTable_quiet view G C ω (C.words_quiet s w hw) _ _ d)
-    (fun i => zicclsmPortTable_congr_cells view G _
-      (twins s i (q.atGuarded k b j) (q'.atWritten k b j) rfl) d)
-    (zicclsmChunkTable_quiet view G C ω (C.heads_quiet s h hh).1 _ _ d)
-    (fun i => zicclsmChunkTable_quiet view G C ω ((C.heads_quiet s h hh).2 i) _ _ d)
+    (zicclsmKernelTable_quiet G C val (C.words_quiet s w hw) _ _ d)
+    (fun i => congrFun (twins s i (q.atGuarded k b j) (q'.atWritten k b j) rfl) d)
+    (zicclsmKernelTable_quiet G C val (C.heads_quiet s h hh).1 _ _ d)
+    (fun i => zicclsmKernelTable_quiet G C val ((C.heads_quiet s h hh).2 i) _ _ d)
 
 variable {H : PortMemoryHooks O admitted.logKRam admitted.logT} (plan : ZicclsmPortPlan occ H)
   (r₀ : PortIn)
@@ -237,14 +260,30 @@ variable {H : PortMemoryHooks O admitted.logKRam admitted.logT} (plan : ZicclsmP
 /-- **The cube agreement for the equality-kernel port tables**: with fixed tiles and
 pushed-weight tables and twin cycle chunks, the hooks read off the port sums are the port sums
 on the cube. -/
-theorem zicclsmPortHooksOnCube_chunks (twins : ZicclsmChunkTwins view G C ω) :
+theorem zicclsmPortHooksOnCube_kernel (twins : ZicclsmTableTwins G T) :
     ZicclsmPortHooksOnCube (plan.onSums Pub G T r₀ default) Pub G T :=
   zicclsmPortHooksOnCube_sumHooks plan Pub G T r₀ default
-    (fun r q d s k j => zicclsmChunkAccess_cube view G C ω base tile pushW r r₀ q default d s k j)
+    (fun r q d s k j => zicclsmKernelAccess_cube G C base tile pushW val r r₀ q default d s k j)
     (fun r q d s k b j =>
-      zicclsmChunkWritten_cube view G C ω base tile pushW r r₀ q default d s k b j)
+      zicclsmKernelWritten_cube G C base tile pushW val r r₀ q default d s k b j)
     (fun r q d s _ k b j =>
-      zicclsmChunkGuarded_cube view G C ω base tile pushW twins r r₀ q default d s k b j)
+      zicclsmKernelGuarded_cube G C base tile pushW val twins r r₀ q default d s k b j)
+
+/-- **The cube agreement for the linear chunk tables**, from twin weights. -/
+theorem zicclsmPortHooksOnCube_chunks (twins : ZicclsmChunkTwins view G C ω) :
+    ZicclsmPortHooksOnCube
+      (plan.onSums Pub G (zicclsmPortTable view G (zicclsmChunkCells view G C ω)) r₀ default) Pub G
+      (zicclsmPortTable view G (zicclsmChunkCells view G C ω)) := by
+  have twins' := zicclsmTableTwins_chunks view G C ω twins
+  rw [zicclsmChunkTable_eq_kernel] at twins' ⊢
+  exact zicclsmPortHooksOnCube_kernel G C base tile pushW _ plan r₀ twins'
+
+/-- **The cube agreement for the decoded tables** `zicclsmDecodedTable`, from twin tables. -/
+theorem zicclsmPortHooksOnCube_decoded
+    (twins : ZicclsmTableTwins G (zicclsmDecodedTable view G C ω)) :
+    ZicclsmPortHooksOnCube (plan.onSums Pub G (zicclsmDecodedTable view G C ω) r₀ default) Pub G
+      (zicclsmDecodedTable view G C ω) :=
+  zicclsmPortHooksOnCube_kernel G C base tile pushW _ plan r₀ twins
 
 end Chunks
 

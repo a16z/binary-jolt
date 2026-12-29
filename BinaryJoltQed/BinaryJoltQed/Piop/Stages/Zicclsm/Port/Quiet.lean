@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Points
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Decoded
 
 /-!
 # The members that read no port value read no port point
@@ -8,8 +8,9 @@ weights nor the cycle chunks at `r_4` and `r_5`: Rust builds them from the cycle
 link point `u`, the mirrors, the padding, the base read, the carries and the heads
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:51-127`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:236-354`). With the
-equality-kernel port tables of `zicclsmChunkCells`, whose quiet fields read no batch point, their
-claims therefore do not depend on the port points (`ZicclsmRouterReadsNoPoints`).
+equality-kernel port tables (`zicclsmKernelTable`), whose quiet fields read no batch point, their
+claims therefore do not depend on the port points (`ZicclsmRouterReadsNoPoints`). This covers the
+linear chunk tables of `zicclsmChunkCells` and the decoded tables `zicclsmDecodedTable`.
 
 ## Main statements
 
@@ -17,8 +18,9 @@ claims therefore do not depend on the port points (`ZicclsmRouterReadsNoPoints`)
   target, coefficients and public columns, and on the tables only at the fields it reads.
 * `relation_pushed_agrees`: the members other than `PortAccess` and `PortWrite` do not read the
   pushed weights.
-* `zicclsmRouterReadsNoPoints_chunks`: `ZicclsmRouterReadsNoPoints` for the equality-kernel port
-  tables.
+* `zicclsmRouterReadsNoPoints_kernel`: `ZicclsmRouterReadsNoPoints` for the equality-kernel port
+  tables, with the corollaries `zicclsmRouterReadsNoPoints_chunks` for the linear chunk tables and
+  `zicclsmRouterReadsNoPoints_decoded` for the decoded tables.
 -/
 
 noncomputable section
@@ -109,37 +111,52 @@ variable {O : OracleBundle} {admitted : MemoryView} {occ : ZicclsmOccupancy} {co
   (pushW : PortIn → (s : OccupiedSlot occ) → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) →
     Fin (2 ^ admitted.logKRam) → F128)
 
+variable (val : (s : OccupiedSlot occ) → (f : G.Field s) → Fin (2 ^ 1) →
+    Fin (2 ^ occ.dim s.1) → O.Data → Fin (2 ^ C.width s f) → F128)
+
 /-- The table of a field that reads no batch point does not depend on the port points. -/
-theorem zicclsmChunkTable_quiet {s : OccupiedSlot occ} {f : G.Field s}
+theorem zicclsmKernelTable_quiet {s : OccupiedSlot occ} {f : G.Field s}
     (hf : C.side s f = .quiet) (q q' : ZicclsmPortPoints admitted) (d : O.Data) :
-    zicclsmPortTable view G (zicclsmChunkCells view G C ω) q s f d =
-      zicclsmPortTable view G (zicclsmChunkCells view G C ω) q' s f d := by
+    zicclsmKernelTable G C val q s f d = zicclsmKernelTable G C val q' s f d := by
   funext i k
-  simp only [zicclsmPortTable, zicclsmChunkCells, hf, ZicclsmCycleSide.point]
+  simp only [zicclsmKernelTable, hf, ZicclsmCycleSide.point]
 
 /-- **The members that read no port value read no port point**, for the equality-kernel port
-tables: their gaps at the port points `q` are those at the default points, as they read no
-pushed weight (`relation_pushed_agrees`) and only quiet fields
+tables of any chunk values: their gaps at the port points `q` are those at the default points, as
+they read no pushed weight (`relation_pushed_agrees`) and only quiet fields
 (`ZicclsmChunkReads.router_quiet`). -/
-theorem zicclsmRouterReadsNoPoints_chunks :
+theorem zicclsmRouterReadsNoPoints_kernel :
     ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
-      (Geometry.DrawnTables.ofTable G
-        (zicclsmPortTable view G (zicclsmChunkCells view G C ω))) := by
+      (Geometry.DrawnTables.ofTable G (zicclsmKernelTable G C val)) := by
   intro r q q' d hq m h₁ h₂
   refine (G.gapDrawn_ofTable _ q' m _ d).trans ?_
   have key (q₁ : ZicclsmPortPoints admitted) :
       (G.products m).gap (zicclsmChunkPublics base pushW r q₁ m.slot)
-          (fun f => zicclsmPortTable view G (zicclsmChunkCells view G C ω) q₁ m.slot f d)
-          (tauIdx m.slot) =
+          (fun f => zicclsmKernelTable G C val q₁ m.slot f d) (tauIdx m.slot) =
         (G.products m).gap (base r m.slot)
-          (fun f => zicclsmPortTable view G (zicclsmChunkCells view G C ω) default m.slot f d)
-          (tauIdx m.slot) := by
+          (fun f => zicclsmKernelTable G C val default m.slot f d) (tauIdx m.slot) := by
     have h := relation_pushed_agrees m.slot (G.shape m.slot) (base r m.slot)
       (fun i k => mleAt q₁.aRam (pushW r m.slot i k)) h₁ h₂
     exact MemberProducts.gap_congr _ _
-      (fun f hf => zicclsmChunkTable_quiet view G C ω hf q₁ default d) h.1 h.2
+      (fun f hf => zicclsmKernelTable_quiet G C val hf q₁ default d) h.1 h.2
       (C.router_quiet m h₁ h₂)
   rw [key q', ← key q]
   exact (G.gapDrawn_ofTable _ q m _ d).symm.trans (hq m h₁ h₂)
+
+/-- **The members that read no port value read no port point**, for the linear chunk tables of
+`zicclsmChunkCells` (`zicclsmChunkTable_eq_kernel`). -/
+theorem zicclsmRouterReadsNoPoints_chunks :
+    ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
+      (Geometry.DrawnTables.ofTable G
+        (zicclsmPortTable view G (zicclsmChunkCells view G C ω))) := by
+  rw [zicclsmChunkTable_eq_kernel]
+  exact zicclsmRouterReadsNoPoints_kernel G C base pushW _
+
+/-- **The members that read no port value read no port point**, for the decoded tables
+`zicclsmDecodedTable` of an affine layout. -/
+theorem zicclsmRouterReadsNoPoints_decoded :
+    ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
+      (Geometry.DrawnTables.ofTable G (zicclsmDecodedTable view G C ω)) :=
+  zicclsmRouterReadsNoPoints_kernel G C base pushW _
 
 end BinaryJoltQed.Piop.Stages
