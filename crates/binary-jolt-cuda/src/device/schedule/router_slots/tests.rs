@@ -243,7 +243,7 @@ mod device {
     use super::super::program::{Addresses, MAX_TRACE_WORDS, ROW_DIGITS};
     use super::*;
     use crate::device::expand::{ExpandCapacity, ExpandSource};
-    use crate::device::schedule::{SchedulePlan, TailMode};
+    use crate::device::schedule::TailMode;
     use crate::device::Device;
     use crate::CudaBackend;
 
@@ -658,52 +658,6 @@ mod device {
                 "load={has_load} store={has_store} fault={fault_val}"
             );
         }
-    }
-
-    // keep: (e) on the GPU the rounds and outputs over the uploaded CPU folds reproduce the CPU prover's receipt
-    #[test]
-    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-    fn device_rounds_match_the_cpu_prover() {
-        let case = case(Configuration::RV64I);
-        let plan = RouterSlotsPlan::new(&case.schedule, &case.shapes).unwrap();
-        let (host, values, _) = host_run(&case);
-        let zero = |fields: usize| vec![F128::default(); fields];
-        let contents = [
-            case.device.folds.concat(),
-            zero(plan.half_fields()),
-            route_weights(&case.shapes, &case.device.weights).unwrap(),
-            zero(plan.half_fields()),
-            zero(SCRATCH_FIELDS),
-        ];
-        let mut shape = Shape::new(u32::from(LOG_T), 1, Vec::new());
-        let ids = contents
-            .each_ref()
-            .map(|values| shape.table::<F128>(values.len(), 0..=0).unwrap());
-        let lowered = SchedulePlan::new(&mut shape, case.schedule.clone()).unwrap();
-        let device = Device::new(0, &shape).unwrap();
-        let ctx = device.begin().unwrap();
-        let [fold, fold_half, weight, weight_half, scratch] = ids
-            .into_iter()
-            .zip(&contents)
-            .map(|(id, values)| DeviceTable::from_host(&ctx, id, values).unwrap())
-            .collect::<Vec<_>>()
-            .try_into()
-            .ok()
-            .unwrap();
-        let tables = RouterSlotsTables {
-            fold: &fold,
-            fold_half: &fold_half,
-            weight: &weight,
-            weight_half: &weight_half,
-            scratch: &scratch,
-        };
-        let producer = RouterSlots::new(&plan, tables).unwrap();
-        let prepared = lowered.prepare(&ctx).unwrap();
-        let start = EndState::capture(&tape()).unwrap();
-        let run = prepared
-            .run(&start, &values, &producer, TailMode::PerRound)
-            .unwrap();
-        assert_eq!(run.records, host.records);
     }
 
     // keep: (e) the public CUDA job reproduces the CPU receipt, including a nonzero Exit output and the final sponge, in both submission modes

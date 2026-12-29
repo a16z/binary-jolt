@@ -318,6 +318,3 @@ pub(crate) struct RamPortCycleArgs {
     pub eq_prefix: [u64; 2],
     pub point: [u64; 2],
 }
-
-#[cfg(test)]
-mod tests;

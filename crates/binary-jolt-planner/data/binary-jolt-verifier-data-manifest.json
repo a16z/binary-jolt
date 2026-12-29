@@ -1,8 +1,8 @@
 {
   "assets": [
     {"path":"crates/binary-jolt-planner/data/binary-jolt-programs.json","sha256":"fc19df1e78c7ff5ace7822714d2f191050f884977278bc4213c8cceeb1c2563d"},
-    {"path":"crates/binary-jolt-planner/data/zk-schedule-records.json","sha256":"1a6e6ca82beb2cb8c7caa4096d811124e1497ae349161e225e238cf4c6323512"},
-    {"path":"crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs","sha256":"8be8b7a97038f1254c0753fddd7d38691196ce433d3ac288d20046e0f5dac82e"},
+    {"path":"crates/binary-jolt-planner/data/zk-schedule-records.json","sha256":"28dbea420e11a31ae814f6b1665c0afc56f3a7e7f6df7a2aa4daa00426260c82"},
+    {"path":"crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs","sha256":"085ce9749ed97c7d7ecdc507c9c337165588f5d0415d025b2de6778f8e830fec"},
     {"path":"crates/binary-jolt-verifier/src/bitz/piop/weight/plans.rs","sha256":"41ff058c86a0ba8c063413a376acefd88200eca052f4d265d6ce9f119ed4d998"},
     {"path":"crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs","sha256":"34315828bbb9be2357483699c7ebba1c20a766dc018accbd5b5fe26be5b30121"},
     {"path":"crates/binary-jolt-verifier/src/bitz/plan/tables.rs","sha256":"e23ef55d9822029c4d04bb6dd62573aea65a1578d3e3114922f3f63c91c75e17"},

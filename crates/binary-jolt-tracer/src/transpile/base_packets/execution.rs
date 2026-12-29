@@ -97,7 +97,7 @@ impl NativeBasePacket {
     }
 }
 
-pub(super) fn check_row_bound(limit: usize) -> Result<(), TranspileError> {
+pub(in crate::transpile) fn check_row_bound(limit: usize) -> Result<(), TranspileError> {
     if limit > usize::MAX / (1 + MAX_OVERSHOOT as usize) {
         return Err(TranspileError::TraceLog("invalid native base row bound"));
     }
