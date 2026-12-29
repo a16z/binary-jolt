@@ -156,25 +156,25 @@ struct SegmentOutcome {
 enum class Probe { Normal, Replay, Encode, Scratch, Warp, Rotate, NoBits, DummyBits, Vector, Quad };
 
 template <Probe P, typename T, typename U>
-__device__ __forceinline__ void emit(T* dst, uint64_t row, U value) {
+__device__ __forceinline__ void emit(uint64_t& sum, T* dst, uint64_t row, U value) {
   if constexpr (P == Probe::Encode) {
-    asm volatile("" :: "l"(static_cast<uint64_t>(value)));
+    sum += static_cast<uint64_t>(value);
   } else if constexpr (P != Probe::Replay) {
     dst[row] = static_cast<T>(value);
   }
 }
 
 template <Probe P>
-__device__ __forceinline__ void emit_sheet(uint64_t* dst, uint64_t row, uint64_t x,
-                                           uint64_t y, uint64_t z, uint64_t w) {
+__device__ __forceinline__ void emit_sheet(uint64_t& sum, uint64_t* dst, uint64_t row,
+                                           uint64_t x, uint64_t y, uint64_t z, uint64_t w) {
   if constexpr (P == Probe::Vector || P == Probe::Quad) {
     asm volatile("st.global.v4.u64 [%0], {%1, %2, %3, %4};"
                  :: "l"(dst + row * 4), "l"(x), "l"(y), "l"(z), "l"(w) : "memory");
   } else {
-    emit<P>(dst, row * 4, x);
-    emit<P>(dst, row * 4 + 1, y);
-    emit<P>(dst, row * 4 + 2, z);
-    emit<P>(dst, row * 4 + 3, w);
+    emit<P>(sum, dst, row * 4, x);
+    emit<P>(sum, dst, row * 4 + 1, y);
+    emit<P>(sum, dst, row * 4 + 2, z);
+    emit<P>(sum, dst, row * 4 + 3, w);
   }
 }
 
@@ -183,7 +183,8 @@ struct Quad {
 
   __device__ __forceinline__ void push(uint64_t* dst, uint64_t row, uint64_t value) {
     if ((row & 3u) == 3u) {
-      emit_sheet<Probe::Vector>(dst, row >> 2, x, y, z, value);
+      uint64_t unused = 0;
+      emit_sheet<Probe::Vector>(unused, dst, row >> 2, x, y, z, value);
     }
     x = y;
     y = z;
@@ -273,6 +274,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
   const bool two_sheets = a.two_sheets != 0;
   const bool zicclsm = a.zicclsm != 0;
 
+  uint64_t sum = 0;
   Quad pending[11]{};
   uint4 indices{};
   for (uint32_t local_row = 0; local_row < rows; ++local_row) {
@@ -738,12 +740,12 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       pending[4].push(a.words[4], row_idx, next_pc);
       pending[5].push(a.words[5], row_idx, inc);
     } else {
-      if (a.words[0] != nullptr) emit<P>(a.words[0], row_idx, rs1_val);
-      if (a.words[1] != nullptr) emit<P>(a.words[1], row_idx, rs2_val);
-      if (a.words[2] != nullptr) emit<P>(a.words[2], row_idx, rd_pre);
-      if (a.words[3] != nullptr) emit<P>(a.words[3], row_idx, ram_read_val);
-      if (a.words[4] != nullptr) emit<P>(a.words[4], row_idx, next_pc);
-      if (a.words[5] != nullptr) emit<P>(a.words[5], row_idx, inc);
+      if (a.words[0] != nullptr) emit<P>(sum, a.words[0], row_idx, rs1_val);
+      if (a.words[1] != nullptr) emit<P>(sum, a.words[1], row_idx, rs2_val);
+      if (a.words[2] != nullptr) emit<P>(sum, a.words[2], row_idx, rd_pre);
+      if (a.words[3] != nullptr) emit<P>(sum, a.words[3], row_idx, ram_read_val);
+      if (a.words[4] != nullptr) emit<P>(sum, a.words[4], row_idx, next_pc);
+      if (a.words[5] != nullptr) emit<P>(sum, a.words[5], row_idx, inc);
     }
 
     if constexpr (Delayed) {
@@ -752,10 +754,10 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         pending[6].push(a.words[6], row_idx, prev_addr);
         pending[7].push(a.words[7], row_idx, prev_ft2);
       } else if (local_row >= 1u && a.words[6] != nullptr) {
-        emit<P>(a.words[6], row_idx, prev_addr);
+        emit<P>(sum, a.words[6], row_idx, prev_addr);
       }
       if (P != Probe::Quad && local_row >= 2u && a.words[7] != nullptr) {
-        emit<P>(a.words[7], row_idx, prev_ft2);
+        emit<P>(sum, a.words[7], row_idx, prev_ft2);
       }
       prev_addr = own_addr;
       prev_ft2 = prev_ft1;
@@ -771,7 +773,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
                            (static_cast<uint64_t>(jalr_low_bit) << a.jalr_low_bit_shift) |
                            (static_cast<uint64_t>(inst.selector) << a.variant_shift);
         if constexpr (P == Probe::Quad) pending[8].push(a.digits_lo, row_idx, d);
-        else emit<P>(a.digits_lo, row_idx, d);
+        else emit<P>(sum, a.digits_lo, row_idx, d);
       } else {
         uint64_t d_lo = bc_index;
         uint64_t d_hi = 0;
@@ -782,9 +784,9 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         or_shift128(d_lo, d_hi, static_cast<uint64_t>(jalr_low_bit), a.jalr_low_bit_shift);
         or_shift128(d_lo, d_hi, static_cast<uint64_t>(inst.selector), a.variant_shift);
         if constexpr (P == Probe::Quad) pending[8].push(a.digits_lo, row_idx, d_lo);
-        else emit<P>(a.digits_lo, row_idx, d_lo);
+        else emit<P>(sum, a.digits_lo, row_idx, d_lo);
         if constexpr (P == Probe::Quad) pending[9].push(a.digits_hi, row_idx, d_hi);
-        else emit<P>(a.digits_hi, row_idx, d_hi);
+        else emit<P>(sum, a.digits_hi, row_idx, d_hi);
       }
     }
 
@@ -792,13 +794,13 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       indices = make_uint4(indices.y, indices.z, indices.w, static_cast<uint32_t>(bc_index));
       if ((row_idx & 3u) == 3u) reinterpret_cast<uint4*>(a.index)[row_idx >> 2] = indices;
     } else if (a.index != nullptr) {
-      emit<P>(a.index, row_idx, static_cast<uint32_t>(bc_index));
+      emit<P>(sum, a.index, row_idx, static_cast<uint32_t>(bc_index));
     }
     if (a.ram_trace != nullptr) {
       const bool is_store = (inst.flags & kInstFlagStore) != 0;
       const uint64_t trace = ram_index | (static_cast<uint64_t>(is_store) << 63);
       if constexpr (P == Probe::Quad) pending[10].push(a.ram_trace, row_idx, trace);
-      else emit<P>(a.ram_trace, row_idx, trace);
+      else emit<P>(sum, a.ram_trace, row_idx, trace);
     }
 
     const uint32_t pos_lo = pos & 7u;
@@ -821,17 +823,19 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
                        b1_2, b1_3, two_sheets);
     }
     if constexpr (P == Probe::DummyBits) {
-      emit_sheet<P>(a.bits0, row_idx, inc, rs1_val, rs2_val, rd_pre);
-      if (two_sheets) emit_sheet<P>(a.bits1, row_idx, next_pc, ram_read_val, rd_pre, inc);
+      emit_sheet<P>(sum, a.bits0, row_idx, inc, rs1_val, rs2_val, rd_pre);
+      if (two_sheets) emit_sheet<P>(sum, a.bits1, row_idx, next_pc, ram_read_val, rd_pre, inc);
     } else if constexpr (P != Probe::NoBits) {
-      emit_sheet<P>(a.bits0, row_idx, inc, b0_1, b0_2, b0_3);
+      emit_sheet<P>(sum, a.bits0, row_idx, inc, b0_1, b0_2, b0_3);
       if (two_sheets && a.bits1 != nullptr) {
-        emit_sheet<P>(a.bits1, row_idx, b1_0, b1_1, b1_2, b1_3);
+        emit_sheet<P>(sum, a.bits1, row_idx, b1_0, b1_1, b1_2, b1_3);
       }
     }
 
     pc = next_pc;
   }
+
+  if constexpr (P == Probe::Encode) a.words[0][seg_idx] = sum;
 
   // Exit state check: PC, tape cursor, word zero, port cursor, and x1..x31.
   bool ok = (pc == exit_ck.pc) && (tape_cursor == tape_end) &&

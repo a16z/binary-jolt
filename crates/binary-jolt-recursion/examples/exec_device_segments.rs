@@ -686,7 +686,7 @@ mod runner {
         let mut sorted = samples.to_vec();
         sorted.sort_unstable_by(f32::total_cmp);
         let n = sorted.len();
-        (sorted[n / 2] + sorted[(n - 1) / 2]) * 0.5
+        f32::midpoint(sorted[n / 2], sorted[(n - 1) / 2])
     }
 
     pub fn run() -> Result<(), Box<dyn Error>> {
