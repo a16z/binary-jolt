@@ -428,7 +428,14 @@ pub(crate) fn straddle_records(
             flavour: None,
             ..record(0, 0, 0, store.then_some([0; 2]))
         };
-        let mut records = vec![neutral; ranks];
+        // Placeholders allocate nothing; only the gaps receive `neutral`.
+        let placeholder = PortRecord {
+            flavour: None,
+            cycle: 0,
+            bases: Vec::new(),
+            words: Vec::new(),
+        };
+        let mut records = vec![placeholder; ranks];
         let mut reads = vec![
             StraddleRead {
                 ordinal: None,
@@ -495,6 +502,9 @@ pub(crate) fn straddle_records(
                     let (row, read) = build_straddle_entry(family, raw)?;
                     *dst_rec = row;
                     *dst_read = read;
+                }
+                for dst_rec in rec_chunk.iter_mut().skip(src.len()) {
+                    dst_rec.clone_from(&neutral);
                 }
                 Ok(())
             },
@@ -588,7 +598,8 @@ fn pointer_block_plans(
 }
 
 /// Enqueues validated row-band write jobs for every live straddle family.
-/// Only the live prefix needs writes. Unused stores keep zero increments.
+/// The records cover every tile; neutral records and unused stores keep zero
+/// increments.
 pub(crate) fn write_straddle_records<'a>(
     total_rows: usize,
     descriptor: &FamilyDescriptor,

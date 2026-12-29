@@ -43,7 +43,7 @@ pub mod fixture;
 pub mod handoff;
 mod legality;
 #[cfg(not(target_os = "zkvm"))]
-mod port_events;
+pub(crate) mod port_events;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 pub use port_events::port_word_events;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]

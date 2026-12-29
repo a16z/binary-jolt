@@ -438,22 +438,20 @@ mod tests {
             integer: true,
             image: false,
             diagnostic: false,
-            events: vec![Execution {
-                stage: Stage::Bitz,
-                producer: Producer::WitnessPayload,
-                phase: Phase::Submission,
-                attempted: Route::Device,
-                outcome: Outcome::Resident,
-                traffic: DeviceTelemetry {
+            events: vec![Execution::for_test(
+                Stage::Bitz,
+                Producer::WitnessPayload,
+                Phase::Submission,
+                Route::Device,
+                Outcome::Resident,
+                DeviceTelemetry {
                     launches: 1,
                     h2d_bytes: 0,
                     d2h_bytes: 128,
                     ..DeviceTelemetry::default()
                 },
-                waits: 1,
-                error: None,
-                ns: None,
-            }],
+                1,
+            )],
         });
         let error = finish_proof_execution(
             &Mutex::new(history),

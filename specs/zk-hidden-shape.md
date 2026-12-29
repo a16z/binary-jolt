@@ -803,6 +803,13 @@ The following lists fix the equation and source order. A bit check on `v` means 
   group at each segment or change of enable. Never split a group at a dyadic tile boundary.
   Use the class activity for unconditional groups and the port enable for optional groups. Zero-fill the high bits of the last group. The family host checks virtual
   operands and permutation outputs. They add no stored group.
+  The crossing families, as built, have two stored groups. Each has its own `η` after the
+  ports' (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::parameters`).
+  `PortBounds` checks the base as `η_B E_g (1 − a) Base` at `τ`. A store's increment words
+  `Δ₀, Δ₁` are lane-scoped reads that the endpoint evaluates at `r_bit`, so `LinkWeights`, the
+  family's member with lanes, checks them as `E_u (1 − a)(η_0 [ℓ < 1] + η_1) W(ℓ)` at the link
+  point `u`. The two coefficients weigh `Δ₀` by `η_0 + η_1` and `Δ₁` by `η_1`, so equal words
+  cannot cancel. Both reads already open at the family's endpoint.
 - **Advice.** For every convention check the bit `z`, `z⁺(1−z)=0`, `eq(u,0)(1−z)=0`
   and `(1−z) byte=0` in order. Use byte offset `i` in the committed little-endian advice
   words. Raw bytes require no further equation. For framed bytes, version 1, append

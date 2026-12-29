@@ -2,7 +2,7 @@
 use super::identity::FetchCounts;
 use super::{BinaryJoltWitness, PrecompileCycles, SharedWords, WitnessBits, WitnessId};
 use crate::continuation::capacity::CapacityPolicy;
-use crate::continuation::port_word_events;
+use crate::continuation::port_events::port_word_events;
 use crate::error::BinaryJoltProverError;
 use crate::family::{decode_port_calls, DeviceSidecars, DeviceStraddle};
 use crate::key::StaticBytecode;
