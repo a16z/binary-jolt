@@ -508,9 +508,13 @@ following coefficient sequence after the main block.
   maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
   present, and the residual share, one public and one committed row per `log_T` price the
   shape stream and the carry of every program of that kind without advice outside BitZ.
-  The rows do not yet price `J_bits`: a BitZ front stores it in the carry that a smaller
-  front leaves unused, and the verifier refuses a proof whose carried fields overrun the
-  row's carry.
+  An M or Xbigint configuration takes its own public and committed rows, which also price
+  the largest `J_bits` at `log_T`
+  (`crates/binary-jolt-verifier/src/whir/lanes.rs::bitz_pad_bits`): `L = 2t + 129` integer pads,
+  from `2^(t+5)` records, 12 residual equations and `log_N = 36`, each of width 256 at the
+  least split row exponent 8. Their padding-bit run is the longest over every bit at which
+  the integer pad bits may end. The verifier still refuses a proof whose carried fields
+  overrun the row's carry.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical

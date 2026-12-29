@@ -283,9 +283,10 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          pads of the records host over the Classes allowance and of the straddle family stages. A \
          committed carry adds the {committed} pads of a committed program at the largest admitted \
          image, and an advised carry adds those and the {advice} cells of a genesis with 4 KiB of \
-         advice. A First carry (set 130) of each mode prices the suffix and edge columns d, e in \
-         place of the stall column p, so W grows by 2^log T bits, and adds {first} fields: the \
-         256 padded snapshot columns and one register evaluation of its output side, the cut \
+         advice. A BitZ carry also counts the integer pad bits of the largest BitZ front in W. \
+         A First carry (set 130) of each mode outside BitZ prices the suffix and edge columns d, \
+         e in place of the stall column p, so W grows by 2^log T bits, and adds {first} fields: \
+         the 256 padded snapshot columns and one register evaluation of its output side, the cut \
          host's fourth exit lane and the hidden FinalPc product.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \

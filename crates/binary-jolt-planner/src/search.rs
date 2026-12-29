@@ -395,15 +395,16 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
 
 /// Each private row kind with its sheet exponent, in search and emission order: for each
 /// role of [`ZK_ROLES`], its sheet exponents in ascending order and, under each, the carry
-/// modes. Single has sheets up to [`PRICED_LOG_SHEETS`]. First has one sheet, because its
-/// admission refuses a placement that needs a second.
+/// modes. Single has sheets up to [`PRICED_LOG_SHEETS`] and every mode. First has only the
+/// ordinary schedule, and no BitZ mode, because its advised chunk route excludes BitZ.
 pub(crate) fn private_kinds() -> impl Iterator<Item = ((Chunk, CarryMode), u32)> {
+    const CLEAR: [CarryMode; 3] = [CarryMode::Public, CarryMode::Committed, CarryMode::Advised];
     ZK_ROLES.into_iter().flat_map(|role| {
-        let most = match role {
-            Chunk::Single => PRICED_LOG_SHEETS,
-            Chunk::First | Chunk::Middle | Chunk::Last => 0,
+        let (most, modes) = match role {
+            Chunk::Single => (PRICED_LOG_SHEETS, &CarryMode::ALL[..]),
+            Chunk::First | Chunk::Middle | Chunk::Last => (0, &CLEAR[..]),
         };
-        (0..=most).flat_map(move |sheets| CarryMode::ALL.map(|mode| ((role, mode), sheets)))
+        (0..=most).flat_map(move |sheets| modes.iter().map(move |&mode| ((role, mode), sheets)))
     })
 }
 

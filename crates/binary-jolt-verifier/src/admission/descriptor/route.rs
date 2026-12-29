@@ -125,7 +125,7 @@ impl DescriptorFields {
         } else {
             Role::Single
         };
-        let Some(kind) = carry_kind(route, role, self.program_modes) else {
+        let Some(kind) = carry_kind(route, role, self.program_modes, bitz) else {
             return Ok(None);
         };
         let joined = !self.joins_static() || joins(kind, trace_bits);
@@ -169,7 +169,7 @@ impl RegistrationDescriptor {
 
     /// Whether a `role` proof may use this row: a zero-knowledge row's route fixes its role
     /// ([`Route::takes`]), and a clear row leaves roles to its continuation scope.
-    pub fn admits_role(&self, role: Role) -> bool {
+    pub(super) fn admits_role(&self, role: Role) -> bool {
         !self.is_zero_knowledge() || self.route.is_some_and(|route| route.takes(role))
     }
 

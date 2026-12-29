@@ -1,6 +1,6 @@
-//! The component map of the scheduled zero-knowledge source, the trace outside BitZ: the
-//! rows of each role and carry mode and the component ID and schedule record of each
-//! commitment site, all generated from the certified manifest and its records. A committed program's join with
+//! The component map of the scheduled zero-knowledge source, the trace: the general,
+//! advised and BitZ rows of each role and carry mode and the component ID and schedule
+//! record of each commitment site, all generated from the certified manifest and its records. A committed program's join with
 //! its static table derives its sites from these records ([`joins`]) until joined-site
 //! records come with the joint certificate. Advice records attach with the advised routes
 //! and BitZ records with the integer auxiliary commitments.
@@ -152,7 +152,7 @@ type Kind = (Role, CarryMode);
 
 /// The rows and sites of `kind`'s private trace schedule on `2^sheets` committed sheets
 /// ([`private_trace_sheets`]): the one-sheet rows, or those of more sheets. A role whose
-/// front no schedule prices yet has none, and First has no sheeted rows.
+/// front no schedule prices yet has none, and First has no sheeted or BitZ rows.
 fn schedule((role, mode): Kind, sheets: u32) -> (&'static [ZkTraceRow], &'static [ZkSite]) {
     match (role, mode, sheets) {
         (Role::Single, CarryMode::Public, 0) => (ZK_SINGLE_PUBLIC_ROWS, ZK_SINGLE_PUBLIC_SITES),
@@ -160,6 +160,13 @@ fn schedule((role, mode): Kind, sheets: u32) -> (&'static [ZkTraceRow], &'static
             (ZK_SINGLE_COMMITTED_ROWS, ZK_SINGLE_COMMITTED_SITES)
         }
         (Role::Single, CarryMode::Advised, 0) => (ZK_SINGLE_ADVISED_ROWS, ZK_SINGLE_ADVISED_SITES),
+        (Role::Single, CarryMode::BitzPublic, 0) => {
+            (ZK_SINGLE_BITZ_PUBLIC_ROWS, ZK_SINGLE_BITZ_PUBLIC_SITES)
+        }
+        (Role::Single, CarryMode::BitzCommitted, 0) => (
+            ZK_SINGLE_BITZ_COMMITTED_ROWS,
+            ZK_SINGLE_BITZ_COMMITTED_SITES,
+        ),
         (Role::Single, CarryMode::Public, 1..) => (
             ZK_SINGLE_PUBLIC_SHEETED_ROWS,
             ZK_SINGLE_PUBLIC_SHEETED_SITES,
@@ -172,25 +179,37 @@ fn schedule((role, mode): Kind, sheets: u32) -> (&'static [ZkTraceRow], &'static
             ZK_SINGLE_ADVISED_SHEETED_ROWS,
             ZK_SINGLE_ADVISED_SHEETED_SITES,
         ),
+        (Role::Single, CarryMode::BitzPublic, 1..) => (
+            ZK_SINGLE_BITZ_PUBLIC_SHEETED_ROWS,
+            ZK_SINGLE_BITZ_PUBLIC_SHEETED_SITES,
+        ),
+        (Role::Single, CarryMode::BitzCommitted, 1..) => (
+            ZK_SINGLE_BITZ_COMMITTED_SHEETED_ROWS,
+            ZK_SINGLE_BITZ_COMMITTED_SHEETED_SITES,
+        ),
         (Role::First, CarryMode::Public, 0) => (ZK_FIRST_PUBLIC_ROWS, ZK_FIRST_PUBLIC_SITES),
         (Role::First, CarryMode::Committed, 0) => {
             (ZK_FIRST_COMMITTED_ROWS, ZK_FIRST_COMMITTED_SITES)
         }
         (Role::First, CarryMode::Advised, 0) => (ZK_FIRST_ADVISED_ROWS, ZK_FIRST_ADVISED_SITES),
-        (Role::First, _, 1..) | (Role::Middle | Role::Last, _, _) => (&[], &[]),
+        (Role::First, CarryMode::BitzPublic | CarryMode::BitzCommitted, _)
+        | (Role::First, _, 1..)
+        | (Role::Middle | Role::Last, _, _) => (&[], &[]),
     }
 }
 
 /// The schedule kind of a `role` proof on `route` with program modes `program_modes`: an
-/// advised route opens the advised rows, and otherwise the program kind picks them. A
-/// Single runs on a single route and a chunk on the chunk route only ([`Route::takes`]).
-pub(super) fn carry_kind(route: Route, role: Role, program_modes: u8) -> Option<Kind> {
-    let mode = if matches!(route, Route::SingleAdvice | Route::AdvisedChunks) {
-        CarryMode::Advised
-    } else if program_modes == 1 {
-        CarryMode::Public
-    } else {
-        CarryMode::Committed
+/// advised route opens the advised rows, and otherwise the program kind picks them, the
+/// BitZ rows when `bitz`. A Single runs on a single route and a chunk on the chunk route
+/// only ([`Route::takes`]).
+pub(super) fn carry_kind(route: Route, role: Role, program_modes: u8, bitz: bool) -> Option<Kind> {
+    let advised = matches!(route, Route::SingleAdvice | Route::AdvisedChunks);
+    let mode = match (advised, program_modes == 1, bitz) {
+        (true, _, _) => CarryMode::Advised,
+        (false, true, false) => CarryMode::Public,
+        (false, false, false) => CarryMode::Committed,
+        (false, true, true) => CarryMode::BitzPublic,
+        (false, false, true) => CarryMode::BitzCommitted,
     };
     route.takes(role).then_some((role, mode))
 }
@@ -258,7 +277,8 @@ impl RegistrationDescriptor {
             )
         };
         let route = self.route.filter(scheduled);
-        let kind = route.and_then(|route| carry_kind(route, role, fields.program_modes));
+        let bitz = fields.configuration.m() || fields.configuration.xbigint();
+        let kind = route.and_then(|route| carry_kind(route, role, fields.program_modes, bitz));
         let kind = kind.ok_or_else(missing)?;
         let sheets = private_trace_sheets(log_T, log_sheets);
         let (rows, sites) = schedule(kind, sheets.unwrap_or_default());

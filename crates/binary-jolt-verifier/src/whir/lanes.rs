@@ -5,6 +5,8 @@ use super::code::Domain;
 use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
+use crate::bitz::piop::{IntegerPads, RESIDUAL_SLOTS};
+use crate::bitz::plan::{BitzVersion, IntegerClass, PARTIAL_ROW_LOG};
 use crate::commitment::StaticGeometry;
 use crate::continuation::Role;
 use crate::grinding::GrindBits;
@@ -145,8 +147,9 @@ pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
 /// The padding runs that a private trace row of `role` and `mode` prices at `log_T` on
 /// `2^log_sheets` committed sheets and a level 0 of `mu` variables, each with whether it is
 /// an advice source's: the trace's at [`PRICED_BYTECODE_EXPONENT`], whose shape stream on an
-/// advised row ends with the prefix column `z` of the capacity whose runs draw the most,
-/// then on an advised row those of [`LEAST_ADVICE_BYTES`].
+/// advised row ends with the prefix column `z` of the capacity whose runs draw the most and
+/// on a BitZ row with the integer pad bits that do, then on an advised row those of
+/// [`LEAST_ADVICE_BYTES`].
 pub fn priced_padding_runs(
     (log_T, log_sheets): (u32, u32),
     mu: u32,
@@ -156,6 +159,8 @@ pub fn priced_padding_runs(
     let stream = shape_bits(log_T, PRICED_BYTECODE_EXPONENT, role)?;
     let (prefixes, advice) = match mode {
         CarryMode::Public | CarryMode::Committed => (vec![0], Vec::new()),
+        // The integer pad bits may end the stream at any bit of a cell.
+        CarryMode::BitzPublic | CarryMode::BitzCommitted => ((0..128).collect(), Vec::new()),
         CarryMode::Advised => {
             let capacities = LEAST_ADVICE_BYTES.ilog2()..=PRICED_ADVICE_BYTES.ilog2();
             let prefixes = capacities.map(|a| 1 << a).collect();
@@ -573,7 +578,8 @@ pub fn advice_cells(capacity: u64) -> Option<u64> {
 /// `W`, the shape bits of a public `role` without advice: the Classes range of
 /// `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`]. The reserved
 /// crossing classes fill a prefix of each column. A BitZ front's integer pad bits
-/// `J_bits` follow these bits separately and are not counted here.
+/// `J_bits` follow these bits separately and are not counted here; the BitZ rows price
+/// them with [`bitz_pad_bits`].
 pub fn shape_bits(log_T: u32, n_bc: usize, role: Role) -> Option<u64> {
     let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;
     classes_start(log_T, n_bc, role)?.checked_add(classes)
@@ -602,39 +608,68 @@ pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
 }
 
 /// The private trace rows a carry prices: those of a public program; those of a committed
-/// program, which also carry the [`committed_pads`] at the largest admitted image; or the
+/// program, which also carry the [`committed_pads`] at the largest admitted image; the
 /// advised rows of a committed single with advice, which carry the [`advice_cells`] at
-/// [`PRICED_ADVICE_BYTES`] as well.
+/// [`PRICED_ADVICE_BYTES`] as well; or the rows of either program kind under an M or
+/// Xbigint configuration, whose BitZ front also stores [`bitz_pad_bits`] in its shape stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum CarryMode {
     Public,
     Committed,
     Advised,
+    BitzPublic,
+    BitzCommitted,
 }
 
 impl CarryMode {
-    pub const ALL: [CarryMode; 3] = [CarryMode::Public, CarryMode::Committed, CarryMode::Advised];
+    pub const ALL: [CarryMode; 5] = [
+        CarryMode::Public,
+        CarryMode::Committed,
+        CarryMode::Advised,
+        CarryMode::BitzPublic,
+        CarryMode::BitzCommitted,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             CarryMode::Public => "public",
             CarryMode::Committed => "committed",
             CarryMode::Advised => "advised",
+            CarryMode::BitzPublic => "bitz_public",
+            CarryMode::BitzCommitted => "bitz_committed",
         }
     }
 }
 
+/// The most integer pad bits `J_bits = L(b + 136)` that a BitZ front at `log_T` stores
+/// after its shape bits (`specs/zk-bitz.md`, "Integer pads"): those of `2^(log_T + 5)`
+/// records, at most one per cycle in each of the 23 classes, [`RESIDUAL_SLOTS`] equations,
+/// the largest `log_N` and the least row exponent of a split, which gives the widest pads.
+/// A smaller `r_max` needs `log_N <= r_max`, whose fewer pads store fewer bits.
+pub fn bitz_pad_bits(log_T: u32) -> Option<u64> {
+    let classes = IntegerClass::COUNT
+        .checked_next_power_of_two()?
+        .trailing_zeros();
+    let records = usize::try_from(log_T.checked_add(classes)?).ok()?;
+    let log_N = usize::from(BitzVersion::DEFAULT.log_n_max);
+    let pads = IntegerPads::new(records, RESIDUAL_SLOTS, log_N, PARTIAL_ROW_LOG + 1);
+    pads.ok().map(|pads| pads.bits())
+}
+
 /// [`private_carry`] at the [`shape_bits`] of a public RV64I trace of `role` with bytecode
-/// exponent [`PRICED_BYTECODE_EXPONENT`], plus the [`role_pads`] and the committed and
-/// advice cells of `mode`.
+/// exponent [`PRICED_BYTECODE_EXPONENT`], and on a BitZ row the [`bitz_pad_bits`] after
+/// them, plus the [`role_pads`] and the committed and advice cells of `mode`.
 pub fn private_trace_carry(log_T: u32, (role, mode): (Role, CarryMode)) -> Option<u64> {
-    let shape = shape_bits(log_T, PRICED_BYTECODE_EXPONENT, role)?;
+    let mut shape = shape_bits(log_T, PRICED_BYTECODE_EXPONENT, role)?;
+    if matches!(mode, CarryMode::BitzPublic | CarryMode::BitzCommitted) {
+        shape = shape.checked_add(bitz_pad_bits(log_T)?)?;
+    }
     let carry = private_carry(log_T, shape)?.checked_add(role_pads(role)?)?;
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
     match mode {
-        CarryMode::Public => Some(carry),
-        CarryMode::Committed => carry.checked_add(committed),
+        CarryMode::Public | CarryMode::BitzPublic => Some(carry),
+        CarryMode::Committed | CarryMode::BitzCommitted => carry.checked_add(committed),
         CarryMode::Advised => carry.checked_add(committed + advice_cells(PRICED_ADVICE_BYTES)?),
     }
 }
