@@ -1102,15 +1102,16 @@ impl Drop for ContextInner {
 
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
 mod unsubmitted {
-    use super::{Arc, ContextInner, Mutex, ProofContext, Submission};
-    use crate::device::budget::Refusal;
-    use crate::device::{Device, Shape};
+    use super::{Arc, ContextInner, DeviceInner, Mutex, ProofContext, Submission};
+    use crate::device::budget::{fits, Refusal};
+    use crate::device::Shape;
 
     impl ProofContext {
-        /// A context on [`Device::unallocated`] that leases `shape`'s regions
-        /// and submits nothing, for host tests of checks before submission.
+        /// A context over an unallocated device plan that leases `shape`'s
+        /// regions and submits nothing, for host tests of checks before
+        /// submission.
         pub(crate) fn unsubmitted(shape: &Shape) -> Result<Self, Refusal> {
-            let device = Device::unallocated(shape)?.inner;
+            let device = Arc::new(DeviceInner::empty(0, 0, fits(shape)?));
             Ok(Self {
                 inner: Arc::new(ContextInner {
                     state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),

@@ -13,7 +13,7 @@ use binary_jolt_verifier::whir::{error::WhirError, merkle::Leaves};
 use super::*;
 use crate::device::whir::levels::KeptLevels;
 #[cfg(feature = "cuda")]
-use crate::device::whir::AuxiliaryWhir;
+use crate::device::whir::{AuxiliaryRows, AuxiliaryWhir, PopulatedAuxiliaryRows};
 #[cfg(feature = "cuda")]
 use crate::device::ProofContext;
 use crate::device::DEVICE_BYTES;
@@ -45,7 +45,7 @@ fn bitz_t26_auxiliary_whir_budget_keeps_later_levels() {
     assert_eq!(codeword_bytes, 16 << 20);
 
     let mut shape = Shape::new(26, 1, vec![20]);
-    let slot = shape.auxiliary_whir(source).unwrap();
+    let slot = shape.declare_auxiliary_whir(source).unwrap();
     let plan = fits(&shape).unwrap();
     assert!(plan.bytes() <= DEVICE_BYTES);
     let rows = &plan.tables[slot.row_slot().index];
@@ -86,13 +86,24 @@ impl Pair {
         let source = AuxSource::new(&levels, Some(&root)).unwrap().unwrap();
         let mut shape = Shape::new(12, 1, Vec::new());
         shape.commit(&trace).unwrap();
-        let auxiliary = shape.auxiliary_whir(&source).unwrap();
+        let auxiliary = shape.declare_auxiliary_whir(&source).unwrap();
         Self {
             shape,
             trace,
             source,
             auxiliary,
         }
+    }
+
+    fn populate_auxiliary(
+        ctx: &ProofContext,
+        rows: AuxiliaryRows,
+        data: &[[u64; 4]],
+    ) -> PopulatedAuxiliaryRows {
+        assert_eq!(data.len(), rows.table().len());
+        ctx.write_host(rows.table(), data).unwrap();
+        // SAFETY: `write_host` initialized every word of `rows.table()` on `ctx`'s stream.
+        unsafe { rows.assume_populated() }
     }
 
     fn folded() -> Self {
@@ -156,7 +167,9 @@ impl Pair {
             commit_claimed_with(ctx, staged, self.trace.clone(), gpu_t, None).unwrap();
         after_trace_commit();
         let staging = self.auxiliary.reserve(ctx).unwrap();
-        let (aux_commitment, gpu_aux) = staging.upload(&aux_rows).unwrap().commit(gpu_t).unwrap();
+        let (aux_commitment, gpu_aux) = Self::populate_auxiliary(ctx, staging, &aux_rows)
+            .commit(gpu_t)
+            .unwrap();
         let commit_bytes = |commitment: &WhirCommitment| {
             let mut bytes = Vec::new();
             commitment.write(&mut bytes);
@@ -311,12 +324,8 @@ fn device_concurrent_auxiliary_and_trace_match_cpu() {
     let mut gpu = recorded_fixture(b"single-lane");
     let (_, state) = commit_with_plan(shape.plan().clone(), &rows, &mut cpu).unwrap();
     let expected = open(state, &opening, &mut cpu).unwrap();
-    let (_, oracle) = pair
-        .auxiliary
-        .reserve(&ctx)
-        .unwrap()
-        .upload(&rows)
-        .unwrap()
+    let staging = pair.auxiliary.reserve(&ctx).unwrap();
+    let (_, oracle) = Pair::populate_auxiliary(&ctx, staging, &rows)
         .commit(&mut gpu)
         .unwrap();
     let before = DeviceTelemetry::now();

@@ -11,6 +11,8 @@ use crate::hiding::{take, Claims, Hiding, HidingError, RecordError};
 use crate::pads::{pads, PadError};
 use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
+use binary_jolt_arith::family::capacity::RecordEntry;
+use binary_jolt_arith::FamilyKind;
 use binary_jolt_pcs::commit::{commit_private_lanes, commit_static_on, PrivateTree, ProverState};
 use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -76,6 +78,11 @@ pub enum BodyError {
     /// The private cells or trace rows overrun the row's trace schedule.
     #[error("the private layout overruns the trace schedule")]
     Layout,
+    /// An Xgf128 or Zbc class holds fewer live records than its capacity;
+    /// its family stages read capacity tiles, and no neutral record fills the
+    /// rest yet.
+    #[error("class {class} holds {live} live records under capacity {capacity}")]
+    DeadRecords { class: u8, live: u32, capacity: u32 },
     /// The public fields that level 0 carries outnumber the schedule's carry.
     #[error("level 0 carries {needed} fields, and the trace schedule carries {scheduled}")]
     Carry { needed: usize, scheduled: usize },
@@ -149,7 +156,7 @@ type Source = (ProverState, MainRows);
 /// A committed private trace and what its opening needs: level 0's main rows
 /// and carried fields, a committed program's join with the static table, the
 /// later levels of the trace or the join's tail, an advised genesis's advice
-/// source, the shape that places the private fields, the plan's obligations and
+/// source, the schedule and coordinates of the private fields, the plan's obligations and
 /// the residual's claims, which the hiding sink sets. Only tests set `pack`,
 /// which changes the packing messages; it is the identity otherwise.
 pub struct TraceState {
@@ -158,7 +165,7 @@ pub struct TraceState {
     join: Option<PrivateJoin>,
     later: Vec<FreshLevel>,
     advice: Option<Source>,
-    shape: (Schedule, (u32, usize, u64), usize),
+    at: (Schedule, Coordinates),
     claims: (Vec<ObligationId>, Claims),
     #[cfg(feature = "test-utils")]
     pack: fn(&mut [F128]),
@@ -185,8 +192,7 @@ impl TraceState {
             } => Some((static_state, statics.geometry)),
         };
         let (obligations, claims) = self.claims;
-        let (schedule, shape, private) = self.shape;
-        let at = Coordinates::new(&schedule, shape, private)?;
+        let (schedule, at) = self.at;
         let (main, carried) = self.values;
         let mut values = packed_rows(&main);
         values.extend(carried);
@@ -331,6 +337,24 @@ pub fn prove_changed<S: Sends<F128>>(
         ram.map_err(|_| BodyError::Layout)?,
     );
     let records = checked.records().map_err(BinaryJoltVerifierError::from)?;
+    let binary = |e: &&RecordEntry| {
+        matches!(
+            e.ty().family(),
+            FamilyKind::GfMultiply | FamilyKind::CarrylessMultiply
+        )
+    };
+    if let Some(e) = records
+        .iter()
+        .filter(binary)
+        .find(|e| e.count() != Some(e.capacity()))
+    {
+        let (class, live, capacity) = (e.ty().id(), e.count().unwrap_or(0), e.capacity());
+        return Err(BodyError::DeadRecords {
+            class,
+            live,
+            capacity,
+        });
+    }
     let reservations = records.reservations();
     let front = Front::new(verifier, statement, shape, reservations.clone())?;
     let plan = front.plan()?;
@@ -358,7 +382,7 @@ pub fn prove_changed<S: Sends<F128>>(
     let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
     let code = (witness.layout(), witness.bytecode().as_ref());
     let classes = crossing_records(&checked, code, witness.bits())?;
-    let layout = (shape.0.get().into(), n_bc);
+    let layout = (shape.0.get().into(), n_bc, front.integer_bits());
     let Secrets {
         pads,
         cells,
@@ -374,7 +398,6 @@ pub fn prove_changed<S: Sends<F128>>(
         &plan,
         &mut stream,
     )?;
-    let capacity = hidden.as_ref().map_or(0, HiddenAdvice::capacity);
     let advice = committed.map(|(_, _, source)| source);
     let join = front.join().cloned();
     let opened = join.as_ref().map_or(front.schedule(), PrivateJoin::tail);
@@ -382,7 +405,8 @@ pub fn prove_changed<S: Sends<F128>>(
     let record =
         |bytes: &[u8]| -> Result<Recorded, RecordError> { Ok(front.rows(&plan, bytes, &context)?) };
     let mut hiding = Hiding::with(record, &plan, (&pads, &cells), changes.0);
-    let private = (pads.len() + cells.len(), hiding.claims());
+    let at = front.coordinates(pads.len() + cells.len())?;
+    let claims = hiding.claims();
     let obligations = plan.obligations().to_vec();
     let commit = |rows: &[[u64; 4]], transcript: &mut BinaryJoltTranscript| {
         let schedule = front.schedule().clone();
@@ -396,14 +420,13 @@ pub fn prove_changed<S: Sends<F128>>(
         );
         let (frame, state, main) =
             committed.map_err(|e| BinaryJoltProverError::Scheme(Box::new(e)))?;
-        let (private, claims) = private;
         let state = TraceState {
             state,
             values: (main, carry),
             join,
             later,
             advice,
-            shape: (schedule, (layout.0, layout.1, capacity), private),
+            at: (schedule, at),
             claims: (obligations, claims),
             #[cfg(feature = "test-utils")]
             pack: changes.1,
@@ -435,13 +458,15 @@ struct Secrets<'s> {
     carry: Vec<F128>,
 }
 
-/// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` from
-/// its session `stream`. The shape stream holds the `stall` column after the
-/// endpoint bits `f, h`, which stay zero because no check opens them, then
-/// the Classes range of the crossing records, and on an advised genesis of `A` bytes
-/// with `length` of them the prefix column `z_x = [x < length]`.
+/// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` and
+/// `integer` pad bits from its session `stream`. The shape stream holds the
+/// `stall` column after the endpoint bits `f, h`, which stay zero because no
+/// check opens them, then the Classes range of the crossing records, and on an
+/// advised genesis of `A` bytes with `length` of them the prefix column
+/// `z_x = [x < length]`. The integer pad bits after it stay zero until the
+/// prover masks its prime-field sends.
 fn secrets<'s>(
-    (log_T, n_bc): (u32, usize),
+    (log_T, n_bc, integer): (u32, usize, u64),
     (stall, classes, prefix): (&[bool], &CrossingRecords, Option<(u64, u64)>),
     plan: &Plan,
     stream: &mut Session<'s>,
@@ -450,7 +475,7 @@ fn secrets<'s>(
     let cells = cells(plan, stream)?;
     let tree = stream.standalone(Object::Trace)?;
     let (A, length) = prefix.unwrap_or_default();
-    let W = shape_cells(log_T, n_bc, A).ok_or(BodyError::Layout)?;
+    let W = shape_cells(log_T, n_bc, A, integer).ok_or(BodyError::Layout)?;
     let z = single_shape_bits(log_T, n_bc).and_then(|z| usize::try_from(z).ok());
     let z = z.ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
