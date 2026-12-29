@@ -474,7 +474,7 @@ BJC_CP_INLINE F128 lift_word_nibble(const F128* lut, uint64_t word) {
 BJC_CP_INLINE bool source_dims_valid(const PortSourceDesc& s) {
   if (s.header_kind > kHeaderKey64) return false;
   if (s.lane_bits > kCompactMaxLaneBits || s.record_bits > kCompactMaxRecordBits) return false;
-  if (s.log_t == 0u || s.log_t > 26u || s.address_bits == 0u || s.address_bits > 25u) return false;
+  if (s.log_t == 0u || s.log_t > 26u || s.address_bits == 0u || s.address_bits > 30u) return false;
   if (s.ports == 0u || s.ports > kCompactMaxPorts) return false;
   if (s.flavour_count == 0u) return false;
   if (s.live > s.capacity) return false;
@@ -513,9 +513,10 @@ BJC_CP_INLINE bool decode_record(const PortSourceDesc& s, uint32_t g, DecodedRec
     }
   } else {
     const uint64_t key = static_cast<const uint64_t*>(s.headers_or_keys)[g];
-    cycle = static_cast<uint32_t>(key & 0xffffffffull);
-    const uint32_t base0 = static_cast<uint32_t>((key >> 32) & 0x1ffffffull);
-    raw_flavour = static_cast<uint32_t>(key >> 57);
+    const uint32_t header0 = static_cast<uint32_t>(key);
+    cycle = ranked::cycle(header0);
+    raw_flavour = ranked::flavour(header0);
+    const uint32_t base0 = static_cast<uint32_t>(key >> 32);
     if (uint64_t(base0) + uint64_t(s.port_words[0]) > max_addr) return false;
     out->bases[0] = base0;
   }

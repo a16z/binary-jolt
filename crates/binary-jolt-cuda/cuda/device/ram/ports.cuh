@@ -249,14 +249,14 @@ __device__ void port_scatter_compact(const PortBuild& a, const CompactScatter& c
   if (cs.kind == ranked::Load || cs.kind == ranked::Store) {
     const uint32_t max_local = cs.kind == ranked::Load ? 26u : 11u;
     const uint32_t expected_writes = cs.kind == ranked::Store ? 2u : 0u;
-    if (rule[2] != cs.kind || count.writes != expected_writes || event[1] >= (1ull << 25) ||
-        local >= max_local) {
+    if (rule[2] != cs.kind || count.writes != expected_writes || cycle >= (1u << 26) ||
+        event[1] >= (1ull << 30) || local >= max_local) {
       compact.latch_fault();
       return;
     }
     auto* keys = reinterpret_cast<uint64_t*>(cs.headers);
     auto* words = reinterpret_cast<uint64_t*>(cs.words);
-    keys[record] = uint64_t(cycle) | (event[1] << 32) | (uint64_t(local) << 57);
+    keys[record] = uint64_t(cycle | (local << 26)) | (event[1] << 32);
     words[2ull * record + 0] = event[4];
     words[2ull * record + 1] = event[5];
   } else if (cs.kind == ranked::Short || cs.kind == ranked::Sponge) {

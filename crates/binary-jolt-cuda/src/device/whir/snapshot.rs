@@ -17,7 +17,7 @@ use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
 use super::levels::OpeningPlan;
-use super::stream::WorkerStream;
+use super::stream::{WorkerPoolSlot, WorkerStream};
 use super::{
     bytes, commit_state, Failure, FoldedCommit, FoldedWhirError, ResidentLevelZero, Span, Stream,
     WhirArena, WhirRegions, DIGEST_BYTES, LANES,
@@ -176,6 +176,7 @@ impl ContinuationSlots {
             )?;
             return Ok(ContinuationRows {
                 slot_index,
+                worker_pool: None,
                 workspace,
                 rows,
                 arena,
@@ -188,6 +189,7 @@ impl ContinuationSlots {
 
 pub(crate) struct ContinuationRows {
     slot_index: usize,
+    worker_pool: Option<Arc<WorkerPoolSlot>>,
     workspace: DeviceTable<u64>,
     rows: DeviceTable<[u64; 4]>,
     arena: WhirArena,
@@ -195,8 +197,9 @@ pub(crate) struct ContinuationRows {
 }
 
 impl ContinuationRows {
-    pub(crate) fn in_physical_slot(mut self, index: usize) -> Self {
+    pub(crate) fn in_physical_slot(mut self, index: usize, pool: Arc<WorkerPoolSlot>) -> Self {
         self.slot_index = index;
+        self.worker_pool = Some(pool);
         self
     }
 
@@ -225,11 +228,12 @@ impl PopulatedContinuationRows {
     /// certificate openings never contend with the main cut's `ProofContext`
     /// stream or WHIR transfer slab.
     pub(crate) fn commit_snapshot(
-        self,
+        mut self,
     ) -> Result<FoldedSnapshot, SnapshotExecutionError<FoldedWhirError>> {
         let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_pool = self.0.worker_pool.take();
         let worker = Arc::new(
-            WorkerStream::new(self.0.rows.ctx.clone(), cancelled)
+            WorkerStream::new(self.0.rows.ctx.clone(), cancelled, worker_pool)
                 .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?,
         );
         let ordered_rows = self.0.rows.ordered_fields();
@@ -239,6 +243,7 @@ impl PopulatedContinuationRows {
         let stream = Stream::Worker(Arc::clone(&worker));
         let ContinuationRows {
             slot_index,
+            worker_pool: _,
             rows,
             workspace,
             arena,
@@ -272,6 +277,7 @@ impl PopulatedContinuationRows {
         let stream = Stream::Arena(self.0.rows.ctx.clone());
         let ContinuationRows {
             slot_index,
+            worker_pool: _,
             rows,
             workspace,
             arena,
@@ -439,7 +445,7 @@ struct WorkerDrainGuard(Arc<WorkerStream>);
 
 impl Drop for WorkerDrainGuard {
     fn drop(&mut self) {
-        self.0.drain();
+        self.0.drain_and_recycle();
     }
 }
 

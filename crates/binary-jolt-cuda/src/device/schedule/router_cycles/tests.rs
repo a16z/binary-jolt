@@ -498,7 +498,7 @@ fn resident_fixture_at(
         );
         let recipes = &prefix[prefix.len() - 25..];
         let expected = reference.values();
-        for (row, packed) in device.packed().as_chunks::<3>().0.iter().enumerate() {
+        for (row, packed) in device.packed().0.as_chunks::<3>().0.iter().enumerate() {
             let lift_word = |word: u64| {
                 (0..8)
                     .map(|i| prefix[i * 256 + ((word >> (8 * i)) & 255) as usize])
@@ -889,7 +889,11 @@ fn check_resident_image_transfers(fixture: &Fixture<TraceView<u64>>) {
         let before = DeviceTelemetry::local();
         let staged = DeviceImage::prepare(&ctx, id, &image, Some(&stream)).unwrap();
         let delta = DeviceTelemetry::local().since(before);
-        let fixed = if cut == 0 { program.packed().len() } else { 0 };
+        let fixed = if cut == 0 {
+            program.packed().0.len()
+        } else {
+            0
+        };
         assert_eq!(delta.h2d_bytes, (image.values().len() + fixed) as u64 * 16);
         assert_eq!(delta.d2h_bytes, 0);
         assert_eq!(staged.table.len(), image.device_fields());

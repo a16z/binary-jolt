@@ -151,6 +151,7 @@ pub struct FoldProgram {
     shapes: Vec<RouterShape>,
     origin: TraceOrigin,
     fields: Vec<F128>,
+    digest: [u8; 32],
     luts: usize,
     indices: usize,
     rows: usize,
@@ -242,7 +243,7 @@ impl FoldProgram {
             let high = pair.get(1).copied().unwrap_or(0);
             u64::from(pair[0]) | u64::from(high) << 32
         }));
-        let fields = words
+        let fields: Vec<F128> = words
             .chunks(2)
             .map(|pair| {
                 let high = pair.get(1).copied().unwrap_or(0);
@@ -267,10 +268,12 @@ impl FoldProgram {
             *slot = u32::try_from(at).map_err(|_| Unsupported("folds past 2^32 fields"))?;
         }
         let sheets = builder.sheets();
+        let digest = crate::device::hash_static_bytes(crate::device::bytes_of(&fields));
         Ok(Self {
             shapes: shapes.to_vec(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
             fields,
+            digest,
             luts,
             indices,
             rows: bytecode.len(),
@@ -309,6 +312,10 @@ impl FoldProgram {
 
     pub(super) fn packed_fields(&self) -> &[F128] {
         &self.fields
+    }
+
+    pub(super) fn digest(&self) -> [u8; 32] {
+        self.digest
     }
 
     /// The length of [`Self::fields`].

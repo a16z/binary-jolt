@@ -10,8 +10,11 @@ fn cloned_region_releases_once() -> Result<(), OpError> {
     let placement = Placement {
         offset: 0,
         len: 16,
+        bytes: 256,
         shares: Vec::new(),
         adoption: None,
+        input: None,
+        persistent: false,
     };
     let reserve = || RegionLease::claim(&state, &mut lock(&state), 0, &placement, 256);
     let first = reserve()?;
@@ -36,8 +39,11 @@ fn copy_wait_selects_only_relevant_transfers() {
     let tables = [vec![2], Vec::new(), vec![0]].map(|shares| Placement {
         offset: 0,
         len: 16,
+        bytes: 256,
         shares,
         adoption: None,
+        input: None,
+        persistent: false,
     });
     state.uses[0].copy = Some(Transfer { serial: 1, slot: 0 });
     state.uses[1].copy = Some(Transfer { serial: 2, slot: 1 });

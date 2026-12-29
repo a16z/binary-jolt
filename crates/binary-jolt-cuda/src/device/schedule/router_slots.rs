@@ -1549,11 +1549,12 @@ impl RouterSlotsProgram {
                 ctx.reserve(scratch, SCRATCH_FIELDS)?,
                 DeviceTable::from_host(ctx, eq, &FoldProgram::equality(call.r_1))?,
                 match &resident.rows.stream {
-                    Some(cache) => cache.fields(
+                    Some(cache) => cache.fields_with_digest(
                         ctx,
                         program,
                         fold_program.fields_len(),
                         fold_program.packed_fields(),
+                        fold_program.digest(),
                     )?,
                     None => DeviceTable::from_host(ctx, program, fold_program.packed_fields())?,
                 },

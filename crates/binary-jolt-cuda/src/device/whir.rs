@@ -68,6 +68,7 @@ use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
 pub(super) use self::levels::OpeningPlan;
 use self::resident::ResidentLevelZero;
+pub(crate) use self::stream::WorkerPoolSlot;
 use self::stream::{run, Stream};
 use crate::device::context::lock;
 use crate::device::encoding::limbs;

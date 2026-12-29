@@ -346,7 +346,13 @@ impl BytecodeLayout {
                     .ok_or(ScheduleError::at(0, Failure::TableShape))?;
                 let fields = &compact.rows.fields;
                 if let Some(cache) = cache {
-                    return Ok::<_, ScheduleError>(cache.fields(ctx, id, fields.len(), fields)?);
+                    return Ok::<_, ScheduleError>(cache.fields_with_digest(
+                        ctx,
+                        id,
+                        fields.len(),
+                        fields,
+                        compact.rows.digest,
+                    )?);
                 }
                 let table = ctx.reserve(id, fields.len())?;
                 ctx.stage_table(&table, fields)?;
@@ -360,7 +366,7 @@ impl BytecodeLayout {
             (Some(id), None) if role == STATIC_ROWS_ROLE => {
                 let (rows, _) = statics.ok_or(ScheduleError::at(0, Failure::TableShape))?;
                 if let Some(cache) = cache {
-                    return Ok(cache.fields(ctx, id, len, rows)?);
+                    return Ok(cache.bytecode_rows(ctx, id, len, rows)?);
                 }
                 let table = ctx.reserve(id, len)?;
                 ctx.stage_table(&table, rows)?;

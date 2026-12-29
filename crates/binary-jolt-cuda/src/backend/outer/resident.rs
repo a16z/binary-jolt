@@ -32,6 +32,7 @@ const DIRECT_FORM: u64 = 1 << 63;
 
 pub(super) struct Descriptor {
     words: Vec<u64>,
+    digest: [u8; 32],
     bytecode_rows: u64,
     lowest_address: u64,
     branch: u64,
@@ -175,8 +176,13 @@ impl Descriptor {
                 .get_mut(record..record + LINE_WORDS)?
                 .copy_from_slice(&[tags, left, right, out, rd, next_pc, control, shift, access]);
         }
-        (words.len() <= capacity).then_some(Self {
+        if words.len() > capacity {
+            return None;
+        }
+        let digest = crate::device::hash_static_bytes(crate::device::bytes_of(&words));
+        Some(Self {
             words,
+            digest,
             bytecode_rows: bytecode.len() as u64,
             lowest_address: layout.lowest_address(),
             branch,
@@ -214,6 +220,10 @@ impl Descriptor {
 
     pub(super) fn words(&self) -> &[u64] {
         &self.words
+    }
+
+    pub(super) fn digest(&self) -> [u8; 32] {
+        self.digest
     }
 
     pub(super) fn args(&self, buffers: Buffers, cycles: usize, patch_limit: usize) -> Args {

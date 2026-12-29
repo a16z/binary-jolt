@@ -296,7 +296,7 @@ BJC_BP_INLINE bool validate_header(const uint32_t* headers, uint32_t g, uint32_t
 BJC_BP_INLINE bool common_dims_valid(uint32_t ports, uint32_t words, uint32_t record_bits,
                                      uint32_t log_t, uint32_t address_bits, uint32_t live) {
   if (ports == 0 || ports > 3 || words == 0 || words > 64) return false;
-  if (log_t == 0 || log_t > 26 || address_bits == 0 || address_bits > 25) return false;
+  if (log_t == 0 || log_t > 26 || address_bits == 0 || address_bits > 30) return false;
   if (record_bits > 26) return false;
   if (uint64_t(live) > (uint64_t(1) << record_bits)) return false;
   return true;

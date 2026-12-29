@@ -833,13 +833,25 @@ impl CudaSession<'_> {
                         .as_ref()
                         .filter(|e| e.belongs_to_proof(proof))
                         .ok_or_else(|| device(MissingPlacement))?;
-                    let class_table = MClassTable::from_rows(bytecode_rows).map_err(device)?;
-                    let class_table_dev = DeviceTable::from_host(
-                        &self.context,
-                        m_scratch.class_table,
-                        class_table.as_slice(),
-                    )
-                    .map_err(device)?;
+                    let class_table_dev = if let Some(cache) = self.stream.as_deref() {
+                        cache
+                            .m_class_table(
+                                &self.context,
+                                m_scratch.class_table,
+                                bytecode_rows,
+                                || MClassTable::from_rows(bytecode_rows).ok(),
+                            )
+                            .map_err(device)?
+                            .ok_or_else(|| device(BitzError::Shape))?
+                    } else {
+                        let class_table = MClassTable::from_rows(bytecode_rows).map_err(device)?;
+                        DeviceTable::from_host(
+                            &self.context,
+                            m_scratch.class_table,
+                            class_table.as_slice(),
+                        )
+                        .map_err(device)?
+                    };
                     let mut m_counts = [0u64; M_CLASSES];
                     for (op, block) in geometry.layout.m_blocks() {
                         m_counts[op as usize] = block.records;

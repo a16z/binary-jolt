@@ -124,7 +124,7 @@ pub struct ImageShape {
 pub(crate) struct ProgramBytecode {
     rows: Arc<[BytecodeRow]>,
     pub(super) selectors: SelectorProgram,
-    packed: OnceLock<Vec<F128>>,
+    packed: OnceLock<(Vec<F128>, [u8; 32])>,
     digit_columns: Vec<usize>,
 }
 
@@ -161,10 +161,11 @@ impl ProgramBytecode {
             && self.rows.len() == row_count
     }
 
-    fn packed(&self) -> &[F128] {
-        self.packed.get_or_init(|| {
+    fn packed(&self) -> (&[F128], [u8; 32]) {
+        let (fields, digest) = self.packed.get_or_init(|| {
             let _span = tracing::info_span!("cuda.router_cycles.pack_rows").entered();
-            self.rows
+            let fields: Vec<F128> = self
+                .rows
                 .par_iter()
                 .zip(&self.selectors.row_digits)
                 .map(|(row, &digits)| {
@@ -176,8 +177,11 @@ impl ProgramBytecode {
                     [pack(a, b), pack(c, d), pack(digits, flags)]
                 })
                 .collect::<Vec<_>>()
-                .into_flattened()
-        })
+                .into_flattened();
+            let digest = crate::device::hash_static_bytes(crate::device::bytes_of(&fields));
+            (fields, digest)
+        });
+        (fields.as_slice(), *digest)
     }
 }
 
@@ -255,7 +259,7 @@ impl ResidentProgram {
         Ok(Arc::new(Self { bytecode, input }))
     }
 
-    pub(super) fn packed(&self) -> &[F128] {
+    pub(super) fn packed(&self) -> (&[F128], [u8; 32]) {
         self.bytecode.packed()
     }
 

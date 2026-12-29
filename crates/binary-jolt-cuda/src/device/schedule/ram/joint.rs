@@ -27,7 +27,7 @@ pub(crate) fn validate(
     order: &[Provider],
     batch: &Batch,
 ) -> Result<(), ScheduleError> {
-    if bits > 25
+    if bits > 30
         || !(1..=26).contains(&log_t)
         || !(2..=MEMBERS).contains(&order.len())
         || order.len() != batch.members.len()

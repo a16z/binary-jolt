@@ -1377,9 +1377,9 @@ impl DeviceImage {
             .and_then(|p| p.input.map(|id| (p, id)))
         {
             Some((program, id)) => {
-                let fields = program.packed();
+                let (fields, digest) = program.packed();
                 let input = if let Some(cache) = cache {
-                    cache.fields(ctx, id, fields.len(), fields)?
+                    cache.fields_with_digest(ctx, id, fields.len(), fields, digest)?
                 } else {
                     let rows = ctx.reserve(id, fields.len())?;
                     ctx.stage_table(&rows, fields)?;

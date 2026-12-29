@@ -10,13 +10,13 @@ struct HistorySlot : ranked::Stream<Header, Word> {
     return this->headers + header_width() * r;
   }
   __device__ unsigned cycle(unsigned r) const {
-    return this->crossing() ? header(r)[0] : ranked::cycle(header(r)[0]);
+    return ranked::cycle(header(r)[0]);
   }
   __device__ unsigned code(unsigned r) const {
-    return this->crossing() ? header(r)[1] >> 25 : ranked::flavour(header(r)[0]);
+    return ranked::flavour(header(r)[0]);
   }
   __device__ unsigned base(unsigned r, unsigned p) const {
-    return this->crossing() ? header(r)[1] & 0x1ffffffu : header(r)[p+1];
+    return this->crossing() ? header(r)[1] : header(r)[p+1];
   }
   __device__ uint64_t old(unsigned r, unsigned lane) const {
     if (r >= this->live || lane >= this->old_count()) __trap();

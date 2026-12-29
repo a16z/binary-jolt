@@ -31,7 +31,7 @@ use crate::bitz::pack::m_records::{MScatterPlan, M_STATUS_WORDS};
 use crate::bitz::pack::x_ingress::{XIngressPlan, X_EVENT_WORDS, X_PORT_SIDE_WORDS};
 use crate::bitz::tree::folded::{PlacedBanks, PlacedForestLayout};
 use crate::device::whir::{AuxiliaryRows, AuxiliaryWhir, GRIND_FIELDS};
-use crate::device::{ProofContext, Shape, TableId, BITZ_FRONT, OUTER};
+use crate::device::{ProofContext, Shape, StaticInput, TableId, BITZ_FRONT, OUTER};
 
 use super::partials::PartialLayout;
 use super::piop::BitzPiopLayout;
@@ -362,7 +362,11 @@ impl BitzLayouts {
                 let tile_words =
                     MScatterPlan::required_tile_words(trace_rows).ok_or(BitzError::Shape)?;
                 Some(ResidentMPackScratch {
-                    class_table: shape.table(bytecode_rows, BITZ_FRONT..=BITZ_FRONT)?,
+                    class_table: shape.static_input_typed::<u8>(
+                        StaticInput::MClassTable,
+                        bytecode_rows,
+                        BITZ_FRONT..=BITZ_FRONT,
+                    )?,
                     max_bytecode_rows: bytecode_rows,
                     tiles: shape.table(tile_words.max(1), BITZ_FRONT..=BITZ_FRONT)?,
                     tile_words,

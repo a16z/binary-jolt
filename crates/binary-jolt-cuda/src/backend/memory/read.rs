@@ -317,7 +317,7 @@ impl ReadLayout {
             let candidate =
                 schedule(relation, &claims, &challenges, kind)?.ok_or_else(shape_error)?;
             let batch = Batch::declare(shape, candidate.schedule, candidate.members, live.clone())?;
-            if (register_bits..=25).contains(&ram_bits) && log_t <= 26 {
+            if (register_bits..=30).contains(&ram_bits) && log_t <= 26 {
                 validate(ram_bits, log_t, &candidate.routes, &batch)?;
             }
             Ok::<_, ScheduleError>(batch)
@@ -361,7 +361,11 @@ impl ReadLayout {
             cycle_tables: PairLayout::declare(shape, log_t, ram_bits, live.clone())?,
             output: RamPlan::for_batch(output_member(ram_bits))?,
             output_tables: PairLayout::declare(shape, ram_bits, ram_bits, live.clone())?,
-            initial: shape.static_input(StaticInput::RamInitial, words, live.clone())?,
+            initial: if shape.is_working_stream() {
+                shape.table(words, live.clone())?
+            } else {
+                shape.static_input(StaticInput::RamInitial, words, live.clone())?
+            },
             ranges: shape.table(MAX_RANGES, live.clone())?,
             gamma: shape.table(1, live.clone())?,
             lift: shape.table(64, live.clone())?,

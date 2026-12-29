@@ -42,8 +42,8 @@ use crate::device::schedule::router_slots::CrossingMaps;
 use crate::device::schedule::{ScheduleError, SchedulePlan, TailMode};
 use crate::device::whir;
 use crate::device::{
-    DeviceTable, ExpandedTrace, GpuError, PlanError, ProofContext, Shape, StreamInputs, TableId,
-    OUTER,
+    DeviceTable, ExpandedTrace, GpuError, PlanError, ProofContext, Shape, StaticInput,
+    StreamInputs, TableId, OUTER,
 };
 
 const OUTPUTS: usize = 3;
@@ -60,12 +60,11 @@ impl ResidentOuterLayout {
         let descriptor_fields = Descriptor::capacity(bytecode_rows)
             .ok_or(PlanError::Overflow)?
             .div_ceil(2);
-        let live = if shape.requires_device() {
-            0..=u32::MAX
-        } else {
-            OUTER..=OUTER
-        };
-        let descriptor = shape.table(descriptor_fields, live)?;
+        let descriptor = shape.static_input(
+            StaticInput::OuterDescriptor,
+            descriptor_fields,
+            OUTER..=OUTER,
+        )?;
         let status = shape.table(1, OUTER..=OUTER)?;
         Ok(Self {
             descriptor,
@@ -178,7 +177,13 @@ impl ResidentOuter<'_> {
             };
             let id = self.planned.descriptor;
             let input = match self.stream {
-                Some(cache) => cache.fields(ctx, id, fields, descriptor.words())?,
+                Some(cache) => cache.fields_with_digest(
+                    ctx,
+                    id,
+                    fields,
+                    descriptor.words(),
+                    descriptor.digest(),
+                )?,
                 None => upload(id)?,
             };
             let status = ctx.reserve(self.planned.status, 1)?;

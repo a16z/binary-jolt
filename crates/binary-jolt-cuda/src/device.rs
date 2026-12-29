@@ -42,8 +42,8 @@ pub use error::{CudaFault, GpuError, OpError};
 #[cfg(all(test, feature = "cuda"))]
 pub(crate) use expand::CpuWords;
 pub(crate) use expand::{
-    expand, ConstantSuffix, EarlyPrebuildSlot, ExpandSource, HostScratch, ProgramStatics,
-    RamDigest, ReadPortScratch, StreamInputs,
+    expand, hash_static_bytes, ConstantSuffix, EarlyPrebuildSlot, ExpandSource, HostScratch,
+    ProgramStatics, RamDigest, ReadPortScratch, StreamInputs,
 };
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;
@@ -57,7 +57,6 @@ pub use plan::{ArenaPlan, PlanError, Region, TableId};
 pub(crate) use plan::{StaticInput, ALIGN};
 #[cfg(any(test, feature = "test-utils"))]
 use schedule::receipts::VramSummary;
-#[cfg(all(test, feature = "cuda"))]
 pub(crate) use table::bytes_of;
 pub use table::{DeviceCopy, DeviceTable};
 pub use telemetry::DeviceTelemetry;
@@ -327,6 +326,15 @@ pub struct Device {
     inner: Arc<DeviceInner>,
 }
 
+/// Authenticated program-static table resident on a parked [`DeviceInner`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::device) struct AuthenticatedStaticTable {
+    pub(in crate::device) input: StaticInput,
+    pub(in crate::device) offset: u64,
+    pub(in crate::device) bytes: u64,
+    pub(in crate::device) digest: [u8; 32],
+}
+
 #[derive(Debug)]
 pub(crate) struct DeviceInner {
     pub ordinal: c_int,
@@ -349,6 +357,7 @@ pub(crate) struct DeviceInner {
     pub staging: IngressStaging,
     pub whir_transfer_bytes: usize,
     pub(in crate::device) static_whir: Mutex<Option<AuthenticatedStatic>>,
+    pub(in crate::device) static_tables: Mutex<Vec<AuthenticatedStaticTable>>,
     #[cfg(feature = "cuda")]
     pub(in crate::device) timeline_events: Mutex<Vec<usize>>,
 }
@@ -780,6 +789,7 @@ impl Device {
         setup("cudaSetDevice", unsafe { cuda_set_device(inner.ordinal) })?;
         if allow_grow && needed_arena > inner.arena_capacity {
             inner.invalidate_static_whir();
+            inner.invalidate_static_tables();
             let _span =
                 tracing::info_span!("continuation.block.pre.arena_alloc", bytes = needed_arena)
                     .entered();
@@ -835,6 +845,7 @@ impl Device {
             }
         }
         inner.reconcile_static_whir(&plan);
+        inner.reconcile_static_tables(&plan);
         inner.plan = plan;
         inner.whir_transfer_bytes = whir_transfer;
         inner.upload_next = UploadLock::default();
@@ -929,6 +940,7 @@ impl DeviceInner {
             staging: IngressStaging::default(),
             whir_transfer_bytes,
             static_whir: Mutex::new(None),
+            static_tables: Mutex::new(Vec::new()),
             #[cfg(feature = "cuda")]
             timeline_events: Mutex::new(Vec::new()),
         }
@@ -936,6 +948,10 @@ impl DeviceInner {
 
     pub(crate) fn invalidate_static_whir(&self) {
         *context::lock(&self.static_whir) = None;
+    }
+
+    pub(crate) fn invalidate_static_tables(&self) {
+        context::lock(&self.static_tables).clear();
     }
 
     pub(crate) fn reconcile_static_whir(&self, plan: &ArenaPlan) {
@@ -946,6 +962,18 @@ impl DeviceInner {
         {
             *slot = None;
         }
+    }
+
+    pub(crate) fn reconcile_static_tables(&self, plan: &ArenaPlan) {
+        let mut tables = context::lock(&self.static_tables);
+        tables.retain(|entry| {
+            plan.tables.iter().any(|placement| {
+                placement.persistent
+                    && placement.input == Some(entry.input)
+                    && placement.offset == entry.offset
+                    && placement.bytes >= entry.bytes
+            })
+        });
     }
 
     pub(crate) fn record_fault(&self, error: GpuError) {
@@ -1006,6 +1034,7 @@ impl DeviceInner {
         }
         self.released = true;
         self.invalidate_static_whir();
+        self.invalidate_static_tables();
         let mut first_error = self.fault();
         let active = self.active.load(Ordering::Acquire);
         #[cfg(feature = "cuda")]

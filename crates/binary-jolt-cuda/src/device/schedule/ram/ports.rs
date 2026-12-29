@@ -244,7 +244,7 @@ impl CompactPortKind {
 /// Scattered per-record header/key table in `MEMORY_READ..=MEMORY_BYTECODE`.
 #[derive(Clone, Debug)]
 pub enum CompactPortHeaders {
-    /// `keys[g] = cycle | (base0 << 32) | (local << 57)`.
+    /// `keys[g] = (cycle | (local << 26)) | (base0 << 32)`.
     Crossing(DeviceTable<u64>),
     /// `headers[4g..4g+4] = [cycle | (local << 26), base0, base1, base2]`.
     Keccak(DeviceTable<u32>),
@@ -295,7 +295,7 @@ impl CompactPortIdentity {
     pub fn check(&self) -> Result<(), ScheduleError> {
         if self.generation == 0
             || !(1..=26).contains(&self.log_t)
-            || !(1..=25).contains(&self.address_bits)
+            || !(1..=30).contains(&self.address_bits)
             || !self.lowest_address.is_multiple_of(8)
             || self
                 .lowest_address

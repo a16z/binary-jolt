@@ -194,6 +194,68 @@ struct WorkerResources {
 // operations select the owning device ordinal and serialize under `Mutex`.
 unsafe impl Send for WorkerResources {}
 
+/// Reusable per-slot CUDA stream, handoff event, and pinned host buffer for
+/// continuation snapshot workers so steady cuts avoid creating and destroying
+/// CUDA handles per snapshot.
+pub(crate) struct WorkerPoolSlot {
+    ordinal: i32,
+    resources: Mutex<Option<WorkerResources>>,
+}
+
+impl WorkerPoolSlot {
+    pub(crate) fn new(ordinal: i32) -> Self {
+        Self {
+            ordinal,
+            resources: Mutex::new(None),
+        }
+    }
+
+    fn take(&self) -> Option<WorkerResources> {
+        self.resources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .filter(|res| !res.unfenced)
+    }
+
+    fn recycle(&self, resources: WorkerResources) {
+        let mut slot = self
+            .resources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if slot.is_none() {
+            *slot = Some(resources);
+        } else {
+            let mut extra = resources;
+            let _ = WorkerStream::release_handles_only(self.ordinal, &mut extra);
+        }
+    }
+
+    pub(crate) fn release(&self, ctx: &ProofContext) {
+        if let Some(mut resources) = self
+            .resources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            WorkerStream::release_resources(ctx, self.ordinal, &mut resources);
+        }
+    }
+}
+
+impl Drop for WorkerPoolSlot {
+    fn drop(&mut self) {
+        if let Some(mut resources) = self
+            .resources
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _ = WorkerStream::release_handles_only(self.ordinal, &mut resources);
+        }
+    }
+}
+
 /// Isolated certificate-worker WHIR stream with its own non-blocking CUDA
 /// stream, handoff event (fencing after `device.compute`), and private pinned
 /// host buffer so async certificate work never shares `ProofContext`'s compute
@@ -201,14 +263,28 @@ unsafe impl Send for WorkerResources {}
 pub(super) struct WorkerStream {
     ctx: ProofContext,
     ordinal: i32,
-    resources: Mutex<WorkerResources>,
+    resources: Mutex<Option<WorkerResources>>,
+    pool: Option<Arc<WorkerPoolSlot>>,
     cancelled: Arc<AtomicBool>,
 }
 
 impl WorkerStream {
-    pub(super) fn new(ctx: ProofContext, cancelled: Arc<AtomicBool>) -> Result<Self, GpuError> {
+    pub(super) fn new(
+        ctx: ProofContext,
+        cancelled: Arc<AtomicBool>,
+        pool: Option<Arc<WorkerPoolSlot>>,
+    ) -> Result<Self, GpuError> {
         ctx.device().check_healthy()?;
         let ordinal = ctx.device().ordinal;
+        if let Some(cached) = pool.as_deref().and_then(WorkerPoolSlot::take) {
+            return Ok(Self {
+                ctx,
+                ordinal,
+                resources: Mutex::new(Some(cached)),
+                pool,
+                cancelled,
+            });
+        }
         let mut resources = WorkerResources {
             stream: ptr::null_mut(),
             handoff: ptr::null_mut(),
@@ -259,7 +335,8 @@ impl WorkerStream {
         Ok(Self {
             ctx,
             ordinal,
-            resources: Mutex::new(resources),
+            resources: Mutex::new(Some(resources)),
+            pool,
             cancelled,
         })
     }
@@ -273,10 +350,13 @@ impl WorkerStream {
     /// cancelled copy bytes remain readable.
     pub(super) fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
-        let mut guard = self
+        let mut slot = self
             .resources
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let Some(guard) = slot.as_mut() else {
+            return;
+        };
         let mut fenced = !guard.unfenced;
         if !guard.stream.is_null() {
             if self.select_device().is_err() {
@@ -295,20 +375,37 @@ impl WorkerStream {
     }
 
     /// Synchronizes all outstanding kernels and DMAs on this private worker
-    /// stream regardless of cancellation state, before any arena slot leases
-    /// are released.
-    pub(super) fn drain(&self) {
-        let mut guard = self
+    /// stream, scrubs its pinned staging buffer, and returns healthy handles
+    /// to the slot pool before any arena slot leases are released.
+    pub(super) fn drain_and_recycle(&self) {
+        let mut resources = self
             .resources
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if !guard.stream.is_null() {
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let Some(ref mut res) = resources else {
+            return;
+        };
+        if !res.stream.is_null() {
             if self.select_device().is_err() {
-                guard.unfenced = true;
+                res.unfenced = true;
             }
-            if self.sync_stream(guard.stream).is_err() {
-                guard.unfenced = true;
+            if self.sync_stream(res.stream).is_err() {
+                res.unfenced = true;
             }
+        }
+        if !res.unfenced && !res.pinned.is_null() && res.pinned_bytes != 0 {
+            // SAFETY: stream has drained and `res` is uniquely owned here.
+            unsafe { ptr::write_bytes(res.pinned.cast::<u8>(), 0, res.pinned_bytes) };
+        }
+        if let Some(mut res) = resources {
+            if !res.unfenced && self.ctx.device().check_healthy().is_ok() {
+                if let Some(pool) = &self.pool {
+                    pool.recycle(res);
+                    return;
+                }
+            }
+            Self::release_resources(&self.ctx, self.ordinal, &mut res);
         }
     }
 
@@ -319,10 +416,13 @@ impl WorkerStream {
         tables: impl Iterator<Item = &'a DeviceTable<F128>> + Clone,
     ) -> Result<(), GpuError> {
         self.check_active()?;
-        let guard = self
+        let slot = self
             .resources
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let Some(guard) = slot.as_ref() else {
+            return Err(OpError::ForeignTable.into());
+        };
         let handoff = guard.handoff;
         let worker_stream = guard.stream;
         self.ctx
@@ -365,7 +465,10 @@ impl WorkerStream {
         }
     }
 
-    fn release_resources(ctx: &ProofContext, ordinal: i32, resources: &mut WorkerResources) {
+    fn release_handles_only(
+        ordinal: i32,
+        resources: &mut WorkerResources,
+    ) -> (Option<GpuError>, bool) {
         let mut first_error: Option<GpuError> = None;
         let mut record = |error: GpuError| {
             let _ = first_error.get_or_insert(error);
@@ -421,6 +524,11 @@ impl WorkerStream {
                 }
             }
         }
+        (first_error, fenced)
+    }
+
+    fn release_resources(ctx: &ProofContext, ordinal: i32, resources: &mut WorkerResources) {
+        let (first_error, fenced) = Self::release_handles_only(ordinal, resources);
         if let Some(error) = first_error {
             ctx.record_worker_fault(&error);
         } else if !fenced {
@@ -434,11 +542,14 @@ impl WorkerStream {
 
 impl Drop for WorkerStream {
     fn drop(&mut self) {
-        let resources = self
+        if let Some(mut resources) = self
             .resources
             .get_mut()
-            .unwrap_or_else(PoisonError::into_inner);
-        Self::release_resources(&self.ctx, self.ordinal, resources);
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            Self::release_resources(&self.ctx, self.ordinal, &mut resources);
+        }
     }
 }
 
@@ -450,10 +561,13 @@ impl WorkerStream {
         if total == 0 {
             return Ok(());
         }
-        let mut guard = self
+        let mut slot = self
             .resources
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let Some(guard) = slot.as_mut() else {
+            return Err(OpError::ForeignTable.into());
+        };
         self.select_device()?;
         let src = bytes_of(words);
         let chunk = guard.pinned_bytes.max(1);
@@ -487,10 +601,13 @@ impl WorkerStream {
         for (offset, words) in reads.iter() {
             let _ = self.ctx.arena_address(*offset, size_of_val(*words))?;
         }
-        let mut guard = self
+        let mut slot = self
             .resources
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let Some(guard) = slot.as_mut() else {
+            return Err(OpError::ForeignTable.into());
+        };
         self.select_device()?;
         let chunk = guard.pinned_bytes.max(1);
         for (offset, words) in reads.iter_mut().filter(|(_, words)| !words.is_empty()) {
@@ -542,10 +659,13 @@ impl WorkerStream {
 
     fn sync_compute(&self) -> Result<(), GpuError> {
         self.check_active()?;
-        let mut guard = self
+        let mut slot = self
             .resources
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let Some(guard) = slot.as_mut() else {
+            return Err(OpError::ForeignTable.into());
+        };
         self.select_device()?;
         if let Err(error) = self.sync_stream(guard.stream) {
             guard.unfenced = true;
@@ -556,10 +676,13 @@ impl WorkerStream {
 
     fn fence_into_compute(&self) -> Result<(), GpuError> {
         self.check_active()?;
-        let guard = self
+        let slot = self
             .resources
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let Some(guard) = slot.as_ref() else {
+            return Err(OpError::ForeignTable.into());
+        };
         let handoff = guard.handoff;
         let worker_stream = guard.stream;
         self.select_device()?;
@@ -581,10 +704,13 @@ impl WorkerStream {
     fn launch_all(&self, launches: &[ArenaLaunch]) -> Result<(), GpuError> {
         self.check_active()?;
         let base = self.ctx.device().arena.addr() as u64;
-        let guard = self
+        let slot = self
             .resources
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let Some(guard) = slot.as_ref() else {
+            return Err(OpError::ForeignTable.into());
+        };
         self.select_device()?;
         submit_batch(base, launches, |call, enqueue| {
             self.check(call, enqueue(guard.stream))

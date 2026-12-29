@@ -18,6 +18,8 @@ use super::{
     ExpandScratch, Geometry, HostRows, Limits, TraceOrigin, BASE_WORDS, CHECKPOINT_WORDS, INPUTS,
     MAX_WORDS,
 };
+use crate::bitz::pack::m_records::MClassTable;
+use crate::device::plan::StaticInput;
 use crate::device::schedule::ram::{InputError, RamInitial};
 use crate::device::table::{bytes_of, DeviceCopy};
 use crate::device::upload::PinnedUpload;
@@ -92,11 +94,26 @@ impl HostScratch {
     }
 }
 
-/// Only the host encoding of the bytecode can move between working arenas.
+#[derive(Debug)]
+struct CachedSourceFields {
+    input: StaticInput,
+    len: usize,
+    fields: Arc<[F128]>,
+    digest: [u8; 32],
+}
+
+type SharedMClassTable = Arc<Mutex<Option<(Arc<MClassTable>, [u8; 32])>>>;
+
+/// Program-scoped host encodings and digests shared across cuts of one block.
 #[derive(Debug)]
 pub(crate) struct ProgramStatics {
     bytecode: [u8; 32],
     words: Arc<Mutex<Option<Vec<u64>>>>,
+    expand_digest: Arc<OnceLock<(usize, [u8; 32])>>,
+    prepared: Arc<Mutex<Vec<Prepared>>>,
+    source_fields: Arc<Mutex<Vec<CachedSourceFields>>>,
+    bytecode_digest: Arc<OnceLock<(usize, [u8; 32])>>,
+    m_class_table: SharedMClassTable,
 }
 
 #[derive(Debug)]
@@ -133,11 +150,9 @@ pub(super) fn upload_inputs(
     let mut inputs = Vec::with_capacity(INPUTS);
     if let Some(cache) = stream {
         inputs.push(
-            cache
-                .statics
-                .get(ctx, layout.inputs[0], &input.statics, |id| {
-                    upload.upload(id, &input.statics)
-                })?,
+            cache.expand_statics(ctx, layout.inputs[0], &input.statics, |id| {
+                upload.upload(id, &input.statics)
+            })?,
         );
         let _ = tables.next();
     }
@@ -181,13 +196,10 @@ impl Prebuilt {
         {
             return false;
         }
-        let Ok(statics) = stream
-            .statics
-            .get(ctx, layout.inputs[0], &self.input.statics, |id| {
-                let upload = PinnedUpload::<u64>::new(ctx, self.input.statics.len())?;
-                upload.upload(id, &self.input.statics)
-            })
-        else {
+        let Ok(statics) = stream.expand_statics(ctx, layout.inputs[0], &self.input.statics, |id| {
+            let upload = PinnedUpload::<u64>::new(ctx, self.input.statics.len())?;
+            upload.upload(id, &self.input.statics)
+        }) else {
             return false;
         };
         let mut tables = Vec::with_capacity(INPUTS);
@@ -253,8 +265,12 @@ pub(crate) struct StreamInputs {
     source: Arc<[BytecodeRow]>,
     bytecode: [u8; 32],
     expansion: Arc<Mutex<Option<Vec<u64>>>>,
+    expand_digest: Arc<OnceLock<(usize, [u8; 32])>>,
     scratch: Arc<HostScratch>,
-    prepared: Mutex<Vec<Prepared>>,
+    prepared: Arc<Mutex<Vec<Prepared>>>,
+    source_fields: Arc<Mutex<Vec<CachedSourceFields>>>,
+    bytecode_digest: Arc<OnceLock<(usize, [u8; 32])>>,
+    m_class_table: SharedMClassTable,
     single_cut: bool,
 }
 
@@ -727,10 +743,112 @@ impl StreamInputs {
         let program = cache.get_or_init(|| ProgramStatics {
             bytecode: self.bytecode,
             words: Arc::clone(&self.expansion),
+            expand_digest: Arc::clone(&self.expand_digest),
+            prepared: Arc::clone(&self.prepared),
+            source_fields: Arc::clone(&self.source_fields),
+            bytecode_digest: Arc::clone(&self.bytecode_digest),
+            m_class_table: Arc::clone(&self.m_class_table),
         });
         if self.bytecode == program.bytecode {
             self.expansion.clone_from(&program.words);
+            self.expand_digest.clone_from(&program.expand_digest);
+            self.prepared.clone_from(&program.prepared);
+            self.source_fields.clone_from(&program.source_fields);
+            self.bytecode_digest.clone_from(&program.bytecode_digest);
+            self.m_class_table.clone_from(&program.m_class_table);
         }
+    }
+
+    pub(super) fn expand_statics(
+        &self,
+        ctx: &ProofContext,
+        id: TableId<u64>,
+        words: &[u64],
+        upload: impl FnOnce(TableId<u64>) -> Result<DeviceTable<u64>, GpuError>,
+    ) -> Result<DeviceTable<u64>, GpuError> {
+        if !self.single_cut {
+            return self.statics.get(ctx, id, words, upload);
+        }
+        let &(cached_len, digest) = self
+            .expand_digest
+            .get_or_init(|| (words.len(), hash_static_bytes(bytes_of(words))));
+        let digest = if cached_len == words.len() {
+            digest
+        } else {
+            hash_static_bytes(bytes_of(words))
+        };
+        ctx.bind_static_table(id, words.len(), digest, |table| {
+            ctx.stage_table(table, words)
+        })
+    }
+
+    pub(crate) fn m_class_table(
+        &self,
+        ctx: &ProofContext,
+        id: TableId<u8>,
+        rows: &[BytecodeRow],
+        build: impl FnOnce() -> Option<MClassTable>,
+    ) -> Result<Option<DeviceTable<u8>>, GpuError> {
+        if !self.same_source(rows) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let (table_host, digest) = {
+            let mut slot = self
+                .m_class_table
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some((cached, digest)) = slot.as_ref() {
+                (Arc::clone(cached), *digest)
+            } else {
+                let Some(built) = build() else {
+                    return Ok(None);
+                };
+                let digest = hash_static_bytes(built.as_slice());
+                let arc = Arc::new(built);
+                *slot = Some((Arc::clone(&arc), digest));
+                (arc, digest)
+            }
+        };
+        ctx.bind_static_table(id, table_host.as_slice().len(), digest, |table| {
+            ctx.stage_table(table, table_host.as_slice())
+        })
+        .map(Some)
+    }
+
+    pub(crate) fn bytecode_rows<T: DeviceCopy>(
+        &self,
+        ctx: &ProofContext,
+        id: TableId<F128>,
+        len: usize,
+        source: &[T],
+    ) -> Result<DeviceTable<F128>, GpuError> {
+        if !self.single_cut {
+            return self.fields(ctx, id, len, source);
+        }
+        let bytes = bytes_of(source);
+        let &(cached_len, digest) = self
+            .bytecode_digest
+            .get_or_init(|| (bytes.len(), hash_static_bytes(bytes)));
+        let digest = if cached_len == bytes.len() {
+            digest
+        } else {
+            hash_static_bytes(bytes)
+        };
+        self.fields_with_digest(ctx, id, len, source, digest)
+    }
+
+    pub(crate) fn fields_with_digest<T: DeviceCopy>(
+        &self,
+        ctx: &ProofContext,
+        id: TableId<F128>,
+        len: usize,
+        source: &[T],
+        digest: [u8; 32],
+    ) -> Result<DeviceTable<F128>, GpuError> {
+        if self.single_cut {
+            return ctx.bind_static_table(id, len, digest, |table| ctx.stage_table(table, source));
+        }
+        self.fields(ctx, id, len, source)
     }
 
     pub(crate) fn share_scratch(&mut self, scratch: &Arc<HostScratch>) {
@@ -804,6 +922,60 @@ impl StreamInputs {
     ) -> Result<DeviceTable<F128>, GpuError> {
         if !self.same_source(rows) {
             return Err(OpError::ForeignTable.into());
+        }
+        if self.single_cut {
+            if let Some(tag) = ctx
+                .device()
+                .plan
+                .tables
+                .get(id.index)
+                .filter(|_| id.plan == ctx.device().plan.id)
+                .and_then(|placement| placement.input)
+            {
+                let cached = {
+                    let guard = self
+                        .source_fields
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    guard
+                        .iter()
+                        .find(|entry| entry.input == tag && entry.len == len)
+                        .map(|entry| (Arc::clone(&entry.fields), entry.digest))
+                };
+                let (packed, digest) = if let Some(hit) = cached {
+                    hit
+                } else {
+                    let packed = pack();
+                    if packed.len() != len {
+                        return Err(GpuError::Op(OpError::LengthMismatch {
+                            left: packed.len(),
+                            right: len,
+                        }));
+                    }
+                    let digest = hash_static_bytes(bytes_of(&packed));
+                    let arc: Arc<[F128]> = packed.into();
+                    let mut guard = self
+                        .source_fields
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    if let Some(existing) = guard
+                        .iter()
+                        .find(|entry| entry.input == tag && entry.len == len)
+                    {
+                        (Arc::clone(&existing.fields), existing.digest)
+                    } else {
+                        guard.push(CachedSourceFields {
+                            input: tag,
+                            len,
+                            fields: Arc::clone(&arc),
+                            digest,
+                        });
+                        (arc, digest)
+                    }
+                };
+                return ctx
+                    .bind_static_table(id, len, digest, |table| ctx.stage_table(table, &packed));
+            }
         }
         {
             let fields = self.fields.lock().unwrap_or_else(PoisonError::into_inner);
@@ -973,6 +1145,23 @@ fn sorted_initial_ram<'a>(
             sorted.as_slice()
         }
     }
+}
+
+pub(crate) fn hash_static_bytes(bytes: &[u8]) -> [u8; 32] {
+    const CHUNK: usize = 256 << 10;
+    let hash_slice = |slice: &[u8]| {
+        let mut hash = SuiteHasher::new(HashSuite::Keccak256);
+        hash.update(slice);
+        hash.finalize()
+    };
+    if bytes.len() <= CHUNK {
+        return hash_slice(bytes);
+    }
+    let digests: Vec<[u8; 32]> = bytes.par_chunks(CHUNK).map(hash_slice).collect();
+    let mut hash = SuiteHasher::new(HashSuite::Keccak256);
+    hash.update(bytes.len().to_le_bytes());
+    hash.update(digests.as_flattened());
+    hash.finalize()
 }
 
 fn hash_initial_ram(words: &[(u64, u64)]) -> [u8; 32] {

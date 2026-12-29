@@ -11,7 +11,8 @@
 mod pack;
 mod stream;
 pub(crate) use stream::{
-    HostScratch, Prebuilt, ProgramStatics, RamDigest, ReadPortScratch, StreamInputs,
+    hash_static_bytes, HostScratch, Prebuilt, ProgramStatics, RamDigest, ReadPortScratch,
+    StreamInputs,
 };
 #[cfg(test)]
 mod tests;
@@ -63,7 +64,7 @@ use crate::device::error::GpuError;
 #[cfg(not(feature = "cuda"))]
 use crate::device::ffi::unlinked;
 use crate::device::ffi::{Handle, Status};
-use crate::device::plan::{ArenaPlan, PlanError, TableId};
+use crate::device::plan::{ArenaPlan, PlanError, StaticInput, TableId};
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
 use crate::device::schedule::router_slots::CrossingInput;
 use crate::device::table::DeviceTable;
@@ -426,15 +427,16 @@ impl ExpandLayout {
             OUTER
         };
         let input_start = if stream { COMMIT } else { start };
-        let [statics, checkpoints, explicit, tape, patches] = std::array::from_fn(|index| {
-            let live = if stream && index == 0 {
-                0..=u32::MAX
-            } else {
-                input_start..=end
-            };
-            shape.table::<u64>(lens[index], live)
-        });
-        let inputs = [statics?, checkpoints?, explicit?, tape?, patches?];
+        let statics = shape.static_input_typed::<u64>(
+            StaticInput::ExpandStatics,
+            lens[0],
+            input_start..=end,
+        )?;
+        let checkpoints = shape.table::<u64>(lens[1], input_start..=end)?;
+        let explicit = shape.table::<u64>(lens[2], input_start..=end)?;
+        let tape = shape.table::<u64>(lens[3], input_start..=end)?;
+        let patches = shape.table::<u64>(lens[4], input_start..=end)?;
+        let inputs = [statics, checkpoints, explicit, tape, patches];
         let resident = start..=REDUCE_CYCLES;
         let words = (0..capacity.words())
             .map(|_| shape.table::<u64>(cycles, resident.clone()))

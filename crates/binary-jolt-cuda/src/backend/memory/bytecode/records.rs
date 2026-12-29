@@ -36,14 +36,16 @@ use crate::device::schedule::bytecode::projection::{
 };
 use crate::device::schedule::bytecode::{receipt_values, BytecodeJob, BytecodeLayout, Translation};
 use crate::device::schedule::hosted_records::ports::{
-    interpolation_table, PortProjectionPlan, PortSourceBinding,
+    interpolation_table_cached, PortProjectionPlan, PortSourceBinding,
 };
 use crate::device::schedule::hosted_records::projection::HostedRecordProjectionPlan;
 use crate::device::schedule::ram::batch::Batch;
 use crate::device::schedule::record_check::{RecordLayout, RecordTables};
 use crate::device::schedule::ScheduleError;
-use crate::device::{DeviceTable, ExpandedTrace, Shape, TableId, MEMORY_BYTECODE};
+use crate::device::{DeviceTable, ExpandedTrace, Shape, StaticInput, TableId, MEMORY_BYTECODE};
 use crate::CapabilityMiss;
+
+type PortInterpolationBinding = (TableId<F128>, Arc<[F128]>, [u8; 32]);
 
 #[derive(Debug)]
 pub(in crate::backend::memory) struct RecordBytecodeLayout {
@@ -52,7 +54,7 @@ pub(in crate::backend::memory) struct RecordBytecodeLayout {
     descriptor: Box<FamilyDescriptor>,
     groups: Vec<Planned>,
     scratch: Option<(TableId<F128>, usize)>,
-    port_interpolation: Option<(TableId<F128>, Vec<F128>)>,
+    port_interpolation: Option<PortInterpolationBinding>,
     port_fault: Option<TableId<u32>>,
 }
 
@@ -131,9 +133,13 @@ impl RecordBytecodeLayout {
             .any(|plan| matches!(plan.group.family, Family::Port { .. }));
         let port_interpolation = has_ports
             .then(|| {
-                let data = interpolation_table().map_err(|_| shape_error())?;
-                let id = shape.table(data.len(), MEMORY_BYTECODE..=MEMORY_BYTECODE)?;
-                Ok::<_, ScheduleError>((id, data))
+                let (data, digest) = interpolation_table_cached().map_err(|_| shape_error())?;
+                let id = shape.static_input(
+                    StaticInput::PortInterpolation,
+                    data.len(),
+                    MEMORY_BYTECODE..=MEMORY_BYTECODE,
+                )?;
+                Ok::<_, ScheduleError>((id, data, digest))
             })
             .transpose()?;
         // Allocate four u32 words (256-B arena aligned) so `ordered_fields()` has length 1.
@@ -291,8 +297,10 @@ impl RecordBytecodeLayout {
         let port_interpolation = self
             .port_interpolation
             .as_ref()
-            .map(|(id, data)| {
-                DeviceTable::from_host(ctx, *id, data).map(DeviceTable::into_read_only)
+            .map(|(id, data, digest)| {
+                ctx.bind_static_table(*id, data.len(), *digest, |table| {
+                    ctx.stage_table(table, data)
+                })
             })
             .transpose()
             .map_err(device)?;

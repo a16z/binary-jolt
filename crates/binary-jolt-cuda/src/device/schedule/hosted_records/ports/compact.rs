@@ -126,7 +126,7 @@ pub fn compact_partials_fields(num_members: usize, blocks: usize) -> usize {
 pub enum PortHeaderKind {
     /// Four `u32` words per record (`cycle | (raw_flavour << 26)`, `base0..base2`).
     Call4 = 0,
-    /// One `u64` key per record (`cycle | (base0 << 32) | (raw_flavour << 57)`).
+    /// One `u64` key per record (`(cycle | (raw_flavour << 26)) | (base0 << 32)`).
     Key64 = 1,
 }
 

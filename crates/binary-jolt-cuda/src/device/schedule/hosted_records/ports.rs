@@ -23,9 +23,12 @@ pub use projection::{
     ResidentPortProjection,
 };
 
+use std::sync::{Arc, OnceLock};
+
 use binary_jolt_verifier::stages::reduce::ports::PortFamily;
 use jolt_field::{Field, F128};
 
+use crate::device::{bytes_of, hash_static_bytes};
 use compact::{COMPACT_MAX_BLOCKS, COMPACT_PORT_STRIDE};
 
 use super::HostedRecordError;
@@ -104,9 +107,21 @@ pub fn interpolation_matrix(
 /// Builds the full cold interpolation table for all widths `1..=PORT_STRIDE`,
 /// laid out as `PORT_STRIDE` consecutive `PORT_STRIDE × PORT_STRIDE` matrices.
 pub fn interpolation_table() -> Result<Vec<F128>, HostedRecordError> {
+    Ok(interpolation_table_cached()?.0.to_vec())
+}
+
+/// Process-global cached port interpolation table and its content digest.
+pub(crate) fn interpolation_table_cached() -> Result<(Arc<[F128]>, [u8; 32]), HostedRecordError> {
+    static CACHE: OnceLock<(Arc<[F128]>, [u8; 32])> = OnceLock::new();
+    if let Some((table, digest)) = CACHE.get() {
+        return Ok((Arc::clone(table), *digest));
+    }
     let mut table = Vec::with_capacity(PORT_STRIDE * PORT_STRIDE * PORT_STRIDE);
     for width in 1..=PORT_STRIDE {
         table.extend_from_slice(&interpolation_matrix(width)?);
     }
-    Ok(table)
+    let digest = hash_static_bytes(bytes_of(&table));
+    let arc: Arc<[F128]> = table.into();
+    let (cached, digest) = CACHE.get_or_init(|| (arc, digest));
+    Ok((Arc::clone(cached), *digest))
 }

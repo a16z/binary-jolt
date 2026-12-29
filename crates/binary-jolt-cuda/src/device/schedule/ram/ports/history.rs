@@ -23,7 +23,7 @@ pub struct HistoryIdentity {
 impl HistoryIdentity {
     pub fn check(&self) -> Result<(), ScheduleError> {
         if !(1..=26).contains(&self.log_t)
-            || !(1..=25).contains(&self.address_bits)
+            || !(1..=30).contains(&self.address_bits)
             || !self.lowest_address.is_multiple_of(8)
             || self
                 .lowest_address

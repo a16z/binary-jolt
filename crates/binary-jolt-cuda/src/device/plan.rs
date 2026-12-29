@@ -64,6 +64,8 @@ pub struct Region {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StaticInput {
+    ExpandStatics,
+    OuterDescriptor,
     Fetched,
     Operands,
     Router,
@@ -71,6 +73,8 @@ pub(crate) enum StaticInput {
     ReduceFamily,
     Bytecode,
     CompactRows,
+    PortInterpolation,
+    MClassTable,
     RamInitial,
 }
 
@@ -145,8 +149,11 @@ pub(crate) struct PlanBuilder {
 pub(crate) struct Placement {
     pub offset: u64,
     pub len: usize,
+    pub bytes: u64,
     pub shares: Vec<usize>,
     pub adoption: Option<TypeId>,
+    pub input: Option<StaticInput>,
+    pub persistent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,13 +204,18 @@ impl PlanBuilder {
         self.declare(len, live, None)
     }
 
-    pub(super) fn static_input(
+    pub(super) fn static_input<T: DeviceCopy>(
         &mut self,
         input: StaticInput,
         len: usize,
         live: RangeInclusive<u32>,
         stream: bool,
-    ) -> Result<TableId<F128>, PlanError> {
+    ) -> Result<TableId<T>, PlanError> {
+        let element = size_of::<T>();
+        let bytes = u64::try_from(len)
+            .ok()
+            .and_then(|len| len.checked_mul(element as u64))
+            .ok_or(PlanError::Bytes { len, element })?;
         if !stream {
             let id = self.table(len, live)?;
             self.requests[id.index].input = Some(input);
@@ -212,7 +224,7 @@ impl PlanBuilder {
         if let Some(index) = self
             .requests
             .iter()
-            .position(|r| r.input == Some(input) && r.len == len)
+            .position(|r| r.input == Some(input) && r.len == len && r.bytes == bytes)
         {
             return Ok(TableId {
                 plan: self.plan,
@@ -320,10 +332,27 @@ impl PlanBuilder {
                         )
                     }))
         };
-        let static_pin = |i: usize, preserve: bool| {
+        // Pin immutable program-static regions and tables in fixed front order
+        // so their arena offsets stay invariant across stream cuts.
+        let static_pin = |i: usize, preserve: bool| -> u8 {
             let request = &requests[i];
             if preserve || request.first != 0 || request.last != u32::MAX {
-                return 3_u8;
+                return 16_u8;
+            }
+            if let Some(input) = request.input {
+                return match input {
+                    StaticInput::ExpandStatics => 3,
+                    StaticInput::OuterDescriptor => 4,
+                    StaticInput::RouterWords(slot) => 5 + u8::try_from(slot).unwrap_or(2).min(2),
+                    StaticInput::Fetched => 8,
+                    StaticInput::Operands => 9,
+                    StaticInput::Bytecode => 10,
+                    StaticInput::CompactRows => 11,
+                    StaticInput::Router => 12,
+                    StaticInput::PortInterpolation => 13,
+                    StaticInput::MClassTable => 14,
+                    StaticInput::ReduceFamily | StaticInput::RamInitial => 16,
+                };
             }
             match i
                 .checked_sub(self.requests.len())
@@ -332,7 +361,7 @@ impl PlanBuilder {
                 Some(STATIC_CODEWORD) => 0,
                 Some(STATIC_ROWS) => 1,
                 Some(STATIC_TREE) => 2,
-                _ => 3,
+                _ => 16,
             }
         };
         let pack = |preserve: bool| {
@@ -402,18 +431,33 @@ impl PlanBuilder {
             .iter()
             .zip(table_ranges)
             .enumerate()
-            .map(|(index, (request, &(start, stop)))| Placement {
-                offset: start,
-                len: request.len,
-                shares: table_ranges
+            .map(|(index, (request, &(start, stop)))| {
+                let shares: Vec<usize> = table_ranges
                     .iter()
                     .enumerate()
                     .filter(|&(other, &(other_start, other_stop))| {
                         other != index && start < other_stop && other_start < stop
                     })
                     .map(|(other, _)| other)
-                    .collect(),
-                adoption: request.adoption,
+                    .collect();
+                let disjoint_from_all = shares.is_empty()
+                    && reservation_ranges.iter().all(|&(other_start, other_stop)| {
+                        other_stop <= start || stop <= other_start
+                    });
+                Placement {
+                    offset: start,
+                    len: request.len,
+                    bytes: request.bytes,
+                    shares,
+                    adoption: request.adoption,
+                    input: request.input,
+                    persistent: request.input.is_some()
+                        && request.first == 0
+                        && request.last == u32::MAX
+                        && request.variant.is_none()
+                        && request.bytes != 0
+                        && disjoint_from_all,
+                }
             })
             .collect();
         let reservations = reservations
@@ -513,8 +557,11 @@ impl ArenaPlan {
         self.tables.push(Placement {
             offset,
             len,
+            bytes: region.bytes,
             shares: Vec::new(),
             adoption: None,
+            input: None,
+            persistent: false,
         });
         self.committed_rows = Some(self.tables.len() - 1);
         Ok(())
@@ -581,11 +628,11 @@ mod tests {
         for stream in [false, true] {
             let mut builder = PlanBuilder::new();
             let router = builder
-                .static_input(StaticInput::Router, 128, 4..=4, stream)
+                .static_input::<F128>(StaticInput::Router, 128, 4..=4, stream)
                 .unwrap();
             let before = builder.finish(Vec::new(), 0, [0; 3]).unwrap();
             let jobs = builder
-                .static_input(StaticInput::ReduceFamily, 128, 0..=u32::MAX, stream)
+                .static_input::<F128>(StaticInput::ReduceFamily, 128, 0..=u32::MAX, stream)
                 .unwrap();
             let after = builder.finish(Vec::new(), 0, [0; 3]).unwrap();
             assert_eq!(before.tables[router.index], after.tables[router.index]);

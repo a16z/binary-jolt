@@ -156,12 +156,25 @@ impl Shape {
         self.declaring(declare)
     }
 
+    pub(crate) fn is_working_stream(&self) -> bool {
+        matches!(self.storage, Storage::Working { .. })
+    }
+
     pub(crate) fn static_input(
         &mut self,
         input: StaticInput,
         len: usize,
         live: RangeInclusive<u32>,
     ) -> Result<TableId<F128>, PlanError> {
+        self.static_input_typed(input, len, live)
+    }
+
+    pub(crate) fn static_input_typed<T: DeviceCopy>(
+        &mut self,
+        input: StaticInput,
+        len: usize,
+        live: RangeInclusive<u32>,
+    ) -> Result<TableId<T>, PlanError> {
         self.tables
             .static_input(input, len, live, self.requires_device())
     }

@@ -27,7 +27,7 @@ use crate::device::whir::{
         resident::{worker_authorization_digest, C2Error},
         ContinuationRows, FoldedSnapshot,
     },
-    FoldedWhirError,
+    FoldedWhirError, WorkerPoolSlot,
 };
 use crate::device::{fits, Device, DeviceTable, GpuError, ProofContext, Refusal, Shape};
 
@@ -94,6 +94,7 @@ enum StreamSlots {
         shape: Box<Shape>,
         slot_bytes: u64,
         contexts: Vec<ProofContext>,
+        workers: Vec<Arc<WorkerPoolSlot>>,
     },
 }
 
@@ -109,14 +110,18 @@ impl StreamSlots {
         let shape = Box::new(Shape::release_snapshot_slot(words)?);
         let slot_bytes = fits(&shape)?.bytes();
         let mut contexts = Vec::with_capacity(SNAPSHOT_SLOTS);
+        let mut workers = Vec::with_capacity(SNAPSHOT_SLOTS);
         for slot in 0..SNAPSHOT_SLOTS {
             let _span = tracing::info_span!("continuation.snapshot.allocate", slot).entered();
-            contexts.push(allocate(&shape)?.begin()?);
+            let ctx = allocate(&shape)?.begin()?;
+            workers.push(Arc::new(WorkerPoolSlot::new(ctx.device().ordinal)));
+            contexts.push(ctx);
         }
         Ok(Self::Rotating {
             shape,
             slot_bytes,
             contexts,
+            workers,
         })
     }
 
@@ -134,7 +139,10 @@ impl StreamSlots {
 
     fn reserve(&self, commit: CheckedCommitShape) -> Result<ContinuationRows, FoldedWhirError> {
         let Self::Rotating {
-            shape, contexts, ..
+            shape,
+            contexts,
+            workers,
+            ..
         } = self
         else {
             return Err(FoldedWhirError::Geometry);
@@ -142,9 +150,9 @@ impl StreamSlots {
         let slots = shape
             .continuation_snapshot_slots()
             .ok_or(FoldedWhirError::Geometry)?;
-        for (index, context) in contexts.iter().enumerate() {
+        for (index, (context, worker)) in contexts.iter().zip(workers).enumerate() {
             match slots.reserve(context, commit.clone()) {
-                Ok(rows) => return Ok(rows.in_physical_slot(index)),
+                Ok(rows) => return Ok(rows.in_physical_slot(index, Arc::clone(worker))),
                 Err(FoldedWhirError::Claimed) => {}
                 Err(error) => return Err(error),
             }
@@ -173,11 +181,16 @@ impl Debug for SnapshotRegistry {
 impl SnapshotRegistry {
     pub(crate) fn finish_checked(&self) -> Result<(), GpuError> {
         let stream = lock(&self.state).stream.take();
-        let Some(StreamSlots::Rotating { contexts, .. }) = stream else {
+        let Some(StreamSlots::Rotating {
+            contexts, workers, ..
+        }) = stream
+        else {
             return Ok(());
         };
         let mut first_error = None;
-        for context in contexts {
+        for (context, worker) in contexts.into_iter().zip(workers) {
+            worker.release(&context);
+            drop(worker);
             if let Err(error) = context.finish_owned_device() {
                 let _ = first_error.get_or_insert(error);
             }

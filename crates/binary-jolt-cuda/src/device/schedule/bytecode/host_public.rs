@@ -32,6 +32,7 @@ const LUT_FIELDS: usize =
 #[derive(Debug)]
 pub(super) struct CompactRows {
     pub(super) fields: Vec<F128>,
+    pub(super) digest: [u8; 32],
     grid: Grid,
     consumers: Vec<BytecodeConsumer>,
 }
@@ -103,8 +104,10 @@ impl CompactPublic {
                     Some(())
                 });
             packed?;
+            let digest = crate::device::hash_static_bytes(crate::device::bytes_of(&fields));
             Some(CompactRows {
                 fields,
+                digest,
                 grid: *bytecode.grid(),
                 consumers: consumers.iter().map(|&(claim, _)| claim).collect(),
             })

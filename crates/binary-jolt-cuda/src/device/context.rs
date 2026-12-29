@@ -30,7 +30,7 @@ use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIA
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
 use crate::device::telemetry;
 use crate::device::whir::WhirWorkspace;
-use crate::device::DeviceInner;
+use crate::device::{AuthenticatedStaticTable, DeviceInner};
 
 pub(in crate::device) use upload::STAGE_CHUNK_BYTES;
 
@@ -667,6 +667,54 @@ impl ProofContext {
         let mut state = lock(&self.inner.state);
         state.healthy()?;
         self.claim(&mut state, id.index, placement, len)
+    }
+
+    /// Reuses a pinned `0..=u32::MAX` static table already resident on the
+    /// parked device when `(input, offset, bytes, digest)` matches; otherwise
+    /// reserves the table, stages its contents, and authenticates the span.
+    pub(crate) fn bind_static_table<T: DeviceCopy>(
+        &self,
+        id: TableId<T>,
+        len: usize,
+        digest: [u8; 32],
+        stage: impl FnOnce(&DeviceTable<T>) -> Result<(), GpuError>,
+    ) -> Result<DeviceTable<T>, GpuError> {
+        let device = self.device();
+        let plan = &device.plan;
+        if id.plan != plan.id {
+            return Err(OpError::ForeignTable.into());
+        }
+        let placement = plan.tables.get(id.index).ok_or(OpError::ForeignTable)?;
+        let bytes = u64::try_from(byte_len::<T>(len)?).map_err(|_| OpError::Address)?;
+        let tag = placement.input.filter(|_| {
+            placement.persistent && !device.arena.is_null() && bytes <= placement.bytes
+        });
+        if let Some(tag) = tag {
+            let hit = lock(&device.static_tables).iter().any(|entry| {
+                entry.input == tag
+                    && entry.offset == placement.offset
+                    && entry.bytes == bytes
+                    && entry.digest == digest
+            });
+            if hit {
+                let table = self.reserve(id, len)?;
+                return Ok(table.into_read_only());
+            }
+        }
+        let table = self.reserve(id, len)?;
+        stage(&table)?;
+        let table = table.into_read_only();
+        if let Some(tag) = tag {
+            let mut tables = lock(&device.static_tables);
+            tables.retain(|entry| entry.input != tag && entry.offset != placement.offset);
+            tables.push(AuthenticatedStaticTable {
+                input: tag,
+                offset: placement.offset,
+                bytes,
+                digest,
+            });
+        }
+        Ok(table)
     }
 
     pub(crate) fn zero_table<T: DeviceCopy>(&self, table: &DeviceTable<T>) -> Result<(), GpuError> {
