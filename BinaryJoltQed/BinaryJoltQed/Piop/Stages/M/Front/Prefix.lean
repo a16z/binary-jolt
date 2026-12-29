@@ -10,10 +10,10 @@ The first part of the integer front chooses the prime $q$ and runs the PIOP over
 $\mathbb{F}_q$ that reduces the integer equations of the M records to one query on their logical
 bits (`crates/binary-jolt-verifier/src/bitz/front.rs:382-390`):
 
-* the prime choice, `prime::verify_stream` (`front.rs:380`): a published Proth prime with no
+* the prime choice, `prime::verify_stream` (`front.rs:382`): a published Proth prime with no
   draw, or a sampled prime from the raw draws of the transcript
   (`crates/binary-jolt-verifier/src/bitz/prime/mod.rs:158-165`);
-* the PIOP over $\mathbb{F}_q$, `integer_query_stream` (`front.rs:439`): the joint draw of the
+* the PIOP over $\mathbb{F}_q$, `integer_query_stream` (`front.rs:451`): the joint draw of the
   zero-check point and the equation weights, the record rounds of degree two, the claimed
   residues, the claim weights, the bit rounds of degree two and the final bit value
   (`crates/binary-jolt-verifier/src/bitz/piop/verify.rs:148`, `verify_stream`).

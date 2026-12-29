@@ -177,7 +177,9 @@ certificate and the incremental trace bits, binary sends and opening work.
 
 The caller fixes a common profile for the executions whose shapes should be indistinguishable. Let
 `T = 2^log_T` be the cycle capacity, `K = 2^log_K_ram` the RAM capacity in words, `B_c` the capacity of
-class `c` and `A` the untrusted advice capacity in bytes. The prover checks that the execution fits
+class `c` and `A` the untrusted advice capacity in bytes. A kind-8 row admits `A` up to the 4 KiB
+cap that its advised trace rows price (`crates/binary-jolt-verifier/src/whir/lanes.rs::PRICED_ADVICE_BYTES`).
+The prover checks that the execution fits
 before emitting a proof. An omitted class has zero capacity. In particular, the prover cannot drop an
 unused reservation, choose the smallest RAM after observing the highest access, or round the actual
 count independently for each proof without disclosing that choice. See
@@ -326,6 +328,9 @@ in local rank order.
   Boolean borrow `b_(h+1) = (1 − x_h)y_h + (1 + x_h + y_h)b_h`. Require
   `a_(i+1)(1 − b_log_T) = 0`. Thus adjacent live ranks have strictly increasing cycles. Beyond
   the class use zero for the next activity and pointer. The recurrence still runs at the last rank.
+  The crossing classes share one host (Records below): there only the next activity is zero at
+  a class's last rank, and the next pointer is the first pointer of the following class, or zero
+  after the last class.
 
 The existing trace and family hosts check the following links over the entire reservation.
 
@@ -421,6 +426,10 @@ Apply this rule at all of the following sites.
 - In `crates/binary-jolt-verifier/src/stages/reduce/ports/check.rs::MemberEnds::column_values` use
   capacity tiles for ordinary and joint masses. Keep lane masks public. Keep the enabled flag and pushed
   trace values private.
+- At the two straddle family hosts use the crossing activity `a(u)` as the selector factor in place
+  of the capacity tile, in the RAM members and in the link weights and table, whose class term is
+  the public code `K_T` of each tile times `a(u)`. Send `a(u)` after the endpoint fields and open it
+  as runs of the records host's activity column, one per tile.
 
 **Port traversal.** In
 `crates/binary-jolt-verifier/src/stages/reduce/ports/builder/terminal.rs::MemberPlan::evaluate_in` start the
@@ -633,7 +642,10 @@ outside the hash variant. The Classes range has the fixed length `(1+t) A_t` for
 allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function),
 so `W` does not depend on the reservations. Class `c` occupies ranks `S_c` through
 `S_c + B_c − 1` of each column, with `S_c = Σ_(c' < c) B_(c')` over the classes before it in
-ID order. The entry refuses `Σ_c B_c > A_t`. Charge `W` separately from pads and masks. Reuse existing pointer,
+ID order. The entry refuses `Σ_c B_c > A_t`. Until Xgf128 and Zbc classes join the records
+host, `Σ_c B_c` and the Classes range cover the reserved Zicclsm crossing classes only, and the
+record host's activity and order checks run over those classes; Xgf128 and Zbc classes stay
+outside them at full capacity ([S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)). Charge `W` separately from pads and masks. Reuse existing pointer,
 payload and Keccak flag cells. WHIR boundary tables and certificate inputs are separate sources
 under [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
 Use [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)

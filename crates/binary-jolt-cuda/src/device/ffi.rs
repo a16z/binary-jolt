@@ -4,8 +4,6 @@
 //! (`build.rs`). Without it, each function has the same signature and returns
 //! `cudaErrorNoDevice`, which is what the runtime itself reports on a machine
 //! without a GPU, so every caller compiles and behaves the same on both builds.
-//! Only this crate's host tests can make these calls succeed instead (see
-//! `emulation`).
 
 use std::env;
 #[cfg(feature = "cuda")]
@@ -39,38 +37,7 @@ pub(crate) const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
 /// What a call returns in a build without the CUDA runtime.
 #[cfg(not(feature = "cuda"))]
 pub(crate) fn unlinked() -> Status {
-    #[cfg(test)]
-    if emulation::record_call() {
-        return SUCCESS;
-    }
     ERROR_NO_DEVICE
-}
-
-/// Lets a host test run a session's bookkeeping without a GPU: the enabling
-/// thread's runtime calls succeed and move no data, so such a test must not
-/// read device memory back.
-#[cfg(all(test, not(feature = "cuda")))]
-pub(crate) mod emulation {
-    use std::cell::Cell;
-
-    thread_local!(static CALLS: Cell<Option<usize>> = const { Cell::new(None) });
-
-    pub(crate) fn enable() {
-        CALLS.set(Some(0));
-    }
-
-    pub(crate) fn disable() {
-        CALLS.set(None);
-    }
-
-    pub(super) fn record_call() -> bool {
-        CALLS.update(|count| count.map(|n| n + 1));
-        CALLS.get().is_some()
-    }
-
-    pub(crate) fn calls() -> Option<usize> {
-        CALLS.get()
-    }
 }
 
 #[cfg(all(feature = "test-utils", any(feature = "cuda", test)))]

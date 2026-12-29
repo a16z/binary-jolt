@@ -462,8 +462,8 @@ fn t26_hosted_projection_plan_fit_and_joined_admission() {
 
     use super::super::HostedCyclesLayout;
     use crate::continuation_plan::SNAPSHOT_SLOTS;
-    use crate::device::budget::{fits, StreamArtifacts, ARENA_RESERVE_BYTES, DEVICE_BYTES};
-    use crate::device::whir::trace_retains_codeword;
+    use crate::device::budget::{fits, StreamArtifacts, ARENA_RESERVE_BYTES, DEVICE_BYTES, OPEN};
+    use crate::device::whir::CODEWORD;
     use crate::device::{ExpandCapacity, Refusal, Shape};
     use binary_jolt_arith::{Addon, Bytecode, Configuration, FamilyKind, Layout};
     use binary_jolt_pcs::backend::CheckedCommitShape;
@@ -584,22 +584,38 @@ fn t26_hosted_projection_plan_fit_and_joined_admission() {
 
     // Review R2's 2^24 straddle load joined to M (641 MiB gather input) fits with retained codeword.
     let m1_sl24 = plan_case(25, 0, 0, 1, true).unwrap();
-    assert!(trace_retains_codeword(&m1_sl24));
+    assert!(m1_sl24
+        .regions()
+        .iter()
+        .any(|(r, _)| r.name == CODEWORD && r.last == OPEN));
     assert!(m1_sl24.bytes() + oracle_bytes <= DEVICE_BYTES - ARENA_RESERVE_BYTES);
-    // 2^25 straddle loads joined to M (1,281 MiB) and 2^23 M + 2^24 loads + 2^14 Keccak both fit.
-    assert!(
-        plan_case(26, 0, 0, 1, true).unwrap().bytes() + oracle_bytes
-            <= DEVICE_BYTES - ARENA_RESERVE_BYTES
-    );
+    // 2^25 straddle loads joined to M (1,281 MiB) exceeds the working ceiling when codeword
+    // stays resident, and fits on an integrated cut; 2^23 M + 2^24 loads + 2^14 Keccak fits.
+    assert!(matches!(
+        plan_case(26, 0, 0, 1, true),
+        Err(Refusal::Exceeds { .. })
+    ));
+    let m1_sl25 = plan_case(26, 0, 0, 1, false).unwrap();
+    assert!(m1_sl25
+        .regions()
+        .iter()
+        .any(|(r, _)| r.name == CODEWORD && r.last == OPEN));
+    assert!(m1_sl25.bytes() < DEVICE_BYTES);
     let m23_sl24 = plan_case(25, 0, 15, 1 << 23, true).unwrap();
-    assert!(trace_retains_codeword(&m23_sl24));
+    assert!(m23_sl24
+        .regions()
+        .iter()
+        .any(|(r, _)| r.name == CODEWORD && r.last == OPEN));
     assert!(m23_sl24.bytes() + oracle_bytes <= DEVICE_BYTES - ARENA_RESERVE_BYTES);
-    // 2^24 loads + 2^24 stores exceeds the working ceiling at admission, and fits on an integrated cut.
+    // 2^24 loads + 2^24 stores exceeds the resident ceiling on both working and integrated cuts.
     assert!(matches!(
         plan_case(25, 25, 0, 1, true),
         Err(Refusal::Exceeds { .. })
     ));
-    assert!(plan_case(25, 25, 0, 1, false).unwrap().bytes() < DEVICE_BYTES);
+    assert!(matches!(
+        plan_case(25, 25, 0, 1, false),
+        Err(Refusal::Exceeds { .. })
+    ));
 
     // Joined compile_compact admits an image exceeding 256 MiB (16,777,216 fields)
     // and HostedCyclesLayout::accepts enforces only the planned input_fields reservation.

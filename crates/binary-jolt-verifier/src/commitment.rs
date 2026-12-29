@@ -391,6 +391,12 @@ pub trait BitsWire: Sized {
 pub trait StaticWire: Sized {
     fn write(&self, out: &mut impl ByteSink);
     fn read(bytes: &[u8], geometry: StaticGeometry) -> Option<Self>;
+
+    /// The key under its row's guest advice convention `c`, or `None` when it declares
+    /// another (`specs/zk-formats.md`, S7). A key without a convention byte keeps itself.
+    fn under_convention(self, _c: u8) -> Option<Self> {
+        Some(self)
+    }
 }
 /// Canonical static-opening encoding at the key geometry and public trace row exponent.
 pub trait StaticOpeningWire: Sized {

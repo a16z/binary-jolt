@@ -468,6 +468,16 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
         Ok(Cow::Owned(self.records()?.reservations()))
     }
 
+    /// The declarations under either form: clear entries with their live
+    /// counts, or reservations.
+    pub(crate) fn entries(&self) -> Result<Entries<'_>, ProofDecodeError> {
+        #[cfg(any(test, feature = "shape-replay"))]
+        if let Some(reserved) = self.families.reservations() {
+            return Ok(Entries::Reserved(reserved));
+        }
+        self.records().map(Entries::Clear)
+    }
+
     /// The class tiles of `family`: live counts under clear declarations,
     /// capacities under reservations.
     pub fn class_tiles(

@@ -346,7 +346,13 @@ impl BackendWireBound {
             Some(join) => OpeningWireBound::join(join)?,
             None => OpeningWireBound::for_schedule(schedule)?,
         };
-        for bits in [sites.cells, sites.bits, sites.joint, sites.delta] {
+        let padding = [
+            sites.cells,
+            sites.bits,
+            sites.advice_cells,
+            sites.advice_bits,
+        ];
+        for bits in padding.into_iter().chain([sites.joint, sites.delta]) {
             opening.nonce(bits)?;
         }
         opening.fields(count(PACKING_FIELDS)?)?;

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use binary_jolt_arith::{Bytecode, Variant};
 use binary_jolt_kernels::source::layout::{PackedFields, TraceLayout};
-use binary_jolt_pcs::par_concat_into;
+use binary_jolt_pcs::{advise_large_buffer, par_concat_into};
 
 use crate::{
     continuation::{PrecomputedConstantSuffix, PrecomputedExpandInput},
@@ -594,11 +594,29 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
         mut tape,
         mut patches,
     } = scratch;
+    let checkpoint_words = segments * CHECKPOINT_WORDS;
     checkpoints.clear();
-    checkpoints.resize(segments * CHECKPOINT_WORDS, 0);
+    if checkpoints.capacity() < checkpoint_words {
+        checkpoints.reserve_exact(checkpoint_words);
+        advise_large_buffer(checkpoints.spare_capacity_mut());
+    }
+    checkpoints.resize(checkpoint_words, 0);
     explicit.clear();
+    if explicit.capacity() < explicit_words {
+        explicit.reserve_exact(explicit_words);
+        advise_large_buffer(explicit.spare_capacity_mut());
+    }
     explicit.resize(explicit_words, 0);
     patches.clear();
+    let known_patches = tasks
+        .iter()
+        .map(|task| task.leading_reg_patches.len() + task.patches.len())
+        .sum::<usize>()
+        .saturating_add(tasks.len().saturating_mul(2).saturating_add(2));
+    if patches.capacity() < known_patches {
+        patches.reserve_exact(known_patches);
+        advise_large_buffer(patches.spare_capacity_mut());
+    }
 
     let mut tape_parts: Vec<Vec<u64>> = Vec::with_capacity(tasks.len() * 2 + 1);
     let mut total_tape = 0_usize;
@@ -877,6 +895,7 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
         let target = total_tape.saturating_add(total_tape / 8);
         tape.clear();
         tape.reserve_exact(target);
+        advise_large_buffer(tape.spare_capacity_mut());
     }
     par_concat_into(&tape_parts, &mut tape);
     debug_assert_eq!(tape.len(), total_tape);

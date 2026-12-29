@@ -663,7 +663,7 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
     let stall = CycleFacts::stall(pre.bytecode(), out.trace.final_pc()).unwrap();
     out.trace
         .facts
-        .resize(out.trace.facts.len().max(256), stall);
+        .resize(out.trace.facts.len().max(1 << 14), stall);
     let statement = Statement {
         continuation: None,
         device: out.device,

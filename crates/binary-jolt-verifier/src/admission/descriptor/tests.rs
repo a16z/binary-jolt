@@ -16,7 +16,9 @@ use crate::key::{FamilyEntry, ProgramMetadata, StaticProfile};
 use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
-use crate::whir::lanes::{committed_pads, crossing_pads, front_pads};
+use crate::whir::lanes::{
+    advice_cells, committed_pads, crossing_pads, front_pads, PRICED_ADVICE_BYTES,
+};
 use crate::whir::WhirBits;
 use admission::Admission;
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
@@ -946,7 +948,7 @@ fn front_pads_peak_at_the_admitted_maxima() {
     }
 }
 
-// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct bridge (η), entry, batches and base included, and a row that does not admit the exponent or was not admitted has none
+// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct bridge (η), entry, batches and base included, a committed advised row carries the committed pads and the priced advice cells more than a public row, and a row that does not admit the exponent or was not admitted has none
 #[test]
 fn the_admitted_zk_row_reads_its_private_schedule() {
     use crate::grinding::GrindBits;
@@ -955,6 +957,32 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     let capped = DescriptorPolicy::experimental()
         .admit(&fields.encode())
         .unwrap();
+    let mut advised = fields.clone();
+    (advised.program_modes, advised.continuation_scope) = (2, ContinuationScope::SingleAdvised);
+    advised.statement_caps.advice_bytes_max = 2 * PRICED_ADVICE_BYTES;
+    assert_eq!(
+        DescriptorPolicy::experimental()
+            .admit(&advised.encode())
+            .err(),
+        Some(AdmissionError::AdviceUnpriced {
+            cap: 2 * PRICED_ADVICE_BYTES,
+            limit: PRICED_ADVICE_BYTES
+        })
+    );
+    advised.statement_caps.advice_bytes_max = PRICED_ADVICE_BYTES;
+    let advised = DescriptorPolicy::experimental()
+        .admit(&advised.encode())
+        .unwrap();
+    let level0 = |row: &RegistrationDescriptor| {
+        let lanes = row.private_trace_schedule(17, 0).unwrap().private_lanes();
+        lanes.unwrap().unwrap()[0].carry() as u64
+    };
+    assert_eq!(
+        level0(advised.descriptor()),
+        level0(capped.descriptor())
+            + committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, 2).unwrap()
+            + advice_cells(PRICED_ADVICE_BYTES).unwrap()
+    );
     fields.sizes.trace_bits = 0xffff_fffe;
     fields.sizes.ram_bits |= 1 << MAX_LOG_K_RAM;
     let full = DescriptorPolicy::experimental()
@@ -962,18 +990,19 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .unwrap();
     let row = full.descriptor();
     let ram_max = 63 - fields.sizes.ram_bits.leading_zeros() as usize;
-    let first = row.private_trace_schedule(1).unwrap().private_lanes();
-    let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap()
-        + committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, 2).unwrap()
-        + crossing_pads(1).unwrap();
+    let first = row.private_trace_schedule(1, 0).unwrap().private_lanes();
+    let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap() + crossing_pads(1).unwrap();
     assert_eq!(
         first.unwrap().unwrap()[0].carry() as u64,
         2 + pads + 70 + 129
     );
     for log_T in 1..=31 {
-        assert!(row.private_trace_schedule(log_T).is_ok(), "log T = {log_T}");
+        assert!(
+            row.private_trace_schedule(log_T, 0).is_ok(),
+            "log T = {log_T}"
+        );
     }
-    let schedule = row.private_trace_schedule(17).unwrap();
+    let schedule = row.private_trace_schedule(17, 0).unwrap();
     let bits = GrindBits::new;
     let levels = schedule.levels();
     let shape = (
@@ -1006,7 +1035,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     );
     let lanes = schedule.private_lanes().unwrap().unwrap();
     let carries: Vec<_> = lanes.iter().map(|lanes| lanes.carry()).collect();
-    assert_eq!(carries, [4721, 1016, 216]);
+    assert_eq!(carries, [4161, 1016, 216]);
     let unchecked = RegistrationDescriptor::from_fields_unchecked(fields);
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
     for (row, log_T) in [
@@ -1016,11 +1045,11 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         (&clear, 1),
     ] {
         assert!(
-            row.private_trace_schedule(log_T).is_err(),
+            row.private_trace_schedule(log_T, 0).is_err(),
             "log T = {log_T}"
         );
     }
-    assert!(capped.descriptor().private_trace_schedule(28).is_ok());
+    assert!(capped.descriptor().private_trace_schedule(28, 0).is_ok());
 }
 
 // keep: (e) only experimental routes a ZK single with M, whose present-only record domain stays valid without the clear chunk exception; its BitZ schedule passes the record law (a domain for every nonzero count, the aggregate Xbigint law), then the selector; release refuses the row

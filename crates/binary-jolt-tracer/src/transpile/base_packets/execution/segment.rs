@@ -384,6 +384,15 @@ impl NativeSegmentProgram {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+struct SegmentIoRegion {
+    bytes: *const u8,
+    start: u64,
+    len: u64,
+    end: u64,
+}
+
+#[repr(C)]
 struct SegmentLog {
     ram_words: u64,
     ram_span: u64,
@@ -409,9 +418,13 @@ struct SegmentLog {
     post_start: *const u64,
     port: SegmentPortFn,
     scratch: *mut [PortWords; 3],
+    data_store_lo: u64,
+    data_store_hi: u64,
+    io_regions: [SegmentIoRegion; 3],
 }
 
-const _: () = assert!(std::mem::size_of::<SegmentLog>() == 192);
+const _: () = assert!(std::mem::size_of::<SegmentIoRegion>() == 32);
+const _: () = assert!(std::mem::size_of::<SegmentLog>() == 304);
 
 type SegmentPortFn = unsafe extern "C" fn(
     *mut c_void,
@@ -451,6 +464,8 @@ pub(crate) struct NativeSegmentSession {
     store_bias: u64,
     store_word_bias: u64,
     ram_word_bias: u64,
+    data_store_lo: u64,
+    data_store_hi: u64,
 }
 
 // SAFETY: transient raw pointers in `base` (`ram`, `segment`, `advice.bytes`)
@@ -472,6 +487,10 @@ impl NativeSegmentSession {
             .saturating_add(7)
             & !7;
         let store_span = ram_end.saturating_sub(store_lo);
+        let (data_store_lo, data_store_hi) = execution
+            .cpu
+            .ram
+            .data_store_window(execution.program.table.code_end(), ram_end);
         let lowest = kernel.lowest;
         Ok(Self {
             kernel,
@@ -484,6 +503,8 @@ impl NativeSegmentSession {
             store_bias: store_lo.saturating_sub(RAM_START_ADDRESS) >> 3,
             store_word_bias: store_lo.saturating_sub(lowest) >> 3,
             ram_word_bias: RAM_START_ADDRESS.saturating_sub(lowest) >> 3,
+            data_store_lo,
+            data_store_hi,
         })
     }
 
@@ -521,6 +542,41 @@ impl NativeSegmentSession {
         self.base.common.reset_bounds(min_address);
         let first_row = execution.dimensions.trace_length;
         self.base.source_row = first_row;
+        let lowest = self.kernel.lowest;
+        let io_region = |start: u64, end: u64, bytes: &[u8]| -> SegmentIoRegion {
+            let end = end.min(RAM_START_ADDRESS);
+            if start >= lowest && start.is_multiple_of(8) && end > start && end.is_multiple_of(8) {
+                let len = (bytes.len() as u64).min(end - start);
+                SegmentIoRegion {
+                    bytes: if len == 0 { null() } else { bytes.as_ptr() },
+                    start,
+                    len,
+                    end,
+                }
+            } else {
+                SegmentIoRegion {
+                    bytes: null(),
+                    start: 0,
+                    len: 0,
+                    end: 0,
+                }
+            }
+        };
+        let device = &execution.cpu.ram.jolt_device;
+        let layout = &device.memory_layout;
+        let io_regions = [
+            io_region(
+                layout.untrusted_advice_start,
+                layout.untrusted_advice_end,
+                &device.untrusted_advice,
+            ),
+            io_region(layout.input_start, layout.input_end, &device.inputs),
+            io_region(
+                layout.trusted_advice_start,
+                layout.trusted_advice_end,
+                &device.trusted_advice,
+            ),
+        ];
         let post = spare(&mut data.post_words);
         let mut log = SegmentLog {
             ram_words: self.ram_words,
@@ -547,6 +603,9 @@ impl NativeSegmentSession {
             post_start: post,
             port: segment_port,
             scratch,
+            data_store_lo: self.data_store_lo,
+            data_store_hi: self.data_store_hi,
+            io_regions,
         };
         self.base.segment = std::ptr::from_mut(&mut log).cast();
         let stop = self.kernel.native.run_native(
@@ -587,7 +646,17 @@ impl NativeSegmentSession {
     }
 }
 
+#[inline]
 fn reserve<T>(slab: &mut Vec<T>, additional: usize) -> Result<(), TranspileError> {
+    if slab.capacity() - slab.len() >= additional {
+        return Ok(());
+    }
+    reserve_cold(slab, additional)
+}
+
+#[cold]
+#[inline(never)]
+fn reserve_cold<T>(slab: &mut Vec<T>, additional: usize) -> Result<(), TranspileError> {
     slab.try_reserve(additional)
         .map_err(|error| TranspileError::Allocation(error.to_string()))
 }
