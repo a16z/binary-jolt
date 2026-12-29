@@ -1,11 +1,12 @@
 use super::{
     check, ComponentMapError, ZkLevel, ZkSite, ZkTraceRow, ZK_SINGLE_ADVISED_ROWS,
-    ZK_SINGLE_ADVISED_SITES, ZK_SINGLE_COMMITTED_ROWS, ZK_SINGLE_COMMITTED_SITES,
+    ZK_SINGLE_ADVISED_SITES, ZK_SINGLE_COMMITTED_ROWS, ZK_SINGLE_COMMITTED_SHEETED_ROWS,
+    ZK_SINGLE_COMMITTED_SHEETED_SITES, ZK_SINGLE_COMMITTED_SITES,
 };
 use crate::continuation::Role;
 use crate::whir::lanes::{CarryMode, LaneRows};
 
-// keep: (e) a map that misses, repeats or swaps one record, has an empty row, meets a suite no record admits, or keeps a record's ID over a narrow fold, no queries, another row's carry, another row's geometry or another mode's carry refuses
+// keep: (e) a map that misses, repeats or swaps one record, has an empty row, meets a suite no record admits, or keeps a record's ID over a narrow fold, no queries, another row's carry, another row's geometry or another mode's carry refuses, and a two-sheet row checks against its sheets
 #[test]
 #[expect(
     clippy::expect_used,
@@ -136,8 +137,15 @@ fn a_missing_repeated_or_swapped_record_refuses() {
         (&recarried_rows, &recarried, sha3, incompatible(1, 0)),
         (&relabelled_rows, &relabelled, sha3, incompatible(17, 0)),
     ];
+    // A two-sheet row opens one more variable than the one-sheet row at its log T.
+    let tables = (
+        ZK_SINGLE_COMMITTED_SHEETED_ROWS,
+        ZK_SINGLE_COMMITTED_SHEETED_SITES,
+    );
+    let committed = (Role::Single, CarryMode::Committed);
+    let sheeted = |sheets| check(tables, (committed, sheets), 128, sha3, 1 << 16);
     let check =
-        |rows, sites, mode, suite| check((rows, sites), (Role::Single, mode), 128, suite, 2);
+        |rows, sites, mode, suite| check((rows, sites), ((Role::Single, mode), 0), 128, suite, 2);
     for (rows, sites, suite, expected) in cases {
         assert_eq!(check(rows, sites, CarryMode::Committed, suite), expected);
     }
@@ -148,4 +156,5 @@ fn a_missing_repeated_or_swapped_record_refuses() {
     );
     let committed = check(advised.0, advised.1, CarryMode::Committed, sha3);
     assert_eq!(committed, incompatible(1, 0));
+    assert_eq!((sheeted(1), sheeted(0)), (Ok(true), incompatible(16, 0)));
 }

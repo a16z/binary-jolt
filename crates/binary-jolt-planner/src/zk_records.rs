@@ -23,17 +23,25 @@ const ZK_SCHEDULE_VERSION: u32 = 1;
 /// prices.
 const ZK_SUITES: [HashSuite; 2] = [HashSuite::Sha3_256, HashSuite::Keccak256];
 
-/// A record's identity: its set, role, carry mode, logical trace exponent and level.
-fn id((chunk, mode): (Chunk, CarryMode), t: u32, level: usize) -> Value {
+/// A record's identity: its set, role, carry mode, logical trace exponent, level and, on
+/// more than one committed sheet, its sheets.
+fn id(((chunk, mode), sheets): ((Chunk, CarryMode), u32), t: u32, level: usize) -> Value {
     let (set, role) = (private_set(chunk), Role::Trace.name());
-    json!({ "set": set, "role": role, "mode": mode.name(), "t": t, "level": level })
+    let mut id = json!({ "set": set, "role": role, "mode": mode.name(), "t": t, "level": level });
+    if sheets > 0 {
+        id["sheets"] = json!(sheets);
+    }
+    id
 }
 
 /// The records of `certified`, row by row and level by level.
 pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, ManifestError> {
     let mut records = Vec::new();
     for (row, _) in certified.rows() {
-        let RowId::Private { t, kind, .. } = row.id else {
+        let RowId::Private {
+            t, kind, sheets, ..
+        } = row.id
+        else {
             return Err(ManifestError::new(format!(
                 "{} is not a private row",
                 row.id
@@ -48,7 +56,7 @@ pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, Manifest
                 .as_ref()
                 .ok_or_else(|| ManifestError::new(format!("{}: a clear level", row.id)))?;
             let (logical, padded, entry) = match index {
-                0 => (t + 1, row.mu(), json!({ "rate": rate })),
+                0 => (t + sheets + 1, row.mu(), json!({ "rate": rate })),
                 _ => (
                     level.k + level.c,
                     level.k + level.c,
@@ -58,12 +66,12 @@ pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, Manifest
             let neighbour = |other: Option<usize>| {
                 let other = other.filter(|&other| other <= last);
                 other
-                    .map(|other| id(kind, t, other))
+                    .map(|other| id((kind, sheets), t, other))
                     .into_iter()
                     .collect::<Vec<_>>()
             };
             records.push(json!({
-                "id": id(kind, t, index),
+                "id": id((kind, sheets), t, index),
                 "suites": ZK_SUITES.map(HashSuite::id),
                 "model": "none",
                 "placement_rule_version": PLACEMENT_RULE_VERSION,

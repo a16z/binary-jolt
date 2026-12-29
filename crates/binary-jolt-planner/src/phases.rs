@@ -184,8 +184,11 @@ pub fn entry_phases(
                 separation_error(ell, level.prefix(), samples),
             ));
         }
-        if let RowId::Private { t, kind, .. } = id {
-            out.extend(private_entry(level, (t, kind), ell, samples));
+        if let RowId::Private {
+            t, kind, sheets, ..
+        } = id
+        {
+            out.extend(private_entry(level, ((t, sheets), kind), ell, samples));
             return (out, samples);
         }
         let (units, site) = match (role, level.kind) {
@@ -238,7 +241,7 @@ pub fn entry_phases(
 }
 
 /// A private level 0 after its commit samples (S3, Opening event order): the padding runs
-/// that a row of `mode` prices with positive draw counts, the equation weights, the two packing draws and the entry.
+/// that a row of `mode` on its sheets prices with positive draw counts, the equation weights, the two packing draws and the entry.
 /// The packing claim replaces the bridge, so the entry charges only the mask coefficient
 /// besides the samples, through the same formula as a sampled bridge.
 #[expect(
@@ -247,12 +250,12 @@ pub fn entry_phases(
 )]
 fn private_entry(
     level: &Level,
-    (t, kind): (u32, (Chunk, CarryMode)),
+    (rows, kind): ((u32, u32), (Chunk, CarryMode)),
     ell: u64,
     samples: u32,
 ) -> Vec<Phase> {
     let units = |x: u64| Dyadic::units(x);
-    let runs = priced_padding_runs(t, level.k + level.c, kind).expect("t <= LOG_T_MAX");
+    let runs = priced_padding_runs(rows, level.k + level.c, kind).expect("t <= LOG_T_MAX");
     let padding = runs
         .into_iter()
         .map(|(_, run)| run)

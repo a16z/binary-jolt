@@ -13,17 +13,41 @@ use exec::{step_mini, SteppedRow, HAS_RD, HAS_RS1, HAS_RS2, RAM_READ, RAM_WRITE}
 pub(in crate::source_trace) use live::run_live_mode;
 
 impl Checkpoint {
+    #[inline]
     pub(super) fn capture(cpu: &SourceCpu, tape_cursor: u64, word_zero: u64) -> Self {
-        let mut registers = [0_u64; 32];
-        for (dst, &src) in registers.iter_mut().zip(&cpu.x[1..33]) {
-            *dst = src as u64;
-        }
         Self {
-            registers,
+            registers: std::array::from_fn(|i| cpu.x[i + 1] as u64),
             pc: cpu.read_pc(),
             row: cpu.trace_len as u64,
             tape_cursor,
             word_zero,
+        }
+    }
+
+    #[inline]
+    pub(super) fn push_captured(
+        dst: &mut Vec<Self>,
+        cpu: &SourceCpu,
+        tape_cursor: u64,
+        word_zero: u64,
+    ) {
+        if dst.len() == dst.capacity() {
+            dst.reserve(1);
+        }
+        let len = dst.len();
+        // SAFETY: capacity > len is guaranteed above, and every field of `Checkpoint`
+        // is initialized via raw field pointers before advancing the vector length.
+        unsafe {
+            let ptr = dst.as_mut_ptr().add(len);
+            let regs = std::ptr::addr_of_mut!((*ptr).registers).cast::<u64>();
+            for (i, &word) in cpu.x[1..33].iter().enumerate() {
+                regs.add(i).write(word as u64);
+            }
+            std::ptr::addr_of_mut!((*ptr).pc).write(cpu.read_pc());
+            std::ptr::addr_of_mut!((*ptr).row).write(cpu.trace_len as u64);
+            std::ptr::addr_of_mut!((*ptr).tape_cursor).write(tape_cursor);
+            std::ptr::addr_of_mut!((*ptr).word_zero).write(word_zero);
+            dst.set_len(len + 1);
         }
     }
 

@@ -178,12 +178,21 @@ fn row_json(row: &Row) -> Json {
         }
         RowId::Static { b_s } => fields.push(("b_s", int(b_s))),
         RowId::Snapshot { s } => fields.push(("s", int(s))),
-        RowId::Private { t, carry, kind } => fields.extend([
-            ("t", int(t)),
-            ("carry", int(carry)),
-            ("mode", Json::Str(kind.1.name().into())),
-            ("set_id", int(private_set(kind.0))),
-        ]),
+        RowId::Private {
+            t,
+            carry,
+            kind,
+            sheets,
+        } => {
+            fields.extend([
+                ("t", int(t)),
+                ("carry", int(carry)),
+                ("mode", Json::Str(kind.1.name().into())),
+                ("set_id", int(private_set(kind.0))),
+            ]);
+            // A one-sheet row omits its sheets, so its record keeps its earlier form.
+            fields.extend((sheets > 0).then(|| ("sheets", int(sheets))));
+        }
     }
     Json::Object(fields)
 }
@@ -392,6 +401,10 @@ pub(crate) fn parse_row(
                 t: small(value, "t")?,
                 carry: uint(value, "carry")?,
                 kind: (role, mode),
+                sheets: match value.get("sheets") {
+                    None => 0,
+                    Some(_) => small(value, "sheets")?,
+                },
             }
         }
         Role::Trace if value.get("rate").is_some() => {

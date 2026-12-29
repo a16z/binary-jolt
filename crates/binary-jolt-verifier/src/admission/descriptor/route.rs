@@ -118,7 +118,7 @@ impl DescriptorFields {
             return Ok(None);
         };
         let joined = !self.joins_static() || joins(kind, trace_bits);
-        Ok((covers(kind, set, self.hash_suite, trace_bits)? && joined).then_some(route))
+        Ok((covers((kind, 0), set, self.hash_suite, trace_bits)? && joined).then_some(route))
     }
 }
 

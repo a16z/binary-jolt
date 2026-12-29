@@ -67,13 +67,14 @@ pub enum RowId {
         t: u32,
         rate: u32,
     },
-    /// A private (zero-knowledge) trace row at logical size `t` with `carry` fields after
-    /// the trace at level 0, the carry of its kind's chunk role and mode, on the first trace
-    /// set's rate and shrink `(1, 2)`.
+    /// A private (zero-knowledge) trace row at logical size `t` on `2^sheets` committed
+    /// sheets with `carry` fields after the trace at level 0, the carry of its kind's chunk
+    /// role and mode, on the first trace set's rate and shrink `(1, 2)`.
     Private {
         t: u32,
         carry: u64,
         kind: (Chunk, CarryMode),
+        sheets: u32,
     },
 }
 
@@ -106,7 +107,7 @@ impl RowId {
     pub(crate) fn mu(self) -> u32 {
         match self {
             RowId::Trace { t, .. } | RowId::AuxiliaryPricing { t, .. } => t + 1,
-            RowId::Private { t, .. } => private_trace_mu(t),
+            RowId::Private { t, sheets, .. } => private_trace_mu(t + sheets),
             RowId::Static { b_s } => b_s + 1,
             RowId::Snapshot { s } => s + 1,
         }
@@ -118,8 +119,17 @@ impl Display for RowId {
         match self {
             RowId::Trace { t, set } => write!(f, "trace t={t} {}", set.name()),
             RowId::AuxiliaryPricing { t, rate } => write!(f, "auxiliary price t={t} r{rate}-s1"),
-            RowId::Private { t, carry, kind } => {
-                write!(f, "private {} trace t={t} carry={carry}", kind_name(*kind))
+            RowId::Private {
+                t,
+                carry,
+                kind,
+                sheets,
+            } => {
+                write!(f, "private {} trace t={t} carry={carry}", kind_name(*kind))?;
+                match sheets {
+                    0 => Ok(()),
+                    _ => write!(f, " sheets=2^{sheets}"),
+                }
             }
             RowId::Static { b_s } => write!(f, "static b_s={b_s}"),
             RowId::Snapshot { s } => write!(f, "snapshot s={s}"),

@@ -18,7 +18,7 @@ use crate::zk_records::{records_text, zk_records};
 use crate::{check, check_zk, johnson_tables, parse_manifest, Candidates, JOHNSON_COMMAND};
 use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::public::routes::lane_routes_fresh;
-use binary_jolt_verifier::whir::lanes::CarryMode;
+use binary_jolt_verifier::whir::lanes::{CarryMode, PRICED_LOG_SHEETS};
 use serde_json::Value;
 
 use super::stage::{Mode, Outcome};
@@ -117,11 +117,17 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
     };
     let mut lists: BTreeMap<_, (Vec<String>, Vec<String>)> = BTreeMap::new();
     for (row, _) in certified.rows() {
-        let RowId::Private { t, carry, kind } = row.id else {
+        let RowId::Private {
+            t,
+            carry,
+            kind,
+            sheets,
+        } = row.id
+        else {
             return Err(generator(owner, format!("{} is not a private row", row.id)));
         };
         let set = private_set(kind.0);
-        let (rows, sites) = lists.entry(kind).or_default();
+        let (rows, sites) = lists.entry((kind, sheets)).or_default();
         rows.push(format!(
             "    ZkTraceRow {{ log_T: {t}, mu: {}, carry: {}, levels: {}, closing_g: &{:?} }},\n",
             row.mu(),
@@ -151,10 +157,19 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
     let kinds = [Chunk::Single, Chunk::First]
         .into_iter()
         .flat_map(|role| CarryMode::ALL.map(|mode| (role, mode)));
-    for kind in kinds {
-        let (rows, sites) = lists.remove(&kind).unwrap_or_default();
-        let name = format!("{:?} {}", kind.0, kind.1.name()).to_lowercase();
-        let upper = name.replace(' ', "_").to_uppercase();
+    // First has no sheeted rows: its admission refuses a placement on a second sheet.
+    let lists_of = kinds.flat_map(|kind| match kind.0 {
+        Chunk::Single => vec![(kind, 0), (kind, PRICED_LOG_SHEETS)],
+        Chunk::First | Chunk::Middle | Chunk::Last => vec![(kind, 0)],
+    });
+    for (kind, sheets) in lists_of {
+        let (rows, sites) = lists.remove(&(kind, sheets)).unwrap_or_default();
+        let mut name = format!("{:?} {}", kind.0, kind.1.name()).to_lowercase();
+        let mut upper = name.replace(' ', "_").to_uppercase();
+        if sheets > 0 {
+            name = format!("{name} 2^{sheets}-sheet");
+            upper.push_str("_SHEETED");
+        }
         write!(
             text,
             "\n/// The {name} private trace rows.\n\
@@ -166,6 +181,9 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
             sites.concat(),
         )
         .map_err(|error| generator(owner, error))?;
+    }
+    if !lists.is_empty() {
+        return Err(generator(owner, "private rows of unpriced sheets"));
     }
     let mut generated = source(root, mode, ZK_SCHEDULE, text)?;
     generated.assets.extend(written.assets);

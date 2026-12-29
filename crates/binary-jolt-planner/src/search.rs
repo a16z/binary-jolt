@@ -7,7 +7,9 @@ use std::sync::Arc;
 use binary_jolt_arith::LOG_T_MAX;
 use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
-use binary_jolt_verifier::whir::lanes::{private_trace_carry, CarryMode};
+use binary_jolt_verifier::whir::lanes::{
+    private_trace_carry, private_trace_sheets, CarryMode, PRICED_LOG_SHEETS,
+};
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::{ParameterSet, MAX_DOMAIN_VARIABLES};
 use num::bigint::BigUint;
@@ -330,15 +332,20 @@ pub fn search_row(id: RowId, max_bits: u32) -> Option<Row> {
     finish(id, max_bits, best)
 }
 
-/// The smallest private (zero-knowledge) trace row at logical size `t` with the carry of
-/// `kind` after the trace at level 0, over every root width `3 <= k_0 <= LEAF_WIDTH_MAX`, the
+/// The smallest private (zero-knowledge) trace row at logical size `t` on `2^sheets`
+/// committed sheets with the carry of `kind` after the trace at level 0, over every root width `3 <= k_0 <= LEAF_WIDTH_MAX`, the
 /// geometry and the agreement grid of the first trace set's rate and shrink: every level
 /// folds at least three variables, samples fewer positions than it has leaves and sizes
 /// its lanes from its queries. Ties in bytes and bits go to the lexicographically least
 /// fields.
-pub fn search_private_row(t: u32, kind: (Chunk, CarryMode)) -> Option<Row> {
+pub fn search_private_row(t: u32, kind: (Chunk, CarryMode), sheets: u32) -> Option<Row> {
     let carry = private_trace_carry(t, kind)?;
-    let id = RowId::Private { t, carry, kind };
+    let id = RowId::Private {
+        t,
+        carry,
+        kind,
+        sheets,
+    };
     let (r0, step) = rates(id);
     let mu = id.mu();
     let roots: Vec<Shape> = (3..=LEAF_WIDTH_MAX.min(mu - 1))
@@ -388,18 +395,33 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
 
 /// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
 /// (t, set), statics by `b_s`, snapshots by `s`; or, for the zero-knowledge list, one
-/// private trace row per Single or First carry mode and `log T` in `1..=LOG_T_MAX`, which
-/// each has.
+/// private trace row per Single or First carry mode, sheets and `log T` in
+/// `1..=LOG_T_MAX`: one sheet at every `log T`, and for Single up to [`PRICED_LOG_SHEETS`]
+/// where the one-sheet row's level 0 cannot hold them ([`private_trace_sheets`]) and the
+/// rows stay within `LOG_T_MAX`. First has no sheeted rows, and its admission refuses a
+/// placement that needs them.
 pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
     if candidates.zk_set().is_some() {
         let kinds = [Chunk::Single, Chunk::First]
             .into_iter()
             .flat_map(|role| CarryMode::ALL.map(|mode| (role, mode)));
-        return kinds
-            .flat_map(|kind| {
+        let sheeted = |(role, _): (Chunk, CarryMode)| match role {
+            Chunk::Single => PRICED_LOG_SHEETS,
+            Chunk::First | Chunk::Middle | Chunk::Last => 0,
+        };
+        let pairs = kinds.flat_map(move |kind| (0..=sheeted(kind)).map(move |s| (s, kind)));
+        return pairs
+            .flat_map(|(sheets, kind)| {
                 (1..=u32::from(LOG_T_MAX)).filter_map(move |t| {
+                    let priced = t + sheets <= u32::from(LOG_T_MAX);
                     let carry = private_trace_carry(t, kind)?;
-                    Some(RowId::Private { t, carry, kind })
+                    let id = RowId::Private {
+                        t,
+                        carry,
+                        kind,
+                        sheets,
+                    };
+                    (priced && private_trace_sheets(t, sheets) == Some(sheets)).then_some(id)
                 })
             })
             .collect();
@@ -444,7 +466,9 @@ pub fn generate(
         .map(|&i| {
             let id = ids[i];
             let row = match id {
-                RowId::Private { t, kind, .. } => search_private_row(t, kind),
+                RowId::Private {
+                    t, kind, sheets, ..
+                } => search_private_row(t, kind, sheets),
                 _ => search_row(id, DEFAULT_MAX_BITS),
             }
             .ok_or(NoSchedule(id))?;
@@ -555,7 +579,7 @@ mod tests {
         assert_eq!(padding_draws(15, 17, 383), [(false, 16), (true, 0)]);
         assert_eq!(padding_draws(16, 17, 0), []);
         for t in [11, 12, 15, 16] {
-            let row = search_private_row(t, (Chunk::Single, CarryMode::Committed)).unwrap();
+            let row = search_private_row(t, (Chunk::Single, CarryMode::Committed), 0).unwrap();
             let level0 = &row.levels[0].level;
             assert_eq!(level0.k + level0.c, 17, "t={t}");
             let (phases, _) = entry_phases(level0, 0, None, row.id);
@@ -595,7 +619,7 @@ mod tests {
                 draws.into_iter().filter(|&(_, h)| h > 0).collect()
             };
             let priced = sites(stream(PRICED_BYTECODE_EXPONENT));
-            let advised = priced_padding_runs(t, mu, (role, CarryMode::Advised)).unwrap();
+            let advised = priced_padding_runs((t, 0), mu, (role, CarryMode::Advised)).unwrap();
             let advised = advised.iter().filter(|(advice, _)| !advice);
             let advised: Vec<_> = advised.map(|(_, run)| (run.bits, run.draws())).collect();
             for n in 1..=MAX_LOG_K_BYTECODE {

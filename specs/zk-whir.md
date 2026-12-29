@@ -384,9 +384,8 @@ trace prefix of `C = 2 T P_C` cells in global row order. A row contains
 256 bit columns. Columns `128h+j` at global row `v` map to bit `j` of
 cell `2v+h`. Preserve scheduled growth sheets. Append S4's witness bits
 to the trace data, then the private randomness. Count the additional
-witness separately from pad overhead. The private opening reads one sheet for
-now: the entry refuses a placement with `P_C > 1` with a typed error before any
-draw (see "Ordinary layout").
+witness separately from pad overhead. The private opening reads every
+committed sheet (see "Committed sheets").
 
 Implement one pure function `layout(shape, geometry, schedule)`. It returns
 typed half-open **logical bit ranges**, the map to **field coefficients**
@@ -488,10 +487,10 @@ following coefficient sequence after the main block.
   reservations on a public program at `n_bc = 20` need 2,989 of the public 2,965. The public front at
   `n_bc = 2` and `log_K_ram = 31` with `2^(t−3)` records in each Xgf128 class, `2^(t−5)`
   in each Zbc class and one crossing load and one store of about half the allowance each
-  fits one sheet and the carry at `log_T` 16, 22 and 28; it is not a maximal front. The
-  entry also refuses a placement of more than one sheet: two full Xgf128 multiplies
-  beside full crossing classes at `(log_T, n_bc, log_K_ram) = (6, 6, 20)` take a second
-  sheet, and so do `2^(t−2)` records in each Xgf128 class at `log_T` 22 and 28. One records host covers the whole Classes
+  fits one sheet and the carry at `log_T` 16, 22 and 28; it is not a maximal front. Two
+  full Xgf128 multiplies beside full crossing classes at `(log_T, n_bc, log_K_ram) =
+  (6, 6, 20)` take a second sheet, and so do `2^(t−2)` records in each Xgf128 class at
+  `log_T` 22 and 28; such fronts take the schedules of "Committed sheets". One records host covers the whole Classes
   range, so its pads do not depend on how many classes the front reserves. The trace rows add the
   most pads of the reserved crossing classes to `G`
   (`crates/binary-jolt-verifier/src/whir/lanes.rs::crossing_pads`): the host's exit of
@@ -542,7 +541,7 @@ under the complete public inputs, geometry, catalogue and protocol versions.
 A change to a host, width or schedule-dependent send requires a fresh count.
 
 **Version 1 trace cutoff.** On the first ZK trace set use
-`t_enc = max(log_T,16)` and `l_0 K_0 = 2 P_C 2^t_enc` packed cells.
+`t_enc = max(log_T + log P_C, 16)` and `l_0 K_0 = 2 · 2^t_enc` packed cells.
 Zero-extend the clear prefix to this capacity before scattering the
 private coefficients. Keep the original row and sheet indices. The
 tail after the last logical row has no execution semantics. The cutoff
@@ -552,6 +551,25 @@ at every level for 16–28 at each of 829, 4,830 and 8,192 carried fields.
 It computed a minimum margin of 1,372 positions at 16. Recheck each
 actual layout. This includes the small inputs that would otherwise open
 every leaf (unreviewed outside analysis, P9).
+
+**Committed sheets.** A placement on `P_C = 2^s` committed sheets has `2^(t+s)` rows,
+and its clear prefix fills `C = 2^(t+s+1)` cells. When `t + s ≤ 16`, the cutoff gives
+the same main block as one sheet at `t`, so the front takes the one-sheet row at `t` with
+its carry, schedule and bytes unchanged; that row's padding runs draw at least as much as
+the smaller tail needs. Otherwise the catalogue holds one row for each `t ≥ 16` with
+`s = 1` and `t + 1 ≤ 31`, for each carry mode, in tables of their own. The carry law
+(`crates/binary-jolt-verifier/src/whir/lanes.rs::priced_padding_runs`) prices its padding
+runs over the main block past `2^(t+2)` clear cells, and the certificate composes the row
+with the public front ends at `t + s`, as it composes the clear row of that row exponent.
+No row prices `s ≥ 2` with `t + s > 16`, and the entry refuses such a placement with a
+typed error before any draw. For example, 2^15 Xbigint records at `log_T` 16 take four
+sheets. In a measurement, `2^16` Xgf128 records at `log_T` 16 and 20 and a mixed Xgf128,
+Zbc and crossing front at `log_T` 20 took at most two. `P_C` follows from the public
+reservations through the clear placement rule, so both sides select the table from the
+statement, as they select the carry mode. The opening reads the committed columns at a row
+point of `t + s` variables, whose top `s` variables select the sheet. The increment, stall
+and Classes reads stay at `t` variables, because the trace's own columns lie in sheet 0
+and the shape stream does not depend on `P_C`. Pointer cells may lie in any committed sheet.
 
 For other private sources try the smallest supported main capacity that holds
 the logical data. Lift small private inputs to the first sampled capacity.
