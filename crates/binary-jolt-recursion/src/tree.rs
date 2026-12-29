@@ -1,6 +1,7 @@
 use std::{env, error::Error, fs, ops::Range, path::Path, time::Instant};
 
 use serde_json::Value;
+use tracing::field::Empty;
 
 use binary_jolt_verifier::join::{group::ContextKeys, group::NodeKind, union::NodePublicInput};
 use binary_jolt_verifier::{
@@ -17,7 +18,7 @@ use crate::block_stream::cuda;
 use crate::{
     aggregator::PackError,
     aggregator::{AdviceChild, NodeScopes},
-    block_stream::{ChunkPublication, StreamEvent, StreamPurpose},
+    block_stream::{BaseCounters, ChunkPublication, StreamEvent, StreamPurpose},
     continuation::KeyRoute,
     guest::ChunkRequest,
     memory::NODE_ADVICE_BYTES,
@@ -162,6 +163,7 @@ pub(crate) fn prove<P: NodeProver>(
     prover: P,
     observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<ProgramProof> {
+    let recursive_entry = Instant::now();
     let setup = tracing::info_span!("recursion.setup").entered();
     if let ChunkSource::Stream(request) | ChunkSource::Profiled(request, _) = &chunks {
         check_chunks(request.chunk_cap as usize)?;
@@ -192,50 +194,79 @@ pub(crate) fn prove<P: NodeProver>(
         context: None,
     };
     drop(setup);
-    let mut execute = |stream: ProgramRequest<'_>, purpose: StreamPurpose<'_>| {
-        if chunk_backend == ChunkBackend::Cpu && stream.replay_cuts.is_some() {
-            return replay_requests(stream, admission, purpose, &mut driver.observe)
-                .map(|requests| Some((requests, false)));
+    let base_counters = BaseCounters::new(recursive_entry);
+    let base_mode = match &chunks {
+        ChunkSource::Export(_) => "export",
+        ChunkSource::Stream(stream) | ChunkSource::Profiled(stream, _)
+            if chunk_backend == ChunkBackend::Cpu && stream.replay_cuts.is_some() =>
+        {
+            "replay"
         }
-        let route = chunk_backend.route();
-        let publish = |event: StreamEvent<'_>| match event {
-            StreamEvent::Chunk(chunk) => run.publish(&mut driver, chunk, route),
-            StreamEvent::Released => (driver.observe)(ProofEvent::BaseStreamReleased),
-        };
-        match chunk_backend {
-            ChunkBackend::Cpu => stream.run_admitted(admission, purpose, publish)?,
-            #[cfg(feature = "cuda-plan")]
-            ChunkBackend::Cuda {
-                ordinal,
-                retain_scout,
-            } => {
-                let backend = cuda::run_strict_release_stream(
-                    ordinal,
-                    retain_scout,
-                    stream,
-                    admission,
-                    purpose,
-                    publish,
-                )?;
-                driver.prover.reuse_cuda_backend(ordinal, backend);
-            }
-        }
-        Ok(None)
+        ChunkSource::Stream(_) | ChunkSource::Profiled(_, _) => "streamed",
     };
-    let base = tracing::info_span!("recursion.base").entered();
+    let base = tracing::info_span!(
+        "recursion.base",
+        base_mode = Empty,
+        execution_starts = Empty,
+        executed_rows = Empty,
+        first_cut_ready_ms = Empty,
+        first_seal_start_ms = Empty,
+    )
+    .entered();
     #[cfg(target_os = "macos")]
     let base_log = match &chunks {
         ChunkSource::Stream(stream) | ChunkSource::Profiled(stream, _) => Some(stream.log_T),
         ChunkSource::Export(_) => None,
     };
-    let buffered = match chunks {
-        ChunkSource::Stream(stream) => execute(stream, StreamPurpose::Recursive)?,
-        ChunkSource::Profiled(stream, profile) => {
-            execute(stream, StreamPurpose::Profiled(profile))?
+    let buffered = {
+        let mut execute = |stream: ProgramRequest<'_>, purpose: StreamPurpose<'_>| {
+            if chunk_backend == ChunkBackend::Cpu && stream.replay_cuts.is_some() {
+                return replay_requests_with_counters(
+                    stream,
+                    admission,
+                    purpose,
+                    Some(&base_counters),
+                    &mut driver.observe,
+                )
+                .map(|requests| Some((requests, false)));
+            }
+            let route = chunk_backend.route();
+            let publish = |event: StreamEvent<'_>| match event {
+                StreamEvent::Chunk(chunk) => run.publish(&mut driver, chunk, route),
+                StreamEvent::Released => (driver.observe)(ProofEvent::BaseStreamReleased),
+            };
+            match chunk_backend {
+                ChunkBackend::Cpu => stream.run_admitted_with_counters(
+                    admission,
+                    purpose,
+                    Some(&base_counters),
+                    publish,
+                )?,
+                #[cfg(feature = "cuda-plan")]
+                ChunkBackend::Cuda { ordinal } => {
+                    let backend = cuda::run_strict_release_stream_with_counters(
+                        ordinal,
+                        stream,
+                        admission,
+                        purpose,
+                        Some(&base_counters),
+                        publish,
+                    )?;
+                    driver.prover.reuse_cuda_backend(ordinal, backend);
+                }
+            }
+            Ok(None)
+        };
+        match chunks {
+            ChunkSource::Stream(stream) => execute(stream, StreamPurpose::Recursive),
+            ChunkSource::Profiled(stream, profile) => {
+                execute(stream, StreamPurpose::Profiled(profile))
+            }
+            ChunkSource::Export(directory) => read_export(directory).map(|r| Some((r, true))),
         }
-        ChunkSource::Export(directory) => Some((read_export(directory)?, true)),
     };
-    if let Some((requests, validate)) = buffered {
+    base_counters.record_on_span(&base, base_mode);
+    if let Some((requests, validate)) = buffered? {
         run.prepare(u32::try_from(requests.len())?)?;
         for request in requests {
             run.push(&mut driver, request, validate)?;
@@ -293,17 +324,28 @@ pub(crate) fn prove<P: NodeProver>(
 
 // The control supplies the final count, so each verified request can be observed
 // immediately. Only return requests for Node dispatch after the whole replay agrees.
+#[cfg(all(test, feature = "test-utils"))]
 pub(crate) fn replay_requests(
     stream: ProgramRequest<'_>,
     admission: &Admission,
     purpose: StreamPurpose<'_>,
+    observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
+) -> PipelineResult<Vec<ChunkRequest>> {
+    replay_requests_with_counters(stream, admission, purpose, None, observe)
+}
+
+fn replay_requests_with_counters(
+    stream: ProgramRequest<'_>,
+    admission: &Admission,
+    purpose: StreamPurpose<'_>,
+    counters: Option<&BaseCounters>,
     mut observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<Vec<ChunkRequest>> {
     let (_, cuts) = stream.replay_cuts.ok_or("missing replay cuts")?;
     check_chunks(cuts.len())?;
     let count = u32::try_from(cuts.len())?;
     let mut requests = Vec::with_capacity(cuts.len());
-    stream.run_admitted(admission, purpose, |event| match event {
+    stream.run_admitted_with_counters(admission, purpose, counters, |event| match event {
         StreamEvent::Chunk(mut chunk) => {
             let index = requests.len();
             requests.push(observe_request(

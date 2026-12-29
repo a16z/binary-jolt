@@ -59,8 +59,8 @@ impl FamilyDescriptor {
     }
 
     /// The class tiles of `family`: live counts under clear declarations,
-    /// capacities under reservations.
-    fn straddle_tiles(&self, family: Family) -> Result<TileTable, ProofDecodeError> {
+    /// capacities under reservations or private activity.
+    pub fn straddle_tiles(&self, family: Family) -> Result<TileTable, ProofDecodeError> {
         let tiles = match &self.declarations {
             #[cfg(any(test, feature = "shape-replay"))]
             Some(Declarations::Reserved(records)) => {

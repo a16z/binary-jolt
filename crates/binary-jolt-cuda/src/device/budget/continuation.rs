@@ -29,8 +29,6 @@ pub const MAX_CHECKPOINTS_PER_CUT: usize = 65_539;
 pub enum ContinuationPlanError {
     #[error(transparent)]
     Capability(#[from] CapabilityMiss),
-    #[error("a continuation shape requires at least one cut")]
-    NoCuts,
     #[error("continuation cut {index} disagrees with the stream or commitment geometry")]
     CutGeometry { index: usize },
     #[error("cannot plan live cut {index}: {reason}")]
