@@ -88,9 +88,19 @@ impl PointerRelation {
 #[derive(Clone, Debug)]
 pub struct PointerCertificate {
     rects: RecordRects,
+    /// The prefix `P_B`: the live count, or the capacity under `activity`.
     live: usize,
     relation: PointerRelation,
     tau: Vec<F128>,
+    activity: Option<Activity>,
+}
+
+/// A reserved Xbigint class's activity `a(u)` (`specs/zk-hidden-shape.md`, "Public weights
+/// and hidden products"): the records-host rank of its first record and `eq(r, 0)`.
+#[derive(Clone, Copy, Debug)]
+struct Activity {
+    host: u64,
+    origin: F128,
 }
 
 impl PointerCertificate {
@@ -116,6 +126,7 @@ impl PointerCertificate {
             live: placement.live() as usize,
             relation: PointerRelation::new(pointer, cycle, values)?,
             tau,
+            activity: None,
         })
     }
 

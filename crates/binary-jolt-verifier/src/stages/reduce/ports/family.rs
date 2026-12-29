@@ -7,7 +7,7 @@ use crate::bitz::bridge::weights::weighted_tile_mass;
 use crate::points::{eq_index, PointsError};
 use crate::stages::link::pointer::{AuxRead, PointerError, PointerLayout};
 use crate::stages::link::record::RecordCheckError;
-use crate::stages::memory::records::hosted;
+use crate::stages::memory::records::first_ranks;
 use crate::domain::ActivityRuns;
 use crate::stages::reduce::cycles::family::SharedTable;
 use binary_jolt_arith::family::capacity::{check_capacity, Declared, RecordEntries, RecordType};
@@ -111,14 +111,8 @@ impl TileTable {
         let capacity = u32::try_from(entries.family_capacity(kind)).map_err(shape)?;
         let mut table = Self::with_capacity(0, live, capacity)?;
         if activity {
-            let mut first = 0_u64;
-            let mut starts = Vec::new();
-            for class in entries.iter().map(|entry| entry.reservation()) {
-                if hosted(class.ty()) && class.capacity() > 0 {
-                    starts.push((class.ty(), first));
-                    first += u64::from(class.capacity());
-                }
-            }
+            let reserved: Vec<_> = entries.iter().map(|entry| entry.reservation()).collect();
+            let starts: Vec<_> = first_ranks(&reserved).map(|(c, first)| (c.ty(), first)).collect();
             let host = |tile: &DyadicTile<RecordType>| {
                 let (_, start) = starts.iter().find(|(ty, _)| *ty == tile.class_id)?;
                 start.checked_add(tile.local_start)

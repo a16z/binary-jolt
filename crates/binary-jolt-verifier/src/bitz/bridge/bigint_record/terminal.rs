@@ -3,10 +3,10 @@
 
 use super::super::bigint_record::BigintRecordReduction;
 use super::super::weights::{weighted_prefix_mass, Omega};
-use super::{failure, prefix_mass, PointerCertificate, PointerRelation};
-use crate::domain::{StageDomain, Sum};
+use super::{failure, prefix_mass, Activity, PointerCertificate, PointerRelation};
+use crate::domain::{ActivityRuns, StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
-use crate::points::eq;
+use crate::points::{eq, eq_index};
 use crate::stages::link::binary::gf::term_sum;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_arith::family::pointer::packed::RecordRects;
@@ -37,7 +37,51 @@ impl PointerCertificate {
             live: live as usize,
             relation: PointerRelation::new(pointer, cycle, coefficients)?,
             tau,
+            activity: None,
         })
+    }
+
+    /// Reads the records host's activity at `host`, the rank of the class's first record: the
+    /// prefix covers the capacity, and the terminal adds `eq(r,0) w(u) (1 − a(u))` for the
+    /// `a(u)` sent after the reads.
+    pub fn activate(&mut self, host: u64, cycle: &[F128]) -> Result<(), VerifierError> {
+        let origin = eq_index(cycle, 0).map_err(|e| failure(e.to_string()))?;
+        let capacity = usize::try_from(self.rects.ranks());
+        self.live = capacity.map_err(|_| failure("bigint capacity overflow"))?;
+        self.activity = Some(Activity { host, origin });
+        Ok(())
+    }
+
+    /// `eq(r, 0)` of an activated class.
+    pub fn origin(&self) -> Option<F128> {
+        self.activity.map(|activity| activity.origin)
+    }
+
+    /// The sent reads and, under activity, the trailing `a(u)`.
+    fn active<'a, V>(&self, values: &'a [V]) -> Result<(&'a [V], Option<&'a V>), VerifierError> {
+        match (self.activity, values.split_last()) {
+            (None, _) => Ok((values, None)),
+            (Some(_), Some((activity, reads))) => Ok((reads, Some(activity))),
+            (Some(_), None) => Err(failure("missing bigint activity")),
+        }
+    }
+
+    /// `a(u)` as runs of the records host's activity, one per rank span of the class.
+    pub(crate) fn activity_runs(
+        &self,
+        point: &[F128],
+    ) -> Result<Option<ActivityRuns>, VerifierError> {
+        let Some(Activity { host, .. }) = self.activity else {
+            return Ok(None);
+        };
+        let runs = self.rects.rank_spans().map(|(first, log)| {
+            let (low, high) = (point.split_at_checked(log as usize))
+                .ok_or_else(|| failure("bigint span exceeds the record point"))?;
+            let scale =
+                eq_index(high, (first >> log) as usize).map_err(|e| failure(e.to_string()))?;
+            Ok((host + first, low.to_vec(), scale))
+        });
+        runs.collect::<Result<_, VerifierError>>().map(Some)
     }
 
     fn split_bigint<'a, V>(
@@ -64,6 +108,7 @@ impl PointerCertificate {
         (membership, bits, coverage): (&Omega, &[F128], F128),
         domain: &mut D,
     ) -> Result<Sum<D::Value>, BinaryJoltVerifierError> {
+        let (values, activity) = self.active(values)?;
         let (digits, combined) = match D::PUBLIC_DIGIT {
             Some(_) => self
                 .split_bigint(point, values)
@@ -83,7 +128,11 @@ impl PointerCertificate {
             weight += scalar * weighted_prefix_mass(tensor.point(), point, self.live)?;
         }
         let equality = eq(&self.tau, point).map_err(|e| failure(e.to_string()))?;
-        let mut sum = Sum::new(domain.constant(F128::zero()));
+        let scale = self.origin().unwrap_or_default() * weight;
+        let mut sum = Sum::new(match activity {
+            Some(a) => domain.add(&domain.constant(scale), &domain.scale(a, scale)),
+            None => domain.constant(F128::zero()),
+        });
         sum.add_chain(domain, digits.iter().cloned(), weight)?;
         if let Some(combined) = combined {
             let combined = domain.add(combined, &domain.constant(self.relation.mirror.constant()));
@@ -141,6 +190,7 @@ impl PointerCertificate {
         values: &[D::Value],
         fused: bool,
     ) -> Result<Vec<TensorClaim<D::Value>>, VerifierError> {
+        let (values, _) = self.active(values)?;
         let Some(public) = D::PUBLIC_DIGIT else {
             return self.claims_with(domain, point, values, fused);
         };
@@ -382,6 +432,42 @@ mod tests {
                 *reads.last_mut().unwrap() += F128::one();
                 assert_eq!(certificate.bigint_outputs(&rho, &reads).unwrap(), values);
             }
+            // Under the capacity prefix, the activity correction leaves only the live calls.
+            let cycle = fields(25, 71);
+            let mut active = certificate.clone();
+            active.activate(0, &cycle).unwrap();
+            let cube = |dead_active: bool| {
+                (0..1usize << rho.len())
+                    .map(|rank| {
+                        let vertex = (0..rho.len())
+                            .map(|bit| F128::from_raw(((rank >> bit) & 1) as u128))
+                            .collect::<Vec<_>>();
+                        let mut folded = vec![F128::zero(); folded.len()];
+                        let ones = pointer.indicators(rank as u64).unwrap().into_iter();
+                        for (i, bit) in ones.enumerate().filter(|_| rank < live as usize) {
+                            folded[certificate.relation.indicators.start + i] =
+                                F128::from_raw(u128::from(bit));
+                        }
+                        let reads = certificate.relation.reads().map(|r| r.evaluate(&folded));
+                        let reads = reads.collect::<Result<Vec<_>, _>>().unwrap();
+                        let mut values = active.bigint_outputs(&vertex, &reads).unwrap();
+                        let dead = rank == live as usize && dead_active;
+                        values.push(F128::from_raw(u128::from(rank < live as usize || dead)));
+                        active
+                            .bigint_terminal(&vertex, &values, weight, &mut ClearDomain)
+                            .unwrap()
+                            .affine
+                    })
+                    .sum::<F128>()
+            };
+            let calls = (0..live as usize)
+                .map(|i| {
+                    (bit_factor * eq_index(&tau, i).unwrap() + coverage)
+                        * eq_index(&cycle, i).unwrap()
+                })
+                .sum::<F128>();
+            assert_eq!(cube(false), calls);
+            assert_eq!(cube(true) == calls, live == capacity);
         }
     }
 }

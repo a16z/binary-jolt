@@ -71,6 +71,19 @@ pub(crate) fn hosted(ty: RecordType) -> bool {
     ty.straddle_index().is_some() || matches!(ty, RecordType::Bigint(_))
 }
 
+/// Each hosted class of `classes` with the host rank of its first record: the
+/// capacities of the hosted classes before it, in increasing ID order.
+pub(crate) fn first_ranks<'c>(
+    classes: impl IntoIterator<Item = &'c Reservation>,
+) -> impl Iterator<Item = (&'c Reservation, u64)> {
+    let hosted = classes.into_iter().filter(|class| hosted(class.ty()));
+    hosted.scan(0, |first, class| {
+        let start = *first;
+        *first += u64::from(class.capacity());
+        Some((class, start))
+    })
+}
+
 /// The most bytes that the host sends at `log_T` when `classes` is not empty:
 /// its initial nonce, its rounds with their nonces, then its exit.
 pub fn wire_allowance(log_T: usize, classes: &[Reservation]) -> Option<usize> {

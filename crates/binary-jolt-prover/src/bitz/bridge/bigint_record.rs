@@ -22,6 +22,24 @@ pub(crate) enum PointerRows<'a> {
     Device,
 }
 
+/// Under activity the certificate's prefix is the capacity and `a(u)` the shape's live prefix.
+fn rounds(
+    reduction: &BigintRecordReduction,
+    tables: CertificateTables,
+) -> Result<CertificateRounds, VerifierError> {
+    let (certificate, shape) = (reduction.certificate(), reduction.shape());
+    let rounds = CertificateRounds::new(
+        tables,
+        shape.relation(),
+        certificate.tau(),
+        certificate.live(),
+    )?;
+    Ok(match certificate.origin() {
+        Some(origin) => rounds.with_activity(origin, shape.live()),
+        None => rounds,
+    })
+}
+
 pub(super) fn member(
     reduction: Arc<BigintRecordReduction>,
     rows: &[BitsRow],
@@ -38,12 +56,7 @@ pub(super) fn member(
         rows,
     )?;
     Ok(Box::new(BigintRecordMember {
-        rounds: CertificateRounds::new(
-            tables,
-            reduction.shape().relation(),
-            certificate.tau(),
-            certificate.live(),
-        )?,
+        rounds: rounds(&reduction, tables)?,
         degrees: reduction.degrees().to_vec(),
         input: reduction.input_claim(),
         reduction: Some(reduction),
@@ -97,6 +110,9 @@ impl HostedProver for BigintRecordMember {
     }
 
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
+        if self.rounds.activated() {
+            return None;
+        }
         BigintRecordSpec::folded(self, self.reduction.as_deref())
             .map(HostedDeviceSpec::BigintRecord)
     }
@@ -110,7 +126,7 @@ impl HostedProver for BigintRecordMember {
     }
 
     fn output_claims(&self) -> Result<Vec<F128>, SumcheckError<F128>> {
-        Ok(self.rounds.bigint_values())
+        Ok(self.rounds.bigint_sent())
     }
 }
 
@@ -139,7 +155,14 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let coefficients = fields(4); // Two three-bit digits, each with a mirror.
-        for (capacity, live) in [(1, 1), (2, 1), (3, 3), (3, 2), (3, 0)] {
+        let cases = [
+            (1, 1, false),
+            (2, 1, false),
+            (3, 3, false),
+            (3, 2, false),
+            (3, 0, false),
+        ];
+        for (capacity, live, active) in cases.into_iter().chain([(3, 1, true), (2, 0, true)]) {
             let shape = BigintRecordReduction::shape_for(capacity, live, &pointer).unwrap();
             let sizes = RecordTable::new(capacity)
                 .unwrap()
@@ -162,7 +185,7 @@ mod tests {
                 }
             }
             let logs = shape.log_records();
-            let certificate = PointerCertificate::bigint(
+            let mut certificate = PointerCertificate::bigint(
                 &pointer,
                 rects,
                 live,
@@ -171,6 +194,9 @@ mod tests {
                 &coefficients,
             )
             .unwrap();
+            if active {
+                certificate.activate(0, &fields(6)).unwrap();
+            }
             let membership = Omega::tensors(vec![OmegaTensor::scalar_window(
                 0,
                 vec![F128::zero(); logs],
@@ -181,9 +207,16 @@ mod tests {
             let tables =
                 CertificateTables::from_pointer(&certificate, &membership, &bits, coverage, &rows)
                     .unwrap();
-            let rounds =
-                CertificateRounds::new(tables, shape.relation(), certificate.tau(), live as usize)
-                    .unwrap();
+            let mut rounds = CertificateRounds::new(
+                tables,
+                shape.relation(),
+                certificate.tau(),
+                certificate.live(),
+            )
+            .unwrap();
+            if let Some(origin) = certificate.origin() {
+                rounds = rounds.with_activity(origin, live as usize);
+            }
             let mut claim = (0..live as usize)
                 .map(|rank| {
                     let weight = coverage + F128::from_raw(u128::from(rank == 0));
@@ -196,15 +229,16 @@ mod tests {
                 reduction: None,
                 degrees: vec![shape.relation().masked_degree(); logs],
             };
-            let Some(HostedDeviceSpec::BigintRecord(spec)) = member.device_spec() else {
+            if let Some(HostedDeviceSpec::BigintRecord(spec)) = member.device_spec() {
+                let BigintRecordTerminal::Folded(bridge) = spec.terminal() else {
+                    return Err("expected folded digits and J");
+                };
+                assert_eq!(bridge.live, live as usize);
+                assert_eq!(bridge.tau, certificate.tau());
+                assert_eq!(spec.indicator_count, bridge.digits + 1);
+            } else if !active {
                 return Err("missing Bigint record descriptor");
-            };
-            let BigintRecordTerminal::Folded(bridge) = spec.terminal() else {
-                return Err("expected folded digits and J");
-            };
-            assert_eq!(bridge.live, live as usize);
-            assert_eq!(bridge.tau, certificate.tau());
-            assert_eq!(spec.indicator_count, bridge.digits + 1);
+            }
             let point = fields(logs);
             for (index, &r) in point.iter().enumerate() {
                 let message = member
@@ -219,13 +253,20 @@ mod tests {
             if let Some(&r) = point.last() {
                 member.finish_rounds(r).unwrap();
             }
-            let outputs = member.output_claims().unwrap();
+            let mut sent = member.output_claims().unwrap();
+            let activity = active.then(|| sent.pop().unwrap());
+            let mut outputs = certificate
+                .bigint_outputs(&point, &member.rounds.read_values())
+                .unwrap();
             assert_eq!(
-                outputs,
-                certificate
-                    .bigint_outputs(&point, &member.rounds.read_values())
-                    .unwrap()
+                sent,
+                if active {
+                    member.rounds.read_values()
+                } else {
+                    outputs.clone()
+                }
             );
+            outputs.extend(activity);
             assert_eq!(
                 claim,
                 certificate
