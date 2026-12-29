@@ -47,9 +47,8 @@ fn native_inc_reuse_requires_the_same_generated_column() {
     let word = TraceLayout::rs1_value();
     let native_word = ColumnValues::native(&current, cycles, NativeKind::Word(word));
     let foreign_word = ColumnValues::native(&foreign_witness, cycles, NativeKind::Word(word));
-    assert!(
-        (0..cycles).any(|cycle| native_word.word(cycle).unwrap() != foreign_word.word(cycle).unwrap())
-    );
+    assert!((0..cycles)
+        .any(|cycle| native_word.word(cycle).unwrap() != foreign_word.word(cycle).unwrap()));
     assert!(native_word.native_for(NativeKind::Word(word), trace));
     assert!(!foreign_word.native_for(NativeKind::Word(word), trace));
     assert!(!native_word.native_for(NativeKind::Word(TraceLayout::rs2_value()), trace));

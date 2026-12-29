@@ -33,7 +33,7 @@ enum Rounds {
 
 /// A bridge member: its rounds, its degree per round, its input claim, and
 /// which of its tables it reports as output claims.
-pub(super) struct BridgeMember {
+pub(crate) struct BridgeMember {
     rounds: Rounds,
     degrees: Vec<usize>,
     input: F128,
@@ -202,7 +202,7 @@ impl HostedProver for BridgeMember {
     }
 }
 
-pub(super) struct RecordCheck {
+pub(crate) struct RecordCheck {
     reduction: RecordReduction,
     rows: Option<Arc<[BitsRow]>>,
     row_count: usize,
@@ -210,7 +210,7 @@ pub(super) struct RecordCheck {
 }
 
 impl RecordCheck {
-    pub(super) fn new(reduction: &RecordReduction, rows: &Arc<[BitsRow]>) -> Self {
+    pub(crate) fn new(reduction: &RecordReduction, rows: &Arc<[BitsRow]>) -> Self {
         Self {
             reduction: reduction.clone(),
             rows: Some(Arc::clone(rows)),
@@ -219,7 +219,7 @@ impl RecordCheck {
         }
     }
 
-    pub(super) fn resident(reduction: &RecordReduction, row_count: usize) -> Self {
+    pub(crate) fn resident(reduction: &RecordReduction, row_count: usize) -> Self {
         Self {
             reduction: reduction.clone(),
             rows: None,
@@ -323,14 +323,14 @@ impl HostedProver for RecordCheck {
 }
 
 /// Fail-closed `router.slots` prefix gather for a `Storage::DeviceNative` source.
-pub(super) struct DevicePrefixGather {
+pub(crate) struct DevicePrefixGather {
     gather: SourceGather,
     record_cycles: Arc<Vec<usize>>,
     trace_cycles: usize,
 }
 
 impl DevicePrefixGather {
-    pub(super) fn new(
+    pub(crate) fn new(
         gather: SourceGather,
         record_cycles: Arc<Vec<usize>>,
         trace_cycles: usize,

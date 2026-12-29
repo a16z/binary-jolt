@@ -1,0 +1,895 @@
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::too_many_arguments,
+    reason = "test fixtures fail by panicking on unexpected errors"
+)]
+
+use super::admission::WitnessAdmission;
+use super::backend::CpuBackend;
+use super::{prove_device_admitted_in, ProverPreprocessing};
+use crate::backend::BinaryJoltBackend;
+use crate::bitz::bridge::members::DevicePrefixGather;
+use crate::bitz::bridge::sources::{ColumnValues, NativeKind};
+use crate::commitment::transparent::{
+    TransparentBits, TransparentCommitment, TransparentError, TransparentOpening, TransparentState,
+    TransparentStaticOpening, TransparentStaticState,
+};
+use crate::commitment::{BitsCommitmentProver, PcsDispatchError};
+use crate::continuation::{ChunkBuilder, ChunkingError, DeviceChunkOutput};
+use crate::error::BinaryJoltProverError;
+use crate::family::{
+    DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceSidecars,
+    DeviceStraddle, FamilyWitness,
+};
+use crate::plane::{
+    BinaryJoltWitness, CycleReader, DeviceChunkInputs, DeviceChunkWitness, DigitWord, ReplayInput,
+    TraceRef, WitnessBits, WitnessTraceRef,
+};
+use crate::stages::hosted::HostedProver;
+use crate::witness_fixtures::asm;
+use binary_jolt_arith::integer::MOpcode;
+use binary_jolt_arith::straddle::Family as StraddleFamily;
+use binary_jolt_arith::{Addon, BitsRow, Configuration, KeccakCall, Layout};
+use binary_jolt_isa::{BigintFlavour, DecodeMode};
+use binary_jolt_kernels::memory::ports::RamPortAccess;
+use binary_jolt_kernels::source::layout::TraceLayout;
+use binary_jolt_trace::preprocess_with_configuration;
+use binary_jolt_tracer::{BinaryJoltProgram, SourceTracerBackend};
+use binary_jolt_verifier::admission::descriptor::rows::{self, RV64IM_ALL_XBIGINT};
+use binary_jolt_verifier::admission::descriptor::DomainError;
+use binary_jolt_verifier::admission::wire_bound::BackendWireBound;
+use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
+use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
+use binary_jolt_verifier::bitz::bridge::weights::Omega;
+use binary_jolt_verifier::commitment::{
+    BitsCommitmentScheme, BitsGeometry, BitsOpening, CommittedInput, OpeningRequest,
+    StaticGeometry, StaticOpening,
+};
+use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::hash_suite::HashSuite;
+use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
+use binary_jolt_verifier::proof::stream::Stream;
+use binary_jolt_verifier::statement::{FamilyDescriptor, Statement, TraceExponent};
+use binary_jolt_verifier::whir::{merkle::MerkleScratch, params::TraceOpening, WhirBits};
+use common::constants::RAM_START_ADDRESS;
+use common::jolt_device::{JoltDevice, MemoryConfig};
+use jolt_field::{Zero, F128};
+use jolt_program::execution::TraceInputs;
+use jolt_sumcheck::ProveRounds;
+use jolt_transcript::FieldTranscript;
+use std::sync::Arc;
+use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
+
+fn binary_word(opcode: u32, funct7: u32, funct3: u32, rd: u32, rs1: u32, rs2: u32) -> u32 {
+    (funct7 << 25) | (rs2 << 20) | (rs1 << 15) | (funct3 << 12) | (rd << 7) | opcode
+}
+
+/// Mask-63 ELF executing 6 full activity iterations so `log_T = 6` splits into
+/// >= 2 continuation chunks, each with M, Xbigint, Keccak, straddle, Zbc, and Xgf128.
+fn mask63_continuation_elf() -> (Vec<u8>, Vec<u8>, MemoryConfig) {
+    let memory = MemoryConfig {
+        max_input_size: 0,
+        max_output_size: 8,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 256,
+        heap_size: 0x4000,
+        program_size: Some(0x1000),
+    };
+    let mut words = vec![
+        asm::auipc(20, 1), // pc = RAM_START_ADDRESS -> x20 = RAM_START_ADDRESS + 0x1000 (8B aligned heap)
+        asm::addi(10, 20, 0), // Port A base
+        asm::addi(11, 20, 64), // Port B base
+        asm::addi(12, 20, 128), // Port C base
+        asm::addi(5, 0, 19),
+        asm::addi(6, 0, 5),
+        asm::sd(10, 5, 0),
+        asm::sd(11, 6, 0),
+        asm::addi(8, 0, 6),
+    ];
+    let loop_start = words.len();
+    words.extend([
+        BigintFlavour::from_slot(0, false).unwrap().word(),
+        KeccakCall::Sha3_256_64.word(),
+        binary_word(0x33, 1, 0, 7, 5, 6),     // mul x7, x5, x6
+        binary_word(0x33, 1, 5, 9, 7, 6),     // divu x9, x7, x6
+        binary_word(0x33, 5, 1, 16, 5, 6),    // clmul x16, x5, x6
+        binary_word(0x0b, 0x60, 0, 18, 4, 6), // fmul128 x18, x4, x6
+        asm::sd(20, 7, 263),                  // straddle store at offset 7 mod 8
+        asm::ld(21, 20, 263),                 // straddle load at offset 7 mod 8
+        asm::addi(5, 5, 1),
+        asm::sd(10, 5, 0),
+        asm::addi(8, 8, -1),
+    ]);
+    let back = -4 * i32::try_from(words.len() - loop_start).unwrap();
+    words.push(asm::bne(8, 0, back));
+    words.push(asm::jolt_success());
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    (elf, Vec::new(), memory)
+}
+
+/// Extracts the locked `DeviceSidecars` and `post_words` from a dense witness
+/// to simulate the device executor's compact output.
+fn extract_device_sidecars(dense: &BinaryJoltWitness) -> (DeviceSidecars, Vec<u64>) {
+    match dense.trace() {
+        WitnessTraceRef::Narrow(trace_ref) => extract_device_sidecars_typed(dense, trace_ref),
+        WitnessTraceRef::Wide(trace_ref) => extract_device_sidecars_typed(dense, trace_ref),
+    }
+}
+
+fn extract_device_sidecars_typed<D: DigitWord>(
+    dense: &BinaryJoltWitness,
+    trace_ref: TraceRef<'_, D>,
+) -> (DeviceSidecars, Vec<u64>) {
+    let replay = trace_ref.replay();
+    let trace_view = replay.host().unwrap();
+    let slice = trace_view.as_slice();
+    let reader = CycleReader::new(dense.view(), trace_view);
+    let packed = slice.fields();
+    let fields = packed.fields();
+    let digits = slice.digits();
+
+    let mut m_ops = Vec::new();
+    if let Some(records) = dense.integer_records() {
+        for opcode in MOpcode::ALL {
+            for (&cycle, &advice) in records.cycles(opcode).iter().zip(records.advice(opcode)) {
+                let c = cycle as usize;
+                let bc_idx = packed.read(fields.bytecode_index(), digits[c]) as u32;
+                m_ops.push(DeviceMOp {
+                    advice,
+                    cycle,
+                    bc_idx,
+                    opcode: opcode as u8,
+                    pad: [0; 7],
+                });
+            }
+        }
+        m_ops.sort_by_key(|op| op.cycle);
+    }
+
+    let mut port_calls = Vec::with_capacity(dense.port_calls.len());
+    let mut port_pre_words = Vec::new();
+    let mut post_words = Vec::new();
+    for entry in dense.port_calls.iter() {
+        let pre_off = port_pre_words.len() as u32;
+        let post_start = post_words.len() as u32;
+        let mut first_addr = [0_u64; 3];
+        for (idx, (pw, abi)) in entry.ports.iter().zip(entry.call.ports()).enumerate() {
+            first_addr[idx] = pw.first_address;
+            port_pre_words.extend_from_slice(&pw.pre_words);
+            if abi.access.writes() {
+                let deltas = pw.xor_deltas.as_ref().unwrap();
+                post_words.extend(pw.pre_words.iter().zip(deltas).map(|(&a, &d)| a ^ d));
+            }
+        }
+        port_calls.push(DevicePortCall {
+            first_addr,
+            cycle: entry.cycle as u32,
+            pre_off,
+            post_start,
+            advice_code: entry.call.advice_code() as u16,
+            pre_len: (port_pre_words.len() - pre_off as usize) as u16,
+            post_len: (post_words.len() - post_start as usize) as u16,
+            port_count: entry.ports.len() as u8,
+            pad: [0; 5],
+        });
+    }
+
+    let mut binary_ops = Vec::new();
+    if let Some(positions) = dense.view().precompile_cycles() {
+        for &(cycle, flavour) in positions.carryless() {
+            binary_ops.push(DeviceBinaryOp {
+                rs1: slice.word(TraceLayout::rs1_value(), cycle).unwrap(),
+                rs2: slice.word(TraceLayout::rs2_value(), cycle).unwrap(),
+                rd_pre: slice.word(TraceLayout::rd_pre_value(), cycle).unwrap(),
+                inc: slice.word(TraceLayout::inc_word(), cycle).unwrap(),
+                rs1_hi: 0,
+                rs2_hi: 0,
+                rd_hi_pre: 0,
+                rd_hi_post: 0,
+                cycle: cycle as u32,
+                kind: 0,
+                flavour,
+                pad: [0; 2],
+            });
+        }
+        for (&(cycle, flavour), pair) in positions.gf().iter().zip(positions.gf_pairs()) {
+            assert_eq!(pair.cycle as usize, cycle);
+            binary_ops.push(DeviceBinaryOp {
+                rs1: slice.word(TraceLayout::rs1_value(), cycle).unwrap(),
+                rs2: slice.word(TraceLayout::rs2_value(), cycle).unwrap(),
+                rd_pre: slice.word(TraceLayout::rd_pre_value(), cycle).unwrap(),
+                inc: slice.word(TraceLayout::inc_word(), cycle).unwrap(),
+                rs1_hi: pair.rs1_hi,
+                rs2_hi: pair.rs2_hi,
+                rd_hi_pre: pair.rd_hi_pre,
+                rd_hi_post: pair.rd_hi_post,
+                cycle: cycle as u32,
+                kind: 1,
+                flavour,
+                pad: [0; 2],
+            });
+        }
+        binary_ops.sort_by_key(|op| op.cycle);
+    }
+
+    let load_id = StraddleFamily::StraddleLoad.ram_port_id();
+    let store_id = StraddleFamily::StraddleStore.ram_port_id();
+    let config = dense.layout.configuration();
+    let mut straddles = Vec::new();
+    for idx in 0..dense.ram_ports.record_count() {
+        let Some((cycle, words)) = dense.ram_ports.record_at(idx) else {
+            continue;
+        };
+        let Some(&first) = words.first() else {
+            continue;
+        };
+        let is_store = if first.id.family == load_id {
+            false
+        } else if first.id.family == store_id {
+            true
+        } else {
+            continue;
+        };
+        let (variant, pos, ram_index, rd_pre, inc) = reader.straddle_cycle(cycle).unwrap();
+        let kind = variant
+            .line_for(config)
+            .access
+            .and_then(|access| access.kind)
+            .unwrap();
+        let kind_code = if is_store {
+            StraddleFamily::StraddleStore
+                .kinds()
+                .iter()
+                .position(|&k| k == kind)
+                .unwrap() as u8
+                + 9
+        } else {
+            StraddleFamily::StraddleLoad
+                .kinds()
+                .iter()
+                .position(|&k| k == kind)
+                .unwrap() as u8
+                + 1
+        };
+        let unpack = |access: RamPortAccess| match access {
+            RamPortAccess::Read { old } => (old.unwrap_or(0), 0),
+            RamPortAccess::Write { old, delta } => (old.unwrap_or(0), delta),
+        };
+        let (pre0, delta0) = unpack(words[0].access);
+        let (pre1, delta1) = unpack(words[1].access);
+        straddles.push(DeviceStraddle {
+            ram_index,
+            rd_pre,
+            inc,
+            pre: [pre0, pre1],
+            delta: [delta0, delta1],
+            cycle: cycle as u32,
+            kind_code,
+            offset: pos & 7,
+            pad: [0; 2],
+        });
+    }
+
+    (
+        DeviceSidecars {
+            m_ops,
+            port_calls,
+            port_pre_words,
+            straddles,
+            binary_ops,
+            selector_counts: DeviceSelectorCounts {
+                counts: dense.variant_cycles,
+            },
+        },
+        post_words,
+    )
+}
+
+/// Clears every `BandJob` rectangle on `expected`, renders every strip from
+/// `device_family`, and asserts bit-for-bit equality with `expected`.
+fn render_and_verify_band_jobs(
+    expected: &Arc<[BitsRow]>,
+    device_family: &FamilyWitness,
+    descriptor: &FamilyDescriptor,
+) -> Arc<[BitsRow]> {
+    let mut rows = expected.to_vec();
+    let jobs = device_family.band_jobs(descriptor).unwrap();
+    assert!(!jobs.is_empty(), "mask-63 chunk must emit family band jobs");
+    for job in &jobs {
+        let rect = job.rect();
+        let col_start = rect.column;
+        let col_end = col_start + (1_usize << rect.log_columns);
+        for row in &mut rows[job.rect_start()..job.rect_end()] {
+            for col in col_start..col_end {
+                row[col / 64] &= !(1_u64 << (col % 64));
+            }
+        }
+    }
+    for job in &jobs {
+        let live = job.live_rows();
+        if live == 0 {
+            continue;
+        }
+        let mut strip = vec![[0_u64; 4]; live];
+        job.render_strip(&mut strip, 0).unwrap();
+        for (dst, src) in rows[job.rect_start()..job.live_end()]
+            .iter_mut()
+            .zip(&strip)
+        {
+            for word in 0..4 {
+                dst[word] |= src[word];
+            }
+        }
+    }
+    assert_eq!(rows.as_slice(), expected.as_ref());
+    Arc::from(rows)
+}
+
+// keep: (a) A mask-63 multi-chunk continuation built from DeviceSidecars via prepare_device_planned matches dense statements, admissions, and BandJob strips bit-for-bit.
+#[test]
+fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
+    let config = RV64IM_ALL_XBIGINT;
+    let row = rows::fixture(config, 2).unwrap();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
+    let (elf, input, memory) = mask63_continuation_elf();
+    let program = preprocess_with_configuration(&elf, memory, DecodeMode::Strict, config).unwrap();
+    let bytecode = program.bytecode.with_continuations().unwrap();
+    let mem_layout = program.memory_config;
+    let prep = ProverPreprocessing::<WhirBits>::new_descriptor(
+        bytecode,
+        program.image,
+        MachineConfig {
+            program: ProgramMode::Committed,
+            ..MachineConfig::default()
+        },
+        (),
+        row.digest(),
+        &admission,
+        program.entry_pc,
+    )
+    .unwrap();
+    let statement = Statement {
+        continuation: None,
+        device: JoltDevice::new(&mem_layout),
+    };
+    let source = BinaryJoltProgram::from_elf_bytes_with_profile(elf, config.source_profile());
+    let tracer = SourceTracerBackend::for_bytecode(prep.bytecode(), DecodeMode::Strict);
+    let trace_inputs = TraceInputs::new(input, Vec::new(), Vec::new(), mem_layout);
+    let params = prep.registered_parameters().unwrap();
+    let trace_exp = TraceExponent::literal::<6>();
+    let cpu_backend = BinaryJoltBackend::optimized();
+
+    let mut dense_chunks = Vec::new();
+    let (dense_builder, mut dense_sealer) =
+        ChunkBuilder::new(&prep, &statement, trace_exp, None, &params)
+            .unwrap()
+            .admitting()
+            .with_ram_exponent(12)
+            .unwrap()
+            .into_prover(&cpu_backend)
+            .into_parts();
+    let _ = dense_builder
+        .plan_execution(
+            |domains, ram_image| {
+                tracer
+                    .start_scout_with_ram(&source, trace_inputs.clone(), domains, Some(ram_image))
+                    .map_err(ChunkingError::from)
+            },
+            |_| Ok(()),
+            |assembler, plan| {
+                let assembled = assembler.assemble_planned(plan, || {})?;
+                let witness = assembled.witness().clone();
+                let committed_rows = Arc::clone(assembled.committed_bits());
+                let sidecars = extract_device_sidecars(&witness);
+                let proven = dense_sealer.prove_assembled(assembled, None)?.finish()?;
+                dense_chunks.push((proven.chunk.statement, committed_rows, sidecars));
+                Ok(true)
+            },
+        )
+        .unwrap();
+    assert!(
+        dense_chunks.len() >= 2,
+        "expected >= 2 chunks (continuation cut), got {}",
+        dense_chunks.len()
+    );
+
+    let mut dense_iter = dense_chunks.into_iter();
+    let (device_builder, _) = ChunkBuilder::new(&prep, &statement, trace_exp, None, &params)
+        .unwrap()
+        .admitting()
+        .with_ram_exponent(12)
+        .unwrap()
+        .into_prover(&cpu_backend)
+        .into_parts();
+    let _ = device_builder
+        .plan_execution(
+            |domains, ram_image| {
+                tracer
+                    .start_scout_with_ram(&source, trace_inputs.clone(), domains, Some(ram_image))
+                    .map_err(ChunkingError::from)
+            },
+            |_| Ok(()),
+            |assembler, plan| {
+                let device_plan = plan.into_device_segments();
+                assert!(device_plan.fragment_count() > 0);
+                let _ = device_plan.fragment(0)?;
+                let (dense_stmt, expected_rows, (sidecars, post_words)) =
+                    dense_iter.next().unwrap();
+                let staged = assembler.prepare_device_planned(device_plan, || {})?;
+                assert_eq!(staged.committed_rows(), expected_rows.len());
+                let assembled = staged.finish(
+                    &prep,
+                    DeviceChunkOutput {
+                        sidecars,
+                        post_words,
+                        resident_bigint: None,
+                    },
+                )?;
+                assert_eq!(assembled.statement(), &dense_stmt);
+                let checked = assembled
+                    .admission()
+                    .unwrap()
+                    .checked_device(&prep, assembled.statement(), assembled.witness(), false)
+                    .unwrap();
+                let _ = render_and_verify_band_jobs(
+                    &expected_rows,
+                    assembled.family_witness().unwrap(),
+                    checked.families(),
+                );
+                Ok(true)
+            },
+        )
+        .unwrap();
+    assert!(dense_iter.next().is_none());
+}
+
+/// Minimal test commitment scheme carrying `BACKEND_ID = Some(3)` (`ZK_BACKEND`)
+/// so ZK rejection is exercised through `ProverPreprocessing` and `WitnessAdmission`.
+#[derive(Clone, Copy, Debug, Default)]
+struct ZkTestBits;
+
+impl BitsCommitmentScheme for ZkTestBits {
+    const BACKEND_ID: Option<u16> = Some(3);
+    type VerifierSetup = ();
+    type Commitment = TransparentCommitment;
+    type VerifierState = (BitsGeometry, TransparentCommitment);
+    type OpeningProof = TransparentOpening;
+    type Error = TransparentError;
+    type StaticKey = TransparentOpening<Arc<Vec<BitsRow>>>;
+    type StaticState = TransparentStaticState;
+    type StaticOpeningProof = TransparentStaticOpening;
+    type CommittedOpeningProof = (TransparentOpening, TransparentStaticOpening);
+
+    fn read_stream_commitment(
+        stream: &mut Stream<'_>,
+        geometry: BitsGeometry,
+        opening: TraceOpening,
+        _: u8,
+    ) -> Result<Self::Commitment, BinaryJoltVerifierError> {
+        TransparentBits::read_stream_commitment(stream, geometry, opening, 1)
+    }
+
+    fn verify_trace_stream<T: FieldTranscript<F128>>(
+        setup: &Self::VerifierSetup,
+        state: Self::VerifierState,
+        static_state: Option<&Self::StaticState>,
+        request: &OpeningRequest<'_>,
+        stream: &mut Stream<'_>,
+        session: (&mut T, &mut MerkleScratch),
+    ) -> Result<(), BinaryJoltVerifierError> {
+        TransparentBits::verify_trace_stream(setup, state, static_state, request, stream, session)
+    }
+
+    fn trace_backend_bound(
+        geometry: BitsGeometry,
+        statics: Option<StaticGeometry>,
+        configuration: Configuration,
+        _: u8,
+    ) -> Result<Option<BackendWireBound>, ProofDecodeError> {
+        TransparentBits::trace_backend_bound(geometry, statics, configuration, 1)
+    }
+
+    fn read_opening(
+        bytes: &[u8],
+        geometry: BitsGeometry,
+        opening: TraceOpening,
+        commitment: &Self::Commitment,
+    ) -> Option<Self::OpeningProof> {
+        TransparentBits::read_opening(bytes, geometry, opening, commitment)
+    }
+
+    fn write_committed_opening(
+        proof: &Self::CommittedOpeningProof,
+        out: &mut Vec<u8>,
+        geometry: BitsGeometry,
+        static_geometry: StaticGeometry,
+        configuration: Configuration,
+        commitment: &Self::Commitment,
+    ) -> Result<(), Self::Error> {
+        TransparentBits::write_committed_opening(
+            proof,
+            out,
+            geometry,
+            static_geometry,
+            configuration,
+            commitment,
+        )
+    }
+
+    fn read_committed_opening(
+        bytes: &[u8],
+        geometry: BitsGeometry,
+        static_geometry: StaticGeometry,
+        configuration: Configuration,
+        commitment: &Self::Commitment,
+    ) -> Option<Self::CommittedOpeningProof> {
+        TransparentBits::read_committed_opening(
+            bytes,
+            geometry,
+            static_geometry,
+            configuration,
+            commitment,
+        )
+    }
+
+    fn verify_committed_opening<T: FieldTranscript<F128>>(
+        setup: &Self::VerifierSetup,
+        state: Self::VerifierState,
+        static_state: &Self::StaticState,
+        opening: &BitsOpening<'_>,
+        statics: &StaticOpening<'_>,
+        proof: CommittedInput<'_, Self>,
+        transcript: &mut T,
+    ) -> Option<Result<(), Self::Error>> {
+        let CommittedInput::Owned(proof) = proof else {
+            return None;
+        };
+        TransparentBits::verify_committed_opening(
+            setup,
+            state,
+            static_state,
+            opening,
+            statics,
+            CommittedInput::Owned(proof),
+            transcript,
+        )
+    }
+
+    fn verify_static_commit<T: FieldTranscript<F128>>(
+        setup: &Self::VerifierSetup,
+        suite: HashSuite,
+        geometry: StaticGeometry,
+        key: &Self::StaticKey,
+        transcript: &mut T,
+    ) -> Result<Self::StaticState, Self::Error> {
+        TransparentBits::verify_static_commit(setup, suite, geometry, key, transcript)
+    }
+
+    fn verify_commit<T: FieldTranscript<F128>>(
+        setup: &Self::VerifierSetup,
+        suite: HashSuite,
+        geometry: BitsGeometry,
+        trace_opening: TraceOpening,
+        commitment: &Self::Commitment,
+        transcript: &mut T,
+    ) -> Result<Self::VerifierState, Self::Error> {
+        TransparentBits::verify_commit(
+            setup,
+            suite,
+            geometry,
+            trace_opening,
+            commitment,
+            transcript,
+        )
+    }
+
+    fn verify_opening<T: FieldTranscript<F128>>(
+        setup: &Self::VerifierSetup,
+        state: Self::VerifierState,
+        opening: &BitsOpening<'_>,
+        proof: &Self::OpeningProof,
+        transcript: &mut T,
+    ) -> Result<(), Self::Error> {
+        TransparentBits::verify_opening(setup, state, opening, proof, transcript)
+    }
+}
+
+impl BitsCommitmentProver for ZkTestBits {
+    type ProverSetup = ();
+    type TraceParameters = ();
+    type ProverState = TransparentState;
+    type DispatchState = TransparentState;
+    type StaticProverState = TransparentStaticState;
+
+    fn transcript_parameter_set(_: &Self::TraceParameters) -> u8 {
+        128
+    }
+    fn verifier_setup(setup: &Self::ProverSetup) -> &Self::VerifierSetup {
+        setup
+    }
+    fn commit_static<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        suite: HashSuite,
+        geometry: StaticGeometry,
+        rows: &Arc<Vec<BitsRow>>,
+        transcript: &mut T,
+    ) -> Result<(Self::StaticKey, Self::StaticProverState), Self::Error> {
+        <TransparentBits as BitsCommitmentProver>::commit_static(
+            setup, suite, geometry, rows, transcript,
+        )
+    }
+    fn open_static<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        state: &Self::StaticProverState,
+        opening: &StaticOpening<'_>,
+        transcript: &mut T,
+    ) -> Result<Self::StaticOpeningProof, Self::Error> {
+        TransparentBits::open_static(setup, state, opening, transcript)
+    }
+    fn commit<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        suite: HashSuite,
+        parameters: &Self::TraceParameters,
+        geometry: BitsGeometry,
+        trace_opening: TraceOpening,
+        bits: &Arc<[BitsRow]>,
+        transcript: &mut T,
+    ) -> Result<(Self::Commitment, Self::ProverState), Self::Error> {
+        TransparentBits::commit(
+            setup,
+            suite,
+            parameters,
+            geometry,
+            trace_opening,
+            bits,
+            transcript,
+        )
+    }
+    fn open<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        state: Self::ProverState,
+        opening: &BitsOpening<'_>,
+        transcript: &mut T,
+    ) -> Result<Self::OpeningProof, Self::Error> {
+        TransparentBits::open(setup, state, opening, transcript)
+    }
+    fn open_dispatched<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        state: Self::DispatchState,
+        opening: &BitsOpening<'_>,
+        transcript: &mut T,
+    ) -> Result<Self::OpeningProof, PcsDispatchError> {
+        TransparentBits::open_dispatched(setup, state, opening, transcript)
+    }
+    fn open_committed_dispatched<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        state: Self::DispatchState,
+        static_state: &Self::StaticProverState,
+        opening: &BitsOpening<'_>,
+        statics: &StaticOpening<'_>,
+        transcript: &mut T,
+    ) -> Result<Self::CommittedOpeningProof, PcsDispatchError> {
+        TransparentBits::open_committed_dispatched(
+            setup,
+            state,
+            static_state,
+            opening,
+            statics,
+            transcript,
+        )
+    }
+    fn open_dispatched_stream<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        state: Self::DispatchState,
+        opening: &BitsOpening<'_>,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), PcsDispatchError> {
+        TransparentBits::open_dispatched_stream(setup, state, opening, transcript, wire)
+    }
+    fn open_committed_dispatched_stream<T: PreparedTranscript>(
+        setup: &Self::ProverSetup,
+        state: Self::DispatchState,
+        static_state: &Self::StaticProverState,
+        opening: &BitsOpening<'_>,
+        statics: &StaticOpening<'_>,
+        transcript: &mut T,
+        wire: &mut Output,
+    ) -> Result<(), PcsDispatchError> {
+        TransparentBits::open_committed_dispatched_stream(
+            setup,
+            state,
+            static_state,
+            opening,
+            statics,
+            transcript,
+            wire,
+        )
+    }
+}
+
+fn minimal_device_fixture<S: BitsCommitmentProver<ProverSetup = ()>>(
+    config: Configuration,
+) -> (ProverPreprocessing<S>, Statement, DeviceChunkWitness)
+where
+    S::VerifierSetup: Clone,
+{
+    let admission = Admission::fixture::<S>(config, ProgramMode::Public);
+    let words = [asm::addi(5, 0, 1), asm::jolt_success()];
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let memory = MemoryConfig {
+        max_input_size: 0,
+        max_output_size: 8,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 256,
+        heap_size: 0x1000,
+        program_size: Some(0x1000),
+    };
+    let program = preprocess_with_configuration(&elf, memory, DecodeMode::Strict, config).unwrap();
+    let mem_layout = program.memory_config;
+    let initial_ram = Arc::new(program.image.clone());
+    let prep = ProverPreprocessing::<S>::new_descriptor(
+        program.bytecode,
+        program.image,
+        MachineConfig {
+            program: ProgramMode::Public,
+            ..MachineConfig::default()
+        },
+        (),
+        admission.selected_row().digest(),
+        &admission,
+        program.entry_pc,
+    )
+    .unwrap();
+    let statement = Statement {
+        continuation: None,
+        device: JoltDevice::new(&mem_layout),
+    };
+    let log_T = TraceExponent::literal::<4>();
+    let cycles = log_T.cycles();
+    let layout = Layout::new_with_configuration(
+        prep.bytecode().log_K(),
+        8,
+        prep.bytecode().lowest_address(),
+        config,
+    )
+    .unwrap();
+    let mut selector_counts = DeviceSelectorCounts::default();
+    let first_variant = prep.bytecode().rows()[0].variant.unwrap();
+    let sel = layout.configuration().selector(first_variant).unwrap();
+    selector_counts.counts[sel] = cycles as u64;
+    let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
+        layout,
+        bytecode: prep.shared_bytecode().clone(),
+        cycles,
+        constant_tail: None,
+        initial_ram,
+        initial_registers: vec![0; 32],
+        final_registers: vec![0; 32],
+        final_ram: Arc::new(vec![0; 1 << 8]),
+        final_pc: RAM_START_ADDRESS + 4,
+        capacity_policy: Default::default(),
+        post_words: Vec::new(),
+        io: statement.device.memory_layout.clone(),
+        sidecars: DeviceSidecars {
+            selector_counts,
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    (prep, statement, witness)
+}
+
+// keep: (e) Zero-knowledge descriptors are rejected fail-closed at device witness admission.
+#[test]
+fn device_only_rejects_zero_knowledge() {
+    let (prep, statement, witness) = minimal_device_fixture::<ZkTestBits>(Configuration::RV64I);
+    let err = match WitnessAdmission::admit_device_chunk(&prep, &statement, &witness, None) {
+        Err(err) => err,
+        Ok(_) => panic!("expected ZK rejection at device admission"),
+    };
+    assert!(
+        matches!(
+            err,
+            BinaryJoltProverError::Verifier(BinaryJoltVerifierError::Descriptor(
+                DomainError::Context(_)
+            ))
+        ),
+        "expected ZK context rejection, got {err:?}"
+    );
+}
+
+// keep: (a) Every CPU-path DeviceOnly, DeviceNative, ResidentRecordCheck, and DevicePrefixGather arm returns a typed error rather than panicking.
+#[test]
+fn device_only_cpu_arms_return_errors() {
+    // 1. WitnessBits::DeviceOnly
+    let bits = WitnessBits::DeviceOnly { rows: 64 };
+    assert!(bits.host().is_err());
+    assert!(bits.host_rows().is_err());
+
+    // 2. ColumnValues::device_native (Storage::DeviceNative)
+    let mut col = ColumnValues::device_native(16, NativeKind::Word(0));
+    assert!(col.is_device_native());
+    assert!(col.try_host().is_err());
+    assert!(col.word(0).is_err());
+    assert!(col.as_slice().is_err());
+    assert!(col.as_mut_slice().is_err());
+    let mut gathered = [0_u64; 1];
+    assert!(col.gather(&[0], &mut gathered).is_err());
+
+    // 3. DevicePrefixGather CPU rounds/outputs
+    let dummy_gather = SourceGather {
+        source: SourceId::Rs1Value,
+        value: F128::zero(),
+        omega: Omega::tensors(Vec::new()).unwrap(),
+    };
+    let mut prefix = DevicePrefixGather::new(dummy_gather, Arc::new(vec![0]), 16);
+    assert!(prefix.prove_round(None, 0, F128::zero()).is_err());
+    assert!(prefix.finish_rounds(F128::zero()).is_err());
+    assert!(prefix.output_claims().is_err());
+
+    // 4. RV64I device witness: ReplayInput::DeviceOnly, TraceRef::device_only, CpuBackend commit refusal
+    let (prep, statement, witness) = minimal_device_fixture::<WhirBits>(Configuration::RV64I);
+    let trace_ref: TraceRef<'_, u64> = TraceRef::device_only(&witness);
+    assert!(trace_ref.replay().host().is_err());
+    assert!(trace_ref.host_trace().is_err());
+    assert!(trace_ref.native_rows(witness.layout(), 16).is_err());
+    let (_, admission) =
+        WitnessAdmission::admit_device_chunk(&prep, &statement, &witness, None).unwrap();
+    let params = prep.registered_parameters().unwrap();
+    let cpu_err = prove_device_admitted_in(
+        &prep,
+        &statement,
+        &witness,
+        &admission,
+        &BinaryJoltBackend::optimized(),
+        &CpuBackend,
+        &params,
+        |_| {},
+    )
+    .unwrap_err();
+    assert!(
+        matches!(cpu_err, BinaryJoltProverError::Scheme(_)),
+        "expected CpuBackend refusal on DeviceOnly commit, got {cpu_err:?}"
+    );
+
+    // 5. M-without-Xbigint rejection
+    let (m_prep, m_stmt, m_witness) =
+        minimal_device_fixture::<WhirBits>(Configuration::RV64I.with(Addon::M));
+    let (_, m_adm) =
+        WitnessAdmission::admit_device_chunk(&m_prep, &m_stmt, &m_witness, None).unwrap();
+    let m_params = m_prep.registered_parameters().unwrap();
+    let m_err = prove_device_admitted_in(
+        &m_prep,
+        &m_stmt,
+        &m_witness,
+        &m_adm,
+        &BinaryJoltBackend::optimized(),
+        &CpuBackend,
+        &m_params,
+        |_| {},
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            m_err,
+            BinaryJoltProverError::Verifier(BinaryJoltVerifierError::Descriptor(
+                DomainError::Context(_)
+            ))
+        ),
+        "expected M-without-Xbigint rejection, got {m_err:?}"
+    );
+
+    // 6. Direct ReplayInput::DeviceOnly fails closed on host()
+    let replay = ReplayInput::<u64>::DeviceOnly {
+        layout: Arc::new(TraceLayout::new(witness.layout())),
+        bytecode: Arc::clone(&witness.bytecode_view),
+        cycles: witness.cycle_count(),
+        decode_plan: witness.decode_plan.clone(),
+    };
+    assert!(replay.host().is_err());
+}

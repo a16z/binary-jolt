@@ -194,6 +194,7 @@ pub struct DeviceChunkWitness {
     pub(crate) bytecode: StaticBytecode,
     pub(crate) bytecode_view: Arc<BytecodeView>,
     pub(crate) decode_plan: TraceDecodePlan,
+    pub(crate) is_wide: bool,
     pub(crate) cycles: usize,
     pub(crate) committed_rows: usize,
     pub(crate) constant_tail: Option<usize>,
@@ -339,13 +340,28 @@ impl DeviceChunkWitness {
             Some(view) => Arc::clone(view),
             None => Arc::new(BytecodeView::host(inputs.bytecode.bytecode())?),
         };
-        let decode_plan = TraceShape::<u64>::new(
-            Arc::clone(&trace_layout),
-            cycles,
-            inputs.bytecode.bytecode().rows().len(),
-        )
-        .map_err(|_| BinaryJoltProverError::OutputLayoutMismatch)?
-        .decode_plan();
+        let narrow = trace_layout.fields().packed::<u64>().is_ok();
+        let decode_plan = if narrow {
+            TraceShape::<u64>::new(
+                Arc::clone(&trace_layout),
+                cycles,
+                inputs.bytecode.bytecode().rows().len(),
+            )
+            .map_err(|_| BinaryJoltProverError::OutputLayoutMismatch)?
+            .decode_plan()
+        } else {
+            let _ = trace_layout
+                .fields()
+                .packed::<u128>()
+                .map_err(BinaryJoltKernelError::from)?;
+            TraceShape::<u128>::new(
+                Arc::clone(&trace_layout),
+                cycles,
+                inputs.bytecode.bytecode().rows().len(),
+            )
+            .map_err(|_| BinaryJoltProverError::OutputLayoutMismatch)?
+            .decode_plan()
+        };
         let port_calls = decode_port_calls(
             &inputs.sidecars.port_calls,
             &inputs.sidecars.port_pre_words,
@@ -360,12 +376,10 @@ impl DeviceChunkWitness {
             &port_calls,
             &inputs.sidecars.straddles,
         )?;
-        let precompile_cycles =
-            Arc::new(PrecompileCycles::from_device_sidecars(cycles, &inputs.sidecars)?);
-        let _ = trace_layout
-            .fields()
-            .packed::<u64>()
-            .map_err(BinaryJoltKernelError::from)?;
+        let precompile_cycles = Arc::new(PrecompileCycles::from_device_sidecars(
+            cycles,
+            &inputs.sidecars,
+        )?);
         Ok(Self {
             id: WitnessId::new(inputs.capacity_policy),
             layout: inputs.layout,
@@ -373,6 +387,7 @@ impl DeviceChunkWitness {
             bytecode: inputs.bytecode,
             bytecode_view,
             decode_plan,
+            is_wide: !narrow,
             cycles,
             committed_rows,
             constant_tail: inputs.constant_tail,

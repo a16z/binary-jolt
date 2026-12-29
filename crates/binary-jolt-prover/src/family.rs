@@ -18,9 +18,9 @@ use crate::plane::{
 };
 use crate::stages::link::binary::BinaryRecordTable;
 use binary_jolt_arith::bytecode::Mode;
+use binary_jolt_arith::family::binary::{CarrylessRecord, GfRecord};
 #[cfg(feature = "test-utils")]
 use binary_jolt_arith::family::Call;
-use binary_jolt_arith::family::binary::{CarrylessRecord, GfRecord};
 use binary_jolt_arith::family::{capacity::RecordType, FamilyError};
 use binary_jolt_arith::integer::{placement::RecordPlacement, MOpcode, Record};
 use binary_jolt_arith::keccak::KeccakPartition;
@@ -129,9 +129,7 @@ const _: () = {
     assert!(size_of::<DevicePortCall>() == 48 && align_of::<DevicePortCall>() == 8);
     assert!(size_of::<DeviceStraddle>() == 64 && align_of::<DeviceStraddle>() == 8);
     assert!(size_of::<DeviceBinaryOp>() == 72 && align_of::<DeviceBinaryOp>() == 8);
-    assert!(
-        size_of::<DeviceSelectorCounts>() == 512 && align_of::<DeviceSelectorCounts>() == 8
-    );
+    assert!(size_of::<DeviceSelectorCounts>() == 512 && align_of::<DeviceSelectorCounts>() == 8);
 };
 
 /// Compact sidecars read back from the device executor for one chunk.
@@ -252,9 +250,12 @@ pub(crate) fn decode_device_sidecars(
         let flavour = usize::from(op.flavour);
         match op.kind {
             0 => {
-                records
-                    .carryless
-                    .push(CarrylessRecord::new(u64::from(op.cycle), op.flavour, op.rs1, op.rs2)?);
+                records.carryless.push(CarrylessRecord::new(
+                    u64::from(op.cycle),
+                    op.flavour,
+                    op.rs1,
+                    op.rs2,
+                )?);
                 *calls
                     .carryless
                     .get_mut(flavour)
@@ -996,7 +997,9 @@ impl FamilyWitness {
             family = Some(Self::default());
         }
         if let Some((straddle_rows, straddle_reads)) = placed_straddles {
-            let family = family.as_mut().ok_or_else(|| failure("missing straddle family"))?;
+            let family = family
+                .as_mut()
+                .ok_or_else(|| failure("missing straddle family"))?;
             family.straddles = straddle_rows;
             family.straddle_reads = straddle_reads;
         }

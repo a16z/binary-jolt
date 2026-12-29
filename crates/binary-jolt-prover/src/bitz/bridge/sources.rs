@@ -32,8 +32,8 @@ const MIN_PARALLEL_RECORDS: usize = 1 << 10;
 
 mod columns;
 pub(crate) mod projection;
-pub use columns::{ColumnValues, CycleColumnSpec, Fetched, NativeAffine, NativeKind, NativeRead};
 pub(crate) use columns::HostColumnValues;
+pub use columns::{ColumnValues, CycleColumnSpec, Fetched, NativeAffine, NativeKind, NativeRead};
 use projection::cycle::{EndpointPlan, FactoredRead, Weights};
 
 /// One native source's value at every cycle: the 64-bit word, or `0`/`1` for
@@ -334,7 +334,7 @@ pub struct GatherBatch<'a> {
 }
 
 impl<'a> GatherBatch<'a> {
-    pub(super) fn checked(
+    pub(crate) fn checked(
         gathers: &'a [SourceGather],
         columns: &'a [SourceColumn],
         remap: &[usize],
