@@ -120,13 +120,6 @@ __device__ __forceinline__ void or_shift128(uint64_t& lo, uint64_t& hi, uint64_t
   }
 }
 
-enum class Probe { Normal, Early, Sheet, Both, Warp, Wide, WarpBoth, NoDigits, WarpEarly };
-
-template <Probe P>
-constexpr bool preload = P == Probe::Early || P == Probe::Both || P == Probe::WarpBoth ||
-                         P == Probe::WarpEarly;
-
-template <Probe P>
 __device__ __forceinline__ void apply_bit_chunks(const ExecBitChunk* chunks, uint8_t count,
                                                  uint64_t index, uint64_t& b0_1, uint64_t& b0_2,
                                                  uint64_t& b0_3, uint64_t& b1_0, uint64_t& b1_1,
@@ -142,7 +135,7 @@ __device__ __forceinline__ void apply_bit_chunks(const ExecBitChunk* chunks, uin
     b0_1 |= w == 1 ? bit : 0;
     b0_2 |= w == 2 ? bit : 0;
     b0_3 |= w == 3 ? bit : 0;
-    if (two_sheets || (P != Probe::Sheet && P != Probe::Both && P != Probe::WarpBoth)) {
+    if (two_sheets) {
       b1_0 |= w == 4 ? bit : 0;
       b1_1 |= w == 5 ? bit : 0;
       b1_2 |= w == 6 ? bit : 0;
@@ -182,7 +175,7 @@ struct Quad {
   }
 };
 
-template <Probe P, typename RegFile>
+template <typename RegFile>
 __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
                                                                RegFile& regs,
                                                                uint32_t* s_selectors) {
@@ -268,11 +261,6 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
   const bool two_sheets = a.two_sheets != 0;
   const bool zicclsm = a.zicclsm != 0;
 
-  ExecInst next{};
-  if constexpr (preload<P>) {
-    const uint64_t slot = (pc - a.pc_base) >> 2;
-    if (slot < a.program_extent) next = load_inst(a.program, slot);
-  }
   for (uint32_t local_row = 0; local_row < rows; ++local_row) {
     const uint64_t abs_row = entry.row + local_row;
     const uint32_t row_idx = begin + local_row;
@@ -291,7 +279,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       return out;
     }
 
-    const ExecInst inst = preload<P> ? next : load_inst(a.program, bc_index);
+    const ExecInst inst = load_inst(a.program, bc_index);
     if (inst.op == kOpHalt) {
       out.fault_code = kFaultExitMismatch;
       out.fault_row = exit_ck.row;
@@ -764,10 +752,6 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       return out;
     }
 
-    if constexpr (preload<P>) {
-      const uint64_t slot = (next_pc - a.pc_base) >> 2;
-      if (slot < a.program_extent) next = load_inst(a.program, slot);
-    }
     if (rec_domain != kNoRecordDomain) {
       if (rec_domain >= a.domain_count) {
         out.fault_code = kFaultRecordCountMismatch;
@@ -779,9 +763,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       ++rec_total;
     }
 
-    if (s_selectors != nullptr) {
-      atomicAdd(&s_selectors[inst.selector], 1u);
-    }
+    atomicAdd(&s_selectors[inst.selector], 1u);
 
     pending[0].push(a.words[0], row_idx, rs1_val, begin, end);
     pending[1].push(a.words[1], row_idx, rs2_val, begin, end);
@@ -802,7 +784,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
     }
 
-    if (P != Probe::NoDigits && a.digits_lo != nullptr) {
+    if (a.digits_lo != nullptr) {
       if (!wide_digits) {
         const uint64_t d = bc_index | (ram_index << a.ram_shift) |
                            (static_cast<uint64_t>(pos) << a.pos_shift) |
@@ -849,10 +831,10 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
     uint64_t b1_1 = 0;
     uint64_t b1_2 = 0;
     uint64_t b1_3 = 0;
-    apply_bit_chunks<P>(a.bc_chunks, a.bc_chunk_count, bc_index, b0_1, b0_2, b0_3, b1_0, b1_1, b1_2,
+    apply_bit_chunks(a.bc_chunks, a.bc_chunk_count, bc_index, b0_1, b0_2, b0_3, b1_0, b1_1, b1_2,
                      b1_3, two_sheets);
     if (ram_index != 0) {
-      apply_bit_chunks<P>(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
+      apply_bit_chunks(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
                        b1_2, b1_3, two_sheets);
     }
     store_sector(a.bits0 + row_idx * 4ull, inc, b0_1, b0_2, b0_3);
