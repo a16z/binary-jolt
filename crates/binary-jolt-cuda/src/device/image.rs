@@ -233,8 +233,6 @@ pub(crate) struct ImageTables {
     partials: TableId<F128>,
     column_factors: TableId<F128>,
     columns: TableId<F128>,
-    #[cfg(any(test, feature = "test-utils"))]
-    fields: usize,
 }
 
 impl ImageTables {
@@ -285,19 +283,11 @@ impl ImageTables {
             partials,
             column_factors,
             columns,
-            #[cfg(any(test, feature = "test-utils"))]
-            fields: _fields,
         })
     }
 
     pub(crate) fn geometry(&self) -> ImageGeometry {
         self.geometry
-    }
-
-    /// The bytes of every table, which are live together.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub(crate) fn bytes(&self) -> u64 {
-        (self.fields as u64).saturating_mul(size_of::<F128>() as u64)
     }
 }
 

@@ -62,13 +62,6 @@ impl Shape {
         Ok(id)
     }
 
-    /// The bytes of the declared `memory.image` tables, all live at
-    /// MEMORY_VALUE, or `None` when the shape has not declared the batch.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn memory_image_bytes(&self) -> Option<u64> {
-        self.memory.image.as_ref().map(ImageLayout::bytes)
-    }
-
     pub(crate) fn holds_record_rows(&self) -> bool {
         self.memory.declared_records()
             || self
