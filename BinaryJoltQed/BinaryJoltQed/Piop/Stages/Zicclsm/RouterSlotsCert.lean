@@ -6,8 +6,10 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBind
 
 `routerSlotsZicclsmStage_cert` certifies the mask-2 stage of `Zicclsm/RouterSlots.lean` with the
 error `36 / |F|` (`routerSlotsZicclsmStage_errBound`), for every occupancy and every side family
-of degree at most two, with no premise: the route algebra of the mask-2 routes is proved in
-`Zicclsm/SlotsRoute.lean` (`zicclsmSlotsNative_facts`).
+`side` with the degree bound `degree_le` (each side polynomial has degree at most two in each slot
+variable), and with no other premise: the route algebra of the mask-2 routes is proved in
+`Zicclsm/SlotsRoute.lean` (`zicclsmSlotsNative_facts`). The degree bound is what the error of
+`2 / |F|` per round rests on.
 
 * With no straddle family the error is `1 / |F|` at `c`, `1 / |F|` at `c_0` and `2 / |F|` at
   each of the 17 rounds; with a family it is `1 / |F|` at `c`, `1 / |F|` at `(c_0, α)` and
@@ -101,7 +103,7 @@ theorem zicclsmSlotsBatch_memberFacts (N : SlotsNative O logT) (h : N.Facts) :
 variable {ι : Type}
 
 /-- **`router.slots` with no straddle family is certified**, at the error of its draws and
-rounds. -/
+rounds, for native data `N` with the route algebra `h` and a side family with `degree_le`. -/
 theorem routerSlotsOrdinaryStage_cert (N : SlotsNative O logT) (h : N.Facts)
     (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
     (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
@@ -125,8 +127,9 @@ theorem routerSlotsOrdinaryStage_errBound (N : SlotsNative O logT)
   push_cast [div_eq_mul_inv]
   ring
 
-/-- **`router.slots` in either form is certified**: with a straddle family by the certificate of
-the prefix stage (`prefixRouterSlotsSideStage_cert`), with none by the ordinary batch's. -/
+/-- **`router.slots` in either form is certified**, under the route algebra `h` and the degree
+bound `degree_le`: with a straddle family by the certificate of the prefix stage
+(`prefixRouterSlotsSideStage_cert`), with none by the ordinary batch's. -/
 theorem zicclsmSlotsForm_cert (straddle : Bool) (N : SlotsNative O logT) (h : N.Facts)
     (G : ZicclsmSlotGathers O Γ)
     (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
@@ -158,8 +161,9 @@ theorem zicclsmSlotsNative_facts : (zicclsmSlotsNative adm view bitsOf).Facts wh
   weight_mle ρ₁ c x ρ := zicclsmSlotWeightMultilinear adm ρ₁ c x ρ
   fold_mle d r₁ x ρ := zicclsmSlotFoldMultilinear adm (bitsOf d) _ r₁ x ρ
 
-/-- **`router.slots` for `RV64I_Zicclsm` is certified**, for every occupancy and every side family
-of degree at most two in each slot variable, with no premise. From true outer values (and, with a
+/-- **`router.slots` for `RV64I_Zicclsm` is certified**, for every occupancy, all gathers `G` and
+every side family `side`, given `degree_le` (each side polynomial has degree at most two in each
+slot variable) and no other premise. From true outer values (and, with a
 straddle family, a true summed gather claim) and zero side polynomials, every honest run accepts
 with the true folds at `x`, side polynomials vanishing at `x` and, with a family, true pending
 claims; from false input claims a run ends with true output claims only through a bad draw. -/

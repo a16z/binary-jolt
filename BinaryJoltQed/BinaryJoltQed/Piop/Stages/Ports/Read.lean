@@ -42,10 +42,11 @@ family of `memoryReadStage`. The registers member is unchanged.
 The draws follow Rust's `RamProtection::draw`
 (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-209`): the writer address `q`
 only with a store family, and the fold `γ_mem` and the virtual read `c_mem` only when a family
-reads virtually (`PortMemoryHooks.readsVirtually`). Without a port family the draws are those of
-`memoryReadStage` (`zicclsmReadDraws_of_any_eq_false`). Here the read-address hooks do not
-depend on the stage's input; `memoryReadPortsIndexedStage` (`Ports/IndexedHooks.lean`) runs this
-batch at the hooks of each input's port input and bit point.
+reads virtually (`PortMemoryHooks.readsVirtually`). Without a port family `q` and `γ_mem` have no
+coordinates, so the draw has the distribution of the draw `(τ, γ, γ_p)` of `memoryReadStage` (see
+the implementation notes); no lemma here states that equivalence. Here the read-address hooks do
+not depend on the stage's input; `memoryReadPortsIndexedStage` (`Ports/IndexedHooks.lean`) runs
+this batch at the hooks of each input's port input and bit point.
 
 ## Main definitions
 

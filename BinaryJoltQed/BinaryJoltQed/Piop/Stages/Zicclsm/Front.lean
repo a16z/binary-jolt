@@ -38,8 +38,11 @@ The seams:
   passes through as a constant side polynomial, zero exactly when it holds; and a family of side
   polynomials on the committed data (for the protection tables, `bitSlotSide`), whose zero claims
   pass beside stages 1 and 1.5. No family carries the overlap of the port reads with the native
-  protected stores, which only `memory.read` tests; it vanishes on the cube under the input
-  claims (`portOverlapResidual_eq_zero_of_pre`).
+  protected stores, which only `memory.read` tests. It vanishes on the cube by
+  `portOverlapResidual_eq_zero_of_zicclsmPre`, whose hypotheses are the input claims of the
+  Zicclsm PIOP (`pre : ZicclsmPre adm view bitsOf d`) and that every port read falls on the cycle
+  of a live record (`reads : PortReadsAtRecords adm view H d`). The port tables `H` are
+  parameters: neither `ZicclsmPre` nor the input claims of this front give `reads`.
 
 The other claims of the value bind are consumed by `router.slots`, as in Rust, where the slots
 reader takes the outer claims and the summed gather claim and the value bind hands on only the
@@ -61,13 +64,14 @@ outer values from its value claim, and the summed gather claim from its gathers'
 
 * `outerToSlotsZicclsm_cert`: the three stages are certified, from a vanishing lane residual,
   true value identities and zero data side polynomials to the claims of `router.slots` and the
-  store increment claim, with no further premise.
+  store increment claim, for any cell maps `CL`, `CS` and any data side family `dataSide` with
+  the degree bound `deg` (each polynomial of degree at most two in each variable).
 * `outerToSlotsZicclsm_errBound`: its error is `(4t + 61 + valGather) / |F|`.
 * `frontSide_zero_iff`, `frontSide_post_iff`: the side claims before and after `router.slots`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:233-253`: the value bind runs
+* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:237-256`: the value bind runs
   after the outer stream.
 * `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`: the slots are read after
   it.
@@ -284,9 +288,10 @@ theorem zicclsmFront_slots_pre (v : ZicclsmFrontOut adm) (d : O.Data) :
       fun h => ⟨⟨h.2.1, h.1, h.2.2.1⟩, h.2.2.2⟩⟩
 
 /-- **The front of the `RV64I_Zicclsm` verifier is certified**, with the error
-`(4t + 61 + valGather) / |F|` (`outerToSlotsZicclsm_errBound`), for every occupancy, every cell
-map of the field tables and every data side family of degree at most two, with no further
-premise. The seams are exact (`zicclsmFront_valueBind_pre`, `zicclsmFront_slots_pre`). -/
+`(4t + 61 + valGather) / |F|` (`outerToSlotsZicclsm_errBound`), for every occupancy, all cell
+maps `CL` and `CS` of the field tables and every data side family `dataSide`, given `deg` (each
+polynomial of `dataSide` has degree at most two in each variable) and no other premise. The
+seams are exact (`zicclsmFront_valueBind_pre`, `zicclsmFront_slots_pre`). -/
 theorem outerToSlotsZicclsm_cert :
     (outerToSlotsZicclsm dataSide adm view bitsOf CL CS deg).Cert := by
   refine Stage.Cert.seq (Stage.Cert.seq ((spartanOuterZicclsmStage_cert adm view bitsOf).beside _)

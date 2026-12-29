@@ -9,8 +9,9 @@ For the admitted Zicclsm instance, the honest writer fills the declared families
 with the live records of each family, the census's live count of them. When the placement is
 valid and the committed data holds that arrangement, the decoded rows of the instance are the
 live records followed by blank rows, and their digits are one-hot: the honest prover meets the
-one-hot part of the input claims. The placement is valid because the segment allocator places
-it.
+one-hot part of the input claims. The placement is valid when it is the segment allocator's
+(`ZicclsmAdmitted.PlacementAllocated`). `ZicclsmAdmitted` does not carry that premise, so the
+results here take it as the hypothesis `hp`.
 
 ## Main definitions
 

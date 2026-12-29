@@ -13,7 +13,7 @@ checks `v' = β · eq(τ, r) · (az bz + cz)`. Rust hosts no further member, bec
 integer front and no product family: the integer front exists only under M or Xbigint
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126-152`), and the product
 families are `GfMultiply` and `CarrylessMultiply`
-(`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`, lines 23-30), whose add-ons are
+(`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`, lines 23-32), whose add-ons are
 Xgf128 and Zbc (`crates/binary-jolt-arith/src/family/catalogue.rs:126,145`), while mask 2 admits
 the straddle families alone (lines 166 and 171). The error is therefore the RV64I error
 `(4t + 25) / |F|`.

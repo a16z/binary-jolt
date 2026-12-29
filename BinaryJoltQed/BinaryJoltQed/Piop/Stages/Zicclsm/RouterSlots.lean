@@ -57,10 +57,11 @@ Paths under `crates/binary-jolt-verifier/src/`:
 * the lane pair: `bitz/bridge/slots/stream.rs:212`; the member coefficient:
   `stages/engine.rs:726-728`; `α` and the gathers `α g_j`: `stages/engine/prefix.rs:107-110`;
 * the ordinary rounds: `stages/engine.rs:732-737`; the head rounds:
-  `sumcheck/stream.rs:89-93`; the exit fields: `sumcheck/stream.rs:103` and
-  `sumcheck/stream.rs:111`, absorbed by `ProofStream::private_scalar`
-  (`proof/stream.rs:414-418`); the residual: `sumcheck/stream.rs:104`; the tail rounds:
-  `sumcheck/stream.rs:119-120`; the terminal check: `stages/engine.rs:741-743`;
+  `sumcheck/stream.rs:91-96`; the exit fields: `sumcheck/stream.rs:106` and
+  `sumcheck/stream.rs:114`, absorbed by `ProofStream::private_scalar`
+  (`proof/stream.rs:414-418`); the residual: `sumcheck/stream.rs:107`; the tail rounds:
+  `sumcheck/stream.rs:122-123`; the folds: `stages/engine.rs:740-743`; the terminal check:
+  `stages/engine.rs:785-796`;
 * the exit shape `ExitShape { memory: true, increments: 0 }`:
   `bitz/bridge/slots.rs::SlotsShape::exit` (lines 107-114); the trace share:
   `verifier/lanes.rs::PrefixContinuation::traced` (lines 124-141) with `PortExit::trace`
@@ -200,7 +201,7 @@ variable {O : OracleBundle} {logT : ℕ} {Γ : Type}
 /-- **The ordinary batch**, with no straddle family: 17 rounds of degree two from
 `c_0 (c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1))`, the five folds after the rounds and the term
 `∑_ρ W_ρ(x) f_ρ`.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-743) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-743 and 785-796) -/
 def zicclsmSlotsBatch (N : SlotsNative O logT) :
     Batch O (WithValue (SlotsPrefixInput logT Γ) (Fin 2 → F128)) (SlotsOrdinaryOutput logT Γ) where
   Member := Unit

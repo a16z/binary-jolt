@@ -25,12 +25,15 @@ change to RAM (`StraddleCyclesQuiet`). The two halves have different sources.
 
 The store half needs the lane relation of every cycle as Boolean words
 (`ZicclsmLaneRowsHold`). The first conjunct of `ZicclsmNativePre` states it as a field identity
-of the mask-2 routed witness; the step from that identity to the Boolean relation, with the
-record sources in the routed witness, is not proved yet.
+of the mask-2 routed witness. The statements here take `ZicclsmLaneRowsHold` as the hypothesis
+`lanes`. It holds under `ZicclsmPre`: `zicclsmLaneRowsHold_of_pre` (`Zicclsm/LaneRows.lean`)
+derives it from that identity and the routing identity `ZicclsmRoutedColumns`, which
+`zicclsmRoutedColumns_of_pre` (`Zicclsm/RoutedColumns.lean`) proves under `ZicclsmPre`.
 
 ## Main definitions
 
-* `ZicclsmLaneRowsHold`: the lane relation of every cycle, under mask 2 (unproved premise).
+* `ZicclsmLaneRowsHold`: the lane relation of every cycle, under mask 2 (a hypothesis here,
+  proved under `ZicclsmPre` downstream).
 
 ## Main statements
 
@@ -38,7 +41,9 @@ record sources in the routed witness, is not proved yet.
   `ZicclsmLaneRowsHold`.
 * `portOverlapResidual_eq_zero_of_lanes`, `portOverlapValue_eq_zero_of_lanes`,
   `writeCyclesDisjoint_of_lanes`, `combinedProtection_splits_of_lanes`: the results of
-  `Zicclsm/StraddleQuiet.lean` with the straddling-cycle premise discharged.
+  `Zicclsm/StraddleQuiet.lean` with the straddling-cycle premise discharged from `lanes`.
+  `Zicclsm/RoutedColumns.lean` restates them without `lanes`
+  (`straddleCyclesQuiet_of_zicclsmPre` and the `_of_zicclsmPre` corollaries).
 -/
 
 noncomputable section
@@ -137,11 +142,12 @@ variable (adm : ZicclsmAdmitted)
 
 /-- **The lane relation holds at every cycle under mask 2**: for some base words, the lane words
 of cycle `j` (row fetched by `laneRow`, source parts read by `laneParts`) satisfy
-`Lane.CycleRelation`. This premise is unproved here. The first conjunct of `ZicclsmNativePre`
-states the lane relation as the vanishing of the field rows of the mask-2 routed witness; the
-step to the Boolean relation is the mask-2 form of `laneRowsHold_iff_laneResidual`, with the
-record counts and increments among the sources. Rust computes the lane witness per cycle from
-the decoded row (`crates/binary-jolt-arith/src/words/lane.rs::LaneWitness::compute`). -/
+`Lane.CycleRelation`. The statements of this file take it as a hypothesis. The first conjunct of
+`ZicclsmNativePre` states the lane relation as the vanishing of the field rows of the mask-2
+routed witness; `zicclsmLaneRowsHold_of_pre` (`Zicclsm/LaneRows.lean`) derives this predicate
+from that conjunct and `ZicclsmRoutedColumns`, which `zicclsmRoutedColumns_of_pre`
+(`Zicclsm/RoutedColumns.lean`) proves under `ZicclsmPre`. Rust computes the lane witness per
+cycle from the decoded row (`crates/binary-jolt-arith/src/words/lane.rs::LaneWitness::compute`). -/
 def ZicclsmLaneRowsHold (bits : adm.layout.BitTable) : Prop :=
   ∀ j : Fin (2 ^ adm.layout.logT), ∃ base : BaseWords,
     Lane.CycleRelation (Rv64i.Configured.laneWords zicclsmConfiguration
@@ -250,7 +256,7 @@ variable (bitsOf : O.Data → adm.layout.BitTable)
 
 /-- **No native store change at a straddling cycle under the input claims of the Zicclsm
 PIOP**: one-hot chunks are a conjunct of `ZicclsmNativePre`; the lane relation as Boolean
-words is the remaining premise. -/
+words is the hypothesis `lanes`, which `straddleCyclesQuiet_of_zicclsmPre` discharges. -/
 theorem straddleCyclesQuiet_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
     (lanes : ZicclsmLaneRowsHold adm (bitsOf d)) : StraddleCyclesQuiet adm (bitsOf d) :=
   straddleCyclesQuiet_of_lanes pre.1.2.2.2.2.1 lanes

@@ -27,8 +27,18 @@ straddle part holds vacuously and the native part is the configured precondition
 Every record dimension is at most 32 (`ZicclsmAdmitted.records_le`, so `ZicclsmAdmitted.M_le`):
 the dimension of a declared table is $m = \lceil \log_2 R \rceil$ (`records_clog`) and its rank
 count $R$ fits 32 bits (`ranks_lt`). The trace exponent is a byte (`ZicclsmAdmitted.logT_lt`).
-These bounds keep the front's error below one: at most $2^{12} / 2^{128}$
-(`frontChainZicclsm_errBound_le`, `frontChainZicclsm_errBound_lt_one`).
+These bounds keep the error of the front, `(4t + 61 + valGather) / |F|`
+(`outerToSlotsZicclsmCells_errBound`), below $2^{12} / 2^{128}$: $t < 256$, and
+`valGather ≤ 79` by `ZicclsmOccupancy.valGather_le_of_records_le` at $n = 32$. No lemma here
+states the combined bound.
+
+`ZicclsmAdmitted` is an abstract admission: it does not carry every Rust check on the straddle
+tables. A declared family may have zero ranks ($R = 0$ and $m = 0$ meet `ranks_le` and
+`records_clog`), and `placement` is any assignment of rectangles that gives an absent family none
+(`rects_eq_nil`). That the placement is the allocator's is the separate premise
+`ZicclsmAdmitted.PlacementAllocated` (`Zicclsm/AdmittedHonest.lean`). That the trace view and the
+bit table read one committed table is `TableAgreesZicclsm`, which no statement of this
+development takes as a premise.
 
 ## Main definitions
 
@@ -141,7 +151,14 @@ The layout has one trace sheet: Rust skips every layout with more
 from `Layout::with_read_address_counts` (line 745) when a family is declared. The census and the
 rank count of a family are public: the statement declares each class's capacity
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_table`, lines
-36-48, and `crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable`). -/
+39-51, and `crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable`).
+
+Rust declares no family of zero capacity: `RecordTable::new` rejects zero ranks
+(`crates/binary-jolt-arith/src/family/capacity/table.rs:64-69`), so `straddle_table` returns
+`None` (`crates/binary-jolt-verifier/src/statement/straddle.rs:50`). It also rejects a placement
+with too few rectangles for a declared family
+(`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines 380-383).
+Neither condition is a field here. -/
 structure ZicclsmAdmitted where
   /-- The admitted statement, with its program encoded and lowered under mask 2. -/
   statement : Spec.ConfiguredStatement zicclsmConfiguration
@@ -615,7 +632,10 @@ view has one trace sheet and the placement's committed sheets, sheet 0 of the vi
 table `bitsOf d` read as field elements (`TableAgrees`), and every committed cell inside a placed
 rectangle of a family is 0 or 1. The committed cell of cycle `j` and column `z` is the table cell
 of in-sheet column `z mod 256` and row `⌊z / 256⌋ · T + j`. Rust's bit commitment makes every
-committed cell a bit (`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`). -/
+committed cell a bit (`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`).
+No statement of this development assumes this predicate: the front certificates
+(`outerToSlotsZicclsm_cert`, `outerToSlotsZicclsmCells_cert`) take `view` and `bitsOf` as
+independent parameters. -/
 def TableAgreesZicclsm (view : TableView adm.layout O)
     (bitsOf : O.Data → adm.layout.BitTable) : Prop :=
   view.logTraceSheets = 0 ∧ view.logCommittedSheets = adm.placement.logCommittedSheets ∧

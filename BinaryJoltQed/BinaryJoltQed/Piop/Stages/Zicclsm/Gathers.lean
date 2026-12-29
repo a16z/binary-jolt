@@ -17,7 +17,7 @@ source $S_i$ along a cell map: $T_i(x) = S_i(b, k)$ when the cell of $x$ is the 
 the rest $k$ of the source index (the cycle, or the word and the cycle), and $T_i(x) = 0$ when
 $x$ reads no cell. Rust's gather weight is then
 $\omega(b, k) = \sum_x \mathrm{eq}(z, x)\,[\mathrm{cell}(x) = (b, k)]$
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::draw`, lines 153-175,
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::draw`, lines 152-176,
 builds it as `tile_weights` over the bits that `backwards` maps), and the gather polynomial in
 the six word-bit variables is $\sum_k c\,\tilde\omega(b, k)\,\tilde S(b, k)$. Its sum over the
 cube is $c\,\tilde T(z)$ (`cubeSum_cellGather`), with no further premise.
@@ -129,7 +129,7 @@ source by word bit and an index in `KT` (the cycle), and the two old-word fields
 source by word bit and an index in `KR` (the word and the cycle), each through its own cell map
 from the points of the family's cube. Each field table is the pull-back of its source.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 143-149) and
-`straddle.rs:235-240` (the RAM gathers on `SourceId::RamPre`) -/
+`straddle.rs:237-241` (the RAM gathers on `SourceId::RamPre`) -/
 structure FamilyCells (O : OracleBundle) (n e : ℕ)
     (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128) where
   /-- The index of the trace source after the word bit. -/

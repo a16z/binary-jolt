@@ -15,7 +15,7 @@ witnesses `laneOf : O.Data → Fin 448 → Fin (2^t) → F128`, one per committe
 Rust hosts further members in this batch only for an integer front (M or Xbigint) or a product
 family (`GfMultiply`, `CarrylessMultiply`)
 (`crates/binary-jolt-verifier/src/verifier/outer.rs::OuterShape`, lines 39-46;
-`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`, lines 23-30); a configuration with
+`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`, lines 23-32); a configuration with
 none of these runs exactly this stage.
 
 ## Main definitions

@@ -49,16 +49,16 @@ reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor cla
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:233-253`: the families, in key
+* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:237-256`: the families, in key
   order.
-* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` (`ValuePoint::draw`): the
+* `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:152-176` (`ValuePoint::draw`): the
   point $z_P$, drawn as `records[m] ++ theta`.
-* `straddle.rs:177-254` (`ValuePoint::register`): the sum check (lines 187-195), the fields
-  absorbed (line 196), the store increment kept as `delta_claim` (lines 199-208), the draw of
-  $(\lambda, \mathrm{lo}, \mathrm{hi})$ (lines 221-224), $\lambda v_0$ added to the trace gather
+* `straddle.rs:179-255` (`ValuePoint::register`): the sum check (lines 188-196), the fields
+  absorbed (line 197), the store increment kept as `delta_claim` (lines 200-209), the draw of
+  $(\lambda, \mathrm{lo}, \mathrm{hi})$ (lines 222-225), $\lambda v_0$ added to the trace gather
   (`MixedClaim::register_with`, `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:63`) and
-  $\mathrm{lo}\, v_1 + \mathrm{hi}\, v_2$ to the RAM gather (lines 234-240).
-* `crates/binary-jolt-verifier/src/stages/engine/prefix.rs:99-109`: `router.slots` adds
+  $\mathrm{lo}\, v_1 + \mathrm{hi}\, v_2$ to the RAM gather (lines 236-241).
+* `crates/binary-jolt-verifier/src/stages/engine/prefix.rs:107-110`: `router.slots` adds
   $\alpha G_j$ for every gather $G_j$.
 
 ## Implementation notes
@@ -128,7 +128,7 @@ variable (A : GatherAcc O X) (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F12
 
 /-- **The point draw** of a family: the verifier draws $z_P$. From true claims and a true value
 identity, the fields' true readings at $z_P$ sum to zero; the draw charges $n / |F|$.
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:152-176` -/
 def pointStage : Stage O X (PointDrawn X n) :=
   drawStage (Fin n → F128) (fun x d => A.Holds x d ∧ ValueHolds T d)
     (fun y d => A.Holds y.claims d ∧ ∑ i, mleAt y.value (T d i) = 0)
@@ -220,7 +220,7 @@ def StraddleValuesHold (occ : ZicclsmOccupancy) (d : O.Data) : Prop :=
 /-! ## The named output -/
 
 /-- **The values of one straddle family** that the verifier holds after it, in the order it
-reads them (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-240`). -/
+reads them (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:152-241`). -/
 structure ValueDraws (n e : ℕ) where
   /-- The point $z_P$ of $n$ coordinates, drawn by the verifier: the $m_P$ record coordinates,
   then the bit-position coordinates
@@ -475,9 +475,15 @@ namespace BinaryJoltQed.Piop.Stages.ZicclsmOccupancy
 /-- **The error numerator of the value bind**: $m_L + 7$ for a declared load family and
 $m_S + 8$ for a declared store family, the point draw's $m_P + 6 + \mathrm{slot}$ and one for the
 gather draw. Rust prices the point at its length
-(`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:203-210`) and the gather phase at one
-per relation (`bitz.rs:212-218`); the closing gather's second group belongs to `router.slots`
-here. -/
+(`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:203-211`) and the gather phase at the
+largest sum of its linear groups' losses over one relation (`bitz.rs:212-219`,
+`crates/binary-jolt-verifier/src/grinding/phase.rs:199-217`), each linear group contributing one.
+A family's gather phase has one linear group, except the closing family's, which has a second
+group, for the two slot multipliers, in the same relation
+(`crates/binary-jolt-verifier/src/grinding/phase.rs:136-148`); Rust charges that phase two. Here
+the first group's gather draw counts toward the value bind and the second group toward
+`router.slots`, as its `1 / |F|` at `(c_0, α)`. `router.slots` also charges `1 / |F|` for the lane
+pair, which Rust folds into the first group, so these draws cost three here against Rust's two. -/
 def valGather (occ : ZicclsmOccupancy) : ℕ :=
   (occ.load.map (· + 7)).getD 0 + (occ.store.map (· + 8)).getD 0
 

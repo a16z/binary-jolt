@@ -34,7 +34,10 @@ output bit to the trace bit and the old-pair bit it reads.
 
 * `Zicclsm.forwardPart_zero_eq`, `Zicclsm.forwardPart_succ_eq`: each part reads one bit.
 * `outerToSlotsZicclsmCells_cert`, `outerToSlotsZicclsmCells_errBound`: the front at the cells of
-  the admitted instance is certified with the error `(4t + 61 + valGather) / |F|`.
+  the admitted instance is certified with the error `(4t + 61 + valGather) / |F|`, for every data
+  side family `dataSide` with the degree bound `deg`. The certificate is over the abstract
+  admission `ZicclsmAdmitted` and the supplied table readings `view` and `bitsOf`; it does not
+  assume that they agree or that the placement is the allocator's.
 -/
 
 noncomputable section
@@ -259,8 +262,20 @@ theorem outerToSlotsZicclsmCells_errBound :
   outerToSlotsZicclsm_errBound dataSide adm view bitsOf _ _ deg
 
 /-- **The front of the `RV64I_Zicclsm` verifier at the cells of the admitted instance is
-certified**, with the error `(4t + 61 + valGather) / |F|`, for every occupancy and every data side
-family of degree at most two, with no further premise. -/
+certified**, with the error `(4t + 61 + valGather) / |F|`, for every admitted instance `adm`,
+every trace view `view`, every bit table reading `bitsOf` and every data side family `dataSide`,
+given `deg` (each polynomial of `dataSide` has degree at most two in each variable).
+
+This is a certificate over the abstract admission and the supplied table readings. `bitsOf` is
+independent of `view`: `TableAgreesZicclsm`, which ties them to one committed table, is not a
+premise. Nor is `ZicclsmAdmitted.PlacementAllocated`, so the placement may give a declared family
+too few rectangles, and a record bit with no rectangle decodes as clear
+(`SizedTable.cellSet`). `ZicclsmAdmitted` also admits a declared family with zero ranks. Rust
+declares no family of zero capacity
+(`crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable::new`, lines 64-69, through
+`crates/binary-jolt-verifier/src/statement/straddle.rs:50`) and rejects a placement with too few
+rectangles (`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines
+380-383). A specialization to the Rust instance would add these three facts as premises. -/
 theorem outerToSlotsZicclsmCells_cert :
     (outerToSlotsZicclsmCells dataSide adm view bitsOf deg).Cert :=
   outerToSlotsZicclsm_cert dataSide adm view bitsOf _ _ deg

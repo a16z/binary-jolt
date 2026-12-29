@@ -41,8 +41,9 @@ Only the cycle-`j` column of the routed witness is compared, so the records and 
   fetched row.
 * `zicclsmRoutedColumns_of_pre`, `straddleCyclesQuiet_of_zicclsmPre`: the routing identity and
   the quiet straddling cycles under `ZicclsmPre` alone, and the four corollaries
-  `portOverlapResidual_eq_zero_of_zicclsmPre`, `portOverlapValue_eq_zero_of_zicclsmPre`,
-  `writeCyclesDisjoint_of_zicclsmPre` and `combinedProtection_splits_of_zicclsmPre`.
+  `portOverlapResidual_eq_zero_of_zicclsmPre`, `portOverlapValue_eq_zero_of_zicclsmPre` (which
+  also take `reads : PortReadsAtRecords`), `writeCyclesDisjoint_of_zicclsmPre` and
+  `combinedProtection_splits_of_zicclsmPre` (which also take `writes : PortWritesAtStores`).
 -/
 
 noncomputable section

@@ -6,7 +6,9 @@ import BinaryJoltQed.Records.PublicTiles.Proofs.Rank
 # The overlap and the write cycles of the straddle ports on the cube
 
 Two claims about the port tables of `memory.read` hold on the Boolean cube for every witness that
-meets the input claims of the `RV64I_Zicclsm` PIOP (`ZicclsmPre`):
+meets the input claims of the `RV64I_Zicclsm` PIOP (`ZicclsmPre`) and whose port tables are
+supported on the cycles of live records (`PortReadsAtRecords` for the first claim,
+`PortWritesAtStores` for the second):
 
 * **No overlap.** The port reads of a cycle meet no native protected store change:
   `portOverlapResidual` vanishes at every bit and cycle, so its weighted sum `E(p)`
@@ -29,9 +31,10 @@ zero, and at a straddling store the lane relation forces the native increment to
 
 * `RecordCycle`, `StoreRecordCycle`: the cycles that a live record names.
 * `PortReadsAtRecords`, `PortWritesAtStores`: every port read, and every port write, falls on
-  such a cycle (unproved facts about the port tables).
-* `StraddleCyclesQuiet`: no native store change at a straddling cycle (unproved fact about the
-  lane relation and the bytecode).
+  such a cycle (open hypotheses about the port tables, which are parameters).
+* `StraddleCyclesQuiet`: no native store change at a straddling cycle (a hypothesis here,
+  proved under `ZicclsmPre` by `straddleCyclesQuiet_of_zicclsmPre` in
+  `Zicclsm/RoutedColumns.lean`).
 * `zicclsmProtectedResidual`: the native protected-write residual under mask 2.
 
 ## Main statements
@@ -107,9 +110,11 @@ def StoreRecordCycle (rows : StraddleRows) (j : Fin (2 ^ adm.layout.logT)) : Pro
 /-- **No native store change at a straddling cycle**: at a cycle whose access kind and byte
 offset are a pair of the load family the bytecode store flag `Store(j)` is zero, and at a cycle
 whose access kind and byte offset are a pair of the store family the native increment
-`Inc[b, j]` is zero at every bit. This premise is unproved here. Public bytecode clears the store
-flag of every load kind (`crates/binary-jolt-verifier/src/public/bytecode.rs:471-473`),
-which bytecode read checking binds. The lane block `RamResidual = Store·Inc + StoreInc`
+`Inc[b, j]` is zero at every bit. The statements of this file take it as a hypothesis, and
+`straddleCyclesQuiet_of_zicclsmPre` (`Zicclsm/RoutedColumns.lean`) proves it under `ZicclsmPre`.
+Public bytecode clears the store flag of every load kind
+(`crates/binary-jolt-verifier/src/public/bytecode.rs:471-473`), which bytecode read checking
+binds. The lane block `RamResidual = Store·Inc + StoreInc`
 (`crates/binary-jolt-arith/src/words/lane.rs:18`) has the empty store form at a straddling
 store (`crates/binary-jolt-arith/src/decode.rs::store_form_for`, lines 509-520), so the lane
 relation of `spartan.outer`, the first conjunct of `ZicclsmNativePre`, forces `Inc = 0` there. -/

@@ -22,10 +22,11 @@ and their degree four, since the port term has degree two, so the error stays `(
 error of `memoryValueStageAt` (`Ports/ValueCert.lean`).
 
 The stage is parameterized like `memoryValueStageAt`: it reads the claims of `memory.read` and the
-initial memory `ι` through `view`, so the public chain (`ι = M̃₀(a_ram, p)`, `initialView`) and the
-committed chain (`ι` from the image value) both use it. The writers and their tables come from
-`PortMemoryHooks`; a straddle configuration has one writer exactly when a straddle store family is
-declared.
+initial memory `ι` through `view`, so it supports both conventions for `ι`: the public one
+(`ι = M̃₀(a_ram, p)`, `initialView`, as in `memoryValuePortsStage`) and the committed one (`ι`
+from the sent image value). No chain in this development composes it. The writers and their
+tables come from `PortMemoryHooks`; a straddle configuration has one writer exactly when a
+straddle store family is declared.
 
 ## Main definitions
 

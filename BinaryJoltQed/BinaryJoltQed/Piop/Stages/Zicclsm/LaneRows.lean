@@ -21,14 +21,17 @@ needed as a separate premise here: the residual already enforces it, as Rust's c
 does (`crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect`).
 
 The routing identity itself, with the reading of the decoded records in place of a record list,
-is the premise `ZicclsmRoutedColumns` and is not proved here. `Routing.column`
-(`Constraints/Run/Proofs/Routes.lean`) proves it for the configured sources of a record list.
+is the hypothesis `ZicclsmRoutedColumns` here. `Routing.column`
+(`Constraints/Run/Proofs/Routes.lean`) proves it for the configured sources of a record list,
+and `zicclsmRoutedColumns_of_pre` (`Zicclsm/RoutedColumns.lean`) applies it one cycle at a time
+to prove `ZicclsmRoutedColumns` under `ZicclsmPre`.
 
 ## Main definitions
 
 * `Lane.LaneWords.flipCrossing`: the lane words with control bit 3 toggled.
 * `zicclsmLaneWordsAt`: the mask-2 lane words of a cycle for given base words.
-* `ZicclsmRoutedColumns`: the mask-2 routing identity with one crossing term (unproved premise).
+* `ZicclsmRoutedColumns`: the mask-2 routing identity with one crossing term (a hypothesis
+  here, proved under `ZicclsmPre` by `zicclsmRoutedColumns_of_pre`).
 
 ## Main statements
 
@@ -108,14 +111,15 @@ def zicclsmLaneWordsAt (bits : adm.layout.BitTable) (base : BaseWords)
     (Constraints.Run.laneRow zicclsmConfiguration bits adm.widths adm.pub j) base
     (laneParts bits adm.widths j)
 
-/-- **The mask-2 routing identity with one crossing term** (unproved premise): at every cycle
+/-- **The mask-2 routing identity with one crossing term**: at every cycle
 there are base words `base` and a bit `crossing` such that the lane witness of
 `zicclsmLaneWordsAt` has a clear crossing control bit, and on every routed column the mask-2
 routed witness is that lane witness plus `crossing` at `crossingColumn`. Here `crossing` stands
 for the crossing bit plus the two record counts that the Variant router adds there.
 `Constraints.Run.Routing.column` proves this for the configured sources of a record list on
-one-hot chunks with a stored fetched row; the step to the reading of the decoded records is not
-proved yet. Rust routes the witness in
+one-hot chunks with a stored fetched row, and `zicclsmRoutedColumns_of_pre`
+(`Zicclsm/RoutedColumns.lean`) proves it for the reading of the decoded records under
+`ZicclsmPre`. Rust routes the witness in
 `crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane` (lines 461-474). -/
 def ZicclsmRoutedColumns (bits : adm.layout.BitTable) (R : StraddleReading adm.layout) : Prop :=
   ∀ j : Fin (2 ^ adm.layout.logT), ∃ (base : BaseWords) (crossing : Bool),

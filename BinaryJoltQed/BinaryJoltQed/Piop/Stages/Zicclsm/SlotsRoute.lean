@@ -48,12 +48,12 @@ The lane pair and the two slot multipliers `c_0` and `α` are the draws that the
 |------|--------|------|------|
 | draw lane pair `(c_A, c_B)` | 2 | `bitz/bridge/slots/stream.rs:212` | always |
 | draw member coefficient `c_0` | 1 | `stages/engine.rs:724-728` | always |
-| draw gather coefficient `α` | 1 | `stages/engine/prefix.rs:99-102` | `k ≥ 1` |
+| draw gather coefficient `α` | 1 | `stages/engine/prefix.rs:107-110` | `k ≥ 1` |
 | 17 rounds of degree 2 | 17 | `stages/engine.rs:733-735` | `k = 0` |
-| 6 head rounds of degree 2 | 6 | `sumcheck/stream.rs:89-93` | `k ≥ 1` |
-| read, absorb `c_native`, `c_mem` | 2 | `sumcheck/stream.rs:103-118` | `k ≥ 1` |
-| 11 tail rounds of degree 2 | 11 | `sumcheck/stream.rs:119-120` | `k ≥ 1` |
-| read the five folds | 5 | `stages/engine.rs:740-742` | always |
+| 6 head rounds of degree 2 | 6 | `sumcheck/stream.rs:91-96` | `k ≥ 1` |
+| read, absorb `c_native`, `c_mem` | 2 | `sumcheck/stream.rs:98-121` | `k ≥ 1` |
+| 11 tail rounds of degree 2 | 11 | `sumcheck/stream.rs:122-123` | `k ≥ 1` |
+| read the five folds | 5 | `stages/engine.rs:740-743` | always |
 
 The lane pair comes from the batch's `RouterShortChallenges`
 (`claims/router_short_lane.rs:24-34`). Without a straddle family the stage is the ordinary
@@ -62,7 +62,7 @@ role of its `β`. With a family the exit shape is `ExitShape { memory: true, inc
 (`bitz/bridge/slots.rs:105-114`), so the prefix-mode exit is the pair
 `SentExit = F128 × F128` of `c_native` and `c_mem`: the claim adds `α` times each of the `2k`
 gathers, the residual is the claim after the head plus `c_native`, and the tail starts from
-`c_native` (`sumcheck/stream.rs:104-119`). The head and tail split is
+`c_native` (`sumcheck/stream.rs:106-122`). The head and tail split is
 `PrefixExit::new` (`stages/hosted/prefix.rs:22-57`). The grinding schedule prices the lane pair
 with the last gather's three coefficients and then `c_0` and `α` as a second linear group of two
 (`grinding/phase.rs:136-148`, `grinding/vector.rs:249-256`).
