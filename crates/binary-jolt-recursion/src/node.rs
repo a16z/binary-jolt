@@ -474,10 +474,8 @@ impl HostNode {
     ) -> NodeResult<PreparedNodeTrace<KeccakTrace>> {
         let bytecode = self.preprocessing.bytecode();
         let (execution, m_counts, final_pc) = native
-            .execute_keccak_replay(
-                bytecode,
+            .execute_keccak_replay_bound(
                 TraceInputs::new(public.clone(), advice.to_vec(), Vec::new(), self.memory),
-                Some(self.protected.clone()),
                 max_rows,
                 capture_witness,
             )
