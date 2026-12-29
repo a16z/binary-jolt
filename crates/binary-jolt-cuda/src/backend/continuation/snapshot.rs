@@ -12,32 +12,24 @@ use binary_jolt_pcs::{backend::CheckedCommitShape, snapshot::Snapshot};
 use binary_jolt_prover::{
     continuation::{ChunkingError, ContinuationSnapshots, ResidentSnapshot, SnapshotSlotSide},
     error::BinaryJoltProverError,
-    plane::BinaryJoltWitness,
 };
 use binary_jolt_verifier::{
     commitment::BitsGeometry,
     continuation::Role,
     snapshot::{SnapshotCertificate, SnapshotContext, SnapshotIdentity, SnapshotRequest},
-    whir::wire::WhirCommitment,
 };
 use jolt_field::F128;
 
 use crate::backend::CudaSession;
 use crate::continuation_plan::SNAPSHOT_SLOTS;
-use crate::device::replay::session::ResidentRowLease;
 use crate::device::whir::{
     snapshot::{
-        resident::{
-            submit_validate_checkpoints, worker_authorization_digest, C2Error,
-            IdentityTransferResult, StageBBinding, ValidateCheckpointBuffers, ValidateCutSpec,
-        },
+        resident::{worker_authorization_digest, C2Error},
         ContinuationRows, FoldedSnapshot,
     },
     FoldedWhirError,
 };
-use crate::device::{
-    fits, Device, DeviceTable, EarlyPrebuildSlot, GpuError, ProofContext, Refusal, Shape,
-};
+use crate::device::{fits, Device, DeviceTable, GpuError, ProofContext, Refusal, Shape};
 
 /// Role of a live snapshot slot lease inside the three-slot continuation pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,61 +196,11 @@ impl SnapshotRegistry {
         generation
     }
 
-    #[cfg_attr(
-        any(not(test), feature = "cuda"),
-        expect(dead_code, reason = "consumed by C2/I3 strict resident genesis path")
-    )]
-    pub(super) fn can_bind_advice_generation(&self, generation: u64) -> bool {
-        let state = lock(&self.state);
-        generation != 0 && generation > state.cancelled_advice_through
-    }
-
-    #[cfg_attr(
-        any(not(test), feature = "cuda"),
-        expect(dead_code, reason = "consumed by C2/I3 strict resident genesis path")
-    )]
-    pub(super) fn activate_advice_generation(&self, generation: u64) -> bool {
-        let mut state = lock(&self.state);
-        if generation == 0 || generation <= state.cancelled_advice_through {
-            return false;
-        }
-        state.next_advice_generation = state
-            .next_advice_generation
-            .max(generation.saturating_add(1));
-        state.active_advice_generation = generation;
-        true
-    }
-
     pub(super) fn is_advice_generation_active(&self, generation: u64) -> bool {
         let state = lock(&self.state);
         generation != 0
             && generation > state.cancelled_advice_through
             && generation == state.active_advice_generation
-    }
-
-    /// Cancels all currently live or pending snapshot and advice generations
-    /// without invalidating the next unused generation.
-    pub(crate) fn cancel_all(&self) {
-        let live_leases = {
-            let mut state = lock(&self.state);
-            let last_allocated = state.next_generation.saturating_sub(1);
-            state.cancelled_through = state.cancelled_through.max(last_allocated);
-            let last_advice = state
-                .active_advice_generation
-                .max(state.next_advice_generation.saturating_sub(1));
-            state.cancelled_advice_through = state.cancelled_advice_through.max(last_advice);
-            state.active_advice_generation = 0;
-            state
-                .live
-                .drain(..)
-                .filter_map(|entry| entry.lease.upgrade())
-                .collect::<Vec<_>>()
-        };
-        for lease in &live_leases {
-            lease.cancel_inner();
-        }
-        drop(live_leases);
-        self.released.notify_all();
     }
 
     fn is_cancelled(&self, generation: u64) -> bool {
@@ -312,33 +254,6 @@ impl SnapshotRegistry {
         Ok(lease)
     }
 
-    fn resolve_key(
-        &self,
-        key: SnapshotSlotKey,
-        expected_side: SnapshotSide,
-    ) -> Result<Arc<SnapshotLease>, MissingSnapshotLease> {
-        let upgraded = {
-            let mut state = lock(&self.state);
-            state.live.retain(|entry| entry.lease.strong_count() != 0);
-            if key.generation == 0 || key.generation <= state.cancelled_through {
-                None
-            } else {
-                state
-                    .live
-                    .iter()
-                    .find(|entry| entry.key == key && entry.side == expected_side)
-                    .and_then(|entry| entry.lease.upgrade())
-            }
-        };
-        match upgraded {
-            Some(lease) if !lease.cancelled.load(Ordering::Acquire) => Ok(lease),
-            other => {
-                drop(other);
-                Err(MissingSnapshotLease)
-            }
-        }
-    }
-
     /// Transitions an outgoing slot lease to incoming after commit for cut `key.cut + 1`.
     fn promote_to_incoming(&self, key: SnapshotSlotKey) -> Result<(), MissingSnapshotLease> {
         let upgraded: Option<Arc<SnapshotLease>>;
@@ -383,21 +298,13 @@ impl SnapshotRegistry {
 enum SnapshotBinding {
     Unbound,
     Cut(u32),
-    Execution { execution_id: [u8; 32], cut: u32 },
 }
 
 impl SnapshotBinding {
     fn cut(self) -> Option<u32> {
         match self {
             Self::Unbound => None,
-            Self::Cut(cut) | Self::Execution { cut, .. } => Some(cut),
-        }
-    }
-
-    fn execution_id(self) -> Option<[u8; 32]> {
-        match self {
-            Self::Unbound | Self::Cut(_) => None,
-            Self::Execution { execution_id, .. } => Some(execution_id),
+            Self::Cut(cut) => Some(cut),
         }
     }
 }
@@ -535,11 +442,6 @@ impl ResidentSnapshot for CudaSnapshot {
                 return Err(device(C2Error::Authorization).into());
             }
         }
-        if let Some(execution_id) = self.lease.binding.execution_id() {
-            if context.identity.session_id(false) != execution_id {
-                return Err(device(C2Error::Authorization).into());
-            }
-        }
         // Take the oracle outside the registry lock so worker execution and
         // completion never block registry operations.
         let oracle = lock(&self.lease.oracle)
@@ -614,7 +516,7 @@ impl CudaSession<'_> {
         let generation = registry.next_generation;
         registry.next_generation = generation.saturating_add(1);
         let key = SnapshotSlotKey {
-            execution_id: binding.execution_id().unwrap_or([0; 32]),
+            execution_id: [0; 32],
             cut: binding.cut().unwrap_or(0),
             generation,
             physical_slot: slot_index,
@@ -641,191 +543,9 @@ impl CudaSession<'_> {
         drop(registry);
         (Box::new(CudaSnapshot { key, lease }), key)
     }
-
-    /// Consumes the RAM replay's final-ready RAM image directly on device, packs and checks
-    /// the nonzero extent and zero tail (`cuda.c.pack`), commits the outgoing
-    /// snapshot in one reserved physical slot, and returns the exclusive lease,
-    /// slot key, and exact scheduled identity length (`32 + 16 * commit_samples()`).
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(
-            dead_code,
-            reason = "consumed by C2/I3 strict resident continuation path"
-        )
-    )]
-    pub(crate) fn pack_and_commit_outgoing_snapshot(
-        &self,
-        execution_id: [u8; 32],
-        cut: u32,
-        expected_exponent: u8,
-        final_ram: &DeviceTable<F128>,
-        out_used_words: &DeviceTable<u64>,
-        failure_latch: &DeviceTable<u32>,
-    ) -> Result<(Box<dyn ResidentSnapshot>, SnapshotSlotKey, usize), ChunkingError> {
-        let geometry = SnapshotIdentity::new(expected_exponent, [0; 32], None)
-            .or_else(|_| {
-                SnapshotIdentity::new(expected_exponent, [0; 32], Some([F128::from_raw(0); 2]))
-            })
-            .map_err(|_| ChunkingError::Dimension)?
-            .geometry()
-            .map_err(|_| ChunkingError::Dimension)?;
-        let shape = CheckedCommitShape::snapshot(geometry).map_err(device)?;
-        let identity_bytes = WhirCommitment::canonical_length(shape.plan().schedule());
-        let rows = self.reserve_snapshot_slot(shape)?;
-        let populated = rows
-            .pack_from_final_ram(final_ram, out_used_words, failure_latch, expected_exponent)
-            .map_err(device)?;
-        let oracle = populated.commit_snapshot().map_err(device)?;
-        let (handle, key) = self.register_snapshot(
-            SnapshotBinding::Execution { execution_id, cut },
-            SnapshotSide::Outgoing,
-            oracle,
-        );
-        Ok((handle, key, identity_bytes))
-    }
-
-    /// Evaluates columns for a specific exclusive generation-bound slot lease
-    /// (never guessing by equal root).
-    #[cfg_attr(
-        any(not(test), feature = "cuda"),
-        expect(
-            dead_code,
-            reason = "consumed by C2/I3 strict resident continuation path"
-        )
-    )]
-    pub(crate) fn snapshot_columns_for_lease(
-        &self,
-        key: SnapshotSlotKey,
-        side: SnapshotSide,
-        row: &[F128],
-    ) -> Result<Box<[F128; SHEET_COLUMNS]>, BinaryJoltProverError> {
-        let lease = self.snapshots.resolve_key(key, side).map_err(device)?;
-        let oracle = lock(&lease.oracle);
-        oracle
-            .as_ref()
-            .ok_or_else(|| device(MissingSnapshotLease))?
-            .evaluate_columns(row)
-            .map_err(device)
-    }
-
-    /// Evaluates columns directly on device for a specific exclusive
-    /// generation-bound slot lease without host equality upload or host bounce.
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(
-            dead_code,
-            reason = "consumed by C2/I3 strict resident continuation path"
-        )
-    )]
-    pub(crate) fn snapshot_columns_resident_for_lease(
-        &self,
-        key: SnapshotSlotKey,
-        side: SnapshotSide,
-        point: &DeviceTable<F128>,
-        out: &DeviceTable<F128>,
-    ) -> Result<(), BinaryJoltProverError> {
-        let lease = self.snapshots.resolve_key(key, side).map_err(device)?;
-        let oracle = lock(&lease.oracle);
-        oracle
-            .as_ref()
-            .ok_or_else(|| device(MissingSnapshotLease))?
-            .evaluate_columns_resident(point, out)
-            .map_err(device)
-    }
-
-    /// Promotes a committed outgoing snapshot lease to incoming for the successor cut.
-    #[cfg_attr(
-        any(not(test), feature = "cuda"),
-        expect(
-            dead_code,
-            reason = "consumed by C2/I3 strict resident continuation path"
-        )
-    )]
-    pub(crate) fn promote_snapshot_to_incoming(
-        &self,
-        key: SnapshotSlotKey,
-    ) -> Result<(), BinaryJoltProverError> {
-        self.snapshots.promote_to_incoming(key).map_err(device)
-    }
-
-    /// Validates 320-byte source checkpoints and writes 272-byte CUDA core
-    /// checkpoints on device (`cuda.c.validate`) against Stage A's scoped `lease`,
-    /// active writer failure latch, and checked `DeviceTable` buffers.
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(dead_code, reason = "consumed by C2/I3 strict resident replay path")
-    )]
-    pub(crate) fn validate_continuation_checkpoints(
-        &self,
-        lease: &ResidentRowLease,
-        spec: &ValidateCutSpec,
-        buffers: &ValidateCheckpointBuffers<'_>,
-    ) -> Result<(), BinaryJoltProverError> {
-        lease.verify_context(&self.context).map_err(device)?;
-        submit_validate_checkpoints(&self.context, lease.abi().writer(), spec, buffers)
-            .map_err(device)
-    }
-
-    /// Verifies Stage B completion against Stage A's scoped `lease`, `binding`, and
-    /// the identities already read back during the first-pass WHIR commit
-    /// (`device/whir.rs`), with zero duplicate root/sample downloads.
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(dead_code, reason = "consumed by C2/I3 strict Stage B completion")
-    )]
-    pub(crate) fn complete_stage_b_identities(
-        &self,
-        lease: &ResidentRowLease,
-        binding: &StageBBinding,
-        source_generation: u64,
-        identities: &IdentityTransferResult,
-    ) -> Result<(), BinaryJoltProverError> {
-        lease.verify_context(&self.context).map_err(device)?;
-        let observed_advice_region = lease
-            .abi()
-            .continuation()
-            .and_then(|cont| cont.advice.map(|(region, _)| region));
-        binding
-            .verify_completion(
-                lease.abi().plan(),
-                observed_advice_region,
-                lease.generation(),
-                source_generation,
-                identities,
-            )
-            .map_err(device)
-    }
-
-    /// Cancels all live and pending snapshot generations in this session.
-    #[cfg_attr(
-        any(not(test), feature = "cuda"),
-        expect(
-            dead_code,
-            reason = "consumed by C2/I3 cancellation and error recovery"
-        )
-    )]
-    pub(crate) fn cancel_snapshots(&self) {
-        self.snapshots.cancel_all();
-    }
 }
 
 impl ContinuationSnapshots for CudaSession<'_> {
-    fn on_trace_expanded(&self, index: usize, witness: &BinaryJoltWitness) {
-        let fallback = self.stream.as_ref().zip(self.shape.expand_layout());
-        EarlyPrebuildSlot::start_from_trace(&self.early_prebuild, index, witness, fallback);
-    }
-
-    fn prebuild_expansion(&self, index: usize, witness: &BinaryJoltWitness) {
-        if let (Some(stream), Some(layout)) = (&self.stream, self.shape.expand_layout()) {
-            if EarlyPrebuildSlot::adopt(&self.early_prebuild, index, stream, witness) {
-                return;
-            }
-            let _span =
-                tracing::info_span!("continuation.expand.prebuild", chunk = index).entered();
-            stream.prebuild(layout, self.context.device().plan.upload_bytes(), witness);
-        }
-    }
-
     fn commit(
         &self,
         image: &[u64],
@@ -947,175 +667,4 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn device(error: impl Error + Send + Sync + 'static) -> BinaryJoltProverError {
     BinaryJoltProverError::Device(Box::new(error))
-}
-
-#[cfg(all(test, not(feature = "cuda")))]
-mod tests {
-    use super::{
-        BinaryJoltProverError, BitsGeometry, CheckedCommitShape, Error, FoldedWhirError,
-        MissingSnapshotLease, Role, SnapshotBinding, SnapshotIdentity, SnapshotSide,
-        SnapshotSlotKey, SnapshotSlotSide, StreamSlots,
-    };
-    use crate::{CudaBackend, Device, GpuError, Shape};
-    use binary_jolt_prover::prover::ProvingBackend;
-    use jolt_field::{Zero, F128};
-
-    // keep: (b) Single allocates no seam arena while rotating streams preallocate all three slots once and reuse them across exhaustion
-    #[test]
-    fn release_slots_follow_live_boundaries() -> Result<(), Box<dyn Error>> {
-        let mut single_allocs = 0;
-        let single = StreamSlots::new(Role::Single, 25, |shape| {
-            single_allocs += 1;
-            Device::backed(shape).map_err(GpuError::from)
-        })?;
-        assert_eq!(single_allocs, 0);
-        assert_eq!(single.budget(Role::Single)?, 0);
-        assert!(single.budget(Role::First).is_err());
-
-        let mut allocations = 0;
-        let pool = StreamSlots::new(Role::First, 8, |shape| {
-            allocations += 1;
-            Device::backed(shape).map_err(GpuError::from)
-        })?;
-        assert_eq!(allocations, 3);
-        let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 6 })?;
-        let first = pool.reserve(commit.clone())?;
-        let second = pool.reserve(commit.clone())?;
-        let third = pool.reserve(commit.clone())?;
-        assert!(matches!(
-            pool.reserve(commit.clone()),
-            Err(FoldedWhirError::Claimed)
-        ));
-        drop(first);
-        let reused = pool.reserve(commit)?;
-        drop((reused, second, third));
-        assert_eq!(allocations, 3);
-        Ok(())
-    }
-
-    // keep: (b) ordinary CUDA commits bind cut and generation so equal-root outgoing and middle-chunk lookups disambiguate, cancel_all keeps the next generation live, and cancelled promote never deadlocks.
-    #[test]
-    fn snapshot_columns_reject_missing_or_consumed_cuda_lease() -> Result<(), Box<dyn Error>> {
-        let mut shape = Shape::new(10, 1, Vec::new());
-        shape.continuation_snapshots(8, 3)?;
-        let backend = CudaBackend::emulated(&shape)?;
-        let session = backend.session(&shape)?;
-        let snapshots = session
-            .continuation_snapshots()
-            .ok_or("snapshot slots should enable the CUDA backend")?;
-        let row = [F128::zero(); 6];
-        let missing = SnapshotIdentity::new(8, [0; 32], None)?;
-        fn assert_missing<T>(result: Result<T, BinaryJoltProverError>) {
-            assert!(matches!(
-                result,
-                Err(BinaryJoltProverError::Device(error)) if error.is::<MissingSnapshotLease>()
-            ));
-        }
-        assert_missing(snapshots.columns(missing, &row));
-
-        let mut words = vec![0_u64; 1 << 8];
-        words[0] = 0xfeed_face_cafe_babe;
-        words[17] = 0x1234_5678_9abc_def0;
-        let commit_shape = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 6 })?;
-        let oracle_0 = session
-            .reserve_snapshot_slot(commit_shape.clone())?
-            .commit_model_snapshot(&words)?;
-        let oracle_1 = session
-            .reserve_snapshot_slot(commit_shape.clone())?
-            .commit_model_snapshot(&words)?;
-        let oracle_unbound = session
-            .reserve_snapshot_slot(commit_shape)?
-            .commit_model_snapshot(&words)?;
-        let (snap_0, key_0) =
-            session.register_snapshot(SnapshotBinding::Cut(0), SnapshotSide::Outgoing, oracle_0);
-        let (snap_1, key_1) =
-            session.register_snapshot(SnapshotBinding::Cut(1), SnapshotSide::Outgoing, oracle_1);
-        let (snap_unbound, _) = session.register_snapshot(
-            SnapshotBinding::Unbound,
-            SnapshotSide::Outgoing,
-            oracle_unbound,
-        );
-        let identity = snap_0.identity();
-        assert_eq!(identity, snap_1.identity());
-        assert_eq!(identity, snap_unbound.identity());
-        assert_eq!(key_0.generation, 1);
-        assert_eq!(key_1.generation, 2);
-
-        // Two live outgoing snapshots plus an equal-root unbound lease refuse unqualified lookup,
-        // while qualified cut lookups exclude the unbound lease and resolve cleanly by cut.
-        assert_missing(snapshots.columns(identity, &row));
-        assert_eq!(
-            session
-                .snapshots
-                .resolve_unique(Some((0, SnapshotSide::Outgoing)), identity)?
-                .key,
-            key_0
-        );
-        assert_eq!(
-            session
-                .snapshots
-                .resolve_unique(Some((1, SnapshotSide::Outgoing)), identity)?
-                .key,
-            key_1
-        );
-        drop(snap_unbound);
-        // Qualified lookups pass lease resolution (and only reach emulated NoDevice on column pass).
-        assert!(matches!(
-            snapshots.columns_for_cut(0, SnapshotSlotSide::Outgoing, identity, &row),
-            Err(BinaryJoltProverError::Device(error)) if !error.is::<MissingSnapshotLease>()
-        ));
-        assert!(matches!(
-            snapshots.columns_for_cut(1, SnapshotSlotSide::Outgoing, identity, &row),
-            Err(BinaryJoltProverError::Device(error)) if !error.is::<MissingSnapshotLease>()
-        ));
-
-        // Promote cut 0 to incoming for chunk 1: equal-root middle chunk resolves both sides.
-        snap_0.promote_to_incoming();
-        assert_missing(snapshots.columns(identity, &row));
-        assert_eq!(
-            session
-                .snapshots
-                .resolve_unique(Some((1, SnapshotSide::Incoming)), identity)?
-                .key,
-            key_0
-        );
-        assert_eq!(
-            session
-                .snapshots
-                .resolve_unique(Some((1, SnapshotSide::Outgoing)), identity)?
-                .key,
-            key_1
-        );
-        assert!(matches!(
-            snapshots.columns_for_cut(1, SnapshotSlotSide::Incoming, identity, &row),
-            Err(BinaryJoltProverError::Device(error)) if !error.is::<MissingSnapshotLease>()
-        ));
-        assert!(matches!(
-            snapshots.columns_for_cut(1, SnapshotSlotSide::Outgoing, identity, &row),
-            Err(BinaryJoltProverError::Device(error)) if !error.is::<MissingSnapshotLease>()
-        ));
-        assert_missing(snapshots.columns_for_cut(2, SnapshotSlotSide::Outgoing, identity, &row));
-
-        let wrong_side: SnapshotSlotKey = key_1;
-        assert_missing(session.snapshot_columns_for_lease(
-            wrong_side,
-            SnapshotSide::Incoming,
-            &row,
-        ));
-
-        // Promoting a cancelled lease drops its upgraded Arc outside the lock without deadlocking.
-        snap_1.cancel();
-        assert!(session.promote_snapshot_to_incoming(key_1).is_err());
-
-        // cancel_all invalidates generations 1..=3 while leaving next unused generation 4 valid.
-        session.cancel_snapshots();
-        assert!(session.snapshots.is_cancelled(1));
-        assert!(session.snapshots.is_cancelled(2));
-        assert!(session.snapshots.is_cancelled(3));
-        assert!(!session.snapshots.is_cancelled(4));
-        assert_missing(snapshots.columns_for_cut(1, SnapshotSlotSide::Incoming, identity, &row));
-        drop(snap_0);
-        drop(snap_1);
-        Ok(())
-    }
 }

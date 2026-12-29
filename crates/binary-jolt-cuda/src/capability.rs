@@ -85,16 +85,16 @@ pub fn strict_release_proof_capability<S: BitsCommitmentScheme>(
     Ok(())
 }
 
-/// Compute capabilities with qualified Blackwell support: B200 (`sm_100`),
-/// RTX 5090 / PRO 6000 (`sm_120`), and GB10 (`sm_121`).
+/// Compute capability with qualified Blackwell support: RTX 5090 / PRO 6000
+/// (`sm_120`).
 pub const fn is_qualified_blackwell(major: u32, minor: u32) -> bool {
-    matches!((major, minor), (10, 0) | (12, 0 | 1))
+    matches!((major, minor), (12, 0))
 }
 
-/// Compute capabilities with a compiled kernel image or forward-compatible PTX
-/// emitted by `build.rs`: Ada (`8.9`) and Blackwell (`10.x`, `12.x`).
+/// Compute capability with a compiled kernel image emitted by `build.rs`:
+/// Blackwell `12.0` (`sm_120` cubin and `compute_120` PTX).
 pub(crate) const fn supports_compiled_target(major: u32, minor: u32) -> bool {
-    matches!((major, minor), (8, 9) | (10 | 12, _))
+    is_qualified_blackwell(major, minor)
 }
 
 /// Checks replay and plans without host-prepared product rows. Even a
@@ -105,60 +105,4 @@ pub fn virtual_operand_capability(families: &FamilyDescriptor) -> Result<(), Cap
         return Err(CapabilityMiss::Configuration { configuration });
     }
     Ok(())
-}
-
-#[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a failed fixture fails the test")]
-mod tests {
-    use super::CapabilityMiss;
-    use binary_jolt_arith::{Addon, Configuration};
-
-    // keep: (a) Only occupied virtual operands block strict device setup.
-    #[test]
-    fn virtual_operand_gate_follows_occupied_families() {
-        use binary_jolt_arith::{FamilyKind, Layout};
-        use binary_jolt_verifier::{key::FamilyEntry, statement::FamilyDescriptor};
-
-        let configuration = Configuration::RV64I
-            .with(Addon::Xgf128)
-            .with(Addon::Zbc)
-            .with(Addon::Zicclsm);
-        let layout = Layout::new_with_configuration(8, 12, 0, configuration).unwrap();
-        let entries = FamilyEntry::of(configuration);
-        let check = |occupied: &[FamilyKind]| {
-            let exponents: Vec<_> = FamilyEntry::exponent_entries(&entries)
-                .map(|entry| u8::from(occupied.iter().any(|kind| kind.code() == entry.kind)))
-                .collect();
-            let families = FamilyDescriptor::new(&layout, 12, &entries, &exponents).unwrap();
-            super::virtual_operand_capability(&families)
-        };
-        assert_eq!(check(&[]), Ok(()));
-        for kind in [FamilyKind::GfMultiply, FamilyKind::CarrylessMultiply] {
-            assert_eq!(
-                check(&[kind]),
-                Err(CapabilityMiss::Configuration { configuration })
-            );
-        }
-        for kind in [FamilyKind::StraddleLoad, FamilyKind::StraddleStore] {
-            assert_eq!(check(&[kind]), Ok(()));
-            assert_eq!(
-                check(&[kind, FamilyKind::GfMultiply]),
-                Err(CapabilityMiss::Configuration { configuration })
-            );
-        }
-    }
-
-    // keep: (a) qualified Blackwell allowlist accepts B200, RTX 5090/PRO 6000, and GB10 only.
-    #[test]
-    fn blackwell_allowlist_and_compiled_targets() {
-        for (major, minor) in [(10, 0), (12, 0), (12, 1)] {
-            assert!(super::is_qualified_blackwell(major, minor));
-            assert!(super::supports_compiled_target(major, minor));
-        }
-        for (major, minor) in [(8, 9), (9, 0), (10, 1), (12, 2)] {
-            assert!(!super::is_qualified_blackwell(major, minor));
-        }
-        assert!(super::supports_compiled_target(8, 9));
-        assert!(!super::supports_compiled_target(9, 0));
-    }
 }

@@ -8,17 +8,28 @@
 //! ([`ExpandInput::build`]), so the device words equal them by construction:
 //! every word the device rule would get wrong is in the patch list.
 
-mod early;
-mod host;
+mod pack;
 mod stream;
-pub(crate) use early::EarlyPrebuildSlot;
-use stream::UploadedInputs;
 pub(crate) use stream::{
-    HostScratch, PendingPrebuild, Prebuilt, ProgramStatics, RamDigest, ReadPortScratch,
-    StreamInputs,
+    HostScratch, Prebuilt, ProgramStatics, RamDigest, ReadPortScratch, StreamInputs,
 };
 #[cfg(test)]
 mod tests;
+
+/// Placeholder for the removed early-prebuild slot while unowned `backend.rs`
+/// and `device.rs` still name it.
+#[derive(Debug)]
+pub(crate) struct EarlyPrebuildSlot;
+
+impl Drop for EarlyPrebuildSlot {
+    fn drop(&mut self) {}
+}
+
+impl EarlyPrebuildSlot {
+    pub(crate) fn clear(slot: &Mutex<Option<Self>>) {
+        *slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
 
 use std::error::Error;
 use std::iter;
@@ -26,22 +37,20 @@ use std::mem::size_of;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::device::replay::session::ResidentReplayInputs;
 use binary_jolt_arith::bytecode::{variant_code, BytecodeRow};
 use binary_jolt_arith::{BitsRow, FamilyKind, Layout};
 use binary_jolt_kernels::source::trace::exit_code;
 use binary_jolt_prover::plane::{
-    BinaryJoltWitness, BinaryWitnessView, CycleReader, DigitWord, TraceWords, WitnessReader,
+    BinaryJoltWitness, CycleReader, DigitWord, TraceWords, WitnessReader,
 };
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use jolt_field::F128;
 use rayon::prelude::*;
+use thiserror::Error as ThisError;
 
-#[cfg(test)]
-pub(crate) use host::{run_reference, Arena};
-pub(crate) use host::{
+pub(crate) use pack::{
     static_table, ConstantSuffix, CpuWords, ExpandInput, ExpandLaunch, ExpandScratch, Geometry,
     HostRows, Indices, Limits, Offsets, BASE_WORDS, CHECKPOINT_WORDS, INPUTS, MAX_CHUNKS,
     MAX_WORDS, SEGMENT, STATIC_WORDS,
@@ -59,7 +68,7 @@ use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
 use crate::device::schedule::router_slots::CrossingInput;
 use crate::device::table::DeviceTable;
 use crate::device::whir::{self, RowsClaim, WhirWorkspace};
-use crate::device::{OpError, Shape};
+use crate::device::Shape;
 
 /// Warps per block of `binary_jolt_expand`; each warp expands one segment.
 const EXPAND_WARPS: usize = 8;
@@ -243,7 +252,7 @@ impl ExpandCapacity {
         Ok(Self {
             zicclsm: view.layout().configuration().zicclsm(),
             bytecode_rows: bytecode.len(),
-            tape: input.tape.len(),
+            tape: input.tape().len(),
             patches: input.patch_count(),
         })
     }
@@ -268,19 +277,54 @@ impl ExpandCapacity {
     }
 }
 
+/// Typed error returned when a scout-emitted `PrecomputedExpandInput` is
+/// missing, malformed, or disagrees with the witness or layout at expansion.
+#[derive(Clone, Debug, PartialEq, Eq, ThisError)]
+pub(crate) enum ExpandInputError {
+    #[error("scout-emitted expansion input is missing")]
+    Missing,
+    #[error("scout-emitted expansion input is invalid: {0}")]
+    Invalid(&'static str),
+    #[error("scout-emitted expansion input does not match expansion: {0}")]
+    Mismatch(&'static str),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, ThisError)]
+pub(crate) enum ExpandError {
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
+    #[error(transparent)]
+    Input(#[from] ExpandInputError),
+}
+
 impl ConstantSuffix {
-    pub(crate) fn of_reader<D: DigitWord>(
+    pub(crate) fn is_valid(&self, cycles: usize, bytecode_len: usize) -> bool {
+        self.start.is_power_of_two()
+            && self.start >= 4
+            && self.start < cycles
+            && (self.index as usize) < bytecode_len
+    }
+
+    pub(crate) fn of_tail<D: DigitWord>(
         reader: &CycleReader<'_, D>,
         cycles: usize,
+        tail: usize,
     ) -> Option<Self> {
         // The two Zicclsm sources look back one and two cycles.
-        let start = (reader.constant_tail()? + 2).max(4).next_power_of_two();
+        let start = (tail + 2).max(4).next_power_of_two();
         (start < cycles).then_some(())?;
         Some(Self {
             start,
             index: u32::try_from(reader.bytecode_index(start)?).ok()?,
             words: trace_words(reader, start)?,
         })
+    }
+
+    pub(crate) fn of_reader<D: DigitWord>(
+        reader: &CycleReader<'_, D>,
+        cycles: usize,
+    ) -> Option<Self> {
+        Self::of_tail(reader, cycles, reader.constant_tail()?)
     }
 }
 
@@ -347,7 +391,6 @@ pub(crate) struct ExpandLayout {
     cycles: usize,
     /// The static table, checkpoints, explicit bitmap, tape and patch list.
     pub(super) inputs: [TableId<u64>; INPUTS],
-    pub(super) updates: Option<TableId<u64>>,
     staged_at_commit: bool,
     words: Vec<TableId<u64>>,
     index: TableId<u32>,
@@ -384,7 +427,7 @@ impl ExpandLayout {
         };
         let input_start = if stream { COMMIT } else { start };
         let [statics, checkpoints, explicit, tape, patches] = std::array::from_fn(|index| {
-            let live = if stream && index < 2 {
+            let live = if stream && index == 0 {
                 0..=u32::MAX
             } else {
                 input_start..=end
@@ -392,17 +435,13 @@ impl ExpandLayout {
             shape.table::<u64>(lens[index], live)
         });
         let inputs = [statics?, checkpoints?, explicit?, tape?, patches?];
-        let updates = stream
-            .then(|| shape.table(lens[1], input_start..=end))
-            .transpose()?;
         let resident = start..=REDUCE_CYCLES;
         let words = (0..capacity.words())
             .map(|_| shape.table::<u64>(cycles, resident.clone()))
             .collect::<Result<Vec<_>, _>>()?;
         let index = shape.table::<u32>(cycles, resident)?;
         let outer = ResidentOuterLayout::declare(shape, capacity.bytecode_rows)?;
-        let elements =
-            lens.iter().sum::<usize>() + capacity.words() * cycles + usize::from(stream) * lens[1];
+        let elements = lens.iter().sum::<usize>() + capacity.words() * cycles;
         let _bytes = (elements as u64)
             .checked_mul(size_of::<u64>() as u64)
             .and_then(|bytes| bytes.checked_add(cycles as u64 * size_of::<u32>() as u64))
@@ -412,7 +451,6 @@ impl ExpandLayout {
             capacity,
             cycles,
             inputs,
-            updates,
             staged_at_commit: stream,
             words,
             index,
@@ -425,6 +463,15 @@ impl ExpandLayout {
 
     pub(crate) fn can_stage_at_commit(&self) -> bool {
         self.staged_at_commit
+    }
+
+    pub(crate) fn d2d_input_tables(&self) -> [TableId<u64>; 4] {
+        [
+            self.inputs[1],
+            self.inputs[2],
+            self.inputs[3],
+            self.inputs[4],
+        ]
     }
 
     /// The bytes of every expansion table.
@@ -496,12 +543,12 @@ impl ExpandLayout {
         let used = ExpandCapacity {
             zicclsm: geometry.words == MAX_WORDS,
             bytecode_rows: input.statics.len().div_ceil(STATIC_WORDS),
-            tape: input.tape.len(),
-            patches: input.patches.len().div_ceil(2),
+            tape: input.tape().len(),
+            patches: input.patches().len().div_ceil(2),
         };
         let fits = self.capacity.holds(used)
-            && input.checkpoints.len() <= checkpoints
-            && input.explicit.len() <= explicit;
+            && input.checkpoints().len() <= checkpoints
+            && input.explicit().len() <= explicit;
         if !self.admits(&geometry) || !fits {
             return None;
         }
@@ -526,9 +573,9 @@ impl ExpandLayout {
                 index: offset(self.index.plan, self.index.index)?,
             },
             statics_rows: (input.statics.len() / STATIC_WORDS) as u64,
-            tape_len: input.tape.len() as u64,
+            tape_len: input.tape().len() as u64,
             patch_count: input.patch_count() as u64,
-            last_next_pc: input.last_next_pc,
+            last_next_pc: input.last_next_pc(),
             geometry,
         })
     }
@@ -565,10 +612,9 @@ pub(crate) struct ExpandArgs {
     pub suffix_words: [u64; MAX_WORDS],
     pub suffix_index: u32,
     suffix_pad: u32,
-    checkpoint_updates: u64,
 }
 
-const _: () = assert!(size_of::<ExpandArgs>() == 384);
+const _: () = assert!(size_of::<ExpandArgs>() == 376);
 
 impl ExpandLaunch {
     /// The kernel arguments with the arena at device address `base`.
@@ -617,7 +663,6 @@ impl ExpandLaunch {
                 .map_or([0; MAX_WORDS], |suffix| suffix.words),
             suffix_index: geometry.suffix.map_or(0, |suffix| suffix.index),
             suffix_pad: 0,
-            checkpoint_updates: 0,
         })
     }
 }
@@ -640,8 +685,6 @@ pub struct ExpandedTrace {
     /// The committed rows and bytecode table the expansion read.
     rows: Option<TraceRows>,
     proof: Option<ProofScope>,
-    pub(crate) replay_classes: Option<DeviceTable<u8>>,
-    pub(crate) integer_records: Option<DeviceTable<F128>>,
     pub(crate) crossing_input: Mutex<Option<CrossingInput>>,
     constant_suffix: Option<ConstantSuffix>,
 }
@@ -702,44 +745,6 @@ pub(crate) fn bytecode_words(row: &BytecodeRow) -> [u64; 4] {
 }
 
 impl ExpandedTrace {
-    /// Retain the trace that produced the replay receipt under the same
-    /// workspace claim as the committed rows.
-    pub(crate) fn from_replay(
-        replay: ResidentReplayInputs,
-        replay_classes: Option<DeviceTable<u8>>,
-        witness: BinaryWitnessView<'_>,
-        stream: Option<&Arc<StreamInputs>>,
-        claim: RowsClaim,
-    ) -> Result<Self, GpuError> {
-        let layout = witness.layout();
-        let bytecode = witness.bytecode().rows();
-        let origin = match stream {
-            Some(cache) => cache.origin(layout, bytecode)?,
-            None => TraceOrigin::new(layout, bytecode),
-        };
-        let native = witness.bits().map_err(|_| OpError::ForeignTable)?.len();
-        Ok(Self {
-            words: replay
-                .words
-                .into_iter()
-                .map(DeviceTable::into_read_only)
-                .collect(),
-            index: replay.index.into_read_only(),
-            ram_trace: Some(replay.ram),
-            rows: Some(TraceRows {
-                stream: stream.cloned(),
-                native,
-                origin,
-                claim,
-            }),
-            proof: Some(replay.proof),
-            replay_classes,
-            integer_records: None,
-            crossing_input: Mutex::default(),
-            constant_suffix: None,
-        })
-    }
-
     /// Associates a session's expansion with the proof that produced it.
     pub(crate) fn bind_proof(mut self, proof: ProofScope) -> Self {
         self.proof = Some(proof);
@@ -786,7 +791,7 @@ impl ExpandedTrace {
     }
 }
 
-#[cfg(all(test, any(feature = "cuda", feature = "test-utils")))]
+#[cfg(all(test, feature = "cuda"))]
 impl ExpandedTrace {
     #[cfg(feature = "test-utils")]
     pub(crate) fn with_fixture_rows(
@@ -812,48 +817,9 @@ impl ExpandedTrace {
             ram_trace: None,
             rows: None,
             proof: None,
-            replay_classes: None,
-            integer_records: None,
             crossing_input: Mutex::default(),
             constant_suffix: None,
         }
-    }
-}
-
-#[cfg(all(test, not(feature = "cuda")))]
-impl ExpandLayout {
-    /// Leases the resident tables without expanding into them, for tests of the
-    /// trace's lifetime.
-    pub(crate) fn lease(&self, ctx: &ProofContext) -> Result<ExpandedTrace, GpuError> {
-        let words = self.words.iter().map(|&id| ctx.reserve(id, self.cycles));
-        Ok(ExpandedTrace {
-            words: words.collect::<Result<_, _>>()?,
-            index: ctx.reserve(self.index, self.cycles)?,
-            ram_trace: None,
-            rows: None,
-            proof: None,
-            replay_classes: None,
-            integer_records: None,
-            crossing_input: Mutex::default(),
-            constant_suffix: None,
-        })
-    }
-}
-
-#[cfg(all(test, not(feature = "cuda")))]
-impl ExpandedTrace {
-    /// The first and one-past-last arena bytes of the words and index, on a
-    /// device whose arena starts at address zero.
-    pub(crate) fn span(&self) -> (u64, u64) {
-        let index = self.index.lease.address();
-        let words = self.words.iter().map(|table| {
-            let start = table.lease.address();
-            (start, start + 8 * table.len())
-        });
-        let (start, end) = words.fold((index, index + 4 * self.index.len()), |a, b| {
-            (a.0.min(b.0), a.1.max(b.1))
-        });
-        (start as u64, end as u64)
     }
 }
 
@@ -875,13 +841,15 @@ pub(crate) struct ExpandSource<'a, T> {
 }
 
 /// Expands the trace into `layout`'s tables, or returns `None` and leaves the
-/// device untouched when the plan, the rows or the inputs do not fit.
+/// device untouched when a non-scout plan, row set, or input does not fit.
+/// On a scout-emitted chunk, any mismatch returns a typed [`ExpandInputError`]
+/// rather than silently rebuilding on CPU.
 pub(crate) fn expand<T: CpuWords>(
     ctx: &ProofContext,
     layout: &ExpandLayout,
     source: ExpandSource<'_, T>,
     stream: Option<&Arc<StreamInputs>>,
-) -> Result<Option<ExpandedTrace>, GpuError> {
+) -> Result<Option<ExpandedTrace>, ExpandError> {
     let plan = &ctx.device().plan;
     let Some(rows) = whir::rows_offset(plan, source.claim.rows()) else {
         return Ok(None);
@@ -892,28 +860,44 @@ pub(crate) fn expand<T: CpuWords>(
     let Ok(mut geometry) = Geometry::new(source.layout, source.cycles, source.rows.len()) else {
         return Ok(None);
     };
-    geometry.suffix = source.suffix.filter(|suffix| {
-        suffix.start.is_power_of_two()
-            && suffix.start < source.cycles
-            && (suffix.index as usize) < source.bytecode.len()
-    });
-    // Refuse the shape, the program size and the upload size before building
-    // any input, and bound the tape and patches while building them.
-    let Some(limits) = layout.limits(&geometry, source.bytecode.len(), plan.upload_bytes()) else {
-        return Ok(None);
-    };
+    geometry.suffix = source
+        .suffix
+        .filter(|suffix| suffix.is_valid(source.cycles, source.bytecode.len()));
     let origin = match stream {
         Some(cache) => cache.origin(source.layout, source.bytecode)?,
         None => TraceOrigin::new(source.layout, source.bytecode),
     };
-    let prebuilt = stream.and_then(|cache| {
-        let matched = cache.take_prebuilt(source.rows, source.truth, &origin, &geometry, limits);
-        if matched.is_none() {
-            cache.release_staged(ctx);
+    let prebuilt = match stream {
+        Some(cache) => {
+            let taken = cache.take_prebuilt(
+                source.rows,
+                source.truth,
+                &origin,
+                &mut geometry,
+                layout,
+                source.bytecode.len(),
+                plan.upload_bytes(),
+            )?;
+            if taken.is_none() {
+                cache.release_staged(ctx);
+            }
+            taken
         }
-        matched
-    });
-    let hit = prebuilt.is_some();
+        None => None,
+    };
+    let (hit, from_scout) = match &prebuilt {
+        Some(built) => (true, built.from_scout),
+        None => (false, false),
+    };
+    // Refuse the shape, the program size and the upload size before building
+    // any input, and bound the tape and patches while building them.
+    let Some(limits) = layout.limits(&geometry, source.bytecode.len(), plan.upload_bytes()) else {
+        drop(prebuilt);
+        if from_scout {
+            return Err(ExpandInputError::Mismatch("layout limits").into());
+        }
+        return Ok(None);
+    };
     let build = || {
         let _span = tracing::info_span!("cuda.trace.expand.build").entered();
         let statics = stream.and_then(|cache| cache.take_statics()).map_or_else(
@@ -940,17 +924,26 @@ pub(crate) fn expand<T: CpuWords>(
     };
     let Some(launch) = layout.launch(plan, rows, geometry, &input) else {
         drop(staged);
+        if from_scout {
+            return Err(ExpandInputError::Mismatch("launch geometry").into());
+        }
         return Ok(None);
     };
     let values = input.tables();
     let largest = values.iter().map(|values| values.len()).max().unwrap_or(0);
     if largest.saturating_mul(size_of::<u64>()) > plan.upload_bytes() {
         drop(staged);
+        if from_scout {
+            return Err(ExpandInputError::Mismatch("upload capacity").into());
+        }
         return Ok(None);
     }
     let base = ctx.device().arena.addr() as u64;
     let Some(mut args) = launch.args(base) else {
         drop(staged);
+        if from_scout {
+            return Err(ExpandInputError::Mismatch("launch address").into());
+        }
         return Ok(None);
     };
 
@@ -963,44 +956,21 @@ pub(crate) fn expand<T: CpuWords>(
     if let Some(trace) = &ram_trace {
         args.ram_trace = trace.device_mut() as u64;
     }
-    let mut checkpoints = stream.map(|cache| {
-        cache
-            .checkpoints
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    });
-    let reused = staged.take_if(|staged| {
-        staged.ctx.same_context(ctx)
-            && staged.inputs == layout.inputs
-            && staged.updates == layout.updates
-            && checkpoints
-                .as_deref()
-                .is_some_and(|prior| prior.generation == staged.checkpoint_generation)
-    });
+    let reused =
+        staged.take_if(|staged| staged.ctx.same_context(ctx) && staged.inputs == layout.inputs);
     drop(staged);
     let (inputs, words, index) = {
         let uploaded = match reused {
-            Some(staged) => UploadedInputs {
-                tables: staged.tables,
-                checkpoint_updates: staged.checkpoint_updates,
-            },
-            None => stream::upload_inputs(
-                ctx,
-                layout,
-                &input,
-                stream,
-                checkpoints.as_deref().map(|prior| prior.words.as_slice()),
-                hit,
-            )?,
+            Some(staged) => staged.tables,
+            None => stream::upload_inputs(ctx, layout, &input, stream, hit)?,
         };
-        args.checkpoint_updates = uploaded.checkpoint_updates;
         let words = layout
             .words
             .iter()
             .map(|&id| ctx.reserve(id, layout.cycles))
             .collect::<Result<Vec<_>, _>>()?;
         let index = ctx.reserve(layout.index, layout.cycles)?;
-        (uploaded.tables, words, index)
+        (uploaded, words, index)
     };
     {
         let _span = tracing::info_span!("cuda.trace.expand.run").entered();
@@ -1018,20 +988,12 @@ pub(crate) fn expand<T: CpuWords>(
         })?;
     }
     drop(inputs);
-    let recycled_checkpoints = if let Some(previous) = checkpoints.as_deref_mut() {
-        previous.generation += 1;
-        std::mem::replace(&mut previous.words, input.checkpoints)
-    } else {
-        input.checkpoints
-    };
+    let (statics, scratch) = input.into_parts();
     if let Some(cache) = stream {
-        cache.return_statics(input.statics);
-        cache.return_expand_scratch(ExpandScratch {
-            checkpoints: recycled_checkpoints,
-            explicit: input.explicit,
-            tape: input.tape,
-            patches: input.patches,
-        });
+        cache.return_statics(statics);
+        if let Some(scratch) = scratch {
+            cache.return_expand_scratch(scratch);
+        }
     }
     Ok(Some(ExpandedTrace {
         words: words.into_iter().map(DeviceTable::into_read_only).collect(),
@@ -1045,8 +1007,6 @@ pub(crate) fn expand<T: CpuWords>(
             claim: source.claim,
         }),
         proof: None,
-        replay_classes: None,
-        integer_records: None,
         crossing_input: Mutex::default(),
         constant_suffix: launch.geometry.suffix,
     }))

@@ -30,7 +30,7 @@ use super::composite::{
 use super::registers::{BankLayout, Banks};
 use super::CudaSession;
 use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep, Member};
-use crate::device::schedule::ram::joint::{Program, Provider};
+use crate::device::schedule::ram::joint::{validate, Provider};
 use crate::device::schedule::ram::ports::Layout as PortLayout;
 use crate::device::schedule::ram::value::{suffix_fields, value_member, value_params, ValueSetup};
 use crate::device::schedule::ram::{
@@ -117,7 +117,6 @@ struct ValueSchedule {
 #[derive(Debug)]
 pub(super) struct ValueLayout {
     batch: Batch,
-    pub(super) program: Option<Program>,
     routes: Vec<ValueMember>,
     pub(super) source: SourceLayout,
     registers: MemberPlan,
@@ -138,17 +137,6 @@ pub(super) struct ValueLayout {
     ram_weights: TableId<F128>,
     ram_scratch: TableId<F128>,
     log_t: usize,
-}
-
-#[cfg(all(test, feature = "test-utils"))]
-impl Batch {
-    pub(crate) fn value_fixture(
-        shape: &mut Shape,
-        layout: &Layout,
-    ) -> Result<(Self, Program), ScheduleError> {
-        let value = ValueLayout::declare(shape, layout)?;
-        Ok((value.batch, value.program.ok_or_else(shape_error)?))
-    }
 }
 
 struct ValueRegisters {
@@ -274,7 +262,7 @@ impl ValueLayout {
 
         let live = MEMORY_VALUE..=MEMORY_VALUE;
         let batch = Batch::declare(shape, schedule, members, live.clone())?;
-        let program = if log_t <= 26 {
+        if log_t <= 26 {
             let order = routes
                 .iter()
                 .map(|r| match r {
@@ -282,10 +270,8 @@ impl ValueLayout {
                     ValueMember::Ram => Provider::Ram,
                 })
                 .collect::<Vec<_>>();
-            Some(Program::compile(0, log_t, &order, &batch)?)
-        } else {
-            None
-        };
+            validate(0, log_t, &order, &batch)?;
+        }
         let source = SourceLayout::declare(shape, layout, capacity, live.clone())?;
         let (a, b, constants, lt, scratch_fields) = if let Some(cap) = capacity {
             let s = PairedValueSizes::new(log_t, register_bits, cap);
@@ -301,7 +287,6 @@ impl ValueLayout {
         }
         Ok(Self {
             batch,
-            program,
             routes,
             source,
             registers,
@@ -337,19 +322,6 @@ impl ValueLayout {
 
     pub(super) fn holds<S: BitsCommitmentScheme>(&self, checked: &CheckedInputs<'_, S>) -> bool {
         self.holds_descriptor(checked.families())
-    }
-
-    /// The device schedule and its values for one batch, as a proof captures them.
-    #[cfg(test)]
-    pub(super) fn capture(
-        &self,
-        batch: &VerifierBatch<F128>,
-        claims: &MemoryValueBatchInputClaims<F128>,
-        challenges: &MemoryValueBatchChallenges<F128>,
-    ) -> Option<(Schedule, Values)> {
-        let kind = self.registers.member();
-        let candidate = schedule(batch, claims, challenges, self.log_t, kind).ok()??;
-        Some((candidate.schedule, candidate.values))
     }
 
     #[expect(
@@ -650,9 +622,6 @@ where
         false
     };
     let Some(layout) = layout.filter(|_| device) else {
-        if device && ports.is_some_and(|p| p.is_indexed(kernels.session().proof_scope()).is_err()) {
-            return Err(device_error(shape_error()));
-        }
         drop(admit_span);
         return Err(session.fail_device_stage(BATCH));
     };
@@ -721,11 +690,4 @@ where
         return Err(device_error(ScheduleError::ForeignSchedule));
     }
     Err(session.fail_device_stage(BATCH))
-}
-
-// keep: (c) a repeated store contributes a zero increment at its own cycle in the Value opening
-#[cfg(all(test, feature = "test-utils"))]
-#[test]
-fn straddle_value_includes_zero_increments() {
-    super::read::tests::check(false, false);
 }

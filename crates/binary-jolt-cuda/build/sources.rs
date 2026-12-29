@@ -13,19 +13,10 @@ pub(super) const SOURCES: &[(&str, &str)] = &[
     ("whir_open", "cuda/whir/open.cu"),
     ("whir_affine", "cuda/whir/affine.cu"),
     ("bitz_sparse", "cuda/bitz/sparse/sparse.cu"),
-    ("bitz_witness", "cuda/bitz/witness/witness.cu"),
-    ("bitz_partials", "cuda/bitz/partials.cu"),
     ("bitz_tree", "cuda/bitz/tree/tree.cu"),
-    ("bitz_compact", "cuda/bitz/compact.cu"),
-    ("bitz_query", "cuda/bitz/query.cu"),
     ("bitz_aux_reduce", "cuda/bitz/aux_reduce/aux.cu"),
-    (
-        "bitz_records_projection",
-        "cuda/bitz/records_projection/projection.cu",
-    ),
     ("bitz_certificate", "cuda/bitz/certificate.cu"),
-    ("device_trace_expand", "cuda/device/replay/expand.cu"),
-    ("binary_records", "cuda/device/replay/binary/records.cu"),
+    ("bitz_pack", "cuda/bitz/pack.cu"),
     ("keccak_gkr", "cuda/keccak_gkr/device.cu"),
 ];
 
@@ -43,10 +34,6 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
     ("device_bytecode", "cuda/device/bytecode.cu"),
     ("device_sumcheck", "cuda/device/sumcheck.cu"),
     ("device_advice", "cuda/device/advice.cu"),
-    (
-        "device_continuation",
-        "cuda/device/continuation/continuation.cu",
-    ),
     ("device_reduce_family", "cuda/device/reduce_family.cu"),
     ("device_reduce_natives", "cuda/device/reduce_natives.cu"),
     ("device_ram", "cuda/device/ram.cu"),
@@ -56,38 +43,6 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
         "cuda/device/hosted_records/compact_ports.cu",
     ),
     ("device_bigint_cycles", "cuda/device/bigint_cycles.cu"),
-];
-
-pub(super) const HOST_KERNEL_FILES: &[(&str, &str)] = &[
-    ("prime", "cuda/prime/prime_host.cpp"),
-    ("bitz_partials", "cuda/bitz/partials_host.cpp"),
-    ("bitz_sparse", "cuda/bitz/sparse/sparse_host.cpp"),
-    ("bitz_witness", "cuda/bitz/witness/witness_host.cpp"),
-    ("bitz_ticks", "cuda/bitz/tree/ticks_host.cpp"),
-    (
-        "bitz_records_projection",
-        "cuda/bitz/records_projection/projection_host.cpp",
-    ),
-    ("bitz_compact", "cuda/bitz/compact_host.cpp"),
-    ("bitz_query", "cuda/bitz/query_host.cpp"),
-    ("bitz_certificate", "cuda/bitz/certificate_host.cpp"),
-    ("round_recipes", "cuda/round/recipes_host.cpp"),
-    ("keccak_gkr", "cuda/keccak_gkr/host.cpp"),
-    ("device_trace_expand", "cuda/device/replay/expand.cu"),
-    (
-        "binary_records",
-        "cuda/device/replay/binary/records_host.cpp",
-    ),
-    ("outer_lookup", "cuda/outer/lookup_host.cpp"),
-    ("router_bridge", "cuda/device/router_cycles/bridge_host.cpp"),
-    (
-        "device_continuation",
-        "cuda/device/continuation/continuation_host.cpp",
-    ),
-    ("device_bigint_ports", "cuda/device/bigint/ports_host.cpp"),
-    (
-        "device_compact_ports",
-        "cuda/device/hosted_records/compact_ports/host.cpp",
-    ),
-    ("device_bigint_cycles", "cuda/device/bigint/cycles_host.cpp"),
+    ("device_engine_eq", "cuda/engine/eq.cu"),
+    ("device_engine_round", "cuda/engine/round.cu"),
 ];

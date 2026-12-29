@@ -30,11 +30,11 @@ mod plan;
 pub(in crate::device) use plan::OpeningPlan;
 use plan::{JoinPlace, LevelPlace};
 
-use super::fold::{read, record, DeviceFold, FoldPlace, ScalarFold};
+use super::fold::{read, DeviceFold, FoldPlace, ScalarFold};
 use super::stream::QueryReads;
 use super::{
-    backend, geometry, refuse, run, ArenaLaunch, Bank, Failure, FoldedWhirError, Span, WhirArena,
-    WhirStream, DIGEST_BYTES, OOD_SAMPLES,
+    backend, geometry, refuse, run, ArenaLaunch, Bank, Failure, FoldedWhirError, Span, Stream,
+    WhirArena, DIGEST_BYTES, OOD_SAMPLES,
 };
 use crate::device::encoding::limbs;
 use crate::device::launch::blocks_for;
@@ -245,15 +245,29 @@ fn sample_entries(log_len: u32) -> u64 {
     (1 << low) + (1 << (log_len - low))
 }
 
+/// Factored high-table entries uploaded before `ExpandSamples`, or zero when
+/// the high table uploads directly.
+fn sample_factor_entries(log_len: u32) -> u64 {
+    let high_bits = log_len.saturating_sub(SAMPLE_LOW_BITS);
+    if high_bits <= SAMPLE_LOW_BITS {
+        return 0;
+    }
+    let lower = high_bits / 2;
+    (1 << lower) + (1 << (high_bits - lower))
+}
+
 /// The tables part of a sample answer over `len` values: the tables, the
-/// per-block partials and the answers, with the launch's block count.
+/// per-block partials (which also stage the compact high factors before
+/// expansion) and the answers, with the launch's block count.
 pub(super) fn sample_parts(tables: Span, len: u64) -> Result<([u64; 3], u32), FoldedWhirError> {
     let blocks = blocks_for(len).map_err(|_| FoldedWhirError::Geometry)?;
+    let log_len = len.ilog2();
     let samples = OOD_SAMPLES as u64 * 16;
+    let partials_entries = u64::from(blocks).max(sample_factor_entries(log_len));
     let mut bump = Bump::new(tables);
     let parts = [
-        bump.take(sample_entries(len.ilog2()) * samples)?,
-        bump.take(u64::from(blocks) * samples)?,
+        bump.take(sample_entries(log_len) * samples)?,
+        bump.take(partials_entries * samples)?,
         bump.take(samples)?,
     ];
     Ok((parts, blocks))
@@ -287,7 +301,7 @@ pub(super) struct StoredOracle {
 impl StoredOracle {
     pub(super) fn gather(
         &self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelZeroQueryRequest,
         bank: fn(Bank) -> Bank,
@@ -383,7 +397,7 @@ impl KeptLevels {
     /// Encodes the held message as level `request.index()`'s oracle.
     pub(super) fn encode(
         &mut self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelEncode<'_>,
     ) -> Result<Digest, Failure> {
@@ -401,7 +415,7 @@ impl KeptLevels {
     /// `encoder` and binds the oracle.
     fn encode_at(
         &mut self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         (chain, binding, encoder): (usize, &OracleBinding, &Encoder<'_>),
         bases: &[F128],
@@ -449,7 +463,7 @@ impl KeptLevels {
     /// The held message's answers at the request's points.
     pub(super) fn samples(
         &self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelSamples,
     ) -> Result<Vec<F128>, Failure> {
@@ -489,7 +503,7 @@ impl KeptLevels {
     /// when the request names no kept oracle.
     pub(super) fn gather(
         &self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelZeroQueryRequest,
     ) -> Option<Result<QueryReads, Failure>> {
@@ -510,21 +524,9 @@ impl KeptLevels {
         )
     }
 
-    /// Induces level `request.index()`'s weight and starts its fold.
-    pub(super) fn begin(
-        &mut self,
-        stream: &dyn WhirStream,
-        arena: &WhirArena,
-        request: &LevelInduction,
-    ) -> Result<(DeviceFold, [F128; 4]), Failure> {
-        let (fold, launches) = self.prepare(stream, arena, request)?;
-        run(stream, &launches)?;
-        Ok((fold, record(stream, &arena.banks)?))
-    }
-
     pub(super) fn prepare(
         &mut self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelInduction,
     ) -> Result<(DeviceFold, Vec<ArenaLaunch>), Failure> {
@@ -534,7 +536,7 @@ impl KeptLevels {
 
     pub(super) fn prepare_scalar(
         &mut self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelInduction,
     ) -> Result<(ScalarFold, Vec<ArenaLaunch>), Failure> {
@@ -544,7 +546,7 @@ impl KeptLevels {
 
     fn induce(
         &mut self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelInduction,
     ) -> Result<(LevelPlace, Vec<ArenaLaunch>), Failure> {
@@ -594,7 +596,7 @@ impl Induced<'_> {
     /// and merge it into `weight`, with where the sample tables went.
     fn launches(
         &self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         tables: &mut Bump,
         place: &LevelPlace,
         weight: u64,
@@ -728,7 +730,7 @@ fn scalar_fold(
 }
 
 fn prepare_fold(
-    stream: &dyn WhirStream,
+    stream: &Stream,
     arena: &WhirArena,
     place: &LevelPlace,
     before: &[ArenaLaunch],

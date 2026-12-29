@@ -4,8 +4,6 @@
 //! (`build.rs`). Without it, each function has the same signature and returns
 //! `cudaErrorNoDevice`, which is what the runtime itself reports on a machine
 //! without a GPU, so every caller compiles and behaves the same on both builds.
-//! Only this crate's host tests can make these calls succeed instead (see
-//! `emulation`).
 
 use std::env;
 #[cfg(feature = "cuda")]
@@ -26,7 +24,6 @@ pub(crate) const ERROR_NO_DEVICE: Status = 100;
 pub(crate) const ERROR_INSUFFICIENT_DRIVER: Status = 35;
 pub(crate) const STREAM_NON_BLOCKING: c_uint = 0x01;
 pub(crate) const EVENT_DISABLE_TIMING: c_uint = 0x02;
-pub(crate) const EVENT_RECORD_EXTERNAL: c_uint = 0x01;
 pub(crate) const HOST_ALLOC_DEFAULT: c_uint = 0x00;
 pub(crate) const MEMCPY_HOST_TO_DEVICE: c_int = 1;
 pub(crate) const MEMCPY_DEVICE_TO_HOST: c_int = 2;
@@ -39,38 +36,7 @@ pub(crate) const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
 /// What a call returns in a build without the CUDA runtime.
 #[cfg(not(feature = "cuda"))]
 pub(crate) fn unlinked() -> Status {
-    #[cfg(test)]
-    if emulation::record_call() {
-        return SUCCESS;
-    }
     ERROR_NO_DEVICE
-}
-
-/// Lets a host test run a session's bookkeeping without a GPU: the enabling
-/// thread's runtime calls succeed and move no data, so such a test must not
-/// read device memory back.
-#[cfg(all(test, not(feature = "cuda")))]
-pub(crate) mod emulation {
-    use std::cell::Cell;
-
-    thread_local!(static CALLS: Cell<Option<usize>> = const { Cell::new(None) });
-
-    pub(crate) fn enable() {
-        CALLS.set(Some(0));
-    }
-
-    pub(crate) fn disable() {
-        CALLS.set(None);
-    }
-
-    pub(super) fn record_call() -> bool {
-        CALLS.update(|count| count.map(|n| n + 1));
-        CALLS.get().is_some()
-    }
-
-    pub(crate) fn calls() -> Option<usize> {
-        CALLS.get()
-    }
 }
 
 #[cfg(all(feature = "test-utils", any(feature = "cuda", test)))]
@@ -135,9 +101,7 @@ cuda_api! {
     "cudaEventCreateWithFlags" => fn cuda_event_create_with_flags(event: *mut Handle, flags: c_uint);
     "cudaEventDestroy" => fn cuda_event_destroy(event: Handle);
     "cudaEventRecord" => fn cuda_event_record(event: Handle, stream: Handle);
-    "cudaEventRecordWithFlags" => fn cuda_event_record_with_flags(event: Handle, stream: Handle, flags: c_uint);
     "cudaEventSynchronize" => fn cuda_event_synchronize(event: Handle) => Call::Wait;
-    "cudaEventElapsedTime" => fn cuda_event_elapsed_time(milliseconds: *mut f32, start: Handle, end: Handle);
     "cudaMemcpy" => fn raw_cuda_memcpy(destination: Handle, source: *const c_void, bytes: usize, kind: c_int) => Call::Transfer;
     "cudaMemcpyAsync" => fn raw_cuda_memcpy_async(destination: Handle, source: *const c_void, bytes: usize, kind: c_int, stream: Handle);
     "cudaMemsetAsync" => fn cuda_memset_async(destination: Handle, value: c_int, bytes: usize, stream: Handle);
@@ -157,15 +121,9 @@ cuda_api! {
     "bjg_round" => fn bjg_round(left: *const c_void, right: *const c_void, n: u64, bind: *const RoundBind, scratch: Handle, partials: u64, out: Handle, stream: Handle, compressed: bool, scale: *const c_void);
     "bjg_advice_round" => fn bjg_advice_round(args: *const AdviceRound, out: Handle, scratch: Handle, partials: u64, stream: Handle);
     "bjg_advice_first" => fn bjg_advice_first(first: *const c_void, out: Handle, stream: Handle);
-    "bjg_advice_factors" => fn bjg_advice_factors(args: *const AdviceFactorArgs, stream: Handle);
-    "bjg_c2_validate_checkpoints" => fn bjg_c2_validate_checkpoints(args: *const c_void, stream: Handle);
-    "bjg_c2_pack_snapshot" => fn bjg_c2_pack_snapshot(args: *const c_void, stream: Handle);
-    "bjg_c2_pack_advice" => fn bjg_c2_pack_advice(args: *const c_void, stream: Handle);
     "bjg_schedule_round" => fn bjg_schedule_round(dense: *mut DenseTail, scratch: Handle, partials: u64, out: Handle, stream: Handle);
     "bjg_schedule" => fn bjg_schedule(ops: *const Command, begin: u32, end: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, dense: *const DenseTail, stream: Handle);
     "bjg_schedule_grind" => fn bjg_schedule_grind(ops: *const Command, begin: u32, index: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, scratch: Handle, sms: u32, bits: u32, stream: Handle);
-    #[cfg_attr(any(not(test), feature = "cuda", not(feature = "test-utils")), expect(dead_code, reason = "consumed by T2/C2 grind hooks"))]
-    "bjg_schedule_grind_bounded" => fn bjg_schedule_grind_bounded(sponge: Handle, bits: u32, limit: u64, scratch: Handle, out_nonce: Handle, failure_latch: Handle, failure_bit: u32, sms: u32, stream: Handle);
     "bjg_ram_final_words" => fn bjg_ram_final_words(out: Handle, trace: *const u64, inc: *const u64, initial: *const c_void, cycles: u64, initial_count: u64, entries: u64, stream: Handle);
     "bjg_ram_compact_initial" => fn bjg_ram_compact_initial(src: *const u64, word_count: u64, expected_len: u64, dst: Handle, scratch: Handle, stream: Handle);
     "bjg_outer_round" => fn bjg_outer_round(args: *const RoundArgs, zero_high: bool, stream: Handle);
@@ -174,11 +132,12 @@ cuda_api! {
     "bjg_outer_rows" => fn bjg_outer_rows(args: *const RowArgs, stream: Handle);
     "bjg_outer_decode" => fn bjg_outer_decode(args: *const DecodeArgs, stream: Handle);
     "binary_jolt_launch_image" => fn bjg_image(stream: Handle, args: *const ImageArgs);
+    #[cfg(feature = "cuda")]
+    "binary_jolt_m_records_launch" => fn binary_jolt_m_records_launch(args: *const c_void, stream: Handle);
+    #[cfg(feature = "cuda")]
     "binary_jolt_x_pack_replay_launch" => fn binary_jolt_x_pack_replay_launch(args: *const c_void, stream: Handle);
+    #[cfg(feature = "cuda")]
     "binary_jolt_x_ingress_launch" => fn binary_jolt_x_ingress_launch(args: *const c_void, stream: Handle);
-    "binary_jolt_merge_words_launch" => fn binary_jolt_merge_words_launch(args: *const c_void, max_group_rows: u32, stream: Handle);
-    "binary_jolt_device_trace_expand" => fn binary_jolt_device_trace_expand(ordinal: c_uint, stream: u64, args: *const c_void, padding: c_uint);
-    "binary_jolt_z_replay_scatter" => fn binary_jolt_z_replay_scatter(args: *const c_void, ctrl: *const c_void, boundaries: *const c_void, stream: Handle);
 }
 
 #[repr(C)]
@@ -196,20 +155,6 @@ pub(crate) struct AdviceRound {
     pub low_bits: u32,
 }
 const _: () = assert!(size_of::<AdviceRound>() == 80);
-
-#[repr(C)]
-pub(crate) struct AdviceFactorArgs {
-    pub address: *const c_void,
-    pub bit: *const c_void,
-    pub out: Handle,
-    pub start_word: u64,
-    pub full_words: u64,
-    pub address_bits: u32,
-    pub low_bits: u32,
-    pub split: u32,
-    pub has_partial: u32,
-}
-const _: () = assert!(size_of::<AdviceFactorArgs>() == 56);
 
 /// `cudaMemcpy`, counting the bytes of an accepted copy in `telemetry`.
 ///
@@ -246,46 +191,6 @@ pub(crate) unsafe fn cuda_memcpy_async(
         telemetry::copied(kind, bytes);
     }
     status
-}
-
-/// `cudaGraphLaunch`, recording `launched_ns` after any pre-launch VRAM sample.
-///
-/// # Safety
-/// As for `cudaGraphLaunch`.
-pub(crate) unsafe fn cuda_graph_launch_timed(
-    exec: Handle,
-    stream: Handle,
-    launched_ns: Option<&mut u64>,
-) -> Status {
-    #[cfg(feature = "cuda")]
-    {
-        telemetry::called("cudaGraphLaunch");
-        let call = || {
-            if let Some(slot) = launched_ns {
-                #[cfg(any(test, feature = "test-utils"))]
-                {
-                    *slot = telemetry::monotonic_ns();
-                }
-                #[cfg(not(any(test, feature = "test-utils")))]
-                {
-                    *slot = 0;
-                }
-            }
-            // SAFETY: forwarded from the caller, as for `cudaGraphLaunch`.
-            unsafe { raw::cuda_graph_launch(exec, stream) }
-        };
-        #[cfg(feature = "test-utils")]
-        if VRAM_ENABLED {
-            // SAFETY: `exec` and `stream` are the graph launch arguments.
-            return unsafe { vram::observe(Call::Launch(exec, stream), call) };
-        }
-        call()
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (exec, stream, launched_ns);
-        unlinked()
-    }
 }
 
 /// `EqJob` in `cuda/device/eq.cu`: `out[x] = scale * eq(point, x)` for `x < len`, with

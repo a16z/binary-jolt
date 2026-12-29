@@ -359,7 +359,6 @@ dependencies = [
  "binary-jolt-pcs",
  "binary-jolt-prover",
  "binary-jolt-trace",
- "binary-jolt-tracer",
  "binary-jolt-transcript",
  "binary-jolt-verifier",
  "common",
@@ -374,7 +373,6 @@ dependencies = [
  "proptest",
  "rand_chacha",
  "rayon",
- "serde_json",
  "sha2 0.11.0",
  "spongefish",
  "thiserror",
@@ -785,6 +783,7 @@ dependencies = [
  "binary-jolt-zk-prover",
  "binary-jolt-zk-verifier",
  "common",
+ "jolt-verifier",
  "num-bigint",
  "tracer",
 ]

@@ -19,11 +19,9 @@ use binary_jolt_prover::prover::bigint::ports::class_flavour;
 use binary_jolt_prover::prover::bigint::{
     ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
 };
-use binary_jolt_prover::stages::reduce::cycles::family::device_bank_recipes;
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::schedule::{EndState, Output};
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
-use binary_jolt_verifier::bitz::bigint::reads::advice_claims as bigint_advice_claims;
 use binary_jolt_verifier::bitz::bridge::bigint::log_class_records;
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::bitz::leaves::{NormalizedLeaves, PieceClass};
@@ -32,9 +30,8 @@ use binary_jolt_verifier::bitz::plan::BitzPlan;
 use binary_jolt_verifier::bitz::prepared::{ArithmeticShape, PreparedInteger};
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry};
 use binary_jolt_verifier::grinding::{PhaseSite, VectorProver};
-use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorClaim};
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
-use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
+use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::params::{OracleContext, ParameterSet, SetRole, TraceContext};
 use binary_jolt_verifier::HashSuite;
 use jolt_field::F128;
@@ -43,25 +40,20 @@ use rayon::prelude::*;
 #[cfg(feature = "cuda")]
 use super::native::writer::submit::Input as SubmitInput;
 use super::native::MissingPlacement;
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 use super::shared::Shared;
-use super::tree::{Front, JointPlan};
 use super::{device_error, BitzError};
-use crate::backend::{CudaSession, ResidentReplayBigint};
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+use crate::backend::CudaSession;
+#[cfg(feature = "cuda")]
 use crate::bitz::aux_reduce::records_projection::ScatterRows;
 use crate::bitz::compact::{CompactSource, PayloadWriter};
-use crate::device::replay::m_records::{
-    MClassTable, MScatterPlan, RawReaderMask, M_CLASSES, M_STATUS_WORDS,
-};
-use crate::device::replay::x_ingress::{DeviceBigintStream, XIngressPlan};
+use crate::bitz::pack::m_records::{MClassTable, MScatterPlan, M_CLASSES, M_STATUS_WORDS};
+use crate::bitz::pack::x_ingress::{DeviceBigintStream, XIngressPlan};
 use crate::device::schedule::bigint::{
-    expected_draw_ranges, BigintRegistrationReceipt, ClassDrawRange, CursorToken,
-    KeccakCursorAdvance, KeccakSplitReceipt, PortScheduleHandlesInput, RegistrationGate,
-    RegistrationRoute, ResidentBigintPortView, ResidentBridge,
+    expected_draw_ranges, ClassDrawRange, KeccakCursorAdvance, KeccakSplitReceipt,
+    PortScheduleHandlesInput, RegistrationGate, RegistrationRoute, ResidentBigintPortView,
 };
 use crate::device::schedule::ram::ports::{history::HistoryIdentity, FamilyHistory};
-use crate::device::schedule::reduce_family::{FamilyCapacity, FamilyProgram};
 use crate::device::telemetry::{self, Stage};
 use crate::device::{
     fits, whir, DeviceCopy, DeviceTable, GpuError, OpError, ProofContext, Shape, TableId,
@@ -70,33 +62,11 @@ use crate::device::{
 pub(crate) type StrictScatter =
     Box<dyn FnMut(PayloadWriter<'_>, Option<PayloadWriter<'_>>) -> Result<(), BitzError> + Send>;
 
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 fn forward_scatter(
     scatter: &mut StrictScatter,
 ) -> impl FnMut(PayloadWriter<'_>, Option<PayloadWriter<'_>>) -> Result<(), BitzError> + '_ {
     move |primary, secondary| scatter(primary, secondary)
-}
-
-/// Device-resident payload tables staged on a `CudaSession` so production
-/// `ProvingBackend::prepare_bigint_resident` installs a strict binding using
-/// zero-transfer `PayloadWriter::write_from_device`.
-pub(crate) struct ResidentBigintPayloads {
-    pub(crate) source: CompactSource,
-    pub(crate) commit: CheckedCommitShape,
-    pub(crate) primary: DeviceTable<F128>,
-    pub(crate) secondary: Option<DeviceTable<F128>>,
-    pub(crate) fault: Option<DeviceTable<F128>>,
-}
-
-impl Debug for ResidentBigintPayloads {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        f.debug_struct("ResidentBigintPayloads")
-            .field("source", &self.source)
-            .field("primary_len", &self.primary.len())
-            .field("has_secondary", &self.secondary.is_some())
-            .field("has_fault", &self.fault.is_some())
-            .finish_non_exhaustive()
-    }
 }
 
 /// Native M record replay inputs required alongside `CompactSource` for mixed M+X proofs.
@@ -178,11 +148,6 @@ impl<'a> AdmittedArithmetic<'a> {
 
     pub(in crate::backend) fn has_auxiliary(&self) -> bool {
         self.auxiliary().is_some()
-    }
-
-    #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-    pub(in crate::backend) fn shape(&self) -> Option<&'a ArithmeticShape> {
-        self.shape
     }
 
     pub(in crate::backend) fn layout(&self) -> Option<&'a IntegerLayout> {
@@ -298,35 +263,6 @@ pub(crate) fn check_whir_close<S: BitsCommitmentScheme>(
         return Err(BitzError::Shape);
     }
     Ok(())
-}
-
-/// Derives the packed family-reduction capacity for an admitted Xbigint
-/// (or mixed M+X) statement from verifier-owned advice claims, caller-supplied
-/// record/port claims, and prover-owned packed recipes.
-#[cfg_attr(
-    not(all(test, feature = "test-utils", not(feature = "cuda"))),
-    expect(dead_code, reason = "private I3/I4/T2 strict Xbigint seam")
-)]
-pub(crate) fn bigint_family_capacity(
-    families: &FamilyDescriptor,
-    layout: &IntegerLayout,
-    normalized: &NormalizedLeaves,
-    extra_claims: Vec<TensorClaim>,
-    transcript: &mut BinaryJoltTranscript,
-) -> Result<FamilyCapacity, BitzError> {
-    let placement = families.bigint_placement().ok_or(BitzError::Shape)?;
-    let mut claims = bigint_advice_claims(layout, normalized, placement).map_err(device_error)?;
-    claims.extend(extra_claims);
-    if claims.is_empty() {
-        return Err(BitzError::Shape);
-    }
-    let log_t = families.log_T();
-    let sheets = families.placement().log_committed_sheets();
-    let family =
-        FamilyMember::draw(claims, log_t, sheets, sheets, transcript).map_err(device_error)?;
-    let recipes = device_bank_recipes(&family).map_err(device_error)?;
-    let program = FamilyProgram::from_recipes(&family, &recipes).map_err(device_error)?;
-    Ok(FamilyCapacity::for_program(&program))
 }
 
 fn derive_registration_route<S: BitsCommitmentScheme>(
@@ -476,73 +412,10 @@ fn device(error: impl Error + Send + Sync + 'static) -> BinaryJoltProverError {
 }
 
 impl CudaSession<'_> {
-    /// Constructs a production `ResidentBridge` bound via `with_registration`
-    /// to a move-only `RegistrationGate` and `CursorToken` so `register` emits
-    /// independent receipt provenance verified against the strict binding.
-    #[cfg_attr(
-        not(all(test, feature = "test-utils", not(feature = "cuda"))),
-        expect(dead_code, reason = "I3/I4/T2 resident bridge registration seam")
-    )]
-    pub(crate) fn build_resident_bridge<S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        views: Vec<ResidentBigintPortView>,
-        gate: RegistrationGate,
-        token: CursorToken,
-    ) -> Result<ResidentBridge, BitzError> {
-        if views
-            .iter()
-            .any(|view| !self.context.same_context(&view.headers().ctx))
-        {
-            return Err(BitzError::Shape);
-        }
-        let placement = checked
-            .families()
-            .bigint_placement()
-            .ok_or(BitzError::Shape)?;
-        ResidentBridge::with_bound_registration(placement, views, None, gate, token)
-            .map_err(device_error)
-    }
-
-    /// Stages device-resident payload tables on this session so production
-    /// `ProvingBackend::prepare_bigint_resident` installs the per-proof strict
-    /// binding and scatters via `PayloadWriter::write_from_device`.
-    #[cfg_attr(
-        not(all(test, feature = "test-utils", not(feature = "cuda"))),
-        expect(dead_code, reason = "I3/I4/T2 resident payload staging seam")
-    )]
-    pub(crate) fn stage_resident_bigint(
-        &self,
-        payloads: ResidentBigintPayloads,
-    ) -> Result<(), BitzError> {
-        if !self.context.same_context(&payloads.primary.ctx)
-            || payloads
-                .secondary
-                .as_ref()
-                .is_some_and(|t| !self.context.same_context(&t.ctx))
-            || payloads
-                .fault
-                .as_ref()
-                .is_some_and(|t| !self.context.same_context(&t.ctx) || t.len() != 1)
-        {
-            return Err(BitzError::Shape);
-        }
-        let mut slot = self
-            .strict_bigint_source
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if slot.is_some() {
-            return Err(BitzError::Declared);
-        }
-        *slot = Some(payloads);
-        Ok(())
-    }
-
     /// Production `ProvingBackend::promote_bigint_resident` hook: reuses already
-    /// device-resident Z2 Xbigint port views attached for `proof` (or captured
-    /// from Stage A replay) with zero host upload, fails closed on resident GPU
-    /// release proofs when those views are absent, and stages host-prepared views
-    /// only on explicit CPU-source runs.
+    /// device-resident Xbigint port views attached for `proof` with zero host
+    /// upload, fails closed on resident GPU release proofs when those views are
+    /// absent, and stages host-prepared views only on explicit CPU-source runs.
     pub(in crate::backend) fn promote_strict_bigint_resident<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -554,22 +427,14 @@ impl CudaSession<'_> {
             let source = existing.source().ok_or_else(|| device(BitzError::Shape))?;
             return Ok(Some(source));
         }
-        if let Some(replay) = self.take_resident_replay_bigint(proof) {
-            return self.attach_resident_replay_bigint(checked, proof, replay);
-        }
         if !checked.families().has_bigint_records() {
             return Ok(None);
         }
-        if self.is_resident_proof() {
-            telemetry::decline("bitz.missing_resident_bigint", true);
-            return Err(device(MissingPlacement));
-        }
         if !self.binding.as_ref().is_some_and(|binding| {
-            binding.resident_generation.is_none()
-                && binding
-                    .rows
-                    .as_ref()
-                    .is_some_and(|rows| rows.strong_count() != 0)
+            binding
+                .rows
+                .as_ref()
+                .is_some_and(|rows| rows.strong_count() != 0)
         }) {
             return Err(device(MissingPlacement));
         }
@@ -580,53 +445,14 @@ impl CudaSession<'_> {
         self.stage_host_bigint_views(checked, proof, family)
     }
 
-    fn attach_resident_replay_bigint<S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        proof: ProofScope,
-        replay: ResidentReplayBigint,
-    ) -> Result<Option<ResidentBigintSource>, BinaryJoltProverError> {
-        let Some(placement) = checked.families().bigint_placement() else {
-            return Ok(None);
-        };
-        let ported: Vec<_> = placement.ported().collect();
-        if replay.classes.len() != ported.len() {
-            telemetry::decline("bitz.missing_resident_bigint", true);
-            return Err(device(MissingPlacement));
-        }
-        let mut views = Vec::with_capacity(ported.len());
-        for (class, (history, fault)) in ported.into_iter().zip(replay.classes) {
-            let view = ResidentBigintPortView::from_history(
-                replay.identity,
-                replay.invocation,
-                class,
-                history,
-                fault,
-            )
-            .map_err(device)?
-            .with_handles(PortScheduleHandlesInput::default())
-            .map_err(device)?;
-            views.push(view);
-        }
-        let source = self
-            .attach_resident_bigint(
-                proof,
-                checked,
-                views,
-                replay.identity,
-                replay.invocation,
-                None,
-            )
-            .map_err(device)?;
-        Ok(Some(source))
-    }
-
-    fn stage_host_bigint_replay_tables<S: BitsCommitmentScheme>(
+    /// Stages Xbigint port views from a host [`FamilyWitness`] into the arena's
+    /// `staged_views` slots and attaches them to this session for `proof`.
+    pub(in crate::backend) fn stage_host_bigint_views<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
         proof: ProofScope,
         family: &FamilyWitness,
-    ) -> Result<Option<ResidentReplayBigint>, BinaryJoltProverError> {
+    ) -> Result<Option<ResidentBigintSource>, BinaryJoltProverError> {
         let Some(port_layout) = self.shape.bigint_ports_for(checked.families()) else {
             return Ok(None);
         };
@@ -863,39 +689,24 @@ impl CudaSession<'_> {
                 fault_dev,
             ));
         }
-        Ok(Some(ResidentReplayBigint {
-            identity,
-            invocation,
-            classes,
-        }))
-    }
-
-    #[cfg(all(test, not(feature = "cuda"), feature = "test-utils"))]
-    pub(in crate::backend) fn stage_resident_replay_bigint_for_test<S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        proof: ProofScope,
-        family: &FamilyWitness,
-    ) -> Result<bool, BinaryJoltProverError> {
-        let Some(replay) = self.stage_host_bigint_replay_tables(checked, proof, family)? else {
-            return Ok(false);
-        };
-        self.seed_resident_replay_bigint_for_test(replay);
-        Ok(true)
-    }
-
-    /// Stages Xbigint port views from a host [`FamilyWitness`] into the arena's
-    /// `staged_views` slots (for `SourcePreparation::Cpu` parity runs).
-    fn stage_host_bigint_views<S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        proof: ProofScope,
-        family: &FamilyWitness,
-    ) -> Result<Option<ResidentBigintSource>, BinaryJoltProverError> {
-        let Some(replay) = self.stage_host_bigint_replay_tables(checked, proof, family)? else {
-            return Ok(None);
-        };
-        self.attach_resident_replay_bigint(checked, proof, replay)
+        let ported: Vec<_> = placement.ported().collect();
+        if classes.len() != ported.len() {
+            telemetry::decline("bitz.missing_resident_bigint", true);
+            return Err(device(MissingPlacement));
+        }
+        let mut views = Vec::with_capacity(ported.len());
+        for (class, (history, fault)) in ported.into_iter().zip(classes) {
+            let view =
+                ResidentBigintPortView::from_history(identity, invocation, class, history, fault)
+                    .map_err(device)?
+                    .with_handles(PortScheduleHandlesInput::default())
+                    .map_err(device)?;
+            views.push(view);
+        }
+        let source = self
+            .attach_resident_bigint(proof, checked, views, identity, invocation, None)
+            .map_err(device)?;
+        Ok(Some(source))
     }
 
     /// Production `ProvingBackend::prepare_bigint_resident` hook: validates an
@@ -939,46 +750,6 @@ impl CudaSession<'_> {
                 }
                 return Ok(());
             }
-        }
-        let staged = self
-            .strict_bigint_source
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(payloads) = staged {
-            let native = payloads.fault.map(|fault| StrictNativeBinding {
-                active: active_cycles,
-                fault,
-            });
-            let ctx = self.context.clone();
-            let source = payloads.source;
-            let primary_tbl = payloads.primary;
-            let secondary_tbl = payloads.secondary;
-            let scatter: StrictScatter = Box::new(move |primary, secondary| {
-                primary
-                    .write_from_device(&ctx, source, &primary_tbl)
-                    .map_err(BitzError::from)?;
-                match (secondary, secondary_tbl.as_ref()) {
-                    (Some(writer), Some(table)) => writer
-                        .write_from_device(&ctx, source, table)
-                        .map_err(BitzError::from),
-                    (None, None) => Ok(()),
-                    _ => Err(BitzError::Shape),
-                }
-            });
-            let binding = StrictBigintBinding::from_checked(
-                checked,
-                proof,
-                source,
-                payloads.commit,
-                actual_duplex,
-                native,
-                Some(scatter),
-            )
-            .map_err(device)?;
-            self.install_strict_bigint(checked, binding)
-                .map_err(device)?;
-            return Ok(());
         }
         if admitted.has_live_arithmetic() {
             let geometry = admitted
@@ -1062,29 +833,20 @@ impl CudaSession<'_> {
                         .as_ref()
                         .filter(|e| e.belongs_to_proof(proof))
                         .ok_or_else(|| device(MissingPlacement))?;
-                    let class_table_dev = if let Some(table) = &expanded.replay_classes {
-                        table.clone()
-                    } else {
-                        let class_table = MClassTable::from_rows(bytecode_rows).map_err(device)?;
-                        DeviceTable::from_host(
-                            &self.context,
-                            m_scratch.class_table,
-                            class_table.as_slice(),
-                        )
-                        .map_err(device)?
-                    };
+                    let class_table = MClassTable::from_rows(bytecode_rows).map_err(device)?;
+                    let class_table_dev = DeviceTable::from_host(
+                        &self.context,
+                        m_scratch.class_table,
+                        class_table.as_slice(),
+                    )
+                    .map_err(device)?;
                     let mut m_counts = [0u64; M_CLASSES];
                     for (op, block) in geometry.layout.m_blocks() {
                         m_counts[op as usize] = block.records;
                     }
-                    let m_plan = MScatterPlan::new(
-                        trace_rows_usize,
-                        active_rows,
-                        m_counts,
-                        RawReaderMask::default(),
-                    )
-                    .and_then(|plan| plan.with_advice_offset(advice_bytes))
-                    .map_err(device)?;
+                    let m_plan = MScatterPlan::new(trace_rows_usize, active_rows, m_counts)
+                        .and_then(|plan| plan.with_advice_offset(advice_bytes))
+                        .map_err(device)?;
                     let tiles_dev = self
                         .context
                         .reserve(m_scratch.tiles, m_scratch.tile_words.max(1))
@@ -1333,12 +1095,6 @@ impl CudaSession<'_> {
             state.invalidate();
         }
         drop(
-            self.strict_bigint_source
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take(),
-        );
-        drop(
             self.placed_sparse
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -1437,11 +1193,11 @@ impl CudaSession<'_> {
         };
         drop(slot);
 
-        #[cfg(not(any(feature = "cuda", all(test, feature = "test-utils"))))]
+        #[cfg(not(feature = "cuda"))]
         let _ = (&keccak, &vectors);
-        #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+        #[cfg(feature = "cuda")]
         let mut receipt = None;
-        #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+        #[cfg(feature = "cuda")]
         let result = {
             let keccak = keccak.map(|driver| Shared {
                 session: self,
@@ -1488,7 +1244,6 @@ impl CudaSession<'_> {
                 }
             };
             let mut run_scatter = forward_scatter(&mut scatter);
-            #[cfg(feature = "cuda")]
             let res = layouts.submit_placed(
                 &self.context,
                 Some(SubmitInput {
@@ -1501,17 +1256,6 @@ impl CudaSession<'_> {
                     wire,
                 }),
             );
-            #[cfg(all(not(feature = "cuda"), test, feature = "test-utils"))]
-            let res = layouts.submit_placed_host(
-                &self.context,
-                source,
-                native,
-                transcript.integer_prover_transcript(),
-                &mut run_scatter,
-                keccak,
-                vectors,
-                wire,
-            );
             drop(expanded_guard);
             res.and_then(|run| {
                 if shared != receipt.is_some() {
@@ -1520,7 +1264,7 @@ impl CudaSession<'_> {
                 Ok(run)
             })
         };
-        #[cfg(all(not(feature = "cuda"), not(all(test, feature = "test-utils"))))]
+        #[cfg(not(feature = "cuda"))]
         let result: Result<IntegerRun, BinaryJoltProverError> = {
             let _ = (
                 proof,
@@ -1561,7 +1305,7 @@ impl CudaSession<'_> {
         let _ = self.bitz_runs.fetch_add(1, Ordering::Relaxed);
         drop(slot);
         self.note_front_completion();
-        #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+        #[cfg(feature = "cuda")]
         if let Some(receipt) = receipt {
             self.note_shared_ticks_completion(receipt);
         }
@@ -1659,18 +1403,6 @@ impl CudaSession<'_> {
         vectors: Option<&mut VectorProver>,
         wire: &mut Output,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
-        if let Some(driver) = keccak.as_deref() {
-            let chains = driver.plan();
-            if chains.has_shared_ticks() {
-                let plan = admitted.plan().ok_or_else(|| device(BitzError::Shape))?;
-                let front = Front {
-                    mixed: checked.families().keccak_ports().len() > 1,
-                    registration: checked.families().has_bigint_records(),
-                };
-                let _ = JointPlan::lower(chains, &plan.schedule.levels, front, 0, false)
-                    .map_err(device)?;
-            }
-        }
         let shared = keccak
             .as_deref()
             .is_some_and(|driver| driver.plan().has_shared_ticks());
@@ -2011,29 +1743,6 @@ impl CudaSession<'_> {
         Ok(run)
     }
 
-    /// Records a completed `BigintRegistrationReceipt` bound to its
-    /// originating proof handle, generation (`source.epoch`), route-derived
-    /// contiguous draw ranges, and exact membership field span.
-    #[cfg_attr(
-        not(all(test, feature = "test-utils", not(feature = "cuda"))),
-        expect(dead_code, reason = "I3/I4/T2 strict registration seam")
-    )]
-    pub(crate) fn record_strict_bigint_registration(
-        &self,
-        proof: ProofScope,
-        receipt: &BigintRegistrationReceipt,
-    ) -> Result<(), BitzError> {
-        self.record_strict_registration_checked(
-            proof,
-            receipt.proof,
-            receipt.generation,
-            receipt.vector_start,
-            &receipt.draw_ranges,
-            receipt.proof_range.clone(),
-            receipt.registered.gathers().len(),
-        )
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "shared strict registration provenance check for receipts and live resident runs"
@@ -2234,23 +1943,6 @@ impl CudaSession<'_> {
         state.observed.whir_close += 1;
         Ok(())
     }
-
-    /// Validates exact completion counts across arithmetic, auxiliary WHIR,
-    /// Xbigint registration, packed family reduction, and WHIR close, then
-    /// retires the binding.
-    #[cfg_attr(
-        not(all(test, feature = "test-utils", not(feature = "cuda"))),
-        expect(
-            dead_code,
-            reason = "direct test wrapper over finish_strict_bigint_slot"
-        )
-    )]
-    pub(crate) fn finish_strict_bigint(
-        &self,
-        proof: ProofScope,
-    ) -> Result<StrictCompletionCounts, BitzError> {
-        finish_strict_bigint_slot(&self.strict_bigint, proof)
-    }
 }
 
 /// Invalidates an active strict Xbigint state slot in place (shared by
@@ -2281,6 +1973,3 @@ pub(in crate::backend) fn finish_strict_bigint_slot(
     state.observed.check_complete(&state.expected)?;
     Ok(state.observed)
 }
-
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-mod tests;

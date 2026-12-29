@@ -19,7 +19,9 @@ use super::error::{checked_product, try_vec, WhirError, WhirPart, WhirPhase};
 use super::fold::FoldForm;
 use super::join::JoinContext;
 use super::join_schedule::Selection;
-use super::lanes::{LaneDimensions, Lanes, SamplePrefix};
+#[cfg(not(feature = "test-utils"))]
+use super::lanes::PrivateJoin;
+use super::lanes::{FinalizerSites, LaneDimensions, Lanes, SamplePrefix};
 use crate::commitment::{BitsGeometry, StaticGeometry};
 use crate::grinding::{policy::DEFAULT_MAX_BITS, GrindBits};
 use jolt_field::{CanonicalBytes, F128};
@@ -718,10 +720,42 @@ impl Schedule {
     /// Level-zero static commitment geometry, at rate 1/8, independent of trace size.
     pub fn static_table(geometry: StaticGeometry) -> Result<Self, WhirError> {
         let mu = geometry.packed_variables();
-        let k = 5.min(mu - 2);
-        let c = mu - k;
+        Self::static_entrance(mu, 5.min(mu.saturating_sub(2)), Queries::All, None)
+    }
+
+    /// The level-0 width of a zero-knowledge key's static table, which the trace
+    /// must share to join it.
+    pub const PRIVATE_STATIC_K: usize = 3;
+
+    /// The static table of a zero-knowledge key, at [`Self::PRIVATE_STATIC_K`],
+    /// below which it is the clear width.
+    pub fn private_static(geometry: StaticGeometry) -> Result<Self, WhirError> {
+        let mu = geometry.packed_variables();
+        let k = Self::PRIVATE_STATIC_K.min(mu.saturating_sub(2));
+        Self::static_entrance(mu, k, Queries::All, None)
+    }
+
+    /// The level-zero static geometry of `mu` variables, `k` of them lane variables, at
+    /// rate 1/8 under a position rule: every position without a grind, or `0 < Q < n`
+    /// sampled after `grind_bits`.
+    pub fn static_entrance(
+        mu: usize,
+        k: usize,
+        queries: Queries,
+        grind_bits: Option<GrindBits>,
+    ) -> Result<Self, WhirError> {
+        let c = mu
+            .checked_sub(k)
+            .ok_or(WhirError::InvalidSchedule { level: 0 })?;
+        let sampled = match queries {
+            Queries::All => grind_bits.is_none(),
+            Queries::Count(q) => q > 0 && u64::from(q) < 1u64 << (c + 3).min(63),
+        };
+        if !sampled {
+            return Err(WhirError::InvalidSchedule { level: 0 });
+        }
         let mut levels = try_vec(WhirPart::Levels, 1)?;
-        let mut level = Level::new(k, c, c + 3, Queries::All, None, 16)?;
+        let mut level = Level::new(k, c, c + 3, queries, grind_bits, 16)?;
         level.kind = LevelKind::Static0;
         levels.push(level);
         Ok(Self {
@@ -822,19 +856,21 @@ impl Schedule {
 
     /// A private trace opening from the admitted zero-knowledge records: their levels and
     /// closing difficulties under the checks of every generated schedule, level 0's lanes
-    /// carrying `carry` fields, and the `[bridge, entry, base]` difficulties.
+    /// carrying `carry` fields, the `[bridge, entry, base]` difficulties and level 0's
+    /// `finalizer` sites.
     pub(crate) fn private_trace<'a>(
         mu: usize,
         rows: impl ExactSizeIterator<Item = (LevelKind, &'a LevelParameters)> + Clone,
         closing_bits: &[u8],
         carry: usize,
-        [bridge, entry, base]: [u8; 3],
+        ([bridge, entry, base], finalizer): ([u8; 3], FinalizerSites),
     ) -> Result<Self, WhirError> {
         let mut schedule = Self::from_rows(mu, rows, bridge, closing_bits)?;
         schedule.lanes = Lanes::Private {
             carry,
             entry: schedule_grind_bits(entry)?,
             base: schedule_grind_bits(base)?,
+            finalizer,
         };
         schedule.check_lanes()?;
         Ok(schedule)
@@ -848,6 +884,14 @@ impl Schedule {
             return None;
         };
         base
+    }
+
+    /// The difficulties of a private level 0's finalizer sites. A clear schedule has none.
+    pub fn finalizer_sites(&self) -> Option<FinalizerSites> {
+        let Lanes::Private { finalizer, .. } = self.lanes else {
+            return None;
+        };
+        Some(finalizer)
     }
 
     /// Whether every level sends a mask claim: the lanes are private.
@@ -874,6 +918,28 @@ impl Schedule {
                 .and_then(|level| level.next_batch_grind_bits),
             None => self.entry_grind_bits(),
         }
+    }
+
+    /// The packed variables of an advised genesis's private advice source, which hold
+    /// the priced advice cap's bits.
+    pub const ADVICE_MU: usize = 9;
+
+    /// No policy admits a committed zero-knowledge row without `test-utils`, which
+    /// builds its experimental join.
+    #[cfg(not(feature = "test-utils"))]
+    pub fn committed_join(
+        &self,
+        _mu_s: usize,
+        _advice: Option<&Schedule>,
+    ) -> Result<PrivateJoin, WhirError> {
+        Err(WhirError::InvalidSchedule { level: 0 })
+    }
+
+    /// No policy admits an advised zero-knowledge row without `test-utils`, which builds
+    /// its experimental advice source.
+    #[cfg(not(feature = "test-utils"))]
+    pub fn private_advice(&self) -> Result<Self, WhirError> {
+        Err(WhirError::InvalidSchedule { level: 0 })
     }
 
     /// The layout checks of a private schedule ([`Self::private_lanes`]).
@@ -918,6 +984,7 @@ impl Schedule {
                 carry,
                 entry: None,
                 base: None,
+                finalizer: FinalizerSites::default(),
             },
             ..self
         };

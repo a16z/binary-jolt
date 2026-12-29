@@ -12,7 +12,7 @@ pub use crate::bitz::front::{
     AuxiliaryCommitted, BitzAuxiliaryState, FrontTicket, FrontTicketKey, FrontTicketMeta,
     IntegerRun, IntegerSlot,
 };
-use crate::bitz::piop::BigintRows;
+use crate::bitz::piop::{BigintRows, IntegerMask};
 use crate::commitment::{
     driver::BitsCommitmentDriver, unsupported, BitsCommitmentProver, CommitExecution,
     PcsDispatchError,
@@ -45,7 +45,6 @@ use crate::stages::{
 };
 use crate::state::{BinaryProofState, ProofScope};
 use binary_jolt_arith::family::segments::Rect;
-use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::linear::{LinearEquations, Unsupported};
 use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
 #[cfg(not(target_os = "zkvm"))]
@@ -57,21 +56,18 @@ use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::bitz::bridge::ports::OwnedPortPrefix;
 use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
-use binary_jolt_verifier::bitz::piop::{BigintCounts, BIGINT_CLASSES};
+use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
 use binary_jolt_verifier::commitment::{
     BitsCommitmentScheme, BitsGeometry, BitsOpening, StaticOpening,
 };
-use binary_jolt_verifier::continuation::{Continuation, Role};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorChallenges;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::program::Program;
 pub use binary_jolt_verifier::proof::{
     BatchProof, BitsColumns, BytecodeAddressValues, ImageBatchProof, ReadCheckingValues,
     RouterCycleValues, RouterFoldValues, ValEvaluationValues,
 };
-use binary_jolt_verifier::snapshot::SnapshotIdentity;
 pub use binary_jolt_verifier::stages::hosted::{HostSchedule, PrefixExit};
 #[cfg(not(target_os = "zkvm"))]
 pub use binary_jolt_verifier::stages::link::{
@@ -101,7 +97,7 @@ pub use binary_jolt_verifier::stages::{
     spartan::lane::{verify::LaneValues, Output as SpartanOuterBatchOutput},
 };
 use binary_jolt_verifier::statement::CheckedInputs;
-use binary_jolt_verifier::transcript::{statement_digest, PreparedTranscript};
+use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::params::TraceOpening;
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
 use jolt_field::F128;
@@ -140,6 +136,11 @@ pub trait ProvingBackend {
 
     /// Provides snapshot commitment and column evaluation for a continuation stream.
     fn continuation_snapshots(&self) -> Option<&dyn ContinuationSnapshots> {
+        None
+    }
+
+    /// The pads of a zero-knowledge proof's prime sends.
+    fn integer_mask(&self) -> Option<&dyn IntegerMask> {
         None
     }
 
@@ -277,21 +278,8 @@ pub trait ProvingBackend {
         self.open_advice(state, opening, transcript)
     }
 
-    /// Prepares a cut directly on device from an opaque [`SourceTicket`] without
-    /// constructing host witness rows. The default refuses with a typed error
-    /// and never falls back to CPU witness construction.
-    fn prepare_resident_source(
-        &self,
-        _ticket: SourceTicket,
-    ) -> Result<ResidentRowHandle, BinaryJoltProverError> {
-        Err(BinaryJoltProverError::Device(Box::new(IoError::new(
-            ErrorKind::Unsupported,
-            "the proving backend does not support resident source preparation",
-        ))))
-    }
-
     /// Returns `true` when this backend provides device-resident K2 headers for
-    /// `proof` (via Stage A replay or pre-attached device headers) so host
+    /// `proof` (via pre-attached device headers) so host
     /// `KeccakChain::bound_headers` reconstruction is skipped.
     fn has_resident_k2_headers<S: BitsCommitmentScheme>(
         &self,
@@ -1029,27 +1017,38 @@ impl ProvingBackend for CpuBackend {
     }
 }
 
-/// The CPU proof session with every sent element passed through a sink `E`.
-pub struct SinkBackend<E>(PhantomData<fn() -> E>);
+/// The CPU proof session with every sent element passed through a sink `E`,
+/// and the pads of its prime sends if it hides them.
+pub struct SinkBackend<'m, E>(PhantomData<fn() -> E>, Option<&'m dyn IntegerMask>);
 
-impl<E> Default for SinkBackend<E> {
-    fn default() -> Self {
-        Self(PhantomData)
+impl<'m, E> SinkBackend<'m, E> {
+    pub fn masked(mask: &'m dyn IntegerMask) -> Self {
+        Self(PhantomData, Some(mask))
     }
 }
 
-impl<E> Clone for SinkBackend<E> {
+impl<E> Default for SinkBackend<'_, E> {
+    fn default() -> Self {
+        Self(PhantomData, None)
+    }
+}
+
+impl<E> Clone for SinkBackend<'_, E> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<E> Copy for SinkBackend<E> {}
+impl<E> Copy for SinkBackend<'_, E> {}
 
-impl<E: StageSink> ProvingBackend for SinkBackend<E> {
+impl<E: StageSink> ProvingBackend for SinkBackend<'_, E> {
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
     type Resident = ();
     type Sink = E;
+
+    fn integer_mask(&self) -> Option<&dyn IntegerMask> {
+        self.1
+    }
 
     fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
         state

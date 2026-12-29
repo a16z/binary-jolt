@@ -2,12 +2,7 @@
 use super::bitz::{
     finish_strict_bigint_slot, invalidate_strict_bigint_slot, BitzError, StrictBigintState,
 };
-use super::resident::ResidentTraceLease;
-use super::{
-    device, scheme, CudaOracle, CudaResidentRows, CudaSession, History, ProofBinding,
-    ReplayAdmission, TraceSource,
-};
-use crate::device::replay::{PreparationError, ResidentRowLease};
+use super::{device, scheme, CudaOracle, CudaResidentRows, CudaSession, History, ProofBinding};
 use crate::device::telemetry::{
     self, Execution, Observation, Outcome, Producer, ProofExecution, Stage,
 };
@@ -24,6 +19,7 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
+use thiserror::Error;
 
 impl History {
     fn resolve(
@@ -51,7 +47,6 @@ impl History {
         let thread = thread::current().id();
         let mut matches = self.pending.iter().enumerate().filter(|(_, entry)| {
             entry.thread == thread
-                && entry.resident_generation.is_none()
                 && match rows {
                     TraceRows::Resident { resident, .. } => resident.proof == Some(entry.proof),
                     TraceRows::Host(host) => entry
@@ -71,112 +66,6 @@ impl History {
         self.bindings.push(Arc::downgrade(&binding));
         Ok(Some(binding))
     }
-
-    /// Resolves or creates a strict-compatible [`ProofBinding`] for a private
-    /// resident commit lease, binding its `history` back to this session.
-    /// Strict sessions (`strict == true`) require a prior tracked resident
-    /// ingress matching both `generation` and `ready_event` with valid device
-    /// ingress telemetry; non-strict sessions observe actual ingress telemetry
-    /// instead of fabricating H2D traffic.
-    pub(in crate::backend) fn commit_resident(
-        &mut self,
-        lease: &ResidentTraceLease,
-        strict: bool,
-        #[cfg(any(test, feature = "test-utils"))] session: u64,
-        #[cfg(any(test, feature = "test-utils"))] diagnostic: bool,
-        history: Weak<Mutex<History>>,
-    ) -> Result<Arc<ProofBinding>, PcsDispatchError> {
-        if lease.generation == 0 || lease.ready_event == 0 || lease.row_count == 0 {
-            return Err(scheme(FoldedWhirError::Binding));
-        }
-        let thread = thread::current().id();
-        let mut matches = self.pending.iter().enumerate().filter(|(_, entry)| {
-            entry.thread == thread
-                && entry.resident_generation == Some(lease.generation)
-                && entry.resident_ready_event == Some(lease.ready_event)
-        });
-        if let Some((index, _)) = matches.next() {
-            if matches.next().is_some() {
-                return Err(scheme(FoldedWhirError::Binding));
-            }
-            let entry = self.pending.remove(index);
-            if lease
-                .program
-                .is_some_and(|program| program != entry.program)
-                || lease
-                    .admission
-                    .as_ref()
-                    .is_some_and(|admission| !admission.ptr_eq(&entry.admission))
-            {
-                return Err(scheme(FoldedWhirError::Binding));
-            }
-            let valid_ingress = self
-                .proofs
-                .get(entry.proof)
-                .is_some_and(|report| has_valid_ingress(&report.events, strict));
-            if !valid_ingress {
-                return Err(scheme(FoldedWhirError::Binding));
-            }
-            let binding = Arc::new(entry);
-            self.bindings.retain(|weak| weak.strong_count() != 0);
-            self.bindings.push(Arc::downgrade(&binding));
-            return Ok(binding);
-        }
-        if strict {
-            return Err(scheme(FoldedWhirError::Binding));
-        }
-        if let Some(program) = lease.program {
-            if self.program.is_some_and(|prior| prior != program) {
-                return Err(scheme(FoldedWhirError::Binding));
-            }
-        }
-        #[cfg(any(test, feature = "test-utils"))]
-        let diag = diagnostic;
-        #[cfg(not(any(test, feature = "test-utils")))]
-        let diag = false;
-        let (_, events) = run_observed(diag, || {
-            observe_batch(Stage::Ingress, || Ok::<(), FoldedWhirError>(()))
-        });
-        let proof = self.proofs.len();
-        self.proofs.push(ProofExecution {
-            #[cfg(any(test, feature = "test-utils"))]
-            session,
-            proof,
-            cut: lease.cut,
-            scope: None,
-            integer: lease.integer,
-            image: lease.image,
-            #[cfg(any(test, feature = "test-utils"))]
-            diagnostic: diag,
-            events,
-        });
-        let binding = Arc::new(ProofBinding {
-            ram_ports: Default::default(),
-            compact_ports: Default::default(),
-            proof,
-            #[cfg(any(test, feature = "test-utils"))]
-            diagnostic: diag,
-            admission: lease.admission.clone().unwrap_or_default(),
-            rows: None,
-            thread,
-            program: lease.program.unwrap_or_default(),
-            resident_generation: Some(lease.generation),
-            resident_ready_event: Some(lease.ready_event),
-            history,
-        });
-        self.bindings.retain(|weak| weak.strong_count() != 0);
-        self.bindings.push(Arc::downgrade(&binding));
-        Ok(binding)
-    }
-}
-
-fn has_valid_ingress(events: &[Execution], require_device_work: bool) -> bool {
-    events.iter().any(|event| {
-        event.stage == Stage::Ingress
-            && event.producer == Producer::Batch
-            && event.outcome == Outcome::Resident
-            && (!require_device_work || event.traffic.h2d_bytes > 0 || event.traffic.launches > 0)
-    })
 }
 
 fn run_observed<R>(diag: bool, body: impl FnOnce() -> R) -> R {
@@ -234,7 +123,6 @@ impl CudaSession<'_> {
         Ok(Self {
             shared: Arc::clone(&self.shared),
             binding: Some(history.resolve(matches)?),
-            source: TraceSource::Host,
         })
     }
 
@@ -342,11 +230,10 @@ impl CudaSession<'_> {
             }
             history.pending.retain(|entry| {
                 entry.admission.strong_count() != 0
-                    && (entry.resident_generation.is_some()
-                        || entry
-                            .rows
-                            .as_ref()
-                            .is_some_and(|rows| rows.strong_count() != 0))
+                    && entry
+                        .rows
+                        .as_ref()
+                        .is_some_and(|rows| rows.strong_count() != 0)
             });
             history.pending.push(ProofBinding {
                 ram_ports: Default::default(),
@@ -358,28 +245,10 @@ impl CudaSession<'_> {
                 diagnostic: diag,
                 thread: thread::current().id(),
                 program: *checked.preprocessing().program().binding_digest(),
-                resident_generation: None,
-                resident_ready_event: None,
                 history: Arc::downgrade(&self.proofs),
             });
         }
         result
-    }
-
-    pub(super) fn commit_resident_binding(
-        &self,
-        lease: &ResidentTraceLease,
-    ) -> Result<Arc<ProofBinding>, PcsDispatchError> {
-        let mut history = self.proofs.lock().unwrap_or_else(PoisonError::into_inner);
-        history.commit_resident(
-            lease,
-            self.shape.requires_device(),
-            #[cfg(any(test, feature = "test-utils"))]
-            self.session_id(),
-            #[cfg(any(test, feature = "test-utils"))]
-            self.diagnostic(),
-            Arc::downgrade(&self.proofs),
-        )
     }
 
     pub(super) fn open_tracked<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -468,101 +337,14 @@ impl CudaSession<'_> {
         }
         opened
     }
+}
 
-    /// Executes Stage A resident replay preparation under observed `Stage::Ingress`
-    /// telemetry and registers the matching pending resident `ProofBinding` so
-    /// strict `commit_resident_trace` sees valid ingress for `(generation, ready_event)`.
-    pub(super) fn record_resident_replay_ingress(
-        &self,
-        program: [u8; 32],
-        cut: Option<u32>,
-        integer: bool,
-        batch: Option<ReplayAdmission>,
-        stage: impl FnOnce() -> Result<ResidentRowLease, PreparationError>,
-    ) -> Result<ResidentRowLease, PreparationError> {
-        #[cfg(any(test, feature = "test-utils"))]
-        let diag = self.diagnostic();
-        #[cfg(not(any(test, feature = "test-utils")))]
-        let diag = false;
-        let (result, events) = run_observed(diag, || observe_batch(Stage::Ingress, stage));
-        let strict = self.shape.requires_device();
-        let invalid_ingress = result.is_ok() && !has_valid_ingress(&events, strict);
-        let lease = match result {
-            Ok(lease) => lease,
-            Err(err) => {
-                let mut history = self.proofs.lock().unwrap_or_else(PoisonError::into_inner);
-                let proof = history.proofs.len();
-                history.proofs.push(ProofExecution {
-                    #[cfg(any(test, feature = "test-utils"))]
-                    session: self.session_id(),
-                    proof,
-                    cut,
-                    scope: batch.as_ref().map(|b| b.scope),
-                    integer,
-                    image: batch.as_ref().is_some_and(|b| b.image),
-                    #[cfg(any(test, feature = "test-utils"))]
-                    diagnostic: diag,
-                    events,
-                });
-                return Err(err);
-            }
-        };
-        let generation = lease.generation().0;
-        let binding = self.resident_session_binding();
-        let active_binding =
-            if binding.active_generation != generation || binding.ready_events.is_empty() {
-                self.begin_resident_generation(generation, generation)?
-            } else if binding.poisoned {
-                return Err(FoldedWhirError::Binding.into());
-            } else {
-                binding
-            };
-        let ready_event = active_binding
-            .ready_events
-            .last()
-            .copied()
-            .ok_or(FoldedWhirError::Binding)?;
-        let mut history = self.proofs.lock().unwrap_or_else(PoisonError::into_inner);
-        let proof = history.proofs.len();
-        history.proofs.push(ProofExecution {
-            #[cfg(any(test, feature = "test-utils"))]
-            session: self.session_id(),
-            proof,
-            cut,
-            scope: batch.as_ref().map(|b| b.scope),
-            integer,
-            image: batch.as_ref().is_some_and(|b| b.image),
-            #[cfg(any(test, feature = "test-utils"))]
-            diagnostic: diag,
-            events,
-        });
-        if invalid_ingress {
-            return Err(FoldedWhirError::Binding.into());
-        }
-        history.pending.retain(|entry| {
-            entry.resident_generation.is_some()
-                || (entry.admission.strong_count() != 0
-                    && entry
-                        .rows
-                        .as_ref()
-                        .is_some_and(|rows| rows.strong_count() != 0))
-        });
-        history.pending.push(ProofBinding {
-            ram_ports: Default::default(),
-            compact_ports: Default::default(),
-            rows: batch.as_ref().map(|b| b.rows.clone()),
-            admission: batch.map(|b| b.admission).unwrap_or_default(),
-            proof,
-            #[cfg(any(test, feature = "test-utils"))]
-            diagnostic: diag,
-            thread: thread::current().id(),
-            program,
-            resident_generation: Some(generation),
-            resident_ready_event: Some(ready_event),
-            history: Arc::downgrade(&self.proofs),
-        });
-        Ok(lease)
-    }
+#[derive(Debug, Error)]
+#[error("{source}: {detail}")]
+struct ProofExecutionMiss {
+    #[source]
+    source: CapabilityMiss,
+    detail: String,
 }
 
 /// Single-owner proof-closing audit called by `open_tracked` after all openings
@@ -581,9 +363,21 @@ pub(super) fn finish_proof_execution(
     let report = &mut history.proofs[proof];
     report.events.extend(events);
     if strict && !report.complete() {
+        let detail = report
+            .first_failure()
+            .unwrap_or_else(|| "incomplete proof execution".to_owned());
+        tracing::error!(
+            proof = report.proof,
+            cut = ?report.cut,
+            %detail,
+            "strict proof execution check failed"
+        );
         invalidate_strict_bigint_slot(strict_bigint);
-        return Err(scheme(CapabilityMiss::Stage {
-            stage: "proof.execution",
+        return Err(scheme(ProofExecutionMiss {
+            source: CapabilityMiss::Stage {
+                stage: "proof.execution",
+            },
+            detail,
         }));
     }
     if has_error {
@@ -597,4 +391,78 @@ pub(super) fn finish_proof_execution(
         let _ = finish_strict_bigint_slot(strict_bigint, expected_scope).map_err(scheme)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{finish_proof_execution, History};
+    use crate::device::telemetry::{
+        Execution, Outcome, Phase, Producer, ProofExecution, Route, Stage,
+    };
+    use crate::{CapabilityMiss, DeviceTelemetry};
+    use binary_jolt_prover::commitment::PcsDispatchError;
+    use binary_jolt_prover::error::BinaryJoltProverError;
+    use binary_jolt_prover::state::ProofScope;
+    use std::error::Error as StdError;
+    use std::iter::successors;
+    use std::sync::Mutex;
+
+    // keep: (b) strict proof.execution failure reports the failing WitnessPayload event and keeps its Scheme/CapabilityMiss chain
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "test fixtures and error assertions")]
+    fn strict_proof_execution_failure_names_witness_payload_d2h() {
+        let scope = Some(ProofScope::issue().unwrap());
+        let mut history = History::default();
+        history.proofs.push(ProofExecution {
+            session: 1,
+            proof: 0,
+            cut: Some(0),
+            scope,
+            integer: true,
+            image: false,
+            diagnostic: false,
+            events: vec![Execution::for_test(
+                Stage::Bitz,
+                Producer::WitnessPayload,
+                Phase::Submission,
+                Route::Device,
+                Outcome::Resident,
+                DeviceTelemetry {
+                    launches: 1,
+                    h2d_bytes: 0,
+                    d2h_bytes: 128,
+                    ..DeviceTelemetry::default()
+                },
+                1,
+            )],
+        });
+        let error = finish_proof_execution(
+            &Mutex::new(history),
+            0,
+            true,
+            &Mutex::new(None),
+            scope,
+            Vec::new(),
+            false,
+        )
+        .unwrap_err();
+        assert!(matches!(error, PcsDispatchError::Scheme(_)));
+        let prover_error = BinaryJoltProverError::Scheme(Box::new(error));
+        assert_eq!(
+            prover_error.to_string(),
+            "commitment scheme failed: commitment scheme failed: the device plan cannot execute proof.execution: event stage=Bitz producer=WitnessPayload outcome=Resident launches=1 h2d_bytes=0 d2h_bytes=128"
+        );
+        let debug = format!("{prover_error:?}");
+        assert!(
+            debug.contains("proof.execution") && debug.contains("d2h_bytes=128"),
+            "{debug}"
+        );
+        let cause = successors(Some(&prover_error as &dyn StdError), |&e| e.source())
+            .find_map(|e| e.downcast_ref::<CapabilityMiss>())
+            .map(ToString::to_string);
+        assert_eq!(
+            cause.as_deref(),
+            Some("the device plan cannot execute proof.execution")
+        );
+    }
 }

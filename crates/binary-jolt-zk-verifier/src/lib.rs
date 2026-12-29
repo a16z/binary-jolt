@@ -1,7 +1,7 @@
 //! The Binary Jolt zero-knowledge verifier. It replays the stage verifier on
-//! values hidden by one-time pads and checks the proof that the recorded checks
-//! hold. It stops before the openings of the hiding commitment, which no reader
-//! checks yet. It depends on no prover crate, so it builds wherever
+//! values hidden by one-time pads, checks the proof that the recorded checks
+//! hold, and opens the hiding commitment of the trace on the claims that remain.
+//! It depends on no prover crate, so it builds wherever
 //! `binary-jolt-verifier` builds, including the zkVM guest.
 
 #![forbid(unsafe_code)]
@@ -25,19 +25,21 @@
 )]
 
 mod entry;
+pub mod opening;
 pub mod prime;
 pub mod residual;
 pub mod rows;
+pub mod run;
 mod scheme;
 
 pub use entry::{
-    inspect, session, session_id, verify, write_header, AdvisedHeader, Context, EntryError, Front,
-    Header, Sessions, COMMITMENT_MARKER,
+    advice_session, execution_digest, inspect, session, session_id, verify, write_header,
+    AdvisedHeader, Context, EntryError, Front, Header, Sessions, COMMITMENT_MARKER,
 };
 pub use prime::{PrimeError, PrimeRecording};
 pub use residual::{Equation, Opening, ResidualError, ResidualProof};
 pub use rows::{Counting, Recording};
-pub use scheme::{tree_tag, ZkBits};
+pub use scheme::{tree_tag, StaticSlot, ZkBits};
 
 #[cfg(test)]
 mod tests {

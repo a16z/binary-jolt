@@ -12,6 +12,7 @@ use crate::whir::{
     fold::FoldForm,
     join::{CommittedOpeningProof, JoinContext},
     join_schedule::Selection,
+    lanes::{PrivateJoin, PACKING_FIELDS},
     params::{Level, ParameterSet, Queries, Schedule},
     wire::WhirOpeningProof,
 };
@@ -162,6 +163,32 @@ impl OpeningWireBound {
         Ok(bound)
     }
 
+    /// A private join's entrance in its event order, then the tail's opening:
+    /// the bridge nonce, one mask claim per source, the entry nonce, the
+    /// common rounds, the joined root, each source's overflow, the root's
+    /// sample answers and each source's level-0 queries.
+    fn join(join: &PrivateJoin) -> Result<Self, WireBoundError> {
+        let (mut bound, sites) = (Self::default(), join.sites());
+        bound.nonce(sites.bridge)?;
+        bound.fields(count(join.masks())?)?;
+        bound.nonce(sites.entry)?;
+        for &bits in &sites.rounds {
+            bound.fields(count(FoldForm::Affine.slots())?)?;
+            bound.nonce(bits)?;
+        }
+        bound.add_bytes(32)?;
+        for level in join.entrances() {
+            bound.fields(count(level.overflow_len())?)?;
+        }
+        bound.fields(count(join.tail().commit_samples())?)?;
+        for level in join.entrances() {
+            bound.nonce(level.grind_bits)?;
+            bound.merkle(level, None)?;
+        }
+        bound.append(Self::for_schedule(join.tail())?)?;
+        Ok(bound)
+    }
+
     /// Checks the cap and the real backend first pass before backend allocation.
     pub fn check_encoding(self, bytes: &[u8], schedule: &Schedule) -> Result<(), WireBoundError> {
         self.check_standalone(bytes, count(schedule.levels().len())?, 0)?;
@@ -263,6 +290,29 @@ pub struct PrivateWireBound {
     pub framed_opening_bytes: u64,
 }
 
+/// The wire bytes of a private join's entrance and tail opening: its fixed
+/// fields and nonces, and the most leaf and sibling bytes its positions can
+/// open. Like [`PrivateWireBound`] it reports no Merkle work, because private
+/// leaves hash their tag, position and mask beyond the clear count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinWireBound {
+    pub fixed_bytes: u64,
+    pub merkle_bytes: u64,
+}
+
+impl JoinWireBound {
+    pub fn new(join: &PrivateJoin) -> Result<Self, WireBoundError> {
+        let bound = OpeningWireBound::join(join)?;
+        let merkle_bytes = sum(bound.leaf_bytes, product(32, bound.digests)?)?;
+        let fixed_bytes = bound.bytes.checked_sub(merkle_bytes);
+        let fixed_bytes = fixed_bytes.ok_or(WireBoundError::CounterOverflow)?;
+        Ok(Self {
+            fixed_bytes,
+            merkle_bytes,
+        })
+    }
+}
+
 impl BackendWireBound {
     /// The bound of the public trace schedule.
     pub fn public(
@@ -281,14 +331,32 @@ impl BackendWireBound {
         )
     }
 
-    /// The wire bound of a private trace schedule, whose opening
+    /// The wire bound of a private trace schedule, whose opening is the nonce of
+    /// each positive finalizer site, the [`PACKING_FIELDS`] and the opening that
     /// [`OpeningWireBound::for_schedule`] counts with its mask claims and base
-    /// close.
-    pub fn private(schedule: &Schedule) -> Result<PrivateWireBound, WireBoundError> {
-        if !schedule.masked() {
-            return Err(WireBoundError::OpeningEncoding);
+    /// close, or the entrance of `join` and its tail.
+    pub fn private(
+        schedule: &Schedule,
+        join: Option<&PrivateJoin>,
+    ) -> Result<PrivateWireBound, WireBoundError> {
+        let sites = schedule
+            .finalizer_sites()
+            .ok_or(WireBoundError::OpeningEncoding)?;
+        let mut opening = match join {
+            Some(join) => OpeningWireBound::join(join)?,
+            None => OpeningWireBound::for_schedule(schedule)?,
+        };
+        let padding = [
+            sites.cells,
+            sites.bits,
+            sites.advice_cells,
+            sites.advice_bits,
+        ];
+        for bits in padding.into_iter().chain([sites.joint, sites.delta]) {
+            opening.nonce(bits)?;
         }
-        let bound = Self::for_schedule(schedule)?;
+        opening.fields(count(PACKING_FIELDS)?)?;
+        let bound = Self::assemble(schedule.commit_samples(), opening)?;
         Ok(PrivateWireBound {
             framed_commitment_bytes: bound.framed_commitment_bytes,
             framed_opening_bytes: bound.framed_opening_bytes,

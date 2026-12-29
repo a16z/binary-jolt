@@ -30,8 +30,9 @@ the execution occurs in a run. A **catalogue** lists parameter sets and their us
 selects a complete rule for deriving schedules from public dimensions.
 
 ZK version 1 covers single executions through certification, including committed programs,
-advice and BitZ integer arithmetic. The first implementation covers public RV64I without
-advice on the CPU. Flat private continuations follow certification. Recursion comes later,
+advice and BitZ integer arithmetic. The first implementation covers public programs without
+advice on the CPU in every configuration outside BitZ (no M or Xbigint), for executions that
+reserve no record class. Flat private continuations follow certification. Recursion comes later,
 with ZK only at the root. These are implementation stages within the same format epoch.
 
 ### Invariants
@@ -292,7 +293,7 @@ normal wrapper. Keep failures at distinct entry points separate.
 |---|---|
 | Unrecognized backend, wrong pair or set width | Descriptor parameter checks in step 2 below, before route lookup |
 | Invalid mode mask | `DomainError::Unknown("program modes")` after checking the pair. A valid but incompatible mode fails route classification or metadata validation below. |
-| Impossible scope, missing certificate or disabled role on a recognized pair | `AdmissionError::RouteUndefined` at route or coverage check. Missing continuation profile after coverage gives `AdmissionError::ContinuationNotCertified`. |
+| Impossible scope, missing certificate or disabled role on a recognized pair | `AdmissionError::RouteUndefined` at route or coverage check, or `AdmissionError::JoinUncertified` for a committed ZK row, whose trace joins its static table. Missing continuation profile after coverage gives `AdmissionError::ContinuationNotCertified`. |
 | Unknown expected key registration, then wrong carried registration | `DomainError::NotAdmitted`, then `DomainError::Context("key registration")` respectively at `crates/binary-jolt-verifier/src/key/staged.rs::ProgramKey::from_bytes_descriptor` |
 | Wrong scheme, configuration, program mode on valid key metadata | `DomainError::Context` with `"commitment backend"`, `"configuration"` or `"program mode"` at `crates/binary-jolt-verifier/src/admission/descriptor/domain.rs::RegistrationDescriptor::validate_metadata` |
 | Wrong proof prefix or kind | Step 4 below. On the ordinary clear execution entry, Forbid removes A, Require removes b, Permit removes neither. A required envelope always removes b. Reject a removed or unrelated kind with `DisallowedKind(received)`. |
@@ -388,10 +389,17 @@ each denote a single hex byte.
    starts with `C(trace)` and follows the event schedule below.
    The first stage starts at the byte after the last answer of `C(trace)`, with no
    alignment gap. The prover plans the stages by replaying the front over a
-   `C(trace)` with zero root and answers. Until the openings land, only the
-   experimental admission reaches the body: its reader reads through the residual
-   and stops with `Unscheduled` before the first opening, the prover opens no
-   private level, and the release refusal before the body stands.
+   `C(trace)` with zero root and answers. Only the experimental admission
+   reaches the body: its reader reads through the residual and the opening and
+   requires the proof to end where the opening ends, and the release refusal
+   before the body stands. The opening section of a Single holds, in S3's event
+   order, the nonce of each positive padding site, the nonce of a positive joint
+   site, `U_0 || … || U_127` as raw fields, the nonce of a positive `δ` site,
+   `A` as a raw field, then the ordered private opening of the trace, which starts
+   with the bridge (`η`) nonce. Each nonce sits immediately before its site's
+   draw. The section's bound adds one word for each positive finalizer site and
+   the 129 fields to the private opening's bound, which completes the bound of
+   the body.
 
 **Commitment framing.** `byte` is one checked unsigned octet. Each digest and
 root is 32 raw bytes. A nonce other than a grinding nonce is 16 raw bytes.
@@ -423,6 +431,9 @@ use the proof nonce without a second copy. Static uses no private nonce.
 Derive the width and ID from the checked component map before reading.
 Check the marker and planned ID before decoding answers. Reject a wrong marker as
 `ProofDecodeError::Scheme` and a wrong ID as `DomainError::Context("parameter set")`.
+After a complete marker and set byte, a frame that no schedule plans, such as an
+advised trace frame, fails with `DomainError::Context("advice frame")` before the ID
+check. Bytes too short for the marker and set fail with truncation first.
 Never apply the clear set-1 exception in
 `crates/binary-jolt-verifier/src/whir/wire.rs::WhirCommitment::encoded_parameters`.
 
@@ -484,8 +495,7 @@ pair, route, parameter, resource and full-capacity checks. A mock opening can ex
 tests but cannot yield a verified execution. A ZK row reaches the experimental route
 once the shape fields of its schedule records are complete and checked. Until the
 resource fields are complete too, the release entry refuses before the proof body,
-and the experimental entry reads the body through the residual and stops before
-the openings
+and the experimental entry reads and verifies the whole body
 ([S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)).
 
 **Private halt.** Run M5-9 only under `DescriptorPolicy::experimental()`. Its
@@ -501,7 +511,13 @@ Keep the clear certificate restricted to `(1, 5)`. Generate ZK cells separately,
 backend, set, configuration, suite, mode, route, placement rule and applicable execution
 model. Require the entire descriptor domain to fit, including sizes, capacities and
 resource caps. Reject an undefined route or missing coverage with
-`AdmissionError::RouteUndefined`. Neither a valid example nor a matching clear certificate
+`AdmissionError::RouteUndefined`, or with `AdmissionError::JoinUncertified`
+for a committed ZK row. Until the joint certificate generates joined-site
+records, the experimental policy derives a committed row's join sites from
+its trace schedule as
+[S3, Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)
+states, and admits the row only when every requested trace exponent has a
+level-0 width of 3 and a second level. Neither a valid example nor a matching clear certificate
 establishes coverage. Promote a row only after review of the stage, opening, bridge,
 BitZ where applicable, hidden-shape and Fiat–Shamir arguments and their combined bounds.
 
@@ -600,8 +616,9 @@ list of requested outputs distinct from the eligible sources and tails.
 **Component map.** Before routing any ZK row, including under the experimental
 policy, publish the actual S7 component IDs with the generated ZK manifest, tables
 and admission projection, and the shape fields of each schedule record. Before the
-entry accepts a proof body for the row, under any policy, publish the resource fields
-too, as S3's two tiers require. Use [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)
+release entry accepts a proof body for the row, publish the resource fields too, as
+S3's two tiers require. The experimental entry, which serves tests, reads and verifies
+the whole body without them. Use [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)
 for the required records and [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection)
 for applicable sources. Index by admitted trace set, row, role, public
 geometry and scheduled commitment site, including source and level.
@@ -696,7 +713,8 @@ Never absorb the ASCII session preimage itself. Apply root spacing while absorbi
 including inside instances. It does not change wire bytes, hash preimages or length
 words. Preserve all clear domains, instances and identity inputs. In particular
 `crates/binary-jolt-verifier/src/transcript.rs::static_descriptor_session` uses
-committed set 1 with the registered configuration and suite. Clear snapshots and
+committed set 1 with the registered configuration and suite for a clear key, and the
+`static-key` purpose with the admitted trace set for a ZK key. Clear snapshots and
 advice keep their fixed committed RV64I SHA3-256 identities at sets 1 and 3
 respectively. No catalogue growth changes any old preimage.
 
@@ -752,7 +770,7 @@ repeating the sample draws in the consuming session.
    program_digest`. The first word is the envelope version from
    `crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::ENVELOPE_VERSION`.
    Use the eight words in
-   `crates/binary-jolt-verifier/src/key/staged.rs::static_transcript_admitted`,
+   `crates/binary-jolt-verifier/src/key/staged.rs::static_session`,
    including the final static row exponent. Append the static commitment as above.
    Replay this before computing K. The key convention byte must agree with scope.
 2. Advice instance = `advice_nonce || R || K || M`. Commit once, complete its
@@ -902,7 +920,8 @@ absorb-only block tag. Commitment and opening events have their own tables.
 The following widths count transmitted fields per new event. The supplier
 determines which steps occur. A wider vector at an inherited site still
 uses that site's frame. The intermediate block takes the next expanded
-event ordinal after the stage tape.
+event ordinal `o` after the stage tape, and integer event `k` of
+[S5, Integer pads](zk-bitz.md#integer-pads) takes `o+1+k`.
 
 | Event | Width | Supplier |
 |---|---|---|
@@ -910,7 +929,7 @@ event ordinal after the stage tape.
 | Binary residual mask sum, each round, endpoint | 1, compressed degree `d`, 3 respectively | [S2, One residual zero-check](zk-pads-and-residual.md#one-residual-zero-check) |
 | Added terminal reads at a separate step | Number of new private reads after alias removal | [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products) |
 | Register vector | Number of present sides | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
-| Shape endpoint | Incoming PC bit count if present, plus the lengths of `f` and `h`, plus one for an outgoing edge | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
+| Shape endpoint | Incoming PC bit count if present, plus the lengths of `f` and `h`, plus one for an outgoing edge or, on Single, one for `p(r_3)` | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
 | Each new host round | Host's individual degree | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
 | Each nonempty host exit | Number of private terminal lanes after excluding public values and reuses | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) |
 | New Keccak output observation per boundary batch | Number of packed output words sent together | [S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order) and [S2, Order of events](zk-pads-and-residual.md#order-of-events) |
@@ -1001,6 +1020,9 @@ a nonce. Derived weights and powers consume no windows.
 | Root, overflow or answers | Applicable commitment table | Same table | - |
 | Sample points or matrix | - | - | F per point or matrix entry, including each rejected matrix |
 | Terminal overflow | Raw fields | Same raw fields | - |
+
+The public targets follow `Tag(opening)` as one message of raw fields in list
+order, which absorbs the same bytes as one absorb per target.
 
 For a rejected candidate consume the entire prescribed window group without
 another grind or intervening absorb. Abort at S3's limit. This covers sample
@@ -1180,7 +1202,8 @@ independent of the unsalted leaf construction. The salt and state stay private.
 
 - Boundary instance = `commitment_nonce || R || K || E || T_i ||
   W(side,object,logical_words,bit_coordinates,row_coordinates)`. Use the
-  dimensions of S6's logical tables. Append that object's commitment, including
+  dimensions of S6's logical tables: `2^a` words, `a+6` bit and `a−2` row
+  coordinates for RAM, and 64 words, 12 bit and 4 row coordinates for state. Append that object's commitment, including
   all sample exchanges, before using its identity. Keep its original nonce
   for both openings. Use the two precommitted blocks from
   [Seed streams and grinding](#seed-streams-and-grinding). Never add a
@@ -1547,10 +1570,10 @@ together can conceal drift.
 ### Open points
 
 - **S3, schedules and openings.** Keep the release entry refusing before the proof
-  body on every ZK row, and the experimental entry stopping before the openings,
-  until the generator publishes its component map and the checked shape and
-  resource fields of its records under
-  [Catalogue and certification](zk-whir.md#catalogue-and-certification).
+  body on every ZK row until the generator publishes its component map and the
+  checked shape and resource fields of its records under
+  [Catalogue and certification](zk-whir.md#catalogue-and-certification). The
+  experimental entry reads and verifies the whole body meanwhile.
   Compare measured bytes, permutations, work and memory against the recorded
   ceilings. Reproduce the selected fit, physical lifts and private fractions
   with the actual capacity tapes. Require owner approval of limits and any

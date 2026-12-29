@@ -5,11 +5,6 @@ pub mod bigint;
 pub mod bytecode;
 mod compile;
 pub mod hosted_records;
-#[cfg_attr(
-    any(not(test), feature = "cuda", not(feature = "test-utils")),
-    expect(dead_code, reason = "private T2 ABI installed ahead of T2")
-)]
-pub(crate) mod joint_abi;
 pub mod outer;
 pub mod ram;
 pub(crate) mod record_check;
@@ -21,7 +16,7 @@ pub mod router_slots;
 mod submit;
 
 use std::mem::size_of;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use binary_jolt_transcript::schedule::{
     EndState, Error as ScheduleBuildError, Failure, FieldSource, Op, RoundMessage, Run, Schedule,
@@ -36,9 +31,6 @@ pub(crate) use self::compile::Command;
 use self::compile::{one_slot, slot_bits, Span, Tag, END_WORDS, FIELDS, NO_SLOT, START};
 #[cfg(any(test, feature = "test-utils"))]
 pub use self::submit::receipts;
-#[cfg(feature = "cuda")]
-pub(crate) use self::submit::submit_graph;
-use self::submit::Captured;
 pub(crate) use self::submit::DenseTail;
 pub use self::submit::{Producer, ProducerStep};
 #[cfg(feature = "cuda")]
@@ -176,7 +168,6 @@ impl ScheduleStorage {
 pub struct PreparedSchedule<'a> {
     plan: &'a SchedulePlan,
     commands: DeviceTable<Command>,
-    graph: Mutex<Option<Captured>>,
 }
 
 impl SchedulePlan {
@@ -210,7 +201,6 @@ impl SchedulePlan {
         Ok(PreparedSchedule {
             plan: self,
             commands,
-            graph: Mutex::new(None),
         })
     }
 

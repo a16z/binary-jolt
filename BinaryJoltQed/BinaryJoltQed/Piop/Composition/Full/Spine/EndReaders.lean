@@ -121,7 +121,7 @@ theorem reads_length_of_wellFormed {s : Shape} {kind : BinaryKind}
 How to read the premises: `hT` says the reduction's $\log T$ is the shape's. `hDraw` says the
 product's record draw has the reduction's draw count. `data` is the committed table. The
 verifier never holds it, so no host record carries it. The opening checks the claims.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:150` (`prepare`) and `:230`
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:149` (`prepare`) and `:229`
 (`finish`) -/
 def HostReadsHold {s : Shape} (R : Piop.Binary.RecordReduction O) (kind : BinaryKind)
     (b : AddonBytecodeDraws s) (hT : R.logT = s.core.logT) (hLog : R.logRecords = logRecords)
@@ -308,7 +308,7 @@ def recordValues (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
 
 How to read the arguments: `cycle` is $r_3$, `draws` the class draws of `router.cycles` and
 `membership` the class's membership tensors. `hostTerminal` reads them from the host records.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:281`
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:289`
 (`BigintRecordReduction::terminal`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`verifier_claims`) -/
 def terminal (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)

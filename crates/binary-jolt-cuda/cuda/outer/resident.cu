@@ -2,7 +2,6 @@
 #include <cstdint>
 #include <cuda_runtime.h>
 #include <cub/block/block_scan.cuh>
-#include "preload.cuh"
 #include "resident_words.cuh"
 
 namespace {
@@ -477,13 +476,7 @@ __device__ __forceinline__ unsigned placement(const uint32_t* map, uint64_t cycl
 }
 
 __device__ __forceinline__ unsigned warp_sum_u32(unsigned v) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
   return __reduce_add_sync(0xffffffffu, v);
-#else
-#pragma unroll
-  for (int offset = 16; offset > 0; offset >>= 1) v += __shfl_xor_sync(0xffffffffu, v, offset);
-  return v;
-#endif
 }
 
 template <bool PATCHES>
@@ -669,9 +662,4 @@ extern "C" int bjg_outer_resident(const Args* args, cudaStream_t stream) {
   if (auto error = cudaGetLastError(); error != cudaSuccess) return int(error);
   patch_rows<<<blocks, THREADS, 0, stream>>>(*args, blocks);
   return int(cudaGetLastError());
-}
-
-extern "C" int binary_jolt_preload_outer_resident() {
-  return binary_jolt_preload(binary_jolt_outer_resident<false>, binary_jolt_outer_resident<true>,
-                             scan_tiles, patch_offsets, patch_rows);
 }
