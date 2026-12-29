@@ -68,11 +68,11 @@ use crate::{
     plane::BinaryJoltWitness,
     prover::{advice::AdviceReplay, ProverPreprocessing, WitnessAdmission},
 };
-use expand::{ExpandTableCache, Expansion};
 pub(in crate::continuation) use expand::{
     ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
     MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
 };
+use expand::{ExpandTableCache, Expansion};
 
 mod expand;
 mod forward;
@@ -2632,10 +2632,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         Ok(skipped)
     }
 
-    fn skip_planned_inner(
-        &mut self,
-        plan: PlannedChunk,
-    ) -> Result<SkippedChunk, ChunkingError> {
+    fn skip_planned_inner(&mut self, plan: PlannedChunk) -> Result<SkippedChunk, ChunkingError> {
         let index = plan.index();
         if index != self.index || self.advice.is_some() {
             return Err(ChunkingError::Dimension);

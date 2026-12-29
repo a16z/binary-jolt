@@ -121,7 +121,11 @@ pub(super) fn write_step_tables(
     }
     out.push_str("};\n");
 
-    writeln!(out, "typedef struct {{ uint64_t start, end; }} StepNopRange;").unwrap();
+    writeln!(
+        out,
+        "typedef struct {{ uint64_t start, end; }} StepNopRange;"
+    )
+    .unwrap();
     writeln!(out, "#define STEP_NOP_COUNT {}U", nop_ranges.len()).unwrap();
     if nop_ranges.is_empty() {
         out.push_str("static const StepNopRange step_nops[1] = {{0, 0}};\n");

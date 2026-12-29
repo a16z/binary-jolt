@@ -449,8 +449,8 @@ impl ScoutFootprint {
 
 impl ScoutState {
     fn new(bytes: u64) -> Result<Self, SegmentError> {
-        let page_count = usize::try_from(bytes.div_ceil(8 * PAGE_WORDS))
-            .map_err(|_| SegmentError::Geometry)?;
+        let page_count =
+            usize::try_from(bytes.div_ceil(8 * PAGE_WORDS)).map_err(|_| SegmentError::Geometry)?;
         Ok(ScoutState {
             port_origin: 0,
             post_origin: 0,
@@ -1034,8 +1034,12 @@ impl<C> Scout<C> {
 
     #[inline]
     fn word_zero(&self) -> u64 {
-        self.word_zero_fixed
-            .unwrap_or_else(|| self.execution.cpu.ram.peek_doubleword_raw(self.lowest_address))
+        self.word_zero_fixed.unwrap_or_else(|| {
+            self.execution
+                .cpu
+                .ram
+                .peek_doubleword_raw(self.lowest_address)
+        })
     }
 
     pub fn checkpoint(&self) -> Checkpoint {

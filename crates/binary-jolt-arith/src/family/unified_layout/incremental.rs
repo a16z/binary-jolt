@@ -509,11 +509,8 @@ impl Cache {
             chunks,
         } = best?;
         let layout = self.candidates.get(candidate_idx)?.layout.clone();
-        let placement = Placement::from_parts(
-            log_committed_sheets,
-            log_rows,
-            self.best_rects.clone(),
-        );
+        let placement =
+            Placement::from_parts(log_committed_sheets, log_rows, self.best_rects.clone());
         Some(UnifiedPlan {
             layout,
             placement,

@@ -620,12 +620,7 @@ impl TranspiledProgram {
         } else {
             (None, directory)
         };
-        let library = Library::load(
-            &library_path,
-            execution_plan.is_some(),
-            load_dir,
-            memory_fn,
-        )?;
+        let library = Library::load(&library_path, execution_plan.is_some(), load_dir, memory_fn)?;
         drop(_ephemeral_dir);
         let load = started.elapsed();
         Ok(Self {

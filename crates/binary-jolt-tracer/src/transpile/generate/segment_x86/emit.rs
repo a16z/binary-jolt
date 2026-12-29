@@ -94,14 +94,54 @@ struct PhysReg {
 }
 
 const PINNED_POOL: [PhysReg; 8] = [
-    PhysReg { r64: "rbx", r32: "ebx", r16: "bx", r8: "bl" },
-    PhysReg { r64: "r15", r32: "r15d", r16: "r15w", r8: "r15b" },
-    PhysReg { r64: "rsi", r32: "esi", r16: "si", r8: "sil" },
-    PhysReg { r64: "rdi", r32: "edi", r16: "di", r8: "dil" },
-    PhysReg { r64: "r8", r32: "r8d", r16: "r8w", r8: "r8b" },
-    PhysReg { r64: "r9", r32: "r9d", r16: "r9w", r8: "r9b" },
-    PhysReg { r64: "r10", r32: "r10d", r16: "r10w", r8: "r10b" },
-    PhysReg { r64: "r11", r32: "r11d", r16: "r11w", r8: "r11b" },
+    PhysReg {
+        r64: "rbx",
+        r32: "ebx",
+        r16: "bx",
+        r8: "bl",
+    },
+    PhysReg {
+        r64: "r15",
+        r32: "r15d",
+        r16: "r15w",
+        r8: "r15b",
+    },
+    PhysReg {
+        r64: "rsi",
+        r32: "esi",
+        r16: "si",
+        r8: "sil",
+    },
+    PhysReg {
+        r64: "rdi",
+        r32: "edi",
+        r16: "di",
+        r8: "dil",
+    },
+    PhysReg {
+        r64: "r8",
+        r32: "r8d",
+        r16: "r8w",
+        r8: "r8b",
+    },
+    PhysReg {
+        r64: "r9",
+        r32: "r9d",
+        r16: "r9w",
+        r8: "r9b",
+    },
+    PhysReg {
+        r64: "r10",
+        r32: "r10d",
+        r16: "r10w",
+        r8: "r10b",
+    },
+    PhysReg {
+        r64: "r11",
+        r32: "r11d",
+        r16: "r11w",
+        r8: "r11b",
+    },
 ];
 
 #[derive(Clone, Copy)]
@@ -161,7 +201,10 @@ impl RegMap {
     }
 
     fn loc(&self, r: u8) -> RegLoc {
-        self.locs.get(usize::from(r)).copied().unwrap_or(RegLoc::Zero)
+        self.locs
+            .get(usize::from(r))
+            .copied()
+            .unwrap_or(RegLoc::Zero)
     }
 }
 
@@ -368,17 +411,27 @@ fn invert_jcc(cc: &'static str) -> &'static str {
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_cmp(out: &mut String, rs1: RegLoc, rs2: RegLoc) {
     match (rs1, rs2) {
-        (RegLoc::Pinned(p1), RegLoc::Pinned(p2)) => writeln!(out, "cmp {},{}", p1.r64, p2.r64).unwrap(),
-        (RegLoc::Pinned(p1), RegLoc::Spilled(o2)) => writeln!(out, "cmp {},{}", p1.r64, mem64(o2)).unwrap(),
+        (RegLoc::Pinned(p1), RegLoc::Pinned(p2)) => {
+            writeln!(out, "cmp {},{}", p1.r64, p2.r64).unwrap()
+        }
+        (RegLoc::Pinned(p1), RegLoc::Spilled(o2)) => {
+            writeln!(out, "cmp {},{}", p1.r64, mem64(o2)).unwrap()
+        }
         (RegLoc::Pinned(p1), RegLoc::Zero) => writeln!(out, "cmp {},0", p1.r64).unwrap(),
-        (RegLoc::Spilled(o1), RegLoc::Pinned(p2)) => writeln!(out, "cmp {},{}", mem64(o1), p2.r64).unwrap(),
+        (RegLoc::Spilled(o1), RegLoc::Pinned(p2)) => {
+            writeln!(out, "cmp {},{}", mem64(o1), p2.r64).unwrap()
+        }
         (RegLoc::Spilled(o1), RegLoc::Zero) => writeln!(out, "cmp {},0", mem64(o1)).unwrap(),
         (RegLoc::Spilled(o1), RegLoc::Spilled(o2)) => {
             writeln!(out, "mov rax,{}\ncmp rax,{}", mem64(o1), mem64(o2)).unwrap();
         }
         (RegLoc::Zero, RegLoc::Zero) => out.push_str("xor eax,eax\ncmp rax,0\n"),
-        (RegLoc::Zero, RegLoc::Pinned(p2)) => writeln!(out, "xor eax,eax\ncmp rax,{}", p2.r64).unwrap(),
-        (RegLoc::Zero, RegLoc::Spilled(o2)) => writeln!(out, "xor eax,eax\ncmp rax,{}", mem64(o2)).unwrap(),
+        (RegLoc::Zero, RegLoc::Pinned(p2)) => {
+            writeln!(out, "xor eax,eax\ncmp rax,{}", p2.r64).unwrap()
+        }
+        (RegLoc::Zero, RegLoc::Spilled(o2)) => {
+            writeln!(out, "xor eax,eax\ncmp rax,{}", mem64(o2)).unwrap()
+        }
     }
 }
 
@@ -871,7 +924,10 @@ fn emit_binary_multiply(
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "all static instruction facts for one load")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "all static instruction facts for one load"
+)]
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_load(
     out: &mut String,
@@ -991,7 +1047,10 @@ fn emit_load(
     .unwrap();
 }
 
-#[expect(clippy::too_many_arguments, reason = "all static instruction facts for one store")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "all static instruction facts for one store"
+)]
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_store(
     out: &mut String,
@@ -1046,7 +1105,11 @@ fn emit_store(
                     p2.r64,
                 )
                 .unwrap();
-                writeln!(cold, ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}").unwrap();
+                writeln!(
+                    cold,
+                    ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}"
+                )
+                .unwrap();
             }
             RegLoc::Spilled(off) => {
                 writeln!(
@@ -1057,7 +1120,11 @@ fn emit_store(
                     mem64(OFF_RAM_WORD_BIAS),
                 )
                 .unwrap();
-                writeln!(cold, ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}").unwrap();
+                writeln!(
+                    cold,
+                    ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}"
+                )
+                .unwrap();
             }
         }
         writeln!(
@@ -1130,7 +1197,11 @@ fn emit_store(
             mem64(OFF_DIRTY_MARKS),
         )
         .unwrap();
-        writeln!(cold, ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}").unwrap();
+        writeln!(
+            cold,
+            ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}"
+        )
+        .unwrap();
     }
     emit_count(out, domain);
     writeln!(out, ".L_adone_{id}:").unwrap();
@@ -1157,7 +1228,10 @@ fn emit_store(
     .unwrap();
 }
 
-#[expect(clippy::too_many_arguments, reason = "all static instruction facts for one coalesced LD run")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "all static instruction facts for one coalesced LD run"
+)]
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_ld_run(
     out: &mut String,
@@ -1242,11 +1316,7 @@ fn emit_ld_run(
         )
         .unwrap();
     }
-    writeln!(
-        cold,
-        "jmp .L_rld_aobs_{first_id}\n.L_rld_cold_{first_id}:"
-    )
-    .unwrap();
+    writeln!(cold, "jmp .L_rld_aobs_{first_id}\n.L_rld_cold_{first_id}:").unwrap();
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rd_u8 = o.rd.unwrap_or(0);
@@ -1273,7 +1343,10 @@ fn emit_ld_run(
     writeln!(cold, "jmp .L_rld_done_{first_id}").unwrap();
 }
 
-#[expect(clippy::too_many_arguments, reason = "all static instruction facts for one coalesced SD run")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "all static instruction facts for one coalesced SD run"
+)]
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_sd_run(
     out: &mut String,
@@ -1355,7 +1428,11 @@ fn emit_sd_run(
                 if word_off != 0 {
                     writeln!(cold, "add rax,{word_off}").unwrap();
                 }
-                writeln!(cold, "call jolt_x86_nz_dec\npop rax\njmp .L_ranzm_{first_id}_{m}").unwrap();
+                writeln!(
+                    cold,
+                    "call jolt_x86_nz_dec\npop rax\njmp .L_ranzm_{first_id}_{m}"
+                )
+                .unwrap();
             }
             RegLoc::Pinned(p2) => {
                 writeln!(
@@ -1412,7 +1489,11 @@ fn emit_sd_run(
     )
     .unwrap();
     if span_words != 0 {
-        writeln!(out, "add rax,{span_words}\nshr rax,12\nmov byte ptr [rcx+rax],1").unwrap();
+        writeln!(
+            out,
+            "add rax,{span_words}\nshr rax,12\nmov byte ptr [rcx+rax],1"
+        )
+        .unwrap();
     }
     writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
@@ -1425,11 +1506,7 @@ fn emit_sd_run(
         )
         .unwrap();
     }
-    writeln!(
-        cold,
-        "jmp .L_rsd_aobs_{first_id}\n.L_rsd_cold_{first_id}:"
-    )
-    .unwrap();
+    writeln!(cold, "jmp .L_rsd_aobs_{first_id}\n.L_rsd_cold_{first_id}:").unwrap();
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rs2 = regmap.loc(o.rs2.unwrap_or(0));
@@ -1455,7 +1532,10 @@ fn emit_sd_run(
     writeln!(cold, "jmp .L_rsd_done_{first_id}").unwrap();
 }
 
-#[expect(clippy::too_many_arguments, reason = "codegen state for emitting all x86 asm shards")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "codegen state for emitting all x86 asm shards"
+)]
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 pub(super) fn emit_asm_shards(
     ordinary: &[(usize, &Instruction)],
@@ -1509,8 +1589,11 @@ pub(super) fn emit_asm_shards(
                 .get(local_b + 1)
                 .map(|&(ns, _)| ordinary[ns].1.address());
 
-            writeln!(text, ".globl jolt_b_{start_idx}\n.hidden jolt_b_{start_idx}\njolt_b_{start_idx}:")
-                .unwrap();
+            writeln!(
+                text,
+                ".globl jolt_b_{start_idx}\n.hidden jolt_b_{start_idx}\njolt_b_{start_idx}:"
+            )
+            .unwrap();
 
             let start_kind = start_inst.source_instruction().kind();
             if block_len == 1 && matches!(start_kind, Kind::JoltSuccess | Kind::EBREAK) {
@@ -1614,7 +1697,8 @@ pub(super) fn emit_asm_shards(
                                 regmap,
                             );
                         }
-                        let last_fallthrough = run[k - 1].1.address().wrapping_add(INSTRUCTION_BYTES);
+                        let last_fallthrough =
+                            run[k - 1].1.address().wrapping_add(INSTRUCTION_BYTES);
                         j += k;
                         if j == block_len {
                             writeln!(text, "sub r12,{block_len}").unwrap();
@@ -1674,13 +1758,7 @@ pub(super) fn emit_asm_shards(
 
                 let is_load = matches!(
                     kind,
-                    Kind::LB
-                        | Kind::LBU
-                        | Kind::LH
-                        | Kind::LHU
-                        | Kind::LW
-                        | Kind::LWU
-                        | Kind::LD
+                    Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
                 );
                 let is_store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
                 let repeats = instruction

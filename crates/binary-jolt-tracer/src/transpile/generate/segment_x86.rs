@@ -135,13 +135,7 @@ pub(super) fn generate(
         let o = source.row().operands;
         if matches!(
             kind,
-            Kind::BEQ
-                | Kind::BNE
-                | Kind::BLT
-                | Kind::BGE
-                | Kind::BLTU
-                | Kind::BGEU
-                | Kind::JAL
+            Kind::BEQ | Kind::BNE | Kind::BLT | Kind::BGE | Kind::BLTU | Kind::BGEU | Kind::JAL
         ) {
             let imm = o.imm as u64;
             let _ = block_targets.insert(instruction.address().wrapping_add(imm));

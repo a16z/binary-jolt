@@ -457,13 +457,7 @@ impl Placement {
         let mut free = FreeRects::empty();
         let mut rects = Vec::new();
         match Self::allocate_into(
-            log_sheets,
-            log_t,
-            order,
-            spare,
-            &mut free,
-            &mut rects,
-            visit,
+            log_sheets, log_t, order, spare, &mut free, &mut rects, visit,
         )? {
             ControlFlow::Continue((log_committed_sheets, log_rows)) => {
                 Ok(ControlFlow::Continue(Self {
