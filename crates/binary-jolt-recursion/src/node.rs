@@ -87,6 +87,9 @@ pub struct HostNode {
     image: Vec<(u64, u64)>,
     input_binding: InputBinding,
     bytecode_bits: u8,
+    entry_pc: u64,
+    #[cfg(feature = "cuda-plan")]
+    program_digest: [u8; 32],
     key: Vec<u8>,
 }
 
@@ -309,14 +312,11 @@ impl HostNode {
         let key = preprocessing.key().ok_or("committed node has no key")?;
         let digest = *key.digest();
         let key = key.to_bytes();
-        let bytecode_bits = u8::try_from(
-            preprocessing
-                .verifier()
-                .program()
-                .metadata()
-                .geometry
-                .log_K_bytecode(),
-        )?;
+        let metadata = preprocessing.verifier().program().metadata();
+        let bytecode_bits = u8::try_from(metadata.geometry.log_K_bytecode())?;
+        let entry_pc = metadata.entry_pc;
+        #[cfg(feature = "cuda-plan")]
+        let program_digest = *preprocessing.program().binding_digest();
         let prepared = Self {
             key: key.clone(),
             program: Arc::new(BinaryJoltProgram::from_rv64_image_with_profile(
@@ -339,6 +339,9 @@ impl HostNode {
             memory,
             input_binding: guest.input_binding,
             bytecode_bits,
+            entry_pc,
+            #[cfg(feature = "cuda-plan")]
+            program_digest,
         };
         Ok(NodeImage {
             prepared,
@@ -534,7 +537,7 @@ impl HostNode {
     ) -> NodeResult<PreparedNodeTrace<KeccakTrace>> {
         const ROW_BOUND: &str = "recursion node exceeds the CPU trace bound";
         let mut trace = KeccakTrace::default();
-        let mut final_pc = self.preprocessing.verifier().program().metadata().entry_pc;
+        let mut final_pc = self.entry_pc;
         #[cfg(feature = "scoped-eth")]
         let mut counts = RecordCounts::default();
         #[cfg(feature = "scoped-eth")]
@@ -800,7 +803,7 @@ impl HostNode {
             self.preprocessing.bytecode(),
             &self.image,
             &self.layout,
-            checked.entry_pc(),
+            self.entry_pc,
             trace,
         )?;
         node_rows::pad_execution(&mut execution, self.preprocessing.bytecode(), log_T)?;

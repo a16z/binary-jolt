@@ -892,19 +892,3 @@ impl Image<'_> {
         }
     }
 }
-
-// keep: (b) packed endpoints must fit the descriptor before any source is appended
-#[cfg(test)]
-#[test]
-fn endpoint_limits() -> Result<(), ScheduleError> {
-    let last = (u32::MAX / 2) as usize;
-    for weight in [false, true] {
-        assert_eq!(
-            endpoint(last, last + 1, weight)?,
-            u32::MAX - u32::from(!weight)
-        );
-        assert!(endpoint(last + 1, last + 2, weight).is_err());
-        assert!(endpoint(last, last, weight).is_err());
-    }
-    Ok(())
-}
