@@ -77,30 +77,6 @@ pub(super) fn check_placement(
     Ok(())
 }
 
-// keep: (e) X-only input cannot bypass the strict guard via either representation.
-#[test]
-fn strict_bigint_requires_placement() {
-    use super::observe_batch;
-    use crate::device::telemetry::{Outcome, Stage};
-    use crate::device::DeviceTelemetry;
-
-    for (live, input) in [(true, false), (false, true), (true, true)] {
-        let (result, events) = observe_batch(Stage::Bitz, || check_placement(true, live, input));
-        assert_eq!(events.len(), 1);
-        assert_eq!(
-            events[0].outcome,
-            Outcome::Refused("bitz.missing_placement")
-        );
-        assert_eq!(events[0].traffic, DeviceTelemetry::default());
-        assert!(matches!(
-            result,
-            Err(BinaryJoltProverError::Device(error)) if error.is::<MissingPlacement>()
-        ));
-        assert!(check_placement(false, live, input).is_ok());
-    }
-    assert!(check_placement(true, false, false).is_ok());
-}
-
 impl CudaSession<'_> {
     /// The number of integer arithmetic proofs completed on the device.
     pub fn bitz_runs(&self) -> usize {

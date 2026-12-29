@@ -413,6 +413,10 @@ fn assert_descriptor_port_capacities(
         if image.num_witness_cols as usize > grp.fields + rank.columns {
             saw_aliased_witness_cols = true;
         }
+        if let Some(j) = grp.relations.iter().position(|r| *r != grp.relations[0]) {
+            grp.relations.swap(0, j);
+            assert!(CompactPortFamilyImage::lower(&carriers, &grp, family, live).is_err());
+        }
         ids.push(id);
     }
     assert!(member_degrees.next().is_none());

@@ -1,3 +1,4 @@
+#![cfg(feature = "cuda")]
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
 mod recipes;
@@ -15,9 +16,7 @@ use binary_jolt_verifier::stages::reduce::cycles::family::{
 use jolt_field::{One, Zero};
 use jolt_transcript::{protocol_tag, TAG_BYTES};
 
-#[cfg(feature = "cuda")]
 pub(in crate::device::schedule) use device::{packed_rows, placement, program, prover};
-#[cfg(feature = "cuda")]
 use device::{placement_case, recipe_program};
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"device family reduction");
@@ -148,13 +147,10 @@ fn claims(reads: Vec<TensorRead>, rows: &[BitsRow]) -> Vec<TensorClaim> {
 
 /// A drawn family member over `rows` and its standalone batch schedule.
 pub(in crate::device::schedule) struct Case {
-    #[cfg(feature = "cuda")]
     log_t: usize,
     pub(in crate::device::schedule) rows: Vec<BitsRow>,
     member: FamilyMember,
-    #[cfg(feature = "cuda")]
     schedule: Schedule,
-    #[cfg(feature = "cuda")]
     values: Values,
 }
 
@@ -180,22 +176,17 @@ fn value(claim: &TensorClaim, rows: &[BitsRow]) -> F128 {
 }
 
 /// The standalone batch of `member`: its schedule and input values.
-fn batch(_log_t: usize, rows: Vec<BitsRow>, member: FamilyMember) -> Case {
-    #[cfg(feature = "cuda")]
-    let (schedule, values) = device::build_schedule(_log_t, &member);
+fn batch(log_t: usize, rows: Vec<BitsRow>, member: FamilyMember) -> Case {
+    let (schedule, values) = device::build_schedule(log_t, &member);
     Case {
-        #[cfg(feature = "cuda")]
-        log_t: _log_t,
+        log_t,
         rows,
         member,
-        #[cfg(feature = "cuda")]
         schedule,
-        #[cfg(feature = "cuda")]
         values,
     }
 }
 
-#[cfg(feature = "cuda")]
 mod device {
     use super::*;
     use crate::device::{Device, ProofContext};

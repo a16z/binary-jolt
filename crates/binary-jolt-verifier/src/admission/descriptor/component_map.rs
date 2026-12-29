@@ -1,6 +1,6 @@
-//! The component map of the one scheduled zero-knowledge source, the single trace outside
-//! BitZ: its general and advised rows and the component ID and schedule record of each commitment site, all
-//! generated from the certified manifest and its records. A committed program's join with
+//! The component map of the one scheduled zero-knowledge source, the single trace: its
+//! general, advised and BitZ rows and the component ID and schedule record of each commitment
+//! site, all generated from the certified manifest and its records. A committed program's join with
 //! its static table derives its sites from these records ([`joins`]) until joined-site
 //! records come with the joint certificate. Advice records attach with the advised routes
 //! and BitZ records with the integer auxiliary commitments.
@@ -156,29 +156,55 @@ type Key = (CarryMode, u32, bool);
 fn schedule((mode, sheets, binary): Key) -> (&'static [ZkTraceRow], &'static [ZkSite]) {
     match (mode, sheets > 0, binary) {
         (CarryMode::Public, false, false) => (ZK_PUBLIC_ROWS, ZK_PUBLIC_SITES),
-        (CarryMode::Committed, false, false) => (ZK_COMMITTED_ROWS, ZK_COMMITTED_SITES),
-        (CarryMode::Advised, false, false) => (ZK_ADVISED_ROWS, ZK_ADVISED_SITES),
-        (CarryMode::Public, true, false) => (ZK_PUBLIC_SHEETED_ROWS, ZK_PUBLIC_SHEETED_SITES),
-        (CarryMode::Committed, true, false) => {
-            (ZK_COMMITTED_SHEETED_ROWS, ZK_COMMITTED_SHEETED_SITES)
-        }
-        (CarryMode::Advised, true, false) => (ZK_ADVISED_SHEETED_ROWS, ZK_ADVISED_SHEETED_SITES),
         (CarryMode::Public, false, true) => (ZK_PUBLIC_BINARY_ROWS, ZK_PUBLIC_BINARY_SITES),
-        (CarryMode::Committed, false, true) => {
-            (ZK_COMMITTED_BINARY_ROWS, ZK_COMMITTED_BINARY_SITES)
-        }
-        (CarryMode::Advised, false, true) => (ZK_ADVISED_BINARY_ROWS, ZK_ADVISED_BINARY_SITES),
+        (CarryMode::Public, true, false) => (ZK_PUBLIC_SHEETED_ROWS, ZK_PUBLIC_SHEETED_SITES),
         (CarryMode::Public, true, true) => (
             ZK_PUBLIC_SHEETED_BINARY_ROWS,
             ZK_PUBLIC_SHEETED_BINARY_SITES,
         ),
+        (CarryMode::Committed, false, false) => (ZK_COMMITTED_ROWS, ZK_COMMITTED_SITES),
+        (CarryMode::Committed, false, true) => {
+            (ZK_COMMITTED_BINARY_ROWS, ZK_COMMITTED_BINARY_SITES)
+        }
+        (CarryMode::Committed, true, false) => {
+            (ZK_COMMITTED_SHEETED_ROWS, ZK_COMMITTED_SHEETED_SITES)
+        }
         (CarryMode::Committed, true, true) => (
             ZK_COMMITTED_SHEETED_BINARY_ROWS,
             ZK_COMMITTED_SHEETED_BINARY_SITES,
         ),
+        (CarryMode::Advised, false, false) => (ZK_ADVISED_ROWS, ZK_ADVISED_SITES),
+        (CarryMode::Advised, false, true) => (ZK_ADVISED_BINARY_ROWS, ZK_ADVISED_BINARY_SITES),
+        (CarryMode::Advised, true, false) => (ZK_ADVISED_SHEETED_ROWS, ZK_ADVISED_SHEETED_SITES),
         (CarryMode::Advised, true, true) => (
             ZK_ADVISED_SHEETED_BINARY_ROWS,
             ZK_ADVISED_SHEETED_BINARY_SITES,
+        ),
+        (CarryMode::BitzPublic, false, false) => (ZK_BITZ_PUBLIC_ROWS, ZK_BITZ_PUBLIC_SITES),
+        (CarryMode::BitzPublic, false, true) => {
+            (ZK_BITZ_PUBLIC_BINARY_ROWS, ZK_BITZ_PUBLIC_BINARY_SITES)
+        }
+        (CarryMode::BitzPublic, true, false) => {
+            (ZK_BITZ_PUBLIC_SHEETED_ROWS, ZK_BITZ_PUBLIC_SHEETED_SITES)
+        }
+        (CarryMode::BitzPublic, true, true) => (
+            ZK_BITZ_PUBLIC_SHEETED_BINARY_ROWS,
+            ZK_BITZ_PUBLIC_SHEETED_BINARY_SITES,
+        ),
+        (CarryMode::BitzCommitted, false, false) => {
+            (ZK_BITZ_COMMITTED_ROWS, ZK_BITZ_COMMITTED_SITES)
+        }
+        (CarryMode::BitzCommitted, false, true) => (
+            ZK_BITZ_COMMITTED_BINARY_ROWS,
+            ZK_BITZ_COMMITTED_BINARY_SITES,
+        ),
+        (CarryMode::BitzCommitted, true, false) => (
+            ZK_BITZ_COMMITTED_SHEETED_ROWS,
+            ZK_BITZ_COMMITTED_SHEETED_SITES,
+        ),
+        (CarryMode::BitzCommitted, true, true) => (
+            ZK_BITZ_COMMITTED_SHEETED_BINARY_ROWS,
+            ZK_BITZ_COMMITTED_SHEETED_BINARY_SITES,
         ),
     }
 }
@@ -189,14 +215,15 @@ pub(super) fn binary_rows(configuration: Configuration) -> bool {
 }
 
 /// The carry mode of a single on `route` with program modes `program_modes`: a single
-/// with advice opens the advised rows, and otherwise the program kind picks the rows.
-pub(super) fn carry_mode(route: Route, program_modes: u8) -> CarryMode {
-    if route == Route::SingleAdvice {
-        CarryMode::Advised
-    } else if program_modes == 1 {
-        CarryMode::Public
-    } else {
-        CarryMode::Committed
+/// with advice opens the advised rows, and otherwise the program kind picks the rows, the
+/// BitZ rows when `bitz`.
+pub(super) fn carry_mode(route: Route, program_modes: u8, bitz: bool) -> CarryMode {
+    match (route == Route::SingleAdvice, program_modes == 1, bitz) {
+        (true, _, _) => CarryMode::Advised,
+        (false, true, false) => CarryMode::Public,
+        (false, false, false) => CarryMode::Committed,
+        (false, true, true) => CarryMode::BitzPublic,
+        (false, false, true) => CarryMode::BitzCommitted,
     }
 }
 
@@ -250,7 +277,8 @@ impl RegistrationDescriptor {
         let route = self
             .route
             .filter(|r| matches!(r, Route::Single | Route::SingleAdvice));
-        let mode = carry_mode(route.unwrap_or(Route::Single), fields.program_modes);
+        let bitz = fields.configuration.m() || fields.configuration.xbigint();
+        let mode = carry_mode(route.unwrap_or(Route::Single), fields.program_modes, bitz);
         let (sheets, binary) = (
             private_trace_sheets(log_T, log_sheets),
             binary_rows(fields.configuration),

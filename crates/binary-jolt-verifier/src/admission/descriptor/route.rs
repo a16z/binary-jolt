@@ -103,7 +103,7 @@ impl DescriptorFields {
             return Err(AdmissionError::AdviceUnpriced { cap, limit });
         }
         let trace_bits = self.sizes.trace_bits;
-        let mode = carry_mode(route, self.program_modes);
+        let mode = carry_mode(route, self.program_modes, bitz);
         let binary = binary_rows(self.configuration);
         let joined = !self.joins_static() || joins((mode, binary), trace_bits);
         let covered = covers((mode, 0, binary), set, self.hash_suite, trace_bits)?;
