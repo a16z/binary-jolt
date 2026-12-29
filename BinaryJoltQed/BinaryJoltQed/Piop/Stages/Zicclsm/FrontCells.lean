@@ -33,9 +33,10 @@ output bit to the trace bit and the old-pair bit it reads.
 ## Main statements
 
 * `Zicclsm.forwardPart_zero_eq`, `Zicclsm.forwardPart_succ_eq`: each part reads one bit.
+* `outerToSlotsZicclsmCells_eq_script`: the front at the cells runs the block `zicclsmFront`.
 * `outerToSlotsZicclsmCells_cert`, `outerToSlotsZicclsmCells_errBound`: the front at the cells of
-  the admitted instance is certified with the error `(4t + 61 + valGather) / |F|`, for every data
-  side family `dataSide` with the degree bound `deg`. The certificate is over the abstract
+  the admitted instance is certified with the error `(4t + 61 + valueBindLoss) / |F|`, for every
+  data side family `dataSide` with the degree bound `deg`. The certificate is over the abstract
   admission `ZicclsmAdmitted` and the supplied table readings `view` and `bitsOf`; it does not
   assume that they agree or that the placement is the allocator's.
 -/
@@ -251,20 +252,33 @@ gathers of `router.slots` read the trace source by cycle and the RAM source by w
 (`Zicclsm.loadCells`, `Zicclsm.storeCells`). -/
 def outerToSlotsZicclsmCells :
     Stage O SpartanOuterInput
-      (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) adm.occupancy.any) :=
+      (ZicclsmSlotsOutput adm.layout.logT (ZicclsmValueBindOutput adm) adm.occupancy.any) :=
   outerToSlotsZicclsm dataSide adm view bitsOf (Zicclsm.loadCells adm view bitsOf)
     (Zicclsm.storeCells adm view bitsOf) deg
 
-/-- **The error of the front at the cells** is `(4t + 61 + valGather) / |F|`. -/
+/-- **The script of the front at the cells** is the block `zicclsmFront` of `Zicclsm/Front.lean`
+at the cell maps `Zicclsm.loadCells` and `Zicclsm.storeCells`. -/
+theorem outerToSlotsZicclsmCells_eq_script :
+    (outerToSlotsZicclsmCells dataSide adm view bitsOf deg).script =
+      zicclsmFront dataSide adm view bitsOf (Zicclsm.loadCells adm view bitsOf)
+        (Zicclsm.storeCells adm view bitsOf) deg :=
+  rfl
+
+/-- **The error of the front at the cells** is `(4t + 61 + valueBindLoss) / |F|`. -/
 theorem outerToSlotsZicclsmCells_errBound :
     (outerToSlotsZicclsmCells dataSide adm view bitsOf deg).errBound =
-      (4 * adm.layout.logT + 61 + adm.occupancy.valGather : ℝ≥0∞) / Fintype.card F128 :=
+      (4 * adm.layout.logT + 61 + adm.occupancy.valueBindLoss : ℝ≥0∞) / Fintype.card F128 :=
   outerToSlotsZicclsm_errBound dataSide adm view bitsOf _ _ deg
 
 /-- **The front of the `RV64I_Zicclsm` verifier at the cells of the admitted instance is
-certified**, with the error `(4t + 61 + valGather) / |F|`, for every admitted instance `adm`,
+certified**, with the error `(4t + 61 + valueBindLoss) / |F|`, for every admitted instance `adm`,
 every trace view `view`, every bit table reading `bitsOf` and every data side family `dataSide`,
 given `deg` (each polynomial of `dataSide` has degree at most two in each variable).
+
+The script is the block `zicclsmFront` (`outerToSlotsZicclsmCells_eq_script`). The input claims
+say that every lane residual of the outer witness is zero, that the field tables hold the value
+relation and that every polynomial of `dataSide` is zero (`outerToSlotsZicclsm_pre`). The output
+claims are those of `router.slots` at the gathers of these cells (`outerToSlotsZicclsm_post`).
 
 This is a certificate over the abstract admission and the supplied table readings. `bitsOf` is
 independent of `view`: `TableAgreesZicclsm`, which ties them to one committed table, is not a

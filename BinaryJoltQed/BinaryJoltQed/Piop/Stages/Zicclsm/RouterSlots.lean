@@ -50,6 +50,14 @@ reads with the native protected stores: Rust checks it in no stage before `memor
 * `zicclsmSlotsNative`, `routerSlotsZicclsmStage`: the mask-2 stage.
 * `bitSlotSide`, `protectionSlotTable`: a side family on the word bits.
 
+## Main statements
+
+* `ZicclsmSlotGathers.degreeOf_poly_le`: each gather polynomial has degree at most two in each
+  word-bit variable.
+
+The certificate is in `Zicclsm/RouterSlotsCert.lean` (`routerSlotsZicclsmStage_cert`), and the
+verifier's checks in `Zicclsm/SlotsChecks.lean` (`eval_routerSlotsZicclsm`).
+
 ## References
 
 Paths under `crates/binary-jolt-verifier/src/`:
@@ -91,12 +99,12 @@ open scoped ENNReal
 
 /-! ## The straddle gathers and the output claims -/
 
-/-- **The straddle gathers of `router.slots`**, read from input claims of type `Γ`: the summed
-claim `v_G` that the value bind leaves (`Zicclsm.GatherAcc.claimed`), and the trace gathers'
-polynomial `G_T` and the RAM gathers' polynomial `G_R` in the six word-bit variables, each of
-degree at most two in each (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::GATHER_DEGREES`,
-line 37). The value bind adds `λ_P v₀` to the trace gather and `lo_P v₁ + hi_P v₂` to the RAM
-gather of family `P` (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:222-241`). -/
+/-- **The straddle gathers of `router.slots`**, read from input claims of type `Γ`: the summed claim
+`v_G` that the value bind leaves (`Zicclsm.ClaimsWithGatherSum.claimed`), and the trace gathers'
+polynomial `G_T` and the RAM gathers' polynomial `G_R` in the six word-bit variables, each of degree
+at most two in each (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::GATHER_DEGREES`, line
+37). The value bind adds `λ_P v₀` to the trace gather and `lo_P v₁ + hi_P v₂` to the RAM gather of
+family `P` (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:222-241`). -/
 structure ZicclsmSlotGathers (O : OracleBundle) (Γ : Type) where
   /-- The summed claim `v_G` of all gathers. -/
   claim : Γ → F128

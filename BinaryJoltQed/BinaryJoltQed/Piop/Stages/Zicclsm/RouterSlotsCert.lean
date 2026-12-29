@@ -23,14 +23,20 @@ The side families on the word bits give the claims that later stages read at the
 residual. No side family carries the overlap of the port reads with the native protected stores:
 Rust tests it only inside `memory.read`.
 
+## Main definitions
+
+* `ZicclsmSlotGathers.SumsTo`: the gathers' polynomial sums over the word-bit cube to a given
+  true gather sum.
+
 ## Main statements
 
 * `zicclsmSlotsBatch_memberFacts`, `routerSlotsOrdinaryStage_cert` and its error: the ordinary
   form.
 * `zicclsmSlotsForm_cert`, `zicclsmSlotsForm_errBound`: either form.
 * `zicclsmSlotsNative_facts`, `routerSlotsZicclsmStage_cert`, `routerSlotsZicclsmStage_errBound`.
-* `routerSlotsZicclsmStage_of_any_eq_false`, `zicclsmSlotsNative_fold_of_any_eq_false`: with no
-  family the stage is the ordinary batch, over the configured folds with no records.
+* `zicclsmSlotsForm_false`, `routerSlotsZicclsmStage_of_any_eq_false`,
+  `zicclsmSlotsNative_fold_of_any_eq_false`: with no family the stage is the ordinary batch (same
+  input claims, error bound and certificate), over the configured folds with no records.
 * `ZicclsmSlotGathers.holds_of_sumsTo`: the value bind's true gather sum gives the gathers'
   input claim, given that the gathers' polynomial sums to it, as the gathers built from the
   field tables' cells do (`Zicclsm/Gathers.lean`).
@@ -77,7 +83,7 @@ def SumsTo (actual : Γ → O.Data → F128) : Prop :=
 
 /-- **A true gather sum of the value bind gives the gathers' input claim**, when the gathers'
 summed claim is the value bind's claimed sum and the gathers' polynomial sums to its true sum. -/
-theorem holds_of_sumsTo (A : Zicclsm.GatherAcc O Γ) (claim : G.claim = A.claimed)
+theorem holds_of_sumsTo (A : Zicclsm.ClaimsWithGatherSum O Γ) (claim : G.claim = A.claimed)
     (sums : G.SumsTo A.actual) {g : Γ} {d : O.Data} (h : A.Holds g d) : G.Holds g d := by
   rw [Holds, claim, sums]
   exact h.1
@@ -157,9 +163,9 @@ variable (adm : ZicclsmAdmitted) (view : TableView adm.layout O)
 /-- **The mask-2 native data satisfies the route algebra**: the mask-2 slot-routing identity
 and the multilinearity of the mask-2 route weight and fold (`Zicclsm/SlotsRoute.lean`). -/
 theorem zicclsmSlotsNative_facts : (zicclsmSlotsNative adm view bitsOf).Facts where
-  routing d ρ₁ r₁ c := zicclsmSlotRoutingIdentity adm (bitsOf d) _ ρ₁ r₁ c
-  weight_mle ρ₁ c x ρ := zicclsmSlotWeightMultilinear adm ρ₁ c x ρ
-  fold_mle d r₁ x ρ := zicclsmSlotFoldMultilinear adm (bitsOf d) _ r₁ x ρ
+  routing d ρ₁ r₁ c := slotClaim_zicclsmLaneWitness adm (bitsOf d) _ ρ₁ r₁ c
+  weight_mle ρ₁ c x ρ := mleAt_zicclsmSlotWeightTable adm ρ₁ c x ρ
+  fold_mle d r₁ x ρ := mleAt_zicclsmSlotFoldTable adm (bitsOf d) _ r₁ x ρ
 
 /-- **`router.slots` for `RV64I_Zicclsm` is certified**, for every occupancy, all gathers `G` and
 every side family `side`, given `degree_le` (each side polynomial has degree at most two in each
@@ -181,17 +187,34 @@ theorem routerSlotsZicclsmStage_errBound (G : ZicclsmSlotGathers O Γ)
       (36 : ℝ≥0∞) / Fintype.card F128 :=
   zicclsmSlotsForm_errBound _ _ G side degree_le
 
-/-- **With no straddle family the stage is the ordinary batch** over the mask-2 routes; the two
-have the same type once `adm.occupancy.any = false`. -/
+/-- **The form without a straddle family is the ordinary batch**, by definition:
+`zicclsmSlotsForm false` is `routerSlotsOrdinaryStage`. -/
+theorem zicclsmSlotsForm_false (N : SlotsNative O logT) (G : ZicclsmSlotGathers O Γ)
+    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
+    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
+    zicclsmSlotsForm false N G side degree_le = routerSlotsOrdinaryStage N side degree_le :=
+  rfl
+
+/-- **With no straddle family the stage is the ordinary batch** over the mask-2 routes: once
+`adm.occupancy.any = false`, the mask-2 stage has the input claims, the error bound and the
+certificate of `routerSlotsOrdinaryStage` at the mask-2 native data. The stage is
+`zicclsmSlotsForm adm.occupancy.any …` by definition, and `zicclsmSlotsForm_false` is the
+equality of the two stages at `false`. This replaces a heterogeneous equality of the two stages,
+whose output types differ until `adm.occupancy.any` is rewritten to `false`; its output claims
+are compared after that rewrite, through `zicclsmSlotsForm_false`. -/
 theorem routerSlotsZicclsmStage_of_any_eq_false (h : adm.occupancy.any = false)
     (G : ZicclsmSlotGathers O Γ)
     (side : SlotsPrefixInput adm.layout.logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
     (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
-    HEq (routerSlotsZicclsmStage adm view bitsOf G side degree_le)
-      (routerSlotsOrdinaryStage (zicclsmSlotsNative adm view bitsOf) side degree_le) := by
+    (routerSlotsZicclsmStage adm view bitsOf G side degree_le).Pre =
+        (routerSlotsOrdinaryStage (zicclsmSlotsNative adm view bitsOf) side degree_le).Pre ∧
+      (routerSlotsZicclsmStage adm view bitsOf G side degree_le).errBound =
+        (routerSlotsOrdinaryStage (zicclsmSlotsNative adm view bitsOf) side degree_le).errBound ∧
+      ((routerSlotsZicclsmStage adm view bitsOf G side degree_le).Cert ↔
+        (routerSlotsOrdinaryStage (zicclsmSlotsNative adm view bitsOf) side degree_le).Cert) := by
   unfold routerSlotsZicclsmStage
   rw [h]
-  rfl
+  exact ⟨rfl, rfl, Iff.rfl⟩
 
 /-- **With no straddle family the mask-2 folds are the configured folds with no records**, read
 at the mask-2 slots: Memory word 2 reads zero (`zicclsmRouterFold_of_any_eq_false`). The route
@@ -210,7 +233,9 @@ theorem zicclsmSlotsNative_fold_of_any_eq_false (h : adm.occupancy.any = false) 
 
 variable {adm view bitsOf}
 
-/-- A side family of word-bit tables has degree at most one in each slot variable. -/
+/-- A side family of word-bit tables has degree at most two in each slot variable, as the
+side family of `router.slots` must; it has in fact degree at most one
+(`degreeOf_bitSlotPoly_le`). -/
 theorem degreeOf_bitSlotSide_le (table : SlotsPrefixInput logT Γ → O.Data → ι → Fin (2 ^ 6) → F128)
     (y : SlotsPrefixInput logT Γ) (d : O.Data) (i : ι) (j : Fin 17) :
     (bitSlotSide table y d i).degreeOf j ≤ 2 :=

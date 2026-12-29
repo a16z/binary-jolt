@@ -6,8 +6,8 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBind
 
 This file proves that `straddleValueBindStage` is perfectly complete and round-by-round sound,
 from the input claims and the value identity of every declared family to the true gather sum
-(and the store's true increment field), with the error $\mathrm{valGather} / |F|$, where
-$\mathrm{valGather} = (m_L + 7) + (m_S + 8)$ over the declared families. With no declared family
+(and the store's true increment field), with the error $\mathrm{valueBindLoss} / |F|$, where
+$\mathrm{valueBindLoss} = (m_L + 7) + (m_S + 8)$ over the declared families. With no declared family
 the stage is the empty stage, of error zero.
 
 Soundness rests on two bounds. A false value identity is a nonzero table on the cube, which
@@ -20,6 +20,10 @@ coefficients are drawn and may depend on them; round by round this costs nothing
 cancel in the sum with probability at most $2 / |F|$, also when the store's errors are chosen
 after the load's coefficients.
 
+## Main definitions
+
+None: the file certifies the stages that `Zicclsm/ValueBind.lean` defines.
+
 ## Main statements
 
 * `prob_accumulate_le`: one gather draw.
@@ -29,7 +33,7 @@ after the load's coefficients.
 * `valueBindOutputAcc_holds_ofNested`: the named output's claims are the nested output's.
 * `straddleValueBindStage_pre`, `straddleValueBindStage_post`: the stage's claims.
 * `straddleValueBindStage_errBound`, `straddleValueBindStage_cert`: the stage is certified with
-  error $\mathrm{valGather} / |F|$.
+  error $\mathrm{valueBindLoss} / |F|$.
 -/
 
 noncomputable section
@@ -112,7 +116,7 @@ theorem sum_mleAt_eq_zero {T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128} 
   rw [← mleAt_sum, show (fun g => ∑ i, T d i g) = fun _ => 0 from funext h]
   simp only [mleAt, mul_zero, Finset.sum_const_zero]
 
-variable (A : GatherAcc O X) (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128)
+variable (A : ClaimsWithGatherSum O X) (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128)
 
 /-- **The point draw is certified**: a false value identity is a nonzero table on the cube, so
 its reading at a uniform point vanishes with probability at most `n / |F|`. -/
@@ -210,18 +214,18 @@ theorem valueBindStageAt_post (occ : ZicclsmOccupancy) :
       (valueBindAcc A TL TS occ.load occ.store).Holds := by
   rcases occ with ⟨_ | mL, _ | mS⟩ <;> rfl
 
-/-- **The error of the value bind with nested output** is `valGather / |F|`: `(m_L + 7) / |F|` for
-a declared load family and `(m_S + 8) / |F|` for a declared store family, zero with neither. -/
+/-- **The error of the value bind with nested output** is `valueBindLoss / |F|`: `(m_L + 7) / |F|`
+for a declared load family and `(m_S + 8) / |F|` for a declared store family, zero with neither. -/
 theorem valueBindStageAt_errBound (occ : ZicclsmOccupancy) :
     (valueBindStageAt A TL TS occ.load occ.store).errBound =
-      (occ.valGather : ℝ≥0∞) / Fintype.card F128 := by
+      (occ.valueBindLoss : ℝ≥0∞) / Fintype.card F128 := by
   rcases occ with ⟨_ | mL, _ | mS⟩
   · change (0 : ℝ≥0∞) = ((0 : ℕ) : ℝ≥0∞) / _
     rw [Nat.cast_zero, ENNReal.zero_div]
   · change (familyStage A (TS mS)).errBound = _
     rw [familyStage_errBound]
     congr 2
-    simp only [ZicclsmOccupancy.valGather, Option.map_none, Option.map_some, Option.getD_none,
+    simp only [ZicclsmOccupancy.valueBindLoss, Option.map_none, Option.map_some, Option.getD_none,
       Option.getD_some]
     omega
   · change (familyStage A (TL mL)).errBound = _
@@ -233,7 +237,7 @@ theorem valueBindStageAt_errBound (occ : ZicclsmOccupancy) :
 
 /-- **The straddle value bind with nested output is certified**: perfectly complete and
 round-by-round sound from `A.Holds` and the value identity of every declared family to the true
-gather sum and the store's true increment field, with error `valGather / |F|`
+gather sum and the store's true increment field, with error `valueBindLoss / |F|`
 (`valueBindStageAt_errBound`). With both
 families the store's value identity passes beside the load family, which keeps the data. -/
 theorem valueBindStageAt_cert (occ : ZicclsmOccupancy) :
@@ -253,21 +257,21 @@ theorem valueBindOutputAcc_holds_ofNested :
       (valueBindOutputAcc A TL TS ⟨load, store⟩).Holds (ValueBindOutput.ofNested y) d ↔
         (valueBindAcc A TL TS load store).Holds y d
   | none, none, _, _ => by
-    simp only [GatherAcc.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
+    simp only [ClaimsWithGatherSum.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
       ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindAcc,
       ValueBindDeltaHolds]
   | some _, none, _, _ => by
-    simp only [GatherAcc.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
+    simp only [ClaimsWithGatherSum.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
       ValueBindOutput.ofNested, IfDeclared.elim, add_zero, and_true, valueBindAcc, gatherAcc,
       ValueDraws.gather, ValueDraws.trueGather, ValueDraws.ofGathered, IsEmpty.forall_iff,
       ValueBindDeltaHolds]
   | none, some _, _, _ => by
-    simp only [GatherAcc.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
+    simp only [ClaimsWithGatherSum.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
       ValueBindOutput.ofNested, IfDeclared.elim, add_zero, valueBindAcc, gatherAcc,
       ValueDraws.gather, ValueDraws.trueGather, ValueDraws.ofGathered, ValueDraws.IncrementTrue,
       ValueBindDeltaHolds]
   | some _, some _, _, _ => by
-    simp only [GatherAcc.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
+    simp only [ClaimsWithGatherSum.Holds, valueBindOutputAcc, ValueBindOutput.gatherSum,
       ValueBindOutput.ofNested, IfDeclared.elim, valueBindAcc, gatherAcc, ValueDraws.gather,
       ValueDraws.trueGather, ValueDraws.ofGathered, ValueDraws.IncrementTrue, IsEmpty.forall_iff,
       ValueBindDeltaHolds, and_true]
@@ -285,17 +289,17 @@ theorem straddleValueBindStage_post (occ : ZicclsmOccupancy) :
     (straddleValueBindStage A TL TS occ).Post = (valueBindOutputAcc A TL TS occ).Holds :=
   rfl
 
-/-- **The error of the value bind** is `valGather / |F|`: `(m_L + 7) / |F|` for a declared load
+/-- **The error of the value bind** is `valueBindLoss / |F|`: `(m_L + 7) / |F|` for a declared load
 family and `(m_S + 8) / |F|` for a declared store family, zero with neither. -/
 theorem straddleValueBindStage_errBound (occ : ZicclsmOccupancy) :
     (straddleValueBindStage A TL TS occ).errBound =
-      (occ.valGather : ℝ≥0∞) / Fintype.card F128 := by
+      (occ.valueBindLoss : ℝ≥0∞) / Fintype.card F128 := by
   change (valueBindStageAt A TL TS occ.load occ.store).errBound + 0 = _
   rw [add_zero, valueBindStageAt_errBound]
 
 /-- **The straddle value bind is certified**: perfectly complete and round-by-round sound from
 `A.Holds` and the value identity of every declared family to the true gather sum and the store's
-true increment field, with error `valGather / |F|` (`straddleValueBindStage_errBound`). -/
+true increment field, with error `valueBindLoss / |F|` (`straddleValueBindStage_errBound`). -/
 theorem straddleValueBindStage_cert (occ : ZicclsmOccupancy) :
     (straddleValueBindStage A TL TS occ).Cert :=
   (valueBindStageAt_cert A TL TS occ).seq (passStage_cert _) fun y d => by

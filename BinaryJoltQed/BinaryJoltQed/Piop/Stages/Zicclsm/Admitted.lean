@@ -27,9 +27,9 @@ straddle part holds vacuously and the native part is the configured precondition
 Every record dimension is at most 32 (`ZicclsmAdmitted.records_le`, so `ZicclsmAdmitted.M_le`):
 the dimension of a declared table is $m = \lceil \log_2 R \rceil$ (`records_clog`) and its rank
 count $R$ fits 32 bits (`ranks_lt`). The trace exponent is a byte (`ZicclsmAdmitted.logT_lt`).
-These bounds keep the error of the front, `(4t + 61 + valGather) / |F|`
+These bounds keep the error of the front, `(4t + 61 + valueBindLoss) / |F|`
 (`outerToSlotsZicclsmCells_errBound`), below $2^{12} / 2^{128}$: $t < 256$, and
-`valGather ≤ 79` by `ZicclsmOccupancy.valGather_le_of_records_le` at $n = 32$. No lemma here
+`valueBindLoss ≤ 79` by `ZicclsmOccupancy.valueBindLoss_le_of_records_le` at $n = 32$. No lemma here
 states the combined bound.
 
 `ZicclsmAdmitted` is an abstract admission: it does not carry every Rust check on the straddle
@@ -56,7 +56,7 @@ development takes as a premise.
 * `TableAgreesZicclsm`: the trace view and the bit table read the same committed data, and the
   placed rectangles hold bits.
 
-## Main results
+## Main statements
 
 * `ZicclsmAdmitted.encoded`, `ZicclsmAdmitted.sourceRows`: the public rows are encoded under
   mask 2, and every valid one is the mask-2 lowering of a source instruction.
@@ -237,6 +237,7 @@ namespace ZicclsmAdmitted
 
 variable (adm : ZicclsmAdmitted)
 
+/-- An admitted instance is read as its stage layout, the dimensions that the stages use. -/
 instance : CoeOut ZicclsmAdmitted StageLayout := ⟨layout⟩
 
 /-- The lowest RAM byte address. -/
@@ -306,8 +307,10 @@ theorem logT_lt : adm.layout.logT < 256 := by
 
 end ZicclsmAdmitted
 
-/-- `m ≥ 2` for a configured program: `log_image_words` is at least `MIN_LOG_IMAGE_WORDS`
-(`logImageWordsOf`). -/
+/-- **The image exponent of a configured program is at least two**: `p.logImageWords`, the
+number of bits of an image word index (`log_image_words`), is at least `MIN_LOG_IMAGE_WORDS`,
+the `2` of `logImageWordsOf`
+(`crates/binary-jolt-verifier/src/commitment.rs:62`). -/
 theorem two_le_configuredLogImageWords {cfg : Configuration} (p : Spec.ConfiguredProgram cfg) :
     2 ≤ p.logImageWords :=
   le_max_right _ _

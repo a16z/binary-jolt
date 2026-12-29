@@ -28,7 +28,7 @@ reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor cla
 
 ## Main definitions
 
-* `GatherAcc`: claims that carry a claimed and a true gather sum beside other claims.
+* `ClaimsWithGatherSum`: claims that carry a claimed and a true gather sum beside other claims.
 * `ValueHolds`: the value identity of a family's field tables on the cube.
 * `pointStage`, `fieldsStage`, `gatherStage`, `familyStage`: the three steps of one family.
 * `gatherAcc`: the gather sum after one family.
@@ -40,7 +40,7 @@ reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor cla
   claims, among them the store increment claim `ValueBindDeltaHolds`.
 * `straddleValueBindTranscript`, `straddleValueBindChecks`: the stage's transcript from each
   declared family's values, and its checks.
-* `ZicclsmOccupancy.valGather`: the error numerator $\sum_P (m_P + 7 + \mathrm{slot})$.
+* `ZicclsmOccupancy.valueBindLoss`: the error numerator $\sum_P (m_P + 7 + \mathrm{slot})$.
 
 ## Main statements
 
@@ -94,7 +94,7 @@ variable {O : OracleBundle} {X : Type} {n e : ℕ}
 
 /-- **Claims with a gather sum**: claims `x` that carry a claimed gather sum `claimed x`, whose
 true value at the committed data `d` is `actual x d`, beside other claims `rest x d`. -/
-structure GatherAcc (O : OracleBundle) (X : Type) where
+structure ClaimsWithGatherSum (O : OracleBundle) (X : Type) where
   /-- The gather sum the verifier holds. -/
   claimed : X → F128
   /-- The true gather sum at the points and coefficients drawn so far. -/
@@ -103,11 +103,11 @@ structure GatherAcc (O : OracleBundle) (X : Type) where
   rest : X → O.Data → Prop
 
 /-- The claims hold: the gather sum is true and so are the other claims. -/
-def GatherAcc.Holds (A : GatherAcc O X) (x : X) (d : O.Data) : Prop :=
+def ClaimsWithGatherSum.Holds (A : ClaimsWithGatherSum O X) (x : X) (d : O.Data) : Prop :=
   A.claimed x = A.actual x d ∧ A.rest x d
 
 /-- The claims `Pre` with an empty gather sum. -/
-def GatherAcc.start (Pre : X → O.Data → Prop) : GatherAcc O X :=
+def ClaimsWithGatherSum.start (Pre : X → O.Data → Prop) : ClaimsWithGatherSum O X :=
   ⟨fun _ => 0, fun _ _ => 0, Pre⟩
 
 /-- **The value identity** of a straddle family: its field tables `T d i` sum to zero at every
@@ -124,7 +124,7 @@ abbrev FieldsSent (X : Type) (n e : ℕ) := WithValue (PointDrawn X n) (Fin (3 +
 /-- The claims after the gather draw: the fields and $(\lambda, \mathrm{lo}, \mathrm{hi})$. -/
 abbrev Gathered (X : Type) (n e : ℕ) := WithValue (FieldsSent X n e) (Fin 3 → F128)
 
-variable (A : GatherAcc O X) (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128)
+variable (A : ClaimsWithGatherSum O X) (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128)
 
 /-- **The point draw** of a family: the verifier draws $z_P$. From true claims and a true value
 identity, the fields' true readings at $z_P$ sum to zero; the draw charges $n / |F|$.
@@ -159,7 +159,7 @@ def fieldsStage : Stage O (PointDrawn X n) (FieldsSent X n e) where
 $\lambda v_0 + \mathrm{lo}\, v_1 + \mathrm{hi}\, v_2$ to the gather sum, and the true sum adds the
 same combination of the true readings. The other claims gain that each field past the third (the
 store's increment) is the true reading. -/
-def gatherAcc : GatherAcc O (Gathered X n e) where
+def gatherAcc : ClaimsWithGatherSum O (Gathered X n e) where
   claimed y := A.claimed y.claims.claims.claims +
     ∑ i : Fin 3, y.value i * y.claims.value (Fin.castAdd e i)
   actual y d := A.actual y.claims.claims.claims d +
@@ -191,7 +191,7 @@ variable (TL : (m : ℕ) → O.Data → Fin (3 + 0) → Fin (2 ^ (m + 6)) → F1
 
 /-- **The claims after the value bind**: the gather sum after each declared family, loads first.
 With no family they are the input claims. -/
-def valueBindAcc : (load store : Option ℕ) → GatherAcc O (ValueBindOut X load store)
+def valueBindAcc : (load store : Option ℕ) → ClaimsWithGatherSum O (ValueBindOut X load store)
   | none, none => A
   | some mL, none => gatherAcc A (TL mL)
   | none, some mS => gatherAcc A (TS mS)
@@ -323,7 +323,8 @@ def ValueBindDeltaHolds {occ : ZicclsmOccupancy} (y : ValueBindOutput X occ) (d 
 /-- **The claims after the value bind** on the named output: the verifier's gather sum is the true
 gather sum (each family's term at the true readings $\tilde T_i(z_P)$), the claims before it hold
 apart from their gather sum, and a declared store's increment field is the true reading. -/
-def valueBindOutputAcc (occ : ZicclsmOccupancy) : GatherAcc O (ValueBindOutput X occ) where
+def valueBindOutputAcc (occ : ZicclsmOccupancy) :
+    ClaimsWithGatherSum O (ValueBindOutput X occ) where
   claimed y := y.gatherSum A
   actual y d := A.actual y.claims d +
     IfDeclared.elim 0 (fun m f => f.trueGather (TL m) d) occ.load y.load +
@@ -484,17 +485,17 @@ group, for the two slot multipliers, in the same relation
 the first group's gather draw counts toward the value bind and the second group toward
 `router.slots`, as its `1 / |F|` at `(c_0, α)`. `router.slots` also charges `1 / |F|` for the lane
 pair, which Rust folds into the first group, so these draws cost three here against Rust's two. -/
-def valGather (occ : ZicclsmOccupancy) : ℕ :=
+def valueBindLoss (occ : ZicclsmOccupancy) : ℕ :=
   (occ.load.map (· + 7)).getD 0 + (occ.store.map (· + 8)).getD 0
 
 /-- **A bound $n$ on every family's record dimension bounds the value bind's numerator** by
 $2n + 15$: a declared load family adds $m_L + 7$ and a declared store family $m_S + 8$. -/
-theorem valGather_le_of_records_le (occ : ZicclsmOccupancy) {n : ℕ}
-    (h : ∀ family, (occ.records family).getD 0 ≤ n) : occ.valGather ≤ 2 * n + 15 := by
+theorem valueBindLoss_le_of_records_le (occ : ZicclsmOccupancy) {n : ℕ}
+    (h : ∀ family, (occ.records family).getD 0 ≤ n) : occ.valueBindLoss ≤ 2 * n + 15 := by
   have hL := h .load
   have hS := h .store
   rcases occ with ⟨_ | mL, _ | mS⟩ <;>
-    simp only [records, valGather, Option.map_none, Option.map_some, Option.getD_none,
+    simp only [records, valueBindLoss, Option.map_none, Option.map_some, Option.getD_none,
       Option.getD_some] at hL hS ⊢ <;> omega
 
 end BinaryJoltQed.Piop.Stages.ZicclsmOccupancy
