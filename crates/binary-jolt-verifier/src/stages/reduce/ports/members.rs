@@ -11,6 +11,7 @@ use super::family::{
     CarryKind, ClassId, CyclePoint, Functional, Pointer, PortError, PortFamily, Selector,
 };
 use super::reads::{PortReads, ReadPlan};
+use super::straddle::StraddleRead;
 use crate::bitz::bridge::ports::PortView;
 use crate::bitz::bridge::weights::Omega;
 use crate::stages::link::pointer::{mirror_summand, MirrorCoefficients};
@@ -121,8 +122,14 @@ impl PortFamily {
             protected: self.lowering.writes() && fields.read_writers > 0,
             residual: self.lowering.increment_residual(),
             tau: self.records,
-            bounds: self.lowering.ports(),
+            bounds: self.lowering.ports() + self.neutral_groups(),
         }
+    }
+
+    /// The payload groups that a neutral record holds at zero, each with its
+    /// own `η` after the ports': a crossing family under activity has its base.
+    fn neutral_groups(&self) -> usize {
+        usize::from(matches!(&self.selector, Selector::Tiles(tiles) if tiles.activity()))
     }
 
     /// `PortAccess_P`: `Σ_π ω_{P,π} Φ_{r_4} H_π`, target `RA_P(a_ram, r_4)`.
@@ -227,9 +234,10 @@ impl PortFamily {
         tau: &[F128],
         eta: &[F128],
     ) -> Result<PortMember, PortError> {
-        if tau.len() != self.records || eta.len() != self.lowering.ports() {
+        if tau.len() != self.records || eta.len() != self.lowering.ports() + self.neutral_groups()
+        {
             return Err(PortError::Geometry(
-                "one τ_g coordinate per record bit and one η per port",
+                "one τ_g coordinate per record bit and one η per port and neutral group",
             ));
         }
         let values = MemberValues {
@@ -285,6 +293,14 @@ impl PortFamily {
                 let chain = builder.chain(starts)?;
                 builder.carry(Coefficient::Eta(port), &[equality, selector], chain, end);
             }
+        }
+        if self.neutral_groups() > 0 {
+            // `(1 − a) X = X + a X` in characteristic 2.
+            let eta = Coefficient::Eta(self.lowering.ports());
+            let base = builder.column(PortColumn::Read(Functional::Straddle(StraddleRead::Base)));
+            let activity = builder.column(builder.selector(0));
+            builder.indexed(eta, &[equality, base], &[]);
+            builder.indexed(eta, &[equality, activity, base], &[]);
         }
         builder.finish(RecordRelation::PortBounds, false)
     }

@@ -11,6 +11,7 @@ use crate::bitz::front::{shape, IntegerRun, OuterMembers};
 use crate::stages::hosted::{gf as gf_product, HostedProver};
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;
+use crate::stages::link::ports::straddle::live_reads;
 use crate::state::MemberGroup;
 #[cfg(not(target_os = "zkvm"))]
 use crate::state::{PortReplayState, SetPortReplay};
@@ -349,9 +350,11 @@ fn prove_from_outer<
                 straddles,
                 straddle_order: family.as_ref().map_or_else(Default::default, |input| {
                     input.witness.straddle_reads.each_ref().map(|reads| {
-                        let mut ranks = vec![0; reads.len()];
+                        let mut ranks = vec![0; live_reads(reads)];
                         for (rank, read) in reads.iter().enumerate() {
-                            ranks[read.ordinal] = rank;
+                            if let Some(ordinal) = read.ordinal {
+                                ranks[ordinal] = rank;
+                            }
                         }
                         ranks
                     })
