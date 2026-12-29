@@ -6,12 +6,12 @@ import BinaryJoltQed.Piop.Stages.OracleStageSeq
 
 The integer front of RV64IM takes the claims before the prime choice to the normalized claims that
 `spartan.outer` and the later stages consume. It is three oracle stages in transcript order
-(`crates/binary-jolt-verifier/src/bitz/front.rs:366-412`, `front.rs:437-447`):
+(`crates/binary-jolt-verifier/src/bitz/front.rs:366-412`, `front.rs:451-472`):
 
 ```
-bitzPrefixOStage    prime choice and PIOP over F_q       front.rs:379, front.rs:437
-auxSendOStage       auxiliary commitment                 front.rs:439
-exponentOStage      terminal partials, forest and split  front.rs:440-447, front.rs:456
+bitzPrefixOStage    prime choice and PIOP over F_q       front.rs:382, front.rs:451
+auxSendOStage       auxiliary commitment                 front.rs:463
+exponentOStage      terminal partials, forest and split  front.rs:464-472, front.rs:486
 ```
 
 The front runs after the trace commitment and before `spartan.outer`
@@ -67,13 +67,13 @@ committed record bits and on an auxiliary payload, in three parts.
    point and the equation weights together; the prover sends the record rounds of degree two and
    the claimed residues; the verifier draws the claim weights; the prover sends the bit rounds of
    degree two and the final bit value. The verifier checks every round against its target and
-   ends with the pending query `(q, r, u)` on the logical record bits (`front.rs:437`).
+   ends with the pending query `(q, r, u)` on the logical record bits (`front.rs:451`).
 2. *The auxiliary commitment* (`auxSendOStage`). The prover commits the bits of every
    nonterminal partial sum of the exponent forest at `r`; the verifier draws and checks nothing
-   (`front.rs:439`).
+   (`front.rs:463`).
 3. *The exponent checks* (`exponentOStage`), over `F = 𝔽_{2^128}`. The prover sends the terminal
-   partials (`front.rs:440`) and the verifier checks `q > 0` and the instance at the query's
-   target (`front.rs:441-447`). The verifier then draws the column point, the prover sends the
+   partials (`front.rs:464`) and the verifier checks `q > 0` and the instance at the query's
+   target (`front.rs:465-472`). The verifier then draws the column point, the prover sends the
    nonterminal roots, the verifier draws the slot point, and the prover and verifier run the
    Sum-check rounds of the product layers, which end in the leaf values. The verifier draws the
    combination coefficients of the leaf claims, the prover sends the source splits, and the

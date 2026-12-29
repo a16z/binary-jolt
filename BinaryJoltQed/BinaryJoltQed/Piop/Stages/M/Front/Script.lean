@@ -47,7 +47,7 @@ theorem bitzFrontSentOStage_script :
 prefix runs the prime choice and the PIOP over `𝔽_q` (`Integer.bitzFront`) on the record
 bits of `d`, with their checks, and outputs the carried claims `x` beside the pending query
 `(q, r, u)` that the PIOP returns. The committed data does not change.
-`crates/binary-jolt-verifier/src/bitz/front.rs:382`, `front.rs:437` -/
+`crates/binary-jolt-verifier/src/bitz/front.rs:382`, `front.rs:451` -/
 theorem eval_bitzPrefix (x : ctx.front.Stage) (d : ctx.Bundle.Data)
     (tr : OracleTranscript ctx.bitzPrefixOStage.spec) :
     (ctx.bitzPrefixOStage.script x).eval d tr =
@@ -69,7 +69,7 @@ argument (`IntegerStage.bindRecordLeaves`: the terminal partials, the column poi
 roots, the slot point, the product layers, the leaf values, the combination coefficients and the
 source splits) on the record bits and the payload of `e`, and outputs the carried claims beside
 the split. The committed data does not change.
-`crates/binary-jolt-verifier/src/bitz/front.rs:440-447`, `front.rs:456` -/
+`crates/binary-jolt-verifier/src/bitz/front.rs:464-472`, `front.rs:486` -/
 theorem eval_bitzExponent (x : ctx.front.Stage × BitQuery ctx.front.plan.system)
     (e : ctx.front.extended.Data) (tr : OracleTranscript ctx.exponentOStage.spec) :
     (ctx.exponentOStage.script x).eval e tr =
