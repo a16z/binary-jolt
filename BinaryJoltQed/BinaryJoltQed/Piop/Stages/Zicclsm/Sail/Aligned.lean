@@ -9,7 +9,7 @@ the rows as premises. Admission checks the alignment (`ZicclsmAdmitted.ramAligne
 extracted PC and registers. So an admitted instance needs the facts of the extracted run and the
 record facts. Of these, the census premise `CensusMatchesHeader` is open: no file proves it.
 
-## Main results
+## Main statements
 
 * `ZicclsmAdmitted.fitsCapacity_of_replay`: a mask-2 Sail run on the extracted states of an
   admitted instance fits every record capacity.
