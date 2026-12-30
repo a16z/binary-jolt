@@ -21,18 +21,25 @@ const ZK_SCHEDULE_VERSION: u32 = 1;
 const ZK_SUITES: [HashSuite; 2] = [HashSuite::Sha3_256, HashSuite::Keccak256];
 
 /// A record's identity: its set, role and level; on a trace row its carry mode, logical
-/// trace exponent and, on more than one committed sheet, its sheets; on an auxiliary row
-/// its capacity exponent and rate.
+/// trace exponent, on more than one committed sheet its sheets and on a row with Keccak pads
+/// that flag; on an auxiliary row its capacity exponent and rate.
 fn id(row: RowId, level: usize) -> Value {
     let set = ZK_TRACE_SET;
     match row {
         RowId::Private {
-            t, mode, sheets, ..
+            t,
+            mode,
+            sheets,
+            keccak,
+            ..
         } => {
             let (role, mode) = (Role::Trace.name(), mode.name());
             let mut id = json!({ "set": set, "role": role, "mode": mode, "t": t, "level": level });
             if sheets > 0 {
                 id["sheets"] = json!(sheets);
+            }
+            if keccak {
+                id["keccak"] = json!(true);
             }
             id
         }
