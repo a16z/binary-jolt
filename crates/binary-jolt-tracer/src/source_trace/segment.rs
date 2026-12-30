@@ -37,7 +37,6 @@ pub use scout::{
     copy_zeroed_bits, BoundaryReplay, BoundaryVersions, CheckpointScout, ColumnBuffers, ColumnRows,
     CutState, ExpanderIdentity, FragmentExpander, ReplayContext, ReplayCursor, Scout,
     ScoutFootprint, ScoutProducer, ScoutState, SegmentStart, SegmentUndo, StepPrefix,
-    StreamingColumns,
 };
 
 pub const SEGMENT_ROWS: usize = 1 << 10;

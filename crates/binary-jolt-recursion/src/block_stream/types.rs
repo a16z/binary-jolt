@@ -231,7 +231,6 @@ pub(super) trait CutPlanner: Sync {
     type Plan: Send;
     type Chunk: Send;
     const BUFFERED_CUTS: usize = 0;
-    const DEVICE_SEGMENTS: bool = false;
 
     fn chunk_statement(chunk: &Self::Chunk) -> &Statement;
 

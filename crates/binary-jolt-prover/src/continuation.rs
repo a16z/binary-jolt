@@ -1017,7 +1017,6 @@ where
         builder = builder.with_ram_exponent(ram)?;
     }
     let (cutter, mut assembler) = builder.into_scout_stages()?;
-    let cutter = cutter.with_chunk0_streaming();
     let cfg = preprocessing.bytecode().configuration();
     let source = BinaryJoltProgram::from_elf_bytes_with_profile(elf, cfg.source_profile());
     let tracer = SourceTracerBackend::for_bytecode(preprocessing.bytecode(), DecodeMode::Strict);

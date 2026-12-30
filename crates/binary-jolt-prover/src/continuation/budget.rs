@@ -1024,10 +1024,6 @@ pub(super) struct JointBudget {
 }
 
 impl JointBudget {
-    pub(super) fn current_ram_exponent(&self) -> Option<u8> {
-        self.ram.exponent()
-    }
-
     pub(super) fn pin_first(&mut self, exponent: u8) {
         self.ram = JointRam::Pinned(Some(exponent));
         self.exact_declared = None;

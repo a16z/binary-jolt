@@ -176,60 +176,6 @@ impl RamIndexLut {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct UnpackedRow {
-    pub(super) inc: u64,
-    pub(super) bc_index: u64,
-    pub(super) ram_index: u64,
-    pub(super) pos: u8,
-    pub(super) keys_differ: bool,
-    pub(super) should_branch: bool,
-    pub(super) jalr_low_bit: bool,
-}
-
-pub(super) struct RowBitEncoder {
-    bc_lut: RamIndexLut,
-    ram_lut: RamIndexLut,
-    two_sheets: bool,
-}
-
-impl RowBitEncoder {
-    pub(super) fn new(layout: &Layout) -> Result<Self, BinaryJoltProverError> {
-        if layout.should_branch() != 64 || layout.jalr_low_bit() != 65 || layout.keys_differ() != 80
-        {
-            return Err(BinaryJoltProverError::OutputLayoutMismatch);
-        }
-        let two_sheets = layout.log_sheets() != 0;
-        Ok(Self {
-            bc_lut: RamIndexLut::from_chunks(layout.bytecode_ra(), two_sheets)?,
-            ram_lut: RamIndexLut::from_chunks(layout.ram_ra(), two_sheets)?,
-            two_sheets,
-        })
-    }
-
-    pub(super) const fn two_sheets(&self) -> bool {
-        self.two_sheets
-    }
-
-    #[inline(always)]
-    pub(super) fn encode(&self, row: UnpackedRow) -> (BitsRow, BitsRow) {
-        let mut bits0 = [
-            row.inc,
-            u64::from(row.should_branch)
-                | (u64::from(row.jalr_low_bit) << 1)
-                | POS_FIXED_LUT[usize::from(row.pos & 63)]
-                | (u64::from(row.keys_differ) << 16),
-            0,
-            0,
-        ];
-        let mut bits1 = [0; 4];
-        self.bc_lut.write(row.bc_index, &mut bits0, &mut bits1);
-        self.ram_lut.write(row.ram_index, &mut bits0, &mut bits1);
-        (bits0, bits1)
-    }
-}
-
-#[derive(Clone, Copy)]
 enum RegSource {
     Zero,
     Rs1,
@@ -409,8 +355,7 @@ impl ExpandCacheKey {
 
 pub(super) type CacheSlot<D> = Mutex<Option<(ExpandCacheKey, Arc<CachedTableData<D>>)>>;
 
-/// Request-scoped expansion-table cache shared across chunks and streaming
-/// batches of one execution, dropped when the execution ends.
+/// Request-scoped expansion-table cache shared across chunks.
 #[derive(Default)]
 pub(in crate::continuation::scout) struct ExpandTableCache {
     narrow: CacheSlot<u64>,

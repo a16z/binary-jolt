@@ -38,7 +38,7 @@ mod memory;
 use super::ram_version::VersionCounts;
 use super::TerminalEffect;
 pub use boundary::{BoundaryReplay, BoundaryVersions, CutState, ReplayContext, ReplayCursor};
-pub use columns::{copy_zeroed_bits, ColumnBuffers, ColumnRows, StreamingColumns};
+pub use columns::{copy_zeroed_bits, ColumnBuffers, ColumnRows};
 pub use expander::{ExpanderIdentity, FragmentExpander};
 use memory::ScoutMemory;
 

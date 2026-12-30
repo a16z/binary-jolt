@@ -70,10 +70,7 @@ use crate::{
     plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness, DeviceExecId, SharedWords},
     prover::{advice::AdviceReplay, ProverPreprocessing, WitnessAdmission},
 };
-use expand::{
-    Chunk0StreamConfig, Chunk0StreamExpander, ExpandTableCache, Expansion, PendingPreExpandedChunk,
-    STREAM_BATCH_SEGMENTS,
-};
+use expand::{ExpandTableCache, Expansion};
 
 mod expand;
 mod forward;
@@ -92,7 +89,6 @@ pub struct ScoutCutter<'a, S: BitsCommitmentProver> {
     bytecode: &'a Bytecode,
     panic: bool,
     initial_ram: Vec<(u64, u64)>,
-    stream_chunk0: bool,
     cancel: Option<Arc<AtomicBool>>,
     #[cfg(test)]
     probe_test_hook: Option<ProbeTestHook>,
@@ -112,7 +108,6 @@ pub struct ScoutTimings {
     pub try_seg_ms: f64,
     pub boundary_ms: f64,
     pub publish_ms: f64,
-    pub stream_ms: f64,
     pub segments: usize,
     pub boundary_replays: usize,
 }
@@ -127,16 +122,6 @@ struct SlabCounts {
 }
 
 impl SlabCounts {
-    fn of(data: &SegmentData) -> Self {
-        Self {
-            tape: data.tape.len(),
-            checkpoints: data.checkpoints.len(),
-            ports: data.ports.len(),
-            post_words: data.post_words.len(),
-            record_counts: data.record_counts.len(),
-        }
-    }
-
     fn add(&mut self, data: &SegmentData) {
         self.tape = self.tape.saturating_add(data.tape.len());
         self.checkpoints = self.checkpoints.saturating_add(data.checkpoints.len());
@@ -183,7 +168,7 @@ struct SegmentSampler {
 
 impl SegmentSampler {
     const EXACT_PREFIX: usize = 64;
-    // Prime stride avoids aliasing with power-of-two batch and streaming boundaries.
+    // Prime stride avoids aliasing with power-of-two batch boundaries.
     const STRIDE: usize = 67;
 
     fn start_next(&mut self) -> Option<Instant> {
@@ -274,7 +259,6 @@ pub struct PlannedChunk {
     classes: RecordClasses,
     log_K_ram: u8,
     boundary_replays: usize,
-    preexpanded: Option<PendingPreExpandedChunk>,
     timings: ScoutTimings,
 }
 
@@ -461,15 +445,13 @@ impl PlannedChunk {
             initial_registers,
             final_ram: None,
             final_ram_words,
-            defer_relayout: false,
         };
         Ok(self.expand(request, None)?.witness)
     }
 
     /// Transfers this planned chunk's segments and boundary state for device
     /// execution without running host `expand_columns`.
-    pub fn into_device_segments(mut self) -> DevicePlannedChunk {
-        drop(self.preexpanded.take());
+    pub fn into_device_segments(self) -> DevicePlannedChunk {
         DevicePlannedChunk(self)
     }
 }
@@ -836,7 +818,6 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
             bytecode: self.assembly.preprocessing.bytecode(),
             panic: self.assembly.statement.device.panic,
             initial_ram: self.assembly.initial_ram,
-            stream_chunk0: false,
             cancel: None,
             #[cfg(test)]
             probe_test_hook: None,
@@ -853,7 +834,6 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
             bytecode: self.assembly.preprocessing.bytecode(),
             panic: self.assembly.statement.device.panic,
             initial_ram: self.assembly.initial_ram.clone(),
-            stream_chunk0: false,
             cancel: None,
             #[cfg(test)]
             probe_test_hook: None,
@@ -880,14 +860,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
     /// Returns the exact classifications needed to precompile this run's native scout.
     pub fn record_domains(&self) -> Result<RecordDomains, ChunkingError> {
         self.cutter.record_domains()
-    }
-
-    /// Expands chunk-0 segments incrementally on idle Rayon workers while the
-    /// scout runs on the calling thread.
-    #[must_use]
-    pub fn with_chunk0_streaming(mut self) -> Self {
-        self.stream_chunk0 = true;
-        self
     }
 
     /// Stops scouting between segments once `cancel` is observed true.
@@ -932,7 +904,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             .ok_or(ChunkingError::Dimension)?
             .classes();
         let (chunk_slab_tx, chunk_slab_rx) = sync_channel::<SegmentData>(2);
-        let (stream_slab_tx, stream_slab_rx) = sync_channel::<SegmentData>(2);
         let (offsets_tx, offsets_rx) = sync_channel::<Vec<u64>>(2);
         let cut_state_started = Instant::now();
         let start_checkpoint = scout.cut_state().checkpoint;
@@ -953,48 +924,13 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             slab_recycle: Some(chunk_slab_tx),
             offsets_recycle: Some(offsets_tx),
         };
-        let disable_chunk0_stream =
-            env::var_os("BINARY_JOLT_DISABLE_CHUNK0_STREAM").is_some_and(|value| value == "1");
-        let mut chunk0_expander = (self.stream_chunk0
-            && !disable_chunk0_stream
-            && self.cutter.index == 0
-            && plan.start.row == 0)
-            .then(|| {
-                Chunk0StreamExpander::new(Box::new(Chunk0StreamConfig {
-                    bytecode: self.cutter.preprocessing.shared_bytecode().clone(),
-                    io: self.cutter.statement.device.memory_layout.clone(),
-                    cycles: self.cutter.cycles,
-                    log_K_bytecode: self.bytecode.log_K(),
-                    lowest_address: self.bytecode.lowest_address(),
-                    configuration: self.bytecode.configuration(),
-                    classes,
-                    stride: count,
-                    expander: plan.expander.clone(),
-                    expand_cache: Arc::clone(&plan.expand_cache),
-                    slab_recycle: Some(stream_slab_tx),
-                    verifier: S::probe_verifier(self.cutter.preprocessing.verifier()),
-                    genesis: Box::new(self.cutter.statement.clone()),
-                    log_T: self.cutter.log_T,
-                }))
-            });
         let (mut peak_fragments, mut peak_offsets) = if self.cutter.cycles >= (1 << 22) {
             let segments = self.cutter.cycles / SEGMENT_ROWS;
             (segments.saturating_add(16), segments.saturating_mul(count))
         } else {
             (0, 0)
         };
-        if chunk0_expander.is_some() {
-            scout.reserve_slab(
-                STREAM_BATCH_SEGMENTS.saturating_mul(512),
-                STREAM_BATCH_SEGMENTS.saturating_add(4),
-                256,
-                512,
-                STREAM_BATCH_SEGMENTS.saturating_mul(count),
-            );
-            plan.fragments.reserve(STREAM_BATCH_SEGMENTS);
-            plan.fragment_record_offsets
-                .reserve(STREAM_BATCH_SEGMENTS.saturating_mul(count));
-        } else if self.cutter.cycles >= (1 << 22) {
+        if self.cutter.cycles >= (1 << 22) {
             let segments = self.cutter.cycles / SEGMENT_ROWS;
             scout.reserve_slab(
                 segments
@@ -1011,7 +947,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             plan.fragments.reserve(peak_fragments);
             plan.fragment_record_offsets.reserve(peak_offsets);
         }
-        let mut chunk0_highest_word = 0_u64;
         let mut chunk_slab = SlabCounts::default();
         let mut peak_slab = SlabCounts::default();
         let mut straddles = 0;
@@ -1053,9 +988,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             timings.segments += 1;
             straddles += segment.census.straddles;
             let census = &segment.census;
-            if self.cutter.index == 0 {
-                chunk0_highest_word = chunk0_highest_word.max(census.highest_word);
-            }
             let from =
                 usize::try_from(census.record_start).map_err(|_| ChunkingError::Dimension)?;
             let entry_row = scout.data().checkpoints[segment.entry as usize].row;
@@ -1116,11 +1048,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                     None,
                                     any_added.then_some(added),
                                 )?;
-                                if pending_batch.is_some()
-                                    && (pool.has_ready()
-                                        || (self.cutter.index == 0
-                                            && plan.fragments.len() >= STREAM_BATCH_SEGMENTS))
-                                {
+                                if pending_batch.is_some() && pool.has_ready() {
                                     pool.poll_nonblocking();
                                     if pool.worker_failed || pool.rejected {
                                         sampler.end_try(try_started.take());
@@ -1231,7 +1159,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         false,
                         &mut scout,
                         &mut plan,
-                        &mut chunk0_expander,
                         &chunk_slab_rx,
                         &offsets_rx,
                         &mut chunk_slab,
@@ -1255,54 +1182,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     continue;
                 }
                 if deferred_handled {
-                    if pending_batch.is_none()
-                        && self.cutter.index == 0
-                        && plan.fragments.len() >= STREAM_BATCH_SEGMENTS
-                    {
-                        if let Some(expander) = chunk0_expander.as_mut() {
-                            let ram = self
-                                .cutter
-                                .current_log_K_ram()
-                                .unwrap_or(0)
-                                .max(chunk0_highest_word.bit_width() as u8);
-                            if expander.is_active() || expander.can_start(ram) {
-                                let stream_started = Instant::now();
-                                let end_row = usize::try_from(
-                                    scout
-                                        .checkpoint()
-                                        .row
-                                        .checked_sub(plan.start.row)
-                                        .ok_or(ChunkingError::Dimension)?,
-                                )
-                                .map_err(|_| ChunkingError::Dimension)?;
-                                let end_offsets = plan.classes.offsets(&plan.counts)?;
-                                let slab = Arc::new(
-                                    scout.take_segment_slab_reusing(stream_slab_rx.try_recv().ok()),
-                                );
-                                let batch_slab = SlabCounts::of(&slab);
-                                chunk_slab.add(&slab);
-                                batch_slab.reserve_on(&mut scout, count);
-                                let fragments = mem::replace(
-                                    &mut plan.fragments,
-                                    Vec::with_capacity(STREAM_BATCH_SEGMENTS),
-                                );
-                                let offsets = mem::replace(
-                                    &mut plan.fragment_record_offsets,
-                                    Vec::with_capacity(STREAM_BATCH_SEGMENTS.saturating_mul(count)),
-                                );
-                                expander.push_batch(
-                                    fragments,
-                                    offsets,
-                                    slab,
-                                    end_row,
-                                    &end_offsets,
-                                    ram,
-                                    self.cutter.current_census(),
-                                )?;
-                                timings.stream_ms += stream_started.elapsed().as_secs_f64() * 1e3;
-                            }
-                        }
-                    }
                     continue;
                 }
             } else if pending_batch.is_some() {
@@ -1329,7 +1208,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                 last_has_refusal,
                                 &mut scout,
                                 &mut plan,
-                                &mut chunk0_expander,
                                 &chunk_slab_rx,
                                 &offsets_rx,
                                 &mut chunk_slab,
@@ -1363,51 +1241,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             if scout.pending_refusal().is_none() && self.cutter.try_segment(census, added) {
                 plan.add_fragment(&segment, entry_row, None, Some(added))?;
                 sampler.end_try(try_started);
-                if self.cutter.index == 0 && plan.fragments.len() >= STREAM_BATCH_SEGMENTS {
-                    if let Some(expander) = chunk0_expander.as_mut() {
-                        let ram = self
-                            .cutter
-                            .current_log_K_ram()
-                            .unwrap_or(0)
-                            .max(chunk0_highest_word.bit_width() as u8);
-                        if expander.is_active() || expander.can_start(ram) {
-                            let stream_started = Instant::now();
-                            let end_row = usize::try_from(
-                                scout
-                                    .checkpoint()
-                                    .row
-                                    .checked_sub(plan.start.row)
-                                    .ok_or(ChunkingError::Dimension)?,
-                            )
-                            .map_err(|_| ChunkingError::Dimension)?;
-                            let end_offsets = plan.classes.offsets(&plan.counts)?;
-                            let slab = Arc::new(
-                                scout.take_segment_slab_reusing(stream_slab_rx.try_recv().ok()),
-                            );
-                            let batch_slab = SlabCounts::of(&slab);
-                            chunk_slab.add(&slab);
-                            batch_slab.reserve_on(&mut scout, count);
-                            let fragments = mem::replace(
-                                &mut plan.fragments,
-                                Vec::with_capacity(STREAM_BATCH_SEGMENTS),
-                            );
-                            let offsets = mem::replace(
-                                &mut plan.fragment_record_offsets,
-                                Vec::with_capacity(STREAM_BATCH_SEGMENTS.saturating_mul(count)),
-                            );
-                            expander.push_batch(
-                                fragments,
-                                offsets,
-                                slab,
-                                end_row,
-                                &end_offsets,
-                                ram,
-                                self.cutter.current_census(),
-                            )?;
-                            timings.stream_ms += stream_started.elapsed().as_secs_f64() * 1e3;
-                        }
-                    }
-                }
                 continue;
             }
             sampler.end_try(try_started);
@@ -1448,54 +1281,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     .get(from..)
                     .ok_or(ChunkingError::Dimension)?;
                 plan.add_fragment(&segment, entry_row, None, Some(counts))?;
-                if self.cutter.index == 0
-                    && scout.pending_refusal().is_none()
-                    && plan.fragments.len() >= STREAM_BATCH_SEGMENTS
-                {
-                    if let Some(expander) = chunk0_expander.as_mut() {
-                        let ram = self
-                            .cutter
-                            .current_log_K_ram()
-                            .unwrap_or(0)
-                            .max(chunk0_highest_word.bit_width() as u8);
-                        if expander.is_active() || expander.can_start(ram) {
-                            let stream_started = Instant::now();
-                            let end_row = usize::try_from(
-                                scout
-                                    .checkpoint()
-                                    .row
-                                    .checked_sub(plan.start.row)
-                                    .ok_or(ChunkingError::Dimension)?,
-                            )
-                            .map_err(|_| ChunkingError::Dimension)?;
-                            let end_offsets = plan.classes.offsets(&plan.counts)?;
-                            let slab = Arc::new(
-                                scout.take_segment_slab_reusing(stream_slab_rx.try_recv().ok()),
-                            );
-                            let batch_slab = SlabCounts::of(&slab);
-                            chunk_slab.add(&slab);
-                            batch_slab.reserve_on(&mut scout, count);
-                            let fragments = mem::replace(
-                                &mut plan.fragments,
-                                Vec::with_capacity(STREAM_BATCH_SEGMENTS),
-                            );
-                            let offsets = mem::replace(
-                                &mut plan.fragment_record_offsets,
-                                Vec::with_capacity(STREAM_BATCH_SEGMENTS.saturating_mul(count)),
-                            );
-                            expander.push_batch(
-                                fragments,
-                                offsets,
-                                slab,
-                                end_row,
-                                &end_offsets,
-                                ram,
-                                self.cutter.current_census(),
-                            )?;
-                            timings.stream_ms += stream_started.elapsed().as_secs_f64() * 1e3;
-                        }
-                    }
-                }
                 continue;
             }
             let (tail, remainder, remaining_records) = {
@@ -1550,25 +1335,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     let ram = ChunkRam::Boundary(Image::new(end.ram)?);
                     let cut_data = mem::take(&mut data);
                     timings.publish_ms += pub_cut_started.elapsed().as_secs_f64() * 1e3;
-                    let stream_finish_started = Instant::now();
-                    let (chunk_data, preexpanded) = finish_chunk0_stream(
-                        &mut chunk0_expander,
-                        &mut plan,
-                        &cut,
-                        &end.checkpoint,
-                        cut_data,
-                    )?;
-                    timings.stream_ms += stream_finish_started.elapsed().as_secs_f64() * 1e3;
                     peak_fragments = peak_fragments.max(plan.fragments.len());
                     peak_offsets = peak_offsets.max(plan.fragment_record_offsets.len());
                     sampler.flush_into(&mut timings);
                     let chunk_timings = mem::take(&mut timings);
-                    if !consume(plan.cut_with_preexpanded(
+                    if !consume(plan.cut_with_timings(
                         cut,
                         &end.checkpoint,
                         ram,
-                        chunk_data,
-                        preexpanded,
+                        cut_data,
                         chunk_timings,
                     )?)? {
                         if let Some(pool) = probe_pool.take() {
@@ -1627,7 +1402,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         false,
                         &mut scout,
                         &mut plan,
-                        &mut chunk0_expander,
                         &chunk_slab_rx,
                         &offsets_rx,
                         &mut chunk_slab,
@@ -1670,18 +1444,13 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let data = scout.take_data();
         timings.publish_ms += publish_started.elapsed().as_secs_f64() * 1e3;
         drop(finish);
-        let stream_started = Instant::now();
-        let (chunk_data, preexpanded) =
-            finish_chunk0_stream(&mut chunk0_expander, &mut plan, &cut, &end, data)?;
-        timings.stream_ms += stream_started.elapsed().as_secs_f64() * 1e3;
         sampler.flush_into(&mut timings);
         let chunk_timings = mem::take(&mut timings);
-        if !consume(plan.cut_with_preexpanded(
+        if !consume(plan.cut_with_timings(
             cut,
             &end,
             ChunkRam::Terminal(Box::new(scout)),
-            chunk_data,
-            preexpanded,
+            data,
             chunk_timings,
         )?)? {
             return Ok(None);
@@ -1704,7 +1473,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         last_has_refusal: bool,
         scout: &mut Scout,
         plan: &mut ExecutionPlan,
-        chunk0_expander: &mut Option<Chunk0StreamExpander>,
         chunk_slab_rx: &Receiver<SegmentData>,
         offsets_rx: &Receiver<Vec<u64>>,
         chunk_slab: &mut SlabCounts,
@@ -1848,25 +1616,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         .map_err(ChunkingError::from)?;
                     let ram = ChunkRam::Boundary(Image::new(end.ram)?);
                     timings.publish_ms += pub_cut_started.elapsed().as_secs_f64() * 1e3;
-                    let stream_finish_started = Instant::now();
-                    let (chunk_data, preexpanded) = finish_chunk0_stream(
-                        chunk0_expander,
-                        plan,
-                        &cut,
-                        &end.checkpoint,
-                        SegmentData::default(),
-                    )?;
-                    timings.stream_ms += stream_finish_started.elapsed().as_secs_f64() * 1e3;
                     *peak_fragments = (*peak_fragments).max(plan.fragments.len());
                     *peak_offsets = (*peak_offsets).max(plan.fragment_record_offsets.len());
                     sampler.flush_into(timings);
                     let chunk_timings = mem::take(timings);
-                    if !consume(plan.cut_with_preexpanded(
+                    if !consume(plan.cut_with_timings(
                         cut,
                         &end.checkpoint,
                         ram,
-                        chunk_data,
-                        preexpanded,
+                        SegmentData::default(),
                         chunk_timings,
                     )?)? {
                         keep_going = false;
@@ -2529,16 +2287,15 @@ impl ExecutionPlan {
         ram: ChunkRam,
         data: SegmentData,
     ) -> Result<PlannedChunk, ChunkingError> {
-        self.cut_with_preexpanded(cut, end, ram, data, None, ScoutTimings::default())
+        self.cut_with_timings(cut, end, ram, data, ScoutTimings::default())
     }
 
-    fn cut_with_preexpanded(
+    fn cut_with_timings(
         &mut self,
         cut: CutChunk,
         end: &Checkpoint,
         ram: ChunkRam,
         data: SegmentData,
-        preexpanded: Option<PendingPreExpandedChunk>,
         timings: ScoutTimings,
     ) -> Result<PlannedChunk, ChunkingError> {
         let log_K_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
@@ -2558,45 +2315,9 @@ impl ExecutionPlan {
             fragment_record_offsets: mem::take(&mut self.fragment_record_offsets),
             log_K_ram,
             boundary_replays: mem::take(&mut self.boundary_replays),
-            preexpanded,
             timings,
         })
     }
-}
-
-fn finish_chunk0_stream(
-    expander: &mut Option<Chunk0StreamExpander>,
-    plan: &mut ExecutionPlan,
-    cut: &CutChunk,
-    end: &Checkpoint,
-    data: SegmentData,
-) -> Result<(SegmentData, Option<PendingPreExpandedChunk>), ChunkingError> {
-    if cut.index != 0 {
-        return Ok((data, None));
-    }
-    let Some(active) = expander.take() else {
-        return Ok((data, None));
-    };
-    if !active.is_active() {
-        return Ok((data, None));
-    }
-    let final_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
-    let totals = plan.classes.offsets(&cut.record_counts)?;
-    let fragments = mem::take(&mut plan.fragments);
-    let offsets = mem::take(&mut plan.fragment_record_offsets);
-    let preexpanded = active.submit_finish(
-        fragments,
-        offsets,
-        Box::new(data),
-        cut.admitted_rows(),
-        cut.ending,
-        end.pc,
-        end.word_zero,
-        &totals,
-        final_ram,
-        cut.census.map(Box::new),
-    )?;
-    Ok((SegmentData::default(), preexpanded))
 }
 
 impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
@@ -2823,7 +2544,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             initial_registers: self.registers.clone(),
             final_ram,
             final_ram_words: words,
-            defer_relayout: self.should_admit_chunk(index),
         };
         let built = match boundary {
             BoundaryMode::DeferredChunk0 {
@@ -3436,8 +3156,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         })
     }
 
-    /// Advances the chunk boundary without proving the plan. Any pending
-    /// expansion must succeed before the assembler advances.
+    /// Advances the chunk boundary without proving the plan.
     pub fn skip_planned(&mut self, plan: PlannedChunk) -> Result<SkippedChunk, ChunkingError> {
         if self.failed {
             return Err(ChunkingError::Dimension);
@@ -3448,10 +3167,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         Ok(skipped)
     }
 
-    fn skip_planned_inner(
-        &mut self,
-        mut plan: PlannedChunk,
-    ) -> Result<SkippedChunk, ChunkingError> {
+    fn skip_planned_inner(&mut self, plan: PlannedChunk) -> Result<SkippedChunk, ChunkingError> {
         let index = plan.index();
         if index != self.index || self.advice.is_some() {
             return Err(ChunkingError::Dimension);
@@ -3462,9 +3178,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             .take(self.registers.len())
             .collect();
         let _ = self.preflight_plan(&plan)?;
-        if let Some(pending) = plan.preexpanded.take() {
-            let _ = pending.join()?;
-        }
         let outgoing = if let Some(ChunkRam::Boundary(ram)) = &plan.ram {
             let mut sparse = Vec::new();
             let (identity, snapshot) = rayon::in_place_scope(|scope| {
@@ -3814,11 +3527,7 @@ mod tests {
 )]
 mod stream_finish_tests {
     use std::{
-        mem,
-        sync::{
-            mpsc::{channel, sync_channel},
-            Arc, Barrier, Mutex,
-        },
+        sync::{mpsc::channel, Barrier, Mutex},
         thread,
         time::Duration,
     };
@@ -3826,7 +3535,7 @@ mod stream_finish_tests {
     use binary_jolt_arith::{Addon, Configuration, TraceExponent};
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_trace::preprocess_with_configuration;
-    use binary_jolt_tracer::{segment::SegmentData, BinaryJoltProgram, SourceTracerBackend};
+    use binary_jolt_tracer::{BinaryJoltProgram, SourceTracerBackend};
     use binary_jolt_verifier::{
         admission::{descriptor::rows, Admission, DescriptorPolicy},
         program::{MachineConfig, ProgramMode},
@@ -3837,19 +3546,14 @@ mod stream_finish_tests {
     use jolt_program::execution::TraceInputs;
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-    use super::{
-        Chunk0StreamConfig, Chunk0StreamExpander, ChunkBuilder, ChunkEnd, ChunkingError,
-        STREAM_BATCH_SEGMENTS,
-    };
+    use super::{ChunkBuilder, ChunkingError};
     use crate::{prover::ProverPreprocessing, witness_fixtures::asm};
 
-    // keep: (b) stream finish runs on the stream worker without blocking on a saturated global pool
+    // keep: (b) the first published cut must assemble even with a saturated global pool
     #[test]
     fn stream_finish_completes_under_saturated_global_pool_watchdog() {
-        assert_eq!(STREAM_BATCH_SEGMENTS, 2048);
-
         let cfg = Configuration::RV64I.with(Addon::M);
-        // RV64M `divu x5, x5, x5` ensures IntegerBuffers::merge processes a non-empty bucket.
+        // RV64M `divu x5, x5, x5` ensures assembly finishes a non-empty M bucket.
         const DIVU_X5_X5_X5: u32 = 0x0252_d2b3;
         let mut words = Vec::with_capacity(36);
         words.push(asm::addi(5, 0, 7));
@@ -3895,7 +3599,6 @@ mod stream_finish_tests {
             .unwrap()
             .into_scout_cutter()
             .unwrap();
-        let stride = cutter.record_domains().unwrap().count();
         let mut chunk0 = None;
         let planned = cutter
             .plan_execution(
@@ -3913,7 +3616,7 @@ mod stream_finish_tests {
             )
             .unwrap();
         assert!(planned.is_none());
-        let mut plan = chunk0.unwrap();
+        let plan = chunk0.unwrap();
         assert_eq!(plan.index(), 0);
         assert_eq!(plan.admitted_rows(), log_t.cycles());
         assert_ne!(
@@ -3922,68 +3625,27 @@ mod stream_finish_tests {
         );
 
         let admitted_rows = plan.admitted_rows();
-        let log_k_ram = plan.log_K_ram;
         let end_pc = plan.end.pc;
-        let end_word_zero = plan.end.word_zero;
-        let totals = plan.classes.offsets(&plan.cut.record_counts).unwrap();
-        let (recycle_tx, recycle_rx) = sync_channel::<SegmentData>(1);
-        let mut expander = Chunk0StreamExpander::new(Box::new(Chunk0StreamConfig {
-            bytecode: prep.shared_bytecode().clone(),
-            io: stmt.device.memory_layout.clone(),
-            cycles: log_t.cycles(),
-            log_K_bytecode: prep.bytecode().log_K(),
-            lowest_address: prep.bytecode().lowest_address(),
-            configuration: prep.bytecode().configuration(),
-            classes: plan.classes,
-            stride,
-            expander: plan.expander.clone(),
-            expand_cache: Arc::clone(&plan.expand_cache),
-            slab_recycle: Some(recycle_tx),
-            verifier: None,
-            genesis: Box::new(stmt.clone()),
-            log_T: log_t,
-        }));
-        expander
-            .push_batch(
-                mem::take(&mut plan.fragments),
-                mem::take(&mut plan.fragment_record_offsets),
-                Arc::new(mem::take(&mut plan.data)),
-                admitted_rows,
-                &totals,
-                log_k_ram,
-                None,
-            )
-            .unwrap();
-        let _ = recycle_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("chunk0 batch expansion timed out");
-
+        let expected_m = plan.m_record_counts().unwrap();
         let (done_tx, done_rx) = channel();
         let driver = thread::spawn(move || {
             let workers = rayon::current_num_threads();
             let entered = Barrier::new(workers);
             let finished = Barrier::new(workers);
-            let expander = Mutex::new(Some(expander));
+            let (_, assembler) = ChunkBuilder::new(&prep, &stmt, log_t, None, &params)
+                .unwrap()
+                .into_scout_stages()
+                .unwrap();
+            let cut = Mutex::new(Some((assembler, plan)));
             let outcomes = rayon::broadcast(|ctx| {
                 let _ = entered.wait();
                 let ok = if ctx.index() == 0 {
-                    let exp = expander.lock().unwrap().take().unwrap();
-                    let pending = exp
-                        .submit_finish(
-                            Vec::new(),
-                            Vec::new(),
-                            Box::new(SegmentData::default()),
-                            admitted_rows,
-                            ChunkEnd::Cut,
-                            end_pc,
-                            end_word_zero,
-                            &totals,
-                            log_k_ram,
-                            None,
-                        )
-                        .unwrap()
-                        .unwrap();
-                    let _pre = pending.join().unwrap();
+                    let (mut assembler, plan) = cut.lock().unwrap().take().unwrap();
+                    let assembled = assembler.assemble_planned(plan, || {}).unwrap();
+                    let witness = assembled.witness();
+                    assert_eq!(witness.cycle_count(), admitted_rows);
+                    assert_eq!(witness.final_pc(), end_pc);
+                    assert_eq!(witness.integer_records().unwrap().counts(), expected_m);
                     true
                 } else {
                     false
