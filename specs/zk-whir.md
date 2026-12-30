@@ -466,8 +466,10 @@ following coefficient sequence after the main block.
   classes only.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
-  `Σ_c B_c > A_t` with a typed error before any payload, and it refuses a front that
-  reserves a Keccak class. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
+  `Σ_c B_c > A_t` with a typed error before any payload, and Keccak capacities count toward
+  `Σ_c B_c`. The carry law does not price the Keccak stages or the host's two Keccak flag
+  lanes yet, so a Keccak front can exceed the level-0 carry, which the shared plan refuses
+  as below: at `log_T = 6` one Short call needs 2,129 of the 1,451 scheduled cells. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
   which release admission refuses. It admits Xgf128 and Zbc classes, which stay
   outside the Classes range and the records host for now: their family stages read the
   capacity tiles, and the prover refuses a class whose live count is below its capacity
