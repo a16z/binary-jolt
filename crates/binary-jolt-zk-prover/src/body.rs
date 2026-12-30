@@ -410,7 +410,7 @@ pub fn prove_changed<S: Sends<F128>>(
     } = secrets(
         layout,
         (
-            &head.collect::<Vec<_>>(),
+            head,
             &classes,
             hidden.as_ref().map(|h| (h.capacity(), h.length())),
         ),
@@ -488,7 +488,11 @@ struct Secrets<'s> {
 /// integer pads of `shape` follow, bit `j` of pad `i` at `i (b+136) + j`.
 fn secrets<'s>(
     (log_T, n_bc, integer): (u32, usize, u64),
-    (head, classes, prefix): (&[bool], &CrossingRecords, Option<(u64, u64)>),
+    (head, classes, prefix): (
+        impl Iterator<Item = bool>,
+        &CrossingRecords,
+        Option<(u64, u64)>,
+    ),
     (plan, shape): (&Plan, Option<&IntegerPads>),
     stream: &mut Session<'s>,
 ) -> Result<Secrets<'s>, BodyError> {
@@ -502,7 +506,7 @@ fn secrets<'s>(
     let z = single_shape_bits(log_T, n_bc).and_then(|z| usize::try_from(z).ok());
     let z = z.ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
-    let bits = head.iter().chain(&classes.block).copied().enumerate();
+    let bits = head.chain(classes.block.iter().copied()).enumerate();
     let on = bits.filter(|&(_, on)| on).map(|(i, _)| i);
     let masked = shape.zip(masks.as_deref()).map(|(s, p)| s.set_bits(p));
     let at = |[bit, _]: [usize; 2]| z + A as usize + bit;
