@@ -308,7 +308,7 @@ pub(super) fn reduce_stream<T: PreparedTranscript, E: Sends<F128>>(
 ) -> Result<(F128, ColumnsClaim), AdviceError> {
     match state {
         AdviceCommitmentState::Host(_) => Ok(advice::prove_stream(
-            &request.region,
+            (&request.region, false),
             request.rows,
             request.address,
             request.bit,
@@ -586,8 +586,13 @@ impl AdviceSource {
             Self::Hidden(advice) => {
                 let _span = tracing::info_span!("rv64i.advice.reduction").entered();
                 let (region, rows) = (advice.region, &advice.rows);
-                let reduced =
-                    advice::prove_stream(&region, rows, address, bit, (transcript, wire, sends));
+                let reduced = advice::prove_stream(
+                    (&region, true),
+                    rows,
+                    address,
+                    bit,
+                    (transcript, wire, sends),
+                );
                 return Ok(StreamAdvice::Hidden(reduced.map_err(AdviceError::from)?.0));
             }
             Self::Absent | Self::Imported => return Ok(StreamAdvice::Absent),

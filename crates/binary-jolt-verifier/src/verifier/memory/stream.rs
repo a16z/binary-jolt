@@ -62,7 +62,11 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
     record!(read_points(&read, address));
     let advice_eval = match &region {
         Some(region) => Some(advice::reduction::verify_stream(
-            region, address, r_bit, channel, domain,
+            (region, checked.is_zero_knowledge()),
+            address,
+            r_bit,
+            channel,
+            domain,
         )?),
         None => None,
     };

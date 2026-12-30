@@ -220,8 +220,8 @@ fn wire_classes(byte: u8) -> bool {
             })),
         ),
         (
-            "the nonce before the sheet fold",
-            clear(item("open", "nonce")),
+            "the nonce before the sheet fold, with the proof ending after it",
+            clear(item("open", "nonce"))[..item("open", "nonce").end].to_vec(),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Verifier(Error::NativeTranscript(_)))
             })),
@@ -351,8 +351,10 @@ fn wire_classes(byte: u8) -> bool {
 
 // keep: (e) an advised kind-8 Single verifies at each aligned advice capacity, its
 // key round-trips under convention 1 and is refused under 0, where each message
-// starts does not depend on the advice length below the cap, and a changed advice
-// claim, which only the advice source of the joint opening binds, fails there.
+// starts does not depend on the advice length below the cap, a changed advice
+// claim, which only the advice source of the joint opening binds, fails there, and
+// a smaller nonce before each static face's or the advice source's column point
+// fails at that grind.
 #[test]
 fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     let backend = BinaryJoltBackend::optimized();
@@ -366,7 +368,7 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
         Admission::admit(DescriptorPolicy::experimental(), &row).unwrap()
     };
     let words = [vec![asm::addi(5, 0, 1); 15], vec![asm::jolt_success()]].concat();
-    let prove = |admission: &Admission, advice: &[u8], change: &mut Change| {
+    let prove = |admission: &Admission, advice: &[u8], change: &mut Change, lower: &str| {
         let program = (Program::ShiftXor, 4);
         let (statement, zk, witness, _) = program_words_fixture_advised::<ZkDriver>(
             program,
@@ -378,11 +380,26 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
         let changes = (change, zero_traces as fn(&mut [F128]));
         let run = || prove_changed(&zk, &statement, &witness, &backend, secret, changes);
         let (proof, mut items) = capture(run);
+        let (mut proof, items) = (proof.unwrap(), items.pop().unwrap());
+        // The column grind is the last nonce of its stage.
+        if let Some(item) = items
+            .iter()
+            .rfind(|i| i.label == lower && i.kind == "nonce")
+        {
+            let at = item.range.clone();
+            let nonce = u64::from_le_bytes(proof[at.clone()].try_into().unwrap());
+            assert_ne!(
+                nonce, 0,
+                "{lower}: a zero winning nonce has no smaller candidate"
+            );
+            proof[at.clone()].copy_from_slice(&(nonce & (nonce - 1)).to_le_bytes());
+            proof.truncate(at.end);
+        }
         let verifier = zk.verifier();
         let digest = verifier.admission().selected_row().digest();
         let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Require, 1);
-        let verified = verify(&proof.unwrap(), &context.unwrap(), verifier);
-        let items = items.pop().unwrap().into_iter();
+        let verified = verify(&proof, &context.unwrap(), verifier);
+        let items = items.into_iter();
         let starts = items.map(|item| (item.label, item.range.start));
         (verified, starts.collect::<Vec<_>>(), zk)
     };
@@ -394,13 +411,13 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     };
     for capacity in [8, 16, 32, 64, 128, 256] {
         let advice = vec![3; capacity.min(5)];
-        let (verified, ..) = prove(&admit(capacity as u64), &advice, &mut honest());
+        let (verified, ..) = prove(&admit(capacity as u64), &advice, &mut honest(), "");
         assert!(verified.is_ok(), "{capacity}: {verified:?}");
     }
     let admission = admit(1 << 12);
     let (short, long) = (
-        prove(&admission, &[3; 5], &mut honest()),
-        prove(&admission, &[9; 3000], &mut honest()),
+        prove(&admission, &[3; 5], &mut honest(), ""),
+        prove(&admission, &[9; 3000], &mut honest(), ""),
     );
     short.0.unwrap();
     long.0.unwrap();
@@ -419,9 +436,18 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
         at: ("advice.reduction", Message::Output, 0),
         ..honest()
     };
-    let (error, ..) = prove(&admission, &[3; 5], &mut change);
+    let (error, ..) = prove(&admission, &[3; 5], &mut change, "");
     assert!(change.hit);
     let error = error.unwrap_err();
     let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
     assert!(joint_opening, "{error:?}");
+    let native = |e: &Error| matches!(e, Error::NativeTranscript(_));
+    for site in ["memory.bytecode", "memory.image", "advice.reduction"] {
+        let error = prove(&admission, &[3; 5], &mut honest(), site)
+            .0
+            .unwrap_err();
+        let grind = matches!(&error, EntryError::Verifier(e)
+            if native(e) || matches!(e, Error::Batch { source, .. } if native(source)));
+        assert!(grind, "{site}: {error:?}");
+    }
 }
