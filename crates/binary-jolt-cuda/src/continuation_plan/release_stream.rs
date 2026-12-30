@@ -6,7 +6,7 @@
 use std::{
     error::Error,
     mem, slice,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{mpsc::Receiver, Arc, Mutex, PoisonError},
     thread::{Builder, JoinHandle},
 };
 
@@ -632,6 +632,16 @@ pub struct WorkingCut {
 }
 
 impl WorkingCut {
+    /// Keep successor assembly off the first packed upload. Wait only after
+    /// handing this cut to the sealer. Dropping the cut before ingress
+    /// disconnects the receiver, including on a failed session setup.
+    pub fn defer_successor(&self) -> Option<Receiver<()>> {
+        if self.index != 0 || !self.role.has_output() {
+            return None;
+        }
+        self.inputs.as_ref()?.defer_successor()
+    }
+
     /// Install single-pass replay inputs emitted during `trace.expand`.
     /// Returns `false` if a scout input was missing or rejected so the caller
     /// skips background ingress staging before commit surfaces the typed error.

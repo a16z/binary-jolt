@@ -966,6 +966,11 @@ impl CudaSession<'_> {
             self.release_retired_front();
             self.measure(0, stage)
         })
+        .inspect(|_| {
+            if let Some(stream) = &self.stream {
+                stream.finish_ingress();
+            }
+        })
     }
 
     fn open_auxiliary_checked<R>(

@@ -9,6 +9,7 @@ use std::any::Any;
 use std::cmp::Reverse;
 use std::mem::{self, size_of};
 use std::ptr;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use jolt_field::F128;
@@ -256,6 +257,7 @@ pub(crate) struct StreamInputs {
     scratch: Arc<HostScratch>,
     prepared: Mutex<Vec<Prepared>>,
     single_cut: bool,
+    first_ingress: OnceLock<SyncSender<()>>,
 }
 
 impl StreamInputs {
@@ -264,6 +266,18 @@ impl StreamInputs {
         reason = "no-op compatibility hook for unowned backend callers"
     )]
     pub(crate) fn set_host_quiet(&self, _: bool) {}
+
+    pub(crate) fn defer_successor(&self) -> Option<Receiver<()>> {
+        let (ready, wait) = sync_channel(1);
+        self.first_ingress.set(ready).ok()?;
+        Some(wait)
+    }
+
+    pub(crate) fn finish_ingress(&self) {
+        if let Some(ready) = self.first_ingress.get() {
+            let _ = ready.try_send(());
+        }
+    }
 
     fn record_rejected(&self, rows: &Arc<[BitsRow]>, error: ExpandInputError) {
         *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = None;
