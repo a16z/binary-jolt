@@ -568,9 +568,7 @@ impl<'s> Front<'s> {
         let clear = usize::try_from(header.byte_bound()).ok();
         // The prefix host of an advised row, and the nonces before the sheet fold and the
         // column points of the bytecode face, the image face and the advice source.
-        let faces = join
-            .as_ref()
-            .map_or(0, |_| 1 + usize::from(!checked.role().has_input()));
+        let faces = statics.map_or(0, |_| 1 + usize::from(!checked.role().has_input()));
         let hidden = advice
             .as_ref()
             .map_or(0, |(region, _)| prefix::wire_allowance(*region) + 8)
