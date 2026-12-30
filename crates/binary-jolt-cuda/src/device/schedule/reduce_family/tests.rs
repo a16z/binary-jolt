@@ -13,8 +13,6 @@ use binary_jolt_verifier::stages::reduce::cycles::family::{
 use jolt_field::{One, Zero};
 use jolt_transcript::{protocol_tag, TAG_BYTES};
 
-use device::placement_case;
-
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"device family reduction");
 
 fn tape() -> ProverState<LaneKeccak> {

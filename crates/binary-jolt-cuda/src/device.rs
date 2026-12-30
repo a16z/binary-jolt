@@ -34,8 +34,6 @@ pub use budget::{
 pub(crate) use budget::{
     MEMORY_BYTECODE, MEMORY_READ, MEMORY_VALUE, OUTER, ROUTER_CYCLES, ROUTER_SLOTS,
 };
-#[cfg(all(test, feature = "cuda"))]
-pub(crate) use budget::{OPEN, REDUCE_CYCLES};
 pub use context::ProofContext;
 pub(crate) use context::RegionLease;
 pub use error::{CudaFault, GpuError, OpError};

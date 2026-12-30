@@ -15,8 +15,6 @@ use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::ProveRounds;
 use jolt_transcript::{protocol_tag, TAG_BYTES};
 
-mod records;
-
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"folded memory bytecode");
 
 fn tape() -> ProverState<LaneKeccak> {
