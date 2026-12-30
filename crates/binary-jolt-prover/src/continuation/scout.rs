@@ -72,7 +72,7 @@ pub(in crate::continuation) use expand::{
     ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
     MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
 };
-use expand::{ExpandTableCache, Expansion, PendingReplay, SEGMENTS_PER_TASK};
+use expand::{ExpandTableCache, Expansion, SEGMENTS_PER_TASK};
 
 mod expand;
 mod forward;
@@ -309,27 +309,9 @@ impl SegmentSampler {
 
 pub struct PlannedChunk {
     cut: CutChunk,
-    replay: Replay,
+    start: Checkpoint,
     end: Checkpoint,
     ram: Option<ChunkRam>,
-    classes: RecordClasses,
-    log_K_ram: u8,
-    boundary_replays: usize,
-    timings: ScoutTimings,
-}
-
-enum Replay {
-    Segments(Box<ReplayData>),
-    Started(PendingReplay),
-}
-
-struct ReplayData {
-    start_row: u64,
-    rows: usize,
-    ending: ChunkEnd,
-    end: Checkpoint,
-    record_counts: Vec<u64>,
-    classes: RecordClasses,
     expander: FragmentExpander,
     expand_cache: Arc<ExpandTableCache>,
     fragments: Vec<PlannedFragment>,
@@ -337,9 +319,13 @@ struct ReplayData {
     data: SegmentData,
     slab_recycle: Option<SyncSender<SegmentData>>,
     offsets_recycle: Option<SyncSender<Vec<u64>>>,
+    classes: RecordClasses,
+    log_K_ram: u8,
+    boundary_replays: usize,
+    timings: ScoutTimings,
 }
 
-impl Drop for ReplayData {
+impl Drop for PlannedChunk {
     fn drop(&mut self) {
         if let Some(tx) = self.slab_recycle.take() {
             if self.data.tape.capacity() != 0 {
@@ -2168,12 +2154,11 @@ impl ExecutionPlan {
     ) -> Result<PlannedChunk, ChunkingError> {
         let log_K_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
         self.counts.fill(0);
-        let replay = ReplayData {
-            start_row: mem::replace(&mut self.start, *end).row,
-            rows: cut.admitted_rows(),
-            ending: cut.ending,
+        Ok(PlannedChunk {
+            cut,
+            start: mem::replace(&mut self.start, *end),
             end: *end,
-            record_counts: cut.record_counts.clone(),
+            ram: Some(ram),
             data,
             slab_recycle: self.slab_recycle.clone(),
             offsets_recycle: self.offsets_recycle.clone(),
@@ -2182,13 +2167,6 @@ impl ExecutionPlan {
             expand_cache: Arc::clone(&self.expand_cache),
             fragments: mem::take(&mut self.fragments),
             fragment_record_offsets: mem::take(&mut self.fragment_record_offsets),
-        };
-        Ok(PlannedChunk {
-            cut,
-            end: *end,
-            ram: Some(ram),
-            classes: self.classes,
-            replay: Replay::Segments(Box::new(replay)),
             log_K_ram,
             boundary_replays: mem::take(&mut self.boundary_replays),
             timings,
