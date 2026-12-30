@@ -1,5 +1,7 @@
 #pragma once
 
+#include "history.cuh"
+
 #include "types.cuh"
 
 namespace bjc::exec {
@@ -16,6 +18,7 @@ struct Rule {
 static_assert(sizeof(Rule) == 52);
 
 struct Placement {
+  History history;
   const DeviceMOp* mul;
   const DeviceStraddle* crossings;
   const Rule* rules;
@@ -29,7 +32,7 @@ struct Placement {
   unsigned limit[kClasses];
   unsigned kind[96];
 };
-static_assert(sizeof(Placement) == 880);
+static_assert(sizeof(Placement) == 920);
 
 __device__ unsigned record_class(const Placement& p, unsigned i) {
   if (i < p.m) {
@@ -125,6 +128,7 @@ __global__ void place_records(const __grid_constant__ Placement p) {
       atomicExch(p.fault, 6u);
       return;
     }
+    p.history.crossing(i - p.m);
     atomicOr(mask + (s.cycle >> 6), 1ull << (s.cycle & 63));
   }
   bool found = false;

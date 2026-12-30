@@ -603,7 +603,7 @@ impl ProvingBackend for CudaSession<'_> {
         if rows.is_some() {
             return Ok(None);
         }
-        let pending = self
+        let mut pending = self
             .staged
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -666,6 +666,10 @@ impl ProvingBackend for CudaSession<'_> {
                         )
                         .map_err(device)?;
                     }
+                    self.shape
+                        .memory_layouts_for(checked.families())
+                        .reserve_exec_history(&self.context, &mut pending.arena, witness)
+                        .map_err(device)?;
                     if has_bigint {
                         self.bind_exec_bigint(checked, proof, &pending.arena)?;
                     }
@@ -699,6 +703,14 @@ impl ProvingBackend for CudaSession<'_> {
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner) =
                             Some(layout.placed(witness.ram_port_events(), masks, counts));
+                    }
+                    if let Some(mut history) = pending.arena.history.take() {
+                        history.crossings = counts;
+                        *pending
+                            .expanded
+                            .exec_history
+                            .get_mut()
+                            .unwrap_or_else(PoisonError::into_inner) = Some(history);
                     }
                     let scratch = pending.arena.into_scratch();
                     let bigint_claim = if has_bigint {

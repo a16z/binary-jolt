@@ -9,10 +9,12 @@ use binary_jolt_verifier::stages::link::keccak_port::KeccakSegment;
 use binary_jolt_verifier::statement::{FamilyDescriptor, KeccakPortFamily};
 
 use super::{narrow, pod_bytes, ExecError, ExecSidecarArena, Field, Handle, Rule, Tile, INVALID};
+use crate::device::execute::history::History;
 use crate::device::ffi::bjg_exec_keccak;
 
 #[repr(C)]
 struct Keccak {
+    history: History,
     ports: Handle,
     tape: Handle,
     post: Handle,
@@ -32,7 +34,7 @@ struct Keccak {
     codes: [u32; 2],
 }
 
-const _: () = assert!(size_of::<Keccak>() == 112);
+const _: () = assert!(size_of::<Keccak>() == 152);
 
 pub(super) fn rules(family: &KeccakPortFamily, rows: usize) -> Result<Vec<Rule>, ExecError> {
     let shape = &family.shape;
@@ -113,7 +115,9 @@ impl ExecSidecarArena {
         witness: &FamilyWitness,
         offset: u64,
         rows: usize,
-    ) -> Result<(), ExecError> {
+    ) -> Result<(u64, u64), ExecError> {
+        let mut calls = 0;
+        let mut writes = 0;
         let ctx = &self.scratch.ctx;
         for family in descriptor.keccak_ports() {
             let shape = &family.shape;
@@ -140,6 +144,7 @@ impl ExecSidecarArena {
             ctx.write_host_bytes_at(&self.scratch, base + 8, pod_bytes(&rules))?;
             let ptr = self.scratch.device_mut();
             let args = Keccak {
+                history: self.history()?,
                 ports: ptr.wrapping_byte_add(self.ports),
                 tape: ptr.wrapping_byte_add(self.decoded),
                 post: ptr.wrapping_byte_add(self.post),
@@ -162,7 +167,7 @@ impl ExecSidecarArena {
             };
             ctx.launch_leases(
                 "bjg_exec_keccak",
-                std::iter::once(&self.scratch.lease),
+                std::iter::once(&self.scratch.lease).chain(self.history_leases()),
                 |stream| {
                     // SAFETY: the lease covers the checked input ranges and rule table.
                     // Each partition writes only its admitted rectangles in the claim.
@@ -170,7 +175,9 @@ impl ExecSidecarArena {
                 },
             )?;
             self.check_placement(args.fault)?;
+            calls += live as u64;
+            writes += live as u64 * partition.writer().ok_or(INVALID)?.1.words as u64;
         }
-        Ok(())
+        Ok((calls, writes))
     }
 }

@@ -3,7 +3,7 @@ use super::identity::FetchCounts;
 use super::{BinaryJoltWitness, PrecompileCycles, SharedWords, WitnessBits, WitnessId};
 use crate::continuation::capacity::CapacityPolicy;
 use crate::error::BinaryJoltProverError;
-use crate::family::{DevicePortCall, DeviceRecords, DeviceSidecars, DeviceStraddle};
+use crate::family::{DeviceRecords, DeviceSidecars, DeviceStraddle};
 use crate::key::StaticBytecode;
 use binary_jolt_arith::keccak::KeccakPartition;
 #[cfg(feature = "test-utils")]
@@ -119,7 +119,6 @@ pub struct BinaryWitnessView<'a> {
     pub(crate) initial_registers: &'a [u64],
     pub(crate) final_ram: &'a Arc<Vec<u64>>,
     pub(crate) final_pc: u64,
-    pub(crate) device_straddles: Option<&'a [DeviceStraddle]>,
     pub(crate) device_port_calls: Option<&'a DeviceRecords>,
     pub(crate) device_exec_id: Option<&'a DeviceExecId>,
 }
@@ -169,20 +168,9 @@ impl<'a> BinaryWitnessView<'a> {
         self.final_pc
     }
 
-    /// Compact straddle sidecars when this view comes from a [`DeviceChunkWitness`].
-    pub fn device_straddles(self) -> Option<&'a [DeviceStraddle]> {
-        self.device_straddles
-    }
-
     /// Decoded port calls when this view comes from a [`DeviceChunkWitness`].
     pub fn device_port_calls(self) -> Option<&'a [PortCycle]> {
         self.device_port_calls.map(DeviceRecords::decoded)
-    }
-
-    /// Call identities without materializing per-port word vectors.
-    pub fn device_call_headers(self) -> Option<&'a [DevicePortCall]> {
-        self.device_port_calls
-            .map(|r| r.sidecars.port_calls.as_slice())
     }
 
     /// One-use execution identity when this view comes from a device-executed chunk.
@@ -616,7 +604,6 @@ impl DeviceChunkWitness {
             initial_registers: &self.initial_registers,
             final_ram: &self.final_ram,
             final_pc: self.final_pc,
-            device_straddles: Some(&self.records.sidecars.straddles),
             device_port_calls: Some(&self.records),
             device_exec_id: self.exec_id.as_ref(),
         }

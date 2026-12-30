@@ -48,6 +48,22 @@ impl CallCounts {
         Ok(counts)
     }
 
+    pub(crate) fn from_history(
+        groups: u32,
+        occurrences: usize,
+        writers: usize,
+    ) -> Result<Self, ScheduleError> {
+        if writers > occurrences || (groups == 0) != (occurrences == 0) || writers < groups as usize
+        {
+            return Err(invalid());
+        }
+        Ok(Self {
+            groups,
+            occurrences: u32::try_from(occurrences).map_err(|_| invalid())?,
+            writers: u32::try_from(writers).map_err(|_| invalid())?,
+        })
+    }
+
     fn complete(self, deltas: Option<&DeviceTable<u64>>) -> bool {
         deltas.map_or(0, DeviceTable::len) == self.writers as usize
     }

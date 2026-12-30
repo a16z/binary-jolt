@@ -13,6 +13,7 @@ use binary_jolt_prover::family::FamilyWitness;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 
 use super::{pod_bytes, whir, ExecError, ExecSidecarArena, Upload};
+use crate::device::execute::history::History;
 use crate::device::ffi::{bjg_exec_place, Handle};
 use crate::device::DeviceTable;
 
@@ -59,6 +60,7 @@ unsafe impl Upload for Rule {}
 
 #[repr(C)]
 struct Placement {
+    history: History,
     mul: Handle,
     crossings: Handle,
     rules: Handle,
@@ -77,7 +79,7 @@ struct Placement {
     kind: [u32; 96],
 }
 
-const _: () = assert!(size_of::<Placement>() == 880 && size_of::<Rule>() == 52);
+const _: () = assert!(size_of::<Placement>() == 920 && size_of::<Rule>() == 52);
 
 fn narrow(value: u64) -> Result<u32, ExecError> {
     u32::try_from(value).map_err(|_| INVALID)
@@ -356,8 +358,16 @@ impl ExecSidecarArena {
         if whir::rows_offset(&ctx.device().plan, rows) != Some(offset) {
             return Err(INVALID);
         }
-        if !descriptor.keccak_ports().is_empty() {
-            self.place_keccak(descriptor, witness.ok_or(INVALID)?, offset, rows)?;
+        let bigint = descriptor
+            .bigint_placement()
+            .map_or(0, |p| p.ported().map(|class| class.live()).sum::<u64>());
+        let (keccak, writes) = if descriptor.keccak_ports().is_empty() {
+            (0, 0)
+        } else {
+            self.place_keccak(descriptor, witness.ok_or(INVALID)?, offset, rows)?
+        };
+        if bigint + keccak != u64::from(self.count) || 4 * bigint + writes != self.post_words {
+            return Err(INVALID);
         }
         let counts = if count != 0 {
             self.place_arithmetic(descriptor, offset, rows, count, masks)?
@@ -409,6 +419,7 @@ impl ExecSidecarArena {
             return Err(INVALID);
         }
         let args = Placement {
+            history: self.history()?,
             masks: masks
                 .each_ref()
                 .map(|m| m.as_ref().map_or(ptr::null_mut(), DeviceTable::device_mut)),
@@ -430,7 +441,9 @@ impl ExecSidecarArena {
         };
         ctx.launch_leases(
             "bjg_exec_place",
-            std::iter::once(&scratch.lease).chain(masks.iter().flatten().map(|m| &m.lease)),
+            std::iter::once(&scratch.lease)
+                .chain(self.history_leases())
+                .chain(masks.iter().flatten().map(|m| &m.lease)),
             |stream| {
                 // SAFETY: validated rectangles lie inside the claimed rows and the
                 // scratch lease covers disjoint rules, prefixes and source records.

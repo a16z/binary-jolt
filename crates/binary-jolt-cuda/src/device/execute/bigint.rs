@@ -4,7 +4,8 @@ use binary_jolt_isa::PortCall;
 use binary_jolt_prover::prover::bigint::ports::class_flavour;
 use binary_jolt_verifier::bitz::bigint::BigintClassPlacement;
 
-use super::ExecError;
+use super::{ExecError, ExecHistory};
+use crate::device::execute::history::History;
 use crate::device::ffi::{bjg_exec_bigint_view, Handle};
 use crate::device::schedule::bigint::StagedBigintViewSlots;
 use crate::device::schedule::ram::ports::FamilyHistory;
@@ -12,6 +13,7 @@ use crate::device::DeviceTable;
 
 #[derive(Debug)]
 pub(crate) struct ExecSidecarArena {
+    pub(crate) history: Option<ExecHistory>,
     pub(super) scratch: DeviceTable<u64>,
     pub(super) mul: usize,
     pub(super) straddles: usize,
@@ -31,6 +33,7 @@ pub(crate) struct ExecSidecarArena {
 
 #[repr(C)]
 struct BigintViewArgs {
+    history: History,
     ports: Handle,
     tape: Handle,
     post: Handle,
@@ -51,7 +54,7 @@ struct BigintViewArgs {
     accessors: u32,
     writer: u32,
 }
-const _: () = assert!(size_of::<BigintViewArgs>() == 120);
+const _: () = assert!(size_of::<BigintViewArgs>() == 160);
 
 impl ExecSidecarArena {
     pub(crate) fn into_scratch(self) -> DeviceTable<u64> {
@@ -92,6 +95,7 @@ impl ExecSidecarArena {
             }
             let base = self.scratch.device_mut();
             let args = BigintViewArgs {
+                history: self.history()?,
                 ports: base.wrapping_byte_add(self.ports),
                 tape: base.wrapping_byte_add(self.decoded),
                 post: base.wrapping_byte_add(self.post),
@@ -119,11 +123,15 @@ impl ExecSidecarArena {
                 &deltas.lease,
                 &fault.lease,
             ];
-            ctx.launch_leases("bjg_exec_bigint_view", leases.into_iter(), |stream| {
-                // SAFETY: the arena retains all three input ranges. The kernel
-                // bounds each output rank by live and checks both tape spans.
-                unsafe { bjg_exec_bigint_view((&raw const args).cast(), stream) }
-            })?;
+            ctx.launch_leases(
+                "bjg_exec_bigint_view",
+                leases.into_iter().chain(self.history_leases()),
+                |stream| {
+                    // SAFETY: the arena retains all three input ranges. The kernel
+                    // bounds each output rank by live and checks both tape spans.
+                    unsafe { bjg_exec_bigint_view((&raw const args).cast(), stream) }
+                },
+            )?;
         }
         Ok((
             FamilyHistory::Bigint {

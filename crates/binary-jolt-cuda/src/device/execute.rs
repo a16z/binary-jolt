@@ -6,6 +6,8 @@ mod admission;
 mod bigint;
 #[cfg(test)]
 mod context;
+mod history;
+pub(crate) use history::ExecHistory;
 mod place;
 #[cfg(test)]
 pub(crate) use place::check_placement_rules;
@@ -2484,6 +2486,7 @@ pub(crate) fn execute_planned_segments(
     let sidecars = tracing::info_span!("cuda.exec.admission")
         .in_scope(|| admission::records(&scratch, &args, chunk))?;
     let arena = ExecSidecarArena {
+        history: None,
         scratch,
         mul: m_off,
         straddles: straddle_off,
