@@ -353,11 +353,12 @@ impl Measurement {
         }
         if scout.panicked() {
             if let Some((raw, sorted)) = measurement.digest {
-                eprintln!(
+                writeln!(
+                    std::io::stderr().lock(),
                     "guest panic segment_sha256={} sorted_pages_sha256={}",
                     raw.finish(),
                     sorted.finish()
-                );
+                )?;
             }
             return Err(MeasurementError::GuestPanic.into());
         }
