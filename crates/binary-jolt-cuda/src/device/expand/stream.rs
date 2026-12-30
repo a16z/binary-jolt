@@ -94,7 +94,7 @@ impl HostScratch {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct CachedSourceFields {
     input: StaticInput,
     len: usize,
@@ -904,6 +904,54 @@ impl StreamInputs {
         Some(input)
     }
 
+    fn cached_source_fields(
+        &self,
+        input: StaticInput,
+        len: usize,
+        pack: impl FnOnce() -> Vec<F128>,
+    ) -> Result<CachedSourceFields, GpuError> {
+        let matches = |entry: &&CachedSourceFields| entry.input == input && entry.len == len;
+        let lock = || {
+            self.source_fields
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        if let Some(hit) = lock().iter().find(matches) {
+            return Ok(hit.clone());
+        }
+
+        // Packing and hashing can use Rayon. Never hold the shared cache lock across either.
+        let fields = pack();
+        if fields.len() != len {
+            return Err(OpError::LengthMismatch {
+                left: fields.len(),
+                right: len,
+            }
+            .into());
+        }
+        let entry = CachedSourceFields {
+            input,
+            len,
+            digest: hash_static_bytes(bytes_of(&fields)),
+            fields: fields.into(),
+        };
+        let mut guard = lock();
+        if let Some(hit) = guard.iter().find(matches) {
+            return Ok(hit.clone());
+        }
+        guard.push(entry.clone());
+        Ok(entry)
+    }
+
+    pub(crate) fn prepare_fetched(&self, pack: impl Fn(&BytecodeRow) -> F128) {
+        if self.single_cut {
+            let _ = self.cached_source_fields(StaticInput::Fetched, self.source.len(), || {
+                let _span = tracing::info_span!("cuda.router_cycles.pack_fetched").entered();
+                self.source.iter().map(pack).collect()
+            });
+        }
+    }
+
     pub(crate) fn fetched(
         &self,
         ctx: &ProofContext,
@@ -935,49 +983,10 @@ impl StreamInputs {
                 .filter(|_| id.plan == ctx.device().plan.id)
                 .and_then(|placement| placement.input)
             {
-                let cached = {
-                    let guard = self
-                        .source_fields
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner);
-                    guard
-                        .iter()
-                        .find(|entry| entry.input == tag && entry.len == len)
-                        .map(|entry| (Arc::clone(&entry.fields), entry.digest))
-                };
-                let (packed, digest) = if let Some(hit) = cached {
-                    hit
-                } else {
-                    let packed = pack();
-                    if packed.len() != len {
-                        return Err(GpuError::Op(OpError::LengthMismatch {
-                            left: packed.len(),
-                            right: len,
-                        }));
-                    }
-                    let digest = hash_static_bytes(bytes_of(&packed));
-                    let arc: Arc<[F128]> = packed.into();
-                    let mut guard = self
-                        .source_fields
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner);
-                    if let Some(existing) = guard
-                        .iter()
-                        .find(|entry| entry.input == tag && entry.len == len)
-                    {
-                        (Arc::clone(&existing.fields), existing.digest)
-                    } else {
-                        guard.push(CachedSourceFields {
-                            input: tag,
-                            len,
-                            fields: Arc::clone(&arc),
-                            digest,
-                        });
-                        (arc, digest)
-                    }
-                };
-                return ctx
-                    .bind_static_table(id, len, digest, |table| ctx.stage_table(table, &packed));
+                let cached = self.cached_source_fields(tag, len, pack)?;
+                return ctx.bind_static_table(id, len, cached.digest, |table| {
+                    ctx.stage_table(table, &cached.fields)
+                });
             }
         }
         {

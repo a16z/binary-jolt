@@ -15,7 +15,7 @@ use binary_jolt_verifier::claims::router_cycle::ports::LinkSource;
 use jolt_field::{Zero, F128};
 
 use self::image::{Builder, CycleMap, Image, EMBED, LIFT};
-use super::{RouterCyclesResident, MAX_WORDS};
+use super::{ResidentProgram, RouterCyclesResident, MAX_WORDS};
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::schedule::outer::equality;
 use crate::device::schedule::{ProducerStep, ScheduleError};
@@ -492,6 +492,13 @@ impl Geometry {
 
     fn cache_fields(&self) -> usize {
         1 + self.coverage
+    }
+}
+
+impl ResidentProgram {
+    pub(crate) fn prepare_static_inputs(&self, cache: &StreamInputs) {
+        self.packed();
+        cache.prepare_fetched(image::fetched);
     }
 }
 

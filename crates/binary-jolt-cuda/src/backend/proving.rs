@@ -438,18 +438,18 @@ impl ProvingBackend for CudaSession<'_> {
         let layout = witness.layout();
         let rows = witness.bytecode().rows();
         let ports = witness.ram_port_events();
-        let upload = self
-            .shape
-            .router_layouts_for(checked.families())
-            .crossings
-            .as_ref()
-            .filter(|_| {
-                layout.configuration().zicclsm() && self.crossing_maps_for(proof).is_none()
-            });
+        let routers = self.shape.router_layouts_for(checked.families());
+        let upload = routers.crossings.as_ref().filter(|_| {
+            layout.configuration().zicclsm() && self.crossing_maps_for(proof).is_none()
+        });
         let mut crossings = None;
         let run = pool.in_place_scope(|tasks| {
             if let Some(cache) = self.stream.as_deref() {
                 tasks.spawn(move |_| outer::prepare_descriptor(cache, layout, rows));
+                if let Some(cycles) = &routers.cycles {
+                    let program = &cycles.program;
+                    tasks.spawn(move |_| program.prepare_static_inputs(cache));
+                }
             }
             if let Some(upload) = upload {
                 let output = &mut crossings;
