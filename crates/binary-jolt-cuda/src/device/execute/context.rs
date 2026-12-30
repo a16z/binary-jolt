@@ -3,6 +3,8 @@
 use std::mem::{size_of, MaybeUninit};
 use std::ptr;
 use std::sync::Arc;
+#[cfg(not(test))]
+use std::time::Instant;
 
 use binary_jolt_arith::BitsRow;
 use binary_jolt_isa::PortCycle;
@@ -479,6 +481,8 @@ pub fn upload_exec_chunk(
             "scratch table too small for prepared chunk",
         ));
     }
+    #[cfg(not(test))]
+    let started = Instant::now();
     let guard = scratch
         .lease
         .claim_upload()
@@ -514,6 +518,19 @@ pub fn upload_exec_chunk(
         // SAFETY: `ExecRecordExpect` is `#[repr(C)]` with 4 bytes and no padding.
         let raw = unsafe { pod_bytes(&chunk.expected_records) };
         ctx.write_host_at(scratch, layout.expected_records.offset, raw)?;
+    }
+    // Measure the judge's completed transfer separately from poisoning and replay.
+    #[cfg(not(test))]
+    {
+        ctx.sync()?;
+        #[expect(clippy::print_stderr, reason = "per-chunk judge transfer measurement")]
+        {
+            eprintln!(
+                "arena_upload bytes={} upload_ms={:.3}",
+                prepared.upload_bytes(),
+                started.elapsed().as_secs_f64() * 1e3
+            );
+        }
     }
     Ok(ExecUploadedChunk {
         _guard: guard,
