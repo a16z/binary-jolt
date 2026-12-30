@@ -13,7 +13,7 @@ use binary_jolt_verifier::{
     whir::WhirBits,
 };
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use crate::block_stream::cuda;
 use crate::{
     aggregator::PackError,
@@ -170,7 +170,7 @@ pub(crate) fn prove<P: NodeProver>(
     if let ChunkSource::Stream(request) | ChunkSource::Profiled(request, _) = &chunks {
         check_chunks(request.chunk_cap as usize)?;
     }
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     if matches!(chunk_backend, ChunkBackend::Cuda { .. }) {
         cuda::validate_source(&chunks, admission)?;
     }
@@ -329,7 +329,7 @@ where
                     Some(&base_counters),
                     publish,
                 )?,
-                #[cfg(feature = "cuda-plan")]
+                #[cfg(feature = "cuda")]
                 ChunkBackend::Cuda { ordinal } => {
                     let backend = cuda::run_strict_release_stream_with_counters(
                         ordinal,
@@ -736,7 +736,7 @@ pub(super) fn node_input_send(
     feature = "scoped-eth",
     all(
         test,
-        feature = "cuda-plan",
+        feature = "cuda",
         unix,
         any(target_arch = "aarch64", target_arch = "x86_64")
     )

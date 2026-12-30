@@ -487,21 +487,21 @@ fn block_stream_uses_injected_proving_backend() {
 // keep: (a) chunk and node backend selections report their expected execution routes
 #[test]
 fn chunk_and_node_backend_routes_match_selection() {
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     use crate::GpuNodeProver;
     use crate::{ChunkBackend, CpuNodeProver, NodeProver};
 
     assert_eq!(ChunkBackend::default(), ChunkBackend::Cpu);
     assert_eq!(ChunkBackend::Cpu.route(), "cpu_stream");
     assert_eq!(CpuNodeProver.route(), "cpu");
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     {
         assert_eq!(ChunkBackend::cuda(0).route(), "strict_release_cuda");
         assert_eq!(GpuNodeProver::default().route(), "strict_node_cuda");
     }
 }
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 fn cuda_two_chunk_request(advice: &[u8]) -> ProgramRequest<'_> {
     const LOG_CUDA_T: u8 = 14;
     let mut guest = BlockGuest::new();
@@ -518,7 +518,7 @@ fn cuda_two_chunk_request(advice: &[u8]) -> ProgramRequest<'_> {
 }
 
 // keep: (e) refuse a bad horizon or missing recursive opt-in before building the guest
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 #[test]
 fn cuda_chunks_refuse_horizon_mismatch_and_missing_recursive_opt_in() {
     use crate::{prove_program_with_backends, ChunkBackend, ChunkSource, GpuNodeProver};
@@ -572,15 +572,14 @@ fn cuda_chunks_refuse_horizon_mismatch_and_missing_recursive_opt_in() {
     );
 }
 
-// keep: (e) strict CUDA refuses invalid sources, rows, chunk counts and missing devices
-#[cfg(all(feature = "cuda-plan", not(feature = "cuda")))]
+// keep: (e) strict CUDA refuses invalid sources and uncertified rows before opening a device
+#[cfg(feature = "cuda")]
 #[test]
-fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
+fn cuda_chunks_refuse_invalid_sources_and_uncertified_rows() {
     use crate::{
-        block_stream::cuda::run_strict_release_stream_with_counters, prove_program_with_backends,
-        ChunkBackend, ChunkSource, CudaChunkError, GpuNodeProver,
+        prove_program_with_backends, ChunkBackend, ChunkSource, CudaChunkError, GpuNodeProver,
     };
-    use binary_jolt_cuda::{CapabilityMiss, GpuError};
+    use binary_jolt_cuda::CapabilityMiss;
     use binary_jolt_verifier::admission::{descriptor::RegistrationDescriptor, AdmissionError};
 
     const LOG_CUDA_T: u8 = 8;
@@ -664,62 +663,6 @@ fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
             Some(&CudaChunkError::UnsupportedSource("profiled streams"))
         );
     }
-
-    // Setup failure cancels the prestarted scout immediately instead of waiting
-    // on cut 0 and masking the device error.
-    let single_error = run_strict_release_stream_with_counters(
-        0,
-        BlockGuest::new().request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, &advice),
-        &admission,
-        StreamPurpose::Recursive,
-        None,
-        |_| panic!("must not publish a single chunk"),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        single_error.downcast_ref::<GpuError>(),
-        Some(GpuError::NoDevice(_))
-    ));
-
-    let missing_device = run_strict_release_stream_with_counters(
-        0,
-        cuda_two_chunk_request(&advice),
-        &admission,
-        StreamPurpose::Recursive,
-        None,
-        |_| panic!("must not fall back to CPU chunk proving"),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        missing_device.downcast_ref::<GpuError>(),
-        Some(GpuError::NoDevice(_))
-    ));
-
-    // Straddle and binary families pass strict release planning and reach device setup.
-    let mut mixed = BlockGuest::new();
-    let mixed_layout = MemoryLayout::try_new(&mixed.memory).unwrap();
-    mixed.address(10, mixed_layout.untrusted_advice_start);
-    mixed.address(18, DATA + 512);
-    mixed.words.extend([
-        asm::ld(6, 10, 0),
-        asm::sd(18, 6, 7),
-        asm::sll(7, 6, 6) | (0b101 << 25),
-    ]);
-    mixed.pad_to((1 << LOG_CUDA_T) + 2);
-    mixed.observe_register(7, 21);
-    let mixed_missing = run_strict_release_stream_with_counters(
-        0,
-        mixed.request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, &advice),
-        &admission,
-        StreamPurpose::Recursive,
-        None,
-        |_| panic!("must not fall back to CPU chunk proving"),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        mixed_missing.downcast_ref::<GpuError>(),
-        Some(GpuError::NoDevice(_))
-    ));
 }
 
 // keep: (a) strict CUDA chunks and nodes run in order and match the CPU root

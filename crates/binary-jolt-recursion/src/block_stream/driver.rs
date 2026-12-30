@@ -108,10 +108,10 @@ pub(super) fn prove_inner<'m>(
         replay_cuts,
         native_scout,
     } = request;
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     let prestarted;
     let (mut owned_program, borrowed_program, request_program) = if let Some(prepared) = prepared {
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         {
             prestarted = prepared.prestarted;
         }
@@ -127,7 +127,7 @@ pub(super) fn prove_inner<'m>(
             }
         }
     } else {
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         {
             prestarted = None;
         }
@@ -499,7 +499,7 @@ pub(super) fn prove_inner<'m>(
                 builder,
                 start,
                 planner,
-                #[cfg(feature = "cuda-plan")]
+                #[cfg(feature = "cuda")]
                 prestarted,
                 purpose,
                 expected,
@@ -515,7 +515,7 @@ pub(super) fn prove_inner<'m>(
                             builder,
                             start,
                             planner,
-                            #[cfg(feature = "cuda-plan")]
+                            #[cfg(feature = "cuda")]
                             prestarted,
                             purpose,
                             expected,

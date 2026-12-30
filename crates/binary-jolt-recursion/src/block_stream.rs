@@ -24,11 +24,11 @@ use common::{
 use jolt_program::execution::TraceInputs;
 use serde_json::Value;
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 use std::fmt::{Display, Formatter, Result as FmtResult};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Receiver,
@@ -45,11 +45,11 @@ use std::{
 use tracing::field::Empty;
 
 use crate::{guest::fixture::FixtureExecution, tree::check_chunks, PipelineResult};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 pub(crate) mod cuda;
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub use cuda::ReleaseStreamError;
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 use cuda::Streaming;
 mod cuts;
 pub use cuts::{ChunkCut, CutRefusal};
@@ -78,14 +78,14 @@ type StreamResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 type PreparedChunk<P> = (AssembledChunk, ChunkCut, Option<CapacityProfile>, P);
 
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 #[derive(Debug)]
 pub(super) struct ScoutWorkerPanic(pub(super) &'static str);
 
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 impl Display for ScoutWorkerPanic {
@@ -95,7 +95,7 @@ impl Display for ScoutWorkerPanic {
 }
 
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 impl Error for ScoutWorkerPanic {}
@@ -189,14 +189,14 @@ pub struct AdmittedBlockProgram {
     configuration: Configuration,
 }
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 pub(super) struct PreStartedScout {
     pub(super) receive: Option<Receiver<PlannedChunk>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 impl Drop for PreStartedScout {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
@@ -207,7 +207,7 @@ impl Drop for PreStartedScout {
 pub(super) enum PreparedProgram<'a> {
     Owned(Box<AdmittedBlockProgram>),
     #[cfg_attr(
-        not(feature = "cuda-plan"),
+        not(feature = "cuda"),
         expect(dead_code, reason = "only used by the CUDA release stream pre-scout")
     )]
     Borrowed(&'a AdmittedBlockProgram),
@@ -215,7 +215,7 @@ pub(super) enum PreparedProgram<'a> {
 
 pub(super) struct PreparedBlock<'a> {
     pub(super) admitted: PreparedProgram<'a>,
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     pub(super) prestarted: Option<PreStartedScout>,
 }
 
@@ -223,7 +223,7 @@ impl PreparedBlock<'static> {
     fn owned(admitted: AdmittedBlockProgram) -> Self {
         Self {
             admitted: PreparedProgram::Owned(Box::new(admitted)),
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             prestarted: None,
         }
     }
@@ -237,14 +237,14 @@ struct ScoutResult {
 
 /// The original request owns the inputs and borrows the same advice and RAM
 /// schedule through live streaming assembly.
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub struct ScoutedBlock<'a> {
     request: ProgramRequest<'a>,
     prepared: PreparedBlock<'a>,
     streaming: Streaming<'a>,
 }
 
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 impl ScoutedBlock<'_> {
     #[expect(
         clippy::too_many_arguments,
@@ -923,7 +923,7 @@ impl BlockSource<'_> {
         builder: ChunkBuilder<'_, WhirBits>,
         start: impl FnOnce(&Self, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
         planner: &P,
-        #[cfg(feature = "cuda-plan")] prestarted: Option<PreStartedScout>,
+        #[cfg(feature = "cuda")] prestarted: Option<PreStartedScout>,
         purpose: StreamPurpose<'_>,
         expected: Option<&[ChunkCut]>,
         counters: Option<&BaseCounters>,
@@ -972,7 +972,7 @@ impl BlockSource<'_> {
             drop(active);
             publish((witness, geometry, declared, plan))
         };
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         if let Some(mut prestarted) = prestarted {
             drop(cutter);
             drop(start);

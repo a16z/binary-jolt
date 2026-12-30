@@ -1,5 +1,6 @@
 //! CUDA backend and resident device schedules for the binary-field prover.
 
+#![cfg(feature = "cuda")]
 #![deny(unsafe_code)]
 
 mod backend;
@@ -9,9 +10,8 @@ pub mod continuation_plan;
 #[expect(unsafe_code, reason = "the CUDA device runtime and its FFI")]
 pub mod device;
 mod error;
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
 mod keccak_gkr;
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod native_suite;
 #[path = "prime/word.rs"]
 mod prime_word;
@@ -33,5 +33,4 @@ pub use device::{
     DEVICE_BYTES,
 };
 pub use error::{CapabilityMiss, CudaError};
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
 pub use keccak_gkr::{KeccakGkrBackend, KeccakGkrError, KeccakGkrInputs};
