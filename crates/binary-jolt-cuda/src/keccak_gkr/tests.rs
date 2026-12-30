@@ -10,14 +10,21 @@ use jolt_field::{One, Zero, F128};
 use jolt_transcript::{prover_transcript, FieldTranscript, ProverState};
 
 use super::cuda::CudaDriver;
-use super::launch::Driver;
-use super::KeccakGkrBackend;
-use super::KeccakGkrInputs;
+use super::{KeccakGkrBackend, KeccakGkrInputs};
+use crate::device::{Device, DeviceTable, Shape as ArenaShape};
 
 type Native = ProverState<LaneKeccak>;
 
 fn native() -> Native {
     prover_transcript::<LaneKeccak>(&[0x36; 32], &[0x42u64; 4])
+}
+
+fn test_arena(bytes: usize) -> DeviceTable<u8> {
+    let mut shape = ArenaShape::new(9, 1, vec![]);
+    let id = shape.table::<u8>(bytes, 0..=0).unwrap();
+    let device = Device::new(0, &shape).unwrap();
+    let ctx = device.begin().unwrap();
+    ctx.reserve(id, bytes).unwrap()
 }
 
 /// `count` deterministic nonzero input states.
@@ -52,23 +59,23 @@ fn policy() -> TranscriptPolicy {
 }
 
 /// Proves `count` inputs through the wrapper with the CPU and with `backend`, and compares.
-fn wrapper_parity(n_log: usize, count: u64, backend: impl Fn(&Witness) -> KeccakGkrBackend) {
+fn wrapper_parity(n_log: usize, count: u64) {
     let shape = Shape::new(n_log, 12).unwrap();
-    compare_wrapper(shape, &inputs(count), instance(n_log), backend);
+    let data = inputs(count);
+    compare_wrapper(shape, &data, instance(n_log), device_inputs(shape, &data));
 }
 
 fn compare_wrapper(
     shape: Shape,
     inputs: &[[u64; 25]],
     point: Vec<F128>,
-    backend: impl FnOnce(&Witness) -> KeccakGkrBackend,
+    mut backend: KeccakGkrBackend,
 ) {
     let witness = Witness::generate(shape, inputs).unwrap();
     let output = OutputClaim::of_inputs(shape, inputs, point).unwrap();
     let statement = PermutationStatement::new(shape, output).unwrap();
     let (mut cpu, mut gpu) = (native(), native());
     let (expected, expected_claims) = prove(&mut cpu, &statement, &witness).unwrap();
-    let mut backend = backend(&witness);
     let (proof, claims) = prove_with_backend(&mut gpu, &statement, &mut backend).unwrap();
     assert_eq!(proof.messages, expected.messages);
     assert_eq!(proof.nonces, expected.nonces);
@@ -77,20 +84,19 @@ fn compare_wrapper(
     assert_eq!(next[0], next[1]);
 }
 
-fn mixed_case(
-    n_log: usize,
-    driver: Box<dyn Driver>,
-) -> (Vec<[u64; 25]>, Vec<F128>, KeccakGkrBackend) {
+fn mixed_case(n_log: usize) -> (Vec<[u64; 25]>, Vec<F128>, KeccakGkrBackend) {
     let shape = Shape::new(n_log, 12).unwrap();
     let mut dense = inputs(258);
     let sponge = dense.pop().unwrap();
-    let backend = KeccakGkrBackend::new(
-        driver,
+    let bytes = KeccakGkrBackend::arena_bytes(shape, Some(dense.len()), Some(1)).unwrap();
+    let backend = KeccakGkrBackend::seed(
+        CudaDriver::in_arena(test_arena(bytes)),
         KeccakGkrInputs::Partitions {
             shape,
             short: Some(&dense),
             sponge: Some(&[sponge]),
         },
+        None,
     )
     .unwrap();
     assert_eq!(backend.geometry.extent.groups.stored, 3);
@@ -104,19 +110,14 @@ fn mixed_case(
 }
 
 /// Runs the bare GKR reduction at `depth` with the CPU and with `backend`, and compares.
-fn gkr_parity(
-    n_log: usize,
-    depth: usize,
-    count: u64,
-    backend: impl Fn(Shape, &[[u64; 25]]) -> KeccakGkrBackend,
-) {
+fn gkr_parity(n_log: usize, depth: usize, count: u64) {
     let shape = Shape::new(n_log, depth).unwrap();
     let inputs = inputs(count);
     let witness = Witness::generate(shape, &inputs).unwrap();
     let output = OutputClaim::of_inputs(shape, &inputs, instance(n_log)).unwrap();
     let (mut cpu, mut gpu) = (native(), native());
     let expected = binary_jolt_keccak_gkr::prove(&mut cpu, &witness, &output, policy()).unwrap();
-    let mut backend = backend(shape, &inputs);
+    let mut backend = device_inputs(shape, &inputs);
     let (messages, claims, _) =
         binary_jolt_keccak_gkr::prove_with_backend(&mut gpu, &mut backend, &output, policy())
             .unwrap();
@@ -135,8 +136,13 @@ fn shared_output_lanes_match_padded_corners() {
             .collect();
         let mut dense = inputs(4);
         let second = dense.pop().unwrap();
+        let bytes = if shape.n() == 512 {
+            KeccakGkrBackend::arena_bytes(shape, Some(256 + 1), None).unwrap()
+        } else {
+            KeccakGkrBackend::arena_bytes(shape, Some(dense.len()), Some(1)).unwrap()
+        };
         let (_, lanes) =
-            KeccakGkrBackend::shared(0, shape, &[&dense, &[second]], &low, None).unwrap();
+            KeccakGkrBackend::shared(shape, &[&dense, &[second]], &low, test_arena(bytes)).unwrap();
         dense.resize(shape.n() / 2, [0; 25]);
         dense.push(second);
         for (corner, value) in lanes.into_iter().enumerate() {
@@ -150,12 +156,14 @@ fn shared_output_lanes_match_padded_corners() {
     }
 }
 
-fn device_witness(witness: &Witness) -> KeccakGkrBackend {
-    KeccakGkrBackend::cuda(0, KeccakGkrInputs::Witness(witness)).unwrap()
-}
-
 fn device_inputs(shape: Shape, inputs: &[[u64; 25]]) -> KeccakGkrBackend {
-    KeccakGkrBackend::cuda(0, KeccakGkrInputs::Permutations { shape, inputs }).unwrap()
+    let bytes = KeccakGkrBackend::arena_bytes(shape, Some(inputs.len()), None).unwrap();
+    KeccakGkrBackend::seed(
+        CudaDriver::in_arena(test_arena(bytes)),
+        KeccakGkrInputs::Permutations { shape, inputs },
+        None,
+    )
+    .unwrap()
 }
 
 // keep: (a) the CUDA kernels match the CPU wrapper proof byte for byte, at sizes the
@@ -163,27 +171,27 @@ fn device_inputs(shape: Shape, inputs: &[[u64; 25]]) -> KeccakGkrBackend {
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_wrapper_matches_cpu_bounded() {
-    wrapper_parity(9, 0, device_witness);
-    wrapper_parity(9, 512, device_witness);
+    wrapper_parity(9, 0);
+    wrapper_parity(9, 512);
 }
 
 // keep: (a) the CUDA kernels match the CPU wrapper proof byte for byte, up to 2^19 permutations
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_wrapper_matches_cpu() {
-    wrapper_parity(9, 0, device_witness);
-    wrapper_parity(9, 512, device_witness);
-    wrapper_parity(12, 3000, device_witness);
-    wrapper_parity(18, 1 << 18, device_witness);
-    wrapper_parity(19, 1 << 19, device_witness);
+    wrapper_parity(9, 0);
+    wrapper_parity(9, 512);
+    wrapper_parity(12, 3000);
+    wrapper_parity(18, 1 << 18);
+    wrapper_parity(19, 1 << 19);
 }
 
 // keep: (d) a sparse Sponge corner beyond the former 2^18 limit retains its joint coordinate
 #[test]
 #[ignore = "native CUDA suite"]
 fn cuda_mixed_partitions_match_cpu_above_log18() {
-    let (dense, point, backend) = mixed_case(19, Box::new(CudaDriver::open(0).unwrap()));
-    compare_wrapper(backend.shape(), &dense, point, |_| backend);
+    let (dense, point, backend) = mixed_case(19);
+    compare_wrapper(backend.shape(), &dense, point, backend);
 }
 
 // keep: (c) full CUDA proofs cover the single, odd, and power-of-two segment counts
@@ -191,16 +199,16 @@ fn cuda_mixed_partitions_match_cpu_above_log18() {
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_gkr_matches_cpu_bounded() {
     for depth in [1, 3, 24] {
-        gkr_parity(9, depth, 300, device_inputs);
+        gkr_parity(9, depth, 300);
     }
-    gkr_parity(9, 8, 257, device_inputs);
+    gkr_parity(9, 8, 257);
 }
 
 // keep: (c) the CUDA layer kernels agree with the CPU on a partial input block and an odd fold row
 #[test]
 #[ignore = "native CUDA sanitizer suite"]
 fn cuda_gkr_matches_cpu_bounded_sanitizer() {
-    gkr_parity(9, 8, 257, device_inputs);
+    gkr_parity(9, 8, 257);
 }
 
 // keep: (c) the CUDA kernels on every segmentation
@@ -208,7 +216,7 @@ fn cuda_gkr_matches_cpu_bounded_sanitizer() {
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_gkr_matches_cpu_across_depths() {
     for depth in [1, 2, 3, 4, 6, 8, 12, 24] {
-        gkr_parity(10, depth, 1000, device_inputs);
+        gkr_parity(10, depth, 1000);
     }
-    gkr_parity(14, 2, 9000, device_inputs);
+    gkr_parity(14, 2, 9000);
 }

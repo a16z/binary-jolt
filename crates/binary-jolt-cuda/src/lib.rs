@@ -33,4 +33,4 @@ pub use device::{
     DEVICE_BYTES,
 };
 pub use error::{CapabilityMiss, CudaError};
-pub use keccak_gkr::{KeccakGkrBackend, KeccakGkrError, KeccakGkrInputs};
+pub use keccak_gkr::{KeccakGkrBackend, KeccakGkrError};
