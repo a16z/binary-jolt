@@ -67,7 +67,7 @@ fn fused_forward_passes(
         return None;
     }
     let candidates: &[u32] = match lanes_log {
-        5 => &[6, 5, 7, 8],
+        5 => &[6, 5, 7],
         4 => &[7, 6, 5, 8],
         3 => &[8, 7, 6, 5],
         _ => return None,

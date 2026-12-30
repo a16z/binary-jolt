@@ -953,7 +953,7 @@ extern "C" int binary_jolt_launch_whir_transform_merkle(cudaStream_t stream,
   const uintptr_t pointers = reinterpret_cast<uintptr_t>(args->codeword) |
                              reinterpret_cast<uintptr_t>(args->message);
   const bool pad_ok = args->digest_pad == bjc::SHA3_PAD || args->digest_pad == bjc::KECCAK_PAD;
-  const unsigned max_count = 8;
+  const unsigned max_count = args->lanes_log == 5 ? 7 : 8;
   if (args->codeword == nullptr || args->bases == nullptr || args->message == nullptr ||
       args->nodes == nullptr || args->codeword == args->bases || args->message == args->bases ||
       reinterpret_cast<const void*>(args->codeword) == args->nodes ||
@@ -997,8 +997,7 @@ extern "C" int binary_jolt_launch_whir_transform_merkle(cudaStream_t stream,
       switch (args->count) {
         case 5: return launch_fused<5, 5>(stream, *args);
         case 6: return launch_fused<6, 5>(stream, *args);
-        case 7: return launch_fused<7, 5>(stream, *args);
-        default: return launch_fused<8, 5>(stream, *args);
+        default: return launch_fused<7, 5>(stream, *args);
       }
   }
 }
