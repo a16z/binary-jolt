@@ -334,7 +334,7 @@ impl CutPlanner for Streaming<'_> {
             let assembled = staged.finish(preprocessing, output)?;
             #[cfg(feature = "test-utils")]
             if let Some(cut) = cut {
-                cut.count_port_flags(assembled.witness().port_calls())?;
+                cut.count_port_flags(assembled.witness().port_kinds())?;
             }
             let ready =
                 sealer.with_cut_backend(session, |cut| stream.push_device(cut, assembled))?;

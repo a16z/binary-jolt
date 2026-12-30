@@ -719,8 +719,7 @@ impl WitnessAdmission {
         let decoded = family::decode_device_sidecars(
             witness.cycle_count(),
             configuration.m(),
-            witness.port_calls(),
-            witness.sidecars(),
+            &witness.records,
         )?;
         if let Some(resident) = &resident_bigint {
             if resident.counts() != decoded.calls.bigint_counts {
@@ -809,17 +808,15 @@ impl WitnessAdmission {
                 families.has_straddle_load(),
             );
         }
-        let sidecars = Arc::clone(&witness.sidecars);
         let precompile_cycles = Arc::clone(&witness.precompile_cycles);
-        let port_calls = Arc::clone(&witness.port_calls);
+        let records = Arc::clone(&witness.records);
         let family = run_in_pool(pool, "device witness admission build", || {
             FamilyWitness::from_decoded_device_sidecars(
                 families,
                 decoded,
-                sidecars,
                 resident_bigint,
                 precompile_cycles,
-                port_calls,
+                records,
                 witness.exec_id(),
             )
         })??;

@@ -7,6 +7,8 @@ mod bigint;
 #[cfg(test)]
 mod context;
 mod place;
+#[cfg(test)]
+pub(crate) use place::check_placement_rules;
 mod tape;
 
 pub(crate) use bigint::ExecSidecarArena;
@@ -35,7 +37,7 @@ use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::straddle::{kind_code, Family};
 use binary_jolt_arith::{
     BitsBuilder, BitsRow, Bytecode, BytecodeRow, Chunk, Configuration, CycleFacts, Layout, Variant,
-    LOG_T_MAX, WORD_BYTES,
+    LOG_T_MAX, SHEET_COLUMNS, WORD_BYTES,
 };
 use binary_jolt_isa::{PortCall, PortCycle, PortWords};
 use binary_jolt_prover::commitment::BitsCommitmentProver;
@@ -57,7 +59,7 @@ use crate::device::ffi::{bjg_execute_segments, Handle};
 use crate::device::plan::TableId;
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
 use crate::device::table::DeviceTable;
-use crate::device::whir;
+use crate::device::whir::{self, ClaimedRows};
 
 pub const NO_RECORD_DOMAIN: u8 = 0xff;
 pub const MAX_ADDRESS_CHUNKS: usize = 12;
@@ -581,8 +583,9 @@ impl ExecProgram {
             return Err(ExecError::Geometry("record domain count exceeds 255"));
         }
 
-        let bc_chunks = pack_bit_chunks(bc_ra)?;
-        let ram_chunks = pack_bit_chunks(ram_ra)?;
+        let sheets = 1usize << layout.log_sheets();
+        let bc_chunks = pack_bit_chunks(bc_ra, sheets)?;
+        let ram_chunks = pack_bit_chunks(ram_ra, sheets)?;
 
         let config = layout.configuration();
         let mut domain_kinds = vec![DomainKind::Unassigned; domains.count];
@@ -788,13 +791,26 @@ impl ExecProgram {
     }
 }
 
-fn pack_bit_chunks(chunks: &[Chunk]) -> Result<[ExecBitChunk; MAX_ADDRESS_CHUNKS], ExecError> {
+fn pack_bit_chunks(
+    chunks: &[Chunk],
+    sheets: usize,
+) -> Result<[ExecBitChunk; MAX_ADDRESS_CHUNKS], ExecError> {
+    if !(1..=2).contains(&sheets) {
+        return Err(ExecError::Geometry("unsupported native sheet count"));
+    }
     let mut out = [ExecBitChunk::default(); MAX_ADDRESS_CHUNKS];
     let mut src_shift = 0_u8;
     for (dst, chunk) in out.iter_mut().zip(chunks) {
         let bits = chunk.bits();
         if bits == 0 || bits > 6 {
             return Err(ExecError::Geometry("chunk width outside 1..=6"));
+        }
+        if chunk.start() < 64
+            || usize::from(chunk.start()) + chunk.indicators() > sheets * SHEET_COLUMNS
+        {
+            return Err(ExecError::Geometry(
+                "address chunk outside native indicator columns",
+            ));
         }
         *dst = ExecBitChunk {
             col_start: chunk.start(),
@@ -2226,8 +2242,28 @@ impl ScratchBump {
 
 const _: () = assert!(align_of::<ExecInst>() == 16 && size_of::<ExecInst>() == 16);
 
-fn pod_bytes<T>(slice: &[T]) -> &[u8] {
-    // SAFETY: only called for `#[repr(C)]` POD structs with initialized fields.
+/// # Safety
+/// Every byte of a value, including any explicit padding, must be initialized.
+/// Uploads only read the representation and never construct a value from bytes.
+unsafe trait Upload: Copy {}
+
+// SAFETY: integer scalars and arrays have no padding.
+unsafe impl Upload for u32 {}
+// SAFETY: u64 has no padding.
+unsafe impl Upload for u64 {}
+// SAFETY: the array has two contiguous u64 elements.
+unsafe impl Upload for [u64; 2] {}
+// SAFETY: 36 contiguous u64 words, checked by the size assertion.
+unsafe impl Upload for ExecCheckpoint {}
+// SAFETY: 14 contiguous u32 fields.
+unsafe impl Upload for ExecSegment {}
+// SAFETY: three contiguous u64 fields.
+unsafe impl Upload for ExecPortRecord {}
+// SAFETY: two contiguous u16 fields.
+unsafe impl Upload for ExecRecordExpect {}
+
+fn pod_bytes<T: Upload>(slice: &[T]) -> &[u8] {
+    // SAFETY: Upload guarantees initialized bytes, borrowed for the life of the slice.
     unsafe { std::slice::from_raw_parts(slice.as_ptr().cast::<u8>(), std::mem::size_of_val(slice)) }
 }
 
@@ -2238,7 +2274,7 @@ pub(crate) fn execute_planned_segments(
     ctx: &ProofContext,
     layout: &ExpandLayout,
     ram_trace_id: Option<TableId<F128>>,
-    rows_offset: u64,
+    claim: &ClaimedRows,
     total_rows: usize,
     program: &ExecProgram,
     chunk: &ExecChunkInput,
@@ -2260,11 +2296,14 @@ pub(crate) fn execute_planned_segments(
     let native_rows = cycles
         .checked_mul(if program.two_sheets { 2 } else { 1 })
         .ok_or(ExecError::Overflow("native_rows"))?;
-    if total_rows < native_rows
-        || whir::rows_offset(&ctx.device().plan, total_rows) != Some(rows_offset)
+    if !claim.belongs_to(ctx.whir_workspace())
+        || claim.rows() != total_rows
+        || total_rows < native_rows
     {
-        return Err(ExecError::Geometry("committed rows offset mismatch"));
+        return Err(ExecError::Geometry("committed rows claim mismatch"));
     }
+    let rows_offset = whir::rows_offset(&ctx.device().plan, total_rows)
+        .ok_or(ExecError::Geometry("committed rows offset mismatch"))?;
     let word_count = if program.zicclsm { 8 } else { 6 };
     if layout.words_ids().len() != word_count {
         return Err(ExecError::Geometry("expand word table count mismatch"));

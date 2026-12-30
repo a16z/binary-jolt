@@ -93,14 +93,17 @@ __device__ __forceinline__ void fill_padding(const ExecArgs& a, unsigned block, 
 // 0x8000 are immediate. The two other tags name a one- or two-word literal.
 __device__ __forceinline__ void unpack_tile(const ExecArgs& a) {
   const uint64_t begin = static_cast<uint64_t>(blockIdx.x) * kTapeTile;
-  const uint64_t base = a.tape[begin / kTapeGroup];
+  const uint64_t header = a.tape[begin / kTapeGroup];
+  const uint64_t base = header & ((1ull << 48) - 1);
+  const uint64_t count = header >> 48;
+  const uint64_t limit = base + count;
   const uint64_t groups = (a.tape_len + kTapeGroup - 1) / kTapeGroup;
   const auto* codes = reinterpret_cast<const uint16_t*>(a.tape + groups);
   const auto* dict = reinterpret_cast<const uint32_t*>(a.tape);
-  const uint64_t limit = 2ull * a.packed_tape_words;
   const uint64_t first_literal = 2ull * (groups + (a.tape_len + 3) / 4);
   // A group of immediates can have an empty dictionary at the very end.
-  if (base < first_literal || base > limit || (base & 1u)) {
+  if (base < first_literal || count > 2u * kTapeGroup ||
+      limit > 2ull * a.packed_tape_words || (base & 1u)) {
     if (threadIdx.x == 0) latch_fault(a.fault, kFaultGeometry, 0, begin, 0);
     for (uint64_t i = begin + threadIdx.x; i < min(begin + kTapeTile, a.tape_len);
          i += kExecThreads) {
@@ -117,7 +120,7 @@ __device__ __forceinline__ void unpack_tile(const ExecArgs& a) {
       if (code >= 0x8000u) {
         const uint64_t off = base + (code & 0x3fffu);
         const bool wide = code >= 0xc000u;
-        if (off < base || off >= limit - unsigned(wide)) {
+        if (off + unsigned(wide) >= limit) {
           latch_fault(a.fault, kFaultGeometry, 0, i, 0);
           a.decoded_tape[i] = 0;
           continue;

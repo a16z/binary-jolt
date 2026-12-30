@@ -3,7 +3,7 @@ use super::identity::FetchCounts;
 use super::{BinaryJoltWitness, PrecompileCycles, SharedWords, WitnessBits, WitnessId};
 use crate::continuation::capacity::CapacityPolicy;
 use crate::error::BinaryJoltProverError;
-use crate::family::{decode_port_calls, DeviceSidecars, DeviceStraddle};
+use crate::family::{DevicePortCall, DeviceRecords, DeviceSidecars, DeviceStraddle};
 use crate::key::StaticBytecode;
 use binary_jolt_arith::keccak::KeccakPartition;
 #[cfg(feature = "test-utils")]
@@ -120,7 +120,7 @@ pub struct BinaryWitnessView<'a> {
     pub(crate) final_ram: &'a Arc<Vec<u64>>,
     pub(crate) final_pc: u64,
     pub(crate) device_straddles: Option<&'a [DeviceStraddle]>,
-    pub(crate) device_port_calls: Option<&'a [PortCycle]>,
+    pub(crate) device_port_calls: Option<&'a DeviceRecords>,
     pub(crate) device_exec_id: Option<&'a DeviceExecId>,
 }
 impl<'a> BinaryWitnessView<'a> {
@@ -176,7 +176,13 @@ impl<'a> BinaryWitnessView<'a> {
 
     /// Decoded port calls when this view comes from a [`DeviceChunkWitness`].
     pub fn device_port_calls(self) -> Option<&'a [PortCycle]> {
+        self.device_port_calls.map(DeviceRecords::decoded)
+    }
+
+    /// Call identities without materializing per-port word vectors.
+    pub fn device_call_headers(self) -> Option<&'a [DevicePortCall]> {
         self.device_port_calls
+            .map(|r| r.sidecars.port_calls.as_slice())
     }
 
     /// One-use execution identity when this view comes from a device-executed chunk.
@@ -222,12 +228,11 @@ pub struct DeviceChunkWitness {
     pub(crate) precompile_cycles: Arc<PrecompileCycles>,
     pub(crate) initial_ram: SharedWords,
     pub(crate) ram_ports: RamPortEvents,
-    pub(crate) port_calls: Arc<[PortCycle]>,
+    pub(crate) records: Arc<DeviceRecords>,
     pub(crate) initial_registers: Vec<u64>,
     pub(crate) final_registers: Vec<u64>,
     pub(crate) final_ram: Arc<Vec<u64>>,
     pub(crate) final_pc: u64,
-    pub(crate) sidecars: Arc<DeviceSidecars>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -270,22 +275,38 @@ impl PortFamilyOffsets {
 }
 
 #[derive(Clone, Copy)]
+enum Change<'a> {
+    Delta(&'a [u64]),
+    Post(&'a [u64]),
+}
+
+impl<'a> Change<'a> {
+    fn words(&self) -> &'a [u64] {
+        match self {
+            Self::Delta(words) | Self::Post(words) => words,
+        }
+    }
+}
+
 struct PortRun<'a> {
     first: usize,
     id: RamPortId,
     address: usize,
     old: &'a [u64],
-    delta: Option<&'a [u64]>,
+    delta: Option<Change<'a>>,
 }
 
 impl PortRun<'_> {
     fn word(&self, index: usize) -> RamPortWord {
         let lane = index - self.first;
         let old = Some(self.old[lane]);
-        let access = match self.delta {
-            Some(words) => RamPortAccess::Write {
+        let access = match &self.delta {
+            Some(change) => RamPortAccess::Write {
                 old,
-                delta: words[lane],
+                delta: match change {
+                    Change::Delta(d) => d[lane],
+                    Change::Post(p) => self.old[lane] ^ p[lane],
+                },
             },
             None => RamPortAccess::Read { old },
         };
@@ -297,14 +318,15 @@ impl PortRun<'_> {
     }
 }
 
-#[tracing::instrument(skip_all, name = "cuda.admission.ram_events", fields(calls=port_calls.len(), crossings=straddles.len()))]
+#[tracing::instrument(skip_all, name = "cuda.admission.ram_events", fields(calls=records.calls.len(), crossings=straddles.len()))]
 pub(crate) fn build_device_ram_ports<'a>(
     cycles: usize,
     ram_words: usize,
     io: &MemoryLayout,
-    port_calls: &'a [PortCycle],
+    records: &'a DeviceRecords,
     straddles: &'a [DeviceStraddle],
 ) -> Result<RamPortEvents, BinaryJoltProverError> {
+    let port_calls = &records.calls;
     const PARTITION_CHUNK: usize = 4_096;
     if port_calls.is_empty() && straddles.is_empty() {
         return Ok(RamPortEvents::EMPTY);
@@ -391,15 +413,10 @@ pub(crate) fn build_device_ram_ports<'a>(
                 let mut offsets = PortFamilyOffsets::default();
                 let mut word_count = 0_usize;
                 for call in &port_calls[c_range.clone()] {
-                    if call.ports.is_empty() {
-                        return Err(RamPortError::Shape.into());
-                    }
                     let _ = offsets.next_call(call.call)?;
-                    for words in &call.ports {
-                        word_count = word_count
-                            .checked_add(words.pre_words.len())
-                            .ok_or(RamPortError::Capacity)?;
-                    }
+                    word_count = word_count
+                        .checked_add(usize::from(records.sidecars.port_calls[call.index].pre_len))
+                        .ok_or(RamPortError::Capacity)?;
                 }
                 for entry in &straddles[s_range.clone()] {
                     let is_store = match entry.kind_code {
@@ -447,11 +464,13 @@ pub(crate) fn build_device_ram_ports<'a>(
                                 port,
                                 address: usize,
                                 old: &'a [u64],
-                                delta: Option<&'a [u64]>| {
+                                delta: Option<Change<'a>>| {
                     let end = address
                         .checked_add(old.len())
                         .ok_or(RamPortError::Capacity)?;
-                    if old.is_empty() || delta.is_some_and(|d| d.len() != old.len()) {
+                    if old.is_empty()
+                        || delta.as_ref().is_some_and(|d| d.words().len() != old.len())
+                    {
                         return Err(RamPortError::Shape);
                     }
                     if starts.last().is_none_or(|&(previous, _)| previous != cycle) {
@@ -503,33 +522,31 @@ pub(crate) fn build_device_ram_ports<'a>(
                             0,
                             address,
                             &entry.pre,
-                            store.then_some(entry.delta.as_slice()),
+                            store.then_some(Change::Delta(&entry.delta)),
                         )?;
                     } else if let Some(call) = calls.next() {
                         let family = RamPortPlan::family(call.call);
                         let record = ordinals.next_call(call.call)?;
-                        for (port, words) in call.ports.iter().enumerate() {
-                            let last = words
-                                .pre_words
+                        for (port, (address, old, post)) in records.ports(call).enumerate() {
+                            let last = old
                                 .len()
                                 .checked_sub(1)
                                 .and_then(|lane| u64::try_from(lane).ok())
                                 .and_then(|lane| lane.checked_mul(WORD_BYTES))
-                                .and_then(|offset| words.first_address.checked_add(offset));
-                            if !words.first_address.is_multiple_of(WORD_BYTES) || last.is_none() {
+                                .and_then(|offset| address.checked_add(offset));
+                            if !address.is_multiple_of(WORD_BYTES) || last.is_none() {
                                 return Err(RamPortError::Shape.into());
                             }
-                            let address =
-                                usize::try_from(io.remapped_word_address(words.first_address)?)
-                                    .map_err(|_| RamPortError::Capacity)?;
+                            let address = usize::try_from(io.remapped_word_address(address)?)
+                                .map_err(|_| RamPortError::Capacity)?;
                             push(
                                 call.cycle,
                                 family,
                                 record,
                                 port,
                                 address,
-                                &words.pre_words,
-                                words.xor_deltas.as_deref(),
+                                old,
+                                post.map(Change::Post),
                             )?;
                         }
                     }
@@ -633,28 +650,22 @@ impl DeviceChunkWitness {
             .decode_plan()
         };
         let ram_words = BinaryJoltWitness::ram_words(&inputs.layout)?;
-        let (ports_result, precompile_cycles) = rayon::join(
-            || -> Result<(Vec<PortCycle>, RamPortEvents), BinaryJoltProverError> {
-                let _decode = tracing::info_span!("cuda.admission.port_calls").entered();
-                let port_calls = decode_port_calls(
-                    &inputs.sidecars.port_calls,
-                    &inputs.sidecars.port_pre_words,
-                    &inputs.post_words,
-                    cycles,
-                )?;
-                drop(_decode);
-                let ram_ports = build_device_ram_ports(
+        let records = Arc::new(
+            tracing::info_span!("cuda.admission.port_calls")
+                .in_scope(|| DeviceRecords::new(inputs.sidecars, inputs.post_words, cycles))?,
+        );
+        let (ram_ports, precompile_cycles) = rayon::join(
+            || {
+                build_device_ram_ports(
                     cycles,
                     ram_words,
                     &inputs.io,
-                    &port_calls,
-                    &inputs.sidecars.straddles,
-                )?;
-                Ok((port_calls, ram_ports))
+                    &records,
+                    &records.sidecars.straddles,
+                )
             },
-            || PrecompileCycles::from_device_sidecars(cycles, &inputs.sidecars),
+            || PrecompileCycles::from_device_sidecars(cycles, &records.sidecars),
         );
-        let (port_calls, ram_ports) = ports_result?;
         let precompile_cycles = Arc::new(precompile_cycles?);
         Ok(Self {
             id: WitnessId::new(inputs.capacity_policy),
@@ -668,16 +679,15 @@ impl DeviceChunkWitness {
             cycles,
             committed_rows,
             constant_tail: inputs.constant_tail,
-            variant_cycles: inputs.sidecars.selector_counts.counts,
+            variant_cycles: records.sidecars.selector_counts.counts,
             precompile_cycles,
             initial_ram: inputs.initial_ram,
-            ram_ports,
-            port_calls: port_calls.into(),
+            ram_ports: ram_ports?,
+            records,
             initial_registers: inputs.initial_registers,
             final_registers: inputs.final_registers,
             final_ram: inputs.final_ram,
             final_pc: inputs.final_pc,
-            sidecars: Arc::new(inputs.sidecars),
         })
     }
 
@@ -704,8 +714,8 @@ impl DeviceChunkWitness {
             initial_registers: &self.initial_registers,
             final_ram: &self.final_ram,
             final_pc: self.final_pc,
-            device_straddles: Some(&self.sidecars.straddles),
-            device_port_calls: Some(&self.port_calls),
+            device_straddles: Some(&self.records.sidecars.straddles),
+            device_port_calls: Some(&self.records),
             device_exec_id: self.exec_id.as_ref(),
         }
     }
@@ -775,12 +785,17 @@ impl DeviceChunkWitness {
         self.final_pc
     }
 
+    /// Yields the validated call types in local cycle order.
+    pub fn port_kinds(&self) -> impl Iterator<Item = PortCall> + '_ {
+        self.records.calls.iter().map(|entry| entry.call)
+    }
+
     pub fn port_calls(&self) -> &[PortCycle] {
-        &self.port_calls
+        self.records.decoded()
     }
 
     pub fn sidecars(&self) -> &DeviceSidecars {
-        &self.sidecars
+        &self.records.sidecars
     }
 
     pub fn constant_tail(&self) -> Option<usize> {

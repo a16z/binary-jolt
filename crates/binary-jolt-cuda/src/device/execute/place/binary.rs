@@ -4,7 +4,7 @@ use binary_jolt_arith::family::capacity::ranges;
 use binary_jolt_arith::family::pointer::packed::RecordSpan;
 use binary_jolt_prover::family::FamilyWitness;
 use binary_jolt_verifier::stages::link::binary::{shapes, BinaryRecordShape};
-use binary_jolt_verifier::statement::FamilyDescriptor;
+use binary_jolt_verifier::statement::{BinaryFamily, FamilyDescriptor};
 use rayon::prelude::*;
 
 use super::{narrow, pod_bytes, ExecError, ExecSidecarArena, Field, Handle, Rule, Tile, INVALID};
@@ -48,6 +48,14 @@ fn tile_rules(
             }
             1 => {
                 let pointer = shape.pointer();
+                // The natural group's stride rounds up to a power of two.
+                // Only the packed digit prefix has a logical pointer source.
+                if column >= pointer.chunks().last().ok_or(INVALID)?.columns.end
+                    && column < pointer.aux_columns()
+                {
+                    local += 1;
+                    continue;
+                }
                 let digit = pointer
                     .chunks()
                     .iter()
@@ -74,6 +82,43 @@ fn tile_rules(
     Ok(())
 }
 
+pub(super) fn rules(
+    family: &BinaryFamily,
+    shape: &BinaryRecordShape,
+    rows: usize,
+) -> Result<(u64, Vec<Rule>), ExecError> {
+    let capacity = shape
+        .physical_capacity(&family.rects)
+        .map_err(|_| INVALID)?;
+    if capacity == 0 {
+        return Err(INVALID);
+    }
+    let mut rules = Vec::<Rule>::new();
+    let mut dest = Tile {
+        rules: &mut rules,
+        local: 0,
+        ranks: 0..capacity,
+        rows: rows as u64,
+    };
+    let groups = family.rects.chunks_exact(capacity.count_ones() as usize);
+    for (tile, (rects, width)) in groups.zip(shape.physical_group_widths()).enumerate() {
+        if !width.is_power_of_two() {
+            return Err(INVALID);
+        }
+        for (&rect, (first, log_records)) in rects.iter().zip(ranges(capacity)) {
+            let span = RecordSpan {
+                rect,
+                first,
+                log_records,
+                offset: 0,
+                log_width: width.ilog2(),
+            };
+            tile_rules(shape, tile, &span, &mut dest)?;
+        }
+    }
+    Ok((capacity, rules))
+}
+
 impl ExecSidecarArena {
     pub(super) fn place_binary(
         &self,
@@ -89,35 +134,7 @@ impl ExecSidecarArena {
         }
         for ((family, shape), table) in descriptor.binary().iter().zip(&shapes).zip(tables) {
             table.check(shape).map_err(|_| INVALID)?;
-            let capacity = shape
-                .physical_capacity(&family.rects)
-                .map_err(|_| INVALID)?;
-            if capacity == 0 {
-                return Err(INVALID);
-            }
-            let mut rules = Vec::<Rule>::new();
-            let mut dest = Tile {
-                rules: &mut rules,
-                local: 0,
-                ranks: 0..capacity,
-                rows: rows as u64,
-            };
-            let groups = family.rects.chunks_exact(capacity.count_ones() as usize);
-            for (tile, (rects, width)) in groups.zip(shape.physical_group_widths()).enumerate() {
-                if !width.is_power_of_two() {
-                    return Err(INVALID);
-                }
-                for (&rect, (first, log_records)) in rects.iter().zip(ranges(capacity)) {
-                    let span = RecordSpan {
-                        rect,
-                        first,
-                        log_records,
-                        offset: 0,
-                        log_width: width.ilog2(),
-                    };
-                    tile_rules(shape, tile, &span, &mut dest)?;
-                }
-            }
+            let (capacity, rules) = rules(family, shape, rows)?;
             // The proof's class-ordered table already supplies the missing
             // product word and cycle. Never expand its indicator columns on CPU.
             let ctx = &self.scratch.ctx;

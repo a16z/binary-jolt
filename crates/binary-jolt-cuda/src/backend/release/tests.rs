@@ -331,6 +331,7 @@ fn strict_release_mask63_resident_prefix() {
         )
         .unwrap();
         let families = checked.families();
+        crate::device::execute::check_placement_rules(families).unwrap();
         assert_eq!(family_prefix_shares(families), shares);
         let cut = AdvisedCut::new(families, None).unwrap();
         let plan = cache
@@ -849,13 +850,8 @@ fn clone_segment_data(data: &SegmentData) -> SegmentData {
 }
 
 #[cfg(feature = "cuda")]
-fn prove_occupied_cut(
-    case: &Occupied,
-    session: &CudaSession<'_>,
-    cut_index: u64,
-    advice_bytes: &[u8],
-) -> Vec<u8> {
-    let exec_input = ExecChunkInput::from_segment_data(
+fn occupied_input(case: &Occupied) -> ExecChunkInput {
+    ExecChunkInput::from_segment_data(
         &case.exec_program,
         case.pre.bytecode(),
         &case.segments,
@@ -863,7 +859,17 @@ fn prove_occupied_cut(
         case.cycles,
         case.final_pc,
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[cfg(feature = "cuda")]
+fn prove_occupied_cut(
+    case: &Occupied,
+    session: &CudaSession<'_>,
+    cut_index: u64,
+    advice_bytes: &[u8],
+) -> Vec<u8> {
+    let exec_input = occupied_input(case);
     let target = DeviceExecTarget::single_chunk(
         *case.pre.program().binding_digest(),
         cut_index,
@@ -992,42 +998,14 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
         backend.finish_idle().unwrap();
         oracles.finish().unwrap();
     }
-    multi_provider_cases(check_binary_empty);
-    straddle_cases(check_binary_empty);
 }
 
-#[cfg(feature = "cuda")]
-fn check_segment_inputs(case: Occupied) {
-    use binary_jolt_verifier::verifier::{verify, VerifyRequest};
-
-    let _ = verify(VerifyRequest::required_bytes(
-        case.pre.verifier(),
-        &case.statement,
-        &case.cpu_proof,
-    ))
-    .unwrap();
-    let _ = ExecChunkInput::from_segment_data(
-        &case.exec_program,
-        case.pre.bytecode(),
-        &case.segments,
-        case.data,
-        case.cycles,
-        case.final_pc,
-    )
-    .unwrap();
-}
-
-// keep: (d) both hash suites must admit and pack multi-provider cuts before GPU dispatch.
+// keep: (d) multi-provider M + Xbigint + Keccak prefix matches CPU bytes and verifies on CUDA in both suites.
 #[cfg(feature = "cuda")]
 #[test]
 fn strict_release_multi_provider_prefix_matches_cpu() {
-    multi_provider_cases(check_segment_inputs);
-}
-
-#[cfg(feature = "cuda")]
-fn multi_provider_cases(check: impl Fn(Occupied)) {
     for suite in HashSuite::ALL {
-        check(occupied_from_elf(
+        check_binary_empty(occupied_from_elf(
             build_mask63_multi_provider_elf(false, 0),
             suite,
             Occupancy::Providers,
@@ -1077,25 +1055,20 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
     assert_eq!(tx.events(), recorded_fixture(b"host-aux").events());
 }
 
-// keep: (d) scalar-only and mixed straddle inputs must pack under both admitted layouts.
+// keep: (d) scalar-only and mixed strict cuts match CPU bytes on both suites across lease reuse.
 #[cfg(feature = "cuda")]
 #[test]
 fn strict_release_straddle_ports_both_suites() {
-    straddle_cases(check_segment_inputs);
-}
-
-#[cfg(feature = "cuda")]
-fn straddle_cases(check: impl Fn(Occupied)) {
     for suite in HashSuite::ALL {
         let mut words = vec![asm::auipc(10, 2), asm::addi(7, 0, 7)];
         crossings(&mut words);
         words.push(asm::jolt_success());
-        check(occupied_from_elf(
+        check_binary_empty(occupied_from_elf(
             build_elf64(&words, &[], StrtabOrder::GnuLd),
             suite,
             Occupancy::Crossings,
         ));
-        check(occupied_from_elf(
+        check_binary_empty(occupied_from_elf(
             build_mask63_multi_provider_elf(true, 0),
             suite,
             Occupancy::Mixed,
@@ -1105,11 +1078,40 @@ fn straddle_cases(check: impl Fn(Occupied)) {
 
 #[cfg(feature = "cuda")]
 fn check_binary_empty(case: Occupied) {
+    use std::env;
+
     use crate::backend::MemoryWork;
+    use crate::device::GpuError;
     use crate::CudaBackend;
     use binary_jolt_verifier::verifier::{verify, VerifyRequest};
 
-    let oracles = ReleaseOracles::new(&case.pre, case.advice, 5).unwrap();
+    let _ = verify(VerifyRequest::required_bytes(
+        case.pre.verifier(),
+        &case.statement,
+        &case.cpu_proof,
+    ))
+    .unwrap();
+    crate::device::execute::check_placement_rules(&case.families).unwrap();
+    let oracles = ReleaseOracles::new(&case.pre, case.advice, 5);
+    let failure = oracles
+        .as_ref()
+        .err()
+        .and_then(|e| e.downcast_ref::<GpuError>());
+    if let Some(GpuError::NoDevice(fault)) = failure {
+        assert!(env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none(), "{fault}");
+        // Both the oracle and the working arena must refuse the same missing device.
+        assert_eq!(fault.call, "cudaSetDevice");
+        assert_eq!(
+            CudaBackend::new(0, &case.compiled.shape).err(),
+            Some(GpuError::NoDevice(fault.clone()))
+        );
+        let input = occupied_input(&case);
+        assert_eq!(input.admitted_rows() as usize, case.expanded_rows);
+        assert_eq!(input.sidecar_counts().port as usize, case.data.ports.len());
+        assert_eq!(input.sidecar_counts().binary, 0);
+        return;
+    }
+    let oracles = oracles.unwrap();
     let oracle_session = oracles.session().unwrap();
     let backend = CudaBackend::new(0, &case.compiled.shape).unwrap();
     let session = backend

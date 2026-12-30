@@ -10,7 +10,7 @@ use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::{ClearSends, CpuKernels};
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::stages::hosted::device::{
-    BridgeGatherSpec, DeviceCompletion, DeviceMemberTerminal, DevicePrefixExit, HostedDeviceSpec,
+    DeviceCompletion, DeviceMemberTerminal, DevicePrefixExit, HostedDeviceSpec,
 };
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::router::slots::check_queued;
@@ -43,8 +43,7 @@ use crate::device::schedule::{
     bigint::MixedSlotMember,
     preparation_pool,
     router_slots::{
-        device_gather::{gather_scratch_words, plan_device_gather},
-        validate_gather, DeviceGatherContext, FoldProgram, PrefixGatherMember, PrefixInput,
+        device_gather::gather_scratch_words, DeviceGatherContext, FoldProgram, PrefixInput,
         ResidentGatherPlan, ResidentPrefixTables, RouterSlotsInputs, RouterSlotsProgram, SlotsStep,
         TraceOrigin,
     },
@@ -54,15 +53,6 @@ use crate::device::{DeviceTable, StreamArtifacts, TableId, ROUTER_SLOTS};
 use crate::{CudaSession, Shape};
 
 const BATCH: &str = "router.slots";
-
-fn admit_gather<'a>(
-    gather: BridgeGatherSpec<'a>,
-    degrees: &[usize],
-    exits: bool,
-) -> Result<Option<BridgeGatherSpec<'a>>, ScheduleError> {
-    validate_gather(&gather, degrees.len())?;
-    Ok((exits && degrees == GATHER_DEGREES && gather.outputs.is_empty()).then_some(gather))
-}
 
 /// The plan's native input cells and each value slot's action on `job`,
 /// once `job` gives the native cells their slots, the `gathers` one α and one
@@ -146,165 +136,47 @@ fn planned_values<'a>(
     }))
 }
 
-fn has_resident_prefix(members: &[Box<dyn HostedProver>]) -> bool {
-    members.iter().any(|member| {
-        matches!(
-            member.device_spec(),
-            Some(HostedDeviceSpec::ResidentBigintPrefix(_))
-        )
-    })
-}
-
-fn has_device_only_prefix(members: &[Box<dyn HostedProver>]) -> bool {
-    members.iter().any(|member| {
-        matches!(
-            member.device_spec(),
-            Some(
-                HostedDeviceSpec::ResidentBigintPrefix(_) | HostedDeviceSpec::DevicePrefixGather(_)
-            )
-        )
-    })
-}
-
-enum SlotsAdmission<'a> {
-    Native,
-    HostGathers(Vec<BridgeGatherSpec<'a>>),
-    DeviceGathers {
-        members: Vec<PrefixGatherMember<'a>>,
-        exit_shares: usize,
-    },
-    ResidentBigintPrefix {
-        members: Vec<MixedSlotMember<'a>>,
-        exit_shares: usize,
-    },
-    Unsupported,
-}
-
 fn admit_slots_members<'a>(
     members: &'a [Box<dyn HostedProver>],
     families: &FamilyDescriptor,
-) -> Result<SlotsAdmission<'a>, ScheduleError> {
-    if members.is_empty() {
-        return Ok(SlotsAdmission::Native);
-    }
-    if has_resident_prefix(members) {
-        let placement = families.bigint_placement().ok_or_else(shape_error)?;
-        let ported = placement.ported().count();
-        let max_allowed = if ported == 0 { 0 } else { 1 + ported };
-        let mut exit_shares = 0usize;
-        let mut admitted = Vec::with_capacity(members.len());
-        for member in members {
-            match member.device_spec() {
-                Some(HostedDeviceSpec::ResidentBigintPrefix(spec)) => {
-                    if !member.exits()
-                        || member.degrees() != GATHER_DEGREES
-                        || spec.exit_fields > max_allowed
-                    {
-                        return Err(shape_error());
-                    }
-                    exit_shares = exit_shares.max(spec.exit_fields);
-                    admitted.push(MixedSlotMember::ResidentBigint {
-                        gather_index: spec.gather_index,
-                    });
-                }
-                Some(HostedDeviceSpec::BridgeGather(gather)) => {
-                    validate_gather(&gather, GATHER_DEGREES.len())?;
-                    if !member.exits()
-                        || member.degrees() != GATHER_DEGREES
-                        || !gather.outputs.is_empty()
-                    {
-                        return Err(shape_error());
-                    }
-                    exit_shares = exit_shares.max(gather.exit_shares.len());
-                    admitted.push(MixedSlotMember::HostGather(gather));
-                }
-                Some(HostedDeviceSpec::DevicePrefixGather(spec)) => {
-                    if !member.exits() || member.degrees() != GATHER_DEGREES {
-                        return Err(shape_error());
-                    }
-                    let _ = plan_device_gather(&spec)?;
-                    admitted.push(MixedSlotMember::DeviceGather(spec));
-                }
-                _ => {
-                    return Err(ScheduleError::Unsupported {
-                        op_index: 0,
-                        op: "mixed resident bigint prefix and non-gather slot members",
-                    });
-                }
-            }
-        }
-        let _ = MixedSlotMember::validate_batch(&admitted)?;
-        return Ok(SlotsAdmission::ResidentBigintPrefix {
-            members: admitted,
-            exit_shares,
-        });
-    }
-    let has_device_gather = members.iter().any(|member| {
-        matches!(
-            member.device_spec(),
-            Some(HostedDeviceSpec::DevicePrefixGather(_))
-        )
-    });
-    if has_device_gather {
-        let mut exit_shares = 0_usize;
-        let mut admitted = Vec::with_capacity(members.len());
-        for member in members {
-            match member.device_spec() {
-                Some(HostedDeviceSpec::BridgeGather(gather)) => {
-                    let Some(gather) = admit_gather(gather, member.degrees(), member.exits())?
-                    else {
-                        return Ok(SlotsAdmission::Unsupported);
-                    };
-                    exit_shares = exit_shares.max(gather.exit_shares.len());
-                    admitted.push(PrefixGatherMember::Host(gather));
-                }
-                Some(HostedDeviceSpec::DevicePrefixGather(spec)) => {
-                    if !member.exits() || member.degrees() != GATHER_DEGREES {
-                        return Ok(SlotsAdmission::Unsupported);
-                    }
-                    let _ = plan_device_gather(&spec)?;
-                    admitted.push(PrefixGatherMember::Device(spec));
-                }
-                _ => return Ok(SlotsAdmission::Unsupported),
-            }
-        }
-        return Ok(SlotsAdmission::DeviceGathers {
-            members: admitted,
-            exit_shares,
-        });
-    }
-    let mut gathers = Vec::with_capacity(members.len());
+) -> Result<(Vec<MixedSlotMember<'a>>, usize), ScheduleError> {
+    let mut exit_shares = 0;
+    let mut admitted = Vec::with_capacity(members.len());
     for member in members {
-        if let Some(HostedDeviceSpec::BridgeGather(gather)) = member.device_spec() {
-            gathers.extend(admit_gather(gather, member.degrees(), member.exits())?);
+        if !member.exits() || member.degrees() != GATHER_DEGREES {
+            return Err(shape_error());
         }
+        admitted.push(match member.device_spec() {
+            Some(HostedDeviceSpec::ResidentBigintPrefix(spec)) => {
+                let ported = families
+                    .bigint_placement()
+                    .ok_or_else(shape_error)?
+                    .ported()
+                    .count();
+                if spec.exit_fields > if ported == 0 { 0 } else { 1 + ported } {
+                    return Err(shape_error());
+                }
+                exit_shares = exit_shares.max(spec.exit_fields);
+                MixedSlotMember::ResidentBigint {
+                    gather_index: spec.gather_index,
+                }
+            }
+            Some(HostedDeviceSpec::BridgeGather(gather)) => {
+                exit_shares = exit_shares.max(gather.exit_shares.len());
+                MixedSlotMember::HostGather(gather)
+            }
+            Some(HostedDeviceSpec::DevicePrefixGather(spec)) => MixedSlotMember::DeviceGather(spec),
+            _ => return Err(shape_error()),
+        });
     }
-    if gathers.len() == members.len() {
-        Ok(SlotsAdmission::HostGathers(gathers))
-    } else {
-        Ok(SlotsAdmission::Unsupported)
-    }
+    let _ = MixedSlotMember::validate_batch(&admitted)?;
+    Ok((admitted, exit_shares))
 }
 
-enum SelectedSlots<'a> {
-    Host(&'a RouterSlotsProgram, Vec<BridgeGatherSpec<'a>>),
-    DeviceGathers(&'a RouterSlotsProgram, Vec<PrefixGatherMember<'a>>),
-    Bound(
-        &'a RouterSlotsProgram,
-        DeviceTable<F128>,
-        ResidentGatherPlan,
-    ),
-    ResidentPending(&'a RouterSlotsProgram, Vec<MixedSlotMember<'a>>, usize),
-}
-
-enum PreparedSlots<'a> {
-    Host(&'a RouterSlotsProgram, Vec<BridgeGatherSpec<'a>>),
-    Bound(
-        &'a RouterSlotsProgram,
-        DeviceTable<F128>,
-        ResidentGatherPlan,
-    ),
-    Resident(&'a RouterSlotsProgram, ResidentPrefixTables),
+enum PreparedSlots {
+    Native,
+    Bound(DeviceTable<F128>, ResidentGatherPlan),
+    Resident(ResidentPrefixTables),
 }
 
 #[derive(Debug)]
@@ -393,19 +265,6 @@ impl SlotsLayout {
         })
     }
 
-    fn select(
-        &self,
-        gathers: &[BridgeGatherSpec<'_>],
-    ) -> Result<Option<&RouterSlotsProgram>, ScheduleError> {
-        if gathers.is_empty() {
-            return Ok(Some(&self.native));
-        }
-        match &self.prefix {
-            Some(job) if job.accepts_prefix(gathers)? => Ok(Some(job)),
-            _ => Ok(None),
-        }
-    }
-
     pub(in crate::backend) fn select_resident(
         &self,
         members: usize,
@@ -415,7 +274,7 @@ impl SlotsLayout {
             Some(job) if job.accepts_resident_prefix(members, exit_shares) => Ok(job),
             _ => Err(ScheduleError::Unsupported {
                 op_index: 0,
-                op: "resident bigint prefix layout not declared for router.slots",
+                op: "resident prefix layout not declared for router.slots",
             }),
         }
     }
@@ -447,97 +306,72 @@ fn schedule(batch: &RouterSlotsBatchSumchecks<F128>) -> Result<Schedule, Schedul
 }
 
 impl CudaSession<'_> {
-    fn stage_device_prefix_tables(
+    fn resident_slot_tables(
         &self,
         proof: ProofScope,
         layout: &SlotsLayout,
         job: &RouterSlotsProgram,
-        trace_layout: &Layout,
+        families: &FamilyDescriptor,
         bytecode: &Bytecode,
-        members: &[PrefixGatherMember<'_>],
+        members: &[MixedSlotMember<'_>],
     ) -> Result<ResidentPrefixTables, BinaryJoltProverError> {
-        if !cfg!(feature = "cuda") {
-            return Err(self.fail_device_stage(BATCH));
+        let needs_bigint = members
+            .iter()
+            .any(|m| matches!(m, MixedSlotMember::ResidentBigint { .. }));
+        if needs_bigint {
+            if let Some(tables) = self.take_resident_slots_prefix(proof) {
+                return Ok(tables);
+            }
+        }
+        let ctx = self.context();
+        let stage = |gather_ctx: Option<&DeviceGatherContext<'_>>| {
+            if !needs_bigint {
+                return job
+                    .stage_device_prefix_tables(ctx, members, gather_ctx)
+                    .map_err(device);
+            }
+            let bigint = self
+                .resident_bigint_session(proof)
+                .ok_or_else(|| device(shape_error()))?;
+            let ports = self
+                .shape
+                .bigint_ports_for(families)
+                .ok_or_else(|| device(shape_error()))?;
+            bigint
+                .stage_slots_mixed_with_device_gather(
+                    self,
+                    ports,
+                    members,
+                    job.plan().prefix_shares(),
+                    gather_ctx,
+                )
+                .map_err(crate::backend::device)?;
+            self.take_resident_slots_prefix(proof)
+                .ok_or_else(|| device(shape_error()))
+        };
+        if !members
+            .iter()
+            .any(|m| matches!(m, MixedSlotMember::DeviceGather(_)))
+        {
+            return stage(None);
         }
         let scratch_id = layout.gather_scratch.ok_or_else(|| device(shape_error()))?;
-        let ctx = self.context();
         let scratch_words = gather_scratch_words(bytecode.rows().len());
         self.with_proof_expansion(proof, |trace| {
             let trace = trace.ok_or_else(|| device(shape_error()))?;
             let scratch = ctx
                 .reserve(scratch_id, scratch_words)
                 .map_err(|err| device(err.into()))?;
-            let gather_ctx = DeviceGatherContext::new(ctx, &scratch, trace, trace_layout, bytecode)
-                .map_err(device)?;
-            job.stage_device_prefix_tables(ctx, members, &gather_ctx)
-                .map_err(device)
-        })
-    }
-
-    pub(crate) fn resident_slot_tables(
-        &self,
-        proof: ProofScope,
-        device_gather: Option<(&SlotsLayout, &Layout, &Bytecode)>,
-        families: &FamilyDescriptor,
-        members: &[MixedSlotMember<'_>],
-        exit_shares: usize,
-    ) -> Result<ResidentPrefixTables, BinaryJoltProverError> {
-        if let Some(tables) = self.take_resident_slots_prefix(proof) {
-            return Ok(tables);
-        }
-        if let (Some(bigint), Some(layout)) = (
-            self.resident_bigint_session(proof),
-            self.shape.bigint_ports_for(families),
-        ) {
-            let has_device_gather = members
-                .iter()
-                .any(|m| matches!(m, MixedSlotMember::DeviceGather(_)));
-            if has_device_gather {
-                if !cfg!(feature = "cuda") {
-                    return Err(self.fail_device_stage(BATCH));
-                }
-                let (slots_layout, trace_layout, bytecode) =
-                    device_gather.ok_or_else(|| device(shape_error()))?;
-                let scratch_id = slots_layout
-                    .gather_scratch
-                    .ok_or_else(|| device(shape_error()))?;
-                let ctx = self.context();
-                let scratch_words = gather_scratch_words(bytecode.rows().len());
-                self.with_proof_expansion(proof, |trace| {
-                    let trace = trace.ok_or_else(|| device(shape_error()))?;
-                    let scratch = ctx
-                        .reserve(scratch_id, scratch_words)
-                        .map_err(|err| device(err.into()))?;
-                    let gather_ctx =
-                        DeviceGatherContext::new(ctx, &scratch, trace, trace_layout, bytecode)
-                            .map_err(device)?;
-                    bigint
-                        .stage_slots_mixed_with_device_gather(
-                            self,
-                            layout,
-                            members,
-                            exit_shares,
-                            Some(&gather_ctx),
-                        )
-                        .map_err(crate::backend::device)
-                })?;
-            } else {
-                bigint
-                    .stage_slots_mixed(self, layout, members, exit_shares)
-                    .map_err(crate::backend::device)?;
-            }
-        }
-        self.take_resident_slots_prefix(proof).ok_or_else(|| {
-            device(ScheduleError::Unsupported {
-                op_index: 0,
-                op: "resident bigint prefix tables not staged for router.slots",
-            })
+            let gather_ctx =
+                DeviceGatherContext::new(ctx, &scratch, trace, families.layout(), bytecode)
+                    .map_err(device)?;
+            stage(Some(&gather_ctx))
         })
     }
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "the CPU fallback takes the session's sink"
+        reason = "the slots stage takes the session's sink"
     )]
     pub(crate) fn prove_router_slots<
         S: BitsCommitmentScheme,
@@ -559,218 +393,86 @@ impl CudaSession<'_> {
             .device_duplex()
             .map_err(|error| BinaryJoltProverError::Device(Box::new(error)))?;
         let proof = kernels.session().proof_scope();
-        let refuse_if_resident =
-            |kernels: &mut CpuKernels<'_, D>,
-             members: Option<Vec<Box<dyn HostedProver>>>|
-             -> Result<Option<BinaryJoltProverError>, BinaryJoltProverError> {
-                let members = match members {
-                    Some(members) => members,
-                    None => kernels
-                        .apply_state(TakeHosted(Host::Slots))
-                        .map_err(prover)?,
-                };
-                let resident = has_device_only_prefix(&members);
-                kernels
-                    .apply_state(&mut RestoreHosted {
-                        batch: Host::Slots,
-                        members,
-                    })
-                    .map_err(prover)?;
-                if resident {
-                    return Ok(Some(device(ScheduleError::Unsupported {
-                        op_index: 0,
-                        op: "resident bigint prefix requires device router.slots",
-                    })));
-                }
-                Ok(None)
-            };
         let (Some(layout), Some(_)) = (routers.slots.as_ref(), duplex) else {
-            if let Some(error) = refuse_if_resident(kernels, None)? {
-                return Err(error);
-            }
             return Err(self.fail_device_stage(BATCH));
         };
         if layout.straddle_load != checked.families().has_straddle_load()
             || !self.admits_router_trace(proof, &layout.origin)?
         {
-            if let Some(error) = refuse_if_resident(kernels, None)? {
-                return Err(error);
-            }
             return Err(self.fail_device_stage(BATCH));
         }
         check_queued(kernels, &SlotsShape::new(checked)?)?;
         let members = kernels
             .apply_state(TakeHosted(Host::Slots))
             .map_err(prover)?;
-        let bound_prefix = if members.is_empty() {
-            None
-        } else {
-            self.take_resident_prefix(proof)
-        };
-        let selected = if let Some((fields, plan)) = bound_prefix {
-            let all_exits = members
-                .iter()
-                .all(|member| member.exits() && member.degrees() == GATHER_DEGREES);
-            match &layout.prefix {
-                Some(job)
-                    if all_exits
-                        && plan.member_count() == members.len()
-                        && plan.shares() == job.plan().prefix_shares() =>
-                {
-                    Ok(Some(SelectedSlots::Bound(job, fields, plan)))
+        let prepared = (|| -> Result<_, BinaryJoltProverError> {
+            let straddle_records = checked.families().straddle_records();
+            let has_crossings = straddle_records.iter().any(Option::is_some);
+            let crossings = if has_crossings {
+                let ports = witness.ram_port_events();
+                let ensured = self.with_router_trace(proof, |trace| {
+                    self.ensure_crossing_maps(proof, checked, trace, ports)
+                })?;
+                if let Some((maps, invocation)) = ensured.filter(|(maps, _)| {
+                    if maps.counted_from(ports) {
+                        maps.records().map(|entry| entry.map(|(log, _)| log)) == straddle_records
+                    } else {
+                        maps.matches_records(straddle_dimensions_from_ports(
+                            straddle_records,
+                            ports,
+                        ))
+                    }
+                }) {
+                    Some((maps, invocation))
+                } else {
+                    return Err(self.fail_device_stage(BATCH));
                 }
-                _ => Ok(None),
-            }
-        } else {
-            admit_slots_members(&members, checked.families())
-                .map_err(device)
-                .and_then(|admission| match admission {
-                    SlotsAdmission::Native => {
-                        Ok(Some(SelectedSlots::Host(&layout.native, Vec::new())))
-                    }
-                    SlotsAdmission::HostGathers(gathers) => layout
-                        .select(&gathers)
-                        .map_err(device)
-                        .map(|job| job.map(|job| SelectedSlots::Host(job, gathers))),
-                    SlotsAdmission::DeviceGathers {
-                        members: prefix_members,
-                        exit_shares,
-                    } => {
-                        let job = layout
-                            .select_resident(prefix_members.len(), exit_shares)
-                            .map_err(device)?;
-                        Ok(Some(SelectedSlots::DeviceGathers(job, prefix_members)))
-                    }
-                    SlotsAdmission::ResidentBigintPrefix {
-                        members: mixed_members,
-                        exit_shares,
-                    } => {
-                        let job = layout
-                            .select_resident(mixed_members.len(), exit_shares)
-                            .map_err(device)?;
-                        Ok(Some(SelectedSlots::ResidentPending(
-                            job,
-                            mixed_members,
-                            exit_shares,
-                        )))
-                    }
-                    SlotsAdmission::Unsupported => Ok(None),
-                })
-        };
-        let selected = match selected {
-            Ok(Some(selected)) => selected,
-            fallback => {
-                let err = fallback.err();
-                let resident = has_device_only_prefix(&members);
+            } else {
+                None
+            };
+            let (job, selected) = if members.is_empty() {
+                (&layout.native, PreparedSlots::Native)
+            } else if let Some((fields, plan)) = self.take_resident_prefix(proof) {
+                if plan.member_count() != members.len()
+                    || members
+                        .iter()
+                        .any(|member| !member.exits() || member.degrees() != GATHER_DEGREES)
+                {
+                    return Err(device(shape_error()));
+                }
+                let job = layout
+                    .select_resident(members.len(), plan.shares())
+                    .map_err(device)?;
+                (job, PreparedSlots::Bound(fields, plan))
+            } else {
+                let (mixed, shares) =
+                    admit_slots_members(&members, checked.families()).map_err(device)?;
+                let job = layout
+                    .select_resident(mixed.len(), shares)
+                    .map_err(device)?;
+                let tables = self.resident_slot_tables(
+                    proof,
+                    layout,
+                    job,
+                    checked.families(),
+                    witness.bytecode(),
+                    &mixed,
+                )?;
+                (job, PreparedSlots::Resident(tables))
+            };
+            Ok((job, selected, crossings))
+        })();
+        let (job, selected, crossings) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
                 kernels
                     .apply_state(&mut RestoreHosted {
                         batch: Host::Slots,
                         members,
                     })
                     .map_err(prover)?;
-                if let Some(error) = err {
-                    return Err(error);
-                }
-                if resident {
-                    return Err(device(ScheduleError::Unsupported {
-                        op_index: 0,
-                        op: "resident bigint prefix requires device router.slots",
-                    }));
-                }
-                return Err(self.fail_device_stage(BATCH));
+                return Err(error);
             }
-        };
-        let straddle_records = checked.families().straddle_records();
-        let has_crossings = straddle_records.iter().any(Option::is_some);
-        let crossings = if has_crossings {
-            let ports = witness.ram_port_events();
-            let ensured = self.with_router_trace(proof, |trace| {
-                self.ensure_crossing_maps(proof, checked, trace, ports)
-            })?;
-            if let Some((maps, invocation)) = ensured.filter(|(maps, _)| {
-                if maps.counted_from(ports) {
-                    maps.records().map(|entry| entry.map(|(log, _)| log)) == straddle_records
-                } else {
-                    maps.matches_records(straddle_dimensions_from_ports(straddle_records, ports))
-                }
-            }) {
-                Some((maps, invocation))
-            } else {
-                drop(selected);
-                if let Some(error) = refuse_if_resident(kernels, Some(members))? {
-                    return Err(error);
-                }
-                return Err(self.fail_device_stage(BATCH));
-            }
-        } else {
-            None
-        };
-        let selected = match selected {
-            SelectedSlots::Host(job, gathers) => {
-                if !members.is_empty() {
-                    let (fields, plan) = job
-                        .stage_prefix_table(self.context(), &gathers)
-                        .map_err(device)?;
-                    self.publish_resident_prefix(proof, fields, plan)
-                        .map_err(device)?;
-                    if let Some((fields, plan)) = self.take_resident_prefix(proof) {
-                        PreparedSlots::Bound(job, fields, plan)
-                    } else {
-                        PreparedSlots::Host(job, gathers)
-                    }
-                } else {
-                    PreparedSlots::Host(job, gathers)
-                }
-            }
-            SelectedSlots::DeviceGathers(job, prefix_members) => {
-                match self.stage_device_prefix_tables(
-                    proof,
-                    layout,
-                    job,
-                    checked.layout(),
-                    witness.bytecode(),
-                    &prefix_members,
-                ) {
-                    Ok(tables) => PreparedSlots::Resident(job, tables),
-                    Err(error) => {
-                        drop(prefix_members);
-                        kernels
-                            .apply_state(&mut RestoreHosted {
-                                batch: Host::Slots,
-                                members,
-                            })
-                            .map_err(prover)?;
-                        return Err(error);
-                    }
-                }
-            }
-            SelectedSlots::Bound(job, fields, plan) => PreparedSlots::Bound(job, fields, plan),
-            SelectedSlots::ResidentPending(job, mixed_members, exit_shares) => {
-                match self.resident_slot_tables(
-                    proof,
-                    Some((layout, checked.layout(), witness.bytecode())),
-                    checked.families(),
-                    &mixed_members,
-                    exit_shares,
-                ) {
-                    Ok(tables) => PreparedSlots::Resident(job, tables),
-                    Err(error) => {
-                        drop(mixed_members);
-                        kernels
-                            .apply_state(&mut RestoreHosted {
-                                batch: Host::Slots,
-                                members,
-                            })
-                            .map_err(prover)?;
-                        return Err(error);
-                    }
-                }
-            }
-        };
-        let job = match &selected {
-            PreparedSlots::Host(job, _)
-            | PreparedSlots::Bound(job, _, _)
-            | PreparedSlots::Resident(job, _) => *job,
         };
         let (result, hosted) = self.measure(SLOTS, || {
             let Inputs {
@@ -834,11 +536,9 @@ impl CudaSession<'_> {
                     )
                 };
                 match selected {
-                    PreparedSlots::Host(_, gathers) => submit(PrefixInput::Host(&gathers)),
-                    PreparedSlots::Bound(_, fields, plan) => {
-                        submit(PrefixInput::Bound(fields, &plan))
-                    }
-                    PreparedSlots::Resident(_, prefix) => submit(PrefixInput::Resident(&prefix)),
+                    PreparedSlots::Native => submit(PrefixInput::Host(&[])),
+                    PreparedSlots::Bound(fields, plan) => submit(PrefixInput::Bound(fields, &plan)),
+                    PreparedSlots::Resident(prefix) => submit(PrefixInput::Resident(&prefix)),
                 }
             })?;
             let reduced =

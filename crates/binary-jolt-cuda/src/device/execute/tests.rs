@@ -717,6 +717,11 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     };
 
     fn check_rows<D: DigitWord>(reader: CycleReader<'_, D>, arena: &ExecArena, cycles: usize) {
+        use binary_jolt_kernels::source::layout::TraceLayout;
+
+        let common = reader.common();
+        let bits = common.bits().unwrap();
+        let mut nonzero_delay = false;
         let words: [Vec<u64>; EXEC_WORDS] =
             std::array::from_fn(|col| arena.word_table(col).unwrap().to_host().unwrap());
         let index = arena.index_table().to_host().unwrap();
@@ -730,7 +735,16 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             let fetch = reader.port_fetch(cycle).unwrap();
             let ram = fetch.ram_index | (u64::from(fetch.variant.is_store()) << 63);
             assert_eq!(ram_trace[cycle], ram, "RAM trace at cycle {cycle}");
+            if fetch.variant.access().is_none() && cycle + 1 < cycles {
+                let low = u64::from(common.layout().pos(&bits[cycle]) & 7);
+                assert_eq!(words[TraceLayout::prev_address()][cycle + 1], low);
+                nonzero_delay |= low != 0;
+            }
         }
+        assert!(
+            nonzero_delay,
+            "exercise non-memory position in router input"
+        );
     }
 
     // Covers classes absent from real blocks 26437503/25694235: Zbc, Xgf128 (with aliased
@@ -1404,7 +1418,10 @@ fn check_two_sheets() {
     prepared.chunk_mut_for_test().segments[2].output_offset = 1;
 
     // The only literal is a discarded load. Exit register equality alone cannot detect corruption.
-    for offset in [0, u64::MAX] {
+    // Keep the allocation intact but truncate the wide pair to one u32.
+    let base =
+        prepared.chunk_mut_for_test().packed_tape[0] & ((1u64 << super::tape::LENGTH_SHIFT) - 1);
+    for offset in [base | (1u64 << super::tape::LENGTH_SHIFT), 0, u64::MAX] {
         corrupt_header_for_test(&mut prepared.chunk_mut_for_test().packed_tape, offset);
         drop(run_fixture(
             &arena,
@@ -1647,7 +1664,7 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
 )]
 fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
     const GROUP: usize = 8192;
-    use super::tape::TapePool;
+    use super::tape::{TapePool, LENGTH_SHIFT};
     let pool = TapePool::default();
     assert_eq!(&**super::tape::pack(&pool, &[]).unwrap(), &[0_u64; 0]);
     let mut tape: Vec<u64> = (0..GROUP as u64).map(|i| u64::MAX - i).collect();
@@ -1658,7 +1675,14 @@ fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
     let half = |i: usize| (packed[i / 2] >> (32 * (i % 2))) as u32;
     for (i, &expected) in tape.iter().enumerate() {
         let code = (packed[groups + i / 4] >> (16 * (i % 4))) as u16;
-        let offset = packed[i / GROUP] as usize + usize::from(code & 0x3fff);
+        let header = packed[i / GROUP];
+        let base = header & ((1u64 << LENGTH_SHIFT) - 1);
+        let literals = header >> LENGTH_SHIFT;
+        assert_eq!(literals, if i < GROUP { 16384 } else { 5 });
+        let offset = base as usize + usize::from(code & 0x3fff);
+        if code >= 0x8000 {
+            assert!(offset + usize::from(code >= 0xc000) < (base + literals) as usize);
+        }
         let decoded = match code >> 14 {
             2 => u64::from(half(offset)),
             3 => u64::from(half(offset)) | (u64::from(half(offset + 1)) << 32),
@@ -1719,4 +1743,20 @@ fn parallel_fragment_gather_matches_serial_prefixes() {
     assert!(super::tape::gather(&slices, expected.len() + 1).is_err());
     offsets[256 * 3] = 0;
     assert!(pack_expected_records_from_offsets(&offsets, &totals).is_err());
+}
+
+// keep: (e) executor indicators must avoid inc and stay inside the native sheets.
+#[test]
+#[expect(clippy::unwrap_used, reason = "valid sheet-local indicator chunks")]
+fn bit_chunks_exclude_increment_and_unallocated_sheets() {
+    use super::pack_bit_chunks;
+    use binary_jolt_arith::Chunk;
+
+    let pack = |start, sheets| pack_bit_chunks(&[Chunk::new(start, 6).unwrap()], sheets);
+    assert!(pack(63, 1).is_err());
+    assert!(pack(64, 1).is_ok());
+    assert!(pack(193, 1).is_ok());
+    assert!(pack(256, 1).is_err());
+    assert!(pack(449, 2).is_ok());
+    assert!(pack(512, 2).is_err());
 }

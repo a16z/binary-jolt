@@ -1,9 +1,9 @@
 use binary_jolt_arith::straddle::{kind_code, Family, Pair};
 use binary_jolt_arith::{AccessKind, Bytecode, Configuration, Layout};
-use binary_jolt_isa::{PortCall, PortCycle};
+use binary_jolt_isa::PortCall;
 use binary_jolt_kernels::memory::ports::{RamPortError, RamPortEvents, RamPortId, RamPortWord};
-use binary_jolt_prover::family::DeviceStraddle;
-use binary_jolt_prover::plane::CycleReader;
+use binary_jolt_prover::family::{DevicePortCall, DeviceStraddle};
+use binary_jolt_prover::plane::{CycleReader, DeviceExecId};
 use binary_jolt_verifier::stages::memory::read::ports::RamPortFamily;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use std::ops::Range;
@@ -28,6 +28,7 @@ pub(in crate::backend) struct ReadPorts {
 #[derive(Debug)]
 struct PreparedEvents {
     scope: ProofScope,
+    execution: Option<DeviceExecId>,
     events: RamPortEvents,
     bytecode: Arc<Bytecode>,
     layout: Layout,
@@ -58,8 +59,9 @@ impl CudaSession<'_> {
         let scratch = self.host_scratch.take_read_ports();
         // Keep CUDA and transcript access on the caller, including on a single-worker pool.
         let _overlap = tracing::info_span!("cuda.router_cycles.with_read_preparation").entered();
-        let (result, outcome) = if let Some((straddles, port_calls)) =
-            witness.device_straddles().zip(witness.device_port_calls())
+        let (result, outcome) = if let Some((straddles, port_calls)) = witness
+            .device_straddles()
+            .zip(witness.device_call_headers())
         {
             let mut prepared = None;
             let result = rayon::in_place_scope(|scope| {
@@ -167,6 +169,7 @@ impl CudaSession<'_> {
                         .unwrap_or_else(PoisonError::into_inner);
                     ports.prepared = Some(Box::new(PreparedEvents {
                         scope: kernels.session().proof_scope(),
+                        execution: witness.device_exec_id(),
                         events: witness.ram_port_events().clone(),
                         bytecode: Arc::clone(witness.bytecode()),
                         layout: witness.layout().clone(),
@@ -197,6 +200,7 @@ impl CudaSession<'_> {
             .prepared
             .take()?;
         if prepared.scope == scope
+            && prepared.execution == witness.device_exec_id()
             && &prepared.plan == plan
             && prepared.events.shares_source(witness.ram_port_events())
             && Arc::ptr_eq(&prepared.bytecode, witness.bytecode())
@@ -238,7 +242,7 @@ struct EncodeState {
 
 struct DeviceRecordCursor<'a> {
     straddles: &'a [DeviceStraddle],
-    port_calls: &'a [PortCycle],
+    port_calls: &'a [DevicePortCall],
     straddle_idx: usize,
     port_idx: usize,
 }
@@ -398,14 +402,14 @@ impl EncodeState {
                 .get(cursor.port_idx)
                 .ok_or(RamPortError::Shape)?;
             cursor.port_idx += 1;
-            if entry.cycle != cycle {
+            if entry.cycle as usize != cycle {
                 return Err(RamPortError::Shape.into());
             }
-            let advice_code = u64::from(entry.call.advice_code());
+            let advice_code = u64::from(entry.advice_code);
             let (call, live) = self
                 .calls
                 .iter_mut()
-                .find(|(call, _)| *call == entry.call)
+                .find(|(call, _)| u64::from(call.advice_code()) == advice_code)
                 .ok_or(RamPortError::Shape)?;
             if RamPortPlan::family(*call) != id.family {
                 return Err(RamPortError::Shape.into());
@@ -457,8 +461,9 @@ pub(super) fn encode_reusing<D: DigitWord>(
     plan: &RamPortPlan,
     scratch: ReadPortScratch,
 ) -> Result<Encoded, BinaryJoltProverError> {
-    if let Some((straddles, port_calls)) =
-        witness.device_straddles().zip(witness.device_port_calls())
+    if let Some((straddles, port_calls)) = witness
+        .device_straddles()
+        .zip(witness.device_call_headers())
     {
         return encode_device_reusing(witness, straddles, port_calls, plan, scratch);
     }
@@ -472,7 +477,7 @@ pub(super) fn encode_reusing<D: DigitWord>(
 pub(crate) fn encode_device_reusing(
     witness: BinaryWitnessView<'_>,
     straddles: &[DeviceStraddle],
-    port_calls: &[PortCycle],
+    port_calls: &[DevicePortCall],
     plan: &RamPortPlan,
     scratch: ReadPortScratch,
 ) -> Result<Encoded, BinaryJoltProverError> {

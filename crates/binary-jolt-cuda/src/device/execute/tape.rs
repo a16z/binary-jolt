@@ -11,6 +11,7 @@ use super::ExecError;
 
 const GROUP: usize = 8192;
 const SLOTS: usize = 8192;
+pub(super) const LENGTH_SHIFT: u32 = 48;
 
 /// Keep one allocation per program. Concurrent chunks borrow separate buffers
 /// until the last owner of each packed tape releases it.
@@ -127,7 +128,8 @@ pub(super) fn max_packed_words(words: usize) -> Option<usize> {
     words.checked_add(metadata_words(words))
 }
 
-/// One u64 offset per group, four 16-bit codes per u64, then literals.
+/// One u64 per group (48-bit base and 16-bit literal count, both in u32s),
+/// four 16-bit codes per u64, then literals. The count excludes alignment padding.
 /// Offsets and the low 14 bits of a reference count u32s. Even a group of
 /// all distinct wide values fits, with the last pair starting at 16,382.
 /// Each reference points straight to a literal so GPU lanes decode independently.
@@ -136,6 +138,9 @@ pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, Exe
     let base = metadata_words(tape.len());
     let capacity =
         max_packed_words(tape.len()).ok_or(ExecError::Overflow("packed tape capacity"))?;
+    if (capacity as u64) >= (1 << (LENGTH_SHIFT - 1)) {
+        return Err(ExecError::Overflow("tape literal offset"));
+    }
     let mut packed = take(&mut *pool.0.lock().unwrap_or_else(PoisonError::into_inner));
     if packed.len() < capacity {
         // Leave room for variation between cuts. Only the used prefix is uploaded.
@@ -192,7 +197,7 @@ pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, Exe
                     // Each worker reserves one disjoint, word-aligned span.
                     let len = n.div_ceil(2);
                     let off = next.fetch_add(len, Ordering::Relaxed);
-                    *header = ((base + off) * 2) as u64;
+                    *header = ((base + off) * 2) as u64 | ((n as u64) << LENGTH_SHIFT);
                     if !n.is_multiple_of(2) {
                         literals[n] = 0;
                     }

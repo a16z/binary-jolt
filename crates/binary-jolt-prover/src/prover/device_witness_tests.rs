@@ -33,6 +33,7 @@ use crate::witness_fixtures::asm;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::straddle::Family as StraddleFamily;
 use binary_jolt_arith::{Addon, BitsRow, Configuration, KeccakCall, Layout, SHEET_COLUMNS};
+use binary_jolt_isa::PortCycle;
 use binary_jolt_isa::{BigintFlavour, DecodeMode};
 use binary_jolt_kernels::memory::ports::RamPortAccess;
 use binary_jolt_kernels::source::layout::TraceLayout;
@@ -127,6 +128,38 @@ pub(super) fn extract_device_sidecars(dense: &BinaryJoltWitness) -> (DeviceSidec
     }
 }
 
+fn encode_calls(calls: &[PortCycle]) -> (Vec<DevicePortCall>, Vec<u64>, Vec<u64>) {
+    let mut port_calls = Vec::with_capacity(calls.len());
+    let mut port_pre_words = Vec::new();
+    let mut post_words = Vec::new();
+    for entry in calls {
+        let pre_off = port_pre_words.len() as u32;
+        let post_start = post_words.len() as u32;
+        let mut first_addr = [0_u64; 3];
+        for (idx, (pw, abi)) in entry.ports.iter().zip(entry.call.ports()).enumerate() {
+            first_addr[idx] = pw.first_address;
+            port_pre_words.extend_from_slice(&pw.pre_words);
+            if abi.access.writes() {
+                let deltas = pw.xor_deltas.as_ref().unwrap();
+                post_words.extend(pw.pre_words.iter().zip(deltas).map(|(&a, &d)| a ^ d));
+            }
+        }
+        port_calls.push(DevicePortCall {
+            first_addr,
+            cycle: entry.cycle as u32,
+            pre_off,
+            post_start,
+            advice_code: entry.call.advice_code() as u16,
+            pre_len: (port_pre_words.len() - pre_off as usize) as u16,
+            post_len: (post_words.len() - post_start as usize) as u16,
+            port_count: entry.ports.len() as u8,
+            pad: [0; 5],
+        });
+    }
+
+    (port_calls, port_pre_words, post_words)
+}
+
 fn extract_device_sidecars_typed<D: DigitWord>(
     dense: &BinaryJoltWitness,
     trace_ref: TraceRef<'_, D>,
@@ -157,33 +190,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
         m_ops.sort_by_key(|op| op.cycle);
     }
 
-    let mut port_calls = Vec::with_capacity(dense.port_calls.len());
-    let mut port_pre_words = Vec::new();
-    let mut post_words = Vec::new();
-    for entry in dense.port_calls.iter() {
-        let pre_off = port_pre_words.len() as u32;
-        let post_start = post_words.len() as u32;
-        let mut first_addr = [0_u64; 3];
-        for (idx, (pw, abi)) in entry.ports.iter().zip(entry.call.ports()).enumerate() {
-            first_addr[idx] = pw.first_address;
-            port_pre_words.extend_from_slice(&pw.pre_words);
-            if abi.access.writes() {
-                let deltas = pw.xor_deltas.as_ref().unwrap();
-                post_words.extend(pw.pre_words.iter().zip(deltas).map(|(&a, &d)| a ^ d));
-            }
-        }
-        port_calls.push(DevicePortCall {
-            first_addr,
-            cycle: entry.cycle as u32,
-            pre_off,
-            post_start,
-            advice_code: entry.call.advice_code() as u16,
-            pre_len: (port_pre_words.len() - pre_off as usize) as u16,
-            post_len: (post_words.len() - post_start as usize) as u16,
-            port_count: entry.ports.len() as u8,
-            pad: [0; 5],
-        });
-    }
+    let (port_calls, port_pre_words, post_words) = encode_calls(&dense.port_calls);
 
     let mut binary_ops = Vec::new();
     if let Some(positions) = dense.view().precompile_cycles() {
@@ -1280,10 +1287,12 @@ fn device_only_cpu_arms_return_errors() {
 fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     use crate::continuation::port_events::port_word_events;
     use crate::error::PrecompileReplayError;
+    use crate::family::{decode_device_sidecars, DeviceRecords};
     use crate::integer::IntegerRecords;
     use crate::plane::{build_device_ram_ports, PrecompileCycles};
     use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
-    use binary_jolt_isa::{PortCall, PortCycle, PortWords};
+    use binary_jolt_arith::records::KeccakRecord;
+    use binary_jolt_isa::{PortCall, PortWords};
     use binary_jolt_kernels::memory::ports::{RamPortError, RamPortId, RamPortWord};
     use binary_jolt_kernels::memory::RamPortEvents;
     use binary_jolt_verifier::stages::memory::read::RamPortPlan;
@@ -1347,8 +1356,39 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         })
         .collect();
 
+    let compact = |calls: &[PortCycle]| {
+        let (port_calls, port_pre_words, post) = encode_calls(calls);
+        let sidecars = DeviceSidecars {
+            port_calls,
+            port_pre_words,
+            ..DeviceSidecars::default()
+        };
+        let records = DeviceRecords::new(sidecars, post, cycles).unwrap();
+        assert_eq!(records.decoded(), calls);
+        records
+    };
+    // Refill each ABI with different inputs and reject a stale writer on reuse.
+    let mut hashes = Vec::new();
+    for flavour in KeccakCall::ALL.into_iter().cycle().take(8) {
+        let mut call = make_port_cycle(hashes.len(), PortCall::Keccak(flavour), heap_base);
+        let output = KeccakRecord::port_output(flavour, &call.ports);
+        for port in &mut call.ports {
+            if let Some(deltas) = &mut port.xor_deltas {
+                for ((delta, old), new) in deltas.iter_mut().zip(&port.pre_words).zip(output) {
+                    *delta = old ^ new;
+                }
+            }
+        }
+        hashes.push(call);
+    }
+    let decoded = decode_device_sidecars(cycles, false, &compact(&hashes)).unwrap();
+    assert!(decoded.integer.is_none());
+    assert!(decoded.calls.bigint_counts.iter().all(|&n| n == 0));
+    hashes[7].ports[2].xor_deltas.as_mut().unwrap()[0] ^= 1;
+    assert!(decode_device_sidecars(cycles, false, &compact(&hashes)).is_err());
+
     let par_ports =
-        build_device_ram_ports(cycles, ram_words, &io, &port_calls, &straddles).unwrap();
+        build_device_ram_ports(cycles, ram_words, &io, &compact(&port_calls), &straddles).unwrap();
     let mut ordinals = BTreeMap::<usize, usize>::new();
     let mut serial_events = Vec::new();
     for i in 0..n {
@@ -1427,7 +1467,7 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         cycles,
         ram_words,
         &io,
-        &[colliding_call],
+        &compact(&[colliding_call]),
         &[colliding_straddle],
     )
     .unwrap_err();

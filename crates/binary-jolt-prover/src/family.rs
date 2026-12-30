@@ -1,6 +1,8 @@
 //! Family records and their committed placement (`docs/book/src/05-layout.md`).
 
 mod counts;
+mod device;
+pub(crate) use device::DeviceRecords;
 mod keccak_port;
 pub(crate) mod records;
 pub(crate) mod scatter;
@@ -27,7 +29,7 @@ use binary_jolt_arith::integer::{placement::RecordPlacement, MOpcode, Record};
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::records::{ExecutionRecords, KeccakRecord};
 use binary_jolt_arith::{BitsRow, BytecodeRow, Layout, MemoryFamily, Variant};
-use binary_jolt_isa::{GfPairWords, KeccakCall, PortCall, PortCycle, PortWords};
+use binary_jolt_isa::{GfPairWords, KeccakCall, PortCall, PortCycle};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::key::FamilyEntry;
 
@@ -156,79 +158,6 @@ pub struct DeviceSidecars {
     pub selector_counts: DeviceSelectorCounts,
 }
 
-pub(crate) fn decode_port_calls(
-    calls: &[DevicePortCall],
-    pre_words: &[u64],
-    post_words: &[u64],
-    cycles: usize,
-) -> Result<Vec<PortCycle>, BinaryJoltProverError> {
-    if calls.is_empty() {
-        return Ok(Vec::new());
-    }
-    if calls
-        .last()
-        .is_some_and(|entry| entry.cycle as usize >= cycles)
-        || calls.par_windows(2).any(|w| w[0].cycle >= w[1].cycle)
-    {
-        return Err(failure("device port call cycle out of order or range"));
-    }
-    calls
-        .par_iter()
-        .map(|entry| {
-            let cycle = entry.cycle as usize;
-            let call = PortCall::from_advice_code(u32::from(entry.advice_code))
-                .ok_or_else(|| failure("unknown device port advice_code"))?;
-            let pre_start = entry.pre_off as usize;
-            let pre_end = pre_start
-                .checked_add(usize::from(entry.pre_len))
-                .ok_or_else(|| failure("device port pre_words slice overflow"))?;
-            let pre_slice = pre_words
-                .get(pre_start..pre_end)
-                .ok_or_else(|| failure("device port pre_words out of bounds"))?;
-            let post_start = entry.post_start as usize;
-            let post_end = post_start
-                .checked_add(usize::from(entry.post_len))
-                .ok_or_else(|| failure("device port post_words slice overflow"))?;
-            let post_slice = post_words
-                .get(post_start..post_end)
-                .ok_or_else(|| failure("device port post_words out of bounds"))?;
-            let mut ports = Vec::with_capacity(usize::from(entry.port_count));
-            let mut pre_cursor = 0;
-            let mut post_cursor = 0;
-            for (idx, abi) in call.ports().enumerate() {
-                let pre = pre_slice
-                    .get(pre_cursor..pre_cursor + abi.words)
-                    .ok_or_else(|| failure("device port pre_words length mismatch"))?;
-                pre_cursor += abi.words;
-                let xor_deltas = if abi.access.writes() {
-                    let post = post_slice
-                        .get(post_cursor..post_cursor + abi.words)
-                        .ok_or_else(|| failure("device port post_words length mismatch"))?;
-                    post_cursor += abi.words;
-                    Some(pre.iter().zip(post).map(|(&a, &b)| a ^ b).collect())
-                } else {
-                    None
-                };
-                ports.push(PortWords {
-                    first_address: *entry
-                        .first_addr
-                        .get(idx)
-                        .ok_or_else(|| failure("device port index out of bounds"))?,
-                    pre_words: pre.to_vec(),
-                    xor_deltas,
-                });
-            }
-            if ports.len() != usize::from(entry.port_count)
-                || pre_cursor != pre_slice.len()
-                || post_cursor != post_slice.len()
-            {
-                return Err(failure("device port counts or word lengths disagree"));
-            }
-            Ok(PortCycle { cycle, call, ports })
-        })
-        .collect()
-}
-
 pub(crate) struct DecodedDeviceSidecars {
     pub(crate) calls: TraceCalls,
     pub(crate) integer: Option<Arc<IntegerRecords>>,
@@ -239,9 +168,10 @@ pub(crate) struct DecodedDeviceSidecars {
 pub(crate) fn decode_device_sidecars(
     cycles: usize,
     has_m: bool,
-    port_calls: &[PortCycle],
-    sidecars: &DeviceSidecars,
+    inputs: &DeviceRecords,
 ) -> Result<DecodedDeviceSidecars, BinaryJoltProverError> {
+    let sidecars = &inputs.sidecars;
+    let port_calls = &inputs.calls;
     if !has_m && !sidecars.m_ops.is_empty() {
         return Err(failure("device M op on non-M configuration"));
     }
@@ -305,13 +235,19 @@ pub(crate) fn decode_device_sidecars(
                     .map(|chunk| -> Result<_, BinaryJoltProverError> {
                         let mut keccak_records = Vec::new();
                         let mut keccak_calls = Vec::new();
+                        // The CPU checker borrows one call at a time. Keep its
+                        // word buffers local to this partition and ABI.
+                        let mut buffers = KeccakCall::ALL.map(|_| Vec::new());
                         let mut bigint_calls = 0_usize;
                         let mut bigint_counts = [0_u64; BIGINT_CLASSES];
                         for port in chunk {
                             match port.call {
                                 PortCall::Keccak(flavour) => {
+                                    let slot = &mut buffers[flavour.index()];
+                                    let facts = inputs.decode(port, std::mem::take(slot));
                                     keccak_records
-                                        .push(KeccakRecord::from_cycle(port).map_err(failure)?);
+                                        .push(KeccakRecord::from_cycle(&facts).map_err(failure)?);
+                                    *slot = facts.ports;
                                     keccak_calls.push((port.cycle, flavour));
                                 }
                                 PortCall::Bigint(flavour) => {
@@ -850,9 +786,9 @@ pub struct FamilyWitness {
     bigint: Option<BigintRecordSource>,
     device_only: bool,
     device_exec_id: Option<DeviceExecId>,
-    device_sidecars: Option<Arc<DeviceSidecars>>,
+
     device_precompile_cycles: Option<Arc<PrecompileCycles>>,
-    device_port_calls: Option<Arc<[PortCycle]>>,
+    device_records: Option<Arc<DeviceRecords>>,
 }
 
 impl PartialEq for FamilyWitness {
@@ -865,10 +801,8 @@ impl PartialEq for FamilyWitness {
             && self.bigint == other.bigint
             && self.device_only == other.device_only
             && self.device_exec_id == other.device_exec_id
-            && self.device_m_ops() == other.device_m_ops()
-            && self.device_binary_ops() == other.device_binary_ops()
             && self.device_precompile_cycles == other.device_precompile_cycles
-            && self.device_port_calls == other.device_port_calls
+            && self.device_records == other.device_records
             && match (&self.straddle_witness, &other.straddle_witness) {
                 (Some(a), Some(b)) => a.id.same(&b.id),
                 (None, None) => true,
@@ -972,26 +906,37 @@ impl FamilyWitness {
     }
 
     pub(crate) fn device_m_ops(&self) -> Option<&[DeviceMOp]> {
-        self.device_sidecars.as_ref().map(|s| s.m_ops.as_slice())
+        self.device_records
+            .as_ref()
+            .map(|r| r.sidecars.m_ops.as_slice())
     }
 
     pub(crate) fn device_binary_ops(&self) -> Option<&[DeviceBinaryOp]> {
-        self.device_sidecars
+        self.device_records
             .as_ref()
-            .map(|s| s.binary_ops.as_slice())
+            .map(|r| r.sidecars.binary_ops.as_slice())
     }
 
     pub(crate) fn device_precompile_cycles(&self) -> Option<&Arc<PrecompileCycles>> {
         self.device_precompile_cycles.as_ref()
     }
 
-    /// Port calls for staging resident bigint port views, whether from a device-only
-    /// chunk witness or a host-staged `BigintRecords` source.
+    /// Port headers in the executor's original order.
+    pub fn device_call_headers(&self) -> Option<&[DevicePortCall]> {
+        self.device_records
+            .as_ref()
+            .map(|r| r.sidecars.port_calls.as_slice())
+    }
+
+    /// Owned port data for callers that require the ISA representation.
     pub fn port_calls(&self) -> Option<&[PortCycle]> {
-        self.device_port_calls.as_deref().or_else(|| {
-            self.bigint_records()
-                .map(|records| records.witness.port_calls())
-        })
+        self.device_records
+            .as_deref()
+            .map(DeviceRecords::decoded)
+            .or_else(|| {
+                self.bigint_records()
+                    .map(|records| records.witness.port_calls())
+            })
     }
 
     /// Builds a device-only family witness directly from compact executor sidecars.
@@ -1002,27 +947,20 @@ impl FamilyWitness {
         resident_bigint: Option<ResidentBigintSource>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
         let cycles = 1_usize << descriptor.log_T();
-        let port_calls: Arc<[PortCycle]> = decode_port_calls(
-            &sidecars.port_calls,
-            &sidecars.port_pre_words,
-            post_words,
+        let inputs = Arc::new(DeviceRecords::new(
+            sidecars.clone(),
+            post_words.to_vec(),
             cycles,
-        )?
-        .into();
-        let decoded = decode_device_sidecars(
-            cycles,
-            descriptor.layout().configuration().m(),
-            &port_calls,
-            sidecars,
-        )?;
+        )?);
+        let decoded =
+            decode_device_sidecars(cycles, descriptor.layout().configuration().m(), &inputs)?;
         let precompile_cycles = Arc::new(PrecompileCycles::from_device_sidecars(cycles, sidecars)?);
         Self::from_decoded_device_sidecars(
             descriptor,
             decoded,
-            Arc::new(sidecars.clone()),
             resident_bigint,
             precompile_cycles,
-            port_calls,
+            inputs,
             None,
         )
     }
@@ -1030,10 +968,9 @@ impl FamilyWitness {
     pub(crate) fn from_decoded_device_sidecars(
         descriptor: &FamilyDescriptor,
         decoded: DecodedDeviceSidecars,
-        sidecars: Arc<DeviceSidecars>,
         resident_bigint: Option<ResidentBigintSource>,
         precompile_cycles: Arc<PrecompileCycles>,
-        port_calls: Arc<[PortCycle]>,
+        inputs: Arc<DeviceRecords>,
         device_exec_id: Option<DeviceExecId>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
         let bigint = descriptor.layout().configuration().xbigint();
@@ -1076,9 +1013,8 @@ impl FamilyWitness {
         if let Some(family) = family.as_mut() {
             family.device_only = true;
             family.device_exec_id = device_exec_id;
-            family.device_sidecars = Some(sidecars);
             family.device_precompile_cycles = Some(precompile_cycles);
-            family.device_port_calls = Some(port_calls);
+            family.device_records = Some(inputs);
         }
         Ok(family)
     }
