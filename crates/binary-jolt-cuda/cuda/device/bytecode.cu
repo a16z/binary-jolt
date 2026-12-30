@@ -24,7 +24,8 @@ constexpr unsigned kRowWords = kSheetColumns / 64;
 constexpr unsigned kTileBits = 8;
 constexpr unsigned kSmallRows = 512;
 constexpr unsigned kSmallThreads = 256;
-constexpr unsigned kHashSlots = 512;
+constexpr unsigned kGroupCycles = 2048;
+constexpr unsigned kHashSlots = 2 * kGroupCycles;
 constexpr unsigned kHashThreads = 512;
 constexpr uint64_t kMaxSmallBlocks = 512;
 constexpr uint64_t kMaxMidBlocks = 340;
@@ -251,105 +252,68 @@ __global__ void __launch_bounds__(kThreads)
   }
 }
 
-// Large bytecode tables (`rows > 512`): CTA-shared 512-slot hit-or-bypass SMEM
-// table per `lo_len`-cycle tile. Slots claim once monotonically (`kNoRow -> row`)
-// with zero evictions or thrashing; hits accumulate unscaled in SMEM and flush
-// once at tile end, while colliding rows bypass directly to AoS global weights.
+// Group cycle offsets by PC before touching a field element. Equal keys have
+// one chain even when several warps race to insert them. At most half the
+// directory can be occupied, so a probe always finds a slot.
 __global__ void __launch_bounds__(kHashThreads)
-    bytecode_scatter_hash(BytecodeScatterArgs a, F128Mul mul) {
-  __shared__ uint32_t s_key[kHashSlots];
-  __shared__ uint64_t s_words[2 * kPairs * kHashSlots];
-  if (blockIdx.x == 0 && threadIdx.x == 0) *a.counter = 0;
-  constexpr F128 zero = {0, 0};
+    bytecode_scatter_groups(BytecodeScatterArgs a, F128Mul mul) {
+  __shared__ uint32_t keys[kHashSlots], heads[kHashSlots], links[kGroupCycles];
   const unsigned tid = threadIdx.x;
-  const unsigned lane = tid & 31;
-
-  s_key[tid] = kNoRow;
-#pragma unroll
-  for (unsigned w = 0; w < 2 * kPairs; ++w) s_words[w * kHashSlots + tid] = 0;
-  __syncthreads();
-
-  const uint64_t lo_len = uint64_t(1) << a.lo_bits, mask = lo_len - 1;
-  const uint64_t hi_len = a.cycles >> a.lo_bits;
-  const uint64_t num_tiles = (a.cycles + lo_len - 1) >> a.lo_bits;
+  if (blockIdx.x == 0 && tid == 0) *a.counter = 0;
+  const uint64_t length = 1ull << a.lo_bits;
+  const uint64_t high = a.cycles >> a.lo_bits;
+  const uint64_t width = length < kGroupCycles ? length : kGroupCycles;
   const F128* lo3 = a.eq;
-  const F128* lo4 = lo3 + lo_len;
-  const F128* lo5 = lo4 + lo_len;
-  const F128* hi3 = lo5 + lo_len;
-  const F128* hi4 = hi3 + hi_len;
-  const F128* hi5 = hi4 + hi_len;
+  const F128* lo4 = lo3 + length;
+  const F128* lo5 = lo4 + length;
+  const F128* hi3 = lo5 + length;
+  const F128* hi4 = hi3 + high;
+  const F128* hi5 = hi4 + high;
 
-  for (uint64_t tile = blockIdx.x; tile < num_tiles; tile += gridDim.x) {
-    const uint64_t tile_start = tile << a.lo_bits;
-    const uint64_t tile_end =
-        tile_start + lo_len < a.cycles ? tile_start + lo_len : a.cycles;
-    const F128 h3 = ldg_f128(&hi3[tile]);
-    const F128 h4 = ldg_f128(&hi4[tile]);
-    const F128 h5 = ldg_f128(&hi5[tile]);
-
-    if (tid == 0 && tile_start > 0) {
-      const uint32_t r0 = __ldg(&a.indices[tile_start]);
-      if (r0 < a.rows) {
-        const uint64_t pt = tile_start - 1;
-        const F128 prev_tail = mul(ldg_f128(&lo3[pt & mask]), ldg_f128(&hi3[pt >> a.lo_bits]));
-        F128* at = a.weights + uint64_t(r0) * kPairs + 3;
-        if (prev_tail.lo != 0)
-          atomicXor(reinterpret_cast<unsigned long long*>(&at->lo),
-                    static_cast<unsigned long long>(prev_tail.lo));
-        if (prev_tail.hi != 0)
-          atomicXor(reinterpret_cast<unsigned long long*>(&at->hi),
-                    static_cast<unsigned long long>(prev_tail.hi));
-      }
+  for (uint64_t start = blockIdx.x * width; start < a.cycles; start += gridDim.x * width) {
+    for (unsigned i = tid; i < kHashSlots; i += kHashThreads) {
+      keys[i] = kNoRow;
+      heads[i] = kNoRow;
     }
-
-    for (uint64_t step_base = tile_start; step_base < tile_end; step_base += kHashThreads) {
-      const uint64_t t = step_base + tid;
-      const bool active = t < tile_end;
-      const uint32_t raw_row = active ? __ldg(&a.indices[t]) : kNoRow;
-      const uint32_t row = raw_row < a.rows ? raw_row : kNoRow;
-      const uint64_t low = t & mask;
-      const F128 l3 = active ? ldg_f128(&lo3[low]) : zero;
-      const F128 l4 = active ? ldg_f128(&lo4[low]) : zero;
-      const F128 l5 = active ? ldg_f128(&lo5[low]) : zero;
-      const F128 p3 = (active && t > tile_start) ? ldg_f128(&lo3[low - 1]) : zero;
-
-      const unsigned peers = __match_any_sync(0xffffffffu, row);
-      if (row != kNoRow) {
-        F128 sums[kPairs] = {l3, l4, l5, p3};
-        if ((peers & (peers - 1)) != 0) {
-#pragma unroll
-          for (unsigned p = 0; p < kPairs; ++p)
-            sums[p] = {bytecode_xor64(peers, sums[p].lo), bytecode_xor64(peers, sums[p].hi)};
-        }
-        if (lane == unsigned(__ffs(peers) - 1)) {
-          const unsigned slot = row & (kHashSlots - 1);
-          cuda::atomic_ref<uint32_t, cuda::thread_scope_block> key_ref(s_key[slot]);
-          uint32_t cur = key_ref.load(cuda::memory_order_relaxed);
-          if (cur == kNoRow) {
-            cur = atomicCAS(&s_key[slot], kNoRow, row);
-            if (cur == kNoRow) cur = row;
-          }
-          if (cur == row) {
-            smem_xor_row(s_words, slot, kHashSlots, sums);
-          } else {
-            const F128 scaled[kPairs] = {mul(sums[0], h3), mul(sums[1], h4), mul(sums[2], h5),
-                                         mul(sums[3], h3)};
-            deposit_row(a.weights, row, scaled);
-          }
-        }
+    __syncthreads();
+    for (unsigned i = tid; i < width && start + i < a.cycles; i += kHashThreads) {
+      const uint32_t row = __ldg(a.indices + start + i);
+      if (row >= a.rows) continue;
+      unsigned slot = (row ^ (row >> 12)) & (kHashSlots - 1);
+      for (;;) {
+        const unsigned prev = atomicCAS(keys + slot, kNoRow, row);
+        if (prev == kNoRow || prev == row) break;
+        slot = (slot + 1) & (kHashSlots - 1);
       }
+      links[i] = atomicExch(heads + slot, i);
     }
     __syncthreads();
 
-    const uint32_t key = s_key[tid];
-    if (key != kNoRow) {
-      F128 v[kPairs];
-      smem_load_row(s_words, tid, kHashSlots, v);
-      const F128 scaled[kPairs] = {mul(v[0], h3), mul(v[1], h4), mul(v[2], h5), mul(v[3], h3)};
-      deposit_row(a.weights, key, scaled);
-      s_key[tid] = kNoRow;
-#pragma unroll
-      for (unsigned w = 0; w < 2 * kPairs; ++w) s_words[w * kHashSlots + tid] = 0;
+    const uint64_t tile = start >> a.lo_bits;
+    const uint64_t base = start & (length - 1);
+    const F128 h3 = ldg_f128(hi3 + tile);
+    const F128 h4 = ldg_f128(hi4 + tile);
+    const F128 h5 = ldg_f128(hi5 + tile);
+    for (unsigned slot = tid; slot < kHashSlots; slot += kHashThreads) {
+      unsigned i = heads[slot];
+      if (i == kNoRow) continue;
+      F128 v0{}, v1{}, v2{}, v3{};
+      bool boundary = false;
+      do {
+        const uint64_t low = base + i;
+        i = links[i];
+        v0 = f128_add(v0, ldg_f128(lo3 + low));
+        v1 = f128_add(v1, ldg_f128(lo4 + low));
+        v2 = f128_add(v2, ldg_f128(lo5 + low));
+        if (low) v3 = f128_add(v3, ldg_f128(lo3 + low - 1));
+        else boundary = tile != 0;
+      } while (i != kNoRow);
+      F128 pc = mul(v3, h3);
+      // Only the first cycle of a high tile has a predecessor in another tile.
+      if (boundary)
+        pc = f128_add(pc, mul(ldg_f128(lo3 + length - 1), ldg_f128(hi3 + tile - 1)));
+      const F128 sums[kPairs] = {mul(v0, h3), mul(v1, h4), mul(v2, h5), pc};
+      deposit_row(a.weights, keys[slot], sums);
     }
     __syncthreads();
   }
@@ -577,8 +541,10 @@ extern "C" int bjg_bytecode_scatter(const BytecodeScatterArgs* args, void* strea
     }
     (void)cudaGetLastError();
   }
-  const unsigned blocks = unsigned(num_tiles < kMaxHashBlocks ? num_tiles : kMaxHashBlocks);
-  bytecode_scatter_hash<<<blocks, kHashThreads, 0, s>>>(a, multiplier());
+  const uint64_t groups = (a.cycles + kGroupCycles - 1) / kGroupCycles;
+  const uint64_t count = groups > num_tiles ? groups : num_tiles;
+  const unsigned blocks = unsigned(count < kMaxHashBlocks ? count : kMaxHashBlocks);
+  bytecode_scatter_groups<<<blocks, kHashThreads, 0, s>>>(a, multiplier());
   return cudaGetLastError();
 }
 
