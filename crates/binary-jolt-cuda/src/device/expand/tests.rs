@@ -1586,7 +1586,10 @@ fn zicclsm_looping(iterations: u64) -> ZicclsmLoopFixture {
 // keep: (b) zero patch capacity exposes faulty warp and segment lookback on the raw device path.
 #[cfg(feature = "test-utils")]
 #[test]
-#[ignore = "requires native CUDA; selected by the native inventory"]
+#[cfg_attr(
+    feature = "cuda",
+    ignore = "requires native CUDA; selected by the native inventory"
+)]
 fn zicclsm_raw_delays_need_no_patches() {
     let case = zicclsm_looping(400);
     let t = case.facts.len();
