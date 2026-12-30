@@ -21,17 +21,19 @@ use binary_jolt_verifier::advice::MIN_LOG_WORDS;
 use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
-use binary_jolt_verifier::points::eq_index;
+use binary_jolt_verifier::points::{eq_index, shifted_sum};
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
     advice_padding_runs, classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
 };
 use binary_jolt_verifier::whir::params::Schedule;
+use binary_jolt_verifier::whir::verify::SourceWeight;
 use binary_jolt_zk_common::residual::eq_table;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
-use std::sync::Arc;
+use std::ops::Range;
+use std::sync::{Arc, OnceLock};
 use thiserror::Error;
 
 #[cfg(test)]
@@ -254,18 +256,10 @@ impl Coordinates {
         first.checked_add((self.main as u64).checked_mul(BITS as u64)?)
     }
 
-    /// The bit terms and streams of `read` on the clear span, the shape stream
-    /// or a static face, and the public constant that its substitutions move to the
-    /// target.
+    /// The terms of `read` on the clear span, the shape stream or a static face, and
+    /// the public constant that its substitutions move to the target.
     fn read(&self, read: &TraceRead) -> Result<Form, OpeningError> {
-        let bits = |bits| Form {
-            bits,
-            ..Form::default()
-        };
-        let stream = |stream| Form {
-            streams: vec![stream],
-            ..Form::default()
-        };
+        let mut form = Form::default();
         let fits = |point: &[F128], len: u64| {
             let size = u32::try_from(point.len())
                 .ok()
@@ -276,29 +270,23 @@ impl Coordinates {
             TraceRead::Columns {
                 row_point,
                 column_point,
-            } => Ok(bits(vec![tensor(
-                Self::span(row_point, self.t + self.sheets)?,
-                column_point,
-            )?])),
+            } => {
+                let rows = Self::span(row_point, self.t + self.sheets)?;
+                form.bits.push(tensor(0, rows, column_point)?);
+            }
             TraceRead::Increment { point } => {
-                let rows = eq_table(Self::span(point, self.t)?);
                 let mut weights = [ZERO; BITS];
                 let low = weights.iter_mut().take(64).enumerate();
                 low.for_each(|(b, bit)| *bit = F128::from_raw(1 << b));
-                let cells = rows.into_iter().flat_map(|w| [w, ZERO]).collect();
-                Ok(bits(vec![(0, cells, weights)]))
+                let point = [&[ZERO][..], Self::span(point, self.t)?].concat();
+                form.bits.push(term(0, point, weights)?);
             }
             // The Endpoint range opens the shape stream, before `p`.
             TraceRead::Endpoint { bit } => {
                 let first = (self.main as u64).checked_mul(BITS as u64);
                 let first = first.and_then(|main| main.checked_add(*bit));
                 let first = first.filter(|_| self.stall().is_some_and(|end| *bit < end));
-                Ok(stream(Stream::Run {
-                    first: first.ok_or(OpeningError::Layout)?,
-                    len: 1,
-                    point: Vec::new(),
-                    scale: ONE,
-                }))
+                form.bit(first.ok_or(OpeningError::Layout)?, ONE);
             }
             // Single's coordinates hold the one cycle column `p`.
             TraceRead::Cycle {
@@ -306,23 +294,15 @@ impl Coordinates {
                 point,
                 shift,
             } => {
-                let (terms, target) =
-                    self.run(Self::span(point, self.t)?, self.stall(), *shift, ONE)?;
-                Ok(Form {
-                    target,
-                    ..bits(terms)
-                })
+                let point = Self::span(point, self.t)?;
+                form.target = self.run(point, self.stall(), *shift, ONE, &mut form)?;
             }
             TraceRead::Prefix { point, shift } => {
                 if 1u64.checked_shl(point.len() as u32) != Some(self.advice) {
                     return Err(OpeningError::Row(point.len()));
                 }
                 let first = self.shape_bits.checked_sub(self.advice);
-                let (terms, target) = self.run(point, first, *shift, ZERO)?;
-                Ok(Form {
-                    target,
-                    ..bits(terms)
-                })
+                form.target = self.run(point, first, *shift, ZERO, &mut form)?;
             }
             TraceRead::Advice {
                 row_point,
@@ -334,8 +314,8 @@ impl Coordinates {
                 if bytes != Some(self.advice.max(8 << MIN_LOG_WORDS)) {
                     return Err(OpeningError::Row(row_point.len()));
                 }
-                let (_, cells, weights) = tensor(row_point, column_point)?;
-                Ok(bits(vec![(self.prefix + self.statics, cells, weights)]))
+                let start = self.prefix + self.statics;
+                form.bits.push(tensor(start, row_point, column_point)?);
             }
             TraceRead::AdviceBytes { point } => {
                 if 1u64.checked_shl(point.len() as u32) != Some(self.advice) {
@@ -352,26 +332,18 @@ impl Coordinates {
                     byte.for_each(|(b, bit)| *bit = weight * F128::from_raw(1 << b));
                 }
                 let start = self.prefix + self.statics;
-                Ok(bits(vec![(start, eq_table(high), weights)]))
+                form.bits.push(term(start, high.to_vec(), weights)?);
             }
-            TraceRead::Cycle { .. } => Err(OpeningError::Layout),
+            TraceRead::Cycle { .. } => return Err(OpeningError::Layout),
             TraceRead::Activity { runs } => {
-                let run = |(start, point, scale): &(u64, Vec<F128>, F128)| {
+                for (start, point, scale) in runs {
                     let len = u32::try_from(point.len())
                         .ok()
                         .and_then(|n| 1u64.checked_shl(n));
-                    Some(Stream::Run {
-                        first: self.classes_bit(*start, len?)?,
-                        len: len?,
-                        point: point.clone(),
-                        scale: *scale,
-                    })
-                };
-                let streams = runs.iter().map(run).collect::<Option<_>>();
-                Ok(Form {
-                    streams: streams.ok_or(OpeningError::Layout)?,
-                    ..Form::default()
-                })
+                    let first = len.and_then(|len| self.classes_bit(*start, len));
+                    let (first, len) = first.zip(len).ok_or(OpeningError::Layout)?;
+                    form.stream(first, len, point, *scale)?;
+                }
             }
             TraceRead::Classes {
                 start,
@@ -386,30 +358,16 @@ impl Coordinates {
                 if !fits(point, *len) {
                     return Err(OpeningError::Layout);
                 }
-                let mut streams = vec![Stream::Run {
-                    first: first + u64::from(*shift),
-                    len: len.saturating_sub(u64::from(*shift)),
-                    point: point.clone(),
-                    scale: ONE,
-                }];
+                let after = first + u64::from(*shift);
+                form.stream(after, len.saturating_sub(u64::from(*shift)), point, ONE)?;
                 // A shifted read drops the bit at each break by adding it again.
                 for &at in breaks.iter().filter(|_| *shift) {
                     let before = at.checked_sub(1).filter(|_| at < *len);
                     let before = before.and_then(|before| usize::try_from(before).ok());
                     let before = before.ok_or(OpeningError::Layout)?;
                     let scale = eq_index(point, before).map_err(|_| OpeningError::Layout)?;
-                    let point = Vec::new();
-                    streams.push(Stream::Run {
-                        first: first + at,
-                        len: 1,
-                        point,
-                        scale,
-                    });
+                    form.bit(first + at, scale);
                 }
-                Ok(Form {
-                    streams,
-                    ..Form::default()
-                })
             }
             TraceRead::Pointer {
                 cells,
@@ -425,13 +383,13 @@ impl Coordinates {
                 }
                 let mut scales = vec![ZERO; *bit + 1];
                 scales.iter_mut().skip(*bit).for_each(|scale| *scale = ONE);
-                Ok(stream(Stream::Pointer {
+                form.pointers.push(Pointer {
                     cells: Arc::clone(cells),
-                    len: *len,
+                    ranks: len.saturating_sub(u64::from(*shift)),
                     point: point.clone(),
                     shift: *shift,
                     scales,
-                }))
+                });
             }
             TraceRead::Integer { weights } => {
                 if weights.len() as u64 != self.integer {
@@ -440,10 +398,9 @@ impl Coordinates {
                 let first = (self.main as u64).checked_mul(BITS as u64);
                 let first = first.and_then(|main| main.checked_add(self.shape_bits));
                 let first = first.ok_or(OpeningError::Layout)?;
-                Ok(stream(Stream::Dense {
-                    first,
-                    weights: weights.clone(),
-                }))
+                for (bit, &weight) in (first..).zip(weights) {
+                    form.bit(bit, weight);
+                }
             }
             TraceRead::Face {
                 start,
@@ -461,21 +418,18 @@ impl Coordinates {
                 let inside = end.is_some_and(|end| end <= self.prefix + self.statics);
                 let first = first.filter(|_| inside);
                 let first = first.ok_or(OpeningError::Row(row_point.len()))?;
-                let rows = eq_table(row_point);
-                // Half `h` of a row holds columns `128h..128h + 128`.
-                let half = |h: usize, pair: [F128; 2]| {
-                    let bits = weights
-                        .get(h * BITS..)
-                        .and_then(|w| w.first_chunk().copied());
-                    let cells = rows.iter().flat_map(|&w| pair.map(|p| p * w));
-                    Some((first, cells.collect(), bits?))
+                // Half `h` of a row holds columns `128h..128h + 128` in cell `2i + h`.
+                let half = |h: usize, c: F128| {
+                    let bits = weights.get(h * BITS..)?.first_chunk().copied()?;
+                    term(first, [&[c][..], row_point].concat(), bits).ok()
                 };
-                let halves = half(0, [ONE, ZERO]).zip(half(1, [ZERO, ONE]));
+                let halves = half(0, ZERO).zip(half(1, ONE));
                 let halves = halves.filter(|_| weights.len() == 2 * BITS);
                 let (low, high) = halves.ok_or(OpeningError::Column(weights.len()))?;
-                Ok(bits(vec![low, high]))
+                form.bits.extend([low, high]);
             }
         }
+        Ok(form)
     }
 
     fn span(point: &[F128], log_rows: u32) -> Result<&[F128], OpeningError> {
@@ -486,215 +440,199 @@ impl Coordinates {
         Ok(point)
     }
 
-    /// The read `Σ_i eq(r, i) c_(i + shift)` of a shape stream column `c` of
-    /// `2^|r|` bits from bit `first`, with `c` past its end equal to `past`:
-    /// the stall column `p`, past which `p_T = 1`, or the prefix column `z`,
-    /// past which `z_A = 0`. The weight `eq(r_lo, i_lo)·eq(r_hi, i_hi)` of a
-    /// stream run splits into two rank-one terms at the cell boundary; a
-    /// shifted read cancels the bit past `c` and moves `eq(r, last)·past` to
-    /// the target.
+    /// Adds the read `Σ_i eq(r, i) c_(i + shift)` of a shape stream column `c` of
+    /// `2^|r|` bits from bit `first` to `form`, with `c` past its end equal to `past`:
+    /// the stall column `p`, past which `p_T = 1`, or the prefix column `z`, past which
+    /// `z_A = 0`. A shifted read weighs the bits after `first` and returns
+    /// `eq(r, last)·past`, which moves to the target.
     fn run(
         &self,
         point: &[F128],
         first: Option<u64>,
         shift: bool,
         past: F128,
-    ) -> Result<(Vec<Bits>, F128), OpeningError> {
-        let (low, high) = point.split_at(point.len().min(7));
-        let mut low = low.to_vec();
-        low.resize(7, ZERO);
-        let low = eq_table(&low);
-        let cells = eq_table(high);
+        form: &mut Form,
+    ) -> Result<F128, OpeningError> {
         let rows = 1u64.checked_shl(point.len() as u32);
-        let rows = rows.ok_or(OpeningError::Layout)?;
-        let first = first.ok_or(OpeningError::Layout)? + u64::from(shift);
-        let at = |bit: u64| {
-            let cell = usize::try_from(bit / BITS as u64).ok();
-            let cell = cell.and_then(|cell| self.main.checked_add(cell));
-            Ok::<_, OpeningError>((
-                cell.ok_or(OpeningError::Layout)?,
-                (bit % BITS as u64) as usize,
-            ))
-        };
-        let (start, u) = at(first)?;
-        let (mut a, mut b) = ([ZERO; BITS], [ZERO; BITS]);
-        for (j, &weight) in low.iter().enumerate() {
-            let bit = if u + j < BITS {
-                a.get_mut(u + j)
-            } else {
-                b.get_mut(u + j - BITS)
-            };
-            if let Some(bit) = bit {
-                *bit = weight;
-            }
-        }
-        let mut terms = vec![(start, cells.clone(), a)];
-        if b.iter().any(|&weight| weight != ZERO) {
-            terms.push((start + 1, cells, b));
-        }
-        if !shift {
-            return Ok((terms, ZERO));
-        }
+        let main = (self.main as u64).checked_mul(BITS as u64);
+        let first = first
+            .zip(main)
+            .and_then(|(first, main)| first.checked_add(main));
+        let (first, rows) = first.zip(rows).ok_or(OpeningError::Layout)?;
+        let shift = u64::from(shift);
+        form.stream(first + shift, rows - shift, point, ONE)?;
         let last: F128 = point.iter().product();
-        let (cell, bit) = at(first + rows - 1)?;
-        let mut bits = [ZERO; BITS];
-        if let Some(bit) = bits.get_mut(bit) {
-            *bit = ONE;
-        }
-        terms.push((cell, vec![last], bits));
-        Ok((terms, last * past))
+        Ok(if shift == 1 { last * past } else { ZERO })
     }
 }
 
-/// A bit term of rank one: weight `cells[x]·bits[j]` on bit `j` of cell
-/// `start + x`.
-type Bits = (usize, Vec<F128>, [F128; BITS]);
-
-/// A [`Bits`] term with its term `Ψ[m][k] = Σ_j d_k(β_m bits[j]) α_j` of
-/// the packing messages.
-struct Term {
+/// Weight `eq(point, x)·weight` on cell `start + x` for `x < len ≤ 2^|point|`: a bit
+/// term weighs bit `j` of the cell by `weight[j]`, a native term the cell itself.
+#[derive(Clone)]
+struct Term<W> {
     start: usize,
-    cells: Vec<F128>,
-    psi: Vec<[F128; BITS]>,
+    point: Vec<F128>,
+    len: usize,
+    weight: W,
+}
+
+/// The term on the `2^|point|` cells from `start`.
+fn term<W>(start: usize, point: Vec<F128>, weight: W) -> Result<Term<W>, OpeningError> {
+    let len = u32::try_from(point.len()).ok();
+    let len = len.and_then(|n| 1usize.checked_shl(n));
+    Ok(Term {
+        start,
+        len: len.ok_or(OpeningError::Layout)?,
+        point,
+        weight,
+    })
 }
 
 #[derive(Default)]
 struct Form {
-    bits: Vec<Bits>,
-    streams: Vec<Stream>,
+    bits: Vec<Term<[F128; BITS]>>,
+    /// Weights `(cell, j, weight)` on single bits.
+    entries: Vec<(usize, usize, F128)>,
     native: Vec<(usize, F128)>,
+    runs: Vec<Term<F128>>,
+    pointers: Vec<Pointer>,
     target: F128,
 }
 
-/// A read of single trace bits whose weights the opening regenerates at
-/// each use, so that its memory stays linear in the touched cells.
+/// The indicators of ranks `shift..shift + ranks` of `cells`: those of rank `shift + i`
+/// weigh `eq(point, i)` times the sum of `scales[h]` over the pointer bits `h` they set.
+/// Reads of one layout at one point share it, so its indicators are visited once
+/// whatever the number of bits read.
 #[derive(Clone)]
-enum Stream {
-    /// Level-0 bits `first + i` for `i < len`, of weight `scale·eq(point, i)`.
-    Run {
+struct Pointer {
+    cells: Arc<PointerCells>,
+    ranks: u64,
+    point: Vec<F128>,
+    shift: bool,
+    scales: Vec<F128>,
+}
+
+impl Pointer {
+    /// Calls `f` with the level-0 cell, the bit in it and the weight of each indicator
+    /// of the ranks `shift + i` for `i` in `ranks`.
+    fn visit(&self, ranks: Range<usize>, mut f: impl FnMut(usize, usize, F128)) {
+        let eq = Eq::new(&self.point);
+        for (i, eq) in ranks.clone().zip(eq.values(ranks)) {
+            let rank = i as u64 + u64::from(self.shift);
+            let _ = self.cells.indicators(rank, |mask, (column, row)| {
+                let mut weight = ZERO;
+                for_bits(F128::from_raw(mask.into()), |h| {
+                    weight += self.scales.get(h).copied().unwrap_or(ZERO);
+                });
+                let bit = 2 * BITS as u64 * row + column as u64;
+                if let (Ok(cell), true) = (usize::try_from(bit / BITS as u64), weight != ZERO) {
+                    f(cell, (bit % BITS as u64) as usize, eq * weight);
+                }
+            });
+        }
+    }
+
+    /// `f` on the contributions of every rank, in parallel off the guest.
+    fn fold<A: Send>(
+        &self,
+        f: impl Fn(&mut A, usize, usize, F128) + Sync + Send,
+        add: impl Fn(A, A) -> A + Sync + Send,
+        zero: impl Fn() -> A + Sync + Send,
+    ) -> A {
+        let ranks = usize::try_from(self.ranks).unwrap_or(0);
+        let chunk = |range| {
+            let mut a = zero();
+            self.visit(range, |x, j, w| f(&mut a, x, j, w));
+            a
+        };
+        chunked(ranks, chunk, add, &zero)
+    }
+
+    fn reads_as(&self, other: &Self) -> bool {
+        let (a, b) = (self, other);
+        Arc::ptr_eq(&a.cells, &b.cells)
+            && (a.ranks, a.shift, &a.point) == (b.ranks, b.shift, &b.point)
+    }
+}
+
+impl Form {
+    /// Adds `weight` on level-0 bit `bit`.
+    fn bit(&mut self, bit: u64, weight: F128) {
+        if let (Ok(cell), true) = (usize::try_from(bit / BITS as u64), weight != ZERO) {
+            let j = (bit % BITS as u64) as usize;
+            self.entries.push((cell, j, weight));
+        }
+    }
+
+    /// Adds `scale·eq(point, i)` on level-0 bit `first + i` for `i < len ≤ 2^|point|`:
+    /// the whole rows of the low seven coordinates as two terms over the high ones, and
+    /// the bits of a last partial row one by one.
+    fn stream(
+        &mut self,
         first: u64,
         len: u64,
-        point: Vec<F128>,
+        point: &[F128],
         scale: F128,
-    },
-    /// The indicators of ranks `shift..len` of `cells`: those of rank `r`
-    /// weigh `eq(point, r − shift)` times the sum of `scales[h]` over the
-    /// pointer bits `h` that they set.
-    Pointer {
-        cells: Arc<PointerCells>,
-        len: u64,
-        point: Vec<F128>,
-        shift: bool,
-        scales: Vec<F128>,
-    },
-    /// Level-0 bits `first + i` of weight `weights[i]`.
-    Dense { first: u64, weights: Vec<F128> },
-}
-
-impl Stream {
-    fn scaled(mut self, lambda: F128) -> Self {
-        match &mut self {
-            Self::Run { scale, .. } => *scale *= lambda,
-            Self::Pointer { scales, .. }
-            | Self::Dense {
-                weights: scales, ..
-            } => {
-                for s in scales.iter_mut() {
-                    *s *= lambda;
-                }
+    ) -> Result<(), OpeningError> {
+        let (low, high) = point.split_at(point.len().min(7));
+        let low = eq_table(low);
+        let n = low.len().trailing_zeros();
+        let rows = len >> n;
+        let cell = usize::try_from(first / BITS as u64).map_err(|_| OpeningError::Layout)?;
+        let u = (first % BITS as u64) as usize;
+        let (mut a, mut b) = ([ZERO; BITS], [ZERO; BITS]);
+        for (j, &weight) in (u..).zip(&low) {
+            let bit = if j < BITS {
+                a.get_mut(j)
+            } else {
+                b.get_mut(j - BITS)
+            };
+            if let Some(bit) = bit {
+                *bit = scale * weight;
             }
         }
-        self
-    }
-
-    /// Adds `other`'s scales when both read the same indicators at the same
-    /// point; otherwise returns `other`.
-    fn merge(&mut self, other: Self) -> Option<Self> {
-        let (
-            Self::Pointer {
-                cells,
-                len,
+        if rows > 0 {
+            let len = usize::try_from(rows).map_err(|_| OpeningError::Layout)?;
+            let point = high.to_vec();
+            if b.iter().any(|&weight| weight != ZERO) {
+                let (start, point, weight) = (cell + 1, point.clone(), b);
+                self.bits.push(Term {
+                    start,
+                    point,
+                    len,
+                    weight,
+                });
+            }
+            self.bits.push(Term {
+                start: cell,
                 point,
-                shift,
-                scales,
-            },
-            Self::Pointer {
-                cells: c,
-                len: l,
-                point: p,
-                shift: s,
-                scales: more,
-            },
-        ) = (&mut *self, &other)
-        else {
-            return Some(other);
-        };
-        if !(Arc::ptr_eq(cells, c) && len == l && point == p && shift == s) {
-            return Some(other);
-        }
-        if scales.len() < more.len() {
-            scales.resize(more.len(), ZERO);
-        }
-        scales.iter_mut().zip(more).for_each(|(s, m)| *s += *m);
-        None
-    }
-
-    /// Calls `f` with the level-0 cell, the bit in it and the weight of each
-    /// weighted bit.
-    fn visit(&self, mut f: impl FnMut(usize, usize, F128)) {
-        let mut at = |bit: u64, weight| {
-            if let Ok(cell) = usize::try_from(bit / BITS as u64) {
-                f(cell, (bit % BITS as u64) as usize, weight);
-            }
-        };
-        match self {
-            Self::Run {
-                first,
                 len,
-                point,
-                scale,
-            } => {
-                for (i, weight) in (0..*len).zip(eq_table(point)) {
-                    at(first + i, *scale * weight);
-                }
-            }
-            Self::Dense { first, weights } => {
-                for (bit, weight) in (*first..).zip(weights) {
-                    at(bit, *weight);
-                }
-            }
-            Self::Pointer {
-                cells,
-                len,
-                point,
-                shift,
-                scales,
-            } => {
-                let shift = u64::from(*shift);
-                for (rank, eq) in (shift..*len).zip(eq_table(point)) {
-                    let _ = cells.indicators(rank, |mask, (column, row)| {
-                        let mut weight = ZERO;
-                        for_bits(F128::from_raw(mask.into()), |h| {
-                            weight += scales.get(h).copied().unwrap_or(ZERO);
-                        });
-                        at(2 * BITS as u64 * row + column as u64, eq * weight);
-                    });
-                }
+                weight: a,
+            });
+        }
+        let done = rows << n;
+        if len > done {
+            let row = usize::try_from(rows).ok().map(|row| eq_index(high, row));
+            let row = row.and_then(Result::ok).ok_or(OpeningError::Layout)?;
+            for (bit, &weight) in (first + done..first + len).zip(&low) {
+                self.bit(bit, scale * row * weight);
             }
         }
+        Ok(())
     }
 }
 
-/// The equations after the joint draw: the packed terms, the dense native
-/// weights on level 0 and the combined target `Ŷ`.
+/// The equations after the joint draw: their terms scaled by the draws, and the
+/// combined target `Ŷ`.
 pub struct Joint {
     at: Coordinates,
-    basis: Basis,
-    packed: Vec<Term>,
-    streams: Vec<Stream>,
-    /// The native weights from each slice's first cell: the trace prefix, and the
-    /// advice cells after the static table, empty without advice.
-    native: [(usize, Vec<F128>); 2],
+    /// The bit terms, each with its weight's Frobenius sums
+    /// `B_i = Σ_j α_j bits[j]^(2^i)`.
+    bits: Vec<Term<Box<[F128; BITS]>>>,
+    entries: Vec<(usize, usize, F128)>,
+    native: Vec<(usize, F128)>,
+    runs: Vec<Term<F128>>,
+    pointers: Vec<Pointer>,
     target: F128,
 }
 
@@ -738,16 +676,20 @@ pub fn submit<T: SessionTranscript, E: From<OpeningError>>(
         let point = draws(transcript, h as usize)?;
         let len = usize::try_from(run.len).map_err(|_| OpeningError::Layout)?;
         let start = usize::try_from(run.start).map_err(|_| OpeningError::Layout)?;
-        let weights = eq_table(&point).into_iter().take(len);
         let mut form = Form::default();
         if run.bits {
-            let (cell, first) = (offset + start / BITS, start % BITS);
-            let mut bits = [ZERO; BITS];
-            let high = bits.iter_mut().skip(first);
-            high.zip(weights).for_each(|(bit, weight)| *bit = weight);
-            form.bits = vec![(cell, vec![ONE], bits)];
+            let first = (offset as u64) * BITS as u64 + run.start;
+            for (bit, weight) in (first..).zip(eq_table(&point).into_iter().take(len)) {
+                form.bit(bit, weight);
+            }
         } else {
-            form.native = (offset + start..).zip(weights).collect();
+            let (start, weight) = (offset + start, ONE);
+            form.runs.push(Term {
+                start,
+                point,
+                len,
+                weight,
+            });
         }
         list.push(form);
     }
@@ -773,10 +715,15 @@ fn grind<T: SessionTranscript, E: From<OpeningError>>(
     Ok(checked.map_err(|_| OpeningError::Grind)?)
 }
 
-/// The bit weight of the columns read at `row_point` and `column` (`specs/zk-whir.md`,
-/// "Bit weights"): `eq(v, i) eq(c[0:7], j)` times `1 + c_7` on cell `2i` and `c_7` on
-/// cell `2i + 1`.
-fn tensor(row_point: &[F128], column: &[F128]) -> Result<Bits, OpeningError> {
+/// The bit weight of the columns read at `row_point` and `column` from cell `start`
+/// (`specs/zk-whir.md`, "Bit weights"): `eq(v, i) eq(c[0:7], j)` times `1 + c_7` on
+/// cell `2i` and `c_7` on cell `2i + 1`, which is `eq(c_7 ‖ v, x) eq(c[0:7], j)` on
+/// cell `x`.
+fn tensor(
+    start: usize,
+    row_point: &[F128],
+    column: &[F128],
+) -> Result<Term<[F128; BITS]>, OpeningError> {
     let (Some((&high, low)), 8) = (column.split_last(), column.len()) else {
         return Err(OpeningError::Column(column.len()));
     };
@@ -784,92 +731,120 @@ fn tensor(row_point: &[F128], column: &[F128]) -> Result<Bits, OpeningError> {
     bits.iter_mut()
         .zip(eq_table(low))
         .for_each(|(bit, weight)| *bit = weight);
-    let halves = eq_table(row_point).into_iter();
-    let cells = halves.flat_map(|w| [w * (ONE + high), w * high]).collect();
-    Ok((0, cells, bits))
+    term(start, [&[high][..], row_point].concat(), bits)
 }
 
 impl Joint {
     fn new(at: Coordinates, equations: Vec<Form>, lambda: &[F128]) -> Self {
-        let basis = Basis::new();
-        let advice = (at.prefix + at.statics, vec![ZERO; at.advice_cells()]);
-        let mut native = [(0, vec![ZERO; at.prefix]), advice];
-        let (mut packed, mut streams, mut target) = (Vec::new(), Vec::<Stream>::new(), ZERO);
+        let basis = basis();
+        let mut joint = Self {
+            at,
+            bits: Vec::new(),
+            entries: Vec::new(),
+            native: Vec::new(),
+            runs: Vec::new(),
+            pointers: Vec::new(),
+            target: ZERO,
+        };
         for (equation, &lambda) in equations.into_iter().zip(lambda) {
-            target += lambda * equation.target;
-            for (x, coefficient) in equation.native {
-                let slice = native.iter_mut().rev().find(|(start, _)| x >= *start);
-                let weight = slice.and_then(|(start, weights)| weights.get_mut(x - *start));
-                if let Some(weight) = weight {
-                    *weight += lambda * coefficient;
+            joint.target += lambda * equation.target;
+            let native = equation.native.into_iter();
+            joint.native.extend(native.map(|(x, c)| (x, lambda * c)));
+            let entries = equation.entries.into_iter();
+            joint
+                .entries
+                .extend(entries.map(|(x, j, w)| (x, j, lambda * w)));
+            let runs = equation.runs.into_iter();
+            joint.runs.extend(runs.map(|run| Term {
+                weight: lambda * run.weight,
+                ..run
+            }));
+            for pointer in equation.pointers {
+                let scales: Vec<F128> = pointer.scales.iter().map(|&s| lambda * s).collect();
+                match joint.pointers.iter_mut().find(|p| p.reads_as(&pointer)) {
+                    Some(p) => {
+                        p.scales.resize(p.scales.len().max(scales.len()), ZERO);
+                        p.scales.iter_mut().zip(scales).for_each(|(p, s)| *p += s);
+                    }
+                    None => joint.pointers.push(Pointer { scales, ..pointer }),
                 }
             }
-            for (start, cells, bits) in equation.bits {
-                packed.push(Term {
-                    start,
-                    cells: cells.into_iter().map(|a| lambda * a).collect(),
-                    psi: basis.psi(&bits),
+            for term in equation.bits {
+                let bits = term.weight.map(|bit| lambda * bit);
+                if term.point.is_empty() {
+                    let set = bits.into_iter().enumerate().filter(|(_, w)| *w != ZERO);
+                    joint.entries.extend(set.map(|(j, w)| (term.start, j, w)));
+                    continue;
+                }
+                joint.bits.push(Term {
+                    weight: basis.frobenius(&bits),
+                    start: term.start,
+                    point: term.point,
+                    len: term.len,
                 });
             }
-            for stream in equation.streams {
-                let stream = stream.scaled(lambda);
-                let rest = streams
-                    .iter_mut()
-                    .try_fold(stream, |stream, s| s.merge(stream));
-                streams.extend(rest);
-            }
         }
-        Self {
-            at,
-            basis,
-            packed,
-            streams,
-            native,
-            target,
-        }
-    }
-
-    /// The number of native weights: the trace prefix, and the advice cells on an
-    /// advised genesis.
-    #[cfg(feature = "test-utils")]
-    pub fn native_len(&self) -> usize {
-        self.native.iter().map(|(_, native)| native.len()).sum()
+        joint
     }
 
     /// The prover's packing messages `U_k = Σ_i Q[i,k] X_i + α_k p_Y + ρ c_k
-    /// + t_k² + t_k` on level 0's `values`.
+    /// + t_k² + t_k` on level 0's `values`. A bit term with cells `a(x)` and
+    /// Frobenius sums `B_i` adds `Σ_i α_k^(2^i) B_i Σ_x a(x)^(2^i) values[x]`, which
+    /// sums each raw bit of `a(x)` once.
     pub fn messages(&self, values: &[F128]) -> [F128; BITS] {
+        let basis = basis();
+        let mut p = [ZERO; BITS];
+        for term in &self.bits {
+            let sums = bit_sums(term, values);
+            for ((p, row), b) in p.iter_mut().zip(&basis.beta).zip(term.weight.iter()) {
+                *p += *b * dot(&sums, row);
+            }
+        }
         let mut u = [ZERO; BITS];
-        for term in &self.packed {
-            let mut sums = [ZERO; BITS];
-            let cells = term.cells.iter().zip(values.iter().skip(term.start));
-            for (&a, &x) in cells {
-                for_bits(a, |m| sums.get_mut(m).into_iter().for_each(|s| *s += x));
-            }
-            for (row, sum) in term.psi.iter().zip(sums) {
-                u.iter_mut().zip(row).for_each(|(u, psi)| *u += *psi * sum);
-            }
+        for (row, p) in basis.alpha.iter().zip(p) {
+            u.iter_mut()
+                .zip(row)
+                .for_each(|(u, alpha)| *u += *alpha * p);
         }
-        let mut sums = vec![[ZERO; BITS]; BITS];
-        for stream in &self.streams {
-            stream.visit(|cell, j, weight| {
-                let x = values.get(cell).copied().unwrap_or(ZERO);
-                if let Some(row) = sums.get_mut(j) {
-                    for_bits(weight, |k| row.get_mut(k).into_iter().for_each(|s| *s += x));
-                }
-            });
+        let entry = |sums: &mut Vec<[F128; BITS]>, cell: usize, j: usize, weight| {
+            let x = values.get(cell).copied().unwrap_or(ZERO);
+            if let Some(row) = sums.get_mut(j) {
+                for_bits(weight, |k| row.get_mut(k).into_iter().for_each(|s| *s += x));
+            }
+        };
+        let zero = || vec![[ZERO; BITS]; BITS];
+        let mut sums = zero();
+        for &(cell, j, weight) in &self.entries {
+            entry(&mut sums, cell, j, weight);
         }
-        for (row, alpha) in sums.iter().zip(&self.basis.dual) {
+        let add = |mut a: Vec<[F128; BITS]>, b: Vec<[F128; BITS]>| {
+            for (a, b) in a.iter_mut().zip(b) {
+                a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+            }
+            a
+        };
+        for pointer in &self.pointers {
+            sums = add(sums, pointer.fold(entry, add, zero));
+        }
+        for (row, alpha) in sums.iter().zip(&basis.dual) {
             u.iter_mut().zip(row).for_each(|(u, s)| *u += *alpha * *s);
         }
-        let slices = self.native.iter();
-        let p_Y: F128 = slices
-            .flat_map(|(start, native)| native.iter().zip(values.iter().skip(*start)))
-            .map(|(n, x)| *n * *x)
+        let native = self.native.iter();
+        let mut p_Y: F128 = native
+            .map(|&(x, n)| n * values.get(x).copied().unwrap_or(ZERO))
             .sum();
+        for run in &self.runs {
+            let values = values.get(run.start..).unwrap_or_default();
+            let eq = Eq::new(&run.point);
+            let dot = |range: Range<usize>| {
+                let values = values.get(range.clone()).unwrap_or_default();
+                eq.values(range).zip(values).map(|(e, v)| e * *v).sum()
+            };
+            p_Y += run.weight * chunked(run.len.min(values.len()), dot, |a, b| a + b, || ZERO);
+        }
         let (t, _) = bridge(values.get(self.at.bridge()..).unwrap_or_default());
-        let rho = self.basis.dual[0];
-        for (k, ((u, alpha), t)) in u.iter_mut().zip(&self.basis.dual).zip(t).enumerate() {
+        let rho = basis.dual[0];
+        for (k, ((u, alpha), t)) in u.iter_mut().zip(&basis.dual).zip(t).enumerate() {
             *u += *alpha * p_Y + square(t) + t;
             if self.target.to_raw() >> k & 1 == 1 {
                 *u += rho;
@@ -887,7 +862,7 @@ impl Joint {
         mut nonce: impl FnMut(&T, GrindBits) -> Result<Option<u64>, E>,
     ) -> Result<Packing, E> {
         absorb_new(transcript, "pack-u", u);
-        if let Some(k) = u.iter().position(|&u| self.basis.trace(u)) {
+        if let Some(k) = u.iter().position(|&u| basis().trace(u)) {
             return Err(OpeningError::Trace(k).into());
         }
         grind(transcript, self.at.sites.delta, &mut nonce)?;
@@ -900,6 +875,37 @@ impl Joint {
             delta,
         })
     }
+}
+
+/// `Σ_x [bit m of a(x)] values[start + x]` for every `m`, over the cells `a(x)` of
+/// `term`, by one table entry per byte of each cell.
+fn bit_sums<W>(term: &Term<W>, values: &[F128]) -> [F128; BITS] {
+    let values = values.get(term.start..).unwrap_or_default();
+    let eq = Eq::new(&term.point);
+    let bucket = |range: Range<usize>| {
+        let mut table = Table::zero();
+        let values = values.get(range.clone()).unwrap_or_default();
+        for (e, &v) in eq.values(range).zip(values) {
+            let raw = e.to_raw();
+            for (q, row) in table.0.iter_mut().enumerate() {
+                if let Some(slot) = row.get_mut((raw >> (8 * q)) as u8 as usize) {
+                    *slot += v;
+                }
+            }
+        }
+        table
+    };
+    let len = term.len.min(values.len());
+    let table = chunked(len, bucket, Table::add, Table::zero);
+    let mut sums = [ZERO; BITS];
+    for (q, row) in table.0.iter().enumerate() {
+        for (byte, &sum) in (0u128..).zip(row) {
+            for_bits(F128::from_raw(byte), |b| {
+                sums.get_mut(8 * q + b).into_iter().for_each(|s| *s += sum);
+            });
+        }
+    }
+    sums
 }
 
 /// The bound packing messages and `δ`.
@@ -930,51 +936,84 @@ pub struct Packed {
 impl Packed {
     /// The target `σ` and the weights of `Σ_k γ_k (U_k + ρ c_k) + A² + η A`,
     /// the second packing equation plus `η` times the first: on level 0, then
-    /// on a joined static table, then on an advice source.
-    pub fn claim(&self, eta: F128) -> (F128, Vec<Vec<F128>>) {
+    /// on a joined static table, then on an advice source. A bit term with cells
+    /// `a(x)` weighs cell `x` by `Σ_k γ_k Σ_j d_k(a(x) bits[j]) α_j
+    /// = Σ_i g_i B_i a(x)^(2^i)`, where `g_i = Σ_k γ_k α_k^(2^i)`.
+    pub fn claim(&self, eta: F128) -> (F128, Vec<Weight>) {
         let Packing { joint, u, delta } = &self.packing;
-        let Joint {
-            at,
-            basis,
-            packed,
-            streams,
-            ..
-        } = joint;
+        let (at, basis) = (&joint.at, basis());
         let gamma = delta.map(square);
-        let mut w = vec![ZERO; at.prefix + at.statics + at.advice_cells()];
-        for term in packed {
-            let phi = term
-                .psi
-                .iter()
-                .map(|row| dot(row, &gamma))
-                .collect::<Vec<_>>();
-            for (&a, w) in term.cells.iter().zip(w.iter_mut().skip(term.start)) {
-                for_bits(a, |m| *w += phi.get(m).copied().unwrap_or(ZERO));
-            }
-        }
-        for stream in streams {
-            stream.visit(|cell, j, weight| {
-                let mut sum = ZERO;
-                for_bits(weight, |m| sum += gamma.get(m).copied().unwrap_or(ZERO));
-                if let (Some(w), Some(alpha)) = (w.get_mut(cell), basis.dual.get(j)) {
-                    *w += *alpha * sum;
+        let g: Vec<F128> = basis.alpha.iter().map(|row| dot(&gamma, row)).collect();
+        let g_0 = g.first().copied().unwrap_or(ZERO);
+        let mut start = 0;
+        let lens = [at.prefix, at.statics, at.advice_cells()];
+        let mut weights: Vec<Weight> = (lens.into_iter())
+            .map(|len| {
+                start += len;
+                Weight {
+                    start: start - len,
+                    len,
+                    pieces: Vec::new(),
+                    cells: Vec::new(),
+                    pointers: None,
                 }
-            });
+            })
+            .collect();
+        let bits = joint.bits.iter().map(|term| {
+            let c = term.weight.iter().zip(&g).map(|(b, g)| *b * *g);
+            (term.start, &term.point, term.len, c.collect())
+        });
+        let runs =
+            (joint.runs.iter()).map(|run| (run.start, &run.point, run.len, vec![g_0 * run.weight]));
+        for (start, point, len, weight) in bits.chain(runs) {
+            let Some(source) = weights.iter_mut().rfind(|w| w.start <= start) else {
+                continue;
+            };
+            let start = start - source.start;
+            let len = len.min(source.len.saturating_sub(start));
+            let term = Term {
+                start,
+                point: point.clone(),
+                len,
+                weight,
+            };
+            let table = OnceLock::new();
+            source.pieces.push(Piece { term, table });
         }
-        let g = dot(&gamma, &basis.dual);
-        for (start, native) in &joint.native {
-            let native = w.iter_mut().skip(*start).zip(native);
-            native.for_each(|(w, n)| *w += g * *n);
-        }
+        let gamma_map = Table::new(&gamma);
+        let entries = joint.entries.iter();
+        let mut cells: Vec<(usize, F128)> = entries
+            .map(|&(x, j, w)| {
+                (
+                    x,
+                    basis.dual.get(j).copied().unwrap_or(ZERO) * gamma_map.apply(w),
+                )
+            })
+            .collect();
+        cells.extend(joint.native.iter().map(|&(x, n)| (x, g_0 * n)));
         let (gamma_0, delta_0) = (gamma[0], delta[0]);
-        let bridge = w.iter_mut().skip(at.bridge());
         let pairs = gamma.iter().zip(delta).enumerate().skip(1);
         let terms = pairs.map(|(k, (&g, &d))| {
             let beta = F128::from_raw(1 << k);
             g + gamma_0 * beta + eta * (d + delta_0 * beta)
         });
-        for (w, term) in bridge.zip(terms.chain([eta, ONE])) {
-            *w += term;
+        cells.extend((at.bridge()..).zip(terms.chain([eta, ONE])));
+        cells.sort_unstable_by_key(|&(x, _)| x);
+        for (x, w) in cells {
+            let source = weights.iter_mut().rfind(|s| s.start <= x);
+            let Some(source) = source.filter(|s| x < s.start + s.len) else {
+                continue;
+            };
+            match source.cells.last_mut() {
+                Some((last, sum)) if *last == x - source.start => *sum += w,
+                Some(_) | None => source.cells.push((x - source.start, w)),
+            }
+        }
+        let clear = 1usize
+            .checked_shl(at.t + at.sheets + 1)
+            .unwrap_or(usize::MAX);
+        if let (Some(trace), false) = (weights.first_mut(), joint.pointers.is_empty()) {
+            trace.pointers = Some((joint.pointers.clone(), gamma_map, clear));
         }
         let (rho, c) = (basis.dual[0], joint.target.to_raw());
         let sums = u
@@ -982,11 +1021,267 @@ impl Packed {
             .enumerate()
             .map(|(k, &u)| u + if c >> k & 1 == 1 { rho } else { ZERO });
         let sigma = gamma.iter().zip(sums).map(|(g, s)| *g * s).sum::<F128>();
-        let mut statics = w.split_off(at.prefix);
-        let advice = statics.split_off(at.statics);
-        let joined = [statics, advice].into_iter().filter(|w| !w.is_empty());
-        let weights = [w].into_iter().chain(joined).collect();
+        let mut weights = weights.into_iter().enumerate();
+        let trace = weights.next().map(|(_, w)| w);
+        let joined = weights.filter(|(_, w)| w.len > 0).map(|(_, w)| w);
+        let weights = trace.into_iter().chain(joined).collect();
         (sigma + square(self.a) + eta * self.a, weights)
+    }
+}
+
+/// A source's packing weight on its cells: pieces that weigh cell `start + x` by
+/// `L(eq(point, x)) = Σ_i c_i eq(point, x)^(2^i)`, or by `c_0 eq(point, x)` for one
+/// coefficient, single cells, and on the trace the pointer indicators below cell
+/// `clear`, whose bit `j` of weight `w` weighs its cell by `α_j γ(w)` for the map
+/// `γ(w) = Σ_k γ_k d_k(w)`.
+pub struct Weight {
+    start: usize,
+    len: usize,
+    pieces: Vec<Piece>,
+    cells: Vec<(usize, F128)>,
+    pointers: Option<(Vec<Pointer>, Table, usize)>,
+}
+
+struct Piece {
+    term: Term<Vec<F128>>,
+    /// The byte tables of `L`, which the dense weights build once.
+    table: OnceLock<Table>,
+}
+
+impl Piece {
+    fn map(&self) -> impl Fn(F128) -> F128 + '_ {
+        let table = match self.term.weight.as_slice() {
+            [_] => None,
+            c => Some(self.table.get_or_init(|| {
+                let mut phi = [ZERO; BITS];
+                for (row, &c) in basis().beta.iter().zip(c) {
+                    phi.iter_mut()
+                        .zip(row)
+                        .for_each(|(phi, beta)| *phi += c * *beta);
+                }
+                Table::new(&phi)
+            })),
+        };
+        let c_0 = self.term.weight.first().copied().unwrap_or(ZERO);
+        move |y| table.map_or(c_0 * y, |table| table.apply(y))
+    }
+}
+
+impl Weight {
+    /// The weight on every cell, in parallel off the guest.
+    pub fn dense(&self) -> Vec<F128> {
+        let mut weights = vec![ZERO; self.len];
+        self.fill(0, &mut weights);
+        weights
+    }
+
+    /// Adds the weights of cells `from..from + out.len()` to `out`.
+    fn fill(&self, from: usize, out: &mut [F128]) {
+        #[cfg(not(target_os = "zkvm"))]
+        {
+            use rayon::prelude::*;
+            let chunks = out.par_chunks_mut(CHUNK).enumerate();
+            chunks.for_each(|(i, chunk)| self.add(from + i * CHUNK, chunk));
+        }
+        #[cfg(target_os = "zkvm")]
+        self.add(from, out);
+        let Some((pointers, gamma, clear)) = self.pointers.as_ref().filter(|p| from < p.2) else {
+            return;
+        };
+        let dual = &basis().dual;
+        for pointer in pointers {
+            let ranks = usize::try_from(pointer.ranks).unwrap_or(0);
+            pointer.visit(0..ranks, |x, j, w| {
+                let slot = x.checked_sub(from).and_then(|i| out.get_mut(i));
+                if let (Some(slot), Some(alpha)) = (slot.filter(|_| x < *clear), dual.get(j)) {
+                    *slot += *alpha * gamma.apply(w);
+                }
+            });
+        }
+    }
+
+    fn add(&self, from: usize, out: &mut [F128]) {
+        let end = from + out.len();
+        for piece in &self.pieces {
+            let Term {
+                start, point, len, ..
+            } = &piece.term;
+            let (lo, hi) = ((*start).max(from), (start + len).min(end));
+            let slots = out.get_mut(lo.saturating_sub(from)..hi.saturating_sub(from));
+            let Some(slots) = slots.filter(|_| lo < hi) else {
+                continue;
+            };
+            let (map, eq) = (piece.map(), Eq::new(point));
+            for (slot, e) in slots.iter_mut().zip(eq.values(lo - start..hi - start)) {
+                *slot += map(e);
+            }
+        }
+        let first = self.cells.partition_point(|&(x, _)| x < from);
+        let cells = self.cells.get(first..).unwrap_or_default().iter();
+        for &(x, w) in cells.take_while(|&&(x, _)| x < end) {
+            if let Some(slot) = out.get_mut(x - from) {
+                *slot += w;
+            }
+        }
+    }
+}
+
+impl SourceWeight for Weight {
+    /// Each piece on the cells below `main` adds `Σ_i c_i Σ_x eq(p^(2^i), x) eq(point,
+    /// offset + start + x)`, a shifted sum of product form for each coefficient.
+    fn main(&self, main: usize, point: &[F128], offset: u64) -> F128 {
+        let mut sum = ZERO;
+        for piece in &self.pieces {
+            let Term {
+                start,
+                point: p,
+                len,
+                weight,
+            } = &piece.term;
+            let len = (*len).min(main.saturating_sub(*start)) as u64;
+            let mut p = p.clone();
+            for &c in weight.iter().filter(|_| len > 0) {
+                if c != ZERO {
+                    let f: Vec<_> = p.iter().map(|&p| [ONE + p, p]).collect();
+                    sum += c * shifted_sum(point, offset + *start as u64, &f, len);
+                }
+                for p in &mut p {
+                    *p = square(*p);
+                }
+            }
+        }
+        for &(x, w) in self.cells.iter().take_while(|&&(x, _)| x < main) {
+            let t = usize::try_from(offset + x as u64).ok();
+            sum += w * t.and_then(|t| eq_index(point, t).ok()).unwrap_or(ZERO);
+        }
+        let Some((pointers, gamma, clear)) = &self.pointers else {
+            return sum;
+        };
+        let (low, high) = point.split_at(point.len() / 2);
+        let (low, high, dual) = (eq_table(low), eq_table(high), &basis().dual);
+        let (n, mask) = (low.len().trailing_zeros(), low.len() - 1);
+        let eq = |t: usize| {
+            let e = low.get(t & mask).copied().unwrap_or(ZERO);
+            e * high.get(t >> n).copied().unwrap_or(ZERO)
+        };
+        let end = main.min(*clear);
+        let at = |s: &mut F128, x: usize, j: usize, w| {
+            let t = usize::try_from(offset + x as u64).ok().filter(|_| x < end);
+            if let (Some(t), Some(alpha)) = (t, dual.get(j)) {
+                *s += *alpha * gamma.apply(w) * eq(t);
+            }
+        };
+        for pointer in pointers {
+            sum += pointer.fold(at, |a, b| a + b, || ZERO);
+        }
+        sum
+    }
+
+    fn rest(&self, main: usize) -> Vec<F128> {
+        let mut rest = vec![ZERO; self.len.saturating_sub(main)];
+        self.fill(main, &mut rest);
+        rest
+    }
+}
+
+/// The cells of one parallel task.
+const CHUNK: usize = 1 << 16;
+
+/// `f` on the chunks of `0..len`, in parallel off the guest, combined by `add`.
+fn chunked<A: Send>(
+    len: usize,
+    f: impl Fn(Range<usize>) -> A + Sync + Send,
+    add: impl Fn(A, A) -> A + Sync + Send,
+    zero: impl Fn() -> A + Sync + Send,
+) -> A {
+    let chunk = |c: usize| f(c * CHUNK..len.min((c + 1) * CHUNK));
+    #[cfg(not(target_os = "zkvm"))]
+    {
+        use rayon::prelude::*;
+        (0..len.div_ceil(CHUNK))
+            .into_par_iter()
+            .map(chunk)
+            .reduce(zero, add)
+    }
+    #[cfg(target_os = "zkvm")]
+    (0..len.div_ceil(CHUNK)).map(chunk).fold(zero(), add)
+}
+
+/// `eq(point, x)` by one product per `x` after a table of the low ten coordinates.
+struct Eq<'a> {
+    low: Vec<F128>,
+    high: &'a [F128],
+}
+
+impl<'a> Eq<'a> {
+    fn new(point: &'a [F128]) -> Self {
+        let (low, high) = point.split_at(point.len().min(10));
+        Self {
+            low: eq_table(low),
+            high,
+        }
+    }
+
+    fn values(&self, range: Range<usize>) -> impl Iterator<Item = F128> + '_ {
+        let n = self.low.len().trailing_zeros();
+        let mask = self.low.len() - 1;
+        let mut block = (usize::MAX, ZERO);
+        range.map(move |x| {
+            let h = x >> n;
+            if h != block.0 {
+                let factor = |(l, &p): (u32, &F128)| match h.checked_shr(l).unwrap_or(0) & 1 {
+                    1 => p,
+                    _ => ONE + p,
+                };
+                let factors = (0..).zip(self.high).map(factor);
+                block = (h, factors.fold(ONE, |e, f| e * f));
+            }
+            block.1 * self.low.get(x & mask).copied().unwrap_or(ZERO)
+        })
+    }
+}
+
+/// The byte tables of an `F_2`-linear map `f` on F128: entry `[q][byte]` holds the
+/// image of the raw word `byte << 8q`.
+struct Table(Box<[[F128; 256]]>);
+
+impl Table {
+    fn zero() -> Self {
+        Self(vec![[ZERO; 256]; BITS / 8].into_boxed_slice())
+    }
+
+    /// The tables of the map with `f(β_m) = images[m]`.
+    fn new(images: &[F128; BITS]) -> Self {
+        let mut table = Self::zero();
+        for (row, images) in table.0.iter_mut().zip(images.chunks(8)) {
+            for byte in 1..256usize {
+                let rest = row.get(byte & (byte - 1)).copied().unwrap_or(ZERO);
+                let image = images.get(byte.trailing_zeros() as usize);
+                if let Some(slot) = row.get_mut(byte) {
+                    *slot = rest + image.copied().unwrap_or(ZERO);
+                }
+            }
+        }
+        table
+    }
+
+    fn add(mut self, other: Self) -> Self {
+        for (row, other) in self.0.iter_mut().zip(other.0.iter()) {
+            row.iter_mut().zip(other).for_each(|(s, o)| *s += *o);
+        }
+        self
+    }
+
+    fn apply(&self, y: F128) -> F128 {
+        let raw = y.to_raw();
+        let bytes = self.0.iter().enumerate();
+        bytes
+            .map(|(q, row)| {
+                row.get((raw >> (8 * q)) as u8 as usize)
+                    .copied()
+                    .unwrap_or(ZERO)
+            })
+            .sum()
     }
 }
 
@@ -1033,12 +1328,20 @@ fn for_bits(x: F128, mut f: impl FnMut(usize)) {
     }
 }
 
+fn basis() -> &'static Basis {
+    static BASIS: OnceLock<Basis> = OnceLock::new();
+    BASIS.get_or_init(Basis::new)
+}
+
 /// The absolute trace `Tr` on the raw basis `β_j = from_raw(1 << j)`, as the
 /// mask of the `j` with `Tr(β_j) = 1`, and the dual basis `α_j` with
 /// `Tr(α_j β_h) = [j = h]`. `d_j` is bit `j` of the raw word, and `ρ = α_0`.
+/// `beta[i][m] = β_m^(2^i)` and `alpha[i][k] = α_k^(2^i)`.
 struct Basis {
     trace: u128,
     dual: [F128; BITS],
+    beta: Vec<[F128; BITS]>,
+    alpha: Vec<[F128; BITS]>,
 }
 
 impl Basis {
@@ -1072,9 +1375,16 @@ impl Basis {
                 }
             }
         }
+        let dual = rows.map(|(_, inverse)| F128::from_raw(inverse));
+        let powers = |first: [F128; BITS]| {
+            let rows = std::iter::successors(Some(first), |row| Some(row.map(square)));
+            rows.take(BITS).collect()
+        };
         Self {
             trace,
-            dual: rows.map(|(_, inverse)| F128::from_raw(inverse)),
+            dual,
+            beta: powers(std::array::from_fn(beta)),
+            alpha: powers(dual),
         }
     }
 
@@ -1082,18 +1392,16 @@ impl Basis {
         (x.to_raw() & self.trace).count_ones() & 1 == 1
     }
 
-    /// `Ψ[m][k] = Σ_j d_k(β_m bits[j]) α_j` for every `m` and `k`.
-    fn psi(&self, bits: &[F128; BITS]) -> Vec<[F128; BITS]> {
-        let row = |m: usize| {
-            let mut row = [ZERO; BITS];
-            for (&bit, &alpha) in bits.iter().zip(&self.dual) {
-                let product = F128::from_raw(1 << m) * bit;
-                for_bits(product, |k| {
-                    row.get_mut(k).into_iter().for_each(|r| *r += alpha);
-                });
+    /// The Frobenius sums `B_i = Σ_j α_j bits[j]^(2^i)`.
+    fn frobenius(&self, bits: &[F128; BITS]) -> Box<[F128; BITS]> {
+        let mut sums = Box::new([ZERO; BITS]);
+        for (&bit, &alpha) in bits.iter().zip(&self.dual).filter(|(&bit, _)| bit != ZERO) {
+            let mut power = bit;
+            for sum in &mut *sums {
+                *sum += alpha * power;
+                power = square(power);
             }
-            row
-        };
-        (0..BITS).map(row).collect()
+        }
+        sums
     }
 }
