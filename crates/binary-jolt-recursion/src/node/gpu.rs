@@ -293,8 +293,8 @@ impl NodeProver for GpuNodeProver {
                 segments.push(seg);
             }
         }
-        scouting.record("batches", batches);
-        scouting.record("segments", segments.len());
+        let _ = scouting.record("batches", batches);
+        let _ = scouting.record("segments", segments.len());
         if segments.is_empty() {
             return Err("node execution produced zero segments".into());
         }
