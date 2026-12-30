@@ -1,3 +1,5 @@
+mod keccak;
+
 use std::mem::{size_of, size_of_val};
 use std::ops::Range;
 
@@ -5,6 +7,7 @@ use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::family::pointer::packed::RecordSpan;
 use binary_jolt_arith::integer::{MOpcode, UpperCells};
 use binary_jolt_arith::straddle::{kind_code, Family};
+use binary_jolt_prover::family::FamilyWitness;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 
 use super::{pod_bytes, whir, ExecError, ExecSidecarArena};
@@ -22,6 +25,11 @@ enum Field {
     Delta,
     Advice,
     Interleaved,
+    Checkpoint,
+    Increment,
+    Flags,
+    Second,
+    Third,
 }
 
 #[repr(C)]
@@ -302,6 +310,7 @@ impl ExecSidecarArena {
     pub(crate) fn place_records(
         &self,
         descriptor: &FamilyDescriptor,
+        witness: Option<&FamilyWitness>,
         offset: u64,
         rows: usize,
     ) -> Result<(), ExecError> {
@@ -315,13 +324,16 @@ impl ExecSidecarArena {
             .m_count
             .checked_add(self.straddle_count)
             .ok_or(INVALID)?;
-        if count == 0 {
-            return Ok(());
-        }
         let scratch = &self.scratch;
         let ctx = &scratch.ctx;
         if whir::rows_offset(&ctx.device().plan, rows) != Some(offset) {
             return Err(INVALID);
+        }
+        if !descriptor.keccak_ports().is_empty() {
+            self.place_keccak(descriptor, witness.ok_or(INVALID)?, offset, rows)?;
+        }
+        if count == 0 {
+            return Ok(());
         }
         let mut plan = Plan {
             classes: std::array::from_fn(|_| Vec::new()),
@@ -376,9 +388,13 @@ impl ExecSidecarArena {
                 unsafe { bjg_exec_place((&raw const args).cast(), stream) }
             },
         )?;
+        self.check_placement(args.fault)
+    }
+
+    fn check_placement(&self, address: Handle) -> Result<(), ExecError> {
+        let ctx = &self.scratch.ctx;
         let mut fault = [0u64];
-        let addr = args
-            .fault
+        let addr = address
             .addr()
             .checked_sub(ctx.device().arena.addr())
             .ok_or(INVALID)?;

@@ -669,7 +669,12 @@ impl ProvingBackend for CudaSession<'_> {
                     }
                     pending
                         .arena
-                        .place_records(checked.families(), pending.rows_offset, pending.total_rows)
+                        .place_records(
+                            checked.families(),
+                            family,
+                            pending.rows_offset,
+                            pending.total_rows,
+                        )
                         .map_err(device)?;
                     let scratch = pending.arena.into_scratch();
                     let bigint_claim = if has_bigint {

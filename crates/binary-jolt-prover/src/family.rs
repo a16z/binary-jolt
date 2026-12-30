@@ -1098,8 +1098,8 @@ impl FamilyWitness {
         self.checked_band_jobs(descriptor, bigint_claim, None)
     }
 
-    /// Returns the Keccak and binary rectangles after the bound replay has
-    /// placed its integer and straddle records in the committed rows.
+    /// Returns the binary rectangles after the bound replay has
+    /// placed its Keccak, integer and straddle records in the committed rows.
     pub fn remaining_band_jobs<'a>(
         &'a self,
         descriptor: &'a FamilyDescriptor,
@@ -1574,6 +1574,13 @@ impl FamilyWitness {
                         let records = self
                             .keccak_port_records(family.shape.partition())
                             .ok_or_else(|| failure("missing Keccak partition records"))?;
+                        if placed.is_some() {
+                            if records.len() as u64 != family.shape.capacity() {
+                                return Err(failure("Keccak placement count mismatch"));
+                            }
+                            keccak_port::validate_records(&family.shape, records).map_err(failure)?;
+                            continue;
+                        }
                         keccak_port::collect_jobs(
                             total_rows,
                             &family.shape,

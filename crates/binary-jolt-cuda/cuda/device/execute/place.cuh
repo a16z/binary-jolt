@@ -74,7 +74,8 @@ __global__ void class_prefix(const __grid_constant__ Placement p, unsigned tiles
     atomicExch(p.fault, 2u);
 }
 
-__device__ void put(const Placement& p, const Rule& r, uint64_t cell, uint64_t bits) {
+template <typename P>
+__device__ void put(const P& p, const Rule& r, uint64_t cell, uint64_t bits) {
   while (bits) {
     unsigned cols = 1u << r.log_columns;
     unsigned local = cell & (cols - 1);
