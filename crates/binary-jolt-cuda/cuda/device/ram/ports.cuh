@@ -288,6 +288,11 @@ __device__ void port_emit(const PortBuild& a, unsigned i, unsigned index, PortPr
                           PortPrefix count, uint32_t straddle_rank,
                           const CompactScatter& compact = {}) {
   const uint32_t* rule = a.rules + 8ull * index;
+  // Equal word offsets would alias two group starts in port_weights.
+  if (!count.words) {
+    a.indexed.families.reject();
+    return;
+  }
   uint64_t gathered[6];
   const auto* event = packed_event(a,i,rule,gathered);
   const uint32_t cycle = uint32_t(event[0]);
@@ -374,7 +379,7 @@ __device__ void port_tiles(const PortBuild& a, unsigned tiles,
       index = packed_rule(a,i);
       const uint32_t* rule = a.rules + 8ull * index;
       count = port_count(rule);
-      if (!count.words || rule[2]>ranked::Store || (rule[2] && !ranked::valid_crossing(rule))) __trap();
+      if (rule[2]>ranked::Store || (rule[2] && !ranked::valid_crossing(rule))) __trap();
       if (rule[2] == ranked::Load) {
         if (rule[7] >= kLoadPairs) __trap();
         cls = rule[7];

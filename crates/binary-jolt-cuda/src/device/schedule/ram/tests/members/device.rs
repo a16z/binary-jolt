@@ -87,7 +87,16 @@ fn cycle_tables<'a>(
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_output_rounds_match_the_cpu_core() {
-    for (bits, window) in [(1, 0..2), (5, 3..17), (7, 0..128), (16, 4093..40_000)] {
+    for (bits, window) in [
+        (1, 0..2),
+        (2, 0..1),
+        (3, 7..8),
+        (4, 7..9),
+        (5, 3..17),
+        (7, 0..128),
+        (16, 4093..40_000),
+        (21, 2_097_151..2_097_152),
+    ] {
         let case = output_case(bits, window.clone(), bits as u64);
         let schedule = schedule(case.member, false);
         let plan = RamPlan::new(&schedule, case.member).unwrap();

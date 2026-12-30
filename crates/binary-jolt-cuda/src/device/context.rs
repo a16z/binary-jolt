@@ -34,9 +34,9 @@ use crate::device::telemetry;
 #[cfg(feature = "cuda")]
 use crate::device::telemetry::DeviceTelemetry;
 use crate::device::whir::WhirWorkspace;
-use crate::device::{AuthenticatedStaticTable, DeviceInner};
+use crate::device::{AuthenticatedStaticTable, DeviceInner, ORACLE_UPLOAD_BYTES};
 
-pub(in crate::device) use upload::{STAGE_CHUNK_BYTES, STAGE_MIN_CHUNK_BYTES};
+pub(in crate::device) use upload::STAGE_CHUNK_BYTES;
 
 #[derive(Clone, Debug)]
 pub struct ProofContext {
@@ -1219,7 +1219,7 @@ impl ProofContext {
         }
         if !device.uploads[0].host.is_null()
             && !device.uploads[1].host.is_null()
-            && device.upload_slot_bytes() >= STAGE_MIN_CHUNK_BYTES
+            && device.upload_slot_bytes() >= ORACLE_UPLOAD_BYTES
         {
             let arena_offset = dest
                 .addr()
