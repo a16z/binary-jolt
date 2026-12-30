@@ -701,24 +701,12 @@ impl ProvingBackend for CudaSession<'_> {
                     } else {
                         None
                     };
-                    let jobs = match family {
-                        Some(fam) => fam.remaining_band_jobs(
+                    if let Some(fam) = family {
+                        fam.validate_device_placement(
                             checked.families(),
                             pending.exec_id,
                             bigint_claim.as_ref(),
-                        )?,
-                        None => Vec::new(),
-                    };
-                    if !jobs.is_empty() {
-                        whir::overlay_band_jobs(
-                            &self.context,
-                            pending.rows_offset,
-                            pending.native_rows,
-                            pending.total_rows,
-                            &scratch,
-                            &jobs,
-                        )
-                        .map_err(device)?;
+                        )?;
                     }
                     telemetry::attribute_local_h2d(pending.exec_h2d_bytes);
                     pending.claimed.mark_staged();

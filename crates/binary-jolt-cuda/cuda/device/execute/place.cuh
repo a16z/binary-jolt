@@ -164,3 +164,41 @@ extern "C" int bjg_exec_place(const bjc::exec::Placement* p, cudaStream_t stream
   place_records<<<tiles, kThreads, 0, stream>>>(*p);
   return int(cudaGetLastError());
 }
+
+namespace bjc::exec {
+
+struct Binary {
+  const uint64_t* records;
+  const Rule* rules;
+  uint64_t* rows;
+  unsigned* fault;
+  unsigned height, rule_count, first, count;
+};
+static_assert(sizeof(Binary) == 48);
+
+__global__ void place_binary(const __grid_constant__ Binary p) {
+  unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= p.count) return;
+  unsigned rank = p.first + i;
+  uint64_t word = p.records[2ull * i], cycle = p.records[2ull * i + 1];
+  for (unsigned k = 0; k < p.rule_count; ++k) {
+    const Rule& r = p.rules[k];
+    if (rank < r.first || rank >= r.end) continue;
+    uint64_t cell = (uint64_t(rank - r.first + r.offset) << r.log_width) + r.local;
+    if (r.field == 0) {
+      unsigned digit = (cycle >> r.shift) & r.mask;
+      if (digit >= r.lo && digit < r.hi) put(p, r, cell + digit - r.lo, 1);
+    } else {
+      put(p, r, cell, (word >> r.shift) & (~0ull >> (64 - r.hi)));
+    }
+  }
+}
+
+}  // namespace bjc::exec
+
+extern "C" int bjg_exec_binary(const bjc::exec::Binary* p, cudaStream_t stream) {
+  if (!p || !p->records || !p->rules || !p->rows || !p->fault || !p->count ||
+      !p->height || !p->rule_count) return int(cudaErrorInvalidValue);
+  bjc::exec::place_binary<<<(p->count - 1) / 256 + 1, 256, 0, stream>>>(*p);
+  return int(cudaGetLastError());
+}

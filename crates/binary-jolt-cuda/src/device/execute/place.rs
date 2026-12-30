@@ -1,3 +1,4 @@
+mod binary;
 mod keccak;
 
 use std::mem::{size_of, size_of_val};
@@ -332,9 +333,24 @@ impl ExecSidecarArena {
         if !descriptor.keccak_ports().is_empty() {
             self.place_keccak(descriptor, witness.ok_or(INVALID)?, offset, rows)?;
         }
-        if count == 0 {
-            return Ok(());
+        if count != 0 {
+            self.place_arithmetic(descriptor, offset, rows, count)?;
         }
+        if !descriptor.binary().is_empty() {
+            self.place_binary(descriptor, witness.ok_or(INVALID)?, offset, rows)?;
+        }
+        Ok(())
+    }
+
+    fn place_arithmetic(
+        &self,
+        descriptor: &FamilyDescriptor,
+        offset: u64,
+        rows: usize,
+        count: u32,
+    ) -> Result<(), ExecError> {
+        let scratch = &self.scratch;
+        let ctx = &scratch.ctx;
         let mut plan = Plan {
             classes: std::array::from_fn(|_| Vec::new()),
             limit: [0; CLASSES],

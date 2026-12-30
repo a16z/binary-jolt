@@ -1,6 +1,5 @@
 //! Proof-scoped region leases and CUDA submission ordering.
 
-mod ingress;
 mod transfer;
 mod upload;
 

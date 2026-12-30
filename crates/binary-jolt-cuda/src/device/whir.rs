@@ -62,7 +62,7 @@ pub(crate) use self::grind::GRIND_FIELDS;
 use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
 pub(super) use self::levels::OpeningPlan;
-pub(crate) use self::overlay::{overlay_band_jobs, zero_committed_tail};
+pub(crate) use self::overlay::zero_committed_tail;
 use self::resident::ResidentLevelZero;
 use self::stream::{run, Stream};
 use crate::device::context::lock;
