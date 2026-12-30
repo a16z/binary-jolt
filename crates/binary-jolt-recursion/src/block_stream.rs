@@ -4,7 +4,8 @@ use binary_jolt_arith::Configuration;
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        capacity::CapacityProfile, AssembledChunk, ChunkBuilder, PlannedChunk, ScoutedExecution,
+        capacity::CapacityProfile, AssembledChunk, ChunkAssembler, ChunkBuilder, PlannedChunk,
+        ScoutedExecution,
     },
     prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
@@ -477,7 +478,7 @@ impl ProgramRequest<'_> {
             .builder(&program.preprocessing, &genesis, log_T, &parameters)
             .map_err(|error| -> Box<dyn Error> { error })?
             .with_untrusted_advice(advice, chunk_cap)?;
-        let (cutter, _) = builder.into_scout_stages()?;
+        let cutter = builder.into_scout_cutter()?;
         drop(setup);
         let require_output = !genesis.device.outputs.is_empty();
         let _span = tracing::info_span!("continuation.block.pre.scout").entered();
@@ -935,7 +936,6 @@ impl BlockSource<'_> {
         counters: Option<&BaseCounters>,
         publish: &mut dyn FnMut(PreparedChunk<P::Plan>) -> StreamResult<()>,
     ) -> StreamResult<()> {
-        let (cutter, mut assembler) = builder.into_scout_stages()?;
         let profiled = matches!(purpose, StreamPurpose::Profiled(_));
         let (execution, recursive) = match purpose {
             StreamPurpose::Flat(execution) => (execution, false),
@@ -943,7 +943,10 @@ impl BlockSource<'_> {
         };
         let (preprocessing, genesis) = (self.preprocessing, self.genesis);
         let assembly = tracing::info_span!("continuation.block.assemble");
-        let mut assemble = |cut: PlannedChunk, release: &mut dyn FnMut()| -> StreamResult<()> {
+        let mut assemble = |assembler: &mut ChunkAssembler<'_, WhirBits>,
+                            cut: PlannedChunk,
+                            release: &mut dyn FnMut()|
+         -> StreamResult<()> {
             let active = assembly.enter();
             let chunk = tracing::info_span!(
                 "continuation.block.assemble_chunk",
@@ -980,7 +983,9 @@ impl BlockSource<'_> {
         };
         #[cfg(feature = "cuda-plan")]
         if let Some(mut prestarted) = prestarted {
-            drop(cutter);
+            // The producer already checked the genesis caps and built the store map.
+            // Keep the committed image for assembly without cloning it for a second scout.
+            let (_, mut assembler) = builder.into_stages();
             drop(start);
             let expanded = (|| -> StreamResult<()> {
                 let Some(first) = prestarted.receive.as_ref() else {
@@ -993,7 +998,7 @@ impl BlockSource<'_> {
                 };
                 let FirstCut { cut, rest } = result?;
                 drop(wait);
-                assemble(cut, &mut || {})?;
+                assemble(&mut assembler, cut, &mut || {})?;
                 loop {
                     let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty)
                         .entered();
@@ -1002,7 +1007,7 @@ impl BlockSource<'_> {
                     };
                     let _ = wait.record("chunk", cut.index());
                     drop(wait);
-                    assemble(cut, &mut || {})?;
+                    assemble(&mut assembler, cut, &mut || {})?;
                 }
                 Ok(())
             })();
@@ -1018,6 +1023,7 @@ impl BlockSource<'_> {
         }
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
+        let (cutter, mut assembler) = builder.into_scout_stages()?;
         // Buffered cuts own immutable RAM versions. Only the rendezvous path
         // holds the scout at the boundary until the assembler releases RAM.
         let (send, receive) = sync_channel::<PlannedChunk>(P::BUFFERED_CUTS);
@@ -1079,7 +1085,7 @@ impl BlockSource<'_> {
                     };
                     let _ = wait.record("chunk", cut.index());
                     drop(wait);
-                    assemble(cut, &mut || {
+                    assemble(&mut assembler, cut, &mut || {
                         if P::BUFFERED_CUTS == 0 {
                             let _ = release_ram.send(());
                         }
