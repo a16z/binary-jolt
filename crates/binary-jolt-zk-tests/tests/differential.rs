@@ -992,9 +992,9 @@ fn trace(x: F128) -> F128 {
 }
 
 /// The index, label and length of each stage item that only a kind-8 front
-/// sends: its private endpoint vector of 66 fields, the lookup round and its
-/// nonce, and the stall group's initial nonce, its round with its nonce and its
-/// exit.
+/// sends: its private endpoint vector of 66 fields, the nonce before the sheet
+/// fold, the lookup round and its nonce, and the stall group's initial nonce, its
+/// round with its nonce and its exit.
 const HIDDEN_ONLY: [(usize, &str, usize); 8] = [
     (103, "endpoint", 1056),
     (365, "open", 8),

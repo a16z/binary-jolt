@@ -566,11 +566,15 @@ impl<'s> Front<'s> {
             .then(|| private_join(&schedule, statics, &sources))
             .transpose()?;
         let clear = usize::try_from(header.byte_bound()).ok();
-        // The prefix host of an advised row and the nonce before the sheet fold.
+        // The prefix host of an advised row, and the nonces before the sheet fold and the
+        // column points of the bytecode face, the image face and the advice source.
+        let faces = join
+            .as_ref()
+            .map_or(0, |_| 1 + usize::from(!checked.role().has_input()));
         let hidden = advice
             .as_ref()
-            .map_or(0, |(region, _)| prefix::wire_allowance(*region))
-            + 8;
+            .map_or(0, |(region, _)| prefix::wire_allowance(*region) + 8)
+            + 8 * (1 + faces);
         let allowance = wire_allowance(&checked)?
             .zip(clear)
             .and_then(|(zk, clear)| zk.checked_add(clear)?.checked_add(hidden));
