@@ -13,7 +13,9 @@ impl PlannedChunk {
                 );
             }
             let current = running.clone();
-            if fragment.split.is_none() {
+            if i == 0 {
+                running.clone_from(&self.first_record_end);
+            } else if fragment.split.is_none() {
                 let data = fragment.data.as_deref().unwrap_or(&self.data);
                 let start = (fragment.entry as usize).saturating_mul(stride);
                 if let Some(added) = data.record_counts.get(start..start + stride) {

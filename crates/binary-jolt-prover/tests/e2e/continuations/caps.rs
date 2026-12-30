@@ -734,3 +734,37 @@ fn native_keccak_accepts_whole_census_segments() {
         .unwrap();
     assert_chunks_match_serial(&chunks, &serial.chunks);
 }
+
+// keep: (b) the record in a split segment suffix precedes the next whole segment
+#[test]
+fn fragment_offsets_include_the_leading_suffix() {
+    let mut words = keccak_pointers(0x8000);
+    words.resize(64, asm::addi(0, 0, 0));
+    words.extend(std::iter::repeat_n(KeccakCall::KeccakFXor.word(), 513));
+    words.resize(1200, asm::addi(0, 0, 0));
+    words.push(asm::jolt_success());
+    let case = Case::traced(&words, KECCAK, LOG_12);
+    let tracer = SourceTracerBackend::for_bytecode(case.p.bytecode(), DecodeMode::Strict);
+    let inputs = TraceInputs::new(Vec::new(), Vec::new(), Vec::new(), case.memory);
+    let mut offsets = Vec::new();
+    let _ = case
+        .uncapped()
+        .with_caps(ChunkCaps {
+            keccak_calls: Some(512),
+            ..UNCAPPED
+        })
+        .unwrap()
+        .plan_execution(
+            |domains, image| {
+                Ok(tracer.start_scout_with_ram(&case.source, inputs, domains, Some(image))?)
+            },
+            |_| Ok(()),
+            |_, plan| {
+                offsets.extend(plan.fragment_offsets().map(|(_, v)| v.iter().sum::<u64>()));
+                Ok::<_, ChunkingError>(true)
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(offsets, [0, 0, 1]);
+}

@@ -12,7 +12,6 @@ use super::{
     info_span, lower, mem, split_last_segment, Arc, BitsCommitmentProver, Bytecode, ChunkEnd,
     ChunkRam, ChunkingError, CutChunk, ExecutionPlan, ExpandTableCache, HaltSuccessor, Image,
     PlannedChunk, PlannedFragment, PortEvent, Scout, ScoutCutter, ScoutedExecution, SegmentData,
-    SEGMENTS_PER_TASK,
 };
 
 struct Slab {
@@ -191,11 +190,7 @@ impl Forward {
             let offset = (self.position.checkpoint.row - self.plan.start.row) as usize;
             let exit = slab.exit;
             let ports = slab.port(&self.position)?..slab.port(&exit)?;
-            if self.plan.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
-                self.plan
-                    .fragment_record_offsets
-                    .extend_from_slice(&self.plan.counts);
-            }
+            self.plan.record_fragment_start();
             self.plan.fragments.push(PlannedFragment {
                 data: Some(Arc::clone(&slab.data)),
                 entry: 0,
@@ -298,11 +293,7 @@ impl Forward {
                 return Err(ChunkingError::Dimension);
             }
             let ports = slab.port(&self.position)?..slab.port(&exit)?;
-            if self.plan.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
-                self.plan
-                    .fragment_record_offsets
-                    .extend_from_slice(&self.plan.counts);
-            }
+            self.plan.record_fragment_start();
             self.plan.fragments.push(PlannedFragment {
                 data: Some(Arc::clone(&slab.data)),
                 entry: 0,
@@ -516,6 +507,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 start: frontier.checkpoint,
                 fragments: Vec::new(),
                 fragment_record_offsets: Vec::new(),
+                #[cfg(feature = "test-utils")]
+                first_record_end: Vec::new(),
                 boundary_replays: 0,
                 counts: vec![0; count],
                 classes: self

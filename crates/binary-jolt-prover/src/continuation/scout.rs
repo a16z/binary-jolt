@@ -316,6 +316,8 @@ pub struct PlannedChunk {
     expand_cache: Arc<ExpandTableCache>,
     fragments: Vec<PlannedFragment>,
     fragment_record_offsets: Vec<u64>,
+    #[cfg(feature = "test-utils")]
+    first_record_end: Vec<u64>,
     data: SegmentData,
     slab_recycle: Option<SyncSender<SegmentData>>,
     offsets_recycle: Option<SyncSender<Vec<u64>>>,
@@ -618,6 +620,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             start: start_checkpoint,
             fragments: Vec::new(),
             fragment_record_offsets: Vec::new(),
+            #[cfg(feature = "test-utils")]
+            first_record_end: Vec::new(),
             boundary_replays: 0,
             counts: vec![0; count],
             classes,
@@ -2053,6 +2057,8 @@ struct ExecutionPlan {
     start: Checkpoint,
     fragments: Vec<PlannedFragment>,
     fragment_record_offsets: Vec<u64>,
+    #[cfg(feature = "test-utils")]
+    first_record_end: Vec<u64>,
     boundary_replays: usize,
     counts: Vec<u64>,
     classes: RecordClasses,
@@ -2061,6 +2067,17 @@ struct ExecutionPlan {
 }
 
 impl ExecutionPlan {
+    fn record_fragment_start(&mut self) {
+        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+            self.fragment_record_offsets.extend_from_slice(&self.counts);
+        }
+        // Only the leading suffix can be partial and have a successor in this cut.
+        #[cfg(feature = "test-utils")]
+        if self.fragments.len() == 1 {
+            self.first_record_end.clone_from(&self.counts);
+        }
+    }
+
     fn add_fragment(
         &mut self,
         fragment: &Segment,
@@ -2074,9 +2091,7 @@ impl ExecutionPlan {
         else {
             return Err(ChunkingError::Dimension);
         };
-        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
-            self.fragment_record_offsets.extend_from_slice(&self.counts);
-        }
+        self.record_fragment_start();
         self.fragments.push(PlannedFragment {
             data: data.cloned(),
             split: None,
@@ -2117,9 +2132,7 @@ impl ExecutionPlan {
         else {
             return Err(ChunkingError::Dimension);
         };
-        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
-            self.fragment_record_offsets.extend_from_slice(&self.counts);
-        }
+        self.record_fragment_start();
         self.fragments.push(PlannedFragment {
             data: Some(data),
             split: Some(split),
@@ -2167,6 +2180,8 @@ impl ExecutionPlan {
             expand_cache: Arc::clone(&self.expand_cache),
             fragments: mem::take(&mut self.fragments),
             fragment_record_offsets: mem::take(&mut self.fragment_record_offsets),
+            #[cfg(feature = "test-utils")]
+            first_record_end: mem::take(&mut self.first_record_end),
             log_K_ram,
             boundary_replays: mem::take(&mut self.boundary_replays),
             timings,
