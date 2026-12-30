@@ -1233,7 +1233,7 @@ BJC_CP_UNROLL1
 
 // Evaluates `(lo, hi)` endpoints of `col` on a record round (`a.round >= a.source.lane_bits`).
 // `BankedOnly` omits the `k < 2` raw-record decoding path for banked record tiles.
-template <bool BankedOnly = false, bool PreDecoded = false, bool AllowUnbankedPushed = true>
+template <bool BankedOnly, bool AllowUnbankedPushed = true>
 BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
                                              const CompactColDesc& col, const F128* word_lut,
                                              uint64_t pair, const DecodedRecord* pair_recs,
@@ -1354,29 +1354,12 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
         }
       }
     };
-    auto load_rec = [&](uint32_t g, uint32_t t, DecodedRecord* out) -> bool {
-      if (pair_recs != nullptr) {
-        *out = pair_recs[t];
-        return true;
-      }
-      if (!decode_record(s, g, out)) {
-        *bad = true;
-        return false;
-      }
-      return true;
-    };
     if (col.kind == kFactorFlag) {
       const uint32_t flag_idx = (col.lane_window >> 16) & 0xffffu;
       run_fold([&](uint32_t t) -> F128 {
         const uint32_t g = base + t;
         if (g >= s.live) return {0, 0};
-        if constexpr (PreDecoded) {
-          return pair_recs[t].local_flavour == flag_idx ? F128{1, 0} : F128{0, 0};
-        } else {
-          DecodedRecord rec{};
-          if (!load_rec(g, t, &rec)) return {0, 0};
-          return rec.local_flavour == flag_idx ? F128{1, 0} : F128{0, 0};
-        }
+        return pair_recs[t].local_flavour == flag_idx ? F128{1, 0} : F128{0, 0};
       });
       return true;
     }
@@ -1389,13 +1372,7 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
         const uint32_t g = base + t;
         uint32_t digit = 0u;
         if (g < s.live) {
-          if constexpr (PreDecoded) {
-            digit = (record_pointer(pair_recs[t], ptr_kind, s.ports, bad) >> shift) & col.aux1;
-          } else {
-            DecodedRecord rec{};
-            if (!load_rec(g, t, &rec)) return {0, 0};
-            digit = (record_pointer(rec, ptr_kind, s.ports, bad) >> shift) & col.aux1;
-          }
+          digit = (record_pointer(pair_recs[t], ptr_kind, s.ports, bad) >> shift) & col.aux1;
         }
         return (w_lo > 0u) ? a.fold_state[col.data_offset + uint64_t(digit) * stride]
                            : a.pub_tables[col.data_offset + digit];
@@ -1410,14 +1387,7 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
       run_fold([&](uint32_t t) -> F128 {
         const uint32_t g = base + t;
         if (g >= s.live) return witness_tail(col, a.pub_tables, a.meta, a.fold_state);
-        uint32_t ptr;
-        if constexpr (PreDecoded) {
-          ptr = record_pointer(pair_recs[t], ptr_kind, s.ports, bad);
-        } else {
-          DecodedRecord rec{};
-          if (!load_rec(g, t, &rec)) return {0, 0};
-          ptr = record_pointer(rec, ptr_kind, s.ports, bad);
-        }
+        const uint32_t ptr = record_pointer(pair_recs[t], ptr_kind, s.ports, bad);
         F128 sum{0, 0};
 BJC_CP_UNROLL1
         for (uint32_t c = 0u; c < num_chunks; ++c) {

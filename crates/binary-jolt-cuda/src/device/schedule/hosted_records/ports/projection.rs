@@ -895,15 +895,6 @@ impl ProjectionPlan for PortProjectionPlan {
         )
         .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
 
-        let _ = tracing::info_span!(
-            "cuda.memory.bytecode.port_program",
-            family = self.family_id(),
-            witness_cols = image.num_witness_cols,
-            pushed_cols = image.num_pushed_cols,
-            slots = image.peak_slots,
-            products = image.total_products,
-            programs = ?image.members.iter().map(|m| (m.schedule.num_ops, &m.round_widths)).collect::<Vec<_>>(),
-        );
         if image.num_pushed_cols > 0
             && resolved
                 .prefix
@@ -1047,10 +1038,6 @@ fn compute_pushed_start_r(
     }
     let nu = image.lane_bits;
     let total_bits = nu + image.record_bits;
-    // Keep small cubes on the direct path to avoid additional graph nodes.
-    if total_bits < 15 {
-        return None;
-    }
     for sr in 0..=nu {
         let rows_a = 1usize.checked_shl((total_bits - sr) as u32)?;
         let rows_b = 1usize.checked_shl((total_bits - sr - 1) as u32)?;

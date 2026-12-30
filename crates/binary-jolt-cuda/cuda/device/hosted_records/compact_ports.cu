@@ -1,5 +1,4 @@
 // CUDA device kernels and launchers for the compact port kernels.
-// All arithmetic is shared with C++17 host mirrors through `compact_ports.cuh`.
 
 #include "../launch.cuh"
 #include "compact_ports.cuh"
@@ -1619,7 +1618,7 @@ __device__ __noinline__ uint32_t fill_record_tile(Storage* shared) {
                 ? nullptr
                 : reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + fill_rec_off);
         bjc::F128 lo{0, 0}, hi{0, 0};
-        const bool varies = eval_col_endpoints_record<Tile::banked_zero, true, false>(
+        const bool varies = eval_col_endpoints_record<Tile::banked_zero, false>(
             a, col, lut, fill_pair, fill_recs, &col_bad, &lo, &hi, shared->zero);
         const uint32_t off = idx * Tile::pairs + fill_slot;
         dyn_smem_align[(L.lo_off >> 4) + w * L.lo_entries_per_warp + off] = {lo.lo, lo.hi};
@@ -1855,7 +1854,7 @@ __device__ __noinline__ bjc::F128 warp_line(const CompactFamilyRoundArgs& a, uin
     bool bad = false;
     const bool varies = a.round < a.source.lane_bits
                             ? eval_col_endpoints_lane(a, col, lut, pair, recs, &bad, &lo, &hi, zero)
-                            : eval_col_endpoints_record<false, true>(
+                            : eval_col_endpoints_record<false>(
                                   a, col, lut, pair, recs, &bad, &lo, &hi, zero);
     if (bad) device_latch(a.fault);
     if (!varies) hi = lo;
@@ -1865,9 +1864,9 @@ __device__ __noinline__ bjc::F128 warp_line(const CompactFamilyRoundArgs& a, uin
   return interp_small_sample(lo, hi, sample, a.max_width);
 }
 
-template <typename Tile, typename Storage>
 struct WideColSampler {
-  FastColSampler<Tile, Storage> tile;
+  static_assert(WideTile::pairs == 1u && WideTile::warps == 1u);
+  FastColSampler<WideTile, RoundStaticStorage<false>> tile;
   uint64_t pair;
 
   __device__ __forceinline__ bjc::F128 eval(uint32_t col, uint32_t sample) const {
@@ -1875,12 +1874,8 @@ struct WideColSampler {
     if (col < kCompactRemapCols && shared->columns.col_slot[col] != kUncachedSlot)
       return tile.eval(col, sample);
     const auto& layout = shared->layout;
-    const unsigned slot = Tile::is_lane ? tile.slot >> layout.lane_shift : tile.slot;
-    const unsigned index = (threadIdx.x / kWarpSize) * Tile::pairs + slot;
-    const unsigned offset = Tile::banked_zero ? 0u :
-        layout.recs_off + index * Tile::records * sizeof(DecodedRecord);
-    return warp_line(shared->args, pair, col, sample, offset | (layout.flags & kLayoutWordLut),
-                     shared->zero);
+    return warp_line(shared->args, pair, col, sample,
+                     layout.recs_off | (layout.flags & kLayoutWordLut), shared->zero);
   }
 };
 
@@ -1895,8 +1890,11 @@ __device__ __noinline__ void eval_tile(Storage* shared) {
   const TileLaneState st = tile_lane_state<Tile>(shared, l_s, eval_slot);
   const auto col_sampler = [&]() {
     const auto tile = make_fast_sampler<Tile>(shared, eval_slot);
-    if constexpr (std::is_same_v<Tile, WideTile>) return WideColSampler<Tile, Storage>{tile, st.pair};
-    else return tile;
+    if constexpr (std::is_same_v<Tile, WideTile>) {
+      return WideColSampler{tile, st.pair};
+    } else {
+      return tile;
+    }
   }();
   const unsigned l_sample = l_s / pass_pairs;
   for (uint32_t mi = 0u; mi < shared->args.num_members; ++mi) {
