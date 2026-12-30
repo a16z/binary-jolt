@@ -15,7 +15,6 @@
       capacity[i] = n[i];
       patterns[i] = reinterpret_cast<F128*>(p[i+2]);
       pattern_capacity[i] = n[i+2];
-      maps[i] = {reinterpret_cast<bjc_intervals::Span*>(p[i+10]),n[i+10]/2,0,0,0};
     }
     bases = reinterpret_cast<F128*>(p[4]); base_capacity = n[4];
     roots = reinterpret_cast<F128*>(p[5]); root_capacity = n[5];
@@ -23,7 +22,12 @@
     point = reinterpret_cast<F128*>(p[7]); point_capacity = n[7];
     equality = reinterpret_cast<F128*>(p[8]); equality_capacity = n[8];
     stripes = reinterpret_cast<U*>(p[9]); stripe_words = n[9]*2;
-    tiles = {reinterpret_cast<bjc_intervals::Span*>(p[14]),n[14]/2,0,0,0};
+    if ((n[10]%2) || n[11]*16 < columns*sizeof(Map)) return false;
+    spans = reinterpret_cast<bjc_intervals::Span*>(p[10]);
+    span_capacity = n[10]/2;
+    maps = reinterpret_cast<Map*>(p[11]);
+    parity = reinterpret_cast<uint8_t*>(p[14]);
+    parity_capacity = n[14]*16;
     levels = columns+1;
     plan = reinterpret_cast<const ForestGeneration*>(p[13]);
     initial = {reinterpret_cast<bjc_intervals::Span*>(p[12]),n[12]/2,n[12]/2,

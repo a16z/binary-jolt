@@ -2,7 +2,6 @@
 
 // Included inside bjc_tree. Each generation uses the occupancy computed by
 // the dry run, including a single physical slot per repeated nonzero run.
-#include "forest/grid.cuh"
 struct ForestGeneration { uint64_t work, representatives, spans, reserved; };
 
 BJC_BATCH bool forest_block() {
@@ -18,7 +17,11 @@ struct ForestBank {
   U generation;
   unsigned forest, levels;
   const ForestGeneration* plan;
-  Map initial, maps[2];
+  Map initial;
+  Map* maps;
+  bjc_intervals::Span* spans;
+  uint8_t* parity;
+  U span_capacity, parity_capacity;
   F128 *bank[2], *bases, *roots;
   U capacity[2], base_capacity, root_capacity;
   BitzBitViewArgs bits;
@@ -41,6 +44,23 @@ struct ForestBank {
 
 #include "forest/patterns.cuh"
 
+  // A group is explicit iff it crosses a recipe boundary or contains explicit data.
+  // Grouping directly from the initial map gives every layer the same immutable spans.
+  BJC_BATCH void build_maps() const {
+    const unsigned k = forest_rank();
+    if (k >= column_log) return;
+    const auto& gen = plan[k+1];
+    U offset = 0;
+    for (unsigned i = 1; i <= k; ++i) {
+      if (plan[i].spans > span_capacity-offset) { maps[k] = {}; return; }
+      offset += plan[i].spans;
+    }
+    if (gen.spans > span_capacity-offset) { maps[k] = {}; return; }
+    Map out{spans+offset,gen.spans,0,0,0};
+    maps[k] = bjc_intervals::regroup(initial,U(2)<<k,out,gen.work,gen.representatives)
+        ? out : Map{};
+  }
+
   BJC_BATCH BatchStatus start(const BatchCursor& b, const bjc_bitz::Arithmetic& front,
                              unsigned index, F128* out) {
     if (!forest_block() || (U(bank[0]) | U(bank[1])) % 32) return BatchStatus::Geometry;
@@ -52,8 +72,7 @@ struct ForestBank {
     if (b.table_log >= 32 || (1u << b.table_log) >= 32) return BatchStatus::Geometry;
     if (levels != shape.columns+1 || base_capacity < rows || root_capacity < initial.work ||
         !bases || !roots || !bank[0] || !bank[1] || bank[0] == bank[1] ||
-        !maps[0].spans || !maps[1].spans || maps[0].spans == maps[1].spans ||
-        maps[0].spans == initial.spans || maps[1].spans == initial.spans) return BatchStatus::Geometry;
+        !maps || !spans || !parity || parity_capacity < rows) return BatchStatus::Geometry;
     const auto& source = front.occupancy[index/2];
     if (!source.spans || source.length != initial.length || !initial.spans ||
         source.length > source.capacity || initial.length > initial.capacity)
@@ -90,9 +109,20 @@ struct ForestBank {
       end = span.end;
     }
     if (work != initial.work || reps != initial.representatives) return BatchStatus::Geometry;
-    for (U i = forest_rank(); i < rows; i += forest_size())
-      bases[i] = batch_base(batch_lift(front,index,unsigned(i)));
+    build_maps();
+    for (U i = forest_rank(); i < rows; i += forest_size()) {
+      const auto lift = batch_lift(front,index,unsigned(i));
+      bases[i] = batch_base(lift);
+      parity[i] = uint8_t(lift.lo & 1);
+    }
     forest_sync();
+    for (unsigned k = 0; k < column_log; ++k)
+      if (!valid(maps[k],k+1)) return BatchStatus::Geometry;
+    if (stripe_words) {
+      if (column_log < 4 || row_log < 2 || maps[3].work*(U(1)<<(row_log-2)) > stripe_words)
+        return BatchStatus::Geometry;
+      if (!forest_rank()) tiles = maps[3];
+    }
     const unsigned top = row_log%2 ? 1 : 2;
     const unsigned height = row_log-top;
     const unsigned width = 1u << (height < table_log ? height : table_log);
@@ -232,7 +262,7 @@ struct ForestBank {
     const unsigned k = b.next < column_log ? b.next : column_log+b.next-b.columns;
     const unsigned prior = b.next == b.columns && column_log ? column_log-1 : b.next-1;
     const unsigned first = shape.children[b.layer].packed;
-    const auto& current = !k || !column_log ? initial : maps[((k < column_log ? k : column_log)-1)%2];
+    const auto& current = !k || !column_log ? initial : maps[(k < column_log ? k : column_log)-1];
     const U groups = U(1) << (parents-(k > column_log ? k-column_log : 0));
     const U span = U(1) << height;
     const unsigned side = (k-first)%2;

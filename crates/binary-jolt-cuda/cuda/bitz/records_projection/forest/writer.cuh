@@ -163,6 +163,12 @@ struct ForestWriter {
     return 0;
   }
 
+  // The row-pair coefficients use the first 20 fields per forest. Projection
+  // takes over this scratch only after the last selector.
+  BJC_BATCH F128* inverses() const {
+    return reinterpret_cast<F128*>(args.split[2])+20*b.forests;
+  }
+
   BJC_BATCH BatchStatus reduce(F128* slot_tile = nullptr) {
     const unsigned axes = b.axes[b.layer], phase = batch_phase(b,axes);
     const U last = args.batch[1]+b.forests*25*sizeof(F128);
@@ -177,10 +183,7 @@ struct ForestWriter {
     if (blockDim.x != bjc::REDUCE_THREADS || blockDim.y != 1 || blockDim.z != 1)
       return BatchStatus::Geometry;
     __shared__ BatchStatus status;
-    __shared__ F128 inverse;
-    // Keep the validation walk and the inverse in separate warps from metadata.
     if (batch_lane() == 32) status = batch_check_step(b,current,a,node.replies);
-    if (batch_lane() == 64 && phase != BatchRoundFinish) inverse = forest_inverse(point[b.next]);
     for (unsigned i = batch_lane(); i < b.forests; i += batch_width())
       metadata[i] = batch_metadata(b,i);
     if (phase == BatchRoundSlot) {
@@ -193,6 +196,7 @@ struct ForestWriter {
     if (status != BatchStatus::Ok) return status;
     if (phase != BatchRoundFinish) {
       const auto x = point[b.next];
+      const auto inverse = inverses()[b.next];
       for (unsigned j = batch_lane(); j < 25*(b.forests+1); j += batch_width()) {
         const unsigned i = j/25;
         const unsigned arity = i == b.forests ? 4 : batch_arity(b,i);

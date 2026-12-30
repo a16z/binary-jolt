@@ -1,6 +1,6 @@
 #pragma once
 
-// Included inside bjc_tree after the checked forest cursor.
+#include "forest/grid.cuh"
 BJC_BATCH bjc::PrimeWord batch_power_of_two(unsigned position) {
   return position < 64 ? bjc::PrimeWord{uint64_t(1) << position,0}
                        : bjc::PrimeWord{0,uint64_t(1) << (position-64)};
@@ -143,14 +143,14 @@ BJC_BATCH bool batch_equations(const BatchCursor& b, const bjc_bitz::Arithmetic&
 
 // The parity contribution goes to each odd left lift and to bit zero of
 // the committed right table. The terminal parity is on the value side.
-BJC_BATCH F128 batch_row_weight(const BatchCursor& b, unsigned f, unsigned row) {
+BJC_BATCH F128 batch_row_weight(const BatchCursor& b, const ForestLease& lease, unsigned f, unsigned row) {
   const auto leaf = b.coefficients[b.shapes[f].leaf];
   const auto parity = b.coefficients[b.shapes[f].parity];
   const auto eq = batch_weight(b.leaf_point+b.columns,b.shapes[f].rows,row);
-  const auto lift = batch_lift(*b.front,f,row);
-  const auto row_base = f128_add(batch_base(lift),BatchOne);
+  const auto row_base = f128_add(fields(lease.p[4])[row],BatchOne);
+  const auto odd = reinterpret_cast<const uint8_t*>(lease.p[14])[row];
   const auto weighted = f128_mul(f128_mul(leaf,eq),row_base);
-  return lift.lo & 1 ? f128_add(weighted,parity) : weighted;
+  return odd ? f128_add(weighted,parity) : weighted;
 }
 
 BJC_BATCH bool batch_pieces(const BatchCursor& b, const bjc_bitz::Compiled& claim) {
@@ -189,7 +189,7 @@ BJC_BATCH BatchStatus batch_prepare_equations(BatchCursor& b, bjc_bitz::Arithmet
   return BatchStatus::Ok;
 }
 
-BJC_BATCH bool batch_rows(const BatchCursor& b, F128* output) {
+BJC_BATCH bool batch_rows(const BatchCursor& b, const ForestLease* leases, F128* output) {
   bool valid = true;
   auto rows = b.row_storage;
   for (unsigned f = 0; f < b.forests; ++f) {
@@ -200,8 +200,9 @@ BJC_BATCH bool batch_rows(const BatchCursor& b, F128* output) {
       break;
     }
     const unsigned count = 1u << t.row_log;
+    if (leases[f].n[4] < count || leases[f].n[14]*16 < count) return false;
     for (unsigned i = batch_lane(); i < count; i += batch_width()) {
-      const auto weight = batch_row_weight(b,f,i);
+      const auto weight = batch_row_weight(b,leases[f],f,i);
       if (output) output[i] = weight;
       else if (!batch_equal(rows[i],weight)) valid = false;
     }
@@ -212,7 +213,7 @@ BJC_BATCH bool batch_rows(const BatchCursor& b, F128* output) {
 }
 
 // One complete block prepares all tensors before publishing any split jobs.
-BJC_BATCH BatchStatus batch_start_splits(BatchCursor& b, bjc_bitz::Arithmetic& front,
+BJC_BATCH BatchStatus batch_start_splits(BatchCursor& b, bjc_bitz::Arithmetic& front, const ForestLease* leases,
                                         F128* rows, unsigned capacity,
                                         const BatchReceipt (&opened)[2], bjc_bitz::Compiled& claim) {
   if (blockDim.y != 1 || blockDim.z != 1) return BatchStatus::Geometry;
@@ -220,7 +221,7 @@ BJC_BATCH BatchStatus batch_start_splits(BatchCursor& b, bjc_bitz::Arithmetic& f
   if (!batch_lane()) status = batch_prepare_equations(b,front,rows,capacity,opened,claim);
   batch_sync();
   if (status != BatchStatus::Ok) return status;
-  if (!batch_rows(b,rows)) return BatchStatus::Leaf;
+  if (!batch_rows(b,leases,rows)) return BatchStatus::Leaf;
   F128 dummy{};
   const bool dummy_ok = batch_dummy_constant(front.input.bits,b.terms[0],dummy);
   if (!batch_lane()) {
@@ -269,7 +270,7 @@ BJC_BATCH BatchStatus batch_check_binding(const BatchCursor& b, const bjc_bitz::
   return BatchStatus::Ok;
 }
 
-BJC_BATCH BatchStatus batch_bind_arithmetic(BatchCursor& b, bjc_bitz::Arithmetic& front,
+BJC_BATCH BatchStatus batch_bind_arithmetic(BatchCursor& b, bjc_bitz::Arithmetic& front, const ForestLease* leases,
                                            const bjc_bitz::Compiled& claim,
                                            const BatchReceipt (&bound)[2]) {
   if (blockDim.y != 1 || blockDim.z != 1) return BatchStatus::Geometry;
@@ -277,7 +278,7 @@ BJC_BATCH BatchStatus batch_bind_arithmetic(BatchCursor& b, bjc_bitz::Arithmetic
   if (!batch_lane()) status = batch_check_binding(b,front,claim,bound);
   batch_sync();
   if (status != BatchStatus::Ok) return status;
-  if (!batch_rows(b,nullptr)) return BatchStatus::Leaf;
+  if (!batch_rows(b,leases,nullptr)) return BatchStatus::Leaf;
   F128 constant{};
   const bool dummy_ok = batch_dummy_constant(front.input.bits,b.terms[0],constant);
   if (!batch_lane()) {

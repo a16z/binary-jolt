@@ -1,7 +1,6 @@
 #pragma once
 
-// The grid only writes disjoint bank ranges and XOR partials. Stream order
-// separates the last read of a generation from reuse of its two map slots.
+// The grid writes disjoint bank ranges and XOR partials.
 struct ForestGrid {
   unsigned end[16], blocks;
 
@@ -60,6 +59,8 @@ BJC_BATCH bool forest_admit(ForestWriter& w, unsigned* fault, uint64_t index, F1
   if (status) return false;
   const unsigned f = threadIdx.x;
   auto& b = w.b;
+  if (!b.next && f >= 32 && f-32 < b.axes[b.layer]+b.slot_log)
+    w.inverses()[f-32] = forest_inverse(b.point[f-32]);
   if (f < b.forests && forest_active(b,f)) {
     auto& bank = w.banks[f];
     auto* reply = w.node.output+4*f;
@@ -80,13 +81,6 @@ BJC_BATCH bool forest_admit(ForestWriter& w, unsigned* fault, uint64_t index, F1
           bjc_records::latch(fault,unsigned(BatchStatus::Geometry));
         else for (unsigned j = 0; j < vars; ++j)
           bank.point[j] = b.point[j < cols ? r.k+1+j : b.columns+j-cols];
-      }
-      if (arity > 1 && !r.k && !r.height && bank.stripe_words) {
-        if (bank.column_log < 4 || !bank.stripes || !bank.tiles.spans ||
-            !bjc_intervals::regroup(bank.initial,16,bank.tiles,bank.plan[4].work,
-                                    bank.plan[4].representatives) ||
-            !bank.valid(bank.tiles,4) || bank.tiles.work*(uint64_t(1)<<(bank.row_log-2)) > bank.stripe_words)
-          bjc_records::latch(fault,unsigned(BatchStatus::Geometry));
       }
     }
   }
@@ -172,22 +166,6 @@ __device__ __forceinline__ const bjc_intervals::Span& forest_cached_find(
   const uint64_t pos = static_cast<uint64_t>(&found-map.spans);
   si = pos < 0xffffffffu ? unsigned(pos) : 0xffffffffu;
   return found;
-}
-
-__device__ __forceinline__ bjc_intervals::Span* forest_prev_scratch(const ForestBank& bank,
-                                                                    uint64_t spans) {
-  const uint64_t need = 2*spans;
-  if (need <= bank.partial_capacity) return reinterpret_cast<bjc_intervals::Span*>(bank.partials);
-  if (need <= bank.pattern_capacity[0]) return reinterpret_cast<bjc_intervals::Span*>(bank.patterns[0]);
-  if (need <= bank.pattern_capacity[1]) return reinterpret_cast<bjc_intervals::Span*>(bank.patterns[1]);
-  return nullptr;
-}
-
-__device__ __forceinline__ bjc_intervals::Map forest_prev_map(const ForestBank& bank,
-                                                              const ForestBank::Round& r) {
-  if (r.k == 1) return bank.initial;
-  const auto& gen = bank.plan[r.k-1];
-  return {forest_prev_scratch(bank,gen.spans),gen.spans,gen.spans,gen.work,gen.representatives};
 }
 
 template<unsigned A>
@@ -290,7 +268,7 @@ __device__ __forceinline__ void forest_dense_fold(const ForestBank& bank, const 
                                                   F128 rho, uint64_t rank, uint64_t stride) {
   const auto work = r.current.work;
   if (!work || !r.groups) return;
-  const auto& previous = r.k == 1 ? bank.initial : bank.maps[(r.k-2)%2];
+  const auto& previous = r.k == 1 ? bank.initial : bank.maps[r.k-2];
   const bjc_intervals::Bank<A,true> src{previous,bank.bank[1-r.side]};
   const uint64_t total = r.groups*work;
   const uint64_t d_group = stride/work, d_slot = stride%work;
@@ -531,23 +509,6 @@ __global__ void forest_fill(ForestWriter* w, const unsigned* fault,
   else forest_materialize<1>(bank,r,b,block,nblocks,reader);
 }
 
-BJC_BATCH bool forest_next_map(ForestBank& bank, const ForestBank::Round& r) {
-  auto& after = bank.maps[r.k%2];
-  const auto& count = bank.plan[r.k+1];
-  return bjc_intervals::regroup(r.current,2,after,count.work,count.representatives) &&
-      bank.valid(after,r.k+1);
-}
-
-__global__ void forest_regroup(ForestWriter* w, unsigned* fault) {
-  const unsigned f = threadIdx.x;
-  const auto& b = w->b;
-  if (*fault || f >= b.forests || b.next >= b.shapes[f].columns) return;
-  auto& bank = w->banks[f];
-  if (!forest_next_map(bank,bank.geometry(b))) bjc_records::latch(fault,unsigned(BatchStatus::Geometry));
-}
-
-// Prepares equality weights, preserves the generation `k-1` map before slot reuse,
-// and computes the generation `k+1` map for fused dense column rounds.
 __global__ void forest_dense_prep(ForestWriter* w, unsigned* fault,
                                   const __grid_constant__ ForestGrid grid) {
   if (*fault) return;
@@ -559,21 +520,6 @@ __global__ void forest_dense_prep(ForestWriter* w, unsigned* fault,
   const uint64_t rank = uint64_t(block)*blockDim.x+threadIdx.x;
   const uint64_t stride = uint64_t(nblocks)*blockDim.x;
   forest_weights(bank,r,rank,stride);
-  if (block) return;
-  if (r.k >= 2) {
-    const auto& prev = bank.maps[(r.k-2)%2];
-    auto* dst = forest_prev_scratch(bank,prev.length);
-    if (!dst || prev.length != bank.plan[r.k-1].spans ||
-        prev.work != bank.plan[r.k-1].work ||
-        prev.representatives != bank.plan[r.k-1].representatives) {
-      if (!threadIdx.x) bjc_records::latch(fault,unsigned(BatchStatus::Geometry));
-      return;
-    }
-    for (uint64_t i = threadIdx.x; i < prev.length; i += blockDim.x) dst[i] = prev.spans[i];
-    __syncthreads();
-  }
-  if (!threadIdx.x && !forest_next_map(bank,r))
-    bjc_records::latch(fault,unsigned(BatchStatus::Geometry));
 }
 
 // One-pass cross-block GF(2^128) accumulation: thread 0 of each block XORs
@@ -599,7 +545,7 @@ __device__ __forceinline__ void forest_dense_eval_cols(const ForestBank& bank,
                                                        F128* reply) {
   const auto r = bank.geometry(b);
   const auto& cur = r.current;
-  const auto& after = bank.maps[r.k%2];
+  const auto& after = bank.maps[r.k];
   const uint64_t work = after.work;
   if (!work || !r.groups) return;
   const uint64_t jobs = work*r.groups;
@@ -611,7 +557,7 @@ __device__ __forceinline__ void forest_dense_eval_cols(const ForestBank& bank,
   const uint64_t last_chunk = first_chunk+cpb < chunks ? first_chunk+cpb : chunks;
   const uint64_t end_idx = (last_chunk<<8) < jobs ? (last_chunk<<8) : jobs;
 
-  const auto prev = forest_prev_map(bank,r);
+  const auto& prev = r.k == 1 ? bank.initial : bank.maps[r.k-2];
   const bjc_intervals::Bank<A,true> src{prev,bank.bank[1-r.side]};
   F128* dst = bank.bank[r.side];
   const F128 rho = b.leaf_point[r.prior];
@@ -677,7 +623,7 @@ __device__ __forceinline__ void forest_dense_eval_rows(const ForestBank& bank,
                                                        unsigned block, unsigned nblocks,
                                                        F128* reply) {
   const auto r = bank.geometry(b);
-  const auto& previous = r.k == 1 ? bank.initial : bank.maps[(r.k-2)%2];
+  const auto& previous = r.k == 1 ? bank.initial : bank.maps[r.k-2];
   const bjc_intervals::Bank<A,true> src{previous,bank.bank[1-r.side]};
   F128* dst = bank.bank[r.side];
   const F128 rho = b.leaf_point[r.prior];
@@ -759,7 +705,7 @@ __device__ __forceinline__ void forest_evaluate(const ForestBank& bank, const Ba
   const bool at_one = batch_equal(b.point[b.next],{});
   F128 sums[A]{};
   if (columns) {
-    const auto& after = bank.maps[r.k%2];
+    const auto& after = bank.maps[r.k];
     const uint64_t work = after.work;
     if (!work || !r.groups) return;
     const unsigned cols_log = bank.column_log-r.k-1;
@@ -1084,7 +1030,7 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
   if (first_unit >= units) return;
   const uint64_t end_unit = first_unit + upb < units ? first_unit + upb : units;
 
-  const auto& after = bank.maps[K % 2];
+  const auto& after = bank.maps[K];
   const bjc_intervals::Equality eq{bank.point, bank.equality, vars, inner_log};
   const bool at_one = batch_equal(b.point[b.next], {});
   auto* reply = w->node.output + 4 * f;
@@ -1274,10 +1220,6 @@ BJC_BATCH bool forest_compact_bank(ForestWriter& w, unsigned f) {
   forest_weights(bank,r,threadIdx.x,blockDim.x);
   forest_dense_fold<A>(bank,r,b.leaf_point[r.prior],threadIdx.x,blockDim.x);
   __syncthreads();
-  __shared__ bool ready;
-  if (!threadIdx.x) ready = forest_next_map(bank,r);
-  __syncthreads();
-  if (!ready) return false;
   bjc::BitzBitReader reader{nullptr,~uint64_t(0)};
   forest_evaluate<A,false,false>(bank,b,0,1,w.node.output+4*f,reader);
   __syncthreads();
@@ -1418,10 +1360,6 @@ inline int launch_forest_round(cudaStream_t stream, ForestWriter* w, unsigned* f
   }
   forest_fill<<<all.blocks,threads,0,stream>>>(w,fault,all);
   if (const auto err = cudaGetLastError()) return int(err);
-  if (round < plan.columns) {
-    forest_regroup<<<1,32,0,stream>>>(w,fault);
-    if (const auto err = cudaGetLastError()) return int(err);
-  }
   if (buckets.blocks) {
     forest_round_buckets<<<buckets.blocks,threads,0,stream>>>(w,fault,buckets);
     if (const auto err = cudaGetLastError()) return int(err);

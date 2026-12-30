@@ -121,9 +121,9 @@ struct ResidentNode {
       if (b.front != front || !batch_live(b)) return unsigned(BatchStatus::Stale);
       if (!compiled || index != b.sequence) return unsigned(BatchStatus::Order);
       if constexpr (Op == ResidentOp::Compile)
-        return unsigned(batch_start_splits(b,*front,output,capacity,receipts,*compiled));
+        return unsigned(batch_start_splits(b,*front,leases,output,capacity,receipts,*compiled));
       else if constexpr (Op == ResidentOp::Normalize)
-        return unsigned(batch_bind_arithmetic(b,*front,*compiled,receipts));
+        return unsigned(batch_bind_arithmetic(b,*front,leases,*compiled,receipts));
       else
         return unsigned(Status::BadPlan);
     }

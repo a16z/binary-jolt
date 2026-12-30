@@ -301,8 +301,18 @@ impl Launch<'_> {
         Ok(())
     }
     pub(super) fn front(&self, prime: &PrimeParameters) -> Result<u32, BitzError> {
+        let c = self.config;
         let span = tracing::info_span!(
             "cuda.bitz.front",
+            native = c.native_count,
+            wide = c.wide_count,
+            log_slots = c.slots,
+            log_bits = c.bits_log,
+            equations = c.equation_slots,
+            row_logs = ?c.row_log,
+            dimensions = ?c.dimensions,
+            aux_bytes = c.auxiliary_words * 8,
+            physical_columns = ?self.banks.forests.iter().map(|t| t[5].len()).collect::<Vec<_>>(),
             init_ms = Empty,
             setup_ms = Empty,
             run_ms = Empty
@@ -310,7 +320,6 @@ impl Launch<'_> {
         let _enter = span.enter();
         let mut log = EventLog::default();
         log.reset(&span);
-        let c = self.config;
         self.segment("binary_jolt_launch_bitz_resident", |stream, node, fault| {
             let front = self.front.device_mut();
             log.mark(stream, u8::MAX);
