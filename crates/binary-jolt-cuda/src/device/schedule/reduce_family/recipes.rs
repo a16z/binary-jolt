@@ -5,11 +5,32 @@ use super::{FamilyProgram, ProgramError};
 use binary_jolt_prover::stages::hosted::device::FamilyBankRecipe;
 use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorRead, Window};
 use jolt_field::F128;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{OnceLock, PoisonError, RwLock};
 
 const HEADER: usize = 4;
-const PLAN_CACHE_LIMIT: usize = 4;
+const PLAN_CACHE_LIMIT: usize = 32;
+
+const WINDOW_TABLE_INLINE: usize = 0;
+const WINDOW_EQ_INLINE: usize = 1;
+const WINDOW_AFFINE_EQ: usize = 2;
+const WINDOW_TABLE_REF: usize = 3;
+const WINDOW_EQ_REF: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SliceKey {
+    addr: usize,
+    len: usize,
+}
+
+impl SliceKey {
+    fn of(slice: &[F128]) -> Self {
+        Self {
+            addr: slice.as_ptr().addr(),
+            len: slice.len(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct BankKey {
@@ -56,17 +77,40 @@ fn pair(low: usize, high: usize) -> F128 {
     F128::from_raw(low as u128 | ((high as u128) << 64))
 }
 
-fn read_len(read: &TensorRead) -> Option<usize> {
+fn read_len(
+    read: &TensorRead,
+    seen_tables: &mut HashSet<SliceKey>,
+    seen_eqs: &mut HashSet<SliceKey>,
+) -> Option<usize> {
     let mut len = 2usize;
     for window in &read.windows {
         let payload = match window {
-            Window::Table(_) | Window::SharedTable(_) => {
-                window.table_entries().unwrap_or_default().len()
+            Window::Table(_) => window.table_entries().unwrap_or_default().len(),
+            Window::SharedTable(_) => {
+                let entries = window.table_entries().unwrap_or_default();
+                if entries.len() > 1 && !seen_tables.insert(SliceKey::of(entries)) {
+                    1
+                } else {
+                    entries.len()
+                }
             }
             Window::AffineEq { point, .. } => point.len().checked_add(1)?,
             Window::Eq(point) => point.len(),
-            Window::SharedEq(point) => point.len(),
-            Window::PlacedEq(eq) => eq.point().len(),
+            Window::SharedEq(point) => {
+                if point.len() > 1 && !seen_eqs.insert(SliceKey::of(point)) {
+                    1
+                } else {
+                    point.len()
+                }
+            }
+            Window::PlacedEq(eq) => {
+                let point = eq.point();
+                if point.len() > 1 && !seen_eqs.insert(SliceKey::of(point)) {
+                    1
+                } else {
+                    point.len()
+                }
+            }
             Window::Vertex(vertex) => vertex.coordinates().len(),
         };
         len = len.checked_add(1)?.checked_add(payload)?;
@@ -94,6 +138,8 @@ impl RecipeLayout {
             .iter()
             .map(|claim| vec![None; claim.reads.len()])
             .collect();
+        let mut seen_tables = HashSet::new();
+        let mut seen_eqs = HashSet::new();
         for recipe in recipes {
             fields = recipe
                 .reads
@@ -106,8 +152,12 @@ impl RecipeLayout {
                 let slot = &mut offsets[claim][id];
                 if slot.is_none() {
                     *slot = Some(fields);
-                    let added = read_len(&member.claims()[claim].reads[id])
-                        .ok_or(ProgramError::Overflow)?;
+                    let added = read_len(
+                        &member.claims()[claim].reads[id],
+                        &mut seen_tables,
+                        &mut seen_eqs,
+                    )
+                    .ok_or(ProgramError::Overflow)?;
                     fields = fields.checked_add(added).ok_or(ProgramError::Overflow)?;
                 }
             }
@@ -187,6 +237,8 @@ impl FamilyProgram {
         let mut program = self.clone();
         let mut image = Vec::with_capacity(layout.fields);
         image.resize(HEADER * recipes.len(), F128::default());
+        let mut table_offsets = HashMap::new();
+        let mut eq_offsets = HashMap::new();
         for (index, (bank, recipe)) in self.banks().iter().zip(recipes).enumerate() {
             let n = bank.log_rows - bank.slot_bits;
             if recipe.point.len() != n {
@@ -210,9 +262,13 @@ impl FamilyProgram {
                 }
                 let at = layout.offsets[claim][id].ok_or(ProgramError::Overflow)?;
                 if at == image.len() {
-                    visit_read(read, member.gammas()[claim], |part| {
-                        image.extend_from_slice(part);
-                    });
+                    visit_read(
+                        read,
+                        member.gammas()[claim],
+                        &mut table_offsets,
+                        &mut eq_offsets,
+                        &mut image,
+                    );
                 }
                 let word = recipe.rect.column;
                 let width = 1usize << rect.log_columns;
@@ -259,31 +315,90 @@ impl FamilyProgram {
     }
 }
 
-fn visit_read(read: &TensorRead, gamma: F128, mut emit: impl FnMut(&[F128])) {
-    emit(&[gamma, pair(read.windows.len(), 0)]);
+fn emit_shared_slice(
+    inline_kind: usize,
+    ref_kind: usize,
+    bits: usize,
+    slice: &[F128],
+    offsets: &mut HashMap<SliceKey, usize>,
+    image: &mut Vec<F128>,
+) {
+    if slice.len() > 1 {
+        let key = SliceKey::of(slice);
+        if let Some(&offset) = offsets.get(&key) {
+            image.push(pair(ref_kind, bits));
+            image.push(pair(offset, 0));
+            return;
+        }
+        image.push(pair(inline_kind, bits));
+        let offset = image.len();
+        let _ = offsets.insert(key, offset);
+        image.extend_from_slice(slice);
+    } else {
+        image.push(pair(inline_kind, bits));
+        image.extend_from_slice(slice);
+    }
+}
+
+fn visit_read(
+    read: &TensorRead,
+    gamma: F128,
+    table_offsets: &mut HashMap<SliceKey, usize>,
+    eq_offsets: &mut HashMap<SliceKey, usize>,
+    image: &mut Vec<F128>,
+) {
+    image.push(gamma);
+    image.push(pair(read.windows.len(), 0));
     for window in &read.windows {
         let bits = window.variables();
-        let kind = match window {
-            Window::Table(_) | Window::SharedTable(_) => 0,
-            Window::AffineEq { .. } => 2,
-            _ => 1,
-        };
-        emit(&[pair(kind, bits)]);
         match window {
-            Window::Table(_) | Window::SharedTable(_) => {
-                emit(window.table_entries().unwrap_or_default());
+            Window::Table(_) => {
+                image.push(pair(WINDOW_TABLE_INLINE, bits));
+                image.extend_from_slice(window.table_entries().unwrap_or_default());
+            }
+            Window::SharedTable(_) => {
+                let entries = window.table_entries().unwrap_or_default();
+                emit_shared_slice(
+                    WINDOW_TABLE_INLINE,
+                    WINDOW_TABLE_REF,
+                    bits,
+                    entries,
+                    table_offsets,
+                    image,
+                );
             }
             Window::AffineEq { point, constant } => {
-                emit(&[*constant]);
-                emit(point);
+                image.push(pair(WINDOW_AFFINE_EQ, bits));
+                image.push(*constant);
+                image.extend_from_slice(point);
             }
-            Window::Eq(point) => emit(point),
-            Window::SharedEq(point) => emit(point),
-            Window::PlacedEq(eq) => emit(eq.point()),
+            Window::Eq(point) => {
+                image.push(pair(WINDOW_EQ_INLINE, bits));
+                image.extend_from_slice(point);
+            }
+            Window::SharedEq(point) => {
+                emit_shared_slice(
+                    WINDOW_EQ_INLINE,
+                    WINDOW_EQ_REF,
+                    bits,
+                    point,
+                    eq_offsets,
+                    image,
+                );
+            }
+            Window::PlacedEq(eq) => {
+                emit_shared_slice(
+                    WINDOW_EQ_INLINE,
+                    WINDOW_EQ_REF,
+                    bits,
+                    eq.point(),
+                    eq_offsets,
+                    image,
+                );
+            }
             Window::Vertex(vertex) => {
-                for coordinate in vertex.coordinates() {
-                    emit(&[coordinate]);
-                }
+                image.push(pair(WINDOW_EQ_INLINE, bits));
+                image.extend(vertex.coordinates());
             }
         }
     }

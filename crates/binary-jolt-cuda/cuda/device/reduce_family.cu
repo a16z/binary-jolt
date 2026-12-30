@@ -119,7 +119,8 @@ __device__ __forceinline__ F128 contract(const F128* coefficients, uint64_t bits
 
 // The row point is already factored out into EqWindow. Sheet coordinates
 // above it and fixed selectors below it still contribute to phi.
-__device__ F128 read_weight(const F128* read, const F128Mul& mul, uint64_t x,
+// Window kinds: 0 inline table, 1 inline eq, 2 affine eq, 3 consts-table ref, 4 consts-eq ref.
+__device__ F128 read_weight(const F128* consts, const F128* read, const F128Mul& mul, uint64_t x,
                             uint64_t free_begin, uint64_t free_end) {
   F128 weight = read[0];
   const F128* cursor = read + 2;
@@ -127,20 +128,22 @@ __device__ F128 read_weight(const F128* read, const F128Mul& mul, uint64_t x,
   for (uint64_t i = 0; i < read[1].lo; ++i) {
     const F128 window = *cursor++;
     const uint64_t bits = window.hi;
-    if (window.lo == 0) {
+    if (window.lo == 0 || window.lo == 3) {
       const uint64_t count = 1ull << bits;
-      weight = mul(weight, cursor[(x >> shift) & (count - 1)]);
-      cursor += count;
+      const F128* entries = window.lo == 0 ? cursor : consts + (*cursor).lo;
+      weight = mul(weight, entries[(x >> shift) & (count - 1)]);
+      cursor += window.lo == 0 ? count : 1;
     } else {
       const F128 constant = window.lo == 2 ? *cursor++ : zero();
+      const F128* point = window.lo == 4 ? consts + (*cursor).lo : cursor;
       F128 eq{1, 0};
       for (uint64_t j = 0; j < bits; ++j) {
         const uint64_t bit = shift + j;
         if (bit >= free_begin && bit < free_end) continue;
-        eq = mul(eq, f128_add(cursor[j], F128{1 ^ ((x >> bit) & 1), 0}));
+        eq = mul(eq, f128_add(point[j], F128{1 ^ ((x >> bit) & 1), 0}));
       }
       weight = mul(weight, f128_add(eq, constant));
-      cursor += bits;
+      cursor += window.lo == 4 ? 1 : bits;
     }
     shift += bits;
   }
@@ -173,7 +176,7 @@ __global__ void prepare_kernel(FamilyArgs a, F128Mul mul) {
         if (((term[0].hi >> bit) & 1) == 0) continue;
         const uint64_t width = term[1].hi, x = term[1].lo + bit + (slot << width);
         const F128* read = a.consts + term[0].lo;
-        value = f128_add(value, read_weight(read, mul, x, width + s, width + s + n));
+        value = f128_add(value, read_weight(a.consts, read, mul, x, width + s, width + s + n));
       }
     }
     a.work[a.dense_at + at] = value;
