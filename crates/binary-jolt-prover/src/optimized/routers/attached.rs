@@ -13,7 +13,7 @@ use crate::bitz::bridge::sources::{
 };
 use crate::plane::BinaryJoltWitness;
 use crate::public_tables::advice_imm;
-use crate::stages::hosted::device::{CycleProjectionSpec, CycleTermsSpec};
+use crate::stages::hosted::device::{CycleProjectionSpec, CycleTermsSpec, ProjectionCycles};
 use binary_jolt_arith::BitLinearMap;
 use binary_jolt_kernels::router::claims::{
     claims_pass_with_grouped_reads, GroupedReads, PackedReadGroup, PackedReadMask,
@@ -101,11 +101,15 @@ impl CycleCompletion {
     }
 }
 
+pub(crate) enum CycleMap {
+    Host(Arc<Vec<usize>>, DeferredCycleWeights),
+    Integer(usize),
+}
+
 pub(crate) struct CycleProjectionData {
     pub gathers: Vec<SourceGather>,
     pub alphas: Vec<F128>,
-    pub record_cycles: Arc<Vec<usize>>,
-    pub deferred: DeferredCycleWeights,
+    pub cycles: CycleMap,
 }
 
 impl CycleProjectionData {
@@ -113,14 +117,22 @@ impl CycleProjectionData {
         CycleProjectionSpec {
             gathers: &self.gathers,
             alphas: &self.alphas,
-            record_cycles: &self.record_cycles,
+            record_cycles: match &self.cycles {
+                CycleMap::Host(rows, _) => ProjectionCycles::Host(rows),
+                CycleMap::Integer(live) => ProjectionCycles::Integer(*live),
+            },
         }
     }
 
     fn materialize(self) -> Result<Vec<(usize, SparseCycleColumn)>, KernelError<F128>> {
-        self.deferred
-            .materialize(&self.record_cycles)
-            .map_err(KernelError::backend)
+        match self.cycles {
+            CycleMap::Host(rows, deferred) => {
+                deferred.materialize(&rows).map_err(KernelError::backend)
+            }
+            CycleMap::Integer(_) => Err(KernelError::InvariantViolation {
+                reason: "resident integer cycles require device projection",
+            }),
+        }
     }
 }
 
@@ -543,7 +555,9 @@ impl RegisterCycleTerms {
             }
         }
         if let Some(proj) = &mut other_projection {
-            proj.deferred.remap_slots(&slots);
+            if let CycleMap::Host(_, deferred) = &mut proj.cycles {
+                deferred.remap_slots(&slots);
+            }
         }
         joined.registrations.push(other_projection);
         joined.meta.push((other_unprojected, other_separate));

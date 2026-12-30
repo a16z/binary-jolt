@@ -354,6 +354,7 @@ fn tail_factor(point: &[F128], eff_bits: usize) -> Result<F128, ScheduleError> {
 pub(super) struct Builder<'a> {
     runs: Vec<Run<'a>>,
     shared: Vec<SharedCycles<'a>>,
+    integer: Option<(usize, usize)>,
     bit_folds: Vec<BitFoldEntry>,
     stored_folds: Vec<StoredBitFold>,
     stored_eqs: Vec<StoredSplitEq>,
@@ -369,6 +370,7 @@ impl<'a> Builder<'a> {
         let mut image = Self {
             runs: Vec::new(),
             shared: Vec::new(),
+            integer: None,
             bit_folds: Vec::new(),
             stored_folds: Vec::new(),
             stored_eqs: Vec::new(),
@@ -569,6 +571,22 @@ impl<'a> Builder<'a> {
             let _ = self.push(Source::Fields(weights.into()));
         }
         Self::weighted(len, cycles, values, 0)
+    }
+
+    pub(super) fn integer_cycles(&mut self, live: usize) -> Result<u32, ScheduleError> {
+        if self.integer.is_some() || live == 0 || live > self.cycles {
+            return Err(shape_error());
+        }
+        let at = self.len;
+        self.integer = Some((at, live));
+        self.len = at
+            .checked_add(live.div_ceil(LANES))
+            .ok_or_else(shape_error)?;
+        narrow(at)
+    }
+
+    pub(super) fn integer_coverage(at: u32, live: usize) -> Result<F128, ScheduleError> {
+        Ok(descriptor(UNIT_WEIGHTS, narrow(live)?, u64::from(at)))
     }
 
     pub(super) fn unit_weights(&mut self, cycles: &'a [usize]) -> Result<F128, ScheduleError> {
@@ -843,6 +861,7 @@ impl<'a> Builder<'a> {
         );
         Image {
             runs: self.runs,
+            integer: self.integer,
             len: self.len,
         }
     }
@@ -851,7 +870,8 @@ impl<'a> Builder<'a> {
 /// The fields of one program's input table.
 #[derive(Debug)]
 pub(super) struct Image<'a> {
-    /// Nonempty and contiguous from field zero.
+    /// Host runs cover the image except the resident cycle interval.
+    pub(super) integer: Option<(usize, usize)>,
     runs: Vec<Run<'a>>,
     len: usize,
 }
@@ -866,6 +886,12 @@ impl Image<'_> {
         if first
             .checked_add(out.len())
             .is_none_or(|end| end > self.len)
+        {
+            return Err(shape_error());
+        }
+        if self
+            .integer
+            .is_some_and(|(at, live)| first < at + live.div_ceil(LANES) && first + out.len() > at)
         {
             return Err(shape_error());
         }

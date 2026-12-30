@@ -449,8 +449,7 @@ pub(crate) fn launch_device_gathers<'a>(
         .trace
         .integer_cycles
         .lock()
-        .map_err(|_| refuse())?
-        .take();
+        .map_err(|_| refuse())?;
     ctx.write_host_bytes_at(scratch, fault_byte_off, &[0_u8; 4])?;
     let mut uploaded_valid = false;
     let mut uploaded_lut: Option<FetchedField> = None;

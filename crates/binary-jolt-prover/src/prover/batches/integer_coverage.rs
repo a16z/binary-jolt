@@ -15,17 +15,18 @@ impl ProofExecution {
                 let placement = checked.families().integer_placement().ok_or(
                     BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape),
                 )?;
-                let host_records = || {
-                    slot.records.as_ref().ok_or_else(|| {
-                        ProverError::from(KernelError::InvariantViolation {
-                            reason: "host integer proof has no host records",
-                        })
+                let records = slot.records.as_deref();
+                if records.is_none() && !family.is_some_and(|input| input.witness.is_device_only())
+                {
+                    return Err(ProverError::from(KernelError::InvariantViolation {
+                        reason: "host integer proof has no host records",
                     })
-                };
+                    .into());
+                }
                 let witness = integer_bridge_witness(slot, family);
                 if placement.pointer().is_none() {
                     return G2Run::register(
-                        host_records()?,
+                        records,
                         placement,
                         Vec::new(),
                         None,
@@ -70,7 +71,7 @@ impl ProofExecution {
                             read_plan,
                         });
                 G2Run::register(
-                    host_records()?,
+                    records,
                     placement,
                     columns.sources,
                     arithmetic,

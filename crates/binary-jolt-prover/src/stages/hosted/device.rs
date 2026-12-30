@@ -615,12 +615,19 @@ pub struct CycleTermsSpec<'a> {
     pub read_order: &'a [usize],
 }
 
+/// Cycle addresses for a projected family, in its committed rank order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectionCycles<'a> {
+    Host(&'a [usize]),
+    Integer(usize),
+}
+
 /// Borrowed mapped-gather inputs for device-side L2 cycle-weight projection.
 #[derive(Clone, Copy, Debug)]
 pub struct CycleProjectionSpec<'a> {
     pub gathers: &'a [SourceGather],
     pub alphas: &'a [F128],
-    pub record_cycles: &'a [usize],
+    pub record_cycles: ProjectionCycles<'a>,
 }
 
 pub struct PortLinkSpec<'a> {

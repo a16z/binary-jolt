@@ -12,7 +12,7 @@ use crate::bitz::front::IntegerSlot;
 use crate::error::BinaryJoltProverError;
 use crate::integer::IntegerRecords;
 use crate::optimized::routers::attached::{
-    CycleCompletion, CycleProjectionData, JoinedProjections, RegisterCycleTerms,
+    CycleCompletion, CycleMap, CycleProjectionData, JoinedProjections, RegisterCycleTerms,
 };
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::{HostedOutcome, HostedProver};
@@ -99,10 +99,15 @@ pub(crate) enum CommittedRecordRows<'a> {
     Resident { row_count: usize },
 }
 
+enum RecordPointers {
+    Host(Pointers),
+    Integer { live: usize, log_t: usize },
+}
+
 struct HostSources {
     slots: SourceIndex,
     remap: Vec<usize>,
-    pointers: Option<Pointers>,
+    pointers: Option<RecordPointers>,
     prefix_columns: Option<Vec<SourceColumn>>,
     columns: Vec<SourceColumn>,
     reads: ReadColumns,
@@ -143,7 +148,9 @@ impl ProductRun {
         let log_records = registered.rounds();
         let host = HostSources::new(
             registered.gathers(),
-            Some(Pointers::sparse(cycles, 1 << log_t).map_err(error)?),
+            Some(RecordPointers::Host(
+                Pointers::sparse(cycles, 1 << log_t).map_err(error)?,
+            )),
             columns.prefix_sources,
             columns.sources,
             columns.reads,
@@ -192,18 +199,32 @@ struct IntegerCoverage {
 impl G2Run {
     #[tracing::instrument(skip_all, name = "bitz.bridge.register")]
     pub fn register<T: FieldTranscript<F128>>(
-        records: &IntegerRecords,
+        records: Option<&IntegerRecords>,
         placement: &RecordPlacement,
         columns: Vec<SourceColumn>,
         arithmetic: Option<ArithmeticSources<'_>>,
         transcript: (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Self, BinaryJoltProverError> {
-        if records.counts().map(|count| count as u64) != *placement.counts() {
-            return Err(error(failure(
-                "integer producer counts disagree with P7 placement",
-            )));
-        }
-        let pointers = unified_pointers(records, placement).map_err(error)?;
+        let pointers = if let Some(records) = records {
+            if records.counts().map(|count| count as u64) != *placement.counts() {
+                return Err(error(failure(
+                    "integer producer counts disagree with P7 placement",
+                )));
+            }
+            unified_pointers(records, placement)
+                .map_err(error)?
+                .map(RecordPointers::Host)
+        } else {
+            if columns.iter().any(|c| !c.values.is_device_native()) {
+                return Err(error(failure(
+                    "resident integer pointers require native columns",
+                )));
+            }
+            placement.pointer().map(|_| RecordPointers::Integer {
+                live: placement.live() as usize,
+                log_t: placement.log_t() as usize,
+            })
+        };
         let (endpoints, reads) = match arithmetic {
             Some(sources) => (Some((sources.endpoints, sources.read_plan)), sources.reads),
             None => (None, ReadColumns::default()),
@@ -303,6 +324,19 @@ impl G2Run {
                 .pointers
                 .as_ref()
                 .ok_or_else(|| error(failure("live M pointer rows missing")))?;
+            let pointers = match pointers {
+                RecordPointers::Host(pointers) => pointers,
+                RecordPointers::Integer { live, log_t } => {
+                    for gather in gathers {
+                        members.push(Box::new(DevicePrefixGather::integer(
+                            gather.clone(),
+                            *live,
+                            1 << log_t,
+                        )));
+                    }
+                    return Ok(members);
+                }
+            };
             let _prepare = tracing::info_span!("bitz.bridge.prefix_tables").entered();
             let prefix_columns = host.prefix_columns.as_deref().unwrap_or(&host.columns);
             let has_device = host.remap.iter().any(|&pos| {
@@ -503,7 +537,10 @@ impl G2Run {
             .pointers
             .as_ref()
             .ok_or_else(|| error(failure("live pointer rows missing")))?;
-        let log_T = pointers.log_trace();
+        let log_T = match pointers {
+            RecordPointers::Host(p) => p.log_trace(),
+            RecordPointers::Integer { log_t, .. } => *log_t,
+        };
         let scalars = reflected
             .iter()
             .map(|&source| host.slots.slot(source).map_err(error))
@@ -511,43 +548,60 @@ impl G2Run {
         if pending.alphas.len() != gathers.len() || host.remap.len() != gathers.len() {
             return Err(error(failure("cycle gather coefficient count")));
         }
-        let scales = host
-            .remap
-            .iter()
-            .zip(&pending.alphas)
-            .map(|(&source, &alpha)| {
-                let empty = host.columns[source]
-                    .values
-                    .sparse_entries()
-                    .is_some_and(<[_]>::is_empty);
-                (!empty).then_some(CycleScale { source, alpha })
-            })
-            .collect::<Vec<_>>();
-        let plan = Weights::for_gathers(gathers, log_records, &pending.r_bit).map_err(error)?;
-        let (compiled, pushed) = plan
-            .compile_pushed(
-                pointers,
-                &scales,
-                host.columns.len(),
-                integer_tiles.is_none(),
-            )
-            .map_err(error)?;
+        let (cycles, pushed, endpoints, pointer_bytes) = match pointers {
+            RecordPointers::Integer { live, .. } => (
+                CycleMap::Integer(*live),
+                Vec::new(),
+                Arc::new(EndpointBatch::resident(gathers.len())),
+                0,
+            ),
+            RecordPointers::Host(pointers) => {
+                let scales = host
+                    .remap
+                    .iter()
+                    .zip(&pending.alphas)
+                    .map(|(&source, &alpha)| {
+                        let empty = host.columns[source]
+                            .values
+                            .sparse_entries()
+                            .is_some_and(<[_]>::is_empty);
+                        (!empty).then_some(CycleScale { source, alpha })
+                    })
+                    .collect::<Vec<_>>();
+                let plan =
+                    Weights::for_gathers(gathers, log_records, &pending.r_bit).map_err(error)?;
+                let (compiled, pushed) = plan
+                    .compile_pushed(
+                        pointers,
+                        &scales,
+                        host.columns.len(),
+                        integer_tiles.is_none(),
+                    )
+                    .map_err(error)?;
+                let deferred = DeferredCycleWeights::new(
+                    compiled,
+                    integer_tiles.unwrap_or_default(),
+                    scales,
+                    host.columns.len(),
+                    log_T,
+                );
+                let endpoints = Arc::new(EndpointBatch::new(EndpointPlan::new(
+                    pointers,
+                    gathers.len(),
+                )));
+                (
+                    CycleMap::Host(pointers.shared_cycles(), deferred),
+                    pushed,
+                    endpoints,
+                    pointers.retained_bytes(),
+                )
+            }
+        };
         let weights = (0..host.columns.len())
             .map(|_| SparseCycleColumn::from_support(log_T, CycleSupport::default()))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|source| error(failure(source.to_string())))?;
-        let deferred = DeferredCycleWeights::new(
-            compiled,
-            integer_tiles.unwrap_or_default(),
-            scales,
-            host.columns.len(),
-            log_T,
-        );
         let completion = Arc::new(CycleCompletion::default());
-        let endpoints = Arc::new(EndpointBatch::new(EndpointPlan::new(
-            pointers,
-            gathers.len(),
-        )));
         tracing::info!(
             trace_rows = 1usize << log_T,
             weight_bytes = weights
@@ -558,7 +612,7 @@ impl G2Run {
                 .iter()
                 .map(|read| read.retained_bytes())
                 .sum::<usize>(),
-            pointer_bytes = pointers.retained_bytes(),
+            pointer_bytes,
             column_bytes = host
                 .columns
                 .iter()
@@ -577,8 +631,7 @@ impl G2Run {
             projection: Some(JoinedProjections::single(CycleProjectionData {
                 gathers: gathers.to_vec(),
                 alphas: pending.alphas.clone(),
-                record_cycles: pointers.shared_cycles(),
-                deferred,
+                cycles,
             })),
         };
         let member = NativeCycles::new(
@@ -798,7 +851,7 @@ impl G2Run {
 impl HostSources {
     fn new(
         gathers: &[SourceGather],
-        pointers: Option<Pointers>,
+        pointers: Option<RecordPointers>,
         prefix_columns: Option<Vec<SourceColumn>>,
         columns: Vec<SourceColumn>,
         reads: ReadColumns,
@@ -917,7 +970,10 @@ mod tests {
             value: F128::from_raw(0),
         }];
         assert!(G2Run::gather_members(&host, &gathers, MemberGroup::IntegerPrefix).is_err());
-        host.pointers = Some(Pointers::sparse(vec![0, 0], 1)?);
+        host.pointers = Some(super::RecordPointers::Host(Pointers::sparse(
+            vec![0, 0],
+            1,
+        )?));
         assert!(G2Run::gather_members(&host, &gathers, MemberGroup::IntegerPrefix).is_err());
         assert!(G2Run::append_prefix(&mut Vec::new(), &gathers, vec![]).is_err());
         Ok(())

@@ -211,6 +211,76 @@ impl ProofContext {
         })
     }
 
+    /// Fill the host spans around an already resident sequence of u32 indices.
+    /// The copy and both fills are ordered by the same table lease.
+    #[cfg(feature = "cuda")]
+    pub(crate) fn stage_with_indices<E: From<GpuError>>(
+        &self,
+        table: &DeviceTable<F128>,
+        start: usize,
+        indices: &DeviceTable<u32>,
+        mut fill: impl FnMut(usize, &mut [F128]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let size = size_of::<F128>();
+        let bytes = byte_len::<u32>(indices.len()).map_err(GpuError::from)?;
+        let total = byte_len::<F128>(table.len()).map_err(GpuError::from)?;
+        let (index, offset, _) = self.staged_extent(table, total)?;
+        let end = start
+            .checked_add(bytes.div_ceil(size))
+            .ok_or(GpuError::from(OpError::Address))?;
+        if end > table.len()
+            || indices.is_empty()
+            || !indices.is_read_only()
+            || !self.same_context(&indices.ctx)
+        {
+            return Err(GpuError::from(OpError::Address).into());
+        }
+        for range in [0..start, end..table.len()] {
+            let n = range.len() * size;
+            let base = offset
+                .checked_add((range.start * size) as u64)
+                .ok_or(GpuError::from(OpError::Address))?;
+            self.stage_bytes(Some(index), base, n, n, size, |at, slot| {
+                if !slot.as_ptr().cast::<F128>().is_aligned() || !slot.len().is_multiple_of(size) {
+                    return Err(GpuError::from(OpError::Address).into());
+                }
+                // SAFETY: the initialized slot contains whole aligned DeviceCopy fields.
+                let out = unsafe {
+                    std::slice::from_raw_parts_mut(
+                        slot.as_mut_ptr().cast::<F128>(),
+                        slot.len() / size,
+                    )
+                };
+                fill(range.start + at / size, out)
+            })?;
+        }
+        let dst = table.device_mut().wrapping_byte_add(start * size);
+        let pad = (end - start) * size - bytes;
+        if pad > 0 {
+            self.launch_leases("cudaMemsetAsync", std::iter::once(&table.lease), |stream| {
+                // SAFETY: the last partial field ends at the checked end offset.
+                unsafe { cuda_memset_async(dst.wrapping_byte_add(bytes), 0, pad, stream) }
+            })?;
+        }
+        self.launch_leases(
+            "cudaMemcpyAsync",
+            [&table.lease, &indices.lease].into_iter(),
+            |stream| {
+                // SAFETY: distinct live leases in this context, with the full destination range checked above.
+                unsafe {
+                    cuda_memcpy_async(
+                        dst,
+                        indices.device(),
+                        bytes,
+                        MEMCPY_DEVICE_TO_DEVICE,
+                        stream,
+                    )
+                }
+            },
+        )?;
+        Ok(())
+    }
+
     /// The table index, arena offset and byte length of `table` when it takes
     /// `bytes` of staged input: every element but the last in full.
     fn staged_extent<T: DeviceCopy>(

@@ -6,7 +6,7 @@ use binary_jolt_arith::{BitLinearMap, BytecodeRow, LOG_T_MAX, ROW_WORDS, SHEET_C
 use binary_jolt_kernels::router::cycle::{CycleColumnStorage, SparseCycleColumn};
 use binary_jolt_prover::stages::hosted::device::{
     CycleColumnSpec, CycleProjectionSpec, CycleTermsSpec, DeviceCompletion, DeviceMemberTerminal,
-    NativeCyclesSpec,
+    NativeCyclesSpec, ProjectionCycles,
 };
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::claims::{SourceId, SourceShape};
@@ -299,12 +299,20 @@ impl<'a> HostedCyclesProgram<'a> {
                 precompiled.push(None);
                 continue;
             };
-            if spec.gathers.len() != spec.alphas.len()
-                || spec.gathers.len() != group.pushed_reads.len()
-            {
+            if spec.gathers.len() != spec.alphas.len() {
                 return Err(shape_error());
             }
-            let live = spec.record_cycles.len();
+            let live = match spec.record_cycles {
+                ProjectionCycles::Integer(n)
+                    if group.pushed_reads.is_empty() && group.cached_coverage_cycles.is_none() =>
+                {
+                    n
+                }
+                ProjectionCycles::Host(rows) if spec.gathers.len() == group.pushed_reads.len() => {
+                    rows.len()
+                }
+                _ => return Err(shape_error()),
+            };
             let mut compiled_gathers = Vec::with_capacity(spec.gathers.len());
             for (gather, &alpha) in spec.gathers.iter().zip(spec.alphas) {
                 let col_idx = source_ids
@@ -343,8 +351,16 @@ impl<'a> HostedCyclesProgram<'a> {
             let slice = reads.get(start..end).ok_or_else(shape_error)?;
             before_last = endpoints.len();
             if let Some((record_cycles, compiled_gathers)) = compiled_reg {
-                let cycles_off =
-                    image.pushed_cycles(record_cycles, vec![(0, record_cycles.len())])?;
+                let cycles_off = match record_cycles {
+                    ProjectionCycles::Host(rows) => {
+                        image.pushed_cycles(rows, vec![(0, rows.len())])?
+                    }
+                    ProjectionCycles::Integer(n) => {
+                        let at = image.integer_cycles(n)?;
+                        cached.push(Builder::integer_coverage(at, n)?);
+                        at
+                    }
+                };
                 for compiled in compiled_gathers {
                     endpoints.push(Some(image.finish_projected_gather(compiled, cycles_off)?));
                 }
@@ -534,6 +550,7 @@ impl HostedCyclesLayout {
         ctx: &ProofContext,
         program: &HostedCyclesProgram<'_>,
         stream: Option<&StreamInputs>,
+        integer: &mut Option<DeviceTable<u32>>,
     ) -> Result<HostedCycles, ScheduleError> {
         let _span = tracing::info_span!("cuda.router_cycles.hosted_upload").entered();
         if !self.accepts(program) {
@@ -558,9 +575,22 @@ impl HostedCyclesLayout {
         };
         let bank = |id, stride: usize| ctx.reserve(id, (geometry.projections() * stride).max(1));
         let input = ctx.reserve(self.input, image.len())?;
-        ctx.stage_with(&input, image.len(), |first, fields: &mut [F128]| {
-            image.fill(first, fields)
-        })?;
+        let fill = |first, fields: &mut [F128]| image.fill(first, fields);
+        if let Some((start, live)) = image.integer {
+            let cycles = integer
+                .take()
+                .filter(|t| t.len() == live)
+                .ok_or_else(shape_error)?;
+            #[cfg(feature = "cuda")]
+            ctx.stage_with_indices(&input, start, &cycles, fill)?;
+            #[cfg(not(feature = "cuda"))]
+            {
+                let _ = (start, cycles);
+                return Err(shape_error());
+            }
+        } else {
+            ctx.stage_with(&input, image.len(), fill)?;
+        }
         let [a, b] = bank_fields(self.log_t);
         let banks = [bank(self.banks[0], a)?, bank(self.banks[1], b)?];
         let work = ctx.reserve(self.work, work_fields(geometry.wire_fields)?)?;

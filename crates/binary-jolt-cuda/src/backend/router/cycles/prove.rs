@@ -1,5 +1,6 @@
 use super::*;
 use crate::device::ExpandedTrace;
+use binary_jolt_prover::stages::hosted::device::ProjectionCycles;
 
 impl CudaSession<'_> {
     #[expect(
@@ -130,9 +131,15 @@ impl CudaSession<'_> {
         let members = queued.members();
         let mut projected_weights = self.take_projected_weights(proof);
         if projected_weights.is_none() && layouts.bridge_projection.is_some() {
-            if let (Some(terms), Some(proj)) = (
+            if let (Some(terms), Some((proj, rows))) = (
                 kernels.session().device_cycle_terms(),
-                kernels.session().device_cycle_projection(),
+                kernels
+                    .session()
+                    .device_cycle_projection()
+                    .and_then(|proj| match proj.record_cycles {
+                        ProjectionCycles::Host(rows) => Some((proj, rows)),
+                        ProjectionCycles::Integer(_) => None,
+                    }),
             ) {
                 match self.project_resident_gathers_for(
                     proof,
@@ -140,7 +147,7 @@ impl CudaSession<'_> {
                     proj.gathers,
                     proj.alphas,
                     terms.r_bit,
-                    proj.record_cycles,
+                    rows,
                     1_usize << checked.log_T(),
                 ) {
                     Ok(_) => {
@@ -215,7 +222,14 @@ impl CudaSession<'_> {
                         }
                         self.take_resident_cycles(proof)
                     };
-                    CyclesLayout::prepare_hosted(self, &programs, None, resident).map_err(device)
+                    let integer = self.with_router_trace(proof, |trace| {
+                        Ok(trace
+                            .integer_cycles
+                            .lock()
+                            .map_err(|_| shape_error())?
+                            .take())
+                    })?;
+                    CyclesLayout::prepare_hosted(self, &programs, integer, resident).map_err(device)
                 })
                 .transpose()
         });
