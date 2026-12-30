@@ -11,7 +11,7 @@ use binary_jolt_verifier::stages::memory::bytecode::{
 use jolt_field::F128;
 
 use super::super::ScheduleError;
-use super::Geometry;
+use super::{Geometry, SCRATCH_FIELDS};
 #[cfg(not(feature = "cuda"))]
 use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
@@ -19,7 +19,7 @@ use crate::device::ffi::{Handle, Status};
 const VARIANTS: usize = 64;
 const REGISTERS: usize = 32;
 const LUT_FIELDS: usize = 4 * 64 + 2 * VARIANTS + 4 * REGISTERS + 3;
-const _: () = assert!(LUT_FIELDS + 3 * 40 <= super::SCRATCH_FIELDS);
+const _: () = assert!(LUT_FIELDS + 3 * 40 <= SCRATCH_FIELDS);
 
 #[derive(Debug)]
 pub(super) struct CompactPublic {
