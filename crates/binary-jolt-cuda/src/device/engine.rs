@@ -9,6 +9,7 @@
 mod chunk;
 mod decl;
 mod ffi;
+pub mod outer;
 mod plan;
 pub mod router_slots;
 #[cfg(feature = "cuda")]
@@ -26,6 +27,12 @@ pub use ffi::{
     CHUNK_FAULT_OUTER_STATUS, CHUNK_FAULT_SCHEDULE, CHUNK_FAULT_STAGE, MAX_DEGREE,
     MAX_MULTI_SHAPES, MAX_POINT_BITS, MAX_TAIL_ROUNDS, WIRE_SLOTS,
 };
+pub use outer::{
+    bank_fields, outer_member_spec, row_fields, OuterLens, OuterTables, RowPatches, LANE_ROWS,
+    OUTER_OUTPUTS, OUTER_ROW_VARS, ROW_PATCH_FIELDS,
+};
+#[cfg(feature = "cuda")]
+pub use outer::{OuterLive, OuterRunTables, OuterStepper, StandaloneOuterHooks};
 pub use plan::{
     compute_tail_start, grid_blocks, replay_run, replay_run_filtered, split_point_layout,
     suffix_fields, suffix_windows, CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule,

@@ -30,6 +30,7 @@ pub(crate) enum FoldedReductionError {
 }
 
 mod hosted;
+pub(crate) use hosted::Member;
 mod weights;
 
 use weights::Weights;

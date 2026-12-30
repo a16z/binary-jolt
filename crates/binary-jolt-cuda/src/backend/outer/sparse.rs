@@ -18,10 +18,11 @@ use binary_jolt_verifier::bitz::sparse::{DecoderSource, DecoderWeights};
 use binary_jolt_verifier::bitz::sparse::{EndpointValues, MemberShape};
 pub(crate) use joint::JointBatch;
 use joint::Layout as JointLayout;
+pub(super) use joint::{
+    finish_hosted_replay, joint_member_specs, run_outer_engine_batch, REPLY_FIELDS,
+};
 pub(in crate::backend) use joint::{JointOuter, SparseWriter};
 use jolt_field::F128;
-#[cfg(feature = "cuda")]
-use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::SumcheckError;
 use program::{pack, raw_record, Program};
 
@@ -38,7 +39,7 @@ use crate::device::whir::RowsClaim;
 use crate::device::{DeviceTable, ProofContext, Shape, TableId, OUTER};
 
 const THREADS: usize = 256;
-const MAX_ROUNDS: usize = 44;
+pub(super) const MAX_ROUNDS: usize = 44;
 const NODES: usize = 8;
 const TABLES: usize = 8;
 
@@ -161,7 +162,7 @@ const STAMP_FIELDS: usize = size_of::<Stamp>() / size_of::<F128>();
 
 #[derive(Clone, Copy)]
 #[repr(C)]
-struct Terminal {
+pub(in crate::backend::outer) struct Terminal {
     destination: u64,
     ticket: u64,
     source: u64,
@@ -619,14 +620,4 @@ fn run_step<E>(
     };
     launch(2, work)?;
     Ok(degree + 1)
-}
-
-#[cfg(feature = "cuda")]
-fn interpolate(values: &[F128]) -> UnivariatePoly<F128> {
-    let samples = values
-        .iter()
-        .enumerate()
-        .map(|(i, &x)| (F128::from_raw(i as u128), x))
-        .collect::<Vec<_>>();
-    UnivariatePoly::interpolate(&samples)
 }

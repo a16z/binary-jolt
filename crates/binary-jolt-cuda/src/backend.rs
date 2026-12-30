@@ -19,7 +19,7 @@ pub(crate) use memory::{ImageLayout, MemoryLayouts};
 pub use memory::{MemoryTelemetry, MemoryWork};
 pub(crate) use outer::sparse::JointBatch;
 use outer::sparse::{PlacedCarry, PlacedLease, Records as SparseRecords};
-use outer::{OuterError, ResidentOuter};
+use outer::ResidentOuter;
 pub(crate) use outer::{OuterLayout, ResidentOuterLayout};
 pub(crate) use reduce::ReduceLayouts;
 pub(crate) use router::{CyclesLayout, RouterLayouts, SlotsLayout};
@@ -1430,10 +1430,7 @@ impl CudaSession<'_> {
                 products,
                 wire,
             )
-            .map_err(|error| match error {
-                OuterError::Lane(error) => *error,
-                error => BinaryJoltProverError::Device(Box::new(error)),
-            })?;
+            .map_err(|error| BinaryJoltProverError::Device(Box::new(error)))?;
         let Some(result) = outer_proof else {
             return Err(self.fail_device_stage("spartan.outer"));
         };

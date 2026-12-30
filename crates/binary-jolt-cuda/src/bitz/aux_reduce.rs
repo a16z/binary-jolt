@@ -8,7 +8,7 @@ mod folded;
 pub(crate) mod launch;
 mod plan;
 
-pub(crate) use folded::FoldedReduction;
+pub(crate) use folded::{FoldedReduction, Member as AuxMember};
 
 #[path = "records_projection.rs"]
 pub mod records_projection;

@@ -30,9 +30,7 @@ use crate::bitz::{
     aux_reduce::records_projection::{split_catalogue, ScatterRows},
     compact::test_support::SOURCE,
 };
-use crate::device::schedule::outer::{
-    bank_fields, OuterTables, RowPatches, RowTables, SCRATCH_FIELDS,
-};
+use crate::device::engine::RowPatches;
 use crate::device::{telemetry::ProofExecution, whir, ExpandedTrace, BITZ_FRONT};
 
 // keep: (d) Both start orders must publish signed comparison, decoder and auxiliary outcomes from one borrowed proof.
@@ -301,44 +299,22 @@ fn joint_outer(records: Option<&RecordEntries>) -> Result<(), Box<dyn Error>> {
         )?;
         let expected = core.final_values()?;
         let (recorded, mut outcomes) = recorder.finish_hosted(&expected, &mut cpu)?;
-        let [tau_id, eq_id, scratch_id, word_id, flag_id, patch_id, row_eq_id] = lane.inputs;
-        let (eq, windows) = lane.plan.cycle_equality(&tau).ok_or(BitzError::Shape)?;
-        let (row_eq, window) = lane.plan.row_equality(&tau).ok_or(BitzError::Shape)?;
-        let tau = DeviceTable::from_host(ctx, tau_id, &tau)?;
-        let eq = DeviceTable::from_host(ctx, eq_id, &eq)?;
-        let row_eq = DeviceTable::from_host(ctx, row_eq_id, &row_eq)?;
-        let words = DeviceTable::from_host(ctx, word_id, &pack(rows.as_flattened()))?;
-        let scratch = ctx.reserve(scratch_id, SCRATCH_FIELDS)?;
-        let patches = RowPatches::upload(ctx, [flag_id, patch_id], &vec![0; cycles], &[])?;
-        let [a, b] = bank_fields(log).ok_or(BitzError::Shape)?;
-        let banks = lane
-            .banks
-            .into_iter()
-            .zip([a, a, a, b, b, b])
-            .map(|(id, len)| ctx.reserve(id, len))
-            .collect::<Result<Vec<_>, _>>()?;
-        let native = FoldedOuter::with_rows_prefix(
-            &lane.plan,
-            OuterTables {
-                a: [&banks[0], &banks[1], &banks[2]],
-                b: [&banks[3], &banks[4], &banks[5]],
-                tau: &tau,
-                eq: &eq,
-                scratch: &scratch,
-            },
-            windows,
-            RowTables {
-                words: &words,
-                patches: &patches,
-                eq: &row_eq,
-                window,
-            },
-            cycles,
+        let words_ab: Vec<u64> = rows.iter().flat_map(|&[a, b, _]| [a, b]).collect();
+        let words = DeviceTable::from_host(ctx, lane.tables.words, &pack(&words_ab))?;
+        let patches = RowPatches::upload(
+            ctx,
+            [lane.tables.flags, lane.tables.patches],
+            &vec![0; cycles],
+            &[],
         )?;
         let mut device_wire = WireOutput::default();
         let actual = writer.joint().prove(
             ctx,
-            &native,
+            &lane.tables,
+            log,
+            &words,
+            &patches,
+            cycles,
             Some(writer),
             queued,
             &batch,

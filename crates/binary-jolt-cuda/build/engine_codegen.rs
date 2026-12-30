@@ -422,6 +422,30 @@ const ABI_STRUCTS: &[(&str, &str, u8, &str)] = &[
       out_shares: *m:F128*, challenge: *c:const F128*, alpha: *c:const F128*, \
       members: u32, width: u32, shares: u32, pairs_count: u32",
     ),
+    (
+        "OuterRowsArgs",
+        "OuterRowsArgs",
+        FLAG_CUDA,
+        "words: *c:const uint64_t*, flags: *c:const uint8_t*, patches: *c:const F128*, \
+      status: *c:const F128*, cycle_eq: *c:const F128*, eq_lo_offset: u64, eq_hi_offset: u64, \
+      cycles: u64, patch_count: u64, eq_lo_bits: u32, round: u32, regular_blocks: u32, \
+      patch_blocks: u32, bound_slots: [u32; 5], pad: u32, sink: sink",
+    ),
+    (
+        "OuterDecodeArgs",
+        "OuterDecodeArgs",
+        FLAG_CUDA,
+        "words: *c:const uint64_t*, flags: *c:const uint8_t*, patches: *c:const F128*, \
+      status: *c:const F128*, eq: *c:const F128*, out: [*m:F128*; 3], eq_lo_offset: u64, \
+      eq_hi_offset: u64, cycles: u64, patch_count: u64, pairs: u64, eq_lo_bits: u32, \
+      cycle_round: u32, challenge_slot: u32, pad: u32, bound_slots: [u32; 6], sink: sink",
+    ),
+    (
+        "OuterTerminalArgs",
+        "OuterTerminalArgs",
+        FLAG_CUDA,
+        "bank: [*c:const F128*; 3], challenge: *c:const F128*, out: *m:F128*",
+    ),
 ];
 
 /// Single-source `extern "C"` entries: `(name, "param=rust_ty|cpp_ty; ...")`.
@@ -436,6 +460,9 @@ const ABI_ENTRIES: &[(&str, &str)] = &[
     ("bje_router_slots_fold", "args=*const c_void|const void*; stream=Handle|void*"),
     ("bje_router_slots_gather_round", "args=*const RouterSlotsGatherRoundArgs|const bje::RouterSlotsGatherRoundArgs*; stream=Handle|void*"),
     ("bje_router_slots_gather_exit", "args=*const RouterSlotsGatherExitArgs|const bje::RouterSlotsGatherExitArgs*; stream=Handle|void*"),
+    ("bje_outer_rows", "args=*const OuterRowsArgs|const bje::OuterRowsArgs*; stream=Handle|void*"),
+    ("bje_outer_decode", "args=*const OuterDecodeArgs|const bje::OuterDecodeArgs*; stream=Handle|void*"),
+    ("bje_outer_terminal", "args=*const OuterTerminalArgs|const bje::OuterTerminalArgs*; stream=Handle|void*"),
 ];
 
 fn entry_sig(spec: &str, cpp: bool) -> Result<String, Box<dyn Error>> {
@@ -653,7 +680,8 @@ fn abi_rust() -> Result<String, Box<dyn Error>> {
                  use std::ffi::c_void;\n\
                  use super::{\n\
                      BatchState, EngineCommand, EqJob, FusedRoundArgs, MultiPlainQuadArgs,\n\
-                     MultiPlainQuadTerminalArgs, RouterSlotsGatherExitArgs,\n\
+                     MultiPlainQuadTerminalArgs, OuterDecodeArgs, OuterRowsArgs,\n\
+                     OuterTerminalArgs, RouterSlotsGatherExitArgs,\n\
                      RouterSlotsGatherRoundArgs, ScheduleOpsArgs, TailArgs,\n\
                  };\n\
                  use crate::device::{Handle, Status};\n\n\

@@ -187,7 +187,7 @@ impl Descriptor {
             .checked_add(FORM_WORDS)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cuda"))]
     pub(super) fn new(layout: &Layout, bytecode: &[BytecodeRow]) -> Option<Self> {
         let shared = Arc::new(DescriptorWords::new(layout.configuration(), bytecode)?);
         Self::from_words(shared, layout)
@@ -452,6 +452,7 @@ impl Args {
 }
 
 // The low word counts patches. A nonzero high word reports malformed rows.
+#[cfg(test)]
 pub(super) fn count(receipt: &[F128]) -> Option<usize> {
     let [status] = receipt else { return None };
     u32::try_from(status.to_raw())
@@ -570,11 +571,10 @@ mod crossings {
     )]
     fn resident_crossing_outer_matches_cpu_polynomials() {
         use super::{count, launch};
-        use crate::device::schedule::outer::{
-            bank_fields, FoldedOuter, OuterTables, RowPatches, RowTables, ROW_PATCH_FIELDS,
-            SCRATCH_FIELDS,
+        use crate::device::engine::{
+            BatchSession, OuterRunTables, OuterStepper, RowPatches, StandaloneOuterHooks,
+            ROW_PATCH_FIELDS,
         };
-        use crate::device::schedule::TailMode;
         use crate::device::{Device, DeviceTable, Shape, OUTER};
         use binary_jolt_arith::LANE_ROW_VARIABLES;
         use binary_jolt_kernels::round::RoundEngine;
@@ -596,10 +596,11 @@ mod crossings {
         let ctx = Device::new(0, &shape).unwrap().begin().unwrap();
         let inputs = ids.map(|(id, n)| ctx.reserve(id, n).unwrap());
         let [rows, index, zero, rs2, code, status] = &inputs;
-        let [tau_id, eq_id, scratch_id, word_id, flag_id, patch_id, row_id] = layout.inputs;
-        let words = ctx.reserve(word_id, 3 * T / 2).unwrap();
-        let flags = ctx.reserve(flag_id, T / 16).unwrap();
-        let patches = ctx.reserve(patch_id, 2 * ROW_PATCH_FIELDS).unwrap();
+        let words = ctx.reserve(layout.tables.words, 3 * T / 2).unwrap();
+        let flags = ctx.reserve(layout.tables.flags, T / 16).unwrap();
+        let patches = ctx
+            .reserve(layout.tables.patches, 2 * ROW_PATCH_FIELDS)
+            .unwrap();
         ctx.stage_table(rows, &f.rows).unwrap();
         ctx.stage_table(index, &(0..T as u32).collect::<Vec<_>>())
             .unwrap();
@@ -685,35 +686,22 @@ mod crossings {
         let tau: Vec<_> = (0..layout.log_t + LANE_ROW_VARIABLES)
             .map(|i| F128::from_raw(321 + 37 * i as u128))
             .collect();
-        let (eq, windows) = layout.plan.cycle_equality(&tau).unwrap();
-        let (row_eq, window) = layout.plan.row_equality(&tau).unwrap();
-        let [a, b] = bank_fields(layout.log_t).unwrap();
-        let [a0, a1, a2, b0, b1, b2] = std::array::from_fn(|i| {
-            ctx.reserve(layout.banks[i], if i < 3 { a } else { b })
-                .unwrap()
-        });
-        let tables = OuterTables {
-            a: [&a0, &a1, &a2],
-            b: [&b0, &b1, &b2],
-            tau: &DeviceTable::from_host(&ctx, tau_id, &tau).unwrap(),
-            eq: &DeviceTable::from_host(&ctx, eq_id, &eq).unwrap(),
-            scratch: &ctx.reserve(scratch_id, SCRATCH_FIELDS).unwrap(),
-        };
-        let row_tables = RowTables {
-            words: &words,
-            patches: &patches,
-            eq: &DeviceTable::from_host(&ctx, row_id, &row_eq).unwrap(),
-            window,
-        };
-        let producer = FoldedOuter::with_rows(&layout.plan, tables, windows, row_tables).unwrap();
+        let run_tables =
+            OuterRunTables::prepare(&ctx, &layout.tables, layout.log_t, &tau, T).unwrap();
+        let stepper = OuterStepper::new(&run_tables, &words, &patches, 0).unwrap();
         let tag = protocol_tag(b"crossing outer");
         let tape = ProverState::<LaneKeccak>::new_with_seed(&tag.into(), &7u64, [0; 32]);
         let start = EndState::capture(&tape).unwrap();
-        let run = layout
-            .lowered
-            .prepare(&ctx)
-            .unwrap()
-            .run(&start, &layout.values().unwrap(), &producer, TailMode::Auto)
+        let session = BatchSession::start(
+            &ctx,
+            layout.core,
+            &layout.lowered,
+            &start,
+            &layout.values().unwrap(),
+        )
+        .unwrap();
+        let run = session
+            .execute(&mut StandaloneOuterHooks { stepper })
             .unwrap();
         let split = f.split(f.masks);
         let mut cpu =

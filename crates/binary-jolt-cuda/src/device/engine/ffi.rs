@@ -10,6 +10,9 @@ use crate::device::DeviceCopy;
 
 include!(concat!(env!("OUT_DIR"), "/engine_abi.rs"));
 
+/// Row variables bound first by `spartan.outer`.
+pub const ROW_VARS: usize = 6;
+
 /// Sticky fault bit set in [`ChunkState::fault`] when a batch schedule faults.
 pub const CHUNK_FAULT_SCHEDULE: u32 = 1 << 0;
 /// Sticky fault bit set when `bj_outer_resident`'s status exceeds the patch limit or signals malformed rows.
@@ -101,7 +104,7 @@ pub(crate) use {
     },
     launch::{
         ops, EqJob, FusedRoundArgs, MultiPlainQuadArgs, MultiPlainQuadShape,
-        MultiPlainQuadTerminalArgs, RouterSlotsGatherExitArgs, RouterSlotsGatherRoundArgs,
-        ScheduleOpsArgs, TailArgs,
+        MultiPlainQuadTerminalArgs, OuterDecodeArgs, OuterRowsArgs, OuterTerminalArgs,
+        RouterSlotsGatherExitArgs, RouterSlotsGatherRoundArgs, ScheduleOpsArgs, TailArgs,
     },
 };

@@ -206,14 +206,6 @@ fn device_run(
 /// whether the replay writes it.
 pub(crate) type Sent = (Vec<F128>, Vec<bool>);
 
-/// Writes every round and computed field of a batch as the device made it.
-pub(in crate::backend) fn send_all(
-    rounds: &[F128],
-    computed: &[F128],
-) -> Result<Sent, BinaryJoltProverError> {
-    Ok((rounds.to_vec(), vec![true; computed.len()]))
-}
-
 /// Runs `batch` on the device, passes its round fields and computed fields
 /// to `send`, and replays the fields `send` returns on the host.
 pub(in crate::backend) fn run_batch(

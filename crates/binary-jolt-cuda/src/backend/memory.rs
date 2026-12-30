@@ -3,7 +3,6 @@
 //!
 mod bytecode;
 pub(crate) mod composite;
-pub(super) use composite::{run_batch, send_all};
 
 mod image;
 mod read;

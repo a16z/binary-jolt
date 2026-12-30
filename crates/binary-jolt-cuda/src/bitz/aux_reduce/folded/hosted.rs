@@ -22,12 +22,14 @@ use crate::bitz::aux_reduce::{
     launch::{AuxArgs, AuxOp},
     Reduction,
 };
-use crate::device::schedule::ram::batch::BoundMember;
 #[cfg(feature = "cuda")]
-use crate::device::schedule::ram::batch::{LocalStep, Projection};
+use crate::device::schedule::outer::Slots;
+#[cfg(feature = "cuda")]
+use crate::device::schedule::ram::batch::LocalStep;
 #[cfg(feature = "cuda")]
 use crate::device::schedule::SchedulePlan;
 use crate::device::DeviceTable;
+#[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::Failure;
 
 #[cfg(feature = "cuda")]
@@ -298,21 +300,9 @@ impl HostedProver for Member {
 }
 
 impl Member {
-    pub(crate) fn bound(&self) -> BoundMember<'_> {
-        BoundMember {
-            inputs: self.tables.iter().collect(),
-            emit: Box::new(move |step, local| {
-                #[cfg(feature = "cuda")]
-                {
-                    self.emit(step, local)
-                }
-                #[cfg(not(feature = "cuda"))]
-                {
-                    let _ = (step, local);
-                    Err(Failure::Sink)
-                }
-            }),
-        }
+    #[cfg(feature = "cuda")]
+    pub(crate) fn tables(&self) -> &[DeviceTable<F128>; 7] {
+        &self.tables
     }
 
     #[cfg(feature = "cuda")]
@@ -320,11 +310,14 @@ impl Member {
         unsafe_code,
         reason = "the composite producer holds each projection and draw slot"
     )]
-    fn emit(&self, step: &Projection<'_, '_>, local: LocalStep) -> Result<(i32, u8), Failure> {
+    pub(crate) fn emit_with_slots<'a>(
+        &self,
+        step: &impl Slots<&'a DeviceTable<F128>>,
+        local: LocalStep,
+    ) -> Result<(i32, u8), Failure> {
         use super::weights::Lift;
         use super::PARTIALS;
         use crate::bitz::aux_reduce::{emit_projection, emit_round};
-        use crate::device::schedule::outer::Slots;
         use crate::device::schedule::{cuda_memcpy_async, MEMCPY_DEVICE_TO_DEVICE, SUCCESS};
         unsafe extern "C" {
             fn binary_jolt_launch_bitz_aux_indirect(

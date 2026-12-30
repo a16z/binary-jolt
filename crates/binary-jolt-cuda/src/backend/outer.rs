@@ -1,8 +1,5 @@
-//! Batch `spartan.outer` on a session's arena. A lane-only batch replays its
-//! receipt through [`replay_outer`]. Placed members and products use the device
-//! schedule. Other hosted members run through [`HostedRecorder`].
+//! Batch `spartan.outer` on the `device::engine` batch runner and `ChunkTranscript`.
 
-mod hosted;
 mod resident;
 pub(crate) mod sparse;
 
@@ -10,14 +7,16 @@ use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
 use binary_jolt_arith::{Configuration, Layout};
-use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::{HostedOutcome, HostedProver, HostedRecorder};
 use binary_jolt_transcript::schedule::{
     extract, Channel, ClaimChannels, EndState, Failure, Output as WireOutput, Run, Schedule, Values,
 };
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::proof::BatchProof;
+use binary_jolt_verifier::stages::hosted::boolean_rounds;
+use binary_jolt_verifier::stages::reduce::cycles::columns::PARTIALS;
 use binary_jolt_verifier::stages::spartan::lane::verify::{expand, LaneValues};
 use binary_jolt_verifier::stages::spartan::lane::{
     Output, SpartanLaneBatchChallenges, SpartanLaneBatchInputClaims, SpartanLaneBatchOutputPoints,
@@ -31,15 +30,23 @@ use jolt_sumcheck::{CompressedSumcheckProof, SumcheckError};
 use jolt_transcript::{protocol_tag, ProverState};
 use thiserror::Error;
 
-use self::hosted::Layout as HostedLayout;
 use self::resident::{Buffers, Descriptor, DescriptorWords};
-use self::sparse::{JointBatch, SparseWriter};
-use crate::device::schedule::outer::{
-    bank_fields, replay_outer, row_fields, FoldedOuter, OuterPlan, OuterTables, RowPatches,
-    RowTables, ROW_PATCH_FIELDS, SCRATCH_FIELDS,
+use self::sparse::{
+    finish_hosted_replay, joint_member_specs, run_outer_engine_batch, JointBatch, SparseWriter,
+    MAX_ROUNDS as SPARSE_MAX_ROUNDS, REPLY_FIELDS,
 };
+use crate::device::engine::{
+    outer_member_spec, replay_run, row_fields, ChunkStorage, CoreStorage, LoweredSchedule,
+    OuterTables, RowPatches, OUTER_ROW_VARS, ROW_PATCH_FIELDS,
+};
+#[cfg(feature = "cuda")]
+use crate::device::engine::{
+    BatchSession, ChunkTranscript, OuterRunTables, OuterStepper, StandaloneOuterHooks,
+    CHUNK_FAULT_OUTER_STATUS,
+};
+use crate::device::schedule::bytecode::hosted::RecordSchedule;
 use crate::device::schedule::router_slots::CrossingMaps;
-use crate::device::schedule::{ScheduleError, SchedulePlan, TailMode};
+use crate::device::schedule::ScheduleError;
 use crate::device::whir;
 use crate::device::{
     DeviceTable, ExpandedTrace, GpuError, PlanError, ProofContext, Shape, StaticInput,
@@ -240,10 +247,10 @@ impl ResidentOuter<'_> {
                 },
             )?;
         }
-        // SAFETY: the outer row and decode kernels run on the same stream after
-        // `bj_outer_resident`, read the emitted patch count directly from `status`
-        // clamped to `patch_capacity`, and the host verifies `status` before
-        // returning the proof.
+        // SAFETY: `bje_outer_rows` and `bje_outer_decode` read the emitted patch
+        // count from `status` clamped to `patch_capacity`, and `ChunkTranscript`
+        // latches a sticky fault if `status > patch_capacity` before any proof
+        // bytes are accepted.
         let patches = unsafe {
             RowPatches::on_device_deferred(flags, patches, status, cycles, patch_capacity)
         }?;
@@ -264,25 +271,19 @@ pub(crate) enum OuterError {
     Replay(usize),
     #[error("the replayed claim differs from the device's output claims")]
     Relation,
-    #[error(transparent)]
-    Lane(Box<BinaryJoltProverError>),
 }
 
-/// The folded `spartan.outer` tables and schedule that a [`Shape`] declares.
+/// The engine `spartan.outer` tables and lowered schedule declared on a [`Shape`].
 #[derive(Debug)]
 pub(crate) struct OuterLayout {
     log_t: usize,
     patches: usize,
     schedule: Schedule,
-    plan: OuterPlan,
-    lowered: SchedulePlan,
-    /// Banks `a` then `b`, at [`bank_fields`] per column: half and a quarter
-    /// of the cycles, so no full-length F128 column is ever planned.
-    banks: [TableId<F128>; 6],
-    /// `tau`, the cycle equality table, the scratch, the packed words, the
-    /// flags, the patches and the row equality table.
-    inputs: [TableId<F128>; 7],
-    hosted: HostedLayout,
+    lowered: LoweredSchedule,
+    core: CoreStorage,
+    tables: OuterTables,
+    reply: TableId<F128>,
+    hosted_core_caps: (usize, usize, usize),
 }
 
 impl OuterLayout {
@@ -305,36 +306,46 @@ impl OuterLayout {
             ))
             .map_err(|_| shape_error())?;
         let schedule = schedule(&geometry, &challenges)?;
-        let plan = OuterPlan::new(&schedule, log_t)?;
-        let zero = vec![F128::zero(); LANE_ROW_VARIABLES + log_t];
-        let eq = plan.cycle_equality(&zero).ok_or_else(shape_error)?.0.len();
-        let row_eq = plan.row_equality(&zero).ok_or_else(shape_error)?.0.len();
-        let [_, words, flags, patch] = row_fields(log_t, patches).ok_or_else(shape_error)?;
-        let [a, b] = bank_fields(log_t).ok_or_else(shape_error)?;
-        let lens = [a, a, a, b, b, b];
-        let inputs = [zero.len(), eq, SCRATCH_FIELDS, words, flags, patch, row_eq];
-        let hosted = HostedLayout::declare(shape, zero.len())?;
-        let _fields = (lens.iter().chain(&inputs))
-            .try_fold(hosted.fields(), |sum, &len| sum.checked_add(len))
-            .ok_or_else(shape_error)?;
-        let mut table = |len: usize| shape.table::<F128>(len, OUTER..=OUTER);
-        let banks = lens.map(&mut table);
-        let banks = [
-            banks[0]?, banks[1]?, banks[2]?, banks[3]?, banks[4]?, banks[5]?,
-        ];
-        let inputs = inputs.map(&mut table);
-        let lowered = SchedulePlan::new(shape, schedule.clone())?;
+        let lowered = LoweredSchedule::lower(&schedule, &[outer_member_spec(0, log_t)])?;
+        let native_degrees = geometry.degree_schedule().map_err(|_| shape_error())?;
+        let aux_rounds = (OUTER_ROW_VARS + log_t).max(SPARSE_MAX_ROUNDS);
+        let aux_degrees = vec![2usize; aux_rounds];
+        let aux_schedule = RecordSchedule::from_windows(
+            &boolean_rounds(&native_degrees),
+            OUTPUTS,
+            &[aux_degrees.as_slice()],
+            &[PARTIALS],
+        )?;
+        let aux_specs = joint_member_specs(log_t, &aux_schedule);
+        let aux_lowered = LoweredSchedule::lower(aux_schedule.schedule(), &aux_specs)?;
+        let core_caps = (
+            aux_lowered.command_count() as usize,
+            aux_lowered.data_len(),
+            aux_lowered.member_count(),
+        );
+        if core_caps.0 < lowered.command_count() as usize
+            || core_caps.1 < lowered.data_len()
+            || core_caps.2 < lowered.member_count()
+        {
+            return Err(shape_error());
+        }
+        let core = CoreStorage::declare(shape, &aux_lowered, OUTER..=OUTER)?;
+        let tables = OuterTables::declare_for_log_t(shape, log_t, patches, OUTER..=OUTER)?;
+        let reply = shape.table(REPLY_FIELDS, OUTER..=OUTER)?;
+        let receipt_fields = aux_lowered
+            .data_len()
+            .checked_add(1)
+            .ok_or(PlanError::Overflow)?;
+        let _ = ChunkStorage::declare(shape, receipt_fields)?;
         Ok(Self {
             log_t,
             patches,
             schedule,
-            plan,
             lowered,
-            hosted,
-            banks,
-            inputs: [
-                inputs[0]?, inputs[1]?, inputs[2]?, inputs[3]?, inputs[4]?, inputs[5]?, inputs[6]?,
-            ],
+            core,
+            tables,
+            reply,
+            hosted_core_caps: core_caps,
         })
     }
 
@@ -377,7 +388,7 @@ impl OuterLayout {
         let held = {
             let _span = tracing::info_span!("cuda.outer.schedule").entered();
             let joint = sparse.as_ref().map(SparseWriter::joint).or(products);
-            let hosted = (joint.and_then(JointBatch::windows)).or_else(|| {
+            let hosted = joint.map(JointBatch::windows).or_else(|| {
                 members
                     .iter()
                     .map(|member| window(member.as_ref()))
@@ -386,107 +397,202 @@ impl OuterLayout {
             hosted.is_some_and(|hosted| translate(batch, plan, &hosted))
                 && self.holds(batch, challenges, cycles)?
         };
-        let eq_span = tracing::info_span!("cuda.outer.eq_prep").entered();
-        let (Some((eq, windows)), Some((row_eq, window)), true) = (
-            self.plan.cycle_equality(tau),
-            self.plan.row_equality(tau),
-            held,
-        ) else {
+        if !held {
             return Ok(None);
-        };
-        drop(eq_span);
-        let [tau_id, eq_id, scratch_id, words_id, flags_id, patch_id, row_eq_id] = self.inputs;
+        }
         let [_, word_fields, flag_fields, _] =
             row_fields(self.log_t, 0).ok_or(OuterError::Relation)?;
         // The resident producer uses the third word per cycle for its scan.
-        let words = ctx.reserve(words_id, word_fields)?;
+        let words = ctx.reserve(self.tables.words, word_fields)?;
         let Some((patches, active)) = resident.prepare(
             ctx,
             cycles,
             &words,
-            [flags_id, patch_id],
+            [self.tables.flags, self.tables.patches],
             (flag_fields, self.patches.min(cycles)),
         )?
         else {
             return Ok(None);
         };
-        let upload_span = tracing::info_span!("cuda.outer.upload").entered();
-        let upload = |id, values: &[F128]| DeviceTable::from_host(ctx, id, values);
-        let [a, b] = bank_fields(active.ilog2() as usize).ok_or(OuterError::Relation)?;
-        let lens = [a, a, a, b, b, b];
-        let banks = std::array::from_fn::<_, 6, _>(|k| ctx.reserve(self.banks[k], lens[k]));
-        let [a0, a1, a2, b0, b1, b2] = banks;
-        let [a0, a1, a2, b0, b1, b2] = [a0?, a1?, a2?, b0?, b1?, b2?];
-        let (tau_table, eq) = (upload(tau_id, tau)?, upload(eq_id, &eq)?);
-        let scratch = upload(scratch_id, &vec![F128::zero(); SCRATCH_FIELDS])?;
-        let row_eq = upload(row_eq_id, &row_eq)?;
-        let tables = OuterTables {
-            a: [&a0, &a1, &a2],
-            b: [&b0, &b1, &b2],
-            tau: &tau_table,
-            eq: &eq,
-            scratch: &scratch,
-        };
-        let rows = RowTables {
-            words: &words,
-            patches: &patches,
-            eq: &row_eq,
-            window,
-        };
-        let producer = FoldedOuter::with_rows_prefix(&self.plan, tables, windows, rows, active)?;
-        drop(upload_span);
-        let products = match products {
-            Some(plan) if sparse.is_none() && plan.lower_hosted(ctx, members)? => None,
-            other => other,
-        };
-        let result = if let Some(joint) = sparse.as_ref().map(SparseWriter::joint).or(products) {
-            joint.prove(
-                ctx,
-                &producer,
-                sparse,
-                std::mem::take(members),
-                batch,
-                challenges,
-                transcript,
-                out,
-            )?
-        } else if !members.is_empty() {
-            let _span = tracing::info_span!("cuda.outer.run").entered();
-            self.hosted.prove(
-                ctx,
-                &producer,
-                batch,
-                challenges,
-                plan,
-                transcript,
-                std::mem::take(members),
-                out,
-            )?
-        } else {
-            let values = self.values().ok_or(OuterError::Relation)?;
-            let start = EndState::capture(transcript)
-                .map_err(|kind| ScheduleError::Op { op_index: 0, kind })?;
-            let run = {
-                let _span = tracing::info_span!("cuda.outer.run").entered();
-                let prepared = self.lowered.prepare(ctx)?;
-                prepared.run(&start, &values, &producer, TailMode::Auto)?
-            };
-            let _span = tracing::info_span!("cuda.outer.replay").entered();
-            let proof = finish_and_replay(self, &values, &run, tau, transcript, out)?;
-            DeviceOuterProof {
-                proof,
-                outcomes: Vec::new(),
-            }
-        };
-        if let Some(status) = patches.status() {
-            let receipt =
-                tracing::info_span!("cuda.outer.resident.status").in_scope(|| status.to_host())?;
-            let count = resident::count(&receipt).ok_or(OuterError::Relation)?;
-            if count > patches.patch_limit() {
-                return Err(OuterError::Relation);
-            }
+        if let Some(joint) = sparse.as_ref().map(SparseWriter::joint).or(products) {
+            return joint
+                .prove(
+                    ctx,
+                    &self.tables,
+                    self.log_t,
+                    &words,
+                    &patches,
+                    active,
+                    sparse,
+                    std::mem::take(members),
+                    batch,
+                    challenges,
+                    transcript,
+                    out,
+                )
+                .map(Some);
         }
-        Ok(Some(result))
+        if !members.is_empty() {
+            return self
+                .prove_hosted(
+                    ctx,
+                    &words,
+                    &patches,
+                    active,
+                    std::mem::take(members),
+                    batch,
+                    transcript,
+                    out,
+                )
+                .map(Some);
+        }
+        let values = self.values().ok_or(OuterError::Relation)?;
+        let start = EndState::capture(transcript)
+            .map_err(|kind| ScheduleError::Op { op_index: 0, kind })?;
+        let run = {
+            let _span = tracing::info_span!("cuda.outer.run").entered();
+            self.run_standalone(ctx, &words, &patches, active, tau, &start, &values)?
+        };
+        let _span = tracing::info_span!("cuda.outer.replay").entered();
+        let proof = finish_and_replay(self, &values, run, tau, transcript, out)?;
+        Ok(Some(DeviceOuterProof {
+            proof,
+            outcomes: Vec::new(),
+        }))
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "standalone engine execution takes prepared resident inputs and transcript start"
+    )]
+    fn run_standalone(
+        &self,
+        ctx: &ProofContext,
+        words: &DeviceTable<F128>,
+        patches: &RowPatches,
+        active: usize,
+        tau: &[F128],
+        start: &EndState,
+        values: &Values,
+    ) -> Result<Run, OuterError> {
+        let _ = (ctx, words, patches, active, tau, start, values);
+        #[cfg(feature = "cuda")]
+        if cfg!(feature = "cuda") {
+            let run_tables = OuterRunTables::prepare(ctx, &self.tables, self.log_t, tau, active)?;
+            let stepper = OuterStepper::new(&run_tables, words, patches, 0)?;
+            let chunk_storage = ctx
+                .device()
+                .plan
+                .chunk_storage()
+                .ok_or(OuterError::Relation)?;
+            let mut chunk = ChunkTranscript::begin(ctx, chunk_storage)?;
+            if let Some(status) = patches.status() {
+                chunk.check_u128_bound(
+                    status,
+                    0,
+                    patches.patch_limit() as u64,
+                    CHUNK_FAULT_OUTER_STATUS,
+                )?;
+            }
+            let session = BatchSession::start(ctx, self.core, &self.lowered, start, values)?;
+            let mut hooks = StandaloneOuterHooks { stepper };
+            chunk.execute_batch(session, &mut hooks, None, true)?;
+            let mut receipt = chunk
+                .flush_with_faults()?
+                .map_err(|_| OuterError::Relation)?;
+            return receipt.runs.pop().ok_or(OuterError::Relation);
+        }
+        Err(OuterError::Relation)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the native lane and sparse-free resident auxiliary share one transcript"
+    )]
+    fn prove_hosted(
+        &self,
+        ctx: &ProofContext,
+        words: &DeviceTable<F128>,
+        patches: &RowPatches,
+        active_cycles: usize,
+        mut hosted_members: Vec<Box<dyn HostedProver>>,
+        batch: &SpartanLaneBatchSumchecks<F128>,
+        transcript: &mut ProverState<LaneKeccak>,
+        out: &mut WireOutput,
+    ) -> Result<DeviceOuterProof, OuterError> {
+        if hosted_members.is_empty()
+            || !hosted_members.iter().all(|member| {
+                matches!(
+                    member.device_spec(),
+                    Some(HostedDeviceSpec::ResidentAuxiliary)
+                ) && !member.absorbs_input()
+                    && !member.exits()
+            })
+        {
+            return Err(OuterError::Relation);
+        }
+        let windows = hosted_members
+            .iter()
+            .map(|member| window(member.as_ref()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(OuterError::Relation)?;
+        let degree_slices: Vec<&[usize]> = windows.iter().map(|(d, _)| d.as_slice()).collect();
+        let widths: Vec<usize> = windows.iter().map(|(_, w)| *w).collect();
+        let native = batch.degree_schedule().map_err(|_| OuterError::Relation)?;
+        let schedule = RecordSchedule::from_windows(
+            &boolean_rounds(&native),
+            OUTPUTS,
+            &degree_slices,
+            &widths,
+        )?;
+        let specs = joint_member_specs(self.log_t, &schedule);
+        let lowered = LoweredSchedule::lower(schedule.schedule(), &specs)?;
+        let (max_cmds, max_data, max_members) = self.hosted_core_caps;
+        if lowered.command_count() as usize > max_cmds
+            || lowered.data_len() > max_data
+            || lowered.member_count() > max_members
+        {
+            return Err(OuterError::Relation);
+        }
+        let inputs: Vec<F128> = hosted_members.iter().map(|m| m.input_claim()).collect();
+        let mut values = schedule.values(F128::default(), &inputs)?;
+        let (run, _, hosted_final_claims) = {
+            let mut hosted_refs: Vec<&mut dyn HostedProver> = hosted_members
+                .iter_mut()
+                .map(|m| m.as_mut() as &mut dyn HostedProver)
+                .collect();
+            run_outer_engine_batch(
+                ctx,
+                self.core,
+                &lowered,
+                &schedule,
+                &self.tables,
+                self.log_t,
+                None,
+                self.reply,
+                words,
+                patches,
+                active_cycles,
+                batch.spartan_outer.tau(),
+                None,
+                None,
+                &mut hosted_refs,
+                &[],
+                transcript,
+                &values,
+            )?
+        };
+        finish_hosted_replay(
+            &schedule,
+            &mut values,
+            run,
+            hosted_final_claims,
+            batch.spartan_outer.tau(),
+            hosted_members,
+            Vec::new(),
+            transcript,
+            out,
+        )
     }
 }
 
@@ -506,7 +612,7 @@ pub(super) fn translate(
 }
 
 /// A queued member's degrees and output width, lowered or not.
-fn window(member: &dyn HostedProver) -> Option<(Vec<usize>, usize)> {
+pub(super) fn window(member: &dyn HostedProver) -> Option<(Vec<usize>, usize)> {
     let width = match member.outer_member() {
         Some(member) => member.window().1,
         None => member.outer_product().map(|_| 4)?,
@@ -572,36 +678,30 @@ fn schedule(
 fn finish_and_replay(
     layout: &OuterLayout,
     values: &Values,
-    run: &Run,
+    run: Run,
     tau: &[F128],
     transcript: &mut ProverState<LaneKeccak>,
     out: &mut WireOutput,
 ) -> Result<(BatchProof<LaneValues>, Output), OuterError> {
-    let rounds = &run.records.rounds;
-    let wire: Vec<_> = rounds.iter().flat_map(|m| m.compressed.clone()).collect();
+    let rounds = run.records.rounds.clone();
+    let pow_nonces: Vec<u64> = run.records.nonces.iter().flatten().copied().collect();
     let outputs: [F128; OUTPUTS] = run
         .records
         .computed
         .clone()
         .try_into()
         .map_err(|_| OuterError::Relation)?;
-    let reduced = replay_outer(
-        &layout.plan,
-        &layout.schedule,
-        transcript,
-        &mut values.clone(),
-        run,
-        (&wire, &outputs),
-        out,
-    )
-    .map_err(|mismatch| OuterError::Replay(mismatch.0.op_index))?
-    .ok_or(OuterError::Relation)?;
+    let coefficient = *run.records.squeezed.first().ok_or(OuterError::Relation)?;
+    let (reduced, _) = replay_run(&layout.schedule, transcript, &mut values.clone(), run, out)
+        .map_err(|err| match err {
+            ScheduleError::Op { op_index, .. } => OuterError::Replay(op_index),
+            other => OuterError::from(other),
+        })?;
     let eq: F128 = (tau.iter().zip(&reduced.point))
         .map(|(t, r)| F128::one() + *t + *r)
         .product();
     let [az, bz, cz] = outputs;
-    let coefficient = run.records.squeezed.first().ok_or(OuterError::Relation)?;
-    if reduced.point.len() != tau.len() || reduced.value != *coefficient * eq * (az * bz + cz) {
+    if reduced.point.len() != tau.len() || reduced.value != coefficient * eq * (az * bz + cz) {
         return Err(OuterError::Relation);
     }
     let values = SpartanOuterOutputClaims { az, bz, cz };
@@ -611,7 +711,7 @@ fn finish_and_replay(
             round_polynomials: (rounds.iter())
                 .map(|m| CompressedPoly::new(m.compressed.clone()))
                 .collect(),
-            pow_nonces: run.records.nonces.iter().flatten().copied().collect(),
+            pow_nonces,
         },
         values: values.clone(),
     };
