@@ -61,7 +61,9 @@ impl Products {
     ) -> Result<ScheduledMemberDag, HostedRecordError> {
         let start = prog.ops_at as usize;
         let ops: Vec<_> = meta.words[start..start + 2 * prog.num_ops as usize]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|w| CompactOp {
                 word0: w[0],
                 word1: w[1],
@@ -273,7 +275,7 @@ pub(super) fn mark_cycle_products(
         let ops = &meta.words[start..start + 2 * p.num_ops as usize];
         let mut pc = 0;
         let mut targets = vec![false; p.num_ops as usize + 1];
-        for (i, op) in ops.chunks_exact(2).enumerate() {
+        for (i, op) in ops.as_chunks::<2>().0.iter().enumerate() {
             if op[0] as u8 == SKIP {
                 targets[i + 1 + (op[0] >> 16) as usize] = true;
             }
@@ -282,7 +284,7 @@ pub(super) fn mark_cycle_products(
             let [code, dst, _, _] = ops[pc].to_le_bytes();
             let cycle = |i: usize| {
                 let c = cols[ops[i + 1] as usize];
-                c.kind == CompactFactorClass::DictPtr as u32 && c.lane_window & 0x00ff_ffff == 0
+                c.kind == CompactFactorClass::DictPtr as u32 && c.lane_window.trailing_zeros() >= 24
             };
             let mut end = pc + 2;
             if matches!(code, LOAD | MUL) && cycle(pc) {
