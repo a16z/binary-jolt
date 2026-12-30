@@ -291,7 +291,21 @@ struct Occupied {
 }
 
 #[cfg(feature = "cuda")]
-fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, binary: bool) -> Occupied {
+enum Occupancy {
+    Binary,
+    Providers,
+    Crossings,
+    Mixed,
+}
+
+#[cfg(feature = "cuda")]
+fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Occupied {
+    let (binary, straddles, providers) = match occupancy {
+        Occupancy::Binary => (true, true, true),
+        Occupancy::Providers => (false, false, true),
+        Occupancy::Crossings => (false, true, false),
+        Occupancy::Mixed => (false, true, true),
+    };
     let advice_bytes = [0u8; 8];
     let memory = MemoryConfig {
         max_input_size: 8,
@@ -325,6 +339,21 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, binary: bool) -> Occupied {
         entry_pc,
     )
     .unwrap();
+    if binary {
+        let records = out.trace.precompile_records.as_ref().unwrap();
+        assert_eq!(records.gf.len(), 1);
+        assert_eq!(records.carryless.len(), 1);
+        assert_eq!(out.trace.gf_pairs.len(), 1);
+        let pair = out.trace.gf_pairs[0];
+        assert_eq!((pair.rs1_hi, pair.rs2_hi), (11, 7));
+        assert_ne!(pair.rd_hi_pre, pair.rd_hi_post);
+        assert!(out
+            .trace
+            .straddles
+            .iter()
+            .map(|s| s.words.xor_deltas.is_some())
+            .eq([true, false]));
+    }
     let stall = CycleFacts::stall(pre.bytecode(), out.trace.final_pc()).unwrap();
     out.trace
         .facts
@@ -376,6 +405,16 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, binary: bool) -> Occupied {
         }
     } else {
         assert_eq!(checked.families().binary(), []);
+        assert_eq!(out.trace.straddles.len(), if straddles { 10 } else { 0 });
+    }
+    for family in checked.families().straddle_records() {
+        assert_eq!(family.is_some(), straddles);
+    }
+    assert_eq!(checked.families().has_bigint_records(), providers);
+    assert_eq!(!checked.families().keccak_ports().is_empty(), providers);
+    assert_eq!(checked.families().has_integer_records(), providers);
+    if providers {
+        assert!(checked.chains().unwrap().has_shared_ticks());
     }
     let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
     let oracle_bytes = fits(&Shape::release_oracles(&pre, advice).unwrap())
@@ -385,6 +424,8 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, binary: bool) -> Occupied {
     let compiled = CutPlanCache::default()
         .plan_working(&pre, log_t, 0, Role::Single, &cut, oracle_bytes)
         .unwrap();
+    let memory = compiled.shape.memory_layouts_for(checked.families());
+    assert!(memory.covers_hosted_ports(&checked));
     let families = checked.families().clone();
     Occupied {
         pre,
@@ -509,11 +550,11 @@ fn prove_and_check_parity(case: Occupied, replan: bool) {
 #[ignore = "requires CUDA"]
 fn strict_release_mask63_cuda_matches_cpu_both_suites() {
     for suite in HashSuite::ALL {
-        let case = occupied_from_elf(build_mask63_occupied_elf(true), suite, true);
+        let case = occupied_from_elf(build_mask63_occupied_elf(true), suite, Occupancy::Binary);
         let bitz = case.compiled.shape.bitz_layouts_for(&case.families);
         assert!(bitz.is_some_and(|b| !b.sparse.is_empty()));
         prove_and_check_parity(case, false);
-        let direct = occupied_from_elf(build_mask63_occupied_elf(false), suite, true);
+        let direct = occupied_from_elf(build_mask63_occupied_elf(false), suite, Occupancy::Binary);
         prove_and_check_parity(direct, suite == HashSuite::Sha3_256);
     }
 }
@@ -526,7 +567,11 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
     for suite in HashSuite::ALL {
         // 256 * 32 = 8,192 MUL (2^21 bits) + 1 Secp256k1MulMod (1,281 bits) gives log_N = 22,
         // the smallest exponent where BitzVersion::XBIGINT requires an auxiliary WHIR oracle.
-        let case = occupied_from_elf(build_mask63_multi_provider_elf(false, 256), suite, false);
+        let case = occupied_from_elf(
+            build_mask63_multi_provider_elf(false, 256),
+            suite,
+            Occupancy::Providers,
+        );
         let bitz = case
             .compiled
             .shape
@@ -565,11 +610,19 @@ fn strict_release_straddle_ports_both_suites() {
         crossings(&mut words);
         words.push(asm::jolt_success());
         prove_and_check_parity(
-            occupied_from_elf(build_elf64(&words, &[], StrtabOrder::GnuLd), suite, false),
+            occupied_from_elf(
+                build_elf64(&words, &[], StrtabOrder::GnuLd),
+                suite,
+                Occupancy::Crossings,
+            ),
             false,
         );
         prove_and_check_parity(
-            occupied_from_elf(build_mask63_multi_provider_elf(true, 0), suite, false),
+            occupied_from_elf(
+                build_mask63_multi_provider_elf(true, 0),
+                suite,
+                Occupancy::Mixed,
+            ),
             false,
         );
     }
