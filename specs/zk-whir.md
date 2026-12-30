@@ -460,10 +460,10 @@ following coefficient sequence after the main block.
   `W = 64 + n_bc + T + (1+t) A_t`, and `J_bits = 0` without arithmetic, with `n_bc = log_K_bytecode`
   and the Classes allowance `A_t = max(2^(t−4), 64)`.
   The Classes range of `(1+t) A_t` bits follows the stall bits. It holds the columns
-  `a, b_1, …, b_t` of `A_t` bits each, and the reserved Zicclsm crossing classes fill the
-  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero. Until
-  Xgf128 and Zbc classes join the records host, the sum `Σ_c B_c` runs over the crossing
-  classes only.
+  `a, b_1, …, b_t` of `A_t` bits each, and the reserved Keccak, Zicclsm crossing and Xbigint
+  classes fill the first `Σ_c B_c` bits of each column in increasing global ID; the rest is
+  zero. Until Xgf128 and Zbc classes join the records host, the sum `Σ_c B_c` runs over the
+  Keccak, crossing and Xbigint classes only.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and Keccak capacities count toward
@@ -570,8 +570,9 @@ the smaller tail needs. Otherwise the catalogue holds one row for each `t ≥ 16
 runs over the main block past `2^(t+2)` clear cells, and the certificate composes the row
 with the public front ends at `t + s`, as it composes the clear row of that row exponent.
 No row prices `s ≥ 2` with `t + s > 16`, and the entry refuses such a placement with a
-typed error before any draw. For example, 2^15 Xbigint records at `log_T` 16 take four
-sheets. In a measurement, `2^16` Xgf128 records at `log_T` 16 and 20 and a mixed Xgf128,
+typed error before any draw. For example, 2^15 Xbigint records at `log_T` 16 would take
+four sheets, but the entry refuses them first because they exceed the Classes allowance
+`A_t = 2^12`. In a measurement, `2^16` Xgf128 records at `log_T` 16 and 20 and a mixed Xgf128,
 Zbc and crossing front at `log_T` 20 took at most two. `P_C` follows from the public
 reservations through the clear placement rule, so both sides select the table from the
 statement, as they select the carry mode. The opening reads the committed columns at a row
