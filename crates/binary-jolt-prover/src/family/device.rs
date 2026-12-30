@@ -107,15 +107,24 @@ impl DeviceRecords {
         })
     }
 
-    pub(super) fn decode(&self, entry: &PortEntry) -> PortCycle {
-        let ports = self
-            .ports(entry)
-            .map(|(first_address, old, new)| PortWords {
-                first_address,
-                pre_words: old.to_vec(),
-                xor_deltas: new.map(|new| old.iter().zip(new).map(|(&a, &b)| a ^ b).collect()),
-            })
-            .collect();
+    pub(super) fn decode(&self, entry: &PortEntry, mut ports: Vec<PortWords>) -> PortCycle {
+        ports.resize_with(entry.call.ports().count(), || PortWords {
+            first_address: 0,
+            pre_words: Vec::new(),
+            xor_deltas: None,
+        });
+        for (port, (address, old, new)) in ports.iter_mut().zip(self.ports(entry)) {
+            port.first_address = address;
+            port.pre_words.clear();
+            port.pre_words.extend_from_slice(old);
+            if let Some(new) = new {
+                let deltas = port.xor_deltas.get_or_insert_with(Vec::new);
+                deltas.clear();
+                deltas.extend(old.iter().zip(new).map(|(&a, &b)| a ^ b));
+            } else {
+                port.xor_deltas = None;
+            }
+        }
         PortCycle {
             cycle: entry.cycle,
             call: entry.call,
@@ -127,7 +136,7 @@ impl DeviceRecords {
         self.decoded.get_or_init(|| {
             self.calls
                 .par_iter()
-                .map(|call| self.decode(call))
+                .map(|call| self.decode(call, Vec::new()))
                 .collect()
         })
     }

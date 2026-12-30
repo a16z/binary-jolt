@@ -1287,10 +1287,11 @@ fn device_only_cpu_arms_return_errors() {
 fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     use crate::continuation::port_events::port_word_events;
     use crate::error::PrecompileReplayError;
-    use crate::family::DeviceRecords;
+    use crate::family::{decode_device_sidecars, DeviceRecords};
     use crate::integer::IntegerRecords;
     use crate::plane::{build_device_ram_ports, PrecompileCycles};
     use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
+    use binary_jolt_arith::records::KeccakRecord;
     use binary_jolt_isa::{PortCall, PortWords};
     use binary_jolt_kernels::memory::ports::{RamPortError, RamPortId, RamPortWord};
     use binary_jolt_kernels::memory::RamPortEvents;
@@ -1366,6 +1367,26 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         assert_eq!(records.decoded(), calls);
         records
     };
+    // Refill each ABI with different inputs and reject a stale writer on reuse.
+    let mut hashes = Vec::new();
+    for flavour in KeccakCall::ALL.into_iter().cycle().take(8) {
+        let mut call = make_port_cycle(hashes.len(), PortCall::Keccak(flavour), heap_base);
+        let output = KeccakRecord::port_output(flavour, &call.ports);
+        for port in &mut call.ports {
+            if let Some(deltas) = &mut port.xor_deltas {
+                for ((delta, old), new) in deltas.iter_mut().zip(&port.pre_words).zip(output) {
+                    *delta = old ^ new;
+                }
+            }
+        }
+        hashes.push(call);
+    }
+    let decoded = decode_device_sidecars(cycles, false, &compact(&hashes)).unwrap();
+    assert!(decoded.integer.is_none());
+    assert!(decoded.calls.bigint_counts.iter().all(|&n| n == 0));
+    hashes[7].ports[2].xor_deltas.as_mut().unwrap()[0] ^= 1;
+    assert!(decode_device_sidecars(cycles, false, &compact(&hashes)).is_err());
+
     let par_ports =
         build_device_ram_ports(cycles, ram_words, &io, &compact(&port_calls), &straddles).unwrap();
     let mut ordinals = BTreeMap::<usize, usize>::new();

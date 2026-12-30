@@ -235,15 +235,19 @@ pub(crate) fn decode_device_sidecars(
                     .map(|chunk| -> Result<_, BinaryJoltProverError> {
                         let mut keccak_records = Vec::new();
                         let mut keccak_calls = Vec::new();
+                        // The CPU checker borrows one call at a time. Keep its
+                        // word buffers local to this partition and ABI.
+                        let mut buffers = KeccakCall::ALL.map(|_| Vec::new());
                         let mut bigint_calls = 0_usize;
                         let mut bigint_counts = [0_u64; BIGINT_CLASSES];
                         for port in chunk {
                             match port.call {
                                 PortCall::Keccak(flavour) => {
-                                    keccak_records.push(
-                                        KeccakRecord::from_cycle(&inputs.decode(port))
-                                            .map_err(failure)?,
-                                    );
+                                    let slot = &mut buffers[flavour.index()];
+                                    let facts = inputs.decode(port, std::mem::take(slot));
+                                    keccak_records
+                                        .push(KeccakRecord::from_cycle(&facts).map_err(failure)?);
+                                    *slot = facts.ports;
                                     keccak_calls.push((port.cycle, flavour));
                                 }
                                 PortCall::Bigint(flavour) => {
