@@ -273,7 +273,7 @@ impl StreamInputs {
         Some(wait)
     }
 
-    pub(crate) fn finish_ingress(&self) {
+    pub(crate) fn release_successor(&self) {
         if let Some(ready) = self.first_router.get() {
             let _ = ready.try_send(());
         }
