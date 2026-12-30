@@ -40,6 +40,8 @@ pub enum TraceRead {
     },
     /// The packed increment word `Inc` at `point`.
     Increment { point: Vec<F128> },
+    /// Bit `bit` of the shape stream's Endpoint range, the bits of `f` then of `h`.
+    Endpoint { bit: u64 },
     /// `Σ_i eq(point, i) v_(i + shift)` over the `len` bits `v` of the shape
     /// stream's Classes range from its bit `start`, zero from `v_len` on and,
     /// when shifted, at each class start in `breaks`.
