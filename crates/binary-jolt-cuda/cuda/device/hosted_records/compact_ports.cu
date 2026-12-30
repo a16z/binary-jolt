@@ -2144,7 +2144,7 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
       shared.loop.bound = effective_pairs;
       shared.loop.step0 = strided ? (pair_step * output_pairs) : (total_warps * output_pairs);
       shared.loop.step1 = pair_step;
-      shared.loop.extra0 = strided ? 1u : 0u;
+      shared.loop.extra0 = 0u;
       shared.loop.extra1 = 0u;
     }
     shared.layout.flags = flags;
@@ -2182,14 +2182,15 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
                                    ? (uint64_t(blockIdx.x) + uint64_t(gridDim.x) * warp)
                                    : (warp_id * shared.layout.recs_per_tile);
     } else {
-      const uint64_t warp_id =
-          ((shared.layout.flags & kLayoutSplitWarps) != 0u)
-              ? (2ull * blockIdx.x + (warp & 1u) + 2ull * gridDim.x * (warp >> 1))
-              : (uint64_t(blockIdx.x) * Tile::warps + warp);
-      shared.warp_base[warp] = (shared.loop.extra0 != 0u)
-                                   ? (uint64_t(blockIdx.x) * 2ull + (warp & 1u) +
-                                      uint64_t(warp >> 1) * uint64_t(gridDim.x) * 2ull)
-                                   : (warp_id * output_pairs);
+      // A single-warp block owns one residue modulo gridDim.x. Pairing
+      // those warps would skip odd starts and revisit even ones.
+      const bool strided = (shared.layout.flags & kLayoutStrided) != 0u;
+      const bool paired =
+          Tile::warps > 1u && (strided || (shared.layout.flags & kLayoutSplitWarps) != 0u);
+      const uint64_t warp_id = paired
+                                   ? (2ull * blockIdx.x + (warp & 1u) + 2ull * gridDim.x * (warp >> 1))
+                                   : (uint64_t(blockIdx.x) * Tile::warps + warp);
+      shared.warp_base[warp] = strided ? warp_id : warp_id * output_pairs;
     }
     shared.warp_state[warp] = 0u;
   }

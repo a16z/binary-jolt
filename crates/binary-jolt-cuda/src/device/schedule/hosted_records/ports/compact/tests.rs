@@ -178,7 +178,12 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
         }
         let metadata = DeviceTable::from_host(&ctx, md, &meta)?;
         let len = compact_partials_fields(widths.len(), 3);
-        for bad in [false, true] {
+        // Beyond the remap the single-warp tile must also visit pair 1.
+        let mut cases = vec![None, Some((29usize, 2usize))];
+        if first == 256 {
+            cases.push(Some((1, 1)));
+        }
+        for fault in cases {
             let mut headers = vec![0u32; 4 * ROWS];
             for g in 0..ROWS {
                 let cycle = g as u32;
@@ -186,8 +191,8 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 headers[4 * g + 1] = (cycle * 7 + 1) & 31;
                 headers[4 * g + 2] = (cycle * 11 + 3) & 31;
             }
-            if bad {
-                headers[4 * 29] |= 32;
+            if let Some((row, _)) = fault {
+                headers[4 * row] |= 32;
             }
             let records = DeviceTable::from_host(&ctx, hd, &headers)?;
             let out = DeviceTable::from_host(&ctx, pd, &vec![f(1); len])?;
@@ -254,12 +259,15 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 // SAFETY: all input and output pointers refer to leased device tables.
                 unsafe { launch_compact_port_family_round(&args, stream) }
             })?;
-            assert_eq!(latch.to_host()?, [u32::from(bad)]);
-            if bad {
+            assert_eq!(latch.to_host()?, [u32::from(fault.is_some())]);
+            if let Some((row, block)) = fault {
                 let gpu = out.to_host()?;
                 let blocks = gpu.as_chunks::<COMPACT_PORT_STRIDE>().0;
                 for mi in 0..widths.len() {
-                    assert!(blocks[3 * mi + 2].iter().all(Zero::is_zero));
+                    assert!(
+                        blocks[3 * mi + block].iter().all(Zero::is_zero),
+                        "header {row}, block {block}, member {mi}, first {first}, widths {widths:?}"
+                    );
                 }
             }
         }
