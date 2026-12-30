@@ -30,7 +30,7 @@ use binary_jolt_verifier::{
         error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
         lanes::Lanes,
-        merkle::{hash_tagged_leaf, Digest, TreeTag},
+        merkle::{Digest, TreeTag},
         params::{OracleContext, ParameterSet, Schedule, TraceOpening},
         sample::PaddedSamples,
         wire::WhirCommitment,
@@ -768,15 +768,25 @@ fn encode_private_on_host(
     })?;
     let (lanes, suite) = (encoder.lanes(), encoder.hash_suite());
     let tree = measure::run(observer, Phase::LevelZeroTree, || {
-        MerkleTree::from_leaves(suite, encoder.code_positions(), |position| {
-            let leaf = codeword[position * lanes..(position + 1) * lanes].iter();
-            let leaf = leaf.chain(appended.as_ref().map(|values| &values[position]));
-            let lanes = leaf.flat_map(|value| {
-                let raw = value.to_raw();
-                [raw as u64, (raw >> 64) as u64]
-            });
-            hash_tagged_leaf(suite, &tree.tag, position, lanes)
-        })
+        let values = lanes + usize::from(appended.is_some());
+        let prefix = 8 * tree.tag.prefix(0).count();
+        let leaf_bytes = prefix + 16 * values;
+        MerkleTree::from_leaf_bytes(
+            suite,
+            encoder.code_positions(),
+            leaf_bytes,
+            |position, out| {
+                let (head, tail) = out.split_at_mut(prefix);
+                for (lane, bytes) in tree.tag.prefix(position).zip(head.as_chunks_mut::<8>().0) {
+                    bytes.copy_from_slice(&lane.to_le_bytes());
+                }
+                let leaf = codeword[position * lanes..(position + 1) * lanes].iter();
+                let leaf = leaf.chain(appended.as_ref().map(|values| &values[position]));
+                for (value, bytes) in leaf.zip(tail.as_chunks_mut::<16>().0) {
+                    bytes.copy_from_slice(&value.to_raw().to_le_bytes());
+                }
+            },
+        )
     })?;
     Ok((codeword, tree))
 }

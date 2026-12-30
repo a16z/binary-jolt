@@ -98,6 +98,64 @@ pub(crate) fn add_basis_run(
     }
 }
 
+/// A weight of product form on a level's flat coordinates: `scale·Π_l factors[l][x_l]`
+/// on `at + x` for `x < len`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub at: u64,
+    pub len: u64,
+    pub scale: OpeningElement,
+    pub factors: Vec<[OpeningElement; 2]>,
+}
+
+impl Run {
+    /// [`add_basis_run`]'s weight `scale·X_t` on `t ∈ [from, from + len)`, one run per
+    /// block that starts at a multiple of a power of two at least its length, where
+    /// `X_(s+x) = X_s·X_x`: a single run from a power of two `from >= len`.
+    pub fn basis(w: &[OpeningElement], scale: OpeningElement, from: u64, len: u64) -> Vec<Self> {
+        let one = OpeningElement::one();
+        let (mut runs, mut at, end) = (Vec::new(), from, from.saturating_add(len));
+        while at < end {
+            let len = (end - at).min(1u64.checked_shl(at.trailing_zeros()).unwrap_or(u64::MAX));
+            let set = w.iter().enumerate().filter(|&(l, _)| at >> l & 1 == 1);
+            let bits = (len - 1).bit_width() as usize;
+            runs.push(Self {
+                at,
+                len,
+                scale: set.fold(scale, |acc, (_, &w)| acc * w),
+                factors: (0..bits)
+                    .map(|l| [one, w.get(l).copied().unwrap_or(one)])
+                    .collect(),
+            });
+            at += len;
+        }
+        runs
+    }
+
+    /// The weights on `at..at + len`.
+    pub fn values(&self) -> Vec<OpeningElement> {
+        let len = usize::try_from(self.len).unwrap_or(usize::MAX);
+        let table = 1usize.checked_shl(self.factors.len() as u32);
+        let mut values = Vec::with_capacity(table.map_or(len, |table| table.min(len)));
+        values.push(self.scale);
+        for &[f0, f1] in &self.factors {
+            let n = values.len();
+            values.extend_from_within(..n.min(len.saturating_sub(n)));
+            let (low, high) = values.split_at_mut(n);
+            for (high, &low) in high.iter_mut().zip(low.iter()) {
+                *high = low * f1;
+            }
+            if f0 != OpeningElement::one() {
+                for low in low {
+                    *low *= f0;
+                }
+            }
+        }
+        values.truncate(len);
+        values
+    }
+}
+
 /// Attempts at an invertible pad matrix before the draw fails.
 const MATRIX_ATTEMPTS: usize = 4;
 
@@ -164,6 +222,23 @@ impl PaddedSamples {
             .map(|&w| [one, w])
             .chain(std::iter::repeat([one, OpeningElement::zero()]));
         w.take(n).collect()
+    }
+
+    /// Sample `j`'s weight times `scale` from flat coordinate `from` on: [`Run`]s of
+    /// `X_t(z_j)` below `N`, then the cells `J[j,h]` of the pads at or after `from`.
+    pub fn tail(
+        &self,
+        j: usize,
+        scale: OpeningElement,
+        from: u64,
+    ) -> (Vec<Run>, Vec<(u64, OpeningElement)>) {
+        let (Some(coordinates), Some(row)) = (self.coordinates.get(j), self.matrix.get(j)) else {
+            return (Vec::new(), Vec::new());
+        };
+        let prefix = self.prefix.get();
+        let runs = Run::basis(coordinates, scale, from, prefix.saturating_sub(from));
+        let pads = (prefix..).zip(row).filter(|&(t, _)| t >= from);
+        (runs, pads.map(|(t, &entry)| (t, scale * entry)).collect())
     }
 
     /// Adds `scale` times sample `j`'s weight on flat coordinate `t = from + i` to `out[i]`:

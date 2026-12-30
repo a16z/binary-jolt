@@ -315,6 +315,7 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
                 PrivateClaim {
                     sigma: inner(&start, &message) + eta * message[0],
                     carried,
+                    runs: Vec::new(),
                     main: bridge,
                 }
             };

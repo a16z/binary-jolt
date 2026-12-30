@@ -11,7 +11,7 @@ use crate::whir::lanes::{PrivateJoin, SourceLanes};
 use crate::whir::mask::{absorb_claim, draw_nonzero};
 use crate::whir::merkle::{HintScratch, MerkleScratch};
 use crate::whir::private_leaves::{private_leaf_values, LevelFold, TaggedRoot};
-use crate::whir::sample::add_basis_run;
+use crate::whir::sample::Run;
 use std::cell::OnceCell;
 
 /// A private trace commitment bound on the masked schedule of its admitted row
@@ -120,6 +120,7 @@ impl PrivateTrace {
             PrivateClaim {
                 sigma,
                 carried: rest.as_slice(),
+                runs: Vec::new(),
                 main: move |q: &[OpeningElement]| {
                     let weight = weight.as_ref().ok_or(WhirError::ClosingIdentityMismatch)?;
                     Ok(weight.main(main, q, 0))
@@ -320,7 +321,8 @@ fn joined<'a, T: FieldTranscript<F128>>(
         let slot = row
             .checked_sub(tail_main)
             .and_then(|row| carried.get_mut(row));
-        slot.map(|slot| *slot += value).ok_or(invalid.clone())
+        slot.map(|slot| *slot += value)
+            .ok_or_else(|| invalid.clone())
     };
     for ((_, rest, _), (slots, source)) in entered.iter().zip(join.slots().iter().zip(join.lanes()))
     {
@@ -345,7 +347,7 @@ fn joined<'a, T: FieldTranscript<F128>>(
     let (entry, lambda) = Entry::draw_after(&state, transcript, mask, true)?;
     let lambda = lambda.ok_or(invalid.clone())?;
     let mut scale = lambda;
-    let mut scaled = Vec::with_capacity(queries.len());
+    let (mut scaled, mut runs) = (Vec::with_capacity(queries.len()), Vec::new());
     for (((positions, values), slots), source) in queries.iter().zip(join.slots()).zip(join.lanes())
     {
         for (&x, &value) in positions.iter().zip(values) {
@@ -355,12 +357,14 @@ fn joined<'a, T: FieldTranscript<F128>>(
                 .get_mut(..source.transform_log())
                 .ok_or(WhirError::ClosingIdentityMismatch)?;
             coordinates(source.domain(), x, w)?;
-            let rows = source.coefficients().saturating_sub(slots.message);
-            if rows > 0 {
-                let first = slots.extra.checked_sub(tail_main).ok_or(invalid.clone())?;
-                let extra = carried.get_mut(first..first + rows);
-                let extra = extra.ok_or(invalid.clone())?;
-                add_basis_run(w, scale, slots.message as u64, extra);
+            let extra = source.coefficients().saturating_sub(slots.message) as u64;
+            for mut run in Run::basis(w, scale, slots.message as u64, extra) {
+                let at = usize::try_from(run.at).map(|t| slots.row(t) as u64);
+                run.at = at.map_err(|_| invalid.clone())?;
+                if run.at.saturating_add(run.len) > size as u64 {
+                    return Err(invalid);
+                }
+                runs.push(run);
             }
             let c = slots.message.trailing_zeros() as usize;
             let one = OpeningElement::one();
@@ -376,6 +380,7 @@ fn joined<'a, T: FieldTranscript<F128>>(
     let claim = PrivateClaim {
         sigma,
         carried: &carried,
+        runs,
         main: |p: &[OpeningElement]| {
             let point: Vec<_> = q.iter().chain(p).copied().collect();
             let mut main = OpeningElement::zero();

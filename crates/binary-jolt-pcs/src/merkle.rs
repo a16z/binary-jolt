@@ -384,29 +384,56 @@ impl MerkleTree {
             builder.finish(suite)
         }
         #[cfg(not(feature = "arch"))]
-        Self::from_leaves(suite, data.len() / leaf_bytes, |index| {
-            hash_leaf(suite, &data[index * leaf_bytes..(index + 1) * leaf_bytes])
+        Self::from_leaf_bytes(suite, data.len() / leaf_bytes, leaf_bytes, |index, leaf| {
+            leaf.copy_from_slice(&data[index * leaf_bytes..(index + 1) * leaf_bytes]);
         })
     }
 
-    /// Build from a leaf hasher, called once per index in parallel. The caller
-    /// can serialize field words little-endian on its stack without allocating
-    /// another codeword. `num_leaves` must be a positive power of two. Parents
-    /// hash under `suite`.
-    pub fn from_leaves(
+    /// Build from `num_leaves` leaves of `leaf_bytes` bytes each, which
+    /// `write(index, bytes)` serializes. Batches of leaves hash in parallel
+    /// from per-thread buffers, without a copy of the whole input.
+    /// `num_leaves` must be a positive power of two.
+    pub fn from_leaf_bytes(
         suite: HashSuite,
         num_leaves: usize,
-        leaf: impl Fn(usize) -> Digest + Sync,
+        leaf_bytes: usize,
+        write: impl Fn(usize, &mut [u8]) + Sync,
     ) -> Result<Self, WhirError> {
         let mut builder = MerkleBuilder::new(num_leaves)?;
         #[cfg(feature = "test-utils")]
         let work_capture = work::capture();
-        builder.fill_leaves(|leaves| {
-            leaves.par_write_all(|index| {
-                #[cfg(feature = "test-utils")]
-                let _work_guard = work_capture.enter();
-                leaf(index)
-            })
+        let subtree_log = (num_leaves.trailing_zeros() as usize).min(10);
+        let group = 1usize << subtree_log;
+        let buffer = checked_product(WhirPart::Leaves, &[group, leaf_bytes])?;
+        builder.fill_subtrees(subtree_log, |subtrees| {
+            subtrees.fill_next_par_with_init(
+                num_leaves >> subtree_log,
+                || vec![0; buffer],
+                |bytes, group_index, outputs| {
+                    #[cfg(feature = "test-utils")]
+                    let _work_guard = work_capture.enter();
+                    let bytes = &mut bytes[..outputs.len() * leaf_bytes];
+                    for (i, leaf) in bytes.chunks_exact_mut(leaf_bytes).enumerate() {
+                        write(group_index * group + i, leaf);
+                    }
+                    #[cfg(feature = "arch")]
+                    {
+                        crate::arch::hash_many(suite, bytes, leaf_bytes, outputs)
+                    }
+                    #[cfg(not(feature = "arch"))]
+                    {
+                        outputs.write_all_with(|i| {
+                            hash_leaf(suite, &bytes[i * leaf_bytes..(i + 1) * leaf_bytes])
+                        });
+                        Ok(())
+                    }
+                },
+                |layer, out| {
+                    #[cfg(feature = "test-utils")]
+                    let _work_guard = work_capture.enter();
+                    MerkleBuilder::hash_parent_slice(suite, layer, out)
+                },
+            )
         })?;
         builder.finish(suite)
     }
@@ -917,7 +944,7 @@ mod tests {
         assert!(MerkleTree::build(suite, &data, 15).is_err());
         assert!(MerkleTree::build(suite, &data[..48], 16).is_err());
         assert!(matches!(
-            MerkleTree::from_leaves(suite, 1usize << (usize::BITS - 1), |_| [0; 32]),
+            MerkleTree::from_leaf_bytes(suite, 1usize << (usize::BITS - 1), 32, |_, _| {}),
             Err(WhirError::LengthOverflow {
                 part: WhirPart::Digests
             })
