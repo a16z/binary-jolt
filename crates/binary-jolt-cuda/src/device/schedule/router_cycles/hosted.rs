@@ -878,7 +878,14 @@ impl HostedCycles {
         };
         let (write, write_stride) = if round < first { (0, 0) } else { bank(round)? };
         let pairs = (1_usize << self.geometry.log_t) >> (round + 1);
-        let blocks = pairs.div_ceil(THREADS).min(ROUND_BLOCKS);
+        // Leave the upper half of work for the 512 nine-field projected grids
+        // until the next challenge. The ordinary partials occupy the lower half.
+        let limit = if relation == Relation::Projected && round + 1 < first {
+            ROUND_BLOCKS / 2
+        } else {
+            ROUND_BLOCKS
+        };
+        let blocks = pairs.div_ceil(THREADS).min(limit);
         let bound = if decoded { round } else { 1 };
         let mut draws = [0; DECODED_ROUNDS];
         let first_bind = if decoded {
