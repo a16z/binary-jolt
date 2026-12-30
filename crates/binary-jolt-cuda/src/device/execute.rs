@@ -7,6 +7,8 @@ mod bigint;
 #[cfg(test)]
 mod context;
 mod place;
+#[cfg(test)]
+pub(crate) use place::check_placement_rules;
 mod tape;
 
 pub(crate) use bigint::ExecSidecarArena;

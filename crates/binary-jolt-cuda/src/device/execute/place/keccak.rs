@@ -6,9 +6,9 @@ use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_isa::PortCall;
 use binary_jolt_prover::family::FamilyWitness;
 use binary_jolt_verifier::stages::link::keccak_port::KeccakSegment;
-use binary_jolt_verifier::statement::FamilyDescriptor;
+use binary_jolt_verifier::statement::{FamilyDescriptor, KeccakPortFamily};
 
-use super::{narrow, pod_bytes, ExecError, ExecSidecarArena, Field, Handle, Tile, INVALID};
+use super::{narrow, pod_bytes, ExecError, ExecSidecarArena, Field, Handle, Rule, Tile, INVALID};
 use crate::device::ffi::bjg_exec_keccak;
 
 #[repr(C)]
@@ -33,6 +33,78 @@ struct Keccak {
 }
 
 const _: () = assert!(size_of::<Keccak>() == 112);
+
+pub(super) fn rules(family: &KeccakPortFamily, rows: usize) -> Result<Vec<Rule>, ExecError> {
+    let shape = &family.shape;
+    let capacity = shape.capacity();
+    let mut rules = Vec::new();
+    let mut dest = Tile {
+        rules: &mut rules,
+        local: 0,
+        ranks: 0..capacity,
+        rows: rows as u64,
+    };
+    for (i, (first, log_records)) in ranges(capacity).enumerate() {
+        let span = |segment, start: usize, log_width| -> Result<_, ExecError> {
+            Ok(RecordSpan {
+                rect: *family
+                    .rects
+                    .get(shape.rect_index(segment, i))
+                    .ok_or(INVALID)?,
+                first,
+                log_records,
+                offset: start as u64,
+                log_width,
+            })
+        };
+        for segment in shape.segments() {
+            match segment {
+                KeccakSegment::Increment | KeccakSegment::S12 => {
+                    let field = if segment == KeccakSegment::S12 {
+                        Field::Checkpoint
+                    } else {
+                        Field::Increment
+                    };
+                    for piece in shape.word_segments(segment) {
+                        let rect = span(piece.segment, 0, 6 + piece.lane_bits as u32)?;
+                        if let Some(rule) = dest.intersect(&rect, field, piece.first_lane as u32)? {
+                            dest.rules.push(rule);
+                        }
+                    }
+                }
+                KeccakSegment::Flags => {
+                    let segment = shape.first_segment(segment).ok_or(INVALID)?;
+                    dest.word(&span(segment, 0, 1)?, Field::Flags, 0)?;
+                }
+                KeccakSegment::Cycle | KeccakSegment::Base(_) => {
+                    let pointer = shape.pointer_segments(segment).ok_or(INVALID)?;
+                    let widths = shape.pointer_widths(segment).ok_or(INVALID)?;
+                    let field = match segment {
+                        KeccakSegment::Cycle => Field::Cycle,
+                        KeccakSegment::Base(i) => *[Field::Base, Field::Second, Field::Third]
+                            .get(i)
+                            .ok_or(INVALID)?,
+                        _ => return Err(INVALID),
+                    };
+                    for block in &pointer.blocks {
+                        let rect = span(
+                            block.segment,
+                            block.columns.start,
+                            block.columns.len().ilog2(),
+                        )?;
+                        let mut shift = 0;
+                        for (&width, columns) in widths.iter().zip(&pointer.chunks) {
+                            let end = shift + width as usize;
+                            dest.digit(&rect, field, shift..end, columns.clone(), 1)?;
+                            shift = end;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(rules)
+}
 
 impl ExecSidecarArena {
     pub(super) fn place_keccak(
@@ -68,76 +140,7 @@ impl ExecSidecarArena {
             if indices.len() as u64 > capacity {
                 return Err(INVALID);
             }
-            let mut rules = Vec::new();
-            let mut dest = Tile {
-                rules: &mut rules,
-                local: 0,
-                ranks: 0..capacity,
-                rows: rows as u64,
-            };
-            for (i, (first, log_records)) in ranges(capacity).enumerate() {
-                let span = |segment, start: usize, log_width| -> Result<_, ExecError> {
-                    Ok(RecordSpan {
-                        rect: *family
-                            .rects
-                            .get(shape.rect_index(segment, i))
-                            .ok_or(INVALID)?,
-                        first,
-                        log_records,
-                        offset: start as u64,
-                        log_width,
-                    })
-                };
-                for segment in shape.segments() {
-                    match segment {
-                        KeccakSegment::Increment | KeccakSegment::S12 => {
-                            let field = if segment == KeccakSegment::S12 {
-                                Field::Checkpoint
-                            } else {
-                                Field::Increment
-                            };
-                            for piece in shape.word_segments(segment) {
-                                let rect = span(piece.segment, 0, 6 + piece.lane_bits as u32)?;
-                                if let Some(rule) =
-                                    dest.intersect(&rect, field, piece.first_lane as u32)?
-                                {
-                                    dest.rules.push(rule);
-                                }
-                            }
-                        }
-                        KeccakSegment::Flags => {
-                            let segment = shape.first_segment(segment).ok_or(INVALID)?;
-                            dest.word(&span(segment, 0, 1)?, Field::Flags, 0)?;
-                        }
-                        KeccakSegment::Cycle | KeccakSegment::Base(_) => {
-                            let pointer = shape.pointer_segments(segment).ok_or(INVALID)?;
-                            let widths = shape.pointer_widths(segment).ok_or(INVALID)?;
-                            let field = match segment {
-                                KeccakSegment::Cycle => Field::Cycle,
-                                KeccakSegment::Base(i) => {
-                                    *[Field::Base, Field::Second, Field::Third]
-                                        .get(i)
-                                        .ok_or(INVALID)?
-                                }
-                                _ => return Err(INVALID),
-                            };
-                            for block in &pointer.blocks {
-                                let rect = span(
-                                    block.segment,
-                                    block.columns.start,
-                                    block.columns.len().ilog2(),
-                                )?;
-                                let mut shift = 0;
-                                for (&width, columns) in widths.iter().zip(&pointer.chunks) {
-                                    let end = shift + width as usize;
-                                    dest.digit(&rect, field, shift..end, columns.clone(), 1)?;
-                                    shift = end;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            let rules = rules(family, rows)?;
             let map = 8 + size_of_val(rules.as_slice());
             let bytes = map + size_of_val(indices.as_slice());
             let base = if bytes <= self.post.min(self.decoded).min(self.mul) {

@@ -165,6 +165,22 @@ struct Plan {
 }
 
 impl Plan {
+    fn new(descriptor: &FamilyDescriptor, rows: usize, crossings: bool) -> Result<Self, ExecError> {
+        let mut plan = Plan {
+            classes: std::array::from_fn(|_| Vec::new()),
+            limit: [0; CLASSES],
+            kind: [CLASSES as u32; 96],
+            rows: rows as u64,
+        };
+        plan.integer(descriptor)
+            .map_err(|_| ExecError::Geometry("integer placement"))?;
+        if crossings {
+            plan.crossings(descriptor)
+                .map_err(|_| ExecError::Geometry("straddle placement"))?;
+        }
+        Ok(plan)
+    }
+
     fn integer(&mut self, descriptor: &FamilyDescriptor) -> Result<(), ExecError> {
         let Some(placement) = descriptor.integer_placement() else {
             return Ok(());
@@ -351,16 +367,7 @@ impl ExecSidecarArena {
     ) -> Result<(), ExecError> {
         let scratch = &self.scratch;
         let ctx = &scratch.ctx;
-        let mut plan = Plan {
-            classes: std::array::from_fn(|_| Vec::new()),
-            limit: [0; CLASSES],
-            kind: [CLASSES as u32; 96],
-            rows: rows as u64,
-        };
-        plan.integer(descriptor)?;
-        if self.straddle_count > 0 {
-            plan.crossings(descriptor)?;
-        }
+        let plan = Plan::new(descriptor, rows, self.straddle_count > 0)?;
         let mut rules = Vec::new();
         let mut start = [0; CLASSES + 1];
         for (i, class) in plan.classes.into_iter().enumerate() {
@@ -420,4 +427,32 @@ impl ExecSidecarArena {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+pub(crate) fn check_placement_rules(descriptor: &FamilyDescriptor) -> Result<(), ExecError> {
+    use binary_jolt_verifier::stages::link::binary::shapes;
+    let rows = 1usize << descriptor.placement().log_rows();
+    let p = Plan::new(descriptor, rows, true)?;
+    for (class, &limit) in p.classes.iter().zip(&p.limit) {
+        if limit != 0 {
+            assert!(class.iter().any(|r| r.first == 0));
+            assert!(class.iter().any(|r| r.end == limit));
+            assert!(class.iter().all(|r| r.first < r.end && r.end <= limit));
+        }
+    }
+    for family in descriptor.keccak_ports() {
+        let rules =
+            keccak::rules(family, rows).map_err(|_| ExecError::Geometry("Keccak placement"))?;
+        assert!(rules.iter().any(|r| matches!(r.field, Field::Checkpoint)));
+        assert!(rules.iter().any(|r| matches!(r.field, Field::Flags)));
+    }
+    let shapes = shapes(descriptor).map_err(|_| INVALID)?;
+    for (family, shape) in descriptor.binary().iter().zip(&shapes) {
+        let (_, rules) = binary::rules(family, shape, rows)
+            .map_err(|_| ExecError::Geometry("binary placement"))?;
+        assert!(rules.iter().any(|r| matches!(r.field, Field::Advice)));
+        assert!(rules.iter().any(|r| matches!(r.field, Field::Cycle)));
+    }
+    Ok(())
 }

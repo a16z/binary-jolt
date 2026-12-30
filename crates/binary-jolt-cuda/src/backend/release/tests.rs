@@ -331,6 +331,7 @@ fn strict_release_mask63_resident_prefix() {
         )
         .unwrap();
         let families = checked.families();
+        crate::device::execute::check_placement_rules(families).unwrap();
         assert_eq!(family_prefix_shares(families), shares);
         let cut = AdvisedCut::new(families, None).unwrap();
         let plan = cache
