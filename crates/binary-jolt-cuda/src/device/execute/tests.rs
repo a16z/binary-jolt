@@ -1,3 +1,6 @@
+#[cfg(feature = "test-utils")]
+mod timing;
+
 use std::ptr;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode};
@@ -9,11 +12,14 @@ use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 use super::{
     build_exec_args, finalize_selector_counts, pack_expected_records,
     pack_expected_records_from_offsets, port_call_to_port_cycle, unpack_port_sidecars,
-    ExecBoundary, ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecInst,
-    ExecLaunchPointers, ExecOp, ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRecordExpect,
-    ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts, ExecSidecarPortRaw, ExecStats,
-    PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
+    ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecInst,
+    ExecLaunchPointers, ExecOp, ExecPortRecord, ExecPreparedChunk, ExecProgram, ExecRecordDomains,
+    ExecRecordExpect, ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts,
+    ExecSidecarPortRaw, ExecStats, PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
 };
+
+#[cfg(feature = "test-utils")]
+use super::{read_exec_raw_sidecars, ExecArena, ExecFaultCode, ExecUploadedChunk};
 
 fn full_config() -> Configuration {
     Configuration::RV64I
@@ -187,6 +193,10 @@ fn program_builder_rejects_register_index_32_and_bad_layout() {
         ));
     }
 
+    // Aligned, nonwrapping RAM makes the relative and absolute word indices agree.
+    for lowest in [0x8000_0001, u64::MAX - 7] {
+        assert!(Layout::new_with_configuration(5, 16, lowest, config).is_err());
+    }
     let valid_bytecode =
         Bytecode::with_rows_for_test(vec![row_at(base, 0, Variant::ADD, 1, 2, 3, 0)], &layout);
     let short_bc_layout = Layout::new_with_configuration(4, 16, 0x8000_0000, config).unwrap();
@@ -285,6 +295,13 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     assert_eq!(valid.segment_output_offset(1), Some(3));
     assert_eq!(valid.admitted_rows(), 4);
 
+    let mut overlap = base_spec();
+    overlap.segments[1].entry_ckpt = 0;
+    assert!(matches!(
+        ExecChunkInput::new(&prog, overlap),
+        Err(ExecError::Geometry("adjacent checkpoint state mismatch"))
+    ));
+
     // Blocker 1 host negative case: truncated tape on a one-row final segment at cycles - 1.
     let mut trunc = base_spec();
     trunc.tape.truncate(2);
@@ -359,7 +376,6 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     let mut dummy_u16 = 0_u16;
     let mut dummy_u32 = 0_u32;
     let mut dummy_u64 = 0_u64;
-    let mut dummy_bound = ExecBoundary::default();
     let mut dummy_fault = ExecFault::default();
     let mut dummy_stats = ExecStats::default();
     let ptrs = ExecLaunchPointers {
@@ -371,12 +387,10 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         post_words: ptr::null(),
         expected_records: ptr::null(),
         record_scratch: &raw mut dummy_u16,
-        boundaries: &raw mut dummy_bound,
+        decoded_tape: &raw mut dummy_u64,
         fault: &raw mut dummy_fault,
         stats: &raw mut dummy_stats,
         words: [&raw mut dummy_u64; EXEC_WORDS],
-        digits_lo: &raw mut dummy_u64,
-        digits_hi: &raw mut dummy_u64,
         index: &raw mut dummy_u32,
         ram_trace: &raw mut dummy_u64,
         bits0: &raw mut dummy_u64,
@@ -392,6 +406,25 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         build_exec_args(&other_prog, &valid, &ptrs),
         Err(ExecError::Geometry("chunk does not match program"))
     ));
+    assert_eq!(
+        build_exec_args(&prog, &valid, &ptrs)
+            .unwrap()
+            .reserved_words,
+        [0; 2]
+    );
+
+    let prepared = ExecPreparedChunk::pack(&prog, base_spec()).unwrap();
+    assert_eq!(prepared.admitted_rows(), 4);
+    assert_eq!(prepared.cycles(), 4);
+    assert_eq!(prepared.segment_count(), 2);
+    assert_eq!(prepared.scratch_bytes() % 256, 0);
+    assert!(prepared.scratch_bytes() >= prepared.upload_bytes());
+    assert_eq!(
+        prepared.upload_bytes(),
+        prepared
+            .h2d_breakdown(prog.resident_bytes())
+            .per_chunk_bytes()
+    );
 }
 
 // keep: (c) CSR record-count compression preserves every nonzero domain count and segment sum
@@ -401,6 +434,7 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     reason = "unit test verifies deterministic CSR packing"
 )]
 fn csr_record_packing_preserves_nonzero_domains() {
+    assert!(pack_expected_records(&[65_536], &[0], 1).is_err());
     let dense = [0, 3, 0, 5, 0, 0, 0, 2];
     let packed = pack_expected_records(&dense, &[0, 4], 4).unwrap();
     assert_eq!(
@@ -531,6 +565,12 @@ fn sidecar_offset_computation_from_fragment_record_offsets() {
             post_count: 4,
         },
     ];
+    let mut overlap = mk(&packed, ports.clone());
+    overlap.segments[2].port_start = 0;
+    assert!(matches!(
+        ExecChunkInput::new(&prog, overlap),
+        Err(ExecError::Geometry("non-contiguous port range"))
+    ));
     let chunk = ExecChunkInput::new(&prog, mk(&packed, ports.clone())).unwrap();
     let exp = ExecSidecarCounts {
         m: 6,
@@ -642,18 +682,16 @@ fn port_unpacking_and_selector_finalization() {
 #[expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
-    clippy::panic,
     reason = "device parity fixture builds a valid mixed-family ELF and compares every sidecar against CPU trace.expand"
 )]
 fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use std::collections::HashMap;
-    use std::env;
 
-    use binary_jolt_arith::{straddle::kind_code, TraceExponent};
+    use binary_jolt_arith::{straddle::kind_code, BitsBuilder, TraceExponent};
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_prover::{
         continuation::{scout_elf_chunks, RecordBudget},
-        plane::WitnessReader,
+        plane::{CycleReader, DigitWord, WitnessReader},
         prover::ProverPreprocessing,
         test_programs::asm,
     };
@@ -674,10 +712,26 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
     use super::{
-        DeviceBinaryOp, DeviceExecutor, DeviceMOp, DeviceStraddle, ExecFaultCode,
-        BINARY_KIND_CARRYLESS, BINARY_KIND_GF,
+        read_committed_sheet, DeviceBinaryOp, DeviceMOp, DeviceStraddle, BINARY_KIND_CARRYLESS,
+        BINARY_KIND_GF,
     };
-    use crate::device::ffi::{ERROR_INSUFFICIENT_DRIVER, ERROR_NO_DEVICE};
+
+    fn check_rows<D: DigitWord>(reader: CycleReader<'_, D>, arena: &ExecArena, cycles: usize) {
+        let words: [Vec<u64>; EXEC_WORDS] =
+            std::array::from_fn(|col| arena.word_table(col).unwrap().to_host().unwrap());
+        let index = arena.index_table().to_host().unwrap();
+        let ram_trace = arena.ram_trace_table().to_host().unwrap();
+        let mut expected = vec![[0; EXEC_WORDS]; cycles];
+        reader.trace_words_into(0, &mut expected).unwrap();
+        for (cycle, row) in expected.iter().enumerate() {
+            let actual = words.each_ref().map(|column| column[cycle]);
+            assert_eq!(actual, *row, "trace words at cycle {cycle}");
+            assert_eq!(Some(u64::from(index[cycle])), reader.bytecode_index(cycle));
+            let fetch = reader.port_fetch(cycle).unwrap();
+            let ram = fetch.ram_index | (u64::from(fetch.variant.is_store()) << 63);
+            assert_eq!(ram_trace[cycle], ram, "RAM trace at cycle {cycle}");
+        }
+    }
 
     // Covers classes absent from real blocks 26437503/25694235: Zbc, Xgf128 (with aliased
     // pairs), and all 13 RV64M opcodes incl. MIN/-1 overflow and div-by-0, plus straddles & ports.
@@ -718,28 +772,52 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         words.push(enc(0x0b, 0x60, f3, rd, a, b));
     }
     words.extend([
+        asm::subw(26, 20, 19),
+        asm::sllw(26, 20, 19),
+        asm::srlw(26, 20, 19),
+        asm::sraw(26, 20, 19),
+        // The first JALR jumps to itself and overwrites x26 with its successor.
+        asm::auipc(26, 0),
+        asm::addi(26, 26, 8),
+        asm::jalr(26, 26, 0),
+        asm::sb(10, 20, 2),
+        asm::lb(25, 10, 2),
+        asm::lbu(25, 10, 2),
+        asm::lb(0, 10, 2),
         asm::sh(10, 19, 7),
-        asm::sw(10, 20, 21),
-        asm::sd(10, 15, 35),
         asm::lh(25, 10, 7),
         asm::lhu(25, 10, 7),
-        asm::lw(25, 10, 21),
-        asm::lwu(25, 10, 21),
-        asm::ld(25, 10, 35),
         asm::lh(0, 10, 7),
-        asm::lw(0, 10, 21),
-        asm::ld(0, 10, 35),
+    ]);
+    for offset in 5..=7 {
+        words.extend([
+            asm::sw(10, 20, 16 + offset),
+            asm::lw(25, 10, 16 + offset),
+            asm::lwu(25, 10, 16 + offset),
+            asm::lw(0, 10, 16 + offset),
+        ]);
+    }
+    for offset in 1..=7 {
+        words.extend([
+            asm::sd(10, 15, 32 + offset),
+            asm::ld(25, 10, 32 + offset),
+            asm::ld(0, 10, 32 + offset),
+        ]);
+    }
+    words.extend([
         asm::sd(10, 19, 0),
         asm::sd(11, 22, 0),
         KeccakCall::KeccakF.word(),
         KeccakCall::KeccakFXor.word(),
         KeccakCall::Sha3_256_64.word(),
+        KeccakCall::Keccak256_64.word(),
     ]);
     for off in [0, 8, 16, 24] {
         let (r0, r1) = if off == 0 { (19, 25) } else { (0, 0) };
         words.extend([asm::sd(10, r0, off), asm::sd(11, r1, off)]);
     }
     words.extend([
+        BigintFlavour::from_slot(1, false).unwrap().word(),
         BigintFlavour::from_slot(0, false).unwrap().word(),
         BigintFlavour::from_slot(0, true).unwrap().word(),
         asm::jolt_success(),
@@ -747,7 +825,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
 
     let (cfg, log_t, elf) = (
         full_config(),
-        10_u8,
+        12_u8,
         build_elf64(&words, &[], StrtabOrder::GnuLd),
     );
     let mem = MemoryConfig {
@@ -897,10 +975,9 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             rec_span: packed.spans[i],
         })
         .collect();
-    let pad = prog
-        .build_padding(&bc, &CycleFacts::stall(&bc, end_pc).unwrap(), wz)
-        .unwrap();
-    let mut chunk = ExecChunkInput::new(
+    let stall = CycleFacts::stall(&bc, end_pc).unwrap();
+    let pad = prog.build_padding(&bc, &stall, wz).unwrap();
+    let mut prepared = ExecPreparedChunk::pack(
         &prog,
         ExecChunkSpec {
             checkpoints: ckpts,
@@ -929,7 +1006,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
                 cycle,
                 bc_idx,
                 opcode: op as u8,
-                pad: [0; 7],
+                _pad: [0; 7],
             });
         }
     }
@@ -953,7 +1030,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             cycle: c as u32,
             kind,
             flavour,
-            pad: [0; 2],
+            _pad: [0; 2],
         }
     };
     let mut exp_bin = Vec::new();
@@ -993,48 +1070,591 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
                 cycle: s.cycle as u32,
                 kind_code: kind_code(s.pair.kind).unwrap(),
                 offset: s.pair.offset,
-                pad: [0; 2],
+                _pad: [0; 2],
             }
         })
         .collect();
     assert_eq!(
         (exp_m.len(), exec.ports.len(), exp_str.len(), exp_bin.len()),
-        (23, 5, 11, 10)
+        (23, 7, RecordType::STRADDLE_CLASSES, 10)
     );
-
-    let executor = match DeviceExecutor::new(0) {
-        Ok(exec) => exec,
-        Err(ExecError::Cuda { status, .. })
-            if matches!(status, ERROR_NO_DEVICE | ERROR_INSUFFICIENT_DRIVER)
-                && env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() =>
-        {
-            return;
-        }
-        Err(err) => panic!("DeviceExecutor::new failed: {err}"),
-    };
-    let out = executor.run_chunk(&prog, &chunk, 1).unwrap();
-    assert_eq!(out.bits0.as_slice(), &w.bits()[..cycles]);
-    if prog.two_sheets() {
-        assert_eq!(out.bits1.as_slice(), &w.bits()[cycles..2 * cycles]);
+    let mut seen = [false; RecordType::STRADDLE_CLASSES];
+    for s in &exec.straddles {
+        seen[RecordType::straddle_ordinal(s.pair).unwrap()] = true;
     }
-    assert_eq!(out.sidecars.m_ops, exp_m);
-    assert_eq!(out.sidecars.straddles, exp_str);
-    assert_eq!(out.sidecars.binary_ops, exp_bin);
-    assert_eq!(out.sidecars.selector_counts.counts, *w.variant_cycles());
-    let got_ports: Vec<_> = out
-        .sidecars
-        .port_calls
+    assert!(seen.into_iter().all(|covered| covered));
+
+    // Admission places family records in spare columns after execution.
+    // Rebuild every native bit (including zero spare bits) before that step.
+    let builder = BitsBuilder::new(w.layout(), &bc).unwrap();
+    let mut native = Vec::new();
+    for sheet in 0..1 << w.layout().log_sheets() {
+        let mut mask = [0_u64; 4];
+        for col in (0..66).chain(w.layout().direct_columns().iter()) {
+            if col / 256 == sheet {
+                mask[col / 64 % 4] |= 1 << (col % 64);
+            }
+        }
+        for cycle in 0..cycles {
+            let fact = exec.facts[..n].get(cycle).unwrap_or(&stall);
+            let bits = builder.bits_row_with_advice(fact, sheet).unwrap().bits;
+            let committed = w.bits()[sheet * cycles + cycle];
+            assert_eq!(bits, std::array::from_fn(|i| committed[i] & mask[i]));
+            native.push(bits);
+        }
+    }
+    check_word_zero(&exec.ports[0].ports[0].pre_words, &post[..25]);
+    check_two_sheets();
+    let Some(arena) = fixture_arena(&prog, &prepared) else {
+        return;
+    };
+    let uploaded = run_fixture(&arena, &prog, &prepared, ExecFaultCode::None);
+    match w.reader() {
+        WitnessReader::Narrow(r) => check_rows(r, &arena, cycles),
+        WitnessReader::Wide(r) => check_rows(r, &arena, cycles),
+    }
+    for (sheet, expected) in native.chunks_exact(cycles).enumerate() {
+        let bits =
+            read_committed_sheet(arena.ctx(), arena.committed_rows_table(), sheet, cycles).unwrap();
+        assert_eq!(bits, expected);
+    }
+    let raw = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
+    assert_eq!(raw.m_ops, exp_m);
+    assert_eq!(raw.straddles, exp_str);
+    assert_eq!(raw.binary_ops, exp_bin);
+    let selectors = prepared
+        .finalize_selector_counts(raw.raw_selectors)
+        .unwrap();
+    assert_eq!(selectors.counts, *w.variant_cycles());
+    let (calls, pre_words) = prepared.unpack_port_sidecars(&raw.raw_ports).unwrap();
+    let got_ports: Vec<_> = calls
         .iter()
-        .map(|c| port_call_to_port_cycle(c, &out.sidecars.port_pre_words, &post).unwrap())
+        .map(|c| port_call_to_port_cycle(c, &pre_words, &post).unwrap())
         .collect();
     assert_eq!(got_ports, exec.ports);
+    drop(uploaded);
 
-    assert!(chunk.shrink_segment_m_end_for_test(0));
-    assert!(matches!(
-        executor.run_chunk(&prog, &chunk, 1),
-        Err(ExecError::Fault {
-            code: Some(ExecFaultCode::SidecarOverflow),
-            ..
-        })
+    assert!(prepared
+        .chunk_mut_for_test()
+        .shrink_segment_m_end_for_test(1));
+    drop(run_fixture(
+        &arena,
+        &prog,
+        &prepared,
+        ExecFaultCode::SidecarOverflow,
     ));
+    drop(arena);
+}
+
+#[cfg(feature = "test-utils")]
+#[expect(
+    clippy::unwrap_used,
+    reason = "fail on all errors except a missing optional test device"
+)]
+fn fixture_arena(program: &ExecProgram, prepared: &ExecPreparedChunk) -> Option<ExecArena> {
+    use crate::device::error::GpuError;
+    use std::env;
+
+    let arena = match ExecArena::new(
+        0,
+        prepared.cycles() as usize,
+        program.zicclsm(),
+        program.two_sheets(),
+        program.resident_bytes(),
+        prepared.scratch_bytes(),
+    ) {
+        Err(ExecError::Gpu(GpuError::NoDevice(_)))
+            if env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() =>
+        {
+            return None
+        }
+        result => result.unwrap(),
+    };
+    program
+        .upload_resident(arena.ctx(), arena.program_table())
+        .unwrap();
+    Some(arena)
+}
+
+#[cfg(feature = "test-utils")]
+#[expect(
+    clippy::unwrap_used,
+    reason = "test launches one chunk and checks its sticky fault and coverage"
+)]
+fn run_fixture(
+    arena: &ExecArena,
+    program: &ExecProgram,
+    prepared: &ExecPreparedChunk,
+    expected: ExecFaultCode,
+) -> ExecUploadedChunk {
+    use super::{
+        execute_segments_on_context, poison_exec_outputs, read_exec_status, upload_exec_chunk,
+    };
+
+    let ctx = arena.ctx();
+    let scratch = arena.scratch_table();
+    let uploaded = upload_exec_chunk(ctx, prepared, scratch).unwrap();
+    assert!(upload_exec_chunk(ctx, prepared, scratch).is_err());
+    let outputs = arena.outputs();
+    poison_exec_outputs(ctx, program, &uploaded, &outputs, 0xa5).unwrap();
+    let launch = |tables| {
+        execute_segments_on_context(
+            ctx,
+            program,
+            arena.program_table(),
+            prepared,
+            &uploaded,
+            tables,
+        )
+    };
+    let read_only = arena.index_table().clone().into_read_only();
+    let mut bad = outputs;
+    bad.index = &read_only;
+    assert!(matches!(
+        launch(&bad),
+        Err(ExecError::Geometry("read-only executor output"))
+    ));
+    let mut alias = outputs;
+    alias.words[1] = alias.words[0];
+    assert!(matches!(
+        launch(&alias),
+        Err(ExecError::Geometry("aliased executor output"))
+    ));
+    launch(&outputs).unwrap();
+    let (fault, stats) = read_exec_status(ctx, &uploaded, scratch).unwrap();
+    assert_eq!(
+        ExecFaultCode::from_raw(fault.code),
+        Some(expected),
+        "{fault:?}"
+    );
+    if expected == ExecFaultCode::None {
+        assert_eq!(stats.covered_rows, u64::from(prepared.admitted_rows()));
+        assert_eq!(stats.covered_segments, prepared.segment_count() as u64);
+    }
+    uploaded
+}
+
+#[cfg(feature = "test-utils")]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "fixed test program with an aligned store and a high RAM digit on sheet one"
+)]
+fn check_two_sheets() {
+    use binary_jolt_arith::BitsBuilder;
+
+    use super::{
+        execute_segments_on_context, read_committed_sheet, tape::corrupt_header_for_test,
+        upload_exec_chunk,
+    };
+
+    const BASE: u64 = 0x1000;
+    const LOWEST: u64 = 0x8000_0000;
+    const HIGH: u64 = 0x2_4444;
+    let layout = Layout::from_admitted_widths(
+        5,
+        18,
+        LOWEST,
+        Configuration::RV64I.with(Addon::Xgf128),
+        &[5],
+        &[6, 6, 6],
+    )
+    .unwrap();
+    let rows = vec![
+        row_at(BASE, 0, Variant::SD, 0, 0, 1, 0),
+        row_at(BASE, 1, Variant::NOOP, 0, 0, 0, 0),
+        row_at(BASE, 2, Variant::LOAD8_X0, 0, 0, 0, HIGH << 3),
+        row_at(BASE, 3, Variant::NOOP, 0, 0, 0, 0),
+        row_at(BASE, 4, Variant::SUCCESS, 0, 0, 0, 0),
+        row_at(BASE, 5, Variant::LD, 0, 0, 1, 1),
+        row_at(BASE, 6, Variant::LH, 0, 0, 1, (1 << 21) - 1),
+        row_at(BASE, 7, Variant::ECALL, 0, 0, 0, 0),
+        row_at(BASE, 8, Variant::JAL_X0, 0, 0, 0, 0),
+        row_at(BASE, 9, Variant::LD, 0, 0, 1, u64::MAX - LOWEST),
+        BytecodeRow {
+            mode: Some(Mode::Gf(0)),
+            pair: true,
+            ..row_at(BASE, 10, Variant::ADVICE, 3, 4, 6, 0)
+        },
+    ];
+    let bc = Bytecode::with_rows_for_test(rows, &layout);
+    let domains = ExecRecordDomains {
+        starts: vec![],
+        straddles: [0; RecordType::STRADDLE_CLASSES],
+        count: 1,
+    };
+    let program = ExecProgram::build(&bc, &layout, &domains).unwrap();
+    assert!(program.two_sheets() && !program.zicclsm());
+    let checkpoint = |index: u64, row, tape_cursor, word_zero| {
+        let mut registers = [0; 32];
+        registers[0] = 0x55;
+        ExecCheckpoint {
+            registers,
+            pc: BASE + 4 * index,
+            row,
+            tape_cursor,
+            word_zero,
+        }
+    };
+    let segment = |i| ExecSegmentSpec {
+        entry_ckpt: i,
+        exit_ckpt: i + 1,
+        ..Default::default()
+    };
+    let entry = checkpoint(0, 0, 0, 0x33);
+    let mut spec = ExecChunkSpec {
+        checkpoints: vec![
+            entry,
+            entry,
+            checkpoint(1, 1, 1, 0x55),
+            checkpoint(4, 4, 2, 0x55),
+        ],
+        segments: vec![segment(0), segment(1), segment(2)],
+        tape: vec![0x33, u64::MAX],
+        tape_origin: 0,
+        ports: vec![],
+        post_words: vec![],
+        expected_records: vec![],
+        planned_rows: 4,
+        cycles: 4,
+        max_segment_rows: 3,
+        padding: None,
+    };
+    let mut prepared = ExecPreparedChunk::pack(&program, spec.clone()).unwrap();
+    let Some(arena) = fixture_arena(&program, &prepared) else {
+        return;
+    };
+    assert!(arena.word_table(6).is_none() && arena.word_table(7).is_none());
+    let uploaded = run_fixture(&arena, &program, &prepared, ExecFaultCode::None);
+    assert_eq!(
+        arena.word_table(3).unwrap().to_host().unwrap(),
+        [0x33, 0x55, u64::MAX, 0x55]
+    );
+    let builder = BitsBuilder::new(&layout, &bc).unwrap();
+    let read = |sheet, cycles| {
+        read_committed_sheet(arena.ctx(), arena.committed_rows_table(), sheet, cycles).unwrap()
+    };
+    for sheet in 0..2 {
+        for (i, bits) in read(sheet, 4).into_iter().enumerate() {
+            let mut fact = CycleFacts {
+                bytecode_index: i as u32,
+                ..Default::default()
+            };
+            if i == 0 {
+                fact.rd_pre_value = 0x55;
+                fact.ram_pre_value = 0x33;
+                fact.ram_post_value = 0x55;
+            } else if i == 2 {
+                fact.ram_word_index = HIGH;
+                fact.ram_pre_value = u64::MAX;
+                fact.ram_post_value = u64::MAX;
+            }
+            assert_eq!(
+                bits,
+                builder.bits_row_with_advice(&fact, sheet).unwrap().bits
+            );
+        }
+    }
+    // Identical geometry does not authorize replacing a live upload or replaying
+    // its bytes with the next chunk's host metadata.
+    let mut other = spec.clone();
+    other.tape[1] = u64::MAX - 1;
+    let other = ExecPreparedChunk::pack(&program, other).unwrap();
+    assert_eq!(other.upload_bytes(), prepared.upload_bytes());
+    assert_eq!(other.scratch_bytes(), prepared.scratch_bytes());
+    assert!(matches!(
+        upload_exec_chunk(arena.ctx(), &other, arena.scratch_table()),
+        Err(ExecError::Geometry("scratch already holds a live upload"))
+    ));
+    assert!(matches!(
+        execute_segments_on_context(
+            arena.ctx(),
+            &program,
+            arena.program_table(),
+            &other,
+            &uploaded,
+            &arena.outputs(),
+        ),
+        Err(ExecError::Geometry(
+            "uploaded inputs do not match prepared chunk"
+        ))
+    ));
+    drop(uploaded);
+    let next = run_fixture(&arena, &program, &other, ExecFaultCode::None);
+    assert_eq!(
+        arena.word_table(3).unwrap().to_host().unwrap(),
+        [0x33, 0x55, u64::MAX - 1, 0x55]
+    );
+    drop(next);
+
+    // The only literal is a discarded load. Exit register equality alone cannot detect corruption.
+    for offset in [0, u64::MAX] {
+        corrupt_header_for_test(&mut prepared.chunk_mut_for_test().packed_tape, offset);
+        drop(run_fixture(
+            &arena,
+            &program,
+            &prepared,
+            ExecFaultCode::Geometry,
+        ));
+    }
+    spec.cycles = 1;
+    spec.planned_rows = 0;
+    spec.segments.truncate(1);
+    spec.checkpoints = vec![checkpoint(4, 0, 0, 0x33); 2];
+    spec.tape.clear();
+    let stall = CycleFacts::stall(&bc, BASE + 16).unwrap();
+    spec.padding = Some(program.build_padding(&bc, &stall, 0x33).unwrap());
+    let empty = ExecPreparedChunk::pack(&program, spec.clone()).unwrap();
+    let uploaded = run_fixture(&arena, &program, &empty, ExecFaultCode::None);
+    for sheet in 0..2 {
+        assert_eq!(
+            read(sheet, 1)[0],
+            builder.bits_row_with_advice(&stall, sheet).unwrap().bits
+        );
+    }
+    drop(uploaded);
+
+    spec.planned_rows = 1;
+    spec.padding = None;
+    for (index, fault) in [
+        (2, ExecFaultCode::TapeExhausted),
+        (4, ExecFaultCode::ExitMismatch),
+        (5, ExecFaultCode::UnalignedAccess),
+        (6, ExecFaultCode::AddressOutsideRam),
+        (7, ExecFaultCode::InvalidInstruction),
+        (8, ExecFaultCode::EndedWithoutHalt),
+        (9, ExecFaultCode::OutOfBounds),
+        (10, ExecFaultCode::BinaryRegisterPair),
+        (32, ExecFaultCode::PcOutsideProgram),
+    ] {
+        spec.checkpoints = vec![
+            checkpoint(index, 0, 0, 0x33),
+            checkpoint(index + 1, 1, 0, 0x33),
+        ];
+        let bad = ExecPreparedChunk::pack(&program, spec.clone()).unwrap();
+        drop(run_fixture(&arena, &program, &bad, fault));
+    }
+}
+
+// Real guest ports start above the I/O aperture. Relocate the traced KeccakF
+// input and output to RAM word zero to exercise the replay checkpoint update.
+#[cfg(feature = "test-utils")]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "known two-word store and 25-word port in an eight-cycle fixture"
+)]
+fn check_word_zero(pre: &[u64], post: &[u64]) {
+    use super::tape::corrupt_header_for_test;
+
+    const BASE: u64 = 0x1000;
+    const LOWEST: u64 = 0x8000_0000;
+    const PREFIX: u64 = 8191;
+    let layout = Layout::new_with_configuration(5, 16, LOWEST, full_config()).unwrap();
+    let mut rows: Vec<_> = (0..8)
+        .map(|i| row_at(BASE, i, Variant::NOOP, 0, 0, 0, 0))
+        .collect();
+    rows[3] = row_at(BASE, 3, Variant::SH, 0, 0, 1, 7);
+    rows[5] = BytecodeRow {
+        call: Some(MemoryCall::Keccak(KeccakCall::KeccakF)),
+        ..row_at(BASE, 5, Variant::ADVICE, 10, 0, 0, 0)
+    };
+    let bc = Bytecode::with_rows_for_test(rows, &layout)
+        .with_continuations()
+        .unwrap();
+    let domains = ExecRecordDomains {
+        starts: vec![(BASE + 20, Some(2))],
+        straddles: [1; RecordType::STRADDLE_CLASSES],
+        count: 3,
+    };
+    let program = ExecProgram::build(&bc, &layout, &domains).unwrap();
+    let filler = CycleFacts {
+        bytecode_index: bc.pad_index().unwrap() as u32,
+        next_pc: bc.pad_pc().unwrap(),
+        ..CycleFacts::default()
+    };
+    let pad = program.build_padding(&bc, &filler, post[0]).unwrap();
+    let mut slot = None;
+    for (start, changed) in [(0_u64, 0xaa_u64), (1, 0x55)] {
+        let active = 7 - start;
+        let store = 3 - start;
+        let port = 5 - start;
+        let delta = [changed << 56, changed];
+        let before = [pre[0] ^ delta[0], pre[1] ^ delta[1]];
+        // The first store operand occupies the last possible wide literal
+        // (u32 offset 16,382). Its neighbor starts the partial decode tile.
+        let mut tape: Vec<_> = (0..PREFIX).map(|i| u64::MAX - i).collect();
+        tape.extend(before);
+        tape.extend_from_slice(pre);
+        let mut registers = [0; 32];
+        registers[0] = (pre[0] >> 56) | ((pre[1] & 0xff) << 8);
+        registers[9] = LOWEST;
+        let ckpt = |row, tape_cursor, word_zero| ExecCheckpoint {
+            registers,
+            pc: BASE + 4 * (start + row),
+            row,
+            tape_cursor,
+            word_zero,
+        };
+        let end = tape.len() as u64;
+        let checkpoints = vec![
+            ckpt(0, PREFIX, before[0]),
+            ckpt(store + 1, PREFIX + 2, pre[0]),
+            ckpt(port + 1, end, post[0]),
+            ckpt(active, end, post[0]),
+        ];
+        let segments = (0..3)
+            .map(|i| ExecSegmentSpec {
+                entry_ckpt: i,
+                exit_ckpt: i + 1,
+                port_start: u32::from(i == 2),
+                port_end: u32::from(i >= 1),
+                rec_span: ExecRecordSpan {
+                    start: i,
+                    end: (i + 1).min(2),
+                    total: u32::from(i < 2),
+                },
+            })
+            .collect();
+        let mut prepared = ExecPreparedChunk::pack(
+            &program,
+            ExecChunkSpec {
+                checkpoints,
+                segments,
+                tape,
+                tape_origin: 0,
+                ports: vec![ExecPortRecord {
+                    cycle: port,
+                    post_start: 0,
+                    post_count: 25,
+                }],
+                post_words: post.to_vec(),
+                expected_records: vec![
+                    ExecRecordExpect {
+                        domain: 1,
+                        count: 1,
+                    },
+                    ExecRecordExpect {
+                        domain: 2,
+                        count: 1,
+                    },
+                ],
+                planned_rows: active as u32,
+                cycles: 8,
+                max_segment_rows: 4,
+                padding: Some(pad.clone()),
+            },
+        )
+        .unwrap();
+        if slot.is_none() {
+            slot = fixture_arena(&program, &prepared);
+        }
+        let Some(arena) = &slot else {
+            continue;
+        };
+        let uploaded = run_fixture(arena, &program, &prepared, ExecFaultCode::None);
+        let raw = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
+        assert_eq!(raw.straddles.len(), 1);
+        let straddle = raw.straddles[0];
+        assert_eq!(
+            (straddle.ram_index, straddle.offset, straddle.cycle),
+            (0, 7, store as u32)
+        );
+        assert_eq!((straddle.pre, straddle.delta), (before, delta));
+        let call = prepared
+            .unpack_port_sidecar_entry(&raw.raw_ports[0])
+            .unwrap();
+        assert_eq!(call.ports[0].first_address, LOWEST);
+        assert_eq!(call.ports[0].pre_words, pre);
+        let column = |n| arena.word_table(n).unwrap().to_host().unwrap();
+        let ram = column(3);
+        let addr = column(6);
+        let ft = column(7);
+        let index = arena.index_table().to_host().unwrap();
+        for i in 0..8 {
+            let pc_index = start + i as u64;
+            assert_eq!(
+                ram[i],
+                match pc_index {
+                    0..=3 => before[0],
+                    4..=5 => pre[0],
+                    _ => post[0],
+                }
+            );
+            assert_eq!(addr[i], if pc_index == 4 { 7 } else { 0 });
+            assert_eq!(ft[i], if i < 2 { 0 } else { BASE + 4 * (pc_index - 1) });
+            assert_eq!(
+                index[i],
+                if pc_index < 7 {
+                    pc_index as u32
+                } else {
+                    filler.bytecode_index
+                }
+            );
+        }
+        drop(uploaded);
+        prepared.chunk_mut_for_test().ports[0].post_count = 24;
+        drop(run_fixture(
+            arena,
+            &program,
+            &prepared,
+            ExecFaultCode::PortOutput,
+        ));
+        prepared.chunk_mut_for_test().ports[0].post_count = 25;
+        prepared.chunk_mut_for_test().expected_records[0].count = 2;
+        drop(run_fixture(
+            arena,
+            &program,
+            &prepared,
+            ExecFaultCode::RecordCountMismatch,
+        ));
+        prepared.chunk_mut_for_test().expected_records[0].count = 1;
+        corrupt_header_for_test(
+            &mut prepared.chunk_mut_for_test().packed_tape,
+            if start == 0 { 0 } else { u64::MAX },
+        );
+        drop(run_fixture(
+            arena,
+            &program,
+            &prepared,
+            ExecFaultCode::Geometry,
+        ));
+    }
+}
+
+// keep: (d) GPU tape codes must address the last wide pair, reset per group, and cover partial groups.
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "the test decodes every reference from a known valid packed tape"
+)]
+fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
+    const GROUP: usize = 8192;
+    use super::tape::TapePool;
+    let pool = TapePool::default();
+    assert_eq!(&**super::tape::pack(&pool, &[]).unwrap(), &[0_u64; 0]);
+    let mut tape: Vec<u64> = (0..GROUP as u64).map(|i| u64::MAX - i).collect();
+    let first_wide = u64::from(u32::MAX) + 1;
+    tape.extend([0, 32767, 32768, first_wide, 32768, u64::MAX, u64::MAX]);
+    let packed = super::tape::pack(&pool, &tape).unwrap();
+    let groups = tape.len().div_ceil(GROUP);
+    let half = |i: usize| (packed[i / 2] >> (32 * (i % 2))) as u32;
+    for (i, &expected) in tape.iter().enumerate() {
+        let code = (packed[groups + i / 4] >> (16 * (i % 4))) as u16;
+        let offset = packed[i / GROUP] as usize + usize::from(code & 0x3fff);
+        let decoded = match code >> 14 {
+            2 => u64::from(half(offset)),
+            3 => u64::from(half(offset)) | (u64::from(half(offset + 1)) << 32),
+            _ => u64::from(code),
+        };
+        assert_eq!(decoded, expected, "word {i}");
+    }
+    let ptr = packed.as_ptr();
+    let second = super::tape::pack(&pool, &[42]).unwrap();
+    assert_ne!(second.as_ptr(), ptr);
+    drop(packed);
+    let reused = super::tape::pack(&pool, &[42]).unwrap();
+    assert_eq!(reused.as_ptr(), ptr);
+    assert_eq!(&**reused, &**second);
 }

@@ -219,14 +219,20 @@ impl<'a> Streaming<'a> {
     }
 }
 
+pub(super) struct PreparedCut {
+    staged: StagedDeviceChunk,
+    program: Arc<ExecProgram>,
+    input: ExecChunkInput,
+}
+
 impl CutPlanner for Streaming<'_> {
     type Plan = WorkingCut;
-    type Chunk = StagedDeviceChunk;
+    type Chunk = PreparedCut;
     const BUFFERED_CUTS: usize = 1;
     const DEVICE_SEGMENTS: bool = true;
 
     fn chunk_statement(chunk: &Self::Chunk) -> &Statement {
-        chunk.statement()
+        chunk.staged.statement()
     }
 
     fn plan_and_assemble(
@@ -236,7 +242,7 @@ impl CutPlanner for Streaming<'_> {
         cut: PlannedChunk,
         assembler: &mut ChunkAssembler<'_, WhirBits>,
         release: &mut dyn FnMut(),
-    ) -> StreamResult<(WorkingCut, StagedDeviceChunk)> {
+    ) -> StreamResult<(WorkingCut, PreparedCut)> {
         let index = cut.index();
         let role = cut.geometry().role;
         let families = cut.family_descriptor(preprocessing, genesis, self.trace)?;
@@ -277,9 +283,21 @@ impl CutPlanner for Streaming<'_> {
             move || {
                 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
                 let _release_plan = release_plan;
-                assembler
-                    .prepare_device_planned(cut.into_device_segments(), release)
-                    .map_err(Into::into)
+                let staged =
+                    assembler.prepare_device_planned(cut.into_device_segments(), release)?;
+                let program = self.exec_program(preprocessing, staged.layout())?;
+                let _pack = tracing::info_span!("cuda.exec.pack", chunk = index).entered();
+                let input = ExecChunkInput::from_device_planned(
+                    &program,
+                    preprocessing.bytecode(),
+                    staged.plan()?,
+                    staged.cycles(),
+                )?;
+                Ok(PreparedCut {
+                    staged,
+                    program,
+                    input,
+                })
             },
         )
     }
@@ -290,7 +308,11 @@ impl CutPlanner for Streaming<'_> {
         preprocessing: &ProverPreprocessing<WhirBits>,
         stream: &mut OverlappedStream,
         sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
-        staged: StagedDeviceChunk,
+        PreparedCut {
+            staged,
+            program,
+            input,
+        }: PreparedCut,
         #[cfg(feature = "test-utils")] cut: Option<&mut ChunkCut>,
         counters: Option<&BaseCounters>,
     ) -> StreamResult<Option<StreamChunk>> {
@@ -303,15 +325,8 @@ impl CutPlanner for Streaming<'_> {
             if let Some(counters) = counters {
                 counters.record_seal_start();
             }
-            let program = self.exec_program(preprocessing, staged.layout())?;
-            let exec_input = ExecChunkInput::from_device_planned(
-                &program,
-                preprocessing.bytecode(),
-                staged.plan()?,
-                staged.cycles(),
-            )?;
             let output =
-                session.execute_device_segments(preprocessing, &staged, &program, exec_input)?;
+                session.execute_device_segments(preprocessing, &staged, &program, input)?;
             let assembled = staged.finish(preprocessing, output)?;
             #[cfg(feature = "test-utils")]
             if let Some(cut) = cut {

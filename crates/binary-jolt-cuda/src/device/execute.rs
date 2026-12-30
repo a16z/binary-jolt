@@ -1,14 +1,23 @@
-//! Single-pass device segment execution: executes scout segments on the GPU
+//! Device segment execution decodes the tape and replays scout segments
 //! from checkpoints, an immutable validated program table, the RAM tape, and
 //! port records, checking replay invariants with a sticky device fault.
 
+#[cfg(any(test, feature = "test-utils"))]
+mod context;
+mod tape;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::{c_int, c_void};
+#[cfg(any(test, feature = "test-utils"))]
+pub use context::{
+    execute_segments_on_context, poison_exec_outputs, read_committed_sheet, read_exec_raw_sidecars,
+    read_exec_status, upload_exec_chunk, ExecArena, ExecContextOutputs, ExecPreparedChunk,
+    ExecRawSidecars, ExecUploadedChunk,
+};
+
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::iter;
-use std::mem::{align_of, size_of, zeroed};
+use std::mem::{align_of, size_of};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
@@ -24,7 +33,6 @@ use binary_jolt_arith::{
     LOG_T_MAX, WORD_BYTES,
 };
 use binary_jolt_isa::{PortCall, PortCycle, PortWords};
-use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::continuation::DevicePlannedChunk;
 pub use binary_jolt_prover::family::{
@@ -33,18 +41,13 @@ pub use binary_jolt_prover::family::{
 use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_tracer::segment::{RecordDomains, Segment, SegmentData};
 use jolt_field::F128;
+use tape::{PackedTape, TapePool};
 use thiserror::Error;
 
-use crate::device::context::ProofContext;
+use crate::device::context::{ProofContext, RegionLease};
 use crate::device::error::GpuError;
 use crate::device::expand::{ConstantSuffix, ExpandLayout, StreamInputs};
-use crate::device::ffi::{
-    bjg_execute_segments, cuda_event_create_with_flags, cuda_event_destroy,
-    cuda_event_elapsed_time, cuda_event_record, cuda_event_synchronize, cuda_free, cuda_malloc,
-    cuda_memcpy, cuda_memset_async, cuda_set_device, cuda_stream_create_with_flags,
-    cuda_stream_destroy, cuda_stream_synchronize, Handle, Status, MEMCPY_DEVICE_TO_HOST,
-    MEMCPY_HOST_TO_DEVICE, STREAM_NON_BLOCKING, SUCCESS,
-};
+use crate::device::ffi::{bjg_execute_segments, Handle};
 use crate::device::plan::TableId;
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
 use crate::device::table::DeviceTable;
@@ -265,16 +268,20 @@ const _: () = assert!(size_of::<ExecSegment>() == 56);
 /// Device-internal port call record carrying `tape_off` into `chunk.tape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ExecSidecarPortRaw {
-    first_addr: [u64; 3],
-    tape_off: u64,
-    cycle: u32,
-    post_start: u32,
-    advice_code: u16,
-    pre_len: u16,
-    post_len: u16,
-    port_count: u8,
-    _pad: u8,
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit C ABI padding field matching CUDA repr(C) layout"
+)]
+pub struct ExecSidecarPortRaw {
+    pub first_addr: [u64; 3],
+    pub tape_off: u64,
+    pub cycle: u32,
+    pub post_start: u32,
+    pub advice_code: u16,
+    pub pre_len: u16,
+    pub post_len: u16,
+    pub port_count: u8,
+    pub _pad: u8,
 }
 const _: () = assert!(size_of::<ExecSidecarPortRaw>() == 48);
 
@@ -283,26 +290,6 @@ const _: () = assert!(size_of::<DevicePortCall>() == 48);
 const _: () = assert!(size_of::<DeviceStraddle>() == 64);
 const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
 const _: () = assert!(size_of::<DeviceSelectorCounts>() == 512);
-
-/// D2H byte breakdown for the sidecars downloaded from the device.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ExecSidecarD2hBreakdown {
-    pub m_bytes: usize,
-    pub port_bytes: usize,
-    pub straddle_bytes: usize,
-    pub binary_bytes: usize,
-    pub selector_bytes: usize,
-}
-
-impl ExecSidecarD2hBreakdown {
-    pub const fn total_bytes(self) -> usize {
-        self.m_bytes
-            + self.port_bytes
-            + self.straddle_bytes
-            + self.binary_bytes
-            + self.selector_bytes
-    }
-}
 
 /// Per-chunk sidecar counts derived from expected record counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -321,17 +308,6 @@ struct ExecBitChunk {
     mask: u8,
 }
 const _: () = assert!(size_of::<ExecBitChunk>() == 4);
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ExecBoundary {
-    last_addr: u64,
-    last_ft1: u64,
-    last_ft2: u64,
-    row_count: u32,
-    pad: u32,
-}
-const _: () = assert!(size_of::<ExecBoundary>() == 32);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -355,8 +331,7 @@ const _: () = assert!(size_of::<ExecStats>() == 16);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ExecPadding {
     words: [u64; EXEC_WORDS],
-    digit_lo: u64,
-    digit_hi: u64,
+    reserved: [u64; 2],
     bits0: [u64; 4],
     bits1: [u64; 4],
     ram_trace: u64,
@@ -396,13 +371,12 @@ struct ExecArgs {
     expected_records: *const ExecRecordExpect,
 
     record_scratch: *mut u16,
-    boundaries: *mut ExecBoundary,
+    decoded_tape: *mut u64,
     fault: *mut ExecFault,
     stats: *mut ExecStats,
 
     words: [*mut u64; EXEC_WORDS],
-    digits_lo: *mut u64,
-    digits_hi: *mut u64,
+    reserved_words: [u64; 2],
     index: *mut u32,
     ram_trace: *mut u64,
     bits0: *mut u64,
@@ -436,15 +410,9 @@ struct ExecArgs {
     sidecar_port_cap: u32,
     sidecar_straddle_cap: u32,
     sidecar_binary_cap: u32,
-    reserved0: u32,
+    packed_tape_words: u32,
 
-    ram_shift: u8,
-    pos_shift: u8,
-    keys_differ_shift: u8,
-    should_branch_shift: u8,
-    jalr_low_bit_shift: u8,
-    variant_shift: u8,
-
+    reserved: [u8; 6],
     zicclsm: u8,
     two_sheets: u8,
     bc_chunk_count: u8,
@@ -465,8 +433,6 @@ pub enum ExecError {
     Geometry(&'static str),
     #[error("integer overflow converting {0}")]
     Overflow(&'static str),
-    #[error("CUDA call {call} failed with status {status}")]
-    Cuda { call: &'static str, status: Status },
     #[error("device replay fault {code:?} in segment {segment} at row {row} pc {pc:#x}")]
     Fault {
         code: Option<ExecFaultCode>,
@@ -535,6 +501,7 @@ static NEXT_EXEC_PROGRAM_ID: AtomicU64 = AtomicU64::new(1);
 /// Immutable validated static program table and layout geometry.
 #[derive(Clone, Debug)]
 pub struct ExecProgram {
+    tape_pool: TapePool,
     program_id: u64,
     binding_digest: Option<[u8; 32]>,
     layout: Layout,
@@ -542,13 +509,6 @@ pub struct ExecProgram {
     pc_base: u64,
     lowest_address: u64,
     ram_address_limit: u64,
-    ram_shift: u8,
-    pos_shift: u8,
-    keys_differ_shift: u8,
-    should_branch_shift: u8,
-    jalr_low_bit_shift: u8,
-    variant_shift: u8,
-    wide_digits: bool,
     zicclsm: bool,
     two_sheets: bool,
     bc_chunk_count: u8,
@@ -615,13 +575,6 @@ impl ExecProgram {
             return Err(ExecError::Geometry("record domain count exceeds 255"));
         }
 
-        let trace_layout = TraceLayout::new(layout);
-        let fields = trace_layout.fields();
-        if fields.bytecode_index().shift() != 0 {
-            return Err(ExecError::Geometry("bytecode_index digit shift is nonzero"));
-        }
-        let wide_digits = fields.required_bits() > 64;
-
         let bc_chunks = pack_bit_chunks(bc_ra)?;
         let ram_chunks = pack_bit_chunks(ram_ra)?;
 
@@ -683,6 +636,7 @@ impl ExecProgram {
         }
 
         Ok(Self {
+            tape_pool: TapePool::default(),
             program_id: NEXT_EXEC_PROGRAM_ID.fetch_add(1, Ordering::Relaxed),
             binding_digest: None,
             layout: layout.clone(),
@@ -690,19 +644,6 @@ impl ExecProgram {
             pc_base: bytecode.pc_base(),
             lowest_address: bytecode.lowest_address(),
             ram_address_limit: WORD_BYTES << layout.log_K_ram(),
-            ram_shift: u8::try_from(fields.ram_index().shift())
-                .map_err(|_| ExecError::Overflow("ram_shift"))?,
-            pos_shift: u8::try_from(fields.position().shift())
-                .map_err(|_| ExecError::Overflow("pos_shift"))?,
-            keys_differ_shift: u8::try_from(fields.keys_differ().shift())
-                .map_err(|_| ExecError::Overflow("keys_differ_shift"))?,
-            should_branch_shift: u8::try_from(fields.should_branch().shift())
-                .map_err(|_| ExecError::Overflow("should_branch_shift"))?,
-            jalr_low_bit_shift: u8::try_from(fields.jalr_low_bit().shift())
-                .map_err(|_| ExecError::Overflow("jalr_low_bit_shift"))?,
-            variant_shift: u8::try_from(fields.variant().shift())
-                .map_err(|_| ExecError::Overflow("variant_shift"))?,
-            wide_digits,
             zicclsm: config.zicclsm(),
             two_sheets: layout.log_sheets() != 0,
             bc_chunk_count: u8::try_from(bc_ra.len())
@@ -738,10 +679,6 @@ impl ExecProgram {
 
     pub const fn lowest_address(&self) -> u64 {
         self.lowest_address
-    }
-
-    pub const fn wide_digits(&self) -> bool {
-        self.wide_digits
     }
 
     pub const fn zicclsm(&self) -> bool {
@@ -826,20 +763,11 @@ impl ExecProgram {
             words[7] = row.fall_through_pc;
         }
 
-        let mut digit: u128 = u128::from(fact.bytecode_index);
-        digit |= u128::from(parts.ram_index) << self.ram_shift;
-        digit |= u128::from(parts.pos) << self.pos_shift;
-        digit |= u128::from(parts.keys_differ) << self.keys_differ_shift;
-        digit |= u128::from(parts.should_branch) << self.should_branch_shift;
-        digit |= u128::from(parts.jalr_low_bit) << self.jalr_low_bit_shift;
-        digit |= u128::from(selector as u64) << self.variant_shift;
-
         let ram_trace = parts.ram_index | (u64::from(variant.is_store()) << 63);
         Ok(CheckedPadding {
             raw: ExecPadding {
                 words,
-                digit_lo: digit as u64,
-                digit_hi: (digit >> 64) as u64,
+                reserved: [0; 2],
                 bits0: first.bits,
                 bits1,
                 ram_trace,
@@ -1087,8 +1015,18 @@ pub struct PackedRecords {
     pub spans: Vec<ExecRecordSpan>,
 }
 
+/// The input and decoded tape coexist during decode. Every raw tape that fit
+/// the original scratch region must fit with its codes and literal payload.
+/// Both regions are transient and can be reused at commitment.
+pub(super) fn exec_scratch_words(cycles: usize) -> Option<usize> {
+    let raw = cycles.saturating_mul(2).clamp(1 << 19, 1 << 27);
+    let encoded = tape::max_packed_words(raw)?.checked_next_multiple_of(32)?;
+    raw.checked_add(encoded)
+}
+
 /// Compresses dense per-segment record counts (`domain_count` words per segment)
-/// into CSR `(domain, count)` entries and per-segment spans.
+/// into CSR `(domain, count)` entries and per-segment spans. Each domain
+/// may occur at most 65,535 times in one segment.
 pub fn pack_expected_records(
     dense_counts: &[u64],
     record_starts: &[u64],
@@ -1199,7 +1137,12 @@ pub struct ExecChunkSpec {
     pub padding: Option<CheckedPadding>,
 }
 
-/// Validated, immutable chunk partition ready for device segment execution.
+/// The trust boundary for `bjg_execute_segments`. The private CUDA ABI
+/// accepts only descriptors constructed by `validate_partition`. It derives
+/// disjoint row and sidecar ranges by checked prefix sums, checks adjacent
+/// checkpoints and rejects gaps or overlaps in the caller's port ranges.
+/// Both arena adapters upload those immutable descriptors under an exclusive
+/// scratch lease. The device checks bounds within each assigned range.
 #[derive(Clone, Debug)]
 pub struct ExecChunkInput {
     program_id: u64,
@@ -1212,6 +1155,7 @@ pub struct ExecChunkInput {
     checkpoints: Vec<ExecCheckpoint>,
     segments: Vec<ExecSegment>,
     tape: Vec<u64>,
+    packed_tape: Arc<PackedTape>,
     tape_origin: u64,
     ports: Vec<ExecPortRecord>,
     post_words: Vec<u64>,
@@ -1285,6 +1229,7 @@ impl ExecChunkInput {
         let (padding, padding_selector) = if spec.planned_rows < spec.cycles {
             let pad = spec
                 .padding
+                .as_ref()
                 .ok_or(ExecError::Geometry("short chunk requires padding"))?;
             if !pad.matches_program(program) {
                 return Err(ExecError::Geometry("padding does not match program layout"));
@@ -1297,21 +1242,55 @@ impl ExecChunkInput {
             (ExecPadding::default(), 0)
         };
 
+        let (partition, packed_tape) = rayon::join(
+            || Self::validate_partition(program, &spec),
+            || tape::pack(&program.tape_pool, &spec.tape),
+        );
+        let (segments, sidecar_counts) = partition?;
+        Ok(Self {
+            program_id: program.program_id,
+            binding_digest: program.binding_digest,
+            layout: program.layout.clone(),
+            pc_base: program.pc_base,
+            program_extent: program.instructions.len(),
+            domain_count: program.domain_count,
+            domain_kinds: program.domain_kinds.clone(),
+            checkpoints: spec.checkpoints,
+            segments,
+            packed_tape: packed_tape?,
+            tape: spec.tape,
+            tape_origin: spec.tape_origin,
+            ports: spec.ports,
+            post_words: spec.post_words,
+            expected_records: spec.expected_records,
+            admitted_rows: spec.planned_rows,
+            cycles: spec.cycles,
+            max_segment_rows: spec.max_segment_rows,
+            padding,
+            padding_selector,
+            sidecar_counts,
+        })
+    }
+
+    fn validate_partition(
+        program: &ExecProgram,
+        spec: &ExecChunkSpec,
+    ) -> Result<(Vec<ExecSegment>, ExecSidecarCounts), ExecError> {
         let tape_len = spec.tape.len() as u64;
         let post_words_len = spec.post_words.len() as u64;
 
         let mut segments = Vec::with_capacity(spec.segments.len());
         let mut offset = 0_u32;
-        let mut prev_exit: Option<ExecCheckpoint> = None;
+        let mut prev_exit: Option<&ExecCheckpoint> = None;
         let mut expected_port_start = 0_u32;
         let mut totals = ExecSidecarCounts::default();
 
         for seg in &spec.segments {
-            let entry = *spec
+            let entry = spec
                 .checkpoints
                 .get(seg.entry_ckpt as usize)
                 .ok_or(ExecError::Geometry("entry checkpoint out of bounds"))?;
-            let exit = *spec
+            let exit = spec
                 .checkpoints
                 .get(seg.exit_ckpt as usize)
                 .ok_or(ExecError::Geometry("exit checkpoint out of bounds"))?;
@@ -1319,7 +1298,7 @@ impl ExecChunkInput {
                 return Err(ExecError::Geometry("checkpoint slot 31 must be zero"));
             }
             if let Some(prev) = prev_exit {
-                if entry != prev {
+                if !ptr::eq(entry, prev) && entry != prev {
                     return Err(ExecError::Geometry("adjacent checkpoint state mismatch"));
                 }
             }
@@ -1458,31 +1437,8 @@ impl ExecChunkInput {
             ));
         }
 
-        Ok(Self {
-            program_id: program.program_id,
-            binding_digest: program.binding_digest,
-            layout: program.layout.clone(),
-            pc_base: program.pc_base,
-            program_extent: program.instructions.len(),
-            domain_count: program.domain_count,
-            domain_kinds: program.domain_kinds.clone(),
-            checkpoints: spec.checkpoints,
-            segments,
-            tape: spec.tape,
-            tape_origin: spec.tape_origin,
-            ports: spec.ports,
-            post_words: spec.post_words,
-            expected_records: spec.expected_records,
-            admitted_rows: offset,
-            cycles: spec.cycles,
-            max_segment_rows: spec.max_segment_rows,
-            padding,
-            padding_selector,
-            sidecar_counts: ExecSidecarCounts {
-                port: expected_port_start,
-                ..totals
-            },
-        })
+        totals.port = expected_port_start;
+        Ok((segments, totals))
     }
 
     fn matches_program(&self, program: &ExecProgram) -> bool {
@@ -1546,7 +1502,7 @@ impl ExecChunkInput {
                 .len()
                 .saturating_mul(size_of::<ExecCheckpoint>()),
             segments_bytes: self.segments.len().saturating_mul(size_of::<ExecSegment>()),
-            tape_bytes: self.tape.len().saturating_mul(size_of::<u64>()),
+            tape_bytes: self.packed_tape.len().saturating_mul(size_of::<u64>()),
             ports_bytes: self.ports.len().saturating_mul(size_of::<ExecPortRecord>()),
             post_words_bytes: self.post_words.len().saturating_mul(size_of::<u64>()),
             expected_records_bytes: self
@@ -1992,12 +1948,10 @@ struct ExecLaunchPointers {
     post_words: *const u64,
     expected_records: *const ExecRecordExpect,
     record_scratch: *mut u16,
-    boundaries: *mut ExecBoundary,
+    decoded_tape: *mut u64,
     fault: *mut ExecFault,
     stats: *mut ExecStats,
     words: [*mut u64; EXEC_WORDS],
-    digits_lo: *mut u64,
-    digits_hi: *mut u64,
     index: *mut u32,
     ram_trace: *mut u64,
     bits0: *mut u64,
@@ -2013,8 +1967,7 @@ fn record_scratch_stride(domain_count: u32) -> u32 {
     (domain_count + 7) & !7
 }
 
-/// Builds a checked 736-byte [`ExecArgs`] independently of allocation and
-/// benchmark timing.
+/// Builds the checked 736-byte argument block for the arena launch.
 fn build_exec_args(
     program: &ExecProgram,
     chunk: &ExecChunkInput,
@@ -2026,6 +1979,7 @@ fn build_exec_args(
     if ptrs.program.is_null()
         || ptrs.checkpoints.is_null()
         || ptrs.segments.is_null()
+        || (!chunk.tape.is_empty() && (ptrs.tape.is_null() || ptrs.decoded_tape.is_null()))
         || ptrs.record_scratch.is_null()
         || ptrs.fault.is_null()
         || ptrs.stats.is_null()
@@ -2051,19 +2005,12 @@ fn build_exec_args(
             return Err(ExecError::Geometry("missing core word output buffer"));
         }
     }
-    if program.zicclsm
-        && (ptrs.boundaries.is_null() || ptrs.words[6].is_null() || ptrs.words[7].is_null())
-    {
+    if program.zicclsm && (ptrs.words[6].is_null() || ptrs.words[7].is_null()) {
         return Err(ExecError::Geometry("missing Zicclsm delayed buffers"));
     }
     if program.two_sheets && ptrs.bits1.is_null() {
         return Err(ExecError::Geometry("missing second bit-sheet buffer"));
     }
-    if !ptrs.digits_lo.is_null() && program.wide_digits && ptrs.digits_hi.is_null() {
-        return Err(ExecError::Geometry("missing wide digit output buffer"));
-    }
-
-    let scratch_stride = record_scratch_stride(program.domain_count);
     Ok(ExecArgs {
         program: ptrs.program,
         checkpoints: ptrs.checkpoints,
@@ -2074,13 +2021,12 @@ fn build_exec_args(
         expected_records: ptrs.expected_records,
 
         record_scratch: ptrs.record_scratch,
-        boundaries: ptrs.boundaries,
+        decoded_tape: ptrs.decoded_tape,
         fault: ptrs.fault,
         stats: ptrs.stats,
 
         words: ptrs.words,
-        digits_lo: ptrs.digits_lo,
-        digits_hi: ptrs.digits_hi,
+        reserved_words: [0; 2],
         index: ptrs.index,
         ram_trace: ptrs.ram_trace,
         bits0: ptrs.bits0,
@@ -2113,20 +2059,15 @@ fn build_exec_args(
         cycles: chunk.cycles,
         max_segment_rows: chunk.max_segment_rows,
         domain_count: program.domain_count,
-        record_scratch_stride: scratch_stride,
+        record_scratch_stride: record_scratch_stride(program.domain_count),
         sidecar_m_cap: sc.m,
         sidecar_port_cap: sc.port,
         sidecar_straddle_cap: sc.straddle,
         sidecar_binary_cap: sc.binary,
-        reserved0: 0,
+        packed_tape_words: u32::try_from(chunk.packed_tape.len())
+            .map_err(|_| ExecError::Overflow("packed tape words"))?,
 
-        ram_shift: program.ram_shift,
-        pos_shift: program.pos_shift,
-        keys_differ_shift: program.keys_differ_shift,
-        should_branch_shift: program.should_branch_shift,
-        jalr_low_bit_shift: program.jalr_low_bit_shift,
-        variant_shift: program.variant_shift,
-
+        reserved: [0; 6],
         zicclsm: u8::from(program.zicclsm),
         two_sheets: u8::from(program.two_sheets),
         bc_chunk_count: program.bc_chunk_count,
@@ -2141,469 +2082,22 @@ fn build_exec_args(
     })
 }
 
-/// Host-downloaded outputs, completion counters, H2D accounting, and CUDA event
-/// timing from one validated chunk execution. Only returned when zero faults
-/// occurred and every segment and row completed.
-#[derive(Debug)]
-pub struct ExecRunOutput {
-    pub words: [Vec<u64>; EXEC_WORDS],
-    pub digits_lo: Vec<u64>,
-    pub digits_hi: Vec<u64>,
-    pub index: Vec<u32>,
-    pub ram_trace: Vec<u64>,
-    pub bits0: Vec<BitsRow>,
-    pub bits1: Vec<BitsRow>,
-    pub sidecars: DeviceSidecars,
-    pub sidecar_d2h: ExecSidecarD2hBreakdown,
-    pub stats: ExecStats,
-    pub h2d: ExecH2dBreakdown,
-    pub best_kernel_ms: f32,
-    pub sample_ms: Vec<f32>,
+// The production and test arenas lease their own output tables. Both use the
+// same validated arguments and enqueue the same sequence on the compute stream.
+fn enqueue_segments<'a>(
+    ctx: &ProofContext,
+    leases: impl Iterator<Item = &'a RegionLease> + Clone,
+    args: &ExecArgs,
+) -> Result<(), ExecError> {
+    ctx.launch_leases("bjg_execute_segments", leases, |stream| {
+        // SAFETY: all pointers refer to live leased tables or committed rows
+        // reserved by the caller for the duration of stream execution.
+        unsafe { bjg_execute_segments((&raw const *args).cast(), stream) }
+    })?;
+    Ok(())
 }
 
-struct DeviceBuf {
-    ptr: Handle,
-    bytes: usize,
-}
-
-impl DeviceBuf {
-    fn alloc(bytes: usize) -> Result<Self, ExecError> {
-        if bytes == 0 {
-            return Ok(Self {
-                ptr: ptr::null_mut(),
-                bytes: 0,
-            });
-        }
-        let mut ptr = ptr::null_mut();
-        // SAFETY: `ptr` is a valid writable out pointer on the selected CUDA device.
-        check_cuda("cudaMalloc", unsafe { cuda_malloc(&raw mut ptr, bytes) })?;
-        Ok(Self { ptr, bytes })
-    }
-
-    fn alloc_typed<T>(count: usize, label: &'static str) -> Result<Self, ExecError> {
-        let bytes = count
-            .checked_mul(size_of::<T>())
-            .ok_or(ExecError::Overflow(label))?;
-        Self::alloc(bytes)
-    }
-
-    fn from_slice<T>(slice: &[T]) -> Result<Self, ExecError> {
-        let bytes = slice
-            .len()
-            .checked_mul(size_of::<T>())
-            .ok_or(ExecError::Overflow("device buffer size"))?;
-        let buf = Self::alloc(bytes)?;
-        if bytes != 0 {
-            // SAFETY: `buf.ptr` holds `bytes` device bytes and `slice` is valid for `bytes` host bytes.
-            check_cuda("cudaMemcpy(H2D)", unsafe {
-                cuda_memcpy(
-                    buf.ptr,
-                    slice.as_ptr().cast::<c_void>(),
-                    bytes,
-                    MEMCPY_HOST_TO_DEVICE,
-                )
-            })?;
-        }
-        Ok(buf)
-    }
-
-    fn zero_async(&self, stream: Handle) -> Result<(), ExecError> {
-        if self.bytes == 0 {
-            return Ok(());
-        }
-        // SAFETY: `self.ptr` owns `self.bytes` device bytes on the active device and stream.
-        check_cuda("cudaMemsetAsync", unsafe {
-            cuda_memset_async(self.ptr, 0, self.bytes, stream)
-        })
-    }
-
-    fn download_vec<T: Clone + Default>(&self, count: usize) -> Result<Vec<T>, ExecError> {
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        let bytes = count
-            .checked_mul(size_of::<T>())
-            .ok_or(ExecError::Overflow("download size"))?;
-        if bytes > self.bytes {
-            return Err(ExecError::Geometry("download exceeds allocation"));
-        }
-        let mut out = vec![T::default(); count];
-        // SAFETY: `out` has `bytes` writable host bytes and `self.ptr` has at least `bytes` device bytes.
-        check_cuda("cudaMemcpy(D2H)", unsafe {
-            cuda_memcpy(
-                out.as_mut_ptr().cast::<c_void>(),
-                self.ptr.cast_const(),
-                bytes,
-                MEMCPY_DEVICE_TO_HOST,
-            )
-        })?;
-        Ok(out)
-    }
-
-    fn download_pod<T>(&self) -> Result<T, ExecError> {
-        let bytes = size_of::<T>();
-        if bytes > self.bytes {
-            return Err(ExecError::Geometry("POD download exceeds allocation"));
-        }
-        // SAFETY: caller only downloads C POD structs matching device representations.
-        let mut value: T = unsafe { zeroed() };
-        // SAFETY: `value` is writable for `bytes` bytes and `self.ptr` holds `bytes` device bytes.
-        check_cuda("cudaMemcpy(D2H)", unsafe {
-            cuda_memcpy(
-                (&raw mut value).cast::<c_void>(),
-                self.ptr.cast_const(),
-                bytes,
-                MEMCPY_DEVICE_TO_HOST,
-            )
-        })?;
-        Ok(value)
-    }
-
-    fn as_ptr<T>(&self) -> *const T {
-        self.ptr.cast::<T>().cast_const()
-    }
-
-    fn as_mut_ptr<T>(&self) -> *mut T {
-        self.ptr.cast::<T>()
-    }
-}
-
-impl Drop for DeviceBuf {
-    fn drop(&mut self) {
-        if !self.ptr.is_null() {
-            // SAFETY: `self.ptr` was allocated by `cuda_malloc` and is freed once.
-            let _ = unsafe { cuda_free(self.ptr) };
-            self.ptr = ptr::null_mut();
-        }
-    }
-}
-
-struct StreamAndEvents {
-    stream: Handle,
-    start: Handle,
-    stop: Handle,
-}
-
-impl StreamAndEvents {
-    fn new() -> Result<Self, ExecError> {
-        let mut out = Self {
-            stream: ptr::null_mut(),
-            start: ptr::null_mut(),
-            stop: ptr::null_mut(),
-        };
-        // SAFETY: all out pointers are writable on the selected device; `Drop` cleans partial setup.
-        unsafe {
-            check_cuda(
-                "cudaStreamCreateWithFlags",
-                cuda_stream_create_with_flags(&raw mut out.stream, STREAM_NON_BLOCKING),
-            )?;
-            check_cuda(
-                "cudaEventCreateWithFlags",
-                cuda_event_create_with_flags(&raw mut out.start, 0),
-            )?;
-            check_cuda(
-                "cudaEventCreateWithFlags",
-                cuda_event_create_with_flags(&raw mut out.stop, 0),
-            )?;
-        }
-        Ok(out)
-    }
-}
-
-impl Drop for StreamAndEvents {
-    fn drop(&mut self) {
-        // SAFETY: non-null handles were created by this struct and are destroyed once.
-        unsafe {
-            if !self.stop.is_null() {
-                let _ = cuda_event_destroy(self.stop);
-            }
-            if !self.start.is_null() {
-                let _ = cuda_event_destroy(self.start);
-            }
-            if !self.stream.is_null() {
-                let _ = cuda_stream_destroy(self.stream);
-            }
-        }
-    }
-}
-
-fn check_cuda(call: &'static str, status: Status) -> Result<(), ExecError> {
-    if status == SUCCESS {
-        Ok(())
-    } else {
-        Err(ExecError::Cuda { call, status })
-    }
-}
-
-/// Standalone CUDA launcher for single-pass segment execution and parity runs.
-pub struct DeviceExecutor {
-    ordinal: c_int,
-}
-
-impl DeviceExecutor {
-    pub fn new(ordinal: usize) -> Result<Self, ExecError> {
-        let ordinal =
-            c_int::try_from(ordinal).map_err(|_| ExecError::Overflow("device ordinal"))?;
-        // SAFETY: selects the CUDA device on the calling thread.
-        check_cuda("cudaSetDevice", unsafe { cuda_set_device(ordinal) })?;
-        Ok(Self { ordinal })
-    }
-
-    pub fn run_chunk(
-        &self,
-        program: &ExecProgram,
-        chunk: &ExecChunkInput,
-        benchmark_iters: usize,
-    ) -> Result<ExecRunOutput, ExecError> {
-        if !chunk.matches_program(program) {
-            return Err(ExecError::Geometry("chunk does not match program"));
-        }
-        // SAFETY: bind the owning CUDA device on the calling thread.
-        check_cuda("cudaSetDevice", unsafe { cuda_set_device(self.ordinal) })?;
-        let cuda = StreamAndEvents::new()?;
-
-        let d_program = DeviceBuf::from_slice(&program.instructions)?;
-        let d_checkpoints = DeviceBuf::from_slice(&chunk.checkpoints)?;
-        let d_segments = DeviceBuf::from_slice(&chunk.segments)?;
-        let d_tape = DeviceBuf::from_slice(&chunk.tape)?;
-        let d_ports = DeviceBuf::from_slice(&chunk.ports)?;
-        let d_post_words = DeviceBuf::from_slice(&chunk.post_words)?;
-        let d_expected = DeviceBuf::from_slice(&chunk.expected_records)?;
-
-        let scratch_stride = record_scratch_stride(program.domain_count);
-        let scratch_elems = chunk
-            .segments
-            .len()
-            .checked_mul(scratch_stride as usize)
-            .ok_or(ExecError::Overflow("record_scratch elements"))?;
-        let d_record_scratch = DeviceBuf::alloc(
-            scratch_elems
-                .checked_mul(size_of::<u16>())
-                .ok_or(ExecError::Overflow("record_scratch bytes"))?,
-        )?;
-
-        let d_boundaries = if program.zicclsm {
-            DeviceBuf::alloc(
-                chunk
-                    .segments
-                    .len()
-                    .checked_mul(size_of::<ExecBoundary>())
-                    .ok_or(ExecError::Overflow("boundaries bytes"))?,
-            )?
-        } else {
-            DeviceBuf::alloc(0)?
-        };
-        let d_fault = DeviceBuf::alloc(size_of::<ExecFault>())?;
-        let d_stats = DeviceBuf::alloc(size_of::<ExecStats>())?;
-
-        let cycles = chunk.cycles as usize;
-        let u64_bytes = cycles
-            .checked_mul(size_of::<u64>())
-            .ok_or(ExecError::Overflow("cycle u64 bytes"))?;
-        let mut d_words = Vec::with_capacity(EXEC_WORDS);
-        for w in 0..EXEC_WORDS {
-            let need = w < 6 || program.zicclsm;
-            d_words.push(DeviceBuf::alloc(if need { u64_bytes } else { 0 })?);
-        }
-        let d_digits_lo = DeviceBuf::alloc(u64_bytes)?;
-        let d_digits_hi = DeviceBuf::alloc(if program.wide_digits { u64_bytes } else { 0 })?;
-        let d_index = DeviceBuf::alloc(
-            cycles
-                .checked_mul(size_of::<u32>())
-                .ok_or(ExecError::Overflow("index bytes"))?,
-        )?;
-        let d_ram_trace = DeviceBuf::alloc(u64_bytes)?;
-        let bits_bytes = cycles
-            .checked_mul(size_of::<BitsRow>())
-            .ok_or(ExecError::Overflow("bits bytes"))?;
-        let d_bits0 = DeviceBuf::alloc(bits_bytes)?;
-        let d_bits1 = DeviceBuf::alloc(if program.two_sheets { bits_bytes } else { 0 })?;
-
-        let sc = chunk.sidecar_counts;
-        let d_sidecar_m = DeviceBuf::alloc_typed::<DeviceMOp>(sc.m as usize, "sidecar_m bytes")?;
-        let d_sidecar_port =
-            DeviceBuf::alloc_typed::<ExecSidecarPortRaw>(sc.port as usize, "sidecar_port bytes")?;
-        let d_sidecar_straddle = DeviceBuf::alloc_typed::<DeviceStraddle>(
-            sc.straddle as usize,
-            "sidecar_straddle bytes",
-        )?;
-        let d_sidecar_binary =
-            DeviceBuf::alloc_typed::<DeviceBinaryOp>(sc.binary as usize, "sidecar_binary bytes")?;
-        let d_selector_counts = DeviceBuf::alloc(size_of::<[u64; SELECTOR_ROWS]>())?;
-
-        let mut word_ptrs = [ptr::null_mut(); EXEC_WORDS];
-        for (dst, buf) in word_ptrs.iter_mut().zip(&d_words) {
-            *dst = buf.as_mut_ptr::<u64>();
-        }
-        let ptrs = ExecLaunchPointers {
-            program: d_program.as_ptr(),
-            checkpoints: d_checkpoints.as_ptr(),
-            segments: d_segments.as_ptr(),
-            tape: d_tape.as_ptr(),
-            ports: d_ports.as_ptr(),
-            post_words: d_post_words.as_ptr(),
-            expected_records: d_expected.as_ptr(),
-            record_scratch: d_record_scratch.as_mut_ptr(),
-            boundaries: d_boundaries.as_mut_ptr(),
-            fault: d_fault.as_mut_ptr(),
-            stats: d_stats.as_mut_ptr(),
-            words: word_ptrs,
-            digits_lo: d_digits_lo.as_mut_ptr(),
-            digits_hi: d_digits_hi.as_mut_ptr(),
-            index: d_index.as_mut_ptr(),
-            ram_trace: d_ram_trace.as_mut_ptr(),
-            bits0: d_bits0.as_mut_ptr(),
-            bits1: d_bits1.as_mut_ptr(),
-            sidecar_m: d_sidecar_m.as_mut_ptr(),
-            sidecar_port: d_sidecar_port.as_mut_ptr(),
-            sidecar_straddle: d_sidecar_straddle.as_mut_ptr(),
-            sidecar_binary: d_sidecar_binary.as_mut_ptr(),
-            selector_counts: d_selector_counts.as_mut_ptr(),
-        };
-        let args = build_exec_args(program, chunk, &ptrs)?;
-
-        // Clear the sticky fault latch once before the first launch so a fault
-        // on warmup or any timed sample is preserved for the host check.
-        d_fault.zero_async(cuda.stream)?;
-
-        let timed_iters = benchmark_iters.max(1);
-        if benchmark_iters > 1 {
-            d_record_scratch.zero_async(cuda.stream)?;
-            d_stats.zero_async(cuda.stream)?;
-            d_selector_counts.zero_async(cuda.stream)?;
-            // SAFETY: all pointers inside `args` refer to live device allocations sized for `args`.
-            check_cuda("bjg_execute_segments(warmup)", unsafe {
-                bjg_execute_segments((&raw const args).cast(), cuda.stream)
-            })?;
-            // SAFETY: `cuda.stream` is a live stream on the active device.
-            check_cuda("cudaStreamSynchronize", unsafe {
-                cuda_stream_synchronize(cuda.stream)
-            })?;
-        }
-
-        let mut sample_ms = Vec::with_capacity(timed_iters);
-        let mut best_ms = f32::INFINITY;
-        for _ in 0..timed_iters {
-            // SAFETY: `cuda.start`, `cuda.stop`, and `cuda.stream` are live on the active device.
-            unsafe {
-                check_cuda(
-                    "cudaEventRecord(start)",
-                    cuda_event_record(cuda.start, cuda.stream),
-                )?;
-                d_record_scratch.zero_async(cuda.stream)?;
-                d_stats.zero_async(cuda.stream)?;
-                d_selector_counts.zero_async(cuda.stream)?;
-                check_cuda(
-                    "bjg_execute_segments",
-                    bjg_execute_segments((&raw const args).cast(), cuda.stream),
-                )?;
-                check_cuda(
-                    "cudaEventRecord(stop)",
-                    cuda_event_record(cuda.stop, cuda.stream),
-                )?;
-                check_cuda("cudaEventSynchronize", cuda_event_synchronize(cuda.stop))?;
-                let mut ms = 0.0_f32;
-                check_cuda(
-                    "cudaEventElapsedTime",
-                    cuda_event_elapsed_time(&raw mut ms, cuda.start, cuda.stop),
-                )?;
-                sample_ms.push(ms);
-                if ms < best_ms {
-                    best_ms = ms;
-                }
-            }
-        }
-
-        let fault: ExecFault = d_fault.download_pod()?;
-        if fault.code != 0 {
-            return Err(ExecError::Fault {
-                code: ExecFaultCode::from_raw(fault.code),
-                raw_code: fault.code,
-                segment: fault.segment,
-                row: fault.row,
-                pc: fault.pc,
-            });
-        }
-        let stats: ExecStats = d_stats.download_pod()?;
-        let expected_segments = chunk.segments.len() as u64;
-        let expected_rows = u64::from(chunk.admitted_rows);
-        if stats.covered_segments != expected_segments || stats.covered_rows != expected_rows {
-            return Err(ExecError::IncompleteCoverage {
-                covered_segments: stats.covered_segments,
-                expected_segments,
-                covered_rows: stats.covered_rows,
-                expected_rows,
-            });
-        }
-
-        let mut words: [Vec<u64>; EXEC_WORDS] = Default::default();
-        for (w, (dst, buf)) in words.iter_mut().zip(&d_words).enumerate() {
-            if w < 6 || program.zicclsm {
-                *dst = buf.download_vec(cycles)?;
-            }
-        }
-        let digits_lo = d_digits_lo.download_vec(cycles)?;
-        let digits_hi = if program.wide_digits {
-            d_digits_hi.download_vec(cycles)?
-        } else {
-            Vec::new()
-        };
-        let index = d_index.download_vec(cycles)?;
-        let ram_trace = d_ram_trace.download_vec(cycles)?;
-        let bits0 = d_bits0.download_vec(cycles)?;
-        let bits1 = if program.two_sheets {
-            d_bits1.download_vec(cycles)?
-        } else {
-            Vec::new()
-        };
-
-        let m_ops = d_sidecar_m.download_vec(sc.m as usize)?;
-        let raw_ports: Vec<ExecSidecarPortRaw> = d_sidecar_port.download_vec(sc.port as usize)?;
-        let straddles = d_sidecar_straddle.download_vec(sc.straddle as usize)?;
-        let binary_ops = d_sidecar_binary.download_vec(sc.binary as usize)?;
-        let raw_selectors: [u64; SELECTOR_ROWS] = d_selector_counts.download_pod()?;
-        let (port_calls, port_pre_words) =
-            unpack_port_sidecars(&raw_ports, &chunk.tape, &chunk.post_words)?;
-        let selectors = finalize_selector_counts(
-            raw_selectors,
-            chunk.admitted_rows,
-            chunk.cycles,
-            chunk.padding_selector,
-        )?;
-        let sidecar_d2h = ExecSidecarD2hBreakdown {
-            m_bytes: d_sidecar_m.bytes,
-            port_bytes: d_sidecar_port.bytes,
-            straddle_bytes: d_sidecar_straddle.bytes,
-            binary_bytes: d_sidecar_binary.bytes,
-            selector_bytes: d_selector_counts.bytes,
-        };
-
-        Ok(ExecRunOutput {
-            words,
-            digits_lo,
-            digits_hi,
-            index,
-            ram_trace,
-            bits0,
-            bits1,
-            sidecars: DeviceSidecars {
-                m_ops,
-                port_calls,
-                port_pre_words,
-                straddles,
-                binary_ops,
-                selector_counts: selectors,
-            },
-            sidecar_d2h,
-            stats,
-            h2d: chunk.h2d_breakdown(program.program_bytes()),
-            best_kernel_ms: best_ms,
-            sample_ms,
-        })
-    }
-}
-
-/// Arena-resident outputs produced by [`execute_segments_on_context`].
+/// Arena-resident outputs produced by [`execute_planned_segments`].
 pub(crate) struct ArenaExecOutput {
     pub words: Vec<DeviceTable<u64>>,
     pub index: DeviceTable<u32>,
@@ -2672,7 +2166,7 @@ fn pod_bytes_mut<T>(slice: &mut [T]) -> &mut [u8] {
     clippy::too_many_arguments,
     reason = "context, expand layout, optional stream cache, RAM trace slot, rows offset, program, and validated chunk"
 )]
-pub(crate) fn execute_segments_on_context(
+pub(crate) fn execute_planned_segments(
     ctx: &ProofContext,
     layout: &ExpandLayout,
     stream: Option<&Arc<StreamInputs>>,
@@ -2757,7 +2251,7 @@ pub(crate) fn execute_segments_on_context(
     let (ckpt_off, _) =
         bump.alloc_typed::<ExecCheckpoint>(chunk.checkpoints.len(), "checkpoints")?;
     let (seg_off, _) = bump.alloc_typed::<ExecSegment>(chunk.segments.len(), "segments")?;
-    let (tape_off, tape_bytes) = bump.alloc_typed::<u64>(chunk.tape.len(), "tape")?;
+    let (tape_off, tape_bytes) = bump.alloc_typed::<u64>(chunk.packed_tape.len(), "packed tape")?;
     let (ports_off, ports_bytes) =
         bump.alloc_typed::<ExecPortRecord>(chunk.ports.len(), "ports")?;
     let (post_off, post_bytes) = bump.alloc_typed::<u64>(chunk.post_words.len(), "post_words")?;
@@ -2779,11 +2273,7 @@ pub(crate) fn execute_segments_on_context(
     let rec_scratch_off = bump.alloc(rec_scratch_bytes, "record_scratch")?;
     let zero_end = bump.cursor;
 
-    let (bound_off, bound_bytes) = if program.zicclsm {
-        bump.alloc_typed::<ExecBoundary>(chunk.segments.len(), "boundaries")?
-    } else {
-        (0, 0)
-    };
+    let (decoded_off, decoded_bytes) = bump.alloc_typed::<u64>(chunk.tape.len(), "decoded tape")?;
     let (fallback_ram_off, fallback_ram_bytes) = if ram_trace_tbl.is_none() {
         bump.alloc_typed::<u64>(cycles, "fallback_ram_trace")?
     } else {
@@ -2805,7 +2295,7 @@ pub(crate) fn execute_segments_on_context(
         ctx.write_host_bytes_at(&scratch, ckpt_off, pod_bytes(&chunk.checkpoints))?;
         ctx.write_host_bytes_at(&scratch, seg_off, pod_bytes(&chunk.segments))?;
         if tape_bytes != 0 {
-            ctx.write_host_bytes_at(&scratch, tape_off, pod_bytes(&chunk.tape))?;
+            ctx.write_host_bytes_at(&scratch, tape_off, pod_bytes::<u64>(&chunk.packed_tape))?;
         }
         if ports_bytes != 0 {
             ctx.write_host_bytes_at(&scratch, ports_off, pod_bytes(&chunk.ports))?;
@@ -2868,7 +2358,7 @@ pub(crate) fn execute_segments_on_context(
         record_scratch: base_scratch
             .wrapping_byte_add(rec_scratch_off)
             .cast::<u16>(),
-        boundaries: ptr_at(bound_off, bound_bytes).cast::<ExecBoundary>(),
+        decoded_tape: ptr_at(decoded_off, decoded_bytes).cast::<u64>(),
         fault: base_scratch
             .wrapping_byte_add(fault_off)
             .cast::<ExecFault>(),
@@ -2876,8 +2366,6 @@ pub(crate) fn execute_segments_on_context(
             .wrapping_byte_add(stats_off)
             .cast::<ExecStats>(),
         words: word_ptrs,
-        digits_lo: ptr::null_mut(),
-        digits_hi: ptr::null_mut(),
         index: index.device_mut().cast::<u32>(),
         ram_trace: ram_trace_ptr,
         bits0,
@@ -2897,10 +2385,7 @@ pub(crate) fn execute_segments_on_context(
             .chain(words.iter().map(|tbl| &tbl.lease))
             .chain(iter::once(&index.lease))
             .chain(ram_trace_tbl.as_ref().map(|tbl| &tbl.lease));
-        ctx.launch_leases("bjg_execute_segments", leases, |stream| {
-            // SAFETY: every pointer in `args` lies in a leased table above or in `committed rows`.
-            unsafe { bjg_execute_segments((&raw const args).cast(), stream) }
-        })?;
+        enqueue_segments(ctx, leases, &args)?;
     }
 
     let (m_ops, raw_ports, straddles, binary_ops, raw_selectors) = {

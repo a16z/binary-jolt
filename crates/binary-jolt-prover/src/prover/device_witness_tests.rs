@@ -150,7 +150,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
                     cycle,
                     bc_idx,
                     opcode: opcode as u8,
-                    pad: [0; 7],
+                    _pad: [0; 7],
                 });
             }
         }
@@ -200,7 +200,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
                 cycle: cycle as u32,
                 kind: 0,
                 flavour,
-                pad: [0; 2],
+                _pad: [0; 2],
             });
         }
         for (&(cycle, flavour), pair) in positions.gf().iter().zip(positions.gf_pairs()) {
@@ -217,7 +217,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
                 cycle: cycle as u32,
                 kind: 1,
                 flavour,
-                pad: [0; 2],
+                _pad: [0; 2],
             });
         }
         binary_ops.sort_by_key(|op| op.cycle);
@@ -277,7 +277,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
             cycle: cycle as u32,
             kind_code,
             offset: pos & 7,
-            pad: [0; 2],
+            _pad: [0; 2],
         });
     }
 

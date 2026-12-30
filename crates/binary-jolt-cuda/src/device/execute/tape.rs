@@ -1,0 +1,188 @@
+use std::cell::RefCell;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::mem::{align_of, take};
+use std::ops::Deref;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use rayon::prelude::*;
+
+use super::ExecError;
+
+const GROUP: usize = 8192;
+const SLOTS: usize = 8192;
+
+/// Keep one allocation per program. Concurrent chunks borrow separate buffers
+/// until the last owner of each packed tape releases it.
+#[derive(Clone, Default)]
+pub(super) struct TapePool(Arc<Mutex<Vec<u64>>>);
+
+impl Debug for TapePool {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.write_str("TapePool")
+    }
+}
+
+pub(super) struct PackedTape {
+    pool: TapePool,
+    data: Vec<u64>,
+    used: usize,
+}
+
+impl Debug for PackedTape {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("PackedTape")
+            .field("words", &self.used)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Deref for PackedTape {
+    type Target = [u64];
+
+    fn deref(&self) -> &Self::Target {
+        &self.data[..self.used]
+    }
+}
+
+impl Drop for PackedTape {
+    fn drop(&mut self) {
+        let mut spare = self.pool.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if spare.len() < self.data.len() {
+            *spare = take(&mut self.data);
+        }
+    }
+}
+
+struct Workspace {
+    keys: Vec<u64>,
+    refs: Vec<u16>,
+    literals: Vec<u32>,
+}
+
+thread_local! {
+    static WORKSPACE: RefCell<Workspace> = RefCell::new(Workspace {
+        keys: vec![0; SLOTS],
+        refs: vec![0; SLOTS],
+        literals: vec![0; GROUP * 2],
+    });
+}
+
+fn metadata_words(words: usize) -> usize {
+    words.div_ceil(GROUP) + words.div_ceil(4)
+}
+
+pub(super) fn max_packed_words(words: usize) -> Option<usize> {
+    words.checked_add(metadata_words(words))
+}
+
+/// One u64 offset per group, four 16-bit codes per u64, then literals.
+/// Offsets and the low 14 bits of a reference count u32s. Even a group of
+/// all distinct wide values fits, with the last pair starting at 16,382.
+/// Each reference points straight to a literal so GPU lanes decode independently.
+pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, ExecError> {
+    let groups = tape.len().div_ceil(GROUP);
+    let base = metadata_words(tape.len());
+    let capacity =
+        max_packed_words(tape.len()).ok_or(ExecError::Overflow("packed tape capacity"))?;
+    let mut packed = take(&mut *pool.0.lock().unwrap_or_else(PoisonError::into_inner));
+    if packed.len() < capacity {
+        // Leave room for variation between cuts. Only the used prefix is uploaded.
+        packed = vec![0_u64; capacity.saturating_add(capacity / 4)];
+    }
+    let (offsets, data) = packed.split_at_mut(groups);
+    let (codes, payload) = data.split_at_mut(base - groups);
+    const {
+        assert!(align_of::<u64>() == align_of::<AtomicU64>());
+    }
+    // SAFETY: the payload is an exclusive slice of initialized u64s. Each
+    // slot has AtomicU64 layout and only atomic stores access it until
+    // the parallel iterator joins. No atomic references escape this call.
+    let payload = unsafe {
+        std::slice::from_raw_parts(payload.as_mut_ptr().cast::<AtomicU64>(), payload.len())
+    };
+    let next = AtomicUsize::new(0);
+    tape.par_chunks(GROUP)
+        .zip(offsets.par_iter_mut())
+        .zip(codes.par_chunks_mut(GROUP / 4))
+        .for_each(|((input, header), dst)| {
+            WORKSPACE.with_borrow_mut(
+                |Workspace {
+                     keys,
+                     refs,
+                     literals,
+                 }| {
+                    keys.fill(0);
+                    let mut n = 0;
+                    for (block, word) in input.chunks(4).zip(dst) {
+                        let mut codes = 0_u64;
+                        for (i, &x) in block.iter().enumerate() {
+                            let code = if x < 0x8000 {
+                                x as u16
+                            } else {
+                                let slot = (x.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                                    >> (64 - SLOTS.ilog2()))
+                                    as usize;
+                                let wide = x > u64::from(u32::MAX);
+                                let hit = keys[slot] == x;
+                                let tag = 0x8000 | (u16::from(wide) << 14) | n as u16;
+                                let code = if hit { refs[slot] } else { tag };
+                                keys[slot] = x;
+                                refs[slot] = code;
+                                literals[n] = x as u32;
+                                literals[n + 1] = (x >> 32) as u32;
+                                n += usize::from(!hit) * (1 + usize::from(wide));
+                                code
+                            };
+                            codes |= u64::from(code) << (16 * i);
+                        }
+                        *word = codes;
+                    }
+                    // Each worker reserves one disjoint, word-aligned span.
+                    let len = n.div_ceil(2);
+                    let off = next.fetch_add(len, Ordering::Relaxed);
+                    *header = ((base + off) * 2) as u64;
+                    if !n.is_multiple_of(2) {
+                        literals[n] = 0;
+                    }
+                    for (dst, &[lo, hi]) in payload[off..off + len]
+                        .iter()
+                        .zip(literals.as_chunks::<2>().0)
+                    {
+                        dst.store(u64::from(lo) | (u64::from(hi) << 32), Ordering::Relaxed);
+                    }
+                },
+            );
+        });
+
+    Ok(Arc::new(PackedTape {
+        pool: pool.clone(),
+        data: packed,
+        used: base + next.into_inner(),
+    }))
+}
+
+#[cfg(all(test, feature = "test-utils"))]
+pub(super) fn corrupt_header_for_test(packed: &mut Arc<PackedTape>, value: u64) {
+    if let Some(first) = Arc::get_mut(packed).and_then(|tape| tape.data.first_mut()) {
+        *first = value;
+    }
+}
+
+// keep: (b) full-width literals and decoded words must fit simultaneously at T26.
+#[cfg(test)]
+#[test]
+#[expect(clippy::unwrap_used, reason = "the declared production shape must fit")]
+fn planned_scratch_holds_incompressible_tape() {
+    use crate::device::expand::ExpandCapacity;
+    use crate::device::Shape;
+
+    let mut shape = Shape::new(26, 1, Vec::new());
+    shape
+        .expand(ExpandCapacity::for_continuation_fixture(26, true, 1024))
+        .unwrap();
+    let raw = 1_usize << 26;
+    let staging = raw + raw / 4 + raw / GROUP;
+    let descriptors = raw / 1024 * (288 + 56) / 8;
+    assert!(shape.expand_layout().unwrap().exec_scratch_words() >= raw + staging + descriptors);
+}

@@ -210,17 +210,6 @@ struct ExecBitChunk {
 };
 static_assert(sizeof(ExecBitChunk) == 4);
 
-// Cross-segment boundary tuple written by each segment when Zicclsm delayed
-// words (`words[6]`, `words[7]`) are requested.
-struct ExecBoundary {
-  uint64_t last_addr;
-  uint64_t last_ft1;
-  uint64_t last_ft2;
-  uint32_t row_count;
-  uint32_t pad;
-};
-static_assert(sizeof(ExecBoundary) == 32);
-
 // Sticky device fault latched on the first failing check.
 struct ExecFault {
   uint32_t code;
@@ -240,8 +229,7 @@ static_assert(sizeof(ExecStats) == 16);
 // Constant tail row used when `admitted_rows < cycles`.
 struct ExecPadding {
   uint64_t words[kWords];
-  uint64_t digit_lo;
-  uint64_t digit_hi;
+  uint64_t reserved[2];
   uint64_t bits0[4];
   uint64_t bits1[4];
   uint64_t ram_trace;
@@ -262,14 +250,15 @@ struct ExecArgs {
 
   // Scratch and status
   uint16_t* record_scratch;
-  ExecBoundary* boundaries;
+  uint64_t* decoded_tape;  // Former boundary scratch slot in the 736-byte ABI.
   ExecFault* fault;
   ExecStats* stats;
 
-  // Outputs (each optional; null disables writing that column)
+  // Words 6 and 7 require Zicclsm, bits1 a second sheet.
+  // Sparse arrays may be null only when the corresponding capacity is zero.
+  // The caller clears the 64 selector counters before each execution.
   uint64_t* words[kWords];
-  uint64_t* digits_lo;
-  uint64_t* digits_hi;
+  uint64_t reserved_words[2];
   uint32_t* index;
   uint64_t* ram_trace;
   uint64_t* bits0;
@@ -304,16 +293,9 @@ struct ExecArgs {
   uint32_t sidecar_port_cap;
   uint32_t sidecar_straddle_cap;
   uint32_t sidecar_binary_cap;
-  uint32_t reserved0;
+  uint32_t packed_tape_words;
 
-  // Digit packing shifts (matching `DigitFields`)
-  uint8_t ram_shift;
-  uint8_t pos_shift;
-  uint8_t keys_differ_shift;
-  uint8_t should_branch_shift;
-  uint8_t jalr_low_bit_shift;
-  uint8_t variant_shift;
-
+  uint8_t reserved[6];
   uint8_t zicclsm;
   uint8_t two_sheets;
   uint8_t bc_chunk_count;

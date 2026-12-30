@@ -92,7 +92,7 @@ use self::continuation::SnapshotRegistry;
 use self::memory::{MemoryState, ReadPorts};
 use self::pcs::{scheme, CudaAuxiliaryCommitted, StagedRows};
 use crate::capability::{strict_release_configuration_capability, virtual_operand_capability};
-use crate::device::execute::{execute_segments_on_context, ExecChunkInput, ExecProgram};
+use crate::device::execute::{execute_planned_segments, ExecChunkInput, ExecProgram};
 use crate::device::schedule::bigint::{
     BigintScheduleError, ResidentArithmetic, ResidentBigintPortView, ResidentBigintSession,
     ResidentBridge,
@@ -934,7 +934,7 @@ impl CudaSession<'_> {
         let (exec_result, exec_events) = run_observed(diag, || {
             observe_batch(Stage::Expand, || {
                 self.measure(4, || {
-                    execute_segments_on_context(
+                    execute_planned_segments(
                         &self.context,
                         layout,
                         self.stream.as_ref(),

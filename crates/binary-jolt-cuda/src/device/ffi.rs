@@ -102,7 +102,6 @@ cuda_api! {
     "cudaEventDestroy" => fn cuda_event_destroy(event: Handle);
     "cudaEventRecord" => fn cuda_event_record(event: Handle, stream: Handle);
     "cudaEventSynchronize" => fn cuda_event_synchronize(event: Handle) => Call::Wait;
-    "cudaEventElapsedTime" => fn cuda_event_elapsed_time(milliseconds: *mut f32, start: Handle, end: Handle);
     "cudaMemcpy" => fn raw_cuda_memcpy(destination: Handle, source: *const c_void, bytes: usize, kind: c_int) => Call::Transfer;
     "cudaMemcpyAsync" => fn raw_cuda_memcpy_async(destination: Handle, source: *const c_void, bytes: usize, kind: c_int, stream: Handle);
     "cudaMemsetAsync" => fn cuda_memset_async(destination: Handle, value: c_int, bytes: usize, stream: Handle);

@@ -107,56 +107,26 @@ __device__ __forceinline__ uint64_t load_u64_ro(const uint64_t* ptr, uint64_t id
   return __ldg(ptr + idx);
 }
 
-__device__ __forceinline__ void or_shift128(uint64_t& lo, uint64_t& hi, uint64_t val,
-                                            uint8_t shift) {
-  if (val == 0) return;
-  if (shift == 0) {
-    lo |= val;
-  } else if (shift < 64) {
-    lo |= val << shift;
-    hi |= val >> (64 - shift);
-  } else {
-    hi |= val << (shift - 64);
-  }
-}
-
 __device__ __forceinline__ void apply_bit_chunks(const ExecBitChunk* chunks, uint8_t count,
                                                  uint64_t index, uint64_t& b0_1, uint64_t& b0_2,
                                                  uint64_t& b0_3, uint64_t& b1_0, uint64_t& b1_1,
                                                  uint64_t& b1_2, uint64_t& b1_3, bool two_sheets) {
-#pragma unroll
-  for (uint8_t i = 0; i < kMaxAddressChunks; ++i) {
-    if (i < count) {
-      const ExecBitChunk c = chunks[i];
-      const uint32_t d =
-          static_cast<uint32_t>(index >> c.src_shift) & static_cast<uint32_t>(c.mask);
-      if (d != 0) {
-        const uint32_t col = static_cast<uint32_t>(c.col_start) + d - 1u;
-        const uint32_t sheet = col >> 8;
-        const uint32_t local = col & 255u;
-        const uint64_t bit = 1ull << (local & 63u);
-        const uint32_t w = local >> 6;
-        if (sheet == 0) {
-          // Address chunks start at column >= 81, so sheet-0 word 0 (Inc) is never hit.
-          if (w == 1u) {
-            b0_1 |= bit;
-          } else if (w == 2u) {
-            b0_2 |= bit;
-          } else {
-            b0_3 |= bit;
-          }
-        } else if (two_sheets) {
-          if (w == 0u) {
-            b1_0 |= bit;
-          } else if (w == 1u) {
-            b1_1 |= bit;
-          } else if (w == 2u) {
-            b1_2 |= bit;
-          } else {
-            b1_3 |= bit;
-          }
-        }
-      }
+  // Both address widths are bounded by 32 bits in ExecProgram::build.
+#pragma unroll 1
+  for (unsigned i = 0; i < count; ++i) {
+    const ExecBitChunk c = chunks[i];
+    const unsigned digit = (static_cast<uint32_t>(index) >> c.src_shift) & c.mask;
+    const unsigned col = c.col_start + digit - 1u;
+    const uint64_t bit = uint64_t(digit != 0) << (col & 63u);
+    const unsigned w = col >> 6;
+    b0_1 |= w == 1 ? bit : 0;
+    b0_2 |= w == 2 ? bit : 0;
+    b0_3 |= w == 3 ? bit : 0;
+    if (two_sheets) {
+      b1_0 |= w == 4 ? bit : 0;
+      b1_1 |= w == 5 ? bit : 0;
+      b1_2 |= w == 6 ? bit : 0;
+      b1_3 |= w == 7 ? bit : 0;
     }
   }
 }
@@ -168,18 +138,34 @@ struct SegmentOutcome {
   uint64_t fault_pc;
 };
 
-template <bool Delayed, typename RegFile>
+__device__ __forceinline__ void store_sector(uint64_t* dst, uint64_t x, uint64_t y, uint64_t z,
+                                             uint64_t w) {
+  asm volatile("st.global.v4.u64 [%0], {%1, %2, %3, %4};"
+               :: "l"(dst), "l"(x), "l"(y), "l"(z), "l"(w) : "memory");
+}
+
+// A segment owns only [begin,end). Scalar edges keep adjacent threads from
+// touching the same word, including when the segment starts mid-sector.
+struct Quad {
+  uint64_t x, y, z;
+
+  __device__ __forceinline__ void push(uint64_t* dst, uint32_t row, uint64_t value,
+                                        uint32_t begin, uint32_t end) {
+    if ((row & ~3u) < begin || (row | 3u) >= end) {
+      dst[row] = value;
+    } else if ((row & 3u) == 3u) {
+      store_sector(dst + (row - 3u), x, y, z, value);
+    }
+    x = y;
+    y = z;
+    z = value;
+  }
+};
+
+template <typename RegFile>
 __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
                                                                RegFile& regs,
                                                                uint32_t* s_selectors) {
-  // Zero boundary before any early return so reused boundary memory never
-  // exposes a stale row_count to `bjg_exec_fixup_delayed_kernel`.
-  if constexpr (Delayed) {
-    if (a.boundaries != nullptr) {
-      a.boundaries[seg_idx] = ExecBoundary{0, 0, 0, 0, 0};
-    }
-  }
-
   SegmentOutcome out{kFaultNone, 0, 0, 0};
   if (a.record_scratch == nullptr || a.domain_count == 0 ||
       a.record_scratch_stride < a.domain_count) {
@@ -253,17 +239,17 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
   uint16_t* rec_counts =
       a.record_scratch + static_cast<uint64_t>(seg_idx) * a.record_scratch_stride;
 
-  uint64_t prev_addr = 0;
-  uint64_t prev_ft1 = 0;
-  uint64_t prev_ft2 = 0;
+  const uint32_t begin = seg.output_offset;
+  const uint32_t end = begin + rows;
+  Quad pending[9]{};
+  uint4 indices{};
 
-  const bool wide_digits = a.digits_hi != nullptr;
   const bool two_sheets = a.two_sheets != 0;
   const bool zicclsm = a.zicclsm != 0;
 
   for (uint32_t local_row = 0; local_row < rows; ++local_row) {
     const uint64_t abs_row = entry.row + local_row;
-    const uint64_t row_idx = static_cast<uint64_t>(seg.output_offset) + local_row;
+    const uint32_t row_idx = begin + local_row;
     const uint64_t pc_off = pc - a.pc_base;
     if (pc < a.pc_base || (pc_off & 3ull) != 0) {
       out.fault_code = kFaultPcOutsideProgram;
@@ -493,7 +479,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         out.fault_pc = pc;
         return out;
       }
-      if (relative_address >= a.ram_address_limit) {
+      if (relative_address > a.ram_address_limit - width) {
         out.fault_code = kFaultAddressOutsideRam;
         out.fault_row = abs_row;
         out.fault_pc = pc;
@@ -534,8 +520,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         out.fault_pc = pc;
         return out;
       }
-      const uint64_t first = load_u64_ro(a.tape, tape_cursor++);
-      const uint64_t second = straddles ? load_u64_ro(a.tape, tape_cursor++) : 0ull;
+      const uint64_t first = load_u64_ro(a.decoded_tape, tape_cursor++);
+      const uint64_t second = straddles ? load_u64_ro(a.decoded_tape, tape_cursor++) : 0ull;
 
       ram_index = expected_idx;
       pos = offset;
@@ -603,10 +589,11 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         }
         const uint64_t s_inc =
             (!is_store && write_rd && inst.rd != 0) ? (rd_pre ^ rd_post) : 0ull;
-        a.sidecar_straddle[straddle_cur++] = DeviceStraddle{
+        a.sidecar_straddle[straddle_cur] = DeviceStraddle{
             expected_idx, rd_pre, s_inc, {first, second}, {straddle_d0, straddle_d1},
-            static_cast<uint32_t>(row_idx), inst.aux, static_cast<uint8_t>(offset), {0u, 0u},
+            row_idx, inst.aux, static_cast<uint8_t>(offset), {0u, 0u},
         };
+        ++straddle_cur;
       }
     } else if (op == kOpMulM) {
       if (inst.rd == 0u || inst.aux >= 13u) {
@@ -614,10 +601,11 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
       if (m_cur >= seg.m_end) return SegmentOutcome{kFaultSidecarOverflow, rows, abs_row, pc};
       const binary_jolt_m::Record rec = binary_jolt_m::encode(inst.aux, rs1_val, rs2_val);
-      a.sidecar_m[m_cur++] = DeviceMOp{
-          rec.advice, static_cast<uint32_t>(row_idx), static_cast<uint32_t>(bc_index), inst.aux,
+      a.sidecar_m[m_cur] = DeviceMOp{
+          rec.advice, row_idx, static_cast<uint32_t>(bc_index), inst.aux,
           {0u, 0u, 0u, 0u, 0u, 0u, 0u},
       };
+      ++m_cur;
       rd_post = rec.rd;
       pos = static_cast<uint32_t>(rec.position & 63ull);
       should_branch = rec.zero_divisor != 0 ? 1u : 0u;
@@ -641,10 +629,11 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       } else {
         rd_post = (lo >> 63) | (hi << 1);
       }
-      a.sidecar_binary[binary_cur++] = DeviceBinaryOp{
+      a.sidecar_binary[binary_cur] = DeviceBinaryOp{
           rs1_val, rs2_val, rd_pre, rd_pre ^ rd_post, 0ull, 0ull, 0ull, 0ull,
-          static_cast<uint32_t>(row_idx), kBinaryKindCarryless, inst.aux, {0u, 0u},
+          row_idx, kBinaryKindCarryless, inst.aux, {0u, 0u},
       };
+      ++binary_cur;
       write_rd = true;
     } else if (op == kOpGf128) {
       if (inst.aux >= 3u) return SegmentOutcome{kFaultInvalidInstruction, rows, abs_row, pc};
@@ -674,10 +663,11 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
       const bjc::F128 prod = bjc::f128_mul(lhs, rhs, a.clmad_zero);
       const bjc::F128 res{prod.lo ^ addend.lo, prod.hi ^ addend.hi};
-      a.sidecar_binary[binary_cur++] = DeviceBinaryOp{
+      a.sidecar_binary[binary_cur] = DeviceBinaryOp{
           rs1_val, rs2_val, rd_pre, rd_pre ^ res.lo, left.hi, right.hi, old.hi, res.hi,
-          static_cast<uint32_t>(row_idx), kBinaryKindGf, inst.aux, {0u, 0u},
+          row_idx, kBinaryKindGf, inst.aux, {0u, 0u},
       };
+      ++binary_cur;
       regs.set(inst.rd + 1u, res.hi);
       rd_post = res.lo;
       write_rd = true;
@@ -721,12 +711,13 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         out.fault_pc = pc;
         return out;
       }
-      a.sidecar_port[port_cursor++] = ExecSidecarPortRaw{
-          {addr0, addr1, addr2}, tape_off, static_cast<uint32_t>(row_idx),
+      a.sidecar_port[port_cursor] = ExecSidecarPortRaw{
+          {addr0, addr1, addr2}, tape_off, row_idx,
           static_cast<uint32_t>(pr.post_start), static_cast<uint16_t>(inst.imm),
           static_cast<uint16_t>(total_tape_words), static_cast<uint16_t>(writer_words),
           port_count, 0u,
       };
+      ++port_cursor;
       if (a.word_zero_address >= writer_base) {
         const uint64_t diff = a.word_zero_address - writer_base;
         if ((diff & 7ull) == 0 && (diff >> 3) < writer_words) {
@@ -758,60 +749,37 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       ++rec_total;
     }
 
-    if (s_selectors != nullptr) {
-      atomicAdd(&s_selectors[inst.selector], 1u);
-    }
+    atomicAdd(&s_selectors[inst.selector], 1u);
 
-    if (a.words[0] != nullptr) a.words[0][row_idx] = rs1_val;
-    if (a.words[1] != nullptr) a.words[1][row_idx] = rs2_val;
-    if (a.words[2] != nullptr) a.words[2][row_idx] = rd_pre;
-    if (a.words[3] != nullptr) a.words[3][row_idx] = ram_read_val;
-    if (a.words[4] != nullptr) a.words[4][row_idx] = next_pc;
-    if (a.words[5] != nullptr) a.words[5][row_idx] = inc;
+    pending[0].push(a.words[0], row_idx, rs1_val, begin, end);
+    pending[1].push(a.words[1], row_idx, rs2_val, begin, end);
+    pending[2].push(a.words[2], row_idx, rd_pre, begin, end);
+    pending[3].push(a.words[3], row_idx, ram_read_val, begin, end);
+    pending[4].push(a.words[4], row_idx, next_pc, begin, end);
+    pending[5].push(a.words[5], row_idx, inc, begin, end);
 
-    if constexpr (Delayed) {
+    // Each producing row writes its own delayed values, including across
+    // segment boundaries. Clip the last group at the allocated cycle count.
+    if (zicclsm) {
       const uint64_t own_addr = (ram_index << 3) ^ static_cast<uint64_t>(pos & 7u);
-      if (local_row >= 1u && a.words[6] != nullptr) {
-        a.words[6][row_idx] = prev_addr;
+      if (row_idx + 1u < a.cycles) {
+        pending[6].push(a.words[6], row_idx + 1u, own_addr, begin + 1u, min(end + 1u, a.cycles));
       }
-      if (local_row >= 2u && a.words[7] != nullptr) {
-        a.words[7][row_idx] = prev_ft2;
-      }
-      prev_addr = own_addr;
-      prev_ft2 = prev_ft1;
-      prev_ft1 = fall_through;
-    }
-
-    if (a.digits_lo != nullptr) {
-      if (!wide_digits) {
-        const uint64_t d = bc_index | (ram_index << a.ram_shift) |
-                           (static_cast<uint64_t>(pos) << a.pos_shift) |
-                           (static_cast<uint64_t>(keys_differ) << a.keys_differ_shift) |
-                           (static_cast<uint64_t>(should_branch) << a.should_branch_shift) |
-                           (static_cast<uint64_t>(jalr_low_bit) << a.jalr_low_bit_shift) |
-                           (static_cast<uint64_t>(inst.selector) << a.variant_shift);
-        a.digits_lo[row_idx] = d;
-      } else {
-        uint64_t d_lo = bc_index;
-        uint64_t d_hi = 0;
-        or_shift128(d_lo, d_hi, ram_index, a.ram_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(pos), a.pos_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(keys_differ), a.keys_differ_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(should_branch), a.should_branch_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(jalr_low_bit), a.jalr_low_bit_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(inst.selector), a.variant_shift);
-        a.digits_lo[row_idx] = d_lo;
-        a.digits_hi[row_idx] = d_hi;
+      if (row_idx + 2u < a.cycles) {
+        pending[7].push(a.words[7], row_idx + 2u, fall_through, begin + 2u, min(end + 2u, a.cycles));
       }
     }
 
-    if (a.index != nullptr) {
-      a.index[row_idx] = static_cast<uint32_t>(bc_index);
+    const uint32_t index = static_cast<uint32_t>(bc_index);
+    indices = make_uint4(indices.y, indices.z, indices.w, index);
+    if ((row_idx & ~3u) < begin || (row_idx | 3u) >= end) {
+      a.index[row_idx] = index;
+    } else if ((row_idx & 3u) == 3u) {
+      reinterpret_cast<uint4*>(a.index)[row_idx >> 2] = indices;
     }
-    if (a.ram_trace != nullptr) {
-      const bool is_store = (inst.flags & kInstFlagStore) != 0;
-      a.ram_trace[row_idx] = ram_index | (static_cast<uint64_t>(is_store) << 63);
-    }
+    const bool is_store = (inst.flags & kInstFlagStore) != 0;
+    const uint64_t trace = ram_index | (static_cast<uint64_t>(is_store) << 63);
+    pending[8].push(a.ram_trace, row_idx, trace, begin, end);
 
     const uint32_t pos_lo = pos & 7u;
     const uint32_t pos_hi = pos >> 3;
@@ -832,18 +800,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       apply_bit_chunks(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
                        b1_2, b1_3, two_sheets);
     }
-    uint64_t* dst0 = a.bits0 + row_idx * 4ull;
-    dst0[0] = inc;
-    dst0[1] = b0_1;
-    dst0[2] = b0_2;
-    dst0[3] = b0_3;
-    if (two_sheets && a.bits1 != nullptr) {
-      uint64_t* dst1 = a.bits1 + row_idx * 4ull;
-      dst1[0] = b1_0;
-      dst1[1] = b1_1;
-      dst1[2] = b1_2;
-      dst1[3] = b1_3;
-    }
+    store_sector(a.bits0 + row_idx * 4ull, inc, b0_1, b0_2, b0_3);
+    if (two_sheets) store_sector(a.bits1 + row_idx * 4ull, b1_0, b1_1, b1_2, b1_3);
 
     pc = next_pc;
   }
@@ -894,13 +852,6 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
     out.fault_row = exit_ck.row;
     out.fault_pc = pc;
     return out;
-  }
-
-  // Publish boundary only after all exit and record-count checks succeed.
-  if constexpr (Delayed) {
-    if (a.boundaries != nullptr) {
-      a.boundaries[seg_idx] = ExecBoundary{prev_addr, prev_ft1, prev_ft2, rows, 0};
-    }
   }
 
   return out;

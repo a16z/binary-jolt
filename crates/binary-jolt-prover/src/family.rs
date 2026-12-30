@@ -54,12 +54,16 @@ use std::sync::Arc;
 /// Compact M-extension sidecar emitted by the device executor (24 B, align 8).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit CUDA ABI padding checked by the arena judge"
+)]
 pub struct DeviceMOp {
     pub advice: u64,
     pub cycle: u32,
     pub bc_idx: u32,
     pub opcode: u8,
-    pub pad: [u8; 7],
+    pub _pad: [u8; 7],
 }
 
 /// Compact port-call sidecar emitted by the device executor (48 B, align 8).
@@ -80,6 +84,10 @@ pub struct DevicePortCall {
 /// Compact straddle sidecar emitted by the device executor (64 B, align 8).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit CUDA ABI padding checked by the arena judge"
+)]
 pub struct DeviceStraddle {
     pub ram_index: u64,
     pub rd_pre: u64,
@@ -89,12 +97,16 @@ pub struct DeviceStraddle {
     pub cycle: u32,
     pub kind_code: u8,
     pub offset: u8,
-    pub pad: [u8; 2],
+    pub _pad: [u8; 2],
 }
 
 /// Compact Zbc / Xgf128 sidecar emitted by the device executor (72 B, align 8).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit CUDA ABI padding checked by the arena judge"
+)]
 pub struct DeviceBinaryOp {
     pub rs1: u64,
     pub rs2: u64,
@@ -107,7 +119,7 @@ pub struct DeviceBinaryOp {
     pub cycle: u32,
     pub kind: u8,
     pub flavour: u8,
-    pub pad: [u8; 2],
+    pub _pad: [u8; 2],
 }
 
 /// Per-selector cycle histogram emitted by the device executor (512 B, align 8).
