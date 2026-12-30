@@ -1,5 +1,6 @@
 //! Fixtures for checking execution against the CPU encoder in a dedicated arena.
 
+use std::env;
 use std::mem::{size_of, MaybeUninit};
 use std::ptr;
 use std::sync::Arc;
@@ -157,6 +158,7 @@ struct ScratchLayout {
     input_end: usize,
     record_scratch: ScratchRegion,
     decoded_tape: ScratchRegion,
+    transpose: u64,
     fault: ScratchRegion,
     stats: ScratchRegion,
     sidecar_m: ScratchRegion,
@@ -227,6 +229,20 @@ impl ScratchLayout {
             size_of::<u64>(),
             "decoded tape scratch",
         )?;
+        let transpose = match env::var("BINARY_JOLT_EXEC_PROBE").as_deref() {
+            Ok("quad") | Err(env::VarError::NotPresent) => 0,
+            Ok("transpose") if cfg!(feature = "test-utils") => 1,
+            Ok("writeback") if cfg!(feature = "test-utils") => 2,
+            _ => return Err(ExecError::Geometry("unknown arena probe")),
+        };
+        if transpose != 0 {
+            ScratchRegion::alloc(
+                &mut cursor,
+                chunk.segments.len(),
+                32,
+                "transpose boundaries",
+            )?;
+        }
         let fault = ScratchRegion::alloc(&mut cursor, 1, size_of::<ExecFault>(), "fault scratch")?;
         let stats = ScratchRegion::alloc(&mut cursor, 1, size_of::<ExecStats>(), "stats scratch")?;
         let sc = chunk.sidecar_counts;
@@ -272,6 +288,7 @@ impl ScratchLayout {
             input_end,
             record_scratch,
             decoded_tape,
+            transpose,
             fault,
             stats,
             sidecar_m,
@@ -701,7 +718,12 @@ pub fn execute_segments_on_context(
         sidecar_binary: sl.sidecar_binary.ptr_mut(scratch_mut),
         selector_counts: sl.selector_counts.ptr_mut(scratch_mut),
     };
-    let args = build_exec_args(program, &prepared.chunk, &ptrs)?;
+    let mut args = build_exec_args(program, &prepared.chunk, &ptrs)?;
+    if sl.transpose != 0 {
+        args.reserved_words[0] = sl.transpose;
+        // Even an empty tape has a boundary buffer at its aligned end.
+        args.decoded_tape = scratch_mut.wrapping_byte_add(sl.decoded_tape.offset).cast();
+    }
 
     let zeros = [
         (ptrs.record_scratch.cast(), sl.record_scratch.bytes),
@@ -848,12 +870,26 @@ impl ExecArena {
 
         let prog_id = shape.table::<u8>(prog_cap, 0..=0).map_err(declare)?;
         let word_count = if zicclsm { EXEC_WORDS } else { 6 };
+        // Increase capacity only. The live table and every readback still span exactly T rows.
+        let stagger = match env::var("BINARY_JOLT_EXEC_STAGGER").as_deref() {
+            Ok("0") | Err(env::VarError::NotPresent) => 0,
+            Ok("1") => 17 * SCRATCH_ALIGN,
+            _ => return Err(ExecError::Geometry("unknown arena stagger")),
+        };
         let mut word_ids = [None; EXEC_WORDS];
         for slot in word_ids.iter_mut().take(word_count) {
-            *slot = Some(shape.table::<u64>(cycles, 0..=0).map_err(declare)?);
+            *slot = Some(
+                shape
+                    .table::<u64>(cycles + stagger / 8, 0..=0)
+                    .map_err(declare)?,
+            );
         }
-        let index_id = shape.table::<u32>(cycles, 0..=0).map_err(declare)?;
-        let ram_trace_id = shape.table::<u64>(cycles, 0..=0).map_err(declare)?;
+        let index_id = shape
+            .table::<u32>(cycles + stagger / 4, 0..=0)
+            .map_err(declare)?;
+        let ram_trace_id = shape
+            .table::<u64>(cycles + stagger / 8, 0..=0)
+            .map_err(declare)?;
         let committed_id = shape.table::<[u64; 4]>(bits_len, 0..=0).map_err(declare)?;
         let scratch_id = shape.table::<u8>(scratch_cap, 0..=0).map_err(declare)?;
 
@@ -871,6 +907,23 @@ impl ExecArena {
         let ram_trace = ctx.reserve(ram_trace_id, cycles)?;
         let committed_rows = ctx.reserve(committed_id, bits_len)?;
         let scratch = ctx.reserve(scratch_id, scratch_cap)?;
+        #[expect(
+            clippy::print_stderr,
+            reason = "verify actual placement in each judge run"
+        )]
+        {
+            let base = program.device().addr();
+            let offset = |addr: usize| addr.wrapping_sub(base);
+            let word_offsets: Vec<_> = words
+                .iter()
+                .flatten()
+                .map(|t| offset(t.device().addr()))
+                .collect();
+            eprintln!(
+                "arena_layout stagger={stagger} words={word_offsets:x?} index={:x} ram={:x} bits={:x}",
+                offset(index.device().addr()), offset(ram_trace.device().addr()), offset(committed_rows.device().addr())
+            );
+        }
 
         Ok(Self {
             program,

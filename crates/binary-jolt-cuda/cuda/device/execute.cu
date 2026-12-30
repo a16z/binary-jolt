@@ -6,6 +6,11 @@
 
 #include "execute/step.cuh"
 
+#ifdef BJG_EXEC_LAYOUT_PROBE
+#include <cstdio>
+extern "C" int bjg_probe_transpose(const bjc::exec::ExecArgs*, cudaStream_t);
+#endif
+
 namespace {
 
 using namespace bjc::exec;
@@ -169,6 +174,17 @@ int launch_batches(const ExecArgs& a, cudaStream_t stream) {
     bjg_exec_segments_kernel<<<tiles, kExecThreads, 0, stream>>>(a, 0, 0);
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
   }
+#ifdef BJG_EXEC_LAYOUT_PROBE
+  if (a.reserved_words[0] != 0) return bjg_probe_transpose(&a, stream);
+  static const cudaError_t occupancy_status = [] {
+    int active = 0;
+    const auto status = cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+        &active, bjg_exec_segments_kernel, kExecThreads, 0);
+    if (status == cudaSuccess) fprintf(stderr, "arena_quad blocks_per_sm=%d\n", active);
+    return status;
+  }();
+  if (occupancy_status != cudaSuccess) return int(occupancy_status);
+#endif
   const unsigned blocks = (a.segment_count - 1u) / kExecThreads + 1u;
   const unsigned tail = (a.cycles - a.admitted_rows + kExecThreads - 1u) / kExecThreads;
   for (unsigned first = 0; first < blocks; first += kBatchBlocks) {
@@ -229,3 +245,8 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
   if ((vectors & 31u) != 0) return int(cudaErrorInvalidValue);
   return launch_batches(*args, stream);
 }
+
+
+#ifdef BJG_EXEC_LAYOUT_PROBE
+#include "execute/probe/transpose.cuh"
+#endif

@@ -175,6 +175,9 @@ impl Compilation {
             arguments.push("-DBJC_CLMAD_UNIT_GUARD".into());
             arguments.push("-DBJC_CLMAD_OPERAND_BARRIER".into());
         }
+        if key == "device_execute" && cfg!(feature = "test-utils") {
+            arguments.push("-DBJG_EXEC_LAYOUT_PROBE".into());
+        }
         arguments.extend(targets.iter().copied().map(OsString::from));
         arguments.push("-I".into());
         arguments.push(match paths {
