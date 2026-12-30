@@ -23,7 +23,9 @@ constexpr unsigned kSheetColumns = 256;
 constexpr unsigned kRowWords = kSheetColumns / 64;
 constexpr unsigned kTileBits = 8;
 constexpr unsigned kGroupCycles = 2048;
-constexpr unsigned kHashSlots = 2 * kGroupCycles;
+constexpr unsigned kHashBits = 12;
+constexpr unsigned kHashSlots = 1u << kHashBits;
+static_assert(kHashSlots >= 2 * kGroupCycles);
 constexpr unsigned kHashThreads = 512;
 constexpr uint64_t kMaxHashBlocks = 1024;
 constexpr uint32_t kNoRow = 0xffffffffu;
@@ -148,7 +150,9 @@ __global__ void __launch_bounds__(kHashThreads)
     for (unsigned i = tid; i < width && start + i < a.cycles; i += kHashThreads) {
       const uint32_t row = __ldg(a.indices + start + i);
       if (row >= a.rows) continue;
-      unsigned slot = (row ^ (row >> 12)) & (kHashSlots - 1);
+      // Take the high bits of a multiplicative hash. Consecutive PCs
+      // otherwise form long overlapping runs under linear probing.
+      unsigned slot = (row * 0x9e3779b9u) >> (32 - kHashBits);
       for (;;) {
         const unsigned prev = atomicCAS(keys + slot, kNoRow, row);
         if (prev == kNoRow || prev == row) break;

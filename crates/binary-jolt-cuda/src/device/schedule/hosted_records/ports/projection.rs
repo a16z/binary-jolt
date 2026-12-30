@@ -49,9 +49,9 @@ use super::compact::{
     CompactFamilyRoundArgs, CompactFoldJob, CompactMaterializeFold2Args, CompactMemberProg,
     CompactMultiChunk, CompactPingPongBindArgs, CompactPushedPrebankArgs,
     CompactSenderEndpointArgs, CompactSplitEqDesc, PortHeaderKind, PortSourceDesc, PushedOperation,
-    COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
-    COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS,
-    COMPACT_NONE, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_WORD_LUT_FIELDS,
+    COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX, COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS,
+    COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS, COMPACT_NONE, COMPACT_STATE_SPLIT_EQ_OFFSET,
+    COMPACT_WORD_LUT_FIELDS,
 };
 use super::launch::{launch_port_reply, round_blocks, PortReplyArgs};
 use super::lower::{CompactPortFamilyImage, RankLayout};
@@ -1427,13 +1427,12 @@ impl CompactPortDriver {
                 let member_partials = partials.wrapping_byte_add(
                     compact_partials_fields(active_mi, blocks as usize) * size_of::<F128>(),
                 );
-                let skip_one = (round_info.max_active_cols & COMPACT_FLAG_SKIP_SAMPLE_ONE) != 0;
                 let claim_poly_fields =
                     self.image.claim_poly_offset as usize + member * PORT_STRIDE;
                 let claim_poly = bufs
                     .fold_state
                     .wrapping_byte_add(claim_poly_fields * size_of::<F128>());
-                let (prev_challenge, prev_width) = if skip_one && round > 0 {
+                let (prev_challenge, prev_width) = if round > 0 {
                     (
                         exec.previous_challenge(fam_round)?,
                         m_img.round_widths[round - 1],
@@ -1451,8 +1450,6 @@ impl CompactPortDriver {
                     width,
                     degree: u32::from(degree),
                     prev_width,
-                    skip_sample_one: u32::from(skip_one),
-                    reserved: 0,
                 };
                 let mut replies = self.replies.borrow_mut();
                 if replies.len() != active_mi {

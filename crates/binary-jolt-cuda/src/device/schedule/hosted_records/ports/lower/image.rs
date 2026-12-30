@@ -1434,10 +1434,8 @@ impl CompactPortFamilyImage {
             meta.extend(field.to_words());
         }
 
-        // 7. Emit per-family-round active `CompactMemberProg` arrays.
-        // Reconstructing p(1) = claim ^ p(0) relies on the caller's initial claims; evaluate
-        // x = 1 directly when all initial claims are zero.
-        let use_skip_one = initial_claims.iter().any(|c| !c.is_zero());
+        // Each carrier supplies its own target. The identity p(1) = claim + p(0)
+        // holds even when every target in the family is zero.
         let mut round_members = Vec::with_capacity(fam_rounds);
         for r in 0..fam_rounds {
             let members_at = meta.at()?;
@@ -1480,12 +1478,7 @@ impl CompactPortFamilyImage {
                     "port family round has no active members",
                 ));
             }
-            let max_active_cols = max_columns
-                | if use_skip_one {
-                    COMPACT_FLAG_SKIP_SAMPLE_ONE
-                } else {
-                    0
-                };
+            let max_active_cols = max_columns | COMPACT_FLAG_SKIP_SAMPLE_ONE;
             round_members.push(CompactRoundMembers {
                 members_at,
                 num_members: offset(active_mi)?,
