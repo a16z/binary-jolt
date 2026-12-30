@@ -358,7 +358,7 @@ public shape + candidate geometry
   `ZkWhir` driver implements that trait without changes to preprocessing or
   the staged runner, keep the clear adapter, and expose any further shared
   row and backend operations through `binary-jolt-pcs`. No existing crate
-  depends on a ZK crate.
+  depends on a ZK crate, except the benchmark edge that [S1, Crates and dependencies](zk-overview.md#crates-and-dependencies) allows.
 
 Protocol dimensions below are design requirements unless labelled as
 estimates or measurements. Existing widths and packing conventions come
