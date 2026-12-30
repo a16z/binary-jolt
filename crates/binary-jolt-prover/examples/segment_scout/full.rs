@@ -30,6 +30,8 @@ use binary_jolt_verifier::{
 };
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 use jolt_program::execution::TraceInputs;
+#[cfg(unix)]
+use libc::CLOCK_THREAD_CPUTIME_ID;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -44,7 +46,7 @@ fn thread_cpu_ns() -> u64 {
         tv_nsec: 0,
     };
     // SAFETY: `stamp` is a writable, properly aligned `timespec` on the stack.
-    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut stamp) } != 0 {
+    if unsafe { libc::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &raw mut stamp) } != 0 {
         return 0;
     }
     let secs = u64::try_from(stamp.tv_sec).unwrap_or(0);

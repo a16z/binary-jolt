@@ -28,7 +28,7 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -74,7 +74,7 @@ pub(crate) struct LockHandle {
 }
 
 impl LockHandle {
-    pub(crate) fn acquire(path: Option<&std::path::Path>) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn acquire(path: Option<&Path>) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             _guard: path.map(BenchLock::acquire).transpose()?,
         })
