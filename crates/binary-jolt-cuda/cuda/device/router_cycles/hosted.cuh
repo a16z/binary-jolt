@@ -783,9 +783,12 @@ __device__ __forceinline__ uint64_t rc_position_columns(uint64_t input) {
   for (uint32_t c = 0; c < 64 && 2 * c < table.hi; ++c) {
     const F128 src = load(input, table.lo + 2 * c);
     const auto kind = static_cast<HostedProjection>(src.lo & 255);
-    if (kind != HostedProjection::Position && kind != HostedProjection::OneHot) continue;
     const uint32_t col = uint32_t(src.lo >> 32);
-    if ((col != 66 && col != 73) || src.hi != 7) continue;
+    const bool flag = kind == HostedProjection::Bit && (src.lo & kHostedEmbed) &&
+                      col >= 65 && col <= 80;
+    const bool digit = (kind == HostedProjection::Position || kind == HostedProjection::OneHot) &&
+                       (col == 66 || col == 73) && src.hi == 7;
+    if (!flag && !digit) continue;
     const auto wt = static_cast<HostedProjection>(load(input, table.lo + 2 * c + 1).lo & 255);
     if (wt == HostedProjection::Projected || wt == HostedProjection::Zero) mask |= 1ull << c;
   }
@@ -807,17 +810,33 @@ __device__ __noinline__ void rc_position_round(const RcHostedRound& a, uint64_t 
     };
     const uint16_t low = bits(64 * p + lane);
     const uint16_t high = bits(64 * p + lane + 32);
-    for (uint64_t mask = columns; mask; mask &= mask - 1) {
-      const uint32_t col = __ffsll(mask) - 1;
-      const F128 desc = load(a.input, table + 2 * col);
-      auto project = [&](uint16_t packed) {
-        const uint32_t digit = (packed >> (uint32_t(desc.lo >> 32) - 65)) & 127;
-        const uint64_t word = rc_position_word(static_cast<HostedProjection>(desc.lo & 255), digit);
-        const F128 v = rc_hosted_embed(a.input, desc, word, nibble);
-        return bjc::warp_reduce_xor(is_zero(v) ? F128{} : mul(eq, v));
-      };
-      const F128 sl = project(low), sh = project(high);
-      if (lane == 0) {
+    // Reduce each digit across the cycle lanes, then bind the distinct
+    // columns in parallel. Read both scatter slots before replacing either.
+    for (uint64_t remaining = columns; remaining;) {
+      F128 sl = {}, sh = {};
+      uint32_t col = 0, count = 0;
+      while (remaining && count < 32) {
+        const uint32_t c = __ffsll(remaining) - 1;
+        remaining &= remaining - 1;
+        const F128 desc = load(a.input, table + 2 * c);
+        auto project = [&](uint16_t packed) {
+          const auto kind = static_cast<HostedProjection>(desc.lo & 255);
+          const uint32_t digit = packed >> (uint32_t(desc.lo >> 32) - 65);
+          if (kind == HostedProjection::Bit) return (digit & 1) ? eq : F128{};
+          const uint64_t word = rc_position_word(kind, digit & 127);
+          const F128 v = rc_hosted_embed(a.input, desc, word, nibble);
+          return is_zero(v) ? F128{} : mul(eq, v);
+        };
+        const F128 lo = bjc::warp_reduce_xor(project(low));
+        const F128 hi = bjc::warp_reduce_xor(project(high));
+        if (lane == count) {
+          sl = lo;
+          sh = hi;
+          col = c;
+        }
+        ++count;
+      }
+      if (lane < count) {
         F128 wl = {}, wh = {};
         if ((load(a.input, table + 2 * col + 1).lo & 255) == uint32_t(HostedProjection::Projected)) {
           rc_projected_pair(a, col, p, wl, wh, mul);
@@ -825,7 +844,7 @@ __device__ __noinline__ void rc_position_round(const RcHostedRound& a, uint64_t 
           rc_hosted_bank_write(a, p, 2 * col + 1, wl, wh);
         }
         rc_hosted_bank_write(a, p, 2 * col, sl, sh);
-        rc_hosted_accumulate(sums, sl, sh, wl, wh, mul);
+        if (!is_zero(wl) || !is_zero(wh)) rc_hosted_accumulate(sums, sl, sh, wl, wh, mul);
       }
     }
   }
@@ -852,6 +871,27 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
         for (uint32_t t = 0; t < 3; ++t) store(a.work, 3 * blockIdx.x + t, F128{0, 0});
       }
       return;
+    }
+  }
+  if constexpr (Write && !Factored) {
+    if (width == 32 && a.trace.position_cache && column < 64) {
+      const uint64_t columns = rc_position_columns(a.input);
+      if (columns & (1ull << column)) {
+        // Compact the round-robin block IDs, including a partial last row.
+        const uint32_t n = __popcll(columns);
+        const uint32_t rank = __popcll(columns & ((1ull << column) - 1));
+        const uint32_t rem = a.blocks % a.columns;
+        const uint32_t blocks_left = rem >= 64 ? n : __popcll(columns & ((1ull << rem) - 1));
+        const uint64_t total = uint64_t(a.blocks / a.columns) * n + blocks_left;
+        const uint64_t id = uint64_t(blockIdx.x / a.columns) * n + rank;
+        rc_hosted_round_equality_fill(a, width, equality, mul);
+        const bool mapped = descriptors >= 3 + 2048;
+        if (mapped) rc_stage_nibble(s_nibble, a.input, 3);
+        __syncthreads();
+        rc_position_round(a, columns, id * kRcWarps + (threadIdx.x >> 5), total * kRcWarps,
+                          equality[threadIdx.x & 31u], mapped ? s_nibble : nullptr, mul);
+        return;
+      }
     }
   }
   const bool owns_weight = !(weight.lo & kSharedRank) || column == 0;
@@ -949,18 +989,6 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
   const F128 eq_k = equality[k];
   if constexpr (Write) {
     if (width == 32) {
-      if (!Factored && a.trace.position_cache && column < 64 &&
-          (src_kind == HostedProjection::Position || src_kind == HostedProjection::OneHot)) {
-        const uint64_t columns = rc_position_columns(a.input);
-        if (columns & (1ull << column)) {
-          if (column == uint32_t(__ffsll(columns) - 1)) {
-            rc_position_round(a, columns, warp_id, total_warps, eq_k, nibble, mul);
-          } else if (threadIdx.x == 0) {
-            for (int t = 0; t < 3; ++t) store(a.work, 3 * blockIdx.x + t, F128{});
-          }
-          return;
-        }
-      }
       for (uint64_t base = warp_id * 32; base < a.pairs; base += total_warps * 32) {
         const uint64_t pair = base + lane;
         F128 sl = {}, sh = {};
