@@ -1015,6 +1015,7 @@ mod device_tests {
             },
         )
         .unwrap();
+        assert!(tables.bytes() > 0);
         let core2 = CoreStorage::declare(&mut shape, &lowered, 0..=0).unwrap();
         let chunk_storage = ChunkStorage::declare(&mut shape, 2 * lowered.data_len() + 4).unwrap();
         let ctx = Device::new(0, &shape).unwrap().begin().unwrap();
@@ -1079,7 +1080,7 @@ mod device_tests {
         assert_eq!(receipt.runs[0], cpu1);
         assert_eq!(receipt.runs[1], cpu2);
         assert_eq!(receipt.extras[0], extra_vals);
-        assert!(receipt.extras[1].is_empty());
+        assert_eq!(receipt.extras[1], [] as [F128; 0]);
 
         let mut fault_chunk = ChunkTranscript::begin(&ctx, chunk_storage).unwrap();
         fault_chunk
