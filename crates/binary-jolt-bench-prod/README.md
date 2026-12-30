@@ -84,7 +84,7 @@ numbers of comparable pairs in the two orders.
 For the ZK overhead, pair the clear run with the ZK run of the same executable:
 `--against "$exe" --zk` runs the base arm in clear and the head arm in ZK, so the
 ratios are ZK over clear. Set `BENCH_ITEMS=PREFIX` to write each proof's wire items
-to `PREFIX.clear.tsv` and `PREFIX.zk.tsv`.
+to `PREFIX.clear.tsv` and `PREFIX.zk.tsv`. Each file holds its arm's last sample.
 
 In paired JSON, `sample_index` identifies the pair, `pair_position` is 1 or 2
 within the pair, and `order` is the launch sequence across the run. JSON also

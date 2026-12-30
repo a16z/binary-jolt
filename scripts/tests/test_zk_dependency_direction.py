@@ -40,7 +40,7 @@ class ZkDependencyDirectionTests(unittest.TestCase):
     # keep: (b) the benchmark exception accepted any ZK target and features that reach `zk`.
     def test_benchmark_exception_covers_only_its_feature_and_targets(self) -> None:
         zk = ["test-utils", *(f"dep:{crate}" for crate in ZK)]
-        self.assertEqual(direction.violations(metadata({BENCH: [(c, None) for c in ZK]}, {"zk": zk, "test-utils": []})), [])
+        self.assertEqual(direction.violations(metadata({BENCH: [(c, None) for c in ZK]}, {"zk": zk, "test-utils": [f"{ZK[1]}?/test-utils"]})), [])
         common = "binary-jolt-zk-common"
         self.assertEqual(direction.violations(metadata(
             {BENCH: [(c, None) for c in [*ZK, common]]}, {"zk": [*zk, f"dep:{common}"], "test-utils": []})), [
@@ -48,6 +48,11 @@ class ZkDependencyDirectionTests(unittest.TestCase):
         self.assertEqual(direction.violations(metadata(
             {BENCH: [(c, None) for c in ZK]}, {"zk": zk, "test-utils": [], "trace-timing": ["zk"]})), [
             f"(a) {BENCH} -> {crate} [normal]: no existing crate may depend on a ZK crate" for crate in ZK])
+        renamed = metadata({BENCH: [(c, None) for c in ZK]}, {"zk": zk, "test-utils": [], "default": ["dep:current"]})
+        bench = next(package for package in renamed["packages"] if package["name"] == BENCH)
+        bench["dependencies"].append({"name": ZK[1], "rename": "current", "optional": True, "kind": None})
+        self.assertEqual(direction.violations(renamed), [
+            f"(a) {BENCH} -> {ZK[1]} [normal]: no existing crate may depend on a ZK crate"])
 
 
 if __name__ == "__main__":

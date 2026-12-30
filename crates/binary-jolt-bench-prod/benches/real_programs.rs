@@ -153,10 +153,11 @@ impl Options {
             .get()
             .checked_mul(cases.len())
             .ok_or("--samples count overflows paired sample order")?;
-        let items = ["clear", "zk"][..=usize::from(self.zk)].iter();
-        let items = items
-            .filter_map(|arm| prove::items_path(arm))
-            .collect::<Vec<_>>();
+        let arms = cases
+            .iter()
+            .map(|&(arm, ..)| ["clear", "zk"][usize::from(self.zk && arm == Arm::Head)]);
+        let mut items = arms.filter_map(prove::items_path).collect::<Vec<_>>();
+        items.dedup();
         let (json, phases) =
             open_outputs(self.json.as_deref(), self.phases.as_deref(), &items, count)?;
         let mut phases = phases.iter().map(PathBuf::as_path);

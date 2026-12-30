@@ -141,10 +141,12 @@ CUDA checks on shared code. Simulator fixtures test implementation agreement onl
 At `log_T = 22`, compare each of public RV64I, committed production and all families
 with its own clear run. This section sets the whole-proof budget of **at most +10% proof bytes (aim +6.5%), +10%
 prover time and +20% verifier time**. These are targets. A paired measurement
-**measured** the kind-8 Single against its own clear run at commit `fb8d8deacd` on macpro
-(Apple M4 Max, 8 Rayon threads, release build with the experimental policy). It used the
-`sha256-chain` guest, ZK set 128 against clear set 5, and 6 fresh-process pairs per row
-under the bench lock. The table gives medians. At 22 both rows meet the byte budget,
+**measured** the kind-8 Single against its own clear run at commit `fb8d8deacd` with the
+benchmark patch that PR 284 commits as `94eef50afa` (the bench's `zk` feature and `--zk`
+flag), on macpro (Apple M4 Max, 8 Rayon threads, release build with the experimental policy).
+It used the `sha256-chain` guest, ZK set 128 against clear set 5, and 6 fresh-process pairs
+per row under the bench lock. The table gives medians of the times and, for the ratios,
+medians of the paired ratios. At 22 both rows meet the byte budget,
 and both miss the prover and verifier budgets:
 
 | Row at `log_T = 22` | Proof bytes | Prover time | Verifier time | Peak RSS |
@@ -178,7 +180,9 @@ failed") at every exponent the bench admits.
 | Verifier work | The recertification **computed from source** three extra position draws at 22 for the ordinary example. A BitZ planner sweep **computed from measured selections and source** that 24 of 28 mixed vectors fit the old one-column work budget, with an **estimated** sampler charge. | Count field operations, permutations, paths and retries. Reprice S5's full frontier and measure total verification at M8. Planner units do not measure time. |
 
 Use a downstream paired benchmark with the `binary-jolt-bench-prod` fixtures on one
-quiet host. Fix inputs, capacities, suite, worker count and seed set. Declare the
+quiet host. Fix inputs, capacities, suite, worker count and seed set. Because the
+benchmark fixes its seeds for reproducible timing, its proofs do not hide the witness,
+and it must never be used for a real proof. Declare the
 per-proof or distribution comparison before running. Measure unchanged clear code
 first to set separate prove and verify tolerances at M2. The clear compatibility baseline in
 [S7, Compatibility](zk-formats.md#compatibility) fixes bytes only. Measure flat packages and roots against their matching clear modes separately.
