@@ -97,6 +97,8 @@ template <unsigned Groups>
 struct PackedDigits {
   uint64_t row;
   uint64_t words[Groups == 0 ? 1 : Groups];
+  unsigned sheet_key = kNone;
+  uint64_t sheet_word = 0;
 
   __device__ __forceinline__ unsigned at(unsigned column) const {
     uint64_t word = row;
@@ -129,8 +131,8 @@ __device__ __forceinline__ uint64_t load_sheet_word_cached(const uint64_t* rows,
 template <unsigned Groups>
 __device__ __forceinline__ void pack_digits_lazy(const RouterFoldArgs& a, const uint32_t* columns,
                                                  uint64_t cycle, PackedDigits<Groups>& digits) {
-  unsigned cached_key = kNone;
-  uint64_t cached_word = 0ull;
+  unsigned& cached_key = digits.sheet_key;
+  uint64_t& cached_word = digits.sheet_word;
 #pragma unroll
   for (unsigned group = 0; group < Groups; ++group) {
     const unsigned first = group * kDigitsPerWord;
@@ -197,7 +199,8 @@ __device__ __forceinline__ uint64_t source_word(const RouterFoldArgs& a, uint32_
       const unsigned w_idx = unsigned(__ldg(&word[0]));
       const unsigned y = w_idx * 64u;
       const uint64_t* sheet = bjg::router_selector::sheet_row(a.rows, a.cycles, y, cycle);
-      const uint64_t raw = __ldcs(&sheet[(y % 256u) / 64u]);
+      const uint64_t raw =
+          digits.sheet_key == w_idx ? digits.sheet_word : __ldcs(&sheet[(y % 256u) / 64u]);
       return (raw & __ldg(&word[1])) | __ldg(&word[2]);
     }
   }
