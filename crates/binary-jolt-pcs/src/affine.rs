@@ -73,7 +73,7 @@ pub fn affine_level(
 /// Largest values per block of the parallel passes at a level's first round.
 /// A block stays in the fast caches from its fold to the next round's sums
 /// over it; larger blocks spend less per row.
-const BLOCK_LEN: usize = 1 << 15;
+pub(crate) const BLOCK_LEN: usize = 1 << 15;
 /// Smallest values per block when [`BLOCKS_PER_THREAD`] shrinks the blocks.
 const MIN_BLOCK_LEN: usize = 1 << 12;
 /// Blocks per thread that a level aims for, so short levels stay parallel.
@@ -343,6 +343,9 @@ impl<F: OpeningField> Blocks<F> {
             .par_chunks_mut(quarter)
             .enumerate()
             .for_each(|(block, edge)| {
+                // A truncated bridge keeps a final, constant block. Every
+                // omitted edge has the same odd lanes and zero gather.
+                let block = block.min(message.len() / stride - 1);
                 let Some(scale) = self.last_scale(block) else {
                     return;
                 };
@@ -760,9 +763,12 @@ impl<F: OpeningField> AffineLevel<F> {
         let lanes = self.lanes();
         let half = lanes / 2;
         let count = self.blocks.count();
-        let last = self
-            .blocks
-            .last_row(&state.message, count - 1, msg_stride, lanes);
+        let last = self.blocks.last_row(
+            &state.message,
+            state.message.len() / msg_stride - 1,
+            msg_stride,
+            lanes,
+        );
         self.fold_overflow(last, [a, b])?;
         if more && count > 1 {
             let len = count * (half / 2);
