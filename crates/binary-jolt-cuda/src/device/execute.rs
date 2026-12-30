@@ -2232,10 +2232,6 @@ unsafe fn read_pod_vec<T>(
 /// Executes `chunk` directly into the proof arena's `committed rows`, `words`,
 /// `index`, and `ram_trace` tables, using `layout.exec_scratch()` as temporary
 /// staging and returning the decoded host sidecars.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "context, expand layout, RAM trace slot, rows offset, program, and validated chunk"
-)]
 pub(crate) fn execute_planned_segments(
     ctx: &ProofContext,
     layout: &ExpandLayout,
