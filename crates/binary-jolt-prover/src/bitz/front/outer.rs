@@ -1,4 +1,8 @@
 use super::*;
+#[cfg(test)]
+use crate::prover::backend::ClearSends;
+use crate::prover::backend::FrontOp;
+use binary_jolt_verifier::whir::WhirBits;
 use jolt_transcript::ClearDomain;
 
 impl IntegerRun {
@@ -32,35 +36,6 @@ impl IntegerRun {
         host.placed_outer = Some(prologue);
         host.placed_outcomes = Some(PlacedOutcomes::default());
         Ok(self)
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub fn fixture_bind_outer(
-        &mut self,
-        nonce: Option<u64>,
-        prologue: SparsePrologue,
-        transcript: &mut impl PreparedTranscript,
-    ) -> Result<Option<Box<dyn HostedProver>>, BinaryJoltProverError> {
-        let host = self.host_mut()?;
-        host.arithmetic.as_mut().ok_or_else(shape)?.prologue_nonce = nonce;
-        host.placed_outer = Some(prologue);
-        self.auxiliary_member(transcript)
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub fn fixture_finish_outer(
-        &mut self,
-        outcomes: Vec<HostedOutcome>,
-    ) -> Result<(), BinaryJoltProverError> {
-        let prologue = self.host_mut()?.placed_outer.take().ok_or_else(shape)?;
-        let (sparse, auxiliary) = if outcomes.is_empty() {
-            (&[][..], &[][..])
-        } else {
-            outcomes
-                .split_at_checked(prologue.members().len())
-                .ok_or_else(shape)?
-        };
-        self.finish_outer(Some(prologue), sparse, auxiliary)
     }
 
     #[cfg(feature = "test-utils")]
@@ -344,47 +319,46 @@ impl IntegerRun {
             }
             Some(AuxiliaryPending::Device(state, claim)) => {
                 auxiliary::open_stream_with(transcript, wire, |transcript, wire| {
-                    proving.open_bitz_auxiliary_stream(state, &claim, transcript, wire, sends)
+                    proving
+                        .front::<WhirBits, T, u64>(FrontOp::OpenBitzAuxiliary {
+                            state,
+                            claim: &claim,
+                            transcript,
+                            wire,
+                            sends,
+                        })?
+                        .into_unit()
                 })
             }
         }
     }
 
-    #[tracing::instrument(skip_all, name = "bitz.auxiliary_open")]
-    pub fn open<T: PreparedTranscript>(
+    // Only the adversarial fixture supplies a standalone opening with explicit counts.
+    #[cfg(test)]
+    pub(crate) fn open_fixture(
         self,
-        proving: &impl ProvingBackend,
-        transcript: &mut T,
-    ) -> Result<Option<ArithmeticProof>, BinaryJoltProverError> {
-        self.validate_auxiliary(true)?;
-        let RunPayload::Host(mut host) = self.payload else {
+        proving: &impl ProvingBackend<Sink = ClearSends>,
+        transcript: &mut impl PreparedTranscript,
+    ) -> Result<ArithmeticProof, BinaryJoltProverError> {
+        use binary_jolt_verifier::whir::wire::WhirOpeningProof;
+
+        let RunPayload::Host(host) = &self.payload else {
             return Err(shape());
         };
-        if let Some(pending) = host.pending.take() {
-            let opening = match pending {
-                AuxiliaryPending::Cpu(pending) => {
-                    auxiliary::open(*pending, transcript).map_err(error)?
-                }
-                AuxiliaryPending::Device(state, claim) => {
-                    let source = host.auxiliary_source.as_ref().ok_or_else(shape)?;
-                    let opening = proving.open_bitz_auxiliary(state, &claim, transcript)?;
-                    let _ = WhirOpeningProof::read_for(
-                        &opening,
-                        source.geometry(),
-                        source.parameters(),
-                        AuxSource::OPENING,
-                    )
-                    .ok_or_else(shape)?;
-                    opening
-                }
-            };
-            host.arithmetic
-                .as_mut()
-                .and_then(|proof| proof.auxiliary.as_mut())
-                .ok_or_else(shape)?
-                .opening = opening;
-        }
-        Ok(host.arithmetic)
+        let source = host.auxiliary_source.clone().ok_or_else(shape)?;
+        let mut proof = host.arithmetic.clone().ok_or_else(shape)?;
+        let mut wire = Output::default();
+        self.open_stream(proving, transcript, &mut wire, &mut ClearSends)?;
+        let opening = wire.into_bytes();
+        let _ = WhirOpeningProof::read_for(
+            &opening,
+            source.geometry(),
+            source.parameters(),
+            AuxSource::OPENING,
+        )
+        .ok_or_else(shape)?;
+        proof.auxiliary.as_mut().ok_or_else(shape)?.opening = opening;
+        Ok(proof)
     }
 
     #[tracing::instrument(skip_all, name = "bitz.bridge_splits")]

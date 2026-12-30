@@ -4,50 +4,31 @@
     reason = "fixtures use admitted shapes and checked proofs"
 )]
 
-#[cfg(feature = "cuda")]
 use std::sync::Arc;
 
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::backend::CheckedCommitShape;
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::commit::commit_with_plan;
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::open::open_stream;
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::opening_search::GrindSite;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry, BitsOpening};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::grinding::GrindBits;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::hash_suite::HashSuite;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::error::WhirPhase;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::wire::WhirCommitment;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::WhirBits;
-#[cfg(feature = "cuda")]
 use jolt_field::F128;
 
 use super::grind::grind_reply;
 use super::FoldedWhirError;
-#[cfg(feature = "cuda")]
 use super::{grind_on, FoldedWhirOracle, Stream, WhirArena};
-#[cfg(feature = "cuda")]
 use crate::device::{Device, Shape};
 
-#[cfg(feature = "cuda")]
 mod auxiliary;
-#[cfg(feature = "cuda")]
 mod join;
 mod levels;
 
-#[cfg(feature = "cuda")]
 fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
     let geometry = BitsGeometry { log_rows };
     CheckedCommitShape::trace(geometry, ParameterSet::default(), TraceOpening::Public)
@@ -56,7 +37,6 @@ fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
 }
 
 /// Rows from a fixed splitmix sequence.
-#[cfg(feature = "cuda")]
 fn rows(log_rows: usize) -> Arc<[[u64; 4]]> {
     let mut state = 0x9e37_79b9_7f4a_7c15_u64 ^ log_rows as u64;
     let mut next = || {
@@ -70,7 +50,6 @@ fn rows(log_rows: usize) -> Arc<[[u64; 4]]> {
 }
 
 /// Column `k` at `point`: the eq-weighted sum of bit `k` of every row.
-#[cfg(feature = "cuda")]
 fn columns(rows: &[[u64; 4]], point: &[F128]) -> Vec<F128> {
     binary_jolt_kernels::column_pass::column_pass(rows, point)
         .unwrap()
@@ -78,7 +57,6 @@ fn columns(rows: &[[u64; 4]], point: &[F128]) -> Vec<F128> {
 }
 
 /// One opening of fixed rows, with the CPU prover's commitment and proof bytes.
-#[cfg(feature = "cuda")]
 struct Case {
     suite: HashSuite,
     geometry: BitsGeometry,
@@ -90,7 +68,6 @@ struct Case {
     proof: Vec<u8>,
 }
 
-#[cfg(feature = "cuda")]
 impl Case {
     fn with_suite(log_rows: usize, suite: HashSuite) -> Self {
         use binary_jolt_transcript::schedule::Output as WireOutput;
@@ -203,7 +180,6 @@ fn inconsistent_grind_replies_are_refused() {
 }
 
 // keep: (d) the device must return the CPU's first hit even when warps race across claims
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: requires CUDA"]
 fn device_opening_grind_returns_least_nonce() {

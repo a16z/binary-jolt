@@ -4,7 +4,7 @@ pub(crate) mod bridge;
 mod release_stream;
 #[cfg(test)]
 pub(crate) use release_stream::{working_envelope_bytes, working_growth_cap_bytes};
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 pub(crate) use release_stream::{CompiledCut, CutPlanCache};
 pub use release_stream::{ReleaseOracles, ReleaseStream, WorkingCut};
 

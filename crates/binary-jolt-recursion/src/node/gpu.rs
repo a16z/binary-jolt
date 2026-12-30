@@ -261,9 +261,6 @@ impl NodeProver for GpuNodeProver {
                 && arena.families == plan.families
         });
         if !matches_arena {
-            if !cfg!(feature = "cuda") {
-                return Err(device("GpuNodeProver requires the cuda feature").into());
-            }
             // Sessions borrow their original shape. Replan the idle backend when one exists.
             let existing = self
                 .arena

@@ -561,9 +561,11 @@ impl<'s> Front<'s> {
             return Err(DomainError::Context("advice join").into());
         }
         let clear = usize::try_from(header.byte_bound()).ok();
+        // The prefix host of an advised row and the nonce before the sheet fold.
         let hidden = advice
             .as_ref()
-            .map_or(0, |(region, _)| prefix::wire_allowance(*region));
+            .map_or(0, |(region, _)| prefix::wire_allowance(*region))
+            + 8;
         let allowance = wire_allowance(&checked)?
             .zip(clear)
             .and_then(|(zk, clear)| zk.checked_add(clear)?.checked_add(hidden));

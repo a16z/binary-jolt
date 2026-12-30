@@ -238,6 +238,12 @@ impl Coordinates {
         })
     }
 
+    /// The shape-stream bit where the stall column `p` of `2^t` bits starts, after the
+    /// Endpoint range and before the Classes range.
+    fn stall(&self) -> Option<u64> {
+        self.classes.checked_sub(1u64.checked_shl(self.t)?)
+    }
+
     /// The level-0 bit of bit `start` of the Classes range, whose `len` bits
     /// from there lie in the shape stream before the advice.
     fn classes_bit(&self, start: u64, len: u64) -> Option<u64> {
@@ -282,15 +288,26 @@ impl Coordinates {
                 let cells = rows.into_iter().flat_map(|w| [w, ZERO]).collect();
                 Ok(bits(vec![(0, cells, weights)]))
             }
+            // The Endpoint range opens the shape stream, before `p`.
+            TraceRead::Endpoint { bit } => {
+                let first = (self.main as u64).checked_mul(BITS as u64);
+                let first = first.and_then(|main| main.checked_add(*bit));
+                let first = first.filter(|_| self.stall().is_some_and(|end| *bit < end));
+                Ok(stream(Stream::Run {
+                    first: first.ok_or(OpeningError::Layout)?,
+                    len: 1,
+                    point: Vec::new(),
+                    scale: ONE,
+                }))
+            }
             // Single's coordinates hold the one cycle column `p`.
             TraceRead::Cycle {
                 column: 0,
                 point,
                 shift,
             } => {
-                let rows = 1u64.checked_shl(self.t);
-                let first = rows.and_then(|rows| self.classes.checked_sub(rows));
-                let (terms, target) = self.run(Self::span(point, self.t)?, first, *shift, ONE)?;
+                let (terms, target) =
+                    self.run(Self::span(point, self.t)?, self.stall(), *shift, ONE)?;
                 Ok(Form {
                     target,
                     ..bits(terms)

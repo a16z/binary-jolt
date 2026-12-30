@@ -1,18 +1,14 @@
 //! The CUDA runtime calls and kernel launchers this crate uses.
 //!
-//! With feature `cuda` they link against the static runtime and `cuda/device/*.cu`
-//! (`build.rs`). Without it, each function has the same signature and returns
-//! `cudaErrorNoDevice`, which is what the runtime itself reports on a machine
-//! without a GPU, so every caller compiles and behaves the same on both builds.
+//! Each function links against the static CUDA runtime and `cuda/device/*.cu`
+//! (`build.rs`).
 
 use std::env;
-#[cfg(feature = "cuda")]
-use std::ffi::c_char;
-use std::ffi::{c_int, c_uint, c_void, CStr, OsStr};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, OsStr};
 use std::mem::size_of;
 
 use crate::device::schedule::outer::{DecodeArgs, MessageArgs, RoundArgs, RowArgs, TerminalArgs};
-use crate::device::schedule::{Command, DenseTail};
+use crate::device::schedule::Command;
 use crate::device::telemetry;
 
 pub(crate) type Status = c_int;
@@ -27,21 +23,14 @@ pub(crate) const EVENT_DISABLE_TIMING: c_uint = 0x02;
 pub(crate) const HOST_ALLOC_DEFAULT: c_uint = 0x00;
 pub(crate) const MEMCPY_HOST_TO_DEVICE: c_int = 1;
 pub(crate) const MEMCPY_DEVICE_TO_HOST: c_int = 2;
-#[cfg(feature = "cuda")]
 pub(crate) const MEMCPY_DEVICE_TO_DEVICE: c_int = 3;
 pub(crate) const DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT: c_int = 16;
 pub(crate) const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR: c_int = 75;
 pub(crate) const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
 
-/// What a call returns in a build without the CUDA runtime.
-#[cfg(not(feature = "cuda"))]
-pub(crate) fn unlinked() -> Status {
-    ERROR_NO_DEVICE
-}
-
-#[cfg(all(feature = "cuda", feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 pub(super) mod vram;
-#[cfg(all(feature = "cuda", feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 use vram::{Call, ENABLED as VRAM_ENABLED};
 
 macro_rules! cuda_api {
@@ -49,7 +38,6 @@ macro_rules! cuda_api {
         // Signatures from `cuda_runtime_api.h` (CUDA 13.4) and `cuda/device/*.cu`. The
         // runtime never renames these unless per-thread default streams are
         // enabled, which this crate never does.
-        #[cfg(feature = "cuda")]
         mod raw {
             use super::*;
             extern "C" {
@@ -59,7 +47,6 @@ macro_rules! cuda_api {
         // Each call is counted in `telemetry` before it reaches the runtime. A
         // launcher counts once, also when it enqueues two kernels.
         $(
-            #[cfg(feature = "cuda")]
             $(#[$meta])*
             pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) -> Status {
                 telemetry::called($symbol);
@@ -73,13 +60,6 @@ macro_rules! cuda_api {
                     }
                 )?
                 call()
-            }
-        )*
-        $(
-            #[cfg(not(feature = "cuda"))]
-            $(#[$meta])*
-            pub(crate) unsafe extern "C" fn $name($(_: $ty),*) -> Status {
-                unlinked()
             }
         )*
     };
@@ -121,8 +101,7 @@ cuda_api! {
     "bjg_round" => fn bjg_round(left: *const c_void, right: *const c_void, n: u64, bind: *const RoundBind, scratch: Handle, partials: u64, out: Handle, stream: Handle, compressed: bool, scale: *const c_void);
     "bjg_advice_round" => fn bjg_advice_round(args: *const AdviceRound, out: Handle, scratch: Handle, partials: u64, stream: Handle);
     "bjg_advice_first" => fn bjg_advice_first(first: *const c_void, out: Handle, stream: Handle);
-    "bjg_schedule_round" => fn bjg_schedule_round(dense: *mut DenseTail, scratch: Handle, partials: u64, out: Handle, stream: Handle);
-    "bjg_schedule" => fn bjg_schedule(ops: *const Command, begin: u32, end: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, dense: *const DenseTail, stream: Handle);
+    "bjg_schedule" => fn bjg_schedule(ops: *const Command, begin: u32, end: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, stream: Handle);
     "bjg_schedule_grind" => fn bjg_schedule_grind(ops: *const Command, begin: u32, index: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, scratch: Handle, sms: u32, bits: u32, stream: Handle);
     "bjg_ram_final_words" => fn bjg_ram_final_words(out: Handle, trace: *const u64, inc: *const u64, initial: *const c_void, cycles: u64, initial_count: u64, entries: u64, stream: Handle);
     "bjg_ram_compact_initial" => fn bjg_ram_compact_initial(src: *const u64, word_count: u64, expected_len: u64, dst: Handle, scratch: Handle, stream: Handle);
@@ -132,11 +111,8 @@ cuda_api! {
     "bjg_outer_rows" => fn bjg_outer_rows(args: *const RowArgs, stream: Handle);
     "bjg_outer_decode" => fn bjg_outer_decode(args: *const DecodeArgs, stream: Handle);
     "binary_jolt_launch_image" => fn bjg_image(stream: Handle, args: *const ImageArgs);
-    #[cfg(feature = "cuda")]
     "binary_jolt_m_records_launch" => fn binary_jolt_m_records_launch(args: *const c_void, stream: Handle);
-    #[cfg(feature = "cuda")]
     "binary_jolt_x_pack_replay_launch" => fn binary_jolt_x_pack_replay_launch(args: *const c_void, stream: Handle);
-    #[cfg(feature = "cuda")]
     "binary_jolt_x_ingress_launch" => fn binary_jolt_x_ingress_launch(args: *const c_void, stream: Handle);
 }
 
@@ -254,29 +230,21 @@ pub(crate) struct RoundBind {
     pub right: Handle,
 }
 
-#[cfg(feature = "cuda")]
 extern "C" {
     fn cudaGetErrorName(error: Status) -> *const c_char;
 }
 
 /// The runtime's name for `status`, such as `cudaErrorNoDevice`.
 pub(crate) fn error_name(status: Status) -> String {
-    #[cfg(feature = "cuda")]
     // SAFETY: the runtime returns a pointer to a static NUL-terminated string for
     // every status, including unknown ones.
     let name = unsafe { CStr::from_ptr(cudaGetErrorName(status)) };
-    #[cfg(not(feature = "cuda"))]
-    let name: &CStr = if status == ERROR_NO_DEVICE {
-        c"cudaErrorNoDevice"
-    } else {
-        c"cudaErrorUnknown"
-    };
     name.to_string_lossy().into_owned()
 }
 
 const CUDA_MODULE_LOADING_ENV: &str = "CUDA_MODULE_LOADING";
 
-#[cfg(all(feature = "cuda", target_os = "linux"))]
+#[cfg(target_os = "linux")]
 fn should_set_eager_module_loading(current: Option<&OsStr>) -> bool {
     current.is_none()
 }
@@ -292,8 +260,7 @@ pub(super) fn module_loading_mode() -> Option<String> {
 /// Requests eager CUDA module loading by setting `CUDA_MODULE_LOADING=EAGER`
 /// when the variable is unset, returning `true` if this call set it.
 ///
-/// On builds without the `cuda` feature or off Linux, leaves the environment
-/// untouched and returns `false`.
+/// Off Linux, leaves the environment untouched and returns `false`.
 ///
 /// # Safety
 ///
@@ -301,7 +268,7 @@ pub(super) fn module_loading_mode() -> Option<String> {
 /// thread, initializing a thread pool, or running any concurrent code that may
 /// read or write the process environment) and before the first CUDA call.
 pub unsafe fn prefer_eager_module_loading() -> bool {
-    #[cfg(all(feature = "cuda", target_os = "linux"))]
+    #[cfg(target_os = "linux")]
     {
         if !should_set_eager_module_loading(env::var_os(CUDA_MODULE_LOADING_ENV).as_deref()) {
             return false;
@@ -311,7 +278,7 @@ pub unsafe fn prefer_eager_module_loading() -> bool {
         // C strings.
         unsafe { libc::setenv(c"CUDA_MODULE_LOADING".as_ptr(), c"EAGER".as_ptr(), 0) == 0 }
     }
-    #[cfg(not(all(feature = "cuda", target_os = "linux")))]
+    #[cfg(not(target_os = "linux"))]
     {
         false
     }

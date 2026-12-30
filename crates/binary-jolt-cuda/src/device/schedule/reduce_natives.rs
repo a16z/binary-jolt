@@ -41,7 +41,6 @@ use std::ptr;
 mod composite;
 mod inputs;
 mod launch;
-#[cfg(feature = "cuda")]
 pub(crate) use composite::PrelaunchedRound0;
 pub use composite::{
     CompositeDeclaration, CompositeFamily, CompositeMembers, PreparedComposite, ReduceComposite,
@@ -701,7 +700,7 @@ impl NativesDeclaration {
         let mut nodes = GraphNodes::default();
         for span in &self.lowered.spans {
             match span.step {
-                Step::Interpret(_) => nodes.interpreter += 1,
+                Step::Interpret => nodes.interpreter += 1,
                 Step::Grind(_) => nodes.grind += 1,
                 Step::Produce { op, .. } => {
                     let step = self.plan.step_for(span.ops.start as usize, op);
@@ -836,5 +835,5 @@ impl PreparedNatives<'_> {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;

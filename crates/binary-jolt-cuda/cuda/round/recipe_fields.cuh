@@ -3,11 +3,7 @@
 #include "prime/prime.cuh"
 #include "round_recipes.cuh"
 
-#ifdef __CUDACC__
 #define BJC_RECIPE_FIELD_INLINE __host__ __device__ __forceinline__
-#else
-#define BJC_RECIPE_FIELD_INLINE inline
-#endif
 
 namespace bjc_recipe {
 struct ParentIndexOps {
