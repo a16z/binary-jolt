@@ -68,6 +68,57 @@ thread_local! {
     });
 }
 
+// The first pack touches the output in parallel. Advise only whole interior
+// pages so the allocator's metadata and neighboring allocations stay outside.
+fn word_buffer(len: usize) -> Vec<u64> {
+    let words = vec![0_u64; len];
+    #[cfg(target_os = "linux")]
+    {
+        use libc::{madvise, MADV_HUGEPAGE};
+
+        const PAGE: usize = 2 << 20;
+        let base = words.as_ptr().cast::<u8>();
+        let start = base.align_offset(PAGE);
+        let bytes = size_of_val(words.as_slice()).saturating_sub(start) & !(PAGE - 1);
+        if bytes != 0 {
+            // SAFETY: the aligned range lies inside this owned allocation.
+            // The optional hint preserves every byte, including on failure.
+            let _ = unsafe { madvise(base.add(start).cast_mut().cast(), bytes, MADV_HUGEPAGE) };
+        }
+    }
+    words
+}
+
+/// Tape and port slices can come from different scout slabs across a cut.
+/// Split the destination before dispatch so workers can copy and first-touch
+/// disjoint ranges in parallel without changing the order of the source.
+pub(super) fn gather(slices: &[&[u64]], len: usize) -> Result<Vec<u64>, ExecError> {
+    let mut words = word_buffer(len);
+    let mut rest = words.as_mut_slice();
+    let jobs = slices
+        .chunks(128)
+        .map(|group| {
+            let n = group.iter().map(|s| s.len()).sum();
+            let (out, tail) = take(&mut rest)
+                .split_at_mut_checked(n)
+                .ok_or(ExecError::Geometry("fragment words exceed destination"))?;
+            rest = tail;
+            Ok::<_, ExecError>((out, group))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !rest.is_empty() {
+        return Err(ExecError::Geometry("fragment words leave a gap"));
+    }
+    jobs.into_par_iter().for_each(|(mut out, group)| {
+        for &src in group {
+            let (dst, tail) = out.split_at_mut(src.len());
+            dst.copy_from_slice(src);
+            out = tail;
+        }
+    });
+    Ok(words)
+}
+
 fn metadata_words(words: usize) -> usize {
     words.div_ceil(GROUP) + words.div_ceil(4)
 }
@@ -88,7 +139,7 @@ pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, Exe
     let mut packed = take(&mut *pool.0.lock().unwrap_or_else(PoisonError::into_inner));
     if packed.len() < capacity {
         // Leave room for variation between cuts. Only the used prefix is uploaded.
-        packed = vec![0_u64; capacity.saturating_add(capacity / 4)];
+        packed = word_buffer(capacity.saturating_add(capacity / 4));
     }
     let (offsets, data) = packed.split_at_mut(groups);
     let (codes, payload) = data.split_at_mut(base - groups);

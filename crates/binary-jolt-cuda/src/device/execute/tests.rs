@@ -1658,3 +1658,47 @@ fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
     assert_eq!(reused.as_ptr(), ptr);
     assert_eq!(&**reused, &**second);
 }
+
+// keep: (c) slab splits and sparse count batches must preserve every absolute offset.
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "known batch boundaries"
+)]
+fn parallel_fragment_gather_matches_serial_prefixes() {
+    let mut dense = Vec::new();
+    let mut offsets = Vec::new();
+    let mut totals = [0_u64; 3];
+    let mut starts = Vec::new();
+    for i in 0..515 {
+        offsets.extend(totals);
+        starts.push(dense.len() as u64);
+        for (domain, total) in totals.iter_mut().enumerate() {
+            let count = if i % 5 == 0 {
+                0
+            } else {
+                (i + domain) as u64 % 3
+            };
+            *total += count;
+            dense.push(count);
+        }
+    }
+    let slices: Vec<_> = dense
+        .chunks_exact(3)
+        .map(|row| &row[..row[0] as usize])
+        .collect();
+    let expected = slices.concat();
+    assert_eq!(
+        super::tape::gather(&slices, expected.len()).unwrap(),
+        expected
+    );
+    assert_eq!(
+        pack_expected_records_from_offsets(&offsets, &totals).unwrap(),
+        pack_expected_records(&dense, &starts, 3).unwrap()
+    );
+    assert!(super::tape::gather(&slices, expected.len() - 1).is_err());
+    assert!(super::tape::gather(&slices, expected.len() + 1).is_err());
+    offsets[256 * 3] = 0;
+    assert!(pack_expected_records_from_offsets(&offsets, &totals).is_err());
+}
