@@ -41,6 +41,30 @@ __device__ __forceinline__ void latch_fault(ExecFault* fault, uint32_t code, uin
   }
 }
 
+// Validate the whole partition before any thread writes. A malformed middle
+// segment can otherwise let two non-neighbouring segments write the same row.
+__global__ void check_partition(const __grid_constant__ ExecArgs a) {
+  const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= a.segment_count) return;
+  const auto& seg = a.segments[i];
+  bool valid = seg.entry_ckpt < a.checkpoint_count && seg.exit_ckpt < a.checkpoint_count &&
+               seg.port_start <= seg.port_end && seg.m_start <= seg.m_end &&
+               seg.straddle_start <= seg.straddle_end && seg.binary_start <= seg.binary_end;
+  if (valid) {
+    const auto start = a.checkpoints[seg.entry_ckpt].row;
+    const auto end = a.checkpoints[seg.exit_ckpt].row;
+    const auto limit = i + 1 == a.segment_count ? a.admitted_rows : a.segments[i + 1].output_offset;
+    valid = (i != 0 || seg.output_offset == 0) && start <= end &&
+            seg.output_offset <= limit && end - start == limit - seg.output_offset;
+    if (i != 0) {
+      const auto& prev = a.segments[i - 1];
+      valid = valid && prev.port_end <= seg.port_start && prev.m_end <= seg.m_start &&
+              prev.straddle_end <= seg.straddle_start && prev.binary_end <= seg.binary_start;
+    }
+  }
+  if (!valid) latch_fault(a.fault, kFaultGeometry, i, 0, 0);
+}
+
 __device__ __forceinline__ void fill_padding(const ExecArgs& a, unsigned block, unsigned blocks) {
   const uint32_t first = a.admitted_rows + block * kExecThreads + threadIdx.x;
   for (uint32_t row = first; row < a.cycles; row += blocks * kExecThreads) {
@@ -133,7 +157,7 @@ __global__ void __launch_bounds__(kExecThreads, 4)
   }
   __syncthreads();
 
-  if (seg_idx < a.segment_count) {
+  if (seg_idx < a.segment_count && atomicAdd(&a.fault->code, 0u) == kFaultNone) {
     SharedRegFile regs{s_regs, tid};
     const SegmentOutcome out = execute_segment_body(a, seg_idx, regs, s_selectors);
     if (out.fault_code != kFaultNone) {
@@ -162,7 +186,9 @@ __global__ void __launch_bounds__(kExecThreads, 4)
 // Bound the number of simultaneously open output streams. The blocks in
 // each grid cover consecutive segments and always use the original offsets.
 int launch_batches(const ExecArgs& a, cudaStream_t stream) {
-  // The first grid has no replay blocks. Stream order makes its decoded
+  check_partition<<<(a.segment_count - 1u) / 256u + 1u, 256, 0, stream>>>(a);
+  if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
+  // The unpack grid has no replay blocks. Stream order makes its decoded
   // tape visible to every subsequent batch without a device synchronization.
   if (a.tape_len != 0) {
     const unsigned tiles = (a.tape_len + kTapeTile - 1) / kTapeTile;
@@ -187,6 +213,8 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
       args->segments == nullptr || args->fault == nullptr || args->record_scratch == nullptr ||
       args->bits0 == nullptr || args->index == nullptr || args->ram_trace == nullptr ||
       args->segment_count == 0 || args->domain_count == 0 ||
+      (args->total_ports && !args->ports) || (args->post_words_len && !args->post_words) ||
+      (args->expected_records_len && !args->expected_records) ||
       args->record_scratch_stride < args->domain_count || args->admitted_rows > args->cycles ||
       args->cycles == 0 || args->cycles > kMaxCycles || args->max_segment_rows == 0 ||
       args->max_segment_rows > (UINT32_MAX / kExecThreads) ||
