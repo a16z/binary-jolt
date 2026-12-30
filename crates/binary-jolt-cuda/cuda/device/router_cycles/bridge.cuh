@@ -12,11 +12,7 @@
 #include "f128.cuh"
 #include <cstdint>
 
-#ifdef __CUDACC__
 #define BJG_BRIDGE_HD __host__ __device__ __forceinline__
-#else
-#define BJG_BRIDGE_HD inline
-#endif
 
 namespace bjg_bridge {
 
@@ -475,7 +471,6 @@ BJG_BRIDGE_HD void compact_r2_bind(const CompactR1Pair& even_r1, const CompactR1
   }
 }
 
-#ifdef __CUDACC__
 __global__ void bjg_bridge_project_kernel(
     uint32_t gather_count, uint32_t source_count, const uint64_t* gather_starts,
     const uint32_t* gather_sources, const MappedTerm* terms, uint64_t term_count,
@@ -564,11 +559,9 @@ __global__ void bjg_bridge_compact_r2_kernel(
     }
   }
 }
-#endif
 
 }  // namespace bjg_bridge
 
-#ifdef __CUDACC__
 extern "C" int bjg_router_cycles_bridge_project(
     uint32_t gather_count, uint32_t source_count, const uint64_t* gather_starts,
     const uint32_t* gather_sources, const bjg_bridge::MappedTerm* terms, uint64_t term_count,
@@ -619,6 +612,5 @@ extern "C" int bjg_router_cycles_bridge_compact_r2(
       full_r2_out, 0ull);
   return cudaGetLastError();
 }
-#endif
 
 #undef BJG_BRIDGE_HD

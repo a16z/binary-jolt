@@ -1,5 +1,4 @@
-// The Keccak GKR layer kernels' arithmetic, shared by the CUDA build (`device.cu`) and the
-// host reference build (`host.cpp`). Launch records mirror `src/keccak_gkr/launch.rs`.
+// The Keccak GKR layer kernels' arithmetic. Launch records mirror `src/keccak_gkr/launch.rs`.
 //
 // Only one slice per segment is live. Each 512-instance block has eight
 // words per bit position. The two occupied prefixes share one padding block.
@@ -8,7 +7,6 @@
 
 #include "f128.cuh"
 
-#ifdef __CUDACC__
 #include "device/sponge.cu"
 #include "whir/grind.cuh"
 #define BJK_FN __host__ __device__ __forceinline__
@@ -16,9 +14,6 @@
 // `lo ^ hi` (`(1 ^ z0) ^ z1`) or `guarded_one()` into `f128_mul_guarded()` back to 1.
 __constant__ uint64_t keccak_gkr_clmad_zero;
 __constant__ uint64_t keccak_gkr_clmad_one_zero[2];
-#else
-#define BJK_FN inline
-#endif
 
 namespace bjk {
 using bjc::F128;
@@ -501,7 +496,6 @@ BJK_FN uint32_t gather_packs(uint64_t shifted) {
 
 #include "walk.cuh"
 
-#ifdef __CUDACC__
 #define BJK_LOCAL static __device__ inline
 using Duplex = bjg::Sponge;
 static_assert(sizeof(Duplex) == 208);
@@ -589,7 +583,6 @@ BJK_LOCAL void position_terms(const PositionPair& p, F128 kappa, F128 h[4]) {
 
 }  // namespace local
 #undef BJK_LOCAL
-#endif
 
 }  // namespace bjk
 #undef BJK_FN
