@@ -1,7 +1,7 @@
 //! Host contract tests and device parity suite for the batch engine.
 
 use binary_jolt_transcript::schedule::{
-    run_host, run_host_stream, BatchClaim, Channel, EndState, Failure, FieldSource, Op, OpSink,
+    replay_stream, run_host, BatchClaim, Channel, EndState, Failure, FieldSource, Op, OpSink,
     Output, ProducerInputs, RoundEncoding, RoundForm, RoundMessage, Schedule, ValueRange, Values,
 };
 use binary_jolt_transcript::LaneKeccak;
@@ -279,6 +279,12 @@ fn ic3_ic4_tables_lowering_and_replay_contract() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "the fixture must execute and replay")]
 fn outer_receipt_preserves_wire_framing() {
+    use crate::capability::RELEASE_CONFIGURATION;
+    use binary_jolt_verifier::stages::hosted::boolean_rounds;
+    use binary_jolt_verifier::stages::spartan::lane::SpartanLaneBatchSumchecks;
+    use binary_jolt_verifier::transcript::{Identity, ProgramMode};
+    use binary_jolt_verifier::HashSuite;
+
     struct Sink;
     impl OpSink for Sink {
         fn round_message(
@@ -294,41 +300,56 @@ fn outer_receipt_preserves_wire_framing() {
         }
     }
 
-    for hosted in [0, 2] {
-        let degrees = [DEGREE; 4];
-        let layout = RecordSchedule::from_windows(
-            &[(DEGREE, 2); 4],
-            3,
-            &vec![&degrees[..]; hosted],
-            &vec![4; hosted],
-        )
-        .unwrap();
-        let mut values = layout
-            .values(F128::zero(), &vec![F128::zero(); hosted])
+    let outer = SpartanLaneBatchSumchecks::for_geometry(14).unwrap();
+    let native = boolean_rounds(&outer.degree_schedule().unwrap());
+    for suite in HashSuite::ALL {
+        let id = Identity::new(RELEASE_CONFIGURATION, ProgramMode::Committed, 5)
+            .with_hash_suite(suite)
+            .session_id(false);
+        let start = || ProverState::<LaneKeccak>::new_with_seed(&id.into(), &7u64, [0; 32]);
+        for hosted in [0, 2] {
+            let degrees = [DEGREE; 4];
+            let layout = RecordSchedule::from_windows(
+                &native,
+                super::OUTER_OUTPUTS,
+                &vec![&degrees[..]; hosted],
+                &vec![4; hosted],
+            )
             .unwrap();
-        let mut expected = Output::logged();
-        let mut actual = Output::logged();
-        let run = run_host_stream(
-            layout.schedule(),
-            &mut tape(),
-            &mut values.clone(),
-            &mut Sink,
-            &mut expected,
-        )
-        .unwrap();
-        let mut transcript = tape();
-        let end = run.end_state.clone();
-        let _ = replay_run(
-            layout.schedule(),
-            &mut transcript,
-            &mut values,
-            run,
-            &mut actual,
-        )
-        .unwrap();
-        assert_eq!(actual.items(), expected.items());
-        assert_eq!(actual.bytes(), expected.bytes());
-        assert_eq!(EndState::capture(&transcript).unwrap(), end);
+            let schedule = layout.schedule();
+            let mut values = layout
+                .values(F128::zero(), &vec![F128::zero(); hosted])
+                .unwrap();
+            let run = run_host(schedule, &mut start(), &mut values.clone(), &mut Sink).unwrap();
+            let wire = run
+                .records
+                .rounds
+                .iter()
+                .flat_map(|r| r.compressed.iter().copied())
+                .collect::<Vec<_>>();
+            let (mut standard, mut engine) = (start(), start());
+            let (mut expected, mut actual) = (Output::logged(), Output::logged());
+            let claim = replay_stream(
+                schedule,
+                &mut standard,
+                &mut values.clone(),
+                &run,
+                &wire,
+                |slot, _| Ok(field(u64::from(slot))),
+                &mut expected,
+            )
+            .unwrap();
+            let (reduced, _) =
+                replay_run(schedule, &mut engine, &mut values, run, &mut actual).unwrap();
+            assert_eq!(Some(reduced), claim);
+            assert_eq!(actual.position(), expected.position());
+            assert_eq!(actual.items(), expected.items());
+            assert_eq!(actual.bytes(), expected.bytes());
+            let end = EndState::capture(&engine).unwrap();
+            assert_eq!(end, EndState::capture(&standard).unwrap());
+            println!("{suite:?} inputs={} bytes={} cursor={} items={} absorb={} squeeze={} end_state=equal",
+                hosted + 1, actual.bytes().len(), actual.position(), actual.items().len(), end.absorb_pos, end.squeeze_pos);
+        }
     }
 }
 
