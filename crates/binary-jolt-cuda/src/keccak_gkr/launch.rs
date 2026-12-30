@@ -26,18 +26,6 @@ pub(super) struct WitnessLaunch {
     pub low: u32,
 }
 
-impl WitnessLaunch {
-    pub(super) fn new(extent: Extent, counts: [usize; 2]) -> Self {
-        Self {
-            extent,
-            counts: counts.map(|n| n as u64),
-            point: 0,
-            outputs: 0,
-            low: 0,
-        }
-    }
-}
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct WalkLaunch {
@@ -268,7 +256,7 @@ impl SharedTickReceipt {
     }
 }
 
-/// One kernel launch. Every address lies in the driver's planned arena.
+/// One kernel launch. Every address lies in an allocation of the driver that runs it.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Launch {
     Witness(WitnessLaunch),

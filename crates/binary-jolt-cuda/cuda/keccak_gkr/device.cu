@@ -884,8 +884,6 @@ int status() { return int(cudaGetLastError()); }
 
 using namespace bjk;
 
-extern "C" int bjk_cuda_bind(int device) { return int(cudaSetDevice(device)); }
-
 extern "C" int bjk_cuda_upload(uint64_t stream, uint64_t dst, const void* src, uint64_t bytes) {
   return int(cudaMemcpyAsync(reinterpret_cast<void*>(dst), src, bytes, cudaMemcpyHostToDevice,
                              stream_of(stream)));

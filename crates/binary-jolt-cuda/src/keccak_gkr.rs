@@ -1,7 +1,7 @@
 //! The device keeps one sliced state per segment. It seeds the committed
 //! boundaries once, walks forward to the first pre-chi layer, then inverts
 //! one round per layer and recovers the boundaries for the final opening.
-//! The transcript drives each operation through [`ProverBackend`].
+//! The transcript drives each operation through `ProverBackend`.
 
 mod arena;
 #[expect(unsafe_code, reason = "the CUDA runtime FFI")]
@@ -181,10 +181,13 @@ impl KeccakGkrBackend {
         tracing::info_span!("cuda.keccak.witness.upload")
             .in_scope(|| lanes.upload(&mut driver, buffers.extent))?;
         let _span = tracing::info_span!("cuda.keccak.witness.generate").entered();
-        let mut launch = WitnessLaunch::new(geometry.extent, lanes.counts);
-        launch.point = buffers.opening_point;
-        launch.outputs = buffers.opening;
-        launch.low = u32_of(point.len())?;
+        let launch = WitnessLaunch {
+            extent: geometry.extent,
+            counts: lanes.counts.map(|n| n as u64),
+            point: buffers.opening_point,
+            outputs: buffers.opening,
+            low: u32_of(point.len())?,
+        };
         // Keep one immutable padding vector and accumulate the live deltas in each corner.
         let dead: [F128; LANES] =
             std::array::from_fn(|i| F128::from_raw(KeccakRecord::DEAD_OUTPUT[i].into()));

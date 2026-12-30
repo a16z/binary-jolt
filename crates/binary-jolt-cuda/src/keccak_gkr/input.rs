@@ -40,10 +40,9 @@ impl<'a> Lanes<'a> {
     }
 
     fn pair(shape: Shape, short: &'a [State], sponge: &'a [State]) -> Result<Self, KeccakGkrError> {
-        let counts = partition_counts(shape, Some(short.len()), Some(sponge.len()))?;
         Ok(Self {
             shape,
-            counts,
+            counts: partition_counts(shape, Some(short.len()), Some(sponge.len()))?,
             parts: [short, sponge],
         })
     }

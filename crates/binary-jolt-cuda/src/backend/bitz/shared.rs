@@ -1,15 +1,12 @@
 //! One device reduction inside the shared BitZ envelope.
 
 use super::BitzError;
+use crate::backend::bitz::native::writer::submit::EventLog;
 use crate::backend::{device, CudaSession};
-use crate::keccak_gkr::KeccakGkrBackend;
-use crate::{
-    backend::bitz::native::writer::submit::EventLog,
-    device::{DeviceTable, Handle},
-    keccak_gkr::{
-        DeviceTickTable, SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS,
-        SHARED_MAX_Y_VARS,
-    },
+use crate::device::{DeviceTable, Handle};
+use crate::keccak_gkr::{
+    DeviceTickTable, KeccakGkrBackend, SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ,
+    SHARED_MAX_ROUNDS, SHARED_MAX_Y_VARS,
 };
 use binary_jolt_keccak::{LayerChallenge, ProveError, ProverBackend, RoundEvaluations, Shape};
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -151,6 +148,7 @@ impl SharedTickHandle {
         Ok(())
     }
 }
+
 impl Shared<'_, '_> {
     pub(super) fn prove(
         self,
@@ -254,19 +252,7 @@ impl<'a> Kernels<'a> {
         point: &[F128],
         completion: &'a mut Option<Completed>,
     ) -> Result<(Self, Vec<[F128; 25]>), BinaryJoltProverError> {
-        let ctx = &session.context;
-        let arena = reserve_keccak_arena(session)?;
-        // Earlier users of the same range may have queued copies.
-        ctx.sync().map_err(device)?;
-        let (device, lanes) =
-            KeccakGkrBackend::shared(shape, inputs, point, arena).map_err(device)?;
-        Ok((
-            Self {
-                state: Rc::new(RefCell::new(SharedKeccakState { device, layers: 0 })),
-                completion,
-            },
-            lanes,
-        ))
+        Self::seed_with_mask(session, shape, inputs, point, completion, 0)
     }
 
     fn seed_with_mask(
@@ -277,15 +263,14 @@ impl<'a> Kernels<'a> {
         completion: &'a mut Option<Completed>,
         ticked_mask: u32,
     ) -> Result<(Self, Vec<[F128; 25]>), BinaryJoltProverError> {
-        let ctx = &session.context;
-        let arena = reserve_keccak_arena(session)?;
         if ticked_mask != 0
             && (!(5..=SHARED_MAX_Y_VARS).contains(&shape.y_vars()) || shape.depth() > 32)
         {
             return Err(device(BitzError::Shape));
         }
+        let arena = reserve_keccak_arena(session)?;
         // Earlier users of the same range may have queued copies.
-        ctx.sync().map_err(device)?;
+        session.context.sync().map_err(device)?;
         let (mut device, lanes) =
             KeccakGkrBackend::shared(shape, inputs, point, arena).map_err(device)?;
         device.set_ticked_layers(ticked_mask);
@@ -392,7 +377,8 @@ fn strict_keccak_rejects_premature_fold() -> Result<(), Box<dyn Error>> {
     let mut receipt = None;
     let mut plan = ArenaShape::new(9, 1, vec![]);
     let bytes = KeccakGkrBackend::arena_bytes(shape, Some(0), None)?;
-    plan.keccak = Some((plan.table::<u8>(bytes, BITZ_FRONT..=BITZ_FRONT)?, bytes));
+    let slot = plan.table::<u8>(bytes, BITZ_FRONT..=BITZ_FRONT)?;
+    plan.keccak = Some((slot, bytes));
     let backend = CudaBackend::new(0, &plan)?;
     let session = backend.session(&plan)?;
     let (mut kernels, _) =
