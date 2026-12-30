@@ -26,9 +26,8 @@ use jolt_field::F128;
 
 pub use bridge::{
     stage_resident_bigint_cycles, stage_resident_bigint_slots, BigintPortLayout,
-    BigintPrefixOutputs, BigintRamClaimOutputs, ClassLinkScratchLayout, MixedSlotMember,
-    ResidentArithmetic, ResidentBigintSession, ResidentBridge, ResidentBridgeRun,
-    StagedBigintViewSlots,
+    ClassLinkScratchLayout, MixedSlotMember, ResidentArithmetic, ResidentBigintSession,
+    ResidentBridge, ResidentBridgeRun, StagedBigintViewSlots,
 };
 pub use bytecode::{BigintBytecodePlans, BigintRecordProjectionPlan};
 pub use cycles::{eval_class_link_target, BigintCyclesLayout};
@@ -92,52 +91,6 @@ impl From<BigintScheduleError> for ScheduleError {
 }
 
 #[repr(C)]
-pub(crate) struct BigintPrefixArgs {
-    pub headers: *const u32,
-    pub old_words: *const u64,
-    pub deltas: *const u64,
-    pub prefix: *const c_void,
-    pub r_bit: *const c_void,
-    pub fault: *mut u32,
-    pub out: *mut c_void,
-    pub prefix_fields: u64,
-    pub live: u32,
-    pub slot: u32,
-    pub ports: u32,
-    pub words: u32,
-    pub writer: u32,
-    pub record_bits: u32,
-    pub log_t: u32,
-    pub address_bits: u32,
-    pub expected_flavour: u32,
-    pub reserved: u32,
-}
-
-#[repr(C)]
-pub(crate) struct BigintRamClaimsArgs {
-    pub headers: *const u32,
-    pub deltas: *const u64,
-    pub prefix: *const c_void,
-    pub r_bit: *const c_void,
-    pub a_ram: *const c_void,
-    pub r_4: *const c_void,
-    pub r_5: *const c_void,
-    pub fault: *mut u32,
-    pub out: *mut c_void,
-    pub prefix_fields: u64,
-    pub live: u32,
-    pub slot: u32,
-    pub ports: u32,
-    pub words: u32,
-    pub writer: u32,
-    pub record_bits: u32,
-    pub log_t: u32,
-    pub address_bits: u32,
-    pub expected_flavour: u32,
-    pub reserved: u32,
-}
-
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct BigintBlockDesc {
     pub rect_row: u64,
@@ -147,19 +100,6 @@ pub(crate) struct BigintBlockDesc {
     pub log_width: u32,
     pub first_rank: u32,
     pub rank_end: u32,
-}
-
-#[repr(C)]
-pub(crate) struct BigintCommittedIndicatorArgs {
-    pub committed_words: *const u64,
-    pub blocks: *const BigintBlockDesc,
-    pub out: *mut c_void,
-    pub committed_rows: u64,
-    pub block_count: u32,
-    pub records: u32,
-    pub indicator_count: u32,
-    pub record_bits: u32,
-    pub point: [*const c_void; MAX_RECORD_BITS],
 }
 
 #[repr(C)]
@@ -214,10 +154,7 @@ pub(crate) struct BigintPrefixBitSumsArgs {
     pub jobs: [BigintPrefixBitSumsJob; PREFIX_BIT_SUMS_MAX_BATCH],
 }
 
-const _: () = assert!(size_of::<BigintPrefixArgs>() == 104);
-const _: () = assert!(size_of::<BigintRamClaimsArgs>() == 120);
 const _: () = assert!(size_of::<BigintBlockDesc>() == 32);
-const _: () = assert!(size_of::<BigintCommittedIndicatorArgs>() == 256);
 const _: () = assert!(size_of::<BigintProjectIndicatorArgs>() == 80);
 const _: () = assert!(size_of::<BigintProductTerm>() == 128);
 const _: () = assert!(size_of::<BigintPayloadCopyArgs>() == 24);
@@ -228,18 +165,6 @@ const _: () = assert!(PREFIX_BIT_SUMS_LEN == 1 << GATHER_DEGREES.len());
 mod raw {
     use super::*;
     extern "C" {
-        pub(super) fn bjg_bigint_prefix_sums(
-            args: *const BigintPrefixArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_ram_claims(
-            args: *const BigintRamClaimsArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_committed_indicators(
-            args: *const BigintCommittedIndicatorArgs,
-            stream: Handle,
-        ) -> Status;
         pub(super) fn bjg_bigint_project_indicator(
             args: *const BigintProjectIndicatorArgs,
             stream: Handle,
@@ -279,24 +204,6 @@ macro_rules! define_launcher {
     };
 }
 
-define_launcher!(
-    launch_prefix_sums,
-    BigintPrefixArgs,
-    bjg_bigint_prefix_sums,
-    "bjg_bigint_prefix_sums"
-);
-define_launcher!(
-    launch_ram_claims,
-    BigintRamClaimsArgs,
-    bjg_bigint_ram_claims,
-    "bjg_bigint_ram_claims"
-);
-define_launcher!(
-    launch_committed_indicators,
-    BigintCommittedIndicatorArgs,
-    bjg_bigint_committed_indicators,
-    "bjg_bigint_committed_indicators"
-);
 define_launcher!(
     launch_project_indicator,
     BigintProjectIndicatorArgs,
