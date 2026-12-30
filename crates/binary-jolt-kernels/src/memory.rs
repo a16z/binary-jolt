@@ -125,10 +125,10 @@ pub struct MemoryTrace {
     encoding: AddressEncoding,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum AddressEncoding {
     FiveNibbles,
-    General,
+    Shifts(Box<[u32]>),
 }
 
 impl MemoryTrace {
@@ -193,10 +193,26 @@ impl MemoryTrace {
                 });
             }
         }
+        const _: () = assert!(MAX_ADDRESS_BITS <= u32::BITS as usize);
         let encoding = if ram.widths() == [4; 5] {
             AddressEncoding::FiveNibbles
         } else {
-            AddressEncoding::General
+            let mut offset = 0;
+            let shifts = ram
+                .widths()
+                .iter()
+                .map(|&bits| {
+                    let shift = offset;
+                    offset += bits;
+                    // A trailing zero-width digit can start at bit 32. Its value is zero.
+                    if bits == 0 {
+                        0
+                    } else {
+                        shift as u32
+                    }
+                })
+                .collect();
+            AddressEncoding::Shifts(shifts)
         };
         Ok(Self {
             ram,
@@ -234,24 +250,25 @@ impl MemoryTrace {
     /// The caller reads only cycles below `cycles()`.
     #[inline]
     pub(crate) fn index(&self, cycle: usize) -> usize {
-        if matches!(self.encoding, AddressEncoding::FiveNibbles) {
+        let AddressEncoding::Shifts(shifts) = &self.encoding else {
             let bytes = &self.ram.bytes()[5 * cycle..5 * cycle + 5];
             let packed = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
             // ValidatedTrace::prepare bounds the four-bit digits, permitting pair compaction.
             let pairs = (packed | (packed >> 4)) & 0x00ff_00ff;
             return ((pairs | (pairs >> 8)) & 0xffff) | (usize::from(bytes[4]) << 16);
-        }
-        let count = self.ram.columns().len();
-        let mut index = 0;
-        let mut shift = 0;
-        for (&digit, &width) in self.ram.bytes()[cycle * count..(cycle + 1) * count]
-            .iter()
-            .zip(self.ram.widths())
-        {
-            index |= usize::from(digit) << shift;
-            shift += width;
-        }
-        index
+        };
+        let count = shifts.len();
+        let row = &self.ram.bytes()[cycle * count..(cycle + 1) * count];
+        let decode = |len| {
+            let mut index = 0;
+            for i in 0..len {
+                index |= u32::from(row[i]) << shifts[i];
+            }
+            index
+        };
+        // A fixed trip count lets LLVM vectorize every eight-digit layout.
+        let index = if count == 8 { decode(8) } else { decode(count) };
+        index as usize
     }
 
     #[inline]
@@ -560,8 +577,22 @@ mod tests {
     use std::sync::Arc;
 
     const ADDRESSES: [usize; 16] = [
-        0, 1, 0, 1, 3, 0x13, 0x31, 0x10203, 0xfffff, 0xf000, 0xff00, 0xf0f0, 0x80000, 0x1248f,
-        0xfedcb, 0x88888,
+        0,
+        1,
+        0,
+        1,
+        3,
+        0x13,
+        0x31,
+        0x10203,
+        0xffff_ffff,
+        0xf000,
+        0xff00,
+        0xf0f0,
+        0x80000,
+        0x1248f,
+        0x810f_edcb,
+        0x88888,
     ];
     const REGISTERS: [[usize; 3]; 8] = [
         [1, 2, 3],
@@ -638,7 +669,16 @@ mod tests {
     #[test]
     fn memory_reads_and_separate_register_store_ownership() {
         for cycles in [16, 256] {
-            for widths in [vec![1], vec![4, 4], vec![8, 4], vec![4; 5], vec![8, 8, 4]] {
+            for widths in [
+                vec![1],
+                vec![4, 4],
+                vec![8, 4],
+                vec![4; 5],
+                vec![4, 3, 3, 3, 3, 3, 3, 3],
+                vec![3, 4, 3, 3, 3, 3, 3, 3],
+                vec![8, 8, 8, 8, 0],
+                vec![8, 8, 4],
+            ] {
                 let bits = widths.iter().sum::<usize>();
                 let columns = widths.len();
                 let source = Arc::new(Fixture { widths, cycles });
