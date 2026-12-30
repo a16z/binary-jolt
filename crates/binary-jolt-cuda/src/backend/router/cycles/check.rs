@@ -2,9 +2,9 @@
 
 use super::*;
 use binary_jolt_prover::stages::hosted::device::{LinkOutput, LinkSource, RankedLink};
-use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::bitz::bridge::reads::ReadPlan;
-use binary_jolt_verifier::points::{eq_index, lift};
+use binary_jolt_verifier::claims::router_cycle::ports::link_pairs;
+use binary_jolt_verifier::ClearDomain;
 
 pub(super) fn terminal<D: DigitWord>(
     kernels: &CpuKernels<'_, D>,
@@ -49,37 +49,26 @@ fn link(
         return Err(shape_error());
     }
     // Only the first straddle member sends the two shared cells.
-    if group.straddle.is_some() && cells.is_none() {
-        let &[code, address, _] = wire else {
-            return Err(shape_error());
-        };
-        *cells = Some([code, address]);
-    }
-    let outputs = group.outputs.iter().copied().zip(wire.iter().copied());
-    let mut sum = F128::zero();
-    for term in &group.terms {
-        let weight = outputs
-            .clone()
-            .find_map(|(slot, value)| match slot {
-                LinkOutput::Weight(i) if i == term.weight => Some(value),
-                _ => None,
-            })
-            .ok_or_else(shape_error)?;
-        let value = match term.source {
-            None => F128::one(),
-            Some(LinkSource::Code) => cells.ok_or_else(shape_error)?[0],
-            Some(LinkSource::Address) => cells.ok_or_else(shape_error)?[1],
-            Some(source) => outputs
-                .clone()
-                .find_map(|(slot, value)| match slot {
-                    LinkOutput::Source(id) if id == source => Some(value),
-                    _ => None,
-                })
-                .ok_or_else(shape_error)?,
-        };
-        sum += term.coefficient * weight * value;
-    }
-    Ok(sum)
+    let weights = if group.straddle.is_some() {
+        let (weight, shared) = wire.split_last().ok_or_else(shape_error)?;
+        match (*cells, shared) {
+            (None, &[code, address]) => *cells = Some([code, address]),
+            (Some(_), []) => {}
+            _ => return Err(shape_error()),
+        }
+        std::slice::from_ref(weight)
+    } else {
+        wire.get(..group.flavours).ok_or_else(shape_error)?
+    };
+    let read = |source| match source {
+        LinkSource::Code => cells.map(|[code, _]| code),
+        LinkSource::Address => cells.map(|[_, address]| address),
+        _ => group.outputs.iter().zip(wire).find_map(|(slot, &value)| {
+            matches!(*slot, LinkOutput::Source(id) if id == source).then_some(value)
+        }),
+    };
+    let pairs = link_pairs(&ClearDomain, &group.terms, weights, read).map_err(|_| shape_error())?;
+    Ok(pairs.into_iter().map(|(weight, value)| weight * value).sum())
 }
 
 fn gather<D: DigitWord>(
@@ -128,20 +117,31 @@ fn gather<D: DigitWord>(
             {
                 return Err(shape_error());
             }
+            let reflected = match high {
+                [] => None,
+                _ => Some(high.try_into().map_err(|_| shape_error())?),
+            };
             for (j, ((g, alpha), weight)) in
                 reg.gathers.iter().zip(reg.alphas).zip(weights).enumerate()
             {
                 let columns = plan.of(j, reads).map_err(|_| shape_error())?;
-                sum += *weight * *alpha * source(g.source, native, columns, terms.r_bit, high)?;
+                let value = g
+                    .source
+                    .native_value(&ClearDomain, native, columns, terms.r_bit, reflected)
+                    .map_err(|_| shape_error())?;
+                sum += *weight * *alpha * value;
             }
         } else {
             if count != group.straddles.len() || !reads.is_empty() || !high.is_empty() {
                 return Err(shape_error());
             }
             for (projection, weight) in group.straddles.iter().zip(weights) {
-                sum += *weight
-                    * projection.alpha
-                    * source(projection.gather.source, native, &[], terms.r_bit, &[])?;
+                let value = projection
+                    .gather
+                    .source
+                    .native_value(&ClearDomain, native, &[], terms.r_bit, None)
+                    .map_err(|_| shape_error())?;
+                sum += *weight * projection.alpha * value;
             }
         }
     }
@@ -149,56 +149,4 @@ fn gather<D: DigitWord>(
         return Err(shape_error());
     }
     Ok(sum)
-}
-
-fn source(
-    id: SourceId,
-    native: &RouterCycleValues,
-    reads: &[F128],
-    r_bit: &[F128],
-    high: &[F128],
-) -> Result<F128, ScheduleError> {
-    let read = || reads.first().copied().ok_or_else(shape_error);
-    Ok(match id {
-        SourceId::Rs1Value => native.rs1_value,
-        SourceId::Rs2Value => native.rs2_value,
-        SourceId::RdPreValue => native.rd_pre_value,
-        SourceId::Rs1Hi | SourceId::Rs2Hi | SourceId::RdPreHi => id
-            .reflected(high.try_into().map_err(|_| shape_error())?)
-            .ok_or_else(shape_error)?,
-        SourceId::Branch => native.branch,
-        SourceId::Advice => native.advice.ok_or_else(shape_error)?,
-        SourceId::Imm => native.imm,
-        SourceId::RamPre => native.ram_read_value,
-        SourceId::RdOut => {
-            native.rd_pre_value
-                + reads
-                    .first()
-                    .copied()
-                    .or(native.inc)
-                    .ok_or_else(shape_error)?
-        }
-        SourceId::RamPost => native.ram_read_value + read()?,
-        SourceId::ShouldBranch => native.should_branch,
-        SourceId::JalrLowBit | SourceId::KeysDiffer => read()?,
-        SourceId::Position(_) | SourceId::PositionOneHot(_) => {
-            let one_hot = matches!(id, SourceId::PositionOneHot(_));
-            let zero = if one_hot {
-                eq_index(r_bit, 0).map_err(|_| shape_error())?
-            } else {
-                F128::zero()
-            };
-            let mut sum = zero;
-            for (i, &indicator) in reads.iter().enumerate() {
-                let weight = if one_hot {
-                    eq_index(r_bit, i + 1)
-                } else {
-                    lift((i + 1) as u64, r_bit)
-                };
-                sum += indicator * (weight.map_err(|_| shape_error())? + zero);
-            }
-            sum
-        }
-        SourceId::GlobalTag | SourceId::BigintLane => return Err(shape_error()),
-    })
 }
