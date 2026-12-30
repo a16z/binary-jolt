@@ -130,7 +130,6 @@ impl Error for ReleaseStreamError {
 pub(super) struct Streaming<'a> {
     session: &'a ReleaseStream<'a>,
     trace: TraceExponent,
-    release_working: bool,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     hold_plan_until_assemble: bool,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -138,11 +137,10 @@ pub(super) struct Streaming<'a> {
 }
 
 impl<'a> Streaming<'a> {
-    fn new(session: &'a ReleaseStream<'a>, trace: TraceExponent, release_working: bool) -> Self {
+    fn new(session: &'a ReleaseStream<'a>, trace: TraceExponent) -> Self {
         Self {
             session,
             trace,
-            release_working,
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -197,7 +195,7 @@ impl CutPlanner for Streaming<'_> {
     }
 
     fn on_stream_closed(&self) {
-        self.session.begin_async_release(self.release_working);
+        self.session.begin_async_release();
     }
 
     fn plan_and_assemble(
@@ -575,7 +573,12 @@ fn run_with_oracles<T>(
 ) -> PipelineResult<(T, Option<CudaBackend>)> {
     let (run_result, session_finish) = match oracles.stream(handles) {
         Ok(session) => {
-            let run_result = run(Streaming::new(&session, trace, release_working), &session);
+            let session = if release_working {
+                session.release_after_chunks()
+            } else {
+                session
+            };
+            let run_result = run(Streaming::new(&session, trace), &session);
             let session_finish =
                 tracing::info_span!("continuation.block.teardown", part = "device")
                     .in_scope(|| session.finish());

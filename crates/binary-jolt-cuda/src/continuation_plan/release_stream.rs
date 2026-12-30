@@ -60,18 +60,31 @@ fn aligned_cap(budget_cap: u64, device_free: Option<u64>) -> u64 {
     cap - (cap % ALIGN)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WorkingLifetime {
+    Chunks,
+    ThroughNodes,
+}
+
 pub(crate) fn working_envelope_bytes(
     plan_bytes: u64,
     oracle_bytes: u64,
     has_output: bool,
+    lifetime: WorkingLifetime,
     device_free: Option<u64>,
 ) -> u64 {
     if !has_output {
         return plan_bytes;
     }
-    let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
+    // A parked arena keeps every speculative byte through the last node.
+    // Only a chunk-local arena reserves extra room to stage across a growing cut.
+    let (headroom, divisor, max_extra) = match lifetime {
+        WorkingLifetime::Chunks => (STREAM_WORKING_HEADROOM, 6, 4 << 30),
+        WorkingLifetime::ThroughNodes => (1536 << 20, 10, 2 << 30),
+    };
+    let budget_cap = (DEVICE_BYTES - headroom).saturating_sub(oracle_bytes);
     let cap_aligned = aligned_cap(budget_cap, device_free);
-    let target = plan_bytes.saturating_add((plan_bytes / 6).clamp(1536 << 20, 4 << 30));
+    let target = plan_bytes.saturating_add((plan_bytes / divisor).clamp(1536 << 20, max_extra));
     let target_aligned = target
         .checked_next_multiple_of(ALIGN)
         .unwrap_or(cap_aligned);
@@ -305,7 +318,8 @@ impl ReleaseOracles {
 
     pub fn stream(&self, handles: DeviceHandles) -> Result<ReleaseStream<'_>, GpuError> {
         Ok(ReleaseStream {
-            pending_release: PendingRelease::default(),
+            lifetime: WorkingLifetime::ThroughNodes,
+            pending_release: BackgroundTask::default(),
             snapshot_init: BackgroundTask::default(),
             #[cfg(feature = "cuda")]
             staging: IngressStagingSlot::default(),
@@ -406,7 +420,10 @@ impl IngressStagingSlot {
         let Some(active) = state.active.as_ref() else {
             return;
         };
-        if active.chunk.checked_add(1) != Some(cut.index) {
+        // Growing the arena invalidates every upload into the old allocation.
+        if active.chunk.checked_add(1) != Some(cut.index)
+            || cut.compiled.arena.bytes() > active.device.arena_capacity() as u64
+        {
             return;
         }
         let rects = if source.has_family() {
@@ -568,12 +585,11 @@ impl Drop for BackgroundTask {
     }
 }
 
-type PendingRelease = BackgroundTask;
-
 pub struct ReleaseStream<'a> {
+    lifetime: WorkingLifetime,
     // Join background teardown and snapshot-init workers before dropping
     // `staging`, `working`, or `oracles`.
-    pending_release: PendingRelease,
+    pending_release: BackgroundTask,
     snapshot_init: BackgroundTask,
     #[cfg(feature = "cuda")]
     staging: IngressStagingSlot,
@@ -647,6 +663,13 @@ impl WorkingCut {
 }
 
 impl ReleaseStream<'_> {
+    /// Size the working arena for chunk staging and release it when the stream closes.
+    #[must_use]
+    pub fn release_after_chunks(mut self) -> Self {
+        self.lifetime = WorkingLifetime::Chunks;
+        self
+    }
+
     pub fn oracles(&self) -> &CudaSession<'_> {
         &self.oracles
     }
@@ -671,13 +694,13 @@ impl ReleaseStream<'_> {
     /// flat runs) sequentially on one background thread after the stream and
     /// certificate worker drop, overlapping CUDA cleanup with final publication
     /// and join without concurrent driver-lock contention.
-    pub fn begin_async_release(&self, release_working: bool) {
+    pub fn begin_async_release(&self) {
         if let Err(error) = self.snapshot_init.join("cudaSnapshotInit") {
             self.pending_release.record_error(error);
         }
         #[cfg(feature = "cuda")]
         drop(self.staging.take_pending(true));
-        let working_backend = if release_working {
+        let working_backend = if self.lifetime == WorkingLifetime::Chunks {
             let mut working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
             if matches!(&*working, WorkingArena::Parked(_)) {
                 match mem::replace(&mut *working, WorkingArena::Closed(None)) {
@@ -937,6 +960,7 @@ impl ReleaseStream<'_> {
                     cut.compiled.arena.bytes(),
                     cut.oracle_bytes,
                     cut.role.has_output(),
+                    self.lifetime,
                     device_free_bytes(0),
                 );
                 CudaBackend::from_handles_with_plan(

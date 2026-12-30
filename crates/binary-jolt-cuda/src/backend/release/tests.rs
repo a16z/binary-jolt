@@ -1186,11 +1186,16 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
 // keep: (a) multi-chunk streams size to the block envelope within 31 GiB, cover measured non-regenerating cut growth with staged-ingress headroom, and refuse oversized cuts without touching the arena
 #[test]
 fn working_envelope_covers_block_growth_within_device_headroom() {
-    use crate::continuation_plan::{working_envelope_bytes, working_growth_cap_bytes};
+    use crate::continuation_plan::{
+        working_envelope_bytes, working_growth_cap_bytes, WorkingLifetime,
+    };
     use crate::device::{fits, GpuError, Refusal, DEVICE_BYTES};
     use crate::Device;
 
     let (oracle_bytes, device_free) = (4_624_298_496_u64, Some(28_465_152_512_u64));
+    let chunk_capacity = |plan, oracles, has_output, free| {
+        working_envelope_bytes(plan, oracles, has_output, WorkingLifetime::Chunks, free)
+    };
     let budget_cap = (DEVICE_BYTES - (832 << 20)) - oracle_bytes;
     let measured_rows = [
         // (cut 0 plan bytes, expected working capacity, largest later cut, required tail above cut)
@@ -1215,29 +1220,29 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     ];
     for (plan_bytes, expected_capacity, max_later_cut, staged_tail) in measured_rows {
         assert_eq!(
-            working_envelope_bytes(plan_bytes, oracle_bytes, false, device_free),
+            chunk_capacity(plan_bytes, oracle_bytes, false, device_free),
             plan_bytes
         );
-        let envelope = working_envelope_bytes(plan_bytes, oracle_bytes, true, device_free);
+        let envelope = chunk_capacity(plan_bytes, oracle_bytes, true, device_free);
         assert_eq!(envelope, expected_capacity);
         assert!(envelope <= budget_cap);
         assert!(envelope >= max_later_cut + staged_tail);
         assert!(oracle_bytes + envelope + 735_313_920 < DEVICE_BYTES);
     }
     assert_eq!(
-        working_envelope_bytes(140 << 20, 50 << 20, true, Some(30 << 30)),
+        chunk_capacity(140 << 20, 50 << 20, true, Some(30 << 30)),
         (140 << 20) + (1536 << 20)
     );
     assert_eq!(
-        working_envelope_bytes(18 << 30, oracle_bytes, true, device_free),
+        chunk_capacity(18 << 30, oracle_bytes, true, device_free),
         21_u64 << 30
     );
     assert_eq!(
-        working_envelope_bytes(25_500_000_000, oracle_bytes, true, device_free),
+        chunk_capacity(25_500_000_000, oracle_bytes, true, device_free),
         budget_cap
     );
     assert_eq!(
-        working_envelope_bytes(24_740_230_400, oracle_bytes, true, Some(25_000_000_000)),
+        chunk_capacity(24_740_230_400, oracle_bytes, true, Some(25_000_000_000)),
         24_740_230_400
     );
     assert_eq!(
@@ -1251,6 +1256,23 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     assert!(
         working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(500 << 20)) < 25_716_764_160
     );
+
+    // A retained arena grows to the exact plan when a later cut exceeds its capacity.
+    for (first, later, peak) in [
+        (23_326_087_424, 23_405_421_568, 25_473_571_072),
+        (23_820_683_520, 26_783_593_984, 26_783_593_984),
+    ] {
+        let capacity = working_envelope_bytes(
+            first,
+            oracle_bytes,
+            true,
+            WorkingLifetime::ThroughNodes,
+            device_free,
+        );
+        assert_eq!(capacity, first + (2 << 30));
+        assert_eq!(capacity.max(later), peak);
+        assert!(later <= working_growth_cap_bytes(oracle_bytes, capacity, None));
+    }
 
     let (small, large) = (Shape::new(8, 2, Vec::new()), Shape::new(10, 4, Vec::new()));
     let (small_plan, large_plan) = (fits(&small).unwrap(), fits(&large).unwrap());
