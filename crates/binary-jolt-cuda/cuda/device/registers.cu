@@ -450,13 +450,14 @@ __device__ __forceinline__ F128 register_xor(F128 v, unsigned peers) {
               (uint64_t(__reduce_xor_sync(peers, unsigned(v.hi >> 32))) << 32)};
 }
 
-// The last three bits index an 8 x 8 matrix of selector and value corners.
-// A warp accumulates all its writes into this matrix before applying the
-// common high cycle weight. Lanes 0..7 carry one selector prefix each.
+// Four groups of eight lanes each handle one changed register at a time.
+// Lane mod 8 selects the row. All four copies of its running selector include
+// every cycle, even when a cycle writes zero or the tile has no changes.
 __global__ void __launch_bounds__(kBlockThreads, 2)
     registers_correlation(RegistersScanArgs a, F128Mul mul) {
   __shared__ F128 weights[4][4];
   __shared__ F128 products[kWarps][64];
+  __shared__ uint8_t writers[kWarps][32];
   const unsigned t = threadIdx.x, lane = t & 31, warp = t >> 5;
   const uint64_t chunk = uint64_t(blockIdx.x) * kWarps + warp;
   const uint64_t start = chunk * a.chunk_len;
@@ -473,8 +474,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   __syncthreads();
 
   if (chunk < a.chunks) {
-    F128 running{};
-    const unsigned through = lane == 31 ? kFull : (2u << lane) - 1;
+    const unsigned row = lane & 7, below = (1u << lane) - 1;
+    F128 running{}, sums[8]{};
     for (uint64_t offset = 0; offset < a.chunk_len; offset += 32) {
       const uint64_t cycle = start + offset + lane;
       const bool active = offset + lane < a.chunk_len;
@@ -484,40 +485,65 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         e = a.eq[cycle & mask];
         if (!common) e = mul(e, a.eq[a.hi_offset + (cycle >> a.lo_bits)]);
       }
+      const F128 write = active && writes(packed) ? a.inc[cycle] : F128{};
+      const unsigned rd = reg<5>(packed, 2);
+      const bool changed = (write.lo | write.hi) != 0;
+      const unsigned live = __ballot_sync(kFull, changed);
+      if (changed) writers[warp][__popc(live & below)] = uint8_t(lane);
+      const F128 delta = changed ? mul(write, weights[0][rd & 3]) : F128{};
       F128 prefix[3];
-      unsigned corners[3];
+      unsigned hits[3];
 #pragma unroll
       for (unsigned op = 0; op < 3; ++op) {
         const unsigned k = reg<5>(packed, op);
-        corners[op] = k >> 2;
         const unsigned slot = 4 * op + (k & 3u);
         const F128 v = a.eq_c ? a.eq_c[(offset >> 5) * 384 + slot * 32 + lane]
                               : mul(e, weights[1 + op][k & 3u]);
-        prefix[op] = peer_prefix(v, __match_any_sync(kFull, corners[op]));
+        prefix[op] = peer_prefix(v, __match_any_sync(kFull, k >> 2));
+        hits[op] = kFull;
+#pragma unroll
+        for (unsigned bit = 1; bit <= 4; bit <<= 1) {
+          const unsigned set = __ballot_sync(kFull, (k >> 2) & bit);
+          hits[op] &= (row & bit) ? set : ~set;
+        }
       }
-      const unsigned col = corners[2];
-      const unsigned peers = __match_any_sync(kFull, col);
-      const bool leader = !(peers & ((1u << lane) - 1));
-      const F128 delta = active && writes(packed)
-                             ? mul(a.inc[cycle], weights[0][reg<5>(packed, 2) & 3u])
-                             : F128{};
-#pragma unroll 2
-      for (unsigned row = 0; row < 8; ++row) {
-        F128 q = shuffle_from(running, row);
+      __syncwarp();
+      const unsigned count = __popc(live);
+#pragma unroll 1
+      for (unsigned base = 0; base < count; base += 4) {
+        const unsigned rank = base + (lane >> 3);
+        const unsigned src = rank < count ? writers[warp][rank] : 0;
+        const unsigned through = kFull >> (31 - src);
+        const unsigned col = __shfl_sync(kFull, rd >> 2, src);
+        const F128 change = shuffle_from(delta, src);
+        F128 q = running;
 #pragma unroll
         for (unsigned op = 0; op < 3; ++op) {
-          const unsigned m = __ballot_sync(kFull, corners[op] == row) & through;
+          const unsigned m = hits[op] & through;
           const F128 last = shuffle_from(prefix[op], m ? 31 - __clz(m) : lane);
           if (m) q = f128_add(q, last);
         }
-        const F128 total = shuffle_from(q, 31);
-        if (lane == row) running = total;
-        const F128 term = register_xor(mul(q, delta), peers);
-        if (leader) matrix[8 * row + col] = f128_add(matrix[8 * row + col], term);
+        const F128 term = mul(q, change);
+#pragma unroll
+        for (unsigned c = 0; c < 8; ++c)
+          if (rank < count && c == col) sums[c] = f128_add(sums[c], term);
       }
       __syncwarp();
+#pragma unroll
+      for (unsigned op = 0; op < 3; ++op) {
+        const unsigned m = hits[op];
+        const F128 last = shuffle_from(prefix[op], m ? 31 - __clz(m) : lane);
+        if (m) running = f128_add(running, last);
+      }
     }
 
+#pragma unroll
+    for (unsigned c = 0; c < 8; ++c) {
+      F128 v = f128_add(sums[c], shuffle_xor(sums[c], 16));
+      v = f128_add(v, shuffle_xor(v, 8));
+      if (lane < 8) matrix[8 * row + c] = v;
+    }
+    __syncwarp();
     F128 end = mul(weights[0][lane & 3], a.checkpoints[(chunk + 1) * 32 + lane]);
     end = f128_add(end, shuffle_xor(end, 1));
     end = f128_add(end, shuffle_xor(end, 2));
