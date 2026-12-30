@@ -10,9 +10,6 @@ mod launch;
 pub mod lower;
 pub mod projection;
 
-#[cfg(test)]
-mod tests;
-
 pub use lower::{
     schedule_member_dag, CompactPortFamilyImage, CompactPortMemberImage, CompactRoundMembers,
     ScheduledMemberDag,

@@ -706,4 +706,4 @@ pub unsafe fn launch_compact_port_pushed_prebank(
 
 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 #[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
-pub(super) mod tests;
+mod tests;

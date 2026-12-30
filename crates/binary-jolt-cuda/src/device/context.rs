@@ -28,7 +28,7 @@ use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIA
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
 use crate::device::telemetry;
 use crate::device::whir::WhirWorkspace;
-use crate::device::DeviceInner;
+use crate::device::{DeviceInner, ORACLE_UPLOAD_BYTES};
 
 pub(in crate::device) use upload::STAGE_CHUNK_BYTES;
 
@@ -995,7 +995,7 @@ impl ProofContext {
         }
         if !device.uploads[0].host.is_null()
             && !device.uploads[1].host.is_null()
-            && device.upload_slot_bytes() >= STAGE_CHUNK_BYTES
+            && device.upload_slot_bytes() >= ORACLE_UPLOAD_BYTES
         {
             let arena_offset = dest
                 .addr()
@@ -1287,29 +1287,6 @@ impl Drop for ContextInner {
             self.device.record_fault(GpuError::Busy {
                 ordinal: self.device.ordinal as usize,
             });
-        }
-    }
-}
-
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-mod unsubmitted {
-    use super::{Arc, ContextInner, DeviceInner, Mutex, ProofContext, Submission};
-    use crate::device::budget::{fits, Refusal};
-    use crate::device::Shape;
-
-    impl ProofContext {
-        /// A context over an unallocated device plan that leases `shape`'s
-        /// regions and submits nothing, for host tests of checks before
-        /// submission.
-        pub(crate) fn unsubmitted(shape: &Shape) -> Result<Self, Refusal> {
-            let device = Arc::new(DeviceInner::empty(0, 0, fits(shape)?));
-            Ok(Self {
-                inner: Arc::new(ContextInner {
-                    state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
-                    whir: Arc::default(),
-                    device,
-                }),
-            })
         }
     }
 }

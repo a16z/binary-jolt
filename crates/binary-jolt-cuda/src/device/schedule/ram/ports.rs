@@ -95,43 +95,6 @@ pub(crate) struct RawHistory {
     streams: Streams,
 }
 
-#[cfg(all(test, feature = "test-utils"))]
-impl RawHistory {
-    pub(crate) fn crossing_test(
-        records: u64,
-        directory: u64,
-        occurrences: u64,
-        writers: u64,
-        [headers, payload]: [u64; 2],
-        groups: u32,
-        fault: u64,
-    ) -> Self {
-        let mut streams = Streams {
-            fault,
-            count: 1,
-            groups,
-            ..Streams::default()
-        };
-        streams.families[0] = Stream {
-            headers,
-            old: payload,
-            live: groups,
-            kind: 2,
-            stride: 4,
-            delta_width: 2,
-            ..Stream::default()
-        };
-        Self {
-            records,
-            directory,
-            occurrences,
-            writers,
-            streams,
-            ..Self::default()
-        }
-    }
-}
-
 /// Element counts for the resident port shape. Only `records` stores `u64`;
 /// the remaining tables store `F128` fields.
 struct PortFields {
@@ -1528,22 +1491,17 @@ impl Built {
 
 #[repr(C)]
 struct Weight {
-    events: *const c_void,
     cycles: *const c_void,
     records: *const c_void,
     rules: *const c_void,
-    lift: *const c_void,
-    point: *const c_void,
     prefix: *const c_void,
     reads: Handle,
-    target: Handle,
     scale: [u64; 2],
-    count: u32,
-    family: u32,
-    bits: u32,
-    compare: u32,
+    count: u64,
     prefix_len: u64,
 }
+
+const _: () = assert!(size_of::<Weight>() == 72);
 
 impl Built {
     pub(crate) fn lift(&self) -> &DeviceTable<F128> {
@@ -1553,36 +1511,19 @@ impl Built {
     fn weight(&self, ctx: &ProofContext, scale: F128) -> Result<(), ScheduleError> {
         let prefix = self.prefix.as_ref().ok_or_else(invalid)?;
         let args = Weight {
-            events: self.source.events.device(),
             cycles: self.cycles.device(),
             records: self.records.device(),
             rules: self.rules.device(),
-            lift: self.lift.device(),
-            point: ptr::null(),
             prefix: prefix.device(),
             reads: self.reads.device_mut(),
-            target: ptr::null_mut(),
             scale: [scale.to_raw() as u64, (scale.to_raw() >> 64) as u64],
-            count: self.counts.groups as u32,
-            family: 0,
-            bits: 0,
-            compare: 0,
+            count: self.counts.groups as u64,
             prefix_len: prefix.len() as u64,
         };
         let records = self.records.ordered_fields();
-        let events = self.source.events.ordered_fields();
         ctx.launch(
             "bjg_ram_ports_weight",
-            [
-                &self.cycles,
-                &self.rules,
-                &self.lift,
-                &self.reads,
-                &records,
-                &events,
-                prefix,
-            ]
-            .into_iter(),
+            [&self.cycles, &self.rules, &self.reads, &records, prefix].into_iter(),
             |stream| {
                 #[cfg(feature = "cuda")]
                 crate::device::telemetry::called("bjg_ram_ports_weight");
@@ -1646,25 +1587,6 @@ mod raw {
     }
     pub(super) unsafe fn bjg_ram_ports_weight(_: *const Weight, _: Handle) -> Status {
         ERROR_NO_DEVICE
-    }
-}
-
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-pub(crate) mod host_compact {
-    use std::collections::BTreeMap;
-
-    use binary_jolt_verifier::stages::memory::read::ports::RamMemoryRead;
-    use jolt_field::{Zero, F128};
-
-    pub(crate) fn cpu_word_weights(
-        memory: &RamMemoryRead<F128>,
-    ) -> BTreeMap<(usize, usize, usize, usize), F128> {
-        // RamPre and RamPost both contribute to a read-write port's old word.
-        let mut weights = BTreeMap::new();
-        for &(id, weight) in &memory.words {
-            *weights.entry(id).or_insert(F128::zero()) += weight;
-        }
-        weights
     }
 }
 

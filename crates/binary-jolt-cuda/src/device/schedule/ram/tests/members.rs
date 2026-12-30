@@ -5,8 +5,21 @@ use super::super::output::{output_member, pack_words};
 use super::super::value::{less_than, value_member, value_params, value_suffix};
 use super::*;
 use binary_jolt_kernels::ram_output::RamOutputCore;
+use binary_jolt_kernels::round::eq::eq_table;
 use binary_jolt_kernels::{ValEvaluationCore, ValEvaluationMember};
 use jolt_sumcheck::{GroupMemberInput, GroupedRounds};
+
+fn fixture_suffixes(point: &[F128], windows: &[[usize; 4]]) -> Vec<F128> {
+    let mut fields = Vec::new();
+    for (round, &[lo, bits, hi, _]) in windows.iter().enumerate() {
+        let (left, right) = point[round + 1..].split_at(bits);
+        assert_eq!(fields.len(), lo);
+        fields.extend(eq_table(left, None));
+        assert_eq!(fields.len(), hi);
+        fields.extend(eq_table(right, None));
+    }
+    fields
+}
 
 /// One member's table contents in its regions' order, its input claim, its
 /// suffix windows and the CPU sink of its reference core.
@@ -54,7 +67,8 @@ fn output_case(bits: usize, window: Range<u64>, seed: u64) -> Case<Output> {
     let range = window.start as usize..window.end as usize;
     let reference = RamOutputCore::new(Arc::new(words.clone()), range, &io, lifted, &tau).unwrap();
     let [a, b] = bank_fields(bits).unwrap();
-    let (equality, windows) = suffix_equality(&tau);
+    let windows = suffix_windows(tau.len());
+    let equality = fixture_suffixes(&tau, &windows);
     let mut contents = vec![vec![ZERO; a], vec![ZERO; a], vec![ZERO; b], vec![ZERO; b]];
     contents.extend([tau, equality, dirty_scratch(), pack_words(&words)]);
     contents.extend([
@@ -115,7 +129,8 @@ fn cycle_case(fixture: &Fixture) -> Case<Cycle> {
             .evaluate(draws[round + 1]);
     }
     let [a, b] = bank_fields(log_t).unwrap();
-    let (equality, windows) = suffix_equality(&fixture.r_cycle);
+    let windows = suffix_windows(fixture.r_cycle.len());
+    let equality = fixture_suffixes(&fixture.r_cycle, &windows);
     let mut contents = vec![vec![ZERO; a], vec![ZERO; a], vec![ZERO; b], vec![ZERO; b]];
     contents.extend([fixture.r_cycle.clone(), equality, dirty_scratch()]);
     contents.extend([fixture.trace_fields(), fixture.inc.clone()]);

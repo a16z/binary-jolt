@@ -108,6 +108,7 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
     const BANK_START: usize = 1 + 32 * 2;
     const KEYS: [(u8, u8); 6] = [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)];
     const COLS: usize = KEYS.len();
+    const FULL_DOMAIN: u32 = 3;
     const M: usize = 5;
     const ROWS: usize = 1 << M;
     const LIVE: usize = ROWS - 1;
@@ -173,7 +174,7 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                 result_slot: 8,
                 columns_at,
                 columns: 129,
-                tail: 3,
+                tail: FULL_DOMAIN,
                 knots_at,
                 width,
             };
