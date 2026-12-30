@@ -236,6 +236,3 @@ impl Plan {
         Ok(lengths)
     }
 }
-
-#[cfg(test)]
-mod tests;

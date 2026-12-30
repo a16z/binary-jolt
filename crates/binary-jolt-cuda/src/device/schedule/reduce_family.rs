@@ -709,4 +709,4 @@ pub fn replay_family(
 }
 
 #[cfg(test)]
-pub(in crate::device::schedule) mod tests;
+mod tests;

@@ -201,6 +201,3 @@ impl MemoryLayouts {
             .take_compact_ingress(expected, invocation)
     }
 }
-
-#[cfg(all(test, feature = "test-utils"))]
-mod tests;

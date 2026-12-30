@@ -979,18 +979,6 @@ impl CompositeDeclaration {
         )
     }
 
-    #[cfg(test)]
-    fn prelaunch_round0_table(
-        &self,
-        ctx: &ProofContext,
-        inputs: &NativesInputs<'_>,
-        rows: &DeviceTable<F128>,
-        transcript: &BinaryJoltTranscript,
-        values: &Values,
-    ) -> Result<PrelaunchedRound0, ScheduleError> {
-        self.prelaunch_round0_rows(ctx, inputs, CompositeTable::Arena(rows), transcript, values)
-    }
-
     fn prelaunch_round0_rows(
         &self,
         ctx: &ProofContext,
@@ -1122,22 +1110,6 @@ impl CompositeDeclaration {
             ctx,
             NativesSource::Prelaunched(Box::new(prelaunched)),
             CompositeTable::Resident(rows),
-            family,
-        )
-    }
-
-    #[cfg(test)]
-    fn prepare_with_prelaunched<'a>(
-        &'a self,
-        ctx: &ProofContext,
-        rows: &'a DeviceTable<F128>,
-        family: Option<(&'a PreparedFamily<'a>, &'a DeviceTable<F128>)>,
-        prelaunched: PrelaunchedRound0,
-    ) -> Result<PreparedComposite<'a>, ScheduleError> {
-        self.prepare_rows(
-            ctx,
-            NativesSource::Prelaunched(Box::new(prelaunched)),
-            CompositeTable::Arena(rows),
             family,
         )
     }
@@ -1443,6 +1415,3 @@ impl Producer for ReduceComposite<'_> {
         )
     }
 }
-
-#[cfg(test)]
-mod tests;

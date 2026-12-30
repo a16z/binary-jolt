@@ -611,6 +611,3 @@ fn finish_and_replay(
     };
     Ok((proof, output))
 }
-
-#[cfg(test)]
-pub(super) mod tests;

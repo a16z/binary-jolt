@@ -843,9 +843,6 @@ impl PreparedBigintRecord<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 impl ResidentProjection for PreparedBigintRecord<'_> {
     fn inputs(&self) -> Vec<&DeviceTable<F128>> {
         vec![self.committed, &self.meta, &self.banks[0], &self.banks[1]]

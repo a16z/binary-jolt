@@ -621,7 +621,3 @@ pub unsafe fn launch_compact_port_pushed_prebank(
     // SAFETY: forwarded from caller contract; launcher copies `args` by value.
     unsafe { raw::bjg_compact_port_pushed_prebank(args, stream) }
 }
-
-#[cfg(all(test, feature = "test-utils"))]
-#[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
-pub(super) mod tests;

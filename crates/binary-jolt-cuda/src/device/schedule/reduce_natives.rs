@@ -836,4 +836,4 @@ impl PreparedNatives<'_> {
 }
 
 #[cfg(test)]
-pub(in crate::device::schedule) mod tests;
+mod tests;

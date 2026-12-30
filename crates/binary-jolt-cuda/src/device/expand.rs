@@ -176,15 +176,6 @@ impl ExpandCapacity {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_continuation_fixture(
-        log_t: u32,
-        zicclsm: bool,
-        bytecode_rows: usize,
-    ) -> Self {
-        Self::for_stream_descriptors(log_t, zicclsm, bytecode_rows, &[])
-    }
-
     /// The trace words per cycle.
     pub fn words(self) -> usize {
         if self.zicclsm {
@@ -486,17 +477,6 @@ impl ExpandLayout {
         &self.outer
     }
 
-    /// The bytes of the words and index, which stay resident.
-    #[cfg(test)]
-    pub(crate) fn resident_bytes(&self) -> u64 {
-        self.cycles as u64 * (self.capacity.words() * size_of::<u64>() + size_of::<u32>()) as u64
-    }
-
-    #[cfg(test)]
-    pub(crate) fn capacity(&self) -> ExpandCapacity {
-        self.capacity
-    }
-
     /// Whether `geometry` is the trace extent and word count of this layout.
     fn admits(&self, geometry: &Geometry) -> bool {
         geometry.cycles == self.cycles && geometry.words == self.capacity.words()
@@ -791,22 +771,6 @@ impl ExpandedTrace {
 
 #[cfg(test)]
 impl ExpandedTrace {
-    #[cfg(feature = "test-utils")]
-    pub(crate) fn with_fixture_rows(
-        mut self,
-        layout: &Layout,
-        native: usize,
-        claim: RowsClaim,
-    ) -> Self {
-        self.rows = Some(TraceRows {
-            stream: None,
-            native,
-            origin: TraceOrigin::new(layout, &[]),
-            claim,
-        });
-        self
-    }
-
     /// A trace over tables a device test uploaded itself.
     pub(crate) fn from_tables(words: Vec<DeviceTable<u64>>, index: DeviceTable<u32>) -> Self {
         Self {

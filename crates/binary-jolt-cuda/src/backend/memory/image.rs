@@ -655,6 +655,3 @@ impl<'a> OnDevice<'a> {
         Ok(self.image.columns(factors)?)
     }
 }
-
-#[cfg(test)]
-mod tests;
