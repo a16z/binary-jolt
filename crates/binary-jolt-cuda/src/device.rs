@@ -34,8 +34,6 @@ pub use budget::{
 pub(crate) use budget::{
     MEMORY_BYTECODE, MEMORY_READ, MEMORY_VALUE, OUTER, ROUTER_CYCLES, ROUTER_SLOTS,
 };
-#[cfg(all(test, feature = "cuda"))]
-pub(crate) use budget::{OPEN, REDUCE_CYCLES};
 pub use context::ProofContext;
 pub(crate) use context::RegionLease;
 pub use error::{CudaFault, GpuError, OpError};
@@ -57,8 +55,6 @@ pub use plan::{ArenaPlan, PlanError, Region, TableId};
 pub(crate) use plan::{StaticInput, ALIGN};
 #[cfg(any(test, feature = "test-utils"))]
 use schedule::receipts::VramSummary;
-#[cfg(all(test, feature = "cuda"))]
-pub(crate) use table::bytes_of;
 pub use table::{DeviceCopy, DeviceTable};
 pub use telemetry::DeviceTelemetry;
 pub use upload::{PinnedUpload, StagedUpload};
@@ -1176,30 +1172,6 @@ fn setup(call: &'static str, status: Status) -> Result<(), GpuError> {
 }
 
 #[cfg(test)]
-impl Device {
-    pub(crate) fn fixed_arena_for_test(plan: ArenaPlan, capacity: usize) -> Self {
-        use std::ffi::c_void;
-        use std::ptr::NonNull;
-
-        let mut inner = DeviceInner::empty(0, 0, plan);
-        inner.arena = NonNull::<c_void>::dangling().as_ptr();
-        inner.arena_capacity = capacity;
-        inner.released = true;
-        Self {
-            inner: Arc::new(inner),
-        }
-    }
-
-    pub(crate) fn arena_state_for_test(&self) -> (usize, usize, u64) {
-        (
-            self.inner.arena as usize,
-            self.inner.arena_capacity,
-            self.inner.plan.id,
-        )
-    }
-}
-
-#[cfg(test)]
 mod capability_tests {
     use super::{check_capability, GpuError};
 
@@ -1224,30 +1196,14 @@ mod capability_tests {
     }
 }
 
-#[cfg(all(test, not(feature = "cuda")))]
-mod tests {
+#[cfg(test)]
+mod arena_tests {
     use super::{
-        fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, Device, DeviceHandles,
-        GpuError, Shape, ORACLE_UPLOAD_BYTES, ORACLE_WHIR_TRANSFER_BYTES,
+        fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, Device, DeviceInner,
+        GpuError, Refusal, Shape, ORACLE_UPLOAD_BYTES, ORACLE_WHIR_TRANSFER_BYTES,
         PREALLOC_UPLOAD_SLAB_BYTES,
     };
-
-    // keep: (a) featureless builds expose the constructor and report no CUDA device
-    #[test]
-    fn stub_reports_no_device() {
-        let shape = Shape::new(26, 1, Vec::new());
-        for ordinal in [0, usize::MAX] {
-            assert!(matches!(
-                Device::new(ordinal, &shape),
-                Err(GpuError::NoDevice(_))
-            ));
-            assert!(matches!(
-                DeviceHandles::for_log_t(ordinal, 26),
-                Err(GpuError::NoDevice(_))
-            ));
-        }
-        assert_eq!(PREALLOC_UPLOAD_SLAB_BYTES, 32 << 20);
-    }
+    use std::sync::Arc;
 
     // keep: (c) T26 committed WHIR pinned slabs fit within the 64 MiB pre-allocated slabs
     #[test]
@@ -1287,5 +1243,28 @@ mod tests {
                 ORACLE_UPLOAD_BYTES,
             ]
         );
+    }
+
+    // keep: (a) refusing an oversized cut must leave the parked arena intact
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "both fixture plans fit individually")]
+    fn oversized_cut_preserves_parked_arena() {
+        let (small, large) = (Shape::new(8, 2, Vec::new()), Shape::new(10, 4, Vec::new()));
+        let (small_plan, large_plan) = (fits(&small).unwrap(), fits(&large).unwrap());
+        let mut inner = DeviceInner::empty(0, 0, small_plan.clone());
+        inner.arena = std::ptr::dangling_mut();
+        inner.arena_capacity = usize::try_from(small_plan.bytes()).unwrap();
+        inner.released = true;
+        let mut device = Device {
+            inner: Arc::new(inner),
+        };
+        let state = |d: &Device| (d.inner.arena, d.inner.arena_capacity, d.inner.plan.id);
+        let before = state(&device);
+        assert!(matches!(
+            device.replan_in_place(&large, large_plan.clone(), small_plan.bytes()),
+            Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
+                if peak == large_plan.bytes() && capacity == small_plan.bytes()
+        ));
+        assert_eq!(state(&device), before);
     }
 }
