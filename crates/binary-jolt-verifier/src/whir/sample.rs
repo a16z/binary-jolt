@@ -68,7 +68,7 @@ pub fn sample_value(z: OpeningElement, g: &[OpeningElement]) -> Option<OpeningEl
 
 /// Adds `scale·X_t` to `out[i]` for `t = from + i`, where `X_t = Π_(l ∈ bits(t), l < |w|)
 /// w[l]`: one product per entry after a table of the low ten bits.
-pub fn add_basis_run(
+pub(crate) fn add_basis_run(
     w: &[OpeningElement],
     scale: OpeningElement,
     from: u64,

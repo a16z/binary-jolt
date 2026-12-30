@@ -22,7 +22,9 @@ pub(super) struct Guest {
 impl Workload {
     pub(super) fn configuration(self) -> Configuration {
         match self.profile {
-            Profile::InputLoop | Profile::Rv64iPublic => Configuration::RV64I,
+            Profile::InputLoop | Profile::Rv64iPublic | Profile::Rv64iCommitted => {
+                Configuration::RV64I
+            }
             Profile::Rv64im => Configuration::RV64I.with(Addon::M),
             Profile::AllFeaturesProduction | Profile::AllFeaturesFixture => {
                 Configuration::ALL_ON.with(Addon::Xbigint)
@@ -35,6 +37,7 @@ impl Workload {
         match self.profile {
             Profile::InputLoop | Profile::Rv64iPublic => ProgramMode::Public,
             Profile::Rv64im
+            | Profile::Rv64iCommitted
             | Profile::AllFeaturesProduction
             | Profile::AllFeaturesFixture
             | Profile::AllOnBenchmark => ProgramMode::Committed,
@@ -44,7 +47,7 @@ impl Workload {
     pub(super) fn guest(self) -> BenchResult<Guest> {
         match self.profile {
             Profile::InputLoop => Ok(Guest::input_loop(self.iterations)),
-            Profile::Rv64iPublic => Guest::compiled(
+            Profile::Rv64iPublic | Profile::Rv64iCommitted => Guest::compiled(
                 "sha256-chain",
                 include_bytes!(
                     "../../../binary-jolt-prover/benches/guests/mext/sha256-chain/guest-i.elf"

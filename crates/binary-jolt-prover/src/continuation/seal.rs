@@ -13,6 +13,8 @@ use crate::{
     backend::BinaryJoltBackend,
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
+    family::DetachedFamilyDrop,
+    integer::IntegerRecords,
     optimized::source::SourcePreparation,
     plane::{BinaryJoltWitness, WitnessTrace},
     prover::{
@@ -20,9 +22,10 @@ use crate::{
         CpuBackend, ProverPreprocessing, ProvingBackend, WitnessAdmission,
     },
 };
-use binary_jolt_arith::{records::ExecutionRecords, BitsRow, SHEET_COLUMNS};
+use binary_jolt_arith::{records::ExecutionRecords, SHEET_COLUMNS};
+use binary_jolt_isa::PortCycle;
 use binary_jolt_kernels::memory::ports::{RamPortBuffers, RamPortWord};
-use binary_jolt_pcs::{release_large_slabs, snapshot::Snapshot};
+use binary_jolt_pcs::{release_large_byte_slabs, snapshot::Snapshot, ReleaseSlab};
 use binary_jolt_tracer::segment::ColumnBuffers;
 use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_verifier::snapshot::{SnapshotCertificate, SnapshotRequest};
@@ -42,7 +45,7 @@ use std::sync::{
     mpsc::{channel, Sender},
     Arc, Mutex, PoisonError, Weak,
 };
-use std::thread::{Builder, JoinHandle};
+use std::thread::{self, Builder, JoinHandle};
 
 struct PendingSeal {
     index: usize,
@@ -291,10 +294,35 @@ impl Drop for RetiredWitness {
     }
 }
 
+fn drop_port_calls(mut calls: Arc<[PortCycle]>) {
+    const PAR_THRESHOLD: usize = 4096;
+    const MAX_WORKERS: usize = 4;
+    if let Some(slice) = Arc::get_mut(&mut calls) {
+        if slice.len() >= PAR_THRESHOLD {
+            let workers = thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(MAX_WORKERS);
+            if workers > 1 {
+                let chunk = slice.len().div_ceil(workers);
+                thread::scope(|scope| {
+                    for part in slice.chunks_mut(chunk) {
+                        let _ = scope.spawn(move || {
+                            for call in part {
+                                call.ports = Vec::new();
+                            }
+                        });
+                    }
+                });
+            }
+        }
+    }
+    drop(calls);
+}
+
 fn release_retired_witness(mut retired: Box<RetiredWitness>) {
     let _span = tracing::info_span!("rv64i.witness_drop", chunk = retired.chunk).entered();
     let expand_input = retired.expand_input.take();
-    let Some((admission, witness)) = retired.buffers.take() else {
+    let Some((mut admission, mut witness)) = retired.buffers.take() else {
         drop(expand_input);
         return;
     };
@@ -304,33 +332,138 @@ fn release_retired_witness(mut retired: Box<RetiredWitness>) {
     };
     let mut bits = Arc::clone(witness.bits());
     let mut final_ram = Arc::clone(&witness.final_ram);
+    let initial_ram = std::mem::replace(&mut witness.initial_ram, Arc::new(Vec::new()));
+    let ram_ports = std::mem::take(&mut witness.ram_ports);
+    let port_calls = std::mem::replace(&mut witness.port_calls, Arc::from([]));
+    let precompile_records = witness.precompile_records.take();
+    let precompile_cycles = match &mut witness.trace {
+        WitnessTrace::Narrow(packed) => packed.precompile_cycles.take(),
+        WitnessTrace::Wide(packed) => packed.precompile_cycles.take(),
+    };
+    let family = admission.take_family_payloads();
     drop(admission);
     drop(witness);
+
     let mut cols = columns.and_then(|c| Arc::try_unwrap(c).ok());
     let mut owned_expand = expand_input.and_then(|input| Arc::try_unwrap(input).ok());
-    let mut u64_slabs: Vec<&mut [u64]> = Vec::with_capacity(12);
-    if let Some(cols) = &mut cols {
-        for word in &mut cols.words {
-            u64_slabs.push(word.as_mut_slice());
+    let mut port_buffers = ram_ports.try_into_buffers();
+    let mut owned_initial_ram = Arc::try_unwrap(initial_ram).ok();
+    let mut owned_precompile = precompile_records.and_then(|r| Arc::try_unwrap(r).ok());
+
+    let (
+        mut owned_binary,
+        keccak_port,
+        mut owned_straddles,
+        mut owned_straddle_reads,
+        mut owned_integer,
+        bigint_rows,
+        mut bigint_pointers,
+    ) = match family {
+        Some(DetachedFamilyDrop {
+            binary,
+            keccak_port,
+            straddles,
+            straddle_reads,
+            integer,
+            bigint_rows,
+            bigint_pointers,
+        }) => (
+            binary,
+            keccak_port,
+            straddles.map(|v| Arc::try_unwrap(v).ok()),
+            straddle_reads.map(|v| Arc::try_unwrap(v).ok()),
+            integer
+                .and_then(|i| Arc::try_unwrap(i).ok())
+                .map(IntegerRecords::into_vecs),
+            bigint_rows,
+            bigint_pointers,
+        ),
+        None => (
+            Vec::new(),
+            [None, None],
+            [None, None],
+            [None, None],
+            None,
+            None,
+            None,
+        ),
+    };
+
+    thread::scope(|scope| {
+        let _ = scope.spawn(move || {
+            drop_port_calls(port_calls);
+            drop((keccak_port, bigint_rows, precompile_cycles));
+        });
+
+        let mut slabs: Vec<ReleaseSlab<'_>> = Vec::with_capacity(32);
+        if let Some(cols) = &mut cols {
+            for word in &mut cols.words {
+                slabs.push(ReleaseSlab::from_u64(word.as_mut_slice()));
+            }
+            slabs.push(ReleaseSlab::from_u64(cols.digits.as_mut_slice()));
         }
-        u64_slabs.push(cols.digits.as_mut_slice());
-    }
-    if let Some(ram) = Arc::get_mut(&mut final_ram) {
-        u64_slabs.push(ram.as_mut_slice());
-    }
-    if let Some(expand) = &mut owned_expand {
-        u64_slabs.push(expand.checkpoints.as_mut_slice());
-        u64_slabs.push(expand.explicit.as_mut_slice());
-        u64_slabs.push(expand.tape.as_mut_slice());
-        u64_slabs.push(expand.patches.as_mut_slice());
-    }
-    let mut row_slabs: Vec<&mut [BitsRow]> = Vec::with_capacity(1);
-    if let Some(rows) = Arc::get_mut(&mut bits) {
-        row_slabs.push(rows);
-    }
-    release_large_slabs(&mut u64_slabs, &mut row_slabs);
-    drop((u64_slabs, row_slabs));
-    drop((cols, bits, final_ram, owned_expand));
+        if let Some(ram) = Arc::get_mut(&mut final_ram) {
+            slabs.push(ReleaseSlab::from_u64(ram.as_mut_slice()));
+        }
+        if let Some(expand) = &mut owned_expand {
+            slabs.push(ReleaseSlab::from_u64(expand.checkpoints.as_mut_slice()));
+            slabs.push(ReleaseSlab::from_u64(expand.explicit.as_mut_slice()));
+            slabs.push(ReleaseSlab::from_u64(expand.tape.as_mut_slice()));
+            slabs.push(ReleaseSlab::from_u64(expand.patches.as_mut_slice()));
+        }
+        if let Some(rows) = Arc::get_mut(&mut bits) {
+            slabs.push(ReleaseSlab::from_rows(rows));
+        }
+        if let Some(buffers) = &mut port_buffers {
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut buffers.starts));
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut buffers.words));
+        }
+        if let Some(initial) = &mut owned_initial_ram {
+            slabs.push(ReleaseSlab::from_cleared_vec(initial));
+        }
+        if let Some((cycles, advice)) = &mut owned_integer {
+            slabs.push(ReleaseSlab::from_cleared_vec(cycles));
+            slabs.push(ReleaseSlab::from_cleared_vec(advice));
+        }
+        for vec in owned_straddles.iter_mut().flatten() {
+            slabs.push(ReleaseSlab::from_cleared_vec(vec));
+        }
+        for vec in owned_straddle_reads.iter_mut().flatten() {
+            slabs.push(ReleaseSlab::from_cleared_vec(vec));
+        }
+        for table in &mut owned_binary {
+            for group in &mut table.groups {
+                slabs.push(ReleaseSlab::from_cleared_vec(group.bits_mut()));
+            }
+        }
+        if let Some(records) = &mut owned_precompile {
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.bigint));
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.keccak));
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.gf));
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.carryless));
+        }
+        if let Some(pointers) = &mut bigint_pointers {
+            for vec in pointers {
+                slabs.push(ReleaseSlab::from_cleared_vec(vec));
+            }
+        }
+        release_large_byte_slabs(&mut slabs);
+        drop(slabs);
+        drop((
+            cols,
+            bits,
+            final_ram,
+            owned_expand,
+            port_buffers,
+            owned_initial_ram,
+            owned_integer,
+            owned_straddles,
+            owned_straddle_reads,
+            owned_binary,
+            owned_precompile,
+            bigint_pointers,
+        ));
+    });
 }
 
 /// Request-scoped background worker that releases unrecycled terminal/abandoned

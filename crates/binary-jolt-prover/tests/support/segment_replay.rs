@@ -107,7 +107,8 @@ pub(crate) fn assert_recorded_replays(
             "segment entry at row {next_row}"
         );
         assert_eq!(native.segment_start(), scout.segment_start());
-        assert_eq!(native.undo(), scout.undo());
+        let stores = native.replay_stores(&segment).unwrap();
+        assert_eq!(stores, scout.replay_stores(&segment).unwrap());
         assert_eq!(native.cursor(), scout.cursor());
         assert_eq!(native.data().checkpoints, scout.data().checkpoints);
         assert_eq!(native.data().record_counts, scout.data().record_counts);
@@ -240,15 +241,10 @@ pub(crate) fn assert_recorded_replays(
         }
         assert_eq!(tape, expected_tape);
         assert!(
-            native
-                .undo()
-                .iter()
-                .map(|word| (
-                    word.word,
-                    word.tape_index as u64 + native.data().tape_origin
-                ))
-                .eq(undo),
-            "native scout undo at row {next_row}"
+            stores.into_iter().eq(undo
+                .into_iter()
+                .map(|(word, cursor)| { (word, expected_tape[(cursor - tape_cursor) as usize]) })),
+            "native scout rewind at row {next_row}"
         );
         assert_eq!(segment.census.rows, rows.len() as u64);
         assert_eq!(segment.census.tape_words, tape.len() as u64);

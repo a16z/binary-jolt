@@ -13,7 +13,9 @@ use std::ops::Range;
 use binary_jolt_arith::layout::{MAX_LOG_K_RAM, MIN_LOG_K_RAM};
 use binary_jolt_arith::{Configuration, LOG_T_MAX};
 use binary_jolt_verifier::grinding::phase::loss;
-use binary_jolt_verifier::grinding::{GrindBits, PhaseTable, PlanEntry, RoundBatch};
+use binary_jolt_verifier::grinding::{
+    phase_bits, private_column_loss, GrindBits, PhaseTable, PlanEntry, RoundBatch,
+};
 use binary_jolt_verifier::whir::params::ParameterSet;
 use num::bigint::BigUint;
 use num::{Integer, One};
@@ -153,10 +155,19 @@ fn bit_count(bits: Option<GrindBits>) -> u32 {
     bits.map_or(0, |bits| u32::from(bits.get()))
 }
 
-/// The common front end before and after the insertion point for `memory.image`.
+/// A clear proof's trace column point, of loss 1 and no grind.
+const CLEAR_COLUMNS: PricedPhase = (0, 1);
+
+/// The common front end before and after the insertion point for `memory.image`, ending
+/// with the trace column draw `columns`.
 /// On width-8 committed routes the column points share the following coefficient draws.
 #[expect(clippy::expect_used, reason = "the native composition domain is valid")]
-fn front_end_segments(t: u32, (b, a): (usize, usize), committed: bool) -> [Vec<PricedPhase>; 2] {
+fn front_end_segments(
+    t: u32,
+    (b, a): (usize, usize),
+    committed: bool,
+    columns: PricedPhase,
+) -> [Vec<PricedPhase>; 2] {
     let table = PhaseTable::new(t as usize, b, a, None).expect("native composition layout");
     let mut segments = [Vec::new(), Vec::new()];
     let mut side = 0;
@@ -174,7 +185,7 @@ fn front_end_segments(t: u32, (b, a): (usize, usize), committed: bool) -> [Vec<P
         }
         price_native_entry(entry, &mut segments[side], None);
     }
-    segments[side].push((0, 1));
+    segments[side].push(columns);
     segments
 }
 
@@ -263,9 +274,22 @@ pub(crate) fn execution_rows(rows: &[Row]) -> impl Iterator<Item = &Row> {
 
 /// The version-1 front ends of a trace row: one per width-8 layout.
 pub(crate) fn public_front_ends(t: u32) -> Vec<Bound> {
+    front_ends(t, CLEAR_COLUMNS)
+}
+
+/// [`public_front_ends`] of a zero-knowledge row of `t` cycle and `sheets` sheet variables,
+/// with the sheet fold and column point priced at [`private_column_loss`].
+#[expect(clippy::expect_used, reason = "the loss is at most 8 + LOG_T_MAX")]
+pub(crate) fn private_front_ends(t: u32, sheets: u32) -> Vec<Bound> {
+    let loss = private_column_loss(sheets as usize) as u64;
+    let bits = phase_bits(loss).expect("a priced column loss");
+    front_ends(t + sheets, (bit_count(bits), loss))
+}
+
+fn front_ends(t: u32, columns: PricedPhase) -> Vec<Bound> {
     layouts()
         .map(|layout| {
-            let [all, _] = front_end_segments(t, layout, false);
+            let [all, _] = front_end_segments(t, layout, false, columns);
             field_bound(all)
         })
         .collect()
@@ -358,7 +382,8 @@ pub(crate) fn committed_extremes<'a>(
 fn compose_committed(t: u32, statics: &[(Bound, Bound)], images: &[Bound]) -> Bound {
     let fronts: Vec<_> = layouts()
         .map(|layout| {
-            let [before, after] = front_end_segments(t, layout, true).map(field_bound);
+            let [before, after] =
+                front_end_segments(t, layout, true, CLEAR_COLUMNS).map(field_bound);
             (layout, before, after)
         })
         .collect();
