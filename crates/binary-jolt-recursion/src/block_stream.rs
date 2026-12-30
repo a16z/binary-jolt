@@ -1002,7 +1002,6 @@ impl BlockSource<'_> {
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
-        let _ = (profiled, expected);
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
         // Buffered cuts own immutable RAM versions. Only the rendezvous path

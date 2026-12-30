@@ -935,7 +935,7 @@ impl<D: DigitWord> ExpandTable<'_, D> {
 mod tests {
     use super::*;
     use crate::{
-        continuation::{budget::RecordBudget, ChunkBuilder, ChunkingError},
+        continuation::{budget::RecordBudget, scout::Replay, ChunkBuilder, ChunkingError},
         prover::ProverPreprocessing,
     };
     use binary_jolt_arith::{Addon, Configuration, TraceExponent};
@@ -1037,7 +1037,12 @@ mod tests {
                 },
                 |_| Ok(()),
                 |assembler, plan| {
-                    let cache = Arc::clone(&plan.expand_cache);
+                    let Replay::Segments(replay) = &plan.replay else {
+                        return Err(ChunkingError::Dimension);
+                    };
+                    let cache = Arc::clone(&replay.expand_cache);
+                    let plan = plan.start_first_replay(&prep, &stmt, trace)?;
+                    assert_eq!(matches!(plan.replay, Replay::Started(_)), plan.index() == 0);
                     caches.push(Arc::downgrade(&cache));
                     chunks.push(assembler.assemble_planned(plan, || {})?);
                     let narrow = cache.narrow.lock().unwrap();

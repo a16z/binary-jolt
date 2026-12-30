@@ -1,6 +1,11 @@
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    thread::{Builder, JoinHandle},
+};
 
-use binary_jolt_arith::{records::ExecutionRecords, BitsRow, Layout, Variant};
+use binary_jolt_arith::{
+    records::ExecutionRecords, BitsRow, Bytecode, Layout, TraceExponent, Variant,
+};
 use binary_jolt_isa::PortCycle;
 use binary_jolt_kernels::{
     memory::{ports::RamPortWord, RamPortEvents},
@@ -16,7 +21,9 @@ use common::jolt_device::MemoryLayout;
 use rayon::ThreadPool;
 use tracing::info_span;
 
-use super::{PlannedChunk, PlannedFragment};
+use super::{
+    chunk0_worker_panic, PlannedChunk, PlannedFragment, Replay, ReplayData, Statement, WhirBits,
+};
 use crate::{
     continuation::{
         budget::RecordOffsets,
@@ -25,8 +32,10 @@ use crate::{
         ChunkingError, PrecomputedExpandInput,
     },
     error::BinaryJoltProverError,
+    integer::IntegerRecords,
     key::StaticBytecode,
     plane::{BinaryJoltWitness, CommittedBits, PrecompileCycles, Witness, WitnessTrace},
+    prover::ProverPreprocessing,
 };
 
 mod emit;
@@ -47,7 +56,7 @@ use table::{ExpandCacheSlot, ExpandPortEvent, ExpandTable};
 
 pub(super) const SEGMENTS_PER_TASK: usize = 64;
 type ExpandedChunk<D> = (
-    Witness<D>,
+    UnboundColumns<D>,
     Arc<[BitsRow]>,
     Records,
     Option<ExecutionRecords>,
@@ -157,7 +166,109 @@ impl PlannedFragment {
     }
 }
 
+struct UnboundColumns<D: ExpandCacheSlot> {
+    columns: HostTraceColumns<D>,
+    integer: Option<IntegerRecords>,
+    positions: PrecompileCycles,
+}
+
+impl<D: ExpandCacheSlot> UnboundColumns<D> {
+    fn bind(
+        self,
+        layout: Arc<TraceLayout>,
+        bytecode: &StaticBytecode,
+    ) -> Result<Witness<D>, ChunkingError> {
+        let mut witness = Witness::new(layout, self.columns, bytecode)?;
+        witness.integer_records = self.integer.map(Arc::new);
+        witness.precompile_cycles = Some(Arc::new(self.positions));
+        Ok(witness)
+    }
+}
+
+struct FirstColumns {
+    code: Arc<Bytecode>,
+    layout: Layout,
+    io: MemoryLayout,
+    cycles: usize,
+    columns: ExpandedChunk<u64>,
+}
+
+pub(super) struct PendingReplay(Option<JoinHandle<Result<FirstColumns, ChunkingError>>>);
+
+impl Drop for PendingReplay {
+    fn drop(&mut self) {
+        if let Some(worker) = self.0.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 impl PlannedChunk {
+    /// Start replay at the first cut while the prover finishes setup. Only the
+    /// committed program can bind the resulting columns to a witness.
+    pub fn start_first_replay(
+        mut self,
+        preprocessing: &ProverPreprocessing<WhirBits>,
+        statement: &Statement,
+        trace: TraceExponent,
+    ) -> Result<Self, ChunkingError> {
+        if self.index() != 0 || self.is_terminal() {
+            return Ok(self);
+        }
+        let layout = self
+            .family_descriptor(preprocessing, statement, trace)?
+            .layout()
+            .clone();
+        let trace_layout = TraceLayout::new(&layout);
+        if trace_layout.fields().packed::<u64>().is_err() {
+            return Ok(self);
+        }
+        let Replay::Segments(mut replay) = self.replay else {
+            return Err(ChunkingError::Dimension);
+        };
+        let code = Arc::clone(preprocessing.shared_bytecode().bytecode());
+        let io = statement.device.memory_layout.clone();
+        let cycles = trace.cycles();
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let worker = Builder::new()
+            .name("first-replay".into())
+            .stack_size(16 << 20)
+            .spawn(move || {
+                tracing::dispatcher::with_default(&dispatch, || {
+                    let _span = info_span!("continuation.block.pre.first_replay").entered();
+                    let spare = SpareExpansion {
+                        columns: None,
+                        port_starts: Vec::new(),
+                        port_words: Vec::new(),
+                        precompile_records: None,
+                    };
+                    let fields = trace_layout
+                        .fields()
+                        .packed::<u64>()
+                        .map_err(BinaryJoltKernelError::from)
+                        .map_err(BinaryJoltProverError::from)?;
+                    let columns = replay.expand_columns(
+                        &code,
+                        &trace_layout,
+                        fields,
+                        (cycles, spare, ExpandInputScratch::default()),
+                        &io,
+                        true,
+                    )?;
+                    Ok(FirstColumns {
+                        code,
+                        layout,
+                        io,
+                        cycles,
+                        columns,
+                    })
+                })
+            })
+            .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))?;
+        self.replay = Replay::Started(PendingReplay(Some(worker)));
+        Ok(self)
+    }
+
     pub(super) fn expand(
         self,
         request: Expansion<'_>,
@@ -172,7 +283,7 @@ impl PlannedChunk {
         }
     }
 
-    fn expand_witness(mut self, request: Expansion<'_>) -> Result<FusedWitness, ChunkingError> {
+    fn expand_witness(self, request: Expansion<'_>) -> Result<FusedWitness, ChunkingError> {
         let Expansion {
             spare,
             port_starts,
@@ -200,14 +311,30 @@ impl PlannedChunk {
                     port_words,
                     precompile_records,
                 };
-                let (witness, bits, summary, records, pc, expand_input) = self.expand_columns(
-                    &bytecode,
-                    &trace_layout,
-                    fields,
-                    (cycles, spare, expand_scratch),
-                    io,
-                    record_precompiles,
-                )?;
+                let (columns, bits, summary, records, pc, expand_input) = match self.replay {
+                    Replay::Segments(mut replay) => replay.expand_columns(
+                        bytecode.bytecode(),
+                        &trace_layout,
+                        fields,
+                        (cycles, spare, expand_scratch),
+                        io,
+                        record_precompiles,
+                    )?,
+                    Replay::Started(mut pending) => {
+                        let worker = pending.0.take().ok_or(ChunkingError::Dimension)?;
+                        let first = worker.join().map_err(|_| chunk0_worker_panic())??;
+                        if !Arc::ptr_eq(&first.code, bytecode.bytecode())
+                            || first.layout != layout
+                            || &first.io != io
+                            || first.cycles != cycles
+                            || !record_precompiles
+                        {
+                            return Err(ChunkingError::Dimension);
+                        }
+                        first.columns
+                    }
+                };
+                let witness = columns.bind(trace_layout, &bytecode)?;
                 (
                     WitnessTrace::Narrow(witness),
                     bits,
@@ -229,8 +356,11 @@ impl PlannedChunk {
                     port_words,
                     precompile_records,
                 };
-                let (witness, bits, summary, records, pc, expand_input) = self.expand_columns(
-                    &bytecode,
+                let Replay::Segments(mut replay) = self.replay else {
+                    return Err(ChunkingError::Dimension);
+                };
+                let (columns, bits, summary, records, pc, expand_input) = replay.expand_columns(
+                    bytecode.bytecode(),
                     &trace_layout,
                     fields,
                     (cycles, spare, expand_scratch),
@@ -238,7 +368,7 @@ impl PlannedChunk {
                     record_precompiles,
                 )?;
                 (
-                    WitnessTrace::Wide(witness),
+                    WitnessTrace::Wide(columns.bind(trace_layout, &bytecode)?),
                     bits,
                     summary,
                     records,
@@ -246,8 +376,6 @@ impl PlannedChunk {
                     expand_input,
                 )
             };
-        // Release tape and fragment storage before building port events and admission.
-        drop(self);
         let ram_ports =
             RamPortEvents::from_expansion(cycles, final_ram_words, summary.starts, summary.words)
                 .map_err(BinaryJoltProverError::from)?;
@@ -280,11 +408,12 @@ impl PlannedChunk {
             expand_input,
         })
     }
-
+}
+impl ReplayData {
     fn expand_columns<D: ExpandCacheSlot>(
         &mut self,
-        bytecode: &StaticBytecode,
-        trace_layout: &Arc<TraceLayout>,
+        code: &Arc<Bytecode>,
+        trace_layout: &TraceLayout,
         fields: PackedFields<'_, D>,
         (cycles, spare, expand_scratch): (usize, SpareExpansion<D>, ExpandInputScratch),
         io: &MemoryLayout,
@@ -296,17 +425,16 @@ impl PlannedChunk {
             port_words: mut spare_port_words,
             precompile_records: spare_precompiles,
         } = spare;
-        let code = bytecode.bytecode();
         let layout = trace_layout.layout();
         let encoder =
             ExpandTable::get_or_build(&self.expand_cache, layout, code, fields, &self.expander)?;
-        let first = usize::try_from(self.start.row).map_err(|_| ChunkingError::Dimension)?;
-        let stride = self.cut.record_counts.len();
+        let first = usize::try_from(self.start_row).map_err(|_| ChunkingError::Dimension)?;
+        let stride = self.record_counts.len();
         let task_count = self.fragments.len().div_ceil(SEGMENTS_PER_TASK);
         if self.fragment_record_offsets.len() != task_count.saturating_mul(stride) {
             return Err(ChunkingError::Dimension);
         }
-        let totals = self.classes.offsets(&self.cut.record_counts)?;
+        let totals = self.classes.offsets(&self.record_counts)?;
         let mut buffers = IntegerBuffers::new(&totals)?;
         let mut record_destination = buffers.destinations();
         let mut tasks = Vec::new();
@@ -321,7 +449,7 @@ impl PlannedChunk {
             let end = self
                 .fragments
                 .get(group_end)
-                .map_or(self.admitted_rows(), |item| item.output_offset);
+                .map_or(self.rows, |item| item.output_offset);
             let end_offsets = if group_end < fragment_count {
                 let next_task = task_idx + 1;
                 self.classes.offsets(
@@ -353,7 +481,7 @@ impl PlannedChunk {
             task_idx += 1;
         }
         record_destination.finish()?;
-        if next != self.admitted_rows() {
+        if next != self.rows {
             return Err(ChunkingError::Dimension);
         }
         let mut final_pc = self.end.pc;
@@ -363,7 +491,7 @@ impl PlannedChunk {
         };
         summary.starts.clear();
         let (padding, padding_emit) = if next < cycles {
-            let filler = padding_fact(code, self.cut.ending, final_pc)?;
+            let filler = padding_fact(code, self.ending, final_pc)?;
             final_pc = filler.next_pc;
             let row = encoder.encode_padding(
                 next,
@@ -543,11 +671,11 @@ impl PlannedChunk {
             }
         };
         let columns = HostTraceColumns { words, digits };
-        let mut witness = Witness::new(Arc::clone(trace_layout), columns, bytecode)?;
-        if layout.configuration().m() {
-            witness.integer_records = Some(Arc::new(integer_records));
-        }
-        witness.precompile_cycles = Some(Arc::new(std::mem::take(&mut summary.positions)));
-        Ok((witness, bits, summary, precompiles, final_pc, expand_input))
+        let unbound = UnboundColumns {
+            columns,
+            integer: layout.configuration().m().then_some(integer_records),
+            positions: std::mem::take(&mut summary.positions),
+        };
+        Ok((unbound, bits, summary, precompiles, final_pc, expand_input))
     }
 }

@@ -499,6 +499,11 @@ pub(super) fn run_prestarted_scout_checked(
                     )
                     .in_scope(|| {});
                 }
+                let cut = cut.start_first_replay(
+                    preprocessing,
+                    genesis,
+                    TraceExponent::try_from(u64::from(log_t))?,
+                )?;
                 tracing::info_span!(
                     "continuation.block.trace_wait",
                     chunk = chunk_idx,

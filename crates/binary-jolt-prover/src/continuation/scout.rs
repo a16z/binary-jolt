@@ -252,9 +252,27 @@ impl SegmentSampler {
 
 pub struct PlannedChunk {
     cut: CutChunk,
-    start: Checkpoint,
+    replay: Replay,
     end: Checkpoint,
     ram: Option<ChunkRam>,
+    classes: RecordClasses,
+    log_K_ram: u8,
+    boundary_replays: usize,
+    timings: ScoutTimings,
+}
+
+enum Replay {
+    Segments(Box<ReplayData>),
+    Started(expand::PendingReplay),
+}
+
+struct ReplayData {
+    start_row: u64,
+    rows: usize,
+    ending: ChunkEnd,
+    end: Checkpoint,
+    record_counts: Vec<u64>,
+    classes: RecordClasses,
     expander: FragmentExpander,
     expand_cache: Arc<ExpandTableCache>,
     fragments: Vec<PlannedFragment>,
@@ -262,13 +280,9 @@ pub struct PlannedChunk {
     data: SegmentData,
     slab_recycle: Option<SyncSender<SegmentData>>,
     offsets_recycle: Option<SyncSender<Vec<u64>>>,
-    classes: RecordClasses,
-    log_K_ram: u8,
-    boundary_replays: usize,
-    timings: ScoutTimings,
 }
 
-impl Drop for PlannedChunk {
+impl Drop for ReplayData {
     fn drop(&mut self) {
         if let Some(tx) = self.slab_recycle.take() {
             if self.data.tape.capacity() != 0 {
@@ -2072,11 +2086,12 @@ impl ExecutionPlan {
     ) -> Result<PlannedChunk, ChunkingError> {
         let log_K_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
         self.counts.fill(0);
-        Ok(PlannedChunk {
-            cut,
-            start: mem::replace(&mut self.start, *end),
+        let replay = ReplayData {
+            start_row: mem::replace(&mut self.start, *end).row,
+            rows: cut.admitted_rows(),
+            ending: cut.ending,
             end: *end,
-            ram: Some(ram),
+            record_counts: cut.record_counts.clone(),
             data,
             slab_recycle: self.slab_recycle.clone(),
             offsets_recycle: self.offsets_recycle.clone(),
@@ -2085,6 +2100,13 @@ impl ExecutionPlan {
             expand_cache: Arc::clone(&self.expand_cache),
             fragments: mem::take(&mut self.fragments),
             fragment_record_offsets: mem::take(&mut self.fragment_record_offsets),
+        };
+        Ok(PlannedChunk {
+            cut,
+            end: *end,
+            ram: Some(ram),
+            classes: self.classes,
+            replay: Replay::Segments(Box::new(replay)),
             log_K_ram,
             boundary_replays: mem::take(&mut self.boundary_replays),
             timings,
