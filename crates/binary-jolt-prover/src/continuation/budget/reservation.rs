@@ -26,6 +26,10 @@ impl Reservation {
         self.capacities.get(d).copied().map_or(0, u64::from)
     }
 
+    pub(super) const fn capacities(&self) -> &[u32; RecordType::COUNT] {
+        &self.capacities
+    }
+
     pub(super) fn growth(&self, d: usize, count: u64, limit: u64) -> Option<u64> {
         let current = self.capacity(d);
         if count <= current {

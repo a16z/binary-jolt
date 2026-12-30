@@ -32,7 +32,7 @@ impl<C: Capture, P, F, const TRACK: bool> ScoutMemory<'_, C, P, F, TRACK> {
         let word = (address - self.lowest_address) / 8;
         self.census.highest_word = self.census.highest_word.max(word);
         if let Some(after) = after {
-            self.capture.store(word, self.tape.len());
+            self.capture.store(word);
             if (before != 0) != (after != 0) {
                 let bucket = word.bit_width() as usize;
                 let delta = if after != 0 { 1 } else { -1 };
