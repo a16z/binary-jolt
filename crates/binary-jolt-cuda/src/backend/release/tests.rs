@@ -992,15 +992,42 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
         backend.finish_idle().unwrap();
         oracles.finish().unwrap();
     }
+    multi_provider_cases(check_binary_empty);
+    straddle_cases(check_binary_empty);
 }
 
-// keep: (d) multi-provider M + Xbigint + Keccak prefix matches CPU bytes and verifies on CUDA in both suites.
+#[cfg(feature = "cuda")]
+fn check_segment_inputs(case: Occupied) {
+    use binary_jolt_verifier::verifier::{verify, VerifyRequest};
+
+    let _ = verify(VerifyRequest::required_bytes(
+        case.pre.verifier(),
+        &case.statement,
+        &case.cpu_proof,
+    ))
+    .unwrap();
+    let _ = ExecChunkInput::from_segment_data(
+        &case.exec_program,
+        case.pre.bytecode(),
+        &case.segments,
+        case.data,
+        case.cycles,
+        case.final_pc,
+    )
+    .unwrap();
+}
+
+// keep: (d) both hash suites must admit and pack multi-provider cuts before GPU dispatch.
 #[cfg(feature = "cuda")]
 #[test]
-#[ignore = "requires CUDA"]
 fn strict_release_multi_provider_prefix_matches_cpu() {
+    multi_provider_cases(check_segment_inputs);
+}
+
+#[cfg(feature = "cuda")]
+fn multi_provider_cases(check: impl Fn(Occupied)) {
     for suite in HashSuite::ALL {
-        check_binary_empty(occupied_from_elf(
+        check(occupied_from_elf(
             build_mask63_multi_provider_elf(false, 0),
             suite,
             Occupancy::Providers,
@@ -1050,21 +1077,25 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
     assert_eq!(tx.events(), recorded_fixture(b"host-aux").events());
 }
 
-// keep: (d) scalar-only and mixed strict cuts match CPU bytes on both suites across lease reuse.
+// keep: (d) scalar-only and mixed straddle inputs must pack under both admitted layouts.
 #[cfg(feature = "cuda")]
 #[test]
-#[ignore = "requires CUDA"]
 fn strict_release_straddle_ports_both_suites() {
+    straddle_cases(check_segment_inputs);
+}
+
+#[cfg(feature = "cuda")]
+fn straddle_cases(check: impl Fn(Occupied)) {
     for suite in HashSuite::ALL {
         let mut words = vec![asm::auipc(10, 2), asm::addi(7, 0, 7)];
         crossings(&mut words);
         words.push(asm::jolt_success());
-        check_binary_empty(occupied_from_elf(
+        check(occupied_from_elf(
             build_elf64(&words, &[], StrtabOrder::GnuLd),
             suite,
             Occupancy::Crossings,
         ));
-        check_binary_empty(occupied_from_elf(
+        check(occupied_from_elf(
             build_mask63_multi_provider_elf(true, 0),
             suite,
             Occupancy::Mixed,
