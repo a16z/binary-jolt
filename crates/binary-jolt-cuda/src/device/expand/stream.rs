@@ -441,22 +441,6 @@ impl StreamInputs {
         slot.is_none()
     }
 
-    #[cfg(test)]
-    pub(crate) fn prebuild(
-        &self,
-        layout: &ExpandLayout,
-        upload_bytes: usize,
-        witness: &BinaryJoltWitness,
-    ) {
-        let rows = witness.bits();
-        let built = match witness.reader() {
-            WitnessReader::Narrow(reader) => self.build_input(layout, upload_bytes, rows, &reader),
-            WitnessReader::Wide(reader) => self.build_input(layout, upload_bytes, rows, &reader),
-        };
-        *self.rejected.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = built;
-    }
-
     pub(crate) fn build_input<D: DigitWord>(
         &self,
         layout: &ExpandLayout,
