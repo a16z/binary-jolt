@@ -36,6 +36,7 @@ use std::sync::Arc;
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::integer::MOpcode;
+use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::straddle::{kind_code, Family};
 use binary_jolt_arith::{
     BitsBuilder, BitsRow, Bytecode, BytecodeRow, Chunk, Configuration, CycleFacts, Layout, Variant,
@@ -488,7 +489,7 @@ impl ExecRecordDomains {
 enum DomainKind {
     Unassigned,
     M(u8),
-    Keccak,
+    Keccak(KeccakPartition),
     Bigint(u8),
     Straddle(Option<u8>),
     Binary,
@@ -649,7 +650,7 @@ impl ExecProgram {
                 op if op == ExecOp::MulM as u8 => DomainKind::M(inst.aux),
                 op if op == ExecOp::PortCall as u8 => match row.call {
                     Some(MemoryCall::Bigint(flavour)) => DomainKind::Bigint(flavour.index()),
-                    Some(MemoryCall::Keccak(_)) => DomainKind::Keccak,
+                    Some(MemoryCall::Keccak(call)) => DomainKind::Keccak(KeccakPartition::of(call)),
                     None => return Err(ExecError::Geometry("missing port call")),
                 },
                 op if op == ExecOp::Clmul as u8 || op == ExecOp::Gf128 as u8 => DomainKind::Binary,
@@ -1245,6 +1246,7 @@ pub struct ExecChunkInput {
     sidecar_counts: ExecSidecarCounts,
     m_counts: [u64; MOpcode::ALL.len()],
     bigint_counts: [u32; BigintFlavour::COUNT],
+    keccak_counts: [u32; 2],
     crossing_counts: [u32; RecordType::STRADDLE_CLASSES],
 }
 
@@ -1253,6 +1255,7 @@ struct Partition {
     sidecar_counts: ExecSidecarCounts,
     m_counts: [u64; MOpcode::ALL.len()],
     bigint_counts: [u32; BigintFlavour::COUNT],
+    keccak_counts: [u32; 2],
     crossing_counts: [u32; RecordType::STRADDLE_CLASSES],
 }
 
@@ -1347,6 +1350,7 @@ impl ExecChunkInput {
             sidecar_counts,
             m_counts,
             bigint_counts,
+            keccak_counts,
             crossing_counts,
         } = partition?;
         Ok(Self {
@@ -1373,6 +1377,7 @@ impl ExecChunkInput {
             sidecar_counts,
             m_counts,
             bigint_counts,
+            keccak_counts,
             crossing_counts,
         })
     }
@@ -1394,6 +1399,7 @@ impl ExecChunkInput {
         let mut crossing_counts = [0_u32; RecordType::STRADDLE_CLASSES];
         let mut m_counts = [0_u64; MOpcode::ALL.len()];
         let mut bigint_counts = [0_u32; BigintFlavour::COUNT];
+        let mut keccak_counts = [0_u32; 2];
         let mut keccak = 0_u32;
 
         for seg in &spec.segments {
@@ -1492,10 +1498,11 @@ impl ExecChunkInput {
                             m_counts[usize::from(op)] += u64::from(count);
                             &mut seg_sc.m
                         }
-                        DomainKind::Keccak => {
+                        DomainKind::Keccak(partition) => {
                             keccak = keccak
                                 .checked_add(count)
                                 .ok_or(ExecError::Overflow("Keccak calls"))?;
+                            keccak_counts[partition.index()] += count;
                             &mut seg_sc.port
                         }
                         DomainKind::Bigint(class) => {
@@ -1585,6 +1592,7 @@ impl ExecChunkInput {
             sidecar_counts: totals,
             m_counts,
             bigint_counts,
+            keccak_counts,
             crossing_counts,
         })
     }

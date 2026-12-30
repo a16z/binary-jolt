@@ -231,6 +231,7 @@ pub(super) fn records<T>(
     )?;
     Ok(DeviceSidecars {
         resident_bigint_counts: chunk.bigint_counts,
+        resident_keccak_counts: Some(chunk.keccak_counts),
         m_ops: if sc.m == 0 {
             DeviceMRecords::default()
         } else {

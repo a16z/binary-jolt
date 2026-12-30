@@ -247,7 +247,7 @@ pub enum FrontOp<
     /// Emits routed messages, native Keccak GKR, and split targets on the stream.
     #[cfg(not(target_os = "zkvm"))]
     KeccakPortShards {
-        partitions: &'a [PortPartition<'a>],
+        partitions: &'a [ShardPartition<'a>],
         events: &'a RamPortEvents,
         transcript: &'a mut T,
         vectors: &'a mut VectorProver,

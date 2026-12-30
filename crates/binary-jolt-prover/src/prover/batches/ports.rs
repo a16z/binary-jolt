@@ -307,16 +307,32 @@ pub(in crate::prover) fn link_records<'a, S: BitsCommitmentScheme>(
     for link in &links.flags {
         let family = family.map(|input| input.witness).ok_or_else(shape)?;
         let partition = keccak_partition(link.family)?;
-        let keccak = family.keccak_port_records(partition).ok_or_else(shape)?;
-        records.push(PortLinkRecords::Host(
-            keccak
-                .iter()
-                .map(|record| PortLinkRecord {
+        let keccak = family.keccak_rows(partition).ok_or_else(shape)?;
+        let live = keccak.live();
+        let mut rows = (0..live)
+            .map(|index| {
+                let record = keccak.header(index);
+                PortLinkRecord {
                     flavour: record.flags.iter().position(|&flag| flag),
                     cycle: record.cycle,
-                })
-                .collect(),
-        ));
+                }
+            })
+            .collect::<Vec<_>>();
+        let capacity = checked
+            .families()
+            .keccak_ports()
+            .iter()
+            .find(|family| family.shape.partition() == partition)
+            .ok_or_else(shape)?
+            .shape
+            .capacity();
+        rows.resize_with(usize::try_from(capacity).map_err(|_| shape())?, || {
+            PortLinkRecord {
+                flavour: None,
+                cycle: 0,
+            }
+        });
+        records.push(PortLinkRecords::Host(rows));
     }
     if !links.classes.is_empty() {
         let family_input = family.ok_or_else(shape)?;

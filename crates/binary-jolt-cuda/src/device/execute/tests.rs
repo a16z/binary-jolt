@@ -691,7 +691,9 @@ fn port_unpacking_and_selector_finalization() {
 fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use std::collections::HashMap;
 
-    use binary_jolt_arith::{straddle::kind_code, BitsBuilder, TraceExponent};
+    use binary_jolt_arith::{
+        keccak::KeccakPartition, straddle::kind_code, BitsBuilder, TraceExponent,
+    };
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_prover::{
         continuation::{scout_elf_chunks, RecordBudget},
@@ -1172,13 +1174,18 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     assert_eq!(resident.raw_ports, raw.raw_ports);
     let mut bigint_counts = [0_u32; BigintFlavour::COUNT];
     let mut hashes = Vec::new();
+    let mut counts = [0_u32; 2];
     for (call, raw) in exec.ports.iter().zip(&raw.raw_ports) {
         match call.call {
             PortCall::Bigint(x) => bigint_counts[usize::from(x.index())] += 1,
-            PortCall::Keccak(_) => hashes.push(*raw),
+            PortCall::Keccak(k) => {
+                counts[KeccakPartition::of(k).index()] += 1;
+                hashes.push(*raw);
+            }
         }
     }
     assert_eq!(admission.resident_bigint_counts, bigint_counts);
+    assert_eq!(admission.resident_keccak_counts, Some(counts));
     let (hash_calls, hash_pre) = prepared.unpack_port_sidecars(&hashes).unwrap();
     assert_eq!(admission.port_calls, hash_calls);
     assert_eq!(*admission.port_pre_words, hash_pre);

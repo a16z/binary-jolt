@@ -8,7 +8,7 @@ use crate::device::whir::FoldedAuxiliaryOracle;
 use binary_jolt_arith::linear::{EquationError, Unsupported};
 use binary_jolt_prover::family::DeviceBigintClaim;
 use binary_jolt_prover::prover::backend::{
-    KeccakNativeProof, KeccakProverError, PortPartition, RoutedClaims,
+    KeccakNativeProof, KeccakProverError, RoutedClaims, ShardPartition,
 };
 use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
 use binary_jolt_verifier::bitz::bridge::weights::OmegaTensor;
@@ -17,7 +17,7 @@ use binary_jolt_verifier::continuation::Continuation;
 impl CudaSession<'_> {
     fn device_shards_stream<T: PreparedTranscript>(
         &self,
-        partitions: &[PortPartition<'_>],
+        partitions: &[ShardPartition<'_>],
         events: &RamPortEvents,
         (transcript, vectors): (&mut T, &mut VectorProver),
         wire: &mut WireOutput,
