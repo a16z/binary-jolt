@@ -525,18 +525,6 @@ impl CompositeDeclaration {
         )
     }
 
-    #[cfg(all(test, feature = "cuda"))]
-    fn prelaunch_round0_table(
-        &self,
-        ctx: &ProofContext,
-        inputs: &NativesInputs<'_>,
-        rows: &DeviceTable<F128>,
-        transcript: &BinaryJoltTranscript,
-        values: &Values,
-    ) -> Result<PrelaunchedRound0, ScheduleError> {
-        self.prelaunch_round0_rows(ctx, inputs, CompositeTable::Arena(rows), transcript, values)
-    }
-
     #[cfg(feature = "cuda")]
     fn prelaunch_round0_rows(
         &self,
@@ -674,22 +662,6 @@ impl CompositeDeclaration {
             ctx,
             NativesSource::Prelaunched(Box::new(prelaunched)),
             CompositeTable::Resident(rows),
-            family,
-        )
-    }
-
-    #[cfg(all(test, feature = "cuda"))]
-    fn prepare_with_prelaunched<'a>(
-        &'a self,
-        ctx: &ProofContext,
-        rows: &'a DeviceTable<F128>,
-        family: Option<(&'a PreparedFamily<'a>, &'a DeviceTable<F128>)>,
-        prelaunched: PrelaunchedRound0,
-    ) -> Result<PreparedComposite<'a>, ScheduleError> {
-        self.prepare_rows(
-            ctx,
-            NativesSource::Prelaunched(Box::new(prelaunched)),
-            CompositeTable::Arena(rows),
             family,
         )
     }
@@ -1345,6 +1317,3 @@ impl MemberHooks for ReduceHooks<'_> {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;

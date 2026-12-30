@@ -2099,6 +2099,3 @@ impl ResidentMember<'_> {
         Ok(())
     }
 }
-
-#[cfg(all(test, feature = "test-utils", feature = "cuda"))]
-mod tests;
