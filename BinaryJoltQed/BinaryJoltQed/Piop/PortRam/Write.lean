@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Ports.Defs.Memory
+import BinaryJoltQed.Piop.PortRam.Memory
 import BinaryJoltQed.Piop.Straddle.Projection
 
 /-!
@@ -8,14 +8,14 @@ Epoch 1 removes every committed old word from the port families. A port record n
 what the commitment authenticates: its family, the cycle its pointer names, and for each port the
 base word, the word count, the direction and the increments of the written lanes. The old words
 are no longer data of the record. A reader obtains them later from the RAM history before the
-record's cycle (`Piop/Ports/History.lean`).
+record's cycle (`Piop/PortRam/History.lean`).
 
 A crossing record enters through its committed projection: the cycle pointer, the base pointer
 and, for a store, the 128-bit increment $\Delta$. Its class is public and decides the direction
 of its port. A load port has no increment, so a load row's $\Delta$ field never enters. Keccak
 and Xbigint records already commit no old word, so their epoch-5 ports carry over unchanged.
 
-The epoch-5 `PortRecord` in `Piop/Ports/Defs/Records.lean` stays in place until its consumers
+The epoch-5 `PortRecord` in `Piop/PortRam/Records.lean` stays in place until its consumers
 switch.
 
 ## Main definitions

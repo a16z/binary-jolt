@@ -21,7 +21,7 @@ mod bigint_fixture;
 mod binary_fixture;
 use binary_jolt_trace as segment_replay;
 
-use bigint_fixture::Call;
+use bigint_fixture::{Call, MBlock};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent};
 use binary_jolt_isa::decode_instruction;
@@ -33,7 +33,7 @@ use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::wire_log::{capture, Item, FIELD_KINDS};
 use binary_jolt_prover::prover::{
-    self, prove_with_sends, ProverPreprocessing, StageSink, WitnessAdmission,
+    self, prove_with_sends, CrossingRecords, ProverPreprocessing, StageSink, WitnessAdmission,
 };
 use binary_jolt_prover::test_programs::{
     asm, program_fixture, program_words_fixture_with_facts, Program,
@@ -52,6 +52,7 @@ use binary_jolt_verifier::key::ProgramKey;
 use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode, PublicProgram};
 use binary_jolt_verifier::proof::inspect;
+use binary_jolt_verifier::stages::memory::records;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{
     BinaryJoltTranscript, BinaryJoltVerifierTranscript, PreparedTranscript, RecordedTranscript,
@@ -60,7 +61,6 @@ use binary_jolt_verifier::transcript::{
 use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
 };
-use binary_jolt_verifier::whir::error::WhirError;
 use binary_jolt_verifier::whir::lanes::{
     classes_allowance, crossing_pads, front_pads, PACKING_FIELDS,
 };
@@ -795,6 +795,112 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     }
 }
 
+/// The records host's classes of `calls` at log_T 8 under `configuration`, after checking
+/// that the verifier's cells decode each rank's pointer and Keccak flags from the trace,
+/// with the pointer width and a check of every rank against a Classes block and flags.
+fn records_host(
+    configuration: Configuration,
+    calls: &[Call],
+) -> (CrossingRecords, impl Fn(&[bool], &[u8]) -> bool) {
+    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let m = MBlock::Run(&[]);
+    let guest =
+        bigint_fixture::trace_calls_impl::<ZkDriver>(8, calls, configuration, m, None, &admission);
+    let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
+    let (checked, _) = WitnessAdmission::new(zk, statement, witness).unwrap();
+    let code = (witness.layout(), witness.bytecode().as_ref());
+    let records = prover::crossing_records(&checked, code, witness.bits()).unwrap();
+    let cells = checked.families().pointer_cells(&records.classes).unwrap();
+    let bits = prover::family_commitment(zk, statement, witness)
+        .unwrap()
+        .1
+        .unwrap()
+        .1;
+    let t = checked.log_T();
+    for (rank, (&cycle, &flags)) in (0..).zip(records.cycles.iter().zip(&records.flags)) {
+        let mut pointer = 0;
+        let read = |(column, row): (usize, u64)| bits[row as usize][column / 64] >> (column % 64);
+        cells
+            .indicators(rank, |mask, cell| pointer ^= mask * (read(cell) & 1))
+            .unwrap();
+        assert_eq!(pointer, cycle | u64::from(flags) << t);
+    }
+    let (cycles, keccak) = (
+        records.cycles.clone(),
+        records::keccak_ranks(&records.classes),
+    );
+    let flagged = records::flags(&records.classes);
+    let allowance = records.block.len() / (1 + t);
+    let coefficients: Vec<_> = (0..records::equations(t, flagged) as u128)
+        .map(|k| F128::from_raw(3 + 2 * k))
+        .collect();
+    let field = |on: bool| F128::from_raw(u128::from(on));
+    let holds = move |block: &[bool], flags: &[u8]| {
+        (0..allowance).all(|j| {
+            let a = |i: usize| field(block.get(i) == Some(&true));
+            let x = |i: usize, h| field(cycles.get(i).is_some_and(|c| c >> h & 1 == 1));
+            let s = (0..flagged).map(|f| field(flags.get(j).is_some_and(|s| s >> f & 1 == 1)));
+            let next = if j + 1 < cycles.len() {
+                a(j + 1)
+            } else {
+                field(false)
+            };
+            let lanes = [a(j), next].into_iter().chain(s);
+            let lanes = lanes
+                .chain((0..t).map(|h| x(j, h)))
+                .chain((0..t).map(|h| x(j + 1, h)));
+            let lanes: Vec<_> = lanes.chain((1..=t).map(|h| a(h * allowance + j))).collect();
+            let below = (flagged > 0).then(|| field((j as u64) < keccak));
+            let weight = (field(true), t, below);
+            records::check(
+                &mut ClearDomain,
+                weight,
+                &coefficients,
+                &lanes,
+                &field(false),
+            )
+            .is_ok()
+        })
+    };
+    (records, holds)
+}
+
+// keep: (e) three calls of one Xbigint flavour under capacity 4 join the records host with a
+// neutral rank at cycle 0: the verifier's cells decode each rank's pointer from the trace, every
+// rank passes the host's check, and a gap in the activity fails it.
+#[test]
+fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let calls = (3..6).map(|left| Call::MulMod(0, [left, 0, 0, 0], [5, 0, 0, 0]));
+    let (records, holds) = records_host(configuration, &calls.collect::<Vec<_>>());
+    let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
+    assert!(classes.eq([(19, 4)]));
+    let cycles = &records.cycles;
+    assert!(cycles.len() == 4 && cycles[0] > 0 && cycles[..3].is_sorted() && cycles[3] == 0);
+    assert!(holds(&records.block, &records.flags));
+    let mut gap = records.block.clone();
+    gap[1] = false;
+    assert!(!holds(&gap, &records.flags));
+}
+
+// keep: (e) three Short Keccak calls under capacity 4 join the records host with a neutral
+// rank: the verifier's cells decode each rank's cycle and flags from the trace, every rank
+// passes the host's check, and a live call with its flags cleared or with both flags set fails.
+#[test]
+fn records_host_checks_the_keccak_flags() {
+    let configuration = Configuration::RV64I.with(Addon::Xkeccak);
+    let (records, holds) = records_host(configuration, &[Call::Keccak; 3]);
+    let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
+    assert!(classes.eq([(1, 4)]));
+    assert!(records.flags[..3].iter().all(|&s| s.is_power_of_two()) && records.flags[3] == 0);
+    assert!(holds(&records.block, &records.flags));
+    for tamper in [0, 3] {
+        let mut flags = records.flags.clone();
+        flags[1] = tamper;
+        assert!(!holds(&records.block, &flags), "{tamper}");
+    }
+}
+
 // keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ
 // front under the row's ZK schedule and work cap with its pads and registers its
 // pad-bit claims on `J_bits`. Under M the masked integer prover writes the whole
@@ -1062,24 +1168,25 @@ fn kind_8_proves_a_second_sheet() {
     verify(&proof.unwrap(), &context.unwrap(), verifier).unwrap();
 }
 
-// keep: (e) a placement on more sheets than the private schedules price is refused
-// at entry: at log_T 16, 2^15 records of the first Xbigint flavour take four
-// sheets, and no private trace schedule opens 2^18 rows.
+// keep: (e) the records host's classes are refused at entry above the Classes allowance: at
+// log_T 16, 2^15 records of the first Xbigint flavour exceed its 2^12 ranks. Before Xbigint
+// joined the host, this placement reached the refusal of its four unpriced sheets.
 #[test]
-fn kind_8_refuses_unpriced_sheets() {
+fn kind_8_refuses_xbigint_records_above_the_allowance() {
     let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
     let (verifier, statement) = public_front(configuration, 2, 31);
     let bigint = Reservation::new(RecordType::from_id(19).unwrap(), 1 << 15);
     let reservations = Reservations::new([bigint.unwrap()]).unwrap();
     let shape = (TraceExponent::try_from(16_u64).unwrap(), 31);
     let refused = Front::new(&verifier, &statement, shape, reservations).err();
-    let missing = |e: &EntryError| {
-        let EntryError::Verifier(BinaryJoltVerifierError::Opening(e)) = e else {
-            return false;
-        };
-        let e = e.downcast_ref::<WhirError>();
-        matches!(e, Some(WhirError::MissingParameters { log_rows: 18, .. }))
+    let classes = |e: &EntryError| {
+        matches!(
+            e,
+            EntryError::Classes {
+                records: 32_768,
+                allowance: 4_096
+            }
+        )
     };
-    let refused_unpriced = refused.as_ref().is_some_and(missing);
-    assert!(refused_unpriced, "{refused:?}");
+    assert!(refused.as_ref().is_some_and(classes), "{refused:?}");
 }
