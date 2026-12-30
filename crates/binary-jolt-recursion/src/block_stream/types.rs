@@ -173,6 +173,7 @@ pub struct ChunkProfile {
 
 pub(crate) enum StreamPurpose<'a> {
     Flat(Option<&'a mut FixtureExecution>),
+    FitSingle,
     Recursive,
     Profiled(&'a ChunkProfile),
 }

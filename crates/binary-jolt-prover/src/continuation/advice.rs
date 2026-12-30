@@ -17,7 +17,7 @@ use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_verifier::{
     advice::{check_context, AdviceError, AdviceIdentity, AdviceRegion, CheckedAdvisedExecution},
     error::BinaryJoltVerifierError,
-    statement::CheckedInputs,
+    statement::{CheckedInputs, TraceExponent},
     transcript::BinaryJoltTranscript,
 };
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator, ParallelSlice};
@@ -35,12 +35,21 @@ pub(super) struct ChunkAdvice {
 pub(super) struct AdvisedChunks {
     single: Arc<CheckedAdvisedExecution>,
     single_ram: u8,
-    continuation: OnceLock<Arc<CheckedAdvisedExecution>>,
+    selected: OnceLock<Arc<CheckedAdvisedExecution>>,
 }
 
 impl AdvisedChunks {
     pub fn context(&self) -> &Arc<CheckedAdvisedExecution> {
-        self.continuation.get().unwrap_or(&self.single)
+        self.selected.get().unwrap_or(&self.single)
+    }
+
+    pub(super) fn select(
+        &self,
+        context: Arc<CheckedAdvisedExecution>,
+    ) -> Result<(), ChunkingError> {
+        self.selected
+            .set(context)
+            .map_err(|_| ChunkingError::Dimension)
     }
 }
 
@@ -54,7 +63,7 @@ impl ChunkAdvice {
             execution: Arc::new(AdvisedChunks {
                 single: Arc::new(single),
                 single_ram,
-                continuation: OnceLock::new(),
+                selected: OnceLock::new(),
             }),
         }
     }
@@ -275,7 +284,7 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
         let replay = source
             .replay()
             .ok_or(BinaryJoltProverError::Advice(AdviceError::Replay))?;
-        let execution = assembly.advised_genesis(replay.identity(), n_max)?;
+        let execution = assembly.advised_genesis(assembly.log_T, replay.identity(), n_max)?;
         let mut initial = Vec::with_capacity(bytes.len().div_ceil(8) + assembly.initial_ram.len());
         for pair in replay.words() {
             if let Some(caps) = &mut self.cut.caps {
@@ -315,7 +324,7 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
         let assembly = &mut self.assembly;
         assembly.prepare_backend(backend)?;
         let identity = resident.identity();
-        let execution = assembly.advised_genesis(identity, n_max)?;
+        let execution = assembly.advised_genesis(assembly.log_T, identity, n_max)?;
         let region = identity.region();
         let start = region.start_word();
         let end = start
@@ -420,8 +429,9 @@ impl<S: BitsCommitmentProver> EdgeContext<'_, '_, S> {
 }
 
 impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
-    fn advised_genesis(
+    pub(super) fn advised_genesis(
         &self,
+        log_T: TraceExponent,
         identity: &AdviceIdentity,
         n_max: u32,
     ) -> Result<Arc<AdvisedChunks>, ChunkingError> {
@@ -430,7 +440,7 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
             let checked = CheckedInputs::of_advised_genesis(
                 self.preprocessing.verifier(),
                 self.statement,
-                self.log_T,
+                log_T,
                 x,
             )?;
             CheckedAdvisedExecution::single(
@@ -446,7 +456,7 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
         Ok(Arc::new(AdvisedChunks {
             single: Arc::new(single),
             single_ram,
-            continuation: OnceLock::new(),
+            selected: OnceLock::new(),
         }))
     }
 
@@ -455,11 +465,7 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
         common: CheckedAdvisedExecution,
     ) -> Result<(), ChunkingError> {
         let advice = self.advice.as_ref().ok_or(ChunkingError::Dimension)?;
-        advice
-            .execution
-            .continuation
-            .set(Arc::new(common))
-            .map_err(|_| ChunkingError::Dimension)
+        advice.execution.select(Arc::new(common))
     }
 }
 

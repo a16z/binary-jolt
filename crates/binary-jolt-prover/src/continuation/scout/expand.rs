@@ -682,6 +682,7 @@ pub(super) mod stream {
         pub(in crate::continuation::scout) verifier: Option<VerifierPreprocessing<WhirBits>>,
         pub(in crate::continuation::scout) genesis: Box<Statement>,
         pub(in crate::continuation::scout) log_T: TraceExponent,
+        pub(in crate::continuation::scout) fit_single: bool,
     }
 
     enum StreamMessage {
@@ -696,6 +697,7 @@ pub(super) mod stream {
             census: Option<Box<ChunkCensus>>,
         },
         Finish {
+            fitted: Option<usize>,
             fragments: Vec<PlannedFragment>,
             fragment_record_offsets: Vec<u64>,
             slab: Box<SegmentData>,
@@ -722,15 +724,29 @@ pub(super) mod stream {
         expand_input: Option<Arc<PrecomputedExpandInput>>,
     }
 
+    type SubmitTail = Box<dyn FnOnce(Option<usize>) + Send + Sync>;
+
     /// Handle to chunk-0 expansion finishing asynchronously after scout handoff.
     pub(in crate::continuation::scout) struct PendingPreExpandedChunk {
+        deferred: Option<SubmitTail>,
         worker: Option<JoinHandle<Result<PreExpandedChunk, ChunkingError>>>,
     }
 
     impl PendingPreExpandedChunk {
+        pub(in crate::continuation::scout) fn can_fit(&self) -> bool {
+            self.deferred.is_some()
+        }
+
+        pub(in crate::continuation::scout) fn submit(&mut self, cycles: Option<usize>) {
+            if let Some(send) = self.deferred.take() {
+                send(cycles);
+            }
+        }
+
         pub(in crate::continuation::scout) fn join(
             mut self,
         ) -> Result<PreExpandedChunk, ChunkingError> {
+            self.submit(None);
             let handle = self.worker.take().ok_or(ChunkingError::Dimension)?;
             info_span!("trace.expand.stream_join")
                 .in_scope(|| handle.join())
@@ -740,6 +756,8 @@ pub(super) mod stream {
 
     impl Drop for PendingPreExpandedChunk {
         fn drop(&mut self) {
+            // Release the last sender before waiting for the worker.
+            drop(self.deferred.take());
             if let Some(handle) = self.worker.take() {
                 match handle.join() {
                     Ok(Ok(_)) => {}
@@ -755,6 +773,7 @@ pub(super) mod stream {
     }
 
     pub(in crate::continuation::scout) struct Chunk0StreamExpander {
+        fit_limit: Option<usize>,
         config: Option<Box<Chunk0StreamConfig>>,
         sender: Option<Sender<StreamMessage>>,
         worker: Option<JoinHandle<Result<PreExpandedChunk, ChunkingError>>>,
@@ -765,6 +784,7 @@ pub(super) mod stream {
     impl Chunk0StreamExpander {
         pub(in crate::continuation::scout) fn new(config: Box<Chunk0StreamConfig>) -> Self {
             Self {
+                fit_limit: config.fit_single.then_some(config.cycles / 2),
                 config: Some(config),
                 sender: None,
                 worker: None,
@@ -870,21 +890,33 @@ pub(super) mod stream {
                 return Ok(None);
             }
             let sender = self.sender.take().ok_or(ChunkingError::Dimension)?;
-            let _ = sender.send(StreamMessage::Finish {
-                fragments,
-                fragment_record_offsets,
-                slab,
-                admitted_rows,
-                ending,
-                end_pc,
-                end_word_zero,
-                totals: Box::new(*totals),
-                log_K_ram,
-                census,
-            });
-            drop(sender);
+            let defer = matches!(ending, ChunkEnd::Terminal(_))
+                && self.fit_limit.is_some_and(|limit| admitted_rows <= limit);
+            let totals = Box::new(*totals);
+            let submit = move |fitted| {
+                let _ = sender.send(StreamMessage::Finish {
+                    fitted,
+                    fragments,
+                    fragment_record_offsets,
+                    slab,
+                    admitted_rows,
+                    ending,
+                    end_pc,
+                    end_word_zero,
+                    totals,
+                    log_K_ram,
+                    census,
+                });
+            };
+            let deferred = if defer {
+                Some(Box::new(submit) as SubmitTail)
+            } else {
+                submit(None);
+                None
+            };
             let worker = self.worker.take().ok_or(ChunkingError::Dimension)?;
             Ok(Some(PendingPreExpandedChunk {
+                deferred,
                 worker: Some(worker),
             }))
         }
@@ -1378,6 +1410,7 @@ pub(super) mod stream {
                     }
                 }
                 StreamMessage::Finish {
+                    fitted,
                     fragments,
                     fragment_record_offsets,
                     slab,
@@ -1409,8 +1442,17 @@ pub(super) mod stream {
                         if active.columns.written() != admitted_rows {
                             return Err(ChunkingError::Dimension);
                         }
+                        if let Some(cycles) = fitted {
+                            if !matches!(ending, ChunkEnd::Terminal(_)) {
+                                return Err(ChunkingError::Dimension);
+                            }
+                            info_span!("trace.expand.fit_single")
+                                .in_scope(|| active.columns.limit_single_sheet(cycles))?;
+                            active.can_emit_expand = false;
+                        }
+                        let cycles = active.columns.cycles();
                         let mut final_pc = end_pc;
-                        let (padding, padding_emit) = if admitted_rows < cfg.cycles {
+                        let (padding, padding_emit) = if admitted_rows < cycles {
                             let fields = active
                                 .trace_layout
                                 .fields()
@@ -1434,7 +1476,7 @@ pub(super) mod stream {
                                 &mut pad_selectors,
                                 &mut pad_positions,
                             )?;
-                            let pad_count = (cfg.cycles - admitted_rows) as u64;
+                            let pad_count = (cycles - admitted_rows) as u64;
                             for (sum, count) in
                                 active.summary.selectors.iter_mut().zip(pad_selectors)
                             {
@@ -1452,7 +1494,7 @@ pub(super) mod stream {
                                 active.trace_layout.fields().packed::<u64>().ok().and_then(
                                     |fields| {
                                         finalize_expand_input(
-                                            cfg.cycles,
+                                            cycles,
                                             admitted_rows,
                                             active.layout.configuration().zicclsm(),
                                             active.expand_tasks,

@@ -282,6 +282,30 @@ impl<D: Copy + Send + Sync> StreamingColumns<D> {
         Ok(results)
     }
 
+    /// Shrink a single sheet before writing terminal padding. The word and
+    /// digit buffers still have length zero. Only the fixed-size Arc changes.
+    pub fn limit_single_sheet(&mut self, cycles: usize) -> Result<(), SegmentError> {
+        if self.sheets != 1
+            || !cycles.is_power_of_two()
+            || cycles < self.written
+            || cycles > self.cycles
+        {
+            return Err(SegmentError::Geometry);
+        }
+        if cycles < self.cycles {
+            let mut bits = Arc::<[BitsRow]>::new_uninit_slice(cycles);
+            let dst = Arc::get_mut(&mut bits).ok_or(SegmentError::Geometry)?;
+            advise_hugepage(dst);
+            dst[..self.written]
+                .par_chunks_mut(4096)
+                .zip(self.bits[..self.written].par_chunks(4096))
+                .for_each(|(to, from)| to.copy_from_slice(from));
+            self.bits = bits;
+            self.cycles = cycles;
+        }
+        Ok(())
+    }
+
     pub fn repack_written_single_sheet(
         &mut self,
         inc_col: usize,
@@ -555,4 +579,29 @@ pub fn copy_zeroed_bits(source: &[BitsRow], rows_needed: usize) -> Arc<[BitsRow]
     // SAFETY: `new_zeroed_slice` zero-initializes every `[u64; 4]` element, and
     // the prefix was overwritten with initialized `BitsRow` values.
     unsafe { out.assume_init() }
+}
+
+// keep: (c) Resizing cannot discard a written row or change a field of the retained prefix.
+#[test]
+fn fitting_single_sheet_keeps_prefix_and_pads_only_the_selected_rows() -> Result<(), SegmentError> {
+    let mut columns = StreamingColumns::<u64>::new(16, 1)?;
+    let _ = columns.write_batch(vec![(3, ())], |(), rows| {
+        for n in 1..=3 {
+            rows.push_one([n; TRACE_ROW_WORDS], n, [n; 4])?;
+        }
+        Ok::<_, SegmentError>(())
+    })?;
+    for bad in [0, 2, 3, 32] {
+        assert!(columns.limit_single_sheet(bad).is_err());
+    }
+    columns.limit_single_sheet(4)?;
+    let (words, digits, bits) =
+        columns.finish(Some(([7; TRACE_ROW_WORDS], 7, [[7; 4]; SHEETS])))?;
+    assert_eq!(digits, [1, 2, 3, 7]);
+    assert!(words.iter().all(|word| *word == digits));
+    assert_eq!(bits.as_ref(), [[1; 4], [2; 4], [3; 4], [7; 4]]);
+    assert!(StreamingColumns::<u64>::new(16, 2)?
+        .limit_single_sheet(8)
+        .is_err());
+    Ok(())
 }

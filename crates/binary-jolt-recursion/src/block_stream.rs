@@ -75,7 +75,11 @@ pub use types::{BlockChunkTiming, BlockChunkWire, ChunkProfile, RamPlan};
 use types::{CutPlanner, Fixed};
 
 type StreamResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
-type PreparedChunk<P> = (AssembledChunk, ChunkCut, Option<CapacityProfile>, P);
+struct PlannedDimensions {
+    declared: Option<CapacityProfile>,
+    fitted: Option<u8>,
+}
+type PreparedChunk<P> = (AssembledChunk, ChunkCut, PlannedDimensions, P);
 
 #[cfg(any(
     feature = "cuda-plan",
@@ -206,10 +210,6 @@ impl Drop for PreStartedScout {
 
 pub(super) enum PreparedProgram<'a> {
     Owned(Box<AdmittedBlockProgram>),
-    #[cfg_attr(
-        not(feature = "cuda-plan"),
-        expect(dead_code, reason = "only used by the CUDA release stream pre-scout")
-    )]
     Borrowed(&'a AdmittedBlockProgram),
 }
 
@@ -518,7 +518,54 @@ impl ProgramRequest<'_> {
     }
 }
 
+impl StreamEvent<'_> {
+    fn publish_wire(
+        self,
+        observe: &mut impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
+    ) -> PipelineResult<()> {
+        if let StreamEvent::Chunk(publication) = self {
+            let index = publication.timing.index;
+            observe(
+                publication.timing,
+                BlockChunkWire {
+                    proof: publication.proof(index)?,
+                    certificate: publication.certificate(index)?,
+                },
+            )?;
+        }
+        Ok(())
+    }
+}
+
 impl ProgramRequest<'_> {
+    /// Prove on the CPU with `log_T` as a cap on a fresh one-chunk trace.
+    /// Fit the proof to the first terminal cut after scouting. A longer
+    /// execution keeps the original chunk size, including its terminal cut.
+    /// Replayed cuts require fixed dimensions and are refused.
+    pub fn prove_fitting_single(
+        self,
+        admitted: &AdmittedBlockProgram,
+        admission: &Admission,
+        mut observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
+    ) -> PipelineResult<()> {
+        if self.replay_cuts.is_some() {
+            return Err("replay requires fixed cuts".into());
+        }
+        let prepared = PreparedBlock {
+            admitted: PreparedProgram::Borrowed(admitted),
+            #[cfg(feature = "cuda-plan")]
+            prestarted: None,
+        };
+        self.run_stream(
+            Some(prepared),
+            admission,
+            (&CpuBackend, &Fixed),
+            StreamPurpose::FitSingle,
+            None,
+            |event| event.publish_wire(&mut observe),
+        )
+    }
+
     /// Proves and verifies the admitted block with one caller-supplied session.
     /// The host uses optimized CPU kernels for batches the session leaves on the CPU.
     pub fn prove_with_backend(
@@ -543,19 +590,7 @@ impl ProgramRequest<'_> {
             (proving, &Fixed),
             StreamPurpose::Flat(None),
             None,
-            |event| match event {
-                StreamEvent::Chunk(publication) => {
-                    let index = publication.timing.index;
-                    observe(
-                        publication.timing,
-                        BlockChunkWire {
-                            proof: publication.proof(index)?,
-                            certificate: publication.certificate(index)?,
-                        },
-                    )
-                }
-                StreamEvent::Released => Ok(()),
-            },
+            |event| event.publish_wire(&mut observe),
         )
     }
 
@@ -643,19 +678,7 @@ impl ProgramRequest<'_> {
             StreamPurpose::Flat(None),
             None,
             |source, domains, image| source.start(domains, image),
-            |event| match event {
-                StreamEvent::Chunk(publication) => {
-                    let index = publication.timing.index;
-                    observe(
-                        publication.timing,
-                        BlockChunkWire {
-                            proof: publication.proof(index)?,
-                            certificate: publication.certificate(index)?,
-                        },
-                    )
-                }
-                StreamEvent::Released => Ok(()),
-            },
+            |event| event.publish_wire(&mut observe),
             Some(MarkerOutput {
                 run,
                 workload,
@@ -931,7 +954,9 @@ impl BlockSource<'_> {
     ) -> StreamResult<()> {
         let (cutter, mut assembler) = builder.into_scout_stages()?;
         let profiled = matches!(purpose, StreamPurpose::Profiled(_));
+        let fit = matches!(purpose, StreamPurpose::FitSingle);
         let (execution, recursive) = match purpose {
+            StreamPurpose::FitSingle => (None, false),
             StreamPurpose::Flat(execution) => (execution, false),
             StreamPurpose::Recursive | StreamPurpose::Profiled(_) => (None, true),
         };
@@ -960,9 +985,19 @@ impl BlockSource<'_> {
                 }
                 .into());
             }
+            let mut dimensions = PlannedDimensions {
+                declared,
+                fitted: None,
+            };
             let (plan, witness) =
                 planner.plan_and_assemble(preprocessing, genesis, cut, |cut| {
-                    assembler.assemble_planned(cut, release).map_err(Into::into)
+                    if fit && cut.index() == 0 && cut.is_terminal() {
+                        let (witness, log) = assembler.assemble_fitting_single(cut, release)?;
+                        dimensions.fitted = Some(log);
+                        Ok(witness)
+                    } else {
+                        assembler.assemble_planned(cut, release).map_err(Into::into)
+                    }
                 })?;
             let (plan, witness) = assembler.run_in_expansion_pool(|| {
                 planner.prepare(&plan, &witness);
@@ -970,7 +1005,7 @@ impl BlockSource<'_> {
             });
             drop(chunk);
             drop(active);
-            publish((witness, geometry, declared, plan))
+            publish((witness, geometry, dimensions, plan))
         };
         #[cfg(feature = "cuda-plan")]
         if let Some(mut prestarted) = prestarted {
@@ -1002,7 +1037,9 @@ impl BlockSource<'_> {
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
-        let cutter = if !profiled && expected.is_none() {
+        let cutter = if fit {
+            cutter.with_fitting_single_stream()
+        } else if !profiled && expected.is_none() {
             cutter.with_chunk0_streaming()
         } else {
             cutter
