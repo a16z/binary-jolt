@@ -8,7 +8,6 @@ use std::mem::size_of;
 use std::ptr;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use binary_jolt_arith::MemoryFamily;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
@@ -21,12 +20,7 @@ use binary_jolt_verifier::bitz::bridge::certificate::PointerRelation;
 use binary_jolt_verifier::bitz::bridge::weights::Omega;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::equality_table;
-use binary_jolt_verifier::stages::link::keccak::RoutedClaims;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
-use binary_jolt_verifier::stages::link::record::RecordRelation;
-use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
-use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
-use binary_jolt_verifier::stages::reduce::ports::{PortClaims, PortEndpoint, PortGeometry};
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::ClearDomain;
 
@@ -882,26 +876,6 @@ impl ResidentProjection for PreparedBigintRecord<'_> {
     }
 }
 
-/// Expected ordered member relations for one Xbigint port family in Bytecode:
-/// the family's members (`PortAccess`, `PortWrite`, `PortBounds`, `PortOneHot`),
-/// followed by `LinkAddr` and `LinkWeights` when linked.
-pub fn expected_bigint_port_relations(
-    geometry: &PortGeometry,
-    linked: bool,
-) -> Result<Vec<RecordRelation>, BigintScheduleError> {
-    if geometry.kind() != Ok(MemoryFamily::Bigint) {
-        return Err(BigintScheduleError::Shape(
-            "expected MemoryFamily::Bigint port geometry",
-        ));
-    }
-    let mut relations = geometry.family.members();
-    if linked {
-        relations.push(RecordRelation::LinkAddr);
-        relations.push(RecordRelation::LinkWeights);
-    }
-    Ok(relations)
-}
-
 /// Proof-time binding handles for all declared resident Xbigint record and port
 /// projection plans installed into a `Shape`'s hosted `memory.bytecode` layout.
 #[derive(Clone, Debug, Default)]
@@ -990,50 +964,4 @@ impl BigintBytecodePlans {
         }
         Ok(())
     }
-}
-
-/// Closes Xbigint advice/bridge/record endpoints together with port endpoints through the
-/// verifier's `BigintRecordReduction::claims`, `PortClaims::new`, and `PortClaims::join`.
-/// Keeps the increment column claim separate, preserves segment order and separate bit/lane
-/// windows, and omits the zero-length record window at singleton.
-pub struct ClosedBigintClaims {
-    pub keccak: Option<RoutedClaims>,
-    pub bigint: Option<Vec<TensorClaim>>,
-    pub increment: Option<BitsColumnClaim<F128>>,
-}
-
-pub fn close_bigint_claims(
-    advice_claims: Vec<TensorClaim>,
-    record_reductions: &[(&BigintRecordReduction, &[F128], &[F128])],
-    port_families: &[PortGeometry],
-    port_endpoints: Vec<PortEndpoint>,
-    keccak_prefix: Option<RoutedClaims>,
-    increment: Option<BitsColumnClaim<F128>>,
-) -> Result<ClosedBigintClaims, BigintScheduleError> {
-    let mut bigint_claims = advice_claims;
-    for &(reduction, point, indicators) in record_reductions {
-        if point.len() != reduction.degrees().len() {
-            return Err(BigintScheduleError::Shape(
-                "bigint record endpoint dimension disagrees with reduction",
-            ));
-        }
-        bigint_claims.extend(
-            reduction
-                .claims(point, indicators)
-                .map_err(BinaryJoltVerifierError::from)?,
-        );
-    }
-    let mut port_claims =
-        PortClaims::new(port_families, port_endpoints).map_err(BinaryJoltVerifierError::from)?;
-    let (keccak, bigint) = port_claims
-        .join(
-            keccak_prefix,
-            (!bigint_claims.is_empty()).then_some(bigint_claims),
-        )
-        .map_err(BinaryJoltVerifierError::from)?;
-    Ok(ClosedBigintClaims {
-        keccak,
-        bigint,
-        increment,
-    })
 }
