@@ -544,6 +544,13 @@ impl CarryMode {
             CarryMode::BitzCommitted => "bitz_committed",
         }
     }
+
+    /// The name of the rows of this mode and Xkeccak flag `keccak` in the planner's
+    /// table of counted carries.
+    pub fn rows_name(self, keccak: bool) -> String {
+        let suffix = if keccak { " keccak" } else { "" };
+        format!("{}{suffix}", self.name())
+    }
 }
 
 /// `pow2ceil(D)`: the span a transform zero-extends a lane of `D`

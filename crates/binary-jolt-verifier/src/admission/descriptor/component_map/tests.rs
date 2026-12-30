@@ -30,7 +30,7 @@ fn a_missing_repeated_or_swapped_record_refuses() {
     let site = missing.remove(position(1, 1));
     let repeated = [ZK_COMMITTED_SITES, &[site]].concat();
     // The level-4 pair is the one that a check of decreasing domains alone accepted.
-    let (first, level4) = (swap([1, 2], 0), swap([28, 30], 4));
+    let (first, level4) = (swap([1, 2], 0), swap([26, 28], 4));
     let edit = |log_T, level, change: fn(&mut ZkLevel)| {
         let mut sites = ZK_COMMITTED_SITES.to_vec();
         let record = &mut sites[position(log_T, level)].record;
@@ -105,7 +105,7 @@ fn a_missing_repeated_or_swapped_record_refuses() {
             Err(ComponentMapError::Ambiguous { log_T: 1, level: 1 }),
         ),
         (ZK_COMMITTED_ROWS, &first, sha3, incompatible(1, 0)),
-        (ZK_COMMITTED_ROWS, &level4, sha3, incompatible(28, 4)),
+        (ZK_COMMITTED_ROWS, &level4, sha3, incompatible(26, 4)),
         (
             &empty_rows,
             ZK_COMMITTED_SITES,

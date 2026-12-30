@@ -2,9 +2,10 @@
 //! (`specs/zk-whir.md`, "Carry") and writes or checks the planner's
 //! `data/zk-carries.json`, which the zero-knowledge schedule search reads. A row's carry
 //! is the most level-0 fields that a front of its carry mode needs at `log T`, over the
-//! record capacities of [`largest`] at the largest bytecode, image and RAM that the row admits. The
-//! ZK prover pads every table to its capacity, so the count reads only these public
-//! capacities.
+//! record capacities that [`climbs`] counts at the largest bytecode, image and RAM that
+//! the row admits. The ZK prover pads every table to its capacity, so the count reads
+//! only these public capacities. One count takes milliseconds whatever `log T` is; the
+//! climbs count a few thousand fronts per row.
 //!
 //! `cargo run --release --locked -p binary-jolt-zk-tests --example count_carries -- --write`
 
@@ -23,12 +24,13 @@ use std::fmt::Write;
 use std::fs;
 use std::sync::Arc;
 use std::thread;
+use std::thread::Builder;
+use std::time::Instant;
 
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::layout::MAX_LOG_K_BYTECODE;
 use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent, LOG_T_MAX};
 use binary_jolt_isa::decode_instruction;
-use binary_jolt_planner::carries::key;
 use binary_jolt_verifier::admission::descriptor::{ContinuationScope, RegistrationDescriptor};
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::commitment::StaticGeometry;
@@ -58,7 +60,11 @@ fn configuration(mode: CarryMode, keccak: bool) -> Configuration {
         .with(Addon::Zicclsm)
         .with(Addon::Zbc)
         .with(Addon::Xgf128);
-    let clear = if keccak { binary.with(Addon::Xkeccak) } else { binary };
+    let clear = if keccak {
+        binary.with(Addon::Xkeccak)
+    } else {
+        binary
+    };
     match mode {
         CarryMode::Public | CarryMode::Committed | CarryMode::Advised => clear,
         CarryMode::BitzPublic | CarryMode::BitzCommitted => {
@@ -189,48 +195,29 @@ fn next(c: u32) -> Option<u32> {
     }
 }
 
-/// The fronts that a climb has counted, largest count first, up to [`KEPT`].
-type Counted = Vec<(u64, Vec<u32>)>;
-
-/// How many of the largest fronts at each trace exponent the climbs keep for the corner.
-const KEPT: usize = 8;
-
-fn keep(counted: &mut Counted, count: u64, capacities: &[u32]) {
-    if counted.iter().any(|(_, c)| c == capacities) {
-        return;
-    }
-    let at = counted.partition_point(|(c, _)| *c >= count);
-    if at < KEPT {
-        counted.insert(at, (count, capacities.to_vec()));
-        counted.truncate(KEPT);
-    }
-}
-
-/// The classes of a climb, those it raises, and whether it keeps only raises that do
-/// not lower the count.
-type Moves<'a> = (&'a [RecordType], &'a dyn Fn(RecordType) -> bool, bool);
-
-/// Raises the capacities of the classes that `movable` selects from `capacities`: each
-/// pass raises each of them in turn to its [`next`] capacity and keeps the change when
-/// `count` admits the front and, if `monotone`, it needs no fewer fields. The
-/// classes grow in step until the row refuses every raise. Every admitted front goes to
-/// `counted`. Returns `None` when the row refuses the starting front.
+/// Raises `capacities` by units, each a set of class indices that rise together: each
+/// pass raises each unit in turn to its classes' [`next`] capacities and keeps the
+/// change when `count` admits the front and, if `monotone`, it needs no fewer fields.
+/// The units grow in step until the row refuses every raise. `largest` keeps the most
+/// fields of any admitted front. Returns `None` when the row refuses the starting front.
 fn climb(
     count: &mut impl FnMut(&[u32]) -> Option<u64>,
-    (classes, movable, monotone): Moves<'_>,
+    (units, monotone): (&[Vec<usize>], bool),
     capacities: &mut [u32],
-    counted: &mut Counted,
+    largest: &mut u64,
 ) -> Option<()> {
     let mut best = count(capacities)?;
-    keep(counted, best, capacities);
+    *largest = (*largest).max(best);
     let mut changed = true;
     while changed {
         changed = false;
-        for (i, _) in classes.iter().enumerate().filter(|(_, &ty)| movable(ty)) {
+        for unit in units {
             let mut raised = capacities.to_vec();
-            raised[i] = next(raised[i])?;
+            for &i in unit {
+                raised[i] = next(raised[i])?;
+            }
             if let Some(count) = count(&raised) {
-                keep(counted, count, &raised);
+                *largest = (*largest).max(count);
                 if !monotone || count >= best {
                     (best, changed) = (count, true);
                     capacities.copy_from_slice(&raised);
@@ -241,52 +228,83 @@ fn climb(
     Some(())
 }
 
-/// The largest fronts at `log_T` that the climbs count. The climbs start from no records,
-/// from one record in every class, and from each family (the classes of one
-/// [`RecordType`] variant) raised alone; since all records share the trace, a front
-/// whose records sit in one family can need more fields than one that spreads them.
-/// From each start one climb raises every class while the count does not fall and
-/// another raises every class while the row admits the front, since the count can fall
-/// before it rises again.
-fn climbs(verifier: &Verifier, classes: &[RecordType], log_T: u32) -> Counted {
-    let family = |ty: &RecordType| std::mem::discriminant(ty);
-    let mut families = Vec::new();
-    for f in classes.iter().map(family) {
-        if !families.contains(&f) {
-            families.push(f);
+/// The most fields of the fronts at `log_T` that the climbs count, or `None` when the
+/// row admits none. A family is the classes of one
+/// [`RecordType`] variant, and its classes rise together. The climbs start from no
+/// records, from one record in every class, and from each family raised alone, class by
+/// class; since all records share the trace, a front whose records sit in a few
+/// classes of one family can need more fields than one that spreads them. From each start one climb raises every family
+/// while the count does not fall and another while the row admits the front, since the
+/// count can fall before it rises again. Each climb's end then rises class by class
+/// while the count does not fall, which fills what the Classes allowance leaves. Up to
+/// [`SINGLE_CLASS_LOG_T`], climbs from no records and from one in every class also raise
+/// class by class.
+fn climbs(verifier: &Verifier, classes: &[RecordType], log_T: u32) -> Option<u64> {
+    let start = Instant::now();
+    let mut families: Vec<Vec<usize>> = Vec::new();
+    for (i, ty) in classes.iter().enumerate() {
+        let same = |f: &&mut Vec<usize>| {
+            std::mem::discriminant(&classes[f[0]]) == std::mem::discriminant(ty)
+        };
+        match families.iter_mut().find(same) {
+            Some(family) => family.push(i),
+            None => families.push(vec![i]),
         }
     }
+    let singles: Vec<Vec<usize>> = (0..classes.len()).map(|i| vec![i]).collect();
     let mut seen = HashMap::new();
     let mut count = |capacities: &[u32]| {
         *seen.entry(capacities.to_vec()).or_insert_with(|| {
             reservations(classes, capacities).and_then(|r| verifier.cells(log_T, r))
         })
     };
-    let mut counted = Counted::new();
+    let mut largest = 0;
     let mut starts = vec![vec![0; classes.len()], vec![1; classes.len()]];
-    for f in families {
+    for family in &families {
         let mut capacities = vec![0; classes.len()];
-        let alone: Moves<'_> = (classes, &|ty| family(&ty) == f, true);
-        if climb(&mut count, alone, &mut capacities, &mut counted).is_some() {
+        let alone: Vec<_> = family.iter().map(|&i| vec![i]).collect();
+        if climb(&mut count, (&alone, true), &mut capacities, &mut largest).is_some() {
             starts.push(capacities);
+        }
+    }
+    if log_T <= SINGLE_CLASS_LOG_T {
+        for start in [vec![0; classes.len()], vec![1; classes.len()]] {
+            for monotone in [true, false] {
+                let mut capacities = start.clone();
+                let _ = climb(
+                    &mut count,
+                    (&singles, monotone),
+                    &mut capacities,
+                    &mut largest,
+                );
+            }
         }
     }
     for start in starts {
         for monotone in [true, false] {
             let mut capacities = start.clone();
-            let every: Moves<'_> = (classes, &|_| true, monotone);
-            let _ = climb(&mut count, every, &mut capacities, &mut counted);
+            if climb(
+                &mut count,
+                (&families, monotone),
+                &mut capacities,
+                &mut largest,
+            )
+            .is_some()
+            {
+                let _ = climb(&mut count, (&singles, true), &mut capacities, &mut largest);
+            }
         }
     }
-    counted
+    let evals = seen.len();
+    eprintln!("climbs t={log_T}: {evals} fronts in {:?}", start.elapsed());
+    (largest > 0).then_some(largest)
 }
 
-/// The bytecode exponents at which the climbs run: the least, whose bytecode rounds
-/// leave the most straddle table rounds beyond them, and two at which a public
-/// program's bytecode table stays small. The climbs count thousands of fronts, and each
-/// costs time linear in the bytecode, so only the largest fronts they find are counted
-/// again at the corner.
-const CLIMB_BYTECODE: [usize; 3] = [1, 16, 20];
+/// The largest trace exponent at which the climbs also raise class by class from the
+/// plain starts. Where the Classes allowance holds a few records, a family's raise
+/// overshoots it, and such climbs find fronts that need up to 2,582 more fields; at
+/// larger exponents they cost minutes on BitZ rows and found none above the family climbs.
+const SINGLE_CLASS_LOG_T: u32 = 20;
 
 /// The stack of each worker: the verifier's stages recurse deeper than a spawned
 /// thread's default stack allows.
@@ -298,7 +316,7 @@ fn each<I: Sync, T: Send>(items: &[I], workers: usize, f: impl Fn(&I) -> T + Syn
     let mut results: Vec<(usize, T)> = thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .filter_map(|w| {
-                let builder = thread::Builder::new().stack_size(STACK_BYTES);
+                let builder = Builder::new().stack_size(STACK_BYTES);
                 let spawned = builder.spawn_scoped(scope, move || {
                     let mine = items.iter().enumerate().rev().skip(w).step_by(workers);
                     mine.map(|(i, item)| (i, f(item))).collect::<Vec<_>>()
@@ -316,8 +334,10 @@ fn each<I: Sync, T: Send>(items: &[I], workers: usize, f: impl Fn(&I) -> T + Syn
 }
 
 /// The carry of each row of `mode` and Xkeccak flag `keccak` at `log_Ts`, or `None` at an
-/// exponent that the row does not admit: the largest count of the fronts that the [`climbs`] count at each
-/// bytecode exponent of [`CLIMB_BYTECODE`], and of the largest of them at the corner `n_bc`.
+/// exponent that the row does not admit: the most fields of the fronts that the
+/// [`climbs`] count at the corner, bytecode exponent `n_bc`, and at bytecode exponent 1.
+/// The count grows with the bytecode, but a front with Xbigint records can fit only
+/// beside a small bytecode.
 fn carries(
     (mode, keccak): (CarryMode, bool),
     (log_Ts, n_bc, workers): (&[u32], usize, usize),
@@ -326,29 +346,16 @@ fn carries(
     let all = (0..RecordType::COUNT).filter_map(|id| RecordType::from_id(id as u8));
     let classes: Vec<_> = all.filter(|ty| ty.enabled_in(configuration)).collect();
     let classes = &classes[..];
-    let mut ends: Vec<Counted> = vec![Counted::new(); log_Ts.len()];
-    for n in CLIMB_BYTECODE {
+    let mut counts = vec![None; log_Ts.len()];
+    for n in [1, n_bc] {
         let verifier = Verifier::new(mode, configuration, n)?;
         let found = each(log_Ts, workers, |&t| climbs(&verifier, classes, t));
-        for (ends, found) in ends.iter_mut().zip(found) {
-            for (count, capacities) in found {
-                keep(ends, count, &capacities);
-            }
+        for (count, found) in counts.iter_mut().zip(found) {
+            *count = (*count).max(found);
         }
     }
-    let corner = Verifier::new(mode, configuration, n_bc)?;
-    let jobs: Vec<_> = log_Ts.iter().copied().zip(&ends).collect();
-    let at_corner = each(&jobs, workers, |&(t, ends)| {
-        let shapes = ends.iter().filter_map(|(_, c)| reservations(classes, c));
-        shapes.filter_map(|r| corner.cells(t, r)).max()
-    });
-    let counts = ends
-        .iter()
-        .zip(at_corner)
-        .map(|(ends, corner)| ends.iter().map(|(count, _)| *count).chain(corner).max());
-    let counts: Vec<_> = counts.collect();
     for (t, count) in log_Ts.iter().zip(&counts) {
-        eprintln!("{} t={t}: {count:?}", key(mode, keccak));
+        eprintln!("{} t={t}: {count:?}", mode.rows_name(keccak));
     }
     Ok(counts)
 }
@@ -358,7 +365,7 @@ fn main() -> Result<(), String> {
     let (mut write, mut check, mut n_bc, mut log_Ts) = (false, false, MAX_LOG_K_BYTECODE, None);
     let keys = [false, true].into_iter();
     let keys = keys.flat_map(|keccak| CarryMode::ALL.map(|mode| (mode, keccak)));
-    let (mut workers, mut keys): (_, Vec<_>) = (4, keys.collect());
+    let (mut workers, mut keys, mut names): (_, Vec<_>, Vec<String>) = (4, keys.collect(), vec![]);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--write" => write = true,
@@ -367,17 +374,16 @@ fn main() -> Result<(), String> {
                 n_bc = args
                     .next()
                     .and_then(|n| n.parse().ok())
-                    .ok_or("--bytecode N")?
+                    .ok_or("--bytecode N")?;
             }
             "--workers" => {
                 workers = args
                     .next()
                     .and_then(|n| n.parse().ok())
-                    .ok_or("--workers N")?
+                    .ok_or("--workers N")?;
             }
             "--mode" => {
-                let name = args.next().ok_or("--mode NAME")?;
-                keys.retain(|&(mode, keccak)| key(mode, keccak) == name);
+                names.push(args.next().ok_or("--mode NAME")?);
             }
             "--log-t" => {
                 let list = args.next().ok_or("--log-t a,b,...")?;
@@ -386,6 +392,9 @@ fn main() -> Result<(), String> {
             }
             other => return Err(format!("unknown argument {other}")),
         }
+    }
+    if !names.is_empty() {
+        keys.retain(|&(mode, keccak)| names.contains(&mode.rows_name(keccak)));
     }
     let log_Ts = log_Ts.unwrap_or_else(|| (1..=u32::from(LOG_T_MAX)).collect());
     let mut text = String::from("{\n");
@@ -396,7 +405,7 @@ fn main() -> Result<(), String> {
             .zip(counts)
             .filter_map(|(t, c)| Some(format!("[{t}, {}]", c?)))
             .collect();
-        let name = key(mode, keccak);
+        let name = mode.rows_name(keccak);
         eprintln!("{name}: {}", row.join(" "));
         let comma = if index + 1 < keys.len() { "," } else { "" };
         let line = writeln!(text, "  \"{name}\": [{}]{comma}", row.join(", "));

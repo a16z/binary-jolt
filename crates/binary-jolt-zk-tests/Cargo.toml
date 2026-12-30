@@ -17,7 +17,6 @@ workspace = true
 [dev-dependencies]
 binary-jolt-arith.workspace = true
 binary-jolt-isa.workspace = true
-binary-jolt-planner = { path = "../binary-jolt-planner" }
 binary-jolt-prover = { workspace = true, features = ["test-programs"] }
 binary-jolt-trace = { workspace = true, features = ["emulator"] }
 binary-jolt-verifier = { workspace = true, features = ["test-utils"] }

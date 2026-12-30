@@ -8,7 +8,7 @@ pub mod bitz_inventory;
 mod bounds;
 mod cache;
 mod candidates;
-pub mod carries;
+mod carries;
 #[cfg(feature = "test-utils")]
 pub mod catalogue;
 mod certificate;

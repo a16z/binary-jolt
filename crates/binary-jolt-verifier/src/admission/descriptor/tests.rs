@@ -4,6 +4,7 @@
     reason = "tests inspect bounded wire fixtures"
 )]
 
+use super::component_map::counted_carry;
 use super::continuation::profile::{certified_profile, ContinuationProfile, CERTIFIED_PROFILES};
 use super::*;
 use crate::admission::Dimensions;
@@ -16,7 +17,6 @@ use crate::key::{FamilyEntry, ProgramMetadata, StaticProfile};
 use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
-use super::component_map::counted_carry;
 use crate::whir::lanes::{CarryMode, PRICED_ADVICE_BYTES};
 use crate::whir::WhirBits;
 use admission::Admission;
@@ -1010,7 +1010,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     );
     let lanes = schedule.private_lanes().unwrap().unwrap();
     let carries: Vec<_> = lanes.iter().map(|lanes| lanes.carry()).collect();
-    assert_eq!(carries, [4161, 1016, 216]);
+    assert_eq!(carries, [4363, 1016, 216]);
     let unchecked = RegistrationDescriptor::from_fields_unchecked(fields);
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
     for (row, log_T) in [

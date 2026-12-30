@@ -1085,7 +1085,12 @@ fn no_sampled_front_needs_more_than_its_carry() {
                 let keccak = KeccakPartition::ALL.into_iter().zip(keccak);
                 let keccak = keccak.map(|(p, c)| (RecordType::Keccak(p), c));
                 let ones = classes(&vec![1; loads], &vec![1; straddles - loads], [&[], &[]]);
-                fits(&program, (t, ram as u8), ones.into_iter().chain(keccak).collect()).unwrap();
+                fits(
+                    &program,
+                    (t, ram as u8),
+                    ones.into_iter().chain(keccak).collect(),
+                )
+                .unwrap();
             }
         }
     }

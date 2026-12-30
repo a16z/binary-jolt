@@ -772,7 +772,6 @@ version = "0.1.0"
 dependencies = [
  "binary-jolt-arith",
  "binary-jolt-isa",
- "binary-jolt-planner",
  "binary-jolt-prover",
  "binary-jolt-trace",
  "binary-jolt-verifier",
