@@ -206,10 +206,6 @@ impl Drop for PreStartedScout {
 
 pub(super) enum PreparedProgram<'a> {
     Owned(Box<AdmittedBlockProgram>),
-    #[cfg_attr(
-        not(feature = "cuda-plan"),
-        expect(dead_code, reason = "only used by the CUDA release stream pre-scout")
-    )]
     Borrowed(&'a AdmittedBlockProgram),
 }
 
@@ -535,10 +531,37 @@ impl ProgramRequest<'_> {
         self,
         admission: &Admission,
         proving: &impl ProvingBackend<Sink = ClearSends>,
+        observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
+    ) -> PipelineResult<()> {
+        self.prove_wire_inner(None, admission, proving, observe)
+    }
+
+    /// Reuse the admitted program across requests. The stream checks that the
+    /// ELF, configuration, memory and admission match before it starts.
+    pub fn prove_with_backend_wire_admitted(
+        self,
+        admitted: &AdmittedBlockProgram,
+        admission: &Admission,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
+        observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
+    ) -> PipelineResult<()> {
+        let prepared = PreparedBlock {
+            admitted: PreparedProgram::Borrowed(admitted),
+            #[cfg(feature = "cuda-plan")]
+            prestarted: None,
+        };
+        self.prove_wire_inner(Some(prepared), admission, proving, observe)
+    }
+
+    fn prove_wire_inner(
+        self,
+        prepared: Option<PreparedBlock<'_>>,
+        admission: &Admission,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         mut observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
         self.run_stream(
-            None,
+            prepared,
             admission,
             (proving, &Fixed),
             StreamPurpose::Flat(None),

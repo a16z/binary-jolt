@@ -151,6 +151,26 @@ fn rv64im_block_scout_and_prover_agree_on_heterogeneous_cuts() -> PipelineResult
             (Role::Last, 13, _, _, true, None)
         ]
     ));
+    for _ in 0..2 {
+        let mut borrowed = Vec::new();
+        request().prove_with_backend_wire_admitted(
+            &admitted_program,
+            &admission,
+            &CpuBackend,
+            |_, wire| {
+                borrowed.push((wire.proof.to_vec(), wire.certificate.map(ToOwned::to_owned)));
+                Ok(())
+            },
+        )?;
+        assert_eq!(borrowed, baseline);
+    }
+    let mut other = request();
+    other.program.push(0);
+    assert!(other
+        .prove_with_backend_wire_admitted(&admitted_program, &admission, &CpuBackend, |_, _| {
+            panic!("mismatched program published a proof")
+        })
+        .is_err());
     let mut reused = Vec::new();
     let mut markers = Vec::new();
     request().prove_with_backend_markers_admitted(
