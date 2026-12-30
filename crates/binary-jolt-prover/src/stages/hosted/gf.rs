@@ -59,6 +59,7 @@ pub(crate) fn prepare(
     let Some(&(first, _)) = products.peek() else {
         return Ok(Vec::new());
     };
+    let _span = tracing::info_span!("rv64i.gf.forms").entered();
     let witness = witness.ok_or_else(shape)?;
     let tables = family.ok_or_else(shape)?.binary_tables();
     let shapes = shapes(checked.families()).map_err(BinaryJoltVerifierError::from)?;

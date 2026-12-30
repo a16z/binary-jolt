@@ -923,7 +923,12 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     tracing::info_span!("recursion.node", start = iv.start, end = iv.end, retry);
                 let work = match pending {
                     Ok(Pending(_, _, _, handle)) => {
-                        let mut w = handle.join()?;
+                        let mut w = tracing::info_span!(
+                            "recursion.node.wait",
+                            start = iv.start,
+                            end = iv.end
+                        )
+                        .in_scope(|| handle.join())?;
                         w.attempt.retry = retry;
                         w
                     }

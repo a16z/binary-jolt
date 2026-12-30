@@ -119,6 +119,7 @@ impl Drop for GpuNodeProver {
 // Count only the captured events before replay consumes them. The witness retains
 // the per-opcode M buckets, but not a public census of the flag families.
 fn flag_counts(execution: &Execution) -> NodeResult<[usize; RecordType::COUNT]> {
+    let _count = tracing::info_span!("recursion.node.count").entered();
     let records = execution
         .precompile_records
         .as_ref()
@@ -181,6 +182,7 @@ impl NodeProver for GpuNodeProver {
             |_, _| {},
             flag_counts,
         )?;
+        let _plan = tracing::info_span!("recursion.node.plan").entered();
         let prepared = trace.into_request();
         let integer = prepared
             .witness
