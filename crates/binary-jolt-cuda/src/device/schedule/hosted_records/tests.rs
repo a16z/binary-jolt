@@ -1,5 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
+use super::ports::compact::tests::{
+    compact_round_tiles_latch_header_fault, sender_rejects_bad_field_in_second_warp,
+};
 use super::*;
 use binary_jolt_arith::family::binary::CarrylessRecord;
 use binary_jolt_arith::{Addon, Configuration, Layout};
@@ -143,6 +146,8 @@ impl Case {
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn native_zbc_hosted_records_match_the_cpu_recorder() {
+    sender_rejects_bad_field_in_second_warp().unwrap();
+    compact_round_tiles_latch_header_fault().unwrap();
     for (name, make) in ZBC_CASES {
         let mut shape = Shape::new(16, 1, Vec::new());
         let case = Case::new(make, &mut shape);

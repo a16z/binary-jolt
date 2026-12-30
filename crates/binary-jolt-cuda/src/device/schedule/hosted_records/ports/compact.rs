@@ -706,6 +706,6 @@ pub unsafe fn launch_compact_port_pushed_prebank(
     ERROR_NO_DEVICE
 }
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda"))]
 #[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
-mod tests;
+pub(in crate::device::schedule::hosted_records) mod tests;

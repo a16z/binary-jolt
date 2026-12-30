@@ -47,9 +47,8 @@ fn const_one_column() -> CompactColDesc {
 }
 
 // keep: (b) a bad field in warp one must reach the sender latch in warp zero.
-#[test]
-#[ignore = "requires a CUDA device"]
-fn sender_rejects_bad_field_in_second_warp() -> Result<(), GpuError> {
+pub(in crate::device::schedule::hosted_records) fn sender_rejects_bad_field_in_second_warp(
+) -> Result<(), GpuError> {
     const FIELDS: usize = 33;
     let mut meta = const_one_column().to_words().to_vec();
     let fields_at = meta.len() as u32;
@@ -102,9 +101,8 @@ fn sender_rejects_bad_field_in_second_warp() -> Result<(), GpuError> {
 }
 
 // keep: (e) an out-of-range header cycle latches the device fault across all round tiles and zeros the faulted block.
-#[test]
-#[ignore = "requires a CUDA device"]
-fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
+pub(in crate::device::schedule::hosted_records) fn compact_round_tiles_latch_header_fault(
+) -> Result<(), GpuError> {
     let packed = round_tile_sums(0)?;
     assert_eq!(round_tile_sums(123)?, packed);
     assert_eq!(round_tile_sums(256)?, packed);
