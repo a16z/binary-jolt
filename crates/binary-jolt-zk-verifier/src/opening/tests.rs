@@ -33,8 +33,9 @@ fn integer_pad_bits_follow_the_shape_stream() {
 
 // keep: (c) a source weight's value at a point, from its pieces' Frobenius coefficients and
 // shifted sums, equals the dot of its dense weights with `eq(point, offset + t)` over
-// `t < main`, for an unaligned piece, a truncated piece, a native piece and single cells,
-// and its weights from `main` on are the dense ones
+// `t < main`, for an unaligned piece, a truncated piece, native pieces, one ending at a
+// `main`, and single cells, one at that `main`, and its weights from `main` on are the dense
+// ones
 #[test]
 fn succinct_weight_matches_dense() {
     let f = |x: u128| F128::from_raw(x.wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835) ^ x);
@@ -56,13 +57,15 @@ fn succinct_weight_matches_dense() {
         piece(0, 8, 256, bits(1)),
         piece(37, 6, 50, bits(500)),
         piece(200, 5, 32, vec![f(9)]),
+        piece(68, 5, 32, vec![f(7)]),
     ];
-    let cells = vec![(3, f(1)), (290, f(2))];
+    let cells = vec![(3, f(1)), (100, f(3)), (290, f(2))];
     let weight = Weight {
         start: 0,
         len: 300,
         pieces,
         cells,
+        pointers: None,
     };
     let dense = weight.dense();
     let point: Vec<F128> = (0..10).map(|l| f(l + 1000)).collect();

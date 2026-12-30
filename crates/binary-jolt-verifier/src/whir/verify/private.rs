@@ -355,11 +355,12 @@ fn joined<'a, T: FieldTranscript<F128>>(
                 .get_mut(..source.transform_log())
                 .ok_or(WhirError::ClosingIdentityMismatch)?;
             coordinates(source.domain(), x, w)?;
-            let mut extra =
-                vec![OpeningElement::zero(); source.coefficients().saturating_sub(slots.message)];
-            add_basis_run(w, scale, slots.message as u64, &mut extra);
-            for (t, value) in (slots.message..).zip(extra) {
-                add(slots.row(t), value)?;
+            let rows = source.coefficients().saturating_sub(slots.message);
+            if rows > 0 {
+                let first = slots.extra.checked_sub(tail_main).ok_or(invalid.clone())?;
+                let extra = carried.get_mut(first..first + rows);
+                let extra = extra.ok_or(invalid.clone())?;
+                add_basis_run(w, scale, slots.message as u64, extra);
             }
             let c = slots.message.trailing_zeros() as usize;
             let one = OpeningElement::one();

@@ -22,6 +22,7 @@ use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::points::{eq_index, shifted_sum};
+use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
     advice_padding_runs, classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
@@ -32,7 +33,7 @@ use binary_jolt_zk_common::residual::eq_table;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use std::ops::Range;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use thiserror::Error;
 
 #[cfg(test)]
@@ -369,15 +370,15 @@ impl Coordinates {
                 if *bit >= 64 || !fits(point, *len) || !cells.covers(*len, (2 * BITS, rows)) {
                     return Err(OpeningError::Layout);
                 }
-                // The indicators of rank `r ≥ shift` that set pointer bit `bit` weigh
-                // `eq(point, r − shift)`.
-                for (rank, eq) in (u64::from(*shift)..*len).zip(eq_table(point)) {
-                    let _ = cells.indicators(rank, |mask, (column, row)| {
-                        if mask >> bit & 1 == 1 {
-                            form.bit(2 * BITS as u64 * row + column as u64, eq);
-                        }
-                    });
-                }
+                let mut scales = vec![ZERO; *bit + 1];
+                scales.iter_mut().skip(*bit).for_each(|scale| *scale = ONE);
+                form.pointers.push(Pointer {
+                    cells: Arc::clone(cells),
+                    ranks: len.saturating_sub(u64::from(*shift)),
+                    point: point.clone(),
+                    shift: *shift,
+                    scales,
+                });
             }
             TraceRead::Integer { weights } => {
                 if weights.len() as u64 != self.integer {
@@ -483,7 +484,64 @@ struct Form {
     entries: Vec<(usize, usize, F128)>,
     native: Vec<(usize, F128)>,
     runs: Vec<Term<F128>>,
+    pointers: Vec<Pointer>,
     target: F128,
+}
+
+/// The indicators of ranks `shift..shift + ranks` of `cells`: those of rank `shift + i`
+/// weigh `eq(point, i)` times the sum of `scales[h]` over the pointer bits `h` they set.
+/// Reads of one layout at one point share it, so its indicators are visited once
+/// whatever the number of bits read.
+#[derive(Clone)]
+struct Pointer {
+    cells: Arc<PointerCells>,
+    ranks: u64,
+    point: Vec<F128>,
+    shift: bool,
+    scales: Vec<F128>,
+}
+
+impl Pointer {
+    /// Calls `f` with the level-0 cell, the bit in it and the weight of each indicator
+    /// of the ranks `shift + i` for `i` in `ranks`.
+    fn visit(&self, ranks: Range<usize>, mut f: impl FnMut(usize, usize, F128)) {
+        let eq = Eq::new(&self.point);
+        for (i, eq) in ranks.clone().zip(eq.values(ranks)) {
+            let rank = i as u64 + u64::from(self.shift);
+            let _ = self.cells.indicators(rank, |mask, (column, row)| {
+                let mut weight = ZERO;
+                for_bits(F128::from_raw(mask.into()), |h| {
+                    weight += self.scales.get(h).copied().unwrap_or(ZERO);
+                });
+                let bit = 2 * BITS as u64 * row + column as u64;
+                if let (Ok(cell), true) = (usize::try_from(bit / BITS as u64), weight != ZERO) {
+                    f(cell, (bit % BITS as u64) as usize, eq * weight);
+                }
+            });
+        }
+    }
+
+    /// `f` on the contributions of every rank, in parallel off the guest.
+    fn fold<A: Send>(
+        &self,
+        f: impl Fn(&mut A, usize, usize, F128) + Sync + Send,
+        add: impl Fn(A, A) -> A + Sync + Send,
+        zero: impl Fn() -> A + Sync + Send,
+    ) -> A {
+        let ranks = usize::try_from(self.ranks).unwrap_or(0);
+        let chunk = |range| {
+            let mut a = zero();
+            self.visit(range, |x, j, w| f(&mut a, x, j, w));
+            a
+        };
+        chunked(ranks, chunk, add, &zero)
+    }
+
+    fn reads_as(&self, other: &Self) -> bool {
+        let (a, b) = (self, other);
+        Arc::ptr_eq(&a.cells, &b.cells)
+            && (a.ranks, a.shift, &a.point) == (b.ranks, b.shift, &b.point)
+    }
 }
 
 impl Form {
@@ -563,6 +621,7 @@ pub struct Joint {
     entries: Vec<(usize, usize, F128)>,
     native: Vec<(usize, F128)>,
     runs: Vec<Term<F128>>,
+    pointers: Vec<Pointer>,
     target: F128,
 }
 
@@ -673,6 +732,7 @@ impl Joint {
             entries: Vec::new(),
             native: Vec::new(),
             runs: Vec::new(),
+            pointers: Vec::new(),
             target: ZERO,
         };
         for (equation, &lambda) in equations.into_iter().zip(lambda) {
@@ -688,6 +748,16 @@ impl Joint {
                 weight: lambda * run.weight,
                 ..run
             }));
+            for pointer in equation.pointers {
+                let scales: Vec<F128> = pointer.scales.iter().map(|&s| lambda * s).collect();
+                match joint.pointers.iter_mut().find(|p| p.reads_as(&pointer)) {
+                    Some(p) => {
+                        p.scales.resize(p.scales.len().max(scales.len()), ZERO);
+                        p.scales.iter_mut().zip(scales).for_each(|(p, s)| *p += s);
+                    }
+                    None => joint.pointers.push(Pointer { scales, ..pointer }),
+                }
+            }
             for term in equation.bits {
                 let bits = term.weight.map(|bit| lambda * bit);
                 if term.point.is_empty() {
@@ -704,13 +774,6 @@ impl Joint {
             }
         }
         joint
-    }
-
-    /// The cells that native weights may weigh: the trace prefix, and the advice cells
-    /// on an advised genesis.
-    #[cfg(feature = "test-utils")]
-    pub fn native_len(&self) -> usize {
-        self.at.prefix + self.at.advice_cells()
     }
 
     /// The prover's packing messages `U_k = Σ_i Q[i,k] X_i + α_k p_Y + ρ c_k
@@ -732,12 +795,25 @@ impl Joint {
                 .zip(row)
                 .for_each(|(u, alpha)| *u += *alpha * p);
         }
-        let mut sums = vec![[ZERO; BITS]; BITS];
-        for &(cell, j, weight) in &self.entries {
+        let entry = |sums: &mut Vec<[F128; BITS]>, cell: usize, j: usize, weight| {
             let x = values.get(cell).copied().unwrap_or(ZERO);
             if let Some(row) = sums.get_mut(j) {
                 for_bits(weight, |k| row.get_mut(k).into_iter().for_each(|s| *s += x));
             }
+        };
+        let zero = || vec![[ZERO; BITS]; BITS];
+        let mut sums = zero();
+        for &(cell, j, weight) in &self.entries {
+            entry(&mut sums, cell, j, weight);
+        }
+        let add = |mut a: Vec<[F128; BITS]>, b: Vec<[F128; BITS]>| {
+            for (a, b) in a.iter_mut().zip(b) {
+                a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+            }
+            a
+        };
+        for pointer in &self.pointers {
+            sums = add(sums, pointer.fold(entry, add, zero));
         }
         for (row, alpha) in sums.iter().zip(&basis.dual) {
             u.iter_mut().zip(row).for_each(|(u, s)| *u += *alpha * *s);
@@ -868,6 +944,7 @@ impl Packed {
                     len,
                     pieces: Vec::new(),
                     cells: Vec::new(),
+                    pointers: None,
                 }
             })
             .collect();
@@ -921,6 +998,12 @@ impl Packed {
                 Some(_) | None => source.cells.push((x - source.start, w)),
             }
         }
+        let clear = 1usize
+            .checked_shl(at.t + at.sheets + 1)
+            .unwrap_or(usize::MAX);
+        if let (Some(trace), false) = (weights.first_mut(), joint.pointers.is_empty()) {
+            trace.pointers = Some((joint.pointers.clone(), gamma_map, clear));
+        }
         let (rho, c) = (basis.dual[0], joint.target.to_raw());
         let sums = u
             .iter()
@@ -937,12 +1020,15 @@ impl Packed {
 
 /// A source's packing weight on its cells: pieces that weigh cell `start + x` by
 /// `L(eq(point, x)) = Σ_i c_i eq(point, x)^(2^i)`, or by `c_0 eq(point, x)` for one
-/// coefficient, and single cells.
+/// coefficient, single cells, and on the trace the pointer indicators below cell
+/// `clear`, whose bit `j` of weight `w` weighs its cell by `α_j γ(w)` for the map
+/// `γ(w) = Σ_k γ_k d_k(w)`.
 pub struct Weight {
     start: usize,
     len: usize,
     pieces: Vec<Piece>,
     cells: Vec<(usize, F128)>,
+    pointers: Option<(Vec<Pointer>, Table, usize)>,
 }
 
 struct Piece {
@@ -988,6 +1074,19 @@ impl Weight {
         }
         #[cfg(target_os = "zkvm")]
         self.add(from, out);
+        let Some((pointers, gamma, clear)) = self.pointers.as_ref().filter(|p| from < p.2) else {
+            return;
+        };
+        let dual = &basis().dual;
+        for pointer in pointers {
+            let ranks = usize::try_from(pointer.ranks).unwrap_or(0);
+            pointer.visit(0..ranks, |x, j, w| {
+                let slot = x.checked_sub(from).and_then(|i| out.get_mut(i));
+                if let (Some(slot), Some(alpha)) = (slot.filter(|_| x < *clear), dual.get(j)) {
+                    *slot += *alpha * gamma.apply(w);
+                }
+            });
+        }
     }
 
     fn add(&self, from: usize, out: &mut [F128]) {
@@ -997,7 +1096,8 @@ impl Weight {
                 start, point, len, ..
             } = &piece.term;
             let (lo, hi) = ((*start).max(from), (start + len).min(end));
-            let Some(slots) = out.get_mut(lo.saturating_sub(from)..hi.saturating_sub(from)) else {
+            let slots = out.get_mut(lo.saturating_sub(from)..hi.saturating_sub(from));
+            let Some(slots) = slots.filter(|_| lo < hi) else {
                 continue;
             };
             let (map, eq) = (piece.map(), Eq::new(point));
@@ -1042,6 +1142,26 @@ impl SourceWeight for Weight {
         for &(x, w) in self.cells.iter().take_while(|&&(x, _)| x < main) {
             let t = usize::try_from(offset + x as u64).ok();
             sum += w * t.and_then(|t| eq_index(point, t).ok()).unwrap_or(ZERO);
+        }
+        let Some((pointers, gamma, clear)) = &self.pointers else {
+            return sum;
+        };
+        let (low, high) = point.split_at(point.len() / 2);
+        let (low, high, dual) = (eq_table(low), eq_table(high), &basis().dual);
+        let (n, mask) = (low.len().trailing_zeros(), low.len() - 1);
+        let eq = |t: usize| {
+            let e = low.get(t & mask).copied().unwrap_or(ZERO);
+            e * high.get(t >> n).copied().unwrap_or(ZERO)
+        };
+        let end = main.min(*clear);
+        let at = |s: &mut F128, x: usize, j: usize, w| {
+            let t = usize::try_from(offset + x as u64).ok().filter(|_| x < end);
+            if let (Some(t), Some(alpha)) = (t, dual.get(j)) {
+                *s += *alpha * gamma.apply(w) * eq(t);
+            }
+        };
+        for pointer in pointers {
+            sum += pointer.fold(at, |a, b| a + b, || ZERO);
         }
         sum
     }

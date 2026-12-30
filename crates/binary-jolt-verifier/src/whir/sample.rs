@@ -181,3 +181,16 @@ impl PaddedSamples {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // keep: (e) a sample over a non-power-of-two coefficient length is refused
+    #[test]
+    fn sample_value_rejects_three_coefficients() {
+        let (z, g) = (OpeningElement::from_raw(0x1234), [OpeningElement::one(); 3]);
+        assert_eq!(sample_value(z, &g[..1]), g.first().copied());
+        assert_eq!(sample_value(z, &g), None);
+    }
+}
