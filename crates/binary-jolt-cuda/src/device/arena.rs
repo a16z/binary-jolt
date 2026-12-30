@@ -141,7 +141,7 @@ impl Device {
         )?;
         let base = device.inner.arena;
         let old_end = device.inner.arena_capacity();
-        let generation = device.arena_generation();
+        let generation = device.inner.arena_generation();
         let marker = 0xa5_u8;
         let tail = base.wrapping_byte_add(old_end - 1);
         // SAFETY: the idle arena owns the last byte and marker lives through the synchronous copy.
@@ -154,7 +154,7 @@ impl Device {
         device.inner.extend_stream(required as usize)?;
         device.replan_in_place(&large, plan, required)?;
         assert_eq!(device.inner.arena, base);
-        assert_eq!(device.arena_generation(), generation);
+        assert_eq!(device.inner.arena_generation(), generation);
         assert_eq!(device.arena_capacity(), required);
         let suffix = base.wrapping_byte_add(required as usize - 1);
         let other = !marker;

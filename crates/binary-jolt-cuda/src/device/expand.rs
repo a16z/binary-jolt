@@ -832,21 +832,15 @@ pub(crate) fn expand<T: CpuWords>(
         None => TraceOrigin::new(source.layout, source.bytecode),
     };
     let prebuilt = match stream {
-        Some(cache) => {
-            let taken = cache.take_prebuilt(
-                source.rows,
-                source.truth,
-                &origin,
-                &mut geometry,
-                layout,
-                source.bytecode.len(),
-                plan.upload_bytes(),
-            )?;
-            if taken.is_none() {
-                cache.release_staged(ctx);
-            }
-            taken
-        }
+        Some(cache) => cache.take_prebuilt(
+            source.rows,
+            source.truth,
+            &origin,
+            &mut geometry,
+            layout,
+            source.bytecode.len(),
+            plan.upload_bytes(),
+        )?,
         None => None,
     };
     let (hit, from_scout) = match &prebuilt {
@@ -878,7 +872,7 @@ pub(crate) fn expand<T: CpuWords>(
             ExpandInput::build_reusing(&geometry, host, statics, source.truth, limits, scratch)
         })
     };
-    let (input, mut staged) = if let Some(built) = prebuilt {
+    let (input, staged) = if let Some(built) = prebuilt {
         (built.input, built.staged)
     } else {
         let Ok(input) = build() else {
@@ -920,12 +914,12 @@ pub(crate) fn expand<T: CpuWords>(
     if let Some(trace) = &ram_trace {
         args.ram_trace = trace.device_mut() as u64;
     }
-    let reused =
-        staged.take_if(|staged| staged.ctx.same_context(ctx) && staged.inputs == layout.inputs);
-    drop(staged);
     let (inputs, words, index) = {
-        let uploaded = match reused {
-            Some(staged) => staged.tables,
+        let uploaded = match staged {
+            Some(staged) if staged.ctx.same_context(ctx) && staged.inputs == layout.inputs => {
+                staged.tables
+            }
+            Some(_) => return Err(ExpandInputError::Mismatch("staged expansion tables").into()),
             None => stream::upload_inputs(ctx, layout, &input, stream, hit)?,
         };
         let words = layout

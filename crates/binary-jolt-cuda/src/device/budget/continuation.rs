@@ -134,6 +134,17 @@ impl Shape {
         self.expand_layout()
     }
 
+    pub(crate) fn commit_expand_layout(
+        &self,
+        families: &FamilyDescriptor,
+        strict: bool,
+    ) -> Option<&ExpandLayout> {
+        self.expand_layout_for(families).filter(|layout| {
+            layout.can_stage_at_commit()
+                && (!self.has_bitz_layouts() || (strict && families.has_integer_records()))
+        })
+    }
+
     pub(crate) fn has_bitz_layouts(&self) -> bool {
         self.bitz_layouts().is_some() || self.continuation_cuts.iter().any(|cut| cut.bitz.is_some())
     }

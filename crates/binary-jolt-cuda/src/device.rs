@@ -811,11 +811,6 @@ impl Device {
         self.inner.arena_capacity() as u64
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn arena_generation(&self) -> u64 {
-        self.inner.arena_generation()
-    }
-
     /// Uses the same plan that sized the allocated arena.
     pub fn begin(&self) -> Result<ProofContext, GpuError> {
         ProofContext::new(Arc::clone(&self.inner))

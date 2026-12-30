@@ -7,7 +7,7 @@ use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use rayon::prelude::*;
 use std::any::Any;
 use std::cmp::Reverse;
-use std::mem::{self, size_of};
+use std::mem::{self, size_of, size_of_val};
 use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
@@ -161,83 +161,57 @@ impl Prebuilt {
         self.input.precomputed()
     }
 
-    /// Attaches `[checkpoints, explicit, tape, patches]` already D2D-copied into
-    /// `layout.inputs[1..5]` during staged ingress, and binds cached `statics`
-    /// on `layout.inputs[0]` without host-to-device transfers after chunk 0.
-    pub(crate) fn attach_d2d_staged(
+    /// A transferred tail already supplies every table except program statics.
+    pub(crate) fn stage_at_commit(
         &mut self,
         ctx: &ProofContext,
         layout: &ExpandLayout,
         stream: &Arc<StreamInputs>,
-        d2d_tables: [DeviceTable<u64>; 4],
-    ) -> bool {
-        if self.staged.is_some() || !layout.can_stage_at_commit() {
-            return false;
-        }
+        transferred: Option<[DeviceTable<u64>; 4]>,
+    ) -> Result<(), GpuError> {
         let plan = &ctx.device().plan;
-        if layout
-            .launch(plan, 0, self.geometry.clone(), &self.input)
-            .is_none()
+        if self.staged.is_some()
+            || !layout.can_stage_at_commit()
+            || layout
+                .launch(plan, 0, self.geometry.clone(), &self.input)
+                .is_none()
         {
-            return false;
+            return Err(OpError::ForeignPlan.into());
         }
-        let Ok(statics) = stream
-            .statics
-            .get(ctx, layout.inputs[0], &self.input.statics, |id| {
-                let upload = PinnedUpload::<u64>::new(ctx, self.input.statics.len())?;
-                upload.upload(id, &self.input.statics)
-            })
-        else {
-            return false;
-        };
-        let mut tables = Vec::with_capacity(INPUTS);
-        tables.push(statics);
-        tables.extend(d2d_tables);
-        self.staged = Some(StagedExpand {
-            ctx: ctx.clone(),
-            inputs: layout.inputs,
-            tables,
-        });
-        true
-    }
-
-    /// Stages prebuilt expansion inputs onto `device.copy` during the WHIR
-    /// commit window. Any mismatch or refusal leaves `self.staged` empty so
-    /// `expand` performs its normal upload path without altering commit errors.
-    pub(crate) fn stage_on(
-        &mut self,
-        ctx: &ProofContext,
-        layout: &ExpandLayout,
-        stream: &Arc<StreamInputs>,
-    ) {
-        if self.staged.is_some() || !layout.can_stage_at_commit() {
-            return;
-        }
-        let plan = &ctx.device().plan;
-        if layout
-            .launch(plan, 0, self.geometry.clone(), &self.input)
-            .is_none()
-        {
-            return;
-        }
-        let largest = self
-            .input
-            .tables()
-            .iter()
-            .map(|values| values.len())
-            .max()
-            .unwrap_or(0);
-        if largest.saturating_mul(size_of::<u64>()) > plan.upload_bytes() {
-            return;
-        }
-        let Ok(tables) = upload_inputs(ctx, layout, &self.input, Some(stream), true) else {
-            return;
+        let tables = if let Some(inputs) = transferred {
+            let statics = stream
+                .statics
+                .get(ctx, layout.inputs[0], &self.input.statics, |id| {
+                    let upload = PinnedUpload::<u64>::new(ctx, self.input.statics.len())?;
+                    upload.upload(id, &self.input.statics)
+                })?;
+            let mut tables = Vec::with_capacity(INPUTS);
+            tables.push(statics);
+            tables.extend(inputs);
+            tables
+        } else {
+            let largest = self
+                .input
+                .tables()
+                .iter()
+                .map(|values| size_of_val(*values))
+                .max()
+                .unwrap_or(0);
+            if largest > plan.upload_bytes() {
+                return Err(OpError::Capacity {
+                    needed: largest,
+                    capacity: plan.upload_bytes(),
+                }
+                .into());
+            }
+            upload_inputs(ctx, layout, &self.input, Some(stream), true)?
         };
         self.staged = Some(StagedExpand {
             ctx: ctx.clone(),
             inputs: layout.inputs,
             tables,
         });
+        Ok(())
     }
 }
 
@@ -508,19 +482,22 @@ impl StreamInputs {
             .upgrade()
             .is_some_and(|host| ptr::eq(host.as_ptr(), rows.as_ptr()));
         if !built.from_scout {
-            let Some(limits) = layout.limits(geometry, bytecode_len, upload_bytes) else {
-                return Ok(None);
-            };
-            return Ok(slot.take_if(|built| {
-                same_rows
-                    && built.native == rows.len()
-                    && built.origin == *origin
-                    && built.geometry == *geometry
-                    && built.limits == limits
-                    && truth.canonical_rows(rows)
-            }));
+            let limits = layout.limits(geometry, bytecode_len, upload_bytes);
+            if same_rows
+                && built.native == rows.len()
+                && built.origin == *origin
+                && built.geometry == *geometry
+                && Some(&built.limits) == limits.as_ref()
+                && truth.canonical_rows(rows)
+            {
+                return Ok(slot.take());
+            }
+            if built.staged.is_some() {
+                return Err(ExpandInputError::Mismatch("staged expansion inputs"));
+            }
+            return Ok(None);
         }
-        if !is_committed && !same_rows {
+        if !is_committed && !same_rows && built.staged.is_none() {
             return Ok(None);
         }
         let Some(built) = slot.take() else {
@@ -564,22 +541,6 @@ impl StreamInputs {
             return Err(ExpandInputError::Mismatch("non-canonical rows"));
         }
         Ok(Some(built))
-    }
-
-    pub(super) fn release_staged(&self, ctx: &ProofContext) {
-        let committed = self
-            .committed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .upgrade();
-        let mut slot = committed
-            .as_deref()
-            .unwrap_or(&self.prebuilt)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(built) = slot.as_mut() {
-            drop(built.staged.take_if(|staged| staged.ctx.same_context(ctx)));
-        }
     }
 }
 

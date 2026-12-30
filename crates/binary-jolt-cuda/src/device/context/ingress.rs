@@ -151,8 +151,7 @@ impl ProofContext {
         })
     }
 
-    /// Drains `device.staging.stream` when a pre-staged payload is discarded
-    /// on fallback, ensuring no background H2D overlaps later arena writes.
+    /// Drain a rejected payload before the arena can be released.
     pub(crate) fn drain_staged_ingress(&self) -> Result<(), GpuError> {
         self.selected(|device, state| {
             if device.staging.stream.is_null() {

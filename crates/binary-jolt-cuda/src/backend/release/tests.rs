@@ -428,6 +428,7 @@ fn prove_and_check_parity(case: Occupied) {
     drop(session);
     drop(oracle_session);
     backend.finish_idle().unwrap();
+    oracles.check_failed_staging(&pre, &compiled);
     oracles.finish().unwrap();
 }
 

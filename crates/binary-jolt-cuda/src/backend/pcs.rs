@@ -34,7 +34,7 @@ use crate::device::whir::{
 #[cfg(all(test, feature = "cuda"))]
 use crate::device::CpuWords;
 use crate::device::{
-    expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError, TableId,
+    expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, GpuError, OpError, TableId,
 };
 
 impl CudaResidentRows {
@@ -240,7 +240,7 @@ impl CudaSession<'_> {
                     .context
                     .drain_staged_ingress()
                     .map_err(device)
-                    .map(|()| None),
+                    .and_then(|()| Err(device(FoldedWhirError::Binding))),
                 None => Ok(None),
             };
             let outcome = match result {
@@ -320,12 +320,7 @@ impl CudaSession<'_> {
         let upload_bytes = self.context.device().plan.upload_bytes();
         let stage_layout = self
             .shape
-            .expand_layout_for(checked.families())
-            .filter(|layout| {
-                layout.can_stage_at_commit()
-                    && (!self.shape.has_bitz_layouts()
-                        || (self.is_strict() && checked.families().has_integer_records()))
-            });
+            .commit_expand_layout(checked.families(), self.is_strict());
         let d2d_expand = stage_layout
             .zip(prepared.as_ref().and_then(|built| built.precomputed()))
             .map(|(layout, pre)| (layout.d2d_input_tables(), pre));
@@ -355,14 +350,12 @@ impl CudaSession<'_> {
         let committed = if let Some(layout) = stage_layout {
             let mut stage_during_commit = || {
                 if let Some(mut prebuilt) = collect() {
-                    let attached = d2d_tables.take().is_some_and(|tables| {
-                        prebuilt.attach_d2d_staged(&self.context, layout, stream, tables)
-                    });
-                    if !attached {
-                        prebuilt.stage_on(&self.context, layout, stream);
-                    }
+                    prebuilt.stage_at_commit(&self.context, layout, stream, d2d_tables.take())?;
                     built = Some(prebuilt);
+                } else if d2d_tables.is_some() {
+                    return Err(OpError::ForeignTable.into());
                 }
+                Ok(())
             };
             self.commit_trace_with(
                 commit,
@@ -372,12 +365,13 @@ impl CudaSession<'_> {
                 Some(&mut stage_during_commit),
             )
         } else {
-            drop(d2d_tables.take());
             self.commit_trace_with(commit, staged, transcript, execution, None)
         };
-        drop(d2d_tables);
-        let built = built.or_else(collect);
         let mut committed = committed?;
+        if d2d_tables.is_some() {
+            return Err(scheme(FoldedWhirError::Binding));
+        }
+        let built = built.or_else(collect);
         if let (CudaOracle::Device(device), Some(input)) = (&mut committed.1, built) {
             device.oracle.prebuilt = Some(stream.bind_prebuilt(input));
         }
@@ -390,7 +384,7 @@ impl CudaSession<'_> {
         rows: TraceRows<'_, CudaResidentRows>,
         transcript: &mut T,
         execution: CommitExecution,
-        after_encode: Option<&mut dyn FnMut()>,
+        after_encode: Option<&mut dyn FnMut() -> Result<(), GpuError>>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let binding = self
             .proofs
@@ -415,7 +409,7 @@ impl CudaSession<'_> {
         rows: TraceRows<'_, CudaResidentRows>,
         transcript: &mut T,
         execution: CommitExecution,
-        after_encode: Option<&mut dyn FnMut()>,
+        after_encode: Option<&mut dyn FnMut() -> Result<(), GpuError>>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let (host, resident) = match rows {
             TraceRows::Host(_) => {
@@ -453,7 +447,7 @@ impl CudaSession<'_> {
         transcript: &mut T,
         _execution: CommitExecution,
         _expansion_owner: Option<&Arc<()>>,
-        after_encode: Option<&mut dyn FnMut()>,
+        after_encode: Option<&mut dyn FnMut() -> Result<(), GpuError>>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let device = S::whir().and_then(|types| {
             let parameters = (types.parameters)(commit.parameters);
