@@ -1,8 +1,8 @@
 //! Host contract tests and device parity suite for the batch engine.
 
 use binary_jolt_transcript::schedule::{
-    run_host, BatchClaim, Channel, EndState, Failure, FieldSource, Op, OpSink, Output,
-    ProducerInputs, RoundEncoding, RoundForm, RoundMessage, Schedule, ValueRange, Values,
+    run_host, run_host_stream, BatchClaim, Channel, EndState, Failure, FieldSource, Op, OpSink,
+    Output, ProducerInputs, RoundEncoding, RoundForm, RoundMessage, Schedule, ValueRange, Values,
 };
 use binary_jolt_transcript::LaneKeccak;
 use jolt_field::{Zero, F128};
@@ -12,6 +12,7 @@ use super::{
     define_tables, replay_run, replay_run_filtered, ChunkStorage, CoreStorage, LoweredSchedule,
     MemberSpec, SummandKind,
 };
+use crate::device::schedule::bytecode::hosted::RecordSchedule;
 use crate::device::schedule::ScheduleError;
 use crate::device::{fits, Shape, StaticInput};
 
@@ -272,6 +273,63 @@ fn ic3_ic4_tables_lowering_and_replay_contract() {
         EndState::capture(&t2).unwrap(),
         EndState::capture(&t1).unwrap()
     );
+}
+
+// keep: (b) outer replay used to emit one extra field per derived input claim.
+#[test]
+#[expect(clippy::unwrap_used, reason = "the fixture must execute and replay")]
+fn outer_receipt_preserves_wire_framing() {
+    struct Sink;
+    impl OpSink for Sink {
+        fn round_message(
+            &mut self,
+            _: u32,
+            _: ProducerInputs<'_>,
+        ) -> Result<RoundMessage, Failure> {
+            Ok(compress_poly(&[F128::zero(); DEGREE + 1], DEGREE))
+        }
+
+        fn computed_field(&mut self, slot: u32, _: ProducerInputs<'_>) -> Result<F128, Failure> {
+            Ok(field(u64::from(slot)))
+        }
+    }
+
+    for hosted in [0, 2] {
+        let degrees = [DEGREE; 4];
+        let layout = RecordSchedule::from_windows(
+            &[(DEGREE, 2); 4],
+            3,
+            &vec![&degrees[..]; hosted],
+            &vec![4; hosted],
+        )
+        .unwrap();
+        let mut values = layout
+            .values(F128::zero(), &vec![F128::zero(); hosted])
+            .unwrap();
+        let mut expected = Output::logged();
+        let mut actual = Output::logged();
+        let run = run_host_stream(
+            layout.schedule(),
+            &mut tape(),
+            &mut values.clone(),
+            &mut Sink,
+            &mut expected,
+        )
+        .unwrap();
+        let mut transcript = tape();
+        let end = run.end_state.clone();
+        let _ = replay_run(
+            layout.schedule(),
+            &mut transcript,
+            &mut values,
+            run,
+            &mut actual,
+        )
+        .unwrap();
+        assert_eq!(actual.items(), expected.items());
+        assert_eq!(actual.bytes(), expected.bytes());
+        assert_eq!(EndState::capture(&transcript).unwrap(), end);
+    }
 }
 
 #[cfg(feature = "cuda")]

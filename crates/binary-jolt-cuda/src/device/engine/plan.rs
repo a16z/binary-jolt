@@ -5,8 +5,9 @@ use std::mem::size_of;
 use std::ops::{Range, RangeInclusive};
 
 use binary_jolt_transcript::schedule::{
-    replay_filtered, EndState, Failure, FieldSource, Op, Output as WireOutput, ReducedClaim,
-    RoundEncoding, RoundForm, RoundMessage, Run, Schedule, ValueRange, Values,
+    replay_filtered, replay_stream, EndState, Failure, FieldSource, Op, Output as WireOutput,
+    ProducerInputs, ReducedClaim, RoundEncoding, RoundForm, RoundMessage, Run, Schedule,
+    ValueRange, Values,
 };
 use binary_jolt_transcript::LANE_RATE_BYTES;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
@@ -932,7 +933,9 @@ pub fn replay_run(
     run: Run,
     out: &mut WireOutput,
 ) -> Result<(ReducedClaim, CompressedSumcheckProof<F128>), ScheduleError> {
-    let reduced = replay_run_filtered(schedule, transcript, values, &run, out, |_, _| true)?;
+    // The standard wire transmits computed fields as a group. Input claims
+    // already derived by the verifier must never become proof bytes.
+    let reduced = replay_receipt(schedule, transcript, values, &run, out, None)?;
     let proof = CompressedSumcheckProof {
         round_polynomials: run
             .records
@@ -952,7 +955,18 @@ pub fn replay_run_filtered(
     values: &mut Values,
     run: &Run,
     out: &mut WireOutput,
-    send: impl FnMut(FieldSource, u32) -> bool,
+    mut send: impl FnMut(FieldSource, u32) -> bool,
+) -> Result<ReducedClaim, ScheduleError> {
+    replay_receipt(schedule, transcript, values, run, out, Some(&mut send))
+}
+
+fn replay_receipt(
+    schedule: &Schedule,
+    transcript: &mut BinaryJoltTranscript,
+    values: &mut Values,
+    run: &Run,
+    out: &mut WireOutput,
+    send: Option<&mut dyn FnMut(FieldSource, u32) -> bool>,
 ) -> Result<ReducedClaim, ScheduleError> {
     let wire: Vec<F128> = run
         .records
@@ -963,18 +977,22 @@ pub fn replay_run_filtered(
     let mut computed = schedule
         .computed_slots()
         .zip(run.records.computed.iter().copied());
-    replay_filtered(
-        schedule,
-        transcript,
-        values,
-        run,
-        &wire,
-        |slot, _| {
-            let (at, value) = computed.next().ok_or(Failure::UnsetValue)?;
-            (slot == at).then_some(value).ok_or(Failure::UnsetValue)
-        },
-        (out, send),
-    )
+    let evaluate = |slot, _: ProducerInputs<'_>| {
+        let (at, value) = computed.next().ok_or(Failure::UnsetValue)?;
+        (slot == at).then_some(value).ok_or(Failure::UnsetValue)
+    };
+    match send {
+        None => replay_stream(schedule, transcript, values, run, &wire, evaluate, out),
+        Some(send) => replay_filtered(
+            schedule,
+            transcript,
+            values,
+            run,
+            &wire,
+            evaluate,
+            (out, send),
+        ),
+    }
     .map_err(|mismatch| ScheduleError::at(mismatch.0.op_index, mismatch.0.kind))?
     .ok_or_else(|| shape_error("schedule replay produced no reduced claim"))
 }

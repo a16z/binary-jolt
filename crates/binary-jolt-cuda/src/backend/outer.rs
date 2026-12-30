@@ -25,8 +25,7 @@ use binary_jolt_verifier::stages::spartan::lane::{
 use binary_jolt_verifier::stages::wire::Plan;
 use binary_jolt_verifier::verifier::outer_plan;
 use jolt_field::{One, Zero, F128};
-use jolt_poly::CompressedPoly;
-use jolt_sumcheck::{CompressedSumcheckProof, SumcheckError};
+use jolt_sumcheck::SumcheckError;
 use jolt_transcript::{protocol_tag, ProverState};
 use thiserror::Error;
 
@@ -454,7 +453,7 @@ impl OuterLayout {
             Self::run_standalone(self, ctx, &words, &patches, active, tau, &start, &values)?
         };
         let _span = tracing::info_span!("cuda.outer.replay").entered();
-        let proof = finish_and_replay(self, &values, run, tau, transcript, out)?;
+        let proof = finish_and_replay(self, values, run, tau, transcript, out)?;
         Ok(Some(DeviceOuterProof {
             proof,
             outcomes: Vec::new(),
@@ -681,22 +680,20 @@ fn schedule(
 /// claims, and returns the batch's wire and output.
 fn finish_and_replay(
     layout: &OuterLayout,
-    values: &Values,
+    mut values: Values,
     run: Run,
     tau: &[F128],
     transcript: &mut ProverState<LaneKeccak>,
     out: &mut WireOutput,
 ) -> Result<(BatchProof<LaneValues>, Output), OuterError> {
-    let rounds = run.records.rounds.clone();
-    let pow_nonces: Vec<u64> = run.records.nonces.iter().flatten().copied().collect();
     let outputs: [F128; OUTPUTS] = run
         .records
         .computed
-        .clone()
+        .as_slice()
         .try_into()
         .map_err(|_| OuterError::Relation)?;
     let coefficient = *run.records.squeezed.first().ok_or(OuterError::Relation)?;
-    let (reduced, _) = replay_run(&layout.schedule, transcript, &mut values.clone(), run, out)
+    let (reduced, rounds) = replay_run(&layout.schedule, transcript, &mut values, run, out)
         .map_err(|err| match err {
             ScheduleError::Op { op_index, .. } => OuterError::Replay(op_index),
             other => OuterError::from(other),
@@ -711,12 +708,7 @@ fn finish_and_replay(
     let values = SpartanOuterOutputClaims { az, bz, cz };
     let point = reduced.point;
     let proof = BatchProof {
-        rounds: CompressedSumcheckProof {
-            round_polynomials: (rounds.iter())
-                .map(|m| CompressedPoly::new(m.compressed.clone()))
-                .collect(),
-            pow_nonces,
-        },
+        rounds,
         values: values.clone(),
     };
     let output = Output {
