@@ -1,6 +1,6 @@
 //! Fixtures for checking execution against the CPU encoder in a dedicated arena.
 
-use std::env;
+use std::env::{self, VarError};
 use std::mem::{size_of, MaybeUninit};
 use std::ptr;
 use std::sync::Arc;
@@ -230,7 +230,7 @@ impl ScratchLayout {
             "decoded tape scratch",
         )?;
         let transpose = match env::var("BINARY_JOLT_EXEC_PROBE").as_deref() {
-            Ok("quad") | Err(env::VarError::NotPresent) => 0,
+            Ok("quad") | Err(VarError::NotPresent) => 0,
             Ok("transpose") if cfg!(feature = "test-utils") => 1,
             Ok("writeback") if cfg!(feature = "test-utils") => 2,
             _ => return Err(ExecError::Geometry("unknown arena probe")),
@@ -872,7 +872,7 @@ impl ExecArena {
         let word_count = if zicclsm { EXEC_WORDS } else { 6 };
         // Increase capacity only. The live table and every readback still span exactly T rows.
         let stagger = match env::var("BINARY_JOLT_EXEC_STAGGER").as_deref() {
-            Ok("0") | Err(env::VarError::NotPresent) => 0,
+            Ok("0") | Err(VarError::NotPresent) => 0,
             Ok("1") => 17 * SCRATCH_ALIGN,
             _ => return Err(ExecError::Geometry("unknown arena stagger")),
         };
@@ -920,8 +920,9 @@ impl ExecArena {
                 .map(|t| offset(t.device().addr()))
                 .collect();
             eprintln!(
-                "arena_layout stagger={stagger} words={word_offsets:x?} index={:x} ram={:x} bits={:x}",
-                offset(index.device().addr()), offset(ram_trace.device().addr()), offset(committed_rows.device().addr())
+                "arena_layout stagger={stagger} words={word_offsets:x?} index={:x} ram={:x} bits={:x} bits_mod_4096={}",
+                offset(index.device().addr()), offset(ram_trace.device().addr()), offset(committed_rows.device().addr()),
+                committed_rows.device().addr() % 4096
             );
         }
 
