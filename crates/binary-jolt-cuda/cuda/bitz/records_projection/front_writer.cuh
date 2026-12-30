@@ -34,14 +34,19 @@ struct FrontStorage {
     unsigned long long minima[2];
     unsigned found_max[2];
     unsigned nonce_word, bits, active, next_active;
-    bjc_bitz::PrimeMeter meter;
-    bjc_bitz::Site projection;
-    uint64_t prime_first;
     unsigned term_count;
-    bool fixed;
     bjc_bitz::FormConstant terms[3*bjc_bitz::AbsorbedClaims::MaxEquations];
   };
   GrindState grind;
+
+  // Only rank zero carries admission and prime selection across grid barriers.
+  struct Setup {
+    bjc_bitz::Borrowed rows;
+    bjc_bitz::PrimeMeter meter;
+    bjc_bitz::Site projection;
+    uint64_t first;
+    bool fixed;
+  };
   BitzCompactArgs outer_scratch;
   uint64_t grind_nonce;
   bool grind_found;
@@ -169,7 +174,7 @@ struct FrontStorage {
 
   BJC_BATCH Status begin_prepare(ResidentNode& node, unsigned* fault,
                                  const bjc_bitz::PrimePlan& prime,
-                                 bjc_bitz::PrimeMeter& meter, bool& empty) {
+                                 Setup& setup, bool& empty) {
     using namespace bjc_bitz;
     const auto& a = plan;
     empty = false;
@@ -178,7 +183,7 @@ struct FrontStorage {
         (!a.native_count && !a.wide_count) || !a.wide_words || !a.catalogue || !a.windows ||
         a.absorb_pos > prime.rate || a.squeeze_pos > prime.rate || !a.jobs.valid() ||
         (a.levels > 1) != bool(a.auxiliary) || !a.terminal || !a.subsets) return Status::BadPlan;
-    Borrowed rows{};
+    auto& rows = setup.rows;
     rows.shape = {unsigned(a.slots),unsigned(a.bits_log),unsigned(a.equation_slots),
                   unsigned(a.levels),a.native_count,a.wide_count,{},a.wide_words,{}};
     for (unsigned i = 0; i < a.levels; ++i) {
@@ -194,7 +199,7 @@ struct FrontStorage {
     node.front = &front;
     node.generation = a.generation;
     node.op = ResidentOp::PrepareStatistics;
-    meter = {a.remaining,a.sieve,a.product,a.permutation,unsigned(a.absorb_pos),
+    setup.meter = {a.remaining,a.sieve,a.product,a.permutation,unsigned(a.absorb_pos),
              unsigned(a.squeeze_pos),prime.rate};
     rows.receipt = &scatter;
     rows.bits = a.bits;
@@ -375,48 +380,48 @@ struct FrontStorage {
   }
 
   __device__ __noinline__ void setup_begin_prepare(ResidentNode& node, unsigned* fault,
-                                                   const bjc_bitz::PrimePlan& prime_plan) {
+                                                   const bjc_bitz::PrimePlan& prime_plan, Setup& setup) {
     using namespace bjc_bitz;
     setup_empty = false;
-    auto result = begin_prepare(node,fault,prime_plan,grind.meter,setup_empty);
+    auto result = begin_prepare(node,fault,prime_plan,setup,setup_empty);
     if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
   }
 
-  __device__ __noinline__ void setup_select_prime_init(const bjc_bitz::PrimePlan& prime_plan, unsigned* fault,
-                                                       bjc_bitz::Tape& tape) {
+  __device__ __noinline__ void setup_select_prime_init(const bjc_bitz::PrimePlan& prime_plan,
+                                                       unsigned* fault, bjc_bitz::Tape& tape, Setup& setup) {
     using namespace bjc_bitz;
     front.ledger = {};
     front.single_cause = Status::Ok;
-    grind.prime_first = 0;
-    auto result = select_prime_check(grind.meter,prime_plan,grind.fixed,grind.projection);
+    setup.first = 0;
+    auto result = select_prime_check(setup.meter,prime_plan,setup.fixed,setup.projection);
     if (result != Status::Ok) { bjc_records::latch(fault,unsigned(result)); return; }
-    if (grind.projection.bits) {
-      result = post_grind(tape,0,grind.projection,grind.active);
+    if (setup.projection.bits) {
+      result = post_grind(tape,0,setup.projection,grind.active);
       if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
     }
   }
 
   __device__ __noinline__ void setup_prime_step(ResidentNode& node, unsigned* fault,
                                                 bjc_bitz::Tape& tape,
-                                                const bjc_bitz::PrimePlan& prime_plan) {
+                                                const bjc_bitz::PrimePlan& prime_plan, Setup& setup) {
     using namespace bjc_bitz;
     SearchResult hit{};
-    if (grind.projection.bits) {
+    if (setup.projection.bits) {
       grind.active = 0;
-      hit = {grind_found ? grind_nonce-grind.prime_first+1
-                         : grind.projection.end-grind.prime_first,grind_nonce,grind_found};
+      hit = {grind_found ? grind_nonce-setup.first+1
+                         : setup.projection.end-setup.first,grind_nonce,grind_found};
       if (!front.ledger.charge(hit.queries)) {
         bjc_records::latch(fault,unsigned(Status::SearchFailed));
         return;
       }
     }
     bool retry = false;
-    auto result = select_prime_try(tape,grind.meter,prime_plan,grind.fixed,grind.projection,
-                                   grind.prime_first,&hit,front.ledger,front.selected,
+    auto result = select_prime_try(tape,setup.meter,prime_plan,setup.fixed,setup.projection,
+                                   setup.first,&hit,front.ledger,front.selected,
                                    front.single_cause,retry);
     if (result != Status::Ok) { bjc_records::latch(fault,unsigned(result)); return; }
     if (retry) {
-      result = post_grind(tape,grind.prime_first,grind.projection,grind.active);
+      result = post_grind(tape,setup.first,setup.projection,grind.active);
       if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
       return;
     }
@@ -861,6 +866,7 @@ setup_front_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault,
                  const __grid_constant__ bjc_bitz::PrimePlan prime,
                  const __grid_constant__ FrontPlan plan) {
   auto grid = cooperative_groups::this_grid();
+  FrontStorage::Setup setup;
   // Rank zero alone inspects the fault latch and publishes whether the grid grinds,
   // so a newly latched fault cannot cause late blocks to skip the entry barrier.
   if (!blockIdx.x && !threadIdx.x) {
@@ -868,10 +874,10 @@ setup_front_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault,
     storage->grind.next_active = 0;
     if (!*fault) {
       storage->plan = plan;
-      storage->setup_begin_prepare(*node,fault,prime);
+      storage->setup_begin_prepare(*node,fault,prime,setup);
       if (!*fault && !storage->setup_empty) {
         auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(storage->plan.tape);
-        storage->setup_select_prime_init(prime,fault,tape);
+        storage->setup_select_prime_init(prime,fault,tape,setup);
       }
     }
     if (*fault) storage->setup_empty = true;
@@ -883,7 +889,7 @@ setup_front_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault,
       run_coop_grind(grid,&storage->grind,storage->grind_nonce,storage->grind_found);
     if (!blockIdx.x && !threadIdx.x) {
       auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(storage->plan.tape);
-      storage->setup_prime_step(*node,fault,tape,prime);
+      storage->setup_prime_step(*node,fault,tape,prime,setup);
     }
     grid.sync();
   } while (__ldcg(&storage->grind.active));
