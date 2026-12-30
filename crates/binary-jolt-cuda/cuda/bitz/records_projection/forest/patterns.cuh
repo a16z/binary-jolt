@@ -71,28 +71,3 @@
     forest_sync();
     return true;
   }
-
-  template<unsigned A>
-  BJC_BATCH void packed_read(U group, U col, U span, unsigned k, F128 (&out)[A],
-                             bjc::BitzBitReader reader = {nullptr,~U(0)}) const {
-    unsigned mask[A]{};
-    const U count = U(1)<<k, first = col*count;
-    const unsigned width = unsigned(span*count);
-    if (A == 4 && k && span == 1 && stripe_words) {
-      const auto& run = tiles.find<false>(first/16);
-      if (run.recipe) {
-        const U rank = run.base+(run.recipe == 1 ? first/16-run.first : 0);
-        const U stripe = stripes[stripe_index(tiles.work,rank,group)] >> (4*(first%16));
-        for (unsigned h = 0; h < A; ++h)
-          mask[h] = stripe_child(stripe,h)&((1u<<width)-1);
-      }
-    } else {
-      for (unsigned j = 0; j < count; ++j) {
-        const U data = bjc::bitz_bits(bits,((first+j)<<row_log)+group*A*span,unsigned(span*A),reader);
-        for (unsigned h = 0; h < A; ++h)
-          mask[h] |= unsigned((data >> (span*h)) & ((U(1)<<span)-1)) << (j*span);
-      }
-    }
-    for (unsigned h = 0; h < A; ++h)
-      out[h] = patterns[k%2][((group*A+h)<<width)+mask[h]];
-  }

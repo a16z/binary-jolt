@@ -325,22 +325,7 @@ __device__ __forceinline__ bool forest_packed_pair_read(
   const uint64_t chunk_mask = chunk_bits == 64 ? ~uint64_t(0) : (uint64_t(1) << chunk_bits) - 1;
   unsigned mask_lo[A]{}, mask_hi[A]{};
   uint64_t any = 0;
-  // Four adjacent stripes are the four children of a height-two group.
-  // A pair covers two or four columns, so it never crosses a 16-column tile.
-  if (A == 4 && span == 4 && bank.stripe_words) {
-    const auto& tile = bank.tiles.find<false>(first/16);
-    if (!tile.recipe) return false;
-    const uint64_t row = tile.base+(tile.recipe == 1 ? first/16-tile.first : 0);
-    const auto* stripes = bank.stripes+stripe_index(bank.tiles.work,row,4*group);
-    const unsigned mask = (1u<<width)-1;
-    #pragma unroll
-    for (unsigned h = 0; h < A; ++h) {
-      const unsigned bits = unsigned(stripes[h]>>(4*(first%16)));
-      mask_lo[h] = bits&mask;
-      mask_hi[h] = (bits>>width)&mask;
-      any |= mask_lo[h]|mask_hi[h];
-    }
-  } else for (unsigned side = 0; side < 2; ++side) {
+  for (unsigned side = 0; side < 2; ++side) {
     unsigned (&m)[A] = side ? mask_hi : mask_lo;
     for (uint64_t j = 0; j < count; ++j) {
       const uint64_t bit_at = ((first + side * count + j) << bank.row_log) + group * chunk_bits;
@@ -414,11 +399,7 @@ __device__ __forceinline__ void forest_materialize(const ForestBank& bank, const
     const auto col = run.first + slot - run.base;
     F128 lo[A];
     if constexpr (A == 1) {
-      F128 hi[1];
-      const ForestBank::Reader<1> roots{bank,r.current,nullptr,r.span,0};
-      roots.read(group,2*col,lo);
-      roots.read(group,2*col+1,hi);
-      lo[0] = fold(lo[0],hi[0],rho);
+      lo[0] = fold(bank.virtual_root(2*col),bank.virtual_root(2*col+1),rho);
     } else if (striped) {
       const unsigned shift = r.height ? 2 : 0;
       const auto& tile = forest_cached_find<false>(bank.tiles,col>>shift,si_tile);
@@ -661,11 +642,10 @@ __device__ __forceinline__ void forest_evaluate(const ForestBank& bank, const Ba
                                                 bjc::BitzBitReader& reader) {
   const auto r = bank.geometry(b);
   const bjc_intervals::Bank<A,ReadOnly> input{r.current,bank.values(r,r.k)};
-  const ForestBank::Reader<A> packed{bank,r.current,nullptr,r.span,r.k};
   if (b.next == r.stop) {
     if (!block && !threadIdx.x) {
       F128 v[A];
-      if constexpr (Packed) packed.read(0,0,v);
+      if constexpr (Packed && A == 1) v[0] = bank.virtual_root(0);
       else input.read(0,0,v);
       for (unsigned h = 0; h < A; ++h) reply[h] = v[h];
     }
@@ -719,8 +699,8 @@ __device__ __forceinline__ void forest_evaluate(const ForestBank& bank, const Ba
         if constexpr (A > 1) {
           active = forest_packed_pair_read<A>(bank,group,col,r.span,r.k,flat,reader,lo,hi);
         } else {
-          packed.read(group,2*col,lo);
-          packed.read(group,2*col+1,hi);
+          lo[0] = bank.virtual_root(2*col);
+          hi[0] = bank.virtual_root(2*col+1);
         }
         if (active) {
           const uint64_t base = group<<cols_log;
@@ -734,20 +714,15 @@ __device__ __forceinline__ void forest_evaluate(const ForestBank& bank, const Ba
         }
       }
     }
-  } else {
+  } else if constexpr (!Packed) {
     const uint64_t jobs = r.groups/2;
     if (uint64_t(block)*256 >= jobs) return;
     const uint64_t rank = uint64_t(block)*256+threadIdx.x;
     const uint64_t stride = uint64_t(nblocks)*256;
     for (uint64_t i = rank; i < jobs; i += stride) {
       F128 lo[A], hi[A];
-      if constexpr (Packed) {
-        packed.read(2*i,0,lo);
-        packed.read(2*i+1,0,hi);
-      } else {
-        input.read(2*i,0,lo);
-        input.read(2*i+1,0,hi);
-      }
+      input.read(2*i,0,lo);
+      input.read(2*i+1,0,hi);
       const F128 weight = batch_weight(b.point+b.next+1,r.stop-b.next-1,i);
       forest_eval_add<A,false>(at_one,lo,hi,weight,sums);
     }

@@ -239,28 +239,11 @@ struct ForestBank {
     }
   }
 
-  template<unsigned A>
-  struct Reader {
-    const ForestBank& storage;
-    const Map& map;
-    const F128* values;
-    U span;
-    unsigned packed;
-
-    BJC_BATCH void read(U group, U column, F128 (&out)[A]) const {
-      if (values) {
-        bjc_intervals::Bank<A>{map,values}.read(group,column,out);
-        return;
-      }
-      if constexpr (A == 1) {
-        const auto& run = storage.initial.find<false>(column);
-        out[0] = !run.recipe ? BatchOne :
-            storage.roots[run.base+(run.recipe == 1 ? column-run.first : 0)];
-      } else {
-        storage.packed_read<A>(group,column,span,packed,out);
-      }
-    }
-  };
+  BJC_BATCH F128 virtual_root(U column) const {
+    const auto& run = initial.find<false>(column);
+    if (!run.recipe) return BatchOne;
+    return roots[run.base+(run.recipe == 1 ? column-run.first : 0)];
+  }
 
   struct Round {
     const Map& current;
