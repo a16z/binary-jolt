@@ -157,7 +157,9 @@ impl ProvingBackend for CudaSession<'_> {
             .crossings
             .as_ref()
             .filter(|_| {
-                layout.configuration().zicclsm() && self.crossing_maps_for(proof).is_none()
+                witness.device_exec_id().is_none()
+                    && layout.configuration().zicclsm()
+                    && self.crossing_maps_for(proof).is_none()
             });
         let mut crossings = None;
         let run = pool.in_place_scope(|tasks| {
@@ -667,15 +669,37 @@ impl ProvingBackend for CudaSession<'_> {
                     if has_bigint {
                         self.bind_exec_bigint(checked, proof, &pending.arena)?;
                     }
-                    pending
+                    let crossings = self
+                        .shape
+                        .router_layouts_for(checked.families())
+                        .crossings
+                        .as_ref();
+                    let masks = crossings
+                        .map(|layout| {
+                            layout
+                                .reserve_masks(&self.context, checked.families().straddle_records())
+                        })
+                        .transpose()
+                        .map_err(device)?
+                        .unwrap_or_default();
+                    let counts = pending
                         .arena
                         .place_records(
                             checked.families(),
                             family,
                             pending.rows_offset,
                             pending.total_rows,
+                            &masks,
                         )
                         .map_err(device)?;
+                    if let Some(layout) = crossings {
+                        *pending
+                            .expanded
+                            .crossing_input
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner) =
+                            Some(layout.placed(witness.ram_port_events(), masks, counts));
+                    }
                     let scratch = pending.arena.into_scratch();
                     let bigint_claim = if has_bigint {
                         let placement = checked

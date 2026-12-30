@@ -3,6 +3,7 @@ mod keccak;
 
 use std::mem::{size_of, size_of_val};
 use std::ops::Range;
+use std::ptr;
 
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::family::pointer::packed::RecordSpan;
@@ -13,6 +14,7 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 
 use super::{pod_bytes, whir, ExecError, ExecSidecarArena, Upload};
 use crate::device::ffi::{bjg_exec_place, Handle};
+use crate::device::DeviceTable;
 
 const M: usize = MOpcode::ALL.len();
 const CLASSES: usize = M + RecordType::STRADDLE_CLASSES;
@@ -63,6 +65,9 @@ struct Placement {
     prefix: Handle,
     fault: Handle,
     rows: Handle,
+    masks: [Handle; 2],
+    cycles: u32,
+    store_class: u32,
     m: u32,
     s: u32,
     height: u32,
@@ -72,7 +77,7 @@ struct Placement {
     kind: [u32; 96],
 }
 
-const _: () = assert!(size_of::<Placement>() == 856 && size_of::<Rule>() == 52);
+const _: () = assert!(size_of::<Placement>() == 880 && size_of::<Rule>() == 52);
 
 fn narrow(value: u64) -> Result<u32, ExecError> {
     u32::try_from(value).map_err(|_| INVALID)
@@ -334,7 +339,8 @@ impl ExecSidecarArena {
         witness: Option<&FamilyWitness>,
         offset: u64,
         rows: usize,
-    ) -> Result<(), ExecError> {
+        masks: &[Option<DeviceTable<u64>>; 2],
+    ) -> Result<[usize; 2], ExecError> {
         let _span = tracing::info_span!(
             "cuda.ingress.place",
             m = self.m_count,
@@ -353,13 +359,15 @@ impl ExecSidecarArena {
         if !descriptor.keccak_ports().is_empty() {
             self.place_keccak(descriptor, witness.ok_or(INVALID)?, offset, rows)?;
         }
-        if count != 0 {
-            self.place_arithmetic(descriptor, offset, rows, count)?;
-        }
+        let counts = if count != 0 {
+            self.place_arithmetic(descriptor, offset, rows, count, masks)?
+        } else {
+            [0; 2]
+        };
         if !descriptor.binary().is_empty() {
             self.place_binary(descriptor, witness.ok_or(INVALID)?, offset, rows)?;
         }
-        Ok(())
+        Ok(counts)
     }
 
     fn place_arithmetic(
@@ -368,7 +376,8 @@ impl ExecSidecarArena {
         offset: u64,
         rows: usize,
         count: u32,
-    ) -> Result<(), ExecError> {
+        masks: &[Option<DeviceTable<u64>>; 2],
+    ) -> Result<[usize; 2], ExecError> {
         let scratch = &self.scratch;
         let ctx = &scratch.ctx;
         let plan = Plan::new(descriptor, rows, self.straddle_count > 0)?;
@@ -391,7 +400,20 @@ impl ExecSidecarArena {
         ctx.zero_bytes_at(scratch, base, 8)?;
         ctx.write_host_bytes_at(scratch, base + 8, pod_bytes(&rules))?;
         let ptr = scratch.device_mut();
+        let words = (self.cycles as usize).div_ceil(64);
+        if masks
+            .iter()
+            .flatten()
+            .any(|m| m.len() != words || m.is_read_only())
+        {
+            return Err(INVALID);
+        }
         let args = Placement {
+            masks: masks
+                .each_ref()
+                .map(|m| m.as_ref().map_or(ptr::null_mut(), DeviceTable::device_mut)),
+            cycles: self.cycles,
+            store_class: (M + RecordType::LOAD_CLASSES) as u32,
             mul: ptr.wrapping_byte_add(self.mul),
             crossings: ptr.wrapping_byte_add(self.straddles),
             rules: ptr.wrapping_byte_add(base + 8),
@@ -408,17 +430,29 @@ impl ExecSidecarArena {
         };
         ctx.launch_leases(
             "bjg_exec_place",
-            std::iter::once(&scratch.lease),
+            std::iter::once(&scratch.lease).chain(masks.iter().flatten().map(|m| &m.lease)),
             |stream| {
                 // SAFETY: validated rectangles lie inside the claimed rows and the
                 // scratch lease covers disjoint rules, prefixes and source records.
                 unsafe { bjg_exec_place((&raw const args).cast(), stream) }
             },
         )?;
-        self.check_placement(args.fault)
+        let status = self.placement_status(args.fault)?;
+        let loads = (status >> 32) as u32;
+        if status as u32 != 0 || loads > self.straddle_count {
+            return Err(INVALID);
+        }
+        Ok([loads as usize, (self.straddle_count - loads) as usize])
     }
 
     fn check_placement(&self, address: Handle) -> Result<(), ExecError> {
+        if self.placement_status(address)? != 0 {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+
+    fn placement_status(&self, address: Handle) -> Result<u64, ExecError> {
         let ctx = &self.scratch.ctx;
         let mut fault = [0u64];
         let addr = address
@@ -426,10 +460,7 @@ impl ExecSidecarArena {
             .checked_sub(ctx.device().arena.addr())
             .ok_or(INVALID)?;
         ctx.whir_download(&mut [(addr as u64, &mut fault)])?;
-        if fault[0] != 0 {
-            return Err(INVALID);
-        }
-        Ok(())
+        Ok(fault[0])
     }
 }
 

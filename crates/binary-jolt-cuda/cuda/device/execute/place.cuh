@@ -22,12 +22,14 @@ struct Placement {
   unsigned* prefix;
   unsigned* fault;
   uint64_t* rows;
+  unsigned long long* masks[2];
+  unsigned cycles, store_class;
   unsigned m, s, height, rule_count;
   unsigned start[kClasses + 1];
   unsigned limit[kClasses];
   unsigned kind[96];
 };
-static_assert(sizeof(Placement) == 856);
+static_assert(sizeof(Placement) == 880);
 
 __device__ unsigned record_class(const Placement& p, unsigned i) {
   if (i < p.m) {
@@ -70,6 +72,7 @@ __global__ void class_prefix(const __grid_constant__ Placement p, unsigned tiles
     if (i < tiles) row[i] = base + x - n;
     base += __shfl_sync(0xffffffffu, x, 31);
   }
+  if (lane == 0 && c >= kM && c < p.store_class) atomicAdd(p.fault + 1, base);
   if (lane == 0 && (base > p.limit[c] || (c < kM && base != p.limit[c])))
     atomicExch(p.fault, 2u);
 }
@@ -114,6 +117,15 @@ __global__ void place_records(const __grid_constant__ Placement p) {
   if (rank >= p.limit[c] || end > p.rule_count) {
     atomicExch(p.fault, 4u);
     return;
+  }
+  if (i >= p.m) {
+    const auto& s = p.crossings[i - p.m];
+    auto* mask = p.masks[c >= p.store_class];
+    if (!mask || s.cycle >= p.cycles) {
+      atomicExch(p.fault, 6u);
+      return;
+    }
+    atomicOr(mask + (s.cycle >> 6), 1ull << (s.cycle & 63));
   }
   bool found = false;
   for (unsigned k = p.start[c]; k < end; ++k) {
