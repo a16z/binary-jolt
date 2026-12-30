@@ -8,6 +8,7 @@ use crate::error::BinaryJoltProverError;
 use crate::key::ImageRows;
 use crate::plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord};
 use crate::stages::StageProver;
+use super::column_nonces;
 use crate::state::{BinaryProofState, PrepareImageTables};
 #[cfg(feature = "allocative")]
 use allocative::Allocative;
@@ -81,7 +82,8 @@ where
     let inputs = verify::from_upstream(checked, router_slots, memory_read)
         .map_err(BinaryJoltVerifierError::from)?;
     let recorder = ClaimRecorder::new(steps(&inputs)?);
-    let (rounds, ram_initial_image, output) = run(checked, kernels, transcript, inputs, recorder)?;
+    let (rounds, ram_initial_image, output, _) =
+        run(checked, kernels, transcript, inputs, recorder)?;
     let values = StaticColumns(output.face_claim().columns.to_vec());
     Ok((
         ImageBatchProof {
@@ -115,7 +117,10 @@ where
         .map_err(BinaryJoltVerifierError::from)?;
     let mut steps = steps(&inputs)?;
     let recorder = StreamRecorder::new(wire, &mut steps, sends);
-    let (_, _, output) = run(checked, kernels, transcript, inputs, recorder)?;
+    let (_, _, output, nonces) = run(checked, kernels, transcript, inputs, recorder)?;
+    for nonce in nonces {
+        wire.append("memory.image", "nonce", &nonce.to_le_bytes());
+    }
     Ok(output)
 }
 
@@ -138,7 +143,7 @@ fn run<
     transcript: &mut T,
     Inputs { batch, points }: Inputs,
     recorder: R,
-) -> Result<(R::Proof, F128, Output), BinaryJoltProverError>
+) -> Result<(R::Proof, F128, Output, Vec<u64>), BinaryJoltProverError>
 where
     MemoryImageBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
@@ -167,6 +172,8 @@ where
         transcript,
         self_checks,
     )?;
+    let nonces =
+        column_nonces(checked.is_zero_knowledge(), transcript).map_err(ProverError::from)?;
     let output = verify::finish(
         transcript,
         ram_initial_image,
@@ -174,7 +181,7 @@ where
         proved.output_claims.image_init_eval.columns,
         proved.output_points,
     )?;
-    Ok((proved.recorded.proof, ram_initial_image, output))
+    Ok((proved.recorded.proof, ram_initial_image, output, nonces))
 }
 
 /// The image claim's two degree-one factors over the image region's words, and the rows
