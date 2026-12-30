@@ -300,7 +300,7 @@ impl<'a> Reference<'a> {
         }
         let mut total = message.coefficients().to_vec();
         total.resize(DEGREE + 1, ZERO);
-        self.message = total.clone();
+        self.message.clone_from(&total);
         [total[0], total[2], total[3], total[4], total[5], total[1]]
     }
 

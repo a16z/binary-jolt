@@ -1,13 +1,10 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
-use super::lower::{JOB_WORDS, TERM_WORDS};
 use super::*;
-use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_transcript::LaneKeccak;
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
-#[cfg(feature = "cuda")]
 pub(in crate::device::schedule) use device_fixtures::Bigint;
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"hosted record rounds");
@@ -26,7 +23,6 @@ fn fields(seed: u64, len: usize) -> Vec<F128> {
     (0..len as u64).map(|k| field(seed << 20 | k)).collect()
 }
 
-#[cfg(feature = "cuda")]
 mod device_fixtures {
     use super::*;
     use binary_jolt_kernels::link::{
@@ -473,4 +469,46 @@ mod device_fixtures {
     }
 }
 
-mod checks;
+// keep: (d) native Zbc rounds and endpoints reproduce the CPU prover transcript
+#[test]
+#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
+fn native_zbc_hosted_records_match_the_cpu_recorder() {
+    use crate::device::schedule::TailMode;
+    use crate::device::Device;
+    use binary_jolt_transcript::schedule::EndState;
+    use device_fixtures::{host_shape, Case, ZBC_CASES};
+
+    for (name, make) in ZBC_CASES {
+        let mut shape = host_shape();
+        let case = Case::new(make, &mut shape);
+        let device = Device::new(0, &shape).unwrap();
+        let ctx = device.begin().unwrap();
+        let producer = HostedRecords::new(&ctx, &case.program).unwrap();
+        let start = EndState::capture(&tape()).unwrap();
+        let run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
+        case.check(&run, name);
+    }
+}
+
+// keep: (c) the CUDA kernels replay the CPU hosted recorder in one graph launch
+#[test]
+#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
+fn hosted_records_match_the_cpu_recorder_on_device() {
+    use crate::device::schedule::TailMode;
+    use crate::device::Device;
+    use binary_jolt_transcript::schedule::EndState;
+    use device_fixtures::{host_shape, Case, MEMBERS, SINGLETONS};
+
+    for (name, make) in MEMBERS.into_iter().chain(SINGLETONS) {
+        let mut shape = host_shape();
+        let case = Case::new(make, &mut shape);
+        let device = Device::new(0, &shape).unwrap();
+        let ctx = device.begin().unwrap();
+        let producer = HostedRecords::new(&ctx, &case.program).unwrap();
+        let start = EndState::capture(&tape()).unwrap();
+        let run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
+        case.check(&run, name);
+        let warm_run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
+        assert_eq!(warm_run, run, "{name}: warm");
+    }
+}
