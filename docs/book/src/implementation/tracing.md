@@ -85,10 +85,19 @@ obeys these rules ([Continuations and recursion](../06-continuations.md) states 
 - An operation that fits in no chunk fails the execution.
 
 A caller can also cap each chunk's trace length, BitZ size, committed family rows, Keccak calls
-and RAM size. Caps move cuts but never change proof content, because a chunk's proof depends only
-on its facts, its role and its RAM size. Caps cannot raise the protocol's ceilings: at most
+and RAM size. Caps can move cuts. For fixed dimensions, facts and role, the same chunk gives
+the same proof. The protocol permits at most
 \\(2^{31}\\) cycles per chunk and at most \\(2^{20}\\) chunks per execution. Admission decides
 which trace lengths a release proof may use ([Soundness](../07-soundness.md)).
+
+A CPU worker that knows only an upper bound can call
+`ProgramRequest::prove_fitting_single` with an admitted program. If the scout halts in the
+first chunk, the worker tries smaller trace lengths in increasing order. It checks the RAM
+size, record capacities and admission at each candidate length. For example, a trace with
+20 million rows can fit in a \\(2^{25}\\)-row proof even when the scout used a
+\\(2^{27}\\)-row limit. The worker reuses the executed rows and pads only to the selected
+length. Executions with more than one chunk keep the original size at every cut.
+Replaying saved cuts requires fixed sizes.
 
 ## From chunks to proofs
 

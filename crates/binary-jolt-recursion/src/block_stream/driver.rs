@@ -1,6 +1,6 @@
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
-    continuation::{capacity::CapacityProfile, handoff, OverlappedStream, StreamChunk},
+    continuation::{handoff, OverlappedStream, StreamChunk},
     prover::{ClearSends, ProvingBackend},
 };
 use binary_jolt_tracer::segment::{RecordDomains, Scout};
@@ -25,8 +25,8 @@ use super::{
         instant_range_ns, monotonic_ns, ChunkIntervals, RunnerMarkerLedger, RunnerMarkerSession,
     },
     BaseCounters, BlockChunkTiming, BlockProgram, BlockSource, ChunkCut, ChunkPublication,
-    CutPlanner, CutRefusal, PreparedBlock, PreparedChunk, PreparedProgram, ProgramRequest, RamPlan,
-    ScoutSource, StreamEvent, StreamPurpose, StreamResult,
+    CutPlanner, CutRefusal, PlannedDimensions, PreparedBlock, PreparedChunk, PreparedProgram,
+    ProgramRequest, RamPlan, ScoutSource, StreamEvent, StreamPurpose, StreamResult,
 };
 
 type MarkerSink<'m> = &'m mut dyn FnMut(Value) -> Result<(), String>;
@@ -188,14 +188,15 @@ pub(super) fn prove_inner<'m>(
             sink: m.sink,
         }
     });
-    let release_immediately = matches!(purpose, StreamPurpose::Flat(None));
+    let fit = matches!(purpose, StreamPurpose::FitSingle);
+    let release_immediately = fit || matches!(purpose, StreamPurpose::Flat(None));
     let mut chunks = Vec::new();
     let mut proofs = Vec::new();
     let mut certificates = Vec::new();
     let mut failure_stage: &'static str = "continuation.block.stream";
     let mut failure_cut: u32 = 0;
     let mut publish_proof = |ready: StreamChunk,
-                             (cut, declared): (ChunkCut, Option<CapacityProfile>),
+                             (cut, dims): (ChunkCut, PlannedDimensions),
                              common: &CheckedAdvisedExecution,
                              failure_stage: &mut &'static str,
                              failure_cut: &mut u32,
@@ -230,6 +231,11 @@ pub(super) fn prove_inner<'m>(
         }
 
         *failure_stage = "continuation.block.publish.proof_wire";
+        let planned_log = match dims.fitted {
+            None => log_T,
+            Some(log) if fit && role == Role::Single && log <= log_T => log,
+            Some(_) => return Err("unexpected resizing outside a single CPU proof".into()),
+        };
         let pw_start = Instant::now();
         let (cut, log_K_ram, trace_log, records) =
             tracing::info_span!("continuation.block.publish.proof_wire", chunk = index).in_scope(
@@ -242,7 +248,7 @@ pub(super) fn prove_inner<'m>(
                     let log_K_ram = header.log_K_ram();
                     let trace_log = header.log_T().get();
                     let records = header.into_records();
-                    if let Some(profile) = declared {
+                    if let Some(profile) = dims.declared {
                         if !profile
                             .iter()
                             .eq(records.iter().map(|entry| (entry.ty(), entry.capacity())))
@@ -254,7 +260,7 @@ pub(super) fn prove_inner<'m>(
                             .into());
                         }
                     }
-                    if log_K_ram != cut.log_ram || trace_log != log_T {
+                    if log_K_ram != cut.log_ram || trace_log != planned_log {
                         return Err("chunk proof dimensions differ from its planned cut".into());
                     }
                     #[cfg(feature = "test-utils")]
@@ -410,7 +416,8 @@ pub(super) fn prove_inner<'m>(
         Ok(())
     };
     #[cfg(feature = "test-utils")]
-    let count_flags = !matches!(purpose, StreamPurpose::Flat(_)) || replay_cuts.is_some();
+    let count_flags = !matches!(purpose, StreamPurpose::Flat(_) | StreamPurpose::FitSingle)
+        || replay_cuts.is_some();
     let mut dropper = None;
     let proved = (|| -> StreamResult<()> {
         let (source, protected) = match (&owned_source, borrowed_program) {
@@ -449,7 +456,7 @@ pub(super) fn prove_inner<'m>(
         // A push can release the previous cut while retaining the current one.
         let mut planned = VecDeque::with_capacity(2);
         drop(setup);
-        let mut consume = |(witness, cut, declared, plan): PreparedChunk<_>| -> StreamResult<()> {
+        let mut consume = |(witness, cut, dims, plan): PreparedChunk<_>| -> StreamResult<()> {
             #[cfg(feature = "test-utils")]
             let cut = {
                 let mut cut = cut;
@@ -463,7 +470,7 @@ pub(super) fn prove_inner<'m>(
                 .continuation
                 .as_ref()
                 .map_or(0, Continuation::index);
-            planned.push_back((cut, declared));
+            planned.push_back((cut, dims));
             failure_stage = "continuation.seal";
             failure_cut = index;
             let ready = planner.push(

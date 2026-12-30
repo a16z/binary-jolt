@@ -54,7 +54,7 @@ use super::{
     capacity::{CapacityPolicy, CapacityProfile},
     check_execution_header,
     cut::{CutterBatchSnapshot, PortRam},
-    legality::chunk_role,
+    legality::{chunk_role, EdgeContext},
     placeholder_snapshot_identity,
     port_events::PortEvent,
     resources, set_statement_snapshot_out, AssembledChunk, BuiltChunk, ChunkAssembler,
@@ -89,12 +89,18 @@ mod fixture;
 )]
 pub(in crate::continuation) mod metadata;
 
+enum Chunk0Stream {
+    Disabled,
+    Fixed,
+    FitSingle,
+}
+
 pub struct ScoutCutter<'a, S: BitsCommitmentProver> {
     cutter: ChunkCutter<'a, S>,
     bytecode: &'a Bytecode,
     panic: bool,
     initial_ram: Vec<(u64, u64)>,
-    stream_chunk0: bool,
+    stream_chunk0: Chunk0Stream,
     cancel: Option<Arc<AtomicBool>>,
     #[cfg(test)]
     probe_test_hook: Option<ProbeTestHook>,
@@ -440,7 +446,7 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
             bytecode: self.assembly.preprocessing.bytecode(),
             panic: self.assembly.statement.device.panic,
             initial_ram: self.assembly.initial_ram,
-            stream_chunk0: false,
+            stream_chunk0: Chunk0Stream::Disabled,
             cancel: None,
             #[cfg(test)]
             probe_test_hook: None,
@@ -457,7 +463,7 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
             bytecode: self.assembly.preprocessing.bytecode(),
             panic: self.assembly.statement.device.panic,
             initial_ram: self.assembly.initial_ram.clone(),
-            stream_chunk0: false,
+            stream_chunk0: Chunk0Stream::Disabled,
             cancel: None,
             #[cfg(test)]
             probe_test_hook: None,
@@ -490,7 +496,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
     /// scout runs on the calling thread.
     #[must_use]
     pub fn with_chunk0_streaming(mut self) -> Self {
-        self.stream_chunk0 = true;
+        self.stream_chunk0 = Chunk0Stream::Fixed;
+        self
+    }
+
+    /// Stream the live rows and defer terminal padding until
+    /// [`ChunkAssembler::assemble_fitting_single`] selects a size.
+    #[must_use]
+    pub fn with_fitting_single_stream(mut self) -> Self {
+        self.stream_chunk0 = Chunk0Stream::FitSingle;
         self
     }
 
@@ -559,7 +573,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         };
         let disable_chunk0_stream =
             env::var_os("BINARY_JOLT_DISABLE_CHUNK0_STREAM").is_some_and(|value| value == "1");
-        let mut chunk0_expander = (self.stream_chunk0
+        let mut chunk0_expander = (!matches!(self.stream_chunk0, Chunk0Stream::Disabled)
             && !disable_chunk0_stream
             && self.cutter.index == 0
             && plan.start.row == 0)
@@ -579,6 +593,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     verifier: S::probe_verifier(self.cutter.preprocessing.verifier()),
                     genesis: Box::new(self.cutter.statement.clone()),
                     log_T: self.cutter.log_T,
+                    fit_single: matches!(self.stream_chunk0, Chunk0Stream::FitSingle),
                 }))
             });
         let (mut peak_fragments, mut peak_offsets) = if self.cutter.cycles >= (1 << 22) {
@@ -2204,6 +2219,81 @@ fn finish_chunk0_stream(
 }
 
 impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
+    /// Try the smallest admitted exponent for a stand-alone terminal plan.
+    /// The scout already produced all rows. Keep the original exponent for
+    /// continuations or a fixed device plan. Preserve the planned record capacities.
+    pub fn assemble_fitting_single(
+        &mut self,
+        mut plan: PlannedChunk,
+        ram_released: impl FnOnce(),
+    ) -> Result<(AssembledChunk, u8), ChunkingError> {
+        if self.failed {
+            return Err(ChunkingError::Dimension);
+        }
+        if self.index == 0
+            && plan.index() == 0
+            && plan.is_terminal()
+            && self.snapshot_in.is_none()
+            && self.snapshots.is_none()
+            && self.admitted_cuts.is_none()
+            && self.supplied_records.is_none()
+            && self.advice.as_ref().is_some_and(|a| !a.resident_genesis)
+            && plan
+                .preexpanded
+                .as_ref()
+                .is_none_or(PendingPreExpandedChunk::can_fit)
+        {
+            self.fit_first_cut(&mut plan)?;
+        }
+        let fitted = self.log_T.get();
+        let built = self.assemble_planned(plan, ram_released)?;
+        Ok((built, fitted))
+    }
+
+    fn fit_first_cut(&mut self, plan: &mut PlannedChunk) -> Result<(), ChunkingError> {
+        let cap = self.log_T.get();
+        let current = self
+            .advice
+            .as_ref()
+            .ok_or(ChunkingError::Dimension)?
+            .execution
+            .context();
+        let minimum = plan.admitted_rows().saturating_sub(1).bit_width().max(1);
+        for trial in minimum..u32::from(cap) {
+            let Ok(log) = TraceExponent::try_from(u64::from(trial)) else {
+                continue;
+            };
+            let Ok(candidate) = self.advised_genesis(log, current.identity(), current.n_max())
+            else {
+                continue;
+            };
+            let edge = EdgeContext {
+                log_T: log,
+                advice: Some(candidate.as_ref()),
+                ..self.edge_context()
+            };
+            // The row count is only a lower bound. The planned RAM and
+            // record capacities must also fit, including any extra sheets.
+            let Ok((_, families)) = self.preflight_plan(plan, &edge) else {
+                continue;
+            };
+            if families.placement().log_rows() > usize::from(cap) {
+                continue;
+            }
+            // The sealer still holds the original execution. Publish the
+            // chosen context only after the complete cut passes preflight.
+            let advice = self.advice.as_mut().ok_or(ChunkingError::Dimension)?;
+            advice.execution.select(Arc::clone(candidate.context()))?;
+            advice.execution = candidate;
+            self.log_T = log;
+            if let Some(pending) = &mut plan.preexpanded {
+                pending.submit(Some(log.cycles()));
+            }
+            break;
+        }
+        Ok(())
+    }
+
     pub fn assemble_planned(
         &mut self,
         plan: PlannedChunk,
@@ -2256,7 +2346,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
     ) -> Result<AssembledChunk, ChunkingError> {
         let index = plan.index();
         let _span = info_span!("continuation.chunk", chunk = index).entered();
-        let (checked, families) = self.preflight_plan(&plan)?;
+        let (checked, families) = self.preflight_plan(&plan, &self.edge_context())?;
         let (
             spare,
             recycled_final_ram,
@@ -2891,7 +2981,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             .chain(plan.end.registers)
             .take(self.registers.len())
             .collect();
-        let _ = self.preflight_plan(&plan)?;
+        let _ = self.preflight_plan(&plan, &self.edge_context())?;
         if let Some(pending) = plan.preexpanded.take() {
             let _ = pending.join()?;
         }
@@ -2921,6 +3011,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
     fn preflight_plan(
         &self,
         plan: &PlannedChunk,
+        context: &EdgeContext<'a, '_, S>,
     ) -> Result<(CheckedInputs<'a, S>, FamilyDescriptor), ChunkingError> {
         let snapshot_out = plan.snapshot_out_log_words()?;
         if plan
@@ -2932,17 +3023,20 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         {
             return Err(ChunkingError::Dimension);
         }
-        self.preflight_with_families(EdgeQuery {
-            index: plan.index(),
-            terminal: plan.is_terminal(),
-            rows: plan.admitted_rows(),
-            held: plan.cut.held,
-            pc_out: plan.end.pc,
-            access: plan.cut.accessed_ram_words(),
-            sizing: plan.cut.sizing.as_ref(),
-            snapshot_out,
-            census: plan.cut.census.as_ref(),
-        })
+        self.preflight_with_families(
+            context,
+            EdgeQuery {
+                index: plan.index(),
+                terminal: plan.is_terminal(),
+                rows: plan.admitted_rows(),
+                held: plan.cut.held,
+                pc_out: plan.end.pc,
+                access: plan.cut.accessed_ram_words(),
+                sizing: plan.cut.sizing.as_ref(),
+                snapshot_out,
+                census: plan.cut.census.as_ref(),
+            },
+        )
         .map_err(|error| self.ram.refusal(plan.index(), error))
     }
 }
@@ -3372,6 +3466,7 @@ mod stream_finish_tests {
             verifier: None,
             genesis: Box::new(stmt.clone()),
             log_T: log_t,
+            fit_single: false,
         }));
         expander
             .push_batch(

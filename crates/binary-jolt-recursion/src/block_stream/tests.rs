@@ -1087,3 +1087,57 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
     }
     Ok(())
 }
+// keep: (d) Scouting with extra capacity must preserve the receipt, including at an exact cut and across a seam.
+#[cfg(feature = "test-utils")]
+#[test]
+fn fitting_single_matches_the_fixed_stream() -> PipelineResult<()> {
+    let cfg = RV64IM_ZICCLSM_XKECCAK;
+    let row = rows::continuation_advice_benchmark(cfg)?;
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
+    for (before_halt, cap, expected) in [(49, 8, 6), (63, 7, 6), (64, 7, 6), (65, 7, 7), (75, 6, 6)]
+    {
+        let request = |log| {
+            let mut guest = BlockGuest::new();
+            guest.pad_to(before_halt);
+            guest.request(cfg, log, b"block")
+        };
+        let req = request(cap);
+        let program =
+            AdmittedBlockProgram::admit(req.program.clone(), req.memory, cfg, &admission)?;
+        let mut baseline = Vec::new();
+        request(expected).prove_with_backend_wire(&admission, &CpuBackend, |_, wire| {
+            baseline.push((wire.proof.to_vec(), wire.certificate.map(ToOwned::to_owned)));
+            Ok(())
+        })?;
+        let mut fitted = Vec::new();
+        req.prove_fitting_single(&program, &admission, |_, wire| {
+            fitted.push((wire.proof.to_vec(), wire.certificate.map(ToOwned::to_owned)));
+            Ok(())
+        })?;
+        assert_eq!(baseline.len(), if before_halt == 75 { 2 } else { 1 });
+        assert!(baseline == fitted, "{before_halt} rows before halt");
+    }
+    Ok(())
+}
+
+// keep: (a) Fitting is only available for fresh matching CPU requests.
+#[cfg(feature = "test-utils")]
+#[test]
+fn fitting_single_refuses_replay_and_a_different_program() -> PipelineResult<()> {
+    let cfg = RV64IM_ZICCLSM_XKECCAK;
+    let row = rows::continuation_advice_benchmark(cfg)?;
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
+    let mut replay = BlockGuest::new().request(cfg, 7, b"block");
+    let program =
+        AdmittedBlockProgram::admit(replay.program.clone(), replay.memory, cfg, &admission)?;
+    let layout = MemoryLayout::try_new(&replay.memory).unwrap();
+    replay.replay_cuts = Some((&layout, &[]));
+    let mut other = BlockGuest::new();
+    other.pad_to(20);
+    for req in [replay, other.request(cfg, 7, b"block")] {
+        assert!(req
+            .prove_fitting_single(&program, &admission, |_, _| panic!("unexpected proof"))
+            .is_err());
+    }
+    Ok(())
+}

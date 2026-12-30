@@ -88,12 +88,13 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         &self,
         edge: EdgeQuery<'_>,
     ) -> Result<CheckedInputs<'a, S>, ChunkingError> {
-        self.preflight_with_families(edge)
+        self.preflight_with_families(&self.edge_context(), edge)
             .map(|(checked, _)| checked)
     }
 
     pub(super) fn preflight_with_families(
         &self,
+        context: &EdgeContext<'a, '_, S>,
         edge: EdgeQuery<'_>,
     ) -> Result<(CheckedInputs<'a, S>, FamilyDescriptor), ChunkingError> {
         if edge.index != self.index || (self.index != 0) != self.snapshot_in.is_some() {
@@ -118,10 +119,10 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         }
         let admitted = if let Some(x) = pin.or(selected) {
             let chosen = select_ram(self.index, Some(x), minimum, edge.terminal)?;
-            self.edge_context().admit_edge(&edge, chosen)?
+            context.admit_edge(&edge, chosen)?
         } else {
             first_passing(self.registration.as_ref(), minimum, |x| {
-                self.edge_context().admit_edge(&edge, x)
+                context.admit_edge(&edge, x)
             })?
         };
         if let Some(common) = admitted.continuation {
