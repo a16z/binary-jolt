@@ -34,6 +34,7 @@ use binary_jolt_transcript::schedule::{
 use binary_jolt_verifier::public::routes::SHORT_VARIABLES;
 use jolt_field::F128;
 
+use super::bigint::MixedSlotMember;
 use super::outer::{disjoint, Region, Slots, Table};
 use super::ram::ports::history::HistoryIdentity;
 use super::{Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
@@ -47,7 +48,7 @@ use crate::device::plan::{PlanError, TableId};
 use crate::device::{whir, DeviceTable, ExpandedTrace, ProofContext, Shape};
 use crate::CudaSession;
 pub(crate) use device_gather::DeviceGatherContext;
-pub(crate) use hosted::{validate_gather, PrefixGatherMember};
+pub(crate) use hosted::validate_gather;
 pub use hosted::{validate_resident_gather_fields, ResidentGatherPlan, ResidentPrefixTables};
 use hosted::{GatherExit, GatherLayout, GatherRound, GatherTables, PrefixPlan};
 
@@ -1404,27 +1405,13 @@ impl RouterSlotsProgram {
         self.run_resident_with_crossings(ctx, trace, program, call, gathers, None)
     }
 
-    /// Streams `gathers` directly into this program's declared prefix table
-    /// without materializing an intermediate host buffer, returning
-    /// `(fields, plan)` ready for [`crate::CudaSession::publish_resident_prefix`].
-    pub(crate) fn stage_prefix_table(
-        &self,
-        ctx: &ProofContext,
-        gathers: &[BridgeGatherSpec<'_>],
-    ) -> Result<(DeviceTable<F128>, ResidentGatherPlan), ScheduleError> {
-        let Some((plan, layout)) = self.plan.prefix.zip(self.gathers.as_ref()) else {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        };
-        layout.stage_resident(ctx, plan, gathers)
-    }
-
     /// Stages mixed host and device-native prefix gathers directly into this
     /// program's declared prefix table on the GPU.
     pub(crate) fn stage_device_prefix_tables(
         &self,
         ctx: &ProofContext,
-        members: &[PrefixGatherMember<'_>],
-        gather_ctx: &DeviceGatherContext<'_>,
+        members: &[MixedSlotMember<'_>],
+        gather_ctx: Option<&DeviceGatherContext<'_>>,
     ) -> Result<ResidentPrefixTables, ScheduleError> {
         let Some((plan, layout)) = self.plan.prefix.zip(self.gathers.as_ref()) else {
             return Err(ScheduleError::at(0, Failure::TableShape));

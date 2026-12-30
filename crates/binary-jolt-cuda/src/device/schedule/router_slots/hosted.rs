@@ -14,12 +14,7 @@ use super::device_gather::{
 use super::{ScheduleError, TableId, DEGREE, ROUTER_SLOTS};
 use crate::device::{DeviceTable, ProofContext, Shape};
 
-/// One member of a non-Xbigint `router.slots` prefix batch combining host
-/// gathers (e.g. Keccak) with device-native M prefix gathers.
-pub(crate) enum PrefixGatherMember<'a> {
-    Host(BridgeGatherSpec<'a>),
-    Device(DevicePrefixGatherSpec<'a>),
-}
+use super::super::bigint::MixedSlotMember;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PrefixPlan {
@@ -478,8 +473,8 @@ impl GatherLayout {
         &self,
         ctx: &ProofContext,
         plan: PrefixPlan,
-        members: &[PrefixGatherMember<'_>],
-        gather_ctx: &DeviceGatherContext<'_>,
+        members: &[MixedSlotMember<'_>],
+        gather_ctx: Option<&DeviceGatherContext<'_>>,
     ) -> Result<ResidentPrefixTables, ScheduleError> {
         let refuse = || ScheduleError::at(0, Failure::TableShape);
         if members.len() != plan.members {
@@ -495,7 +490,8 @@ impl GatherLayout {
         for (member_idx, member) in members.iter().enumerate() {
             let start = all_pairs.len();
             match member {
-                PrefixGatherMember::Host(gather) => {
+                MixedSlotMember::ResidentBigint { .. } => return Err(refuse()),
+                MixedSlotMember::HostGather(gather) => {
                     validate_gather(gather, plan.rounds)?;
                     if !gather.outputs.is_empty() || gather.exit_shares.len() > plan.shares {
                         return Err(refuse());
@@ -517,7 +513,7 @@ impl GatherLayout {
                     member_ranges.push((start, end));
                     member_shares.push(shares);
                 }
-                PrefixGatherMember::Device(spec) => {
+                MixedSlotMember::DeviceGather(spec) => {
                     let planned = plan_device_gather(spec)?;
                     for &left in &planned.pairs {
                         all_pairs.push((member_idx, F128::one(), left, [F128::zero(); 64]));
@@ -560,14 +556,16 @@ impl GatherLayout {
         }
         let fields_dev = ctx.reserve(self.fields, total_fields)?;
         ctx.write_host(&fields_dev, &fields)?;
-        launch_device_gathers(
-            ctx,
-            gather_ctx,
-            &fields_dev,
-            plan.ranges(),
-            plan.pair_stride(),
-            &device_plans,
-        )?;
+        if !device_plans.is_empty() {
+            launch_device_gathers(
+                ctx,
+                gather_ctx.ok_or_else(refuse)?,
+                &fields_dev,
+                plan.ranges(),
+                plan.pair_stride(),
+                &device_plans,
+            )?;
+        }
         ResidentPrefixTables::new(
             fields_dev,
             pairs_u32,
