@@ -497,7 +497,7 @@ impl Geometry {
 
 impl ResidentProgram {
     pub(crate) fn prepare_static_inputs(&self, cache: &StreamInputs) {
-        self.packed();
+        let _ = self.packed();
         cache.prepare_fetched(image::fetched);
     }
 }
