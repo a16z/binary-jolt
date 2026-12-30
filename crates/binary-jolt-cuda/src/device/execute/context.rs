@@ -551,6 +551,51 @@ pub fn poison_exec_outputs(
     Ok(())
 }
 
+fn validate_outputs(
+    ctx: &ProofContext,
+    program_table: &DeviceTable<u8>,
+    outputs: &ExecContextOutputs<'_>,
+    word_count: usize,
+) -> Result<(), ExecError> {
+    // Leases on distinct live regions cannot overlap. A cloned handle still
+    // names the original claim, even when its element type changes.
+    let tables = [
+        (&outputs.index.lease, outputs.index.is_read_only()),
+        (&outputs.ram_trace.lease, outputs.ram_trace.is_read_only()),
+        (
+            &outputs.committed_rows.lease,
+            outputs.committed_rows.is_read_only(),
+        ),
+        (&outputs.scratch.lease, outputs.scratch.is_read_only()),
+    ]
+    .into_iter()
+    .chain(
+        outputs
+            .words
+            .iter()
+            .take(word_count)
+            .flatten()
+            .map(|t| (&t.lease, t.is_read_only())),
+    );
+    if !ctx.same_context(&program_table.ctx) {
+        return Err(ExecError::Geometry("foreign program table"));
+    }
+    for (i, (lease, read_only)) in tables.clone().enumerate() {
+        if read_only {
+            return Err(ExecError::Geometry("read-only executor output"));
+        }
+        if lease.same_claim(&program_table.lease)
+            || tables
+                .clone()
+                .take(i)
+                .any(|(prev, _)| prev.same_claim(lease))
+        {
+            return Err(ExecError::Geometry("aliased executor output"));
+        }
+    }
+    Ok(())
+}
+
 /// Clears the accumulators and launches the production kernel on the arena stream.
 pub fn execute_segments_on_context(
     ctx: &ProofContext,
@@ -586,6 +631,7 @@ pub fn execute_segments_on_context(
     }
 
     let word_count = if program.zicclsm { EXEC_WORDS } else { 6 };
+    validate_outputs(ctx, program_table, outputs, word_count)?;
     let mut word_ptrs = [ptr::null_mut(); EXEC_WORDS];
     for (idx, dst) in word_ptrs.iter_mut().enumerate().take(word_count) {
         let table = outputs

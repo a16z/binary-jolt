@@ -1041,8 +1041,18 @@ pub struct PackedRecords {
     pub spans: Vec<ExecRecordSpan>,
 }
 
+/// The input and decoded tape coexist during decode. Every raw tape that fit
+/// the original scratch region must fit with its codes and literal payload.
+/// Both regions are transient and can be reused at commitment.
+pub(super) fn exec_scratch_words(cycles: usize) -> Option<usize> {
+    let raw = cycles.saturating_mul(2).clamp(1 << 19, 1 << 27);
+    let encoded = tape::max_packed_words(raw)?.checked_next_multiple_of(32)?;
+    raw.checked_add(encoded)
+}
+
 /// Compresses dense per-segment record counts (`domain_count` words per segment)
-/// into CSR `(domain, count)` entries and per-segment spans.
+/// into CSR `(domain, count)` entries and per-segment spans. Each domain
+/// may occur at most 65,535 times in one segment.
 pub fn pack_expected_records(
     dense_counts: &[u64],
     record_starts: &[u64],
@@ -1153,7 +1163,12 @@ pub struct ExecChunkSpec {
     pub padding: Option<CheckedPadding>,
 }
 
-/// Validated, immutable chunk partition ready for device segment execution.
+/// The trust boundary for `bjg_execute_segments`. The private CUDA ABI
+/// accepts only descriptors constructed by `validate_partition`. It derives
+/// disjoint row and sidecar ranges by checked prefix sums, checks adjacent
+/// checkpoints and rejects gaps or overlaps in the caller's port ranges.
+/// Both arena adapters upload those immutable descriptors under an exclusive
+/// scratch lease. The device checks bounds within each assigned range.
 #[derive(Clone, Debug)]
 pub struct ExecChunkInput {
     program_id: u64,
@@ -1861,8 +1876,7 @@ fn record_scratch_stride(domain_count: u32) -> u32 {
     (domain_count + 7) & !7
 }
 
-/// Builds a checked 736-byte [`ExecArgs`] independently of allocation and
-/// benchmark timing.
+/// Builds the checked 736-byte argument block for the arena launch.
 fn build_exec_args(
     program: &ExecProgram,
     chunk: &ExecChunkInput,

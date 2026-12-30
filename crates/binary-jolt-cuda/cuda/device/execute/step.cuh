@@ -479,7 +479,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         out.fault_pc = pc;
         return out;
       }
-      if (relative_address >= a.ram_address_limit) {
+      if (relative_address > a.ram_address_limit - width) {
         out.fault_code = kFaultAddressOutsideRam;
         out.fault_row = abs_row;
         out.fault_pc = pc;

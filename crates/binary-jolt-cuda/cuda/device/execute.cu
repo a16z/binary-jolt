@@ -70,6 +70,16 @@ __device__ __forceinline__ void unpack_tile(const ExecArgs& a) {
   const auto* codes = reinterpret_cast<const uint16_t*>(a.tape + groups);
   const auto* dict = reinterpret_cast<const uint32_t*>(a.tape);
   const uint64_t limit = 2ull * a.packed_tape_words;
+  const uint64_t first_literal = 2ull * (groups + (a.tape_len + 3) / 4);
+  // A group of immediates can have an empty dictionary at the very end.
+  if (base < first_literal || base > limit || (base & 1u)) {
+    if (threadIdx.x == 0) latch_fault(a.fault, kFaultGeometry, 0, begin, 0);
+    for (uint64_t i = begin + threadIdx.x; i < min(begin + kTapeTile, a.tape_len);
+         i += kExecThreads) {
+      a.decoded_tape[i] = 0;
+    }
+    return;
+  }
 #pragma unroll
   for (unsigned k = 0; k < kTapeTile; k += kExecThreads) {
     const uint64_t i = begin + k + threadIdx.x;
@@ -186,6 +196,11 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
       (args->sidecar_port_cap > 0 && args->sidecar_port == nullptr) ||
       (args->sidecar_straddle_cap > 0 && args->sidecar_straddle == nullptr) ||
       (args->sidecar_binary_cap > 0 && args->sidecar_binary == nullptr)) {
+    return int(cudaErrorInvalidValue);
+  }
+  if ((reinterpret_cast<uintptr_t>(args->program) & 15u) ||
+      ((reinterpret_cast<uintptr_t>(args->tape) |
+        reinterpret_cast<uintptr_t>(args->decoded_tape)) & 7u)) {
     return int(cudaErrorInvalidValue);
   }
   if (args->tape_len != 0 &&

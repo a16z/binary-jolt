@@ -60,6 +60,7 @@ use crate::backend::ResidentOuterLayout;
 use crate::device::budget::{BITZ_FRONT, COMMIT, EXPAND, OUTER, REDUCE_CYCLES};
 use crate::device::context::ProofContext;
 use crate::device::error::GpuError;
+use crate::device::execute::exec_scratch_words;
 #[cfg(not(feature = "cuda"))]
 use crate::device::ffi::unlinked;
 use crate::device::ffi::{Handle, Status};
@@ -449,8 +450,7 @@ impl ExpandLayout {
             EXPAND..=EXPAND
         };
         let exec_program = shape.table::<u64>(exec_prog_len, exec_prog_live)?;
-        let exec_scratch_bytes = cycles.saturating_mul(16).clamp(4 << 20, 1024 << 20);
-        let exec_scratch_words = exec_scratch_bytes / size_of::<u64>();
+        let exec_scratch_words = exec_scratch_words(cycles).ok_or(PlanError::Overflow)?;
         let exec_scratch = shape.table::<u64>(exec_scratch_words, EXPAND..=EXPAND)?;
         let resident = EXPAND..=REDUCE_CYCLES;
         let words = (0..capacity.words())

@@ -68,16 +68,23 @@ thread_local! {
     });
 }
 
+fn metadata_words(words: usize) -> usize {
+    words.div_ceil(GROUP) + words.div_ceil(4)
+}
+
+pub(super) fn max_packed_words(words: usize) -> Option<usize> {
+    words.checked_add(metadata_words(words))
+}
+
 /// One u64 offset per group, four 16-bit codes per u64, then literals.
 /// Offsets and the low 14 bits of a reference count u32s. Even a group of
 /// all distinct wide values fits, with the last pair starting at 16,382.
 /// Each reference points straight to a literal so GPU lanes decode independently.
 pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, ExecError> {
     let groups = tape.len().div_ceil(GROUP);
-    let base = groups + tape.len().div_ceil(4);
-    let capacity = base
-        .checked_add(tape.len())
-        .ok_or(ExecError::Overflow("packed tape capacity"))?;
+    let base = metadata_words(tape.len());
+    let capacity =
+        max_packed_words(tape.len()).ok_or(ExecError::Overflow("packed tape capacity"))?;
     let mut packed = take(&mut *pool.0.lock().unwrap_or_else(PoisonError::into_inner));
     if packed.len() < capacity {
         // Leave room for variation between cuts. Only the used prefix is uploaded.
@@ -156,8 +163,26 @@ pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, Exe
 }
 
 #[cfg(all(test, feature = "test-utils"))]
-pub(super) fn corrupt_header_for_test(packed: &mut Arc<PackedTape>) {
+pub(super) fn corrupt_header_for_test(packed: &mut Arc<PackedTape>, value: u64) {
     if let Some(first) = Arc::get_mut(packed).and_then(|tape| tape.data.first_mut()) {
-        *first = u64::MAX;
+        *first = value;
     }
+}
+
+// keep: (b) full-width literals and decoded words must fit simultaneously at T26.
+#[cfg(test)]
+#[test]
+#[expect(clippy::unwrap_used, reason = "the declared production shape must fit")]
+fn planned_scratch_holds_incompressible_tape() {
+    use crate::device::expand::ExpandCapacity;
+    use crate::device::Shape;
+
+    let mut shape = Shape::new(26, 1, Vec::new());
+    shape
+        .expand(ExpandCapacity::for_continuation_fixture(26, true, 1024))
+        .unwrap();
+    let raw = 1_usize << 26;
+    let staging = raw + raw / 4 + raw / GROUP;
+    let descriptors = raw / 1024 * (288 + 56) / 8;
+    assert!(shape.expand_layout().unwrap().exec_scratch_words() >= raw + staging + descriptors);
 }
