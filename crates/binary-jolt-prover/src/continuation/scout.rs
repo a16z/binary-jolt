@@ -125,7 +125,6 @@ struct SlabCounts {
 }
 
 const SCOUT_BATCH_SIZE: usize = 32;
-const PROBE_FLUSH_THRESHOLD: usize = 256;
 // Worst-case per-batch reservation headroom (matching NativeSegmentSession::run_batch).
 const BATCH_TAPE_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 50;
 const BATCH_PORTS_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1);
@@ -1189,9 +1188,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
             }
             if let Some(pool) = probe_pool.as_mut() {
-                if pool.staged.len() >= PROBE_FLUSH_THRESHOLD {
-                    pool.flush_staged();
-                }
+                // A sparse ladder crossing may require a complete placement search.
+                // Publish it in this native batch so later segments hide that work.
+                pool.flush_staged();
             }
         };
         if let (Some(pool), Some(batch)) = (probe_pool.as_mut(), pending_batch) {
@@ -1493,7 +1492,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
 }
 
 const DEFAULT_SCOUT_PROBE_THREADS: usize = 4;
-const MAX_PENDING_SEGMENTS: usize = 16_384;
+const MAX_PENDING_SEGMENTS: usize = 32_768;
 
 fn max_worker_threads() -> usize {
     available_parallelism().map_or(1, NonZeroUsize::get)
@@ -1633,7 +1632,7 @@ struct SegmentReplayJob {
 }
 
 struct ProbeQueue {
-    jobs: VecDeque<Vec<ProbeWork>>,
+    jobs: VecDeque<ProbeWork>,
     stop: bool,
     waiting: usize,
 }
@@ -1704,12 +1703,12 @@ impl ScoutProbePool {
                 RecordPlacement::with_selection_cache(true, || {
                     let mut replay_state = expander.replay_state();
                     loop {
-                        let batch = {
+                        let work = {
                             let mut guard =
                                 shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
                             loop {
-                                if let Some(batch) = guard.jobs.pop_front() {
-                                    break batch;
+                                if let Some(work) = guard.jobs.pop_front() {
+                                    break work;
                                 }
                                 if guard.stop {
                                     return;
@@ -1727,38 +1726,31 @@ impl ScoutProbePool {
                             tx: &result_tx,
                             completed: false,
                         };
-                        let mut batch_ok = true;
-                        for work in batch {
-                            #[cfg(test)]
-                            if let Some(remaining) = panic_jobs.as_ref() {
-                                let inject = remaining
-                                    .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                                        n.checked_sub(1)
-                                    })
-                                    .is_ok();
-                                assert!(!inject, "injected probe worker panic");
-                            }
-                            let ok = match work {
-                                ProbeWork::Probes { joint, probes } => {
-                                    probes.into_iter().all(|(census, ram)| {
-                                        joint.admits_exact_for(&worker_verifier, &census, Some(ram))
-                                    })
-                                }
-                                ProbeWork::Replay(mut job) => verify_replay_job(
-                                    &worker_verifier,
-                                    &expander,
-                                    &mut replay_state,
-                                    &bytecode,
-                                    &io,
-                                    &mut job,
-                                ),
-                            };
-                            if !ok {
-                                batch_ok = false;
-                                break;
-                            }
+                        #[cfg(test)]
+                        if let Some(remaining) = panic_jobs.as_ref() {
+                            let inject = remaining
+                                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                                    n.checked_sub(1)
+                                })
+                                .is_ok();
+                            assert!(!inject, "injected probe worker panic");
                         }
-                        if !job_guard.finish(batch_ok) {
+                        let ok = match work {
+                            ProbeWork::Probes { joint, probes } => {
+                                probes.into_iter().all(|(census, ram)| {
+                                    joint.admits_exact_for(&worker_verifier, &census, Some(ram))
+                                })
+                            }
+                            ProbeWork::Replay(mut job) => verify_replay_job(
+                                &worker_verifier,
+                                &expander,
+                                &mut replay_state,
+                                &bytecode,
+                                &io,
+                                &mut job,
+                            ),
+                        };
+                        if !job_guard.finish(ok) {
                             return;
                         }
                     }
@@ -1775,7 +1767,7 @@ impl ScoutProbePool {
             shared,
             results,
             workers,
-            staged: Vec::with_capacity(PROBE_FLUSH_THRESHOLD + SCOUT_BATCH_SIZE),
+            staged: Vec::with_capacity(SCOUT_BATCH_SIZE),
             dispatched: 0,
             completed: 0,
             rejected: false,
@@ -1785,28 +1777,27 @@ impl ScoutProbePool {
 
     fn submit_work(&mut self, work: ProbeWork) {
         self.staged.push(work);
+        self.dispatched += 1;
     }
 
     fn flush_staged(&mut self) {
         if self.staged.is_empty() {
             return;
         }
-        let batch = mem::replace(
-            &mut self.staged,
-            Vec::with_capacity(PROBE_FLUSH_THRESHOLD + SCOUT_BATCH_SIZE),
-        );
+        let count = self.staged.len();
         let wake = {
             let mut guard = self
                 .shared
                 .queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            guard.jobs.push_back(batch);
-            guard.waiting > 0
+            guard.jobs.extend(self.staged.drain(..));
+            guard.waiting.min(count)
         };
-        self.dispatched += 1;
-        if wake {
+        if wake == 1 {
             self.shared.notify.notify_one();
+        } else if wake > 1 {
+            self.shared.notify.notify_all();
         }
     }
 
@@ -1844,10 +1835,15 @@ impl ScoutProbePool {
     }
 
     const fn is_idle(&self) -> bool {
-        self.staged.is_empty() && self.completed == self.dispatched
+        self.completed == self.dispatched
     }
 
     fn drain_blocking(&mut self) -> DrainStatus {
+        let _wait = info_span!(
+            "trace.scout.probe_wait",
+            pending = self.dispatched - self.completed
+        )
+        .entered();
         if self.worker_failed {
             self.staged.clear();
             self.completed = self.dispatched;
@@ -1855,7 +1851,9 @@ impl ScoutProbePool {
             return DrainStatus::WorkerFailed;
         }
         if self.rejected {
+            let dropped = self.staged.len() as u64;
             self.staged.clear();
+            self.dispatched -= dropped;
         } else {
             self.flush_staged();
         }
