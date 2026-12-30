@@ -799,7 +799,7 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
         round: usize,
     ) -> Result<(i32, u8), Failure> {
         let (tables, scalars) = (&self.tables, self.job.scalars());
-        let geometry = &self.job.geometry();
+        let geometry = self.job.geometry();
         let scratch = step.input(tables.scratch)?;
         let indices = step.input(tables.indices)?;
         let pairs = geometry.rows() >> (round + 1);

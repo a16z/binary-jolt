@@ -56,8 +56,6 @@ pub struct Sources<'a> {
     pub upstream: &'a MemoryBytecodeInputs<'a>,
     pub before_host: &'a BinaryJoltTranscript,
     pub port_replay: Option<&'a PortReplayState>,
-    /// Shared full 32-width Lagrange interpolation table (`32 × 32 × 32` F128s) across port groups.
-    pub port_interpolation: Option<&'a DeviceTable<F128>>,
     /// Shared fault latch (`u32[4]`, checked `fault[0] == 0` after `run_batch`) across port groups.
     pub port_fault: Option<&'a DeviceTable<u32>>,
     /// Shared RAM port `Prefix` tensor packet for `Pushed` port columns across port groups.

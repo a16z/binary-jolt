@@ -35,9 +35,7 @@ use crate::device::schedule::bytecode::projection::{
     ResidentProjection, Sources,
 };
 use crate::device::schedule::bytecode::{receipt_values, BytecodeJob, BytecodeLayout, Translation};
-use crate::device::schedule::hosted_records::ports::{
-    interpolation_table, PortProjectionPlan, PortSourceBinding,
-};
+use crate::device::schedule::hosted_records::ports::{PortProjectionPlan, PortSourceBinding};
 use crate::device::schedule::hosted_records::projection::HostedRecordProjectionPlan;
 use crate::device::schedule::ram::batch::Batch;
 use crate::device::schedule::record_check::{RecordLayout, RecordTables};
@@ -52,7 +50,6 @@ pub(in crate::backend::memory) struct RecordBytecodeLayout {
     descriptor: Box<FamilyDescriptor>,
     groups: Vec<Planned>,
     scratch: Option<(TableId<F128>, usize)>,
-    port_interpolation: Option<(TableId<F128>, Vec<F128>)>,
     port_fault: Option<TableId<u32>>,
 }
 
@@ -129,13 +126,6 @@ impl RecordBytecodeLayout {
         let has_ports = groups
             .iter()
             .any(|plan| matches!(plan.group.family, Family::Port { .. }));
-        let port_interpolation = has_ports
-            .then(|| {
-                let data = interpolation_table().map_err(|_| shape_error())?;
-                let id = shape.table(data.len(), MEMORY_BYTECODE..=MEMORY_BYTECODE)?;
-                Ok::<_, ScheduleError>((id, data))
-            })
-            .transpose()?;
         // Allocate four u32 words (256-B arena aligned) so `ordered_fields()` has length 1.
         let port_fault = has_ports
             .then(|| shape.table::<u32>(4, MEMORY_BYTECODE..=MEMORY_BYTECODE))
@@ -152,7 +142,6 @@ impl RecordBytecodeLayout {
             descriptor,
             groups,
             scratch,
-            port_interpolation,
             port_fault,
         })
     }
@@ -288,14 +277,6 @@ impl RecordBytecodeLayout {
             Some(rows) => session.committed_record_rows(&rows.claim, integer_rows)?,
             None => None,
         };
-        let port_interpolation = self
-            .port_interpolation
-            .as_ref()
-            .map(|(id, data)| {
-                DeviceTable::from_host(ctx, *id, data).map(DeviceTable::into_read_only)
-            })
-            .transpose()
-            .map_err(device)?;
         let port_fault = self
             .port_fault
             .map(|id| DeviceTable::from_host(ctx, id, &[0u32; 4]))
@@ -351,7 +332,6 @@ impl RecordBytecodeLayout {
             upstream,
             before_host,
             port_replay,
-            port_interpolation: port_interpolation.as_ref(),
             port_fault: port_fault.as_ref(),
             port_prefix: port_prefix.as_ref(),
         };

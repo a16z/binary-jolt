@@ -13,7 +13,6 @@ pub mod projection;
 #[cfg(test)]
 mod tests;
 
-pub use launch::{launch_port_reply, PortReplyArgs};
 pub use lower::{
     schedule_member_dag, CompactPortFamilyImage, CompactPortMemberImage, CompactRoundMembers,
     ScheduledMemberDag,
@@ -24,7 +23,6 @@ pub use projection::{
 };
 
 use binary_jolt_verifier::stages::reduce::ports::PortFamily;
-use jolt_field::{Field, F128};
 
 use compact::{COMPACT_MAX_BLOCKS, COMPACT_PORT_STRIDE};
 
@@ -63,50 +61,4 @@ pub fn check_family_degrees(
         }
     }
     Ok(())
-}
-
-/// Computes the stride-32 Lagrange interpolation matrix for `width` polynomial-basis
-/// nodes `0..width` (`F128::from_raw(s)`). Entry `i * PORT_STRIDE + j` is the `X^j`
-/// coefficient of the `i`-th Lagrange basis polynomial.
-pub fn interpolation_matrix(
-    width: usize,
-) -> Result<[F128; PORT_STRIDE * PORT_STRIDE], HostedRecordError> {
-    if width == 0 || width > PORT_STRIDE {
-        return Err(HostedRecordError::Shape(
-            "port interpolation width outside 1..=32",
-        ));
-    }
-    let zero = F128::from_raw(0);
-    let one = F128::from_raw(1);
-    let mut matrix = [zero; PORT_STRIDE * PORT_STRIDE];
-    for j in 0..width {
-        let mut poly = [zero; PORT_STRIDE];
-        let mut denom = one;
-        poly[0] = one;
-        for i in (0..width).filter(|&i| i != j) {
-            let node = F128::from_raw(i as u128);
-            denom *= F128::from_raw((i ^ j) as u128);
-            for k in (1..width).rev() {
-                poly[k] = poly[k] * node + poly[k - 1];
-            }
-            poly[0] *= node;
-        }
-        let inv = denom
-            .inverse()
-            .ok_or(HostedRecordError::Shape("singular port interpolation node"))?;
-        for (k, coeff) in poly.into_iter().enumerate().take(width) {
-            matrix[j * PORT_STRIDE + k] = coeff * inv;
-        }
-    }
-    Ok(matrix)
-}
-
-/// Builds the full cold interpolation table for all widths `1..=PORT_STRIDE`,
-/// laid out as `PORT_STRIDE` consecutive `PORT_STRIDE × PORT_STRIDE` matrices.
-pub fn interpolation_table() -> Result<Vec<F128>, HostedRecordError> {
-    let mut table = Vec::with_capacity(PORT_STRIDE * PORT_STRIDE * PORT_STRIDE);
-    for width in 1..=PORT_STRIDE {
-        table.extend_from_slice(&interpolation_matrix(width)?);
-    }
-    Ok(table)
 }
