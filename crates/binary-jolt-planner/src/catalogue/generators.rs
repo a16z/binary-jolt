@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use crate::levels::{Level, Witness};
 use crate::phases::entry_phases;
 use crate::report::group_digits;
-use crate::row::RowId;
+use crate::row::{Row, RowId};
 use crate::search::rates;
 use crate::zk_records::{records_text, zk_records};
 use crate::{check, check_zk, johnson_tables, parse_manifest, Candidates, JOHNSON_COMMAND};
@@ -91,9 +91,9 @@ pub fn whir(root: &Path, mode: Mode) -> Result<Generated, CatalogueError> {
 }
 
 /// Certifies the zero-knowledge manifest, then compares or writes its schedule records and
-/// the verifier's component map of them: the set it schedules, each private trace row, and
-/// the component ID and the projection of the schedule record of each commitment site of
-/// each row.
+/// the verifier's component map of them: the set it schedules, each private trace row, the
+/// component ID and the projection of the schedule record of each commitment site of each
+/// trace row, and the BitZ auxiliary rows' prices in rank order.
 pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError> {
     let owner = "gen_whir_schedules --zk";
     let text = fs::read_to_string(root.join(ZK_MANIFEST))
@@ -107,9 +107,8 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
     let set = candidates
         .zk_set()
         .ok_or_else(|| generator(owner, "no zero-knowledge set"))?;
-    let pairs: BTreeSet<_> = certified
-        .rows()
-        .iter()
+    let trace = |row: &&(Row, _)| matches!(row.0.id, RowId::Private { .. });
+    let pairs: BTreeSet<_> = (certified.rows().iter().filter(trace))
         .map(|(row, _)| rates(row.id))
         .collect();
     let pairs: Vec<_> = pairs.into_iter().collect();
@@ -126,7 +125,8 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
             keccak,
         } = row.id
         else {
-            return Err(generator(owner, format!("{} is not a private row", row.id)));
+            records.by_ref().take(row.levels.len()).for_each(drop);
+            continue;
         };
         let (rows, sites) = lists.entry((mode, sheets, keccak)).or_default();
         rows.push(format!(
@@ -196,6 +196,35 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
          type ZkKey = (CarryMode, bool, bool);\n\n\
          /// Every private trace schedule with its key.\n\
          const ZK_SCHEDULES: &[(ZkKey, &[ZkTraceRow], &[ZkSite])] = &[\n{table}];\n",
+    )
+    .map_err(|error| generator(owner, error))?;
+    // The selector compares the rows of one capacity by their prices, each path rounded up to
+    // a multiple of 2^-128 bytes, so no two of them may tie after that rounding.
+    let auxiliary = certified.auxiliary();
+    if (auxiliary.windows(2)).any(|w| w[0].0.mu() == w[1].0.mu() && w[0].0.bytes == w[1].0.bytes) {
+        return Err(generator(
+            owner,
+            "auxiliary rows of one capacity tie in rounded bytes",
+        ));
+    }
+    let auxiliary = auxiliary.into_iter().map(|(row, symbols)| {
+        let RowId::PrivateAuxiliary { a, rate } = row.id else {
+            unreachable!("an auxiliary row")
+        };
+        let (whole, frac) = row.bytes.parts();
+        let closing = format!("ExpectedBytes::new({}, {})", grouped(whole), grouped(frac));
+        format!(
+            "    AuxiliaryRow {{ log_capacity: {a}, rate_log: {rate}, closing: {closing}, \
+             symbol_bytes: {} }},\n",
+            grouped(symbols)
+        )
+    });
+    write!(
+        text,
+        "\n/// The BitZ auxiliary rows in S3 rank order: capacity, closing bytes, grinding bits, rate.\n\
+         #[cfg(any(test, feature = \"test-utils\"))]\n\
+         pub(crate) const ZK_AUXILIARY_ROWS: &[AuxiliaryRow] = &[\n{}];\n",
+        auxiliary.collect::<String>()
     )
     .map_err(|error| generator(owner, error))?;
     let mut generated = source(root, mode, ZK_SCHEDULE, text)?;
@@ -269,8 +298,8 @@ fn optional(value: Option<String>) -> String {
 }
 
 /// A decimal literal with `_` between groups of three digits above five digits.
-fn grouped(value: u64) -> String {
-    let digits = value.to_string();
+fn grouped(value: impl Into<u128>) -> String {
+    let digits = value.into().to_string();
     if digits.len() <= 5 {
         digits
     } else {

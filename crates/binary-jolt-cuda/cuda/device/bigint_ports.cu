@@ -6,9 +6,6 @@
 namespace bjg {
 namespace bigint_ports {
 
-using ArgsPrefix = bjc::bigint_ports::BigintPrefixArgs;
-using ArgsRam = bjc::bigint_ports::BigintRamClaimsArgs;
-using ArgsCommittedInd = bjc::bigint_ports::BigintCommittedIndicatorArgs;
 using ArgsProjInd = bjc::bigint_ports::BigintProjectIndicatorArgs;
 using ArgsRound = bjc::bigint_ports::BigintSumcheckRoundArgs;
 using ArgsOutputs = bjc::bigint_ports::BigintSumcheckOutputsArgs;
@@ -37,139 +34,6 @@ __device__ __forceinline__ bool device_faulted(uint32_t* fault) {
 
 __device__ __forceinline__ void device_latch(uint32_t* fault) {
   if (fault != nullptr) atomicOr(fault, 1u);
-}
-
-__global__ void prefix_sums_kernel(ArgsPrefix a, uint64_t zero) {
-  __shared__ bjc::F128 eq_bit[64];
-  __shared__ unsigned init_bad;
-  __shared__ unsigned loop_bad;
-  if (threadIdx.x == 0) {
-    init_bad = 0u;
-    loop_bad = 0u;
-    if (device_faulted(a.fault)) {
-      init_bad = 1u;
-    } else if (!bjc::bigint_ports::common_dims_valid(a.ports, a.words, a.record_bits, a.log_t,
-                                                     a.address_bits, a.live) ||
-               a.writer >= a.ports || !a.r_bit ||
-               (a.live != 0 && (!a.headers || !a.old_words || !a.deltas || !a.prefix))) {
-      device_latch(a.fault);
-      init_bad = 1u;
-    } else {
-      bjc::bigint_ports::build_bit_eq(a.r_bit, eq_bit, zero);
-    }
-  }
-  __syncthreads();
-  if (init_bad != 0u) {
-    if (threadIdx.x == 0) {
-      a.out[0] = {0, 0};
-      a.out[1] = {0, 0};
-    }
-    return;
-  }
-
-  bjc::F128 c_mem{0, 0};
-  bjc::F128 c_delta{0, 0};
-  bool bad = false;
-  for (uint32_t g = threadIdx.x; g < a.live && !bad; g += blockDim.x) {
-    bjc::bigint_ports::prefix_record_contribution(a, eq_bit, g, &c_mem, &c_delta, &bad, zero);
-  }
-  if (bad) atomicOr(&loop_bad, 1u);
-  __syncthreads();
-  if (loop_bad != 0u) {
-    if (threadIdx.x == 0) {
-      device_latch(a.fault);
-      a.out[0] = {0, 0};
-      a.out[1] = {0, 0};
-    }
-    return;
-  }
-
-  F128 acc[2] = {to_aligned(c_mem), to_aligned(c_delta)};
-  block_reduce<2>(acc);
-  if (threadIdx.x == 0) {
-    a.out[0] = to_wire(acc[0]);
-    a.out[1] = to_wire(acc[1]);
-  }
-}
-
-__global__ void ram_claims_kernel(ArgsRam a, uint64_t zero) {
-  __shared__ bjc::F128 eq_bit[64];
-  __shared__ unsigned init_bad;
-  __shared__ unsigned loop_bad;
-  if (threadIdx.x == 0) {
-    init_bad = 0u;
-    loop_bad = 0u;
-    if (device_faulted(a.fault)) {
-      init_bad = 1u;
-    } else if (!bjc::bigint_ports::common_dims_valid(a.ports, a.words, a.record_bits, a.log_t,
-                                                     a.address_bits, a.live) ||
-               a.writer >= a.ports || !a.r_bit || !a.a_ram || !a.r_4 || !a.r_5 ||
-               (a.live != 0 && (!a.headers || !a.deltas || !a.prefix))) {
-      device_latch(a.fault);
-      init_bad = 1u;
-    } else {
-      bjc::bigint_ports::build_bit_eq(a.r_bit, eq_bit, zero);
-    }
-  }
-  __syncthreads();
-  if (init_bad != 0u) {
-    if (threadIdx.x == 0) {
-      for (int i = 0; i < 4; ++i) a.out[i] = {0, 0};
-    }
-    return;
-  }
-
-  bjc::F128 ra_unfolded{0, 0};
-  bjc::F128 wa_r5{0, 0};
-  bjc::F128 wa_r4{0, 0};
-  bjc::F128 c_delta{0, 0};
-  bool bad = false;
-  for (uint32_t g = threadIdx.x; g < a.live && !bad; g += blockDim.x) {
-    bjc::bigint_ports::ram_claims_record_contribution(a, eq_bit, g, &ra_unfolded, &wa_r5, &wa_r4,
-                                                      &c_delta, &bad, zero);
-  }
-  if (bad) atomicOr(&loop_bad, 1u);
-  __syncthreads();
-  if (loop_bad != 0u) {
-    if (threadIdx.x == 0) {
-      device_latch(a.fault);
-      for (int i = 0; i < 4; ++i) a.out[i] = {0, 0};
-    }
-    return;
-  }
-
-  F128 acc[4] = {to_aligned(ra_unfolded), to_aligned(wa_r5), to_aligned(wa_r4), to_aligned(c_delta)};
-  block_reduce<4>(acc);
-  if (threadIdx.x == 0) {
-    for (int i = 0; i < 4; ++i) a.out[i] = to_wire(acc[i]);
-  }
-}
-
-__global__ void committed_indicators_kernel(ArgsCommittedInd a, uint64_t zero) {
-  const uint32_t col = blockIdx.x;
-  if (col >= a.indicator_count) return;
-  bjc::F128 sum{0, 0};
-  bool bad = false;
-  bool points_ok = a.record_bits <= bjc::bigint_ports::kMaxRecordBits;
-  for (uint32_t b = 0; b < a.record_bits && points_ok; ++b) {
-    if (a.point[b] == nullptr) points_ok = false;
-  }
-  if (a.records != 0 && a.committed_words != nullptr && a.blocks != nullptr && a.block_count != 0 &&
-      points_ok) {
-    for (uint32_t r = threadIdx.x; r < a.records && !bad; r += blockDim.x) {
-      if (bjc::bigint_ports::read_committed_indicator(a.committed_words, a.committed_rows, a.blocks,
-                                                      a.block_count, r, col, &bad)) {
-        const bjc::F128 w =
-            a.record_bits == 0
-                ? bjc::F128{1, 0}
-                : bjc::bigint_ports::eq_eval_indirect(a.point, a.record_bits, r, zero);
-        sum = bjc::f128_add(sum, w);
-      }
-    }
-  }
-  F128 acc[1] = {to_aligned(sum)};
-  block_reduce<1>(acc);
-  if (threadIdx.x == 0) a.out[col] = to_wire(acc[0]);
 }
 
 __global__ void project_indicator_kernel(ArgsProjInd a, uint64_t zero) {
@@ -589,32 +453,6 @@ __global__ void prefix_bit_sums_kernel(const __grid_constant__ ArgsPrefixBitSums
 
 }  // namespace bigint_ports
 }  // namespace bjg
-
-extern "C" int bjg_bigint_prefix_sums(const bjc::bigint_ports::BigintPrefixArgs* args,
-                                      void* stream) {
-  if (!args || !args->out) return int(cudaErrorInvalidValue);
-  bjg::bigint_ports::prefix_sums_kernel<<<1, bjg::kBlockThreads, 0,
-                                          static_cast<cudaStream_t>(stream)>>>(*args, 0ull);
-  return int(cudaGetLastError());
-}
-
-extern "C" int bjg_bigint_ram_claims(const bjc::bigint_ports::BigintRamClaimsArgs* args,
-                                     void* stream) {
-  if (!args || !args->out) return int(cudaErrorInvalidValue);
-  bjg::bigint_ports::ram_claims_kernel<<<1, bjg::kBlockThreads, 0,
-                                         static_cast<cudaStream_t>(stream)>>>(*args, 0ull);
-  return int(cudaGetLastError());
-}
-
-extern "C" int bjg_bigint_committed_indicators(
-    const bjc::bigint_ports::BigintCommittedIndicatorArgs* args, void* stream) {
-  if (!args || !args->out) return int(cudaErrorInvalidValue);
-  if (args->indicator_count == 0) return int(cudaSuccess);
-  bjg::bigint_ports::committed_indicators_kernel<<<args->indicator_count, bjg::kBlockThreads, 0,
-                                                   static_cast<cudaStream_t>(stream)>>>(*args,
-                                                                                        0ull);
-  return int(cudaGetLastError());
-}
 
 extern "C" int bjg_bigint_project_indicator(
     const bjc::bigint_ports::BigintProjectIndicatorArgs* args, void* stream) {

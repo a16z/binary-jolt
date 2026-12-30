@@ -19,6 +19,9 @@ use crate::whir::params::{
     schedule_grind_bits, Level, LevelKind, LevelParameters, Queries, Schedule,
 };
 
+#[cfg(any(test, feature = "test-utils"))]
+use crate::bitz::plan::{AuxiliaryRow, ExpectedBytes};
+
 include!("zk_schedule_generated.rs");
 
 /// The version of the private schedule law that these checks implement.

@@ -461,7 +461,7 @@
 | 29 | bitz_committed keccak on 2^1 sheets | 12065459 | 4,5,5,5,4 | 134217728,4194304,131072,4096,256 | 754400,23744,872,96,60 | 16,16,16,16,16 | 224,64,40,32,28 | 190680772,17160191,1524564,141854,19956 | 217,57,33,26,22 → 219,57,33,24,21 | 377,350 | 377,564 | 342,205 | -35,360 | 127.133 → 127.133 | 1379 |
 | 30 | bitz_committed keccak on 2^1 sheets | 24648468 | 4,5,5,5,4 | 268435456,8388608,262144,8192,512 | 1540832,48320,1640,160,60 | 16,16,16,16,16 | 224,64,40,32,28 | 381384128,34322032,3048512,283121,37377 | 217,45,29,24,20 → 219,57,33,24,20 | 391,757 | 391,975 | 356,955 | -35,020 | 127.133 → 127.133 | 1378 |
 
-Opening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred counts, path bytes rounded up to 2^-128 per level). The private root takes every width 3 <= k_0 <= 5. κ_avg composes with the clear public front ends. The hiding bits cover only the unopened-leaf term of the per-query account Adv(Q) <= Q / 2^128; the root and duplex terms are added when the full account is certified (milestone M8). Prover time is unavailable. Each public carry takes ceil(W/128) + 969 + 28 log T + crossing_pads(log T) fields: the shape cells; the pads of the RV64I front at the largest admitted bytecode and RAM exponents, an allowance of 70 residual cells and the 129 bridge fields; and the crossing pads of the records host over the Classes allowance and of the straddle family stages. A keccak row, of a configuration with Xkeccak, adds keccak_pads(log T): the host's flag lanes, the GKR proof of a batch of the Classes allowance and a bound on the other Keccak stages. A committed carry adds the 571 pads of a committed program at the largest admitted image, and an advised carry adds those and the 355 cells of a genesis with 4 KiB of advice. A BitZ carry takes ceil((W + J_bits)/128) shape cells, with J_bits the integer pad bits' pricing allowance.
+Opening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred counts, path bytes rounded up to 2^-128 per level). The private root takes every width 3 <= k_0 <= 5. κ_avg composes with the public-program front ends, clear and then private, whose sheet fold and trace column point carry loss 8 + log sheets. The hiding bits cover only the unopened-leaf term of the per-query account Adv(Q) <= Q / 2^128; the root and duplex terms are added when the full account is certified (milestone M8). Prover time is unavailable. Each public carry takes ceil(W/128) + 969 + 28 log T + crossing_pads(log T) fields: the shape cells; the pads of the RV64I front at the largest admitted bytecode and RAM exponents, an allowance of 70 residual cells and the 129 bridge fields; and the crossing pads of the records host over the Classes allowance and of the straddle family stages. A keccak row, of a configuration with Xkeccak, adds keccak_pads(log T): the host's flag lanes, the GKR proof of a batch of the Classes allowance and a bound on the other Keccak stages. A committed carry adds the 571 pads of a committed program at the largest admitted image, and an advised carry adds those and the 355 cells of a genesis with 4 KiB of advice. A BitZ carry takes ceil((W + J_bits)/128) shape cells, with J_bits the integer pad bits' pricing allowance.
 
 | log T | mode | carried | entry bits | fold bits | position bits | far threshold | base bits | base witness (m, D, B) | base X |
 |--:|:--|--:|:--|:--|:--|:--|--:|:--|--:|
@@ -927,3 +927,76 @@ Opening bytes: clear rows on the clear wire (expected LEB128 nonces, count words
 | 30 | bitz_committed keccak on 2^1 sheets | 24648468 | 13,9,9,9,10 | 10^4 / 8^5 / 10^5 / 10^5 / 11^4 | 20,16,14,11,12 | 381384131,34322036,3048516,283125,37381 | 11 | (12, 5166, 37378) | 2098180 |
 
 Entry bits sum each level's entry sites. At a private level 0 these are the padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry gamma_0, epsilon; the packing message adds 129 fields to the bytes. The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).
+
+The BitZ auxiliary rows in rank order, each a source of 2^a bits on 2^(a-7) cells at rate 2^-rate with no carry, priced at the padding runs of a one-bit extent. K and E are each level's main and extra lane coefficients, and the symbol bytes count level 0's lanes on its domain with the final mask lane of a one-level row:
+
+| rank | a | rate | k | K | E | ZK bytes | symbol bytes |
+|--:|--:|--:|:--|:--|:--|--:|--:|
+| 0 | 17 | 8 | 3 | 128 | 104 | 20,631 | 4718592 |
+| 1 | 17 | 7 | 3 | 128 | 108 | 21,614 | 2359296 |
+| 2 | 17 | 6 | 3 | 128 | 116 | 22,817 | 1179648 |
+| 3 | 17 | 5 | 3 | 128 | 200 | 27,372 | 589824 |
+| 4 | 17 | 4 | 3 | 128 | 232 | 31,944 | 294912 |
+| 5 | 18 | 8 | 3 | 256 | 100 | 22,936 | 9437184 |
+| 6 | 18 | 7 | 3 | 256 | 108 | 23,889 | 4718592 |
+| 7 | 18 | 6 | 3 | 256 | 112 | 25,081 | 2359296 |
+| 8 | 18 | 5 | 3 | 256 | 124 | 27,044 | 1179648 |
+| 9 | 18 | 4 | 3 | 256 | 212 | 32,282 | 589824 |
+| 10 | 18 | 3 | 3 | 256 | 412 | 46,512 | 294912 |
+| 11 | 19 | 8 | 4 | 256 | 104 | 27,183 | 17825792 |
+| 12 | 19 | 7 | 4 | 256 | 108 | 28,710 | 8912896 |
+| 13 | 19 | 6 | 3 | 512 | 112 | 29,907 | 4718592 |
+| 14 | 19 | 5 | 3 | 512 | 120 | 31,607 | 2359296 |
+| 15 | 19 | 4 | 3 | 512 | 200 | 36,023 | 1179648 |
+| 16 | 19 | 3 | 3 | 512 | 232 | 41,340 | 589824 |
+| 17 | 19 | 2 | 3 | 512 | 504 | 66,604 | 294912 |
+| 18 | 20 | 7 | 4 | 512 | 108 | 33,505 | 17825792 |
+| 19 | 20 | 6 | 4 | 512 | 112 | 35,367 | 8912896 |
+| 20 | 20 | 5 | 4 | 512 | 120 | 38,213 | 4456448 |
+| 21 | 20 | 4 | 3 | 1024 | 196 | 45,140 | 2359296 |
+| 22 | 20 | 3 | 3 | 1024 | 220 | 49,936 | 1179648 |
+| 23 | 20 | 2 | 3 | 1024 | 420 | 65,753 | 589824 |
+| 24 | 21 | 6 | 3,3 | 2048,256 | 108,100 | 42,247 | 16777216 |
+| 25 | 21 | 5 | 3,3 | 2048,256 | 116,108 | 45,046 | 8388608 |
+| 26 | 21 | 4 | 3,3 | 2048,256 | 192,112 | 49,236 | 4194304 |
+| 27 | 21 | 3 | 3,3 | 2048,256 | 216,124 | 56,229 | 2097152 |
+| 28 | 21 | 2 | 3,3 | 2048,256 | 396,212 | 72,137 | 1048576 |
+| 29 | 22 | 5 | 4,3 | 2048,256 | 116,108 | 51,276 | 16777216 |
+| 30 | 22 | 4 | 3,3 | 4096,512 | 192,112 | 55,639 | 8388608 |
+| 31 | 22 | 3 | 3,3 | 4096,512 | 212,120 | 62,495 | 4194304 |
+| 32 | 22 | 2 | 3,3 | 4096,512 | 388,200 | 77,524 | 2097152 |
+| 33 | 22 | 1 | 3,3 | 4096,512 | 844,368 | 127,088 | 1048576 |
+| 34 | 23 | 4 | 4,4 | 4096,256 | 192,108 | 62,207 | 16777216 |
+| 35 | 23 | 3 | 4,4 | 4096,256 | 216,116 | 72,189 | 8388608 |
+| 36 | 23 | 2 | 3,3 | 8192,1024 | 252,196 | 88,848 | 4194304 |
+| 37 | 23 | 1 | 3,3 | 8192,1024 | 792,356 | 132,986 | 2097152 |
+| 38 | 24 | 4 | 4,4 | 8192,512 | 192,108 | 68,387 | 33554432 |
+| 39 | 24 | 3 | 4,4 | 8192,512 | 212,112 | 78,808 | 16777216 |
+| 40 | 24 | 2 | 3,3,3 | 16384,2048,256 | 252,192,112 | 96,131 | 8388608 |
+| 41 | 24 | 1 | 3,3,3 | 16384,2048,256 | 508,216,124 | 136,621 | 4194304 |
+| 42 | 25 | 4 | 4,4,3 | 16384,1024,128 | 192,104,100 | 77,972 | 67108864 |
+| 43 | 25 | 3 | 3,3,3 | 32768,4096,512 | 212,116,104 | 88,004 | 33554432 |
+| 44 | 25 | 2 | 3,3,3 | 32768,4096,512 | 248,192,112 | 105,589 | 16777216 |
+| 45 | 25 | 1 | 3,3,3 | 32768,4096,512 | 496,212,120 | 147,635 | 8388608 |
+| 46 | 26 | 4 | 4,4,3 | 32768,2048,256 | 192,104,96 | 82,448 | 134217728 |
+| 47 | 26 | 3 | 4,4,3 | 32768,2048,256 | 212,108,100 | 93,798 | 67108864 |
+| 48 | 26 | 2 | 4,4,3 | 32768,2048,256 | 248,116,104 | 115,347 | 33554432 |
+| 49 | 26 | 1 | 3,3,3 | 65536,8192,1024 | 492,212,116 | 164,785 | 16777216 |
+| 50 | 27 | 4 | 4,4,4 | 65536,4096,256 | 192,104,96 | 86,880 | 268435456 |
+| 51 | 27 | 3 | 4,4,4 | 65536,4096,256 | 208,108,100 | 99,856 | 134217728 |
+| 52 | 27 | 2 | 4,4,4 | 65536,4096,256 | 248,116,104 | 122,154 | 67108864 |
+| 53 | 27 | 1 | 3,3,3,3 | 131072,16384,2048,256 | 488,208,116,108 | 177,166 | 33554432 |
+| 54 | 28 | 4 | 4,4,4 | 131072,8192,512 | 192,104,96 | 94,055 | 536870912 |
+| 55 | 28 | 3 | 4,4,4 | 131072,8192,512 | 208,108,96 | 106,658 | 268435456 |
+| 56 | 28 | 2 | 4,4,4 | 131072,8192,512 | 248,116,100 | 130,668 | 134217728 |
+| 57 | 28 | 1 | 3,3,3,3 | 262144,32768,4096,512 | 488,208,116,104 | 191,272 | 67108864 |
+| 58 | 29 | 4 | 4,4,4,3 | 262144,16384,1024,128 | 124,104,92,60 | 102,494 | 1073741824 |
+| 59 | 29 | 3 | 4,4,4,3 | 262144,16384,1024,128 | 208,108,96,60 | 116,292 | 536870912 |
+| 60 | 29 | 2 | 4,4,4,3 | 262144,16384,1024,128 | 244,116,100,96 | 143,030 | 268435456 |
+| 61 | 29 | 1 | 4,4,4,3 | 262144,16384,1024,128 | 484,192,104,100 | 208,489 | 134217728 |
+| 62 | 30 | 3 | 4,4,4,4 | 524288,32768,2048,128 | 208,108,96,60 | 122,528 | 1073741824 |
+| 63 | 30 | 2 | 4,4,4,4 | 524288,32768,2048,128 | 244,116,100,60 | 148,976 | 536870912 |
+| 64 | 30 | 1 | 4,4,4,3 | 524288,32768,2048,256 | 484,192,104,96 | 218,958 | 268435456 |
+| 65 | 31 | 2 | 4,4,4,4 | 1048576,65536,4096,256 | 244,116,100,60 | 157,052 | 1073741824 |
+| 66 | 31 | 1 | 4,4,4,4 | 1048576,65536,4096,256 | 480,192,104,96 | 229,859 | 536870912 |
+| 67 | 32 | 1 | 4,4,4,4 | 2097152,131072,8192,512 | 480,192,104,96 | 243,410 | 1073741824 |
