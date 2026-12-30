@@ -27,12 +27,12 @@ BJC_BATCH bjc::PrimeWord batch_lift(const bjc_bitz::Arithmetic& front,
 // Each group carries one equality mass regardless of the suffix length.
 static __device__ __noinline__
 bool batch_dummy_constant(const BitzBitViewArgs& view, const BatchTerm& t,
-                          const F128* point, F128& constant) {
+                          const F128* point, F128* partials) {
   using U = uint64_t;
   F128 local_constant{};
   const U row_mask = (U(1) << t.row_log) - 1;
   const unsigned lane = batch_lane(), threads = batch_width();
-  for (U i = 0; i < view.rectangles; ++i) {
+  for (U i = blockIdx.x; i < view.rectangles; i += gridDim.x) {
     U d[bjc::BITZ_RUN_WORDS];
     bjc::bitz_run(view, i, d);
     const unsigned size = unsigned(d[1] & 255), width = unsigned((d[1] >> 8) & 255);
@@ -110,11 +110,8 @@ bool batch_dummy_constant(const BitzBitViewArgs& view, const BatchTerm& t,
       }
     }
   }
-  __shared__ F128 reduced[1];
   F128 sum[1] = {local_constant};
-  bjc::block_reduce(sum, reduced);
-  __syncthreads();
-  constant = reduced[0];
+  bjc::block_reduce(sum,partials+blockIdx.x);
   return true;
 }
 
@@ -202,7 +199,7 @@ BJC_BATCH bool batch_rows(const BatchCursor& b, const ForestLease* leases, F128*
     const uint64_t inner = uint64_t(1) << low;
     const uint64_t size = inner + (t.column_log == low ? 0 : uint64_t(1) << (t.column_log-low));
     if (size > leases[f].n[8]) return false;
-    for (uint64_t i = batch_lane(); i < size; i += batch_width()) {
+    for (uint64_t i = forest_rank(); i < size; i += forest_size()) {
       const auto value = i < inner ? batch_weight(b.leaf_point,low,i)
           : batch_weight(b.leaf_point+low,t.column_log-low,i-inner);
       if (output) reinterpret_cast<F128*>(leases[f].p[8])[i] = value;
@@ -210,7 +207,7 @@ BJC_BATCH bool batch_rows(const BatchCursor& b, const ForestLease* leases, F128*
     }
     const unsigned count = 1u << t.row_log;
     if (leases[f].n[4] < count || leases[f].n[14]*16 < count) return false;
-    for (unsigned i = batch_lane(); i < count; i += batch_width()) {
+    for (unsigned i = forest_rank(); i < count; i += forest_size()) {
       const auto weight = batch_row_weight(b,leases[f],f,i);
       if (output) output[i] = weight;
       else if (!batch_equal(rows[i],weight)) valid = false;
@@ -221,42 +218,84 @@ BJC_BATCH bool batch_rows(const BatchCursor& b, const ForestLease* leases, F128*
   return !__syncthreads_or(!valid);
 }
 
-// One complete block prepares all tensors before publishing any split jobs.
-BJC_BATCH BatchStatus batch_start_splits(BatchCursor& b, bjc_bitz::Arithmetic& front, const ForestLease* leases,
-                                        F128* rows, unsigned capacity,
-                                        const BatchReceipt (&opened)[2], bjc_bitz::Compiled& claim) {
-  if (blockDim.y != 1 || blockDim.z != 1) return BatchStatus::Geometry;
-  __shared__ BatchStatus status;
-  const auto disclosed = batch_terminal<true>(b,front);
-  if (!batch_lane()) status = batch_prepare_equations(b,front,rows,capacity,disclosed,leases,opened,claim);
-  batch_sync();
-  if (status != BatchStatus::Ok) return status;
-  if (!batch_rows(b,leases,rows)) return BatchStatus::Leaf;
-  F128 dummy{};
-  const bool dummy_ok = batch_dummy_constant(front.input.bits,b.terms[0],b.leaf_point,dummy);
-  if (!batch_lane()) {
-    if (!dummy_ok) status = BatchStatus::Geometry;
-    else if (!batch_live(b)) status = BatchStatus::Stale;
-    else {
-      b.constant = dummy;
-      claim.value = b.aggregate;
-      claim.constant = b.constant;
-      b.pieces = claim.pieces;
-      b.endpoints = claim.endpoints;
-      front.compiled = &claim;
-      front.tensors = b.terms;
-      front.projected = claim.checked;
-      for (unsigned i = 0; i < claim.count; ++i)
-        front.projected[i].piece = claim.pieces[i];
-      front.splits = static_cast<F128*>(b.arithmetic);
-      front.expected_jobs = b.arithmetic_count;
-      front.split_capacity = b.arithmetic_capacity;
-      front.step = bjc_bitz::Step::Splits;
-      b.sequence += 2;
+// The last selector retires the multiplicative pattern tables. Reuse them
+// for sums of the leaf weights selected by each packed input byte.
+BJC_BATCH bool batch_subsets(const BatchCursor& b, const ForestLease* leases, bool write) {
+  bool valid = true;
+  for (unsigned f = 0; f < b.forests; ++f) {
+    const auto& t = b.terms[f];
+    const unsigned width = 1u << t.subset_log();
+    const unsigned count = 1u << (t.row_log-t.subset_log()+width);
+    if (count > leases[f].n[2]) return false;
+    auto* table = reinterpret_cast<F128*>(leases[f].p[2]);
+    for (unsigned i = forest_rank(); i < count; i += forest_size()) {
+      F128 value{};
+      const auto* group = t.rows + (i >> width)*width;
+      for (unsigned bit = 0; bit < width; ++bit)
+        if ((i >> bit) & 1) value = f128_add(value,group[bit]);
+      if (write) table[i] = value;
+      else if (!batch_equal(table[i],value)) valid = false;
     }
   }
-  batch_sync();
-  return status;
+  return !__syncthreads_or(!valid);
+}
+
+// One partial per CTA fits in the 4096-field split scratch. The projection
+// runs between these two uses of the scratch, on the same stream.
+BJC_BATCH BatchStatus batch_leaf_terms(BatchCursor& b, const ForestLease* leases, F128* rows,
+                                        F128* scratch, unsigned* fault, F128& dummy) {
+  forest_sync();
+  if (b.producer_status != BatchStatus::Ok) return b.producer_status;
+  if (!batch_rows(b,leases,rows) && !batch_lane()) bjc_records::latch(fault,unsigned(BatchStatus::Leaf));
+  forest_sync();
+  const bool valid = !*fault;
+  forest_sync();
+  if (!valid) return BatchStatus::Leaf;
+  if (!batch_subsets(b,leases,rows != nullptr) && !batch_lane())
+    bjc_records::latch(fault,unsigned(BatchStatus::Leaf));
+  if (!batch_dummy_constant(b.front->input.bits,b.terms[0],b.leaf_point,scratch) && !batch_lane())
+    bjc_records::latch(fault,unsigned(rows ? BatchStatus::Geometry : BatchStatus::Leaf));
+  forest_sync();
+  if (*fault) return BatchStatus(*fault);
+  if (!blockIdx.x) {
+    F128 sum[1]{};
+    for (unsigned i = batch_lane(); i < gridDim.x; i += batch_width())
+      sum[0] = f128_add(sum[0],scratch[i]);
+    bjc::block_reduce(sum,&dummy);
+  }
+  return BatchStatus::Ok;
+}
+
+BJC_BATCH BatchStatus batch_start_splits(BatchCursor& b, bjc_bitz::Arithmetic& front, const ForestLease* leases,
+                                        F128* rows, unsigned capacity,
+                                        const BatchReceipt (&opened)[2], bjc_bitz::Compiled& claim,
+                                        F128* scratch, unsigned* fault) {
+  if (blockDim.y != 1 || blockDim.z != 1) return BatchStatus::Geometry;
+  if (!blockIdx.x) {
+    const auto disclosed = batch_terminal<true>(b,front);
+    if (!batch_lane())
+      b.producer_status = batch_prepare_equations(b,front,rows,capacity,disclosed,leases,opened,claim);
+  }
+  F128 dummy{};
+  const auto status = batch_leaf_terms(b,leases,rows,scratch,fault,dummy);
+  if (status != BatchStatus::Ok || forest_rank()) return status;
+  if (!batch_live(b)) return BatchStatus::Stale;
+  b.constant = dummy;
+  claim.value = b.aggregate;
+  claim.constant = b.constant;
+  b.pieces = claim.pieces;
+  b.endpoints = claim.endpoints;
+  front.compiled = &claim;
+  front.tensors = b.terms;
+  front.projected = claim.checked;
+  for (unsigned i = 0; i < claim.count; ++i)
+    front.projected[i].piece = claim.pieces[i];
+  front.splits = static_cast<F128*>(b.arithmetic);
+  front.expected_jobs = b.arithmetic_count;
+  front.split_capacity = b.arithmetic_capacity;
+  front.step = bjc_bitz::Step::Splits;
+  b.sequence += 2;
+  return BatchStatus::Ok;
 }
 
 BJC_BATCH BatchStatus batch_check_binding(const BatchCursor& b, const bjc_bitz::Arithmetic& front,
@@ -282,28 +321,23 @@ BJC_BATCH BatchStatus batch_check_binding(const BatchCursor& b, const bjc_bitz::
 
 BJC_BATCH BatchStatus batch_bind_arithmetic(BatchCursor& b, bjc_bitz::Arithmetic& front, const ForestLease* leases,
                                            const bjc_bitz::Compiled& claim,
-                                           const BatchReceipt (&bound)[2]) {
+                                           const BatchReceipt (&bound)[2],
+                                           F128* scratch, unsigned* fault) {
   if (blockDim.y != 1 || blockDim.z != 1) return BatchStatus::Geometry;
-  __shared__ BatchStatus status;
-  const auto disclosed = batch_terminal<true>(b,front);
-  if (!batch_lane()) status = batch_check_binding(b,front,claim,bound,disclosed);
-  batch_sync();
-  if (status != BatchStatus::Ok) return status;
-  if (!batch_rows(b,leases,nullptr)) return BatchStatus::Leaf;
-  F128 constant{};
-  const bool dummy_ok = batch_dummy_constant(front.input.bits,b.terms[0],b.leaf_point,constant);
-  if (!batch_lane()) {
-    if (!dummy_ok || !batch_equal(constant,b.constant) || !batch_equal(constant,claim.constant))
-      status = BatchStatus::Leaf;
-    else if (!batch_live(b)) status = BatchStatus::Stale;
-    else if (const auto reason = front.normalize(claim); reason != bjc_bitz::Status::Ok)
-      status = BatchStatus(unsigned(reason));
-    else {
-      b.sequence += 2;
-      b.stage = BatchStage::Complete;
-      front.step = bjc_bitz::Step::Complete;
-    }
+  if (!blockIdx.x) {
+    const auto disclosed = batch_terminal<true>(b,front);
+    if (!batch_lane()) b.producer_status = batch_check_binding(b,front,claim,bound,disclosed);
   }
-  batch_sync();
-  return status;
+  F128 constant{};
+  const auto status = batch_leaf_terms(b,leases,nullptr,scratch,fault,constant);
+  if (status != BatchStatus::Ok || forest_rank()) return status;
+  if (!batch_equal(constant,b.constant) || !batch_equal(constant,claim.constant))
+    return BatchStatus::Leaf;
+  if (!batch_live(b)) return BatchStatus::Stale;
+  if (const auto reason = front.normalize(claim); reason != bjc_bitz::Status::Ok)
+    return BatchStatus(unsigned(reason));
+  b.sequence += 2;
+  b.stage = BatchStage::Complete;
+  front.step = bjc_bitz::Step::Complete;
+  return BatchStatus::Ok;
 }

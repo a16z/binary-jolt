@@ -310,7 +310,8 @@ forest_project(ForestWriter* w, unsigned* fault, uint64_t pieces) {
   for (uint64_t first = 0; first < pieces;) {
     if (!forest_rank() && !*fault) {
       unsigned status = n.validate();
-      if (!status && n.front->input.fault != fault) status = unsigned(bjc_bitz::Status::Stale);
+      if (!status && (n.front->input.fault != fault || n.leases != w->leases))
+        status = unsigned(bjc_bitz::Status::Stale);
       if (!status && pieces != w->claim.count) status = unsigned(BatchStatus::Geometry);
       if (!status) status = w->prepare(tape,ResidentOp::Project,first);
       if (!status && n.admit(fault,unsigned(ResidentOp::Project))) status = n.issue_project();
@@ -321,7 +322,7 @@ forest_project(ForestWriter* w, unsigned* fault, uint64_t pieces) {
     forest_sync();
     if (!admitted) return;
     first += n.projection.jobs;
-    const auto status = n.front->run_split(block);
+    const auto status = n.front->run_split(block,n.leases);
     forest_sync();
     if (!forest_rank() && !*fault) {
       const unsigned result = status == bjc_bitz::Status::Ok ? n.finish_project() : unsigned(status);
@@ -356,7 +357,8 @@ forest_worker_op(ForestWriter* w, unsigned* fault, uint64_t index) {
   forest_sync();
   if (!admitted) return;
   const auto valid = w->node.validate();
-  const auto status = valid ? valid : w->node.run_forest_op<Op>();
+  const auto status = valid ? valid : w->node.run_forest_op<Op>(
+      reinterpret_cast<F128*>(w->args.split[2]),fault);
   forest_sync();
   if (blockIdx.x) return;
   if (status) {

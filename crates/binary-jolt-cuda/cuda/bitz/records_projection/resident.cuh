@@ -162,6 +162,10 @@ struct TensorTerm {
   unsigned table, row_log, column_log;
   const bjc::F128 *rows, *columns;
 
+  BJC_FRONT unsigned subset_log() const {
+    return row_log >= 5 ? 3 : row_log >= 3 ? 2 : 0;
+  }
+
   BJC_FRONT unsigned low_log() const {
     return column_log <= 2 ? column_log : (column_log+1)/2;
   }
@@ -264,7 +268,11 @@ struct Arithmetic {
   Projected* projected;
   static constexpr unsigned SplitTerms = 64;
   alignas(bjc_projection::SplitTerm) U descriptors[SplitTerms*19];
-  struct Window { U first, stride, source, step; } windows[SplitTerms];
+  struct Window {
+    U first, stride;
+    unsigned source, step;
+    U partial_end;
+  } windows[SplitTerms];
   const TensorTerm* tensors;
   PartialTable sealed[8];
   Completion done;
@@ -558,7 +566,8 @@ struct Arithmetic {
 
 #include "catalogue.cuh"
 
-  BJC_FRONT static void accumulate_tensor_word(const TensorTerm& term, U base, U bits,
+  BJC_FRONT static void accumulate_tensor_word(const TensorTerm& term, const bjc::F128* subsets,
+                                               U base, U bits,
                                                bjc::F128Accumulator& sum) {
     const U rows = U(1) << term.row_log;
     while (bits) {
@@ -567,11 +576,16 @@ struct Arithmetic {
       U word = n < 64 ? bits & ((U(1)<<n)-1) : bits;
       bits = n < 64 ? bits >> n : 0;
       if (word) {
+        const unsigned width = 1u << term.subset_log();
+        const unsigned entries = 1u << width;
+        unsigned offset = unsigned(row) & (width-1);
+        const auto* group = subsets + ((row >> term.subset_log()) << width);
         bjc::F128 dot{};
         do {
-          const unsigned bit = __ffsll(static_cast<long long>(word))-1;
-          dot = bjc::f128_add(dot,term.rows[row+bit]);
-          word &= word-1;
+          dot = bjc::f128_add(dot,group[(word << offset) & (entries-1)]);
+          word >>= width-offset;
+          group += entries;
+          offset = 0;
         } while (word);
         sum.add(dot,term.column_weight(base >> term.row_log));
       }
@@ -579,10 +593,15 @@ struct Arithmetic {
     }
   }
 
-  BJC_FRONT bjc::F128 weighted_range(const bjc_projection::Args& a, U index, U lane, U stride) const {
+  template<class Lease>
+  BJC_FRONT bjc::F128 weighted_range(const bjc_projection::Args& a, const Lease* leases,
+                                     U index, U lane, U stride) const {
     using namespace bjc_projection;
     const auto& t = reinterpret_cast<const SplitTerm*>(a.p[Descriptors])[index];
     const auto& window = windows[index];
+    const unsigned hi = 2*split_table, lo = hi ? hi-1 : 0;
+    const auto* first = reinterpret_cast<const bjc::F128*>(leases[lo].p[2]);
+    const auto* second = reinterpret_cast<const bjc::F128*>(leases[hi].p[2]);
     bjc::F128Accumulator sum;
     const U mask = UINT64_MAX >> (64-t.width);
     for (U i = lane; i < t.count; i += stride) {
@@ -591,12 +610,8 @@ struct Arithmetic {
       bits &= mask;
       if (!bits) continue;
       const U base = window.first+i*window.stride;
-      if (!split_table) {
-        accumulate_tensor_word(tensors[0],base,bits,sum);
-      } else {
-        accumulate_tensor_word(tensors[2*split_table-1],base,bits,sum);
-        accumulate_tensor_word(tensors[2*split_table],base,bits,sum);
-      }
+      accumulate_tensor_word(tensors[lo],first,base,bits,sum);
+      if (hi) accumulate_tensor_word(tensors[hi],second,base,bits,sum);
     }
     return sum.reduce();
   }
@@ -648,8 +663,8 @@ struct Arithmetic {
     return Status::Ok;
   }
 
-  template<class Group>
-  BJC_FRONT Status run_split(Group& workers) {
+  template<class Group, class Lease>
+  BJC_FRONT Status run_split(Group& workers, const Lease* leases) {
     const auto valid = check(Step::Splits);
     if (valid != Status::Ok) return valid;
     if (!packet || done.owner || !workers.size() || !tensors) return Status::Order;
@@ -670,37 +685,36 @@ struct Arithmetic {
     if (blockDim.x != bjc::REDUCE_THREADS || gridDim.x > split_scratch_fields)
       return Status::BadPlan;
     const auto* ends = a.words(Descriptors) + a.count*(sizeof(SplitTerm)/sizeof(U));
-    const U lane = workers.rank(), stride = workers.size();
-    const U capacity = split_scratch_fields/gridDim.x;
-    for (U first = 0; first < a.jobs;) {
-      const U count = a.jobs-first < capacity ? a.jobs-first : capacity;
-      for (U j = 0; j < count; ++j) {
-        const U job = first+j;
-        const U begin = job ? ends[job-1] : 0;
-        bjc::F128 local[1]{};
-        for (U i = begin; i < ends[job]; ++i)
-          local[0] = bjc::f128_add(local[0],weighted_range(a,i,lane,stride));
-        bjc::block_reduce(local,a.scratch()+j*gridDim.x+blockIdx.x);
-        __syncthreads();
-      }
-      workers.sync();
-      const auto complete = input.check();
-      if (complete != Status::Ok) return complete;
-      for (U j = blockIdx.x; j < count; j += gridDim.x) {
-        bjc::F128 total[1]{};
-        for (U b = threadIdx.x; b < gridDim.x; b += blockDim.x)
-          total[0] = bjc::f128_add(total[0],a.scratch()[j*gridDim.x+b]);
-        bjc::F128 out{};
-        bjc::block_reduce(total,&out);
-        if (!threadIdx.x) {
-          projected[completed+first+j].result = out;
-          a.replies()[first+j] = out;
-        }
-        __syncthreads();
-      }
-      workers.sync();
-      first += count;
+    const U tasks = windows[a.count-1].partial_end;
+    if (!tasks || tasks > split_scratch_fields) return Status::BadPlan;
+    U term = 0;
+    for (U task = blockIdx.x; task < tasks; task += gridDim.x) {
+      while (windows[term].partial_end <= task) ++term;
+      const U begin = term ? windows[term-1].partial_end : 0;
+      const U lane = (task-begin)*blockDim.x+threadIdx.x;
+      const U stride = (windows[term].partial_end-begin)*blockDim.x;
+      bjc::F128 local[1] = {weighted_range(a,leases,term,lane,stride)};
+      bjc::block_reduce(local,a.scratch()+task);
+      __syncthreads();
     }
+    workers.sync();
+    const auto complete = input.check();
+    if (complete != Status::Ok) return complete;
+    for (U job = blockIdx.x; job < a.jobs; job += gridDim.x) {
+      const U begin = job ? windows[ends[job-1]-1].partial_end : 0;
+      const U end = windows[ends[job]-1].partial_end;
+      bjc::F128 total[1]{};
+      for (U i = begin+threadIdx.x; i < end; i += blockDim.x)
+        total[0] = bjc::f128_add(total[0],a.scratch()[i]);
+      bjc::F128 out{};
+      bjc::block_reduce(total,&out);
+      if (!threadIdx.x) {
+        projected[completed+job].result = out;
+        a.replies()[job] = out;
+      }
+      __syncthreads();
+    }
+    workers.sync();
     if (!workers.rank()) done = {this,input.expected.generation,completed,a.jobs,packet};
     workers.sync();
     return input.check();

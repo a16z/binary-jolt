@@ -698,8 +698,7 @@ BJC_BATCH BatchStatus batch_finish_leaves(BatchCursor& b, BatchStep step) {
 } // namespace bjc_tree
 
 static int launch_cooperative_bitz(cudaStream_t stream, const void* kernel, void** args,
-                                   unsigned op, unsigned max_blocks) {
-  using bjc_tree::ResidentOp;
+                                   unsigned max_blocks) {
   if (!max_blocks || max_blocks > 4096) return int(cudaErrorInvalidValue);
   int device, sms, per_sm;
   auto status = cudaGetDevice(&device);
@@ -710,8 +709,7 @@ static int launch_cooperative_bitz(cudaStream_t stream, const void* kernel, void
   if (status != cudaSuccess) return int(status);
   if (per_sm <= 0 || sms <= 0) return int(cudaErrorInvalidConfiguration);
   const unsigned limit = unsigned(per_sm)*unsigned(sms);
-  const bool parallel = op == unsigned(ResidentOp::Roots) || op == unsigned(ResidentOp::Project);
-  const unsigned blocks = !parallel ? 1 : max_blocks < limit ? max_blocks : limit;
+  const unsigned blocks = max_blocks < limit ? max_blocks : limit;
   return int(cudaLaunchCooperativeKernel(kernel,blocks,bjc::REDUCE_THREADS,args,0,stream));
 }
 
@@ -735,7 +733,7 @@ extern "C" int binary_jolt_bitz_forest_step(cudaStream_t stream, void* workspace
   if (op == unsigned(ResidentOp::Project)) {
     if (!index || index > UINT32_MAX) return int(cudaErrorInvalidValue);
     void* args[] = {&workspace,&fault,&index};
-    return launch_cooperative_bitz(stream,reinterpret_cast<const void*>(forest_project),args,op,max_blocks);
+    return launch_cooperative_bitz(stream,reinterpret_cast<const void*>(forest_project),args,max_blocks);
   }
   const void* kernel = nullptr;
   switch (ResidentOp(op)) {
@@ -753,5 +751,5 @@ extern "C" int binary_jolt_bitz_forest_step(cudaStream_t stream, void* workspace
   }
   auto* w = static_cast<ForestWriter*>(workspace);
   void* args[] = {&w,&fault,&index};
-  return launch_cooperative_bitz(stream,kernel,args,op,max_blocks);
+  return launch_cooperative_bitz(stream,kernel,args,max_blocks);
 }
