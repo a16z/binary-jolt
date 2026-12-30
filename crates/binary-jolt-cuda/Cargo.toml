@@ -52,9 +52,6 @@ binary-jolt-prover = { path = "../binary-jolt-prover", default-features = false,
   "test-programs",
 ] }
 binary-jolt-cuda-test-probes = { path = "tests/probes" }
-binary-jolt-keccak-gkr = { path = "../binary-jolt-keccak-gkr", features = [
-  "prover",
-] }
 proptest.workspace = true
 rand_chacha.workspace = true
 spongefish.workspace = true
