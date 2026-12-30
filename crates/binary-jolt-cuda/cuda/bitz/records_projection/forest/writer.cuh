@@ -208,7 +208,7 @@ struct ForestWriter {
   }
 
   template<class Tape>
-  BJC_BATCH unsigned publish(Tape& tape) {
+  BJC_BATCH unsigned publish(Tape& tape, F128 target) {
     if (node.op == ResidentOp::Roots) {
       const auto status = tape.roots(b.roots,b.forests/2,point+b.columns,b.slot_log);
       if (status != Status::Ok) return unsigned(status);
@@ -216,7 +216,7 @@ struct ForestWriter {
           receipt(1,BatchSite::Columns,point,b.columns),
           receipt(2,BatchSite::Roots,b.roots,b.forests/2),
           receipt(3,BatchSite::Slots,point+b.columns,b.slot_log)};
-      return unsigned(batch_resident_head(b,*node.front,node.output,head));
+      return unsigned(batch_resident_head(b,*node.front,node.output,head,target));
     }
     return 0;
   }
@@ -341,9 +341,9 @@ static __device__ __noinline__ void forest_prepare_op(ForestWriter* w, unsigned*
   else w->node.admit(fault, unsigned(Op));
 }
 
-static __device__ __noinline__ void forest_publish_roots(ForestWriter* w, unsigned* fault) {
+static __device__ __noinline__ void forest_publish_roots(ForestWriter* w, unsigned* fault, F128 target) {
   auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(w->args.tape);
-  const auto published = w->publish(tape);
+  const auto published = w->publish(tape,target);
   if (published) bjc_records::latch(fault, published);
 }
 
@@ -364,7 +364,8 @@ forest_worker_op(ForestWriter* w, unsigned* fault, uint64_t index) {
     return;
   }
   if constexpr (Op == ResidentOp::Roots) {
-    if (!batch_lane() && !*fault) forest_publish_roots(w, fault);
+    const auto target = batch_terminal<false>(w->b,*w->node.front);
+    if (!batch_lane() && !*fault) forest_publish_roots(w,fault,target);
   }
 }
 

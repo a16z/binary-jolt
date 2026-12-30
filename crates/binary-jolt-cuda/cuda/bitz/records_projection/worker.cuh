@@ -49,10 +49,10 @@ struct ResidentNode {
     return false;
   }
 
-  BJC_BATCH unsigned complete(unsigned result) {
+  BJC_BATCH unsigned complete(unsigned result, bjc::PrimeWord sum) {
     if (result || op != ResidentOp::Columns) return result;
     return unsigned(front->advance(front->pending_rows,
-        reinterpret_cast<const bjc::PrimeWord*>(front->pending),front->column_packet.columns));
+        reinterpret_cast<const bjc::PrimeWord*>(front->pending),front->column_packet.columns,sum));
   }
 
   BJC_BATCH unsigned validate() const {

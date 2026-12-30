@@ -395,10 +395,27 @@ BJC_BATCH F128 batch_base(bjc::PrimeWord exponent) {
   return value;
 }
 
+// The last forest and the parity equation use the same terminal coordinates.
+// Only lane zero consumes the reduced result.
+template<bool Parity>
+BJC_BATCH F128 batch_terminal(const BatchCursor& b, const bjc_bitz::Arithmetic& front) {
+  F128 sum[1]{};
+  for (unsigned i = batch_lane(); i < b.partial_count; i += batch_width()) {
+    const auto x = front.terminal[i];
+    if (Parity && !(x.lo & 1)) continue;
+    auto weight = batch_weight(b.point,b.shapes[b.forests-1].columns,i);
+    if constexpr (!Parity) weight = f128_mul(weight,batch_base(x));
+    sum[0] = f128_add(sum[0],weight);
+  }
+  F128 result{};
+  bjc::block_reduce(sum,&result);
+  return result;
+}
+
 // The terminal discloses at most 2^13 partials. Each exponent is the unreduced
 // unsigned column sum. The binary field generator is x, encoded by 2.
 BJC_BATCH BatchStatus batch_resident_head(BatchCursor& b, const bjc_bitz::Arithmetic& front,
-                                          const F128* roots, const BatchReceipt (&head)[4]) {
+                                          const F128* roots, const BatchReceipt (&head)[4], F128 target) {
   if (b.stage != BatchStage::Fresh || b.layer || b.next) return BatchStatus::Order;
   if (b.front != &front) return BatchStatus::Stale;
   if (!batch_matches(b,front) || !b.point || !b.states || !b.global || !b.slots || !roots ||
@@ -408,11 +425,6 @@ BJC_BATCH BatchStatus batch_resident_head(BatchCursor& b, const bjc_bitz::Arithm
       (b.bound_capacity && !b.bound) || !b.writer ||
       b.sequence > ~uint64_t(0) - (8 + 3*b.layers)) return BatchStatus::Geometry;
   if (!batch_live(b)) return BatchStatus::Stale;
-  F128 target{};
-  for (unsigned i = 0; i < b.partial_count; ++i) {
-    const auto weight = batch_weight(b.point,b.shapes[b.forests-1].columns,i);
-    target = f128_add(target,f128_mul(weight,batch_base(front.terminal[i])));
-  }
   if (!batch_receipt(b, head[0], 0, BatchSite::Partials, b.partials, b.partial_count) ||
       !batch_receipt(b, head[1], 1, BatchSite::Columns, b.point, b.columns) ||
       b.native_roots != roots || !batch_receipt(b, head[2], 2, BatchSite::Roots, b.roots, b.forests / 2) ||

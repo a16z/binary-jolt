@@ -14,11 +14,7 @@ enum class Status : unsigned {
 };
 
 BITZ_PRIME unsigned width(PrimeWord x) {
-  unsigned n = 0;
-  while (x.hi) { ++n; x.hi >>= 1; }
-  if (n) return n + 64;
-  while (x.lo) { ++n; x.lo >>= 1; }
-  return n;
+  return x.hi ? 128u-__clzll(x.hi) : 64u-__clzll(x.lo);
 }
 
 BITZ_PRIME PrimeWord shr(PrimeWord x) {
@@ -217,12 +213,12 @@ BITZ_PRIME Status select_prime_check(const PrimeMeter& meter, const PrimePlan& p
 }
 
 template<class Cursor>
-BITZ_PRIME Status select_prime_try(Cursor& bound, PrimeMeter& meter, const PrimePlan& plan,
+BITZ_PRIME Status select_prime_try(Cursor& bound, Cursor& trial, PrimeMeter& meter, const PrimePlan& plan,
                                    bool fixed, Site projection, uint64_t& first,
                                    const SearchResult* hit, QueryLedger& ledger, Selection& out,
                                    Status& single_cause, bool& retry) {
   retry = false;
-  Cursor trial = bound;
+  trial = bound;
   PrimeMeter budget = meter;
   budget.rate = plan.rate;
   Selection next{};

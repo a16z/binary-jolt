@@ -162,11 +162,15 @@ struct TensorTerm {
   unsigned table, row_log, column_log;
   const bjc::F128 *rows, *columns;
 
+  BJC_FRONT unsigned low_log() const {
+    return column_log <= 2 ? column_log : (column_log+1)/2;
+  }
+
   BJC_FRONT bjc::F128 column_weight(U col) const {
-    bjc::F128 value{1, 0};
-    for (unsigned i = 0; i < column_log; ++i)
-      value = bjc::f128_mul(value,bjc::f128_add(columns[i],{1^((col >> i)&1),0}));
-    return value;
+    if (column_log <= 2) return columns[col];
+    const unsigned low = low_log();
+    const U inner = U(1) << low;
+    return bjc::f128_mul(columns[col & (inner-1)],columns[inner+(col >> low)]);
   }
 };
 
@@ -291,22 +295,19 @@ struct Arithmetic {
     return input.check();
   }
 
-  BJC_FRONT Status prepare_begin(Borrowed rows, CoefficientJobs jobs, bool& empty) {
+  BJC_FRONT Status prepare_begin(bool& empty) {
     empty = false;
     if (step != Step::Fresh) return Status::Order;
-    input = rows;
     step = Step::Failed;
     const auto valid = input.check();
     if (valid != Status::Ok) return valid;
-    if (!rows.shape.levels) { step = Step::Complete; empty = true; return Status::Ok; }
-    if (!jobs.valid()) return Status::BadPlan;
+    if (!input.shape.levels) { step = Step::Complete; empty = true; return Status::Ok; }
     return Status::Ok;
   }
 
   template<class Cursor>
-  BJC_FRONT Status finish_begin(Cursor& cursor, CoefficientJobs jobs) {
-    // Lower the q-independent projection recipe before publishing the transcript receipt.
-    BitzCompactArgs args{};
+  BJC_FRONT Status finish_begin(Cursor& cursor, const CoefficientJobs& jobs, BitzCompactArgs& args) {
+    args = {};
     args.constants = selected.prime;
     args.p[1] = input.bits.p[1];
     args.p[2] = U(jobs.equations);
@@ -315,8 +316,7 @@ struct Arithmetic {
     args.n[0] = jobs.jobs;
     args.operation = CompactOperation::WideForms;
     args.endpoint_one = 1;
-    if (!bjc_compact::slot_valid(args)) return Status::BadPlan;
-    for (U i = 0; i < jobs.jobs; ++i) bjc_compact::lower_coefficient(args,i);
+    if (!jobs.valid() || !bjc_compact::slot_valid(args)) return Status::BadPlan;
     const auto complete = input.check();
     if (complete != Status::Ok) return complete;
     selected_receipt = prime_receipt = {&cursor,input.expected.generation,cursor.position(),selected.prime.q,jobs};
@@ -510,7 +510,20 @@ struct Arithmetic {
     return input.check();
   }
 
-  BJC_FRONT Status advance(unsigned row_log, const PrimeWord* partial, U count) {
+  BJC_FRONT PrimeWord terminal_sum() const {
+    const auto& p = selected.prime;
+    const auto* partial = reinterpret_cast<const PrimeWord*>(pending);
+    PrimeWord sum{};
+    for (U column = threadIdx.x; column < column_packet.columns; column += blockDim.x) {
+      auto term = prime_encode(partial[column],p);
+      for (unsigned i = pending_rows; i < dimensions; ++i)
+        term = prime_mul(term,factors[2*i+((column >> (i-pending_rows)) & 1)],p);
+      sum = prime_add(sum,term,p);
+    }
+    return sum;
+  }
+
+  BJC_FRONT Status advance(unsigned row_log, const PrimeWord* partial, U count, PrimeWord sum) {
     const auto valid = check(Step::Columns);
     if (valid != Status::Ok) return valid;
     if (!partial || pending_rows != row_log || U(pending) != U(partial) || row_log > dimensions || count != (U(1) << (dimensions-row_log)))
@@ -535,13 +548,6 @@ struct Arithmetic {
       ++level;
       return Status::Ok;
     }
-    PrimeWord sum{};
-    for (U column = 0; column < count; ++column) {
-      auto term = prime_encode(partial[column],p);
-      for (unsigned i = row_log; i < dimensions; ++i)
-        term = prime_mul(term,factors[2*i+((column >> (i-row_log)) & 1)],p);
-      sum = prime_add(sum,term,p);
-    }
     if (!prime_zero(prime_sub_raw(sum,target))) return Status::Residual;
     terminal = partial;
     terminal_count = count;
@@ -553,38 +559,31 @@ struct Arithmetic {
 #include "catalogue.cuh"
 
   BJC_FRONT static void accumulate_tensor_word(const TensorTerm& term, U base, U bits,
-                                               bool& has_col, U& cur_col, bjc::F128& cur_cw,
-                                               bjc::F128& sum) {
-    const U row_mask = (U(1) << term.row_log) - 1;
-    bjc::F128 row_acc{};
+                                               bjc::F128Accumulator& sum) {
+    const U rows = U(1) << term.row_log;
     while (bits) {
-      const unsigned tz = unsigned(__ffsll(static_cast<long long>(bits)) - 1);
-      bits &= bits - 1;
-      const U j = base + tz;
-      const U col = j >> term.row_log;
-      if (!has_col || col != cur_col) {
-        if (row_acc.lo | row_acc.hi) {
-          sum = bjc::f128_add(sum,bjc::f128_mul(row_acc,cur_cw));
-          row_acc = {};
-        }
-        cur_col = col;
-        cur_cw = term.column_weight(col);
-        has_col = true;
+      const U row = base & (rows-1);
+      const U n = rows-row;
+      U word = n < 64 ? bits & ((U(1)<<n)-1) : bits;
+      bits = n < 64 ? bits >> n : 0;
+      if (word) {
+        bjc::F128 dot{};
+        do {
+          const unsigned bit = __ffsll(static_cast<long long>(word))-1;
+          dot = bjc::f128_add(dot,term.rows[row+bit]);
+          word &= word-1;
+        } while (word);
+        sum.add(dot,term.column_weight(base >> term.row_log));
       }
-      row_acc = bjc::f128_add(row_acc,term.rows[j & row_mask]);
+      base += n;
     }
-    if (row_acc.lo | row_acc.hi)
-      sum = bjc::f128_add(sum,bjc::f128_mul(row_acc,cur_cw));
   }
 
   BJC_FRONT bjc::F128 weighted_range(const bjc_projection::Args& a, U index, U lane, U stride) const {
     using namespace bjc_projection;
     const auto& t = reinterpret_cast<const SplitTerm*>(a.p[Descriptors])[index];
     const auto& window = windows[index];
-    bjc::F128 sum{};
-    bool has_col[2]{false,false};
-    U cur_col[2]{0,0};
-    bjc::F128 cur_cw[2]{};
+    bjc::F128Accumulator sum;
     const U mask = UINT64_MAX >> (64-t.width);
     for (U i = lane; i < t.count; i += stride) {
       U bits = bjc_projection::selected(a,t,i+t.start) >> window.source;
@@ -593,15 +592,13 @@ struct Arithmetic {
       if (!bits) continue;
       const U base = window.first+i*window.stride;
       if (!split_table) {
-        accumulate_tensor_word(tensors[0],base,bits,has_col[0],cur_col[0],cur_cw[0],sum);
+        accumulate_tensor_word(tensors[0],base,bits,sum);
       } else {
-        accumulate_tensor_word(tensors[2*split_table-1],base,bits,
-                               has_col[0],cur_col[0],cur_cw[0],sum);
-        accumulate_tensor_word(tensors[2*split_table],base,bits,
-                               has_col[1],cur_col[1],cur_cw[1],sum);
+        accumulate_tensor_word(tensors[2*split_table-1],base,bits,sum);
+        accumulate_tensor_word(tensors[2*split_table],base,bits,sum);
       }
     }
-    return sum;
+    return sum.reduce();
   }
 
   BJC_FRONT bool split_space() const {
