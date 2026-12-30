@@ -520,7 +520,6 @@ pub(crate) struct ConfigureArgs {
     pub scaled: u64,
     pub word_coefficients: u64,
     pub byte_map: u64,
-    pub word_terms: [u32; MAX_WORDS],
     pub coefficients: [u64; SHAPES],
     pub factor_tables: [u64; FACTORS],
     pub factor_lens: [u32; FACTORS],
@@ -594,9 +593,8 @@ pub(crate) struct TerminalArgs {
     pub layout: ImageArgs,
 }
 
-const _: () = assert!(
-    size_of::<ConfigureArgs>() == (7 + SHAPES + FACTORS) * 8 + (18 + FACTORS + MAX_WORDS) * 4
-);
+const _: () =
+    assert!(size_of::<ConfigureArgs>() == (7 + SHAPES + FACTORS) * 8 + (18 + FACTORS) * 4);
 const _: () = assert!(size_of::<FinishArgs>() == 6 * 8 + 2 * 4 + 6 * 8);
 const _: () = assert!(
     size_of::<TerminalArgs>() == 7 * 8 + (2 + OPENINGS_PER_OP) * 4 + size_of::<ImageArgs>()
@@ -872,7 +870,6 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                 scaled: native.scaled,
                 word_coefficients: image.coefficients,
                 byte_map: image.bytes,
-                word_terms: image.word_terms,
                 words: image.words,
                 factor_tables: image.factor_tables,
                 factor_lens: image.factor_lens,

@@ -76,7 +76,6 @@ struct RcRoundArgs {
 // `ConfigureArgs` in `router_cycles.rs`.
 struct RcConfigureArgs {
   uint64_t state, claims, image, r_cycle, scaled, word_coefficients, byte_map;
-  uint32_t word_terms[kMaxWords];
   uint64_t coefficients[kShapes];
   uint64_t factor_tables[kFactors];
   uint32_t factor_lens[kFactors];
@@ -114,7 +113,7 @@ static_assert(sizeof(RcImage) == (6 + kMaxDigits + kFactors) * 8 +
               (5 + kShapes + 3 * kFactors + kMaxWords + 3 * kMaxDigits) * 4,
               "RcImage layout");
 static_assert(sizeof(RcRoundArgs) == 35 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
-static_assert(sizeof(RcConfigureArgs) == (7 + kShapes + kFactors) * 8 + (18 + kFactors + kMaxWords) * 4,
+static_assert(sizeof(RcConfigureArgs) == (7 + kShapes + kFactors) * 8 + (18 + kFactors) * 4,
               "RcConfigureArgs layout");
 static_assert(sizeof(RcFinishArgs) == 6 * 8 + 2 * 4 + 6 * 8, "RcFinishArgs layout");
 static_assert(sizeof(RcTerminalArgs) == 7 * 8 + (2 + kOpeningsPerOp) * 4 + sizeof(RcImage),
@@ -793,21 +792,11 @@ __device__ __forceinline__ bool rc_fac_is_nz96(const RcRoundArgs& a, int pos, ui
 
 constexpr uint32_t kWordMap = 8 * 256;
 
-// A word can feed several sources. Place all general coefficients for one
-// byte next to each other. The map stride counts even the masked-out sources.
-constexpr uint32_t kGeneralTerms = 0x2aau;
-constexpr uint32_t kUnitTerms = 0x155u;
-
-__device__ __forceinline__ uint32_t rc_word_map(uint32_t w, uint32_t general, uint32_t shape) {
-  return w * kShapes * kWordMap + __popc(general & ((1u << (2 * shape)) - 1));
-}
-
-__device__ __forceinline__ F128 rc_scaled_word(uint64_t maps, uint32_t base, uint32_t stride,
-                                               uint64_t word) {
+__device__ __forceinline__ F128 rc_scaled_word(uint64_t maps, uint32_t term, uint64_t word) {
   F128 value = {};
 #pragma unroll 1
-  for (uint32_t at = base; word; word >>= 8, at += 256 * stride) {
-    value = f128_add(value, rc_ldg_f128(maps, at + (word & 255) * stride));
+  for (uint32_t at = term * kWordMap; word; word >>= 8, at += 256) {
+    value = f128_add(value, rc_ldg_f128(maps, at + (word & 255)));
   }
   return value;
 }
@@ -838,17 +827,22 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
     if (terms == 0u) continue;
     const uint64_t word = rc_ld_u64(reinterpret_cast<const uint64_t*>(a.words[w]) + cycle);
     if (word == 0ull) continue;
-    const uint32_t general = L.word_terms[w] & kGeneralTerms;
-    const F128 lifted = (!a.scaled || (terms & kUnitTerms)) ? rc_lift_nibble(s_nibble, word) : F128{};
+    if (a.scaled && (terms & 0x2aau) && __popc(terms) == 1) {
+      const uint32_t shape = uint32_t(__ffs(terms) - 1) >> 1;
+      const F128 value = rc_scaled_word(a.scaled, shape * L.words + w, word);
+#pragma unroll
+      for (int s = 0; s < kShapes; ++s) {
+        if (s == shape) v[s] = f128_add(v[s], value);
+      }
+      continue;
+    }
+    const F128 lifted = rc_lift_nibble(s_nibble, word);
 #pragma unroll
     for (int s = 0; s < kShapes; ++s) {
       const uint32_t term = (terms >> (2 * s)) & 3u;
       if (term == 1u) v[s] = f128_add(v[s], lifted);
       else if (term == 2u) {
-        const F128 value = a.scaled
-            ? rc_scaled_word(a.scaled, rc_word_map(w, general, s), __popc(general), word)
-            : mul(rc_ldg_f128(img, L.coefficients + s * L.words + w), lifted);
-        v[s] = f128_add(v[s], value);
+        v[s] = f128_add(v[s], mul(rc_ldg_f128(img, L.coefficients + s * L.words + w), lifted));
       }
     }
   }
@@ -958,7 +952,7 @@ __device__ __forceinline__ F128 rc_eval_quad1(F128 v0, F128 v1, F128 vinf, int t
   return t == 2 ? va : f128_add(va, f128_add(q1, vinf));
 }
 
-__device__ __forceinline__ void rc_accum_quad9_inreg(F128* dst9, F128 a, F128 b, F128Mul mul) {
+__device__ __forceinline__ void rc_accum_quad9_inreg(F128 (&sums)[3], F128 a, F128 b, F128Mul mul) {
   const unsigned lane = threadIdx.x & 31u;
   const unsigned q_off = lane & 3u;
   F128 p0 = (!is_zero(a) && !is_zero(b)) ? mul(a, b) : F128{0, 0};
@@ -972,6 +966,14 @@ __device__ __forceinline__ void rc_accum_quad9_inreg(F128* dst9, F128 a, F128 b,
   const F128 mb = (q_off == 0u) ? bx : ((q_off == 1u) ? bxy : by);
   F128 p1 = (!is_zero(ma) && !is_zero(mb)) ? mul(ma, mb) : F128{0, 0};
   F128 p2 = (q_off == 2u && !is_zero(ax) && !is_zero(bx)) ? mul(ax, bx) : F128{0, 0};
+  sums[0] = f128_add(sums[0], p0);
+  sums[1] = f128_add(sums[1], p1);
+  sums[2] = f128_add(sums[2], p2);
+}
+
+__device__ __forceinline__ void rc_finish_quad9(F128* dst9, F128 (&sums)[3]) {
+  const unsigned lane = threadIdx.x & 31u;
+  F128 p0 = sums[0], p1 = sums[1], p2 = sums[2];
 #pragma unroll
   for (int offset = 4; offset <= 16; offset <<= 1) {
     p0 = f128_add(p0, shuffle_xor(p0, offset));
@@ -979,18 +981,18 @@ __device__ __forceinline__ void rc_accum_quad9_inreg(F128* dst9, F128 a, F128 b,
     p2 = f128_add(p2, shuffle_xor(p2, offset));
   }
   if (lane == 0u) {
-    dst9[0] = f128_add(dst9[0], p0);
-    dst9[2] = f128_add(dst9[2], p1);
+    dst9[0] = p0;
+    dst9[2] = p1;
   } else if (lane == 1u) {
-    dst9[1] = f128_add(dst9[1], p0);
-    dst9[8] = f128_add(dst9[8], p1);
+    dst9[1] = p0;
+    dst9[8] = p1;
   } else if (lane == 2u) {
-    dst9[3] = f128_add(dst9[3], p0);
-    dst9[6] = f128_add(dst9[6], p1);
-    dst9[5] = f128_add(dst9[5], p2);
+    dst9[3] = p0;
+    dst9[6] = p1;
+    dst9[5] = p2;
   } else if (lane == 3u) {
-    dst9[4] = f128_add(dst9[4], p0);
-    dst9[7] = f128_add(dst9[7], p1);
+    dst9[4] = p0;
+    dst9[7] = p1;
   }
 }
 
@@ -1078,10 +1080,35 @@ __device__ F128 rc_node_slot_warp_nz(const F128 (*wb)[Halves], unsigned q, const
   return total;
 }
 
+// Each pair of columns holds a source followed by its own kind factor.
+// A cubic contributes at the finite quartic nodes but has no degree-four term.
+template <bool Quartic>
+__device__ __forceinline__ F128 rc_position_inner(const F128 (&cols)[8][32], uint32_t roles,
+                                                  int off, int x, int y, F128Mul mul) {
+  auto at = [&](int c) { return rc_eval_bivar(cols[c] + off, x, y); };
+  F128 inner = {};
+#pragma unroll
+  for (int role = 1; role <= 3; ++role) {
+    if constexpr (Quartic) {
+      if (role == 3) {
+        if (!is_zero(inner)) inner = mul(at(1), inner);
+        if (x == 4 || y == 4) break;
+      }
+    }
+    if (!(roles & (1u << role))) continue;
+    const F128 kind = at(2 * role + 1);
+    if (!is_zero(kind)) {
+      const F128 source = at(2 * role);
+      if (!is_zero(source)) inner = f128_add(inner, mul(source, kind));
+    }
+  }
+  return inner;
+}
+
 // Bank A is scratch for the grid until the first bank write.
 // A warp decodes eight quads using streaming reads, single-load sheet12 digits,
 // in-register 9-point Role 0, compacted 2-wide 16-point cubics, and 25-point quartics.
-__global__ void __launch_bounds__(kRcThreads, 5)
+__global__ void __launch_bounds__(kRcThreads, 4)
 rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   __shared__ F128 s_nibble[256];
   __shared__ F128 s_digit_base[kShapes];
@@ -1094,7 +1121,7 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   __shared__ volatile uint32_t branch_digits[kRcThreads];
   __shared__ F128 quartic[kRcWarps][25];
   __shared__ union {
-    F128 col[kRcWarps][6][32];
+    F128 col[kRcWarps][8][32];
     struct {
       F128 w16[kRcWarps][16];
       F128 w25[kRcWarps][25];
@@ -1110,7 +1137,7 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     s_additive_scale = a.layout.additive ? load(a.state, kAdditive) : F128{0, 0};
   }
   const unsigned lane = threadIdx.x & 31u, warp = threadIdx.x >> 5;
-  if (lane < 9u) s_r0_9[warp][lane] = {0, 0};
+  F128 quad9[3] = {};
   if (lane < 25u) quartic[warp][lane] = {0, 0};
   __syncthreads();
 
@@ -1213,7 +1240,7 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       const F128 f0 = (quad_active & 1u) ? fac_at(0) : F128{0, 0};
       const F128 wf0 = is_zero(f0) ? F128{0, 0} : mul(w_q, f0);
       const F128 s0 = (quad_active & 1u) ? rc_role(v, a.layout.sources[0]) : F128{0, 0};
-      rc_accum_quad9_inreg(s_r0_9[warp], s0, wf0, mul);
+      rc_accum_quad9_inreg(quad9, s0, wf0, mul);
     }
 
     // Role 4 (branch): compacted 2-wide 16-point cubic with pre-scaled s4.
@@ -1259,66 +1286,45 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       const F128 f1 = (quad_active & 14u) ? fac_at(1) : F128{0, 0};
       const F128 wf1 = is_zero(f1) ? F128{0, 0} : mul(w_q, f1);
 
-      // Role 3 (Memory): compacted 2-wide 16-pt cubic.
-      if (tile_active & 8u) {
-        const bool r3_has = (quad_active & 8u) != 0u;
-        smem.col[warp][0][lane] = wf1;
-        smem.col[warp][1][lane] = r3_has ? rc_role(v, a.layout.sources[3]) : F128{0, 0};
-        smem.col[warp][2][lane] = r3_has ? fac_at(5) : F128{0, 0};
-        __syncwarp();
-        uint32_t r3_mask = __ballot_sync(0xffffffffu, q_off == 0u && r3_has);
-        while (r3_mask != 0u) {
-          const int q0 = (__ffs(int(r3_mask)) - 1) >> 2;
-          r3_mask &= r3_mask - 1u;
-          int q1 = -1;
-          if (r3_mask != 0u) {
-            q1 = (__ffs(int(r3_mask)) - 1) >> 2;
-            r3_mask &= r3_mask - 1u;
-          }
-          const int q = half_warp == 0 ? q0 : q1;
-          if (q >= 0) {
-            const int off = 4 * q;
-            const F128 f5_e = rc_eval_bivar(smem.col[warp][2] + off, t0_16, t1_16);
-            if (!is_zero(f5_e)) {
-              const F128 wf1_e = rc_eval_bivar(smem.col[warp][0] + off, t0_16, t1_16);
-              if (!is_zero(wf1_e)) {
-                const F128 s3_e = rc_eval_bivar(smem.col[warp][1] + off, t0_16, t1_16);
-                if (!is_zero(s3_e)) acc16.add(wf1_e, mul(s3_e, f5_e), mul.zero);
-              }
-            }
-          }
-        }
-        __syncwarp();
+      // A constant low position makes the memory term quadratic. Otherwise
+      // memory and both triples share the same weighted low-position factor.
+      const bool memory = (quad_active & 8u) != 0u;
+      const bool quadratic = memory && f1_const;
+      const F128 f5 = memory ? fac_at(5) : F128{};
+      const F128 s3 = memory ? rc_role(v, a.layout.sources[3]) : F128{};
+      if (__any_sync(0xffffffffu, quadratic)) {
+        const F128 w5 = quadratic && !is_zero(f5) ? mul(wf1, f5) : F128{};
+        rc_accum_quad9_inreg(quad9, s3, w5, mul);
       }
 
-      // Roles 1 & 2 (Shift/Compare): 1 staging, cubic when f1_const || f2_const, else quartic.
-      if (tile_active & 6u) {
-        const bool r12_has = (quad_active & 6u) != 0u;
+      const uint32_t roles = quad_active & (f1_const ? 6u : 14u);
+      if (__any_sync(0xffffffffu, roles != 0u)) {
         const uint32_t e2 = e_at(2);
         const uint32_t e2_0 = __shfl_sync(0xffffffffu, e2, int(q_shift));
         const bool f2_const =
             (((__ballot_sync(0xffffffffu, e2 != e2_0)) >> q_shift) & 0xfu) == 0u;
-        const bool r12_cub = r12_has && (f1_const || f2_const);
-        const bool r12_q4 = r12_has && !f1_const && !f2_const;
+        const bool quartic_role = (roles & 6u) && !f1_const && !f2_const;
+        if (q_off == 0u) s_qact[warp][lane >> 2] = uint8_t(roles);
 
-        if (q_off == 0u) s_qact[warp][lane >> 2] = uint8_t(quad_active);
-
-        const F128 f2_val = r12_has ? fac_at(2) : F128{0, 0};
-        smem.col[warp][0][lane] =
-            r12_cub ? ((!is_zero(wf1) && !is_zero(f2_val)) ? mul(wf1, f2_val) : F128{0, 0}) : wf1;
-        smem.col[warp][1][lane] = f2_val;
-        if (tile_active & 2u) {
-          smem.col[warp][2][lane] = rc_role(v, a.layout.sources[1]);
-          smem.col[warp][3][lane] = fac_at(3);
+        // Absorb a constant position into its neighbour before interpolation.
+        const F128 f2 = (roles & 6u) ? fac_at(2) : F128{};
+        smem.col[warp][0][lane] = f1_const && roles ? mul(wf1, f2) : wf1;
+        smem.col[warp][1][lane] = f2;
+        const bool scale_kind = !f1_const && f2_const;
+#pragma unroll
+        for (int r = 1; r <= 2; ++r) {
+          if (roles & (1u << r)) {
+            const F128 kind = fac_at(2 + r);
+            smem.col[warp][2 * r][lane] = rc_role(v, a.layout.sources[r]);
+            smem.col[warp][2 * r + 1][lane] =
+                scale_kind && !is_zero(kind) ? mul(kind, f2) : kind;
+          }
         }
-        if (tile_active & 4u) {
-          smem.col[warp][4][lane] = rc_role(v, a.layout.sources[2]);
-          smem.col[warp][5][lane] = fac_at(4);
-        }
+        smem.col[warp][6][lane] = s3;
+        smem.col[warp][7][lane] = f5;
         __syncwarp();
 
-        // Cubic r12 quads (f1_const || f2_const): 2-wide 16-pt into acc16.
-        uint32_t deg3_mask = __ballot_sync(0xffffffffu, q_off == 0u && r12_cub);
+        uint32_t deg3_mask = __ballot_sync(0xffffffffu, q_off == 0u && roles && !quartic_role);
         while (deg3_mask != 0u) {
           const int q0 = (__ffs(int(deg3_mask)) - 1) >> 2;
           deg3_mask &= deg3_mask - 1u;
@@ -1331,30 +1337,16 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
           if (q >= 0) {
             const uint32_t qa = s_qact[warp][q];
             const int off = 4 * q;
-            const F128 wf12_e = rc_eval_bivar(smem.col[warp][0] + off, t0_16, t1_16);
-            if (!is_zero(wf12_e)) {
-              F128 trio = {0, 0};
-              if (qa & 2u) {
-                const F128 f3_e = rc_eval_bivar(smem.col[warp][3] + off, t0_16, t1_16);
-                if (!is_zero(f3_e)) {
-                  const F128 s1_e = rc_eval_bivar(smem.col[warp][2] + off, t0_16, t1_16);
-                  if (!is_zero(s1_e)) trio = mul(s1_e, f3_e);
-                }
-              }
-              if (qa & 4u) {
-                const F128 f4_e = rc_eval_bivar(smem.col[warp][5] + off, t0_16, t1_16);
-                if (!is_zero(f4_e)) {
-                  const F128 s2_e = rc_eval_bivar(smem.col[warp][4] + off, t0_16, t1_16);
-                  if (!is_zero(s2_e)) trio = f128_add(trio, mul(s2_e, f4_e));
-                }
-              }
-              if (!is_zero(trio)) acc16.add(wf12_e, trio, mul.zero);
+            const F128 outer = rc_eval_bivar(smem.col[warp][0] + off, t0_16, t1_16);
+            if (!is_zero(outer)) {
+              const F128 inner = rc_position_inner<false>(smem.col[warp], qa, off, t0_16, t1_16, mul);
+              if (!is_zero(inner)) acc16.add(outer, inner, mul.zero);
             }
           }
         }
 
         // Full 25-point quartic quads.
-        uint32_t deg4_m_mask = __ballot_sync(0xffffffffu, q_off == 0u && r12_q4);
+        uint32_t deg4_m_mask = __ballot_sync(0xffffffffu, q_off == 0u && quartic_role);
         if (deg4_m_mask != 0u) {
           const int t0_25 = int(lane % 5u), t1_25 = int(lane / 5u);
           F128 sum25 = {0, 0};
@@ -1364,28 +1356,9 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
             if (lane < 25u) {
               const uint32_t qa = s_qact[warp][q];
               const int off = 4 * q;
-              F128 trio = {0, 0};
-              if (qa & 2u) {
-                const F128 f3_e = rc_eval_bivar(smem.col[warp][3] + off, t0_25, t1_25);
-                if (!is_zero(f3_e)) {
-                  const F128 s1_e = rc_eval_bivar(smem.col[warp][2] + off, t0_25, t1_25);
-                  if (!is_zero(s1_e)) trio = mul(s1_e, f3_e);
-                }
-              }
-              if (qa & 4u) {
-                const F128 f4_e = rc_eval_bivar(smem.col[warp][5] + off, t0_25, t1_25);
-                if (!is_zero(f4_e)) {
-                  const F128 s2_e = rc_eval_bivar(smem.col[warp][4] + off, t0_25, t1_25);
-                  if (!is_zero(s2_e)) trio = f128_add(trio, mul(s2_e, f4_e));
-                }
-              }
-              if (!is_zero(trio)) {
-                const F128 wf1_e = rc_eval_bivar(smem.col[warp][0] + off, t0_25, t1_25);
-                const F128 f2_e = rc_eval_bivar(smem.col[warp][1] + off, t0_25, t1_25);
-                if (!is_zero(wf1_e) && !is_zero(f2_e)) {
-                  sum25 = f128_add(sum25, mul(mul(wf1_e, f2_e), trio));
-                }
-              }
+              const F128 outer = rc_eval_bivar(smem.col[warp][0] + off, t0_25, t1_25);
+              const F128 inner = rc_position_inner<true>(smem.col[warp], qa, off, t0_25, t1_25, mul);
+              if (!is_zero(inner)) sum25 = f128_add(sum25, mul(outer, inner));
             }
           }
           if (lane < 25u) quartic[warp][lane] = f128_add(quartic[warp][lane], sum25);
@@ -1395,6 +1368,7 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     }
   }
 
+  rc_finish_quad9(s_r0_9[warp], quad9);
   F128 v16 = acc16.reduce();
   v16 = f128_add(v16, shuffle_xor(v16, 16));
   const F128 v25 = (lane < 25u) ? quartic[warp][lane] : F128{0, 0};
@@ -2170,13 +2144,9 @@ __global__ void rc_configure_kernel(RcConfigureArgs a, F128Mul mul) {
     const uint32_t gid = (blockIdx.x - kFactors - 1) * blockDim.x + threadIdx.x;
     const uint32_t maps = a.scaled ? kShapes * a.words * kWordMap : 0;
     if (gid < maps) {
-      const uint32_t term = gid / kWordMap;
-      const uint32_t w = term % a.words, shape = term / a.words;
-      const uint32_t general = a.word_terms[w] & kGeneralTerms;
-      if (general & (2u << (2 * shape))) {
-        const F128 c = load(a.image, a.word_coefficients + term);
-        const uint32_t index = rc_word_map(w, general, shape) + (gid % kWordMap) * __popc(general);
-        store(a.scaled, index, mul(c, load(a.image, a.byte_map + gid % kWordMap)));
+      const F128 c = load(a.image, a.word_coefficients + gid / kWordMap);
+      if (!is_zero(c) && (c.lo != 1 || c.hi)) {
+        store(a.scaled, gid, mul(c, load(a.image, a.byte_map + gid % kWordMap)));
       }
       return;
     }
