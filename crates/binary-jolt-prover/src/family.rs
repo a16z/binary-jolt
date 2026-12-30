@@ -623,7 +623,48 @@ pub struct HostBigintView<'a> {
     pub witness: &'a BinaryJoltWitness,
 }
 
+/// Heavy family buffers detached from `BinaryJoltWitness` back-references so
+/// retired witness slabs can be released in parallel without blocking on drops.
+pub(crate) struct DetachedFamilyDrop {
+    pub(crate) binary: Vec<BinaryRecordTable>,
+    pub(crate) keccak_port: [Option<Arc<[KeccakPortRecord]>>; 2],
+    pub(crate) straddles: [Arc<Vec<PortRecord>>; 2],
+    pub(crate) straddle_reads: [Arc<Vec<StraddleRead>>; 2],
+    pub(crate) integer: Option<Arc<IntegerRecords>>,
+    pub(crate) bigint_rows: Option<[BigintRows; BIGINT_CLASSES]>,
+    pub(crate) bigint_pointers: Option<[Vec<usize>; BIGINT_CLASSES]>,
+}
+
 impl FamilyWitness {
+    pub(crate) fn detach_for_drop(&mut self) -> DetachedFamilyDrop {
+        let _ = self.straddle_witness.take();
+        let (bigint_rows, bigint_pointers) = match self.bigint.take() {
+            Some(BigintRecordSource::Host(records)) => {
+                let BigintRecords {
+                    rows,
+                    pointers,
+                    witness,
+                } = *records;
+                drop(witness);
+                (Some(rows), Some(pointers))
+            }
+            Some(BigintRecordSource::Resident(resident)) => {
+                drop(resident);
+                (None, None)
+            }
+            None => (None, None),
+        };
+        DetachedFamilyDrop {
+            binary: std::mem::take(&mut self.binary),
+            keccak_port: std::mem::take(&mut self.keccak_port),
+            straddles: std::mem::take(&mut self.straddles),
+            straddle_reads: std::mem::take(&mut self.straddle_reads),
+            integer: self.integer.take(),
+            bigint_rows,
+            bigint_pointers,
+        }
+    }
+
     pub(crate) fn with_bigint_source(
         family: Option<Self>,
         bigint: Option<BigintRecordSource>,

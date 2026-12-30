@@ -32,14 +32,13 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 #[cfg(feature = "cuda-plan")]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc::Receiver,
     Arc,
 };
 use std::{
     cell::RefCell,
     error::Error,
     path::Path,
-    sync::mpsc::sync_channel,
+    sync::mpsc::{sync_channel, Receiver},
     thread,
     time::{Duration, Instant},
 };
@@ -198,7 +197,7 @@ struct FirstCut {
 
 #[cfg(feature = "cuda-plan")]
 pub(super) struct PreStartedScout {
-    receive: Option<Receiver<StreamResult<FirstCut>>>,
+    receive: Receiver<StreamResult<FirstCut>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
@@ -207,7 +206,6 @@ pub(super) struct PreStartedScout {
 impl Drop for PreStartedScout {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
-        drop(self.receive.take());
     }
 }
 
@@ -825,6 +823,21 @@ struct BlockSource<'a> {
     native_scout: ScoutSource<'a>,
 }
 
+fn receive_plans(
+    receive: &Receiver<PlannedChunk>,
+    mut assemble: impl FnMut(PlannedChunk) -> StreamResult<()>,
+) -> StreamResult<()> {
+    loop {
+        let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty).entered();
+        let Ok(cut) = receive.recv() else {
+            return Ok(());
+        };
+        let _ = wait.record("chunk", cut.index());
+        drop(wait);
+        assemble(cut)?;
+    }
+}
+
 impl BlockSource<'_> {
     fn tracer(&self) -> SourceTracerBackend {
         let bytecode = self.preprocessing.bytecode();
@@ -982,48 +995,26 @@ impl BlockSource<'_> {
             publish((witness, geometry, declared, plan))
         };
         #[cfg(feature = "cuda-plan")]
-        if let Some(mut prestarted) = prestarted {
-            // The producer already checked the genesis caps and built the store map.
-            // Keep the committed image for assembly without cloning it for a second scout.
+        if let Some(prestarted) = prestarted {
+            // The running scout already owns the extent census and its copy of genesis RAM.
             let (_, mut assembler) = builder.into_stages();
             drop(start);
-            let expanded = (|| -> StreamResult<()> {
-                let Some(first) = prestarted.receive.as_ref() else {
-                    return Err("missing prestarted scout channel".into());
-                };
-                let wait = tracing::info_span!("continuation.block.plan_wait", chunk = 0).entered();
-                let Ok(result) = first.recv() else {
-                    // The scout can fail before publishing a cut. Join for its typed error.
-                    return Ok(());
-                };
+            let first = tracing::info_span!("continuation.block.plan_wait", chunk = 0)
+                .in_scope(|| prestarted.receive.recv());
+            // If the scout stopped before its first cut, collect its error from the join.
+            if let Ok(result) = first {
                 let FirstCut { cut, rest } = result?;
-                drop(wait);
                 assemble(&mut assembler, cut, &mut || {})?;
-                loop {
-                    let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty)
-                        .entered();
-                    let Ok(cut) = rest.recv() else {
-                        break;
-                    };
-                    let _ = wait.record("chunk", cut.index());
-                    drop(wait);
-                    assemble(&mut assembler, cut, &mut || {})?;
-                }
-                Ok(())
-            })();
-            if expanded.is_err() {
-                prestarted.cancel.store(true, Ordering::Release);
+                receive_plans(&rest, |cut| assemble(&mut assembler, cut, &mut || {}))?;
             }
-            drop(prestarted.receive.take());
-            expanded?;
             tracing::info_span!("continuation.block.trace_join")
                 .in_scope(|| prestarted.done.recv())
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
+        let (cutter, mut assembler) = builder.into_scout_stages()?;
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
-        let (cutter, mut assembler) = builder.into_scout_stages()?;
         // Buffered cuts own immutable RAM versions. Only the rendezvous path
         // holds the scout at the boundary until the assembler releases RAM.
         let (send, receive) = sync_channel::<PlannedChunk>(P::BUFFERED_CUTS);
@@ -1076,23 +1067,15 @@ impl BlockSource<'_> {
                     })
                 })
             });
-            let expanded = (move || -> StreamResult<()> {
-                loop {
-                    let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty)
-                        .entered();
-                    let Ok(cut) = receive.recv() else {
-                        break;
-                    };
-                    let _ = wait.record("chunk", cut.index());
-                    drop(wait);
-                    assemble(&mut assembler, cut, &mut || {
-                        if P::BUFFERED_CUTS == 0 {
-                            let _ = release_ram.send(());
-                        }
-                    })?;
-                }
-                Ok(())
-            })();
+            let expanded = receive_plans(&receive, |cut| {
+                assemble(&mut assembler, cut, &mut || {
+                    if P::BUFFERED_CUTS == 0 {
+                        let _ = release_ram.send(());
+                    }
+                })
+            });
+            // Unblock either scout rendezvous before joining on an assembly error.
+            drop((receive, release_ram));
             let traced =
                 tracing::info_span!("continuation.block.trace_join").in_scope(|| trace.join());
             expanded?;
