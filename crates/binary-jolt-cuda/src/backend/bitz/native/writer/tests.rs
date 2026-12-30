@@ -2,7 +2,7 @@ use super::*;
 use std::error::Error;
 
 use crate::bitz::compact::test_support::SOURCE;
-use crate::{backend::CudaAuxiliaryCommitted, device::Device};
+use crate::{backend::bitz::ResidentFault, backend::CudaAuxiliaryCommitted, device::Device};
 
 // keep: (d) Replay resident writes for M, X, mixed, retry and a single level, including arena reuse.
 #[test]
@@ -14,7 +14,7 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
             ..SOURCE
         };
         let mut shape = Shape::new(case.log_t.into(), 1, Vec::new());
-        let layouts = BitzLayouts::arithmetic(
+        let mut layouts = BitzLayouts::arithmetic(
             &mut shape,
             &case.layout,
             &case.plan,
@@ -55,9 +55,6 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
         }
         for pass in 0..=2 {
             let refuse = pass == 0;
-            if refuse && n == 0 {
-                continue;
-            }
             if let Some(aux) = &layouts.auxiliary {
                 let rows = aux.whir.reserve(&ctx)?;
                 ctx.write_host(rows.table(), &vec![[u64::MAX; 4]; rows.table().len()])?;
@@ -66,7 +63,9 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
             let mut wire = Output::default();
             let run = if n == 0 {
                 use super::submit::Input;
-                layouts.submit_placed(
+                let out = &mut layouts.writer.as_mut().ok_or(BitzError::Shape)?.storage[3].1;
+                let saved = refuse.then(|| std::mem::replace(out, 3));
+                let result = layouts.submit_placed(
                     &ctx,
                     Some(Input {
                         source,
@@ -77,7 +76,15 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
                         keccak: None,
                         vectors: None,
                     }),
-                )?
+                );
+                if let Some(len) = saved {
+                    layouts.writer.as_mut().ok_or(BitzError::Shape)?.storage[3].1 = len;
+                    assert!(result.is_err_and(|e| matches!(e, BinaryJoltProverError::Device(d)
+                        if matches!(d.downcast_ref(), Some(BitzError::Resident(ResidentFault::BadPlan))))));
+                    assert_eq!(checkpoint(&transcript)?, checkpoint(&case.seed)?);
+                    continue;
+                }
+                result?
             } else {
                 let mut writer = ArithmeticWriter {
                     ctx: &ctx,
@@ -119,7 +126,6 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
                     },
                 );
                 if refuse {
-                    use crate::backend::bitz::ResidentFault;
                     assert!(matches!(
                         result,
                         Err(BitzError::Resident(ResidentFault::InvalidCycle))

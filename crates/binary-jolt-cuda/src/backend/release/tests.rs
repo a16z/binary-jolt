@@ -9,6 +9,7 @@ use crate::continuation_plan::{AdvisedCut, CompiledCut, CutPlanCache, ReleaseOra
 #[cfg(feature = "cuda")]
 use crate::device::fits;
 use crate::device::{ExpandCapacity, Rv64iPlanError, Shape, StrictReleaseCapacities};
+use crate::CapabilityMiss;
 use binary_jolt_arith::{integer::MOpcode, Addon, Configuration, TraceExponent};
 #[cfg(feature = "cuda")]
 use binary_jolt_arith::{CycleFacts, FamilyKind};
@@ -24,7 +25,7 @@ use binary_jolt_prover::prover::{
     admit_resident_statement, ProverPreprocessing, ResidentAdmissionSpec,
 };
 #[cfg(feature = "cuda")]
-use binary_jolt_prover::prover::{prove_with_untrusted_advice_in, CpuBackend};
+use binary_jolt_prover::prover::{prove_with_untrusted_advice_in, CpuBackend, TraceRows};
 use binary_jolt_prover::test_programs::asm;
 use binary_jolt_trace::trace_adapt;
 use binary_jolt_verifier::admission::descriptor::rows;
@@ -91,9 +92,9 @@ fn release_mask63_fixture(
     (pre, statement, out.trace.final_pc(), out.trace.log_K_ram)
 }
 
-fn empty_bigint_header() -> BigintHeader {
+fn bigint_header(mul: u64) -> BigintHeader {
     BigintHeader {
-        integer_counts: [0; MOpcode::ALL.len()],
+        integer_counts: MOpcode::ALL.map(|op| u64::from(op == MOpcode::MUL) * mul),
         counts: [0; 10],
     }
 }
@@ -142,28 +143,30 @@ fn strict_release_policy_gates() {
     for suite in HashSuite::ALL {
         let (pre, statement, final_pc, log_ram) =
             release_mask63_fixture(suite, DescriptorPolicy::release());
-        let checked = admit_resident_statement(
-            &pre,
-            ResidentAdmissionSpec {
-                statement: &statement,
-                log_T: TraceExponent::literal::<8>(),
-                log_K_ram: log_ram,
-                exponents: &[0; 8],
-                final_pc,
-                integer_counts: None,
-                bigint_header: Some(empty_bigint_header()),
-                require_release_policy: true,
-            },
-        )
-        .unwrap();
-        let chains = checked.chains().unwrap();
-        assert_eq!(
-            strict_release_proof_capability(&checked, chains, true),
-            Ok(())
-        );
+        let admit = |mul| {
+            admit_resident_statement(
+                &pre,
+                ResidentAdmissionSpec {
+                    statement: &statement,
+                    log_T: TraceExponent::literal::<8>(),
+                    log_K_ram: log_ram,
+                    exponents: &[0; 8],
+                    final_pc,
+                    integer_counts: None,
+                    bigint_header: Some(bigint_header(mul)),
+                    require_release_policy: true,
+                },
+            )
+            .unwrap()
+        };
+        let checked = admit(0);
+        let cap = strict_release_proof_capability(&checked, checked.chains().unwrap(), true);
+        assert_eq!(cap, Ok(()));
         let shape = strict_shape_for(&pre, &checked, true).unwrap();
-        assert!(shape.is_strict_release());
-        assert!(shape.requires_device());
+        assert!(shape.is_strict_release() && shape.requires_device());
+        assert_eq!(shape.check_strict_release_binding(&checked), Ok(()));
+        let bad = shape.check_strict_release_binding(&admit(1));
+        assert_eq!(bad, Err(CapabilityMiss::Continuation));
     }
 
     let (pre_rel, stmt_rel, final_pc, _) =
@@ -189,7 +192,7 @@ fn strict_release_policy_gates() {
         exponents: &[0; 8],
         final_pc: final_pc_exp,
         integer_counts: None,
-        bigint_header: Some(empty_bigint_header()),
+        bigint_header: Some(bigint_header(0)),
         require_release_policy: true,
     };
     assert!(admit_resident_statement(&pre_exp, exp_spec).is_err());
@@ -203,9 +206,8 @@ fn build_mask63_occupied_elf() -> Vec<u8> {
     for lane in 0..8 {
         words.push(asm::sd(10, 5, lane * 8));
     }
-    // Integer M (`MUL x7, x5, x6`) and Zbc (`CLMUL x8, x5, x6`).
-    words.push(0x0262_83b3);
-    words.push(0x0a62_9433);
+    // Integer M (`MUL x7`, `DIV x16`, `REM x17` on x5, x6) and Zbc (`CLMUL x8, x5, x6`).
+    words.extend([0x0262_83b3, 0x0262_c833, 0x0262_e8b3, 0x0a62_9433]);
     // Unaligned straddle store + load at offset +3 (scratch buffer x10 + 192).
     words.push(asm::addi(9, 10, 192));
     words.push(asm::sd(9, 7, 3));
@@ -216,6 +218,8 @@ fn build_mask63_occupied_elf() -> Vec<u8> {
         asm::addi(3, 0, 11),
         asm::addi(4, 0, 11),
         (0x60 << 25) | (4 << 20) | (2 << 15) | (8 << 7) | 0x0b,
+        asm::addi(14, 9, 1),
+        asm::addi(15, 9, 2),
     ]);
     // Xbigint 256-bit MULMOD uses x10 and x11 as inputs and x12 as output.
     words.push(asm::addi(11, 10, 64));
@@ -373,8 +377,8 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, binary: bool) -> Occupied {
 
 #[cfg(feature = "cuda")]
 fn prove_and_check_parity(case: Occupied) {
-    use crate::backend::MemoryWork;
-    use crate::CudaBackend;
+    use crate::{backend::MemoryWork, CudaBackend};
+    use binary_jolt_prover::error::BinaryJoltProverError;
     use binary_jolt_verifier::verifier::{verify, VerifyRequest};
 
     let Occupied {
@@ -398,6 +402,9 @@ fn prove_and_check_parity(case: Occupied) {
         )
         .unwrap();
     assert!(session.stage_image(&pre));
+    let miss = CapabilityMiss::Stage { stage: "ingress" };
+    let r = session.stage_ingress_compact(TraceRows::Host(witness.bits()), None, &[]);
+    assert!(matches!(r, Err(BinaryJoltProverError::Device(e)) if e.downcast_ref() == Some(&miss)));
     for _ in 0..2 {
         let gpu_proof = prove_with_untrusted_advice_in(
             &pre,
@@ -430,7 +437,10 @@ fn prove_and_check_parity(case: Occupied) {
 #[ignore = "requires CUDA"]
 fn strict_release_mask63_cuda_matches_cpu_both_suites() {
     for suite in HashSuite::ALL {
-        prove_and_check_parity(occupied_from_elf(build_mask63_occupied_elf(), suite, true));
+        let case = occupied_from_elf(build_mask63_occupied_elf(), suite, true);
+        let bitz = case.compiled.shape.bitz_layouts_for(&case.families);
+        assert!(bitz.is_some_and(|b| !b.sparse.is_empty()));
+        prove_and_check_parity(case);
     }
 }
 
@@ -452,7 +462,7 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
         assert!(bitz.auxiliary_whir().is_some());
         prove_and_check_parity(case);
     }
-    use crate::{CapabilityMiss, CudaBackend};
+    use crate::CudaBackend;
     use binary_jolt_prover::{error::BinaryJoltProverError, prover::ProvingBackend};
     use binary_jolt_verifier::bitz::auxiliary::AuxSource;
     use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels};
