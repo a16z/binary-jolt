@@ -551,7 +551,8 @@ mod tests {
     #[test]
     fn zk_and_clear_rows_stay_apart() {
         let clear = include_str!("../../../scripts/binary_jolt_johnson_schedules.json");
-        let private = |id: &RowId| matches!(id, RowId::Private { .. });
+        let private =
+            |id: &RowId| matches!(id, RowId::Private { .. } | RowId::PrivateAuxiliary { .. });
         assert!(!jobs(&Candidates::legacy()).iter().any(private));
         assert!(jobs(&Candidates::zk()).iter().all(private));
         assert!(parse_manifest(ZK_MANIFEST, &Candidates::legacy()).is_err());
