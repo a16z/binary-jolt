@@ -556,6 +556,7 @@ pub(crate) struct EndpointArgs {
     pub history_fault: u64,
     pub hist: u64,
     pub hist_cap: u64,
+    pub folded: u64,
     pub words_len: u32,
     pub blocks: u32,
     pub log_t: u32,
@@ -588,7 +589,7 @@ const _: () = assert!(
 );
 const _: () = assert!(
     size_of::<EndpointArgs>()
-        == (MAX_WORDS + 10 + LOG_T_MAX as usize) * 8 + 4 * 4 + size_of::<ImageArgs>()
+        == (MAX_WORDS + 11 + LOG_T_MAX as usize) * 8 + 4 * 4 + size_of::<ImageArgs>()
 );
 
 /// One kernel launch of a folded step.
@@ -751,6 +752,7 @@ pub(crate) struct RouterCyclesCore<'a, T> {
     plan: &'a RouterCyclesPlan,
     image: &'a RouterCyclesImage,
     tables: Regions<T>,
+    folded: Option<T>,
     windows: Vec<[usize; 3]>,
 }
 
@@ -823,6 +825,7 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                 plan,
                 image,
                 tables,
+                folded: None,
                 windows,
             })
             .ok_or(ScheduleError::at(0, Failure::TableShape))
@@ -1086,6 +1089,11 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                     history_fault: resident.history_fault,
                     hist: Self::address(step, dead_bank)?,
                     hist_cap: dead_fields as u64,
+                    folded: self
+                        .folded
+                        .map(|table| Self::address(step, table))
+                        .transpose()?
+                        .unwrap_or(0),
                     words_len: resident.word_count as u32,
                     log_t: log_t as u32,
                     blocks: (resident.prefix + usize::from(resident.prefix < resident.cycles))
@@ -1605,6 +1613,10 @@ pub struct RouterCycles<'p, 't> {
 }
 
 pub(crate) trait CycleAttachmentProducer {
+    fn folded_sources(&self, _round: usize) -> Option<&DeviceTable<F128>> {
+        None
+    }
+
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>);
 
     fn enqueue_round(
@@ -1740,6 +1752,12 @@ impl RouterCycles<'_, '_> {
             return Err(refuse());
         }
         let mut native = self.producer()?;
+        native.core.folded = hosted
+            .iter()
+            .find_map(|member| member.producer.folded_sources(plan.log_t - 1));
+        if native.core.folded.is_some_and(|bank| bank.len() < 12) {
+            return Err(refuse());
+        }
         for member in hosted {
             member.producer.collect_inputs(&mut native.inputs);
         }
@@ -1828,7 +1846,23 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
         let plan = self.native.core.plan;
         let planned = plan.step_for(step.index(), step.op())?;
         let (mut status, degree) = self.native.core.enqueue(&step, &Cuda)?;
-        let mut batch = HostedRounds::new(degree);
+        // The resident launches precede batch submission on the same stream.
+        let folded = if let RouterCyclesStep::Round { round, .. } = planned {
+            self.hosted
+                .iter()
+                .find_map(|member| member.producer.folded_sources(round))
+                .map(|bank| {
+                    if bank.len() < 6 << (plan.log_t - round) {
+                        return Err(Failure::TableShape);
+                    }
+                    Ok(step.input(bank)?.addr() as u64)
+                })
+                .transpose()?
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let mut batch = HostedRounds::new(degree, folded);
         for member in self.hosted {
             if status != SUCCESS {
                 break;

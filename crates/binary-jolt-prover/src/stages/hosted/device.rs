@@ -12,7 +12,9 @@ pub use crate::optimized::routers::links::CycleLinkSpec;
 use crate::stages::link::cycle::{LinkColumn, LinkProduct};
 pub use crate::stages::link::ports::DigitRead;
 use crate::stages::link::ports::PortRecord;
-pub use crate::stages::router::cycles::links::{LinkGroup, LinkOutput, LinkSource, LinkTerm};
+pub use crate::stages::router::cycles::links::{
+    LinkGroup, LinkOutput, LinkSource, LinkTerm, RankedCall, RankedLink,
+};
 use binary_jolt_arith::{
     family::segments::Rect, keccak::KeccakPartition, straddle::Family, BitsRow,
 };

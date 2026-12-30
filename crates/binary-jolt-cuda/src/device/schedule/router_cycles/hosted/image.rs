@@ -128,7 +128,6 @@ fn narrow(value: usize) -> Result<u32, ScheduleError> {
 #[derive(Debug)]
 enum Source<'a> {
     Fields(Cow<'a, [F128]>),
-    Scaled(&'a [F128], F128),
     /// One cycle and word to a field.
     Entries(&'a [(usize, u64)]),
     /// [`LANES`] cycles to a field; zeros fill the last one.
@@ -141,7 +140,6 @@ impl Source<'_> {
     fn len(&self) -> usize {
         match self {
             Self::Fields(fields) => fields.len(),
-            Self::Scaled(fields, _) => fields.len(),
             Self::Entries(entries) => entries.len(),
             Self::Straddles(records) => records.len().div_ceil(LANES),
             Self::Cycles(list) => list.len.div_ceil(LANES),
@@ -154,11 +152,6 @@ impl Source<'_> {
         let range = at..at + out.len();
         match self {
             Self::Fields(fields) => out.copy_from_slice(&fields[range]),
-            Self::Scaled(fields, scale) => {
-                for (field, &value) in out.iter_mut().zip(&fields[range]) {
-                    *field = value * *scale;
-                }
-            }
             Self::Entries(entries) => {
                 for (field, &(cycle, word)) in out.iter_mut().zip(&entries[range]) {
                     *field = packed(cycle as u64, word);

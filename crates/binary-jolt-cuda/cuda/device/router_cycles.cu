@@ -97,7 +97,7 @@ struct RcFinishArgs {
 // `EndpointArgs` in `router_cycles.rs`.
 struct RcEndpointArgs {
   uint64_t words[kMaxWords], index, image, scratch, draws[kMaxLogT], cycles, prefix;
-  uint64_t crossings[2], history_fault, hist, hist_cap;
+  uint64_t crossings[2], history_fault, hist, hist_cap, folded;
   uint32_t words_len, blocks, log_t, pad;
   RcImage layout;
 };
@@ -118,7 +118,7 @@ static_assert(sizeof(RcConfigureArgs) == (4 + kShapes + kFactors) * 8 + (16 + kF
 static_assert(sizeof(RcFinishArgs) == 6 * 8 + 2 * 4 + 6 * 8, "RcFinishArgs layout");
 static_assert(sizeof(RcTerminalArgs) == 7 * 8 + (2 + kOpeningsPerOp) * 4 + sizeof(RcImage),
               "RcTerminalArgs layout");
-static_assert(sizeof(RcEndpointArgs) == (kMaxWords + 10 + kMaxLogT) * 8 + 4 * 4 + sizeof(RcImage),
+static_assert(sizeof(RcEndpointArgs) == (kMaxWords + 11 + kMaxLogT) * 8 + 4 * 4 + sizeof(RcImage),
               "RcEndpointArgs layout");
 
 __device__ __forceinline__ bool is_zero(F128 x) { return (x.lo | x.hi) == 0; }
@@ -2301,7 +2301,7 @@ __device__ __forceinline__ bool rc_endpoint_visit(const RcEndpointArgs& a, uint6
 #pragma unroll
     for (uint32_t word = 0; word < kEndpointWordGroup; ++word) {
       const uint32_t slot = first_word + word;
-      if (slot < a.words_len) {
+      if (slot < a.words_len && !(a.folded && (slot < 3 || slot == 5))) {
         const uint64_t value = reinterpret_cast<const uint64_t*>(a.words[slot])[cycle];
         if (value != 0) product(word, rc_lift_nibble(s_nibble, value));
       }
@@ -2386,6 +2386,13 @@ __device__ void rc_endpoint_scan_group(const RcEndpointArgs& a, uint32_t first_w
   if (threadIdx.x == 0) {
 #pragma unroll
     for (uint32_t word = 0; word < fields; ++word) {
+      if constexpr (!Fetched) {
+        const uint32_t slot = first_word + word;
+        if (a.folded && blockIdx.x == 0 && (slot < 3 || slot == 5)) {
+          const uint32_t at = 2 * (slot == 5 ? 0 : slot + 1);
+          sums[word] = rc_bind(load(a.folded, at), load(a.folded, at + 1), load(a.draws[a.log_t - 1], 0), mul);
+        }
+      }
       store(a.scratch, partials + uint64_t(blockIdx.x) * kScannedFields + first_word + word, sums[word]);
     }
   }

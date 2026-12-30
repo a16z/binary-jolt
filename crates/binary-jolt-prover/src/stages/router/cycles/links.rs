@@ -34,6 +34,131 @@ pub struct PortLinkRecord {
     pub cycle: usize,
 }
 
+/// Live records are ordered by cycle. The equality point indexes the original
+/// record, including gaps and the non-monotone ranks of straddle tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RankedCall {
+    pub cycle: u32,
+    pub rank: u32,
+    pub flavour: u8,
+}
+
+pub struct RankedLink {
+    pub calls: Vec<RankedCall>,
+    pub point: Vec<F128>,
+    pub flavours: usize,
+    pub terms: Vec<LinkTerm>,
+    pub outputs: Vec<LinkOutput>,
+    pub straddle: Option<Family>,
+}
+
+impl RankedLink {
+    pub(crate) fn flag(
+        link: &FlagLink,
+        draw: &FlagLinkDraw,
+        (r_bit, rounds): (&[F128], usize),
+        records: &[PortLinkRecord],
+    ) -> Result<Self, SumcheckError<F128>> {
+        let mut calls = Vec::new();
+        for (rank, record) in records.iter().enumerate() {
+            let cycle = checked_cycle(rounds, record.cycle)?;
+            let Some(flavour) = record.flavour else {
+                continue;
+            };
+            if flavour >= link.flavours.len()
+                || calls
+                    .last()
+                    .is_some_and(|prev: &RankedCall| prev.cycle >= cycle)
+            {
+                return Err(missing("invalid flag flavour or cycle order"));
+            }
+            calls.push(RankedCall {
+                cycle,
+                rank: checked_cycle(draw.r_link.len(), rank)?,
+                flavour: u8::try_from(flavour).map_err(|_| missing("flag flavour overflow"))?,
+            });
+        }
+        let codes = link.codes(r_bit).map_err(backend)?;
+        Ok(Self {
+            calls,
+            point: draw.r_link.clone(),
+            flavours: link.flavours.len(),
+            terms: link.terms(draw, &codes).map_err(SumcheckError::backend)?,
+            outputs: link.output_slots(),
+            straddle: None,
+        })
+    }
+
+    pub(crate) fn class(
+        link: &ClassLink,
+        draw: &ClassLinkDraw,
+        rounds: usize,
+        records: &[PortLinkRecord],
+    ) -> Result<Self, SumcheckError<F128>> {
+        let mut calls = Vec::new();
+        for (rank, row) in records.iter().enumerate() {
+            if row.flavour.is_some() {
+                calls.push(RankedCall {
+                    cycle: checked_cycle(rounds, row.cycle)?,
+                    rank: checked_cycle(draw.r_link.len(), rank)?,
+                    flavour: 0,
+                });
+            }
+        }
+        if !calls.is_sorted_by_key(|call| call.cycle) {
+            calls.sort_unstable_by_key(|call| call.cycle);
+        }
+        Ok(Self {
+            calls,
+            point: draw.r_link.clone(),
+            flavours: 1,
+            terms: link.terms(draw).map_err(SumcheckError::backend)?,
+            outputs: link.output_slots(),
+            straddle: None,
+        })
+    }
+
+    pub(crate) fn straddle(
+        family: Family,
+        draw: &LinkDraws,
+        rounds: usize,
+        records: &[PortRecord],
+        ranks: &[usize],
+        first: bool,
+    ) -> Result<Self, SumcheckError<F128>> {
+        if ranks.len()
+            != records
+                .iter()
+                .filter(|record| record.flavour.is_some())
+                .count()
+        {
+            return Err(missing("straddle rank count disagrees with replay"));
+        }
+        let mut calls = Vec::with_capacity(ranks.len());
+        for &rank in ranks {
+            let row = records
+                .get(rank)
+                .ok_or_else(|| missing("invalid straddle rank"))?;
+            calls.push(RankedCall {
+                cycle: checked_cycle(rounds, row.cycle)?,
+                rank: checked_cycle(draw.u.len(), rank)?,
+                flavour: 0,
+            });
+        }
+        if !calls.is_sorted_by_key(|call| call.cycle) {
+            calls.sort_unstable_by_key(|call| call.cycle);
+        }
+        Ok(Self {
+            calls,
+            point: draw.u.clone(),
+            flavours: 1,
+            terms: draw.terms(),
+            outputs: LinkDraws::output_slots(first),
+            straddle: Some(family),
+        })
+    }
+}
+
 /// One link member's sum and the endpoints it reports, the slots of the
 /// verifier's member.
 pub struct LinkGroup {

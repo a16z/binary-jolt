@@ -2,7 +2,7 @@
 //! class, ahead of the bridges' members, as the verifier's `CyclesShape`
 //! orders them.
 
-use super::links::LinkGroup;
+use super::links::{LinkGroup, RankedLink};
 use super::PortLinkRecords;
 use crate::error::BinaryJoltProverError;
 use crate::optimized::routers::links::LinkCycleTerms;
@@ -14,11 +14,11 @@ use crate::stages::hosted::{HostedOutcome, HostedProver};
 use crate::state::{CycleMembers, HostCycles};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::proof::RouterCycleValues;
-use binary_jolt_verifier::stages::router::cycles::CycleMember;
 use binary_jolt_verifier::stages::router::cycles::ports::{
     ClassLink, ClassLinkDraw, ClassLinkValues, FlagLinkValues, PortLinkDraws, PortLinkValues,
     PortLinks,
 };
+use binary_jolt_verifier::stages::router::cycles::CycleMember;
 use jolt_field::F128;
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, SumcheckError};
@@ -135,14 +135,23 @@ pub(super) fn host<D: DigitWord>(
         let PortLinkRecords::Host(rows) = rows else {
             return Err(shape("flag port link requires host records"));
         };
-        let group =
-            LinkGroup::flag(link, draw, (attached.r_bit(), rounds), rows).map_err(prover)?;
-        let member = Box::new(attached.host(group).map_err(prover)?);
+        let point = (attached.r_bit(), rounds);
+        let member = Box::new(if attached.is_device() {
+            let group = RankedLink::flag(link, draw, point, rows).map_err(prover)?;
+            attached.register_ranked(group)
+        } else {
+            let group = LinkGroup::flag(link, draw, point, rows).map_err(prover)?;
+            attached.host(group).map_err(prover)?
+        });
         members.push((CycleMember::Flag(index), member));
     }
     let classes = links.classes.iter().zip(&draws.classes).zip(class_records);
     for (index, ((link, draw), rows)) in classes.enumerate() {
         let member: Box<dyn HostedProver> = match rows {
+            PortLinkRecords::Host(rows) if attached.is_device() => {
+                let group = RankedLink::class(link, draw, rounds, rows).map_err(prover)?;
+                Box::new(attached.register_ranked(group))
+            }
             PortLinkRecords::Host(rows) => {
                 let group = LinkGroup::class(link, draw, rounds, rows).map_err(prover)?;
                 Box::new(attached.host(group).map_err(prover)?)

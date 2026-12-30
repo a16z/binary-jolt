@@ -8,7 +8,7 @@ use crate::plane::DigitWord;
 use crate::stages::hosted::device::{AttachedLinkSpec, HostedDeviceSpec};
 use crate::stages::hosted::HostedProver;
 use crate::stages::router::cycles::links::{
-    checked_cycle, missing, LinkCell, LinkCells, LinkGroup, LinkOutput, LinkSource,
+    checked_cycle, missing, LinkCell, LinkCells, LinkGroup, LinkOutput, LinkSource, RankedLink,
 };
 use crate::state::BinaryProofState;
 use binary_jolt_arith::straddle::Family;
@@ -40,6 +40,7 @@ pub(crate) struct LinkCycleTerms {
     /// The `Advice` indicator that flag groups read.
     advice: CycleSupport,
     links: Vec<(LinkGroup, Slot, ClaimSlot)>,
+    ranked: Vec<(RankedLink, Slot, ClaimSlot)>,
 }
 
 /// Borrows the native cycle-link registration before the router takes it.
@@ -67,6 +68,14 @@ impl CycleLinkSpec<'_> {
             .map(|(group, slot, _)| (Arc::as_ptr(slot).addr(), group))
     }
 
+    pub fn ranked(&self, key: usize) -> Option<&RankedLink> {
+        self.terms
+            .ranked
+            .iter()
+            .find(|(_, slot, _)| Arc::as_ptr(slot).addr() == key)
+            .map(|(link, _, _)| link)
+    }
+
     pub fn has_host_claims(&self) -> bool {
         self.terms.cells.is_host()
     }
@@ -75,7 +84,7 @@ impl CycleLinkSpec<'_> {
     /// attached link registered from a device-only witness.
     pub fn set_device_claim(&self, group_key: usize, claim: F128) -> bool {
         self.terms
-            .links
+            .ranked
             .iter()
             .find(|(_, slot, _)| Arc::as_ptr(slot).addr() == group_key)
             .is_some_and(|(_, _, cell)| cell.set(claim).is_ok() || cell.get() == Some(&claim))
@@ -94,6 +103,15 @@ impl<D: DigitWord> BinaryProofState<D> {
 impl LinkCycleTerms {
     /// Rejects an `advice` cycle past the trace.
     pub(crate) fn new(cells: LinkCells, advice: &[usize]) -> Result<Self, SumcheckError<F128>> {
+        // The resident flag member reads Advice from the fetched row.
+        let advice = if cells.is_host() {
+            advice
+        } else {
+            for &cycle in advice {
+                let _ = checked_cycle(cells.rounds, cycle)?;
+            }
+            &[]
+        };
         let mut support = CycleSupport::gather(advice.len(), 1, |index, pushes| {
             let cycle = checked_cycle(cells.rounds, advice[index])?;
             pushes.push(0, cycle, F128::one());
@@ -103,11 +121,12 @@ impl LinkCycleTerms {
             cells,
             advice: support.swap_remove(0).into_support(),
             links: Vec::new(),
+            ranked: Vec::new(),
         })
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.links.is_empty()
+        self.links.is_empty() && self.ranked.is_empty()
     }
 
     pub(crate) fn rounds(&self) -> usize {
@@ -116,6 +135,22 @@ impl LinkCycleTerms {
 
     pub(crate) fn r_bit(&self) -> &[F128] {
         &self.cells.r_bit
+    }
+
+    pub(crate) fn is_device(&self) -> bool {
+        !self.cells.is_host()
+    }
+
+    pub(crate) fn register_ranked(&mut self, group: RankedLink) -> AttachedLink {
+        let link = AttachedLink {
+            slot: Arc::new(OnceLock::new()),
+            claim: Arc::new(OnceLock::new()),
+            straddle: group.straddle,
+            degrees: vec![2; self.cells.rounds],
+        };
+        self.ranked
+            .push((group, Arc::clone(&link.slot), Arc::clone(&link.claim)));
+        link
     }
 
     /// Registers `group` and returns its member, whose input claim is the

@@ -668,6 +668,7 @@ struct RoundArgs {
     write_stride: u64,
     out: u64,
     coefficient: u64,
+    folded: u64,
     sources: [u64; LINK_COLUMNS],
     draws: [u64; DECODED_ROUNDS],
     pairs: u64,
@@ -680,14 +681,16 @@ struct RoundArgs {
 }
 
 pub(crate) struct HostedRounds {
+    folded: u64,
     pub(crate) degree: u8,
     members: Vec<RoundArgs>,
     sources: Vec<(LinkSource, u64)>,
 }
 
 impl HostedRounds {
-    pub(super) fn new(degree: u8) -> Self {
+    pub(super) fn new(degree: u8, folded: u64) -> Self {
         Self {
+            folded,
             degree,
             members: Vec::new(),
             sources: Vec::new(),
@@ -742,7 +745,7 @@ const _: () = {
     assert!(ROW_WORDS == 4 && SHEET_COLUMNS == 256);
     assert!(
         size_of::<RoundArgs>()
-            == size_of::<TraceArgs>() + (9 + LINK_COLUMNS + DECODED_ROUNDS) * 8 + 6 * 4
+            == size_of::<TraceArgs>() + (10 + LINK_COLUMNS + DECODED_ROUNDS) * 8 + 6 * 4
     );
     assert!(size_of::<EndpointArgs>() == size_of::<TraceArgs>() + 7 * 8 + 4 * 4);
     assert!(size_of::<CopyArgs>() == 2 * 8 + 4 * 4);
@@ -846,6 +849,7 @@ impl HostedCycles {
             draws: [0; DECODED_ROUNDS],
             pairs: pairs as u64,
             columns: self.geometry.columns as u32,
+            folded: 0,
             sources: [0; LINK_COLUMNS],
             mode: RoundMode::Claim,
             bound: 0,
@@ -972,6 +976,7 @@ impl HostedCycles {
             }
         }
         batch.members.push(RoundArgs {
+            folded: batch.folded,
             sources,
             trace: self.trace(resident)?,
             input: step.input(&self.input)?.addr() as u64,

@@ -96,6 +96,12 @@ pub enum ResidentCycleKind {
 /// Device-resident producer for a `ResidentBigintCycle` or `ResidentPortLink`
 /// hosted member in `router.cycles`.
 pub trait ResidentCycleProducer: Send + Sync {
+    /// Contiguous Inc, Rs1, Rs2, RdPre, Advice and Imm columns at the common
+    /// bit and cycle point. Once published, each round through the last supplies them.
+    fn folded_sources(&self, _round: usize) -> Option<&DeviceTable<F128>> {
+        None
+    }
+
     fn wire_fields(&self) -> usize;
 
     fn bind_coefficient_draw(&self, _draw_slot: usize) -> Result<(), Failure> {
@@ -234,6 +240,15 @@ impl CycleProducer {
 }
 
 impl CycleAttachmentProducer for CycleProducer {
+    fn folded_sources(&self, round: usize) -> Option<&DeviceTable<F128>> {
+        match self {
+            Self::Hosted(_) => None,
+            Self::Resident(producer) | Self::Joined { producer, .. } => {
+                producer.folded_sources(round)
+            }
+        }
+    }
+
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
         match self {
             Self::Hosted(hosted) => hosted.collect_inputs(inputs),
@@ -819,12 +834,9 @@ fn admit_attached_link<'a>(
     codes: Option<&'a [F128]>,
 ) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
     let links = links.ok_or_else(shape_error)?;
-    let (_, group) = links
-        .groups()
-        .find(|&(key, _)| key == spec.group_key)
-        .ok_or_else(shape_error)?;
+    let group = links.ranked(spec.group_key).ok_or_else(shape_error)?;
     let program =
-        HostedCyclesProgram::from_link_group(log_t, (layout, rows), links.r_bit(), group, codes)?;
+        HostedCyclesProgram::from_ranked_link(log_t, (layout, rows), links.r_bit(), group, codes)?;
     Ok(target
         .is_some_and(|(capacity, arena)| {
             capacity.resident_wire_fields == 0
