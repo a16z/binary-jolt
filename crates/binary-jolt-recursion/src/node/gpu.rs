@@ -1,5 +1,13 @@
-use std::{iter, mem, sync::Arc};
+use std::{
+    iter, mem,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+use super::{DecodeMode, NativeSegmentOptions, NativeSegmentProgram};
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+use crate::PrebuiltGuest;
 use binary_jolt_arith::{
     family::capacity::{RecordEntries, RecordEntry, RecordType},
     TraceExponent,
@@ -11,14 +19,14 @@ use binary_jolt_cuda::{
     },
     CudaBackend, DeviceExecTarget, GpuError, MemoryWork, Shape,
 };
-use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::capacity::CapacityPolicy,
     error::BinaryJoltProverError,
     plane::{DeviceChunkInputs, DeviceChunkWitness},
     prover::prove_device_with_untrusted_advice_in,
 };
-use binary_jolt_tracer::segment::{Scout, Segment, SegmentData};
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::{
     admission::{
         descriptor::{DomainContext, RegistrationDescriptor},
@@ -44,6 +52,7 @@ use super::{
 #[derive(Default)]
 pub struct GpuNodeProver {
     ordinal: usize,
+    scout_dir: Option<PathBuf>,
     arena: Option<Arena>,
     idle: Option<CudaBackend>,
     next_plan_token: u64,
@@ -54,7 +63,6 @@ struct Arena {
     advice_log_words: u8,
     expansion: ExpandCapacity,
     families: FamilyDescriptor,
-    exec_program: ExecProgram,
     shape: Shape,
     backend: CudaBackend,
 }
@@ -71,8 +79,8 @@ struct GpuNodePlan {
 pub struct GpuNodeRequest {
     statement: Statement,
     advice: Vec<u8>,
-    segments: Vec<Segment>,
-    data: SegmentData,
+    exec_program: Arc<ExecProgram>,
+    exec_input: ExecChunkInput,
     cycles: usize,
     expanded_rows: usize,
     final_pc: u64,
@@ -93,10 +101,40 @@ impl GpuNodeProver {
     pub fn new(ordinal: usize) -> Self {
         Self {
             ordinal,
+            scout_dir: None,
             arena: None,
             idle: None,
             next_plan_token: 0,
         }
+    }
+
+    /// Bind every loaded node to the authenticated scout in this directory.
+    #[must_use]
+    pub fn with_prebuilt_scout(mut self, directory: PathBuf) -> Self {
+        self.scout_dir = Some(directory);
+        self
+    }
+
+    /// Build the segment object on the builder from the same admitted guest and key.
+    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+    pub fn build_node_scout(guest: PrebuiltGuest, directory: &Path) -> PipelineResult<()> {
+        let image = HostNode::load(
+            guest.image,
+            NodeKind::Upper,
+            rows::node()?,
+            Some(&guest.key),
+        )?;
+        let node = image.prepared;
+        let _ = NativeSegmentProgram::build_prebuilt_dir(
+            directory,
+            &node.program,
+            DecodeMode::DataHoles,
+            node.preprocessing.bytecode(),
+            Some(node.protected),
+            &node.scout_domains.0,
+            NativeSegmentOptions::default(),
+        )?;
+        Ok(())
     }
 
     fn finish_backends(&mut self) -> Result<(), GpuError> {
@@ -115,6 +153,43 @@ impl GpuNodeProver {
     }
 }
 
+impl HostNode {
+    fn load_segment(&mut self, directory: Option<&Path>) -> PipelineResult<()> {
+        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+        {
+            let bytecode = self.preprocessing.bytecode();
+            let protected = Some(self.protected.clone());
+            let domains = &self.scout_domains.0;
+            let options = NativeSegmentOptions::default();
+            self.segment = Some(match directory {
+                Some(dir) => NativeSegmentProgram::load_prebuilt_dir(
+                    dir,
+                    &self.program,
+                    DecodeMode::DataHoles,
+                    bytecode,
+                    protected,
+                    domains,
+                    options,
+                )?,
+                None => NativeSegmentProgram::compile(
+                    &self.program,
+                    DecodeMode::DataHoles,
+                    bytecode,
+                    protected,
+                    domains,
+                    options,
+                )?,
+            });
+            Ok(())
+        }
+        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        {
+            let _ = directory;
+            Err("GPU nodes require a native segment scout".into())
+        }
+    }
+}
+
 impl NodeProver for GpuNodeProver {
     type Image = HostNode;
     type Request = GpuNodeRequest;
@@ -129,8 +204,9 @@ impl NodeProver for GpuNodeProver {
     ) -> PipelineResult<NodeImage<HostNode>> {
         // Release any arena from an earlier run before a new base stream allocates on the card.
         self.finish_backends()?;
-        let loaded = HostNode::load(image, kind, row, key)?;
-        loaded.prepared.prewarm_segment();
+        let mut loaded = HostNode::load(image, kind, row, key)?;
+        let _load = tracing::info_span!("recursion.node.scout.load").entered();
+        loaded.prepared.load_segment(self.scout_dir.as_deref())?;
         Ok(loaded)
     }
 
@@ -142,15 +218,13 @@ impl NodeProver for GpuNodeProver {
         let _ = AdviceRegion::new(&node.layout, advice.len() as u64)?;
         let pre = &node.preprocessing;
         let bytecode = pre.bytecode();
-        let mut scout = Scout::for_program(
-            &node.program,
-            bytecode,
-            DecodeMode::DataHoles,
-            Some(node.protected.clone()),
-            TraceInputs::new(public.clone(), advice.to_vec(), Vec::new(), node.memory),
-            node.scout_domains.0.clone(),
-            &node.image,
-        )?;
+        let scouting = tracing::info_span!("recursion.node.scout").entered();
+        let mut scout = node.start_segment(TraceInputs::new(
+            public.clone(),
+            advice.to_vec(),
+            Vec::new(),
+            node.memory,
+        ))?;
         let mut segments = Vec::new();
         let mut expanded_rows = 0_usize;
         let mut highest_word = 0_u64;
@@ -179,6 +253,8 @@ impl NodeProver for GpuNodeProver {
                 "node execution failed the SUCCESS halt, public input or advice checks".into(),
             );
         }
+        drop(scouting);
+        let planning = tracing::info_span!("recursion.node.plan").entered();
         let mut device_io = scout.device().clone();
         let region = AdviceRegion::new(&node.layout, device_io.untrusted_advice.len() as u64)?;
         let receipt = decode_output(&device_io.outputs)?;
@@ -221,6 +297,7 @@ impl NodeProver for GpuNodeProver {
         let mut final_ram = vec![0_u64; ram_words];
         scout.copy_final_ram_into_zeroed(&mut final_ram);
         let data = scout.take_data();
+        drop(scout);
 
         let domain_count = node.scout_domains.0.count();
         let domain_types = &node.scout_domains.1;
@@ -292,11 +369,27 @@ impl NodeProver for GpuNodeProver {
             committed_rows,
             shape,
         };
+        drop(planning);
+        let _pack = tracing::info_span!("cuda.exec.pack").entered();
+        let exec_program = node.exec_programs.get(pre, plan.families.layout(), || {
+            Ok(ExecRecordDomains::from_record_domains(
+                &node.scout_domains.0,
+            ))
+        })?;
+        let exec_input = ExecChunkInput::from_segment_data(
+            &exec_program,
+            bytecode,
+            &segments,
+            data,
+            cycles,
+            final_pc,
+        )
+        .map_err(device)?;
         Ok(GpuNodeRequest {
             statement,
             advice: advice_bytes,
-            segments,
-            data,
+            exec_program,
+            exec_input,
             cycles,
             expanded_rows,
             final_pc,
@@ -318,8 +411,8 @@ impl NodeProver for GpuNodeProver {
         let GpuNodeRequest {
             statement,
             advice,
-            segments,
-            data,
+            exec_program,
+            exec_input,
             cycles,
             expanded_rows,
             final_pc,
@@ -342,12 +435,6 @@ impl NodeProver for GpuNodeProver {
             if !cfg!(feature = "cuda") {
                 return Err(device("GpuNodeProver requires the cuda feature").into());
             }
-            let exec_program = ExecProgram::build_bound(
-                pre,
-                plan.families.layout(),
-                &ExecRecordDomains::from_record_domains(&node.scout_domains.0),
-            )
-            .map_err(device)?;
             // Sessions borrow their original shape. Replan the idle backend when one exists.
             let existing = self
                 .arena
@@ -363,7 +450,6 @@ impl NodeProver for GpuNodeProver {
                 advice_log_words: plan.advice_log_words,
                 expansion: plan.expansion,
                 families: plan.families.clone(),
-                exec_program,
                 shape: plan.shape,
                 backend,
             });
@@ -379,15 +465,6 @@ impl NodeProver for GpuNodeProver {
             if !session.stage_image(pre) {
                 return Err(device("could not stage the node image").into());
             }
-            let exec_input = ExecChunkInput::from_segment_data(
-                &arena.exec_program,
-                pre.bytecode(),
-                &segments,
-                data,
-                cycles,
-                final_pc,
-            )
-            .map_err(device)?;
             let target = DeviceExecTarget::single_chunk(
                 plan.program,
                 plan_token,
@@ -395,7 +472,8 @@ impl NodeProver for GpuNodeProver {
                 plan.committed_rows,
             );
             let exec_out =
-                session.execute_device_segments(pre, target, &arena.exec_program, exec_input)?;
+                session.execute_device_segments(pre, target, &exec_program, exec_input)?;
+            let assembling = tracing::info_span!("recursion.node.sidecars").entered();
             let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
                 layout: plan.families.layout().clone(),
                 bytecode: pre.shared_bytecode().clone(),
@@ -412,6 +490,7 @@ impl NodeProver for GpuNodeProver {
                 sidecars: exec_out.sidecars,
                 exec_id: Some(exec_out.exec_id),
             })?;
+            drop(assembling);
             let wire = prove_device_with_untrusted_advice_in(
                 pre,
                 &statement,
