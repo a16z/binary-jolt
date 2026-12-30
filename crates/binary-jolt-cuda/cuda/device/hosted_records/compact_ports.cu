@@ -540,7 +540,7 @@ struct ActiveColumns {
                                     uint32_t max_vary, uint32_t max_lane_dep, uint32_t lo_off) {
     const auto& a = *args;
     uint8_t* scratch = dyn_smem_ptr() + lo_off;
-    constexpr unsigned kNumKinds = kFactorRankWeight + 1u;
+    constexpr unsigned kNumKinds = kFactorLaneProduct + 1u;
     constexpr unsigned kNumBuckets = IsLane ? 4u : 2u;
     constexpr unsigned kNumBins = kNumBuckets * kNumKinds;
     for (uint32_t c = 0u; c < kCompactRemapCols; ++c) col_slot[c] = kUncachedSlot;
@@ -563,7 +563,7 @@ struct ActiveColumns {
     (void)ld_n;
 
     auto try_select = [&](uint32_t col, const CompactColDesc& desc, bool is_dead) {
-      if (n >= max_cache || desc.kind > kFactorRankWeight) return;
+      if (n >= max_cache || desc.kind > kFactorLaneProduct) return;
       unsigned bucket = 0u;
       if constexpr (IsLane) {
         const bool rc = col_is_lane_record_const(a, desc);
@@ -739,7 +739,12 @@ __device__ __forceinline__ uint8_t dead_merge_kind(uint8_t a, uint8_t b) {
 
 __device__ __forceinline__ uint8_t column_kind(const CompactFamilyRoundArgs& a,
                                                 const CompactColDesc& desc) {
-  if (desc.kind > kFactorRankWeight) return kInvalidColumn;
+  if (desc.kind > kFactorLaneProduct) return kInvalidColumn;
+  if (desc.kind == kFactorLaneProduct) {
+    const uint32_t count = desc.lane_window >> 24;
+    return (a.round < a.source.lane_bits && a.pub_tables != nullptr && count >= 2u &&
+            count <= kCompactMaxChunks) ? kDeadConst : kInvalidColumn;
+  }
   if (desc.kind == kFactorSplitEq && desc.aux3 != kCompactNone && desc.aux3 >= a.num_cols) {
     return kInvalidColumn;
   }

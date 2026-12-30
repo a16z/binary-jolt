@@ -76,6 +76,7 @@ enum CompactFactorClass : uint32_t {
   kFactorFlag = 7,
   kFactorWord = 8,
   kFactorRankWeight = 9,
+  kFactorLaneProduct = 10,
 };
 
 enum CompactWordKind : uint32_t {
@@ -682,6 +683,27 @@ BJC_CP_INLINE void fold_lane_digit(F128* fold_state, const CompactFoldJob& job, 
   }
 }
 
+// Each entry holds shift, mask, outgoing-carry bitmap and three dictionary offsets.
+// The lane compiler requires disjoint stay/propagate support for an incoming carry.
+BJC_CP_INLINE F128 lane_product(const CompactColDesc& col, const F128* tables,
+                                const uint32_t* meta, uint32_t ptr, uint64_t zero) {
+  const uint32_t count = col.lane_window >> 24;
+  bool carry = col.aux1 != 0u;
+  F128 acc{0, 0};
+  BJC_CP_UNROLL1
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t* row = meta + col.data_offset + 4u * i;
+    const uint32_t sm = cp_ldg32(row);
+    const uint32_t digit = (ptr >> (sm & 31u)) & ((sm >> 8) & 255u);
+    const bool next = carry && (((sm >> 16) >> digit) & 1u);
+    const uint32_t off = cp_ldg32(row + 1u + unsigned(carry) + unsigned(next));
+    const F128 val = cp_ldg_f128(tables + off + digit);
+    acc = i == 0u ? val : f128_mul(acc, val, zero);
+    carry = next;
+  }
+  return acc;
+}
+
 BJC_CP_INLINE F128 witness_tail(const CompactColDesc& col, const F128* pub_tables,
                                 const uint32_t* meta, const F128* fold_state) {
   if (col.kind == kFactorDictPtr) {
@@ -1088,6 +1110,13 @@ BJC_CP_INLINE bool eval_col_endpoints_lane(const CompactFamilyRoundArgs& a,
 
   if (col.kind == kFactorRankWeight) {
     *lo_out = (g < s.live) ? rank_weight(col, a.meta, a.pub_tables, g, bad, zero) : F128{0, 0};
+    return false;
+  }
+
+  if (col.kind == kFactorLaneProduct) {
+    const uint32_t ptr_kind = (col.lane_window >> 16) & 0xffu;
+    const uint32_t ptr = g < s.live ? record_pointer(pair_recs[0], ptr_kind, s.ports, bad) : 0u;
+    *lo_out = lane_product(col, a.pub_tables, a.meta, ptr, zero);
     return false;
   }
 
@@ -1602,6 +1631,8 @@ BJC_CP_INLINE F128 eval_col_dead_const(const CompactFamilyRoundArgs& a, const Co
       return {1, 0};
     case kFactorConstLane:
       return a.fold_state[col.data_offset];
+    case kFactorLaneProduct:
+      return lane_product(col, a.pub_tables, a.meta, 0u, 0ull);
     case kFactorDictPtr:
     case kFactorMultiPtr:
       return witness_tail(col, a.pub_tables, a.meta, a.fold_state);

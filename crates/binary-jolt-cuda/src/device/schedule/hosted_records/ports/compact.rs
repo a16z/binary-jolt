@@ -144,6 +144,7 @@ pub enum CompactFactorClass {
     Flag = 7,
     Word = 8,
     RankWeight = 9,
+    LaneProduct = 10,
 }
 
 /// Word witness sub-kind shared with `CompactWordKind` in `compact_ports.cuh`.
