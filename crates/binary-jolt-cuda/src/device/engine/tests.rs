@@ -279,6 +279,8 @@ fn ic3_ic4_tables_lowering_and_replay_contract() {
 #[test]
 #[expect(clippy::unwrap_used, reason = "the fixture must execute and replay")]
 fn outer_receipt_preserves_wire_framing() {
+    use std::io::{stdout, Write};
+
     use crate::capability::RELEASE_CONFIGURATION;
     use binary_jolt_verifier::stages::hosted::boolean_rounds;
     use binary_jolt_verifier::stages::spartan::lane::SpartanLaneBatchSumchecks;
@@ -347,8 +349,17 @@ fn outer_receipt_preserves_wire_framing() {
             assert_eq!(actual.bytes(), expected.bytes());
             let end = EndState::capture(&engine).unwrap();
             assert_eq!(end, EndState::capture(&standard).unwrap());
-            println!("{suite:?} inputs={} bytes={} cursor={} items={} absorb={} squeeze={} end_state=equal",
-                hosted + 1, actual.bytes().len(), actual.position(), actual.items().len(), end.absorb_pos, end.squeeze_pos);
+            writeln!(
+                stdout().lock(),
+                "{suite:?} inputs={} bytes={} cursor={} items={} absorb={} squeeze={} end_state=equal",
+                hosted + 1,
+                actual.bytes().len(),
+                actual.position(),
+                actual.items().len(),
+                end.absorb_pos,
+                end.squeeze_pos,
+            )
+            .unwrap();
         }
     }
 }

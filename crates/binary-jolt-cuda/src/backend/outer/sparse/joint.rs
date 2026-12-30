@@ -1120,9 +1120,6 @@ pub(in crate::backend::outer) fn run_outer_engine_batch(
     Err(OuterError::Relation)
 }
 
-#[cfg(all(test, feature = "test-utils", feature = "cuda"))]
-pub(super) use runtime::binary_jolt_launch_bitz_sparse_placed;
-
 #[cfg(feature = "cuda")]
 mod runtime {
     use std::ffi::c_void;
@@ -1162,7 +1159,7 @@ mod runtime {
         reason = "sparse members bind the checked scratch and row leases"
     )]
     unsafe extern "C" {
-        pub(in crate::backend::outer::sparse) fn binary_jolt_launch_bitz_sparse_placed(
+        fn binary_jolt_launch_bitz_sparse_placed(
             stream: *mut c_void,
             args: *const Args,
             placed: *const PlacedM,

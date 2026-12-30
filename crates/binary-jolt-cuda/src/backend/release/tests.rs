@@ -1,4 +1,6 @@
 #[cfg(feature = "cuda")]
+use std::io::{stdout, Write};
+#[cfg(feature = "cuda")]
 use std::sync::Arc;
 
 use crate::capability::{
@@ -556,7 +558,11 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
         prove_and_check_parity(case, false);
         let direct = occupied_from_elf(build_mask63_occupied_elf(false), suite, Occupancy::Binary);
         prove_and_check_parity(direct, suite == HashSuite::Sha3_256);
-        println!("{suite:?} mask63 sparse and direct verified");
+        writeln!(
+            stdout().lock(),
+            "{suite:?} mask63 sparse and direct verified"
+        )
+        .unwrap();
     }
     strict_release_straddle_ports_both_suites();
 }
@@ -624,6 +630,10 @@ fn strict_release_straddle_ports_both_suites() {
             ),
             false,
         );
-        println!("{suite:?} straddle crossings and mixed verified");
+        writeln!(
+            stdout().lock(),
+            "{suite:?} straddle crossings and mixed verified"
+        )
+        .unwrap();
     }
 }

@@ -3,8 +3,6 @@
 
 use std::ops::RangeInclusive;
 
-#[cfg(all(test, feature = "cuda"))]
-use binary_jolt_kernels::outer::lane_rows::{IrregularRows, IRREGULAR};
 use jolt_field::F128;
 
 use super::decl::{shape_error, MemberSpec, SummandKind};
@@ -13,8 +11,6 @@ use super::ffi::ROW_VARS;
 use super::plan::{split_point_layout, suffix_fields};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, Shape};
-#[cfg(all(test, feature = "cuda"))]
-use crate::device::{ProofContext, TableId};
 
 /// Row variables bound first by `spartan.outer`.
 pub const OUTER_ROW_VARS: usize = ROW_VARS;
@@ -175,44 +171,6 @@ impl RowPatches {
             status: None,
             cycles,
             count,
-        })
-    }
-
-    /// Uploads host flag bytes and irregular patches into planned device tables.
-    #[cfg(all(test, feature = "cuda"))]
-    pub(crate) fn upload(
-        ctx: &ProofContext,
-        [flag_id, patch_id]: [TableId<F128>; 2],
-        flags: &[u8],
-        irregular: &[IrregularRows],
-    ) -> Result<Self, ScheduleError> {
-        let flagged = flags.iter().filter(|&&f| f & IRREGULAR != 0).count();
-        let valid = flagged == irregular.len()
-            && irregular.is_sorted_by(|(a, _), (b, _)| a < b)
-            && irregular.iter().all(|(cycle, rows)| {
-                *cycle < flags.len()
-                    && flags.get(*cycle) == Some(&IRREGULAR)
-                    && rows.iter().all(|row| row.len() == LANE_ROWS)
-            });
-        if !valid {
-            return Err(shape_error("invalid host row patches"));
-        }
-        let mut packed = Vec::with_capacity(irregular.len() * ROW_PATCH_FIELDS);
-        for (cycle, rows) in irregular {
-            packed.push(F128::from_raw(*cycle as u128));
-            for lane in rows {
-                packed.extend_from_slice(lane);
-            }
-        }
-        let flag_table = ctx.reserve(flag_id, flags.len().div_ceil(16))?;
-        ctx.stage_table(&flag_table, flags)?;
-        let patch_table = DeviceTable::from_host(ctx, patch_id, &packed)?;
-        Ok(Self {
-            flags: flag_table.into_read_only(),
-            patches: patch_table.into_read_only(),
-            status: None,
-            cycles: flags.len(),
-            count: irregular.len(),
         })
     }
 
