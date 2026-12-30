@@ -278,12 +278,19 @@ pub(crate) fn public_front_ends(t: u32) -> Vec<Bound> {
 }
 
 /// [`public_front_ends`] of a zero-knowledge row of `t` cycle and `sheets` sheet variables,
-/// with the sheet fold and column point priced at [`private_column_loss`].
-#[expect(clippy::expect_used, reason = "the loss is at most 8 + LOG_T_MAX")]
+/// with the sheet fold and column point priced by [`private_columns`].
 pub(crate) fn private_front_ends(t: u32, sheets: u32) -> Vec<Bound> {
+    front_ends(t + sheets, private_columns(sheets))
+}
+
+/// A zero-knowledge row's sheet fold and trace column point, at [`private_column_loss`].
+#[expect(clippy::expect_used, reason = "the loss is at most 8 + LOG_T_MAX")]
+fn private_columns(sheets: u32) -> PricedPhase {
     let loss = private_column_loss(sheets as usize) as u64;
-    let bits = phase_bits(loss).expect("a priced column loss");
-    front_ends(t + sheets, (bit_count(bits), loss))
+    (
+        bit_count(phase_bits(loss).expect("a priced column loss")),
+        loss,
+    )
 }
 
 fn front_ends(t: u32, columns: PricedPhase) -> Vec<Bound> {
@@ -602,10 +609,18 @@ pub const COMPOSE_HEADER: &str = "| set | public min k_avg (v=2^21) | at log T |
 
 #[cfg(test)]
 mod parity_tests {
+    use super::private_columns;
     use binary_jolt_arith::layout::chunk_counts;
     use binary_jolt_arith::Layout;
     use binary_jolt_verifier::grinding::{FrontEndSite, PhaseTable, RoundBatch};
     use binary_jolt_verifier::proof::geometry_for_layout;
+
+    // keep: (c) one and two trace sheets price the column phase at loss 8 and 9 with 3 and 4
+    // bits, which the rounded schedule report cannot distinguish from loss 1
+    #[test]
+    fn private_columns_carry_their_loss_and_bits() {
+        assert_eq!([0, 1].map(private_columns), [(3, 8), (4, 9)]);
+    }
 
     // keep: (c) the independent composition oracle follows the native front-end ledger
     #[test]

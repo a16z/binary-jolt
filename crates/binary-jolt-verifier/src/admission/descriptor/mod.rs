@@ -19,6 +19,8 @@ mod versions;
 use crate::bitz::piop::BIGINT_CLASSES;
 #[cfg(any(test, feature = "test-utils"))]
 pub use component_map::ComponentMapError;
+#[cfg(any(test, feature = "test-utils"))]
+pub(crate) use component_map::ZK_AUXILIARY_ROWS;
 pub use route::Route;
 
 pub use codec::DescriptorDigest;
