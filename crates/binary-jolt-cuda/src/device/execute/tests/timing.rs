@@ -1,7 +1,6 @@
-//! Controlled workloads for the arena judge's production entry.
+//! Coverage under segment skew and variable tape entropy.
 use std::env;
 use std::error::Error;
-use std::time::Instant;
 
 use binary_jolt_arith::bytecode::Mode;
 use binary_jolt_arith::family::capacity::RecordType;
@@ -79,8 +78,7 @@ fn loop_body(case: Case) -> Vec<BytecodeRow> {
     rows
 }
 
-#[expect(clippy::print_stdout, reason = "one rental log line per fixture")]
-fn measure(case: Case) -> Result<(), Box<dyn Error>> {
+fn check_case(case: Case) -> Result<(), Box<dyn Error>> {
     let config = full_config();
     let layout = Layout::new_with_configuration(16, 25, 0x8000_0000, config)?;
     let rows = loop_body(case);
@@ -191,14 +189,7 @@ fn measure(case: Case) -> Result<(), Box<dyn Error>> {
         ports: Vec::new(),
         post_words: Vec::new(),
     };
-    let fresh = spec.clone();
-    let start = Instant::now();
-    let first = ExecPreparedChunk::pack(&program, fresh)?;
-    let cold_ms = start.elapsed().as_secs_f64() * 1e3;
-    drop(first);
-    let start = Instant::now();
     let prepared = ExecPreparedChunk::pack(&program, spec)?;
-    let pack_ms = start.elapsed().as_secs_f64() * 1e3;
     let arena = ExecArena::new(
         0,
         CYCLES as usize,
@@ -210,32 +201,24 @@ fn measure(case: Case) -> Result<(), Box<dyn Error>> {
     let ctx = arena.ctx();
     program.upload_resident(ctx, arena.program_table())?;
     ctx.sync()?;
-    let start = Instant::now();
     let uploaded = upload_exec_chunk(ctx, &prepared, arena.scratch_table())?;
     ctx.sync()?;
-    let upload_ms = start.elapsed().as_secs_f64() * 1e3;
     let outputs = arena.outputs();
-    let mut samples = [0.0_f64; 5];
-    let mut warmup = 0.0;
-    for time in std::iter::once(&mut warmup).chain(&mut samples) {
-        poison_exec_outputs(ctx, &program, &uploaded, &outputs, 0xa5)?;
-        ctx.sync()?;
-        let start = Instant::now();
-        execute_segments_on_context(
-            ctx,
-            &program,
-            arena.program_table(),
-            &prepared,
-            &uploaded,
-            &outputs,
-        )?;
-        ctx.sync()?;
-        *time = start.elapsed().as_secs_f64() * 1e3;
-        let (fault, stats) = read_exec_status(ctx, &uploaded, arena.scratch_table())?;
-        assert_eq!(fault.code, 0, "{case:?} {fault:?}");
-        assert_eq!(stats.covered_rows, u64::from(planned_rows));
-        assert_eq!(stats.covered_segments, prepared.segment_count() as u64);
-    }
+    poison_exec_outputs(ctx, &program, &uploaded, &outputs, 0xa5)?;
+    ctx.sync()?;
+    execute_segments_on_context(
+        ctx,
+        &program,
+        arena.program_table(),
+        &prepared,
+        &uploaded,
+        &outputs,
+    )?;
+    ctx.sync()?;
+    let (fault, stats) = read_exec_status(ctx, &uploaded, arena.scratch_table())?;
+    assert_eq!(fault.code, 0, "{case:?} {fault:?}");
+    assert_eq!(stats.covered_rows, u64::from(planned_rows));
+    assert_eq!(stats.covered_segments, prepared.segment_count() as u64);
     let sidecars = read_exec_raw_sidecars(ctx, &uploaded, arena.scratch_table())?;
     assert_eq!(sidecars.raw_selectors, selectors);
     assert_eq!(sidecars.m_ops.len(), prepared.sidecar_counts().m as usize);
@@ -269,20 +252,6 @@ fn measure(case: Case) -> Result<(), Box<dyn Error>> {
             .all(|(i, &index)| index == (i % 2) as u32));
         assert!(tail.iter().all(|&index| index == period));
     }
-    let mut sorted = samples;
-    sorted.sort_by(f64::total_cmp);
-    println!(
-        "arena_timing case={case:?} rows={planned_rows} segments={} max_rows={max_segment_rows} \
-         raw_tape_bytes={} packed_tape_bytes={} upload_bytes={} cold_pack_ms={cold_ms:.3} \
-         warm_pack_ms={pack_ms:.3} upload_ms={upload_ms:.3} pack_upload_ms={:.3} \
-         kernel_ms={:.3} samples_ms={samples:.3?} fault=0 coverage=ok selectors=ok",
-        prepared.segment_count(),
-        tape_len * 8,
-        prepared.h2d_breakdown(0).tape_bytes,
-        prepared.upload_bytes(),
-        pack_ms + upload_ms,
-        sorted[2]
-    );
     Ok(())
 }
 
@@ -299,7 +268,7 @@ fn arena_segment_skew_and_tape_entropy() -> Result<(), Box<dyn Error>> {
             Case::ZeroTape,
             Case::RandomTape,
         ] {
-            measure(case)?;
+            check_case(case)?;
         }
     }
     Ok(())
