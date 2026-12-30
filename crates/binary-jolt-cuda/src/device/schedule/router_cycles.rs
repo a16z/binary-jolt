@@ -309,15 +309,22 @@ impl RouterCyclesPlan {
         self.log_t + SHAPES + (2 << self.split()) + (1 << (self.log_t - self.split()))
     }
 
-    /// Kernel launches the producer enqueues over the batch: a configure
-    /// launch, a native and a finish launch per round, and one launch per
-    /// terminal absorb.
+    fn native_terminal(&self, first: usize, len: usize) -> bool {
+        self.openings.as_ref().is_none_or(|openings| {
+            openings[first..first + len]
+                .iter()
+                .any(|opening| *opening != RouterCyclesOpening::Hosted)
+        })
+    }
+
+    /// Native launches, excluding absorbs written entirely by hosted members.
     pub fn producer_launches(&self) -> usize {
         (self.steps.iter())
             .map(|&(_, step)| match step {
                 RouterCyclesStep::Round { round, .. } => 2 + usize::from(round == 0),
-                RouterCyclesStep::Terminal { first, .. } => {
-                    1 + 3 * usize::from(first == 0 && self.openings.is_some())
+                RouterCyclesStep::Terminal { first, len, .. } => {
+                    usize::from(self.native_terminal(first, len))
+                        + 3 * usize::from(first == 0 && self.openings.is_some())
                 }
             })
             .sum()
@@ -1024,6 +1031,10 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
     ) -> Result<(i32, u8), Failure> {
         let _span = tracing::info_span!("cuda.router_cycles.terminal", first, len).entered();
         let plan = self.plan;
+        let native = plan.native_terminal(first, len);
+        if !native && first != 0 {
+            return Ok((SUCCESS, 0));
+        }
         let a = plan.writes_a(plan.log_t - 1);
         let table = self.tables.banks[usize::from(!a)];
         let stride = plan.bank_fields()[usize::from(!a)];
@@ -1086,7 +1097,9 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                 launches.push(Launch::Endpoint(&endpoint_args));
             }
         }
-        launches.push(Launch::Terminal(&args));
+        if native {
+            launches.push(Launch::Terminal(&args));
+        }
         // SAFETY: the bank holds two fields per column; the leased endpoint
         // scratch holds its reduced fields and every block partial.
         let status = unsafe { launch_all(kernels, stream, &launches) };

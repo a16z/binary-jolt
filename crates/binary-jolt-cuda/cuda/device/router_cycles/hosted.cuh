@@ -1292,7 +1292,7 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
   const auto kind = static_cast<HostedProjection>(desc.lo & 255);
   const uint32_t param = uint32_t(desc.lo >> 32);
   const bool native_word = !Carryless && kind == HostedProjection::Word && (desc.lo & kHostedLift);
-  const bool sole = kind == HostedProjection::SoleGather;
+  const bool sole = !Carryless && kind == HostedProjection::SoleGather;
   const bool bank = sole || kind == HostedProjection::SourceEndpoint ||
                     kind == HostedProjection::WeightEndpoint;
   if (native_word || bank || kind == HostedProjection::ConstOne || kind == HostedProjection::Zero) {
