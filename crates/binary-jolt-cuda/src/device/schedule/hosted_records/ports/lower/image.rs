@@ -1257,6 +1257,14 @@ impl CompactPortFamilyImage {
                     }
                 }
             }
+            if std::env::var_os("PORT_TRACE").is_some() {
+                let stream: Vec<_> = (0..schedule.num_ops as usize).map(|pc| {
+                    let code = meta.words[base+2*pc];
+                    let arg = meta.words[base+2*pc+1];
+                    (code, arg, cols.get(arg as usize).map(|x| x.kind))
+                }).collect();
+                eprintln!("PORT_TRACE {} {} {} {} {} {} {:?} {:?}", m, nu, live, members.len(), schedule.product_count, schedule.peak_slots, round_widths, stream);
+            }
             peak_slots = peak_slots.max(schedule.peak_slots);
             total_products = total_products.saturating_add(schedule.product_count);
             members.push(CompactPortMemberImage {
