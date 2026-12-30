@@ -1248,7 +1248,6 @@ impl ProofContext {
         })
     }
 
-    #[cfg(test)]
     pub(crate) fn fill_table_byte<T>(
         &self,
         table: &DeviceTable<T>,

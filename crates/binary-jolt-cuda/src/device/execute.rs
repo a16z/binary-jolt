@@ -2506,6 +2506,7 @@ pub(crate) fn execute_planned_segments(
     let sidecars = tracing::info_span!("cuda.exec.admission")
         .in_scope(|| admission::records(&scratch, &args, chunk))?;
     let arena = ExecSidecarArena {
+        crossing_calls: Default::default(),
         crossing_words: Default::default(),
         crossing_cycles: Default::default(),
         integer_cycles: None,

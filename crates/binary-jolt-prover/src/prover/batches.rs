@@ -248,7 +248,9 @@ fn prove_from_outer<
     #[cfg(not(target_os = "zkvm"))]
     let mut scalar = StraddleRun::queue(
         checked,
-        |slot, tiles| proving.crossing_bit_sums(checked, proof_scope, slot, tiles),
+        (resident, |slot, tiles| {
+            proving.crossing_bit_sums(checked, proof_scope, slot, tiles)
+        }),
         family.as_ref().map(|f| f.witness),
         kernels,
         &mut transcript,

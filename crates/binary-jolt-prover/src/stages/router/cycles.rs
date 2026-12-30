@@ -341,6 +341,56 @@ pub fn prepare_router_cycles<
     router_slots: &RouterSlotsBatchOutput,
     witness: Option<LinkWitness<'_>>,
 ) -> Result<PreparedRouterCycles, BinaryJoltProverError> {
+    prepare_with_links(
+        checked,
+        kernels,
+        transcript,
+        spartan_outer,
+        router_slots,
+        (witness, LinkExecution::Host),
+    )
+}
+
+/// Queues links whose initial claims are produced by the device round-zero reductions.
+pub fn prepare_router_cycles_device<
+    D: DigitWord,
+    S: BitsCommitmentScheme,
+    T: FieldTranscript<F128> + ProverTranscript,
+>(
+    checked: &CheckedInputs<'_, S>,
+    kernels: &mut CpuKernels<'_, D>,
+    transcript: (&mut T, &mut impl VectorChallenges<T>),
+    spartan_outer: &SpartanOuterBatchOutput,
+    router_slots: &RouterSlotsBatchOutput,
+    witness: Option<LinkWitness<'_>>,
+) -> Result<PreparedRouterCycles, BinaryJoltProverError> {
+    prepare_with_links(
+        checked,
+        kernels,
+        transcript,
+        spartan_outer,
+        router_slots,
+        (witness, LinkExecution::Device),
+    )
+}
+
+enum LinkExecution {
+    Host,
+    Device,
+}
+
+fn prepare_with_links<
+    D: DigitWord,
+    S: BitsCommitmentScheme,
+    T: FieldTranscript<F128> + ProverTranscript,
+>(
+    checked: &CheckedInputs<'_, S>,
+    kernels: &mut CpuKernels<'_, D>,
+    transcript: (&mut T, &mut impl VectorChallenges<T>),
+    spartan_outer: &SpartanOuterBatchOutput,
+    router_slots: &RouterSlotsBatchOutput,
+    (witness, execution): (Option<LinkWitness<'_>>, LinkExecution),
+) -> Result<PreparedRouterCycles, BinaryJoltProverError> {
     let (transcript, vectors) = transcript;
     let Inputs {
         batch,
@@ -352,10 +402,6 @@ pub fn prepare_router_cycles<
     let links = checked.port_links();
     let has_straddles = straddle::admitted(checked);
     let mut straddles = None;
-    // Port links and admitted straddle links read the same cycle cells.
-    // On a device-resident witness without host `bits`/`host_replay_trace`,
-    // `LinkCells::new_or_device` still registers all port/straddle `LinkGroup`s
-    // and `RegisterCycleLinks` for GPU compilation without touching host rows.
     let mut attached = None;
     let mut records = Vec::new();
     if let Some(link) = witness.filter(|_| !links.is_empty() || has_straddles) {
@@ -363,7 +409,11 @@ pub fn prepare_router_cycles<
             straddles = Some((link.straddles, link.straddle_order));
         }
         let r_bit = router_slots.x.get(..6).ok_or_else(straddle::shape)?;
-        let cells = LinkCells::new_or_device(checked, (kernels.session(), link.witness), r_bit)?;
+        let host = match execution {
+            LinkExecution::Host => Some(kernels.session()),
+            LinkExecution::Device => None,
+        };
+        let cells = LinkCells::new_or_device(checked, (host, link.witness), r_bit)?;
         let advice = if links.is_empty() {
             &[][..]
         } else {
@@ -520,7 +570,5 @@ impl PreparedRouterCycles {
         Ok((values, output))
     }
 }
-
-pub use prepare_router_cycles as prepare_router_cycles_device;
 
 binary_jolt_verifier::router_cycles_batch_sumchecks_members!(delegate_kernels stage=router_cycles,);

@@ -102,9 +102,6 @@ use crate::device::schedule::bigint::{
 use crate::device::schedule::ram::ports::{
     history::HistoryIdentity, CompactPortIdentity, CompactPortIngress, CompactPortLease,
 };
-use crate::device::schedule::router_cycles::bridge::{
-    BridgeError, CompactR1Tables, CompactR2Tables, MappedGatherDirectory, ProjectedCycleWeights,
-};
 use crate::device::schedule::router_slots::{
     CrossingMaps, ResidentGatherPlan, ResidentPrefixTables,
 };
@@ -121,7 +118,6 @@ use crate::device::{
 };
 use crate::device::{TraceOrigin, TraceRows as ExpandedTraceRows};
 use crate::{CapabilityMiss, CudaError};
-use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
 
 use self::history::{observe_batch, run_observed};
 const RESIDENT_OUTER_WORK: usize = 7;
@@ -319,7 +315,6 @@ impl CudaBackend {
                 replay_invocation: Mutex::default(),
                 crossings: Mutex::default(),
                 resident_prefix: Mutex::default(),
-                projected_weights: Mutex::default(),
                 snapshots: Arc::default(),
                 host_scratch: stream
                     .as_ref()
@@ -445,8 +440,6 @@ pub struct SessionResources<'a> {
     crossings: Mutex<Option<CrossingMaps>>,
     /// Pre-built device-resident prefix pairs for the active proof's `router.slots`.
     resident_prefix: Mutex<Option<(ProofScope, DeviceTable<F128>, ResidentGatherPlan)>>,
-    /// Device-resident projected cycle weights for the active proof's `router.cycles`.
-    projected_weights: Mutex<Option<(ProofScope, ProjectedCycleWeights)>>,
     snapshots: Arc<SnapshotRegistry>,
     host_scratch: Arc<HostScratch>,
     stream: Option<Arc<StreamInputs>>,
@@ -672,122 +665,6 @@ impl CudaSession<'_> {
         }
     }
 
-    /// Compiles and launches the mapped gather projection on the session's declared
-    /// `BridgeProjectionLayout`, publishing resident cycle weights for `proof`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "projection inputs and live/cycle extents"
-    )]
-    pub fn project_resident_gathers(
-        &self,
-        proof: ProofScope,
-        gathers: &[SourceGather],
-        alphas: &[F128],
-        eq_bit: &DeviceTable<F128>,
-        record_cycles: &DeviceTable<u32>,
-        live_records: usize,
-        cycles: usize,
-    ) -> Result<ProjectedCycleWeights, BridgeError> {
-        let layout = self
-            .shape
-            .router_layouts()
-            .bridge_projection
-            .as_ref()
-            .ok_or(BridgeError::InvalidBuffer(
-                "BridgeProjectionLayout not declared on Shape",
-            ))?;
-        let directory = MappedGatherDirectory::compile(gathers, alphas)?;
-        let projected = layout.project(
-            self.context(),
-            &directory,
-            eq_bit,
-            record_cycles,
-            live_records,
-            cycles,
-        )?;
-        let mut slot = self
-            .projected_weights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = Some((proof, projected.clone()));
-        Ok(projected)
-    }
-
-    /// Production projection helper for `router.cycles`: projects mapped bridge
-    /// gathers onto `families`'s declared `BridgeProjectionLayout` and publishes
-    /// the resulting resident cycle weights for `proof`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "projection inputs, family selector, and trace extent"
-    )]
-    pub(crate) fn project_resident_gathers_for(
-        &self,
-        proof: ProofScope,
-        families: &FamilyDescriptor,
-        gathers: &[SourceGather],
-        alphas: &[F128],
-        r_bit: &[F128],
-        record_cycles: &[usize],
-        cycles: usize,
-    ) -> Result<ProjectedCycleWeights, BridgeError> {
-        let layout = self
-            .shape
-            .router_layouts_for(families)
-            .bridge_projection
-            .as_ref()
-            .ok_or(BridgeError::InvalidBuffer(
-                "BridgeProjectionLayout not declared on Shape",
-            ))?;
-        let directory = MappedGatherDirectory::compile(gathers, alphas)?;
-        let projected =
-            layout.project_from_host(self.context(), &directory, r_bit, record_cycles, cycles)?;
-        let mut slot = self
-            .projected_weights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = Some((proof, projected.clone()));
-        Ok(projected)
-    }
-
-    /// Launches the declared 52-byte planar compact R0 -> R1 device bind.
-    pub fn launch_compact_bridge_r1(
-        &self,
-        tables: &CompactR1Tables<'_>,
-        pairs: usize,
-    ) -> Result<(), BridgeError> {
-        let layout = self.shape.router_layouts().bridge_compact.as_ref().ok_or(
-            BridgeError::InvalidBuffer("CompactBridgeLayout not declared on Shape"),
-        )?;
-        layout.launch_r1(self.context(), tables, pairs)
-    }
-
-    /// Launches the declared compact R1 -> R2 device reconstruction and bind.
-    pub fn launch_compact_bridge_r2(
-        &self,
-        tables: &CompactR2Tables<'_>,
-        r2_pairs: usize,
-    ) -> Result<(), BridgeError> {
-        let layout = self.shape.router_layouts().bridge_compact.as_ref().ok_or(
-            BridgeError::InvalidBuffer("CompactBridgeLayout not declared on Shape"),
-        )?;
-        layout.launch_r2(self.context(), tables, r2_pairs)
-    }
-
-    pub(crate) fn take_projected_weights(
-        &self,
-        proof: ProofScope,
-    ) -> Option<ProjectedCycleWeights> {
-        let mut slot = self
-            .projected_weights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if slot.as_ref().is_some_and(|(owner, _)| *owner == proof) {
-            slot.take().map(|(_, weights)| weights)
-        } else {
-            None
-        }
-    }
-
     /// Drops the session's leases on the crossing maps. The plan keeps their
     /// tables through `router.cycles` and reuses the bytes from `memory.read` on.
     pub(crate) fn release_crossing_maps(&self) {
@@ -809,10 +686,6 @@ impl CudaSession<'_> {
             .unwrap_or_else(PoisonError::into_inner) = None;
         *self
             .resident_slots_prefix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = None;
-        *self
-            .projected_weights
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
         self.clear_all_compact_ports();

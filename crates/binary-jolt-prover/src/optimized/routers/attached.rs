@@ -104,7 +104,6 @@ impl CycleCompletion {
 pub(crate) enum CycleMap {
     Host(Arc<Vec<usize>>, DeferredCycleWeights),
     Integer(usize),
-    Crossings(Vec<(usize, usize)>),
 }
 
 pub(crate) struct CycleProjectionData {
@@ -121,7 +120,6 @@ impl CycleProjectionData {
             record_cycles: match &self.cycles {
                 CycleMap::Host(rows, _) => ProjectionCycles::Host(rows),
                 CycleMap::Integer(live) => ProjectionCycles::Integer(*live),
-                CycleMap::Crossings(maps) => ProjectionCycles::Crossings(maps),
             },
         }
     }
@@ -131,7 +129,7 @@ impl CycleProjectionData {
             CycleMap::Host(rows, deferred) => {
                 deferred.materialize(&rows).map_err(KernelError::backend)
             }
-            CycleMap::Integer(_) | CycleMap::Crossings(_) => Err(KernelError::InvariantViolation {
+            CycleMap::Integer(_) => Err(KernelError::InvariantViolation {
                 reason: "resident rank maps require device projection",
             }),
         }
@@ -220,17 +218,6 @@ impl<D: DigitWord> BinaryProofState<D> {
             read_columns: &terms.reads.columns,
             read_order: &terms.reads.order,
         })
-    }
-
-    /// The bridge's mapped-gather projection inputs before the router core takes them.
-    pub fn device_cycle_projection(&self) -> Option<CycleProjectionSpec<'_>> {
-        let CycleState::Registered(terms) = &self.cycle else {
-            return None;
-        };
-        match terms.projection.as_ref()?.registrations.as_slice() {
-            [Some(proj)] => Some(proj.as_spec()),
-            _ => None,
-        }
     }
 
     /// The bridge's mapped-gather projections across all joined registrations,

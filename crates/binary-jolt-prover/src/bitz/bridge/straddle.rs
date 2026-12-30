@@ -9,10 +9,9 @@ use super::sources::{GatherTables, PushedRead};
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use crate::family::FamilyWitness;
-use crate::optimized::routers::attached::{
-    CycleCompletion, CycleMap, CycleProjectionData, JoinedProjections, RegisterCycleTerms,
-};
+use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
 use crate::plane::{BinaryJoltPlane, DigitWord};
+use crate::stages::hosted::device::{StraddleMap, StraddleProjection};
 use crate::stages::hosted::HostedProver;
 #[cfg(test)]
 use crate::stages::link::ports::straddle::StraddleRead;
@@ -178,6 +177,15 @@ fn fold_tiles(point: &ValuePoint, records: &StraddleRows) -> ResultOf<(Vec<F128>
                     F128::one(),
                     |rank, weight| {
                         let read = records.read(base + rank);
+                        // Each tile is a live prefix followed by neutral reservations.
+                        if read.ordinal.is_some() != records.active(base + rank)
+                            || read.ordinal.is_some_and(|ordinal| {
+                                ordinal >= records.len()
+                                    || (rank != 0 && records.ordinal(base + rank - 1).is_none())
+                            })
+                        {
+                            return Err(shape());
+                        }
                         for (k, word) in [read.source, read.old[0], read.old[1]]
                             .into_iter()
                             .enumerate()
@@ -362,6 +370,7 @@ fn project_memory(
 
 #[derive(Default)]
 pub(crate) struct Run {
+    resident: bool,
     pub registrations: Straddles,
     pub alpha: F128,
     target: Option<F128>,
@@ -377,7 +386,10 @@ impl Run {
     )]
     pub fn queue<S: BitsCommitmentScheme, T: PreparedTranscript, B: ?Sized, D: DigitWord>(
         checked: &CheckedInputs<'_, S>,
-        mut placed_sums: impl FnMut(usize, &[OmegaTensor]) -> ResultOf<Vec<F128>>,
+        (resident, mut placed_sums): (
+            bool,
+            impl FnMut(usize, &[OmegaTensor]) -> ResultOf<Vec<F128>>,
+        ),
         family: Option<&FamilyWitness>,
         kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
         transcript: &mut T,
@@ -388,6 +400,7 @@ impl Run {
         let _span = tracing::info_span!("bitz.bridge.straddle_prefix").entered();
         let mut run = Self {
             layout: Some(checked.layout().clone()),
+            resident,
             ..Self::default()
         };
         let mut members: Vec<Box<dyn HostedProver>> = Vec::new();
@@ -479,7 +492,6 @@ impl Run {
             return Err(shape());
         }
         self.target = Some(*first.exit_fields.first().ok_or_else(shape)?);
-        let r_bit_eq = equality_table(r_bit).map_err(|_| shape())?;
         let sources: Vec<_> = self
             .registrations
             .0
@@ -495,59 +507,89 @@ impl Run {
             }
             None => return Err(shape()),
         };
-        if family.has_placed_crossings() {
-            let mut maps = Vec::with_capacity(sources.len());
+        let alpha = self.alpha;
+        let completion = Arc::new(CycleCompletion::default());
+        let mut residual = F128::zero();
+        for [source, ram] in outcomes.as_chunks::<2>().0 {
+            residual += source.residual();
+            self.ram_residual += ram.residual();
+        }
+        let (weights, member) = if self.resident || family.has_placed_crossings() {
+            let mut projections = Vec::with_capacity(sources.len());
             let mut weights = Vec::with_capacity(sources.len());
-            let mut residual = F128::zero();
-            for (registration, [source, ram]) in
-                self.registrations.0.iter().zip(outcomes.as_chunks::<2>().0)
-            {
-                let rows = &family.straddles[registration.slot];
-                if !rows.placed() {
-                    return Err(shape());
-                }
+            for registration in &self.registrations.0 {
+                let records = &family.straddles[registration.slot];
                 let _ = tile_layout(
                     &registration.trace.omega,
-                    rows.len(),
+                    records.len(),
                     Some(registration.geometry.records),
                 )?;
-                maps.push((registration.slot, rows.len()));
-                residual += source.residual();
-                self.ram_residual += ram.residual();
+                projections.push(StraddleProjection {
+                    gather: registration.trace.clone(),
+                    alpha,
+                    records: if records.placed() {
+                        StraddleMap::Placed {
+                            slot: registration.slot,
+                            ranks: records.len(),
+                        }
+                    } else {
+                        StraddleMap::Host(records.port_records())
+                    },
+                });
                 weights.push(
                     SparseCycleColumn::from_support(log_t, CycleSupport::default())
                         .map_err(SumcheckError::backend)
                         .map_err(ProverError::from)?,
                 );
             }
-            let completion = Arc::new(CycleCompletion::default());
-            let terms = RegisterCycleTerms {
-                columns: native.sources,
+            (
                 weights,
-                reads: native.reads,
-                completion: Arc::clone(&completion),
-                r_bit: r_bit.to_vec(),
-                projection: Some(JoinedProjections::single(CycleProjectionData {
-                    gathers: self.registrations.traces(),
-                    alphas: vec![self.alpha; maps.len()],
-                    cycles: CycleMap::Crossings(maps),
-                })),
-                extra_weights: None,
-            };
-            return Ok(Some(CycleRegistration::new(
-                terms,
-                NativeCycles::placed(completion, log_t, residual, sources.len()),
-                GatherReads::scalar(&self.registrations),
-            )));
-        }
-        let trace = 1usize << log_t;
+                NativeCycles::straddles(Arc::clone(&completion), log_t, residual, projections),
+            )
+        } else {
+            let (weights, pushed) = self.host_weights(family, log_t, r_bit)?;
+            (
+                weights,
+                NativeCycles::new(
+                    Arc::clone(&completion),
+                    log_t,
+                    residual,
+                    pushed,
+                    None,
+                    Vec::new(),
+                ),
+            )
+        };
+        let terms = RegisterCycleTerms {
+            columns: native.sources,
+            weights,
+            reads: native.reads,
+            completion,
+            r_bit: r_bit.to_vec(),
+            projection: None,
+            extra_weights: None,
+        };
+        Ok(Some(CycleRegistration::new(
+            terms,
+            member,
+            GatherReads::scalar(&self.registrations),
+        )))
+    }
+
+    fn host_weights(
+        &self,
+        family: &FamilyWitness,
+        log_t: usize,
+        r_bit: &[F128],
+    ) -> ResultOf<(Vec<SparseCycleColumn>, Vec<PushedRead>)> {
         let alpha = self.alpha;
+        let trace = 1usize << log_t;
+        let r_bit_eq = equality_table(r_bit).map_err(|_| shape())?;
         let built = self
             .registrations
             .0
             .par_iter()
-            .zip(outcomes.as_chunks::<2>().0.par_iter())
-            .map(|(registration, [source, ram])| {
+            .map(|registration| {
                 let records = &family.straddles[registration.slot];
                 if !records.valid_lengths() {
                     return Err(shape());
@@ -637,33 +679,10 @@ impl Run {
                     .map_err(SumcheckError::backend)
                     .map_err(ProverError::from)?;
                 let pushed = PushedRead::from_checked(Arc::new(cycles), unscaled);
-                Ok((source.residual(), ram.residual(), weight, pushed))
+                Ok((weight, pushed))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut weights = Vec::with_capacity(built.len());
-        let mut pushed = Vec::with_capacity(built.len());
-        let mut residual = F128::default();
-        for (src_res, ram_res, weight, read) in built {
-            residual += src_res;
-            self.ram_residual += ram_res;
-            weights.push(weight);
-            pushed.push(read);
-        }
-        let completion = Arc::new(CycleCompletion::default());
-        let terms = RegisterCycleTerms {
-            columns: native.sources,
-            weights,
-            reads: native.reads,
-            completion: Arc::clone(&completion),
-            r_bit: r_bit.to_vec(),
-            projection: None,
-            extra_weights: None,
-        };
-        Ok(Some(CycleRegistration::new(
-            terms,
-            NativeCycles::new(completion, log_t, residual, pushed, None, Vec::new()),
-            GatherReads::scalar(&self.registrations),
-        )))
+        Ok(built.into_iter().unzip())
     }
 
     pub fn append_memory(

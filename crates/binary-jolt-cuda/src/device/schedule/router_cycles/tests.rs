@@ -16,6 +16,7 @@ use jolt_sumcheck::{GroupMemberInput, GroupedRounds, ProveRounds};
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 use super::*;
+use crate::device::schedule::outer::equality;
 use crate::device::{Device, ExpandedTrace};
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"folded router cycles");

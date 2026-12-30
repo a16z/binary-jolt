@@ -720,6 +720,12 @@ impl ProvingBackend for CudaSession<'_> {
                                 .map_err(device)?;
                             self.context.zero_table(&words).map_err(device)?;
                             pending.arena.crossing_words[slot] = Some(words);
+                            let calls = self
+                                .context
+                                .reserve(prefix.calls, 2 * n.next_multiple_of(4))
+                                .map_err(device)?;
+                            self.context.zero_table(&calls).map_err(device)?;
+                            pending.arena.crossing_calls[slot] = Some(calls);
                         }
                     }
                     for (out, entry) in pending
@@ -730,7 +736,9 @@ impl ProvingBackend for CudaSession<'_> {
                     {
                         if let Some((id, n)) = entry {
                             let table = self.context.reserve(id, n).map_err(device)?;
-                            self.context.zero_table(&table).map_err(device)?;
+                            self.context
+                                .fill_table_byte(&table, u8::MAX)
+                                .map_err(device)?;
                             *out = Some(table);
                         }
                     }
@@ -770,6 +778,8 @@ impl ProvingBackend for CudaSession<'_> {
                         .integer_cycles
                         .take()
                         .map(DeviceTable::into_read_only);
+                    maps.crossing_calls = std::mem::take(&mut pending.arena.crossing_calls)
+                        .map(|t| t.map(DeviceTable::into_read_only));
                     maps.crossing_words = std::mem::take(&mut pending.arena.crossing_words)
                         .map(|t| t.map(DeviceTable::into_read_only));
                     maps.crossings = std::mem::take(&mut pending.arena.crossing_cycles)
