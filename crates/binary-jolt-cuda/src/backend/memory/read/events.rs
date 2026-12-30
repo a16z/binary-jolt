@@ -6,14 +6,15 @@ use binary_jolt_prover::plane::CycleReader;
 use binary_jolt_verifier::stages::memory::read::ports::RamPortFamily;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use std::ops::Range;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, PoisonError};
-use std::thread::{self, Builder};
 use tracing::Dispatch;
 
 use super::{
     device_error, BinaryJoltProverError, BinaryWitnessView, BitsCommitmentScheme, CheckedInputs,
     CpuKernels, CudaSession, DigitWord, ProofScope, RamPortCounts,
 };
+use crate::device::schedule::preparation_pool;
 use crate::device::schedule::ram::ports::{CallCounts, PortLease};
 use crate::device::{RamDigest, ReadPortScratch, StreamInputs};
 
@@ -57,12 +58,14 @@ impl CudaSession<'_> {
         let hash = checked.continuation().is_none()
             && self.stream.is_some()
             && StreamInputs::can_cache_initial(self.context(), read.initial);
+        let pool = preparation_pool().map_err(device_error)?;
         let scratch = self.host_scratch.take_read_ports();
         // Keep CUDA and transcript access on the caller, including on a single-worker pool.
         let _overlap = tracing::info_span!("cuda.router_cycles.with_read_preparation").entered();
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let mut digest = None;
-        let (result, encoded) = rayon::in_place_scope(|pool_scope| {
+        let mut prepared = None;
+        let value = rayon::in_place_scope(|pool_scope| {
             if hash {
                 let slot = &mut digest;
                 let initial_ram = reader.common().initial_ram();
@@ -75,25 +78,23 @@ impl CudaSession<'_> {
                     });
                 });
             }
-            // Run both halves on dedicated threads joined before
-            // exiting the pool scope, so a one-worker global pool cannot deadlock.
-            thread::scope(|os_scope| {
-                let worker = Builder::new()
-                    .name("read-precompute-0".into())
-                    .spawn_scoped(os_scope, || {
+            pool.in_place_scope(|tasks| {
+                tasks.spawn(|_| {
+                    // A failed speculative scan leaves Read to encode synchronously.
+                    prepared = catch_unwind(AssertUnwindSafe(|| {
                         tracing::dispatcher::with_default(&dispatch, || {
                             let _span =
                                 tracing::info_span!("cuda.memory.read.precompute").entered();
-                            encode_two_core(&reader, plan, scratch, &dispatch)
+                            encode_ranges(&reader, plan, scratch, &dispatch)
                         })
-                    });
-                let result = run();
-                let encoded = worker.ok().and_then(|handle| handle.join().ok());
-                (result, encoded)
+                    }))
+                    .ok()
+                    .and_then(Result::ok);
+                });
+                run()
             })
-        });
-        let value = result?;
-        if let Some(Ok(encoded)) = encoded {
+        })?;
+        if let Some(encoded) = prepared {
             let mut ports = binding
                 .ram_ports
                 .lock()
@@ -374,35 +375,36 @@ fn merge_encoded_halves(head: Half, tail: Half) -> Result<Encoded, BinaryJoltPro
     finish(head, tail.into_scratch())
 }
 
-fn encode_two_core<D: DigitWord>(
+fn encode_ranges<D: DigitWord>(
     reader: &CycleReader<'_, D>,
     plan: &RamPortPlan,
     [left, right]: [ReadPortScratch; 2],
     dispatch: &Dispatch,
 ) -> Result<Encoded, BinaryJoltProverError> {
+    // Keep small scans on one worker to limit contention with next-cut expansion.
+    const SERIAL_RECORDS: usize = (32 << 20) / size_of::<[u64; 6]>();
     let total = reader.common().ram_port_events().record_count();
     if total < 2 {
         let head = encode_range(reader, plan, 0..total, left)?;
         return finish(head.state, right);
     }
     let mid = total / 2;
-    thread::scope(|scope| {
-        let worker = Builder::new()
-            .name("read-precompute-1".into())
-            .spawn_scoped(scope, || {
-                tracing::dispatcher::with_default(dispatch, || {
-                    let _span = tracing::info_span!("cuda.memory.read.precompute.half1").entered();
-                    encode_range(reader, plan, mid..total, right)
-                })
-            })
-            .map_err(|_| RamPortError::Shape)?;
-        let head = {
-            let _span = tracing::info_span!("cuda.memory.read.precompute.half0").entered();
-            encode_range(reader, plan, 0..mid, left)
-        };
-        let tail = worker.join().map_err(|_| RamPortError::Shape)?;
-        merge_encoded_halves(head?, tail?)
-    })
+    let head = || {
+        let _span = tracing::info_span!("cuda.memory.read.precompute.half0").entered();
+        encode_range(reader, plan, 0..mid, left)
+    };
+    let tail = || {
+        tracing::dispatcher::with_default(dispatch, || {
+            let _span = tracing::info_span!("cuda.memory.read.precompute.half1").entered();
+            encode_range(reader, plan, mid..total, right)
+        })
+    };
+    let (head, tail) = if total <= SERIAL_RECORDS {
+        (head(), tail())
+    } else {
+        rayon::join(head, tail)
+    };
+    merge_encoded_halves(head?, tail?)
 }
 
 fn call_bases(
