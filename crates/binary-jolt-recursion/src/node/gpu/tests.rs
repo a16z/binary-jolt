@@ -113,7 +113,7 @@ fn prebuilt_node_scout_binds_guest() {
         )
         .is_err());
     let damaged = tempfile::tempdir().unwrap();
-    fs::copy(dir.join("manifest"), damaged.path().join("manifest")).unwrap();
+    let _ = fs::copy(dir.join("manifest"), damaged.path().join("manifest")).unwrap();
     fs::write(damaged.path().join("scout.so"), b"truncated").unwrap();
     assert!(prover
         .with_prebuilt_scout(damaged.path().to_owned())
