@@ -177,6 +177,7 @@ pub(super) fn prove_inner<'m>(
         _ => (ram, None),
     };
     let parameters = preprocessing.registered_parameters()?;
+    planner.on_stream_start(chunk_cap);
     let builder = ram.builder(preprocessing, genesis, log_T, &parameters)?;
     let backend = BinaryJoltBackend::optimized();
     let verifier = preprocessing.verifier();
@@ -449,7 +450,6 @@ pub(super) fn prove_inner<'m>(
         // A push can release the previous cut while retaining the current one.
         let mut planned = VecDeque::with_capacity(2);
         drop(setup);
-        planner.on_stream_start(chunk_cap);
         let mut consume = |(witness, cut, declared, plan): PreparedChunk<_>| -> StreamResult<()> {
             #[cfg(feature = "test-utils")]
             let cut = {

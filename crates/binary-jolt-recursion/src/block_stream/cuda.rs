@@ -728,7 +728,7 @@ fn run_fresh_release_stream<T>(
             })
         });
         let mut prestarted = Some(PreStartedScout {
-            receive: Some(receive),
+            receive,
             cancel,
             done: done_rx,
         });
