@@ -234,8 +234,13 @@ impl FoldProgram {
                 return Err(Unsupported("a bytecode word that differs from the source"));
             }
             let digits = builder.row_digits(row, index)?;
-            words.extend(row_words);
-            words.extend([digits, u64::from(exit_code(row))]);
+            // Keep the three words used under cycle-dependent selectors
+            // and the selector digits in one aligned 32-byte sector.
+            let [imm, fall_through, target, _] = row_words;
+            words.extend([imm, fall_through, target, digits]);
+        }
+        for row in bytecode {
+            words.extend([row.pc, u64::from(exit_code(row))]);
         }
         let luts = words.len();
         words.extend(&builder.luts);
@@ -345,7 +350,7 @@ impl FoldProgram {
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
     }
 
-    /// The program starts with three fields per bytecode row. The extra
+    /// The two row tables use three fields per bytecode row in total. The extra
     /// bucket represents all indices outside that table.
     pub(super) fn max_rows(program_fields: usize) -> usize {
         program_fields / (ROW_STRIDE / 2)

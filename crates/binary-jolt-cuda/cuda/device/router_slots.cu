@@ -26,7 +26,7 @@ constexpr unsigned kFactors = 3;
 constexpr unsigned kPasses = 6;
 constexpr unsigned kShapes = 5;
 constexpr unsigned kTraceWords = 8;
-constexpr unsigned kRowStride = 6;
+constexpr unsigned kHotWords = 4;
 constexpr unsigned kFoldThreads = 256;
 constexpr unsigned kSegmentThreads = 512;
 constexpr unsigned kSegmentWarps = kSegmentThreads / 32;
@@ -165,8 +165,15 @@ namespace {
 
 template <unsigned Groups>
 struct PackedDigits {
-  uint64_t row;
+  uint64_t row, indicators;
   uint64_t words[Groups == 0 ? 1 : Groups];
+
+  // Position, branch and the first committed Variant source share this word.
+  __device__ __forceinline__ uint64_t committed(const RouterFoldArgs& a, uint64_t cycle,
+                                                unsigned word) const {
+    if (word == 1 && a.column_count != 0) return indicators;
+    return bjg::router_selector::sheet_row(a.rows, a.cycles, word * 64, cycle)[word % 4];
+  }
 
   __device__ __forceinline__ unsigned at(unsigned column) const {
     uint64_t word = row;
@@ -183,15 +190,29 @@ struct PackedDigits {
   }
 };
 
+template <unsigned Groups>
 __device__ __forceinline__ uint64_t pack_digits(const RouterFoldArgs& a, const uint32_t* columns,
-                                                uint64_t cycle, unsigned first) {
+                                                uint64_t cycle, unsigned first,
+                                                const PackedDigits<Groups>& digits) {
   uint64_t packed = 0;
   for (unsigned c = first; c < first + kDigitsPerWord && c < a.column_count; ++c) {
-    const uint64_t digit =
-        bjg::router_selector::column_digit(a.rows, a.cycles, columns[c], cycle, 0);
+    const uint64_t digit = bjg::router_selector::decode(
+        columns[c], 0, [&](unsigned word) { return digits.committed(a, cycle, word); });
     packed |= digit << (8 * (c - first));
   }
   return packed;
+}
+
+// The cycle pass reads one aligned sector per fetched instruction. Only PC
+// and the exit flag live in the second table, after all the hot rows.
+__device__ __forceinline__ const uint64_t* cold_row(const RouterFoldArgs& a, const uint64_t* row) {
+  return a.program + a.bytecode_rows * kHotWords + (row - a.program) / kHotWords * 2;
+}
+
+__device__ __forceinline__ uint64_t bytecode_word(const RouterFoldArgs& a, const uint64_t* row,
+                                                  unsigned word) {
+  if (row == nullptr) return 0;
+  return word == 3 ? cold_row(a, row)[0] : row[word];
 }
 
 template <bool Statics, unsigned Groups>
@@ -201,7 +222,7 @@ __device__ __forceinline__ uint64_t source_word(const RouterFoldArgs& a, uint32_
   const unsigned kind = source >> 24;
   const uint32_t payload = source & 0xffffffu;
   if (kind == kNextPc) {
-    const uint64_t predicted = row != nullptr ? row[payload >> 8] : 0;
+    const uint64_t predicted = bytecode_word(a, row, payload >> 8);
     if constexpr (Statics) return predicted;
     return a.words[payload & 0xffu][cycle] ^ predicted;
   }
@@ -209,12 +230,10 @@ __device__ __forceinline__ uint64_t source_word(const RouterFoldArgs& a, uint32_
     if (kind == kTrace) return a.words[payload][cycle];
     if (kind == kCommittedBits) {
       const uint64_t* word = a.program + a.luts + payload;
-      const unsigned y = unsigned(word[0]) * 64;
-      const uint64_t* sheet = bjg::router_selector::sheet_row(a.rows, a.cycles, y, cycle);
-      return (sheet[y % 256 / 64] & word[1]) | word[2];
+      return (digits.committed(a, cycle, unsigned(word[0])) & word[1]) | word[2];
     }
   }
-  if (kind == kBytecode) return row != nullptr ? row[payload] : 0;
+  if (kind == kBytecode) return bytecode_word(a, row, payload);
   if (kind != kBits) return 0;
   const uint64_t* luts = a.program + a.luts;
   const uint64_t* word = luts + payload;
@@ -460,16 +479,17 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
         }
       }
     }
-    const uint64_t* row = index < a.bytecode_rows ? a.program + index * kRowStride : nullptr;
-    const uint64_t row_digits = row != nullptr ? row[4] : 0;
-    const uint64_t flags = Statics && row != nullptr ? row[5] : 0;
+    const uint64_t* row = index < a.bytecode_rows ? a.program + index * kHotWords : nullptr;
+    const uint64_t row_digits = row != nullptr ? row[3] : 0;
+    const uint64_t flags = Statics && row != nullptr ? cold_row(a, row)[1] : 0;
     const bool valid = (live >> lane) & 1;
-    PackedDigits<Groups> digits{row_digits, {}};
+    PackedDigits<Groups> digits{row_digits, 0, {}};
     if constexpr (!Statics) {
-      if (valid) {
+      if (valid && a.column_count != 0) {
+        digits.indicators = a.rows[i * 4 + 1];
 #pragma unroll
         for (unsigned group = 0; group < Groups; ++group) {
-          digits.words[group] = pack_digits(a, columns, i, group * kDigitsPerWord);
+          digits.words[group] = pack_digits(a, columns, i, group * kDigitsPerWord, digits);
         }
       }
     }
