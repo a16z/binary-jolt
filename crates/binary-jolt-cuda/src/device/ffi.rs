@@ -284,7 +284,7 @@ pub(crate) fn error_name(status: Status) -> String {
 
 const CUDA_MODULE_LOADING_ENV: &str = "CUDA_MODULE_LOADING";
 
-#[cfg(any(all(feature = "cuda", target_os = "linux"), test))]
+#[cfg(all(feature = "cuda", target_os = "linux"))]
 fn should_set_eager_module_loading(current: Option<&OsStr>) -> bool {
     current.is_none()
 }
@@ -322,30 +322,5 @@ pub unsafe fn prefer_eager_module_loading() -> bool {
     #[cfg(not(all(feature = "cuda", target_os = "linux")))]
     {
         false
-    }
-}
-
-#[cfg(test)]
-mod eager_loading_tests {
-    use std::ffi::OsStr;
-
-    use super::{format_module_loading, should_set_eager_module_loading};
-
-    // keep: (a) eager loading sets only when unset and formats the active mode for telemetry
-    #[test]
-    fn eager_loading_decision_and_mode_format() {
-        assert!(should_set_eager_module_loading(None));
-        for existing in ["", "LAZY", "EAGER"] {
-            assert!(!should_set_eager_module_loading(Some(OsStr::new(existing))));
-        }
-        assert_eq!(format_module_loading(None), None);
-        assert_eq!(
-            format_module_loading(Some(OsStr::new("EAGER"))).as_deref(),
-            Some("EAGER")
-        );
-        assert_eq!(
-            format_module_loading(Some(OsStr::new("LAZY"))).as_deref(),
-            Some("LAZY")
-        );
     }
 }

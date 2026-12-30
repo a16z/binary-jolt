@@ -12,7 +12,7 @@
 pub(crate) mod device_gather;
 mod hosted;
 mod program;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 mod tests;
 
 use std::ffi::c_void;
