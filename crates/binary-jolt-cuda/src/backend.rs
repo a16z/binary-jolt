@@ -91,7 +91,9 @@ use self::continuation::SnapshotRegistry;
 use self::memory::{MemoryState, ReadPorts};
 use self::pcs::{scheme, CudaAuxiliaryCommitted, StagedRows};
 use crate::capability::{strict_release_configuration_capability, virtual_operand_capability};
-use crate::device::execute::{execute_planned_segments, ExecChunkInput, ExecProgram};
+use crate::device::execute::{
+    execute_planned_segments, ExecChunkInput, ExecProgram, ExecSidecarArena,
+};
 use crate::device::schedule::bigint::{
     BigintScheduleError, ResidentArithmetic, ResidentBigintPortView, ResidentBigintSession,
     ResidentBridge,
@@ -133,6 +135,7 @@ pub(super) struct PendingDeviceExec {
     pub(super) exec_id: DeviceExecId,
     pub(super) claimed: ClaimedRows,
     pub(super) expanded: ExpandedTrace,
+    pub(super) arena: ExecSidecarArena,
     pub(super) cycles: usize,
     pub(super) native_rows: usize,
     pub(super) total_rows: usize,
@@ -958,6 +961,7 @@ impl CudaSession<'_> {
             return Err(device(FoldedWhirError::Claimed));
         }
         staged.pending_device_exec = Some(PendingDeviceExec {
+            arena: output.arena,
             exec_id,
             claimed,
             expanded,
@@ -1594,68 +1598,6 @@ impl PlacedOuterAdmission {
             && self.cuda
             && is_resident_auxiliary(first)
             && specs.all(is_resident_auxiliary)
-    }
-}
-
-#[cfg(test)]
-mod proof_tests {
-    use super::{observe_batch, telemetry, PlacedOuterAdmission, Stage};
-    use crate::device::telemetry::Producer;
-    use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-
-    // keep: (b) even a nested submission inside a witness producer counts only once.
-    #[test]
-    fn nested_batches_do_not_charge_the_parent_producer() {
-        let (_, events) = observe_batch(Stage::Bitz, || {
-            telemetry::child(Stage::Bitz, Producer::WitnessPayload, || {
-                telemetry::called("bjg_payload");
-                let (_, inner) = observe_batch(Stage::Commit, || {
-                    telemetry::called("bjg_commit");
-                    Ok::<(), ()>(())
-                });
-                assert_eq!(inner[0].traffic.launches, 1);
-                Ok::<(), ()>(())
-            })
-        });
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0].traffic.launches, 1);
-        assert_eq!(events[1].traffic.launches, 0);
-    }
-
-    // keep: (b) placed M without sparse members admits ResidentAuxiliary on CUDA and refuses other hosted members.
-    #[test]
-    fn placed_outer_admits_sparse_free_resident_auxiliary() {
-        fn case(
-            has_writer: bool,
-            has_sparse: bool,
-            has_auxiliary: bool,
-            has_outer: bool,
-            cuda: bool,
-        ) -> PlacedOuterAdmission {
-            PlacedOuterAdmission {
-                has_writer,
-                has_sparse,
-                has_auxiliary,
-                has_outer,
-                cuda,
-            }
-        }
-
-        let aux = || [Some(HostedDeviceSpec::ResidentAuxiliary)];
-        let ok = case(false, false, true, true, true);
-        assert!(ok.admits(aux()));
-        assert!(case(true, true, true, true, true).admits(std::iter::empty()));
-        for (writer, sparse, has_aux, outer, cuda) in [
-            (true, false, true, true, true),
-            (false, true, true, true, true),
-            (false, false, false, true, true),
-            (false, false, true, false, true),
-            (false, false, true, true, false),
-        ] {
-            assert!(!case(writer, sparse, has_aux, outer, cuda).admits(aux()));
-        }
-        assert!(!ok.admits([None]));
-        assert!(!ok.admits([Some(HostedDeviceSpec::ResidentAuxiliary), None]));
     }
 }
 

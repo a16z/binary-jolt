@@ -373,7 +373,6 @@ dependencies = [
  "rand_chacha",
  "rayon",
  "sha2 0.11.0",
- "spongefish",
  "thiserror",
  "tracer",
  "tracing",

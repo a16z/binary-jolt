@@ -1105,6 +1105,61 @@ impl FamilyWitness {
         Ok(jobs)
     }
 
+    /// Checks the retained sparse witnesses against the execution that filled
+    /// the commitment. No device placement can be reused across arena claims.
+    pub fn validate_device_placement(
+        &self,
+        descriptor: &FamilyDescriptor,
+        execution: DeviceExecId,
+        bigint_claim: Option<&DeviceBigintClaim>,
+    ) -> Result<(), BinaryJoltProverError> {
+        if self.device_exec_id != Some(execution) || !self.device_only {
+            return Err(failure("sparse placement belongs to a different execution"));
+        }
+        self.validate_bigint_claim(descriptor, bigint_claim)?;
+        if let Some((placement, records)) = self.integer_placement_and_records(descriptor)? {
+            crate::bitz::placement::validate_retained(
+                committed_row_count(descriptor),
+                placement,
+                records,
+            )
+            .map_err(failure)?;
+        }
+        for family in descriptor.keccak_ports() {
+            let records = self
+                .keccak_port_records(family.shape.partition())
+                .ok_or_else(|| failure("missing Keccak partition records"))?;
+            if records.len() as u64 != family.shape.capacity() {
+                return Err(failure("Keccak placement count mismatch"));
+            }
+            keccak_port::validate_records(&family.shape, records).map_err(failure)?;
+        }
+        Ok(())
+    }
+
+    fn validate_bigint_claim(
+        &self,
+        descriptor: &FamilyDescriptor,
+        bigint_claim: Option<&DeviceBigintClaim>,
+    ) -> Result<(), BinaryJoltProverError> {
+        if !descriptor.has_bigint_records() {
+            return Ok(());
+        }
+        let placement = descriptor
+            .bigint_placement()
+            .ok_or_else(|| failure("missing bigint placement"))?;
+        let claim = bigint_claim
+            .ok_or_else(|| failure("missing device bigint scatter claim for Xbigint placement"))?;
+        if claim.counts() != placement.counts()
+            || self
+                .device_exec_id
+                .is_some_and(|expected| claim.exec_id() != expected)
+        {
+            return Err(failure("device bigint scatter claim mismatch"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn with_bigint_source(
         family: Option<Self>,
         bigint: Option<BigintRecordSource>,
@@ -1512,23 +1567,7 @@ impl FamilyWitness {
                         crate::prover::bigint::collect_jobs(total_rows, placement, records, jobs)
                     }
                     Some(BigintRecordSource::Resident(_)) | None => {
-                        if !descriptor.has_bigint_records() {
-                            return Ok(());
-                        }
-                        let placement = descriptor
-                            .bigint_placement()
-                            .ok_or_else(|| failure("missing bigint placement"))?;
-                        let claim = bigint_claim.ok_or_else(|| {
-                            failure("missing device bigint scatter claim for Xbigint placement")
-                        })?;
-                        if claim.counts() != placement.counts()
-                            || self
-                                .device_exec_id
-                                .is_some_and(|expected| claim.exec_id() != expected)
-                        {
-                            return Err(failure("device bigint scatter claim mismatch"));
-                        }
-                        Ok(())
+                        self.validate_bigint_claim(descriptor, bigint_claim)
                     }
                 });
             });

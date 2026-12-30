@@ -1,0 +1,204 @@
+#pragma once
+
+#include "types.cuh"
+
+namespace bjc::exec {
+
+constexpr unsigned kM = 13;
+constexpr unsigned kClasses = kM + 37;
+constexpr unsigned kThreads = 256;
+
+struct Rule {
+  unsigned first, end, offset;
+  unsigned row, column, log_columns, log_width;
+  unsigned field, shift, mask, lo, hi, local;
+};
+static_assert(sizeof(Rule) == 52);
+
+struct Placement {
+  const DeviceMOp* mul;
+  const DeviceStraddle* crossings;
+  const Rule* rules;
+  unsigned* prefix;
+  unsigned* fault;
+  uint64_t* rows;
+  unsigned m, s, height, rule_count;
+  unsigned start[kClasses + 1];
+  unsigned limit[kClasses];
+  unsigned kind[96];
+};
+static_assert(sizeof(Placement) == 856);
+
+__device__ unsigned record_class(const Placement& p, unsigned i) {
+  if (i < p.m) {
+    unsigned op = p.mul[i].opcode;
+    return op < kM ? op : kClasses;
+  }
+  if (i - p.m >= p.s) return kClasses;
+  const auto& s = p.crossings[i - p.m];
+  return s.kind_code < 12 && s.offset < 8 ? p.kind[8 * s.kind_code + s.offset] : kClasses;
+}
+
+__global__ void class_counts(const __grid_constant__ Placement p) {
+  __shared__ unsigned counts[kClasses];
+  unsigned j = threadIdx.x;
+  if (j < kClasses) counts[j] = 0;
+  __syncthreads();
+  unsigned i = blockIdx.x * kThreads + j;
+  unsigned c = record_class(p, i);
+  if (c < kClasses) atomicAdd(counts + c, 1u);
+  else if (i < p.m + p.s) atomicExch(p.fault, 1u);
+  __syncthreads();
+  if (j < kClasses) p.prefix[j * gridDim.x + blockIdx.x] = counts[j];
+}
+
+// Each class has an independent, cycle-ordered tile scan. Reservations
+// may leave neutral crossing records. M placements carry exact live counts.
+__global__ void class_prefix(const __grid_constant__ Placement p, unsigned tiles) {
+  unsigned c = blockIdx.x;
+  unsigned* row = p.prefix + c * tiles;
+  unsigned base = 0;
+  unsigned lane = threadIdx.x;
+  for (unsigned start = 0; start < tiles; start += 32) {
+    unsigned i = start + lane;
+    unsigned n = i < tiles ? row[i] : 0;
+    unsigned x = n;
+    for (unsigned d = 1; d < 32; d *= 2) {
+      unsigned other = __shfl_up_sync(0xffffffffu, x, d);
+      if (lane >= d) x += other;
+    }
+    if (i < tiles) row[i] = base + x - n;
+    base += __shfl_sync(0xffffffffu, x, 31);
+  }
+  if (lane == 0 && (base > p.limit[c] || (c < kM && base != p.limit[c])))
+    atomicExch(p.fault, 2u);
+}
+
+template <typename P>
+__device__ void put(const P& p, const Rule& r, uint64_t cell, uint64_t bits) {
+  while (bits) {
+    unsigned cols = 1u << r.log_columns;
+    unsigned local = cell & (cols - 1);
+    unsigned col = r.column + local;
+    uint64_t row = r.row + (cell >> r.log_columns);
+    unsigned n = min(64 - (col & 63), cols - local);
+    if (row >= p.height || col >= 256) {
+      atomicExch(p.fault, 3u);
+      return;
+    }
+    uint64_t part = bits & (~0ull >> (64 - n));
+    if (part) atomicOr(reinterpret_cast<unsigned long long*>(p.rows + 4 * row + col / 64),
+                       static_cast<unsigned long long>(part << (col & 63)));
+    if (n == 64) break;
+    bits >>= n;
+    cell += n;
+  }
+}
+
+__global__ void place_records(const __grid_constant__ Placement p) {
+  __shared__ unsigned counts[kThreads / 32][kClasses];
+  unsigned j = threadIdx.x;
+  unsigned i = blockIdx.x * kThreads + j;
+  unsigned warp = j / 32, lane = j % 32;
+  for (unsigned k = lane; k < kClasses; k += 32) counts[warp][k] = 0;
+  __syncthreads();
+  unsigned c = record_class(p, i);
+  unsigned peers = __match_any_sync(0xffffffffu, c);
+  unsigned intra = __popc(peers & ((1u << lane) - 1u));
+  if (c < kClasses && !intra) counts[warp][c] = __popc(peers);
+  __syncthreads();
+  if (c >= kClasses) return;
+  unsigned rank = p.prefix[c * gridDim.x + blockIdx.x] + intra;
+  for (unsigned k = 0; k < warp; ++k) rank += counts[k][c];
+  unsigned end = p.start[c+1];
+  if (rank >= p.limit[c] || end > p.rule_count) {
+    atomicExch(p.fault, 4u);
+    return;
+  }
+  bool found = false;
+  for (unsigned k = p.start[c]; k < end; ++k) {
+    const Rule& r = p.rules[k];
+    if (rank < r.first || rank >= r.end) continue;
+    found = true;
+    uint64_t cell = uint64_t(rank - r.first + r.offset) << r.log_width;
+    if (r.field == 0 || r.field == 1) {
+      uint64_t val = r.field == 1 ? p.crossings[i - p.m].ram_index :
+                     (i < p.m ? p.mul[i].cycle : p.crossings[i - p.m].cycle);
+      unsigned digit = (val >> r.shift) & r.mask;
+      if (digit >= r.lo && digit < r.hi)
+        put(p, r, cell + r.local + digit - r.lo, 1);
+    } else if (r.field == 2) {
+      const auto& s = p.crossings[i - p.m];
+      put(p, r, cell, s.delta[0]);
+      put(p, r, cell + 64, s.delta[1]);
+    } else {
+      uint64_t advice = p.mul[i].advice;
+      unsigned width = 1u << r.log_width;
+      if (r.field == 4) {
+        uint64_t interleaved = 0;
+        for (unsigned bit = 0; bit < width / 2; ++bit) {
+          interleaved |= ((advice >> bit) & 1ull) << (2 * bit);
+          interleaved |= ((advice >> (bit + width / 2)) & 1ull) << (2 * bit + 1);
+        }
+        advice = interleaved;
+      }
+      put(p, r, cell, (advice >> r.shift) & (~0ull >> (64 - width)));
+    }
+  }
+  if (!found) atomicExch(p.fault, 5u);
+}
+
+}  // namespace bjc::exec
+
+extern "C" int bjg_exec_place(const bjc::exec::Placement* p, cudaStream_t stream) {
+  using namespace bjc::exec;
+  if (!p || !p->rules || !p->fault || !p->prefix || !p->rows || !p->height ||
+      (p->m && !p->mul) || (p->s && !p->crossings) ||
+      !p->rule_count || uint64_t(p->m) + p->s > (1ull << 28) || !(p->m + p->s))
+    return int(cudaErrorInvalidValue);
+  unsigned tiles = (p->m + p->s + kThreads - 1) / kThreads;
+  class_counts<<<tiles, kThreads, 0, stream>>>(*p);
+  if (auto err = cudaGetLastError(); err != cudaSuccess) return int(err);
+  class_prefix<<<kClasses, 32, 0, stream>>>(*p, tiles);
+  if (auto err = cudaGetLastError(); err != cudaSuccess) return int(err);
+  place_records<<<tiles, kThreads, 0, stream>>>(*p);
+  return int(cudaGetLastError());
+}
+
+namespace bjc::exec {
+
+struct Binary {
+  const uint64_t* records;
+  const Rule* rules;
+  uint64_t* rows;
+  unsigned* fault;
+  unsigned height, rule_count, first, count;
+};
+static_assert(sizeof(Binary) == 48);
+
+__global__ void place_binary(const __grid_constant__ Binary p) {
+  unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= p.count) return;
+  unsigned rank = p.first + i;
+  uint64_t word = p.records[2ull * i], cycle = p.records[2ull * i + 1];
+  for (unsigned k = 0; k < p.rule_count; ++k) {
+    const Rule& r = p.rules[k];
+    if (rank < r.first || rank >= r.end) continue;
+    uint64_t cell = (uint64_t(rank - r.first + r.offset) << r.log_width) + r.local;
+    if (r.field == 0) {
+      unsigned digit = (cycle >> r.shift) & r.mask;
+      if (digit >= r.lo && digit < r.hi) put(p, r, cell + digit - r.lo, 1);
+    } else {
+      put(p, r, cell, (word >> r.shift) & (~0ull >> (64 - r.hi)));
+    }
+  }
+}
+
+}  // namespace bjc::exec
+
+extern "C" int bjg_exec_binary(const bjc::exec::Binary* p, cudaStream_t stream) {
+  if (!p || !p->records || !p->rules || !p->rows || !p->fault || !p->count ||
+      !p->height || !p->rule_count) return int(cudaErrorInvalidValue);
+  bjc::exec::place_binary<<<(p->count - 1) / 256 + 1, 256, 0, stream>>>(*p);
+  return int(cudaGetLastError());
+}

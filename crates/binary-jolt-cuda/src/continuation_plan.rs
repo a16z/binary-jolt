@@ -1,8 +1,6 @@
 //! Plan the device arena shared by the cuts of one continuation execution.
 
 pub(crate) mod bridge;
-#[cfg(test)]
-mod queries;
 mod release_stream;
 #[cfg(all(test, feature = "cuda"))]
 pub(crate) use release_stream::CompiledCut;

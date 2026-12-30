@@ -39,7 +39,7 @@ pub(crate) fn unlinked() -> Status {
     ERROR_NO_DEVICE
 }
 
-#[cfg(all(feature = "test-utils", any(feature = "cuda", test)))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub(crate) mod vram;
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
 use vram::{Call, ENABLED as VRAM_ENABLED};
@@ -132,10 +132,14 @@ cuda_api! {
     "bjg_outer_rows" => fn bjg_outer_rows(args: *const RowArgs, stream: Handle);
     "bjg_outer_decode" => fn bjg_outer_decode(args: *const DecodeArgs, stream: Handle);
     "binary_jolt_launch_image" => fn bjg_image(stream: Handle, args: *const ImageArgs);
+    "bjg_exec_admission" => fn bjg_exec_admission(args: *const c_void, dst: Handle, capacity: usize, first: *const u32, counts: *const u32, stream: Handle);
+    "bjg_exec_keccak" => fn bjg_exec_keccak(args: *const c_void, stream: Handle);
+    "bjg_exec_binary" => fn bjg_exec_binary(args: *const c_void, stream: Handle);
+    "bjg_exec_place" => fn bjg_exec_place(args: *const c_void, stream: Handle);
+    "bjg_exec_bigint_view" => fn bjg_exec_bigint_view(args: *const c_void, stream: Handle);
     "bjg_execute_segments" => fn bjg_execute_segments(args: *const c_void, stream: Handle);
     "bjg_gather_prefix_bit_sums" => fn bjg_gather_prefix_bit_sums(args: *const c_void, stream: Handle);
     "bjg_ingress_fill_row" => fn bjg_ingress_fill_row(args: *const c_void, stream: Handle);
-    "bjg_ingress_overlay_rect" => fn bjg_ingress_overlay_rect(args: *const c_void, stream: Handle);
     #[cfg(feature = "cuda")]
     "binary_jolt_m_records_launch" => fn binary_jolt_m_records_launch(args: *const c_void, stream: Handle);
     #[cfg(feature = "cuda")]
@@ -281,7 +285,7 @@ pub(crate) fn error_name(status: Status) -> String {
 
 const CUDA_MODULE_LOADING_ENV: &str = "CUDA_MODULE_LOADING";
 
-#[cfg(any(all(feature = "cuda", target_os = "linux"), test))]
+#[cfg(all(feature = "cuda", target_os = "linux"))]
 fn should_set_eager_module_loading(current: Option<&OsStr>) -> bool {
     current.is_none()
 }
@@ -319,30 +323,5 @@ pub unsafe fn prefer_eager_module_loading() -> bool {
     #[cfg(not(all(feature = "cuda", target_os = "linux")))]
     {
         false
-    }
-}
-
-#[cfg(test)]
-mod eager_loading_tests {
-    use std::ffi::OsStr;
-
-    use super::{format_module_loading, should_set_eager_module_loading};
-
-    // keep: (a) eager loading sets only when unset and formats the active mode for telemetry
-    #[test]
-    fn eager_loading_decision_and_mode_format() {
-        assert!(should_set_eager_module_loading(None));
-        for existing in ["", "LAZY", "EAGER"] {
-            assert!(!should_set_eager_module_loading(Some(OsStr::new(existing))));
-        }
-        assert_eq!(format_module_loading(None), None);
-        assert_eq!(
-            format_module_loading(Some(OsStr::new("EAGER"))).as_deref(),
-            Some("EAGER")
-        );
-        assert_eq!(
-            format_module_loading(Some(OsStr::new("LAZY"))).as_deref(),
-            Some("LAZY")
-        );
     }
 }

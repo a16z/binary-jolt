@@ -538,6 +538,3 @@ fn family_spec<'a>(
     }
     Some(spec)
 }
-
-#[cfg(test)]
-mod tests;

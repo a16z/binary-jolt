@@ -2,9 +2,14 @@
 //! from checkpoints, an immutable validated program table, the RAM tape, and
 //! port records, checking replay invariants with a sticky device fault.
 
+mod admission;
+mod bigint;
 #[cfg(test)]
 mod context;
+mod place;
 mod tape;
+
+pub(crate) use bigint::ExecSidecarArena;
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +22,7 @@ pub use context::{
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::iter;
-use std::mem::{align_of, size_of, MaybeUninit};
+use std::mem::{align_of, size_of};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
@@ -1036,8 +1041,10 @@ pub fn pack_expected_records(
     if domain_count == 0 {
         return Err(ExecError::Geometry("record domains are required"));
     }
-    let mut entries = Vec::new();
-    let mut spans = Vec::with_capacity(record_starts.len());
+    let mut records = PackedRecords {
+        entries: Vec::new(),
+        spans: Vec::with_capacity(record_starts.len()),
+    };
     for &start in record_starts {
         let base = usize::try_from(start).map_err(|_| ExecError::Overflow("record_start"))?;
         let end = base
@@ -1046,32 +1053,36 @@ pub fn pack_expected_records(
         let slice = dense_counts
             .get(base..end)
             .ok_or(ExecError::Geometry("record_counts slice out of bounds"))?;
-        let rec_start =
-            u32::try_from(entries.len()).map_err(|_| ExecError::Overflow("rec_start"))?;
+        records.push_counts(slice.iter().copied().map(Ok))?;
+    }
+    Ok(records)
+}
+
+impl PackedRecords {
+    fn push_counts(
+        &mut self,
+        counts: impl Iterator<Item = Result<u64, ExecError>>,
+    ) -> Result<(), ExecError> {
+        let start =
+            u32::try_from(self.entries.len()).map_err(|_| ExecError::Overflow("rec_start"))?;
         let mut total = 0_u32;
-        for (domain, &count) in slice.iter().enumerate() {
+        for (domain, count) in counts.enumerate() {
+            let count = count?;
             if count != 0 {
-                let domain_u16 =
+                let domain =
                     u16::try_from(domain).map_err(|_| ExecError::Overflow("record domain"))?;
-                let count_u16 =
+                let count =
                     u16::try_from(count).map_err(|_| ExecError::Overflow("record count"))?;
-                entries.push(ExecRecordExpect {
-                    domain: domain_u16,
-                    count: count_u16,
-                });
+                self.entries.push(ExecRecordExpect { domain, count });
                 total = total
-                    .checked_add(u32::from(count_u16))
+                    .checked_add(u32::from(count))
                     .ok_or(ExecError::Overflow("record total"))?;
             }
         }
-        let rec_end = u32::try_from(entries.len()).map_err(|_| ExecError::Overflow("rec_end"))?;
-        spans.push(ExecRecordSpan {
-            start: rec_start,
-            end: rec_end,
-            total,
-        });
+        let end = u32::try_from(self.entries.len()).map_err(|_| ExecError::Overflow("rec_end"))?;
+        self.spans.push(ExecRecordSpan { start, end, total });
+        Ok(())
     }
-    Ok(PackedRecords { entries, spans })
 }
 
 /// Derives CSR per-segment record counts from cumulative `fragment_record_offsets`
@@ -1090,25 +1101,52 @@ pub fn pack_expected_records_from_offsets(
             "fragment_record_offsets length invalid",
         ));
     }
-    let segs: Vec<&[u64]> = rows.collect();
-    if segs.first().is_none_or(|f| f.iter().any(|&v| v != 0)) {
+    if fragment_record_offsets[..domains].iter().any(|&v| v != 0) {
         return Err(ExecError::Geometry("first fragment_record_offsets nonzero"));
     }
-    let (mut dense, mut starts) = (
-        Vec::with_capacity(fragment_record_offsets.len()),
-        Vec::with_capacity(segs.len()),
-    );
-    for (i, cur) in segs.iter().enumerate() {
-        starts.push(dense.len() as u64);
-        let next = segs.get(i + 1).copied().unwrap_or(total_record_counts);
-        for (&a, &b) in cur.iter().zip(next) {
-            dense.push(
-                b.checked_sub(a)
-                    .ok_or(ExecError::Geometry("non-monotone fragment_record_offsets"))?,
-            );
+    // Workers emit sparse counts directly. Only their span indices need
+    // rebasing, and the ordered collection preserves fragment order.
+    let stride = domains
+        .checked_mul(256)
+        .ok_or(ExecError::Overflow("record stride"))?;
+    let batches = fragment_record_offsets
+        .par_chunks(stride)
+        .enumerate()
+        .map(|(i, batch)| {
+            let mut out = PackedRecords::default();
+            for (j, current) in batch.chunks_exact(domains).enumerate() {
+                let next = i * stride + (j + 1) * domains;
+                let end = fragment_record_offsets[next..]
+                    .get(..domains)
+                    .unwrap_or(total_record_counts);
+                out.push_counts(current.iter().zip(end).map(|(&a, &b)| {
+                    b.checked_sub(a)
+                        .ok_or(ExecError::Geometry("non-monotone fragment_record_offsets"))
+                }))?;
+            }
+            Ok::<_, ExecError>(out)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut out = PackedRecords {
+        entries: Vec::with_capacity(batches.iter().map(|p| p.entries.len()).sum()),
+        spans: Vec::with_capacity(rows.len()),
+    };
+    for batch in batches {
+        let base =
+            u32::try_from(out.entries.len()).map_err(|_| ExecError::Overflow("rec_start"))?;
+        for span in batch.spans {
+            let end = base
+                .checked_add(span.end)
+                .ok_or(ExecError::Overflow("rec_end"))?;
+            out.spans.push(ExecRecordSpan {
+                start: base + span.start,
+                end,
+                total: span.total,
+            });
         }
+        out.entries.extend(batch.entries);
     }
-    pack_expected_records(&dense, &starts, domains)
+    Ok(out)
 }
 
 /// Unchecked per-segment descriptor passed to [`ExecChunkInput::new`].
@@ -1651,12 +1689,13 @@ impl ExecChunkInput {
         let planned_rows_u32 =
             u32::try_from(admitted_rows).map_err(|_| ExecError::Overflow("admitted_rows"))?;
 
+        let fragments = tracing::info_span!("cuda.exec.pack.fragments", frag_count).entered();
         let mut checkpoints = Vec::with_capacity(frag_count + 1);
         let mut segments = Vec::with_capacity(frag_count);
-        let mut tape = Vec::with_capacity(planned.bulk_data().tape.len());
+        let mut tape_slices = Vec::with_capacity(frag_count);
         let mut ports = Vec::with_capacity(planned.bulk_data().ports.len());
-        let mut post_words = Vec::with_capacity(planned.bulk_data().post_words.len());
-        let mut expected_records = Vec::new();
+        let mut post_slices = Vec::with_capacity(planned.bulk_data().ports.len());
+        let mut post_len = 0_usize;
         let mut tape_origin = 0_u64;
         let mut max_segment_rows = 1_u32;
 
@@ -1701,7 +1740,7 @@ impl ExecChunkInput {
             if expected_tape != frag.tape.len() as u64 {
                 return Err(ExecError::Geometry("fragment tape length mismatch"));
             }
-            tape.extend_from_slice(frag.tape);
+            tape_slices.push(frag.tape);
 
             let port_start =
                 u32::try_from(ports.len()).map_err(|_| ExecError::Overflow("port_start"))?;
@@ -1717,8 +1756,11 @@ impl ExecChunkInput {
                     .post_words
                     .get(src_start..src_end)
                     .ok_or(ExecError::Geometry("fragment post_words out of bounds"))?;
-                let rebased = post_words.len() as u64;
-                post_words.extend_from_slice(slice);
+                let rebased = post_len as u64;
+                post_len = post_len
+                    .checked_add(slice.len())
+                    .ok_or(ExecError::Overflow("post_words_len"))?;
+                post_slices.push(slice);
                 ports.push(ExecPortRecord {
                     cycle: port.cycle,
                     post_start: rebased,
@@ -1728,52 +1770,48 @@ impl ExecChunkInput {
             let port_end =
                 u32::try_from(ports.len()).map_err(|_| ExecError::Overflow("port_end"))?;
 
-            if item.record_offsets.len() != item.record_offsets_end.len()
-                || item.record_offsets.len() != program.domain_count as usize
-            {
-                return Err(ExecError::Geometry("fragment record domain count mismatch"));
-            }
-            let rec_start = u32::try_from(expected_records.len())
-                .map_err(|_| ExecError::Overflow("rec_start"))?;
-            let mut rec_total = 0_u32;
-            for (dom, (&start, &end)) in item
-                .record_offsets
-                .iter()
-                .zip(item.record_offsets_end)
-                .enumerate()
-            {
-                let count = end
-                    .checked_sub(start)
-                    .ok_or(ExecError::Geometry("fragment record offset underflow"))?;
-                if count != 0 {
-                    let count_u16 = u16::try_from(count)
-                        .map_err(|_| ExecError::Overflow("fragment domain count"))?;
-                    let dom_u16 = u16::try_from(dom)
-                        .map_err(|_| ExecError::Overflow("fragment domain index"))?;
-                    expected_records.push(ExecRecordExpect {
-                        domain: dom_u16,
-                        count: count_u16,
-                    });
-                    rec_total = rec_total
-                        .checked_add(u32::from(count_u16))
-                        .ok_or(ExecError::Overflow("fragment record total"))?;
-                }
-            }
-            let rec_end = u32::try_from(expected_records.len())
-                .map_err(|_| ExecError::Overflow("rec_end"))?;
-
             segments.push(ExecSegmentSpec {
                 entry_ckpt: u32::try_from(idx).map_err(|_| ExecError::Overflow("entry_ckpt"))?,
                 exit_ckpt: u32::try_from(idx + 1).map_err(|_| ExecError::Overflow("exit_ckpt"))?,
                 port_start,
                 port_end,
-                rec_span: ExecRecordSpan {
-                    start: rec_start,
-                    end: rec_end,
-                    total: rec_total,
-                },
+                rec_span: ExecRecordSpan::default(),
             });
         }
+        drop(fragments);
+
+        let offsets = planned.fragment_record_offsets();
+        let totals = planned.record_counts();
+        if totals.len() != program.domain_count as usize
+            || frag_count.checked_mul(totals.len()) != Some(offsets.len())
+        {
+            return Err(ExecError::Geometry("fragment record domain count mismatch"));
+        }
+        let tape_len = usize::try_from(checkpoints[frag_count].tape_cursor - tape_origin)
+            .map_err(|_| ExecError::Overflow("tape length"))?;
+        let gather = tracing::info_span!(
+            "cuda.exec.pack.gather",
+            tape_len,
+            post_len,
+            offsets = offsets.len()
+        )
+        .entered();
+        let (tape, (post_words, records)) = rayon::join(
+            || tape::gather(&tape_slices, tape_len),
+            || {
+                rayon::join(
+                    || tape::gather(&post_slices, post_len),
+                    || pack_expected_records_from_offsets(offsets, totals),
+                )
+            },
+        );
+        let tape = tape?;
+        let post_words = post_words?;
+        let records = records?;
+        for (segment, span) in segments.iter_mut().zip(records.spans) {
+            segment.rec_span = span;
+        }
+        drop(gather);
 
         let padding = if admitted_rows < cycles {
             let fact = planned
@@ -1784,6 +1822,7 @@ impl ExecChunkInput {
             None
         };
 
+        let _encode = tracing::info_span!("cuda.exec.pack.encode").entered();
         Self::new(
             program,
             ExecChunkSpec {
@@ -1793,7 +1832,7 @@ impl ExecChunkInput {
                 tape_origin,
                 ports,
                 post_words,
-                expected_records,
+                expected_records: records.entries,
                 planned_rows: planned_rows_u32,
                 cycles: cycles_u32,
                 max_segment_rows,
@@ -2145,6 +2184,7 @@ pub(crate) struct ArenaExecOutput {
     pub index: DeviceTable<u32>,
     pub ram_trace: Option<RamTrace>,
     pub sidecars: DeviceSidecars,
+    pub arena: ExecSidecarArena,
     pub constant_suffix: Option<ConstantSuffix>,
 }
 
@@ -2189,44 +2229,6 @@ const _: () = assert!(align_of::<ExecInst>() == 16 && size_of::<ExecInst>() == 1
 fn pod_bytes<T>(slice: &[T]) -> &[u8] {
     // SAFETY: only called for `#[repr(C)]` POD structs with initialized fields.
     unsafe { std::slice::from_raw_parts(slice.as_ptr().cast::<u8>(), std::mem::size_of_val(slice)) }
-}
-
-fn pod_bytes_mut<T>(slice: &mut [T]) -> &mut [u8] {
-    // SAFETY: only called for `#[repr(C)]` POD structs with no invalid bit patterns.
-    unsafe {
-        std::slice::from_raw_parts_mut(
-            slice.as_mut_ptr().cast::<u8>(),
-            std::mem::size_of_val(slice),
-        )
-    }
-}
-
-/// Allocates `count` uninitialized `T` elements and populates them directly
-/// from `scratch` at `byte_offset`, avoiding a serial host zero-fill before D2H copy.
-///
-/// # Safety
-/// `T` must be a `#[repr(C)]` POD type for which every bit pattern is valid.
-unsafe fn read_pod_vec<T>(
-    ctx: &ProofContext,
-    scratch: &DeviceTable<u64>,
-    byte_offset: usize,
-    count: usize,
-) -> Result<Vec<T>, ExecError> {
-    let mut out = Vec::with_capacity(count);
-    let bytes = count
-        .checked_mul(size_of::<T>())
-        .ok_or(ExecError::Overflow("sidecar read"))?;
-    if bytes != 0 {
-        let raw = out.spare_capacity_mut();
-        // SAFETY: `raw` has length at least `count`, so `bytes` spans `out`'s spare bytes.
-        let byte_slice = unsafe {
-            std::slice::from_raw_parts_mut(raw.as_mut_ptr().cast::<MaybeUninit<u8>>(), bytes)
-        };
-        ctx.read_host_uninit_bytes_at(scratch, byte_offset, byte_slice)?;
-        // SAFETY: `read_host_uninit_bytes_at` populated all `bytes` and `T` accepts any bit pattern.
-        unsafe { out.set_len(count) };
-    }
-    Ok(out)
 }
 
 /// Executes `chunk` directly into the proof arena's `committed rows`, `words`,
@@ -2440,67 +2442,27 @@ pub(crate) fn execute_planned_segments(
         enqueue_segments(ctx, leases, &args)?;
     }
 
-    let (m_ops, raw_ports, straddles, binary_ops, raw_selectors) = {
-        let _dl = tracing::info_span!("cuda.exec.segments.download").entered();
-        let mut fault = ExecFault::default();
-        ctx.read_host_bytes_at(
-            &scratch,
-            fault_off,
-            pod_bytes_mut(std::slice::from_mut(&mut fault)),
-        )?;
-        if fault.code != 0 {
-            return Err(ExecError::Fault {
-                code: ExecFaultCode::from_raw(fault.code),
-                raw_code: fault.code,
-                segment: fault.segment,
-                row: fault.row,
-                pc: fault.pc,
-            });
-        }
-        let mut stats = ExecStats::default();
-        ctx.read_host_bytes_at(
-            &scratch,
-            stats_off,
-            pod_bytes_mut(std::slice::from_mut(&mut stats)),
-        )?;
-        let expected_segments = chunk.segments.len() as u64;
-        let expected_rows = u64::from(chunk.admitted_rows);
-        if stats.covered_segments != expected_segments || stats.covered_rows != expected_rows {
-            return Err(ExecError::IncompleteCoverage {
-                covered_segments: stats.covered_segments,
-                expected_segments,
-                covered_rows: stats.covered_rows,
-                expected_rows,
-            });
-        }
-
-        // SAFETY: all four sidecar structs are `#[repr(C)]` POD types accepting any bit pattern.
-        let m_ops: Vec<DeviceMOp> = unsafe { read_pod_vec(ctx, &scratch, m_off, sc.m as usize)? };
-        // SAFETY: `ExecSidecarPortRaw` is a `#[repr(C)]` POD type accepting any bit pattern.
-        let raw_ports: Vec<ExecSidecarPortRaw> =
-            unsafe { read_pod_vec(ctx, &scratch, port_off, sc.port as usize)? };
-        // SAFETY: `DeviceStraddle` is a `#[repr(C)]` POD type accepting any bit pattern.
-        let straddles: Vec<DeviceStraddle> =
-            unsafe { read_pod_vec(ctx, &scratch, straddle_off, sc.straddle as usize)? };
-        // SAFETY: `DeviceBinaryOp` is a `#[repr(C)]` POD type accepting any bit pattern.
-        let binary_ops: Vec<DeviceBinaryOp> =
-            unsafe { read_pod_vec(ctx, &scratch, bin_off, sc.binary as usize)? };
-        let mut raw_selectors = [0_u64; SELECTOR_ROWS];
-        ctx.read_host_bytes_at(&scratch, sel_off, pod_bytes_mut(&mut raw_selectors))?;
-        (m_ops, raw_ports, straddles, binary_ops, raw_selectors)
+    let sidecars = tracing::info_span!("cuda.exec.admission")
+        .in_scope(|| admission::records(&scratch, &args, chunk))?;
+    let arena = ExecSidecarArena {
+        scratch,
+        mul: m_off,
+        straddles: straddle_off,
+        m_count: sc.m,
+        straddle_count: sc.straddle,
+        end: bump.cursor.next_multiple_of(256),
+        ports: port_off,
+        decoded: decoded_off,
+        post: post_off,
+        count: sc.port,
+        tape_words: args.tape_len,
+        post_words: args.post_words_len,
+        cycles: args.cycles,
+        lowest: args.lowest_address,
+        ram_words: args.ram_address_limit / WORD_BYTES,
     };
-
-    drop(scratch);
     drop(prog_tbl);
 
-    let (port_calls, port_pre_words) =
-        unpack_port_sidecars(&raw_ports, &chunk.tape, &chunk.post_words)?;
-    let selector_counts = finalize_selector_counts(
-        raw_selectors,
-        chunk.admitted_rows,
-        chunk.cycles,
-        chunk.padding_selector,
-    )?;
     let constant_suffix = if chunk.admitted_rows < chunk.cycles {
         let start = (chunk.admitted_rows as usize + 2)
             .max(4)
@@ -2521,14 +2483,8 @@ pub(crate) fn execute_planned_segments(
         words,
         index,
         ram_trace,
-        sidecars: DeviceSidecars {
-            m_ops,
-            port_calls,
-            port_pre_words,
-            straddles,
-            binary_ops,
-            selector_counts,
-        },
+        sidecars,
+        arena,
         constant_suffix,
     })
 }

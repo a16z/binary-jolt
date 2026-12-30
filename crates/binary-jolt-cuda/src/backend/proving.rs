@@ -644,9 +644,6 @@ impl ProvingBackend for CudaSession<'_> {
                 {
                     return Err(device(FoldedWhirError::Binding));
                 }
-                let Some(layout) = self.shape.expand_layout_for(checked.families()) else {
-                    return Err(self.fail_device_stage("ingress"));
-                };
                 self.measure(0, || {
                     let _span = tracing::info_span!("cuda.ingress.overlay").entered();
                     #[cfg(all(feature = "test-utils", feature = "cuda"))]
@@ -667,19 +664,24 @@ impl ProvingBackend for CudaSession<'_> {
                         )
                         .map_err(device)?;
                     }
-                    let scratch = self
-                        .context
-                        .reserve(layout.exec_scratch(), layout.exec_scratch_words())
+                    if has_bigint {
+                        self.bind_exec_bigint(checked, proof, &pending.arena)?;
+                    }
+                    pending
+                        .arena
+                        .place_records(
+                            checked.families(),
+                            family,
+                            pending.rows_offset,
+                            pending.total_rows,
+                        )
                         .map_err(device)?;
+                    let scratch = pending.arena.into_scratch();
                     let bigint_claim = if has_bigint {
-                        let fam = family.ok_or_else(|| device(FoldedWhirError::Binding))?;
                         let placement = checked
                             .families()
                             .bigint_placement()
                             .ok_or_else(|| device(FoldedWhirError::Binding))?;
-                        if self.resident_bigint_session(proof).is_none() {
-                            let _ = self.stage_host_bigint_views(checked, proof, fam)?;
-                        }
                         let resident = self
                             .resident_bigint_session(proof)
                             .ok_or_else(|| device(FoldedWhirError::Binding))?;
@@ -699,21 +701,12 @@ impl ProvingBackend for CudaSession<'_> {
                     } else {
                         None
                     };
-                    let jobs = match family {
-                        Some(fam) => fam.band_jobs(checked.families(), bigint_claim.as_ref())?,
-                        None => Vec::new(),
-                    };
-                    if !jobs.is_empty() {
-                        whir::overlay_band_jobs(
-                            &self.context,
-                            pending.rows_offset,
-                            pending.native_rows,
-                            pending.total_rows,
-                            &scratch,
-                            &jobs,
-                            false,
-                        )
-                        .map_err(device)?;
+                    if let Some(fam) = family {
+                        fam.validate_device_placement(
+                            checked.families(),
+                            pending.exec_id,
+                            bigint_claim.as_ref(),
+                        )?;
                     }
                     telemetry::attribute_local_h2d(pending.exec_h2d_bytes);
                     pending.claimed.mark_staged();

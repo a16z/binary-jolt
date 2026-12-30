@@ -9,13 +9,12 @@ use std::ops::Range;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, PoisonError};
 
-use binary_jolt_isa::{BigintOperation, PortCall, PortCycle};
+use binary_jolt_isa::BigintOperation;
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::bitz::front::{IntegerRun, PlacedGeometry};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
-use binary_jolt_prover::prover::bigint::ports::class_flavour;
 use binary_jolt_prover::prover::bigint::{
     ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
 };
@@ -35,7 +34,6 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::params::{OracleContext, ParameterSet, SetRole, TraceContext};
 use binary_jolt_verifier::HashSuite;
 use jolt_field::F128;
-use rayon::prelude::*;
 
 #[cfg(feature = "cuda")]
 use super::native::writer::submit::Input as SubmitInput;
@@ -49,15 +47,14 @@ use crate::bitz::aux_reduce::records_projection::ScatterRows;
 use crate::bitz::compact::{CompactSource, PayloadWriter};
 use crate::bitz::pack::m_records::{MClassTable, MScatterPlan, M_CLASSES, M_STATUS_WORDS};
 use crate::bitz::pack::x_ingress::{DeviceBigintStream, XIngressPlan};
+use crate::device::execute::ExecSidecarArena;
 use crate::device::schedule::bigint::{
     expected_draw_ranges, ClassDrawRange, KeccakCursorAdvance, KeccakSplitReceipt,
     PortScheduleHandlesInput, RegistrationGate, RegistrationRoute, ResidentBigintPortView,
 };
-use crate::device::schedule::ram::ports::{history::HistoryIdentity, FamilyHistory};
+use crate::device::schedule::ram::ports::history::HistoryIdentity;
 use crate::device::telemetry::{self, Stage};
-use crate::device::{
-    fits, whir, DeviceCopy, DeviceTable, GpuError, OpError, ProofContext, Shape, TableId,
-};
+use crate::device::{fits, whir, DeviceTable, Shape};
 
 pub(crate) type StrictScatter =
     Box<dyn FnMut(PayloadWriter<'_>, Option<PayloadWriter<'_>>) -> Result<(), BitzError> + Send>;
@@ -412,15 +409,11 @@ fn device(error: impl Error + Send + Sync + 'static) -> BinaryJoltProverError {
 }
 
 impl CudaSession<'_> {
-    /// Production `ProvingBackend::promote_bigint_resident` hook: reuses already
-    /// device-resident Xbigint port views attached for `proof` with zero host
-    /// upload, fails closed on resident GPU release proofs when those views are
-    /// absent, and stages host-prepared views only on explicit CPU-source runs.
     pub(in crate::backend) fn promote_strict_bigint_resident<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
         proof: ProofScope,
-        family: &FamilyWitness,
+        _family: &FamilyWitness,
     ) -> Result<Option<ResidentBigintSource>, BinaryJoltProverError> {
         if let Some(existing) = self.resident_bigint_session(proof) {
             existing.verify_views().map_err(device)?;
@@ -430,41 +423,26 @@ impl CudaSession<'_> {
         if !checked.families().has_bigint_records() {
             return Ok(None);
         }
-        if !self
-            .binding
-            .as_ref()
-            .is_some_and(|binding| binding.is_live())
-        {
-            return Err(device(MissingPlacement));
-        }
-        if family.port_calls().is_none() {
-            // A supplied resident bridge needs no host promotion.
-            return Ok(None);
-        }
-        self.stage_host_bigint_views(checked, proof, family)
+        Err(device(MissingPlacement))
     }
 
-    /// Stages Xbigint port views from a host [`FamilyWitness`] into the arena's
-    /// `staged_views` slots and attaches them to this session for `proof`.
-    pub(in crate::backend) fn stage_host_bigint_views<S: BitsCommitmentScheme>(
+    pub(in crate::backend) fn bind_exec_bigint<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
         proof: ProofScope,
-        family: &FamilyWitness,
-    ) -> Result<Option<ResidentBigintSource>, BinaryJoltProverError> {
-        let Some(port_layout) = self.shape.bigint_ports_for(checked.families()) else {
-            return Ok(None);
-        };
-        if port_layout.staged_views.is_empty() {
-            return Ok(None);
+        arena: &ExecSidecarArena,
+    ) -> Result<(), BinaryJoltProverError> {
+        let port_layout = self
+            .shape
+            .bigint_ports_for(checked.families())
+            .ok_or_else(|| device(MissingPlacement))?;
+        let placement = checked
+            .families()
+            .bigint_placement()
+            .ok_or_else(|| device(MissingPlacement))?;
+        if placement.ported().count() != port_layout.staged_views.len() {
+            return Err(device(MissingPlacement));
         }
-        let Some(placement) = checked.families().bigint_placement() else {
-            return Ok(None);
-        };
-        let Some(calls) = family.port_calls() else {
-            return Ok(None);
-        };
-        // Release any prior cut's resident port views before re-reserving staged_views slots.
         self.clear_resident_bigint();
         port_layout.bytecode_plans.clear_port_views();
         let generation = self.resident_session_binding().active_generation.max(1);
@@ -489,211 +467,13 @@ impl CudaSession<'_> {
                 .map_err(|_| device(BitzError::Shape))?,
             log_t: u32::try_from(checked.log_T()).map_err(|_| device(BitzError::Shape))?,
         };
-        let lowest = layout.lowest_address();
-        let max_cycles = 1usize
-            .checked_shl(identity.log_t)
-            .ok_or_else(|| device(BitzError::Shape))?;
-        #[derive(Clone, Copy)]
-        struct ClassMeta {
-            live: usize,
-            words: usize,
-            accessors: usize,
-            writer: usize,
-            flavour_bits: u32,
-        }
-        let mut class_meta = Vec::with_capacity(port_layout.staged_views.len());
-        let mut flavour_to_class = [None; 64];
-        for (class, slots) in placement.ported().zip(&port_layout.staged_views) {
-            if class.ordinal() != slots.ordinal {
-                return Err(device(BitzError::Shape));
-            }
-            let tiles = class.ports().ok_or_else(|| device(BitzError::Shape))?;
-            let flavour = class_flavour(class).map_err(|_| device(BitzError::Shape))?;
-            let live = usize::try_from(class.live()).map_err(|_| device(BitzError::Shape))?;
-            let words = tiles.words();
-            let accessors = tiles.bases().len();
-            let flavour_idx = usize::from(flavour.index());
-            if accessors > 3 || flavour_idx >= 64 {
-                return Err(device(BitzError::Shape));
-            }
-            let slot_idx = &mut flavour_to_class[flavour_idx];
-            if slot_idx.is_some() {
-                return Err(device(BitzError::Shape));
-            }
-            *slot_idx = Some(class_meta.len());
-            class_meta.push(ClassMeta {
-                live,
-                words,
-                accessors,
-                writer: tiles.writer(),
-                flavour_bits: u32::from(flavour.index()),
-            });
-        }
-
-        #[derive(Default)]
-        struct ClassChunk {
-            headers: Vec<u32>,
-            old: Vec<u64>,
-            deltas: Vec<u64>,
-        }
-        let num_classes = class_meta.len();
-        let pack_chunk = |slice: &[PortCycle]| -> Result<Vec<ClassChunk>, BitzError> {
-            let mut out = Vec::with_capacity(num_classes);
-            out.resize_with(num_classes, ClassChunk::default);
-            for call in slice {
-                let PortCall::Bigint(flavour) = call.call else {
-                    continue;
-                };
-                let Some(ci) = flavour_to_class
-                    .get(usize::from(flavour.index()))
-                    .copied()
-                    .flatten()
-                else {
-                    continue;
-                };
-                let meta = class_meta[ci];
-                let chunk = &mut out[ci];
-                if call.cycle >= max_cycles || call.cycle >= (1usize << 26) {
-                    return Err(BitzError::Shape);
-                }
-                let cyc = u32::try_from(call.cycle).map_err(|_| BitzError::Shape)?;
-                if call.ports.len() != meta.accessors {
-                    return Err(BitzError::Shape);
-                }
-                chunk.headers.push(cyc | (meta.flavour_bits << 26));
-                for port in &call.ports {
-                    let offset = port
-                        .first_address
-                        .checked_sub(lowest)
-                        .filter(|off| off % 8 == 0)
-                        .ok_or(BitzError::Shape)?;
-                    let base = u32::try_from(offset / 8).map_err(|_| BitzError::Shape)?;
-                    chunk.headers.push(base);
-                    if port.pre_words.len() != meta.words {
-                        return Err(BitzError::Shape);
-                    }
-                    chunk.old.extend_from_slice(&port.pre_words);
-                }
-                chunk
-                    .headers
-                    .extend(std::iter::repeat_n(0, 3 - meta.accessors));
-                let writer_deltas = call
-                    .ports
-                    .get(meta.writer)
-                    .and_then(|port| port.xor_deltas.as_ref())
-                    .filter(|d| d.len() == meta.words)
-                    .ok_or(BitzError::Shape)?;
-                chunk.deltas.extend_from_slice(writer_deltas);
-            }
-            Ok(out)
-        };
-
-        const CHUNK_CALLS: usize = 4_096;
-        let packed_chunks: Vec<Vec<ClassChunk>> = if calls.len() < 2 * CHUNK_CALLS {
-            vec![pack_chunk(calls).map_err(device)?]
-        } else {
-            calls
-                .par_chunks(CHUNK_CALLS)
-                .map(pack_chunk)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(device)?
-        };
-
-        fn stage_chunked_slices<T: DeviceCopy + Copy>(
-            ctx: &ProofContext,
-            slot: TableId<T>,
-            total: usize,
-            slices: &[&[T]],
-        ) -> Result<DeviceTable<T>, GpuError> {
-            let table = ctx.reserve(slot, total)?;
-            if total == 0 {
-                return Ok(table);
-            }
-            let mut si = 0usize;
-            let mut soff = 0usize;
-            let mut expected = 0usize;
-            ctx.stage_with(&table, total, |first, dst: &mut [T]| {
-                if first != expected {
-                    return Err(GpuError::from(OpError::Address));
-                }
-                expected += dst.len();
-                let mut written = 0usize;
-                while written < dst.len() {
-                    while si < slices.len() && soff == slices[si].len() {
-                        si += 1;
-                        soff = 0;
-                    }
-                    let Some(src) = slices.get(si) else {
-                        return Err(GpuError::from(OpError::Address));
-                    };
-                    let take = (dst.len() - written).min(src.len() - soff);
-                    dst[written..written + take].copy_from_slice(&src[soff..soff + take]);
-                    written += take;
-                    soff += take;
-                }
-                Ok::<_, GpuError>(())
-            })?;
-            Ok(table)
-        }
-
-        let mut classes = Vec::with_capacity(num_classes);
-        let mut hdr_slices: Vec<&[u32]> = Vec::with_capacity(packed_chunks.len());
-        let mut old_slices: Vec<&[u64]> = Vec::with_capacity(packed_chunks.len());
-        let mut delta_slices: Vec<&[u64]> = Vec::with_capacity(packed_chunks.len());
-        for (ci, (meta, slots)) in class_meta.iter().zip(&port_layout.staged_views).enumerate() {
-            hdr_slices.clear();
-            old_slices.clear();
-            delta_slices.clear();
-            let mut hdr_len = 0usize;
-            let mut old_len = 0usize;
-            let mut delta_len = 0usize;
-            for chunk in &packed_chunks {
-                let c = &chunk[ci];
-                if !c.headers.is_empty() {
-                    hdr_len += c.headers.len();
-                    hdr_slices.push(&c.headers);
-                }
-                if !c.old.is_empty() {
-                    old_len += c.old.len();
-                    old_slices.push(&c.old);
-                }
-                if !c.deltas.is_empty() {
-                    delta_len += c.deltas.len();
-                    delta_slices.push(&c.deltas);
-                }
-            }
-            if hdr_len != meta.live * 4
-                || old_len != meta.live * meta.accessors * meta.words
-                || delta_len != meta.live * meta.words
-            {
-                return Err(device(BitzError::Shape));
-            }
-            let headers_dev =
-                stage_chunked_slices(&self.context, slots.headers, hdr_len, &hdr_slices)
-                    .map_err(device)?;
-            let old_dev = stage_chunked_slices(&self.context, slots.old, old_len, &old_slices)
-                .map_err(device)?;
-            let deltas_dev =
-                stage_chunked_slices(&self.context, slots.deltas, delta_len, &delta_slices)
-                    .map_err(device)?;
-            let fault_dev =
-                DeviceTable::from_host(&self.context, slots.fault, &[0u32, 0]).map_err(device)?;
-            classes.push((
-                FamilyHistory::Bigint {
-                    headers: headers_dev,
-                    old: old_dev,
-                    deltas: deltas_dev,
-                },
-                fault_dev,
-            ));
-        }
-        let ported: Vec<_> = placement.ported().collect();
-        if classes.len() != ported.len() {
-            telemetry::decline("bitz.missing_resident_bigint", true);
-            return Err(device(MissingPlacement));
-        }
-        let mut views = Vec::with_capacity(ported.len());
-        for (class, (history, fault)) in ported.into_iter().zip(classes) {
+        let classes = placement
+            .ported()
+            .zip(&port_layout.staged_views)
+            .map(|(class, slots)| arena.bigint_history(class, slots).map_err(device))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut views = Vec::with_capacity(classes.len());
+        for (class, (history, fault)) in placement.ported().zip(classes) {
             let view =
                 ResidentBigintPortView::from_history(identity, invocation, class, history, fault)
                     .map_err(device)?
@@ -701,10 +481,9 @@ impl CudaSession<'_> {
                     .map_err(device)?;
             views.push(view);
         }
-        let source = self
-            .attach_resident_bigint(proof, checked, views, identity, invocation, None)
-            .map_err(device)?;
-        Ok(Some(source))
+        self.attach_resident_bigint(proof, checked, views, identity, invocation, None)
+            .map(drop)
+            .map_err(device)
     }
 
     /// Production `ProvingBackend::prepare_bigint_resident` hook: validates an

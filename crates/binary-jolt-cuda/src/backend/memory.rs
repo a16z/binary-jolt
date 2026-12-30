@@ -379,22 +379,6 @@ impl CudaSession<'_> {
         MemoryWork::default()
     }
 
-    /// The telemetry each memory batch's override added so far.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn memory_telemetry(&self) -> MemoryTelemetry {
-        let [read, image, value, bytecode] = *self
-            .memory
-            .telemetry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        MemoryTelemetry {
-            read,
-            image,
-            value,
-            bytecode,
-        }
-    }
-
     /// Runs `body`, adds its telemetry delta to memory batch `index`, and
     /// counts a device run when it succeeds.
     fn measure_memory<R>(

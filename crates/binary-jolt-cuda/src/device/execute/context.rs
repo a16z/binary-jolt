@@ -7,10 +7,12 @@ use std::sync::Arc;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_isa::PortCycle;
 
+#[cfg(feature = "test-utils")]
+use super::DeviceSidecars;
 use super::{
     build_exec_args, enqueue_segments, finalize_selector_counts, port_call_to_port_cycle,
     record_scratch_stride, slice_u64, unpack_port_sidecars, validate_port_header, DeviceBinaryOp,
-    DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceStraddle, ExecCheckpoint,
+    DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceStraddle, ExecArgs, ExecCheckpoint,
     ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecH2dBreakdown, ExecInst,
     ExecLaunchPointers, ExecPortRecord, ExecProgram, ExecRecordExpect, ExecSegment,
     ExecSidecarCounts, ExecSidecarPortRaw, ExecStats, EXEC_WORDS, SELECTOR_ROWS,
@@ -596,15 +598,14 @@ fn validate_outputs(
     Ok(())
 }
 
-/// Clears the accumulators and launches the production kernel on the arena stream.
-pub fn execute_segments_on_context(
+fn fixture_args(
     ctx: &ProofContext,
     program: &ExecProgram,
     program_table: &DeviceTable<u8>,
     prepared: &ExecPreparedChunk,
     uploaded: &ExecUploadedChunk,
     outputs: &ExecContextOutputs<'_>,
-) -> Result<(), ExecError> {
+) -> Result<ExecArgs, ExecError> {
     uploaded.check_scratch(outputs.scratch)?;
     if !Arc::ptr_eq(&uploaded.identity, &prepared.identity) || uploaded.layout != prepared.layout {
         return Err(ExecError::Geometry(
@@ -684,13 +685,44 @@ pub fn execute_segments_on_context(
         sidecar_binary: sl.sidecar_binary.ptr_mut(scratch_mut),
         selector_counts: sl.selector_counts.ptr_mut(scratch_mut),
     };
-    let args = build_exec_args(program, &prepared.chunk, &ptrs)?;
+    build_exec_args(program, &prepared.chunk, &ptrs)
+}
 
+#[cfg(feature = "test-utils")]
+pub(super) fn projected_records(
+    arena: &ExecArena,
+    program: &ExecProgram,
+    prepared: &ExecPreparedChunk,
+    uploaded: &ExecUploadedChunk,
+) -> Result<DeviceSidecars, ExecError> {
+    let args = fixture_args(
+        arena.ctx(),
+        program,
+        arena.program_table(),
+        prepared,
+        uploaded,
+        &arena.outputs(),
+    )?;
+    super::admission::records(arena.scratch_table(), &args, &prepared.chunk)
+}
+
+/// Clears the accumulators and launches the production kernel on the arena stream.
+pub fn execute_segments_on_context(
+    ctx: &ProofContext,
+    program: &ExecProgram,
+    program_table: &DeviceTable<u8>,
+    prepared: &ExecPreparedChunk,
+    uploaded: &ExecUploadedChunk,
+    outputs: &ExecContextOutputs<'_>,
+) -> Result<(), ExecError> {
+    let args = fixture_args(ctx, program, program_table, prepared, uploaded, outputs)?;
+    let word_count = if program.two_sheets { EXEC_WORDS } else { 6 };
+    let sl = uploaded.layout;
     let zeros = [
-        (ptrs.record_scratch.cast(), sl.record_scratch.bytes),
-        (ptrs.fault.cast(), sl.fault.bytes),
-        (ptrs.stats.cast(), sl.stats.bytes),
-        (ptrs.selector_counts.cast(), sl.selector_counts.bytes),
+        (args.record_scratch.cast(), sl.record_scratch.bytes),
+        (args.fault.cast(), sl.fault.bytes),
+        (args.stats.cast(), sl.stats.bytes),
+        (args.selector_counts.cast(), sl.selector_counts.bytes),
     ];
     let leases = [
         &program_table.lease,

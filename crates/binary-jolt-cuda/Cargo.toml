@@ -55,7 +55,6 @@ binary-jolt-prover = { path = "../binary-jolt-prover", default-features = false,
 binary-jolt-cuda-test-probes = { path = "tests/probes" }
 proptest.workspace = true
 rand_chacha.workspace = true
-spongefish.workspace = true
 binary-jolt-arith = { workspace = true, features = ["test-utils"] }
 binary-jolt-pcs = { workspace = true, features = ["test-utils"] }
 binary-jolt-verifier.workspace = true

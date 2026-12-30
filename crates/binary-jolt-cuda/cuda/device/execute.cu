@@ -5,6 +5,10 @@
 #include <cuda_runtime.h>
 
 #include "execute/step.cuh"
+#include "execute/bigint.cuh"
+#include "execute/admission.cuh"
+#include "execute/place.cuh"
+#include "execute/keccak.cuh"
 
 namespace {
 
