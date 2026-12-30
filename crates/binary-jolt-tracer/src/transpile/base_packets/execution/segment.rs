@@ -63,7 +63,11 @@ pub struct NativeSegmentOptions<'a> {
 impl Default for NativeSegmentOptions<'_> {
     fn default() -> Self {
         Self {
-            optimization: NativeSegmentOptimization::O2,
+            optimization: if cfg!(target_arch = "x86_64") {
+                NativeSegmentOptimization::O3
+            } else {
+                NativeSegmentOptimization::O2
+            },
             native_tuning: cfg!(target_arch = "aarch64"),
             hot_pcs: &[],
         }
@@ -260,6 +264,11 @@ impl NativeSegmentProgram {
         }
         if program.profile() != plan.configuration().source_profile() {
             return Err(TranspileError::Identity);
+        }
+        // The portable compiler flags enable ADX beyond the x86-64-v3 baseline.
+        #[cfg(target_arch = "x86_64")]
+        if !options.native_tuning && !std::is_x86_feature_detected!("adx") {
+            return Err(TranspileError::TraceLog("portable native scout requires ADX"));
         }
         Ok(segment_optimization(options.optimization))
     }

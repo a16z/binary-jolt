@@ -527,10 +527,9 @@ fn compile_x86(
             let object = source.with_extension("o");
             let mut cmd = match kind {
                 UnitKind::C => {
-                    let _ = optimization;
                     let mut cmd = object_command(
                         SEGMENT_COMPILER,
-                        Optimization::O3,
+                        optimization,
                         native_tuning,
                         &source,
                         &object,
