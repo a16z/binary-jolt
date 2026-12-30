@@ -261,12 +261,14 @@ the largest bytecode, image and RAM, every record class its mode admits at the l
 capacities the trace admits, the largest sheet count, and on an advised row the 4 KiB
 advice cap. The record capacities have no single largest point, since all records together
 must fit the trace, so the generator searches them and takes the largest count it finds.
-It raises the classes of each record family together, from no records, from one record in
-every class and from each family alone, and then raises single classes into what the
-Classes allowance leaves; up to `log_T = 20` it also raises single classes from the first
-two starts, since a family's raise overshoots a small allowance. It searches at the
-largest bytecode and at the smallest, where Xbigint records fit that a large bytecode
-refuses. A search finds a lower bound on the largest count, so the runtime refusal below
+It starts from no records, from one record in every class and from each family alone, and
+from each start raises the classes of each record family together and then single classes
+into what the Classes allowance leaves. Up to `log_T = 20` it also raises single classes
+from every start, since a family's raise overshoots a small allowance, and it searches at
+bytecode exponents 1, 12, 16 and 20 as well as the largest: the count grows with the
+bytecode, but Xbigint records fit beside a small bytecode that a large one refuses. Above
+`log_T = 20` it searches at the largest bytecode and the smallest. The largest front found
+at each bytecode is counted again at every other. A search finds a lower bound on the largest count, so the runtime refusal below
 stays. A test checks on a sampled grid of bytecodes, RAM sizes and reservations that no
 admitted front counts more than its row's carry. The count reads only
 public capacities, and the schedule the carry selects does not change it, since the
