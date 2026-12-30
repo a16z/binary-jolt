@@ -133,7 +133,12 @@ impl ReadLayout {
         let ctx = session.context();
         let proof = kernels.session().proof_scope();
         let encoded = match session.take_read_events(proof, inputs.witness, &ports.plan) {
-            Some(encoded) if kernels.session().has_host_replay_trace() => encoded,
+            Some(encoded)
+                if inputs.witness.device_exec_id().is_some()
+                    || kernels.session().has_host_replay_trace() =>
+            {
+                encoded
+            }
             _ => events::encode_reusing(
                 kernels,
                 inputs.witness,

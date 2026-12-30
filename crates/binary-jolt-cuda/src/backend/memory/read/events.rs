@@ -3,7 +3,7 @@ use binary_jolt_arith::{AccessKind, Bytecode, Configuration, Layout};
 use binary_jolt_isa::PortCall;
 use binary_jolt_kernels::memory::ports::{RamPortError, RamPortEvents, RamPortId, RamPortWord};
 use binary_jolt_prover::family::{DevicePortCall, DeviceStraddle};
-use binary_jolt_prover::plane::CycleReader;
+use binary_jolt_prover::plane::{CycleReader, DeviceExecId};
 use binary_jolt_verifier::stages::memory::read::ports::RamPortFamily;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use std::ops::Range;
@@ -28,6 +28,7 @@ pub(in crate::backend) struct ReadPorts {
 #[derive(Debug)]
 struct PreparedEvents {
     scope: ProofScope,
+    execution: Option<DeviceExecId>,
     events: RamPortEvents,
     bytecode: Arc<Bytecode>,
     layout: Layout,
@@ -168,6 +169,7 @@ impl CudaSession<'_> {
                         .unwrap_or_else(PoisonError::into_inner);
                     ports.prepared = Some(Box::new(PreparedEvents {
                         scope: kernels.session().proof_scope(),
+                        execution: witness.device_exec_id(),
                         events: witness.ram_port_events().clone(),
                         bytecode: Arc::clone(witness.bytecode()),
                         layout: witness.layout().clone(),
@@ -198,6 +200,7 @@ impl CudaSession<'_> {
             .prepared
             .take()?;
         if prepared.scope == scope
+            && prepared.execution == witness.device_exec_id()
             && &prepared.plan == plan
             && prepared.events.shares_source(witness.ram_port_events())
             && Arc::ptr_eq(&prepared.bytecode, witness.bytecode())
