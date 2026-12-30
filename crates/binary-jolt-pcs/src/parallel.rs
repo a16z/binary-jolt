@@ -3,6 +3,7 @@ use binary_jolt_verifier::whir::{
     merkle::Digest,
 };
 use rayon::prelude::*;
+use std::marker::PhantomData;
 use std::mem::{size_of, size_of_val, ManuallyDrop, MaybeUninit};
 use std::sync::Arc;
 
@@ -25,13 +26,89 @@ pub fn advise_large_buffer<T>(buffer: &mut [T]) {
     let _ = buffer;
 }
 
+/// Exclusively borrowed host allocation range whose interior pages may be
+/// replaced with zero pages via Linux `MADV_DONTNEED` before deallocation.
+pub struct ReleaseSlab<'a> {
+    #[cfg_attr(
+        not(all(target_os = "linux", target_arch = "x86_64")),
+        expect(
+            dead_code,
+            reason = "only Linux x86-64 issues madvise on release slabs"
+        )
+    )]
+    ptr: *mut u8,
+    #[cfg_attr(
+        not(all(target_os = "linux", target_arch = "x86_64")),
+        expect(
+            dead_code,
+            reason = "only Linux x86-64 issues madvise on release slabs"
+        )
+    )]
+    len: usize,
+    _borrow: PhantomData<&'a mut [u8]>,
+}
+
+impl<'a> ReleaseSlab<'a> {
+    /// Borrows a zero-valid `u64` slice for page release.
+    pub fn from_u64(slice: &'a mut [u64]) -> Self {
+        Self {
+            ptr: slice.as_mut_ptr().cast::<u8>(),
+            len: size_of_val(slice),
+            _borrow: PhantomData,
+        }
+    }
+
+    /// Borrows a zero-valid `[u64; 4]` row slice for page release.
+    pub fn from_rows(slice: &'a mut [[u64; 4]]) -> Self {
+        Self {
+            ptr: slice.as_mut_ptr().cast::<u8>(),
+            len: size_of_val(slice),
+            _borrow: PhantomData,
+        }
+    }
+
+    /// Clears `vec` (`len = 0`) and borrows its full backing capacity for page release.
+    /// Clearing first ensures `MADV_DONTNEED` touches only uninitialized spare capacity.
+    pub fn from_cleared_vec<T>(vec: &'a mut Vec<T>) -> Self {
+        vec.clear();
+        Self {
+            ptr: vec.as_mut_ptr().cast::<u8>(),
+            len: vec.capacity().saturating_mul(size_of::<T>()),
+            _borrow: PhantomData,
+        }
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(crate) const fn raw(&self) -> (*mut u8, usize) {
+        (self.ptr, self.len)
+    }
+}
+
 /// Releases physical pages of large exclusively owned zero-valid `u64` and `[u64; 4]`
 /// slabs in parallel under Linux shared `mmap_lock` before dropping them.
 pub fn release_large_slabs(u64_slabs: &mut [&mut [u64]], row_slabs: &mut [&mut [[u64; 4]]]) {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    crate::prefault::release_large_slabs(u64_slabs, row_slabs);
+    {
+        let mut slabs = Vec::with_capacity(u64_slabs.len() + row_slabs.len());
+        for slice in u64_slabs {
+            slabs.push(ReleaseSlab::from_u64(slice));
+        }
+        for slice in row_slabs {
+            slabs.push(ReleaseSlab::from_rows(slice));
+        }
+        crate::prefault::release_large_byte_slabs(&mut slabs);
+    }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let _ = (u64_slabs, row_slabs);
+}
+
+/// Releases physical pages of heterogeneous large exclusively owned host slabs
+/// in parallel under Linux shared `mmap_lock` before dropping them.
+pub fn release_large_byte_slabs(slabs: &mut [ReleaseSlab<'_>]) {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    crate::prefault::release_large_byte_slabs(slabs);
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let _ = slabs;
 }
 
 /// Concatenates `parts` into `out` in parallel, reusing `out`'s existing capacity

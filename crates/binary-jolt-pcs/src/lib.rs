@@ -54,7 +54,8 @@ pub mod open;
 pub mod opening_search;
 mod parallel;
 pub use parallel::{
-    advise_large_buffer, par_collect_arc, par_concat_into, par_copy_arc, release_large_slabs,
+    advise_large_buffer, par_collect_arc, par_concat_into, par_copy_arc, release_large_byte_slabs,
+    release_large_slabs, ReleaseSlab,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[expect(

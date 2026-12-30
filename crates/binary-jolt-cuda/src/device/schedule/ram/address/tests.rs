@@ -1,8 +1,10 @@
 use std::error::Error;
 
+use binary_jolt_kernels::round::eq::eq_table;
 use binary_jolt_transcript::schedule::{Op, ValueRange};
 
 use super::*;
+use crate::device::schedule::ram::{point_fields, point_lo_bits, suffix_fields, suffix_windows};
 use crate::device::Device;
 
 const ZERO: F128 = F128::from_raw(0);
@@ -39,6 +41,51 @@ impl Slots<&DeviceTable<F128>> for Leases<'_> {
     }
 }
 
+fn prepare<'a>(
+    layout: &AddressLayout,
+    ctx: &ProofContext,
+    [cycle, suffix, registers, reg_eq]: [TableId<F128>; 4],
+    bits: usize,
+    tables: AddressTables<'a>,
+) -> Result<FoldedAddress<'a>, Box<dyn Error>> {
+    let point = vec![F128::from_raw(0); bits];
+    let constants: Vec<_> = (0..=bits)
+        .map(|i| F128::from_raw((i + 3) as u128))
+        .collect();
+    let fields = suffix_fields(bits)?;
+    let cycle_eq = ctx.reserve(suffix, fields)?;
+    let register_eq = ctx.reserve(reg_eq, point_fields(bits) + fields)?;
+    let points = ReadPoints {
+        cycle: &DeviceTable::from_host(ctx, cycle, &point)?,
+        cycle_eq: &cycle_eq,
+        registers: &DeviceTable::from_host(ctx, registers, &constants)?,
+        register_eq: &register_eq,
+        output: None,
+    };
+    let read = layout.prepare(ctx, points, tables)?;
+    let check = |actual: &[F128], point: &[F128], low| {
+        let (lo, hi) = point.split_at(low);
+        assert_eq!(actual, [eq_table(lo, None), eq_table(hi, None)].concat());
+    };
+    check(
+        &read.work[Work::CycleEq as usize].to_host()?,
+        &point,
+        bits / 2,
+    );
+    let cycle = cycle_eq.to_host()?;
+    let registers = register_eq.to_host()?;
+    let (full, suffix) = registers.split_at(point_fields(bits));
+    assert_eq!(cycle.len(), fields);
+    assert_eq!(suffix.len(), fields);
+    check(full, &constants[1..], point_lo_bits(bits));
+    for (round, [lo, low, hi, high]) in suffix_windows(bits).into_iter().enumerate() {
+        let end = hi + (1 << high);
+        check(&cycle[lo..end], &point[round + 1..], low);
+        check(&suffix[lo..end], &constants[round + 2..], low);
+    }
+    Ok(read)
+}
+
 fn with_scan_case<const LOG_T: usize, const BITS: usize>(
     seeds: &[(u64, u64)],
     indices: &[u64],
@@ -60,7 +107,12 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
     let [trace_id, initial_id, ranges_id, gamma_id, lift_id, inc_id, fault_id, point_id] =
         [t / 2, seeds.len(), 1, 1, 64, t, 1, BITS].map(|len| shape.table(len, 0..=0));
     let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
+    let compact_id = shape.table(t / 2, 0..=0)?;
     let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
+    let suffix = suffix_fields(LOG_T)?;
+    let [a, b, c, d] =
+        [LOG_T, suffix, LOG_T + 1, point_fields(LOG_T) + suffix].map(|len| shape.table(len, 0..=0));
+    let points = [a?, b?, c?, d?];
     let ctx = Device::new(0, &shape)?.begin()?;
     let old_table = DeviceTable::from_host(&ctx, old_id?, old)?;
     let delta_table = DeviceTable::from_host(&ctx, raw_id?, delta)?;
@@ -85,10 +137,10 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
         inc: &inc,
         lift: &lift,
         ports: None,
-        compact_weights: None,
+        compact_weights: &ctx.reserve(compact_id, t / 2)?,
         phase_scratch: [&w0, &w1, &binc],
     };
-    let mut read = layout.prepare(&ctx, &[ZERO; LOG_T], tables)?;
+    let mut read = prepare(&layout, &ctx, points, LOG_T, tables)?;
     read.native = Some([old_table.ordered_fields(), delta_table.ordered_fields()]);
     let cells = &read.work[Work::Checkpoints as usize];
     ctx.write_host(cells, &vec![ZERO; cells.len()])?;
