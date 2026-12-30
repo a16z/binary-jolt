@@ -439,8 +439,9 @@ pub(crate) fn receive_endpoint<'a, S: BitsCommitmentScheme, D: StageDomain>(
 /// Exchanges a zero-knowledge row's endpoint vector before the `memory.bytecode` inputs.
 /// `exchange` returns the lanes that `domain` reads and the wire fields, which the transcript
 /// binds as `Tag(shape)` then `New(stage-send, V)`; the prover passes its clear lanes, the
-/// verifier the wire fields. Checks `v(v + 1) = 0` on each lane in order but the last,
-/// `p(r_3)`, which it obliges to the stall column at the router cycle point `r_3`.
+/// verifier the wire fields. Obliges `p(r_3)`, the last lane, to the stall column at the
+/// router cycle point `r_3`, then each other lane to its bit of the shape stream's Endpoint
+/// range, and checks `v(v + 1) = 0` on it.
 pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     r_3: &[F128],
@@ -469,7 +470,8 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     };
     domain.oblige_trace(|_| (p.clone(), read));
     let (zero, one) = (domain.constant(F128::zero()), domain.constant(F128::one()));
-    for lane in &f {
+    for (bit, lane) in (0..).zip(&f) {
+        domain.oblige_trace(|_| (lane.clone(), TraceRead::Endpoint { bit }));
         let flipped = domain.add(lane, &one);
         domain
             .product_into(lane.clone(), flipped, zero.clone())

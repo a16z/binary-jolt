@@ -927,7 +927,7 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-        assert_eq!(front.plan().unwrap().obligations().len(), 6);
+        assert_eq!(front.plan().unwrap().obligations().len(), 71);
         let refused = verify(&proof, &context, verifier);
         let hidden = |e: &_| {
             let check = "auxiliary opening";

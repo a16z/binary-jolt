@@ -415,3 +415,31 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
     assert!(joint_opening, "{error:?}");
 }
+
+// keep: (e) a prover that commits endpoint bits other than those it sends, here
+// with bit 2 of the final PC flipped, and hides the packing relation's failure,
+// fails the joint opening at the Endpoint range.
+#[test]
+fn kind_8_endpoint_other_than_the_committed_bits_fails() {
+    let backend = BinaryJoltBackend::optimized();
+    let words = vec![asm::addi(5, 0, 1), asm::jolt_success()];
+    let fixture = program_words_fixture_with_facts::<ZkDriver>;
+    let mode = ProgramMode::Public;
+    let (statement, zk, witness, _) =
+        fixture(Program::ShiftXor, 1, words, 0, mode, Default::default());
+    let mut change = Change {
+        at: ("shape", Message::Input, 0),
+        field: 2,
+        hit: false,
+    };
+    let changes = (&mut change, zero_traces as fn(&mut [F128]));
+    let secret = (Seed::new([1; 32]), None);
+    let proof = prove_changed(&zk, &statement, &witness, &backend, secret, changes).unwrap();
+    assert!(change.hit);
+    let verifier = zk.verifier();
+    let digest = verifier.admission().selected_row().digest();
+    let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
+    let error = verify(&proof, &context, verifier).unwrap_err();
+    let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
+    assert!(joint_opening, "{error:?}");
+}

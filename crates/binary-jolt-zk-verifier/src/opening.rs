@@ -282,6 +282,21 @@ impl Coordinates {
                 let cells = rows.into_iter().flat_map(|w| [w, ZERO]).collect();
                 Ok(bits(vec![(0, cells, weights)]))
             }
+            // The Endpoint range opens the shape stream, before `p`.
+            TraceRead::Endpoint { bit } => {
+                let end = 1u64
+                    .checked_shl(self.t)
+                    .and_then(|rows| self.classes.checked_sub(rows));
+                let first = (self.main as u64).checked_mul(BITS as u64);
+                let first = first.and_then(|main| main.checked_add(*bit));
+                let first = first.filter(|_| end.is_some_and(|end| *bit < end));
+                Ok(stream(Stream::Run {
+                    first: first.ok_or(OpeningError::Layout)?,
+                    len: 1,
+                    point: Vec::new(),
+                    scale: ONE,
+                }))
+            }
             // Single's coordinates hold the one cycle column `p`.
             TraceRead::Cycle {
                 column: 0,
