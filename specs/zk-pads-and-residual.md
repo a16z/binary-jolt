@@ -209,7 +209,8 @@ the main trace and flag every change in the number of sheets.
 ### Architecture
 
 The admission row selects the proof mode. The existing crates expose the same
-operations to both modes. No existing crate depends on a ZK crate.
+operations to both modes. No existing crate depends on a ZK crate, except the benchmark
+edge that [S1, Crates and dependencies](zk-overview.md#crates-and-dependencies) allows.
 
 ```text
 admitted shape -> counting pass -> pad layout -> trace commitment

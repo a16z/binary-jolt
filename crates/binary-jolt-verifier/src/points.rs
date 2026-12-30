@@ -107,6 +107,22 @@ pub fn eq_index<F: JoltField>(point: &[F], index: usize) -> Result<F, PointsErro
     Ok(eq_bits(point, index))
 }
 
+/// The low `log` coordinates of `point` and the mass `eq(high, first >> log)` of the
+/// dyadic span of `2^log` ranks from `first` in its high coordinates.
+pub(crate) fn dyadic_span<F: JoltField>(
+    point: &[F],
+    log: u32,
+    first: u64,
+) -> Result<(&[F], F), PointsError> {
+    let (low, high) = point
+        .split_at_checked(log as usize)
+        .ok_or(PointsError::Dimension {
+            expected: log as usize,
+            actual: point.len(),
+        })?;
+    Ok((low, eq_index(high, (first >> log) as usize)?))
+}
+
 /// `eq(point, index)` for a `point` of at most `usize::BITS` coordinates and an
 /// `index` below `2^point.len()`. A longer point overflows the shift.
 pub(crate) fn eq_bits<F: JoltField>(point: &[F], index: usize) -> F {

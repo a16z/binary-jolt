@@ -226,6 +226,14 @@ type RunFn = unsafe extern "C" fn(
     *mut c_void,
     MemoryFn,
 ) -> c_int;
+type BatchRunFn = unsafe extern "C" fn(
+    *mut NativeState,
+    u64,
+    *mut SourceTraceRow,
+    *mut c_void,
+    MemoryFn,
+    *mut c_void,
+) -> c_int;
 
 const NATIVE_CC: &str = "cc";
 const NATIVE_CC_FLAGS: &[&str] = &[
@@ -375,10 +383,6 @@ enum NativeOutput<'a> {
     Rows(&'a mut [MaybeUninit<SourceTraceRow>]),
     Node(&'a mut NodeLog),
     Base(&'a mut NativeBaseLog),
-    Segment(
-        &'a mut NativeBaseLog,
-        &'a mut Option<(TerminalEffect, bool)>,
-    ),
 }
 
 impl TranspiledProgram {
@@ -562,6 +566,7 @@ impl TranspiledProgram {
                 Some(generate::generate(
                     &instructions,
                     entry,
+                    program.elf_bytes(),
                     straddles.as_ref(),
                     execution_plan.map(|_| &table),
                     abi,
@@ -619,15 +624,13 @@ impl TranspiledProgram {
         };
         let started = Instant::now();
         let retain_dir = capture.is_none_or(|build| build.retain_binary);
-        let mut library = Library::load(
-            &library_path,
-            execution_plan.is_some(),
-            directory,
-            memory_fn,
-        )?;
-        if !retain_dir {
-            library.directory = None;
-        }
+        let (load_dir, _ephemeral_dir) = if retain_dir {
+            (directory, None)
+        } else {
+            (None, directory)
+        };
+        let library = Library::load(&library_path, execution_plan.is_some(), load_dir, memory_fn)?;
+        drop(_ephemeral_dir);
         let load = started.elapsed();
         Ok(Self {
             mode,
