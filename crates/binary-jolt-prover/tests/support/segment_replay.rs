@@ -107,6 +107,8 @@ pub(crate) fn assert_recorded_replays(
             "segment entry at row {next_row}"
         );
         assert_eq!(native.segment_start(), scout.segment_start());
+        let stores = native.replay_stores(&segment).unwrap();
+        assert_eq!(stores, scout.replay_stores(&segment).unwrap());
         assert_eq!(native.cursor(), scout.cursor());
         assert_eq!(native.data().checkpoints, scout.data().checkpoints);
         assert_eq!(native.data().record_counts, scout.data().record_counts);
@@ -119,6 +121,7 @@ pub(crate) fn assert_recorded_replays(
         let tape = fragment.tape;
         let port_records = fragment.ports;
         let post_words = fragment.post_words;
+        let tape_cursor = fragment.entry.tape_cursor;
         let end = usize::try_from(fragment.exit.row).unwrap();
         let rows = &serial.trace.rows[next_row..end];
         let second_count = second_words.partition_point(|word| word.row < end as u64);
@@ -161,6 +164,16 @@ pub(crate) fn assert_recorded_replays(
         }
 
         let mut expected_tape = Vec::new();
+        let mut undo = Vec::new();
+        let mut observe = |address, value, store| {
+            if store {
+                undo.push((
+                    (address - lowest) / 8,
+                    tape_cursor + expected_tape.len() as u64,
+                ));
+            }
+            expected_tape.push(value);
+        };
         let output = layout.output_start..layout.output_end;
         let mut extend_output = |address: u64, width| {
             let end = address.saturating_add(width).min(output.end);
@@ -178,7 +191,7 @@ pub(crate) fn assert_recorded_replays(
                     let store = port.xor_deltas.is_some();
                     for (lane, &value) in port.pre_words.iter().enumerate() {
                         let address = port.first_address + lane as u64 * 8;
-                        expected_tape.push(value);
+                        observe(address, value, store);
                         if store {
                             extend_output(address, 8);
                         }
@@ -188,9 +201,9 @@ pub(crate) fn assert_recorded_replays(
             let second = seconds.next_if(|word| word.row == cycle as u64);
             match access {
                 RamAccess::NoOp => {}
-                RamAccess::Read(read) => expected_tape.push(read.value),
+                RamAccess::Read(read) => observe(read.address, read.value, false),
                 RamAccess::Write(write) => {
-                    expected_tape.push(write.pre_value);
+                    observe(write.address, write.pre_value, true);
                     if output.contains(&write.address)
                         || second.is_some() && output.contains(&(write.address + 8))
                     {
@@ -202,7 +215,8 @@ pub(crate) fn assert_recorded_replays(
                 }
             }
             let domain = if let Some(word) = second {
-                expected_tape.push(word.pre_value);
+                let store = matches!(access, RamAccess::Write(_));
+                observe(row.ram_address() + 8, word.pre_value, store);
                 let code = &bytecode.rows()[bytecode.index_of_pc(row.pc()).unwrap()];
                 let kind = code
                     .variant
@@ -226,6 +240,12 @@ pub(crate) fn assert_recorded_replays(
             }
         }
         assert_eq!(tape, expected_tape);
+        assert!(
+            stores.into_iter().eq(undo
+                .into_iter()
+                .map(|(word, cursor)| { (word, expected_tape[(cursor - tape_cursor) as usize]) })),
+            "native scout rewind at row {next_row}"
+        );
         assert_eq!(segment.census.rows, rows.len() as u64);
         assert_eq!(segment.census.tape_words, tape.len() as u64);
         assert_eq!(segment.census.ports, port_count as u64);

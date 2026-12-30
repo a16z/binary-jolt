@@ -1076,6 +1076,14 @@ impl<C> Scout<C> {
         self.call_counts.bigint
     }
 
+    /// Recover the ordered (word, pre-value) pairs used for a boundary rewind.
+    #[cfg(feature = "transpile-experimental")]
+    pub fn replay_stores(&self, segment: &Segment) -> Result<Vec<(u64, u64)>, SegmentError> {
+        let fragment = Fragment::from_segment(segment, &self.data)?;
+        self.expander()
+            .collect_stores(fragment, self.lowest_address)
+    }
+
     pub fn expander(&self) -> FragmentExpander {
         FragmentExpander {
             program: Arc::clone(&self.execution.program),
