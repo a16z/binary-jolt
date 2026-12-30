@@ -404,11 +404,21 @@ impl IngressStagingSlot {
         let Some(active) = state.active.as_ref() else {
             return;
         };
-        // Growing the arena invalidates every upload into the old allocation.
-        if active.chunk.checked_add(1) != Some(cut.index)
-            || cut.compiled.arena.bytes() > active.device.arena_capacity() as u64
-        {
+        if active.chunk.checked_add(1) != Some(cut.index) {
             return;
+        }
+        let capacity = active.device.arena_capacity() as u64;
+        let required = cut.compiled.arena.bytes();
+        if required > capacity {
+            let limit = working_growth_cap_bytes(cut.oracle_bytes, capacity, device_free_bytes(0));
+            if required <= limit {
+                // Only the unmapped suffix changes. The active cut and all
+                // previously issued transfers retain their addresses.
+                if let Err(error) = active.device.extend_stream(required as usize) {
+                    active.device.record_fault(error);
+                    return;
+                }
+            }
         }
         let rects = if source.has_family() {
             cut.compiled.rects.clone()

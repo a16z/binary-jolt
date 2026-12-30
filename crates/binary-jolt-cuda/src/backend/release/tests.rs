@@ -436,6 +436,9 @@ fn prove_and_check_parity(case: Occupied) {
 #[test]
 #[ignore = "requires CUDA"]
 fn strict_release_mask63_cuda_matches_cpu_both_suites() {
+    use crate::Device;
+
+    Device::check_stream_growth().unwrap();
     for suite in HashSuite::ALL {
         let case = occupied_from_elf(build_mask63_occupied_elf(), suite, true);
         let bitz = case.compiled.shape.bitz_layouts_for(&case.families);

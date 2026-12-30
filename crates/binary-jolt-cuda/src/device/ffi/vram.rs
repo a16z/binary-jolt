@@ -308,7 +308,7 @@ mod native {
 
     #[derive(Clone, Copy)]
     pub(crate) enum Call {
-        Allocate(*mut Handle, usize),
+        Allocate(*const Handle, usize),
         Free(Handle),
         Stream(*mut Handle),
         Select,
@@ -336,7 +336,7 @@ mod native {
                 state.sample("baseline", 0, 0, bytes as u64);
                 let status = call();
                 if status == SUCCESS {
-                    // SAFETY: the successful cudaMalloc initialized its output.
+                    // SAFETY: the allocation returned its base or mapped the supplied start.
                     let ptr = unsafe { *out }.addr();
                     if let Some(device) = selected() {
                         if state.arenas.0.insert((device, ptr), bytes).is_some() {
@@ -347,7 +347,7 @@ mod native {
                     }
                     state.sample("alloc", 0, ptr, bytes as u64);
                 } else {
-                    // Device::new clears an OOM before retry. Do not issue another CUDA call here.
+                    // Do not issue another CUDA call on an allocation failure.
                     let _ = writeln!(state.out, "failed\t{status}\t{bytes}");
                 }
                 return status;

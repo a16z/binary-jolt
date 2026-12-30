@@ -557,7 +557,7 @@ impl<T: DeviceCopy> DeviceTable<T> {
 
 impl ProofContext {
     pub(crate) fn arena_capacity(&self) -> u64 {
-        self.device().arena_capacity as u64
+        self.device().arena_capacity() as u64
     }
 
     #[cfg(feature = "cuda")]
