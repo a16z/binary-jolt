@@ -179,9 +179,9 @@ impl ExpandCapacity {
     }
 }
 
-/// The expansion's tables in a [`Shape`]'s plan. `exec_scratch` is live only
-/// during `EXPAND`, while `words` and `index` stay resident through
-/// `REDUCE_CYCLES`.
+/// The expansion's tables in a [`Shape`]'s plan. `exec_program` and
+/// `exec_scratch` are live only during `EXPAND`, while `words` and `index`
+/// stay resident through `REDUCE_CYCLES`.
 #[derive(Clone, Debug)]
 pub(crate) struct ExpandLayout {
     #[cfg(test)]
@@ -205,7 +205,6 @@ impl ExpandLayout {
         capacity: ExpandCapacity,
     ) -> Result<Self, PlanError> {
         let cycles = 1_usize.checked_shl(log_t).ok_or(PlanError::Overflow)?;
-        let stream = shape.requires_device();
         let exec_prog_len = capacity
             .bytecode_rows
             .checked_mul(2)
@@ -214,12 +213,7 @@ impl ExpandLayout {
         let upload_bytes = exec_prog_len
             .checked_mul(size_of::<u64>())
             .ok_or(PlanError::Overflow)?;
-        let exec_prog_live = if stream {
-            0..=u32::MAX
-        } else {
-            EXPAND..=EXPAND
-        };
-        let exec_program = shape.table::<u64>(exec_prog_len, exec_prog_live)?;
+        let exec_program = shape.table::<u64>(exec_prog_len, EXPAND..=EXPAND)?;
         let exec_scratch_words = exec_scratch_words(cycles).ok_or(PlanError::Overflow)?;
         let exec_scratch = shape.table::<u64>(exec_scratch_words, EXPAND..=EXPAND)?;
         let resident = EXPAND..=REDUCE_CYCLES;

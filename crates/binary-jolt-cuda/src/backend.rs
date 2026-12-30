@@ -918,7 +918,6 @@ impl CudaSession<'_> {
                     execute_planned_segments(
                         &self.context,
                         layout,
-                        self.stream.as_ref(),
                         self.shape.memory_trace(),
                         rows_offset,
                         total_rows,

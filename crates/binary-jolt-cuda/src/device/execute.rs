@@ -47,7 +47,7 @@ use thiserror::Error;
 
 use crate::device::context::{ProofContext, RegionLease};
 use crate::device::error::GpuError;
-use crate::device::expand::{ConstantSuffix, ExpandLayout, StreamInputs};
+use crate::device::expand::{ConstantSuffix, ExpandLayout};
 use crate::device::ffi::{bjg_execute_segments, Handle};
 use crate::device::plan::TableId;
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
@@ -2234,12 +2234,11 @@ unsafe fn read_pod_vec<T>(
 /// staging and returning the decoded host sidecars.
 #[expect(
     clippy::too_many_arguments,
-    reason = "context, expand layout, optional stream cache, RAM trace slot, rows offset, program, and validated chunk"
+    reason = "context, expand layout, RAM trace slot, rows offset, program, and validated chunk"
 )]
 pub(crate) fn execute_planned_segments(
     ctx: &ProofContext,
     layout: &ExpandLayout,
-    stream: Option<&Arc<StreamInputs>>,
     ram_trace_id: Option<TableId<F128>>,
     rows_offset: u64,
     total_rows: usize,
@@ -2273,29 +2272,13 @@ pub(crate) fn execute_planned_segments(
         return Err(ExecError::Geometry("expand word table count mismatch"));
     }
 
-    // Upload or reuse the static ExecInst program table.
+    // Reserve the transient ExecInst program table (live only during EXPAND).
     let prog_u64_len = program.instructions.len() * 2;
     // SAFETY: `ExecInst` is `#[repr(C)]`, 16 bytes, 8-byte aligned, with no padding.
     let prog_u64 = unsafe {
         std::slice::from_raw_parts(program.instructions.as_ptr().cast::<u64>(), prog_u64_len)
     };
-    let prog_tbl = if let Some(cache) = stream {
-        cache
-            .exec_program
-            .get(ctx, layout.exec_program(), prog_u64, |id| {
-                let tbl = ctx.reserve(id, prog_u64.len().max(1))?;
-                if !prog_u64.is_empty() {
-                    ctx.write_host_at(&tbl, 0, prog_u64)?;
-                }
-                Ok(tbl)
-            })?
-    } else {
-        let tbl = ctx.reserve(layout.exec_program(), prog_u64.len().max(1))?;
-        if !prog_u64.is_empty() {
-            ctx.write_host_at(&tbl, 0, prog_u64)?;
-        }
-        tbl.into_read_only()
-    };
+    let prog_tbl = ctx.reserve(layout.exec_program(), prog_u64.len().max(1))?;
 
     // Reserve resident output tables (`words`, `index`, and optional `ram_trace`).
     let words: Vec<DeviceTable<u64>> = layout
@@ -2362,6 +2345,9 @@ pub(crate) fn execute_planned_segments(
     // Upload inputs and zero scratch.
     {
         let _upload = tracing::info_span!("cuda.exec.segments.upload").entered();
+        if !prog_u64.is_empty() {
+            ctx.write_host_at(&prog_tbl, 0, prog_u64)?;
+        }
         ctx.write_host_bytes_at(&scratch, ckpt_off, pod_bytes(&chunk.checkpoints))?;
         ctx.write_host_bytes_at(&scratch, seg_off, pod_bytes(&chunk.segments))?;
         if tape_bytes != 0 {

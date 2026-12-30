@@ -78,6 +78,16 @@ fn declared_expansion_fits_at_log_t_26() {
             layout.upload_bytes() <= plan.upload_bytes(),
             "{name}: exec_program upload fits pinned slot"
         );
+        let mut large_prog = committed(log_t, records);
+        large_prog
+            .expand(ExpandCapacity::for_trace(log_t, zicclsm, 1 << 19))
+            .unwrap();
+        let large_plan = fits(&large_prog).unwrap();
+        assert_eq!(
+            large_plan.bytes(),
+            plan.bytes(),
+            "{name}: transient exec_program must not raise peak arena bytes"
+        );
     }
 }
 

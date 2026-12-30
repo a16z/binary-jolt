@@ -60,7 +60,6 @@ impl HostScratch {
 /// These inputs occupy disjoint tables for the lifetime of one arena session.
 #[derive(Debug, Default)]
 pub(crate) struct StreamInputs {
-    pub(crate) exec_program: StaticTable<u64>,
     fields: Mutex<Vec<StaticFields>>,
     ram_initial: Mutex<Option<CachedRamInitial>>,
     source: Arc<[BytecodeRow]>,
@@ -422,28 +421,4 @@ fn hash_initial_ram(words: &[(u64, u64)]) -> [u8; 32] {
     let mut hash = SuiteHasher::new(HashSuite::Sha3_256);
     hash.update(digests.as_flattened());
     hash.finalize()
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct StaticTable<T>(Mutex<Option<(Vec<u64>, DeviceTable<T>)>>);
-
-impl<T: Clone> StaticTable<T> {
-    pub(crate) fn get(
-        &self,
-        ctx: &ProofContext,
-        id: TableId<T>,
-        words: &[u64],
-        upload: impl FnOnce(TableId<T>) -> Result<DeviceTable<T>, GpuError>,
-    ) -> Result<DeviceTable<T>, GpuError> {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((prior, table)) = slot.as_ref() {
-            if !table.ctx.same_context(ctx) || prior != words {
-                return Err(OpError::ForeignTable.into());
-            }
-            return Ok(table.clone());
-        }
-        let table = upload(id)?.into_read_only();
-        *slot = Some((words.to_vec(), table.clone()));
-        Ok(table)
-    }
 }
