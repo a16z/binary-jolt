@@ -3,6 +3,9 @@ use std::error::Error;
 use binary_jolt_transcript::schedule::{Op, ValueRange};
 
 use super::*;
+use crate::device::schedule::outer::equality;
+use crate::device::schedule::ram::{point_fields, suffix_equality, suffix_fields};
+use crate::device::schedule::registers::read_equality;
 use crate::device::Device;
 
 struct Leases<'a>(Vec<&'a DeviceTable<F128>>);
@@ -33,6 +36,38 @@ impl Slots<&DeviceTable<F128>> for Leases<'_> {
     fn destination(&self) -> (Handle, Handle) {
         (ptr::null_mut(), ptr::null_mut())
     }
+}
+
+fn prepare<'a>(
+    layout: &AddressLayout,
+    ctx: &ProofContext,
+    [cycle, suffix, registers, reg_eq]: [TableId<F128>; 4],
+    bits: usize,
+    tables: AddressTables<'a>,
+) -> Result<FoldedAddress<'a>, Box<dyn Error>> {
+    let point = vec![F128::from_raw(0); bits];
+    let constants: Vec<_> = (0..=bits)
+        .map(|i| F128::from_raw((i + 3) as u128))
+        .collect();
+    let fields = suffix_fields(bits)?;
+    let cycle_eq = ctx.reserve(suffix, fields)?;
+    let register_eq = ctx.reserve(reg_eq, point_fields(bits) + fields)?;
+    let points = ReadPoints {
+        cycle: &DeviceTable::from_host(ctx, cycle, &point)?,
+        cycle_eq: &cycle_eq,
+        registers: &DeviceTable::from_host(ctx, registers, &constants)?,
+        register_eq: &register_eq,
+        output: None,
+    };
+    let read = layout.prepare(ctx, points, tables)?;
+    let (lo, hi) = point.split_at(bits / 2);
+    assert_eq!(
+        read.work[Work::CycleEq as usize].to_host()?,
+        [equality(lo), equality(hi)].concat()
+    );
+    assert_eq!(cycle_eq.to_host()?, suffix_equality(&point).0);
+    assert_eq!(register_eq.to_host()?, read_equality(&constants[1..]));
+    Ok(read)
 }
 
 // keep: (e) a flipped high bit or nonzero-lane cross-warp old word must fault before any address bind
@@ -71,6 +106,10 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
         [t / 2, seeds.len(), 1, 1, 64, t, 1, BITS].map(|len| shape.table(len, 0..=0));
     let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
     let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
+    let suffix = suffix_fields(LOG_T)?;
+    let [a, b, c, d] =
+        [LOG_T, suffix, LOG_T + 1, point_fields(LOG_T) + suffix].map(|len| shape.table(len, 0..=0));
+    let points = [a?, b?, c?, d?];
     let ctx = Device::new(0, &shape)?.begin()?;
     let old_table = DeviceTable::from_host(&ctx, old_id?, &old)?;
     let lifted: Vec<_> = delta
@@ -96,7 +135,7 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
         compact_weights: None,
         phase_scratch: [&w0, &w1, &binc],
     };
-    let mut read = layout.prepare(&ctx, &[ZERO; LOG_T], tables)?;
+    let mut read = prepare(&layout, &ctx, points, LOG_T, tables)?;
     read.native = Some([old_table.ordered_fields(), delta.ordered_fields()]);
     let cells = &read.work[Work::Checkpoints as usize];
     ctx.write_host(cells, &vec![ZERO; cells.len()])?;
@@ -235,6 +274,10 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
         [t / 2, seeds.len(), 1, 1, 64, t, 1].map(|len| shape.table(len, 0..=0));
     let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
     let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
+    let suffix = suffix_fields(LOG_T)?;
+    let [a, b, c, d] =
+        [LOG_T, suffix, LOG_T + 1, point_fields(LOG_T) + suffix].map(|len| shape.table(len, 0..=0));
+    let points = [a?, b?, c?, d?];
     let ctx = Device::new(0, &shape)?.begin()?;
     let old_table = DeviceTable::from_host(&ctx, old_id?, &old)?;
     let delta_table = DeviceTable::from_host(&ctx, raw_id?, &delta)?;
@@ -256,7 +299,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
         compact_weights: None,
         phase_scratch: [&w0, &w1, &binc],
     };
-    let mut read = layout.prepare(&ctx, &[ZERO; LOG_T], tables)?;
+    let mut read = prepare(&layout, &ctx, points, LOG_T, tables)?;
     read.native = Some([old_table.ordered_fields(), delta_table.ordered_fields()]);
     let launch_round0 = || -> Result<(), ScheduleError> {
         let leases = Leases(read.inputs().collect());

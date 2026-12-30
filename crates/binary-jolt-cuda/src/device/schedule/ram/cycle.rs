@@ -5,8 +5,9 @@
 //! Inc(i)`, plus `pw Inc(j)` at a store, where `pw` is `gamma` times the
 //! protected-word mask at `a`. Round 0 first builds the point table and `pw`
 //! from the draws, sums the initial words at `a`, then each chunk's stored
-//! `ra Inc` and their prefixes. The decoding rounds rebuild `Val` inside each
-//! chunk with a block scan. The outputs are `[ra, Val]` at the bound point.
+//! `ra Inc` and their prefixes. Bank B holds a local prefix and a port index per 64 cycles
+//! until round 2. Both decode rounds reconstruct `Val` within a warp.
+//! The outputs are `[ra, Val]` at the bound point.
 
 use std::ffi::c_void;
 use std::ops::Range;
@@ -160,6 +161,7 @@ impl<T: Table> CycleRegions<T> {
         scratch: *const c_void,
         source: SourceArgs,
         point: Range<usize>,
+        tiles: *const c_void,
     ) -> Result<Vec<Launch>, Failure> {
         let fields = self.ranges.region().fields;
         let mut point = point_launch(step, point, source.weights)?;
@@ -180,8 +182,10 @@ impl<T: Table> CycleRegions<T> {
             point_bits: source.point_bits,
             pad: 0,
         };
+        // Bank B has max(2, T/4) fields, enough for two per 64-cycle tile.
         let chunks = |scan: u32| ChunkArgs {
             source,
+            tiles: tiles.cast_mut(),
             scratch,
             chunks: source.entries.div_ceil(CHUNK as u64),
             scan,

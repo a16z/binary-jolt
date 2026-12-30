@@ -215,6 +215,47 @@ __device__ void expand_eq(const F128Mul& mul, const F128* point, unsigned bits, 
   }
 }
 
+struct EqColumn {
+  const F128* point;
+  F128 *full, *suffix;
+  unsigned bits, low;
+  unsigned offsets[kMaxPointBits];
+};
+static_assert(sizeof(EqColumn) == 160);
+
+struct ReadEqualities {
+  EqColumn columns[3];
+};
+
+// Address scans also use the full split. All cycle and output rounds use
+// the suffix after the current bit, with the odd coordinate in the high half.
+__global__ void read_equalities(const __grid_constant__ ReadEqualities args, F128Mul mul) {
+  const EqColumn& c = args.columns[blockIdx.y];
+  const unsigned index = blockIdx.x >> 1;
+  if (index > c.bits || (!index && !c.full)) return;
+  const unsigned bits = c.bits - index;
+  const unsigned low = index ? bits / 2 : c.low;
+  F128* dest = index ? c.suffix + c.offsets[index - 1] : c.full;
+  const bool high = blockIdx.x & 1;
+  expand_eq(mul, c.point + index + (high ? low : 0), high ? bits - low : low,
+            dest + (high ? 1u << low : 0), nullptr);
+}
+
+extern "C" int bjg_read_equalities(const EqColumn* columns, void* stream) {
+  const unsigned rows = columns[2].bits ? 3 : 2;
+  unsigned bits = 0;
+  for (unsigned i = 0; i < rows; ++i) {
+    const auto& c = columns[i];
+    if (!c.bits || c.bits > kMaxPointBits || c.low > c.bits || !c.point || !c.suffix)
+      return cudaErrorInvalidValue;
+    if (c.bits > bits) bits = c.bits;
+  }
+  const ReadEqualities args{{columns[0], columns[1], columns[2]}};
+  read_equalities<<<dim3(2 * (bits + 1), rows), kBlockThreads, 0, cudaStream_t(stream)>>>(
+      args, multiplier());
+  return cudaGetLastError();
+}
+
 __global__ void ram_value_setup(const __grid_constant__ ValueSetupArgs a, F128Mul mul,
                                 const unsigned* fault, ReadTerminal read) {
   if (fault && (*fault || !read.ready())) return;

@@ -320,6 +320,7 @@ pub struct WordsArgs {
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkArgs {
     source: SourceArgs,
+    tiles: *mut c_void,
     scratch: *const c_void,
     chunks: u64,
     scan: u32,
@@ -372,7 +373,7 @@ const _: () = assert!(size_of::<PairArgs>() == 10 * 8 + size_of::<SourceArgs>() 
 const _: () = assert!(size_of::<TerminalArgs>() == 6 * 8 + 2 * 4);
 const _: () = assert!(size_of::<PointArgs>() == (MAX_POINT_BITS + 4) * 8 + 4 * 4);
 const _: () = assert!(size_of::<WordsArgs>() == 7 * 8 + 4 * 4);
-const _: () = assert!(size_of::<ChunkArgs>() == size_of::<SourceArgs>() + 2 * 8 + 2 * 4);
+const _: () = assert!(size_of::<ChunkArgs>() == size_of::<SourceArgs>() + 3 * 8 + 2 * 4);
 const _: () = assert!(size_of::<ValueArgs>() == 19 * 8 + 4 * 8 + 8 * 4);
 const _: () = assert!(size_of::<ResetArgs>() == 8);
 
@@ -646,7 +647,13 @@ impl<'a, T: Table> PairCore<'a, T> {
             PairSource::Cycle(source) => {
                 let decode = source.decode(step, rounds)?;
                 if round == 0 {
-                    launches.extend(source.prepare(step, scratch, decode, self.plan.point())?);
+                    launches.extend(source.prepare(
+                        step,
+                        scratch,
+                        decode,
+                        self.plan.point(),
+                        to[0],
+                    )?);
                 }
                 decode
             }

@@ -147,14 +147,6 @@ __device__ __forceinline__ void pair_32_u32(uint32_t b0, uint32_t b1, unsigned l
   y = odd ? b1 : recv;
 }
 
-__device__ __forceinline__ F128 peer_weight(F128 w, unsigned peers) {
-  const uint64_t lo = uint64_t(__reduce_xor_sync(peers, unsigned(w.lo))) |
-                      (uint64_t(__reduce_xor_sync(peers, unsigned(w.lo >> 32))) << 32);
-  const uint64_t hi = uint64_t(__reduce_xor_sync(peers, unsigned(w.hi))) |
-                      (uint64_t(__reduce_xor_sync(peers, unsigned(w.hi >> 32))) << 32);
-  return {lo, hi};
-}
-
 __device__ __forceinline__ F128 shuffle_up(F128 v, unsigned offset) {
   const unsigned a = __shfl_up_sync(kFull, unsigned(v.lo), offset);
   const unsigned b = __shfl_up_sync(kFull, unsigned(v.lo >> 32), offset);
@@ -1384,69 +1376,50 @@ __global__ void registers_point(RegistersPointArgs a, F128Mul mul) {
   }
 }
 
-// `sum_j eq(cycle point, j) eq(address, reg_op(j))` for each operand, over all `BITS`
-// address coordinates as the scan and decode select it: the verifier's terminal
-// `eq(r_cycle, point) sum_op c_op ra_op registers_val` closes the relation only then.
+// For each high cycle index, contract the low equality with the three
+// selected address weights. Apply the common high factor once per subtotal.
+// Paired reads also open the flag and each adjacent register.
+template <uint32_t BITS, bool Paired>
+__device__ __forceinline__ void operand_claims(const RegistersClaimsArgs& a, F128Mul mul) {
+  constexpr unsigned outputs = Paired ? 7 : 3;
+  __shared__ F128 weights[File<BITS>::REGISTERS];
+  const unsigned t = threadIdx.x;
+  if (t < File<BITS>::REGISTERS) weights[t] = eq_at(a.address, BITS, t, mul);
+  __syncthreads();
+
+  const uint64_t size = 1ull << a.lo_bits;
+  F128 values[outputs] = {};
+  for (uint64_t h = blockIdx.x; h < (a.cycles >> a.lo_bits); h += gridDim.x) {
+    F128Accumulator sums[Paired ? 6 : 3];
+    F128 flag{};
+    for (uint64_t lo = t; lo < size; lo += blockDim.x) {
+      const uint32_t packed = a.operands[h * size + lo];
+      const F128 e = a.eq[lo];
+#pragma unroll
+      for (unsigned op = 0; op < 3; ++op) {
+        const unsigned r = reg<BITS>(packed, op);
+        sums[op].add(e, weights[r], mul.zero);
+        if constexpr (Paired) sums[3 + op].add(e, weights[r ^ 1u], mul.zero);
+      }
+      if constexpr (Paired) {
+        if (is_pair(packed)) flag = f128_add(flag, e);
+      }
+    }
+    const F128 high = a.eq[a.hi_offset + h];
+#pragma unroll
+    for (unsigned op = 0; op < 3; ++op) {
+      values[op] = f128_add(values[op], mul(high, sums[op].reduce()));
+      if constexpr (Paired)
+        values[4 + op] = f128_add(values[4 + op], mul(high, sums[3 + op].reduce()));
+    }
+    if constexpr (Paired) values[3] = f128_add(values[3], mul(high, flag));
+  }
+  write_partials<outputs>(values, a.partials);
+}
+
 template <uint32_t BITS>
 __global__ void registers_claims(RegistersClaimsArgs a, F128Mul mul) {
-  using F = File<BITS>;
-  __shared__ F128 weights[F::REGISTERS];
-  __shared__ unsigned long long hist[3][F::REGISTERS][2];
-  const uint32_t t = threadIdx.x, lane = t & 31;
-  if (t < F::REGISTERS) weights[t] = eq_at(a.address, BITS, t, mul);
-  __syncthreads();
-  const uint64_t lo_size = uint64_t(1) << a.lo_bits;
-  if (a.lo_bits >= 5 && (a.cycles & (lo_size - 1)) == 0) {
-    const uint64_t hi_tiles = a.cycles >> a.lo_bits;
-    F128 values[3] = {{0, 0}, {0, 0}, {0, 0}};
-    for (uint64_t h = blockIdx.x; h < hi_tiles; h += gridDim.x) {
-      if (t < F::REGISTERS) {
-#pragma unroll
-        for (uint32_t op = 0; op < 3; ++op) {
-          hist[op][t][0] = 0;
-          hist[op][t][1] = 0;
-        }
-      }
-      __syncthreads();
-      const uint64_t base = h << a.lo_bits;
-      for (uint64_t lo = t; lo < lo_size; lo += blockDim.x) {
-        const uint32_t packed = a.operands[base + lo];
-        const F128 e_lo = a.eq[lo];
-#pragma unroll
-        for (uint32_t op = 0; op < 3; ++op) {
-          const uint32_t r = reg<BITS>(packed, op);
-          const unsigned peers = __match_any_sync(kFull, r);
-          const F128 sum = peer_weight(e_lo, peers);
-          if (lane == unsigned(__ffs(peers)) - 1) {
-            if (sum.lo) atomicXor(&hist[op][r][0], static_cast<unsigned long long>(sum.lo));
-            if (sum.hi) atomicXor(&hist[op][r][1], static_cast<unsigned long long>(sum.hi));
-          }
-        }
-      }
-      __syncthreads();
-      if (t < F::REGISTERS) {
-        const F128 w = mul(weights[t], a.eq[a.hi_offset + h]);
-#pragma unroll
-        for (uint32_t op = 0; op < 3; ++op) {
-          const F128 hval = {hist[op][t][0], hist[op][t][1]};
-          if (hval.lo | hval.hi) values[op] = f128_add(values[op], mul(w, hval));
-        }
-      }
-      __syncthreads();
-    }
-    write_partials<3>(values, a.partials);
-    return;
-  }
-  const uint64_t mask = lo_size - 1;
-  F128Accumulator sums[3];
-  for (uint64_t j = global_thread(); j < a.cycles; j += grid_stride()) {
-    const uint32_t packed = a.operands[j];
-    const F128 w = mul(a.eq[j & mask], a.eq[a.hi_offset + (j >> a.lo_bits)]);
-#pragma unroll
-    for (uint32_t op = 0; op < 3; ++op) sums[op].add(w, weights[reg<BITS>(packed, op)], mul.zero);
-  }
-  F128 values[3] = {sums[0].reduce(), sums[1].reduce(), sums[2].reduce()};
-  write_partials<3>(values, a.partials);
+  operand_claims<BITS, false>(a, mul);
 }
 
 constexpr uint32_t kReadOpenings = 4;
@@ -1988,81 +1961,7 @@ __global__ void registers_paired_cycle_message(RegistersCycleMessageArgs a, F128
 
 template <uint32_t BITS>
 __global__ void registers_paired_claims(RegistersClaimsArgs a, F128Mul mul) {
-  using F = File<BITS>;
-  __shared__ F128 weights[F::REGISTERS];
-  __shared__ unsigned long long hist[3][F::REGISTERS][2];
-  const uint32_t t = threadIdx.x, lane = t & 31;
-  if (t < F::REGISTERS) weights[t] = eq_at(a.address, BITS, t, mul);
-  __syncthreads();
-  const uint64_t lo_size = uint64_t(1) << a.lo_bits;
-  if (a.lo_bits >= 5 && (a.cycles & (lo_size - 1)) == 0) {
-    const uint64_t hi_tiles = a.cycles >> a.lo_bits;
-    F128 values[7];
-#pragma unroll
-    for (int k = 0; k < 7; ++k) values[k] = {0, 0};
-    for (uint64_t h = blockIdx.x; h < hi_tiles; h += gridDim.x) {
-      if (t < F::REGISTERS) {
-#pragma unroll
-        for (uint32_t op = 0; op < 3; ++op) {
-          hist[op][t][0] = 0;
-          hist[op][t][1] = 0;
-        }
-      }
-      __syncthreads();
-      const uint64_t base = h << a.lo_bits;
-      F128 pair_lo = {0, 0};
-      for (uint64_t lo = t; lo < lo_size; lo += blockDim.x) {
-        const uint32_t packed = a.operands[base + lo];
-        const F128 e_lo = a.eq[lo];
-        if (is_pair(packed)) pair_lo = f128_add(pair_lo, e_lo);
-#pragma unroll
-        for (uint32_t op = 0; op < 3; ++op) {
-          const uint32_t r = reg<BITS>(packed, op);
-          const unsigned peers = __match_any_sync(kFull, r);
-          const F128 sum = peer_weight(e_lo, peers);
-          if (lane == unsigned(__ffs(peers)) - 1) {
-            if (sum.lo) atomicXor(&hist[op][r][0], static_cast<unsigned long long>(sum.lo));
-            if (sum.hi) atomicXor(&hist[op][r][1], static_cast<unsigned long long>(sum.hi));
-          }
-        }
-      }
-      __syncthreads();
-      const F128 e_hi = a.eq[a.hi_offset + h];
-      if (pair_lo.lo | pair_lo.hi) values[3] = f128_add(values[3], mul(pair_lo, e_hi));
-      if (t < F::REGISTERS) {
-        const F128 w = mul(weights[t], e_hi);
-        const F128 wr = mul(weights[t ^ 1u], e_hi);
-#pragma unroll
-        for (uint32_t op = 0; op < 3; ++op) {
-          const F128 hval = {hist[op][t][0], hist[op][t][1]};
-          if (hval.lo | hval.hi) {
-            values[op] = f128_add(values[op], mul(w, hval));
-            values[4 + op] = f128_add(values[4 + op], mul(wr, hval));
-          }
-        }
-      }
-      __syncthreads();
-    }
-    write_partials<7>(values, a.partials);
-    return;
-  }
-  const uint64_t mask = lo_size - 1;
-  F128Accumulator sums[7];
-  for (uint64_t j = global_thread(); j < a.cycles; j += grid_stride()) {
-    const uint32_t packed = a.operands[j];
-    const F128 w = mul(a.eq[j & mask], a.eq[a.hi_offset + (j >> a.lo_bits)]);
-#pragma unroll
-    for (uint32_t op = 0; op < 3; ++op) {
-      const uint32_t r = reg<BITS>(packed, op);
-      sums[op].add(w, weights[r], mul.zero);
-      sums[4 + op].add(w, weights[r ^ 1u], mul.zero);
-    }
-    if (is_pair(packed)) sums[3].add(w, one(), mul.zero);
-  }
-  F128 values[7];
-#pragma unroll
-  for (int k = 0; k < 7; ++k) values[k] = sums[k].reduce();
-  write_partials<7>(values, a.partials);
+  operand_claims<BITS, true>(a, mul);
 }
 
 __global__ void registers_paired_finish(RegistersFinishArgs a, F128Mul mul) {

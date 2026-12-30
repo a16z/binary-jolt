@@ -87,6 +87,7 @@ struct RamWordsArgs {
 
 struct RamChunkArgs {
   RamSource source;
+  F128* tiles;
   F128* scratch;
   uint64_t chunks;
   uint32_t scan, pad;
@@ -120,7 +121,7 @@ static_assert(sizeof(RamPairArgs) == 10 * 8 + sizeof(RamSource) + 3 * 8 + 4 * 4)
 static_assert(sizeof(RamTerminalArgs) == 6 * 8 + 2 * 4);
 static_assert(sizeof(RamPointArgs) == (kMaxPointBits + 4) * 8 + 4 * 4);
 static_assert(sizeof(RamWordsArgs) == 7 * 8 + 4 * 4);
-static_assert(sizeof(RamChunkArgs) == sizeof(RamSource) + 2 * 8 + 2 * 4);
+static_assert(sizeof(RamChunkArgs) == sizeof(RamSource) + 3 * 8 + 2 * 4);
 static_assert(sizeof(RamValueArgs) == 19 * 8 + 4 * 8 + 8 * 4);
 static_assert(sizeof(RamResetArgs) == 8);
 
@@ -403,19 +404,22 @@ __device__ __forceinline__ void pair_32(F128 b0, F128 b1, unsigned lane, F128& x
   y = odd ? b1 : recv;
 }
 
-// The XOR of `v` over the block's earlier threads; `total` receives the CTA XOR.
-// Every thread must call it.
+template <unsigned Width>
+__device__ __forceinline__ F128 tile_inclusive(F128 v) {
+  if (__any_sync(0xffffffffu, (v.lo | v.hi) != 0)) {
+#pragma unroll
+    for (unsigned offset = 1; offset < Width; offset <<= 1) {
+      const F128 other = shuffle_up(v, offset);
+      if ((threadIdx.x & (Width - 1)) >= offset) v = add(v, other);
+    }
+  }
+  return v;
+}
+
 __device__ F128 block_exclusive_total(F128 v, F128& total) {
   __shared__ F128 totals[kWarps];
   const unsigned lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
-  F128 inclusive = v;
-  if (__any_sync(0xffffffffu, (v.lo | v.hi) != 0)) {
-#pragma unroll
-    for (unsigned offset = 1; offset < 32; offset <<= 1) {
-      const F128 other = shuffle_up(inclusive, offset);
-      if (lane >= offset) inclusive = add(inclusive, other);
-    }
-  }
+  const F128 inclusive = tile_inclusive<32>(v);
   __syncthreads();
   if (lane == 31) totals[warp] = inclusive;
   __syncthreads();
@@ -439,10 +443,16 @@ __device__ uint64_t port_lower_bound(const PortHistory& h, uint64_t cycle, uint6
   return lo;
 }
 
-__device__ F128* port_group_range(const PortHistory& h, uint64_t cycle, uint64_t lo, uint64_t hi) {
-  if (h.failed() || lo >= hi) return nullptr;
-  const uint64_t at = port_lower_bound(h, cycle, lo, hi);
-  return at < hi && h.directory[4 * at] == cycle ? h.groups + 5 * at : nullptr;
+// One bit per occupied cycle. Groups are strictly ordered by cycle, so a
+// population count gives the group index relative to the tile's first group.
+constexpr unsigned kTile = 64;
+constexpr unsigned kTiles = kChunk / kTile;
+static_assert(kTiles == 64);
+
+__device__ __forceinline__ F128* cycle_group(const RamSource& s, F128 ports, uint64_t cycle) {
+  const uint64_t bit = 1ull << (cycle % kTile);
+  if (!(ports.lo & bit)) return nullptr;
+  return s.ports.groups + 5 * (ports.hi + __popcll(ports.lo & (bit - 1)));
 }
 
 __device__ __forceinline__ void output_pair(const RamSource& s, const F128* weights,
@@ -484,7 +494,7 @@ __device__ __forceinline__ F128 pair_weight(const F128Mul& mul, const RamPairArg
 
 __device__ __forceinline__ void decode_cycle_word(const RamSource& s, const F128Mul& mul,
                                                   F128 w_zero, F128 pw, bool has_pw,
-                                                  uint64_t port_lo, uint64_t port_hi, uint64_t k,
+                                                  F128 ports, uint64_t k,
                                                   uint64_t w, bool reuse_ra, F128 prev_ra, F128& ra,
                                                   F128& pw_term, F128& delta, F128*& pgroup) {
   ra = reuse_ra ? prev_ra
@@ -497,11 +507,8 @@ __device__ __forceinline__ void decode_cycle_word(const RamSource& s, const F128
     delta = mul(ra, inc);
     if (has_pw) pw_term = mul(pw, inc);
   }
-  pgroup = nullptr;
-  if (port_lo < port_hi) {
-    pgroup = port_group_range(s.ports, k, port_lo, port_hi);
-    if (pgroup) delta = add(delta, pgroup[1]);
-  }
+  pgroup = cycle_group(s, ports, k);
+  if (pgroup) delta = add(delta, pgroup[1]);
 }
 
 __device__ void pair_wire(const F128Mul& mul, const F128 (&v)[3], F128 s, F128 tau, F128* out) {
@@ -603,185 +610,89 @@ __global__ void pair_output_kernel(RamPairArgs args, F128Mul mul) {
   pair_finish(args, mul, r, v);
 }
 
+// A 64-cycle tile spans 32 pairs or 16 quads. Both decodes use its
+// exclusive delta from chunk_sums and scan only within that tile.
+template <bool Bind>
 __global__ void __launch_bounds__(kBlockThreads, 2)
     pair_decode_kernel(RamPairArgs args, F128Mul mul) {
+  constexpr unsigned width = Bind ? 4 : 2;
   const F128 r = scalar(args.challenge, F128{0, 0});
   PairSums sums;
   F128Accumulator idle_acc;
   const RamSource& s = args.source;
-  __shared__ uint64_t s_ports[2];
-  const uint64_t chunks = (s.entries + kChunk - 1) / kChunk;
   const F128 pw = args.scratch[kState + kPw];
   const bool has_pw = (pw.lo | pw.hi) != 0;
   const bool failed = s.ports.failed();
   const F128 w_zero =
       failed ? F128{0, 0} : mul(s.weights[0], s.weights[uint64_t(1) << s.point_lo]);
-  for (uint64_t c = blockIdx.x; c < chunks; c += gridDim.x) {
-    const uint64_t chunk_start = c * kChunk;
-    const uint64_t chunk_end = chunk_start + kChunk < s.entries ? chunk_start + kChunk : s.entries;
-    uint64_t port_lo = 0, port_hi = 0;
-    if (s.ports.count && !failed) {
-      if (threadIdx.x == 0) {
-        const uint64_t lo = port_lower_bound(s.ports, chunk_start, 0, s.ports.count);
-        s_ports[0] = lo;
-        s_ports[1] = port_lower_bound(s.ports, chunk_end, lo, s.ports.count);
-      }
-      __syncthreads();
-      port_lo = s_ports[0];
-      port_hi = s_ports[1];
-    }
-    F128 running = s.chunks[c];
-    const uint64_t pair_start = chunk_start >> 1, pair_end = chunk_end >> 1;
-    for (uint64_t p_base = pair_start; p_base < pair_end; p_base += kBlockThreads) {
-      const uint64_t i = p_base + threadIdx.x;
-      const bool active = i < pair_end;
-      F128 ra0{}, ra1{}, pw0{}, pw1{}, d0{}, d1{}, pair_delta{};
-      F128 *pg0 = nullptr, *pg1 = nullptr;
-      bool idle_pair = false;
-      if (active && !failed) {
-        const F128 tw = s.words[i];
-        if ((tw.lo | tw.hi) == 0 && port_lo == port_hi) {
-          ra0 = ra1 = w_zero;
-          idle_pair = true;
-        } else {
-          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 2 * i, tw.lo, false,
-                            F128{0, 0}, ra0, pw0, d0, pg0);
-          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 2 * i + 1, tw.hi,
-                            (tw.lo & ~kStore) == (tw.hi & ~kStore), ra0, ra1, pw1, d1, pg1);
-          pair_delta = add(d0, d1);
-          idle_pair = (tw.lo | tw.hi) == 0 && !pg0 && !pg1;
-        }
-      }
-      F128 step_total;
-      const F128 before = block_exclusive_total(pair_delta, step_total);
-      const F128 v_start = add(running, before);
-      running = add(running, step_total);
-      if (active) {
-        if (idle_pair) {
-          if (args.write != 0) {
-            args.a[0][2 * i] = w_zero;
-            args.a[0][2 * i + 1] = w_zero;
-            args.a[1][2 * i] = v_start;
-            args.a[1][2 * i + 1] = v_start;
-          }
-          idle_acc.add(pair_weight(mul, args, i), v_start, mul.zero);
-        } else {
-          const F128 val0 = add(v_start, pw0);
-          const F128 val1 = add(v_start, add(d0, pw1));
-          if (pg0) {
-            pg0[3] = val0;
-            pg0[4] = val1;
-          }
-          if (pg1) {
-            pg1[3] = val0;
-            pg1[4] = val1;
-          }
-          if (args.write != 0) {
-            args.a[0][2 * i] = ra0;
-            args.a[0][2 * i + 1] = ra1;
-            args.a[1][2 * i] = val0;
-            args.a[1][2 * i + 1] = val1;
-          }
-          const F128 x[2] = {ra0, val0};
-          const F128 y[2] = {ra1, val1};
-          sums.add_pair(mul, pair_weight(mul, args, i), x, y);
-        }
-      }
-    }
-  }
-  const F128 iv = mul(w_zero, idle_acc.reduce());
-  F128 v[3] = {add(sums.zero.reduce(), iv), sums.lead.reduce(), add(sums.one.reduce(), iv)};
-  pair_finish(args, mul, r, v);
-}
 
-__global__ void __launch_bounds__(kBlockThreads, 2)
-    pair_decode_bind_kernel(RamPairArgs args, F128Mul mul) {
-  const F128 r = scalar(args.challenge, F128{0, 0});
-  PairSums sums;
-  F128Accumulator idle_acc;
-  const RamSource& s = args.source;
-  __shared__ uint64_t s_ports[2];
-  const uint64_t chunks = (s.entries + kChunk - 1) / kChunk;
-  const F128 pw = args.scratch[kState + kPw];
-  const bool has_pw = (pw.lo | pw.hi) != 0;
-  const bool failed = s.ports.failed();
-  const F128 w_zero =
-      failed ? F128{0, 0} : mul(s.weights[0], s.weights[uint64_t(1) << s.point_lo]);
-  for (uint64_t c = blockIdx.x; c < chunks; c += gridDim.x) {
-    const uint64_t chunk_start = c * kChunk;
-    const uint64_t chunk_end = chunk_start + kChunk < s.entries ? chunk_start + kChunk : s.entries;
-    uint64_t port_lo = 0, port_hi = 0;
-    if (s.ports.count && !failed) {
-      if (threadIdx.x == 0) {
-        const uint64_t lo = port_lower_bound(s.ports, chunk_start, 0, s.ports.count);
-        s_ports[0] = lo;
-        s_ports[1] = port_lower_bound(s.ports, chunk_end, lo, s.ports.count);
-      }
-      __syncthreads();
-      port_lo = s_ports[0];
-      port_hi = s_ports[1];
-    }
-    F128 running = s.chunks[c];
-    const uint64_t quad_start = chunk_start >> 2, quad_end = chunk_end >> 2;
-    for (uint64_t q_base = quad_start; q_base < quad_end; q_base += kBlockThreads) {
-      const uint64_t i = q_base + threadIdx.x;
-      const bool active = i < quad_end;
-      F128 x_ra{}, y_ra{}, x_val_rel{}, y_val_rel{}, quad_delta{};
-      bool idle_quad = false;
-      if (active && !failed) {
-        const F128 tw0 = s.words[2 * i], tw1 = s.words[2 * i + 1];
-        if ((tw0.lo | tw0.hi | tw1.lo | tw1.hi) == 0 && port_lo == port_hi) {
-          x_ra = y_ra = w_zero;
-          idle_quad = true;
+  for (uint64_t base = uint64_t(blockIdx.x) * blockDim.x; base < args.pairs; base += grid_stride()) {
+    const uint64_t i = base + threadIdx.x;
+    const uint64_t k = width * i;
+    const bool active = i < args.pairs;
+    F128 x[2] = {}, y[2] = {}, delta{}, start{};
+    F128 *pg0 = nullptr, *pg1 = nullptr;
+    bool idle = false;
+    if (active && !failed) {
+      const F128* tile = args.b[0] + 2 * (k / kTile);
+      start = add(s.chunks[k / kChunk], tile[0]);
+      const F128 ports = tile[1];
+      const F128 w0 = s.words[k >> 1];
+      const F128 w1 = Bind ? s.words[(k >> 1) + 1] : F128{};
+      const uint64_t occupied = (ports.lo >> (k % kTile)) & ((1u << width) - 1);
+      idle = (w0.lo | w0.hi | w1.lo | w1.hi | occupied) == 0;
+      if (!idle) {
+        F128 a, b, p, q, d, e;
+        decode_cycle_word(s, mul, w_zero, pw, has_pw, ports, k, w0.lo, false, {}, a, p, d, pg0);
+        const bool same = (w0.lo & ~kStore) == (w0.hi & ~kStore);
+        decode_cycle_word(s, mul, w_zero, pw, has_pw, ports, k + 1, w0.hi, same, a, b, q, e, pg1);
+        delta = add(d, e);
+        if constexpr (Bind) {
+          x[0] = same ? a : bind(mul, a, b, r);
+          const F128 dx = add(d, add(p, q));
+          x[1] = (dx.lo | dx.hi) ? add(p, mul(r, dx)) : p;
+          F128* unused;
+          decode_cycle_word(s, mul, w_zero, pw, has_pw, ports, k + 2, w1.lo, false, {}, a, p, d, unused);
+          const bool equal = (w1.lo & ~kStore) == (w1.hi & ~kStore);
+          decode_cycle_word(s, mul, w_zero, pw, has_pw, ports, k + 3, w1.hi, equal, a, b, q, e, unused);
+          y[0] = equal ? a : bind(mul, a, b, r);
+          const F128 dy = add(d, add(p, q));
+          y[1] = add(delta, (dy.lo | dy.hi) ? add(p, mul(r, dy)) : p);
+          delta = add(delta, add(d, e));
         } else {
-          F128 ra0, ra1, pw0, pw1, d0, d1, *pg_unused;
-          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 4 * i, tw0.lo, false,
-                            F128{0, 0}, ra0, pw0, d0, pg_unused);
-          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 1, tw0.hi,
-                            (tw0.lo & ~kStore) == (tw0.hi & ~kStore), ra0, ra1, pw1, d1, pg_unused);
-          x_ra = (tw0.lo & ~kStore) == (tw0.hi & ~kStore) ? ra0 : bind(mul, ra0, ra1, r);
-          const F128 d0_pw = add(d0, add(pw0, pw1));
-          x_val_rel = (d0_pw.lo | d0_pw.hi) != 0 ? add(pw0, mul(r, d0_pw)) : pw0;
-          const F128 d01 = add(d0, d1);
-
-          F128 ra2, ra3, pw2, pw3, d2, d3;
-          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 2, tw1.lo, false,
-                            F128{0, 0}, ra2, pw2, d2, pg_unused);
-          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 3, tw1.hi,
-                            (tw1.lo & ~kStore) == (tw1.hi & ~kStore), ra2, ra3, pw3, d3, pg_unused);
-          y_ra = (tw1.lo & ~kStore) == (tw1.hi & ~kStore) ? ra2 : bind(mul, ra2, ra3, r);
-          const F128 d2_pw = add(d2, add(pw2, pw3));
-          const F128 y_local = (d2_pw.lo | d2_pw.hi) != 0 ? add(pw2, mul(r, d2_pw)) : pw2;
-          y_val_rel = add(d01, y_local);
-          quad_delta = add(d01, add(d2, d3));
+          x[0] = a;
+          x[1] = p;
+          y[0] = b;
+          y[1] = add(d, q);
         }
-      }
-      F128 step_total;
-      const F128 before = block_exclusive_total(quad_delta, step_total);
-      const F128 v_start = add(running, before);
-      running = add(running, step_total);
-      if (active) {
-        if (idle_quad) {
-          if (args.write != 0) {
-            args.a[0][2 * i] = w_zero;
-            args.a[0][2 * i + 1] = w_zero;
-            args.a[1][2 * i] = v_start;
-            args.a[1][2 * i + 1] = v_start;
-          }
-          idle_acc.add(pair_weight(mul, args, i), v_start, mul.zero);
-        } else {
-          const F128 x[2] = {x_ra, add(v_start, x_val_rel)};
-          const F128 y[2] = {y_ra, add(v_start, y_val_rel)};
-          if (args.write != 0) {
-            args.a[0][2 * i] = x[0];
-            args.a[0][2 * i + 1] = y[0];
-            args.a[1][2 * i] = x[1];
-            args.a[1][2 * i + 1] = y[1];
-          }
-          sums.add_pair(mul, pair_weight(mul, args, i), x, y);
-        }
+      } else {
+        x[0] = y[0] = w_zero;
       }
     }
+    const F128 before = add(start, add(tile_inclusive<kTile / width>(delta), delta));
+    if (!active) continue;
+    x[1] = add(x[1], before);
+    y[1] = add(y[1], before);
+    if constexpr (!Bind) {
+      if (pg0) {
+        pg0[3] = x[1];
+        pg0[4] = y[1];
+      }
+      if (pg1) {
+        pg1[3] = x[1];
+        pg1[4] = y[1];
+      }
+    }
+    if (args.write) {
+#pragma unroll
+      for (unsigned col = 0; col < 2; ++col) {
+        args.a[col][2 * i] = x[col];
+        args.a[col][2 * i + 1] = y[col];
+      }
+    }
+    const F128 weight = pair_weight(mul, args, i);
+    if (idle) idle_acc.add(weight, before, mul.zero);
+    else sums.add_pair(mul, weight, x, y);
   }
   const F128 iv = mul(w_zero, idle_acc.reduce());
   F128 v[3] = {add(sums.zero.reduce(), iv), sums.lead.reduce(), add(sums.one.reduce(), iv)};
@@ -870,44 +781,77 @@ __global__ void words_kernel(RamWordsArgs args, F128Mul mul) {
   if (grid_xor<1>(v, scratch_at(args.scratch, kPartials))) *args.dest = v[0];
 }
 
-__device__ void chunk_sums(const RamChunkArgs& args, const F128Mul& mul) {
-  __shared__ uint64_t s_ports[2];
+// Bank B is idle until the first fused fold. Its first column holds two
+// fields per tile: the exclusive change since the chunk began, then the
+// occupied-cycle mask and its first group index. Even T=2 has two fields.
+__global__ void chunk_sums_kernel(RamChunkArgs args, F128Mul mul) {
+  __shared__ uint64_t bounds[2];
+  __shared__ F128 changes[kTiles];
+  __shared__ unsigned long long masks[kTiles];
+  __shared__ unsigned first[kTiles];
+  const unsigned t = threadIdx.x, lane = t & 31, warp = t >> 5;
   const RamSource& s = args.source;
   const bool failed = s.ports.failed();
-  const auto* trace_words = reinterpret_cast<const uint64_t*>(s.words);
   for (uint64_t c = blockIdx.x; c < args.chunks; c += gridDim.x) {
-    F128 total[1] = {F128{0, 0}};
-    if (!failed) {
-      const uint64_t chunk_start = c * kChunk;
-      const uint64_t chunk_end = chunk_start + kChunk < s.entries ? chunk_start + kChunk : s.entries;
-      for (uint64_t k = chunk_start + threadIdx.x; k < chunk_end; k += kBlockThreads) {
-        const uint64_t w = trace_words[k];
-        const uint64_t addr = w & ~kStore;
-        if ((w & kStore) != 0) {
-          const F128 ra = point_weight(mul, s.weights, s.point_lo, s.point_bits, addr);
-          total[0] = add(total[0], mul(ra, s.extra[k]));
-        } else if ((addr >> s.point_bits) != 0) {
-          __trap();
-        }
-      }
-      if (s.ports.count) {
-        if (threadIdx.x == 0) {
-          const uint64_t lo = port_lower_bound(s.ports, chunk_start, 0, s.ports.count);
-          s_ports[0] = lo;
-          s_ports[1] = port_lower_bound(s.ports, chunk_end, lo, s.ports.count);
-        }
-        __syncthreads();
-        for (uint64_t p = s_ports[0] + threadIdx.x; p < s_ports[1]; p += kBlockThreads)
-          total[0] = add(total[0], s.ports.groups[5 * p + 1]);
-      }
+    const uint64_t start = c * kChunk;
+    const uint64_t end = start + kChunk < s.entries ? start + kChunk : s.entries;
+    if (t < 2) {
+      bounds[t] = !failed && s.ports.count
+                      ? port_lower_bound(s.ports, t ? end : start, 0, s.ports.count)
+                      : 0;
     }
-    block_reduce<1>(total);
-    if (threadIdx.x == 0) s.chunks[c] = total[0];
+    if (t < kTiles) {
+      masks[t] = 0;
+      first[t] = kChunk;
+    }
+    for (unsigned tile = warp; tile < kTiles; tile += kWarps) {
+      F128 sum{};
+      const uint64_t k = start + tile * kTile + 2 * lane;
+      if (!failed && k < end) {
+        const F128 words = s.words[k >> 1];
+#pragma unroll
+        for (unsigned j = 0; j < 2; ++j) {
+          const uint64_t w = j ? words.hi : words.lo;
+          const uint64_t addr = w & ~kStore;
+          if ((addr >> s.point_bits) != 0) __trap();
+          if (w & kStore) {
+            const F128 ra = point_weight_unchecked(mul, s.weights, s.point_lo, addr);
+            sum = add(sum, mul(ra, s.extra[k + j]));
+          }
+        }
+      }
+      const auto reduce = [](uint64_t v) {
+        return uint64_t(__reduce_xor_sync(0xffffffffu, unsigned(v))) |
+               (uint64_t(__reduce_xor_sync(0xffffffffu, unsigned(v >> 32))) << 32);
+      };
+      const F128 total{reduce(sum.lo), reduce(sum.hi)};
+      if (!lane) changes[tile] = total;
+    }
+    __syncthreads();
+    const uint64_t lo = bounds[0];
+    for (uint64_t p = lo + t; p < bounds[1]; p += kBlockThreads) {
+      const uint64_t cycle = s.ports.directory[4 * p];
+      if (cycle < start || cycle >= end) __trap();
+      const unsigned offset = unsigned(cycle - start);
+      const unsigned tile = offset / kTile;
+      atomicOr(&masks[tile], 1ull << (offset % kTile));
+      atomicMin(&first[tile], unsigned(p - lo));
+      const F128 delta = s.ports.groups[5 * p + 1];
+      atomicXor(reinterpret_cast<unsigned long long*>(&changes[tile].lo), delta.lo);
+      atomicXor(reinterpret_cast<unsigned long long*>(&changes[tile].hi), delta.hi);
+    }
+    __syncthreads();
+    const F128 delta = t < kTiles ? changes[t] : F128{};
+    F128 total;
+    const F128 before = block_exclusive_total(delta, total);
+    if (t == 0) s.chunks[c] = total;
+    if (t < kTiles && start + t * kTile < end) {
+      F128* tile = args.tiles + 2 * (c * kTiles + t);
+      tile[0] = before;
+      tile[1] = {masks[t], masks[t] ? lo + first[t] : 0};
+    }
+    __syncthreads();
   }
-}
-
-__global__ void chunk_sums_kernel(RamChunkArgs args, F128Mul mul) {
-  chunk_sums(args, mul);
 }
 
 // One block: each chunk's exclusive prefix of the chunk sums, plus the base,
@@ -1544,9 +1488,9 @@ extern "C" int bjg_ram_pair(const RamPairArgs* args, void* stream) {
   } else if (args->source.kind != kCycle) {
     pair_output_kernel<<<grid_for(args->pairs), kBlockThreads, 0, s>>>(*args, m);
   } else if (args->mode == kDecode) {
-    pair_decode_kernel<<<chunk_grid(args->source.entries), kBlockThreads, 0, s>>>(*args, m);
+    pair_decode_kernel<false><<<grid_for(args->pairs), kBlockThreads, 0, s>>>(*args, m);
   } else {
-    pair_decode_bind_kernel<<<chunk_grid(args->source.entries), kBlockThreads, 0, s>>>(*args, m);
+    pair_decode_kernel<true><<<grid_for(args->pairs), kBlockThreads, 0, s>>>(*args, m);
   }
   return cudaGetLastError();
 }

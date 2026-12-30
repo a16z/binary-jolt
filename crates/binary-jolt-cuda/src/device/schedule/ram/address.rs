@@ -13,7 +13,7 @@ use super::batch::Projection;
 use super::ports::{AddressPorts, RawHistory};
 use super::{disjoint, RamInitial, RamRanges, RamTrace, MAX_BLOCKS, MAX_POINT_BITS};
 use crate::device::ffi::{Handle, Status, SUCCESS};
-use crate::device::schedule::outer::{equality, Slots, Table};
+use crate::device::schedule::outer::{Slots, Table};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ExpandedTrace, ProofContext, Shape, TableId};
 #[cfg(test)]
@@ -191,6 +191,97 @@ pub(crate) fn address_tables(
     Ok((plan, tables))
 }
 
+/// The register constants end in the cycle point. RAM has a separate cycle
+/// point and, when the output relation is present, a point over word addresses.
+pub(crate) struct ReadPoints<'a> {
+    pub cycle: &'a DeviceTable<F128>,
+    pub cycle_eq: &'a DeviceTable<F128>,
+    pub registers: &'a DeviceTable<F128>,
+    pub register_eq: &'a DeviceTable<F128>,
+    pub output: Option<(&'a DeviceTable<F128>, &'a DeviceTable<F128>)>,
+}
+
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+struct EqColumn {
+    point: *const c_void,
+    full: Handle,
+    suffix: Handle,
+    bits: u32,
+    low: u32,
+    offsets: [u32; MAX_POINT_BITS],
+}
+
+const _: () = assert!(size_of::<EqColumn>() == 160);
+
+impl EqColumn {
+    fn new(
+        point: &DeviceTable<F128>,
+        bits: usize,
+        target: &DeviceTable<F128>,
+        start: usize,
+    ) -> Result<Self, ScheduleError> {
+        let skip = point.len().checked_sub(bits).ok_or_else(table_shape)?;
+        if target.is_read_only() || target.len() < start + super::suffix_fields(bits)? {
+            return Err(table_shape());
+        }
+        let mut column = Self {
+            point: point.device().wrapping_byte_add(skip * size_of::<F128>()),
+            suffix: target
+                .device_mut()
+                .wrapping_byte_add(start * size_of::<F128>()),
+            bits: bits as u32,
+            ..Self::default()
+        };
+        for (offset, window) in column.offsets.iter_mut().zip(super::suffix_windows(bits)) {
+            *offset = window[0] as u32;
+        }
+        Ok(column)
+    }
+}
+
+impl ReadPoints<'_> {
+    fn expand(&self, ctx: &ProofContext, full: &DeviceTable<F128>) -> Result<(), ScheduleError> {
+        let bits = self.cycle.len();
+        let inputs = [
+            self.cycle,
+            self.cycle_eq,
+            full,
+            self.registers,
+            self.register_eq,
+        ]
+        .into_iter()
+        .chain(self.output.into_iter().flat_map(|(p, eq)| [p, eq]));
+        if !disjoint(inputs.clone().map(Table::region))
+            || full.is_read_only()
+            || full.len() < super::point_fields(bits)
+        {
+            return Err(table_shape());
+        }
+        let mut ram = EqColumn::new(self.cycle, bits, self.cycle_eq, 0)?;
+        ram.full = full.device_mut();
+        ram.low = (bits / 2) as u32;
+        let mut reg = EqColumn::new(
+            self.registers,
+            bits,
+            self.register_eq,
+            super::point_fields(bits),
+        )?;
+        reg.full = self.register_eq.device_mut();
+        reg.low = super::point_lo_bits(bits) as u32;
+        let output = self
+            .output
+            .map(|(p, eq)| EqColumn::new(p, p.len(), eq, 0))
+            .transpose()?;
+        let columns = [ram, reg, output.unwrap_or_default()];
+        ctx.launch("bjg_read_equalities", inputs, |stream| {
+            // SAFETY: each half has a distinct checked range in a leased destination.
+            unsafe { launches::expand(columns.as_ptr(), stream) }
+        })?;
+        Ok(())
+    }
+}
+
 /// Workspace for the chronological scan shared by all address rounds.
 #[derive(Debug)]
 pub(crate) struct AddressLayout {
@@ -253,7 +344,7 @@ impl AddressLayout {
     pub(crate) fn prepare<'a>(
         &self,
         ctx: &ProofContext,
-        r_cycle: &[F128],
+        points: ReadPoints<'_>,
         tables: AddressTables<'a>,
     ) -> Result<FoldedAddress<'a>, ScheduleError> {
         let bits = self.plan.address_bits();
@@ -263,7 +354,7 @@ impl AddressLayout {
             || tables.initial.address_bits() != bits
             || tables.ranges.address_bits() != bits
             || tables.trace.log_t() != cycles.ilog2() as usize
-            || r_cycle.len() != tables.trace.log_t()
+            || points.cycle.len() != tables.trace.log_t()
             || tables.ranges.table().len() > MAX_RANGES
             || tables.inc.len() < cycles
             || tables.gamma.len() != 1
@@ -279,15 +370,8 @@ impl AddressLayout {
         }
         let counts = tables.ports.map(|ports| ports.counts).unwrap_or_default();
         let (plan, sizes) = self.active(counts)?;
-        let (lo, hi) = r_cycle.split_at(r_cycle.len() / 2);
-        let split: Vec<_> = equality(lo).into_iter().chain(equality(hi)).collect();
-        let [a, b, c, d, e, f, g, h, i, j, k, l, m] = std::array::from_fn(|slot| {
-            if slot == Work::CycleEq as usize {
-                DeviceTable::from_host(ctx, self.ids[slot], &split).map(DeviceTable::into_read_only)
-            } else {
-                ctx.reserve(self.ids[slot], sizes[slot])
-            }
-        });
+        let [a, b, c, d, e, f, g, h, i, j, k, l, m] =
+            std::array::from_fn(|slot| ctx.reserve(self.ids[slot], sizes[slot]));
         let native = if tables.ports.is_none() {
             tables
                 .expanded
@@ -329,6 +413,7 @@ impl AddressLayout {
         ) {
             return Err(table_shape());
         }
+        points.expand(ctx, &folded.work[Work::CycleEq as usize])?;
         Ok(folded)
     }
 }
@@ -799,13 +884,14 @@ enum AddressKernel {
 
 #[cfg(feature = "cuda")]
 mod launches {
-    use super::{AddressKernel, AddressScan, ControlArgs, Handle, MessageArgs, Status};
+    use super::{AddressKernel, AddressScan, ControlArgs, EqColumn, Handle, MessageArgs, Status};
     use crate::device::telemetry;
 
     mod raw {
-        use super::{AddressScan, ControlArgs, Handle, MessageArgs, Status};
+        use super::{AddressScan, ControlArgs, EqColumn, Handle, MessageArgs, Status};
 
         extern "C" {
+            pub(super) fn bjg_read_equalities(columns: *const EqColumn, stream: Handle) -> Status;
             pub(super) fn bjg_ram_address(
                 args: *const AddressScan,
                 kind: u32,
@@ -820,6 +906,12 @@ mod launches {
                 stream: Handle,
             ) -> Status;
         }
+    }
+
+    pub(super) unsafe fn expand(columns: *const EqColumn, stream: Handle) -> Status {
+        telemetry::called("bjg_read_equalities");
+        // SAFETY: the launcher copies all three column descriptors by value.
+        unsafe { raw::bjg_read_equalities(columns, stream) }
     }
 
     pub(super) unsafe fn build_controls(args: &ControlArgs, stream: Handle) -> Status {
@@ -847,8 +939,12 @@ mod launches {
 
 #[cfg(not(feature = "cuda"))]
 mod launches {
-    use super::{AddressKernel, AddressScan, ControlArgs, Handle, MessageArgs, Status};
+    use super::{AddressKernel, AddressScan, ControlArgs, EqColumn, Handle, MessageArgs, Status};
     use crate::device::ffi::ERROR_NO_DEVICE;
+
+    pub(super) unsafe fn expand(_: *const EqColumn, _: Handle) -> Status {
+        ERROR_NO_DEVICE
+    }
 
     pub(super) unsafe fn build_controls(_: &ControlArgs, _: Handle) -> Status {
         ERROR_NO_DEVICE
