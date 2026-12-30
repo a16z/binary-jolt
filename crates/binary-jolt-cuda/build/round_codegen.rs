@@ -147,11 +147,7 @@ pub fn header() -> Result<String, Box<dyn Error>> {
     let mut text = String::from(
         "// Generated from the shared integer and kernel recipes by build/round_codegen.rs.\n\
          #pragma once\n\
-         #ifdef __CUDACC__\n\
          #define BJC_RECIPE_INLINE __host__ __device__ __forceinline__\n\
-         #else\n\
-         #define BJC_RECIPE_INLINE inline\n\
-         #endif\n\
          namespace bjc_recipe {\n",
     );
     text.push_str(&Emitter::function(

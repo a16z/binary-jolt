@@ -36,19 +36,18 @@ use binary_jolt_verifier::HashSuite;
 use super::continuation::ContinuationLayouts;
 use super::reduce::placed_reduce_capacity;
 use super::router::family_prefix_shares;
-use super::{fits, ExpandRefusal, Refusal, Shape, Storage, WhirExtents, BITZ_FRONT, EXPAND};
+use super::{fits, BudgetError, ExpandRefusal, Shape, Storage, WhirExtents, BITZ_FRONT, EXPAND};
 use crate::backend::bitz::{check_whir_close, AdmittedArithmetic, BitzError};
 use crate::capability::strict_release_proof_capability;
 use crate::continuation_plan::bridge::IntegerBridgeCapacity;
 use crate::device::schedule::ram::ports::Prefix;
 use crate::device::schedule::reduce_family::FamilyCapacity;
-use crate::device::schedule::router_cycles::bridge::BridgeProjectionCapacity;
 use crate::device::schedule::router_cycles::{HostedCyclesCapacity, ImageError, ProgramBytecode};
 use crate::device::schedule::router_slots::{FoldProgram, Unsupported};
 use crate::device::schedule::ScheduleError;
 use crate::device::whir::OpeningPlan;
 use crate::device::{keccak, whir, ExpandCapacity};
-use crate::CapabilityMiss;
+use crate::CudaError;
 use thiserror::Error;
 
 /// Program-scoped compiled planning artifacts reused across distinct cut shapes
@@ -70,16 +69,18 @@ impl StreamArtifacts {
         }
     }
 
-    pub(super) fn build_opening(commit: &CheckedCommitShape) -> Result<Arc<OpeningPlan>, Refusal> {
+    pub(super) fn build_opening(
+        commit: &CheckedCommitShape,
+    ) -> Result<Arc<OpeningPlan>, BudgetError> {
         Ok(Arc::new(
-            OpeningPlan::new(commit).map_err(|_| Refusal::Overflow)?,
+            OpeningPlan::new(commit).map_err(|_| BudgetError::Overflow)?,
         ))
     }
 
     pub(super) fn opening(
         &mut self,
         commit: &CheckedCommitShape,
-    ) -> Result<Arc<OpeningPlan>, Refusal> {
+    ) -> Result<Arc<OpeningPlan>, BudgetError> {
         if let Some(opening) = self.openings.iter().find(|opening| opening.matches(commit)) {
             return Ok(Arc::clone(opening));
         }
@@ -133,11 +134,11 @@ impl StreamArtifacts {
 #[derive(Debug, Error)]
 pub enum Rv64iPlanError {
     #[error(transparent)]
-    Capability(#[from] CapabilityMiss),
+    Capability(#[from] CudaError),
     #[error("Trace, program and WHIR commitment geometries disagree")]
     Geometry,
     #[error(transparent)]
-    Capacity(#[from] Refusal),
+    Capacity(#[from] BudgetError),
     #[error(transparent)]
     Expand(#[from] ExpandRefusal),
     #[error(transparent)]
@@ -155,7 +156,6 @@ pub enum Rv64iPlanError {
 pub struct StrictReleaseCapacities {
     pub prefix_members: usize,
     pub prefix_pairs: usize,
-    pub projection: Option<BridgeProjectionCapacity>,
     pub ram_weight_fields: usize,
     pub hosted_cycles: Vec<HostedCyclesCapacity>,
     pub reduce_family: Option<FamilyCapacity>,
@@ -179,8 +179,9 @@ impl StrictReleaseCapacities {
         // `router.cycles` hosting order: port links (flags then classes), the gather, straddles.
         let mut hosted_cycles = Vec::new();
         for flag in &port_links.flags {
-            let bits = u32::try_from(flag.record_bits.min(log_t)).map_err(|_| Refusal::Overflow)?;
-            let records = 1_usize.checked_shl(bits).ok_or(Refusal::Overflow)?;
+            let bits =
+                u32::try_from(flag.record_bits.min(log_t)).map_err(|_| BudgetError::Overflow)?;
+            let records = 1_usize.checked_shl(bits).ok_or(BudgetError::Overflow)?;
             hosted_cycles.push(HostedCyclesCapacity::port_flag(log_t, rows, records, flag)?);
         }
         for class in &port_links.classes {
@@ -205,8 +206,8 @@ impl StrictReleaseCapacities {
             let Some(log_records) = exp else {
                 continue;
             };
-            let bits = u32::try_from(log_records.min(log_t)).map_err(|_| Refusal::Overflow)?;
-            let records = 1_usize.checked_shl(bits).ok_or(Refusal::Overflow)?;
+            let bits = u32::try_from(log_records.min(log_t)).map_err(|_| BudgetError::Overflow)?;
+            let records = 1_usize.checked_shl(bits).ok_or(BudgetError::Overflow)?;
             hosted_cycles.push(HostedCyclesCapacity::straddle(
                 log_t,
                 rows,
@@ -233,17 +234,16 @@ impl StrictReleaseCapacities {
         Ok(Self {
             prefix_members: bridge.prefix_members,
             prefix_pairs: bridge.prefix_pairs,
-            projection: bridge.projection,
             ram_weight_fields: bridge.ram_weight_fields,
             hosted_cycles,
             reduce_family,
         })
     }
 
-    fn bytecode_rows(log_k: usize) -> Result<usize, Refusal> {
+    fn bytecode_rows(log_k: usize) -> Result<usize, BudgetError> {
         1_usize
-            .checked_shl(u32::try_from(log_k).map_err(|_| Refusal::Overflow)?)
-            .ok_or(Refusal::Overflow)
+            .checked_shl(u32::try_from(log_k).map_err(|_| BudgetError::Overflow)?)
+            .ok_or(BudgetError::Overflow)
     }
 
     /// Derives strict router and `reduce_family` capacities from `checked`.
@@ -291,7 +291,7 @@ impl Shape {
     pub(crate) fn release_oracles(
         preprocessing: &ProverPreprocessing<WhirBits>,
         advice: AdviceRegion,
-    ) -> Result<Self, Refusal> {
+    ) -> Result<Self, BudgetError> {
         let verifier = preprocessing.verifier();
         let mut shape = Self::new(0, 1, Vec::new());
         shape.release = Some(StrictReleaseBinding {
@@ -330,7 +330,7 @@ impl Shape {
             || preprocessing.key().map(|key| key.descriptor_digest()) != Some(row.digest())
             || checked.families().registration_digest() != Some(row.digest())
         {
-            return Err(CapabilityMiss::Stage {
+            return Err(CudaError::Stage {
                 stage: "node.registration",
             }
             .into());
@@ -365,19 +365,19 @@ impl Shape {
         shape.finish_node(None).map_err(Into::into)
     }
 
-    pub(super) fn finish_node(mut self, gkr: Option<usize>) -> Result<Self, Refusal> {
+    pub(super) fn finish_node(mut self, gkr: Option<usize>) -> Result<Self, BudgetError> {
         self.declare_keccak(gkr)?;
         let _ = fits(&self)?;
         Ok(self)
     }
 
-    fn declare_keccak(&mut self, gkr: Option<usize>) -> Result<(), Refusal> {
+    fn declare_keccak(&mut self, gkr: Option<usize>) -> Result<(), BudgetError> {
         // Both the standalone reduction and the shared BitZ ticks run between
         // commitment and spartan.outer, through the final input fold.
         if let Some(bytes) = gkr {
             let table = self
                 .table::<u8>(bytes, BITZ_FRONT..=BITZ_FRONT)
-                .map_err(|_| Refusal::Overflow)?;
+                .map_err(|_| BudgetError::Overflow)?;
             self.keccak = Some((table, bytes));
         }
         Ok(())
@@ -413,7 +413,7 @@ impl Shape {
         let configuration = layout.configuration();
         let bytecode = preprocessing.bytecode();
         if bytecode.configuration() != configuration {
-            return Err(CapabilityMiss::Configuration { configuration }.into());
+            return Err(CudaError::Configuration { configuration }.into());
         }
         let program = preprocessing.verifier().program();
         if checked.preprocessing().program().binding_digest() != program.binding_digest() {
@@ -449,9 +449,9 @@ impl Shape {
             return Err(Rv64iPlanError::Geometry);
         }
 
-        let log_t = u32::try_from(families.log_T()).map_err(|_| Refusal::Overflow)?;
+        let log_t = u32::try_from(families.log_T()).map_err(|_| BudgetError::Overflow)?;
         let sheets = u32::try_from(families.placement().committed_sheets())
-            .map_err(|_| Refusal::Overflow)?;
+            .map_err(|_| BudgetError::Overflow)?;
         let mut shape = Self::new(log_t, sheets, Vec::new());
         shape.commit(commit)?;
         shape.declare_outer_products(
@@ -498,7 +498,6 @@ impl Shape {
             family_prefix_shares(families),
         )?;
         shape.router_cycles(layout, bytecode, families, &capacities.hosted_cycles)?;
-        shape.declare_router_bridge_if_fits(capacities.prefix_members, capacities.projection)?;
         shape.memory_read_for_families(
             families,
             checked.port_plan(),
@@ -583,8 +582,8 @@ impl Shape {
         }
         if let Some(extents) = auxiliary {
             self.declare_whir_schedule()?;
-            let log_rows = u32::try_from(extents.log_rows).map_err(|_| Refusal::Overflow)?;
-            let rows = 1_usize.checked_shl(log_rows).ok_or(Refusal::Overflow)?;
+            let log_rows = u32::try_from(extents.log_rows).map_err(|_| BudgetError::Overflow)?;
+            let rows = 1_usize.checked_shl(log_rows).ok_or(BudgetError::Overflow)?;
             let rows = self
                 .table(rows, EXPAND..=u32::MAX)
                 .map_err(|_| Rv64iPlanError::Geometry)?;
@@ -689,12 +688,9 @@ impl Shape {
             &capacities.hosted_cycles,
             Some(artifacts),
         )?;
-        self.declare_router_bridge_if_fits(capacities.prefix_members, capacities.projection)?;
         self.reduce_cycles(layout, capacities.reduce_family)?;
 
         let keccak = self.keccak.take();
-        #[cfg(not(feature = "cuda"))]
-        let _ = keccak;
         let layouts = ContinuationLayouts {
             outer_products: self.outer_products.take(),
             families: families.clone(),
@@ -702,7 +698,6 @@ impl Shape {
             routers: mem::take(&mut self.routers),
             reduce: mem::take(&mut self.reduce),
             bitz: self.bitz.take(),
-            #[cfg(feature = "cuda")]
             keccak,
         };
         let binding = StrictReleaseCutBinding {
@@ -727,7 +722,7 @@ impl Shape {
     pub(crate) fn check_binding<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
-    ) -> Result<(), CapabilityMiss> {
+    ) -> Result<(), CudaError> {
         if self.release.is_some() {
             self.check_strict_release_binding(checked)
         } else {
@@ -760,22 +755,20 @@ impl Shape {
     pub(crate) fn check_strict_release_binding<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
-    ) -> Result<(), CapabilityMiss> {
+    ) -> Result<(), CudaError> {
         let Some(binding) = &self.release else {
-            return Err(CapabilityMiss::Stage {
+            return Err(CudaError::Stage {
                 stage: "release.binding",
             });
         };
-        let chains = checked
-            .chains()
-            .map_err(|_| CapabilityMiss::Configuration {
-                configuration: checked.layout().configuration(),
-            })?;
+        let chains = checked.chains().map_err(|_| CudaError::Configuration {
+            configuration: checked.layout().configuration(),
+        })?;
         strict_release_proof_capability(checked, chains, binding.require_release_policy)?;
         let preprocessing = checked.preprocessing();
         let actual_descriptor = preprocessing
             .registration()
-            .map_err(|_| CapabilityMiss::Configuration {
+            .map_err(|_| CudaError::Configuration {
                 configuration: binding.configuration,
             })?
             .map(|row| row.digest());
@@ -784,15 +777,15 @@ impl Shape {
             || preprocessing.hash_suite() != binding.suite
             || checked.layout().configuration() != binding.configuration
         {
-            return Err(CapabilityMiss::Continuation);
+            return Err(CudaError::Continuation);
         }
         let cut = binding
             .cuts
             .iter()
             .find(|cut| &cut.families == checked.families())
-            .ok_or(CapabilityMiss::Continuation)?;
+            .ok_or(CudaError::Continuation)?;
         if chains.has_shared_ticks() != cut.has_shared_ticks {
-            return Err(CapabilityMiss::Continuation);
+            return Err(CudaError::Continuation);
         }
         Ok(())
     }

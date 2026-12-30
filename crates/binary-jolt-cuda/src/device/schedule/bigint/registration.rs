@@ -194,15 +194,19 @@ impl CursorToken {
     }
 
     fn check_fault(&self) -> Result<(), BigintScheduleError> {
-        let Some(fault) = &self.fault else {
-            return Ok(());
-        };
-        let words = fault.to_host()?;
-        if words.first().copied().unwrap_or(0) != 0 {
-            return Err(BigintScheduleError::DeviceFault);
-        }
-        Ok(())
+        check_fault_table(self.fault.as_ref())
     }
+}
+
+fn check_fault_table(fault: Option<&DeviceTable<u32>>) -> Result<(), BigintScheduleError> {
+    let Some(fault) = fault else {
+        return Ok(());
+    };
+    let words = fault.to_host()?;
+    if words.first().copied().unwrap_or(0) != 0 {
+        return Err(BigintScheduleError::DeviceFault);
+    }
+    Ok(())
 }
 
 /// Per-generation gate enforcing single consumption, pre-bound route, pre-bound placement
@@ -272,12 +276,7 @@ impl RegistrationGate {
                 token_id: self.active_token.unwrap_or(0),
             });
         }
-        if let Some(fault) = &fault {
-            let words = fault.to_host()?;
-            if words.first().copied().unwrap_or(0) != 0 {
-                return Err(BigintScheduleError::DeviceFault);
-            }
-        }
+        check_fault_table(fault.as_ref())?;
         let duplex = capture_duplex(transcript, "after_arithmetic_normalize")?;
         let token_id = NEXT_TOKEN_ID.fetch_add(1, Ordering::Relaxed);
         self.active_token = Some(token_id);
@@ -327,12 +326,7 @@ impl RegistrationGate {
         {
             return Err(BigintScheduleError::GenerationMismatch);
         }
-        if let Some(fault) = &fault {
-            let words = fault.to_host()?;
-            if words.first().copied().unwrap_or(0) != 0 {
-                return Err(BigintScheduleError::DeviceFault);
-            }
-        }
+        check_fault_table(fault.as_ref())?;
         let duplex = capture_duplex(transcript, "issue_after_observed_keccak_split")?;
         let token_id = NEXT_TOKEN_ID.fetch_add(1, Ordering::Relaxed);
         self.active_token = Some(token_id);

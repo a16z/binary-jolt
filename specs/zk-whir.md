@@ -360,7 +360,7 @@ public shape + candidate geometry
   `ZkWhir` driver implements that trait without changes to preprocessing or
   the staged runner, keep the clear adapter, and expose any further shared
   row and backend operations through `binary-jolt-pcs`. No existing crate
-  depends on a ZK crate.
+  depends on a ZK crate, except the benchmark edge that [S1, Crates and dependencies](zk-overview.md#crates-and-dependencies) allows.
 
 Protocol dimensions below are design requirements unless labelled as
 estimates or measurements. Existing widths and packing conventions come
@@ -462,10 +462,10 @@ following coefficient sequence after the main block.
   `W = 64 + n_bc + T + (1+t) A_t`, and `J_bits = 0` without arithmetic, with `n_bc = log_K_bytecode`
   and the Classes allowance `A_t = max(2^(t−4), 64)`.
   The Classes range of `(1+t) A_t` bits follows the stall bits. It holds the columns
-  `a, b_1, …, b_t` of `A_t` bits each, and the reserved Zicclsm crossing classes fill the
-  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero. The sum
-  `Σ_c B_c` runs over the classes of the records host: the crossing, Keccak and Xbigint
-  classes. Xgf128 and Zbc classes have not joined the host.
+  `a, b_1, …, b_t` of `A_t` bits each, and the reserved Keccak, Zicclsm crossing and Xbigint
+  classes fill the first `Σ_c B_c` bits of each column in increasing global ID; the rest is
+  zero. Until Xgf128 and Zbc classes join the records host, the sum `Σ_c B_c` runs over the
+  Keccak, crossing and Xbigint classes only.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and Keccak capacities count toward
@@ -551,8 +551,9 @@ the smaller tail needs. Otherwise the catalogue holds one row for each `t ≥ 16
 runs over the main block past `2^(t+2)` clear cells, and the certificate composes the row
 with the public front ends at `t + s`, as it composes the clear row of that row exponent.
 No row prices `s ≥ 2` with `t + s > 16`, and the entry refuses such a placement with a
-typed error before any draw. For example, 2^15 Xbigint records at `log_T` 16 take four
-sheets. In a measurement, `2^16` Xgf128 records at `log_T` 16 and 20 and a mixed Xgf128,
+typed error before any draw. For example, 2^15 Xbigint records at `log_T` 16 would take
+four sheets, but the entry refuses them first because they exceed the Classes allowance
+`A_t = 2^12`. In a measurement, `2^16` Xgf128 records at `log_T` 16 and 20 and a mixed Xgf128,
 Zbc and crossing front at `log_T` 20 took at most two. `P_C` follows from the public
 reservations through the clear placement rule, so both sides select the table from the
 statement, as they select the carry mode. The opening reads the committed columns at a row
@@ -574,8 +575,9 @@ For BitZ intersect the catalogue at each candidate capacity with
 [S5, Planner and admission](zk-bitz.md#planner-and-admission). Import
 its starting bit exponent, rate limits and initial symbol byte cap.
 Count any extra mask lane against that cap. Reject a missing rate or
-bound. Return the exact rational opening price, symbol bytes and unique
-rank to S5.
+bound. Return the opening price, symbol bytes and unique rank to S5,
+the price rounded as [Bytes, replay and grinding](#bytes-replay-and-grinding)
+states for auxiliary prices.
 S5 compares different arithmetic chains. S3 compares closings for a fixed
 candidate.
 
@@ -1656,7 +1658,12 @@ Compute the joint closing price as a rational before rounding. For each
 sampled root let `P(s)=(1−s/n)^Q`. Expected distinct leaves and sibling
 digests follow from `crates/binary-jolt-planner/src/cost.rs::query_bytes`
 (computed from source). Retain the fraction before that
-function's final ceiling for S5's ranking. To reproduce the recertification experiment's byte
+function's final ceiling for S5's ranking. For an auxiliary price, round
+each path up to a multiple of `2^-128` bytes, as
+`crates/binary-jolt-planner/src/cost.rs::Wire::path` does on the private wire. A difference
+below `2^-128` bytes carries no meaning in a byte count, and the rounding
+only overstates a price. Equal rounded prices break ties by the rank
+order below. To reproduce the recertification experiment's byte
 table only, round up the combined leaf and sibling cost per level
 before subtracting the clear price.
 

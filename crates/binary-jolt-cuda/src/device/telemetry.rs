@@ -248,10 +248,6 @@ impl DeviceTelemetry {
 /// Counts one call of the runtime or launcher `symbol`: `cudaGraphLaunch` is a
 /// launch, and every `bjg_*`, `bje_*`, and `binary_jolt_launch_*` launcher is a launch,
 /// or a captured launcher call when this thread is [`capturing`].
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "only cuda launches record calls")
-)]
 pub(crate) fn called(symbol: &str) {
     if matches!(
         symbol,
@@ -324,7 +320,6 @@ pub(crate) fn copied(kind: i32, bytes: usize) {
 /// Attributes H2D bytes already counted in process-wide `H2D_BYTES` on a
 /// background staging thread to the current thread's local observation without
 /// double-counting the process counter.
-#[cfg(feature = "cuda")]
 pub(crate) fn attribute_local_h2d(bytes: u64) {
     if bytes != 0 {
         DeviceTelemetry {

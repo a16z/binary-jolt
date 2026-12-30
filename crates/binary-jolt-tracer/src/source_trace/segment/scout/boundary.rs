@@ -14,7 +14,7 @@ use super::super::replay::{BoundaryRow, OutputReplay, ReplayState};
 use super::super::PortRecord;
 use super::{
     Checkpoint, CheckpointScout, DirtyPages, Fragment, FragmentExpander, RamVersion, Scout,
-    Segment, SegmentData, SegmentError, SegmentStart, SegmentUndo, TerminalEffect,
+    Segment, SegmentData, SegmentError, SegmentStart, TerminalEffect,
 };
 
 /// Architectural and device state after an accepted row, with immutable RAM.
@@ -90,7 +90,8 @@ pub struct BoundaryVersions<'a> {
     dirty: &'a mut DirtyPages,
     version: &'a mut Option<(u64, RamVersion)>,
     lowest_address: u64,
-    undo: &'a [SegmentUndo],
+    expander: FragmentExpander,
+    live_end: ReplayCursor,
     tape_origin: u64,
     tape_words: usize,
     footprint: &'a Weak<Mutex<Footprint>>,
@@ -160,19 +161,18 @@ impl Scout {
             port_origin: self.capture.port_origin,
         };
         let memory = &self.execution.cpu.ram;
-        let pages = &self.capture.dirty.pages;
+        let pages = self.capture.dirty.take();
         let ram = match &self.capture.ram_version {
             Some((_, previous)) => info_span!("trace.cut_wait", dirty_pages = pages.len())
-                .in_scope(|| previous.refresh(memory, self.lowest_address, pages)),
+                .in_scope(|| previous.refresh(memory, self.lowest_address, &pages)),
             None => info_span!("trace.initial_ram")
-                .in_scope(|| RamVersion::from_memory(memory, self.lowest_address, pages)),
+                .in_scope(|| RamVersion::from_memory(memory, self.lowest_address, &pages)),
         };
-        self.capture.dirty.clear();
         self.capture.ram_version = Some((point.checkpoint().row, ram.clone()));
         point.with_ram(ram)
     }
 
-    /// Detaches the slab while retaining the live RAM and its segment undo log.
+    /// Detaches the slab while retaining live RAM and its dirty page marks.
     pub fn take_boundary_data(&mut self) -> (SegmentData, BoundaryVersions<'_>) {
         self.take_boundary_data_reusing(None)
     }
@@ -183,6 +183,8 @@ impl Scout {
         &mut self,
         spare: Option<SegmentData>,
     ) -> (SegmentData, BoundaryVersions<'_>) {
+        let live_end = self.cursor();
+        let expander = self.expander();
         self.capture.start = None;
         self.advance_origins();
         let data = self.replace_slab_with(spare);
@@ -191,7 +193,8 @@ impl Scout {
             dirty: &mut self.capture.dirty,
             version: &mut self.capture.ram_version,
             lowest_address: self.lowest_address,
-            undo: &self.capture.undo,
+            expander,
+            live_end,
             tape_origin: data.tape_origin,
             tape_words: data.tape.len(),
             footprint: &self.capture.footprint,
@@ -581,57 +584,84 @@ impl BoundaryVersions<'_> {
         )
     }
 
-    /// Rewinds RAM to the cut using the suffix containing the boundary segment's tape.
-    pub fn publish(&mut self, point: &CutPoint, tape: &[u64]) -> Result<CutState, SegmentError> {
-        self.publish_cursor(&point.cursor, tape)
+    /// Rewinds RAM to the cut using the suffix slab containing the cut through the live end.
+    pub fn publish(
+        &mut self,
+        point: &CutPoint,
+        data: &SegmentData,
+    ) -> Result<CutState, SegmentError> {
+        self.publish_cursor(&point.cursor, data)
     }
 
-    /// Rewinds RAM to an aligned replay cursor using the suffix containing the boundary segment's tape.
+    /// Rewinds RAM to an aligned replay cursor using the suffix slab covering it.
     pub fn publish_cursor(
         &mut self,
         cursor: &ReplayCursor,
-        tape: &[u64],
+        data: &SegmentData,
     ) -> Result<CutState, SegmentError> {
         #[cfg(any(test, feature = "test-utils"))]
         VersionCounts::record(|c| c.publications += 1);
         let row = cursor.checkpoint.row;
         let (previous_row, previous) = self.version.as_ref().ok_or(SegmentError::Geometry)?;
-        if row < *previous_row {
+        if row < *previous_row || row > self.live_end.checkpoint.row {
             return Err(SegmentError::Geometry);
         }
-        let offset = cursor
-            .checkpoint
-            .tape_cursor
-            .checked_sub(self.tape_origin)
-            .and_then(|offset| usize::try_from(offset).ok())
-            .ok_or(SegmentError::Geometry)?;
         let omitted = self
             .tape_words
-            .checked_sub(tape.len())
-            .filter(|&omitted| {
-                (omitted..=self.tape_words).contains(&offset)
-                    && self
-                        .undo
-                        .last()
-                        .is_none_or(|store| store.tape_index < self.tape_words)
-            })
+            .checked_sub(data.tape.len())
             .ok_or(SegmentError::Geometry)?;
-        let later = &self.undo[self.undo.partition_point(|store| store.tape_index < offset)..];
-        let pages = &self.dirty.pages;
+        let expected_origin = self
+            .tape_origin
+            .checked_add(omitted as u64)
+            .ok_or(SegmentError::Geometry)?;
+        if data.tape_origin != expected_origin {
+            return Err(SegmentError::Geometry);
+        }
+        let tape_offset = cursor
+            .checkpoint
+            .tape_cursor
+            .checked_sub(data.tape_origin)
+            .and_then(|offset| usize::try_from(offset).ok())
+            .filter(|&offset| offset <= data.tape.len())
+            .ok_or(SegmentError::Geometry)?;
+        let port_count = self
+            .live_end
+            .port_cursor
+            .checked_sub(cursor.port_cursor)
+            .and_then(|count| usize::try_from(count).ok())
+            .ok_or(SegmentError::Geometry)?;
+        let port_start = data
+            .ports
+            .len()
+            .checked_sub(port_count)
+            .ok_or(SegmentError::Geometry)?;
+        let later = if row == self.live_end.checkpoint.row {
+            if tape_offset != data.tape.len() || port_count != 0 {
+                return Err(SegmentError::Geometry);
+            }
+            Vec::new()
+        } else {
+            let fragment = Fragment {
+                entry: cursor.checkpoint,
+                exit: self.live_end.checkpoint,
+                tape: &data.tape[tape_offset..],
+                ports: &data.ports[port_start..],
+                post_words: &data.post_words,
+            };
+            self.expander
+                .collect_stores(fragment, self.lowest_address)?
+        };
+        let pages = self.dirty.take();
         let ram = info_span!("trace.cut_wait", dirty_pages = pages.len()).in_scope(|| {
             previous.refresh_at(
                 self.memory,
                 self.lowest_address,
-                pages,
-                later
-                    .iter()
-                    .rev()
-                    .map(|store| (store.word, tape[store.tape_index - omitted])),
+                &pages,
+                later.iter().rev().copied(),
             )
         });
-        self.dirty.clear();
-        for store in later {
-            self.dirty.mark(store.word);
+        for &(word, _) in &later {
+            self.dirty.mark(word);
         }
         if let Some(observer) = self.footprint.upgrade() {
             if let Ok(mut state) = observer.lock() {
@@ -639,7 +669,7 @@ impl BoundaryVersions<'_> {
                 // Allow one port and post-word per tape word, plus each cut's checkpoint.
                 let bytes = self.slab_bytes.take().map_or(0, |slab| {
                     let per_word = size_of::<PortRecord>() + 2 * size_of::<u64>();
-                    slab.saturating_add(tape.len().saturating_mul(per_word))
+                    slab.saturating_add(data.tape.len().saturating_mul(per_word))
                 });
                 state.publish(Some(&ram), bytes.saturating_add(size_of::<Checkpoint>()));
             }
@@ -912,14 +942,14 @@ mod checkpoint_tests {
         let mut expected = histogram(&cpu.cut_state().ram);
         for (i, delta) in deltas.into_iter().enumerate() {
             let segment = cpu.next_segment()?.unwrap();
-            assert_eq!(cpu.capture.dirty.pages.len(), pages as usize);
+            assert_eq!(cpu.capture.dirty.collect().len(), pages as usize);
             let mut cut = None;
             cpu.replay_boundary(&segment, |_, boundary| {
                 cut = boundary.current();
                 Ok::<_, SegmentError>(())
             })??;
             let (data, mut versions) = cpu.take_boundary_data();
-            let ram = versions.publish(&cut.unwrap(), &data.tape)?.ram;
+            let ram = versions.publish(&cut.unwrap(), &data)?.ram;
             let _ = cpu.final_ram(1).count();
             for (n, change) in expected.iter_mut().zip(delta) {
                 *n += change;
@@ -940,7 +970,7 @@ mod checkpoint_tests {
             (1, 2, 2)
         );
         assert!(counters.versions > 0 && counters.copies > 0 && counters.refreshes > 0);
-        assert!(counters.undo > 0 && counters.marks >= counters.undo);
+        assert!(counters.marks > 0);
         Ok(())
     }
 }

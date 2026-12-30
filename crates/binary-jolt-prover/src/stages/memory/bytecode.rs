@@ -47,6 +47,8 @@ use binary_jolt_verifier::stages::router::cycles::Output as RouterCyclesBatchOut
 use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::static_columns;
+use jolt_prover::ProverError;
+use super::column_nonces;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_sumcheck::{SequentialRounds, SumcheckRecorder};
 use jolt_transcript::{ClearDomain, FieldTranscript};
@@ -183,7 +185,7 @@ pub fn prove_hosting_with_bigint<
         memory_value,
         bigint_lanes,
     )?;
-    let (rounds, output) = run(
+    let (rounds, output, _) = run(
         checked,
         kernels,
         transcript,
@@ -241,17 +243,21 @@ where
         let address = inputs.batch.bytecode_read_address;
         inputs.batch.bytecode_read_address = address.with_stall(index, read);
     }
-    let (_, output) = run(
+    let recorded = &mut *wire;
+    let (_, output, nonces) = run(
         checked,
         kernels,
         transcript,
         inputs,
         (&Group::for_checked(checked).map_err(BinaryJoltVerifierError::from)?, &mut None),
         move |transcript, kernels, steps| {
-            host(transcript, kernels, wire, &mut *sends)?;
-            Ok(StreamRecorder::new(wire, steps, sends))
+            host(transcript, kernels, recorded, &mut *sends)?;
+            Ok(StreamRecorder::new(recorded, steps, sends))
         },
     )?;
+    for nonce in nonces {
+        wire.append(STAGE, "nonce", &nonce.to_le_bytes());
+    }
     Ok(output)
 }
 
@@ -294,7 +300,7 @@ fn run<
         &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
         &'s mut Steps,
     ) -> Result<R, BinaryJoltProverError>,
-) -> Result<(R::Proof, Output), BinaryJoltProverError>
+) -> Result<(R::Proof, Output, Vec<u64>), BinaryJoltProverError>
 where
     MemoryBytecodeBatchSumchecks<F128>: StageProver<F128, B, BinaryProofState<D>>,
 {
@@ -329,6 +335,8 @@ where
         transcript,
         self_checks,
     )?;
+    let nonces = column_nonces(committed && checked.is_zero_knowledge(), transcript)
+        .map_err(ProverError::from)?;
     let column_point = committed
         .then(|| static_columns(transcript, Face::Bytecode))
         .transpose()
@@ -345,7 +353,7 @@ where
         let h = verify::endpoint_bits(checked)?.split_off(64);
         verify::add_stall(&mut output, &h, &challenges, &mut ClearDomain)?;
     }
-    Ok((proved.recorded.proof, output))
+    Ok((proved.recorded.proof, output, nonces))
 }
 
 binary_jolt_verifier::memory_bytecode_batch_sumchecks_members!(delegate_kernels stage=memory_bytecode,);

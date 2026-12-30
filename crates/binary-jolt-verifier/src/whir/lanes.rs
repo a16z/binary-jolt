@@ -117,12 +117,11 @@ pub fn padding_runs(log_rows: u32, mu: u32, stream_bits: u64) -> Option<Vec<Padd
 /// advised private trace rows price its [`advice_padding_runs`].
 pub const LEAST_ADVICE_BYTES: u64 = 8;
 
-/// The nonempty padding runs of an advice source of `capacity` bytes on its main block of
-/// `2^ADVICE_MU` cells (`specs/zk-whir.md`, "Physical padding"), from the source's start
-/// in increasing bit address: the unused high bits of the last cell that the capacity
-/// fills, then the whole cells after it.
-pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
-    let bits = capacity.checked_mul(8)?;
+/// The nonempty padding runs of a source whose `bits` data bits start at main bit zero on a
+/// main block of `2^mu` cells (`specs/zk-whir.md`, "Physical padding"), in increasing bit
+/// address: the unused high bits of the last cell that the data fills, then the whole cells
+/// after it.
+fn source_padding_runs(bits: u64, mu: u32) -> Option<Vec<PaddingRun>> {
     let cells = bits.div_ceil(128);
     let partial = PaddingRun {
         bits: true,
@@ -132,10 +131,25 @@ pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
     let whole = PaddingRun {
         bits: false,
         start: cells,
-        len: (1u64 << Schedule::ADVICE_MU).checked_sub(cells)?,
+        len: 1u64.checked_shl(mu)?.checked_sub(cells)?,
     };
     let runs = [partial, whole].into_iter().filter(|run| run.len > 0);
     Some(runs.collect())
+}
+
+/// The padding runs of an advice source of `capacity` bytes on its main block of
+/// `2^ADVICE_MU` cells.
+pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
+    source_padding_runs(
+        capacity.checked_mul(8)?,
+        Schedule::ADVICE_MU.try_into().ok()?,
+    )
+}
+
+/// The padding runs that a BitZ auxiliary row prices on a main block of `2^mu` cells: those
+/// of a one-bit extent, which draw the most of each kind at any extent the block holds.
+pub fn priced_auxiliary_runs(mu: u32) -> Option<Vec<PaddingRun>> {
+    source_padding_runs(1, mu)
 }
 
 /// The padding runs that a private trace row of `mode` prices at `log_T` on `2^log_sheets`
@@ -485,7 +499,7 @@ pub fn private_trace_sheets(log_T: u32, log_sheets: u32) -> Option<u32> {
     }
 }
 
-/// `A_t`, the crossing records that a private trace row at `log_T` prices:
+/// `A_t`, the Keccak, crossing and Xbigint records that a private trace row at `log_T` prices:
 /// `2^(log_T − 4)`, and at least the least power of two that admits one record
 /// per crossing class (`specs/zk-whir.md`, "Ordinary layout").
 pub fn classes_allowance(log_T: u32) -> Option<u64> {
@@ -505,7 +519,7 @@ pub fn classes_start(log_T: u32, n_bc: usize) -> Option<u64> {
 
 /// `W`, the shape bits of a public Single without advice: the Classes range
 /// of `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`].
-/// The reserved crossing classes fill a prefix of each column. A BitZ front's
+/// The reserved Keccak, crossing and Xbigint classes fill a prefix of each column. A BitZ front's
 /// integer pad bits `J_bits` follow these bits separately and are not counted here.
 pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
     let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;

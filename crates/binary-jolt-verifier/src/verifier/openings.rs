@@ -14,6 +14,7 @@ use crate::commitment::{
 use crate::continuation::{self, Requests};
 use crate::domain::{StageDomain, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
+use crate::grinding::private_column_loss;
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
 use crate::points;
@@ -153,6 +154,10 @@ pub(super) fn finish_stages<
             columns: claim.columns,
         }
     } else {
+        if checked.is_zero_knowledge() {
+            let loss = private_column_loss(checked.layout().log_sheets());
+            memory_prefix::grind_group(&mut channel, ("open", loss))?;
+        }
         let folded = SheetFold::fold(
             checked.layout(),
             &columns,

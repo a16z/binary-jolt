@@ -22,8 +22,9 @@ use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::bitz::bridge::ports::{OwnedPortPrefix, PortPrefix};
 use binary_jolt_verifier::bitz::front::advice_claims;
+use binary_jolt_verifier::grinding::private_column_loss;
 use binary_jolt_verifier::stages::memory::bytecode::verify::{endpoint_bits, exchange_endpoint};
-use binary_jolt_verifier::stages::reduce::cycles::family::FamilyClaims;
+use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyClaims, TensorClaim};
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::stages::reduce::ports::LateInputs;
 use jolt_prover::ProverError;
@@ -120,7 +121,15 @@ fn prove_from_outer<
     }
     let setup = tracing::info_span!("rv64i.spartan.outer.setup", part = "bind").entered();
     if let Some(run) = integer_run.take() {
-        integer_run = Some(proving.bind_placed_outer(checked, run, &mut transcript)?);
+        integer_run = Some(
+            proving
+                .front::<S::Scheme, T, D>(FrontOp::BindPlacedOuter {
+                    checked,
+                    run,
+                    transcript: &mut transcript,
+                })?
+                .into_integer_run()?,
+        );
     }
     let prologue = if let Some(run) = integer_run.as_mut() {
         let OuterMembers {
@@ -155,19 +164,25 @@ fn prove_from_outer<
     .collect();
     drop(setup);
     #[cfg(not(target_os = "zkvm"))]
-    let resident = proving.has_resident_ports(checked, kernels.session().proof_scope());
+    let resident = proving
+        .query(BackendQuery::HasResidentPorts {
+            checked,
+            proof: kernels.session().proof_scope(),
+        })?
+        .into_bool()?;
     let mut prove_outer = || {
         let _outer = tracing::info_span!("rv64i.spartan.outer").entered();
         proving
-            .outer_stream(
+            .prove_batch(BatchOp::Outer {
                 checked,
                 kernels,
                 witness,
-                &mut transcript,
-                &mut vectors,
-                &mut wire,
+                transcript: &mut transcript,
+                vectors: &mut vectors,
+                wire: &mut wire,
                 sends,
-            )
+            })
+            .and_then(BatchOut::into_outer)
             .map_err(|error| error.in_batch("spartan.outer"))
     };
     #[cfg(target_os = "zkvm")]
@@ -262,15 +277,17 @@ fn prove_from_outer<
             .map_err(|error| error.in_batch("router.slots"))?;
         Ok(batch!(
             "router.slots",
-            proving.router_slots_stream(
-                checked,
-                kernels,
-                witness,
-                &mut transcript,
-                &spartan_outer_output,
-                &mut wire,
-                sends,
-            )
+            proving
+                .prove_batch(BatchOp::RouterSlots {
+                    checked,
+                    kernels,
+                    witness,
+                    transcript: &mut transcript,
+                    outer: &spartan_outer_output,
+                    wire: &mut wire,
+                    sends,
+                })
+                .and_then(BatchOut::into_router_slots)
         ))
     };
     let router_slots_output = complete!(RouterSlots, staged);
@@ -308,8 +325,12 @@ fn prove_from_outer<
     )?;
     #[cfg(not(target_os = "zkvm"))]
     let memory = {
-        let include_words =
-            !proving.uses_device_memory_prefix(checked, kernels.session().proof_scope());
+        let include_words = !proving
+            .query(BackendQuery::HasResidentPorts {
+                checked,
+                proof: kernels.session().proof_scope(),
+            })?
+            .into_bool()?;
         let mut memory = bigint.memory(include_words)?;
         if let Some(hash) = &hash_exit {
             hash.memory(&mut memory, include_words)?;
@@ -360,15 +381,19 @@ fn prove_from_outer<
                     })
                 }),
             };
-            let stage = proving.router_cycles_stream(
-                checked,
-                kernels,
-                link_witness,
-                (&mut transcript, &mut vectors, &mut wire),
-                &spartan_outer_output,
-                &router_slots_output,
-                sends,
-            );
+            let stage = proving
+                .prove_batch(BatchOp::RouterCycles {
+                    checked,
+                    kernels,
+                    witness: link_witness,
+                    transcript: &mut transcript,
+                    vectors: &mut vectors,
+                    wire: &mut wire,
+                    outer: &spartan_outer_output,
+                    slots: &router_slots_output,
+                    sends,
+                })
+                .and_then(BatchOut::into_router_cycles);
             stage.map_err(|error| error.in_batch("router.cycles"))
         })
     };
@@ -438,20 +463,24 @@ fn prove_from_outer<
         step!("memory.read");
         observe("memory.read");
         tracing::info_span!("rv64i.memory.read").in_scope(|| {
-            let stage = dispatch.read(
-                checked,
-                kernels,
-                (&mut transcript, &mut vectors, &mut wire),
-                MemoryReadInputs {
-                    #[cfg(not(target_os = "zkvm"))]
-                    port_prefix: combined_prefix.as_ref(),
-                    witness,
-                    router_slots: &router_slots_output,
-                    router_cycles: &router_cycles_output,
-                    memory,
-                },
-                sends,
-            );
+            let stage = proving
+                .prove_batch(BatchOp::MemoryRead {
+                    checked,
+                    kernels,
+                    transcript: &mut transcript,
+                    vectors: &mut vectors,
+                    wire: &mut wire,
+                    inputs: MemoryReadInputs {
+                        #[cfg(not(target_os = "zkvm"))]
+                        port_prefix: combined_prefix.as_ref(),
+                        witness,
+                        router_slots: &router_slots_output,
+                        router_cycles: &router_cycles_output,
+                        memory,
+                    },
+                    sends,
+                })
+                .and_then(BatchOut::into_memory_read);
             stage.map_err(|error| error.in_batch("memory.read"))
         })
     };
@@ -465,15 +494,18 @@ fn prove_from_outer<
                 step!("memory.image");
                 observe("memory.image");
                 tracing::info_span!("rv64i.memory.image").in_scope(|| {
-                    let stage = proving.memory_image_stream(
-                        checked,
-                        kernels,
-                        witness,
-                        (&mut transcript, &mut wire),
-                        &router_slots_output,
-                        &memory_read_output,
-                        sends,
-                    );
+                    let stage = proving
+                        .prove_batch(BatchOp::MemoryImage {
+                            checked,
+                            kernels,
+                            witness,
+                            transcript: &mut transcript,
+                            wire: &mut wire,
+                            slots: &router_slots_output,
+                            read: &memory_read_output,
+                            sends,
+                        })
+                        .and_then(BatchOut::into_memory_image);
                     stage.map_err(|error| error.in_batch("memory.image"))
                 })
             };
@@ -492,7 +524,7 @@ fn prove_from_outer<
         checked,
         (initial_ram, final_ram),
         address,
-        proving.continuation_snapshots(),
+        proving.hooks().snapshots,
     )?;
     let requests = tracing::info_span!("continuation.requests.transcript").in_scope(|| {
         continuation::requests_with(checked, address, r_bit, &mut transcript, |input| {
@@ -513,22 +545,25 @@ fn prove_from_outer<
         step!("memory.value");
         observe("memory.value");
         let result = tracing::info_span!("rv64i.memory.value").in_scope(|| {
-            let stage = dispatch.value(
-                checked,
-                kernels,
-                (&mut transcript, &mut wire),
-                MemoryValueInputs {
-                    witness,
-                    router_slots: &router_slots_output,
-                    memory_read: &memory_read_output,
-                    memory_image: memory_image_output.as_ref(),
-                    snapshots: &requests.evaluations,
-                    advice: AdvisedRam {
-                        genesis: advice.genesis_evaluation(),
+            let stage = proving
+                .prove_batch(BatchOp::MemoryValue {
+                    checked,
+                    kernels,
+                    transcript: &mut transcript,
+                    wire: &mut wire,
+                    inputs: MemoryValueInputs {
+                        witness,
+                        router_slots: &router_slots_output,
+                        memory_read: &memory_read_output,
+                        memory_image: memory_image_output.as_ref(),
+                        snapshots: &requests.evaluations,
+                        advice: AdvisedRam {
+                            genesis: advice.genesis_evaluation(),
+                        },
                     },
-                },
-                sends,
-            );
+                    sends,
+                })
+                .and_then(BatchOut::into_memory_value);
             stage.map_err(|error| error.in_batch("memory.value"))
         })?;
         step!("memory.value.finished");
@@ -562,136 +597,132 @@ fn prove_from_outer<
                     wire.fields("endpoint", &sent);
                     Ok((lanes, sent))
                 })?;
-            let stage = proving.memory_bytecode_stream(
-                checked,
-                kernels,
-                (&mut transcript, &mut wire),
-                MemoryBytecodeInputs {
-                    witness,
-                    router_slots: &router_slots_output,
-                    router_cycles: &router_cycles_output,
-                    memory_read: &memory_read_output,
-                    memory_value: &memory_value_output,
-                    bigint_lanes,
-                    stall: stall_read,
-                },
-                |_transcript, kernels, _wire, _sends| {
-                    #[cfg(not(target_os = "zkvm"))]
-                    let resident_k2 = if let Some(chain) = keccak_chain.as_mut() {
-                        let resident = proving.resident_k2_addresses(
-                            checked,
-                            kernels.session().proof_scope(),
-                            keccak_link,
-                        )?;
-                        chain.prepare_host_stream(
-                            keccak_link,
-                            (r_bit, router_cycles_output.r_3()),
-                            resident.as_deref(),
-                            (_transcript, &mut vectors, _wire, _sends),
-                            kernels,
-                        )?;
-                        resident
-                    } else {
-                        None
-                    };
-                    if let Some(integer) = coverage.as_mut() {
-                        integer.queue_records(kernels)?;
-                    }
-                    for run in coverage.as_ref().map_or(&[][..], G2Run::products) {
-                        let (claims, member) = gf::prepare(
-                            run,
-                            checked,
-                            family.as_ref().map(|input| input.witness),
-                            &memory_value_output,
-                            router_cycles_output.r_3(),
-                            (_transcript, &mut vectors, _wire),
-                        )?;
-                        kernels.apply_state(HostMembers {
-                            group: MemberGroup::Binary,
-                            members: vec![member],
-                        });
-                        prepared_binary.push(claims);
-                    }
-                    bigint.queue_records(family.as_ref(), kernels)?;
-                    #[cfg(not(target_os = "zkvm"))]
-                    let keccak_addresses = keccak_chain
-                        .as_ref()
-                        .map_or_else(Vec::new, KeccakChain::bound_addresses);
-                    #[cfg(not(target_os = "zkvm"))]
-                    let port_transcript_before = {
-                        let mut snapshot =
-                            BinaryJoltTranscript::new_with_seed(&[0u8; 32].into(), &0u64, [0; 32]);
-                        snapshot.duplex_sponge_state = _transcript
-                            .integer_prover_transcript()
-                            .duplex_sponge_state
-                            .clone();
-                        snapshot
-                    };
-                    #[cfg(not(target_os = "zkvm"))]
-                    let port_vector_cp = vectors.checkpoint();
-                    #[cfg(not(target_os = "zkvm"))]
-                    let resident_ports =
-                        proving.has_resident_ports(checked, kernels.session().proof_scope());
-                    #[cfg(not(target_os = "zkvm"))]
-                    if let Some(prepared) = ports::prepare(
+            let mut host = |_transcript: &mut T,
+                            kernels: &mut CpuKernels<'_, D>,
+                            _wire: &mut Wire,
+                            _sends: &mut E| {
+                #[cfg(not(target_os = "zkvm"))]
+                if let Some(chain) = keccak_chain.as_mut() {
+                    chain.prepare_host_stream(
+                        keccak_link,
+                        (r_bit, router_cycles_output.r_3()),
+                        None,
+                        (_transcript, &mut vectors, _wire, _sends),
+                        kernels,
+                    )?;
+                }
+                if let Some(integer) = coverage.as_mut() {
+                    integer.queue_records(kernels)?;
+                }
+                for run in coverage.as_ref().map_or(&[][..], G2Run::products) {
+                    let (claims, member) = gf::prepare(
+                        run,
                         checked,
-                        (family.as_ref(), resident_ports),
-                        (&memory_read_output, &memory_value_output),
-                        combined_prefix
-                            .as_ref()
-                            .map(OwnedPortPrefix::as_prefix)
-                            .as_ref(),
-                        (
-                            r_bit,
-                            LateInputs {
-                                draws: &router_cycles_output.ports,
-                                values: &router_cycles.ports,
-                                r_3: router_cycles_output.r_3(),
-                                keccak_addresses: &keccak_addresses,
-                            },
-                            &router_cycles_output,
-                        ),
-                        _transcript,
-                        &mut vectors,
-                    )? {
-                        let (port_nonces, port_plan) = vectors.replay_slice(port_vector_cp);
-                        for word in &port_nonces.0 {
-                            _wire.append("memory.bytecode.ports", "nonce", &word.to_le_bytes());
-                        }
-                        let keccak_draws = keccak_chain
-                            .as_ref()
-                            .map_or_else(Vec::new, KeccakChain::bound_draws);
-                        let keccak_headers = if resident_k2.is_some()
-                            || proving
-                                .has_resident_k2_headers(checked, kernels.session().proof_scope())
-                        {
-                            Vec::new()
-                        } else {
-                            keccak_chain
-                                .as_ref()
-                                .map_or_else(Vec::new, KeccakChain::bound_headers)
-                        };
-                        kernels.apply_state(SetPortReplay(
-                            PortReplayState::new(
-                                combined_prefix.take(),
-                                router_cycles.ports.clone(),
-                                keccak_addresses,
-                                port_nonces,
-                                port_plan,
-                                &port_transcript_before,
-                            )
-                            .with_peer_draws(keccak_draws, keccak_headers),
-                        ));
-                        prepared_ports = Some((prepared.members.len(), prepared.endpoints));
-                        kernels.apply_state(HostMembers {
-                            group: MemberGroup::Ports,
-                            members: prepared.members,
-                        });
+                        family.as_ref().map(|input| input.witness),
+                        &memory_value_output,
+                        router_cycles_output.r_3(),
+                        (_transcript, &mut vectors, _wire),
+                    )?;
+                    kernels.apply_state(HostMembers {
+                        group: MemberGroup::Binary,
+                        members: vec![member],
+                    });
+                    prepared_binary.push(claims);
+                }
+                bigint.queue_records(family.as_ref(), kernels)?;
+                #[cfg(not(target_os = "zkvm"))]
+                let keccak_addresses = keccak_chain
+                    .as_ref()
+                    .map_or_else(Vec::new, KeccakChain::bound_addresses);
+                #[cfg(not(target_os = "zkvm"))]
+                let port_transcript_before = {
+                    let mut snapshot =
+                        BinaryJoltTranscript::new_with_seed(&[0u8; 32].into(), &0u64, [0; 32]);
+                    snapshot.duplex_sponge_state = _transcript
+                        .integer_prover_transcript()
+                        .duplex_sponge_state
+                        .clone();
+                    snapshot
+                };
+                #[cfg(not(target_os = "zkvm"))]
+                let port_vector_cp = vectors.checkpoint();
+                #[cfg(not(target_os = "zkvm"))]
+                let resident_ports = proving
+                    .query(BackendQuery::HasResidentPorts {
+                        checked,
+                        proof: kernels.session().proof_scope(),
+                    })?
+                    .into_bool()?;
+                #[cfg(not(target_os = "zkvm"))]
+                if let Some(prepared) = ports::prepare(
+                    checked,
+                    (family.as_ref(), resident_ports),
+                    (&memory_read_output, &memory_value_output),
+                    combined_prefix
+                        .as_ref()
+                        .map(OwnedPortPrefix::as_prefix)
+                        .as_ref(),
+                    (
+                        r_bit,
+                        LateInputs {
+                            draws: &router_cycles_output.ports,
+                            values: &router_cycles.ports,
+                            r_3: router_cycles_output.r_3(),
+                            keccak_addresses: &keccak_addresses,
+                        },
+                        &router_cycles_output,
+                    ),
+                    _transcript,
+                    &mut vectors,
+                )? {
+                    let (port_nonces, port_plan) = vectors.replay_slice(port_vector_cp);
+                    for word in &port_nonces.0 {
+                        _wire.append("memory.bytecode.ports", "nonce", &word.to_le_bytes());
                     }
-                    Ok(())
-                },
-                sends,
-            );
+                    let keccak_draws = keccak_chain
+                        .as_ref()
+                        .map_or_else(Vec::new, KeccakChain::bound_draws);
+                    let keccak_headers = keccak_chain
+                        .as_ref()
+                        .map_or_else(Vec::new, KeccakChain::bound_headers);
+                    kernels.apply_state(SetPortReplay(
+                        PortReplayState::new(
+                            combined_prefix.take(),
+                            router_cycles.ports.clone(),
+                            keccak_addresses,
+                            port_nonces,
+                            port_plan,
+                            &port_transcript_before,
+                        )
+                        .with_peer_draws(keccak_draws, keccak_headers),
+                    ));
+                    prepared_ports = Some((prepared.members.len(), prepared.endpoints));
+                    kernels.apply_state(HostMembers {
+                        group: MemberGroup::Ports,
+                        members: prepared.members,
+                    });
+                }
+                Ok(())
+            };
+            let stage = proving
+                .prove_batch(BatchOp::MemoryBytecode {
+                    checked,
+                    kernels,
+                    transcript: &mut transcript,
+                    wire: &mut wire,
+                    inputs: MemoryBytecodeInputs {
+                        witness,
+                        router_slots: &router_slots_output,
+                        router_cycles: &router_cycles_output,
+                        memory_read: &memory_read_output,
+                        memory_value: &memory_value_output,
+                        bigint_lanes,
+                        stall: stall_read,
+                    },
+                    host: &mut host,
+                    sends,
+                })
+                .and_then(BatchOut::into_memory_bytecode);
             stage.map_err(|error| error.in_batch("memory.bytecode"))
         })?;
         step!("memory.bytecode.finished");
@@ -705,7 +736,7 @@ fn prove_from_outer<
     drop((hash_exit, keccak_port_link));
     drop(router_cycles);
     #[cfg(not(target_os = "zkvm"))]
-    let port_claims = if let Some((count, endpoints)) = prepared_ports {
+    let mut port_claims = if let Some((count, endpoints)) = prepared_ports {
         let outcomes = kernels.apply_state(TakeHostedOutcomes(MemberGroup::Ports));
         if outcomes.len() != count {
             return Err(shape());
@@ -718,7 +749,7 @@ fn prove_from_outer<
         None
     };
     bigint.finish_records(kernels)?;
-    let binary_claims = if prepared_binary.is_empty() {
+    let mut binary_claims = if prepared_binary.is_empty() {
         None
     } else {
         let outcomes = kernels.apply_state(TakeHostedOutcomes(MemberGroup::Binary));
@@ -740,7 +771,7 @@ fn prove_from_outer<
         bigint.take_columns(),
         binary_columns,
     );
-    let integer_claims = match (coverage, coverage_slot) {
+    let mut integer_claims = match (coverage, coverage_slot) {
         (Some(integer), Some(_)) => {
             let CoverageOutput { claims, columns } = integer.finish(kernels)?;
             bridge_columns = binary_jolt_verifier::verifier::bigint::merge_columns(
@@ -761,93 +792,77 @@ fn prove_from_outer<
     // As batch `router.cycles`'s router member, the stage's root is taken before anything
     // of the stage can fail.
     let mut family_member = None;
-    let staged = || {
+    let mut staged = || {
         tracing::info_span!("rv64i.tail_take")
             .in_scope(|| kernels.apply_state(TakeTail))
             .map_err(|error| error.in_batch("reduce.cycles"))?;
         step!("reduce.cycles");
         observe("reduce.cycles");
         tracing::info_span!("rv64i.reduce.cycles").in_scope(|| {
-            let stage = proving.reduce_cycles_stream(
-                checked,
-                kernels,
-                (&mut transcript, &mut wire),
-                ReduceCyclesInputs {
-                    witness,
-                    router_slots: &router_slots_output,
-                    router_cycles: &router_cycles_output,
-                    memory_read: &memory_read_output,
-                    memory_value: &memory_value_output,
-                    memory_bytecode: &memory_bytecode_output,
-                    bridge: bridge_columns.take(),
-                },
-                |_| {
-                    let mut claims = FamilyClaims::default();
-                    if let Some(integer_claims) = integer_claims {
-                        let _span =
-                            tracing::info_span!("mext.reduce_cycles.claims", family = "IntegerM")
-                                .entered();
-                        let placement = checked.families().integer_placement().ok_or(
-                            BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape),
-                        )?;
-                        claims.extend_integer(placement, integer_claims)?;
-                        if let Some(run) = integer_run.as_ref() {
-                            let advice = advice_claims(placement, run.host_normalized()?)
-                                .map_err(BinaryJoltVerifierError::from)?;
-                            claims.extend_integer_advice(advice)?;
-                        }
+            let mut families = |_: &mut T| {
+                let mut claims = FamilyClaims::default();
+                if let Some(integer_claims) = integer_claims.take() {
+                    let _span =
+                        tracing::info_span!("mext.reduce_cycles.claims", family = "IntegerM")
+                            .entered();
+                    let placement = checked.families().integer_placement().ok_or(
+                        BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape),
+                    )?;
+                    claims.extend_integer(placement, integer_claims)?;
+                    if let Some(run) = integer_run.as_ref() {
+                        let advice = advice_claims(placement, run.host_normalized()?)
+                            .map_err(BinaryJoltVerifierError::from)?;
+                        claims.extend_integer_advice(advice)?;
                     }
-                    if let Some(extra) = binary_claims {
-                        let _span = tracing::info_span!(
-                            "mext.reduce_cycles.claims",
-                            families = ?checked.families().binary().iter()
-                                .filter_map(|shape| FamilyKind::from_code(shape.kind))
-                                .collect::<Vec<_>>(),
-                        )
+                }
+                if let Some(extra) = binary_claims.take() {
+                    let _span = tracing::info_span!(
+                        "mext.reduce_cycles.claims",
+                        families = ?checked.families().binary().iter()
+                            .filter_map(|shape| FamilyKind::from_code(shape.kind))
+                            .collect::<Vec<_>>(),
+                    )
+                    .entered();
+                    claims.extend_binary(checked.families(), extra)?;
+                }
+                #[cfg(not(target_os = "zkvm"))]
+                let keccak_claims = if let Some(chain) = keccak_chain.take() {
+                    let _span = tracing::info_span!("mext.reduce_cycles.claims", family = "Keccak")
                         .entered();
-                        claims.extend_binary(checked.families(), extra)?;
-                    }
-                    #[cfg(not(target_os = "zkvm"))]
-                    let keccak_claims = if let Some(chain) = keccak_chain.take() {
-                        let _span =
-                            tracing::info_span!("mext.reduce_cycles.claims", family = "Keccak")
-                                .entered();
-                        let (_, extra) = chain.finish()?;
-                        Some(extra)
-                    } else {
-                        None
-                    };
-                    let bigint_claims = bigint.take_claims(checked, integer_run.as_ref())?;
-                    #[cfg(not(target_os = "zkvm"))]
-                    let (keccak_claims, bigint_claims) = match port_claims {
-                        Some(mut port_claims) => {
-                            let straddles = (!port_claims.straddle.is_empty()).then(|| {
-                                tracing::info_span!(
-                                    "mext.reduce_cycles.claims",
-                                    family = "Straddle"
-                                )
+                    let (_, extra) = chain.finish()?;
+                    Some(extra)
+                } else {
+                    None
+                };
+                let bigint_claims = bigint.take_claims(checked, integer_run.as_ref())?;
+                #[cfg(not(target_os = "zkvm"))]
+                let (keccak_claims, bigint_claims) = match port_claims.take() {
+                    Some(mut port_claims) => {
+                        let straddles = (!port_claims.straddle.is_empty()).then(|| {
+                            tracing::info_span!("mext.reduce_cycles.claims", family = "Straddle")
                                 .entered()
-                            });
-                            claims.extend_straddles(
-                                port_claims.take_straddles(scalar.registrations.claims()),
-                            );
-                            drop(straddles);
-                            port_claims
-                                .join(keccak_claims, bigint_claims)
-                                .map_err(BinaryJoltVerifierError::from)?
-                        }
-                        None => (keccak_claims, bigint_claims),
-                    };
-                    #[cfg(not(target_os = "zkvm"))]
-                    if let Some(extra) = keccak_claims {
-                        claims.extend_keccak(extra)?;
+                        });
+                        claims.extend_straddles(
+                            port_claims.take_straddles(scalar.registrations.claims()),
+                        );
+                        drop(straddles);
+                        port_claims
+                            .join(keccak_claims, bigint_claims)
+                            .map_err(BinaryJoltVerifierError::from)?
                     }
-                    if let Some(reads) = bigint_claims {
-                        claims.extend_bigint(reads)?;
-                    }
-                    Ok(claims.ordered())
-                },
-                |claims, transcript, kernels| {
+                    None => (keccak_claims, bigint_claims),
+                };
+                #[cfg(not(target_os = "zkvm"))]
+                if let Some(extra) = keccak_claims {
+                    claims.extend_keccak(extra)?;
+                }
+                if let Some(reads) = bigint_claims {
+                    claims.extend_bigint(reads)?;
+                }
+                Ok(claims.ordered())
+            };
+            let mut host =
+                |claims: Vec<TensorClaim>, transcript: &mut T, kernels: &mut CpuKernels<'_, D>| {
                     if !checked.families().has_live_records() {
                         return Ok(());
                     }
@@ -882,9 +897,27 @@ fn prove_from_outer<
                     });
                     family_member = Some(member);
                     Ok(())
-                },
-                sends,
-            );
+                };
+            let stage = proving
+                .prove_batch(BatchOp::ReduceCycles {
+                    checked,
+                    kernels,
+                    transcript: &mut transcript,
+                    wire: &mut wire,
+                    inputs: ReduceCyclesInputs {
+                        witness,
+                        router_slots: &router_slots_output,
+                        router_cycles: &router_cycles_output,
+                        memory_read: &memory_read_output,
+                        memory_value: &memory_value_output,
+                        memory_bytecode: &memory_bytecode_output,
+                        bridge: bridge_columns.take(),
+                    },
+                    families: &mut families,
+                    host: &mut host,
+                    sends,
+                })
+                .and_then(BatchOut::into_reduce_cycles);
             stage.map_err(|error| error.in_batch("reduce.cycles"))
         })
     };
@@ -932,15 +965,17 @@ fn prove_from_outer<
                     sends,
                 )?,
                 FamilyTables::Resident(_) => proving
-                    .reduce_columns(
+                    .prove_batch::<S::Scheme, T, D>(BatchOp::ReduceColumns {
                         member,
-                        &reduce_cycles_output.point,
-                        &reduce_cycles.0,
-                        outcome.weight(),
-                        outcome.residual(),
-                        (&mut transcript, &mut wire),
+                        point: &reduce_cycles_output.point,
+                        columns: &reduce_cycles.0,
+                        coefficient: outcome.weight(),
+                        residual: outcome.residual(),
+                        transcript: &mut transcript,
+                        wire: &mut wire,
                         sends,
-                    )?
+                    })?
+                    .into_reduce_columns()?
                     .ok_or_else(shape)?,
             })
         }
@@ -952,6 +987,10 @@ fn prove_from_outer<
     let trace = if let Some(claim) = &column_reduction {
         claim.opening()
     } else {
+        if checked.is_zero_knowledge() {
+            let loss = private_column_loss(checked.layout().log_sheets());
+            lookup::grind("open", (loss, 0), (&mut transcript, &mut wire))?;
+        }
         folded = SheetFold::new(
             checked.layout(),
             &reduce_cycles.0,

@@ -62,7 +62,11 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
     record!(read_points(&read, address));
     let advice_eval = match &region {
         Some(region) => Some(advice::reduction::verify_stream(
-            region, address, r_bit, channel, domain,
+            (region, checked.is_zero_knowledge()),
+            address,
+            r_bit,
+            channel,
+            domain,
         )?),
         None => None,
     };
@@ -234,7 +238,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
                 let binary = (!families.binary().is_empty()).then_some(binary);
                 let mut bigint = Vec::new();
                 for (record, (end, span)) in cycles.bigint.iter().zip(sent) {
-                    bigint.extend(record.verifier_claims(&*domain, &end.point, &span)?);
+                    bigint.extend(record.verifier_claims(&mut *domain, &end.point, &span)?);
                 }
                 Ok((output, keccak, keccak_values, integer, binary, bigint))
             },

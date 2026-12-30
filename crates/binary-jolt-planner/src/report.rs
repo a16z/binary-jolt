@@ -181,7 +181,7 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             keccak,
         } = private.id
         else {
-            unreachable!("a certified private row")
+            continue;
         };
         let mode = [mode.name(), if keccak { " keccak" } else { "" }].concat();
         let mode = match sheets {
@@ -222,7 +222,7 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             show(&bytes(private.bytes)),
             show(&(bytes(private.bytes) - &clear_fixed)),
             milli(clear_milli),
-            milli(bounds.kappa_milli),
+            bounds.kappa_milli.map_or_else(String::new, milli),
             bounds.hiding_bits,
         );
         let entry = |i: usize, v: &Level| {
@@ -254,11 +254,34 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             base_forbidden(last.k, last.length(), last.d),
         );
     }
+    let mut auxiliary =
+        "| rank | a | rate | k | K | E | ZK bytes | symbol bytes |\n|--:|--:|--:|:--|:--|:--|--:|--:|\n"
+            .to_owned();
+    for (rank, (row, symbols)) in zk.auxiliary().into_iter().enumerate() {
+        let RowId::PrivateAuxiliary { a, rate } = row.id else {
+            unreachable!("an auxiliary row")
+        };
+        let each = |f: &dyn Fn(&Level) -> u64| {
+            let values: Vec<String> = row.levels.iter().map(|b| f(&b.level).to_string()).collect();
+            values.join(",")
+        };
+        let (ks, big_ks, es) = (
+            each(&|v| v.k.into()),
+            each(&Level::big_k),
+            each(&Level::extra),
+        );
+        let bytes = show(&bytes(row.bytes));
+        let _ = writeln!(
+            auxiliary,
+            "| {rank} | {a} | {rate} | {ks} | {big_ks} | {es} | {bytes} | {symbols} |"
+        );
+    }
     Ok(format!(
         "{rows}\nOpening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, \
          paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred \
          counts, path bytes rounded up to 2^-128 per level). The private root takes every width 3 <= k_0 <= 5. \
-         κ_avg composes with the clear public front ends. The \
+         κ_avg composes with the public-program front ends, clear and then private, whose \
+         sheet fold and trace column point carry loss 8 + log sheets. The \
          hiding bits cover only the unopened-leaf term of the per-query account \
          Adv(Q) <= Q / 2^128; the root and duplex terms are added when the full account is \
          certified (milestone M8). Prover time is unavailable. \
@@ -267,7 +290,11 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \
-         The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).\n"
+         The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).\n\n\
+         The BitZ auxiliary rows in rank order, each a source of 2^a bits on 2^(a-7) cells at \
+         rate 2^-rate with no carry, priced at the padding runs of a one-bit extent. K and E are \
+         each level's main and extra lane coefficients, and the symbol bytes count level 0's \
+         lanes on its domain with the final mask lane of a one-level row:\n\n{auxiliary}"
     ))
 }
 
@@ -519,7 +546,8 @@ mod tests {
     #[test]
     fn zk_and_clear_rows_stay_apart() {
         let clear = include_str!("../../../scripts/binary_jolt_johnson_schedules.json");
-        let private = |id: &RowId| matches!(id, RowId::Private { .. });
+        let private =
+            |id: &RowId| matches!(id, RowId::Private { .. } | RowId::PrivateAuxiliary { .. });
         assert!(!jobs(&Candidates::legacy()).iter().any(private));
         assert!(jobs(&Candidates::zk()).iter().all(private));
         assert!(parse_manifest(ZK_MANIFEST, &Candidates::legacy()).is_err());

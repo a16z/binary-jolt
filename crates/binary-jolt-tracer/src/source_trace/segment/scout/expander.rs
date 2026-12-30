@@ -141,4 +141,20 @@ impl FragmentExpander {
         replay.finish()?;
         Ok(())
     }
+
+    /// Replays a detached cut-to-live suffix from its tape and ports to recover
+    /// every `(word, pre_value)` store needed to rewind live RAM to `fragment.entry`.
+    pub(super) fn collect_stores(
+        &self,
+        fragment: Fragment<'_>,
+        lowest_address: u64,
+    ) -> Result<Vec<(u64, u64)>, SegmentError> {
+        let mut state = ReplayState::new();
+        let mut replay =
+            FragmentReplay::<false>::new_unbounded(&mut state, fragment, self.word_zero_address)?;
+        let mut stores = Vec::new();
+        while replay.step_store_events(&self.program, &self.replay, lowest_address, &mut stores)? {}
+        replay.finish_ignoring_word_zero()?;
+        Ok(stores)
+    }
 }

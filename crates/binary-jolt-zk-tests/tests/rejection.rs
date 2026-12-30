@@ -108,9 +108,10 @@ fn whir(error: &EntryError) -> Option<&WhirError> {
 }
 
 // keep: (e) each wire class of a kind-8 Single fails at its first check:
-// decoding, a grind and dispatch on changed bytes, and for each class of send
-// that a prover changes and then finishes honestly, the packing relation, or
-// the joint opening once the prover hides the relation's failure. It takes the
+// decoding, a grind and dispatch on changed bytes, and for each class of send,
+// and a committed endpoint bit, that a prover changes and then finishes honestly,
+// the packing relation, or the joint opening once the prover hides the
+// relation's failure. It takes the
 // first seed byte whose proof has positive nonces at the sites it lowers.
 #[test]
 fn kind_8_wire_classes_fail_at_their_first_check() {
@@ -159,13 +160,14 @@ fn wire_classes(byte: u8) -> bool {
     let sites = [
         item("spartan.f2", "nonce"),
         item("memory.value", "nonce"),
+        item("open", "nonce"),
         rho..rho + 8,
         cells.clone(),
     ];
     if sites.into_iter().any(|at| nonce(at) == 0) {
         return false;
     }
-    // The four nonce cases below clear a set bit of the winning nonce. The
+    // The five nonce cases below clear a set bit of the winning nonce. The
     // prover took the least passing nonce, so the smaller candidate fails.
     let lower = |nonce: u64| {
         assert_ne!(nonce, 0, "a zero winning nonce has no smaller candidate");
@@ -184,7 +186,7 @@ fn wire_classes(byte: u8) -> bool {
     };
     let stage = item("spartan.outer", "fields").start;
     let (residual_start, end) = (residual.start, hidden.len());
-    let bytes: [(&str, Vec<u8>, Expect); 10] = [
+    let bytes: [(&str, Vec<u8>, Expect); 11] = [
         (
             "a truncated stage vector",
             hidden[..stage + 8].to_vec(),
@@ -215,6 +217,13 @@ fn wire_classes(byte: u8) -> bool {
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "memory.value", source })
                     if matches!(&**source, Error::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason })
                         if stage == "memory.value" && reason == "round 0: proof of work rejected"))
+            })),
+        ),
+        (
+            "the nonce before the sheet fold, with the proof ending after it",
+            clear(item("open", "nonce"))[..item("open", "nonce").end].to_vec(),
+            Expect::Zk(Box::new(|e| {
+                matches!(e, EntryError::Verifier(Error::NativeTranscript(_)))
             })),
         ),
         (
@@ -284,7 +293,7 @@ fn wire_classes(byte: u8) -> bool {
         }
     }
 
-    let sends: [(&str, (&'static str, Message, usize), usize); 10] = [
+    let sends: [(&str, (&'static str, Message, usize), usize); 11] = [
         ("a stage round", ("spartan.outer", Message::Round, 0), 0),
         (
             "a stage output claim",
@@ -307,6 +316,7 @@ fn wire_classes(byte: u8) -> bool {
         ("the endpoint a", ("binary-residual", Message::Output, 0), 0),
         ("the endpoint b", ("binary-residual", Message::Output, 0), 1),
         ("the endpoint c", ("binary-residual", Message::Output, 0), 2),
+        ("a committed endpoint bit", ("shape", Message::Input, 0), 2),
     ];
     // The finalizer's two positive nonces precede the packing messages.
     let u = opening.start + 16;
@@ -341,8 +351,10 @@ fn wire_classes(byte: u8) -> bool {
 
 // keep: (e) an advised kind-8 Single verifies at each aligned advice capacity, its
 // key round-trips under convention 1 and is refused under 0, where each message
-// starts does not depend on the advice length below the cap, and a changed advice
-// claim, which only the advice source of the joint opening binds, fails there.
+// starts does not depend on the advice length below the cap, a changed advice
+// claim, which only the advice source of the joint opening binds, fails there, and
+// a smaller nonce before each static face's or the advice source's column point
+// fails at that grind.
 #[test]
 fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     let backend = BinaryJoltBackend::optimized();
@@ -356,7 +368,7 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
         Admission::admit(DescriptorPolicy::experimental(), &row).unwrap()
     };
     let words = [vec![asm::addi(5, 0, 1); 15], vec![asm::jolt_success()]].concat();
-    let prove = |admission: &Admission, advice: &[u8], change: &mut Change| {
+    let prove = |admission: &Admission, advice: &[u8], change: &mut Change, lower: &str| {
         let program = (Program::ShiftXor, 4);
         let (statement, zk, witness, _) = program_words_fixture_advised::<ZkDriver>(
             program,
@@ -368,11 +380,26 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
         let changes = (change, zero_traces as fn(&mut [F128]));
         let run = || prove_changed(&zk, &statement, &witness, &backend, secret, changes);
         let (proof, mut items) = capture(run);
+        let (mut proof, items) = (proof.unwrap(), items.pop().unwrap());
+        // The column grind is the last nonce of its stage.
+        if let Some(item) = items
+            .iter()
+            .rfind(|i| i.label == lower && i.kind == "nonce")
+        {
+            let at = item.range.clone();
+            let nonce = u64::from_le_bytes(proof[at.clone()].try_into().unwrap());
+            assert_ne!(
+                nonce, 0,
+                "{lower}: a zero winning nonce has no smaller candidate"
+            );
+            proof[at.clone()].copy_from_slice(&(nonce & (nonce - 1)).to_le_bytes());
+            proof.truncate(at.end);
+        }
         let verifier = zk.verifier();
         let digest = verifier.admission().selected_row().digest();
         let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Require, 1);
-        let verified = verify(&proof.unwrap(), &context.unwrap(), verifier);
-        let items = items.pop().unwrap().into_iter();
+        let verified = verify(&proof, &context.unwrap(), verifier);
+        let items = items.into_iter();
         let starts = items.map(|item| (item.label, item.range.start));
         (verified, starts.collect::<Vec<_>>(), zk)
     };
@@ -384,13 +411,13 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     };
     for capacity in [8, 16, 32, 64, 128, 256] {
         let advice = vec![3; capacity.min(5)];
-        let (verified, ..) = prove(&admit(capacity as u64), &advice, &mut honest());
+        let (verified, ..) = prove(&admit(capacity as u64), &advice, &mut honest(), "");
         assert!(verified.is_ok(), "{capacity}: {verified:?}");
     }
     let admission = admit(1 << 12);
     let (short, long) = (
-        prove(&admission, &[3; 5], &mut honest()),
-        prove(&admission, &[9; 3000], &mut honest()),
+        prove(&admission, &[3; 5], &mut honest(), ""),
+        prove(&admission, &[9; 3000], &mut honest(), ""),
     );
     short.0.unwrap();
     long.0.unwrap();
@@ -409,9 +436,18 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
         at: ("advice.reduction", Message::Output, 0),
         ..honest()
     };
-    let (error, ..) = prove(&admission, &[3; 5], &mut change);
+    let (error, ..) = prove(&admission, &[3; 5], &mut change, "");
     assert!(change.hit);
     let error = error.unwrap_err();
     let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
     assert!(joint_opening, "{error:?}");
+    let native = |e: &Error| matches!(e, Error::NativeTranscript(_));
+    for site in ["memory.bytecode", "memory.image", "advice.reduction"] {
+        let error = prove(&admission, &[3; 5], &mut honest(), site)
+            .0
+            .unwrap_err();
+        let grind = matches!(&error, EntryError::Verifier(e)
+            if native(e) || matches!(e, Error::Batch { source, .. } if native(source)));
+        assert!(grind, "{site}: {error:?}");
+    }
 }

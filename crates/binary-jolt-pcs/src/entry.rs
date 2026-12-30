@@ -12,7 +12,7 @@ use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero};
 use binary_jolt_verifier::whir::merkle::check_positions;
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::sample::PaddedSamples;
-use jolt_field::F128;
+use jolt_field::{Accumulator, WithAccumulator, F128};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
 use rayon::prelude::*;
 
@@ -32,7 +32,7 @@ pub struct PrivateEntry {
 /// `ε`, and adds `Σ_h λ^(h+1)·X_t(x_h) + γ·s_1 + γ²·s_2 + ε·ω` to the weight,
 /// where `x_h` are the `positions` drawn on level `i − 1`, `X_t(x_h)` weighs
 /// its `D` coefficients and `s_j` is sample `j`'s functional
-/// ([`PaddedSamples::weight`]). A private level is Johnson, so its samples are
+/// ([`PaddedSamples::add_run`]). A private level is Johnson, so its samples are
 /// required. The samples, both slices and the positions must match the
 /// schedule before anything is bound.
 pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
@@ -227,26 +227,36 @@ fn add_queries(
             (slots.main, 0, message),
             (slots.extra, message, len - message),
         ];
+        let mut functionals = Vec::with_capacity(positions.len());
         for &x in *positions {
-            let functional =
-                SampleWeight::new(lanes.domain().point(x)?, scale, lanes.transform_log())?;
-            for (start, from, n) in runs {
-                let rows = start
-                    .checked_add(n)
-                    .and_then(|end| weight.get_mut(start..end));
-                let rows = rows.ok_or(WhirError::Shape {
-                    part: WhirPart::LaneValues,
-                    expected: start.saturating_add(n),
-                    actual,
-                })?;
-                rows.par_iter_mut()
-                    .enumerate()
-                    .for_each(|(t, w)| *w += functional.at(from + t));
-            }
+            let point = lanes.domain().point(x)?;
+            functionals.push(SampleWeight::new(point, scale, lanes.transform_log())?);
             scale *= lambda;
+        }
+        for (start, from, n) in runs {
+            let rows = start
+                .checked_add(n)
+                .and_then(|end| weight.get_mut(start..end));
+            let rows = rows.ok_or(WhirError::Shape {
+                part: WhirPart::LaneValues,
+                expected: start.saturating_add(n),
+                actual,
+            })?;
+            add_functionals(rows, from, &functionals);
         }
     }
     Ok(())
+}
+
+/// Adds `Σ_h f_h(from + t)` to `rows[t]` in one pass.
+fn add_functionals(rows: &mut [F128], from: usize, functionals: &[SampleWeight]) {
+    rows.par_iter_mut().enumerate().for_each(|(t, w)| {
+        let mut sum = <F128 as WithAccumulator>::Accumulator::default();
+        for functional in functionals {
+            functional.add_at(from + t, &mut sum);
+        }
+        *w += sum.reduce();
+    });
 }
 
 /// Adds `γ^(j+1)` times sample `j`'s functional: `X_t(z_j)` on the flat
@@ -266,16 +276,15 @@ fn add_samples(
     let pads = pads.get_mut(..2).ok_or(shape)?;
     let variables = prefix.next_power_of_two().trailing_zeros() as usize;
     let mut scale = gamma;
+    let mut functionals = Vec::with_capacity(2);
     for (z, row) in samples.points().into_iter().zip(samples.matrix()) {
-        let functional = SampleWeight::new(z, scale, variables)?;
-        main.par_iter_mut()
-            .enumerate()
-            .for_each(|(t, w)| *w += functional.at(t));
+        functionals.push(SampleWeight::new(z, scale, variables)?);
         for (pad, entry) in pads.iter_mut().zip(row) {
             *pad += scale * entry;
         }
         scale *= gamma;
     }
+    add_functionals(main, 0, &functionals);
     Ok(())
 }
 

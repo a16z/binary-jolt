@@ -9,8 +9,7 @@ description = "In-process Binary Jolt continuation recursion"
 workspace = true
 
 [features]
-cuda-plan = ["dep:binary-jolt-cuda"]
-cuda = ["cuda-plan", "binary-jolt-cuda/cuda"]
+cuda = ["dep:binary-jolt-cuda", "binary-jolt-cuda/cuda"]
 nvtx = ["dep:nvtx", "binary-jolt-prover/nvtx"]
 scoped-eth = ["binary-jolt-verifier/observe-openings"]
 test-utils = [

@@ -2,11 +2,7 @@
 
 #include "f128.cuh"
 
-#ifdef __CUDACC__
 #define BJC_RECORD_INLINE __device__ __forceinline__
-#else
-#define BJC_RECORD_INLINE inline
-#endif
 
 namespace bjc_record_weights {
 using bjc::F128;

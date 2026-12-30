@@ -7,10 +7,10 @@ use crate::device::telemetry::{
     self, Execution, Observation, Outcome, Producer, ProofExecution, Stage,
 };
 use crate::device::whir::FoldedWhirError;
-use crate::{CapabilityMiss, DeviceTelemetry};
+use crate::{CudaError, DeviceTelemetry};
 use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::error::BinaryJoltProverError;
-use binary_jolt_prover::prover::{TraceOpeningRequest, TraceRows};
+use binary_jolt_prover::prover::TraceOpeningRequest;
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -42,19 +42,14 @@ impl History {
 
     pub(super) fn commit(
         &mut self,
-        rows: &TraceRows<'_, CudaResidentRows>,
+        resident: &CudaResidentRows,
     ) -> Result<Option<Arc<ProofBinding>>, PcsDispatchError> {
         let thread = thread::current().id();
-        let mut matches = self.pending.iter().enumerate().filter(|(_, entry)| {
-            entry.thread == thread
-                && match rows {
-                    TraceRows::Resident { resident, .. } => resident.proof == Some(entry.proof),
-                    TraceRows::Host(host) => entry
-                        .rows
-                        .as_ref()
-                        .is_some_and(|rows| rows.ptr_eq(&Arc::downgrade(host))),
-                }
-        });
+        let mut matches = self
+            .pending
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.thread == thread && resident.proof == Some(entry.proof));
         let Some((index, _)) = matches.next() else {
             return Ok(None);
         };
@@ -199,11 +194,11 @@ impl CudaSession<'_> {
         result
     }
 
-    pub(super) fn track_ingress<'a, S: BitsCommitmentScheme>(
+    pub(super) fn track_ingress<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
-        stage: impl FnOnce() -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError>,
-    ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
+        stage: impl FnOnce() -> Result<CudaResidentRows, BinaryJoltProverError>,
+    ) -> Result<CudaResidentRows, BinaryJoltProverError> {
         #[cfg(any(test, feature = "test-utils"))]
         let diag = self.diagnostic();
         #[cfg(not(any(test, feature = "test-utils")))]
@@ -224,10 +219,8 @@ impl CudaSession<'_> {
             diagnostic: diag,
             events,
         });
-        if let Ok(rows) = &mut result {
-            if let TraceRows::Resident { resident, .. } = rows {
-                resident.proof = Some(proof);
-            }
+        if let Ok(resident) = &mut result {
+            resident.proof = Some(proof);
             history.pending.retain(|entry| {
                 entry.admission.strong_count() != 0
                     && entry
@@ -238,7 +231,7 @@ impl CudaSession<'_> {
             history.pending.push(ProofBinding {
                 ram_ports: Default::default(),
                 compact_ports: Default::default(),
-                rows: Some(Arc::downgrade(rows.host())),
+                rows: Some(Arc::downgrade(&resident.host)),
                 admission: Arc::downgrade(checked.shared_io()),
                 proof,
                 #[cfg(any(test, feature = "test-utils"))]
@@ -254,13 +247,11 @@ impl CudaSession<'_> {
     pub(super) fn open_tracked<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         setup: &S::ProverSetup,
-        oracle: CudaOracle<S>,
+        mut oracle: CudaOracle<S>,
         request: TraceOpeningRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut WireOutput,
     ) -> Result<(), PcsDispatchError> {
-        let resident = matches!(&oracle, CudaOracle::Device(_));
-        let mut oracle = oracle;
         let binding = oracle.binding().take();
         let strict = self.is_strict();
         if (strict && binding.is_none())
@@ -297,10 +288,8 @@ impl CudaSession<'_> {
             });
             (opened, observation)
         });
-        if resident && opened.is_ok() {
-            self.record(2);
-        }
         if opened.is_ok() {
+            self.record(2);
             self.record_strict_bigint_whir_close(scope)
                 .map_err(scheme)?;
         }
@@ -343,7 +332,7 @@ impl CudaSession<'_> {
 #[error("{source}: {detail}")]
 struct ProofExecutionMiss {
     #[source]
-    source: CapabilityMiss,
+    source: CudaError,
     detail: String,
 }
 
@@ -374,7 +363,7 @@ pub(super) fn finish_proof_execution(
         );
         invalidate_strict_bigint_slot(strict_bigint);
         return Err(scheme(ProofExecutionMiss {
-            source: CapabilityMiss::Stage {
+            source: CudaError::Stage {
                 stage: "proof.execution",
             },
             detail,

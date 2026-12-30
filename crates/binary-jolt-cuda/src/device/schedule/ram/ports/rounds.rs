@@ -224,12 +224,10 @@ impl Kernels for PortKernels {
                 return status;
             }
             if let (Launch::Point(point), Some(project)) = (&native, &self.project) {
-                #[cfg(feature = "cuda")]
                 crate::device::telemetry::called("bjg_ram_ports_project");
                 return raw::bjg_ram_ports_project(&raw const *project, &raw const *point, stream);
             }
             if correct {
-                #[cfg(feature = "cuda")]
                 crate::device::telemetry::called("bjg_ram_ports_round");
                 return raw::bjg_ram_ports_round(&raw const round, stream);
             }
@@ -238,7 +236,6 @@ impl Kernels for PortKernels {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{Handle, PointArgs, PortRound, Project, Status};
     extern "C" {
@@ -248,20 +245,5 @@ mod raw {
             stream: Handle,
         ) -> Status;
         pub(super) fn bjg_ram_ports_round(args: *const PortRound, stream: Handle) -> Status;
-    }
-}
-#[cfg(not(feature = "cuda"))]
-mod raw {
-    use super::{Handle, PointArgs, PortRound, Project, Status};
-    use crate::device::ffi::ERROR_NO_DEVICE;
-    pub(super) unsafe fn bjg_ram_ports_project(
-        _: *const Project,
-        _: *const PointArgs,
-        _: Handle,
-    ) -> Status {
-        ERROR_NO_DEVICE
-    }
-    pub(super) unsafe fn bjg_ram_ports_round(_: *const PortRound, _: Handle) -> Status {
-        ERROR_NO_DEVICE
     }
 }

@@ -1,16 +1,15 @@
-use super::ProvingBackend;
+use super::{AdviceOp, ProvingBackend};
 use crate::error::BinaryJoltProverError;
 use crate::stages::memory::advice;
 use binary_jolt_arith::ROW_WORDS;
 use binary_jolt_pcs::{
     commit::{commit_with_parameters, ProverState},
-    open::{open, open_stream},
+    open::open_stream,
 };
 use binary_jolt_transcript::{event::Sends, schedule::Output};
 use binary_jolt_verifier::{
     advice::{
-        reduction::AdviceReductionProof, AdviceError, AdviceIdentity, AdviceRegion,
-        AdvisedExecutionBinding, CheckedAdvisedExecution,
+        AdviceError, AdviceIdentity, AdviceRegion, AdvisedExecutionBinding, CheckedAdvisedExecution,
     },
     commitment::{BitsCommitmentScheme, BitsOpening},
     error::BinaryJoltVerifierError,
@@ -18,7 +17,7 @@ use binary_jolt_verifier::{
     stages::{memory::prefix::host, reduce::cycles::columns::ColumnsClaim},
     statement::CheckedInputs,
     transcript::PreparedTranscript,
-    whir::wire::{WhirCommitment, WhirOpeningProof},
+    whir::wire::WhirCommitment,
 };
 use common::jolt_device::MemoryLayout;
 use jolt_field::F128;
@@ -302,23 +301,6 @@ pub(super) fn commit<T: PreparedTranscript>(
     Ok((commitment, AdviceCommitmentState::Host(Box::new(state))))
 }
 
-pub(super) fn reduce<T: PreparedTranscript>(
-    state: &AdviceCommitmentState,
-    request: AdviceReductionRequest<'_>,
-    transcript: &mut T,
-) -> Result<(AdviceReductionProof, ColumnsClaim), AdviceError> {
-    match state {
-        AdviceCommitmentState::Host(_) => Ok(advice::prove(
-            &request.region,
-            request.rows,
-            request.address,
-            request.bit,
-            transcript,
-        )?),
-        AdviceCommitmentState::Device(_) => Err(AdviceError::Identity),
-    }
-}
-
 pub(super) fn reduce_stream<T: PreparedTranscript, E: Sends<F128>>(
     state: &AdviceCommitmentState,
     request: AdviceReductionRequest<'_>,
@@ -326,7 +308,7 @@ pub(super) fn reduce_stream<T: PreparedTranscript, E: Sends<F128>>(
 ) -> Result<(F128, ColumnsClaim), AdviceError> {
     match state {
         AdviceCommitmentState::Host(_) => Ok(advice::prove_stream(
-            &request.region,
+            (&request.region, false),
             request.rows,
             request.address,
             request.bit,
@@ -344,17 +326,6 @@ pub(super) fn open_committed_stream<T: PreparedTranscript>(
 ) -> Result<(), AdviceError> {
     match state {
         AdviceCommitmentState::Host(state) => Ok(open_stream(*state, opening, transcript, wire)?),
-        AdviceCommitmentState::Device(_) => Err(AdviceError::Identity),
-    }
-}
-
-pub(super) fn open_committed<T: PreparedTranscript>(
-    state: AdviceCommitmentState,
-    opening: &BitsOpening<'_>,
-    transcript: &mut T,
-) -> Result<WhirOpeningProof, AdviceError> {
-    match state {
-        AdviceCommitmentState::Host(state) => Ok(open(*state, opening, transcript)?),
         AdviceCommitmentState::Device(_) => Err(AdviceError::Identity),
     }
 }
@@ -401,7 +372,13 @@ impl CommittedAdvice {
         backend: &impl ProvingBackend,
     ) -> Result<Self, BinaryJoltProverError> {
         Self::new_using::<T, _>(layout, bytes, |region, rows, transcript| {
-            backend.commit_advice(region, rows, transcript)
+            backend
+                .advice(AdviceOp::Commit {
+                    region,
+                    rows,
+                    transcript,
+                })?
+                .into_committed()
         })
     }
 
@@ -609,8 +586,13 @@ impl AdviceSource {
             Self::Hidden(advice) => {
                 let _span = tracing::info_span!("rv64i.advice.reduction").entered();
                 let (region, rows) = (advice.region, &advice.rows);
-                let reduced =
-                    advice::prove_stream(&region, rows, address, bit, (transcript, wire, sends));
+                let reduced = advice::prove_stream(
+                    (&region, true),
+                    rows,
+                    address,
+                    bit,
+                    (transcript, wire, sends),
+                );
                 return Ok(StreamAdvice::Hidden(reduced.map_err(AdviceError::from)?.0));
             }
             Self::Absent | Self::Imported => return Ok(StreamAdvice::Absent),
@@ -618,19 +600,21 @@ impl AdviceSource {
         let _span = tracing::info_span!("rv64i.advice.reduction").entered();
         let committed = source.source;
         let generation = committed.source.generation();
-        let (evaluation, claim) = backend.reduce_advice_stream_for_generation(
-            &committed.state,
-            generation,
-            AdviceReductionRequest {
-                region: committed.source.identity().region(),
-                rows: committed.source.rows(),
-                address,
-                bit,
-            },
-            transcript,
-            wire,
-            sends,
-        )?;
+        let (evaluation, claim) = backend
+            .advice(AdviceOp::Reduce {
+                state: &committed.state,
+                expected_generation: generation,
+                request: AdviceReductionRequest {
+                    region: committed.source.identity().region(),
+                    rows: committed.source.rows(),
+                    address,
+                    bit,
+                },
+                transcript,
+                wire,
+                sends,
+            })?
+            .into_reduced()?;
         Ok(StreamAdvice::Clear(Box::new(PendingAdvice {
             state: committed.state,
             generation,
@@ -674,14 +658,16 @@ impl StreamAdvice {
         if let Self::Clear(pending) = self {
             let pending = *pending;
             let _span = tracing::info_span!("rv64i.advice.opening").entered();
-            backend.open_advice_stream_for_generation(
-                pending.state,
-                pending.generation,
-                &pending.claim.opening(),
-                transcript,
-                wire,
-                sends,
-            )?;
+            backend
+                .advice(AdviceOp::Open {
+                    state: pending.state,
+                    expected_generation: pending.generation,
+                    opening: &pending.claim.opening(),
+                    transcript,
+                    wire,
+                    sends,
+                })?
+                .into_opened()?;
         }
         Ok(())
     }

@@ -64,7 +64,7 @@ impl ReadRegisters {
 }
 
 impl ReadLayout {
-    pub(super) fn prepare_registers<S: BitsCommitmentProver>(
+    pub(super) fn prepare_registers<S: BitsCommitmentScheme>(
         &self,
         ctx: &ProofContext,
         checked: &CheckedInputs<'_, S>,
@@ -117,7 +117,7 @@ impl ReadLayout {
         clippy::too_many_arguments,
         reason = "the admitted device batch and its inputs"
     )]
-    pub(super) fn fold<S: BitsCommitmentProver>(
+    pub(super) fn fold<S: BitsCommitmentScheme>(
         &self,
         session: &CudaSession<'_>,
         proof_scope: ProofScope,

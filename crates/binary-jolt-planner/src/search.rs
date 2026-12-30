@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use binary_jolt_arith::LOG_T_MAX;
+use binary_jolt_verifier::bitz::plan::{aux_rates, BitzVersion};
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
 use binary_jolt_verifier::whir::lanes::{private_trace_sheets, CarryMode, PRICED_LOG_SHEETS};
 use binary_jolt_verifier::whir::params::LevelKind;
@@ -20,12 +21,22 @@ use crate::carries::private_trace_carry;
 use crate::cost::{Wire, MAX_BITS, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS};
 use crate::exact::{Bytes, Dyadic};
 use crate::geometry::{level0_layout, successors, Shape, LEAF_WIDTH_MAX};
-use crate::levels::{level_options, Body, Kinds};
+use crate::levels::{level_options, Body, Kinds, Level};
 use crate::phases::{
     entry_cost, entry_phases, fixed_part, Phase, Site, COMMIT_SAMPLE_ERROR_BITS,
     SAMPLED_SNAPSHOT_FROM,
 };
 use crate::row::{Role, Row, RowId};
+/// The least capacity exponent of the BitZ auxiliary rows: S3's starting search limit for
+/// small BitZ inputs, `mu = 10` packed variables (`specs/zk-whir.md`, "Sizing and schedule
+/// selection").
+pub const AUXILIARY_FROM: u8 = 17;
+
+/// The least auxiliary capacity exponents with a schedule within the default grinding class at
+/// rates 1, 2 and 3. Higher rates have one from [`AUXILIARY_FROM`]. Generation fails on a
+/// listed row without one and on an unlisted row with one.
+const AUXILIARY_LEAST: [u8; 3] = [22, 19, 18];
+
 /// Snapshot exponents `s`.
 pub const SNAPSHOT_EXPONENTS: RangeInclusive<u32> = 3..=29;
 
@@ -63,11 +74,15 @@ pub(crate) struct LevelCaps {
 }
 
 pub(crate) fn level_caps(id: RowId, index: usize, max_bits: u32) -> LevelCaps {
-    let (RowId::Trace { t, .. } | RowId::Private { t, .. }) = id else {
-        return LevelCaps {
-            site: max_bits,
-            positions: max_bits,
-        };
+    let t = match id {
+        RowId::Trace { t, .. } | RowId::Private { t, .. } => t,
+        RowId::PrivateAuxiliary { .. } => id.mu() - 1,
+        _ => {
+            return LevelCaps {
+                site: max_bits,
+                positions: max_bits,
+            }
+        }
     };
     let i = u32::try_from(index).unwrap_or(u32::MAX);
     let site = DEFAULT_MAX_BITS
@@ -244,7 +259,13 @@ impl Search {
             let outgoing = self.at_shape(shape, index, incoming, false);
             let (closing_g, _, bytes) = fixed_part(self.id.mu(), &[shape], self.wire());
             let ends = closing.as_ref().unwrap_or(&outgoing).values();
-            for p in ends.filter(|_| closing_g.iter().all(|&g| g <= self.cap)) {
+            let fits = |p: &&Prefix| match self.id {
+                RowId::PrivateAuxiliary { .. } => first_level(&p.path).is_some_and(|v| {
+                    v.initial_symbols(index == 0) <= BitzVersion::DEFAULT.aux_symbol_cap
+                }),
+                _ => true,
+            };
+            for p in ends.filter(|p| closing_g.iter().all(|&g| g <= self.cap) && fits(p)) {
                 let score = p
                     .score
                     .plus(bytes, closing_g.iter().copied().map(u64::from).sum());
@@ -272,6 +293,15 @@ impl Search {
     }
 }
 
+/// A path's level 0.
+fn first_level(path: &Path) -> Option<&Level> {
+    let mut node = path.as_deref()?;
+    while let Some(previous) = node.previous.as_deref() {
+        node = previous;
+    }
+    Some(&node.body.level)
+}
+
 /// The numeric fields of a path's levels, from level 0.
 fn fields(path: &Path) -> Vec<u64> {
     let mut levels = Vec::new();
@@ -295,7 +325,7 @@ pub fn search_row(id: RowId, max_bits: u32) -> Option<Row> {
         RowId::Static { b_s } => STATIC_ROW_EXPONENTS.contains(&b_s),
         RowId::Snapshot { s } => SNAPSHOT_EXPONENTS.contains(&s),
         RowId::AuxiliaryPricing { t, rate } => (1..=22).contains(&t) && (9..=10).contains(&rate),
-        RowId::Private { .. } => false,
+        RowId::Private { .. } | RowId::PrivateAuxiliary { .. } => false,
     };
     if max_bits > MAX_BITS || !supported {
         return None;
@@ -345,6 +375,12 @@ pub fn search_private_row(t: u32, mode: CarryMode, sheets: u32, keccak: bool) ->
         sheets,
         keccak,
     };
+    search_private(id, carry)
+}
+
+/// The smallest private row `id` with `carry` fields after its data at level 0, as
+/// [`search_private_row`] searches it at the row's rate and shrink.
+fn search_private(id: RowId, carry: u64) -> Option<Row> {
     let (r0, step) = rates(id);
     let mu = id.mu();
     let roots: Vec<Shape> = (3..=LEAF_WIDTH_MAX.min(mu - 1))
@@ -397,7 +433,8 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
 /// private trace row per carry mode, sheets and `log T` in `1..=LOG_T_MAX`, without and then
 /// with the Keccak pads of an Xkeccak configuration: one sheet
 /// at every `log T`, and up to [`PRICED_LOG_SHEETS`] where the one-sheet row's level 0
-/// cannot hold them ([`private_trace_sheets`]) and the rows stay within `LOG_T_MAX`.
+/// cannot hold them ([`private_trace_sheets`]) and the rows stay within `LOG_T_MAX`; then
+/// the listed BitZ auxiliary rows ([`auxiliary_ids`]).
 pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
     if candidates.zk_set().is_some() {
         let (modes, sheets) = (CarryMode::ALL.into_iter(), 0..=PRICED_LOG_SHEETS);
@@ -420,6 +457,7 @@ pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
                     (priced && private_trace_sheets(t, sheets) == Some(sheets)).then_some(id)
                 })
             })
+            .chain(auxiliary_ids().filter_map(|(id, listed)| listed.then_some(id)))
             .collect();
     }
     let mut out = Vec::new();
@@ -438,6 +476,28 @@ pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
     out
 }
 
+/// Each BitZ auxiliary candidate and whether [`jobs`] lists it: one per P6 rate
+/// ([`aux_rates`]) of each capacity exponent from [`AUXILIARY_FROM`] while a rate fits,
+/// listed from [`AUXILIARY_LEAST`].
+fn auxiliary_ids() -> impl Iterator<Item = (RowId, bool)> {
+    let rates = |a| {
+        aux_rates(a, &BitzVersion::DEFAULT)
+            .ok()
+            .filter(|r| !r.is_empty())
+    };
+    let ids = (AUXILIARY_FROM..).map_while(move |a: u8| {
+        Some(rates(a)?.into_iter().map(move |(rate, _)| {
+            let least = AUXILIARY_LEAST.get(usize::from(rate) - 1);
+            let id = RowId::PrivateAuxiliary {
+                a: a.into(),
+                rate: rate.into(),
+            };
+            (id, least.is_none_or(|&least| a >= least))
+        }))
+    });
+    ids.flatten()
+}
+
 #[derive(Debug, Error)]
 #[error("no schedule within the default grinding class for {0}")]
 pub struct NoSchedule(pub RowId);
@@ -451,6 +511,7 @@ pub fn generate(
     let ids = jobs(candidates);
     let weight = |id: RowId| match id {
         RowId::Trace { t, .. } | RowId::AuxiliaryPricing { t, .. } | RowId::Private { t, .. } => t,
+        RowId::PrivateAuxiliary { .. } => id.mu() - 1,
         RowId::Static { b_s } => b_s + 2,
         RowId::Snapshot { s } => s + 2,
     };
@@ -469,6 +530,7 @@ pub fn generate(
                     keccak,
                     ..
                 } => search_private_row(t, mode, sheets, keccak),
+                RowId::PrivateAuxiliary { .. } => search_private(id, 0),
                 _ => search_row(id, DEFAULT_MAX_BITS),
             }
             .ok_or(NoSchedule(id))?;
@@ -477,6 +539,14 @@ pub fn generate(
         })
         .collect();
     let mut rows = rows?;
+    let unlisted: Vec<RowId> = auxiliary_ids().filter(|r| !r.1).map(|r| r.0).collect();
+    let found = unlisted
+        .into_par_iter()
+        .find_any(|&id| search_private(id, 0).is_some());
+    assert!(
+        found.is_none(),
+        "{found:?} has a schedule; lower AUXILIARY_LEAST"
+    );
     rows.sort_by_key(|r| r.0);
     Ok(rows.into_iter().map(|r| r.1).collect())
 }
@@ -487,6 +557,7 @@ pub(crate) fn rates(id: RowId) -> (u32, u32) {
         RowId::Trace { set, .. } => (u32::from(set.log_inverse_rate()), u32::from(set.shrink())),
         RowId::AuxiliaryPricing { rate, .. } => (rate, 1),
         RowId::Private { .. } => (1, 2),
+        RowId::PrivateAuxiliary { rate, .. } => (rate, 1),
         RowId::Static { .. } => (3, 1),
         RowId::Snapshot { .. } => (1, 1),
     }

@@ -5,12 +5,13 @@ use binary_jolt_kernels::pair_sum::PairSumCore;
 use binary_jolt_transcript::{event::Sends, schedule::Output, sumcheck::append_scheduled_round};
 use binary_jolt_verifier::advice::reduction::{
     advice_columns_event, advice_evaluation_event, advice_round_event, aligned_variables, finish,
-    instance, validate_points, AdviceReductionError, AdviceReductionProof,
+    instance, validate_points, AdviceReductionError, AdviceReductionProof, STAGE,
 };
 use binary_jolt_verifier::advice::AdviceRegion;
 use binary_jolt_verifier::points::{eq_index, equality_table, WordLift};
 use binary_jolt_verifier::public::bytecode::packed_columns;
 use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
+use super::column_nonces;
 use jolt_field::{Zero, F128};
 use jolt_sumcheck::{
     grind_round, prove_single, prove_single_with, ProverRoundChannel, SumcheckError,
@@ -118,8 +119,9 @@ fn prepare(
     Ok((kernel, evaluation))
 }
 
+/// A zero-knowledge proof (`zk`) grinds after the columns, before their column point.
 pub fn prove_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>(
-    region: &AdviceRegion,
+    (region, zk): (&AdviceRegion, bool),
     rows: &[[u64; ROW_WORDS]],
     address: &[F128],
     bit: &[F128],
@@ -143,6 +145,12 @@ pub fn prove_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>
     let columns = packed_columns(rows, row_point)?;
     let sent = sends.send(&advice_columns_event().1, &columns);
     wire.fields("advice.columns", &sent);
+    for column in sent.iter() {
+        transcript.append(column);
+    }
+    for nonce in column_nonces(zk, transcript)? {
+        wire.append(STAGE, "nonce", &nonce.to_le_bytes());
+    }
     let claim = finish(
         region,
         address,
@@ -150,7 +158,7 @@ pub fn prove_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>
         &reduction.challenges,
         reduction.output_claim,
         &columns,
-        &sent,
+        &[],
         transcript,
         &mut ClearDomain,
     )?;
@@ -216,14 +224,14 @@ mod tests {
         let mut prover = recorded_fixture(b"genesis-replay");
         let mut wire = Output::default();
         let sink = (&mut prover, &mut wire, &mut ClearSends);
-        let expected = prove_stream(&region, &rows, &address, &bit, sink).unwrap();
+        let expected = prove_stream((&region, false), &rows, &address, &bit, sink).unwrap();
         let bytes = wire.into_bytes();
         let mut channel = ProofChannel {
             stream: Stream::new(&bytes, 72),
             transcript: recorded_fixture(b"genesis-replay"),
         };
         assert_eq!(
-            verify_stream(&region, &address, &bit, &mut channel, &mut ClearDomain).unwrap(),
+            verify_stream((&region, false), &address, &bit, &mut channel, &mut ClearDomain).unwrap(),
             expected
         );
         channel.stream.finish().unwrap();

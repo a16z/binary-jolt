@@ -5,8 +5,6 @@ use super::{
     THREADS,
 };
 use crate::device::ffi::Status;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 
 /// `NativesArgs` in `cuda/device/reduce_natives.cu`: 42 addresses, three
 /// lengths, thirteen counts, the constant offsets and the chunk descriptors.
@@ -78,7 +76,6 @@ pub trait Kernels {
 /// The CUDA launchers of `cuda/device/reduce_natives.cu`.
 pub(crate) struct Cuda;
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{Handle, NativesArgs, Status};
     extern "C" {
@@ -100,7 +97,6 @@ mod raw {
 }
 
 impl Kernels for Cuda {
-    #[cfg(feature = "cuda")]
     unsafe fn launch(&self, launch: Launch, args: &NativesArgs, stream: Handle) -> Status {
         let (symbol, kernel): (
             _,
@@ -118,11 +114,6 @@ impl Kernels for Cuda {
         // SAFETY: forwarded from this function's contract; the launcher copies
         // the arguments by value.
         unsafe { kernel(args, stream) }
-    }
-
-    #[cfg(not(feature = "cuda"))]
-    unsafe fn launch(&self, _: Launch, _: &NativesArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
     }
 }
 

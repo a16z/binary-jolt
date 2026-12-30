@@ -8,7 +8,6 @@ const MIN_CONSTANT_TAIL_BYTES: usize = 16 << 20;
 pub(in crate::device) const STAGE_CHUNK_BYTES: usize = 16 << 20;
 /// Bytes one host thread copies into a pinned slot at a time (16 tasks per 16 MiB slice).
 const STAGE_FILL_BYTES: usize = 1 << 20;
-#[cfg(feature = "cuda")]
 const CONSTANT_TAIL_SEED_BYTES: usize = 1 << 20;
 /// Retain a small H2D prefix on all-zero regions so ingress telemetry records H2D work.
 const MIN_ZERO_PREFIX_BYTES: usize = 4096;
@@ -79,50 +78,42 @@ impl ProofContext {
                 Ok(())
             });
         }
-        #[cfg(feature = "cuda")]
-        {
-            let tail_total = total - tail_start_bytes;
-            let seed_bytes = CONSTANT_TAIL_SEED_BYTES.min(tail_total);
-            let prefix_and_seed = tail_start_bytes + seed_bytes;
-            self.stage_bytes(
-                None,
-                offset,
-                prefix_and_seed,
-                prefix_and_seed,
-                1,
-                copy_from(&bytes[..prefix_and_seed]),
-            )?;
-            if seed_bytes == tail_total {
-                return Ok(());
-            }
-            let slot = device.upload_next.lock()?;
-            self.selected(|device, state| {
-                // SAFETY: `tail_start_bytes..total` lies inside the validated arena,
-                // its first `seed_bytes` are already queued on `device.copy`, and
-                // `slot` excludes concurrent copy-stream slot recorders.
-                let transfer = unsafe {
-                    state.enqueue_copy_d2d_repeat(
-                        device,
-                        device.arena.wrapping_byte_add(start + tail_start_bytes),
-                        seed_bytes,
-                        tail_total,
-                        *slot,
-                    )?
-                };
-                // SAFETY: `upload_next` is held, so `done` names `transfer` on `device.copy`.
-                let status = unsafe {
-                    cuda_stream_wait_event(device.compute, device.uploads[transfer.slot].done, 0)
-                };
-                state.check("cudaStreamWaitEvent", status)?;
-                state.compute_waited_copy = state.compute_waited_copy.max(transfer.serial);
-                Ok(())
-            })
+        let tail_total = total - tail_start_bytes;
+        let seed_bytes = CONSTANT_TAIL_SEED_BYTES.min(tail_total);
+        let prefix_and_seed = tail_start_bytes + seed_bytes;
+        self.stage_bytes(
+            None,
+            offset,
+            prefix_and_seed,
+            prefix_and_seed,
+            1,
+            copy_from(&bytes[..prefix_and_seed]),
+        )?;
+        if seed_bytes == tail_total {
+            return Ok(());
         }
-        #[cfg(not(feature = "cuda"))]
-        {
-            let _ = (start, tail_start_bytes);
-            self.stage_bytes(None, offset, bytes.len(), bytes.len(), 1, copy_from(bytes))
-        }
+        let slot = device.upload_next.lock()?;
+        self.selected(|device, state| {
+            // SAFETY: `tail_start_bytes..total` lies inside the validated arena,
+            // its first `seed_bytes` are already queued on `device.copy`, and
+            // `slot` excludes concurrent copy-stream slot recorders.
+            let transfer = unsafe {
+                state.enqueue_copy_d2d_repeat(
+                    device,
+                    device.arena.wrapping_byte_add(start + tail_start_bytes),
+                    seed_bytes,
+                    tail_total,
+                    *slot,
+                )?
+            };
+            // SAFETY: `upload_next` is held, so `done` names `transfer` on `device.copy`.
+            let status = unsafe {
+                cuda_stream_wait_event(device.compute, device.uploads[transfer.slot].done, 0)
+            };
+            state.check("cudaStreamWaitEvent", status)?;
+            state.compute_waited_copy = state.compute_waited_copy.max(transfer.serial);
+            Ok(())
+        })
     }
 
     /// Copies the bytes of `source` into the start of `table` through the
