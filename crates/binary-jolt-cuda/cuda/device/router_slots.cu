@@ -27,8 +27,9 @@ constexpr unsigned kPasses = 6;
 constexpr unsigned kShapes = 5;
 constexpr unsigned kTraceWords = 8;
 constexpr unsigned kRowStride = 6;
-constexpr unsigned kFoldWarps = 8;
-constexpr unsigned kFoldThreads = kFoldWarps * 32;
+constexpr unsigned kFoldThreads = 256;
+constexpr unsigned kSegmentThreads = 512;
+constexpr unsigned kSegmentWarps = kSegmentThreads / 32;
 constexpr unsigned kMaxShards = 16;
 constexpr unsigned kRoundThreads = 256;
 constexpr unsigned kShapeBlocks = 256;
@@ -310,6 +311,7 @@ struct BitSums {
   }
 };
 
+// Combine sixteen warps before writing either half of a source word to a shard.
 // One node per distinct selector in a warp. Its leader's thread index encodes
 // both the tile containing the weights and a unique slot for the link.
 // Only nonzero (selector, source) pairs need a consumer warp.
@@ -317,19 +319,19 @@ struct Segments {
   static constexpr unsigned kKeys = 512;
   static constexpr unsigned kBatch = 4;
   static_assert(kSources <= 32 && kKeys * kBatch <= 65536);
-  unsigned head[kKeys], next[kFoldThreads], peers[kFoldThreads];
+  unsigned head[kKeys], next[kSegmentThreads], peers[kSegmentThreads];
   unsigned seen[kKeys], counts[(kSources + kBatch - 1) / kBatch], offsets[kBatch];
-  uint16_t tasks[kBatch * kFoldThreads];
-  uint32_t active[kBatch][kFoldWarps];
-  BitMasks bits[kBatch][kFoldThreads];
+  uint16_t tasks[kBatch * kSegmentThreads];
+  uint32_t active[kBatch][kSegmentWarps];
+  BitMasks bits[kBatch][kSegmentThreads];
 
   template <unsigned Groups>
   __device__ __forceinline__ void fold_pass(
       const RouterFoldArgs& a, const RouterPass& pass, const uint32_t* indices, F128* fold,
       uint64_t cycle, const uint64_t* row, const PackedDigits<Groups>& digits, unsigned h,
-      const F128 (&weights)[kFoldWarps][32]) {
+      const F128 (&weights)[kSegmentWarps][32]) {
     const unsigned tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
-    for (unsigned k = tid; k < pass.selectors; k += kFoldThreads) {
+    for (unsigned k = tid; k < pass.selectors; k += kSegmentThreads) {
       head[k] = kNone;
       seen[k] = 0;
     }
@@ -356,7 +358,7 @@ struct Segments {
         if (nonzero != 0) bits[n][tid] = encode(word, lane);
       }
       // Each batch has its own bits, so the next batch can reuse the queue
-      // without clearing the directory. At most kFoldThreads keys occur.
+      // without clearing the directory. At most kSegmentThreads keys occur.
       if (leader && present != 0) {
         const unsigned shift = batch * kBatch;
         const unsigned previous = atomicOr(&seen[h], present << shift);
@@ -369,7 +371,7 @@ struct Segments {
         }
       }
       __syncthreads();
-      for (unsigned task = warp; task < counts[batch]; task += kFoldWarps) {
+      for (unsigned task = warp; task < counts[batch]; task += kSegmentWarps) {
         const unsigned pair = tasks[task];
         const unsigned slot = pair % kBatch;
         const unsigned key = pair / kBatch;
@@ -401,7 +403,8 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
   constexpr bool Statics = Groups == 0;
   __shared__ RouterPass passes[kPasses];
   __shared__ uint32_t columns[kColumns];
-  __shared__ F128 weights[kFoldWarps][32];
+  constexpr unsigned threads = Aggregate ? kSegmentThreads : kFoldThreads;
+  __shared__ F128 weights[threads / 32][32];
   __shared__ std::conditional_t<Aggregate, Segments, NoSegments> segments;
   for (unsigned i = threadIdx.x; i < kPasses; i += blockDim.x) passes[i] = a.passes[i];
   for (unsigned i = threadIdx.x; i < kColumns; i += blockDim.x) columns[i] = a.columns[i];
@@ -412,12 +415,12 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
   const uint32_t* indices = reinterpret_cast<const uint32_t*>(a.program + a.indices);
   const uint64_t lo_mask = (uint64_t(1) << a.lo_bits) - 1;
   const F128* hi = a.eq + (uint64_t(1) << a.lo_bits);
-  const uint64_t stride = uint64_t(gridDim.x) * kFoldThreads;
+  const uint64_t stride = uint64_t(gridDim.x) * threads;
   const uint64_t buckets = a.bytecode_rows + 1;
   const uint64_t items = Statics ? buckets : a.cycles;
   bool has_statics = false;
   for (unsigned p = 0; p < a.pass_count; ++p) has_statics |= passes[p].static_sources != 0;
-  for (uint64_t base = uint64_t(blockIdx.x) * kFoldThreads; base < items; base += stride) {
+  for (uint64_t base = uint64_t(blockIdx.x) * threads; base < items; base += stride) {
     const uint64_t i = base + threadIdx.x;
     F128 weight{0, 0};
     uint64_t index = a.bytecode_rows;
@@ -546,7 +549,7 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
 }
 
 template <unsigned Groups>
-__global__ void __launch_bounds__(kFoldThreads)
+__global__ void __launch_bounds__(Groups == 0 ? kFoldThreads : kSegmentThreads)
     router_fold(const __grid_constant__ RouterFoldArgs a, F128Mul mul) {
   fold_tiles<Groups, Groups != 0>(a, mul);
 }
@@ -783,7 +786,9 @@ static void launch_cycle_fold(const RouterFoldArgs& args, cudaStream_t stream) {
   if (args.warp_only) {
     router_fold_warp<Groups><<<args.blocks, kFoldThreads, 0, stream>>>(args, bjg::multiplier());
   } else {
-    router_fold<Groups><<<args.blocks, kFoldThreads, 0, stream>>>(args, bjg::multiplier());
+    const unsigned tiles = unsigned((args.cycles + kSegmentThreads - 1) / kSegmentThreads);
+    const unsigned blocks = args.blocks < tiles ? args.blocks : tiles;
+    router_fold<Groups><<<blocks, kSegmentThreads, 0, stream>>>(args, bjg::multiplier());
   }
 }
 
