@@ -11,8 +11,8 @@ use super::{
 use crate::bitz::front::shape;
 use crate::continuation::capacity::CapacityPolicy;
 use crate::family::{
-    self, BigintRecordSource, BigintRecords, FamilyCallCounts, PreparedBaseRows,
-    ResidentBigintSource, TraceCalls,
+    self, BigintRecordSource, BigintRecords, DetachedFamilyDrop, FamilyCallCounts,
+    PreparedBaseRows, ResidentBigintSource, TraceCalls,
 };
 use crate::integer::{IntegerRecords, IntegerWitnessError};
 use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
@@ -917,6 +917,13 @@ impl WitnessAdmission {
         if let Some((family, _)) = &mut self.family {
             family.detach_resident_bigint();
         }
+    }
+
+    pub(crate) fn take_family_payloads(&mut self) -> Option<DetachedFamilyDrop> {
+        let _ = self.relaid.take();
+        let (mut family, rows) = self.family.take()?;
+        drop(rows);
+        Some(family.detach_for_drop())
     }
 }
 

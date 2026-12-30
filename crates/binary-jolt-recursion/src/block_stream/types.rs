@@ -238,6 +238,8 @@ pub(super) trait CutPlanner: Sync {
 
     fn prepare(&self, _plan: &Self::Plan, _chunk: &Self::Chunk) {}
 
+    fn on_stream_closed(&self) {}
+
     fn plan_and_assemble(
         &self,
         preprocessing: &ProverPreprocessing<WhirBits>,

@@ -551,28 +551,34 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
         }
         failure_stage = "continuation.certificate.drain";
         failure_cut = failure_cut.saturating_sub(1);
-        if let Some(last) = stream.drain(&mut sealer)? {
+        let drained = stream.drain(&mut sealer)?;
+        let last_publish = if let Some(last) = drained {
             let common = sealer
                 .advised_execution()
-                .ok_or("missing advised execution")?;
-            if let Err(error) = publish_proof(
-                last,
-                None,
-                planned.pop_front().ok_or("missing final cut")?,
-                common,
-                &mut failure_stage,
-                &mut failure_cut,
-                &mut marker_state,
-            ) {
-                stream.cancel(&mut sealer);
-                return Err(error);
-            }
-        }
+                .ok_or("missing advised execution")?
+                .clone();
+            let cut = planned.pop_front().ok_or("missing final cut")?;
+            Some((last, cut, common))
+        } else {
+            None
+        };
         if !planned.is_empty() {
             return Err("unpublished planned cut".into());
         }
         tracing::info_span!("continuation.block.teardown", part = "stream")
             .in_scope(|| drop((planned, stream, sealer)));
+        planner.on_stream_closed();
+        if let Some((last, cut, common)) = last_publish {
+            publish_proof(
+                last,
+                None,
+                cut,
+                &common,
+                &mut failure_stage,
+                &mut failure_cut,
+                &mut marker_state,
+            )?;
+        }
         Ok(())
     })();
     tracing::info_span!("continuation.block.teardown", part = "source")

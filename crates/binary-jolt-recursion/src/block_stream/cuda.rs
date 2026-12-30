@@ -234,6 +234,10 @@ impl CutPlanner for Streaming<'_> {
         chunk.staged.statement()
     }
 
+    fn on_stream_closed(&self) {
+        self.session.begin_async_release();
+    }
+
     fn plan_and_assemble(
         &self,
         preprocessing: &ProverPreprocessing<WhirBits>,
@@ -632,16 +636,26 @@ fn run_with_oracles<T>(
     oracles: ReleaseOracles,
     handles: DeviceHandles,
     trace: TraceExponent,
+    release_working: bool,
     run: impl FnOnce(Streaming<'_>, &ReleaseStream<'_>) -> PipelineResult<T>,
 ) -> PipelineResult<(T, Option<CudaBackend>)> {
     let (run_result, session_finish) = match oracles.stream(handles) {
         Ok(session) => {
+            let session = if release_working {
+                session.release_after_chunks()
+            } else {
+                session
+            };
             let run_result = run(Streaming::new(&session, trace), &session);
-            (run_result, session.finish())
+            let session_finish =
+                tracing::info_span!("continuation.block.teardown", part = "device")
+                    .in_scope(|| session.finish());
+            (run_result, session_finish)
         }
         Err(error) => (Err(error.into()), Ok(None)),
     };
-    let oracles_finish = oracles.finish();
+    let oracles_finish = tracing::info_span!("continuation.block.teardown", part = "oracles")
+        .in_scope(|| oracles.finish());
     match (run_result, session_finish, oracles_finish) {
         (Ok(value), Ok(backend), Ok(())) => Ok((value, backend)),
         (run_result, session_finish, oracles_finish) => {
@@ -665,6 +679,7 @@ fn run_fresh_release_stream<T>(
     request: ProgramRequest<'_>,
     admission: &Admission,
     max_log_words: Option<u8>,
+    release_working: bool,
     counters: Option<&BaseCounters>,
     run: impl FnOnce(
         ProgramRequest<'_>,
@@ -781,7 +796,7 @@ fn run_fresh_release_stream<T>(
             })
         });
         let mut prestarted = Some(PreStartedScout {
-            receive: Some(receive),
+            receive,
             cancel,
             done: done_rx,
         });
@@ -809,13 +824,19 @@ fn run_fresh_release_stream<T>(
             let oracles = tracing::info_span!("continuation.block.pre.oracles")
                 .in_scope(|| ReleaseOracles::new(program.preprocessing(), region, max_log_words))?;
             let prestarted = prestarted.take();
-            run_with_oracles(oracles, handles, trace, |planner, session| {
-                let prepared = PreparedBlock {
-                    admitted: PreparedProgram::Borrowed(&program),
-                    prestarted,
-                };
-                run(request, prepared, planner, session)
-            })
+            run_with_oracles(
+                oracles,
+                handles,
+                trace,
+                release_working,
+                |planner, session| {
+                    let prepared = PreparedBlock {
+                        admitted: PreparedProgram::Borrowed(&program),
+                        prestarted,
+                    };
+                    run(request, prepared, planner, session)
+                },
+            )
         })();
         let (run_result, backend) = match run_result {
             Ok((value, backend)) => (Ok(value), backend),
@@ -868,7 +889,7 @@ impl ProgramRequest<'_> {
             let oracles = tracing::info_span!("continuation.block.pre.oracles")
                 .in_scope(|| ReleaseOracles::new(program.preprocessing(), region, max_log_words))?;
             let trace = TraceExponent::try_from(u64::from(log_t))?;
-            run_with_oracles(oracles, handles, trace, |planner, session| {
+            run_with_oracles(oracles, handles, trace, true, |planner, session| {
                 let block = ScoutedBlock {
                     streaming: planner,
                     request: self,
@@ -884,6 +905,7 @@ impl ProgramRequest<'_> {
                 self,
                 admission,
                 Some(max_log_words),
+                true,
                 None,
                 |request, prepared, planner, session| {
                     let block = ScoutedBlock {
@@ -896,7 +918,8 @@ impl ProgramRequest<'_> {
             )?
         };
         if let Some(backend) = backend {
-            backend.finish_idle()?;
+            tracing::info_span!("continuation.block.teardown", part = "device")
+                .in_scope(|| backend.finish_idle())?;
         }
         Ok(value)
     }
@@ -1118,6 +1141,7 @@ pub(crate) fn run_strict_release_stream_with_counters(
         request,
         &release_admission,
         None,
+        false,
         counters,
         |request, prepared, planner, session| {
             request.run_stream(
