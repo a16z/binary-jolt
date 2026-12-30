@@ -22,6 +22,7 @@ use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::bitz::bridge::ports::{OwnedPortPrefix, PortPrefix};
 use binary_jolt_verifier::bitz::front::advice_claims;
+use binary_jolt_verifier::grinding::private_column_loss;
 use binary_jolt_verifier::stages::memory::bytecode::verify::{endpoint_bits, exchange_endpoint};
 use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyClaims, TensorClaim};
 #[cfg(not(target_os = "zkvm"))]
@@ -986,6 +987,10 @@ fn prove_from_outer<
     let trace = if let Some(claim) = &column_reduction {
         claim.opening()
     } else {
+        if checked.is_zero_knowledge() {
+            let loss = private_column_loss(checked.layout().log_sheets());
+            lookup::grind("open", (loss, 0), (&mut transcript, &mut wire))?;
+        }
         folded = SheetFold::new(
             checked.layout(),
             &reduce_cycles.0,

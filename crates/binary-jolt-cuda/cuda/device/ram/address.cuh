@@ -1104,9 +1104,11 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   const auto& a = ext.stage.args;
   const auto& raw = ext.stage.raw;
 
+  constexpr unsigned rows_per_warp = 256;
   __shared__ F128 sums[1024];
+  __shared__ uint64_t batch[kWarps][rows_per_warp];
   constexpr unsigned full = 0xffffffffu;
-  const unsigned tid = threadIdx.x, lane = tid & 31;
+  const unsigned tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
   const unsigned below = (1u << lane) - 1;
   const unsigned width = 1u << a.x[1];
   const uint64_t live = live_blocks(a);
@@ -1134,55 +1136,71 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
       __syncthreads();
     }
     const uint64_t start = u64(a, 4)[3 * b], end = u64(a, 4)[3 * b + 1];
-    for (uint64_t at = start; at < end; at += blockDim.x) {
-      const uint64_t i = at + tid;
-      const bool active = i < end;
-      const uint64_t rec = active ? records[i] : 0;
-      const uint64_t addr = active ? rec_addr(a, rec) : 0;
-      const bool stored = active && rec_store(rec);
-      const bool port = occ && ((rec & TAGGED_ROW) != 0);
-      const F128 low_eq = (active && a.x[0]) ? lower16(a, addr, mul) : F128{1, 0};
-
-      F128 base_w = {0, 0};
-      if (active && (w_mat || (p_tab && stored && !port))) {
-        const F128 cyc_w = row_cycle_w(a, rec, mul);
-        base_w = a.x[0] ? mul(cyc_w, low_eq) : cyc_w;
-        if (w_mat) store_base_w(ext, i, base_w);
+    // Reserve one contiguous range per warp batch. The checkpoint and protected
+    // sums commute, while the chronological order of records stays unchanged.
+    for (uint64_t at = start + warp * rows_per_warp; at < end; at += kWarps * rows_per_warp) {
+      unsigned count = 0;
+#pragma unroll
+      for (unsigned j = 0; j < rows_per_warp; j += 32) {
+        const uint64_t i = at + j + lane;
+        const uint64_t rec = i < end ? records[i] : 0;
+        batch[warp][j + lane] = rec;
+        count += unsigned(rec_store(rec));
       }
-
-      const unsigned store_ballot = __ballot_sync(full, stored);
-      if (store_ballot) {
-        uint32_t store_slot = 0;
-        if (i_mat) {
-          uint32_t base_slot = 0;
-          if (lane == 0) base_slot = atomicAdd(&meta[2], unsigned(__popc(store_ballot)));
-          base_slot = __shfl_sync(full, base_slot, 0);
-          store_slot = base_slot + unsigned(__popc(store_ballot & below));
-        }
+      unsigned slot = 0;
+      if (i_mat) {
+        count = __reduce_add_sync(full, count);
+        if (!lane && count) slot = atomicAdd(&meta[2], count);
+        slot = __shfl_sync(full, slot, 0);
+      }
+#pragma unroll 1
+      for (unsigned j = 0; j < rows_per_warp && at + j < end; j += 32) {
+        const uint64_t i = at + j + lane;
+        const uint64_t rec = batch[warp][j + lane];
+        const uint64_t addr = rec_addr(a, rec);
+        const bool stored = rec_store(rec);
+        const bool port = occ && ((rec & TAGGED_ROW) != 0);
+        const F128 low_eq = i < end && a.x[0] ? lower16(a, addr, mul) : F128{1, 0};
         const F128 inc = stored
                              ? (raw_phase0 ? F128{native_delta_at(raw, rec_ref(rec)), 0}
                                            : delta16(a, rec))
-                             : F128{0, 0};
-        const F128 base_inc = (stored && a.x[0]) ? mul(inc, low_eq) : inc;
-        if (stored && i_mat) {
-          ext.buf_inc[store_slot] = base_inc;
-          records[i] = (rec & ~0x7fffffffULL) | uint64_t(store_slot);
+                             : F128{};
+        F128 base_w{};
+        if (i < end && w_mat) {
+          const F128 cyc_w = row_cycle_w(a, rec, mul);
+          base_w = a.x[0] ? mul(cyc_w, low_eq) : cyc_w;
+          store_base_w(ext, i, base_w);
         }
+
+        const bool changed = (inc.lo | inc.hi) != 0;
+        const unsigned changes = __ballot_sync(full, changed);
+        const F128 base_inc = changed && a.x[0] ? mul(inc, low_eq) : inc;
+        if (i_mat) {
+          // i_mat implies cached weights and no raw validation. Clearing a
+          // zero delta's store bit preserves its original read contribution.
+          if (changed) {
+            const unsigned dest = slot + unsigned(__popc(changes & below));
+            ext.buf_inc[dest] = base_inc;
+            records[i] = (rec & ~(TAGGED_ROW - 1)) | uint64_t(dest);
+          } else if (stored) {
+            records[i] = rec & ~(1ull << 63);
+          }
+          slot += unsigned(__popc(changes));
+        }
+        if (!changes) continue;
         const unsigned cell = unsigned(addr >> a.x[0]) & (width - 1u);
-        if (has_next) {
-          const unsigned peers = stored ? __match_any_sync(store_ballot, cell) : 0u;
-          const F128 total = stored ? peer_f128(base_inc, peers) : F128{0, 0};
-          if (stored && !(peers & below) && (total.lo | total.hi)) xor_f128(sums + cell, total);
+        if (has_next && changed) {
+          const unsigned peers = __match_any_sync(changes, cell);
+          const F128 total = peer_f128(base_inc, peers);
+          if (!(peers & below)) xor_f128(sums + cell, total);
         }
         if (p_tab) {
-          const bool prot_nat = stored && !port;
+          const bool prot_nat = changed && !port;
           const unsigned pm = __ballot_sync(full, prot_nat);
-          if (pm) {
-            const F128 pt = prot_nat ? mul(inc, base_w) : F128{0, 0};
-            const unsigned pp = prot_nat ? __match_any_sync(pm, cell) : 0u;
-            const F128 ps = prot_nat ? peer_f128(pt, pp) : F128{0, 0};
-            if (prot_nat && !(pp & below) && (ps.lo | ps.hi))
-              xor_f128(prot_phase + g * width + cell, ps);
+          if (prot_nat) {
+            const unsigned pp = __match_any_sync(pm, cell);
+            const F128 ps = peer_f128(mul(inc, base_w), pp);
+            if (!(pp & below)) xor_f128(prot_phase + g * width + cell, ps);
           }
         }
       }
@@ -1531,27 +1549,48 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           tails[tid] = suffix;
         }
       }
-      if (stores & (1u << lane)) writers[warp][__popc(stores & below)] = uint8_t(lane);
+      const unsigned group = __match_any_sync(full, active ? cell & ~mask : ~0u);
+      // Without a sibling in this warp the only internal products are diagonal.
+      // Preserve their strict order here. Every later warp sees just the sum.
+      const bool combine = (Corners == 16 || (Corners == 8 && a.x[0])) && group == peers;
+      F128 combined{}, diagonal{};
+      if (peers & stores) {
+        if (!Wide || combine) combined = peer_f128(delta, peers);
+        if (combine) {
+          const F128 after = add(suffix, weight);
+          const F128 term = (stores & (1u << lane)) && (after.lo | after.hi)
+                                ? mul(delta, after) : F128{};
+          diagonal = peer_f128(term, peers);
+        }
+        if constexpr (!Wide) {
+          if (leader) changes[cell] = add(changes[cell], combined);
+        }
+      }
+      const bool emit = combine ? leader && (peers & stores) : (stores & (1u << lane));
+      const unsigned emitted = __ballot_sync(full, emit);
+      if (emit) writers[warp][__popc(emitted & below)] = uint8_t(lane);
       if constexpr (Wide) __syncthreads();
       else __syncwarp();
 
-      if (stores) {
-        // Intersect the writer's higher address and strict time suffix with
-        // this lane's corner. One ballot per bit suffices for all writers.
-        const unsigned later_group = __match_any_sync(full, active ? cell & ~mask : ~0u) & above;
+      if (emitted) {
+        const unsigned later_group = combine ? 0 : group & above;
+        const F128 update = combine ? combined : delta;
         unsigned matches = full;
 #pragma unroll
         for (unsigned bit_value = 1; bit_value < Corners; bit_value <<= 1) {
           const unsigned set = __ballot_sync(full, cell & bit_value);
           matches &= (corner & bit_value) ? set : ~set;
         }
-        const unsigned count = __popc(stores);
+        const unsigned count = __popc(emitted);
 #pragma unroll 1
         for (unsigned base = 0; base < count; base += 32 / Corners) {
           const unsigned rank = base + lane / Corners;
           const unsigned src = rank < count ? writers[warp][rank] : 0;
           const unsigned target = __shfl_sync(full, cell, src);
-          const F128 change = lane_f128(delta, src);
+          const F128 change = lane_f128(update, src);
+          const F128 local = lane_f128(diagonal, src);
+          if (rank < count && (target & mask) == corner)
+            products.row[0] = add(products.row[0], local);
           const unsigned hits = matches & __shfl_sync(full, later_group, src);
           const F128 tail = lane_f128(suffix, hits ? __ffs(hits) - 1 : 0);
           if (rank < count) {
@@ -1560,12 +1599,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
             if (hits) after = add(after, tail);
             if constexpr (Wide) after = add(after, later_warps_16(owners[y], warp, tails));
             if (after.lo | after.hi) products.accumulate((target ^ corner) & mask, mul(change, after));
-          }
-        }
-        if constexpr (!Wide) {
-          if (peers & stores) {
-            const F128 change = peer_f128(delta, peers);
-            if (leader) changes[cell] = add(changes[cell], change);
           }
         }
       }
