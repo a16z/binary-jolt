@@ -1135,6 +1135,10 @@ __global__ void registers_point(RegistersPointArgs a, F128Mul mul) {
   }
 }
 
+__host__ __device__ constexpr unsigned claim_tiles(unsigned lo_bits) {
+  return ((1u << lo_bits) + 31) / 32;
+}
+
 // A block shares the low cycle weights of 32 consecutive operands across
 // many high indices. Separate limbs keep lane i in bank i for every register.
 template <uint32_t BITS, bool Paired>
@@ -1142,7 +1146,7 @@ __device__ __forceinline__ void operand_claims(const RegistersClaimsArgs& a, F12
   constexpr unsigned outputs = Paired ? 7 : 3, regs = File<BITS>::REGISTERS;
   __shared__ unsigned table[regs][4][32];
   const unsigned t = threadIdx.x, lane = t & 31, warp = t >> 5;
-  const unsigned size = 1u << a.lo_bits, tiles = (size + 31) / 32;
+  const unsigned size = 1u << a.lo_bits, tiles = claim_tiles(a.lo_bits);
   const unsigned lo = (blockIdx.x % tiles) * 32 + lane;
   const F128 e = lo < size ? a.eq[lo] : F128{};
   const F128 address = eq_at(a.address, BITS, lane, mul);
@@ -1765,6 +1769,13 @@ namespace {
 
 constexpr int kInvalidValue = 1;
 
+// A partial tile group repeats rows. An empty group gives a zero stride.
+inline bool valid_claim_grid(const RegistersClaimsArgs& a) {
+  if (a.lo_bits > kMaxCycleBits / 2 || a.blocks > kMaxBlocks) return false;
+  const unsigned tiles = claim_tiles(a.lo_bits);
+  return a.blocks >= tiles && a.blocks % tiles == 0;
+}
+
 inline unsigned chunk_grid(uint64_t chunks) {
   const uint64_t blocks = (chunks + kWarps - 1) / kWarps;
   return unsigned(blocks == 0 ? 1 : blocks);
@@ -1870,7 +1881,7 @@ extern "C" int bjg_registers_point(const RegistersPointArgs* args, void* stream)
 }
 
 extern "C" int bjg_registers_claims(const RegistersClaimsArgs* args, void* stream) {
-  if (args->bits != 5) return kInvalidValue;
+  if (args->bits != 5 || !valid_claim_grid(*args)) return kInvalidValue;
   registers_claims<5><<<args->blocks, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return int(cudaGetLastError());
 }
@@ -1997,6 +2008,7 @@ extern "C" int bjg_registers_paired_cycle_message(const RegistersCycleMessageArg
 }
 
 extern "C" int bjg_registers_paired_claims(const RegistersClaimsArgs* args, void* stream) {
+  if (!valid_claim_grid(*args)) return kInvalidValue;
   BJG_REGISTER_FILE(registers_paired_claims, args->bits, args->blocks, *args, multiplier());
   return int(cudaGetLastError());
 }
