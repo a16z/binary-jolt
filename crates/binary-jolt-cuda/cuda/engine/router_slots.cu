@@ -249,8 +249,18 @@ __device__ __forceinline__ F128* row_weights(const RouterFoldArgs& a) {
   return a.partials + a.fold_fields * a.shards;
 }
 
-__device__ __forceinline__ void scatter_bits(F128* dst, uint64_t bits, F128 w) {
-  for (; bits; bits &= bits - 1) scatter(dst, __ffsll(bits) - 1, w);
+// Each warp writes one shard. Match the final field index, since different
+// selectors and bit positions can be active at the same instruction.
+__device__ __forceinline__ void scatter_key(F128* fold, unsigned at, F128 weight, unsigned active) {
+  const unsigned peers = __match_any_sync(active, at);
+  const F128 sum = (peers & (peers - 1)) ? reduce_peers(peers, weight) : weight;
+  if ((threadIdx.x & 31u) == unsigned(__ffs(peers) - 1)) scatter(fold, at, sum);
+}
+
+__device__ __forceinline__ void scatter_bits(F128* fold, unsigned at, uint64_t bits, F128 w) {
+  for (; bits; bits &= bits - 1) {
+    scatter_key(fold, at + __ffsll(bits) - 1, w, __activemask());
+  }
 }
 
 // A tile stores one mask per nonempty (selector, warp). The directory only
@@ -312,7 +322,7 @@ struct Tile {
           const uint64_t x = source_word<false>(a, pass.sources[s], i, row, digits);
           if (x) {
             const unsigned at = __ldg(&index[pass.src_offset + s]) + __ldg(&selectors[h]);
-            scatter_bits(fold + at, x, weights[tid]);
+            scatter_bits(fold, at, x, weights[tid]);
           }
         }
       }
@@ -360,7 +370,7 @@ __global__ void __launch_bounds__(kFoldThreads, 2)
   __shared__ Tile tile;
   __shared__ RouterPass passes[kPasses];
   __shared__ uint32_t columns[kColumns];
-  const unsigned tid = threadIdx.x, lane = tid & 31u, warp = tid >> 5;
+  const unsigned tid = threadIdx.x, warp = tid >> 5;
   if (tid < a.pass_count) passes[tid] = a.passes[tid];
   if (tid < a.column_count) columns[tid] = a.columns[tid];
   __syncthreads();
@@ -379,9 +389,7 @@ __global__ void __launch_bounds__(kFoldThreads, 2)
     const auto* row = index < a.bytecode_rows ? a.program + uint64_t(index) * kRowStride : nullptr;
     const F128 weight = live ? bje::f128_mul(bje::load_nc(a.eq + (i & (lo - 1))),
                                              bje::load_nc(a.eq + lo + (i >> a.lo_bits))) : F128{};
-    const uint32_t peers = __match_any_sync(FULL, index);
-    const F128 sum = (peers & (peers - 1)) ? reduce_peers(peers, weight) : weight;
-    if (lane == unsigned(__ffs(peers) - 1)) scatter(by_row, index, sum);
+    scatter_key(by_row, index, weight, FULL);
     tile.weights[tid] = weight;
     PackedDigits<Groups> digits{row ? __ldg(&row[4]) : 0, {}};
     if (live) pack_digits_lazy(a, columns, i, digits);
@@ -393,7 +401,8 @@ __global__ void __launch_bounds__(kFoldThreads, 2)
 #pragma unroll
         for (unsigned f = 0; f < 2; ++f) {
           if (a.crossings[f] && ((__ldcs(&a.crossings[f][i >> 6]) >> (i & 63)) & 1ull)) {
-            scatter(fold, a.crossing_src[f] + __ldg(&indices[pass.sel_offset + h]), weight);
+            const unsigned at = a.crossing_src[f] + __ldg(&indices[pass.sel_offset + h]);
+            scatter_key(fold, at, weight, __activemask());
           }
         }
       }
@@ -423,7 +432,7 @@ __global__ void router_fold_rows(const __grid_constant__ RouterFoldArgs a) {
       for (unsigned left = pass.static_sources; left; left &= left - 1) {
         const unsigned s = __ffs(left) - 1;
         const unsigned at = __ldg(&index[pass.src_offset + s]) + __ldg(&index[pass.sel_offset + h]);
-        scatter_bits(fold + at, source_word<true>(a, pass.sources[s], i, row, digits), weight);
+        scatter_bits(fold, at, source_word<true>(a, pass.sources[s], i, row, digits), weight);
       }
     }
   }
