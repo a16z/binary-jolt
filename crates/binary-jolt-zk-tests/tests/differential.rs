@@ -1154,7 +1154,9 @@ fn binary_fronts_fit_the_binary_carry() {
     let bitz = configuration.with(Addon::M).with(Addon::Xbigint);
     let program = public_front(bitz, 16, 19);
     for (t, ids, cap) in [(16, 19..24, 32_763), (28, 19..20, (1 << 27) - 1)] {
-        let held: Vec<_> = ids.map(|id| (RecordType::from_id(id).unwrap(), 1)).collect();
+        let held: Vec<_> = ids
+            .map(|id| (RecordType::from_id(id).unwrap(), 1))
+            .collect();
         let pads = |classes| {
             let plan = front(&program, (t, 19), classes).and_then(|f| f.plan());
             plan.unwrap().layout().unwrap().num_pads as u64
@@ -1245,4 +1247,3 @@ fn kind_8_refuses_xbigint_records_above_the_allowance() {
     };
     assert!(refused.as_ref().is_some_and(classes), "{refused:?}");
 }
-

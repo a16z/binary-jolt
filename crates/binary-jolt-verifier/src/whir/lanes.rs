@@ -607,7 +607,9 @@ pub fn binary_pads(log_T: u32) -> Option<u64> {
 /// chunk a layout admits, and each extra chunk of a port adds 8 bytecode-batch fields (its
 /// carry, address, direct and mirror reads) and 5 slots.
 pub fn xbigint_port_pads() -> Option<u64> {
-    let ports: usize = BigintFlavour::all().map(|flavour| flavour.ports().len()).sum();
+    let ports: usize = BigintFlavour::all()
+        .map(|flavour| flavour.ports().len())
+        .sum();
     let gain = (1..=MAX_LOG_K_RAM)
         .map(|bits| bits.min(MAX_CHUNKS) - bits.div_ceil(MAX_EXECUTION_CHUNK_BITS))
         .max()?;
