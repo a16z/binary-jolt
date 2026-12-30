@@ -41,8 +41,9 @@ struct Placement {
   uint64_t m_mask[kM];
   unsigned* crossing_cycles[2];
   unsigned rank_count[2];
+  uint64_t* crossing_words[2];
 };
-static_assert(sizeof(Placement) == 1064);
+static_assert(sizeof(Placement) == 1080);
 
 __device__ unsigned record_class(const Placement& p, unsigned i) {
   if (i < p.m) {
@@ -147,12 +148,21 @@ __global__ void place_records(const __grid_constant__ Placement p) {
     const unsigned pointer = tile.ordinal + (rank - tile.first);
     auto* mask = p.masks[slot];
     if (!mask || s.cycle >= p.cycles || !p.crossing_cycles[slot] ||
-        pointer >= p.rank_count[slot]) {
+        !p.crossing_words[slot] || pointer >= p.rank_count[slot]) {
       atomicExch(p.fault, 6u);
       return;
     }
     // The occupancy bit distinguishes cycle zero from an unfilled reserved rank.
     p.crossing_cycles[slot][pointer] = (1u << 31) | s.cycle;
+    const uint64_t stride = p.rank_count[slot];
+    auto* words = p.crossing_words[slot] + pointer;
+    words[0] = slot ? s.rd_pre : s.rd_pre ^ s.inc;
+    words[stride] = s.pre[0];
+    words[2 * stride] = s.pre[1];
+    if (slot) {
+      words[3 * stride] = s.delta[0];
+      words[4 * stride] = s.delta[1];
+    }
     p.history.crossing(i - p.m);
     atomicOr(mask + (s.cycle >> 6), 1ull << (s.cycle & 63));
   } else {

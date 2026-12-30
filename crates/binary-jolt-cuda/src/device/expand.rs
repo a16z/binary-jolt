@@ -296,6 +296,7 @@ impl ExpandLayout {
 pub(crate) struct RankMaps {
     pub(crate) integer: Option<DeviceTable<u32>>,
     pub(crate) crossings: [Option<DeviceTable<u32>>; 2],
+    pub(crate) crossing_words: [Option<DeviceTable<u64>>; 2],
 }
 
 /// The expanded trace, resident in the arena until an opening or a later proof

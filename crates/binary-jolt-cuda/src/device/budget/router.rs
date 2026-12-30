@@ -4,8 +4,8 @@ use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::slots::SlotsShape;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 
-use super::{Shape, StreamArtifacts, EXPAND, ROUTER_CYCLES};
-use crate::backend::{CyclesLayout, RouterLayouts, SlotsLayout};
+use super::{Shape, StreamArtifacts, EXPAND, OUTER, ROUTER_CYCLES, ROUTER_SLOTS};
+use crate::backend::{CrossingPrefix, CyclesLayout, RouterLayouts, SlotsLayout};
 use crate::device::schedule::router_cycles::bridge::{
     BridgeProjectionCapacity, BridgeProjectionLayout, CompactBridgeLayout,
 };
@@ -113,6 +113,19 @@ impl Shape {
                 .map_err(|_| ScheduleError::at(0, Failure::TableShape))?;
             let count = entries.iter().map(|t| 1usize << t.log_size).sum::<usize>();
             if count != 0 {
+                let banks = 3 + 2 * slot;
+                let factors = entries
+                    .iter()
+                    .map(|t| {
+                        let split = t.log_size / 2;
+                        (1usize << split) + (1usize << (t.log_size - split))
+                    })
+                    .sum();
+                self.routers.crossing_prefix[slot] = Some(CrossingPrefix {
+                    words: self.table(count * banks, EXPAND..=ROUTER_SLOTS)?,
+                    factors: self.table(factors, OUTER..=ROUTER_SLOTS)?,
+                    sums: self.table(entries.len() * banks * 64, OUTER..=ROUTER_SLOTS)?,
+                });
                 let id = self.table(count, EXPAND..=ROUTER_CYCLES)?;
                 self.routers.crossing_cycles[slot] = Some((id, count));
             }

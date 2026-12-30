@@ -95,9 +95,10 @@ struct Placement {
     m_mask: [u64; M],
     crossing_cycles: [Handle; 2],
     rank_count: [u32; 2],
+    crossing_words: [Handle; 2],
 }
 
-const _: () = assert!(size_of::<Placement>() == 1064 && size_of::<Rule>() == 52);
+const _: () = assert!(size_of::<Placement>() == 1080 && size_of::<Rule>() == 52);
 
 fn narrow(value: u64) -> Result<u32, ExecError> {
     u32::try_from(value).map_err(|_| INVALID)
@@ -490,6 +491,19 @@ impl ExecSidecarArena {
         {
             return Err(INVALID);
         }
+        for (slot, (ranks, words)) in self
+            .crossing_cycles
+            .iter()
+            .zip(&self.crossing_words)
+            .enumerate()
+        {
+            if ranks.as_ref().map(|t| t.len() * (3 + 2 * slot))
+                != words.as_ref().map(DeviceTable::len)
+                || words.as_ref().is_some_and(DeviceTable::is_read_only)
+            {
+                return Err(INVALID);
+            }
+        }
         let args = Placement {
             tiles: ptr.wrapping_byte_add(base + tile_offset),
             integer_cycles: self
@@ -516,6 +530,10 @@ impl ExecSidecarArena {
             limit: plan.limit,
             kind: plan.kind,
             m_mask: MOpcode::ALL.map(|op| op.width().mask()),
+            crossing_words: self
+                .crossing_words
+                .each_ref()
+                .map(|t| t.as_ref().map_or(ptr::null_mut(), DeviceTable::device_mut)),
             crossing_cycles: self
                 .crossing_cycles
                 .each_ref()
@@ -530,6 +548,7 @@ impl ExecSidecarArena {
             std::iter::once(&scratch.lease)
                 .chain(self.history_leases())
                 .chain(self.integer_cycles.iter().map(|t| &t.lease))
+                .chain(self.crossing_words.iter().flatten().map(|t| &t.lease))
                 .chain(self.crossing_cycles.iter().flatten().map(|t| &t.lease))
                 .chain(masks.iter().flatten().map(|m| &m.lease)),
             |stream| {

@@ -3,12 +3,14 @@
 use super::*;
 use crate::bitz::pack::x_ingress::scatter_bigint_bands_on_device;
 use crate::device::schedule::preparation_pool;
+use crate::device::schedule::router_slots::device_gather::crossing_bit_sums;
 use crate::device::whir::FoldedAuxiliaryOracle;
 use binary_jolt_prover::family::DeviceBigintClaim;
 use binary_jolt_prover::prover::backend::{
     KeccakNativeProof, KeccakProverError, PortPartition, RoutedClaims,
 };
 use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
+use binary_jolt_verifier::bitz::bridge::weights::OmegaTensor;
 use binary_jolt_verifier::continuation::Continuation;
 use binary_jolt_verifier::grinding::VectorChallenges;
 
@@ -75,6 +77,28 @@ impl ProvingBackend for CudaSession<'_> {
                     .shape
                     .memory_layouts_for(checked.families())
                     .covers_hosted_ports(checked)
+        })
+    }
+
+    fn crossing_bit_sums<S: BitsCommitmentScheme>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+        proof: ProofScope,
+        slot: usize,
+        tiles: &[OmegaTensor],
+    ) -> Result<Vec<F128>, BinaryJoltProverError> {
+        let session = self.for_proof(checked)?;
+        session.bind_scope(proof)?;
+        let layout = session
+            .shape
+            .router_layouts_for(checked.families())
+            .crossing_prefix
+            .get(slot)
+            .copied()
+            .flatten()
+            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+        session.with_router_trace(proof, |trace| {
+            crossing_bit_sums(&session.context, trace, slot, tiles, layout)
         })
     }
 
@@ -686,6 +710,18 @@ impl ProvingBackend for CudaSession<'_> {
                                 .map_err(device)?,
                         );
                     }
+                    for (slot, prefix) in routers.crossing_prefix.iter().enumerate() {
+                        if let Some(prefix) = prefix {
+                            let (_, n) = routers.crossing_cycles[slot]
+                                .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                            let words = self
+                                .context
+                                .reserve(prefix.words, n * (3 + 2 * slot))
+                                .map_err(device)?;
+                            self.context.zero_table(&words).map_err(device)?;
+                            pending.arena.crossing_words[slot] = Some(words);
+                        }
+                    }
                     for (out, entry) in pending
                         .arena
                         .crossing_cycles
@@ -734,6 +770,8 @@ impl ProvingBackend for CudaSession<'_> {
                         .integer_cycles
                         .take()
                         .map(DeviceTable::into_read_only);
+                    maps.crossing_words = std::mem::take(&mut pending.arena.crossing_words)
+                        .map(|t| t.map(DeviceTable::into_read_only));
                     maps.crossings = std::mem::take(&mut pending.arena.crossing_cycles)
                         .map(|t| t.map(DeviceTable::into_read_only));
                     if let Some(mut history) = pending.arena.history.take() {

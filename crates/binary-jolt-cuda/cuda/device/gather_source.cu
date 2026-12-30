@@ -16,6 +16,7 @@ constexpr uint32_t kKindAffineWordXor = 2u;
 constexpr uint32_t kKindAffineWordXorBit = 3u;
 constexpr uint32_t kKindPosition = 4u;
 constexpr uint32_t kKindFetched = 5u;
+constexpr uint32_t kKindRank = 6u;
 
 struct GatherPrefixBitSumsArgs {
   const uint32_t* record_cycles;
@@ -184,7 +185,10 @@ __global__ void __launch_bounds__(kThreads)
     const uint64_t g = g_base + lane;
     uint64_t word = 0ull;
     bjc::F128 w{0, 0};
-    if (g < a.count) {
+    if (g < a.count && a.kind == kKindRank) {
+      word = a.words_a[uint64_t(blockIdx.y) * a.stride + g];
+      if (word) w = weight(a, g);
+    } else if (g < a.count) {
       const uint32_t c = a.record_cycles[g * a.stride];
       if (c >= a.cycles) {
         atomicOr(a.fault, 1u);
@@ -233,7 +237,7 @@ __global__ void __launch_bounds__(kThreads)
   __syncthreads();
   if (tid < 64u) {
     const bjc::F128 sum{static_cast<uint64_t>(smem_lo[tid]), static_cast<uint64_t>(smem_hi[tid])};
-    atomic_xor_f128(&a.out[tid], sum);
+    atomic_xor_f128(&a.out[64u * blockIdx.y + tid], sum);
   }
 }
 
@@ -241,12 +245,16 @@ __global__ void __launch_bounds__(kThreads)
 
 extern "C" int bjg_gather_prefix_bit_sums(const GatherPrefixBitSumsArgs* args,
                                           cudaStream_t stream) {
-  if (args == nullptr || args->record_cycles == nullptr || args->record_weights == nullptr ||
-      args->out == nullptr || args->fault == nullptr || args->cycles == 0u ||
+  if (args == nullptr || args->record_weights == nullptr || args->out == nullptr ||
+      (args->kind != kKindRank && (!args->record_cycles || !args->fault || !args->cycles)) ||
       !args->stride || args->low_log > 12 || args->split > 14 ||
-      args->kind > kKindFetched || args->is_scalar > 1u) {
+      args->kind > kKindRank || args->is_scalar > 1u) {
     return int(cudaErrorInvalidValue);
   }
+  if (args->kind == kKindRank &&
+      (!args->words_a || args->is_scalar || args->low_log || args->offset ||
+       (args->param0 != 3 && args->param0 != 5) || args->count > args->stride))
+    return int(cudaErrorInvalidValue);
   if (args->count == 0u) return int(cudaSuccess);
   if ((args->kind == kKindWord || args->kind == kKindAffineWordXor ||
        args->kind == kKindAffineWordXorBit) &&
@@ -276,6 +284,7 @@ extern "C" int bjg_gather_prefix_bit_sums(const GatherPrefixBitSumsArgs* args,
   }
   unsigned blocks = (args->count + kThreads - 1u) / kThreads;
   if (blocks > kMaxBlocks) blocks = kMaxBlocks;
-  bjg_gather_prefix_bit_sums_kernel<<<blocks, kThreads, 0, stream>>>(*args);
+  const dim3 grid(blocks, args->kind == kKindRank ? args->param0 : 1u);
+  bjg_gather_prefix_bit_sums_kernel<<<grid, kThreads, 0, stream>>>(*args);
   return int(cudaGetLastError());
 }

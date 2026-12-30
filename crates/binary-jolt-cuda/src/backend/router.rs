@@ -40,8 +40,16 @@ pub(crate) use slots::SlotsLayout;
 const SLOTS: usize = 5;
 const CYCLES: usize = 6;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CrossingPrefix {
+    pub(crate) words: TableId<u64>,
+    pub(crate) factors: TableId<F128>,
+    pub(crate) sums: TableId<F128>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct RouterLayouts {
+    pub(crate) crossing_prefix: [Option<CrossingPrefix>; 2],
     pub(crate) crossing_cycles: [Option<(TableId<u32>, usize)>; 2],
     pub(crate) integer_cycles: Option<TableId<u32>>,
     pub(crate) slots: Option<SlotsLayout>,
@@ -161,7 +169,7 @@ impl CudaSession<'_> {
     }
 
     /// Rechecks ownership under the same lock that protects the graph's reads.
-    fn with_router_trace<R>(
+    pub(super) fn with_router_trace<R>(
         &self,
         proof: ProofScope,
         run: impl FnOnce(&ExpandedTrace) -> Result<R, ScheduleError>,

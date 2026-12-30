@@ -51,6 +51,8 @@ use binary_jolt_verifier::advice::{reduction::AdviceReductionProof, AdviceError,
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::bitz::bridge::ports::OwnedPortPrefix;
+#[cfg(not(target_os = "zkvm"))]
+use binary_jolt_verifier::bitz::bridge::weights::OmegaTensor;
 use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
 use binary_jolt_verifier::commitment::{
@@ -297,6 +299,19 @@ pub trait ProvingBackend {
     ) -> bool {
         let _ = (checked, proof);
         false
+    }
+
+    /// Returns unscaled tile-major bit sums for the source, two old words,
+    /// and (on stores) two delta words in placed rank order.
+    #[cfg(not(target_os = "zkvm"))]
+    fn crossing_bit_sums<S: BitsCommitmentScheme>(
+        &self,
+        _checked: &CheckedInputs<'_, S>,
+        _proof: ProofScope,
+        _slot: usize,
+        _tiles: &[OmegaTensor],
+    ) -> Result<Vec<F128>, BinaryJoltProverError> {
+        Err(shape())
     }
 
     /// Returns `true` when `memory.read` runs on device from the compact

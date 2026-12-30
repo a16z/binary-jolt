@@ -227,7 +227,44 @@ fn fold_tiles(point: &ValuePoint, records: &StraddleRows) -> ResultOf<(Vec<F128>
             }
         }
     }
+    finish_values(point, values, sums)
+}
+
+fn placed_values(point: &ValuePoint, bits: &[F128]) -> ResultOf<(Vec<F128>, TileSums)> {
+    let tensors = point.terms[0].table_tensors();
+    let width = 64 * (3 + 2 * point.slot);
+    if point.slot > 1 || bits.len() != tensors.len() * width {
+        return Err(shape());
+    }
+    let mut values = vec![F128::zero(); 3 + point.slot];
+    let delta = (point.slot == 1)
+        .then(|| equality_table(&point.theta))
+        .transpose()
+        .map_err(|_| shape())?;
+    let mut sums: TileSums = std::array::from_fn(|_| Vec::with_capacity(tensors.len()));
+    for (tensor, tile) in tensors.iter().zip(bits.chunks_exact(width)) {
+        for (bank, word) in sums.iter_mut().zip(tile.as_chunks::<64>().0) {
+            bank.push(word.to_vec());
+        }
+        if let Some(eq) = &delta {
+            if eq.len() != 128 {
+                return Err(shape());
+            }
+            values[3] += tensor.coefficient * dot(eq, &tile[3 * 64..]);
+        }
+    }
+    finish_values(point, values, sums)
+}
+
+fn finish_values(
+    point: &ValuePoint,
+    mut values: Vec<F128>,
+    sums: TileSums,
+) -> ResultOf<(Vec<F128>, TileSums)> {
     for (k, term) in point.terms.iter().enumerate() {
+        if term.term_count() != sums[k].len() {
+            return Err(shape());
+        }
         values[k] = term
             .table_tensors()
             .iter()
@@ -340,7 +377,7 @@ impl Run {
     )]
     pub fn queue<S: BitsCommitmentScheme, T: PreparedTranscript, B: ?Sized, D: DigitWord>(
         checked: &CheckedInputs<'_, S>,
-        _resident: bool,
+        mut placed_sums: impl FnMut(usize, &[OmegaTensor]) -> ResultOf<Vec<F128>>,
         family: Option<&FamilyWitness>,
         kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
         transcript: &mut T,
@@ -368,7 +405,14 @@ impl Run {
                     .writing(|nonce| wire.append("straddle.value", "nonce", &nonce.to_le_bytes())),
             )?;
             let family = family.ok_or_else(shape)?;
-            let (values, [trace, low, high]) = fold_tiles(&point, &family.straddles[point.slot])?;
+            let rows = &family.straddles[point.slot];
+            let (values, [trace, low, high]) = if rows.placed() {
+                let _ = tile_layout(&point.terms[0], rows.len(), None)?;
+                let sums = placed_sums(point.slot, point.terms[0].table_tensors())?;
+                placed_values(&point, &sums)?
+            } else {
+                fold_tiles(&point, rows)?
+            };
             let sent = sends.send(&straddle_value_event(point.slot).1, &values);
             wire.fields("straddle.value", &sent);
             let mut vectors = vectors
@@ -705,6 +749,8 @@ mod tests {
         let mut reads = Vec::new();
         let mut rows = Vec::new();
         let mut expected = vec![F128::default(); 3 + slot];
+        let width = (3 + 2 * slot) * 64;
+        let mut device_sums = vec![F128::zero(); width * logs.len()];
         for (class, &log) in logs.iter().enumerate() {
             let start = reads.len();
             let high = eq_index(&records[log..], start >> log)?;
@@ -720,13 +766,17 @@ mod tests {
                 let source = 1 << ((rank + 43) % 64);
                 let row = straddle_record(kind, class, ordinal, 0, old, source);
                 let weight = eq_index(&records, rank)?;
+                let local = eq_index(&records[..log], rank - start)?;
                 for (i, word) in [source, old[0], old[1]].into_iter().enumerate() {
-                    expected[i] += weight * maps[i][class].table()[word.trailing_zeros() as usize];
+                    let bit = word.trailing_zeros() as usize;
+                    device_sums[class * width + i * 64 + bit] += local;
+                    expected[i] += weight * maps[i][class].table()[bit];
                 }
                 for (_, lanes) in &row.words {
                     for (lane, &word) in lanes.iter().enumerate() {
                         for bit in 0..64 {
                             if word >> bit & 1 != 0 {
+                                device_sums[class * width + (3 + lane) * 64 + bit] += local;
                                 expected[3] += weight * delta[64 * lane + bit];
                             }
                         }
@@ -757,6 +807,9 @@ mod tests {
         let indexed = StraddleRows::host(Arc::new(rows), Arc::new(reads.clone()));
         let reference = fold_tiles(&point, &indexed)?;
         assert_eq!(reference.0, expected);
+        assert_eq!(placed_values(&point, &device_sums)?, reference);
+        let _ = device_sums.pop();
+        assert!(placed_values(&point, &device_sums).is_err());
         assert_eq!(TILE_SCRATCH.get(), scratch);
 
         let provider = [PortProvider::StraddleLoad, PortProvider::StraddleStore][slot];

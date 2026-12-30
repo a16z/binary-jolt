@@ -11,6 +11,7 @@ mod proving;
 mod reduce;
 mod release;
 mod router;
+pub(crate) use router::CrossingPrefix;
 
 pub use release::StrictReleaseCompletions;
 use release::StrictReleaseTracker;
