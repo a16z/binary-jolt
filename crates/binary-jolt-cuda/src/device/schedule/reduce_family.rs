@@ -145,7 +145,7 @@ impl FamilyPlan {
     pub fn check(&self, schedule: &SchedulePlan) -> Result<(), ScheduleError> {
         let mut produced = schedule.spans.iter().filter_map(|span| match span.step {
             Step::Produce { op, draws } => Some((span.ops.start as usize, op, draws)),
-            Step::Interpret(_) | Step::Grind(_) => None,
+            Step::Interpret | Step::Grind(_) => None,
         });
         for (round, (&index, &op)) in self.rounds.iter().zip(&self.ops).enumerate() {
             match produced.next() {

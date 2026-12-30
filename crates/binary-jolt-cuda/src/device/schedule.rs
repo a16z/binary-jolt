@@ -31,7 +31,6 @@ pub(crate) use self::compile::Command;
 use self::compile::{one_slot, slot_bits, Span, Tag, END_WORDS, FIELDS, NO_SLOT, START};
 #[cfg(any(test, feature = "test-utils"))]
 pub use self::submit::receipts;
-pub(crate) use self::submit::DenseTail;
 pub use self::submit::{Producer, ProducerStep};
 pub(crate) use crate::device::ffi::{cuda_memcpy_async, MEMCPY_DEVICE_TO_DEVICE, SUCCESS};
 use crate::device::table::DeviceCopy;
@@ -113,21 +112,12 @@ impl ScheduleError {
     }
 }
 
-/// Scratch for a dense product round producer. Rounds visit the two input tables
-/// in schedule order. The four destinations are left/right ping-pong pairs.
-#[derive(Clone, Copy)]
-pub struct Dense<'a> {
-    pub left: &'a DeviceTable<F128>,
-    pub right: &'a DeviceTable<F128>,
-    pub halves: [TableId<F128>; 4],
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum TailMode {
     Persistent,
     Graph,
     PerRound,
-    /// Selects the persistent or graph route from the schedule and dense batch size.
+    /// Selects the persistent or graph route for schedules without a producer.
     Auto,
 }
 
@@ -145,10 +135,9 @@ pub struct SchedulePlan {
     challenges: Vec<u32>,
     spans: Vec<Span>,
     required: Vec<(usize, ValueRange)>,
-    rounds: Vec<usize>,
     digests: u32,
-    last_grind: Option<usize>,
-    last_computed: Option<usize>,
+    has_grind: bool,
+    has_producer: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

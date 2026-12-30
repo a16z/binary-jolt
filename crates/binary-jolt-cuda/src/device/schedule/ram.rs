@@ -42,7 +42,7 @@ pub use input::{InputError, RamInitial, RamRanges, RamTrace};
 pub use output::{FoldedOutput, OutputTables};
 pub use plan::{Kind, Member, PlannedStep, RamPlan, RamStep};
 use ports::History;
-pub use value::{value_suffix, FoldedValue, ValueTables};
+pub use value::{FoldedValue, ValueTables};
 
 use binary_jolt_transcript::schedule::Failure;
 use jolt_field::F128;
@@ -157,14 +157,6 @@ pub fn point_lo_bits(bits: usize) -> usize {
 pub fn point_fields(bits: usize) -> usize {
     let lo = point_lo_bits(bits);
     (1 << lo) + (1 << (bits - lo))
-}
-
-/// The point table of [`point_fields`] at `point`.
-pub fn point_table(point: &[F128]) -> Vec<F128> {
-    let (lo, hi) = point.split_at(point_lo_bits(point.len()));
-    let mut table = equality(lo);
-    table.extend(equality(hi));
-    table
 }
 
 /// Field `index` of a leased table.

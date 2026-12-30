@@ -7,25 +7,22 @@ use std::ptr;
 use binary_jolt_transcript::schedule::{EndState, Failure, Op, Run, Schedule, ValueRange, Values};
 use jolt_field::F128;
 
-use super::compile::{Span, Step, FIELDS};
-use super::{Dense, PreparedSchedule, ScheduleError, SchedulePlan, TailMode};
+use super::compile::{Step, FIELDS};
+use super::{PreparedSchedule, ScheduleError, SchedulePlan, TailMode};
 use crate::device::context::{CachedStep, GraphCacheKey};
 #[cfg(feature = "test-utils")]
 use crate::device::ffi::vram;
 use crate::device::ffi::{
-    bjg_schedule, bjg_schedule_grind, bjg_schedule_round, cuda_graph_destroy,
-    cuda_graph_exec_destroy, cuda_graph_instantiate, cuda_graph_launch, cuda_stream_begin_capture,
-    cuda_stream_end_capture, Handle, Status, SUCCESS,
+    bjg_schedule, bjg_schedule_grind, cuda_graph_destroy, cuda_graph_exec_destroy,
+    cuda_graph_instantiate, cuda_graph_launch, cuda_stream_begin_capture, cuda_stream_end_capture,
+    Handle, Status, SUCCESS,
 };
 use crate::device::plan::{SCRATCH_PARTIALS, SPONGE_OFFSET};
-use crate::device::{telemetry, DeviceTable, DeviceTelemetry, GpuError, ProofContext, Scalar};
+use crate::device::{telemetry, DeviceTable, DeviceTelemetry, ProofContext, Scalar};
 
 mod timing;
 #[cfg(any(test, feature = "test-utils"))]
 pub use self::timing::receipts;
-
-const TAIL_MAX_PAIRS: usize = 1 << 16;
-const TAIL_PERSISTENT_MAX_PAIRS: usize = 4_096;
 
 // A certificate worker may grind between the next trace's NTT basis upload
 // and its transform. Keep both 16-byte GrindMinimum slots (schedule.cuh) in
@@ -51,42 +48,11 @@ impl ScheduleScratch {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct DenseTail {
-    left: *const c_void,
-    right: *const c_void,
-    halves: [Handle; 4],
-    n: u64,
-    challenge: *const c_void,
-}
-
-impl DenseTail {
-    fn key(&self) -> (u64, [usize; 7]) {
-        let [a, b, c, d] = self.halves;
-        (
-            self.n,
-            [self.left, self.right, a, b, c, d, self.challenge].map(|p| p.addr()),
-        )
-    }
-}
-
 /// Enqueues work for the scheduled round and computed field producers.
 pub trait Producer {
     /// All extra tables used by the enqueued work, including its scratch outputs.
     fn inputs(&self) -> &[&DeviceTable<F128>] {
         &[]
-    }
-
-    /// Use the built-in dense producer for all rounds, including a fused tail.
-    fn fused_dense(&self) -> Option<Dense<'_>> {
-        None
-    }
-
-    /// Leading rounds to stream directly in [`TailMode::Auto`] when not using
-    /// [`Self::fused_dense`]; returning `Some(rounds)` streams the whole schedule.
-    fn auto_stream_rounds(&self, _rounds: usize) -> Option<usize> {
-        None
     }
 
     /// Refuses a schedule this producer cannot run. [`PreparedSchedule::run`]
@@ -119,7 +85,6 @@ pub struct ProducerStep<'a> {
     value_slots: u32,
     challenges: &'a [u32],
     inputs: &'a [&'a DeviceTable<F128>],
-    dense: &'a mut Option<DenseTail>,
 }
 
 impl<'a> ProducerStep<'a> {
@@ -195,37 +160,6 @@ impl<'a> ProducerStep<'a> {
     }
 }
 
-impl Producer for Dense<'_> {
-    fn fused_dense(&self) -> Option<Dense<'_>> {
-        Some(*self)
-    }
-
-    fn enqueue(&self, step: ProducerStep<'_>) -> Result<(i32, u8), Failure> {
-        if !matches!(step.op, Op::AbsorbRound { .. }) {
-            return Err(Failure::UnsetValue);
-        }
-        let dense = step.dense.as_mut().ok_or(Failure::Sink)?;
-        // SAFETY: the dense leases hold each successively smaller pair, and
-        // staging holds the two compressed terms and linear coefficient.
-        let status = unsafe {
-            bjg_schedule_round(
-                dense,
-                step.data.ctx.scratch(),
-                SCRATCH_PARTIALS,
-                step.out,
-                step.stream,
-            )
-        };
-        Ok((status, 2))
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Dispatch {
-    cut: usize,
-    tail: TailMode,
-}
-
 impl SchedulePlan {
     /// Accounts for one BitZ launcher in the active stream capture or submission.
     pub(crate) fn bitz_launch(symbol: &'static str, submit: impl FnOnce() -> i32) -> i32 {
@@ -233,17 +167,36 @@ impl SchedulePlan {
         submit()
     }
 
-    fn external(&self, cut: usize, dense: bool) -> bool {
-        self.last_computed.is_some_and(|span| span >= cut)
-            || (!dense && self.rounds.last().is_some_and(|&span| span >= cut))
+    fn graph_key(
+        &self,
+        commands_addr: usize,
+        data_addr: usize,
+        multiprocessors: u32,
+    ) -> Result<GraphCacheKey, ScheduleError> {
+        let mut spans = Vec::with_capacity(self.spans.len());
+        for span in &self.spans {
+            let step = match span.step {
+                Step::Interpret => CachedStep::Interpret,
+                Step::Grind(bits) => CachedStep::Grind(bits),
+                Step::Produce { .. } => {
+                    return Err(ScheduleError::at(span.ops.start as usize, Failure::Sink))
+                }
+            };
+            spans.push((span.ops.start, span.ops.end, step));
+        }
+        Ok(GraphCacheKey {
+            commands_addr,
+            data_addr,
+            round_at: self.round_at,
+            multiprocessors,
+            spans,
+        })
     }
 
-    fn tail_mode(&self, mode: TailMode, cut: usize, pairs: Option<usize>) -> TailMode {
-        if matches!(mode, TailMode::Graph)
-            || (matches!(mode, TailMode::Auto)
-                && pairs.is_some_and(|n| n >= TAIL_PERSISTENT_MAX_PAIRS))
-            || self.last_grind.is_some_and(|span| span >= cut)
-        {
+    fn dispatch(&self, mode: TailMode) -> TailMode {
+        if self.has_producer || matches!(mode, TailMode::PerRound) {
+            TailMode::PerRound
+        } else if self.has_grind || matches!(mode, TailMode::Graph) {
             TailMode::Graph
         } else {
             TailMode::Persistent
@@ -260,7 +213,6 @@ type Finalize<'a> = dyn Fn(&DeviceTable<F128>, &[u32], Handle) -> Status + 'a;
 pub(super) struct PendingSchedule<'a> {
     plan: &'a SchedulePlan,
     data: Option<DeviceTable<F128>>,
-    _halves: Option<[DeviceTable<F128>; 4]>,
     whir: bool,
 }
 
@@ -316,73 +268,18 @@ struct WhirTail<'a> {
 }
 
 impl PreparedSchedule<'_> {
-    fn partition(
-        &self,
-        dense: Option<Dense<'_>>,
-        stream_rounds: Option<usize>,
-        mode: TailMode,
-    ) -> Result<Dispatch, ScheduleError> {
-        let plan = self.plan;
-        let mut pairs = None;
-        if let (Some(job), Some(&first)) = (dense, plan.rounds.first()) {
-            let ctx = &self.commands.ctx;
-            if job.left.is_empty()
-                || job.left.len() != job.right.len()
-                || !ctx.same_context(&job.left.ctx)
-                || !ctx.same_context(&job.right.ctx)
-            {
-                return Err(ScheduleError::at(
-                    plan.spans[first].ops.start as usize,
-                    Failure::Sink,
-                ));
-            }
-            pairs = Some(job.left.len().div_ceil(2));
-        }
-        let mut large = 0;
-        while let Some(n) = pairs.filter(|&n| n >= TAIL_MAX_PAIRS && large < plan.rounds.len()) {
-            pairs = Some(n.div_ceil(2));
-            large += 1;
-        }
-        if let (TailMode::Auto, None, Some(streamed)) = (mode, dense, stream_rounds) {
-            if streamed >= plan.rounds.len() {
-                return Ok(Dispatch {
-                    cut: plan.spans.len(),
-                    tail: TailMode::PerRound,
-                });
-            }
-            large = streamed;
-        }
-        if matches!(mode, TailMode::PerRound) || (large != 0 && large == plan.rounds.len()) {
-            return Ok(Dispatch {
-                cut: plan.spans.len(),
-                tail: TailMode::PerRound,
-            });
-        }
-        let cut = if large == 0 { 0 } else { plan.rounds[large] };
-        if plan.external(cut, pairs.is_some()) {
-            return Ok(Dispatch {
-                cut: plan.spans.len(),
-                tail: TailMode::PerRound,
-            });
-        }
-        Ok(Dispatch {
-            cut,
-            tail: plan.tail_mode(mode, cut, pairs),
-        })
-    }
-
     /// Compute launches submitted by the host, counting a captured tail once.
     pub fn launches(
         &self,
         producer: &impl Producer,
         mode: TailMode,
     ) -> Result<usize, ScheduleError> {
-        let route = self.partition(
-            producer.fused_dense(),
-            producer.auto_stream_rounds(self.plan.rounds.len()),
-            mode,
-        )?;
-        Ok(route.cut + usize::from(!matches!(route.tail, TailMode::PerRound)))
+        producer.check_schedule(&self.plan.schedule)?;
+        Ok(if matches!(self.plan.dispatch(mode), TailMode::PerRound) {
+            self.plan.spans.len()
+        } else {
+            1
+        })
     }
 
     /// Runs the commands on the compute stream. Only the batch boundary reads back.
@@ -478,45 +375,16 @@ impl PreparedSchedule<'_> {
         let ctx = &self.commands.ctx;
         let plan = self.plan;
         producer.check_schedule(&plan.schedule)?;
-        let job = producer.fused_dense();
         let dispatch = if finalize.is_some() {
-            Dispatch {
-                cut: plan.spans.len(),
-                tail: TailMode::PerRound,
-            }
+            TailMode::PerRound
         } else {
-            self.partition(job, producer.auto_stream_rounds(plan.rounds.len()), mode)?
+            plan.dispatch(mode)
         };
         let input = plan.input(start, values)?;
-        let halves = job
-            .map(|d| {
-                let [a, b, c, e] = d.halves;
-                let half = d.left.len().div_ceil(2);
-                let quarter = half.div_ceil(2);
-                Ok::<_, GpuError>([
-                    ctx.reserve(a, half)?,
-                    ctx.reserve(b, half)?,
-                    ctx.reserve(c, quarter)?,
-                    ctx.reserve(e, quarter)?,
-                ])
-            })
-            .transpose()?;
         let data = plan.upload(ctx, plan.data_id, &input)?;
-        let mut dense = job.zip(halves.as_ref()).map(|(d, halves)| DenseTail {
-            left: d.left.device(),
-            right: d.right.device(),
-            halves: halves.each_ref().map(DeviceTable::device_mut),
-            n: d.left.len() as u64,
-            challenge: ptr::null(),
-        });
         let inputs = producer.inputs();
         let leases = [&self.commands.lease, &data.lease]
             .into_iter()
-            .chain(
-                job.into_iter()
-                    .flat_map(|d| [&d.left.lease, &d.right.lease]),
-            )
-            .chain(halves.iter().flatten().map(|table| &table.lease))
             .chain(inputs.iter().map(|table| &table.lease));
         let mut outcome = Ok(SUCCESS);
         let mut evicted = None;
@@ -534,7 +402,7 @@ impl PreparedSchedule<'_> {
             let at = |slot| state.wrapping_add(slot as usize * size_of::<F128>());
             let ScheduleScratch { sponge, minima } = ScheduleScratch::new(ctx.scratch());
             let staging = at(plan.round_at);
-            let launch_schedule = |span: Range<u32>, width: u8, job: Option<&DenseTail>| {
+            let launch_schedule = |span: Range<u32>, width: u8| {
                 // SAFETY: lowering bounds offsets and producers on this stream
                 // write the staged messages before consumption.
                 unsafe {
@@ -546,22 +414,15 @@ impl PreparedSchedule<'_> {
                         sponge,
                         staging,
                         u32::from(width),
-                        job.map_or(ptr::null(), ptr::from_ref),
                         stream,
                     )
                 }
             };
-            let enqueue = |dense: &mut Option<DenseTail>, spans: &[Span]| {
+            let enqueue = || -> Result<Status, ScheduleError> {
                 let mut width = 0;
-                for span in spans {
+                for span in &plan.spans {
                     let status = match span.step {
-                        Step::Interpret(binding) => {
-                            if let (Some(current), Some(slot)) = (dense.as_mut(), binding) {
-                                current.challenge =
-                                    Scalar::Device(&data, slot as usize).prepare()?.0;
-                            }
-                            launch_schedule(span.ops.clone(), width, None)
-                        }
+                        Step::Interpret => launch_schedule(span.ops.clone(), width),
                         Step::Grind(bits) => {
                             // SAFETY: the compute stream orders all uses of the two
                             // minima and sponge. The prefix reads the staged message
@@ -598,15 +459,11 @@ impl PreparedSchedule<'_> {
                                 value_slots: plan.schedule.slot_counts().0,
                                 challenges: &plan.challenges[..draws],
                                 inputs,
-                                dense,
                             };
                             let (status, native_width) =
-                                catch_unwind(AssertUnwindSafe(|| match job.filter(|_| round) {
-                                    Some(job) => job.enqueue(step),
-                                    None => producer.enqueue(step),
-                                }))
-                                .unwrap_or(Err(Failure::Sink))
-                                .map_err(|kind| ScheduleError::at(index, kind))?;
+                                catch_unwind(AssertUnwindSafe(|| producer.enqueue(step)))
+                                    .unwrap_or(Err(Failure::Sink))
+                                    .map_err(|kind| ScheduleError::at(index, kind))?;
                             width = native_width;
                             status
                         }
@@ -617,47 +474,20 @@ impl PreparedSchedule<'_> {
                 }
                 Ok(SUCCESS)
             };
-            let (prefix, tail) = plan.spans.split_at(dispatch.cut);
-            outcome = enqueue(&mut dense, prefix).and_then(|status| {
-                if status != SUCCESS {
-                    return Ok(status);
-                }
-                match dispatch.tail {
-                    TailMode::PerRound => Ok(match finalize {
-                        Some(finalize) => finalize(&data, &plan.challenges, stream),
-                        None => SUCCESS,
-                    }),
-                    TailMode::Graph => {
-                        let key = GraphCacheKey {
-                            commands_addr: ops.addr(),
-                            data_addr: state.addr(),
-                            round_at: plan.round_at,
-                            multiprocessors: ctx.device().multiprocessors,
-                            spans: tail
-                                .iter()
-                                .map(|span| {
-                                    let step = match span.step {
-                                        Step::Interpret(slot) => CachedStep::Interpret(slot),
-                                        Step::Grind(bits) => CachedStep::Grind(bits),
-                                        Step::Produce { .. } => CachedStep::DenseRound,
-                                    };
-                                    (span.ops.start, span.ops.end, step)
-                                })
-                                .collect(),
-                            dense: dense.as_ref().map(DenseTail::key),
-                        };
-                        launch_graph(ctx, key, stream, &mut evicted, || enqueue(&mut dense, tail))
+            outcome = match dispatch {
+                TailMode::PerRound => enqueue().map(|status| match finalize {
+                    Some(finalize) if status == SUCCESS => {
+                        finalize(&data, &plan.challenges, stream)
                     }
-                    TailMode::Persistent | TailMode::Auto => {
-                        let begin = tail.first().map_or(0, |span| span.ops.start);
-                        Ok(launch_schedule(
-                            begin..plan.commands.len() as u32,
-                            2,
-                            dense.as_ref(),
-                        ))
-                    }
+                    _ => status,
+                }),
+                TailMode::Graph => plan
+                    .graph_key(ops.addr(), state.addr(), ctx.device().multiprocessors)
+                    .and_then(|key| launch_graph(ctx, key, stream, &mut evicted, enqueue)),
+                TailMode::Persistent | TailMode::Auto => {
+                    Ok(launch_schedule(0..plan.commands.len() as u32, 0))
                 }
-            });
+            };
             outcome.as_ref().copied().unwrap_or(SUCCESS)
         })?;
         if let Some(handle) = evicted {
@@ -667,7 +497,6 @@ impl PreparedSchedule<'_> {
         Ok(PendingSchedule {
             plan,
             data: Some(data),
-            _halves: halves,
             whir,
         })
     }

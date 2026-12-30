@@ -20,7 +20,7 @@
 //! from the prepared Keccak lanes in the "WHIR open" region's grind part.
 //!
 //! A proof context holds at most one trace lease and one auxiliary lease.
-//! [`stage_rows`] claims the trace workspace before writing its rows.
+//! Compact ingress claims the trace workspace before writing its rows.
 //! [`AuxiliaryWhir`] uses a separate typed row lease and retains the
 //! codeword for queries. Its regions cannot overlap the trace or its expansion.
 //!
@@ -106,7 +106,6 @@ pub(super) const AUX_OPEN: &str = "auxiliary WHIR open";
 /// Lanes of one level-zero leaf.
 const LANES: usize = 32;
 const DIGEST_BYTES: u64 = 32;
-/// Below 16,384 cycles (512 KiB of `BitsRow`s), raw H2D is faster than pipelining.
 const MIN_COMPACT_CYCLES: usize = 1 << 14;
 /// Maximum rows per compact tile (16 MiB compact input, 32 MiB expanded output).
 const MAX_TILE_ROWS: usize = 1 << 20;
@@ -285,7 +284,7 @@ impl Drop for WhirClaim {
     }
 }
 
-/// Rows that [`stage_rows`] wrote into the "committed rows" region under the
+/// Rows that ingress wrote into the "committed rows" region under the
 /// workspace's claim, which they hold until [`commit_claimed_with`] moves it into the
 /// oracle or they drop.
 pub(crate) struct ClaimedRows {
@@ -324,7 +323,7 @@ impl ClaimedRows {
     }
 }
 
-/// A share of the claim under which [`stage_rows`] staged rows.
+/// A share of the claim under which ingress staged rows.
 #[derive(Debug)]
 pub(crate) struct RowsClaim {
     claim: Arc<WhirClaim>,
@@ -413,6 +412,7 @@ impl Drop for OracleClaim {
 /// at arena offset `offset`. An outstanding claim refuses the upload with
 /// [`FoldedWhirError::Claimed`] before any slot or region is written; a failed
 /// upload releases the claim.
+#[cfg(test)]
 pub(crate) fn stage_rows(
     ctx: &ProofContext,
     offset: u64,

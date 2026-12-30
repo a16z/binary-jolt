@@ -31,8 +31,9 @@ use common::{constants::RAM_START_ADDRESS, jolt_device::MemoryConfig};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 use super::*;
-use crate::backend::{ProofBinding, StagedRows};
+use crate::backend::{CudaResidentRows, ProofBinding, StagedRows};
 use crate::device::schedule::ram::ports::{CallCounts, PortBinding, Prefix};
+use crate::device::whir;
 use crate::device::{ExpandCapacity, MEMORY_BYTECODE};
 use crate::{CudaBackend, CudaError, MemoryWork};
 
@@ -150,7 +151,15 @@ impl Probe<'_> {
             // The probe commits on the CPU. Retain the proof binding through
             // Value just as the CUDA oracle would for a complete device run.
             let resident = session.track_ingress(checked, || {
-                session.stage_ingress(self.committed.get().unwrap())
+                let host = self.committed.get().unwrap();
+                let offset = whir::rows_offset(&ctx.device().plan, host.len()).unwrap();
+                let claimed = whir::stage_rows(ctx, offset, host.len(), host.as_flattened())
+                    .map_err(device_error)?;
+                Ok(CudaResidentRows {
+                    proof: None,
+                    claimed,
+                    host: Arc::clone(host),
+                })
             })?;
             let proof = session.proofs.lock().unwrap().commit(&resident).unwrap();
             assert!(self.proof.replace(proof).is_none());
@@ -552,6 +561,11 @@ fn run(discard: bool, case: Case) {
     };
     let actual = prove(&device);
     assert_eq!(bytes, actual);
+    let miss = CudaError::Stage { stage: "ingress" };
+    let result = session.stage_ingress_compact(device.committed.get().unwrap(), None, &[]);
+    assert!(
+        matches!(result, Err(BinaryJoltProverError::Device(e)) if e.downcast_ref() == Some(&miss))
+    );
     assert_eq!(
         (session.memory_work(), session.memory_fallbacks()),
         (

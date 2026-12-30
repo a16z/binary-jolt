@@ -84,14 +84,7 @@ impl CudaSession<'_> {
             .advice_layout()
             .ok_or_else(|| device(AdviceDeviceError::Binding))?;
         layout
-            .reduce(
-                &self.context,
-                &advice.oracle,
-                request,
-                transcript,
-                Some(wire),
-            )
-            .map(|(proof, claim)| (proof.evaluation, claim))
+            .reduce(&self.context, &advice.oracle, request, transcript, wire)
             .map_err(device)
     }
 

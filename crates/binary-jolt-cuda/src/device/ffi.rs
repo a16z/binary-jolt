@@ -8,7 +8,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr, OsStr};
 use std::mem::size_of;
 
 use crate::device::schedule::outer::{DecodeArgs, MessageArgs, RoundArgs, RowArgs, TerminalArgs};
-use crate::device::schedule::{Command, DenseTail};
+use crate::device::schedule::Command;
 use crate::device::telemetry;
 
 pub(crate) type Status = c_int;
@@ -101,8 +101,7 @@ cuda_api! {
     "bjg_round" => fn bjg_round(left: *const c_void, right: *const c_void, n: u64, bind: *const RoundBind, scratch: Handle, partials: u64, out: Handle, stream: Handle, compressed: bool, scale: *const c_void);
     "bjg_advice_round" => fn bjg_advice_round(args: *const AdviceRound, out: Handle, scratch: Handle, partials: u64, stream: Handle);
     "bjg_advice_first" => fn bjg_advice_first(first: *const c_void, out: Handle, stream: Handle);
-    "bjg_schedule_round" => fn bjg_schedule_round(dense: *mut DenseTail, scratch: Handle, partials: u64, out: Handle, stream: Handle);
-    "bjg_schedule" => fn bjg_schedule(ops: *const Command, begin: u32, end: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, dense: *const DenseTail, stream: Handle);
+    "bjg_schedule" => fn bjg_schedule(ops: *const Command, begin: u32, end: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, stream: Handle);
     "bjg_schedule_grind" => fn bjg_schedule_grind(ops: *const Command, begin: u32, index: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, scratch: Handle, sms: u32, bits: u32, stream: Handle);
     "bjg_ram_final_words" => fn bjg_ram_final_words(out: Handle, trace: *const u64, inc: *const u64, initial: *const c_void, cycles: u64, initial_count: u64, entries: u64, stream: Handle);
     "bjg_ram_compact_initial" => fn bjg_ram_compact_initial(src: *const u64, word_count: u64, expected_len: u64, dst: Handle, scratch: Handle, stream: Handle);

@@ -34,10 +34,8 @@ use crate::device::{
 };
 
 impl CudaResidentRows {
-    pub(super) fn matches(&self, workspace: &Arc<WhirWorkspace>, host: &Arc<[BitsRow]>) -> bool {
-        self.claimed.belongs_to(workspace)
-            && Arc::ptr_eq(&self.host, host)
-            && host.len() == self.claimed.rows()
+    pub(super) fn matches(&self, workspace: &Arc<WhirWorkspace>) -> bool {
+        self.claimed.belongs_to(workspace) && self.host.len() == self.claimed.rows()
     }
 }
 
@@ -92,15 +90,8 @@ impl CudaAuxiliaryCommitted {
         source: &AuxSource,
         rows: PopulatedAuxiliaryRows,
         transcript: &mut T,
-        wire: Option<&mut WireOutput>,
     ) -> Result<(Vec<u8>, Self), BinaryJoltProverError> {
         let (root, oracle) = rows.commit(transcript).map_err(device)?;
-        if let Some(out) = wire {
-            out.append("bitz.auxiliary", "digest", &root.root);
-            if !root.samples.is_empty() {
-                out.fields("bitz.auxiliary.samples", &root.samples);
-            }
-        }
         let mut commitment = Vec::new();
         BitsWire::write(&root, &mut commitment);
         Ok((
@@ -157,14 +148,6 @@ impl CudaSession<'_> {
         Ok(Some(table))
     }
 
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(super) fn stage_ingress(
-        &self,
-        host: &Arc<[BitsRow]>,
-    ) -> Result<CudaResidentRows, BinaryJoltProverError> {
-        self.stage_ingress_compact(host, None, &[])
-    }
-
     pub(crate) fn stage_ingress_compact(
         &self,
         host: &Arc<[BitsRow]>,
@@ -195,7 +178,7 @@ impl CudaSession<'_> {
         let Some(offset) = whir::rows_offset(&self.context.device().plan, host.len()) else {
             return Err(self.fail_device_stage("ingress"));
         };
-        let (compact_claimed, d2d_tables) = {
+        let staged = {
             let staged = self
                 .staged_ingress
                 .lock()
@@ -224,14 +207,8 @@ impl CudaSession<'_> {
                     .map(|()| None),
                 None => Ok(None),
             };
-            let outcome = match result {
-                Ok(Some(res)) => Ok(Some(res)),
-                Ok(None) if self.shape.is_strict_release() => {
-                    Err(self.fail_device_stage("ingress"))
-                }
-                Ok(None) => Ok(None),
-                Err(error) => Err(error),
-            };
+            let outcome =
+                result.and_then(|rows| rows.ok_or_else(|| self.fail_device_stage("ingress")));
             if let Some(gate) = expand_gate {
                 if outcome.is_ok() {
                     gate.signal_ready();
@@ -239,24 +216,16 @@ impl CudaSession<'_> {
                     gate.cancel();
                 }
             }
-            match outcome? {
-                Some(res) => (Some(res.claimed), res.expand_tables),
-                None => (None, None),
-            }
-        };
-        let claimed = match compact_claimed {
-            Some(claimed) => claimed,
-            None => whir::stage_rows(&self.context, offset, host.len(), host.as_flattened())
-                .map_err(device)?,
+            outcome?
         };
         self.record(0);
         Ok((
             CudaResidentRows {
                 proof: None,
-                claimed,
+                claimed: staged.claimed,
                 host: Arc::clone(host),
             },
-            d2d_tables,
+            staged.expand_tables,
         ))
     }
 
@@ -374,7 +343,7 @@ impl CudaSession<'_> {
         transcript: &mut T,
         after_encode: Option<&mut dyn FnMut()>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
-        if !resident.matches(self.context.whir_workspace(), &resident.host) {
+        if !resident.matches(self.context.whir_workspace()) {
             return Err(scheme(FoldedWhirError::Binding));
         }
         // Later stages borrow the staged rows under the commit's claim.

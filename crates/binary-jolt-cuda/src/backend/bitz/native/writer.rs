@@ -876,7 +876,7 @@ fn commit(
     // SAFETY: the partial pass zeroes the row lease and writes every live partial.
     let rows = unsafe { rows.assume_populated() };
     let (commitment, state) =
-        CudaAuxiliaryCommitted::commit(source, rows, t, None).map_err(device_error)?;
+        CudaAuxiliaryCommitted::commit(source, rows, t).map_err(device_error)?;
     let reduction = reduction.clone();
     let rows = state.oracle.rows().clone();
     Ok(AuxiliaryCommitted::Resident {

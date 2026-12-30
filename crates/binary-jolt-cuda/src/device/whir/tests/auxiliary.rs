@@ -1,13 +1,12 @@
-use binary_jolt_pcs::open::open;
+use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::{
     auxiliary::AuxSource,
     plan::{AuxRoot, BitzVersion, Levels},
 };
 use binary_jolt_verifier::commitment::BitsWire;
+use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::hash_suite::SUB_PROTOCOL_SUITE;
-use binary_jolt_verifier::whir::{
-    error::WhirError, merkle::Leaves, params::Schedule, wire::WhirOpeningProof,
-};
+use binary_jolt_verifier::whir::error::WhirError;
 
 use super::super::{
     commit_claimed_with, stage_rows, AuxiliaryRows, AuxiliaryWhir, PopulatedAuxiliaryRows,
@@ -59,7 +58,6 @@ impl Pair {
     }
 
     fn parity(&self, ctx: &ProofContext, aux_first: bool) {
-        use binary_jolt_transcript::schedule::Output as WireOutput;
         use binary_jolt_transcript::ScriptedLaneInspection;
 
         let plan = &ctx.device().plan;
@@ -125,12 +123,14 @@ impl Pair {
 
         let (mut trace_wire, mut expected_trace_wire) =
             (WireOutput::default(), WireOutput::default());
-        let (aux, expected_aux) = if aux_first {
-            let aux = gpu_aux.open(&aux_opening, gpu_t).unwrap();
+        let mut aux = WireOutput::logged();
+        let mut expected_aux = WireOutput::default();
+        if aux_first {
+            gpu_aux.open_stream(&aux_opening, gpu_t, &mut aux).unwrap();
             gpu_trace
                 .open_stream(&trace_opening, gpu_t, &mut trace_wire)
                 .unwrap();
-            let expected_aux = open(cpu_aux, &aux_opening, &mut cpu).unwrap();
+            open_stream(cpu_aux, &aux_opening, &mut cpu, &mut expected_aux).unwrap();
             open_stream(
                 cpu_trace,
                 &trace_opening,
@@ -138,12 +138,11 @@ impl Pair {
                 &mut expected_trace_wire,
             )
             .unwrap();
-            (aux, expected_aux)
         } else {
             gpu_trace
                 .open_stream(&trace_opening, gpu_t, &mut trace_wire)
                 .unwrap();
-            let aux = gpu_aux.open(&aux_opening, gpu_t).unwrap();
+            gpu_aux.open_stream(&aux_opening, gpu_t, &mut aux).unwrap();
             open_stream(
                 cpu_trace,
                 &trace_opening,
@@ -151,25 +150,14 @@ impl Pair {
                 &mut expected_trace_wire,
             )
             .unwrap();
-            let expected_aux = open(cpu_aux, &aux_opening, &mut cpu).unwrap();
-            (aux, expected_aux)
-        };
-        let trace_bytes = trace_wire.into_bytes();
-        assert_eq!(trace_bytes, expected_trace_wire.into_bytes());
-        let encode = |proof: &WhirOpeningProof, schedule: &Schedule| {
-            let mut bytes = Vec::new();
-            proof.write_for_schedule(&mut bytes, schedule).unwrap();
-            bytes
-        };
-        let aux_schedule = aux_shape.plan().schedule();
-        assert_eq!(
-            encode(&aux, aux_schedule),
-            encode(&expected_aux, aux_schedule)
-        );
+            open_stream(cpu_aux, &aux_opening, &mut cpu, &mut expected_aux).unwrap();
+        }
+        assert_eq!(trace_wire.bytes(), expected_trace_wire.bytes());
+        assert_eq!(aux.bytes(), expected_aux.bytes());
         assert_eq!(gpu.state(), cpu.state());
         assert!(self.auxiliary.reserve(ctx).is_ok());
         self.check_auxiliary(
-            (&trace_commitment, &trace_opening, &trace_bytes),
+            (&trace_commitment, &trace_opening, trace_wire.bytes()),
             (&aux_commitment, &aux_opening, &aux),
             aux_first,
         );
@@ -178,13 +166,13 @@ impl Pair {
     fn check_auxiliary(
         &self,
         (trace_commitment, trace_opening, trace): (&WhirCommitment, &BitsOpening<'_>, &[u8]),
-        (aux_commitment, aux_opening, aux): (&WhirCommitment, &BitsOpening<'_>, &WhirOpeningProof),
+        (aux_commitment, aux_opening, aux): (&WhirCommitment, &BitsOpening<'_>, &WireOutput),
         aux_first: bool,
     ) {
         use binary_jolt_verifier::proof::stream::Stream;
         use binary_jolt_verifier::whir::merkle::MerkleScratch;
 
-        let verify = |proof| {
+        let verify = |proof: &[u8]| {
             let mut transcript = recorded_fixture(b"concurrent-whir");
             let trace_state = WhirBits::verify_commit(
                 &(),
@@ -216,18 +204,29 @@ impl Pair {
                 .unwrap();
                 stream.finish().unwrap();
             }
-            WhirBits::verify_opening(&(), aux_state, aux_opening, proof, &mut transcript)
+            let mut stream = Stream::new(proof, 0);
+            WhirBits::verify_opening_stream(
+                aux_state,
+                aux_opening,
+                &mut stream,
+                &mut transcript,
+                &mut MerkleScratch::default(),
+            )?;
+            stream.finish()
         };
-        verify(aux).unwrap();
-        let mut tampered = aux.clone();
-        let leaves = &mut tampered.levels[0].leaves;
-        let mut lanes = leaves.lanes().to_vec();
-        lanes[0] ^= 1;
-        *leaves = Leaves::new(lanes, leaves.width()).unwrap();
-        assert_eq!(
+        verify(aux.bytes()).unwrap();
+        let leaf = aux
+            .items()
+            .iter()
+            .find(|item| item.label == "whir.leaves")
+            .unwrap();
+        let mut tampered = aux.bytes().to_vec();
+        tampered[leaf.range.start] ^= 1;
+        assert!(matches!(
             verify(&tampered),
-            Err(WhirError::MerkleAuthentication { level: 0 })
-        );
+            Err(BinaryJoltVerifierError::Opening(error))
+                if matches!(error.downcast_ref::<WhirError>(), Some(WhirError::MerkleAuthentication { level: 0 }))
+        ));
     }
 }
 

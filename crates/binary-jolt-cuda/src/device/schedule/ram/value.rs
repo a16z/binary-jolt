@@ -16,7 +16,7 @@ use std::ffi::c_void;
 use std::ptr;
 
 use binary_jolt_transcript::schedule::Failure;
-use jolt_field::{One, F128};
+use jolt_field::F128;
 
 use super::ports::Projected;
 use super::{
@@ -25,7 +25,7 @@ use super::{
     MAX_POINT_BITS, SCRATCH_FIELDS,
 };
 use crate::device::ffi::{Handle, Status};
-use crate::device::schedule::outer::{equality, Slots, Table};
+use crate::device::schedule::outer::{Slots, Table};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ProofContext};
 
@@ -42,38 +42,7 @@ pub fn value_member(log_t: usize) -> Member {
     }
 }
 
-/// `lt(y, point)` for every `y`, coordinate `k` paired with bit `k` of `y` and
-/// the highest bit most significant.
-pub fn less_than(point: &[F128]) -> Vec<F128> {
-    let one = F128::one();
-    let mut table = vec![F128::from_raw(0)];
-    for &r in point {
-        let low: Vec<_> = table.iter().map(|&lt| r + (one + r) * lt).collect();
-        let high: Vec<_> = table.iter().map(|&lt| r * lt).collect();
-        table = low;
-        table.extend(high);
-    }
-    table
-}
-
-/// Each round's suffix tables at `r`, concatenated: for round `m` the suffix
-/// `r_{>m}` splits into a low half of `la` and a high half of `lb` coordinates,
-/// and the table holds `eq` then `lt` over each half. Returns the table and each
-/// round's `(ea, la, eb, lb)`, which are [`value_windows`].
-pub fn value_suffix(r: &[F128]) -> (Vec<F128>, Vec<[usize; 4]>) {
-    let mut table = Vec::new();
-    for round in 0..r.len() {
-        let suffix = &r[round + 1..];
-        let (low, high) = suffix.split_at(suffix.len() / 2);
-        for half in [low, high] {
-            table.extend(equality(half));
-            table.extend(less_than(half));
-        }
-    }
-    (table, value_windows(r.len()))
-}
-
-/// The value-independent windows of [`value_suffix`] for `rounds` rounds.
+/// Offsets and widths of the two suffix halves at each round.
 pub fn value_windows(rounds: usize) -> Vec<[usize; 4]> {
     super::suffix_windows(rounds)
         .into_iter()
@@ -206,7 +175,7 @@ pub struct ValueTables<'a> {
     pub b: [&'a DeviceTable<F128>; 3],
     /// `r_cycle`, one field per cycle bit.
     pub r_cycle: &'a DeviceTable<F128>,
-    /// The table of [`value_suffix`] at `r_cycle`.
+    /// Equality and less-than suffix tables for the cycle point.
     pub suffix: &'a DeviceTable<F128>,
     /// The three fields of [`value_params`].
     pub params: &'a DeviceTable<F128>,
@@ -578,6 +547,3 @@ impl<'a> FoldedValue<'a> {
 }
 
 producer!(FoldedValue);
-
-#[cfg(test)]
-mod tests;

@@ -1110,7 +1110,7 @@ fn graph_nodes(lowered: &SchedulePlan, plan: &RouterCyclesPlan) -> GraphNodes {
     let spans = &lowered.spans;
     let count = |f: fn(&Step) -> bool| spans.iter().filter(|s| f(&s.step)).count();
     GraphNodes {
-        interpreters: count(|s| matches!(s, Step::Interpret(_))),
+        interpreters: count(|s| matches!(s, Step::Interpret)),
         producer: plan.producer_launches(),
         grinds: count(|s| matches!(s, Step::Grind(_))),
         spans: spans.len(),

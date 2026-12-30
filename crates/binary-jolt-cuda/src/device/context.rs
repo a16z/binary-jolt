@@ -50,9 +50,8 @@ const MAX_CACHED_GRAPHS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CachedStep {
-    Interpret(Option<u32>),
+    Interpret,
     Grind(u32),
-    DenseRound,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,7 +61,6 @@ pub(crate) struct GraphCacheKey {
     pub(crate) round_at: u32,
     pub(crate) multiprocessors: u32,
     pub(crate) spans: Vec<(u32, u32, CachedStep)>,
-    pub(crate) dense: Option<(u64, [usize; 7])>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

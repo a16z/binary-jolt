@@ -988,16 +988,11 @@ impl<S: BitsCommitmentProver> CudaOracle<S> {
 }
 
 /// Rows that a [`CudaSession`]'s ingress staged into its arena's committed-rows
-/// region. Only ingress creates them. They hold the session's WHIR claim until
-/// the device commit moves it into the oracle, and a strong reference to the
-/// host rows they copied, so the commit refuses them with any other session or
-/// allocation.
+/// region. The claim binds them to the workspace until the device commit.
 pub struct CudaResidentRows {
     proof: Option<usize>,
     claimed: ClaimedRows,
-    /// The staged host rows. Holding them keeps the allocation shared, so
-    /// nothing changes it in place while the device copy is live, and a
-    /// copy-on-write gives a new allocation that [`Self::matches`] refuses.
+    /// Keep the allocation live for the witness binding in staged rows.
     host: Arc<[BitsRow]>,
 }
 
