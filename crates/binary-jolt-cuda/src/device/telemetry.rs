@@ -249,11 +249,8 @@ impl DeviceTelemetry {
 /// launch, and every `bjg_*`, `bje_*`, and `binary_jolt_launch_*` launcher is a launch,
 /// or a captured launcher call when this thread is [`capturing`].
 #[cfg_attr(
-    not(any(feature = "cuda", test)),
-    expect(
-        dead_code,
-        reason = "only cuda launches and telemetry unit tests record calls"
-    )
+    not(feature = "cuda"),
+    expect(dead_code, reason = "only cuda launches record calls")
 )]
 pub(crate) fn called(symbol: &str) {
     if matches!(
