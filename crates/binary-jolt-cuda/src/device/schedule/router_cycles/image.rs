@@ -33,7 +33,7 @@ pub const MAX_WORDS: usize = 8;
 /// Per-cycle digit columns the image may read.
 pub const MAX_DIGITS: usize = 32;
 /// Entries of the eight byte tables at the front of the image.
-const BYTE_ENTRIES: usize = 8 * 256;
+pub(super) const BYTE_ENTRIES: usize = 8 * 256;
 /// Marks a factor that no role coefficient scales.
 pub(crate) const UNSCALED: u32 = 255;
 
@@ -102,7 +102,7 @@ pub(crate) struct ImageArgs {
     pub additive: u32,
     pub selectors: [u32; MAX_DIGITS],
     pub inc_word: u32,
-    pub pad: u32,
+    pub row_sources: u32,
 }
 
 const _: () = assert!(
@@ -323,6 +323,7 @@ impl RouterCyclesImage {
             image.values.extend(weights);
         }
         if program.input.is_some() {
+            image.args.row_sources = 1;
             // The device fills the two K-row sections and the variant terminal recipe.
             for shape in lift.shapes() {
                 image.values.push(shape.constant);

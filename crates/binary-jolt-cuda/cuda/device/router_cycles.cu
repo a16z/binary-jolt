@@ -59,7 +59,7 @@ struct RcImage {
   uint32_t sources[kShapes];
   uint32_t columns[kFactors];
   uint32_t word_terms[kMaxWords], digit_shapes[kMaxDigits];
-  uint32_t words, digits, additive, selectors[kMaxDigits], inc_word, pad;
+  uint32_t words, digits, additive, selectors[kMaxDigits], inc_word, row_sources;
 };
 
 // `RoundArgs` in `router_cycles.rs`.
@@ -68,20 +68,20 @@ struct RcRoundArgs {
   uint64_t index, digits, flags, rows, cycles, image, state, eq, read, write, r_cycle;
   uint64_t draws[kDecoded];
   uint64_t pairs, prefix_pairs, read_last, read_stride, write_stride, lo_offset, hi_offset;
-  uint64_t crossings[2], history_fault;
+  uint64_t crossings[2], history_fault, scaled;
   uint32_t lo_bits, bound, decoded, blocks;
   RcImage layout;
 };
 
 // `ConfigureArgs` in `router_cycles.rs`.
 struct RcConfigureArgs {
-  uint64_t state, claims, image, r_cycle;
+  uint64_t state, claims, image, r_cycle, scaled, word_coefficients, byte_map;
   uint64_t coefficients[kShapes];
   uint64_t factor_tables[kFactors];
   uint32_t factor_lens[kFactors];
   uint32_t kind[kFactors];
   uint32_t sources[kShapes];
-  uint32_t additive_role, log_t, split;
+  uint32_t additive_role, log_t, split, words, pad;
 };
 
 // `FinishArgs` in `router_cycles.rs`.
@@ -112,8 +112,8 @@ struct RcTerminalArgs {
 static_assert(sizeof(RcImage) == (6 + kMaxDigits + kFactors) * 8 +
               (5 + kShapes + 3 * kFactors + kMaxWords + 3 * kMaxDigits) * 4,
               "RcImage layout");
-static_assert(sizeof(RcRoundArgs) == 32 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
-static_assert(sizeof(RcConfigureArgs) == (4 + kShapes + kFactors) * 8 + (16 + kFactors) * 4,
+static_assert(sizeof(RcRoundArgs) == 33 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
+static_assert(sizeof(RcConfigureArgs) == (7 + kShapes + kFactors) * 8 + (18 + kFactors) * 4,
               "RcConfigureArgs layout");
 static_assert(sizeof(RcFinishArgs) == 6 * 8 + 2 * 4 + 6 * 8, "RcFinishArgs layout");
 static_assert(sizeof(RcTerminalArgs) == 7 * 8 + (2 + kOpeningsPerOp) * 4 + sizeof(RcImage),
@@ -301,6 +301,15 @@ __global__ void rc_image(RcImage layout, const F128* program, F128* image, F128M
       for (int w = 0; w < kBytecodeWords; ++w) {
         if (!is_zero(recipe[w + 1])) value = f128_add(value, mul(recipe[w + 1], lifted[w]));
       }
+      // A bytecode selector depends only on the fetched row, even when
+      // thousands of cycles share it. Fold it into that row's source once.
+      for (uint32_t k = 0; k < layout.digits; ++k) {
+        const uint32_t rule = layout.selectors[k];
+        if ((rule >> 24) != router_selector::kRowDigit || !(layout.digit_shapes[k] & (1u << s))) continue;
+        const uint32_t e = uint32_t(program[3 * row + 2].lo >> (8 * (rule & 0xffffffu))) & 255;
+        const uint32_t len = layout.digit_lens[k];
+        if (e < len) value = f128_add(value, image[layout.digit_tables[k] + s * len + e]);
+      }
       image[layout.rows + row * kShapes + s] = value;
     }
     if (row == 0) {
@@ -421,6 +430,7 @@ __device__ void rc_sources_regs(const RcRoundArgs& a, uint64_t cycle, RcRow row,
     const uint32_t len = L.digit_lens[k];
     const uint32_t shapes = L.digit_shapes[k] & mask;
     if (shapes == 0) continue;
+    if (L.row_sources && row.index < L.row_count && (L.selectors[k] >> 24) == router_selector::kRowDigit) continue;
     const uint32_t e = rc_digit(a, cycle, k, row.digits);
     if (e >= len) continue;
 #pragma unroll
@@ -774,6 +784,17 @@ __device__ __forceinline__ bool rc_fac_is_nz96(const RcRoundArgs& a, int pos, ui
   return !is_zero(rc_factor_ldg(a, f, e, mul));
 }
 
+constexpr uint32_t kWordMap = 8 * 256;
+
+__device__ __forceinline__ F128 rc_scaled_word(uint64_t maps, uint32_t term, uint64_t word) {
+  F128 value = {};
+#pragma unroll 1
+  for (uint32_t at = term * kWordMap; word; word >>= 8, at += 256) {
+    value = f128_add(value, rc_ldg_f128(maps, at + (word & 255)));
+  }
+  return value;
+}
+
 __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, RcRow row,
                                     const RcSheet12& sr, const uint32_t (&s_meta)[4],
                                     uint32_t mask, const F128* s_nibble,
@@ -798,6 +819,15 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
     if (terms == 0u) continue;
     const uint64_t word = rc_ld_u64(reinterpret_cast<const uint64_t*>(a.words[w]) + cycle);
     if (word == 0ull) continue;
+    if (a.scaled && (terms & 0x2aau) && __popc(terms) == 1) {
+      const uint32_t shape = uint32_t(__ffs(terms) - 1) >> 1;
+      const F128 value = rc_scaled_word(a.scaled, shape * L.words + w, word);
+#pragma unroll
+      for (int s = 0; s < kShapes; ++s) {
+        if (s == shape) v[s] = f128_add(v[s], value);
+      }
+      continue;
+    }
     const F128 lifted = rc_lift_nibble(s_nibble, word);
 #pragma unroll
     for (int s = 0; s < kShapes; ++s) {
@@ -853,7 +883,7 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
         }
       }
     }
-    uint32_t rdm = s_meta[2];
+    uint32_t rdm = L.row_sources && row.index < L.row_count ? 0 : s_meta[2];
     while (rdm != 0u) {
       const uint32_t k = uint32_t(__ffs(int(rdm)) - 1);
       rdm &= rdm - 1u;
@@ -874,6 +904,7 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
       const uint32_t len = L.digit_lens[k];
       const uint32_t shapes = L.digit_shapes[k] & mask;
       if (shapes == 0u) continue;
+      if (L.row_sources && row.index < L.row_count && (L.selectors[k] >> 24) == router_selector::kRowDigit) continue;
       const uint32_t e = rc_digit(a, cycle, k, row.digits);
       if (e >= len) continue;
 #pragma unroll
@@ -1045,6 +1076,8 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   __shared__ uint32_t s_meta[4];
   __shared__ F128 s_r0_9[kRcWarps][9];
   __shared__ uint8_t s_qact[kRcWarps][8];
+  // Keep the two branch digits out of the live register set during source lifting.
+  __shared__ volatile uint32_t branch_digits[kRcThreads];
   __shared__ F128 quartic[kRcWarps][25];
   __shared__ union {
     F128 col[kRcWarps][6][32];
@@ -1102,6 +1135,7 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       e_pack[pos >> 1] |= (e & 0xffffu) << (16 * (pos & 1));
       if (rc_fac_is_nz96(a, pos, e, s_fac_nz, mul)) nz |= 1u << pos;
     }
+    branch_digits[threadIdx.x] = e_pack[3];
     const bool is_exit = a.layout.additive && valid && row.exit && !is_zero(s_additive_scale);
     if (is_exit) nz |= 1u << kFactors;
     uint32_t quad_nz = nz | __shfl_xor_sync(0xffffffffu, nz, 1);
@@ -1139,7 +1173,8 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     const F128 w_q = rc_shfl_f128(w_tmp, int(lane >> 2));
 
     auto e_at = [&](int pos) -> uint32_t {
-      return (e_pack[pos >> 1] >> (16 * (pos & 1))) & 0xffffu;
+      const uint32_t pair = pos >= 6 ? branch_digits[threadIdx.x] : e_pack[pos >> 1];
+      return (pair >> (16 * (pos & 1))) & 0xffffu;
     };
     auto fac_at = [&](int pos) -> F128 {
       return rc_factor_ldg(a, a.layout.columns[pos], e_at(pos), mul);
@@ -2092,7 +2127,16 @@ rc_bank_round_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
 __global__ void rc_configure_kernel(RcConfigureArgs a, F128Mul mul) {
   const F128 one = {1, 0};
   if (blockIdx.x > kFactors) {
-    const uint32_t i = (blockIdx.x - kFactors - 1) * blockDim.x + threadIdx.x;
+    const uint32_t gid = (blockIdx.x - kFactors - 1) * blockDim.x + threadIdx.x;
+    const uint32_t maps = a.scaled ? kShapes * a.words * kWordMap : 0;
+    if (gid < maps) {
+      const F128 c = load(a.image, a.word_coefficients + gid / kWordMap);
+      if (!is_zero(c) && (c.lo != 1 || c.hi)) {
+        store(a.scaled, gid, mul(c, load(a.image, a.byte_map + gid % kWordMap)));
+      }
+      return;
+    }
+    const uint32_t i = gid - maps;
     const uint32_t low_size = 2u << a.split;
     const bool low = i < low_size;
     const uint32_t node = low ? i : i - low_size;
@@ -2619,7 +2663,8 @@ extern "C" int bjg_router_cycles_image(const RcImage* args, const F128* program,
 
 extern "C" int bjg_router_cycles_configure(const RcConfigureArgs* args, void* stream) {
   const uint32_t nodes = (2u << args->split) + (1u << (args->log_t - args->split));
-  const uint32_t blocks = kFactors + 1 + (nodes + kRcThreads - 1) / kRcThreads;
+  const uint32_t maps = args->scaled ? kShapes * args->words * kWordMap : 0;
+  const uint32_t blocks = kFactors + 1 + (maps + nodes + kRcThreads - 1) / kRcThreads;
   rc_configure_kernel<<<blocks, kRcThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return cudaGetLastError();
 }

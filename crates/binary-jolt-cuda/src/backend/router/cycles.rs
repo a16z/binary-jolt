@@ -240,6 +240,13 @@ impl CycleProducer {
 }
 
 impl CycleAttachmentProducer for CycleProducer {
+    fn claim_member(&self) -> Option<&HostedCycles> {
+        match self {
+            Self::Hosted(link) if link.has_device_claim() => Some(link),
+            _ => None,
+        }
+    }
+
     fn folded_sources(&self, round: usize) -> Option<&DeviceTable<F128>> {
         match self {
             Self::Hosted(_) => None,

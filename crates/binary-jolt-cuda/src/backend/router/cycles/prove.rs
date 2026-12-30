@@ -219,7 +219,7 @@ impl CudaSession<'_> {
                 })
                 .transpose()
         });
-        let mut hosted = match hosted {
+        let hosted = match hosted {
             Ok(Some(hosted)) => hosted,
             fallback => {
                 kernels.apply_state(HostCycles(queued)).map_err(prover)?;
@@ -236,29 +236,6 @@ impl CudaSession<'_> {
         let (members, _) = queued.into_members();
         crate::device::telemetry::phase(Phase::Preparation);
         let output = self.measure(CYCLES, || {
-            if let Some(links) = kernels.session().device_cycle_links() {
-                self.with_router_trace(proof, |trace| {
-                    let mut keys = Vec::new();
-                    let mut attached = Vec::new();
-                    for (member, producer) in members.iter().zip(&mut hosted) {
-                        if let Some(HostedDeviceSpec::AttachedLink(spec)) = member.device_spec() {
-                            let CycleProducer::Hosted(link) = producer else {
-                                return Err(shape_error());
-                            };
-                            keys.push(spec.group_key);
-                            attached.push(link.as_mut());
-                        }
-                    }
-                    let claims =
-                        HostedCycles::compute_input_claims(&mut attached, self.context(), trace)?;
-                    for (key, claim) in keys.into_iter().zip(claims) {
-                        if !links.set_device_claim(key, claim) {
-                            return Err(shape_error());
-                        }
-                    }
-                    Ok(())
-                })?;
-            }
             let setup = tracing::info_span!("cuda.router_cycles.host_setup").entered();
             let image = layout.image(&slots.x).map_err(device)?;
             let (mut head, mut coefficients) = prepared
@@ -276,13 +253,13 @@ impl CudaSession<'_> {
                 .map(|member| member.input_claim)
                 .chain(members.iter().map(|member| member.input_claim()))
                 .collect::<Vec<_>>();
-            translation.send_inputs(&mut claims).map_err(device)?;
             let schedule = layout.job.schedule();
-            let mut values = values(schedule, &claims).map_err(device)?;
-            translation.derive(&mut values).map_err(device)?;
+            let mut initial_values = values(schedule, &claims).map_err(device)?;
+            translation.derive(&mut initial_values).map_err(device)?;
             let native_count = layout.terminals.openings().len();
             let mut base = native_count;
             let mut limits = Vec::with_capacity(hosted.len());
+            let mut attached = Vec::new();
             let members_fields = translation.members();
             if hosted.len() != members_fields.len() {
                 return Err(device(shape_error()));
@@ -293,6 +270,19 @@ impl CudaSession<'_> {
                 }
                 let start = base;
                 base += producer.wire_fields();
+                let spec = members
+                    .get(i)
+                    .ok_or_else(|| device(shape_error()))?
+                    .device_spec();
+                match (spec, producer.claim_member()) {
+                    (Some(HostedDeviceSpec::AttachedLink(spec)), Some(_)) => {
+                        attached.push((ROUTERS.len() + i, spec.group_key));
+                    }
+                    (Some(HostedDeviceSpec::AttachedLink(_)), None) | (_, Some(_)) => {
+                        return Err(device(shape_error()));
+                    }
+                    (_, None) => {}
+                }
                 limits.push(HostedCycleMember {
                     index: ROUTERS.len() + i,
                     openings: start..base,
@@ -328,10 +318,13 @@ impl CudaSession<'_> {
                         .bind_coefficient_draw(draw)
                         .map_err(|kind| ScheduleError::at(0, kind))?;
                 }
-                let run = if limits.is_empty() {
-                    unit.run(&start, &values, TailMode::Graph)?
+                let (run, inputs) = if limits.is_empty() {
+                    (
+                        unit.run(&start, &initial_values, TailMode::Graph)?,
+                        Vec::new(),
+                    )
                 } else {
-                    unit.run_hosted(&start, &values, TailMode::Graph, &limits)?
+                    unit.run_hosted(&start, &initial_values, TailMode::Graph, &limits)?
                 };
                 // Check resident device fault latches immediately after the run, before
                 // computing terminals, publishing hosted claims, or writing proof bytes.
@@ -372,12 +365,28 @@ impl CudaSession<'_> {
                         producer.terminal(coefficient, fields, Some(&native_wire))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, ScheduleError>((run, terminals, straddle_load_incs))
+                Ok::<_, ScheduleError>((run, inputs, terminals, straddle_load_incs))
             };
-            let (mut run, terminals, straddle_load_incs) =
+            let (mut run, inputs, terminals, straddle_load_incs) =
                 self.with_read_preparation(checked, kernels, view, || {
                     self.with_router_trace(proof, execute)
                 })?;
+            if !attached.is_empty() {
+                let links = kernels
+                    .session()
+                    .device_cycle_links()
+                    .ok_or_else(|| device(shape_error()))?;
+                for (index, key) in attached {
+                    let claim = *inputs.get(index).ok_or_else(|| device(shape_error()))?;
+                    if !links.set_device_claim(key, claim) {
+                        return Err(device(shape_error()));
+                    }
+                    *claims.get_mut(index).ok_or_else(|| device(shape_error()))? = claim;
+                }
+            }
+            translation.send_inputs(&mut claims).map_err(device)?;
+            let mut values = values(schedule, &claims).map_err(device)?;
+            translation.derive(&mut values).map_err(device)?;
             translation.send_run(schedule, &mut run).map_err(device)?;
             let _replay = tracing::info_span!("cuda.router_cycles.host_replay").entered();
             let reduced =

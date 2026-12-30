@@ -1359,6 +1359,79 @@ __global__ void rc_hosted_combine_kernel(const __grid_constant__ RcHostedBatch b
   }
 }
 
+__device__ __forceinline__ F128 rc_hosted_tail_mass(uint64_t prefix, uint64_t equality,
+                                                     uint32_t lo, F128Mul mul) {
+  const uint64_t split = uint64_t(1) << lo;
+  F128 mass = {1, 0};
+  if (prefix < split) {
+    F128 partial = {};
+    for (uint64_t i = 0; i < prefix; ++i) partial = f128_add(partial, load(equality, i));
+    mass = f128_add(mass, mul(partial, load(equality, split)));
+  } else {
+    for (uint64_t i = 0; i < (prefix >> lo); ++i) {
+      mass = f128_add(mass, load(equality, split + i));
+    }
+  }
+  return mass;
+}
+
+// The first endpoint in each group owns the partials for up to four reads
+// of the same packed word. Their proof slots need not be consecutive.
+__device__ void rc_hosted_bit_endpoints(const RcHostedEndpoint& a, uint32_t endpoint,
+                                        uint32_t col, uint64_t equality, uint64_t work,
+                                        F128Mul mul) {
+  const uint64_t descriptors = load(a.input, 1).lo;
+  uint32_t rank = 0, count = 0, shifts = 0;
+  uint64_t slots = 0;
+  for (uint32_t i = 0; i < a.wire_fields + a.cached && count < 4; ++i) {
+    const F128 other = load(a.input, descriptors + i);
+    const uint32_t bit = uint32_t(other.lo >> 32);
+    if (uint32_t(other.lo) != (uint32_t(HostedProjection::Bit) | kHostedEmbed) ||
+        bit / 64 != col / 64) continue;
+    if (i < endpoint) {
+      ++rank;
+    } else {
+      if (rank % 4) return;
+      shifts |= (bit % 64) << (8 * count);
+      slots |= uint64_t(i) << (16 * count);
+      ++count;
+    }
+  }
+  const uint32_t lo = a.log_t / 2;
+  const uint64_t split = uint64_t(1) << lo;
+  const uint64_t prefix = a.trace.prefix;
+  F128 sums[4] = {};
+  for (uint64_t base = uint64_t(blockIdx.x) << lo; base < prefix; base += gridDim.x * split) {
+    F128 slices[4] = {};
+    for (uint64_t j = threadIdx.x; j < split && base + j < prefix; j += kRcThreads) {
+      const uint64_t bits = rc_hosted_row_raw(a.trace.rows, a.trace.cycles, col, base + j)[(col / 64) % 4];
+      const F128 weight = load(equality, j);
+#pragma unroll
+      for (uint32_t k = 0; k < 4; ++k) {
+        if (k < count && ((bits >> ((shifts >> (8 * k)) & 63)) & 1)) slices[k] = f128_add(slices[k], weight);
+      }
+    }
+    const F128 high = load(equality, split + (base >> lo));
+#pragma unroll
+    for (uint32_t k = 0; k < 4; ++k) {
+      if (!is_zero(slices[k])) sums[k] = f128_add(sums[k], mul(slices[k], high));
+    }
+  }
+  rc_block_reduce<4>(sums);
+  if (threadIdx.x == 0) {
+    const bool tail = blockIdx.x == 0 && prefix < a.trace.cycles;
+    const F128 mass = tail ? rc_hosted_tail_mass(prefix, equality, lo, mul) : F128{};
+#pragma unroll
+    for (uint32_t k = 0; k < 4; ++k) {
+      if (k >= count) break;
+      const uint32_t slot = uint32_t(slots >> (16 * k)) & 0xffff;
+      const uint32_t bit = (col & ~63u) | ((shifts >> (8 * k)) & 63);
+      if (tail && rc_hosted_bit(a.trace, bit, prefix)) sums[k] = f128_add(sums[k], mass);
+      store(work, kHostedEndpointBlocks * slot + blockIdx.x, sums[k]);
+    }
+  }
+}
+
 template <bool Factored>
 __global__ void __launch_bounds__(kRcThreads)
 rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mul) {
@@ -1375,6 +1448,10 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
   const F128 desc = load(a.input, load(a.input, 1).lo + endpoint);
   const auto kind = static_cast<HostedProjection>(desc.lo & 255);
   const uint32_t param = uint32_t(desc.lo >> 32);
+  if (uint32_t(desc.lo) == (uint32_t(HostedProjection::Bit) | kHostedEmbed)) {
+    rc_hosted_bit_endpoints(a, endpoint, param, equality, work, mul);
+    return;
+  }
   const bool native_word = !Factored && kind == HostedProjection::Word && (desc.lo & kHostedLift);
   const bool sole = !Factored && kind == HostedProjection::SoleGather;
   const bool bank = sole || kind == HostedProjection::SourceEndpoint ||
@@ -1497,16 +1574,7 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
     if (compress_suffix && blockIdx.x == 0 && threadIdx.x == 0) {
       const F128 tail = rc_hosted_project<true>(a.trace, a.input, desc, a.trace.prefix, mul, nibble);
       if (!is_zero(tail)) {
-        F128 mass = {1, 0};
-        if (a.trace.prefix < split) {
-          F128 partial = {};
-          for (uint64_t i = 0; i < a.trace.prefix; ++i) partial = f128_add(partial, load(equality, i));
-          mass = f128_add(mass, mul(partial, load(equality, split)));
-        } else {
-          for (uint64_t i = 0; i < (a.trace.prefix >> lo); ++i) {
-            mass = f128_add(mass, load(equality, split + i));
-          }
-        }
+        const F128 mass = rc_hosted_tail_mass(a.trace.prefix, equality, lo, mul);
         sum = f128_add(sum, direct_weight ? mass : mul(tail, mass));
       }
     }

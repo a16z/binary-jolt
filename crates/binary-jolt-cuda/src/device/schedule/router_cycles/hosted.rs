@@ -20,9 +20,7 @@ use super::{RouterCyclesResident, MAX_WORDS};
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::schedule::outer::equality;
 use crate::device::schedule::{ProducerStep, ScheduleError};
-use crate::device::{
-    whir, DeviceTable, ExpandedTrace, ProofContext, Shape, StaticInput, StreamInputs, TableId,
-};
+use crate::device::{DeviceTable, ProofContext, Shape, StaticInput, StreamInputs, TableId};
 
 const THREADS: usize = 128;
 const ROUND_BLOCKS: usize = 4096;
@@ -599,7 +597,6 @@ impl HostedCyclesLayout {
         let cache = ctx.reserve(self.cache, geometry.cache_fields())?;
         Ok(HostedCycles {
             geometry: *geometry,
-            first_message_ready: false,
             link_sources: image.link_sources.clone(),
             input,
             fetched,
@@ -629,7 +626,6 @@ fn bank_fields(log_t: usize) -> [usize; 2] {
 }
 
 pub(crate) struct HostedCycles {
-    first_message_ready: bool,
     link_sources: Vec<(Option<LinkSource>, u32)>,
     geometry: Geometry,
     input: DeviceTable<F128>,
@@ -697,7 +693,14 @@ impl HostedRounds {
         }
     }
 
-    pub(super) fn submit(self, step: &ProducerStep<'_>) -> Status {
+    pub(super) fn submit_claims(&mut self, values: Handle, stream: Handle) -> Status {
+        for member in &mut self.members {
+            member.out += values.addr() as u64;
+        }
+        self.submit(stream)
+    }
+
+    pub(super) fn submit(&self, stream: Handle) -> Status {
         if self.members.is_empty() {
             return SUCCESS;
         }
@@ -705,13 +708,7 @@ impl HostedRounds {
         crate::device::telemetry::called("bjg_router_cycles_hosted_round");
         // SAFETY: CUDA copies the descriptors at launch. The producer leases all banks
         // through completion and every member adds to this step's destination.
-        unsafe {
-            raw::round(
-                self.members.as_ptr(),
-                self.members.len(),
-                step.destination().1,
-            )
-        }
+        unsafe { raw::round(self.members.as_ptr(), self.members.len(), stream) }
     }
 }
 
@@ -796,39 +793,22 @@ impl HostedCycles {
         })
     }
 
-    fn claim_args(
+    pub(crate) fn has_device_claim(&self) -> bool {
+        self.geometry.wire_completion
+    }
+
+    pub(super) fn stage_claim(
         &self,
-        ctx: &ProofContext,
-        trace: &ExpandedTrace,
-        out: u64,
-    ) -> Result<RoundArgs, ScheduleError> {
+        resident: RouterCyclesResident,
+        slot: usize,
+        batch: &mut HostedRounds,
+    ) -> Result<(), Failure> {
+        if !self.geometry.wire_completion {
+            return Err(Failure::ClaimShape);
+        }
         let log_t = self.geometry.log_t;
         let cycles = 1_usize << log_t;
-        if trace.words().len() < self.geometry.words || trace.index().len() < cycles {
-            return Err(shape_error());
-        }
-        let mut words = [0_u64; MAX_WORDS];
-        for (slot, table) in words.iter_mut().zip(trace.words()) {
-            *slot = table.device().addr() as u64;
-        }
-        let rows = if self.geometry.sheets != 0 {
-            let committed = trace.rows().ok_or_else(shape_error)?;
-            let offset = whir::rows_offset(&ctx.device().plan, committed.claim.rows())
-                .ok_or_else(shape_error)?;
-            (ctx.device().arena.addr() as u64)
-                .checked_add(offset)
-                .ok_or_else(shape_error)?
-        } else {
-            0
-        };
-        let trace_args = TraceArgs {
-            words,
-            index: trace.index().device().addr() as u64,
-            rows,
-            cycles: cycles as u64,
-            prefix: cycles as u64,
-            fetched: self.fetched.device().addr() as u64,
-        };
+        let trace_args = self.trace(resident)?;
         let (write, write_stride) = if log_t == 1 {
             (self.banks[0].device().addr() as u64, 2)
         } else {
@@ -836,7 +816,7 @@ impl HostedCycles {
         };
         let pairs = cycles >> 1;
         let blocks = pairs.div_ceil(THREADS).min(ROUND_BLOCKS);
-        Ok(RoundArgs {
+        batch.members.push(RoundArgs {
             trace: trace_args,
             input: self.input.device().addr() as u64,
             work: self.work.device().addr() as u64,
@@ -844,7 +824,7 @@ impl HostedCycles {
             write,
             read_stride: 0,
             write_stride,
-            out,
+            out: (slot * size_of::<F128>()) as u64,
             coefficient: 0,
             draws: [0; DECODED_ROUNDS],
             pairs: pairs as u64,
@@ -856,57 +836,8 @@ impl HostedCycles {
             blocks: blocks as u32,
             degree: 2,
             relation: self.geometry.relation,
-        })
-    }
-
-    /// Compute all attached inputs in one submission. The first reduction frees
-    /// its block partials before any claim lands after its three coefficients.
-    pub(crate) fn compute_input_claims(
-        members: &mut [&mut Self],
-        ctx: &ProofContext,
-        trace: &ExpandedTrace,
-    ) -> Result<Vec<F128>, ScheduleError> {
-        let Some(first) = members.first() else {
-            return Ok(Vec::new());
-        };
-        let fields = 3 + members.len();
-        if fields > first.work.len() {
-            return Err(shape_error());
-        }
-        let head = DeviceTable::<F128>::new(ctx.clone(), first.work.lease.clone(), fields);
-        let args = members
-            .iter()
-            .enumerate()
-            .map(|(i, member)| {
-                let out = head.device().addr() as u64 + ((3 + i) * size_of::<F128>()) as u64;
-                member.claim_args(ctx, trace, out)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let ordered_words: Vec<_> = trace
-            .words()
-            .iter()
-            .map(DeviceTable::ordered_fields)
-            .collect();
-        let ordered_index = trace.index().ordered_fields();
-        let tables = ordered_words
-            .iter()
-            .chain(std::iter::once(&ordered_index))
-            .chain(
-                members
-                    .iter()
-                    .flat_map(|m| [&m.input, &m.fetched, &m.work, &m.banks[0]]),
-            );
-        ctx.launch("bjg_router_cycles_hosted_claim", tables, |stream| {
-            #[cfg(feature = "cuda")]
-            crate::device::telemetry::called("bjg_router_cycles_hosted_round");
-            // SAFETY: every table is leased in `ctx` and `bound == 0` reads no draw pointers.
-            unsafe { raw::round(args.as_ptr(), args.len(), stream) }
-        })?;
-        let claims = head.to_host()?;
-        for member in members {
-            member.first_message_ready = true;
-        }
-        Ok(claims.into_iter().skip(3).collect())
+        });
+        Ok(())
     }
 
     pub(crate) fn enqueue_round(
@@ -924,7 +855,7 @@ impl HostedCycles {
         }
         let first = DECODED_ROUNDS.min(self.geometry.log_t - 1);
         let decoded = round <= first;
-        let mode = if round == 0 && self.first_message_ready {
+        let mode = if round == 0 && self.geometry.wire_completion {
             RoundMode::Cached
         } else if decoded {
             RoundMode::Decode
@@ -960,7 +891,7 @@ impl HostedCycles {
         }
         let (out, _) = step.destination();
         let mut sources = [0; LINK_COLUMNS];
-        if self.first_message_ready && round == DECODED_ROUNDS {
+        if self.geometry.wire_completion && round == DECODED_ROUNDS {
             // Attached links share the trace, r_bit and all cycle draws. The stream
             // completes each decoder before the next one reads its folded sources.
             for &(source, slot) in &self.link_sources {
