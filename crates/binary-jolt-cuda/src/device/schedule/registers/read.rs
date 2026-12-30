@@ -2,8 +2,8 @@
 //! `Sel(k, j) = c_rs1 [rs1_j = k] + c_rs2 [rs2_j = k] + c_rd [rd_j = k]` and
 //! `Val(k, j)` the initial register plus the writes before `j`.
 //!
-//! Address round `b` scans every chunk of cycles from its checkpoint (round 0 first
-//! builds the checkpoints), cycle rounds 0 and 1 decode the selector and value at the
+//! Each address scan covers two or three bits and starts from the register checkpoints
+//! built in round 0. Cycle rounds 0 and 1 decode the selector and value at the
 //! bound address from the operands, and the later cycle rounds fold the banks. The
 //! terminal sums the three operands' address openings over the bound cycle point,
 //! each over every address coordinate: the verifier closes the relation as
@@ -41,8 +41,8 @@ const DEGREE: [u8; 2] = [2, 3];
 const DECODED: usize = 2;
 /// The running scalar's field in the scratch, after the block partials.
 const SCALAR: usize = 3 * MAX_BLOCKS;
-/// Cached nine four-corner moments of a 2-bit packed address scan, disjoint from its partials.
-const PACKED_STATE: usize = SCALAR - 9;
+/// At most three ternary moment axes, disjoint from the scan's partials.
+const PACKED_STATE: usize = SCALAR - 27;
 const _: () = assert!(9 * (MAX_CHUNKS / WARPS) <= PACKED_STATE);
 /// The scratch's two-entry selector and value columns of the last decoded level,
 /// on a shape with no fused round.
@@ -468,12 +468,41 @@ impl<'a> RegistersRead<'a> {
         let (log_t, bits) = (self.plan.log_t(), self.plan.bits() as u32);
         let (chunks, chunk_len) = chunking(log_t);
         let split = SplitPoint::new(log_t);
-        let mode = if !bit.is_multiple_of(2) {
-            2
-        } else {
-            u32::from(bit + 1 < self.plan.bits())
+        let mode = match (bits, bit) {
+            (5, 2) => 3,
+            (5, 3) => 4,
+            (5, 4) => 2,
+            _ => 1 + (bit as u32 & 1),
         };
-        let eq_c = if mode == 1 && packed_eq_c_fits(log_t, bit, split.lo, chunks, chunk_len) {
+        let blocks = chunks.div_ceil(WARPS);
+        let cached = matches!(mode, 2 | 4);
+        let (out, stream) = step.destination();
+        // One 8 x 8 matrix per block. Tiny shapes fit in scratch. Bank a[1]
+        // is idle until cycle decoding and disjoint from the equality table.
+        let partials = if mode == 3 && 64 * blocks > PACKED_STATE {
+            if !banked(log_t) || 64 * blocks > self.plan.cycles() / 2 {
+                return Err(Failure::TableShape);
+            }
+            step.input(self.tables.a[1])?
+        } else {
+            l.scratch
+        };
+        let message = PackedAddressMessageArgs {
+            partials,
+            state: field(l.scratch, PACKED_STATE).cast_mut(),
+            previous: if cached { step.draw(bit)? } else { ptr::null() },
+            coefficient: step.draw(0)?,
+            out,
+            blocks: blocks as u64,
+            mode,
+            reserved: 0,
+        };
+        if cached {
+            // SAFETY: the preceding round wrote the moments on this stream.
+            let status = unsafe { bjg_registers_packed_address_message(&message, stream) };
+            return Ok((status, DEGREE[0]));
+        }
+        let eq_c = if packed_eq_c_fits(log_t, bit, split.lo, chunks, chunk_len) {
             step.input(self.tables.a[0])?.cast_mut()
         } else {
             ptr::null_mut()
@@ -484,7 +513,7 @@ impl<'a> RegistersRead<'a> {
             checkpoints: l.checkpoints,
             eq: l.eq,
             coefficients: l.constants,
-            partials: l.scratch.cast_mut(),
+            partials: partials.cast_mut(),
             eq_c,
             bound: draws(step, 1, bit)?,
             chunks: chunks as u64,
@@ -494,21 +523,6 @@ impl<'a> RegistersRead<'a> {
             bit: bit as u32,
             bits,
             mode,
-        };
-        let (out, stream) = step.destination();
-        let message = PackedAddressMessageArgs {
-            partials: l.scratch,
-            state: field(l.scratch, PACKED_STATE).cast_mut(),
-            previous: if mode == 2 {
-                step.draw(bit)?
-            } else {
-                ptr::null()
-            },
-            coefficient: step.draw(0)?,
-            out,
-            blocks: chunks.div_ceil(WARPS) as u64,
-            mode,
-            reserved: 0,
         };
         let status = if bit == 0 {
             let deltas = DeltasArgs {

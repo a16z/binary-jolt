@@ -66,6 +66,21 @@ __device__ void port_product(const F128Mul& mul, F128 (&sums)[3], bool upper,
   sums[2] = add(sums[2], add(lo, hi));
 }
 
+__device__ void port_add(F128* out, F128 v) {
+  atomicXor(reinterpret_cast<unsigned long long*>(&out->lo), v.lo);
+  atomicXor(reinterpret_cast<unsigned long long*>(&out->hi), v.hi);
+}
+
+__device__ __forceinline__ void add_port_share(F128* out, F128 v, unsigned peers) {
+  auto sum = [&](uint64_t limb) {
+    return uint64_t(__reduce_xor_sync(peers, unsigned(limb))) |
+           (uint64_t(__reduce_xor_sync(peers, unsigned(limb >> 32))) << 32);
+  };
+  const F128 total{sum(v.lo), sum(v.hi)};
+  if ((threadIdx.x & 31u) == unsigned(__ffs(peers) - 1) && (total.lo | total.hi))
+    port_add(out, total);
+}
+
 __device__ void port_terms(const PortRound& a, const F128Mul& mul, F128 (&sums)[3]) {
   const bool terminal = a.round == a.log_t;
   const F128 prev_ch = a.round ? *a.challenge : F128{0, 0};
@@ -102,11 +117,10 @@ __device__ void port_terms(const PortRound& a, const F128Mul& mul, F128 (&sums)[
     if (terminal) {
       const unsigned slot = a.rules[8ull * d[3] + 1];
       if (slot >= a.families) __trap();
-      if (!a.value) {
-        const F128 g0 = g[0];
-        if (g0.lo | g0.hi) port_add(a.shares + slot, mul(g0, prefix));
-      }
-      if (w.lo | w.hi) port_add(a.shares + a.families + slot, w);
+      // The last warp and Value's writer-only subset can be partial.
+      const unsigned peers = __match_any_sync(__activemask(), slot);
+      if (!a.value) add_port_share(a.shares + slot, mul(g[0], prefix), peers);
+      add_port_share(a.shares + a.families + slot, w, peers);
       continue;
     }
     const bool upper = (cycle >> a.round) & 1;
