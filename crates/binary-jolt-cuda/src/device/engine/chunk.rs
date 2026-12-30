@@ -166,12 +166,11 @@ mod runtime {
                 ..empty_args(ACTION_CHECK_U128_BOUND, self.state_ptr())
             };
             let leases = [&self.state.lease, &value.lease];
-            // SAFETY: `self.state` and `value` are leased and disjoint (`ChunkState` vs caller table).
-            self.ctx.launch_leases(
-                "bje_chunk_check_u128_bound",
-                leases.into_iter(),
-                |s| unsafe { ops::bje_schedule_ops(&raw const args, s) },
-            )?;
+            self.ctx
+                .launch_leases("bje_chunk_check_u128_bound", leases.into_iter(), |s| {
+                    // SAFETY: `self.state` and `value` are leased and disjoint (`ChunkState` vs caller table).
+                    unsafe { ops::bje_schedule_ops(&raw const args, s) }
+                })?;
             telemetry::called("bje_chunk_check_u128_bound");
             self.has_fault_check = true;
             self.trailer_written_at = None;
@@ -310,10 +309,10 @@ mod runtime {
                     ..empty_args(ACTION_CHUNK_FINALIZE, self.state_ptr())
                 };
                 let leases = [&self.state.lease, &self.receipt.lease];
-                // SAFETY: `self.cursor < self.receipt.len()` was enforced before queuing.
                 self.ctx
-                    .launch_leases("bje_chunk_finalize", leases.into_iter(), |s| unsafe {
-                        ops::bje_schedule_ops(&raw const args, s)
+                    .launch_leases("bje_chunk_finalize", leases.into_iter(), |s| {
+                        // SAFETY: `self.cursor < self.receipt.len()` was enforced before queuing.
+                        unsafe { ops::bje_schedule_ops(&raw const args, s) }
                     })?;
                 telemetry::called("bje_chunk_finalize");
             }
