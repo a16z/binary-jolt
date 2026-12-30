@@ -82,7 +82,7 @@
       const auto& run = tiles.find<false>(first/16);
       if (run.recipe) {
         const U rank = run.base+(run.recipe == 1 ? first/16-run.first : 0);
-        const U stripe = stripes[stripe_index(U(1)<<row_log,rank,group)] >> (4*(first%16));
+        const U stripe = stripes[stripe_index(tiles.work,rank,group)] >> (4*(first%16));
         for (unsigned h = 0; h < A; ++h)
           mask[h] = stripe_child(stripe,h)&((1u<<width)-1);
       }

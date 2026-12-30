@@ -33,12 +33,11 @@ BJC_TREE_INLINE void evals(bool at_one, const F128* lo, const F128* hi, F128 (&e
 
 // A step stages at most this many flattened rectangles; a view with more reads its tables.
 constexpr unsigned STAGED_RUNS = 128;
-constexpr unsigned STRIPE_ROWS = 4;
 
 // A word contains one leaf group's four rows across 16 consecutive columns.
-// At each stripe, adjacent words serve adjacent groups.
-BJC_TREE_INLINE uint64_t stripe_index(uint64_t rows, uint64_t stripe, uint64_t group) {
-  return stripe * (rows / STRIPE_ROWS) + group;
+// Keep a height-two group in one sector, with adjacent columns in the next.
+BJC_TREE_INLINE uint64_t stripe_index(uint64_t tiles, uint64_t stripe, uint64_t group) {
+  return ((group >> 2) * tiles + stripe) * 4 + (group & 3);
 }
 // Compress one child's bits from the four-row interleaved stripe.
 BJC_TREE_INLINE unsigned stripe_child(uint64_t bits, unsigned child) {

@@ -268,7 +268,7 @@ BJC_BATCH void forest_stripes(const ForestBank& bank, uint64_t rank, uint64_t st
       for (unsigned j = 0; j < 16; ++j)
         word |= bjc::bitz_bits(bank.bits,((col+j)<<bank.row_log)+4*(i%groups),4,reader)<<(4*j);
     }
-    bank.stripes[i] = word;
+    bank.stripes[stripe_index(bank.tiles.work,i/groups,i%groups)] = word;
   }
 }
 
@@ -278,7 +278,7 @@ __device__ __forceinline__ void forest_dense_fold(const ForestBank& bank, const 
   const auto work = r.current.work;
   if (!work || !r.groups) return;
   const auto& previous = r.k == 1 ? bank.initial : bank.maps[r.k-2];
-  const bjc_intervals::Bank<A,true> src{previous,bank.bank[1-r.side]};
+  const bjc_intervals::Bank<A,true> src{previous,bank.values(r,r.k-1)};
   const uint64_t total = r.groups*work;
   const uint64_t d_group = stride/work, d_slot = stride%work;
   uint64_t group = rank/work, slot = rank%work;
@@ -307,7 +307,22 @@ __device__ __forceinline__ bool forest_packed_pair_read(
   const uint64_t chunk_mask = chunk_bits == 64 ? ~uint64_t(0) : (uint64_t(1) << chunk_bits) - 1;
   unsigned mask_lo[A]{}, mask_hi[A]{};
   uint64_t any = 0;
-  for (unsigned side = 0; side < 2; ++side) {
+  // Four adjacent stripes are the four children of a height-two group.
+  // A pair covers two or four columns, so it never crosses a 16-column tile.
+  if (A == 4 && span == 4 && bank.stripe_words) {
+    const auto& tile = bank.tiles.find<false>(first/16);
+    if (!tile.recipe) return false;
+    const uint64_t row = tile.base+(tile.recipe == 1 ? first/16-tile.first : 0);
+    const auto* stripes = bank.stripes+stripe_index(bank.tiles.work,row,4*group);
+    const unsigned mask = (1u<<width)-1;
+    #pragma unroll
+    for (unsigned h = 0; h < A; ++h) {
+      const unsigned bits = unsigned(stripes[h]>>(4*(first%16)));
+      mask_lo[h] = bits&mask;
+      mask_hi[h] = (bits>>width)&mask;
+      any |= mask_lo[h]|mask_hi[h];
+    }
+  } else for (unsigned side = 0; side < 2; ++side) {
     unsigned (&m)[A] = side ? mask_hi : mask_lo;
     for (uint64_t j = 0; j < count; ++j) {
       const uint64_t bit_at = ((first + side * count + j) << bank.row_log) + group * chunk_bits;
@@ -344,62 +359,17 @@ __device__ __forceinline__ void forest_materialize(const ForestBank& bank, const
   const uint64_t* flat = !bank.bits.compact && !bank.bits.bit_offset && bank.row_log >= 6
       ? reinterpret_cast<const uint64_t*>(bank.bits.p[0]) : nullptr;
   if (!r.k) {
-    const unsigned width = 1u << (r.height < bank.table_log ? r.height : bank.table_log);
-    const unsigned take = r.span < 64 ? unsigned(r.span) : 64;
-    const uint64_t take_mask = take == 64 ? ~uint64_t(0) : (uint64_t(1) << take) - 1;
     const uint64_t total = r.groups * work * A;
-    const uint64_t chunks = (total + 255) >> 8;
-    if (block >= chunks) return;
-    const uint64_t cpb = (chunks + nblocks - 1) / nblocks;
-    const uint64_t first_chunk = uint64_t(block) * cpb;
-    if (first_chunk >= chunks) return;
-    const uint64_t last_chunk = first_chunk + cpb < chunks ? first_chunk + cpb : chunks;
-    const uint64_t end_idx = (last_chunk << 8) < total ? (last_chunk << 8) : total;
-    const uint64_t aw = work * A;
-    const uint64_t d_g = 256 / aw, d_rem = 256 % aw;
-    uint64_t idx = (first_chunk << 8) + threadIdx.x;
-    uint64_t group = idx / aw, rem = idx % aw;
-    unsigned si_cur = 0;
-    for (; idx < end_idx; idx += 256) {
-      const uint64_t slot = rem / A, h = rem % A;
-      const uint64_t row = group * A + h;
-      const auto& run = forest_cached_find<true>(r.current, slot, si_cur);
-      const uint64_t col = run.first + slot - run.base;
-      const uint64_t start = row * r.span;
-      F128 value = BatchOne;
-      bool any = false;
-      for (uint64_t j = 0; j < r.span; j += take) {
-        const uint64_t bit_at = (col << bank.row_log) + start + j;
-        uint64_t bits = flat
-            ? (take == 64 ? flat[bit_at >> 6] : (flat[bit_at >> 6] >> (bit_at & 63)) & take_mask)
-            : bjc::bitz_bits(bank.bits, bit_at, take, reader);
-        if (!bits) continue;
-        if (width == 8) {
-          const uint64_t base_chunk = (start + j) >> 3;
-          while (bits) {
-            const unsigned p = unsigned(__ffsll(static_cast<long long>(bits)) - 1) >> 3;
-            const unsigned subset = unsigned((bits >> (8 * p)) & 255u);
-            bits &= ~(uint64_t(255) << (8 * p));
-            const F128 factor = bank.patterns[0][((base_chunk + p) << 8) + subset];
-            value = any ? f128_mul(value, factor) : factor;
-            any = true;
-          }
-        } else {
-          const unsigned mask = (1u << width) - 1;
-          for (unsigned offset = 0; bits; offset += width, bits >>= width) {
-            const unsigned subset = unsigned(bits) & mask;
-            if (subset) {
-              const F128 factor = bank.patterns[0][(((start + j + offset) / width) << width) + subset];
-              value = any ? f128_mul(value, factor) : factor;
-              any = true;
-            }
-          }
-        }
-      }
-      dst[idx] = value;
-      rem += d_rem;
-      group += d_g;
-      if (rem >= aw) { rem -= aw; ++group; }
+    const uint64_t rank = uint64_t(block)*blockDim.x+threadIdx.x;
+    const uint64_t stride = uint64_t(nblocks)*blockDim.x;
+    const unsigned width = 1u << (r.height < bank.table_log ? r.height : bank.table_log);
+    for (uint64_t i = rank; i < total; i += stride) {
+      const uint64_t slot = i/A%work;
+      const auto& run = r.current.find<true>(slot);
+      const uint64_t col = run.first+slot-run.base;
+      const unsigned start = unsigned((i/A/work*A+i%A)*r.span);
+      const auto word = bjc::bitz_bits(bank.bits,(col<<bank.row_log)+start,unsigned(r.span),reader);
+      dst[i] = bank.node_product(word,start,width);
     }
     return;
   }
@@ -421,7 +391,6 @@ __device__ __forceinline__ void forest_materialize(const ForestBank& bank, const
   uint64_t group = idx / work, slot = idx % work;
   unsigned si_cur = 0, si_tile = 0;
   const bool striped = A == 4 && r.span == 1 && bank.stripe_words && r.k >= 1 && r.k <= 4;
-  const uint64_t rows = uint64_t(1) << bank.row_log;
   for (; idx < end_idx; idx += 256) {
     const auto& run = forest_cached_find<true>(r.current, slot, si_cur);
     const auto col = run.first + slot - run.base;
@@ -441,7 +410,7 @@ __device__ __forceinline__ void forest_materialize(const ForestBank& bank, const
       uint64_t bits = 0;
       if (tile.recipe) {
         const uint64_t tile_row = tile.base + (tile.recipe == 1 ? s_idx - tile.first : 0);
-        const uint64_t word = bank.stripes[stripe_index(rows, tile_row, group)];
+        const uint64_t word = bank.stripes[stripe_index(bank.tiles.work, tile_row, group)];
         bits = word >> ((8u << k_prev) * (col & ((1u << per_word_log) - 1)));
       }
       const unsigned chunk_bits = 8u << k_prev;
@@ -509,8 +478,8 @@ __global__ void forest_fill(ForestWriter* w, const unsigned* fault,
   const auto r = bank.geometry(b);
   forest_weights(bank,r,rank,stride);
   const unsigned arity = batch_arity(b,f);
-  const bool stripes = arity > 1 && !r.k && !r.height && bank.stripe_words;
-  if (!stripes && !r.stored) return;
+  const bool stripes = arity > 1 && !r.k && r.height == 2 && bank.stripe_words;
+  if ((!stripes && !r.stored) || (!r.k && r.height >= 6)) return;
   __shared__ uint64_t runs[STAGED_RUNS*bjc::BITZ_RUN_WORDS];
   auto reader = forest_reader(bank,runs);
   if (stripes) forest_stripes(bank,rank,stride,reader);
@@ -556,7 +525,7 @@ __device__ __forceinline__ void forest_dense_eval_cols(const ForestBank& bank,
   const uint64_t end_idx = (last_chunk<<8) < jobs ? (last_chunk<<8) : jobs;
 
   const auto& prev = r.k == 1 ? bank.initial : bank.maps[r.k-2];
-  const bjc_intervals::Bank<A,true> src{prev,bank.bank[1-r.side]};
+  const bjc_intervals::Bank<A,true> src{prev,bank.values(r,r.k-1)};
   F128* dst = bank.bank[r.side];
   const F128 rho = b.leaf_point[r.prior];
   const unsigned cols_log = bank.column_log-r.k-1;
@@ -622,7 +591,7 @@ __device__ __forceinline__ void forest_dense_eval_rows(const ForestBank& bank,
                                                        F128* reply) {
   const auto r = bank.geometry(b);
   const auto& previous = r.k == 1 ? bank.initial : bank.maps[r.k-2];
-  const bjc_intervals::Bank<A,true> src{previous,bank.bank[1-r.side]};
+  const bjc_intervals::Bank<A,true> src{previous,bank.values(r,r.k-1)};
   F128* dst = bank.bank[r.side];
   const F128 rho = b.leaf_point[r.prior];
   if (b.next == r.stop) {
@@ -688,7 +657,7 @@ __device__ __forceinline__ void forest_evaluate(const ForestBank& bank, const Ba
                                                 unsigned block, unsigned nblocks, F128* reply,
                                                 bjc::BitzBitReader& reader) {
   const auto r = bank.geometry(b);
-  const bjc_intervals::Bank<A,ReadOnly> input{r.current,bank.bank[r.side]};
+  const bjc_intervals::Bank<A,ReadOnly> input{r.current,bank.values(r,r.k)};
   const ForestBank::Reader<A> packed{bank,r.current,nullptr,r.span,r.k};
   if (b.next == r.stop) {
     if (!block && !threadIdx.x) {
@@ -736,51 +705,16 @@ __device__ __forceinline__ void forest_evaluate(const ForestBank& bank, const Ba
         if (slot >= work) { slot -= work; ++group; }
       }
     } else {
-      const uint64_t chunks = (jobs+255)>>8;
-      if (block >= chunks) return;
-      const uint64_t cpb = (chunks+nblocks-1)/nblocks;
-      const uint64_t first_chunk = uint64_t(block)*cpb;
-      if (first_chunk >= chunks) return;
-      const uint64_t last_chunk = first_chunk+cpb < chunks ? first_chunk+cpb : chunks;
-      const uint64_t end_idx = (last_chunk<<8) < jobs ? (last_chunk<<8) : jobs;
-      const uint64_t d_group = 256/work, d_slot = 256%work;
-      uint64_t idx = (first_chunk<<8)+threadIdx.x;
-      uint64_t group = idx/work, slot = idx%work;
-      unsigned si_after = 0, si_tile = 0;
       const uint64_t* flat = !bank.bits.compact && !bank.bits.bit_offset && bank.row_log >= 6
           ? reinterpret_cast<const uint64_t*>(bank.bits.p[0]) : nullptr;
-      for (; idx < end_idx; idx += 256) {
-        F128 lo[A], hi[A], eval[4];
-        const auto& run = forest_cached_find<true>(after,slot,si_after);
+      for (uint64_t idx = uint64_t(block)*256+threadIdx.x; idx < jobs; idx += uint64_t(nblocks)*256) {
+        const uint64_t group = idx & (r.groups-1), slot = idx >> r.parents;
+        const auto& run = after.find<true>(slot);
         const uint64_t col = run.first+slot-run.base;
+        F128 lo[A], hi[A], eval[4];
         bool active = true;
         if constexpr (A > 1) {
-          if (A == 4 && r.span == 1 && bank.stripe_words) {
-            const uint64_t first = (2*col)<<r.k;
-            const auto& tile = forest_cached_find<false>(bank.tiles,first/16,si_tile);
-            if (!tile.recipe) {
-              active = false;
-            } else {
-              const uint64_t row = tile.base+(tile.recipe == 1 ? first/16-tile.first : 0);
-              const uint64_t bits = bank.stripes[stripe_index(uint64_t(1)<<bank.row_log,row,group)]
-                  >> (4*(first%16));
-              const unsigned width = 1u<<r.k;
-              if (!bits || (width < 8 && !(bits&((uint64_t(1)<<(8*width))-1)))) {
-                active = false;
-              } else {
-                const auto* table = bank.patterns[r.k%2];
-                #pragma unroll
-                for (unsigned h = 0; h < A; ++h) {
-                  const unsigned p = stripe_child(bits,h), mask = (1u<<width)-1;
-                  const auto* t = table+((group*A+h)<<width);
-                  lo[h] = t[p&mask];
-                  hi[h] = t[(p>>width)&mask];
-                }
-              }
-            }
-          } else {
-            active = forest_packed_pair_read<A>(bank,group,col,r.span,r.k,flat,reader,lo,hi);
-          }
+          active = forest_packed_pair_read<A>(bank,group,col,r.span,r.k,flat,reader,lo,hi);
         } else {
           packed.read(group,2*col,lo);
           packed.read(group,2*col+1,hi);
@@ -795,9 +729,6 @@ __device__ __forceinline__ void forest_evaluate(const ForestBank& bank, const Ba
             sums[h] = f128_add(sums[h],f128_mul(weight,eval[h]));
           }
         }
-        slot += d_slot;
-        group += d_group;
-        if (slot >= work) { slot -= work; ++group; }
       }
     }
   } else {
@@ -869,7 +800,6 @@ __global__ void forest_round_buckets(ForestWriter* w, unsigned* fault,
   auto* reply = w->node.output+4*f;
   const unsigned g_lane = threadIdx.x&3u;
   const unsigned s_lane = threadIdx.x>>2;
-  const uint64_t rows = uint64_t(1)<<bank.row_log;
   __shared__ unsigned long long buckets[G][2][256];
   F128 sums[4]{};
 
@@ -891,7 +821,7 @@ __global__ void forest_round_buckets(ForestWriter* w, unsigned* fault,
         const auto& tile = bank.tiles.find<false>(s_idx);
         if (tile.recipe) {
           const uint64_t tile_row = tile.base+(tile.recipe == 1 ? s_idx-tile.first : 0);
-          const uint64_t word = bank.stripes[stripe_index(rows,tile_row,rep_group)];
+          const uint64_t word = bank.stripes[stripe_index(bank.tiles.work,tile_row,rep_group)];
           const unsigned byte = unsigned((word>>(8*(s.first&7)))&0xffu);
           if (byte) {
             F128 eval[4];
@@ -934,7 +864,7 @@ __global__ void forest_round_buckets(ForestWriter* w, unsigned* fault,
         const uint64_t t_hi = t.end < hi_s ? t.end : hi_s;
         for (uint64_t s_idx = t_lo+s_lane; s_idx < t_hi; s_idx += 64) {
           const uint64_t tile_row = t.base+(t.recipe == 1 ? s_idx-t.first : 0);
-          uint64_t word = bank.stripes[stripe_index(rows,tile_row,group)];
+          uint64_t word = bank.stripes[stripe_index(bank.tiles.work,tile_row,group)];
           if (!word) continue;
           const uint64_t s_col = s_idx<<3;
           if (s_col < lo_col) word &= ~((uint64_t(1)<<(8*(lo_col-s_col)))-1);
@@ -984,8 +914,59 @@ __global__ void forest_round_buckets(ForestWriter* w, unsigned* fault,
   forest_block_xor_reply<4>(sums, reply);
 }
 
-// Stage the active group tile's folded pattern tables in shared memory so
-// packed striped rounds k=1..3 avoid L2 thrashing and per-column binary searches.
+// At k=1 the two children of a quadratic each select four bits. A CTA
+// tabulates the 256 possible quadratics for each half of its quartic.
+__device__ __forceinline__ unsigned stripe_pair(unsigned bits) {
+  bits &= 0x3333u;
+  bits = (bits | (bits >> 2)) & 0x0f0fu;
+  return (bits | (bits >> 4)) & 255u;
+}
+
+__device__ __forceinline__ void forest_pair_table(const F128* src, bool at_one, F128* dst) {
+  const unsigned i = threadIdx.x;
+  #pragma unroll
+  for (unsigned pair = 0; pair < 2; ++pair) {
+    F128 lo[2], hi[2], eval[4];
+    #pragma unroll
+    for (unsigned h = 0; h < 2; ++h) {
+      const auto* t = src+4*(2*pair+h);
+      const unsigned p = i>>h;
+      lo[h] = t[(p&1)|((p>>1)&2)];
+      hi[h] = t[((p>>4)&1)|((p>>5)&2)];
+    }
+    evals<2>(at_one,lo,hi,eval);
+    #pragma unroll
+    for (unsigned h = 0; h < 4; ++h) dst[(4*pair+h)*256+i] = eval[h];
+  }
+}
+
+template<unsigned K>
+__device__ __forceinline__ void forest_stripe_eval(const F128* pat, unsigned lane,
+                                                   uint64_t bits, bool at_one, F128 (&eval)[4]) {
+  if constexpr (K == 1) {
+    const auto low = stripe_pair(unsigned(bits)), high = stripe_pair(unsigned(bits>>2));
+    #pragma unroll
+    for (unsigned h = 0; h < 4; ++h)
+      eval[h] = f128_mul(pat[h*256+low],pat[(4+h)*256+high]);
+  } else {
+    constexpr unsigned width = 1u << K;
+    constexpr unsigned mask = (1u << width)-1;
+    F128 lo[4], hi[4];
+    #pragma unroll
+    for (unsigned h = 0; h < 4; ++h) {
+      const unsigned p = stripe_child(bits,h);
+      const auto* t = pat+((lane*4+h)<<width);
+      lo[h] = t[p&mask];
+      hi[h] = t[(p>>width)&mask];
+    }
+    evals<4>(at_one,lo,hi,eval);
+  }
+}
+
+__host__ __device__ constexpr unsigned stripe_group_log(unsigned k) {
+  return k == 1 ? 0 : k == 2 ? 2 : 1;
+}
+
 template<unsigned K>
 __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
                                             const __grid_constant__ ForestGrid grid) {
@@ -1003,14 +984,13 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
     return;
   }
   constexpr unsigned width = 1u << K;
-  constexpr unsigned pat_mask = (1u << width) - 1;
-  constexpr unsigned G = K == 3 ? 2 : 16;
-  constexpr unsigned g_log = K == 3 ? 1 : 4;
+  constexpr unsigned g_log = stripe_group_log(K);
+  constexpr unsigned G = 1u << g_log;
   constexpr unsigned per_word_log = 3 - K;
   constexpr unsigned per_word = 1u << per_word_log;
   constexpr unsigned chunk_bits = 8u << K;
   constexpr uint64_t chunk_mask = chunk_bits == 64 ? ~uint64_t(0) : (uint64_t(1) << chunk_bits) - 1;
-  constexpr unsigned pat_len = (G * 4) << width;
+  constexpr unsigned pat_len = K == 1 ? 2*4*256 : (G*4) << width;
 
   const unsigned cols_log = bank.column_log - K - 1;
   const unsigned vars = cols_log + r.parents;
@@ -1035,7 +1015,6 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
   const unsigned g_lane = threadIdx.x & (G - 1);
   const unsigned s_lane = threadIdx.x >> g_log;
   constexpr unsigned s_step = 256 >> g_log;
-  const uint64_t rows = uint64_t(1) << bank.row_log;
   const F128* src_table = bank.patterns[K % 2];
   __shared__ F128 pat[pat_len];
   uint64_t loaded_g0 = ~uint64_t(0);
@@ -1048,7 +1027,8 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
     if (g0 != loaded_g0) {
       __syncthreads();
       const F128* g_src = src_table + ((g0 * 4) << width);
-      for (unsigned i = threadIdx.x; i < pat_len; i += 256) pat[i] = g_src[i];
+      if constexpr (K == 1) forest_pair_table(g_src,at_one,pat);
+      else for (unsigned i = threadIdx.x; i < pat_len; i += 256) pat[i] = g_src[i];
       __syncthreads();
       loaded_g0 = g0;
     }
@@ -1067,18 +1047,11 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
         const auto& tile = bank.tiles.find<false>(s_idx);
         if (tile.recipe) {
           const uint64_t tile_row = tile.base + (tile.recipe == 1 ? s_idx - tile.first : 0);
-          const uint64_t word = bank.stripes[stripe_index(rows, tile_row, rep_group)];
+          const uint64_t word = bank.stripes[stripe_index(bank.tiles.work, tile_row, rep_group)];
           const uint64_t bits = word >> (chunk_bits * (s.first & (per_word - 1)));
           if (bits && (K == 3 || (bits & chunk_mask))) {
-            F128 lo[4], hi[4], eval[4];
-            #pragma unroll
-            for (unsigned h = 0; h < 4; ++h) {
-              const unsigned pat_bits = stripe_child(bits, h);
-              const auto* t = pat + ((threadIdx.x * 4 + h) << width);
-              lo[h] = t[pat_bits & pat_mask];
-              hi[h] = t[(pat_bits >> width) & pat_mask];
-            }
-            evals<4>(at_one, lo, hi, eval);
+            F128 eval[4];
+            forest_stripe_eval<K>(pat,threadIdx.x,bits,at_one,eval);
             const uint64_t base = rep_group << cols_log;
             const F128 weight = eq.mass(base + s.first, base + s.end);
             #pragma unroll
@@ -1092,7 +1065,7 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
     }
     if (!has_explicit) continue;
 
-    F128 tile_sums[4]{};
+    bjc::F128Accumulator tile_sums[4];
     const uint64_t group = g0 + g_lane;
     const uint64_t g_first_idx = (group << cols_log) + first_col;
     const F128* eq_inner = eq.halves + (g_first_idx & (inner - 1));
@@ -1114,7 +1087,7 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
         const uint64_t t_hi = t.end < hi_s ? t.end : hi_s;
         for (uint64_t s_idx = t_lo + s_lane; s_idx < t_hi; s_idx += s_step) {
           const uint64_t tile_row = t.base + (t.recipe == 1 ? s_idx - t.first : 0);
-          const uint64_t word = bank.stripes[stripe_index(rows, tile_row, group)];
+          const uint64_t word = bank.stripes[stripe_index(bank.tiles.work, tile_row, group)];
           if (!word) continue;
           const uint64_t s_col = s_idx << per_word_log;
           #pragma unroll
@@ -1125,20 +1098,13 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
             if constexpr (K < 3) {
               if (!(bits & chunk_mask)) continue;
             }
-            F128 lo[4], hi[4], eval[4];
-            #pragma unroll
-            for (unsigned h = 0; h < 4; ++h) {
-              const unsigned pat_bits = stripe_child(bits, h);
-              const auto* tbl = pat + ((g_lane * 4 + h) << width);
-              lo[h] = tbl[pat_bits & pat_mask];
-              hi[h] = tbl[(pat_bits >> width) & pat_mask];
-            }
-            evals<4>(at_one, lo, hi, eval);
+            F128 eval[4];
+            forest_stripe_eval<K>(pat,g_lane,bits,at_one,eval);
             const F128 weight = eq_inner[col - first_col];
             #pragma unroll
             for (unsigned h = 0; h < 4; ++h) {
               eval[h].lo ^= 1;
-              tile_sums[h] = f128_add(tile_sums[h], f128_mul(weight, eval[h]));
+              tile_sums[h].add(weight,eval[h]);
             }
           }
         }
@@ -1147,7 +1113,7 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
     const F128 outer = eq.halves[inner + (g_first_idx >> inner_log)];
     #pragma unroll
     for (unsigned h = 0; h < 4; ++h)
-      sums[h] = f128_add(sums[h], f128_mul(outer, tile_sums[h]));
+      sums[h] = f128_add(sums[h], f128_mul(outer,tile_sums[h].reduce()));
   }
 
   forest_block_xor_reply<4>(sums, reply);
@@ -1289,7 +1255,9 @@ inline int launch_forest_round(cudaStream_t stream, ForestWriter* w, unsigned* f
       const uint64_t step_jobs = jobs > 1 ? jobs>>1 : 1;
       const uint64_t step_blocks = (step_jobs+threads-1)/threads;
       step.blocks += step_blocks < max_blocks ? unsigned(step_blocks) : max_blocks;
-      if (child.arity > 1 && (!k || k < child.packed)) patterns.blocks += max_blocks < 256 ? max_blocks : 256;
+      // Heights four and above share the byte subsets built for roots.
+      if (child.arity > 1 && shape.rows-child.bits < 4 && (!k || k < child.packed))
+        patterns.blocks += max_blocks < 256 ? max_blocks : 256;
       const bool stripe_eligible = child.bits == shape.rows && child.arity == 4 &&
           child.packed == 4 && shape.rows >= 6 && parents == shape.rows-2 &&
           shape.rows+shape.columns >= 24;
@@ -1306,7 +1274,7 @@ inline int launch_forest_round(cudaStream_t stream, ForestWriter* w, unsigned* f
         const unsigned cols_log = shape.columns - k - 1;
         const unsigned inner_log = (cols_log + parents + 1) / 2;
         const unsigned col_tile_log = cols_log > inner_log ? cols_log - inner_log : 0;
-        const unsigned g_log = k == 3 ? 1 : 4;
+        const unsigned g_log = stripe_group_log(k);
         const uint64_t units = uint64_t(1) << ((parents - g_log) + col_tile_log);
         striped.blocks += units < max_blocks ? unsigned(units) : max_blocks;
       } else {

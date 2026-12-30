@@ -129,98 +129,93 @@ struct ForestBank {
     bjc_intervals::Equality eq{};
     if (!subsets(height) || !weights(b,0,0,eq)) return BatchStatus::Geometry;
     F128 sum[1]{};
-    start_roots_dev(eq,width,sum);
+    // Height four reserves P/16 fields. Cache P/64 + P/256 + ... at
+    // the end, keeping the prefix free until the next lower level.
+    if (height >= 6) {
+      if (initial.work > (capacity[0] >> (row_log-4)) || (capacity[0]&1) || width != 8)
+        return BatchStatus::Geometry;
+      const U prefix = upper(height)-bank[0];
+      for (unsigned k = 0; k < column_log; ++k)
+        if (maps[k].work > (prefix >> (row_log > 8 ? row_log-8 : 0)))
+          return BatchStatus::Geometry;
+    }
+    start_roots_dev(eq,width,height,sum);
     if (!forest_rank()) sum[0] = f128_add(sum[0],BatchOne);
     if (!forest_sum(sum,partials,partial_capacity,initial.work,out)) return BatchStatus::Geometry;
     return BatchStatus::Ok;
   }
 
-  static BJC_BATCH const bjc_intervals::Span& cached_find_physical(
-      const Map& map, U index, unsigned& si) {
-    if (si < map.length) {
-      const auto& s = map.spans[si];
-      const U hi = s.base + s.jobs();
-      if (index >= s.base && index < hi) return s;
-      if (si + 1 < map.length && index >= hi) {
-        const auto& n = map.spans[si + 1];
-        if (index < n.base + n.jobs()) { ++si; return n; }
-      }
-    }
-    const auto& found = map.find<true>(index);
-    const U pos = static_cast<U>(&found - map.spans);
-    si = pos < 0xffffffffu ? unsigned(pos) : 0xffffffffu;
-    return found;
+  BJC_BATCH F128* upper(unsigned height) const {
+    U offset = capacity[0];
+    for (unsigned h = 6; h <= height; h += 2)
+      offset -= initial.work << (row_log-h);
+    return bank[0]+offset;
   }
 
-  BJC_BATCH F128 column_product(U col, unsigned width, bjc::BitzBitReader& reader) const {
-    const U rows = U(1) << row_log;
-    const unsigned chunk = rows < 64 ? unsigned(rows) : 64;
-    const U bit_base = col << row_log;
-    const uint64_t* flat_words =
-        !bits.compact && !bits.bit_offset && row_log >= 6
-            ? reinterpret_cast<const uint64_t*>(bits.p[0]) + (bit_base >> 6)
-            : nullptr;
-    F128 result = BatchOne;
-    bool has_value = false;
-    for (U offset = 0; offset < rows; offset += chunk) {
-      const U word = flat_words
-          ? flat_words[offset >> 6]
-          : bjc::bitz_bits(bits, bit_base + offset, chunk, reader);
-      if (!word) continue;
-      if (width == 8) {
-        U remaining = word;
-        const U base_chunk = offset >> 3;
-        while (remaining) {
-#ifdef __CUDA_ARCH__
-          const unsigned p = unsigned(__ffsll(static_cast<long long>(remaining)) - 1) >> 3;
-#else
-          const unsigned p = unsigned(__builtin_ctzll(remaining)) >> 3;
-#endif
-          const unsigned byte = unsigned((remaining >> (8 * p)) & 255);
-          remaining &= ~(U(255) << (8 * p));
-          const F128 part = patterns[0][((base_chunk + p) << 8) + byte];
-          result = has_value ? f128_mul(result, part) : part;
-          has_value = true;
-        }
-      } else {
-        const unsigned mask = (1u << width) - 1;
-        for (unsigned k = 0; k < chunk; k += width) {
-          const unsigned val = unsigned((word >> k) & mask);
-          if (!val) continue;
-          const F128 part = patterns[0][(((offset + k) / width) << width) + val];
-          result = has_value ? f128_mul(result, part) : part;
-          has_value = true;
-        }
+  BJC_BATCH F128 node_product(U word, unsigned row, unsigned width) const {
+    const unsigned mask = (1u << width)-1;
+    const auto* table = patterns[0]+((row/width)<<width);
+    F128 product = BatchOne;
+    bool empty = true;
+    while (word) {
+      const unsigned digit = unsigned(word)&mask;
+      if (digit) {
+        product = empty ? table[digit] : f128_mul(product,table[digit]);
+        empty = false;
       }
+      word >>= width;
+      table += mask+1;
     }
-    return result;
+    return product;
   }
 
   __device__ __noinline__ void start_roots_dev(const bjc_intervals::Equality& eq,
-                                               unsigned width, F128 (&sum)[1]) const {
-    __shared__ uint64_t staged_runs[128 * bjc::BITZ_RUN_WORDS];
-    const bool stage = bits.compact == 1 && bits.rectangles <= 128;
-    if (stage) {
-      for (unsigned r = threadIdx.x; r < bits.rectangles; r += blockDim.x)
-        bjc::bitz_run(bits, r, staged_runs + r * bjc::BITZ_RUN_WORDS);
-    }
+                                               unsigned width, unsigned height, F128 (&sum)[1]) const {
+    __shared__ U staged_runs[STAGED_RUNS * bjc::BITZ_RUN_WORDS];
+    const bool stage = bits.compact && bits.rectangles <= STAGED_RUNS;
+    if (stage)
+      for (unsigned i = threadIdx.x; i < bits.rectangles; i += blockDim.x)
+        bjc::bitz_run(bits,i,staged_runs+i*bjc::BITZ_RUN_WORDS);
     __syncthreads();
-    bjc::BitzBitReader reader{stage ? staged_runs : nullptr, ~U(0)};
-    const U chunks = (initial.work + 255) >> 8;
-    const U cpb = chunks ? (chunks + gridDim.x - 1) / gridDim.x : 0;
-    const U first_chunk = U(blockIdx.x) * cpb;
-    if (first_chunk < chunks) {
-      const U last_chunk = first_chunk + cpb < chunks ? first_chunk + cpb : chunks;
-      const U end_i = (last_chunk << 8) < initial.work ? (last_chunk << 8) : initial.work;
-      unsigned si = 0;
-      for (U i = (first_chunk << 8) + threadIdx.x; i < end_i; i += 256) {
-        const auto& span = cached_find_physical(initial, i, si);
-        const U col = span.first + i - span.base;
-        const F128 value = column_product(col, width, reader);
-        roots[i] = value;
-        const auto mass = eq.mass(col, span.recipe == 1 ? col + 1 : span.end);
-        sum[0] = f128_add(sum[0], f128_mul(mass, f128_add(value, BatchOne)));
+    bjc::BitzBitReader reader{stage ? staged_runs : nullptr,~U(0)};
+    const U work = initial.work;
+    const unsigned top = 1u << (row_log-height);
+    const F128* children = nullptr;
+    for (unsigned h = 6; h <= height; h += 2) {
+      auto* output = upper(h);
+      const unsigned arity = h == height ? top : 4;
+      const U count = work << (row_log-h);
+      for (U i = forest_rank(); i < count; i += forest_size()) {
+        const U slot = i/arity%work;
+        const unsigned row = unsigned(i/arity/work)*arity + unsigned(i%arity);
+        if (h == 6) {
+          const auto& span = initial.find<true>(slot);
+          const U col = span.first+slot-span.base;
+          const U word = bjc::bitz_bits(bits,(col<<row_log)+64*row,64,reader);
+          output[i] = node_product(word,64*row,8);
+        } else {
+          const auto* v = children+4*(row*work+slot);
+          output[i] = f128_mul(f128_mul(v[0],v[1]),f128_mul(v[2],v[3]));
+        }
       }
+      forest_sync();
+      children = output;
+    }
+    for (U i = forest_rank(); i < work; i += forest_size()) {
+      const auto& span = initial.find<true>(i);
+      const U col = span.first+i-span.base;
+      F128 value;
+      if (children) {
+        const auto* v = children+i*top;
+        value = f128_mul(v[0],v[1]);
+        if (top == 4) value = f128_mul(value,f128_mul(v[2],v[3]));
+      } else {
+        const U word = bjc::bitz_bits(bits,col<<row_log,1u<<row_log,reader);
+        value = node_product(word,0,width);
+      }
+      roots[i] = value;
+      const auto mass = eq.mass(col,span.recipe == 1 ? col+1 : span.end);
+      sum[0] = f128_add(sum[0],f128_mul(mass,f128_add(value,BatchOne)));
     }
   }
 
@@ -253,6 +248,11 @@ struct ForestBank {
     unsigned height, parents, stop, k, prior, first, side;
     bool stored;
   };
+
+  BJC_BATCH const F128* values(const Round& r, unsigned k) const {
+    if (!k && !r.first && r.height >= 6) return upper(r.height);
+    return bank[(k-r.first)%2];
+  }
 
   BJC_BATCH Round geometry(const BatchCursor& b) const {
     const auto& shape = b.shapes[forest];
