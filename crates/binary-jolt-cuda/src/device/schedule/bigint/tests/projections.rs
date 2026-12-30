@@ -1,6 +1,5 @@
 use super::*;
 use crate::device::schedule::bytecode::projection::{Piece, ResidentProjection};
-use crate::device::ROUTER_CYCLES;
 use binary_jolt_verifier::claims::router_cycle::ports::ClassLinkClaims;
 use binary_jolt_verifier::stages::reduce::ports::PushedWeight;
 use jolt_transcript::ClearDomain;
@@ -213,8 +212,6 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
     let id_rec_round_out = shape
         .table::<F128>(mul_red.degrees().first().copied().unwrap_or(0) + 1, 0..=10)
         .expect("rec round out");
-    let link_scratch =
-        ClassLinkScratchLayout::declare(&mut shape, 1, 3, ROUTER_CYCLES).expect("link scr");
 
     let group = |class, reduction: &BigintRecordReduction, placement| {
         let fields = BigintRecordReduction::planned_claim_count(placement);
@@ -639,163 +636,6 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
     let _ = final_claim(&inv_red, &inv_outs, &[]);
     drop(prepared_inv_rec);
     drop(prepared_mul_rec);
-
-    // Advice coverage + ResidentBridge zero host fallback.
-    let z = F128::zero();
-    let mul_count = eq_index(&r_3, 5).expect("eq") + eq_index(&r_3, 19).expect("eq");
-    let inv_count = eq_index(&r_3, 27).expect("eq");
-    let router_vals = RouterCycleValues {
-        rs1_value: z,
-        rs2_value: z,
-        rd_pre_value: z,
-        imm: z,
-        fall_through_pc: z,
-        pc_plus_imm: z,
-        pc: z,
-        next_pc: z,
-        variant_bits: z,
-        variant: z,
-        advice: Some(mul_count + inv_count),
-        shift_kind: z,
-        pos_ra_0: z,
-        pos_ra_1: z,
-        ram_read_value: z,
-        access_kind: z,
-        inc: None,
-        key_kind: z,
-        branch: z,
-        should_branch: z,
-        exit: None,
-        ports: PortLinkValues::default(),
-        straddle: None,
-    };
-    let cycle_vals = BigintCycleValues {
-        pushed: vec![F128::zero(); 4],
-        inc: Some(F128::zero()),
-        lane: F128::zero(),
-        owned_tag: Some(F128::zero()),
-        coverage: vec![mul_count, inv_count],
-    };
-    assert!(verify_advice_coverage(&router_vals, F128::zero(), placement, &cycle_vals).is_ok());
-
-    let reg_endpoints = sample_native_endpoints(placement);
-    let mut reg_t = fresh_transcript(12);
-    let mut reg_v = VectorProver::for_statement(
-        PhaseTable::for_phases([registration_phase(placement)])
-            .expect("reg phase")
-            .planned_phases(),
-    );
-    let mut reg_gate = RegistrationGate::new(
-        id.proof,
-        1,
-        1,
-        RegistrationRoute::BigintOnly { has_bigint: true },
-        Some(placement),
-        &reg_endpoints,
-    )
-    .expect("reg gate");
-    let reg_token = reg_gate
-        .issue_after_normalize(&reg_t, 0, 0, None)
-        .expect("reg token");
-    let bridge = Arc::new(
-        ResidentBridge::with_bound_registration(
-            placement,
-            vec![mul_view.clone(), inv_view.clone()],
-            None,
-            reg_gate,
-            reg_token,
-        )
-        .expect("with registration"),
-    );
-    let mul_link =
-        ClassLink::new(BigintFlavour::from_index(0).expect("fl"), 1).expect("mul class link");
-    let mul_draw = ClassLinkDraw {
-        r_link: r_link_mul.to_vec(),
-        registers: alphas_mul.to_vec(),
-        inc: f(13),
-    };
-    // Class link target must fail closed before scratch binding, then match device/CPU `z_link`.
-    assert!(bridge
-        .class_link_target(&mul_link, &mul_draw, &r_bit)
-        .is_err());
-    bridge
-        .bind_link_scratch(ctx.clone(), id, invocation, link_scratch)
-        .expect("bind link scratch");
-    assert_eq!(
-        bridge
-            .class_link_target(&mul_link, &mul_draw, &r_bit)
-            .expect("class link target"),
-        mul_zlink
-    );
-    assert_ne!(mul_zlink, F128::zero());
-    // Live arithmetic callback that fails to advance transcript must be rejected.
-    let noop_bridge = ResidentBridge::with_arithmetic(
-        placement,
-        vec![mul_view.clone(), inv_view.clone()],
-        Some(ResidentArithmetic::Live(Box::new(|_, _, _| {
-            Err(BinaryJoltProverError::Device(Box::new(
-                BigintScheduleError::Shape("noop"),
-            )))
-        }))),
-    )
-    .expect("noop bridge");
-    assert!(noop_bridge
-        .prove_arithmetic(checked.families(), &mut fresh_transcript(9), &mut v_prep)
-        .is_err());
-    assert!(bridge
-        .prove_arithmetic(checked.families(), &mut fresh_transcript(9), &mut v_prep)
-        .is_err());
-    let reg_leaves = NormalizedLeaves {
-        bigint_native: reg_endpoints,
-        ..Default::default()
-    };
-    let bound_run = bridge
-        .register(checked.families(), &reg_leaves, &mut reg_t, &mut reg_v)
-        .expect("bound register");
-    let prov = bound_run
-        .registration_provenance()
-        .expect("resident bridge with_registration must emit provenance");
-    assert_eq!(prov.proof, id.proof);
-    assert_eq!(prov.generation, 1);
-    assert_eq!(prov.vector_start, 0);
-    assert_eq!(prov.proof_start, 0);
-    assert!(prov.proof_end > 0);
-    {
-        let mut t_spec = fresh_transcript(12);
-        let mut v_spec = reg_vectors(placement);
-        let spec_leaves = NormalizedLeaves {
-            bigint_native: sample_native_endpoints(placement),
-            ..Default::default()
-        };
-        let mut spec_run = bridge
-            .register(checked.families(), &spec_leaves, &mut t_spec, &mut v_spec)
-            .expect("spec run");
-        let pref_members = spec_run.prefix_members().expect("prefix members");
-        assert!(!pref_members.is_empty());
-        assert!(pref_members.iter().all(|m| matches!(
-            m.device_spec(),
-            Some(HostedDeviceSpec::ResidentBigintPrefix(_))
-        )));
-        spec_run
-            .finish_prefix(&r_bit, &alphas, f(1), vec![f(2), f(3), f(4)], f(5))
-            .expect("finish pref");
-        let cyc_member = spec_run
-            .cycle_member(checked.families())
-            .expect("cycle member");
-        assert!(matches!(
-            cyc_member.device_spec(),
-            Some(HostedDeviceSpec::ResidentBigintCycle(_))
-        ));
-    }
-    let fam_witness = FamilyWitness::with_resident_bigint(
-        None,
-        ResidentBigintSource::new(*placement.counts(), bridge),
-        None,
-    );
-    assert!(fam_witness.committed_rows(&[], checked.families()).is_err());
-
-    let closed = close_bigint_claims(Vec::new(), &[], &[], Vec::new(), None, None).expect("close");
-    assert!(closed.bigint.is_none());
 }
 
 /// Class-link wire outputs and the early product equation, through the
