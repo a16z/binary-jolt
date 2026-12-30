@@ -108,9 +108,10 @@ fn whir(error: &EntryError) -> Option<&WhirError> {
 }
 
 // keep: (e) each wire class of a kind-8 Single fails at its first check:
-// decoding, a grind and dispatch on changed bytes, and for each class of send
-// that a prover changes and then finishes honestly, the packing relation, or
-// the joint opening once the prover hides the relation's failure. It takes the
+// decoding, a grind and dispatch on changed bytes, and for each class of send,
+// and a committed endpoint bit, that a prover changes and then finishes honestly,
+// the packing relation, or the joint opening once the prover hides the
+// relation's failure. It takes the
 // first seed byte whose proof has positive nonces at the sites it lowers.
 #[test]
 fn kind_8_wire_classes_fail_at_their_first_check() {
@@ -159,13 +160,14 @@ fn wire_classes(byte: u8) -> bool {
     let sites = [
         item("spartan.f2", "nonce"),
         item("memory.value", "nonce"),
+        item("open", "nonce"),
         rho..rho + 8,
         cells.clone(),
     ];
     if sites.into_iter().any(|at| nonce(at) == 0) {
         return false;
     }
-    // The four nonce cases below clear a set bit of the winning nonce. The
+    // The five nonce cases below clear a set bit of the winning nonce. The
     // prover took the least passing nonce, so the smaller candidate fails.
     let lower = |nonce: u64| {
         assert_ne!(nonce, 0, "a zero winning nonce has no smaller candidate");
@@ -184,7 +186,7 @@ fn wire_classes(byte: u8) -> bool {
     };
     let stage = item("spartan.outer", "fields").start;
     let (residual_start, end) = (residual.start, hidden.len());
-    let bytes: [(&str, Vec<u8>, Expect); 10] = [
+    let bytes: [(&str, Vec<u8>, Expect); 11] = [
         (
             "a truncated stage vector",
             hidden[..stage + 8].to_vec(),
@@ -215,6 +217,13 @@ fn wire_classes(byte: u8) -> bool {
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "memory.value", source })
                     if matches!(&**source, Error::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason })
                         if stage == "memory.value" && reason == "round 0: proof of work rejected"))
+            })),
+        ),
+        (
+            "the nonce before the sheet fold",
+            clear(item("open", "nonce")),
+            Expect::Zk(Box::new(|e| {
+                matches!(e, EntryError::Verifier(Error::NativeTranscript(_)))
             })),
         ),
         (
@@ -284,7 +293,7 @@ fn wire_classes(byte: u8) -> bool {
         }
     }
 
-    let sends: [(&str, (&'static str, Message, usize), usize); 10] = [
+    let sends: [(&str, (&'static str, Message, usize), usize); 11] = [
         ("a stage round", ("spartan.outer", Message::Round, 0), 0),
         (
             "a stage output claim",
@@ -307,6 +316,7 @@ fn wire_classes(byte: u8) -> bool {
         ("the endpoint a", ("binary-residual", Message::Output, 0), 0),
         ("the endpoint b", ("binary-residual", Message::Output, 0), 1),
         ("the endpoint c", ("binary-residual", Message::Output, 0), 2),
+        ("a committed endpoint bit", ("shape", Message::Input, 0), 2),
     ];
     // The finalizer's two positive nonces precede the packing messages.
     let u = opening.start + 16;

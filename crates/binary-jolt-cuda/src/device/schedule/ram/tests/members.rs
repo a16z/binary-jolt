@@ -2,24 +2,12 @@
 
 use super::super::cycle::chunk_fields;
 use super::super::output::{output_member, pack_words};
-use super::super::value::{less_than, value_member, value_params, value_suffix};
+use super::super::value::{value_member, value_params, ValueSetup};
 use super::*;
 use binary_jolt_kernels::ram_output::RamOutputCore;
-use binary_jolt_kernels::round::eq::eq_table;
 use binary_jolt_kernels::{ValEvaluationCore, ValEvaluationMember};
+use binary_jolt_verifier::points::lt;
 use jolt_sumcheck::{GroupMemberInput, GroupedRounds};
-
-fn fixture_suffixes(point: &[F128], windows: &[[usize; 4]]) -> Vec<F128> {
-    let mut fields = Vec::new();
-    for (round, &[lo, bits, hi, _]) in windows.iter().enumerate() {
-        let (left, right) = point[round + 1..].split_at(bits);
-        assert_eq!(fields.len(), lo);
-        fields.extend(eq_table(left, None));
-        assert_eq!(fields.len(), hi);
-        fields.extend(eq_table(right, None));
-    }
-    fields
-}
 
 /// One member's table contents in its regions' order, its input claim, its
 /// suffix windows and the CPU sink of its reference core.
@@ -56,7 +44,7 @@ fn output_case(bits: usize, window: Range<u64>, seed: u64) -> Case<Output> {
     let tau: Vec<_> = (0..bits as u64).map(|k| field(seed << 16 | k)).collect();
     let claim = (window.clone())
         .map(|k| {
-            eq(&tau, k)
+            eq_index(&tau, k as usize).unwrap()
                 * lift(
                     &weights,
                     words[k as usize] ^ io[(k - window.start) as usize],
@@ -68,7 +56,7 @@ fn output_case(bits: usize, window: Range<u64>, seed: u64) -> Case<Output> {
     let reference = RamOutputCore::new(Arc::new(words.clone()), range, &io, lifted, &tau).unwrap();
     let [a, b] = bank_fields(bits).unwrap();
     let windows = suffix_windows(tau.len());
-    let equality = fixture_suffixes(&tau, &windows);
+    let equality = vec![ZERO; suffix_fields(bits).unwrap()];
     let mut contents = vec![vec![ZERO; a], vec![ZERO; a], vec![ZERO; b], vec![ZERO; b]];
     contents.extend([tau, equality, dirty_scratch(), pack_words(&words)]);
     contents.extend([
@@ -130,7 +118,7 @@ fn cycle_case(fixture: &Fixture) -> Case<Cycle> {
     }
     let [a, b] = bank_fields(log_t).unwrap();
     let windows = suffix_windows(fixture.r_cycle.len());
-    let equality = fixture_suffixes(&fixture.r_cycle, &windows);
+    let equality = vec![ZERO; suffix_fields(log_t).unwrap()];
     let mut contents = vec![vec![ZERO; a], vec![ZERO; a], vec![ZERO; b], vec![ZERO; b]];
     contents.extend([fixture.r_cycle.clone(), equality, dirty_scratch()]);
     contents.extend([fixture.trace_fields(), fixture.inc.clone()]);
@@ -189,22 +177,25 @@ impl Reference for Value {
     }
 }
 
-/// Regions: banks `a`, `b`, `r_cycle`, its suffix table, the parameters, the
-/// trace, `Inc`, the point table at `a_ram` and scratch.
+/// Regions for the value inputs and banks. The device builds the suffixes and weights.
 fn value_case(fixture: &Fixture, protection: Option<F128>, seed: u64) -> Case<Value> {
     let (bits, log_t) = (fixture.bits, fixture.log_t);
     let a_ram: Vec<_> = (0..bits as u64).map(|k| field(seed << 12 | k)).collect();
     let [c_val, c_final] = [field(seed ^ 1), field(seed ^ 2)];
     let ra: Vec<_> = (fixture.trace.addresses.iter())
-        .map(|&address| eq(&a_ram, address as u64))
+        .map(|&address| eq_index(&a_ram, address).unwrap())
         .collect();
-    let (lt, weights) = (less_than(&fixture.r_cycle), equality(&fixture.r_cycle));
     let pw = protection.unwrap_or(ZERO);
     let claim: F128 = (0..1 << log_t)
         .filter(|&j| fixture.trace.stores[j])
         .map(|j| {
             let su = fixture.inc[j];
-            (c_val * lt[j] + c_final) * ra[j] * su + c_val * pw * weights[j] * su
+            let cycle: Vec<_> = (0..log_t)
+                .map(|k| F128::from_raw(((j >> k) & 1) as u128))
+                .collect();
+            let less = lt(&cycle, &fixture.r_cycle).unwrap();
+            let weight = eq_index(&fixture.r_cycle, j).unwrap();
+            (c_val * less + c_final) * ra[j] * su + c_val * pw * weight * su
         })
         .sum();
     let mut core = ValEvaluationCore::new(
@@ -217,25 +208,23 @@ fn value_case(fixture: &Fixture, protection: Option<F128>, seed: u64) -> Case<Va
         .ram(ra, Vec::new(), [c_val, c_final], protection)
         .unwrap();
     let [a, b] = bank_fields(log_t).unwrap();
-    let (suffix, windows) = value_suffix(&fixture.r_cycle);
     let mut contents = vec![vec![ZERO; a]; 3];
     contents.extend(vec![vec![ZERO; b]; 3]);
     contents.extend([
         fixture.r_cycle.clone(),
-        suffix,
         value_params(c_val, c_final, pw).to_vec(),
     ]);
     contents.extend([
         fixture.trace_fields(),
         fixture.inc.clone(),
-        point_table(&a_ram),
+        dirty_scratch(),
+        a_ram,
     ]);
-    contents.push(dirty_scratch());
     let draws = prefix_draws(value_member(log_t));
     Case {
         member: value_member(log_t),
         contents,
-        windows,
+        windows: Vec::new(),
         claim,
         cpu: Cpu {
             reference: Value { core, member },

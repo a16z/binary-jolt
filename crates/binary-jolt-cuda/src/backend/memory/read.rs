@@ -7,7 +7,6 @@ use std::ops::{Range, RangeInclusive};
 use binary_jolt_arith::Layout;
 use binary_jolt_kernels::round::eq::eq_table;
 use binary_jolt_kernels::source::layout::TraceLayout;
-use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord, InitialRam};
 use binary_jolt_prover::prover::backend::MemoryReadInputs;
@@ -229,7 +228,7 @@ pub(super) struct ReadLayout {
 impl Shape {
     /// Declares the occupied scan for this cut. Prefix capacity counts contracted
     /// fields, independent of the number of live calls.
-    pub fn memory_read_with_ports<S: BitsCommitmentProver>(
+    pub fn memory_read_with_ports<S: BitsCommitmentScheme>(
         &mut self,
         checked: &CheckedInputs<'_, S>,
         counts: RamPortCounts,
@@ -417,7 +416,7 @@ impl ReadLayout {
     ) -> Result<RamInitial, BinaryJoltProverError> {
         let ctx = session.context();
         let _prepare = tracing::info_span!("cuda.memory.read.ram_initial").entered();
-        let resident_snapshot = if cfg!(feature = "cuda") && !initial.is_empty() {
+        let resident_snapshot = if !initial.is_empty() {
             checked.continuation().and_then(|cont| {
                 let &snapshot_in = cont.snapshot_in()?;
                 let snapshot_rows = session.incoming_snapshot_rows(cont.index(), snapshot_in)?;
@@ -628,7 +627,7 @@ struct ReadRoute<'a> {
     ports: Option<(&'a PortLayout, PreparedBuild<'a>)>,
 }
 
-fn paired_source<S: BitsCommitmentProver>(
+fn paired_source<S: BitsCommitmentScheme>(
     session: &CudaSession<'_>,
     ports: &PortLayout,
     checked: &CheckedInputs<'_, S>,
@@ -648,7 +647,7 @@ fn paired_source<S: BitsCommitmentProver>(
 
 // Only an occupied Read needs a matching Value. Its lift is already fixed by
 // router.slots, so the resident scan can start before the first memory draw.
-fn admit<'a, S: BitsCommitmentProver>(
+fn admit<'a, S: BitsCommitmentScheme>(
     session: &'a CudaSession<'_>,
     layout: &'a ReadLayout,
     checked: &CheckedInputs<'_, S>,
@@ -698,7 +697,7 @@ pub(super) fn prove_read<S, T, D>(
     _sends: &mut ClearSends,
 ) -> Result<Output, BinaryJoltProverError>
 where
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: PreparedTranscript,
     D: DigitWord,
 {
@@ -803,5 +802,5 @@ where
     Err(session.fail_device_stage(BATCH))
 }
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 mod tests;

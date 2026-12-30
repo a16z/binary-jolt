@@ -1,5 +1,3 @@
-#![cfg(feature = "cuda")]
-
 use super::GpuError;
 
 // keep: (a) a real CUDA error becomes the proof's sticky sync error

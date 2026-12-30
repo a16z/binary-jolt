@@ -29,10 +29,6 @@ pub(super) enum Bank {
 /// One operation over arena byte offsets. Each launcher in `cuda/whir/*.cu` checks its
 /// dimensions again.
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "read by the CUDA launch")
-)]
 pub(super) enum ArenaLaunch {
     Transform {
         codeword: u64,

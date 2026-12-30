@@ -110,7 +110,9 @@ pub(in crate::prover) fn prove_batches<
         && (integer_slot.is_some() || checked.bigint_plan().is_some())
     {
         let _bitz = tracing::info_span!("rv64i.bitz", part = "prepare").entered();
-        proving.prepare_integer_trace(kernels, witness)?;
+        proving
+            .front::<S::Scheme, T, D>(FrontOp::PrepareIntegerTrace { kernels, witness })?
+            .into_unit()?;
     }
     let prepare = || {
         let integer_run = integer_slot

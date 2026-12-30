@@ -1,7 +1,6 @@
 //! Xbigint 21-word event packing, prebound count validation on device, and
 //! compact word-major gather into [`BigintPayloadLayout`].
 
-#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 use std::mem::size_of;
 
@@ -12,7 +11,6 @@ use jolt_field::F128;
 
 use super::{check_disjoint_device_ranges, PackError};
 use crate::bitz::compact::BigintPayloadLayout;
-#[cfg(feature = "cuda")]
 use crate::device::{binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch, SUCCESS};
 use crate::device::{DeviceTable, ProofContext};
 
@@ -373,7 +371,6 @@ impl XIngressPlan {
             tile_counts.len() as u64,
             fault.device_mut().addr() as u64,
         )?;
-        #[cfg(feature = "cuda")]
         {
             let mut tables = vec![
                 events.ordered_fields(),
@@ -418,11 +415,6 @@ impl XIngressPlan {
                 return Err(PackError::KernelFlags { flags: fault_bits });
             }
             Ok(())
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            let _ = (pack_args, launch);
-            Err(PackError::LaunchGeometry)
         }
     }
 }

@@ -1,14 +1,15 @@
 //! Shared shard declarations and CPU orchestration for Keccak port records and native shard reductions.
 
 use super::port_link::{
-    address_share, drawn_provers, finish_link, open_link_stream, prove_link_shards_with,
-    resident_link_provers, DeviceShards, PortPartition, ShardBackend, ShardDraws,
+    address_share, drawn_provers, finish_link, open_link_stream, prove_link_shards,
+    prove_link_shards_with, resident_link_provers, DeviceShards, PortPartition, ShardBackend,
+    ShardDraws,
 };
 use super::{failure, KeccakProverError};
 use crate::bitz::exponent::{lent, Messages};
 use crate::error::BinaryJoltProverError;
 use crate::plane::{BinaryJoltPlane, DigitWord};
-use crate::prover::ProvingBackend;
+use crate::prover::backend::{FrontOp, ProvingBackend};
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
 use binary_jolt_keccak::{ProveError, ProverBackend, ProvingClaim, Shape};
 use binary_jolt_kernels::memory::RamPortEvents;
@@ -30,6 +31,7 @@ use binary_jolt_verifier::stages::link::keccak_port::link::{
 };
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
+use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::F128;
 use jolt_kernels::KernelContext;
 use jolt_transcript::{ClearDomain, FieldTranscript};
@@ -352,10 +354,9 @@ impl<'a> KeccakChain<'a> {
         partitions: Vec<PortPartition<'a>>,
         events: &'a RamPortEvents,
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-        proving: &impl ProvingBackend,
     ) -> Result<Self, BinaryJoltProverError> {
         let mut chain = Self::new(partitions, events, Chains::new(None, None))?;
-        chain.prove_native((transcript, vectors), proving)?;
+        chain.prove_native((transcript, vectors))?;
         Ok(chain)
     }
 
@@ -401,7 +402,6 @@ impl<'a> KeccakChain<'a> {
     pub(crate) fn prove_native<T: PreparedTranscript>(
         &mut self,
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-        proving: &impl ProvingBackend,
     ) -> Result<(), BinaryJoltProverError> {
         if self.native.is_none() {
             let partitions = self
@@ -409,7 +409,7 @@ impl<'a> KeccakChain<'a> {
                 .iter()
                 .map(|host| host.partition)
                 .collect::<Vec<_>>();
-            self.native = Some(proving.keccak_port_shards(
+            self.native = Some(prove_link_shards(
                 &partitions,
                 self.events,
                 (transcript, vectors),
@@ -420,7 +420,7 @@ impl<'a> KeccakChain<'a> {
 
     pub fn prove_native_stream<T: PreparedTranscript, B: ProvingBackend>(
         &mut self,
-        channels: (&mut T, &mut VectorProver),
+        (transcript, vectors): (&mut T, &mut VectorProver),
         proving: &B,
         wire: &mut Output,
         sends: &mut B::Sink,
@@ -431,13 +431,18 @@ impl<'a> KeccakChain<'a> {
                 .iter()
                 .map(|host| host.partition)
                 .collect::<Vec<_>>();
-            self.native = Some(proving.keccak_port_shards_stream(
-                &partitions,
-                self.events,
-                channels,
-                wire,
-                sends,
-            )?);
+            self.native = Some(
+                proving
+                    .front::<WhirBits, T, u64>(FrontOp::KeccakPortShards {
+                        partitions: &partitions,
+                        events: self.events,
+                        transcript,
+                        vectors,
+                        wire,
+                        sends,
+                    })?
+                    .into_keccak_shards()?,
+            );
         }
         Ok(())
     }

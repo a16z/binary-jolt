@@ -6,7 +6,7 @@ use binary_jolt_arith::BitsRow;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::DigitWord;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
-use binary_jolt_prover::prover::{ClearSends, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels};
 use binary_jolt_prover::state::{Host, ProofScope, PublishHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{EndState, Failure, Output as WireOutput};
 use binary_jolt_transcript::LaneKeccak;
@@ -33,7 +33,7 @@ use crate::device::schedule::bytecode::{
 };
 use crate::device::telemetry::{self, Phase};
 use crate::device::ExpandedTrace;
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 const BATCH: &str = "memory.bytecode";
 
@@ -75,7 +75,7 @@ impl Drop for ReleasePortsOnExit<'_, '_> {
     fn drop(&mut self) {
         self.session.release_compact_ports(self.families);
         // reduce.cycles can reuse the staged Xbigint tables immediately after bytecode.
-        self.session.release_bigint_resident(self.proof);
+        self.session.clear_attached_bigint(Some(self.proof));
     }
 }
 
@@ -115,7 +115,7 @@ where
     let bytecode = inputs.witness.bytecode();
     let hosting = checked.hosting().map_err(BinaryJoltVerifierError::from)?;
     let hosted = hosting.members(RoundBatch::Bytecode).next().is_some();
-    let missing = || device(CapabilityMiss::Stage { stage: BATCH });
+    let missing = || device(CudaError::Stage { stage: BATCH });
     let layout = {
         let _span = tracing::info_span!("cuda.memory.bytecode.match").entered();
         match layout.filter(|layout| layout.holds_geometry(checked.log_T(), bytecode.rows().len()))

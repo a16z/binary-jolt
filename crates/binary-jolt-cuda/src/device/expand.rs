@@ -13,7 +13,7 @@ mod stream;
 pub(crate) use stream::{
     HostScratch, Prebuilt, ProgramStatics, RamDigest, ReadPortScratch, StreamInputs,
 };
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;
 
 /// Placeholder for the removed early-prebuild slot while unowned `backend.rs`
@@ -60,8 +60,6 @@ use crate::backend::ResidentOuterLayout;
 use crate::device::budget::{BITZ_FRONT, COMMIT, OUTER, REDUCE_CYCLES};
 use crate::device::context::ProofContext;
 use crate::device::error::GpuError;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::unlinked;
 use crate::device::ffi::{Handle, Status};
 use crate::device::plan::{ArenaPlan, PlanError, TableId};
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
@@ -771,7 +769,7 @@ impl ExpandedTrace {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 impl ExpandedTrace {
     /// A trace over tables a device test uploaded itself.
     pub(crate) fn from_tables(words: Vec<DeviceTable<u64>>, index: DeviceTable<u32>) -> Self {
@@ -970,7 +968,6 @@ pub(crate) fn expand<T: CpuWords>(
     }))
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{ExpandArgs, Handle, Status};
     extern "C" {
@@ -984,14 +981,8 @@ mod raw {
 ///
 /// # Safety
 /// `args` must point to arguments whose addresses lie in the arena.
-#[cfg(feature = "cuda")]
 unsafe fn bjg_expand(args: *const ExpandArgs, stream: Handle) -> Status {
     crate::device::telemetry::called("bjg_expand");
     // SAFETY: forwarded from the caller.
     unsafe { raw::bjg_expand(args, stream) }
-}
-
-#[cfg(not(feature = "cuda"))]
-unsafe fn bjg_expand(_: *const ExpandArgs, _: Handle) -> Status {
-    unlinked()
 }

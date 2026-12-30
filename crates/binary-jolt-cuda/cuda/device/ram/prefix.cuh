@@ -1,10 +1,6 @@
 #pragma once
 
-#ifdef __CUDACC__
 #define BJC_RAM_PREFIX_INLINE __host__ __device__ __forceinline__
-#else
-#define BJC_RAM_PREFIX_INLINE inline
-#endif
 
 // Single owner of compact RAM prefix packet evaluation shared by RAM and Xbigint kernels.
 // Each lane has a contiguous list of aligned windows. Its low table already

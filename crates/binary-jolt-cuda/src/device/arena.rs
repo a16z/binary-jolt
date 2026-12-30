@@ -1,7 +1,7 @@
 //! A streamed proof keeps one address range across cuts. Only its mapped
 //! prefix consumes device memory, and growth never moves an in-flight upload.
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 use super::Device;
 use super::{
     context::lock, ffi, setup, DeviceInner, GpuError, Handle, OpError, DEVICE_BYTES,
@@ -125,7 +125,7 @@ impl DeviceInner {
 }
 
 // keep: (b) the strict device suite must read the old tail intact after a larger cut is installed
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 impl Device {
     pub(crate) fn check_stream_growth() -> Result<(), GpuError> {
         use super::{fits, DeviceHandles, Shape};
