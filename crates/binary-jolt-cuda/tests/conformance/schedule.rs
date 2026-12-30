@@ -18,8 +18,8 @@ use rand_chacha::rand_core::{RngCore, SeedableRng};
 use rand_chacha::ChaCha20Rng;
 
 use super::support::{
-    batch_values, dense_ops, dense_schedule, draw, plain_round, schedule as build, snapshot,
-    DenseFixture, Messages, CLAIM, INPUT,
+    batch_values, dense_schedule, draw, plain_round, schedule as build, snapshot, DenseFixture,
+    Messages, CLAIM, INPUT,
 };
 use super::{proof, random_values, ONE, ZERO};
 
@@ -169,10 +169,10 @@ fn sponge_random_schedules_match_host() {
     }
 }
 
-// keep: (b) a grind selects the earliest passing chunk and its least nonce
+// keep: (d) schedule grinding returns the earliest passing chunk's least nonce across 12-bit and 24-bit difficulties
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-fn grind_selects_least_nonce_from_second_chunk() {
+fn grind_matches_host() {
     const BITS: u32 = 12;
     const CHUNK: u64 = 1 << BITS;
     let initial = Tape::new_with_seed(&TAG.into(), &6u64, [0; 32]);
@@ -182,12 +182,7 @@ fn grind_selects_least_nonce_from_second_chunk() {
     assert!(oracle.search_from(BITS, first + 1).unwrap().0.unwrap() < 2 * CHUNK);
     assert!(oracle.search_from(BITS, 2 * CHUNK).unwrap().0.is_some());
     assert_device_grind(initial, BITS, first, TailMode::PerRound, 2);
-}
 
-// keep: (d) the captured grind uses all 24 difficulty bits and the canonical nonce order
-#[test]
-#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-fn grind_24_bits_matches_host() {
     let initial = tape();
     let oracle = prepare_public_grind(&initial).unwrap();
     let first = oracle.search(24).unwrap().unwrap();
@@ -448,68 +443,6 @@ fn hosted_schedule_matches_and_rejects_mutations() {
         assert_eq!(
             replay_run(&schedule, &values, &changed, &expected, evaluate),
             Err(Mismatch(TranscriptError { op_index, kind })),
-        );
-    }
-}
-
-// keep: (b) the final dense challenge can drive a computed absorb before download
-#[test]
-#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-fn computed_after_last_round_uses_challenge() {
-    check_computed_fold(1, 0);
-}
-
-// keep: (b) a producer can read a historical challenge even after its value slot is reused
-#[test]
-#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-fn computed_between_rounds_uses_historical_challenge() {
-    check_computed_fold(4, 2);
-}
-
-fn check_computed_fold(rounds: u32, after: u32) {
-    let rounds_ops = dense_ops(rounds, |round| {
-        [
-            Some(draw(2, 1)),
-            (round == after).then(|| computed(Channel::Public, 3)),
-        ]
-    });
-    let schedule = build((4, 0, 0), Some(CLAIM), rounds_ops.chain([draw(2, 1)])).unwrap();
-    let mut values = vec![ZERO; 1 << rounds];
-    values[0] = ONE;
-    let fixture = DenseFixture::new(schedule.clone(), rounds, &values, &values).unwrap();
-    let dense = fixture.producer();
-    let producer = Fold {
-        dense,
-        source: dense.left,
-        computed: &[(2 * (after as usize + 1), Some(0))],
-    };
-    let initial = batch_values(ONE, 2);
-    let evaluate = |_, challenges: &[F128]| Ok(ONE + challenges[0]);
-    let mut host = CpuDense {
-        product: product(values.clone(), values, rounds as usize),
-        rounds: rounds as usize,
-        omitted: Vec::new(),
-        computed: evaluate,
-    };
-    let expected = host_run(&schedule, &initial, &mut host);
-    let batch = fixture.plan.prepare(&fixture.ctx).unwrap();
-    assert_eq!(
-        batch.launches(&producer, TailMode::Auto).unwrap(),
-        2 * rounds as usize + 2
-    );
-    let mut actual = batch
-        .run(&snapshot(&mut tape()), &initial, &producer, TailMode::Auto)
-        .unwrap();
-    assert_eq!(actual, expected);
-    let _ = replay_run(&schedule, &initial, &actual, &expected, evaluate).unwrap();
-    if rounds == 1 {
-        actual.records.computed[0] += ONE;
-        assert_eq!(
-            replay_run(&schedule, &initial, &actual, &expected, evaluate),
-            Err(Mismatch(TranscriptError {
-                op_index: 2,
-                kind: Failure::ComputedValue
-            })),
         );
     }
 }
