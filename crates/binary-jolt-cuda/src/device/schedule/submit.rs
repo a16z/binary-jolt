@@ -252,6 +252,7 @@ impl SchedulePlan {
     }
 }
 
+type Initialize<'a> = dyn FnMut(Handle, Handle) -> Status + 'a;
 type Finalize<'a> = dyn Fn(&DeviceTable<F128>, &[u32], Handle) -> Status + 'a;
 
 /// An enqueued device schedule whose receipt has not yet been read back.
@@ -275,18 +276,40 @@ impl Drop for PendingSchedule<'_> {
 
 impl PendingSchedule<'_> {
     pub(super) fn finish(self) -> Result<Run, ScheduleError> {
-        self.readback(None).map(|(run, _)| run)
+        self.readback(None, None).map(|(run, _)| run)
+    }
+
+    pub(super) fn finish_with_inputs(
+        self,
+        range: ValueRange,
+        inputs: &mut [F128],
+    ) -> Result<Run, ScheduleError> {
+        self.readback(None, Some((range, inputs)))
+            .map(|(run, _)| run)
     }
 
     fn readback(
         mut self,
         overflow: Option<(u64, &mut [F128])>,
+        inputs: Option<(ValueRange, &mut [F128])>,
     ) -> Result<(Run, DeviceTable<F128>), ScheduleError> {
         let Some(data) = self.data.as_ref() else {
             return Err(ScheduleError::at(0, Failure::Sink));
         };
         let ctx = &data.ctx;
         let plan = self.plan;
+        let decode = |values: &[F128]| {
+            let run = plan.receipt(values)?;
+            if let Some((range, dest)) = inputs {
+                let first = FIELDS as usize + range.start as usize;
+                let source = values
+                    .get(first..first + range.len as usize)
+                    .filter(|fields| fields.len() == dest.len())
+                    .ok_or_else(|| ScheduleError::at(0, Failure::ClaimShape))?;
+                dest.copy_from_slice(source);
+            }
+            Ok::<_, ScheduleError>(run)
+        };
         let receipt = if self.whir {
             // The leased data table was ordered by ctx.launch. Queue the receipt
             // on that stream before the one compute fence for this window.
@@ -300,9 +323,9 @@ impl PendingSchedule<'_> {
             }
             #[cfg(all(feature = "test-utils", feature = "cuda"))]
             vram::mark("whir_complete", ctx.device().compute.addr(), 0, 0);
-            plan.receipt(&values)
+            decode(&values)
         } else {
-            plan.receipt(&data.to_host()?)
+            decode(&data.to_host()?)
         }?;
         let Some(data) = self.data.take() else {
             return Err(ScheduleError::at(0, Failure::Sink));
@@ -442,8 +465,9 @@ impl PreparedSchedule<'_> {
         values: &Values,
         producer: &'a impl Producer,
         mode: TailMode,
+        initialize: &mut Initialize<'_>,
     ) -> Result<PendingSchedule<'a>, ScheduleError> {
-        self.submit_async(start, values, producer, mode)
+        self.submit_async_inner(start, values, producer, mode, Some(initialize), None)
     }
 
     fn execute(
@@ -455,8 +479,8 @@ impl PreparedSchedule<'_> {
         window: Option<WhirTail<'_>>,
     ) -> Result<(Run, DeviceTable<F128>), ScheduleError> {
         let finalize = window.as_ref().map(|tail| tail.finalize);
-        self.submit_async_inner(start, values, producer, mode, finalize)?
-            .readback(window.and_then(|tail| tail.overflow))
+        self.submit_async_inner(start, values, producer, mode, None, finalize)?
+            .readback(window.and_then(|tail| tail.overflow), None)
     }
 
     pub(super) fn submit_async<'a>(
@@ -466,7 +490,7 @@ impl PreparedSchedule<'_> {
         producer: &'a impl Producer,
         mode: TailMode,
     ) -> Result<PendingSchedule<'a>, ScheduleError> {
-        self.submit_async_inner(start, values, producer, mode, None)
+        self.submit_async_inner(start, values, producer, mode, None, None)
     }
 
     fn submit_async_inner<'a>(
@@ -475,6 +499,7 @@ impl PreparedSchedule<'_> {
         values: &Values,
         producer: &'a impl Producer,
         mode: TailMode,
+        initialize: Option<&mut Initialize<'_>>,
         finalize: Option<&Finalize<'_>>,
     ) -> Result<PendingSchedule<'a>, ScheduleError> {
         let ctx = &self.commands.ctx;
@@ -535,6 +560,12 @@ impl PreparedSchedule<'_> {
             let state = data.device_mut();
             let at = |slot| state.wrapping_add(slot as usize * size_of::<F128>());
             let ScheduleScratch { sponge, minima } = ScheduleScratch::new(ctx.scratch());
+            if let Some(initialize) = initialize {
+                let status = initialize(at(FIELDS), stream);
+                if status != SUCCESS {
+                    return status;
+                }
+            }
             let staging = at(plan.round_at);
             let launch_schedule = |span: Range<u32>, width: u8, job: Option<&DenseTail>| {
                 // SAFETY: lowering bounds offsets and producers on this stream

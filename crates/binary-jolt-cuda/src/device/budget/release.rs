@@ -42,7 +42,6 @@ use crate::capability::strict_release_proof_capability;
 use crate::continuation_plan::bridge::IntegerBridgeCapacity;
 use crate::device::schedule::ram::ports::Prefix;
 use crate::device::schedule::reduce_family::FamilyCapacity;
-use crate::device::schedule::router_cycles::bridge::BridgeProjectionCapacity;
 use crate::device::schedule::router_cycles::{HostedCyclesCapacity, ImageError, ProgramBytecode};
 use crate::device::schedule::router_slots::{FoldProgram, Unsupported};
 use crate::device::schedule::ScheduleError;
@@ -155,7 +154,6 @@ pub enum Rv64iPlanError {
 pub struct StrictReleaseCapacities {
     pub prefix_members: usize,
     pub prefix_pairs: usize,
-    pub projection: Option<BridgeProjectionCapacity>,
     pub ram_weight_fields: usize,
     pub hosted_cycles: Vec<HostedCyclesCapacity>,
     pub reduce_family: Option<FamilyCapacity>,
@@ -233,7 +231,6 @@ impl StrictReleaseCapacities {
         Ok(Self {
             prefix_members: bridge.prefix_members,
             prefix_pairs: bridge.prefix_pairs,
-            projection: bridge.projection,
             ram_weight_fields: bridge.ram_weight_fields,
             hosted_cycles,
             reduce_family,
@@ -498,7 +495,6 @@ impl Shape {
             family_prefix_shares(families),
         )?;
         shape.router_cycles(layout, bytecode, families, &capacities.hosted_cycles)?;
-        shape.declare_router_bridge_if_fits(capacities.prefix_members, capacities.projection)?;
         shape.memory_read_for_families(
             families,
             checked.port_plan(),
@@ -689,7 +685,6 @@ impl Shape {
             &capacities.hosted_cycles,
             Some(artifacts),
         )?;
-        self.declare_router_bridge_if_fits(capacities.prefix_members, capacities.projection)?;
         self.reduce_cycles(layout, capacities.reduce_family)?;
 
         let keccak = self.keccak.take();
