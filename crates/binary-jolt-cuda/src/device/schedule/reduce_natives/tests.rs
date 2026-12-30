@@ -17,12 +17,10 @@ use binary_jolt_prover::optimized::source::SourcePreparation;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::plane::{BinaryJoltWitness, DigitWord};
 #[cfg(feature = "cuda")]
-use binary_jolt_prover::prover::backend::{
-    BatchProof, BitsColumns, ReduceCyclesBatchOutput, ReduceCyclesInputs, TensorClaim,
-};
+use binary_jolt_prover::prover::backend::{BatchProof, BitsColumns, ReduceCyclesBatchOutput};
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::{
-    prove_admitted_in, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
+    prove_admitted_in, CpuBackend, ProverPreprocessing, ProvingBackend,
 };
 use binary_jolt_prover::recorder::ClaimRecorder;
 #[cfg(feature = "cuda")]
@@ -51,7 +49,7 @@ use binary_jolt_verifier::stages::reduce::cycles::{
     ReduceCyclesBatchChallenges, ReduceCyclesBatchInputClaims, ReduceCyclesBatchSumchecks,
 };
 #[cfg(feature = "cuda")]
-use binary_jolt_verifier::statement::{CheckedInputs, Statement};
+use binary_jolt_verifier::statement::Statement;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::PreparedTranscript;
 #[cfg(feature = "cuda")]

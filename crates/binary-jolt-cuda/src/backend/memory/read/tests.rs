@@ -16,12 +16,14 @@ use binary_jolt_arith::straddle::kind_code;
 use binary_jolt_arith::{Addon, BitsRow, Configuration, CycleFacts, TraceExponent};
 use binary_jolt_isa::{DecodeMode, KeccakCall, PortCall};
 use binary_jolt_prover::backend::BinaryJoltBackend;
+use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::continuation::capacity::{CapacityPolicy, CapacityProfile};
 use binary_jolt_prover::optimized::source::SourcePreparation;
 use binary_jolt_prover::plane::BinaryJoltWitness;
-use binary_jolt_prover::prover::backend::MemoryValueInputs;
+use binary_jolt_prover::prover::backend::{BatchOp, BatchOut, MemoryValueInputs};
 use binary_jolt_prover::prover::{
-    prove_admitted_in, CpuBackend, ProverPreprocessing, ProvingBackend, TraceRows,
+    commit_cpu_trace, open_cpu_trace, prove_admitted_in, CpuBackend, LinearTraceRequest,
+    ProverPreprocessing, ProvingBackend, TraceCommitInput,
 };
 use binary_jolt_prover::test_programs::asm;
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt, Execution};
@@ -112,35 +114,77 @@ impl Probe<'_> {
 impl ProvingBackend for Probe<'_> {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn ingress<'a, S: BitsCommitmentScheme>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        _checked: &CheckedInputs<'_, S>,
-        rows: TraceRows<'a>,
-    ) -> Result<TraceRows<'a>, BinaryJoltProverError> {
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
         // Admission may recode the address indicators before the CPU commits the rows.
-        self.committed.set(Arc::clone(rows.host())).unwrap();
-        Ok(rows)
+        self.committed.set(Arc::clone(input.rows)).unwrap();
+        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
     }
 
-    fn memory_read_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut WireOutput,
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
+    }
+
+    fn prove_batch<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+        &self,
+        op: BatchOp<'_, '_, '_, S, T, D, Self::Sink>,
+    ) -> Result<BatchOut, BinaryJoltProverError> {
+        match op {
+            BatchOp::MemoryRead {
+                checked,
+                kernels,
+                transcript,
+                vectors,
+                wire,
+                inputs,
+                sends,
+            } => {
+                let output = self.probe_memory_read(
+                    checked,
+                    kernels,
+                    (transcript, vectors, wire),
+                    inputs,
+                    sends,
+                )?;
+                Ok(BatchOut::MemoryRead(Box::new(output)))
+            }
+            BatchOp::MemoryValue {
+                checked,
+                kernels,
+                transcript,
+                wire,
+                inputs,
+                sends,
+            } => {
+                let output =
+                    self.probe_memory_value(checked, kernels, (transcript, wire), inputs, sends)?;
+                Ok(BatchOut::MemoryValue(Box::new(output)))
+            }
+            other => CpuBackend.prove_batch(other),
+        }
+    }
+}
+
+impl Probe<'_> {
+    fn probe_memory_read<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
         kernels: &mut CpuKernels<'_, D>,
         (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut WireOutput),
         inputs: MemoryReadInputs<'_>,
-        sends: &mut Self::Sink,
+        sends: &mut ClearSends,
     ) -> Result<Output, BinaryJoltProverError> {
         let witness = inputs.witness;
         let call = !self.witness.port_calls().is_empty();
@@ -179,14 +223,11 @@ impl ProvingBackend for Probe<'_> {
             let ports = layout.ports.as_ref().unwrap();
             // The probe commits on the CPU. Retain the proof binding through
             // Value just as the CUDA oracle would for a complete device run.
-            let rows = session.track_ingress(checked, || {
-                session.stage_ingress(TraceRows::Host(self.committed.get().unwrap()))
+            let resident = session.track_ingress(checked, || {
+                session.stage_ingress(self.committed.get().unwrap())
             })?;
-            let proof = session.proofs.lock().unwrap().commit(&rows).unwrap();
+            let proof = session.proofs.lock().unwrap().commit(&resident).unwrap();
             assert!(self.proof.replace(proof).is_none());
-            let TraceRows::Resident { resident, .. } = rows else {
-                return Err(device_error(shape_error()));
-            };
             let expanded = session
                 .expand_trace(
                     kernels,
@@ -228,13 +269,17 @@ impl ProvingBackend for Probe<'_> {
                 assert_eq!(DeviceTelemetry::now().since(work).launches, 0);
                 assert!(paired_source(session, ports, checked, scope)?.is_none());
             }
-            session.memory_read_stream(
-                checked,
-                kernels,
-                (transcript, vectors, wire),
-                inputs,
-                sends,
-            )?
+            session
+                .prove_batch(BatchOp::MemoryRead {
+                    checked,
+                    kernels,
+                    transcript,
+                    vectors,
+                    wire,
+                    inputs,
+                    sends,
+                })?
+                .into_memory_read()?
         } else {
             let log_t = witness.cycle_count().ilog2();
             let sheets = 1 << checked.families().placement().log_committed_sheets();
@@ -280,13 +325,17 @@ impl ProvingBackend for Probe<'_> {
                 deltas: call.then(|| table(25)),
             };
             let _ = self.shape.replace(Some((shape, tables)));
-            CpuBackend.memory_read_stream(
-                checked,
-                kernels,
-                (transcript, vectors, wire),
-                inputs,
-                sends,
-            )?
+            CpuBackend
+                .prove_batch(BatchOp::MemoryRead {
+                    checked,
+                    kernels,
+                    transcript,
+                    vectors,
+                    wire,
+                    inputs,
+                    sends,
+                })?
+                .into_memory_read()?
         };
         if call {
             return Ok(output);
@@ -327,19 +376,27 @@ impl ProvingBackend for Probe<'_> {
         Ok(output)
     }
 
-    fn memory_value_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+    fn probe_memory_value<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
         kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut WireOutput),
+        (transcript, wire): (&mut T, &mut WireOutput),
         inputs: MemoryValueInputs<'_>,
-        sends: &mut Self::Sink,
+        sends: &mut ClearSends,
     ) -> Result<ValueOutput, BinaryJoltProverError> {
         let read = inputs.memory_read;
+        let op = BatchOp::MemoryValue {
+            checked,
+            kernels,
+            transcript,
+            wire,
+            inputs,
+            sends,
+        };
         let result = if let Some((session, _)) = self.device {
-            session.memory_value_stream(checked, kernels, channels, inputs, sends)?
+            session.prove_batch(op)?.into_memory_value()?
         } else {
-            CpuBackend.memory_value_stream(checked, kernels, channels, inputs, sends)?
+            CpuBackend.prove_batch(op)?.into_memory_value()?
         };
         if self.witness.port_calls().is_empty() {
             self.check_writes(

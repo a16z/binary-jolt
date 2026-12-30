@@ -25,54 +25,35 @@ pub(crate) use reduce::ReduceLayouts;
 pub(crate) use router::{CyclesLayout, RouterLayouts, SlotsLayout};
 pub use router::{ResidentCycleAttachment, ResidentCycleKind, ResidentCycleProducer};
 
-use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
+use binary_jolt_arith::BitsRow;
 use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_pcs::backend::CheckedCommitShape;
-use binary_jolt_prover::bitz::auxiliary;
 use binary_jolt_prover::bitz::front::IntegerRun;
-use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
+use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::continuation::ContinuationSnapshots;
 use binary_jolt_prover::error::BinaryJoltProverError;
-use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
+use binary_jolt_prover::family::ResidentBigintSource;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::{
-    AdviceCommitmentState, AdviceReductionRequest, AuxiliaryCommitted, BitzAuxiliaryState,
-    BitzInput, MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs, ReduceCyclesInputs,
+    AdviceOp, AdviceOut, BackendHooks, BackendQuery, BatchOp, BatchOut, BitzAuxiliaryState,
+    BitzInput, FrontOp, FrontOut, LinearTraceRequest, QueryOut, TraceCommitInput,
 };
-use binary_jolt_prover::prover::bigint::{
-    ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
-};
-use binary_jolt_prover::prover::{
-    ClearSends, CpuKernels, ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
-};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels, ProvingBackend};
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-use binary_jolt_prover::stages::router::cycles::LinkWitness;
 use binary_jolt_prover::stages::spartan::lane as spartan_outer;
 use binary_jolt_prover::state::{Host, ProofScope, PublishHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{Failure, Output as WireOutput};
-use binary_jolt_verifier::advice::{reduction::AdviceReductionProof, AdviceRegion};
-use binary_jolt_verifier::bitz::auxiliary::AuxSource;
-use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
-use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsOpening, StaticWire};
+use binary_jolt_verifier::commitment::{BitsCommitmentScheme, StaticWire};
 use binary_jolt_verifier::grinding::VectorProver;
-use binary_jolt_verifier::proof::{BitsColumns, RouterCycleValues};
-use binary_jolt_verifier::stages::memory::bytecode::Output as MemoryBytecodeBatchOutput;
-use binary_jolt_verifier::stages::memory::image::Output as MemoryImageBatchOutput;
-use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
-use binary_jolt_verifier::stages::memory::value::Output as MemoryValueBatchOutput;
-use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
-use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorClaim};
-use binary_jolt_verifier::stages::reduce::cycles::verify::Output as ReduceCyclesBatchOutput;
-use binary_jolt_verifier::stages::router::cycles::Output as RouterCyclesBatchOutput;
-use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
 use binary_jolt_verifier::stages::spartan::lane::Output;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use jolt_program::preprocess::PublicIoMemory;
 use std::collections::BTreeSet;
 use std::error::Error as StdError;
+use std::marker::PhantomData;
 use std::ops::Deref;
 use std::ptr;
 #[cfg(any(test, feature = "test-utils"))]
@@ -102,8 +83,8 @@ use crate::device::schedule::router_slots::{
 use crate::device::schedule::ScheduleError;
 use crate::device::telemetry::{self, Observation, Phase, ProofExecution, Stage};
 use crate::device::whir::{
-    ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows, RecordRowsLease,
-    ReduceGate, StagedIngress,
+    ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows, ReduceGate,
+    StagedIngress,
 };
 use crate::device::DeviceTable;
 use crate::device::{
@@ -974,18 +955,11 @@ impl CudaSession<'_> {
     }
 }
 
-/// A session's trace oracle: the folded commit's resident rows and tree, or
-/// the scheme's dispatch state when the trace committed on the CPU.
-pub enum CudaOracle<S: BitsCommitmentProver> {
-    Host {
-        binding: Option<Arc<ProofBinding>>,
-        state: S::DispatchState,
-        /// Identifies the pending expansion without keeping the rows claimed.
-        expansion_owner: Option<Arc<()>>,
-        /// Keeps the committed tables resident while this oracle can use them.
-        record_rows: Option<RecordRowsLease>,
-    },
-    Device(Box<DeviceOracle>),
+/// A session's device-resident trace oracle: the folded commit's resident rows
+/// and Merkle tree.
+pub struct CudaOracle<S: BitsCommitmentProver> {
+    device: Box<DeviceOracle>,
+    _scheme: PhantomData<fn() -> S>,
 }
 
 pub struct DeviceOracle {
@@ -995,25 +969,23 @@ pub struct DeviceOracle {
 }
 
 impl<S: BitsCommitmentProver> CudaOracle<S> {
-    fn binding(&mut self) -> &mut Option<Arc<ProofBinding>> {
-        match self {
-            Self::Host { binding, .. } => binding,
-            Self::Device(device) => &mut device.binding,
+    fn new(device: DeviceOracle) -> Self {
+        Self {
+            device: Box::new(device),
+            _scheme: PhantomData,
         }
+    }
+
+    fn binding(&mut self) -> &mut Option<Arc<ProofBinding>> {
+        &mut self.device.binding
     }
 
     fn binding_ref(&self) -> Option<&Arc<ProofBinding>> {
-        match self {
-            Self::Host { binding, .. } => binding.as_ref(),
-            Self::Device(device) => device.binding.as_ref(),
-        }
+        self.device.binding.as_ref()
     }
 
     fn device_shape(&self) -> Option<&CheckedCommitShape> {
-        match self {
-            Self::Host { .. } => None,
-            Self::Device(device) => Some(&device.shape),
-        }
+        Some(&self.device.shape)
     }
 }
 

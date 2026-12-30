@@ -6,7 +6,7 @@ use binary_jolt_arith::BitsRow;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::DigitWord;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
-use binary_jolt_prover::prover::{ClearSends, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels};
 use binary_jolt_prover::state::{Host, ProofScope, PublishHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{EndState, Failure, Output as WireOutput};
 use binary_jolt_transcript::LaneKeccak;
@@ -75,7 +75,7 @@ impl Drop for ReleasePortsOnExit<'_, '_> {
     fn drop(&mut self) {
         self.session.release_compact_ports(self.families);
         // reduce.cycles can reuse the staged Xbigint tables immediately after bytecode.
-        self.session.release_bigint_resident(self.proof);
+        self.session.clear_attached_bigint(Some(self.proof));
     }
 }
 

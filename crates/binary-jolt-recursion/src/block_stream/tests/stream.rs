@@ -437,11 +437,15 @@ fn terminal_batch_release_preserves_predecessor_receipt_for_successor() {
 #[test]
 fn block_stream_uses_injected_proving_backend() {
     use binary_jolt_prover::{
-        commitment::BitsCommitmentProver,
-        error::BinaryJoltProverError,
-        prover::{ClearSends, ProvingBackend, TraceRows},
+        commitment::{BitsCommitmentProver, PcsDispatchError},
+        plane::DigitWord,
+        prover::{
+            commit_cpu_trace, open_cpu_trace, ClearSends, LinearTraceRequest, ProvingBackend,
+            TraceCommitInput,
+        },
     };
-    use binary_jolt_verifier::{commitment::BitsCommitmentScheme, statement::CheckedInputs};
+    use binary_jolt_transcript::schedule::Output as WireOutput;
+    use binary_jolt_verifier::transcript::PreparedTranscript;
     use std::cell::Cell;
 
     struct Backend(Cell<usize>);
@@ -449,25 +453,26 @@ fn block_stream_uses_injected_proving_backend() {
     impl ProvingBackend for Backend {
         type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-        type Resident = ();
 
-        fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-            state
-        }
-
-        fn host_state<S: BitsCommitmentProver>(
-            state: S::DispatchState,
-        ) -> Result<S::DispatchState, S::DispatchState> {
-            Ok(state)
-        }
-
-        fn ingress<'a, S: BitsCommitmentScheme>(
+        fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
             &self,
-            _: &CheckedInputs<'_, S>,
-            rows: TraceRows<'a>,
-        ) -> Result<TraceRows<'a>, BinaryJoltProverError> {
+            input: TraceCommitInput<'_, '_, S, D>,
+            transcript: &mut T,
+        ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
             self.0.update(|count| count + 1);
-            Ok(rows)
+            commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        }
+
+        fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+            &self,
+            setup: &S::ProverSetup,
+            oracle: S::DispatchState,
+            request: LinearTraceRequest<'_, '_, S>,
+            transcript: &mut T,
+            wire: &mut WireOutput,
+            _: &mut Self::Sink,
+        ) -> Result<(), PcsDispatchError> {
+            open_cpu_trace(setup, oracle, request, transcript, wire)
         }
     }
 

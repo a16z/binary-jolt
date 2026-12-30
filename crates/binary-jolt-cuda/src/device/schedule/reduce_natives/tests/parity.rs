@@ -1,5 +1,9 @@
 use super::*;
-use binary_jolt_prover::prover::ClearSends;
+use binary_jolt_prover::commitment::PcsDispatchError;
+use binary_jolt_prover::prover::{
+    commit_cpu_trace, open_cpu_trace, BatchOp, BatchOut, ClearSends, LinearTraceRequest,
+    TraceCommitInput,
+};
 
 pub(super) type Proved = (BatchProof<BitsColumns>, Vec<F128>);
 
@@ -295,71 +299,84 @@ fn graph_nodes_count_every_kernel() {
 /// The CPU backend, except that `runner` proves the native `reduce.cycles`
 /// batch as a device backend would: after the prelude, from the native
 /// transcript, returning the wire. It counts the batches.
-#[cfg(feature = "cuda")]
 struct Tap(Runner, Cell<usize>);
 
-#[cfg(feature = "cuda")]
 impl ProvingBackend for Tap {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn reduce_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        (transcript, wire): (&mut T, &mut Wire),
-        inputs: ReduceCyclesInputs<'_>,
-        families: impl FnOnce(&mut T) -> Result<Vec<TensorClaim>, BinaryJoltProverError>,
-        host: impl FnOnce(
-            Vec<TensorClaim>,
-            &mut T,
-            &mut CpuKernels<'_, D>,
-        ) -> Result<(), BinaryJoltProverError>,
-        _sends: &mut Self::Sink,
-    ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
-        let upstream = from_upstream(
-            checked,
-            inputs.router_slots,
-            inputs.router_cycles,
-            inputs.memory_read,
-            inputs.memory_value,
-            inputs.memory_bytecode,
-        )?
-        .with_bridge(inputs.bridge);
-        let family_claims = families(transcript)?;
-        let challenges =
-            (upstream.batch.draw_challenges(transcript)).map_err(BinaryJoltVerifierError::from)?;
-        host(family_claims, transcript, kernels)?;
-        let claims = upstream.claims.concrete();
-        let relations = (&upstream.batch, &claims, &challenges);
-        let rows = inputs.witness.bits().unwrap();
-        let native = transcript.integer_prover_transcript();
-        let (proof, point) = (self.0)(
-            checked.log_T(),
-            checked.layout(),
-            relations,
-            rows,
-            native,
-            wire,
-        );
-        self.1.set(self.1.get() + 1);
-        Ok((proof.values, ReduceCyclesBatchOutput { point }))
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+    }
+
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut Wire,
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
+    }
+
+    fn prove_batch<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+        &self,
+        op: BatchOp<'_, '_, '_, S, T, D, Self::Sink>,
+    ) -> Result<BatchOut, BinaryJoltProverError> {
+        match op {
+            BatchOp::ReduceCycles {
+                checked,
+                kernels,
+                transcript,
+                wire,
+                inputs,
+                families,
+                host,
+                sends: _,
+            } => {
+                let upstream = from_upstream(
+                    checked,
+                    inputs.router_slots,
+                    inputs.router_cycles,
+                    inputs.memory_read,
+                    inputs.memory_value,
+                    inputs.memory_bytecode,
+                )?
+                .with_bridge(inputs.bridge);
+                let family_claims = families(transcript)?;
+                let challenges = (upstream.batch.draw_challenges(transcript))
+                    .map_err(BinaryJoltVerifierError::from)?;
+                host(family_claims, transcript, kernels)?;
+                let claims = upstream.claims.concrete();
+                let relations = (&upstream.batch, &claims, &challenges);
+                let rows = inputs.witness.bits().unwrap();
+                let native = transcript.integer_prover_transcript();
+                let (proof, point) = (self.0)(
+                    checked.log_T(),
+                    checked.layout(),
+                    relations,
+                    rows,
+                    native,
+                    wire,
+                );
+                self.1.set(self.1.get() + 1);
+                Ok(BatchOut::ReduceCycles(Box::new((
+                    proof.values,
+                    ReduceCyclesBatchOutput { point },
+                ))))
+            }
+            other => CpuBackend.prove_batch(other),
+        }
     }
 }
 
 /// Proves and verifies `statement` through `proving`, returning the proof's bytes.
-#[cfg(feature = "cuda")]
 fn prove(
     preprocessing: &ProverPreprocessing<WhirBits>,
     statement: &Statement,

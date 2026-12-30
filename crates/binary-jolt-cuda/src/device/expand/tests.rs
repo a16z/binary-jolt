@@ -1833,15 +1833,13 @@ fn strict_release_fixture() -> (Shape, BinaryJoltWitness) {
 #[test]
 #[ignore = "requires native CUDA; selected by the native inventory"]
 fn strict_release_ingress_rejects_missing_compact_inputs() {
-    use binary_jolt_prover::prover::TraceRows;
-
     use crate::CudaBackend;
 
     let (shape, witness) = strict_release_fixture();
     let backend = CudaBackend::new(0, &shape).unwrap();
     let session = backend.session(&shape).unwrap();
     let err = session
-        .stage_ingress_compact(TraceRows::Host(witness.bits()), None, &[])
+        .stage_ingress_compact(witness.bits(), None, &[])
         .err()
         .unwrap();
     assert!(

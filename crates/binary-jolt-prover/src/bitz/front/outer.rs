@@ -1,4 +1,6 @@
 use super::*;
+use crate::prover::backend::{ClearSends, FrontOp};
+use binary_jolt_verifier::whir::WhirBits;
 use jolt_transcript::ClearDomain;
 
 impl IntegerRun {
@@ -344,7 +346,15 @@ impl IntegerRun {
             }
             Some(AuxiliaryPending::Device(state, claim)) => {
                 auxiliary::open_stream_with(transcript, wire, |transcript, wire| {
-                    proving.open_bitz_auxiliary_stream(state, &claim, transcript, wire, sends)
+                    proving
+                        .front::<WhirBits, T, u64>(FrontOp::OpenBitzAuxiliary {
+                            state,
+                            claim: &claim,
+                            transcript,
+                            wire,
+                            sends,
+                        })?
+                        .into_unit()
                 })
             }
         }
@@ -353,7 +363,7 @@ impl IntegerRun {
     #[tracing::instrument(skip_all, name = "bitz.auxiliary_open")]
     pub fn open<T: PreparedTranscript>(
         self,
-        proving: &impl ProvingBackend,
+        proving: &impl ProvingBackend<Sink = ClearSends>,
         transcript: &mut T,
     ) -> Result<Option<ArithmeticProof>, BinaryJoltProverError> {
         self.validate_auxiliary(true)?;
@@ -367,7 +377,20 @@ impl IntegerRun {
                 }
                 AuxiliaryPending::Device(state, claim) => {
                     let source = host.auxiliary_source.as_ref().ok_or_else(shape)?;
-                    let opening = proving.open_bitz_auxiliary(state, &claim, transcript)?;
+                    let mut wire = Output::default();
+                    let mut sends = ClearSends;
+                    auxiliary::open_stream_with(transcript, &mut wire, |transcript, wire| {
+                        proving
+                            .front::<WhirBits, T, u64>(FrontOp::OpenBitzAuxiliary {
+                                state,
+                                claim: &claim,
+                                transcript,
+                                wire,
+                                sends: &mut sends,
+                            })?
+                            .into_unit()
+                    })?;
+                    let opening = wire.into_bytes();
                     let _ = WhirOpeningProof::read_for(
                         &opening,
                         source.geometry(),

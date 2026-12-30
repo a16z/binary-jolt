@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use binary_jolt_arith::SHEET_COLUMNS;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_pcs::commit::BackendProverState;
-use binary_jolt_pcs::open::{open_backend_oracle, open_backend_oracle_stream};
+use binary_jolt_pcs::open::open_backend_oracle_stream;
 use binary_jolt_pcs::snapshot::{BackendSnapshot, SnapshotExecutionError};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::commitment::{BitsGeometry, BitsOpening};
@@ -12,7 +12,7 @@ use binary_jolt_verifier::snapshot::{
     SnapshotCertificate, SnapshotContext, SnapshotIdentity, SnapshotRequest,
 };
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
@@ -304,17 +304,6 @@ impl FoldedContinuationOracle {
         point: &[F128],
     ) -> Result<Box<[F128; SHEET_COLUMNS]>, FoldedWhirError> {
         self.rows.evaluate_columns(point)
-    }
-
-    pub(crate) fn open<T: PreparedTranscript>(
-        self,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<WhirOpeningProof, Failure> {
-        let Self { state, rows } = self;
-        let proof = open_backend_oracle(state, opening, transcript);
-        drop(rows);
-        proof
     }
 
     pub(crate) fn open_stream<T: PreparedTranscript>(

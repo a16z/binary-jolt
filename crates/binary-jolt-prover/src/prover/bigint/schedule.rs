@@ -11,7 +11,7 @@ use crate::bitz::front::{shape, IntegerRun};
 use crate::error::BinaryJoltProverError;
 use crate::family::BigintRecordSource;
 use crate::plane::{BinaryJoltPlane, DigitWord};
-use crate::prover::backend::ProvingBackend;
+use crate::prover::backend::{BackendQuery, FrontOp, ProvingBackend};
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, ProofScope, TakeHostedOutcomes};
@@ -96,32 +96,41 @@ impl<'a> Schedule<'a> {
             .and_then(|family| family.witness.bigint_source())
         else {
             if checked.layout().configuration().xbigint() {
-                proving.prepare_bigint_resident(
-                    checked,
-                    proof,
-                    active_cycles,
-                    family.as_deref().map(|f| f.witness),
-                    transcript,
-                )?;
+                proving
+                    .front::<_, _, u64>(FrontOp::PrepareBigintResident {
+                        checked,
+                        proof,
+                        active_cycles,
+                        family: family.as_deref().map(|f| f.witness),
+                        transcript,
+                    })?
+                    .into_unit()?;
             }
             return Ok((integer, schedule));
         };
         if checked.bigint_plan().is_none() {
-            proving.prepare_bigint_resident(
-                checked,
-                proof,
-                active_cycles,
-                family.as_deref().map(|f| f.witness),
-                transcript,
-            )?;
+            proving
+                .front::<_, _, u64>(FrontOp::PrepareBigintResident {
+                    checked,
+                    proof,
+                    active_cycles,
+                    family: family.as_deref().map(|f| f.witness),
+                    transcript,
+                })?
+                .into_unit()?;
             return Ok((integer, schedule));
         }
         if integer.is_some() {
             return Err(shape());
         }
         if let Some(input) = family.as_deref_mut() {
-            if let Some(promoted) =
-                proving.promote_bigint_resident(checked, proof, input.witness)?
+            if let Some(promoted) = proving
+                .query(BackendQuery::PromoteBigintResident {
+                    checked,
+                    proof,
+                    family: input.witness,
+                })?
+                .into_promoted()?
             {
                 input.set_promoted_bigint(promoted);
             }
@@ -139,69 +148,83 @@ impl<'a> Schedule<'a> {
                 chain.prove_ticked_resident_deferred(
                     (transcript, vectors),
                     |transcript, vectors, keccak| {
-                        proving.prepare_bigint_resident(
-                            checked,
-                            proof,
-                            active_cycles,
-                            family_witness,
-                            transcript,
-                        )?;
-                        proving.prove_bigint_resident(
-                            checked,
-                            resident.bridge().as_ref(),
-                            transcript,
-                            vectors,
-                            Some(keccak),
-                            wire,
-                        )
+                        proving
+                            .front::<_, _, u64>(FrontOp::PrepareBigintResident {
+                                checked,
+                                proof,
+                                active_cycles,
+                                family: family_witness,
+                                transcript,
+                            })?
+                            .into_unit()?;
+                        proving
+                            .front::<_, _, u64>(FrontOp::ProveBigintResident {
+                                checked,
+                                bridge: resident.bridge().as_ref(),
+                                transcript,
+                                vectors,
+                                keccak: Some(keccak),
+                                wire,
+                            })?
+                            .into_integer_run()
                     },
                     &mut *sends,
                 )?
             } else {
-                proving.prepare_bigint_resident(
-                    checked,
-                    proof,
-                    active_cycles,
-                    family_witness,
-                    transcript,
-                )?;
-                proving.prove_bigint_resident(
-                    checked,
-                    resident.bridge().as_ref(),
-                    transcript,
-                    vectors,
-                    None,
-                    wire,
-                )?
+                proving
+                    .front::<_, _, u64>(FrontOp::PrepareBigintResident {
+                        checked,
+                        proof,
+                        active_cycles,
+                        family: family_witness,
+                        transcript,
+                    })?
+                    .into_unit()?;
+                proving
+                    .front::<_, _, u64>(FrontOp::ProveBigintResident {
+                        checked,
+                        bridge: resident.bridge().as_ref(),
+                        transcript,
+                        vectors,
+                        keccak: None,
+                        wire,
+                    })?
+                    .into_integer_run()?
             }
             #[cfg(target_os = "zkvm")]
             {
-                proving.prepare_bigint_resident(
-                    checked,
-                    proof,
-                    active_cycles,
-                    family_witness,
-                    transcript,
-                )?;
-                proving.prove_bigint_resident(
-                    checked,
-                    resident.bridge().as_ref(),
-                    transcript,
-                    vectors,
-                    wire,
-                )?
+                proving
+                    .front::<_, _, u64>(FrontOp::PrepareBigintResident {
+                        checked,
+                        proof,
+                        active_cycles,
+                        family: family_witness,
+                        transcript,
+                    })?
+                    .into_unit()?;
+                proving
+                    .front::<_, _, u64>(FrontOp::ProveBigintResident {
+                        checked,
+                        bridge: resident.bridge().as_ref(),
+                        transcript,
+                        vectors,
+                        wire,
+                    })?
+                    .into_integer_run()?
             }
         } else {
             let BigintRecordSource::Host(records) = source else {
                 return Err(shape());
             };
-            proving.prepare_bigint_resident(
-                checked,
-                proof,
-                active_cycles,
-                family_witness,
-                transcript,
-            )?;
+            proving
+                .front::<_, _, u64>(FrontOp::PrepareBigintResident {
+                    checked,
+                    proof,
+                    active_cycles,
+                    family: family_witness,
+                    transcript,
+                })?
+                .into_unit()?;
             ProofExecution::prove_bigint(
                 checked,
                 records,
@@ -220,7 +243,13 @@ impl<'a> Schedule<'a> {
                 .drawn_elements()
                 .checked_sub(vectors_before)
                 .ok_or_else(shape)?;
-            proving.record_shared_keccak_split(checked, vector_draws, proof_fields)?;
+            proving
+                .query(BackendQuery::RecordSharedKeccakSplit {
+                    checked,
+                    vector_draws,
+                    proof_fields,
+                })?
+                .into_unit()?;
         }
         let normalized = arithmetic.host_normalized()?;
         if schedule.families.has_bigint_records() {
@@ -230,20 +259,24 @@ impl<'a> Schedule<'a> {
                     wire,
                     "bigint.registration",
                     |vectors| {
-                        proving.register_bigint_resident(
-                            checked,
-                            resident.bridge().as_ref(),
-                            normalized,
-                            transcript,
-                            vectors,
-                        )
+                        proving
+                            .front::<_, _, u64>(FrontOp::RegisterBigintResident {
+                                checked,
+                                bridge: resident.bridge().as_ref(),
+                                normalized,
+                                transcript,
+                                vectors,
+                            })?
+                            .into_bigint_run()
                     },
                 )?)
             } else {
                 let BigintRecordSource::Host(records) = source else {
                     return Err(shape());
                 };
-                proving.check_host_bigint_registration(checked)?;
+                proving
+                    .query(BackendQuery::CheckHostBigintRegistration { checked })?
+                    .into_unit()?;
                 BigintRun::Host(Box::new(Run::register(
                     schedule.families,
                     records,

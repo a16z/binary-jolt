@@ -881,7 +881,10 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
     }
     // keep: (b) host-row auxiliary commits fail closed before the transcript changes
     use crate::{CapabilityMiss, CudaBackend};
-    use binary_jolt_prover::{error::BinaryJoltProverError, prover::ProvingBackend};
+    use binary_jolt_prover::{
+        error::BinaryJoltProverError,
+        prover::{FrontOp, ProvingBackend},
+    };
     use binary_jolt_verifier::bitz::auxiliary::AuxSource;
     use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels};
     use binary_jolt_verifier::transcript::recorded_fixture;
@@ -892,7 +895,11 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
     let (shape, mut tx) = (Shape::new(12, 1, Vec::new()), recorded_fixture(b"host-aux"));
     let backend = CudaBackend::new(0, &shape).unwrap();
     let session = backend.session(&shape).unwrap();
-    let r = session.commit_bitz_auxiliary(&source, rows, &mut tx);
+    let r = session.front::<WhirBits, _, u64>(FrontOp::CommitBitzAuxiliary {
+        source: &source,
+        rows,
+        transcript: &mut tx,
+    });
     let stage = "bitz.auxiliary.host_rows";
     let miss = CapabilityMiss::Stage { stage };
     assert!(matches!(r, Err(BinaryJoltProverError::Device(e)) if e.downcast_ref() == Some(&miss)));

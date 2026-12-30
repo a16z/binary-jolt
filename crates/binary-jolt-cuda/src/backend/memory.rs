@@ -420,7 +420,7 @@ impl CudaSession<'_> {
     }
 
     pub(super) fn prove_memory_read<
-        S: BitsCommitmentProver,
+        S: BitsCommitmentScheme,
         T: PreparedTranscript,
         D: DigitWord,
     >(
@@ -496,7 +496,7 @@ impl CudaSession<'_> {
     }
 
     pub(super) fn prove_memory_value<
-        S: BitsCommitmentProver,
+        S: BitsCommitmentScheme,
         T: PreparedTranscript,
         D: DigitWord,
     >(

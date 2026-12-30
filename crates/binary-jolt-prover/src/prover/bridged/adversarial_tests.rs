@@ -15,11 +15,14 @@ use crate::bitz::bridge::committed::CoverageSlot;
 use crate::bitz::front::{error, IntegerSlot};
 use crate::bitz::piop::Witness;
 use crate::bitz::witness::BuiltWitness;
-use crate::commitment::BitsCommitmentProver;
+use crate::commitment::{BitsCommitmentProver, PcsDispatchError};
 use crate::error::BinaryJoltProverError;
 use crate::key::StaticBytecode;
-use crate::plane::{BinaryJoltWitness, CycleReader, WitnessTrace};
-use crate::prover::backend::{AuxiliaryCommitted, BitzAuxiliaryState, BitzInput, IntegerRun};
+use crate::plane::{BinaryJoltWitness, CycleReader, DigitWord, WitnessTrace};
+use crate::prover::backend::{
+    commit_cpu_trace, open_cpu_trace, AuxiliaryCommitted, BitzInput, FrontOp, FrontOut, IntegerRun,
+    LinearTraceRequest, TraceCommitInput,
+};
 use crate::prover::{prove, prove_owned, CpuBackend, ProvingBackend, WitnessAdmission};
 use crate::witness_fixtures::{
     asm,
@@ -41,7 +44,6 @@ use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::inspect;
 use binary_jolt_verifier::stages::reduce::cycles::columns::{ColumnsClaim, PARTIALS};
-use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::{
     recorded_fixture, BinaryJoltTranscript, PreparedTranscript,
 };
@@ -113,41 +115,59 @@ struct CountingBitz {
 impl ProvingBackend for CountingBitz {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        CpuBackend::from_host_state::<S>(state)
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        CpuBackend::host_state::<S>(state)
-    }
-
-    fn prove_bitz_stream<S: BitsCommitmentScheme, T: PreparedTranscript>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        input: BitzInput<'_>,
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+    }
+
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
-        sends: &mut Self::Sink,
-    ) -> Result<IntegerRun, BinaryJoltProverError> {
-        assert_eq!(matches!(input, BitzInput::Bigint { .. }), self.bigint);
-        if let BitzInput::Prepared(slot) = &input {
-            assert!(slot.built.borrow().is_none());
-        }
-        self.calls.set(self.calls.get() + 1);
-        CpuBackend.prove_bitz_stream(checked, input, transcript, wire, sends)
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
     }
 
-    fn open_bitz_auxiliary<T: PreparedTranscript>(
+    fn front<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
-        state: BitzAuxiliaryState,
-        _: &ColumnsClaim,
-        _: &mut T,
-    ) -> Result<Vec<u8>, BinaryJoltProverError> {
-        Ok(*state.downcast::<Vec<u8>>().unwrap())
+        op: FrontOp<'_, '_, '_, S, T, D, Self::Sink>,
+    ) -> Result<FrontOut, BinaryJoltProverError> {
+        match op {
+            FrontOp::ProveBitz {
+                checked,
+                input,
+                transcript,
+                wire,
+                sends,
+            } => {
+                assert_eq!(matches!(input, BitzInput::Bigint { .. }), self.bigint);
+                if let BitzInput::Prepared(slot) = &input {
+                    assert!(slot.built.borrow().is_none());
+                }
+                self.calls.set(self.calls.get() + 1);
+                CpuBackend.front::<S, T, D>(FrontOp::ProveBitz {
+                    checked,
+                    input,
+                    transcript,
+                    wire,
+                    sends,
+                })
+            }
+            FrontOp::OpenBitzAuxiliary { state, wire, .. } => {
+                let bytes = *state.downcast::<Vec<u8>>().unwrap();
+                wire.append("bitz.auxiliary", "opening", &bytes);
+                Ok(FrontOut::Unit)
+            }
+            other => CpuBackend.front(other),
+        }
     }
 }
 

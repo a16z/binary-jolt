@@ -2,7 +2,7 @@
 
 mod arithmetic;
 mod outer;
-use binary_jolt_transcript::{event::ClearSends, schedule::Output};
+use binary_jolt_transcript::schedule::Output;
 
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;

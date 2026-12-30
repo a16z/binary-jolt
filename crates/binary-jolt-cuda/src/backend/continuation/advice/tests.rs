@@ -74,8 +74,9 @@ fn check_native(
     rows: &Arc<[[u64; ROW_WORDS]]>,
 ) -> Result<(), Box<dyn Error>> {
     use crate::device::whir::snapshot::tests::check_resident_opening;
-    use binary_jolt_prover::prover::backend::AdviceReductionRequest;
+    use binary_jolt_prover::prover::backend::{AdviceOp, AdviceReductionRequest, ClearSends};
     use binary_jolt_prover::prover::{CpuBackend, ProvingBackend};
+    use binary_jolt_transcript::schedule::Output as WireOutput;
     use binary_jolt_verifier::transcript::BinaryJoltTranscript;
     use jolt_field::F128;
 
@@ -94,16 +95,69 @@ fn check_native(
     };
     let mut cpu: BinaryJoltTranscript = region.commit_session()?;
     let mut gpu: BinaryJoltTranscript = region.commit_session()?;
-    let (host_commitment, host) = CpuBackend.commit_advice(region, rows, &mut cpu)?;
-    let (gpu_commitment, resident) = session.commit_advice(region, rows, &mut gpu)?;
+    let (host_commitment, host) = CpuBackend
+        .advice(AdviceOp::Commit {
+            region,
+            rows,
+            transcript: &mut cpu,
+        })?
+        .into_committed()?;
+    let (gpu_commitment, resident) = session
+        .advice(AdviceOp::Commit {
+            region,
+            rows,
+            transcript: &mut gpu,
+        })?
+        .into_committed()?;
     assert_eq!(host_commitment, gpu_commitment);
-    let (host_reduction, host_claim) = CpuBackend.reduce_advice(&host, request(), &mut cpu)?;
-    let (gpu_reduction, gpu_claim) = session.reduce_advice(&resident, request(), &mut gpu)?;
-    assert_eq!(host_reduction, gpu_reduction);
-    let host_opening = CpuBackend.open_advice(host, &host_claim.opening(), &mut cpu)?;
-    let gpu_opening = check_resident_opening(&region.schedule()?, form, || {
-        session.open_advice(resident, &gpu_claim.opening(), &mut gpu)
+    let (mut host_reduce_wire, mut gpu_reduce_wire) =
+        (WireOutput::default(), WireOutput::default());
+    let (host_eval, host_claim) = CpuBackend
+        .advice(AdviceOp::Reduce {
+            state: &host,
+            expected_generation: None,
+            request: request(),
+            transcript: &mut cpu,
+            wire: &mut host_reduce_wire,
+            sends: &mut ClearSends,
+        })?
+        .into_reduced()?;
+    let (gpu_eval, gpu_claim) = session
+        .advice(AdviceOp::Reduce {
+            state: &resident,
+            expected_generation: None,
+            request: request(),
+            transcript: &mut gpu,
+            wire: &mut gpu_reduce_wire,
+            sends: &mut ClearSends,
+        })?
+        .into_reduced()?;
+    assert_eq!(host_eval, gpu_eval);
+    assert_eq!(host_claim, gpu_claim);
+    assert_eq!(host_reduce_wire.into_bytes(), gpu_reduce_wire.into_bytes());
+    let (mut host_open_wire, mut gpu_open_wire) = (WireOutput::default(), WireOutput::default());
+    CpuBackend
+        .advice(AdviceOp::Open {
+            state: host,
+            expected_generation: None,
+            opening: &host_claim.opening(),
+            transcript: &mut cpu,
+            wire: &mut host_open_wire,
+            sends: &mut ClearSends,
+        })?
+        .into_opened()?;
+    check_resident_opening(&region.schedule()?, form, || {
+        session
+            .advice(AdviceOp::Open {
+                state: resident,
+                expected_generation: None,
+                opening: &gpu_claim.opening(),
+                transcript: &mut gpu,
+                wire: &mut gpu_open_wire,
+                sends: &mut ClearSends,
+            })?
+            .into_opened()
     })?;
-    assert_eq!(host_opening, gpu_opening);
+    assert_eq!(host_open_wire.into_bytes(), gpu_open_wire.into_bytes());
     Ok(())
 }
