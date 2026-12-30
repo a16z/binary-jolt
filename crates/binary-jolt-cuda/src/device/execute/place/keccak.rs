@@ -16,7 +16,7 @@ struct Keccak {
     ports: Handle,
     tape: Handle,
     post: Handle,
-    indices: Handle,
+    offsets: Handle,
     rules: Handle,
     rows: Handle,
     fault: Handle,
@@ -118,31 +118,16 @@ impl ExecSidecarArena {
         for family in descriptor.keccak_ports() {
             let shape = &family.shape;
             let partition = shape.partition();
-            let calls = witness.device_call_headers().ok_or(INVALID)?;
-            if calls.len() != self.count as usize || family.rects.len() != shape.exponents().len() {
-                return Err(INVALID);
-            }
-            // The router's partition order is the stable subsequence of the
-            // executor's port stream. Only the ordinals cross the bus.
-            let indices = calls
-                .iter()
-                .enumerate()
-                .filter_map(|(i, call)| {
-                    match PortCall::from_advice_code(u32::from(call.advice_code)) {
-                        Some(PortCall::Keccak(k)) if KeccakPartition::of(k) == partition => {
-                            Some(i as u32)
-                        }
-                        _ => None,
-                    }
-                })
-                .collect::<Vec<_>>();
+            let live = witness
+                .device_keccak_live(partition, self.count as usize)
+                .ok_or(INVALID)?;
             let capacity = shape.capacity();
-            if indices.len() as u64 > capacity {
+            if live as u64 > capacity || family.rects.len() != shape.exponents().len() {
                 return Err(INVALID);
             }
             let rules = rules(family, rows)?;
             let map = 8 + size_of_val(rules.as_slice());
-            let bytes = map + size_of_val(indices.as_slice());
+            let bytes = map + self.count.div_ceil(256) as usize * size_of::<u32>();
             let base = if bytes <= self.post.min(self.decoded).min(self.mul) {
                 0
             } else {
@@ -153,13 +138,12 @@ impl ExecSidecarArena {
             }
             ctx.zero_bytes_at(&self.scratch, base, 8)?;
             ctx.write_host_bytes_at(&self.scratch, base + 8, pod_bytes(&rules))?;
-            ctx.write_host_bytes_at(&self.scratch, base + map, pod_bytes(&indices))?;
             let ptr = self.scratch.device_mut();
             let args = Keccak {
                 ports: ptr.wrapping_byte_add(self.ports),
                 tape: ptr.wrapping_byte_add(self.decoded),
                 post: ptr.wrapping_byte_add(self.post),
-                indices: ptr.wrapping_byte_add(base + map),
+                offsets: ptr.wrapping_byte_add(base + map),
                 rules: ptr.wrapping_byte_add(base + 8),
                 rows: ctx.device().arena.wrapping_byte_add(offset as usize),
                 fault: ptr.wrapping_byte_add(base),
@@ -167,7 +151,7 @@ impl ExecSidecarArena {
                 post_words: self.post_words,
                 lowest: self.lowest,
                 port_count: self.count,
-                live: narrow(indices.len() as u64)?,
+                live: narrow(live as u64)?,
                 capacity: narrow(capacity)?,
                 rule_count: narrow(rules.len() as u64)?,
                 height: narrow(rows as u64)?,

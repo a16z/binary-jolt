@@ -1,6 +1,6 @@
 #pragma once
 
-#include "types.cuh"
+#include "port_rank.cuh"
 
 namespace bjc::exec {
 
@@ -27,40 +27,17 @@ struct BigintViewArgs {
 };
 static_assert(sizeof(BigintViewArgs) == 120);
 
-constexpr unsigned kPortTile = 256;
-
-__global__ void count_ports(BigintViewArgs a) {
-  const unsigned i = blockIdx.x * kPortTile + threadIdx.x;
-  const unsigned count = __syncthreads_count(i < a.count && a.ports[i].advice_code == a.code);
-  if (threadIdx.x == 0) a.offsets[blockIdx.x] = count;
-}
-
-// The scan covers one count per tile. The stream orders it before the scatter.
-__global__ void scan_ports(BigintViewArgs a, unsigned tiles) {
-  unsigned n = 0;
-  for (unsigned i = 0; i < tiles; ++i) {
-    const unsigned count = a.offsets[i];
-    a.offsets[i] = n;
-    n += count;
-  }
-  if (n != a.live) a.fault[0] = kFaultRecordCountMismatch;
+__host__ __device__ inline PortSelection select_bigint(const BigintViewArgs& a) {
+  return {a.ports, a.offsets, a.fault, a.count, a.live, a.code, a.code};
 }
 
 __global__ void gather_ports(BigintViewArgs a) {
+  const unsigned rank = port_rank(select_bigint(a));
+  if (rank >= a.live) return;
   const unsigned i = blockIdx.x * kPortTile + threadIdx.x;
-  const bool hit = i < a.count && a.ports[i].advice_code == a.code;
-  const unsigned mask = __ballot_sync(0xffffffffu, hit);
-  const unsigned warp = threadIdx.x / 32;
-  const unsigned lane = threadIdx.x % 32;
-  __shared__ unsigned counts[kPortTile / 32];
-  if (lane == 0) counts[warp] = __popc(mask);
-  __syncthreads();
-  if (!hit) return;
-  unsigned rank = a.offsets[blockIdx.x] + __popc(mask & ((1u << lane) - 1u));
-  for (unsigned j = 0; j < warp; ++j) rank += counts[j];
   const auto& p = a.ports[i];
   const unsigned words = a.accessors * 4;
-  if (rank >= a.live || p.cycle >= a.cycles || p.port_count != a.accessors ||
+  if (p.cycle >= a.cycles || p.port_count != a.accessors ||
       p.pre_len != words || p.post_len != 4 || p.tape_off > a.tape_words ||
       words > a.tape_words - p.tape_off || p.post_start > a.post_words ||
       4 > a.post_words - p.post_start) {
@@ -97,10 +74,7 @@ extern "C" int bjg_exec_bigint_view(const bjc::exec::BigintViewArgs* args, cudaS
     return int(cudaErrorInvalidValue);
   }
   const unsigned tiles = (args->count + kPortTile - 1) / kPortTile;
-  count_ports<<<tiles, kPortTile, 0, stream>>>(*args);
-  if (auto e = cudaGetLastError(); e != cudaSuccess) return int(e);
-  scan_ports<<<1, 1, 0, stream>>>(*args, tiles);
-  if (auto e = cudaGetLastError(); e != cudaSuccess) return int(e);
+  if (int e = prefix_ports(select_bigint(*args), stream)) return e;
   gather_ports<<<tiles, kPortTile, 0, stream>>>(*args);
   return int(cudaGetLastError());
 }

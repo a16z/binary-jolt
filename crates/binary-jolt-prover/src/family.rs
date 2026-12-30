@@ -921,11 +921,15 @@ impl FamilyWitness {
         self.device_precompile_cycles.as_ref()
     }
 
-    /// Port headers in the executor's original order.
-    pub fn device_call_headers(&self) -> Option<&[DevicePortCall]> {
-        self.device_records
-            .as_ref()
-            .map(|r| r.sidecars.port_calls.as_slice())
+    /// Live prefix of the checked, tail-padded partition for this port stream.
+    pub fn device_keccak_live(&self, partition: KeccakPartition, calls: usize) -> Option<usize> {
+        if self.device_records.as_ref()?.sidecars.port_calls.len() != calls {
+            return None;
+        }
+        Some(
+            self.keccak_port_records(partition)?
+                .partition_point(|record| record.flags != [false; 2]),
+        )
     }
 
     /// Owned port data for callers that require the ISA representation.
