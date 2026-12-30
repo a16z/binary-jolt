@@ -5,7 +5,9 @@
 )]
 
 use super::admission::WitnessAdmission;
-use super::backend::{CpuBackend, ProvingBackend};
+use super::backend::{
+    BackendHooks, CpuBackend, LinearTraceRequest, ProvingBackend, TraceCommitInput,
+};
 use super::{prove_device_admitted_in, ProverPreprocessing};
 use crate::backend::BinaryJoltBackend;
 use crate::bitz::bridge::members::DevicePrefixGather;
@@ -437,20 +439,32 @@ struct TestSnapshotBackend(TestSnapshotProvider);
 impl ProvingBackend for TestSnapshotBackend {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
+    fn hooks(&self) -> BackendHooks<'_> {
+        BackendHooks {
+            snapshots: Some(&self.0),
+            ..BackendHooks::default()
+        }
     }
 
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+        &self,
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        CpuBackend.commit_trace(input, transcript)
     }
 
-    fn continuation_snapshots(&self) -> Option<&dyn ContinuationSnapshots> {
-        Some(&self.0)
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut Output,
+        sends: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        CpuBackend.open_trace(setup, oracle, request, transcript, wire, sends)
     }
 }
 
