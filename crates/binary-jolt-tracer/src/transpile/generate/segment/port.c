@@ -1,3 +1,7 @@
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
+
 SEGMENT_COLD_CALL
 int jolt_segment_port_slow(BaseMemory *mem, uint64_t pc, uint64_t row,
                                   const uint64_t *bases, PortInput inputs[3],
@@ -69,12 +73,33 @@ int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
         const unsigned last_width = last_word ? 64 - __builtin_clzll(last_word) : 0;
         if (__builtin_expect(first_width == last_width, 1)) {
             int64_t delta = 0;
+#if defined(__AVX2__)
+            const __m256i zero = _mm256_setzero_si256();
+            size_t lane = 0;
+            for (; lane + 4 <= input.len; lane += 4) {
+                const __m256i vpre = _mm256_loadu_si256((const __m256i *)(pre + lane));
+                const __m256i vpost = _mm256_loadu_si256((const __m256i *)(post_out + lane));
+                _mm256_storeu_si256((__m256i *)(tape + lane), vpre);
+                const unsigned pre_z = (unsigned)_mm256_movemask_pd(
+                    _mm256_castsi256_pd(_mm256_cmpeq_epi64(vpre, zero)));
+                const unsigned post_z = (unsigned)_mm256_movemask_pd(
+                    _mm256_castsi256_pd(_mm256_cmpeq_epi64(vpost, zero)));
+                delta += (int64_t)__builtin_popcount(pre_z) - (int64_t)__builtin_popcount(post_z);
+            }
+            for (; lane < input.len; ++lane) {
+                const uint64_t before = pre[lane];
+                const uint64_t after = post_out[lane];
+                tape[lane] = before;
+                delta += (int64_t)(after != 0) - (int64_t)(before != 0);
+            }
+#else
             for (size_t lane = 0; lane < input.len; ++lane) {
                 const uint64_t before = pre[lane];
                 const uint64_t after = post_out[lane];
                 tape[lane] = before;
                 delta += (int64_t)(after != 0) - (int64_t)(before != 0);
             }
+#endif
             if (delta) census->nonzero_delta[first_width] += delta;
         } else {
             for (size_t lane = 0; lane < input.len; ++lane) {

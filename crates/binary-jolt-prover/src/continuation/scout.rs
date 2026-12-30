@@ -124,6 +124,12 @@ struct SlabCounts {
     record_counts: usize,
 }
 
+const SCOUT_BATCH_SIZE: usize = 32;
+// Worst-case per-batch reservation headroom (matching NativeSegmentSession::run_batch).
+const BATCH_TAPE_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 50;
+const BATCH_PORTS_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1);
+const BATCH_POST_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 25;
+
 impl SlabCounts {
     fn add(&mut self, data: &SegmentData) {
         self.tape = self.tape.saturating_add(data.tape.len());
@@ -154,15 +160,19 @@ impl SlabCounts {
         let ports_floor = self.checkpoints.saturating_mul(6).min(524_288);
         let post_floor = self.checkpoints.saturating_mul(48).min(4_194_304);
         scout.reserve_slab(
-            target(self.tape, data.tape.capacity(), 65_536),
+            target(self.tape, data.tape.capacity(), BATCH_TAPE_HEADROOM),
             self.checkpoints
-                .saturating_add(16)
+                .saturating_add(SCOUT_BATCH_SIZE)
                 .max(data.checkpoints.capacity()),
-            target(self.ports.max(ports_floor), data.ports.capacity(), 2_048),
+            target(
+                self.ports.max(ports_floor),
+                data.ports.capacity(),
+                BATCH_PORTS_HEADROOM,
+            ),
             target(
                 self.post_words.max(post_floor),
                 data.post_words.capacity(),
-                32_768,
+                BATCH_POST_HEADROOM,
             ),
             target(
                 self.record_counts,
@@ -174,14 +184,10 @@ impl SlabCounts {
 }
 
 /// Samples per-segment phase timings after an exact prefix so hot scout loops
-/// avoid four `clock_gettime` calls per 1,024-row segment.
+/// avoid per-segment `clock_gettime` calls while timing batched native runs directly.
 #[derive(Default)]
 struct SegmentSampler {
     next_exact_ms: f64,
-    next_sampled_ms: f64,
-    next_sampled: usize,
-    next_total: usize,
-    next_countdown: usize,
     try_exact_ms: f64,
     try_sampled_ms: f64,
     try_sampled: usize,
@@ -194,30 +200,12 @@ impl SegmentSampler {
     // Prime stride avoids aliasing with power-of-two batch and streaming boundaries.
     const STRIDE: usize = 67;
 
-    fn start_next(&mut self) -> Option<Instant> {
-        let idx = self.next_total;
-        self.next_total += 1;
-        if idx < Self::EXACT_PREFIX {
-            return Some(Instant::now());
-        }
-        if self.next_countdown == 0 {
-            self.next_countdown = Self::STRIDE - 1;
-            return Some(Instant::now());
-        }
-        self.next_countdown -= 1;
-        None
+    fn start_next() -> Instant {
+        Instant::now()
     }
 
-    fn end_next(&mut self, started: Option<Instant>) {
-        if let Some(started) = started {
-            let ms = started.elapsed().as_secs_f64() * 1e3;
-            if self.next_total <= Self::EXACT_PREFIX {
-                self.next_exact_ms += ms;
-            } else {
-                self.next_sampled_ms += ms;
-                self.next_sampled += 1;
-            }
-        }
+    fn end_next(&mut self, started: Instant) {
+        self.next_exact_ms += started.elapsed().as_secs_f64() * 1e3;
     }
 
     fn start_try(&mut self) -> Option<Instant> {
@@ -247,13 +235,7 @@ impl SegmentSampler {
     }
 
     fn flush_into(&mut self, timings: &mut ScoutTimings) {
-        let next_tail = self.next_total.saturating_sub(Self::EXACT_PREFIX);
-        let next_est = if self.next_sampled > 0 {
-            self.next_sampled_ms * (next_tail as f64 / self.next_sampled as f64)
-        } else {
-            0.0
-        };
-        timings.next_seg_ms += self.next_exact_ms + next_est;
+        timings.next_seg_ms += self.next_exact_ms;
 
         let try_tail = self.try_total.saturating_sub(Self::EXACT_PREFIX);
         let try_est = if self.try_sampled > 0 {
@@ -578,18 +560,18 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             let segments = self.cutter.cycles / SEGMENT_ROWS;
             scout.reserve_slab(
                 segments
-                    .saturating_mul(560)
-                    .min(40_000_000)
-                    .saturating_add(65_536),
-                segments.saturating_add(16),
+                    .saturating_mul(600)
+                    .min(42_000_000)
+                    .saturating_add(BATCH_TAPE_HEADROOM),
+                segments.saturating_add(SCOUT_BATCH_SIZE),
                 segments
                     .saturating_mul(6)
                     .min(524_288)
-                    .saturating_add(8_192),
+                    .saturating_add(BATCH_PORTS_HEADROOM),
                 segments
                     .saturating_mul(48)
                     .min(4_194_304)
-                    .saturating_add(65_536),
+                    .saturating_add(BATCH_POST_HEADROOM),
                 segments
                     .saturating_mul(count)
                     .saturating_add(count.saturating_mul(64)),
@@ -613,7 +595,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let mut spare_batch: Option<PendingBatch> = None;
         let mut chunk_span =
             Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
-        const SCOUT_BATCH_SIZE: usize = 32;
         let mut batch_segments = vec![Segment::default(); SCOUT_BATCH_SIZE];
         // Resolve earlier speculative cuts before reporting a later segment error.
         let segment_result = loop {
@@ -639,7 +620,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             } else {
                 1
             };
-            let seg_started = sampler.start_next();
+            let seg_started = SegmentSampler::start_next();
             let next_batch = scout.next_segments_into(&mut batch_segments[..batch_cap]);
             sampler.end_next(seg_started);
             let (produced, base_start) = match next_batch {
@@ -1110,6 +1091,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     )?;
                 }
             }
+            if let Some(pool) = probe_pool.as_mut() {
+                pool.flush_staged();
+            }
         };
         if let (Some(pool), Some(batch)) = (probe_pool.as_mut(), pending_batch) {
             let try_started = Instant::now();
@@ -1462,8 +1446,8 @@ impl Drop for ProbeJobGuard<'_> {
                     .queue
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
-                guard.0.clear();
-                guard.1 = true;
+                guard.jobs.clear();
+                guard.stop = true;
             }
             self.shared.notify.notify_all();
             let _ = self.tx.send(ProbeOutcome::WorkerPanicked);
@@ -1513,7 +1497,10 @@ impl PendingBatch {
                 old.segments.clear();
                 (old.counts, old.segments)
             }
-            None => (Vec::new(), Vec::new()),
+            None => (
+                Vec::with_capacity(plan.counts.len()),
+                Vec::with_capacity(4_096),
+            ),
         };
         counts.extend_from_slice(&plan.counts);
         Self {
@@ -1544,8 +1531,14 @@ struct SegmentReplayJob {
     state: Box<(RecordBudget, JointBudget)>,
 }
 
+struct ProbeQueue {
+    jobs: VecDeque<ProbeWork>,
+    stop: bool,
+    waiting: usize,
+}
+
 struct ProbeShared {
-    queue: Mutex<(VecDeque<ProbeWork>, bool)>,
+    queue: Mutex<ProbeQueue>,
     notify: Condvar,
     done: AtomicU64,
 }
@@ -1554,6 +1547,7 @@ struct ScoutProbePool {
     shared: Arc<ProbeShared>,
     results: Receiver<ProbeOutcome>,
     workers: Vec<JoinHandle<()>>,
+    staged: Vec<ProbeWork>,
     dispatched: u64,
     completed: u64,
     rejected: bool,
@@ -1586,7 +1580,11 @@ impl ScoutProbePool {
             verifiers.push(S::probe_verifier(verifier)?);
         }
         let shared = Arc::new(ProbeShared {
-            queue: Mutex::new((VecDeque::new(), false)),
+            queue: Mutex::new(ProbeQueue {
+                jobs: VecDeque::new(),
+                stop: false,
+                waiting: 0,
+            }),
             notify: Condvar::new(),
             done: AtomicU64::new(0),
         });
@@ -1609,16 +1607,18 @@ impl ScoutProbePool {
                             let mut guard =
                                 shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
                             loop {
-                                if let Some(work) = guard.0.pop_front() {
+                                if let Some(work) = guard.jobs.pop_front() {
                                     break work;
                                 }
-                                if guard.1 {
+                                if guard.stop {
                                     return;
                                 }
+                                guard.waiting += 1;
                                 guard = shared
                                     .notify
                                     .wait(guard)
                                     .unwrap_or_else(PoisonError::into_inner);
+                                guard.waiting -= 1;
                             }
                         };
                         let job_guard = ProbeJobGuard {
@@ -1667,6 +1667,7 @@ impl ScoutProbePool {
             shared,
             results,
             workers,
+            staged: Vec::with_capacity(SCOUT_BATCH_SIZE),
             dispatched: 0,
             completed: 0,
             rejected: false,
@@ -1675,16 +1676,29 @@ impl ScoutProbePool {
     }
 
     fn submit_work(&mut self, work: ProbeWork) {
-        {
+        self.staged.push(work);
+        self.dispatched += 1;
+    }
+
+    fn flush_staged(&mut self) {
+        if self.staged.is_empty() {
+            return;
+        }
+        let count = self.staged.len();
+        let wake = {
             let mut guard = self
                 .shared
                 .queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            guard.0.push_back(work);
+            guard.jobs.extend(self.staged.drain(..));
+            guard.waiting.min(count)
+        };
+        if wake == 1 {
+            self.shared.notify.notify_one();
+        } else if wake > 1 {
+            self.shared.notify.notify_all();
         }
-        self.shared.notify.notify_one();
-        self.dispatched += 1;
     }
 
     fn submit_probes(&mut self, joint: Box<JointBudget>, probes: Vec<(ChunkCensus, u8)>) {
@@ -1726,9 +1740,17 @@ impl ScoutProbePool {
 
     fn drain_blocking(&mut self) -> DrainStatus {
         if self.worker_failed {
+            self.staged.clear();
             self.completed = self.dispatched;
             self.rejected = false;
             return DrainStatus::WorkerFailed;
+        }
+        if self.rejected {
+            let dropped = self.staged.len() as u64;
+            self.staged.clear();
+            self.dispatched -= dropped;
+        } else {
+            self.flush_staged();
         }
         while self.completed < self.dispatched {
             match self.results.recv() {
@@ -1764,8 +1786,8 @@ impl ScoutProbePool {
                 .queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            guard.0.clear();
-            guard.1 = true;
+            guard.jobs.clear();
+            guard.stop = true;
         }
         self.shared.notify.notify_all();
     }

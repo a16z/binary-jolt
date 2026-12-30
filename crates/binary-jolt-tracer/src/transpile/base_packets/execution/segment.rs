@@ -694,7 +694,10 @@ impl NativeSegmentSession {
         if max_segments == 0 || data.checkpoints.is_empty() {
             return Err(SegmentError::Geometry);
         }
-        segments.fill(Segment::default());
+        // SAFETY: `Segment` is `#[repr(C)]` plain integer fields whose default is all-zero.
+        unsafe {
+            std::ptr::write_bytes(segments.as_mut_ptr(), 0, max_segments);
+        }
         let max_rows = max_segments
             .checked_mul(budget + 1)
             .ok_or(SegmentError::Geometry)?;
