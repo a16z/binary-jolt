@@ -139,6 +139,17 @@ struct ForestBank {
         if (maps[k].work > (prefix >> (row_log > 8 ? row_log-8 : 0)))
           return BatchStatus::Geometry;
     }
+    if (auto* pairs = paired_bytes()) {
+      // All odd folds above height four must leave the lookup table intact.
+      const U prefix = pairs-bank[1];
+      for (unsigned k = 0; k < column_log; k += 2)
+        if (maps[k].work > (prefix >> (row_log-6))) return BatchStatus::Geometry;
+      for (U i = forest_rank(); i < rows*4096; i += forest_size()) {
+        const auto* t = patterns[0]+(i>>16)*512;
+        pairs[i] = f128_mul(t[i&255],t[256+((i>>8)&255)]);
+      }
+      forest_sync();
+    }
     start_roots_dev(eq,width,height,sum);
     if (!forest_rank()) sum[0] = f128_add(sum[0],BatchOne);
     if (!forest_sum(sum,partials,partial_capacity,initial.work,out)) return BatchStatus::Geometry;
@@ -152,9 +163,18 @@ struct ForestBank {
     return bank[0]+offset;
   }
 
+  // The last reader is the height-four fill, before its first odd fold.
+  BJC_BATCH F128* paired_bytes() const {
+    const U size = U(4096)<<row_log;
+    return row_log >= 7 && initial.work >= (U(1)<<18) && capacity[1] >= size
+        ? bank[1]+(capacity[1]-size) : nullptr;
+  }
+
   BJC_BATCH F128 node_product(U word, unsigned row, unsigned width) const {
+    const auto* pairs = paired_bytes();
+    if (pairs) width = 16;
     const unsigned mask = (1u << width)-1;
-    const auto* table = patterns[0]+((row/width)<<width);
+    const auto* table = (pairs ? pairs : patterns[0])+((row/width)<<width);
     F128 product = BatchOne;
     bool empty = true;
     while (word) {
