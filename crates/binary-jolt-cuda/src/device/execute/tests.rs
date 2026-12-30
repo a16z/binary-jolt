@@ -1103,6 +1103,8 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             native.push(bits);
         }
     }
+    check_word_zero(&exec.ports[0].ports[0].pre_words, &post[..25]);
+    check_two_sheets();
     let Some(arena) = fixture_arena(&prog, &prepared) else {
         return;
     };
@@ -1142,8 +1144,6 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         ExecFaultCode::SidecarOverflow,
     ));
     drop(arena);
-    check_word_zero(&exec.ports[0].ports[0].pre_words, &post[..25]);
-    check_two_sheets();
 }
 
 #[cfg(feature = "test-utils")]
@@ -1282,7 +1282,7 @@ fn check_two_sheets() {
     };
     let program = ExecProgram::build(&bc, &layout, &domains).unwrap();
     assert!(program.two_sheets() && !program.zicclsm());
-    let checkpoint = |index, row, tape_cursor, word_zero| {
+    let checkpoint = |index: u64, row, tape_cursor, word_zero| {
         let mut registers = [0; 32];
         registers[0] = 0x55;
         ExecCheckpoint {
@@ -1318,7 +1318,9 @@ fn check_two_sheets() {
         padding: None,
     };
     let mut prepared = ExecPreparedChunk::pack(&program, spec.clone()).unwrap();
-    let arena = fixture_arena(&program, &prepared).unwrap();
+    let Some(arena) = fixture_arena(&program, &prepared) else {
+        return;
+    };
     assert!(arena.word_table(6).is_none() && arena.word_table(7).is_none());
     let uploaded = run_fixture(&arena, &program, &prepared, ExecFaultCode::None);
     assert_eq!(
@@ -1510,7 +1512,12 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
             },
         )
         .unwrap();
-        let arena = slot.get_or_insert_with(|| fixture_arena(&program, &prepared).unwrap());
+        if slot.is_none() {
+            slot = fixture_arena(&program, &prepared);
+        }
+        let Some(arena) = &slot else {
+            continue;
+        };
         let uploaded = run_fixture(arena, &program, &prepared, ExecFaultCode::None);
         let raw = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
         assert_eq!(raw.straddles.len(), 1);

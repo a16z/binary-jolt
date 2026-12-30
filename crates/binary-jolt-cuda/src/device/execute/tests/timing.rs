@@ -247,10 +247,10 @@ fn measure(case: Case) -> Result<(), Box<dyn Error>> {
     }
     if loads {
         let ram = arena.word_table(3).ok_or("RAM column")?.to_host()?;
-        for (i, group) in ram.chunks_exact(4).enumerate() {
+        for (i, group) in ram.as_chunks::<4>().0.iter().enumerate() {
             let j = 2 * i as u64;
             assert_eq!(
-                group,
+                *group,
                 [
                     ram_word(case, j),
                     ram_word(case, j + 1),
