@@ -11,6 +11,7 @@ use binary_jolt_prover::stages::hosted::device::{
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId, SourceShape};
 use binary_jolt_verifier::bitz::bridge::reads::Read;
+use binary_jolt_verifier::claims::router_cycle::ports::LinkSource;
 use jolt_field::{Zero, F128};
 
 use self::image::{Builder, CycleMap, Image, EMBED, LIFT};
@@ -27,6 +28,8 @@ const THREADS: usize = 128;
 const ROUND_BLOCKS: usize = 4096;
 const END_BLOCKS: usize = 128;
 const DECODED_ROUNDS: usize = 5;
+// Eight distinct LinkSource values plus the constant column.
+const LINK_COLUMNS: usize = 9;
 // Only M, GF and carryless register a cached coverage endpoint.
 const MAX_COVERAGE: usize = 3;
 
@@ -617,6 +620,8 @@ impl HostedCyclesLayout {
         let cache = ctx.reserve(self.cache, geometry.cache_fields())?;
         Ok(HostedCycles {
             geometry: *geometry,
+            first_message_ready: false,
+            link_sources: image.link_sources.clone(),
             input,
             fetched,
             banks,
@@ -645,6 +650,8 @@ fn bank_fields(log_t: usize) -> [usize; 2] {
 }
 
 pub(crate) struct HostedCycles {
+    first_message_ready: bool,
+    link_sources: Vec<(Option<LinkSource>, u32)>,
     geometry: Geometry,
     input: DeviceTable<F128>,
     fetched: DeviceTable<F128>,
@@ -663,6 +670,14 @@ struct TraceArgs {
     fetched: u64,
 }
 
+#[repr(u32)]
+enum RoundMode {
+    Dense,
+    Decode,
+    Claim,
+    Cached,
+}
+
 #[repr(C)]
 struct RoundArgs {
     trace: TraceArgs,
@@ -674,10 +689,11 @@ struct RoundArgs {
     write_stride: u64,
     out: u64,
     coefficient: u64,
+    sources: [u64; LINK_COLUMNS],
     draws: [u64; DECODED_ROUNDS],
     pairs: u64,
     columns: u32,
-    decoded: u32,
+    mode: RoundMode,
     bound: u32,
     blocks: u32,
     degree: u32,
@@ -687,6 +703,7 @@ struct RoundArgs {
 pub(crate) struct HostedRounds {
     pub(crate) degree: u8,
     members: Vec<RoundArgs>,
+    sources: Vec<(LinkSource, u64)>,
 }
 
 impl HostedRounds {
@@ -694,6 +711,7 @@ impl HostedRounds {
         Self {
             degree,
             members: Vec::new(),
+            sources: Vec::new(),
         }
     }
 
@@ -743,7 +761,10 @@ struct CopyArgs {
 
 const _: () = {
     assert!(ROW_WORDS == 4 && SHEET_COLUMNS == 256);
-    assert!(size_of::<RoundArgs>() == size_of::<TraceArgs>() + (9 + DECODED_ROUNDS) * 8 + 6 * 4);
+    assert!(
+        size_of::<RoundArgs>()
+            == size_of::<TraceArgs>() + (9 + LINK_COLUMNS + DECODED_ROUNDS) * 8 + 6 * 4
+    );
     assert!(size_of::<EndpointArgs>() == size_of::<TraceArgs>() + 7 * 8 + 4 * 4);
     assert!(size_of::<CopyArgs>() == 2 * 8 + 4 * 4);
 };
@@ -793,16 +814,12 @@ impl HostedCycles {
         })
     }
 
-    /// Evaluates this member's initial sumcheck claim `z_link = q(0) + q(1)`
-    /// directly on the device from `trace` (zero host witness materialization).
-    /// In characteristic two, `rc_hosted_round_finish` stores
-    /// `[q(0), q(0) + q(1) + leading, leading]` in `self.work[0..3]`, so
-    /// `z_link = work[1] + work[2]`.
-    pub(crate) fn compute_input_claim(
+    fn claim_args(
         &self,
         ctx: &ProofContext,
         trace: &ExpandedTrace,
-    ) -> Result<F128, ScheduleError> {
+        out: u64,
+    ) -> Result<RoundArgs, ScheduleError> {
         let log_t = self.geometry.log_t;
         let cycles = 1_usize << log_t;
         if trace.words().len() < self.geometry.words || trace.index().len() < cycles {
@@ -830,30 +847,58 @@ impl HostedCycles {
             prefix: cycles as u64,
             fetched: self.fetched.device().addr() as u64,
         };
-        ctx.zero_table(&self.cache)?;
+        let (write, write_stride) = if log_t == 1 {
+            (self.banks[0].device().addr() as u64, 2)
+        } else {
+            (0, 0)
+        };
         let pairs = cycles >> 1;
         let blocks = pairs.div_ceil(THREADS).min(ROUND_BLOCKS);
-        let args = RoundArgs {
+        Ok(RoundArgs {
             trace: trace_args,
             input: self.input.device().addr() as u64,
             work: self.work.device().addr() as u64,
             read: 0,
-            write: 0,
+            write,
             read_stride: 0,
-            write_stride: 0,
-            // `coefficient` reads zero from `self.cache[0]`, so targeting `self.work[0..3]`
-            // keeps `out[0..3]` strictly in-bounds and leaves `work[0..3]` unchanged.
-            out: self.work.device().addr() as u64,
-            coefficient: self.cache.device().addr() as u64,
+            write_stride,
+            out,
+            coefficient: 0,
             draws: [0; DECODED_ROUNDS],
             pairs: pairs as u64,
             columns: self.geometry.columns as u32,
-            decoded: 1,
+            sources: [0; LINK_COLUMNS],
+            mode: RoundMode::Claim,
             bound: 0,
             blocks: blocks as u32,
             degree: 2,
             relation: self.geometry.relation,
+        })
+    }
+
+    /// Compute all attached inputs in one submission. The first reduction frees
+    /// its block partials before any claim lands after its three coefficients.
+    pub(crate) fn compute_input_claims(
+        members: &mut [&mut Self],
+        ctx: &ProofContext,
+        trace: &ExpandedTrace,
+    ) -> Result<Vec<F128>, ScheduleError> {
+        let Some(first) = members.first() else {
+            return Ok(Vec::new());
         };
+        let fields = 3 + members.len();
+        if fields > first.work.len() {
+            return Err(shape_error());
+        }
+        let head = DeviceTable::<F128>::new(ctx.clone(), first.work.lease.clone(), fields);
+        let args = members
+            .iter()
+            .enumerate()
+            .map(|(i, member)| {
+                let out = head.device().addr() as u64 + ((3 + i) * size_of::<F128>()) as u64;
+                member.claim_args(ctx, trace, out)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let ordered_words: Vec<_> = trace
             .words()
             .iter()
@@ -863,16 +908,22 @@ impl HostedCycles {
         let tables = ordered_words
             .iter()
             .chain(std::iter::once(&ordered_index))
-            .chain([&self.input, &self.fetched, &self.work, &self.cache]);
+            .chain(
+                members
+                    .iter()
+                    .flat_map(|m| [&m.input, &m.fetched, &m.work, &m.banks[0]]),
+            );
         ctx.launch("bjg_router_cycles_hosted_claim", tables, |stream| {
             #[cfg(feature = "cuda")]
             crate::device::telemetry::called("bjg_router_cycles_hosted_round");
             // SAFETY: every table is leased in `ctx` and `bound == 0` reads no draw pointers.
-            unsafe { raw::round(&raw const args, 1, stream) }
+            unsafe { raw::round(args.as_ptr(), args.len(), stream) }
         })?;
-        let head = DeviceTable::<F128>::new(ctx.clone(), self.work.lease.clone(), 3);
-        let sums = head.to_host()?;
-        Ok(sums[1] + sums[2])
+        let claims = head.to_host()?;
+        for member in members {
+            member.first_message_ready = true;
+        }
+        Ok(claims.into_iter().skip(3).collect())
     }
 
     pub(crate) fn enqueue_round(
@@ -890,6 +941,13 @@ impl HostedCycles {
         }
         let first = DECODED_ROUNDS.min(self.geometry.log_t - 1);
         let decoded = round <= first;
+        let mode = if round == 0 && self.first_message_ready {
+            RoundMode::Cached
+        } else if decoded {
+            RoundMode::Decode
+        } else {
+            RoundMode::Dense
+        };
         let bank = |round: usize| {
             let i = (round - first) % 2;
             let addr = step.input(&self.banks[i])?.addr() as u64;
@@ -918,7 +976,24 @@ impl HostedCycles {
             *slot = draw(step, first_bind + i)?;
         }
         let (out, _) = step.destination();
+        let mut sources = [0; LINK_COLUMNS];
+        if self.first_message_ready && round == DECODED_ROUNDS {
+            // Attached links share the trace, r_bit and all cycle draws. The stream
+            // completes each decoder before the next one reads its folded sources.
+            for &(source, slot) in &self.link_sources {
+                let Some(source) = source else { continue };
+                if let Some(&(_, address)) = batch.sources.iter().find(|(key, _)| *key == source) {
+                    *sources
+                        .get_mut(slot as usize / 2)
+                        .ok_or(Failure::TableShape)? = address;
+                } else {
+                    let address = write + u64::from(slot) * write_stride * size_of::<F128>() as u64;
+                    batch.sources.push((source, address));
+                }
+            }
+        }
         batch.members.push(RoundArgs {
+            sources,
             trace: self.trace(resident)?,
             input: step.input(&self.input)?.addr() as u64,
             work: step.input(&self.work)?.addr() as u64,
@@ -931,9 +1006,13 @@ impl HostedCycles {
             draws,
             pairs: pairs as u64,
             columns: self.geometry.columns as u32,
-            decoded: u32::from(decoded),
+            blocks: if matches!(mode, RoundMode::Cached) {
+                1
+            } else {
+                blocks as u32
+            },
+            mode,
             bound: bound as u32,
-            blocks: blocks as u32,
             degree: u32::from(batch.degree),
             relation,
         });

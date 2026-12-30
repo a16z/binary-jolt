@@ -687,7 +687,8 @@ impl<'a> HostedCyclesProgram<'a> {
             wire_completion: true,
             straddle_load: false,
         };
-        let image = image.finish(projections, endpoints, wire_fields);
+        let mut image = image.finish(projections, endpoints, wire_fields);
+        image.link_sources = source_slots;
         Ok(Self {
             image,
             bytecode,

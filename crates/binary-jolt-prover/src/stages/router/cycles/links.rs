@@ -70,12 +70,12 @@ pub(crate) struct LinkCells {
 }
 
 impl LinkCells {
-    /// Builds host-backed link cells when `witness.bits` and `host_replay_trace`
+    /// Builds host-backed link cells when the caller supplies state and both witness tables
     /// reside on the host, or a device-resident link handle retaining `(r_bit, rounds)`
     /// so attached link groups still register for GPU execution.
     pub(crate) fn new_or_device<S: BitsCommitmentScheme, D: DigitWord>(
         checked: &CheckedInputs<'_, S>,
-        (state, witness): (&BinaryProofState<D>, BinaryWitnessView<'_>),
+        (state, witness): (Option<&BinaryProofState<D>>, BinaryWitnessView<'_>),
         r_bit: &[F128],
     ) -> Result<Self, BinaryJoltProverError> {
         let prover = |error: SumcheckError<F128>| BinaryJoltProverError::Prover(error.into());
@@ -88,7 +88,9 @@ impl LinkCells {
         if r_bit.len() != 6 {
             return Err(dimension(6, r_bit.len()));
         }
-        let host = if let (Ok(bits), Ok(trace)) = (witness.bits.host(), state.host_replay_trace()) {
+        let host = if let Some((bits, trace)) = state
+            .and_then(|state| Some((witness.bits.host().ok()?, state.host_replay_trace().ok()?)))
+        {
             let bits = Arc::clone(bits);
             if bits.len() < cycles {
                 return Err(dimension(cycles, bits.len()));
@@ -354,7 +356,12 @@ impl LinkGroup {
         first: bool,
     ) -> Result<Self, SumcheckError<F128>> {
         let eq = EqHalves::new(&draw.u);
-        if ranks.len() != records.iter().filter(|record| record.flavour.is_some()).count() {
+        if ranks.len()
+            != records
+                .iter()
+                .filter(|record| record.flavour.is_some())
+                .count()
+        {
             return Err(missing("straddle rank count disagrees with replay"));
         }
         let mut weights = CycleSupport::gather(ranks.len(), 1, |ordinal, pushes| {

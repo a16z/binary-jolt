@@ -24,7 +24,7 @@ use binary_jolt_verifier::bitz::bridge::weights::{OmegaTensor, TableBits};
 use jolt_field::{One, Zero, F128};
 use rayon::prelude::*;
 
-use super::{equality, packed, shape_error, MAX_WORDS};
+use super::{equality, packed, shape_error, LinkSource, MAX_WORDS};
 use crate::device::schedule::ScheduleError;
 
 // Descriptors are consumed by router_cycles/hosted.cuh.
@@ -873,9 +873,24 @@ impl<'a> Builder<'a> {
     pub(super) fn finish(
         mut self,
         projections: Vec<F128>,
-        endpoints: Vec<F128>,
+        mut endpoints: Vec<F128>,
         wire_fields: usize,
     ) -> Image<'a> {
+        // A read of a source already folded by this member needs no terminal trace scan.
+        for entry in &mut endpoints {
+            if matches!(
+                entry.to_raw() as u32 & 255,
+                WORD | BIT | AFFINE | FETCHED | POSITION | ONE_HOT
+            ) {
+                if let Some(slot) = projections
+                    .iter()
+                    .step_by(2)
+                    .position(|source| source == entry)
+                {
+                    *entry = descriptor(SOURCE_ENDPOINT, (slot * 2) as u32, 0);
+                }
+            }
+        }
         let mut table = |fields: Vec<F128>| {
             let count = fields.len() as u64;
             packed(self.push(Source::Fields(fields.into())) as u64, count)
@@ -893,6 +908,7 @@ impl<'a> Builder<'a> {
             },
         );
         Image {
+            link_sources: Vec::new(),
             runs: self.runs,
             len: self.len,
         }
@@ -902,6 +918,7 @@ impl<'a> Builder<'a> {
 /// The fields of one program's input table.
 #[derive(Debug)]
 pub(super) struct Image<'a> {
+    pub(super) link_sources: Vec<(Option<LinkSource>, u32)>,
     /// Nonempty and contiguous from field zero.
     runs: Vec<Run<'a>>,
     len: usize,

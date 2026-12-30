@@ -219,7 +219,7 @@ impl CudaSession<'_> {
                 })
                 .transpose()
         });
-        let hosted = match hosted {
+        let mut hosted = match hosted {
             Ok(Some(hosted)) => hosted,
             fallback => {
                 kernels.apply_state(HostCycles(queued)).map_err(prover)?;
@@ -236,22 +236,24 @@ impl CudaSession<'_> {
         let (members, _) = queued.into_members();
         crate::device::telemetry::phase(Phase::Preparation);
         let output = self.measure(CYCLES, || {
-            let attached_links = kernels
-                .session()
-                .device_cycle_links()
-                .filter(|links| !links.has_host_claims());
-            if let Some(links) = attached_links {
+            if let Some(links) = kernels.session().device_cycle_links() {
                 self.with_router_trace(proof, |trace| {
-                    for (member, producer) in members.iter().zip(&hosted) {
+                    let mut keys = Vec::new();
+                    let mut attached = Vec::new();
+                    for (member, producer) in members.iter().zip(&mut hosted) {
                         if let Some(HostedDeviceSpec::AttachedLink(spec)) = member.device_spec() {
-                            let CycleProducer::Hosted(hosted_producer) = producer else {
+                            let CycleProducer::Hosted(link) = producer else {
                                 return Err(shape_error());
                             };
-                            let claim =
-                                hosted_producer.compute_input_claim(self.context(), trace)?;
-                            if !links.set_device_claim(spec.group_key, claim) {
-                                return Err(shape_error());
-                            }
+                            keys.push(spec.group_key);
+                            attached.push(link.as_mut());
+                        }
+                    }
+                    let claims =
+                        HostedCycles::compute_input_claims(&mut attached, self.context(), trace)?;
+                    for (key, claim) in keys.into_iter().zip(claims) {
+                        if !links.set_device_claim(key, claim) {
+                            return Err(shape_error());
                         }
                     }
                     Ok(())

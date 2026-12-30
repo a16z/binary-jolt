@@ -1424,6 +1424,25 @@ __global__ void rc_round_r1_from_bivar_kernel(const __grid_constant__ RcRoundArg
   store(a.state, kPartials + gid, value);
 }
 
+// At the last decoded round the unbound selector table is dead. Every RV64I
+// selector fits four 64-entry slices of the same cache (zero has no entry).
+constexpr int kQuadDigits = (kFactorCacheLen - 1) / 4;
+
+__global__ void rc_quad_factors(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
+  const uint32_t f = blockIdx.x;
+  const uint32_t len = a.layout.factor_lens[f];
+  const uint32_t e = threadIdx.x + 1;
+  if (len > kQuadDigits + 1 || e >= len) return;
+  const uint32_t base = kFactorCache + f * kFactorCacheLen + e;
+  const F128 value = load(a.state, base);
+  const F128 x = load(a.draws[0], 0), y = load(a.draws[1], 0);
+  const F128 vx = mul(value, x), vy = mul(value, y), vxy = mul(vx, y);
+  store(a.state, base, f128_add(f128_add(value, vx), f128_add(vy, vxy)));
+  store(a.state, base + kQuadDigits, f128_add(vx, vxy));
+  store(a.state, base + 2 * kQuadDigits, f128_add(vy, vxy));
+  store(a.state, base + 3 * kQuadDigits, vxy);
+}
+
 // Decoded round 2: 1 warp processes 2 consecutive 32-cycle sub-tiles (16 halves = 8 pairs),
 // binds each 4-cycle quad with streaming reads and single-load sheet12 digits, flushes Bank A
 // in 32-lane 64-byte stripe bursts, and evaluates all 8 pairs x 4 reply slots across 32 lanes.
@@ -1497,10 +1516,13 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
             ? (sheet12 ? rc_sheet12_digit(sr, a.layout.selectors[slot], row.digits)
                        : rc_digit(a, cycle, slot, row.digits))
             : 0u;
-        const uint32_t e0 = __shfl_sync(0xffffffffu, e, quad_leader);
+        const uint32_t len = a.layout.factor_lens[f];
         F128 bound_val;
-        if (__all_sync(0xffffffffu, e == e0)) {
-          bound_val = write_half ? rc_factor_ldg(a, f, e0, mul) : F128{0, 0};
+        if (a.write && len <= kQuadDigits + 1) {
+          const uint32_t base = kFactorCache + f * kFactorCacheLen + q_off * kQuadDigits;
+          const F128 term = e && e < len ? rc_ldg_f128(a.state, base + e) : F128{0, 0};
+          const F128 pair = f128_add(term, shuffle_xor(term, 1));
+          bound_val = f128_add(pair, shuffle_xor(pair, 2));
         } else {
           const F128 raw = valid ? rc_factor_ldg(a, f, e, mul) : F128{0, 0};
           bound_val = bind_quad(raw);
@@ -2096,7 +2118,7 @@ __global__ void rc_configure_kernel(RcConfigureArgs a, F128Mul mul) {
     coefficient[r] = rc_role(shape, a.sources[r]);
     if (!is_zero(coefficient[r])) active |= 1u << r;
   }
-  // One block per factor keeps the scaled tables independent and immutable across rounds.
+  // Each block scales one selector table for the decoded rounds.
   if (blockIdx.x < kFactors) {
     const int f = blockIdx.x;
     const F128 c = rc_role(coefficient, a.kind[f]);
@@ -2618,7 +2640,14 @@ extern "C" int bjg_router_cycles_round(const RcRoundArgs* args, void* stream) {
       if (args->write) rc_round_warp_kernel<1, false><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
       else rc_round_warp_kernel<1, true><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
       break;
-    case 2: rc_round_r2_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
+    case 2:
+      if (args->write) {
+        rc_quad_factors<<<kFactors, kQuadDigits, 0, st>>>(*args, mul);
+        const auto status = cudaGetLastError();
+        if (status != cudaSuccess) return status;
+      }
+      rc_round_r2_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
+      break;
     case kDecoded: rc_round_warp_kernel<kDecoded><<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
     default: rc_bank_round_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
   }

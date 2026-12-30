@@ -6,6 +6,7 @@ namespace bjg {
 
 constexpr uint32_t kHostedEndpointBlocks = 128;
 constexpr uint32_t kHostedDecoded = 5;
+constexpr uint32_t kLinkColumns = 9;
 constexpr uint32_t kHostedLift = 1 << 8;
 constexpr uint32_t kHostedEmbed = 1 << 9;
 constexpr uint32_t kHostedBucketed = 1 << 10;
@@ -49,11 +50,15 @@ struct RcHostedTrace {
   uint64_t index, rows, cycles, prefix, fetched;
 };
 
+enum class RcRoundMode : uint32_t { Dense, Decode, Claim, Cached };
+
 struct RcHostedRound {
   RcHostedTrace trace;
   uint64_t input, work, read, write, read_stride, write_stride, out, coefficient;
-  uint64_t draws[kHostedDecoded], pairs;
-  uint32_t columns, decoded, bound, blocks, degree;
+  uint64_t sources[kLinkColumns], draws[kHostedDecoded], pairs;
+  uint32_t columns;
+  RcRoundMode mode;
+  uint32_t bound, blocks, degree;
   HostedRelation relation;
 };
 
@@ -69,7 +74,7 @@ struct RcHostedCopy {
   uint32_t count, first, offset, total;
 };
 
-static_assert(sizeof(RcHostedRound) == sizeof(RcHostedTrace) + (9 + kHostedDecoded) * 8 + 6 * 4);
+static_assert(sizeof(RcHostedRound) == sizeof(RcHostedTrace) + (9 + kLinkColumns + kHostedDecoded) * 8 + 6 * 4);
 static_assert(sizeof(RcHostedEndpoint) == sizeof(RcHostedTrace) + 7 * 8 + 4 * 4);
 static_assert(sizeof(RcHostedCopy) == 2 * 8 + 4 * 4);
 
@@ -792,7 +797,13 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
         F128 sl = {}, sh = {};
         // Sparse pairs belong to individual lanes. Dense halves need the whole
         // warp, with lane j retaining the broadcast for pair j.
-        if (src_kind == HostedProjection::SparseWord) {
+        const uint64_t shared = column < kLinkColumns ? a.sources[column] : 0;
+        if (shared) {
+          if (pair < a.pairs) {
+            sl = rc_hosted_bank_load(shared, a.write_stride, 0, 2 * pair);
+            sh = rc_hosted_bank_load(shared, a.write_stride, 0, 2 * pair + 1);
+          }
+        } else if (src_kind == HostedProjection::SparseWord) {
           if (pair < a.pairs) {
             const auto range = rc_hosted_range<false>(a.input, source, pair << 6);
             rc_hosted_sparse_pair<false>(a.input, source, range, pair << 6, 32, equality,
@@ -1264,7 +1275,12 @@ __global__ void rc_hosted_combine_kernel(const __grid_constant__ RcHostedBatch b
     if (threadIdx.x == 0) {
       // Keep the unweighted message for this member's terminal claim.
       for (uint32_t t = 0; t < 3; ++t) store(a.work, t, sums[t]);
-      rc_hosted_publish(a, sums, mul);
+      if (a.mode == RcRoundMode::Claim) {
+        // q(0) + q(1) is the sum of the two nonconstant coefficients.
+        store(a.out, 0, f128_add(sums[1], sums[2]));
+      } else {
+        rc_hosted_publish(a, sums, mul);
+      }
     }
   }
 }
@@ -1511,22 +1527,22 @@ extern "C" int bjg_router_cycles_hosted_round(const bjg::RcHostedRound* args, si
   while (count != 0) {
     RcHostedBatch batch{};
     while (batch.count < count && batch.count < kHostedBatch &&
-           args[batch.count].decoded == args->decoded && args[batch.count].blocks == args->blocks) {
+           args[batch.count].mode == args->mode && args[batch.count].blocks == args->blocks) {
       batch.members[batch.count] = args[batch.count];
       ++batch.count;
     }
-    if (args->decoded) {
+    if (args->mode == RcRoundMode::Decode || args->mode == RcRoundMode::Claim) {
       for (uint32_t i = 0; i < batch.count; ++i) {
         const auto status = rc_hosted_decode_member(args + i, cuda_stream, mul);
         if (status != cudaSuccess) return status;
       }
-    } else {
+    } else if (args->mode == RcRoundMode::Dense) {
       const dim3 grid(args->blocks, args->blocks == 1 ? 1 : batch.count);
       rc_hosted_dense_kernel<<<grid, kRcThreads, 0, cuda_stream>>>(batch, mul);
       const auto status = cudaGetLastError();
       if (status != cudaSuccess) return status;
     }
-    if (args->blocks > 1 || args->decoded) {
+    if (args->blocks > 1 || args->mode != RcRoundMode::Dense) {
       rc_hosted_combine_kernel<<<1, kRcThreads, 0, cuda_stream>>>(batch, mul);
       const auto status = cudaGetLastError();
       if (status != cudaSuccess) return status;
