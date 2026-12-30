@@ -286,7 +286,7 @@ pub fn prove(
     backend: &BinaryJoltBackend,
     seed: Seed,
 ) -> Result<Vec<u8>, BodyError> {
-    let identity: (_, fn(&mut [F128])) = (ClearSends, |_| {});
+    let identity: Changes<_> = (ClearSends, |_| {}, |_| {});
     prove_changed(
         preprocessing,
         statement,
@@ -305,15 +305,20 @@ pub fn prove_advised(
     backend: &BinaryJoltBackend,
     (seed, advice): (Seed, &[u8]),
 ) -> Result<Vec<u8>, BodyError> {
-    let identity: (_, fn(&mut [F128])) = (ClearSends, |_| {});
+    let identity: Changes<_> = (ClearSends, |_| {}, |_| {});
     let secret = (seed, Some(advice));
     prove_changed(preprocessing, statement, witness, backend, secret, identity)
 }
 
+/// A sink of padded sends, a change of the packing messages and a change of
+/// the committed auxiliary rows.
+pub type Changes<S> = (S, fn(&mut [F128]), fn(&mut [[u64; 4]]));
+
 /// [`prove`], or [`prove_advised`] with `advice`, under `changes`: the sink
 /// changes each padded send and, as the send `shape`, the endpoint bits that
-/// the shape stream commits, and under `test-utils` the function changes the
-/// packing messages, before the proof writes and binds them. Rejection tests
+/// the shape stream commits, and under `test-utils` the functions change the
+/// packing messages and the committed auxiliary rows, before the proof writes
+/// and binds them. Rejection tests
 /// send a wrong field this way and finish the proof honestly, with every later
 /// grind and opening on the changed transcript.
 pub fn prove_changed<S: Sends<F128>>(
@@ -322,7 +327,7 @@ pub fn prove_changed<S: Sends<F128>>(
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend,
     secret: (Seed, Option<&[u8]>),
-    mut changes: (S, fn(&mut [F128])),
+    mut changes: Changes<S>,
 ) -> Result<Vec<u8>, BodyError> {
     let (seed, advice) = secret;
     let verifier = preprocessing.verifier();
@@ -440,6 +445,12 @@ pub fn prove_changed<S: Sends<F128>>(
                   rows: &Arc<[[u64; 4]]>,
                   transcript: &mut BinaryJoltTranscript| {
                 let schedule = hiding.schedule.clone();
+                #[cfg(feature = "test-utils")]
+                let rows = &{
+                    let mut rows = rows.to_vec();
+                    (changes.2)(&mut rows);
+                    rows
+                };
                 let committed = commit_trace(row, schedule, rows, &[], (tree, &nonce), transcript);
                 let (commitment, state, main) = committed.map_err(scheme)?;
                 let mut slot = auxiliary.lock().map_err(|_| scheme(BodyError::Layout))?;

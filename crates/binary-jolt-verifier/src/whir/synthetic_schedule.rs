@@ -173,11 +173,15 @@ impl Schedule {
         let joined = joined.ok_or(invalid.clone())?;
         let static_c = mu_s.map(|mu_s| mu_s.checked_sub(first.k).ok_or(invalid.clone()));
         let static_c = static_c.transpose()?;
-        let statics = static_c.map_or(0, |c| 1usize << c);
+        let cells = |c: usize| 1usize.checked_shl(u32::try_from(c).ok()?);
+        let statics = static_c.map_or(Some(0), cells).ok_or(invalid.clone())?;
+        let prefix = cells(first.c).and_then(|cells| cells.checked_add(statics));
         let mut messages = joined
             .iter()
-            .map(|lanes| lanes.coefficients() - lanes.extra());
-        let messages = messages.try_fold((1usize << first.c) + statics, usize::checked_add);
+            .map(|lanes| lanes.coefficients().checked_sub(lanes.extra()));
+        let messages = messages.try_fold(prefix.ok_or(invalid.clone())?, |sum, cells| {
+            sum.checked_add(cells?)
+        });
         let main = messages.and_then(usize::checked_next_power_of_two);
         let top = main.ok_or(invalid.clone())?.trailing_zeros() as usize;
         let mut mu = top;
@@ -199,7 +203,9 @@ impl Schedule {
         );
         let mut closing = vec![head; mu.saturating_sub(1)];
         closing.push(last);
-        let carry = lanes.extra() + joined.iter().map(|lanes| lanes.extra()).sum::<usize>();
+        let mut carry = joined.iter().map(|lanes| lanes.extra());
+        let carry = carry.try_fold(lanes.extra(), usize::checked_add);
+        let carry = carry.ok_or(invalid.clone())?;
         let finalizer = FinalizerSites::default();
         let tail = Self {
             mu: top,
@@ -221,7 +227,7 @@ impl Schedule {
         tail.check_lanes()?;
         let statics = mu_s.zip(static_c).map(|(mu_s, static_c)| {
             let queries = match first.queries {
-                Queries::Count(q) if u64::from(q) < 1 << (static_c + 3) => first.queries,
+                Queries::Count(q) if static_c + 3 >= 32 || q < 1 << (static_c + 3) => first.queries,
                 Queries::Count(_) | Queries::All => Queries::All,
             };
             Self::static_entrance(mu_s, first.k, queries, None)

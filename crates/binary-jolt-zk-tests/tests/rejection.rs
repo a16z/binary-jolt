@@ -26,8 +26,8 @@ use binary_jolt_verifier::key::ProgramKey;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::verifier::{self as clear, ByteAdmission, Single, VerifyRequest};
 use binary_jolt_verifier::whir::error::WhirError;
-use binary_jolt_zk_common::{EventId, Message, Sends, F128};
-use binary_jolt_zk_prover::{prove_changed, Seed, ZkDriver};
+use binary_jolt_zk_common::{ClearSends, EventId, Message, Sends, F128};
+use binary_jolt_zk_prover::{prove_changed, Changes, Seed, ZkDriver};
 use binary_jolt_zk_verifier::opening::OpeningError;
 use binary_jolt_zk_verifier::residual::{Grinds, Site};
 use binary_jolt_zk_verifier::{
@@ -326,7 +326,7 @@ fn wire_classes(byte: u8) -> bool {
             field,
             hit: false,
         };
-        let changes = (&mut change, zero_traces as fn(&mut [F128]));
+        let changes: Changes<_> = (&mut change, zero_traces, |_| {});
         let secret = (seed(), None);
         let joint = prove_changed(&zk, &statement, &witness, &backend, secret, changes);
         let joint = joint.unwrap();
@@ -377,7 +377,7 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
             (admission, advice),
         );
         let secret = (Seed::new([7; 32]), Some(advice));
-        let changes = (change, zero_traces as fn(&mut [F128]));
+        let changes: Changes<_> = (change, zero_traces, |_| {});
         let run = || prove_changed(&zk, &statement, &witness, &backend, secret, changes);
         let (proof, mut items) = capture(run);
         let (mut proof, items) = (proof.unwrap(), items.pop().unwrap());
@@ -452,11 +452,10 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     }
 }
 
-// keep: (e) a kind-8 MUL proof whose auxiliary partial the prover changes and
-// then finishes honestly fails at the joint opening, where only the hiding
-// auxiliary source binds the partials.
+// keep: (e) a kind-8 MUL proof whose prover commits changed auxiliary rows,
+// while the hosted reduction keeps the honest ones, fails at the joint opening.
 #[test]
-fn kind_8_changed_auxiliary_partial_fails_at_the_joint_opening() {
+fn kind_8_changed_auxiliary_rows_fail_at_the_joint_opening() {
     let backend = BinaryJoltBackend::optimized();
     let words = vec![0x0273_0533, asm::jolt_success()];
     let (mode, configuration) = (ProgramMode::Public, Configuration::RV64I.with(Addon::M));
@@ -465,16 +464,10 @@ fn kind_8_changed_auxiliary_partial_fails_at_the_joint_opening() {
     let verifier = zk.verifier();
     let digest = verifier.admission().selected_row().digest();
     let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
-    // The outer batch sends its three claims, then the auxiliary partials.
-    let mut change = Change {
-        at: ("spartan.outer", Message::Output, 0),
-        field: 3,
-        hit: false,
-    };
-    let changes = (&mut change, zero_traces as fn(&mut [F128]));
+    let flip: fn(&mut [[u64; 4]]) = |rows| rows[0][0] ^= 1;
+    let changes: Changes<_> = (ClearSends, zero_traces, flip);
     let secret = (Seed::new([7; 32]), None);
     let proof = prove_changed(&zk, &statement, &witness, &backend, secret, changes).unwrap();
-    assert!(change.hit);
     let error = verify(&proof, &context, verifier).unwrap_err();
     let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
     assert!(joint_opening, "{error:?}");

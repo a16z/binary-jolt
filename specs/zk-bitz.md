@@ -598,7 +598,13 @@ commits it on
 with the larger of the root's packed variables and
 `crates/binary-jolt-verifier/src/whir/params.rs::Schedule::ADVICE_MU`, in two
 Johnson levels with no soundness claim. Its padding runs cover the cells past
-the root's live bits. The ZK prover still refuses Xbigint.
+the root's live bits. Its padding draws use the advice grinding sites, which
+have zero difficulty on BitZ rows. That holds only under the experimental
+policy: P6's sampled rows set these sites. Three widths differ here. The
+logical reduction width is the root's partial and quotient bits. The
+experimental commitment width is `max(log_rows + 1, ADVICE_MU)` packed
+variables. The priced width is the step-4 exponent
+`a = max(a_0, ceil(log2(128P+r)))`. The ZK prover still refuses Xbigint.
 
 #### Committed quotient and binary opening
 

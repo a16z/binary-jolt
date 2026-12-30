@@ -15,7 +15,7 @@ use super::{
     auxiliary::AuxError,
     bridge::committed::CoverageProof,
     exponent::{proof::WireShape, BitzError},
-    piop::{PiopProof, RESIDUAL_ROUNDS},
+    piop::{PiopProof, RESIDUAL_WIRE_BYTES},
     prepared::{ArithmeticShape, PreparedInteger},
     sparse::EndpointValues,
 };
@@ -27,7 +27,6 @@ use crate::{
     continuation::Role,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     format::ProofKind,
-    grinding::policy::BITZ_PRIME_MAX_BITS,
     program::ProgramShape,
     stages::reduce::cycles::columns::PARTIALS,
     statement::{CheckedInputs, FamilyDescriptor},
@@ -164,10 +163,8 @@ impl ArithmeticProof {
         bound.nonces(shape.prime_nonce_bits, 1)?;
         bound.append(PiopProof::wire_bound(&shape.layout)?)?;
         if shape.zk_work_cap.is_some() {
-            // The masked PIOP's prime residual: per round two residues and a nonce, then
-            // the two endpoints.
-            bound.fields(2 * RESIDUAL_ROUNDS + 2)?;
-            bound.nonces(BITZ_PRIME_MAX_BITS, RESIDUAL_ROUNDS)?;
+            // The masked PIOP's prime residual.
+            bound.append(RESIDUAL_WIRE_BYTES)?;
         }
         // A hiding source sends `root || answers` and opens in the joint opening.
         match shape.auxiliary.as_ref().map(|s| (s, s.hiding_source())) {

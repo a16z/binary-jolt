@@ -373,17 +373,12 @@ impl IntegerRun {
                 let committed = source
                     .map(|source| {
                         let rows = tables.rows().ok_or_else(shape)?;
-                        if let Some(hiding) = source.hiding_source() {
+                        let committed = if let Some(hiding) = source.hiding_source() {
                             let (_, mask) = mask.ok_or_else(shape)?;
                             let native = transcript.integer_prover_transcript();
                             let commitment = mask.commit_auxiliary(hiding, &rows, native)?;
-                            let committed = AuxiliaryCommitted::Hidden { commitment, rows };
-                            if let Some(out) = output.as_deref_mut() {
-                                committed.send(source, out)?;
-                            }
-                            return Ok(committed);
-                        }
-                        let committed =
+                            AuxiliaryCommitted::Hidden { commitment, rows }
+                        } else {
                             tracing::info_span!("bitz.auxiliary_commit").in_scope(|| {
                                 proving
                                     .front::<WhirBits, T, u64>(FrontOp::CommitBitzAuxiliary {
@@ -392,7 +387,8 @@ impl IntegerRun {
                                         transcript,
                                     })?
                                     .into_auxiliary_committed()
-                            })?;
+                            })?
+                        };
                         if let Some(out) = output.as_deref_mut() {
                             committed.send(source, out)?;
                         }

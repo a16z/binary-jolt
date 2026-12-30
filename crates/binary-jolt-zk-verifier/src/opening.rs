@@ -973,7 +973,7 @@ pub struct Packed {
 impl Packed {
     /// The target `σ` and the weights of `Σ_k γ_k (U_k + ρ c_k) + A² + η A`,
     /// the second packing equation plus `η` times the first: on level 0, then
-    /// on a joined static table, then on an advice source. A bit term with cells
+    /// on a joined static table, on an advice source, then on an auxiliary source. A bit term with cells
     /// `a(x)` weighs cell `x` by `Σ_k γ_k Σ_j d_k(a(x) bits[j]) α_j
     /// = Σ_i g_i B_i a(x)^(2^i)`, where `g_i = Σ_k γ_k α_k^(2^i)`.
     pub fn claim(&self, eta: F128) -> (F128, Vec<Weight>) {

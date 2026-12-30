@@ -44,6 +44,7 @@ use binary_jolt_verifier::admission::descriptor::{
 };
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdvicePolicy;
+use binary_jolt_verifier::bitz::piop::RESIDUAL_WIRE_BYTES;
 use binary_jolt_verifier::commitment::StaticGeometry;
 use binary_jolt_verifier::domain::{StageDomain, TraceRead};
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -68,7 +69,7 @@ use binary_jolt_verifier::whir::lanes::{
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::residual::DEGREE;
 use binary_jolt_zk_common::rows::Event;
-use binary_jolt_zk_common::{AffineRow, ClearSends, EventId, Role, Sends, F128};
+use binary_jolt_zk_common::{AffineRow, ClearSends, EventId, Message, Role, Sends, F128};
 use binary_jolt_zk_prover::residual::{cells, intermediates};
 use binary_jolt_zk_prover::{pads, BodyError, Hiding, RecordError, Seed, Streams, ZkDriver};
 use binary_jolt_zk_verifier::opening::{self, OpeningError};
@@ -963,7 +964,8 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
             fixture(Program::ShiftXor, 1, words, 0, public, configuration);
         let backend = BinaryJoltBackend::optimized();
         let seed = Seed::new([7; 32]);
-        let proved = binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
+        let prove = || binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
+        let (proved, mut logs) = capture(prove);
         if configuration.xbigint() {
             let unsupported =
                 BinaryJoltVerifierError::Descriptor(DomainError::Context("configuration"));
@@ -980,8 +982,32 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-        assert_eq!(front.plan().unwrap().obligations().len(), 72);
+        let plan = front.plan().unwrap();
+        assert_eq!(plan.obligations().len(), 72);
         verify(&proof, &context, verifier).unwrap();
+        // The masked residual sends exactly the bytes that its bound charges.
+        let items = logs.pop().unwrap();
+        let first = items
+            .iter()
+            .position(|i| i.label == "integer.piop.residual");
+        let ends = items
+            .iter()
+            .rposition(|i| i.label == "integer.piop.endpoints");
+        let (first, batch) = (&items[first.unwrap()], &items[ends.unwrap() + 1]);
+        assert_eq!((batch.label, batch.kind), ("integer.piop", "nonce"));
+        let sent = batch.range.end - first.range.start;
+        assert_eq!(sent as u64, RESIDUAL_WIRE_BYTES);
+        // The outer output that sends the partials produces the auxiliary read.
+        let recorded = front.rows(&plan, &proof, &context).unwrap();
+        let block = vec![F128::from_raw(0); recorded.relation().num_witness];
+        let obligations = recorded.resolve(&block).unwrap().obligations;
+        let auxiliary = obligations
+            .iter()
+            .filter(|(.., read)| matches!(read, TraceRead::Auxiliary { .. }));
+        let producers: Vec<_> = auxiliary
+            .map(|(id, ..)| (&*id.producer().stage, id.producer().message))
+            .collect();
+        assert_eq!(producers, [("spartan.outer", Message::Output)]);
     }
 }
 

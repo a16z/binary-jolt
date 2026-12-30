@@ -9,11 +9,13 @@
 //! The auxiliary root participates in three steps, in transcript order:
 //! - [`commit_session`]: `IntegerAuxiliary`, the descriptor, then the root's complete
 //!   WHIR commit session (root, sample points, sample answers). It finishes before the exponent
-//!   entry point binds the terminal partials, and it is absent for a one-level schedule.
+//!   entry point binds the terminal partials, and it is absent for a one-level schedule. A
+//!   hiding source instead sends `root || answers` under its private schedule, after `W(set)`.
 //! - [`reduce`]: the hosted outer reduction combines the auxiliary bit claims into one
 //!   opening claim.
-//! - [`open`]: `OpenAuxiliary`, then the root's own opening, independent of the
-//!   original opening. Its last closing round carries the terminal site.
+//! - [`open`], for a clear source only: `OpenAuxiliary`, then the root's own opening,
+//!   independent of the original opening. Its last closing round carries the terminal site. A
+//!   hiding source has no opening of its own: the joint opening with the trace opens it.
 
 pub mod reduce;
 
