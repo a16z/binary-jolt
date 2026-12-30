@@ -164,6 +164,8 @@ pub struct PortSourceDesc {
     pub words: *const u64,
     pub prefix: *const c_void,
     pub prefix_fields: u64,
+    pub windows: *mut c_void,
+    pub window_fields: u64,
     pub header_kind: u32,
     pub live: u32,
     pub capacity: u32,
@@ -425,6 +427,15 @@ pub struct CompactMaterializeFold2Args {
     pub src_pushed_steps: u32,
 }
 
+/// Lifetimes of the two temporary banks before the witness materialization.
+#[derive(Clone, Copy, Debug)]
+#[repr(u32)]
+pub enum PushedOperation {
+    Generate,
+    Fold,
+    Windows,
+}
+
 /// `CompactPushedPrebankArgs` in `cuda/device/hosted_records/compact_ports.cuh`.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -443,7 +454,7 @@ pub struct CompactPushedPrebankArgs {
     pub pushed_cols_at: u32,
     pub num_pushed_cols: u32,
     pub round: u32,
-    pub is_fold: u32,
+    pub operation: PushedOperation,
 }
 
 /// `CompactPingPongBindArgs` in `cuda/device/hosted_records/compact_ports.cuh`.
@@ -498,7 +509,7 @@ pub struct CompactSenderEndpointArgs {
     pub num_fields: u32,
 }
 
-const _: () = assert!(size_of::<PortSourceDesc>() == 96);
+const _: () = assert!(size_of::<PortSourceDesc>() == 112);
 const _: () = assert!(size_of::<CompactColDesc>() == 32);
 const _: () = assert!(size_of::<CompactMultiChunk>() == 8);
 const _: () = assert!(size_of::<CompactFoldJob>() == 16);
@@ -507,9 +518,9 @@ const _: () = assert!(size_of::<CompactOp>() == 8);
 const _: () = assert!(size_of::<CompactMemberProg>() == 32);
 const _: () = assert!(size_of::<CompactEndpointField>() == 8);
 const _: () = assert!(size_of::<CompactDictFoldArgs>() == 72);
-const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 224);
-const _: () = assert!(size_of::<CompactMaterializeFold2Args>() == 240);
-const _: () = assert!(size_of::<CompactPushedPrebankArgs>() == 184);
+const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 240);
+const _: () = assert!(size_of::<CompactMaterializeFold2Args>() == 256);
+const _: () = assert!(size_of::<CompactPushedPrebankArgs>() == 200);
 const _: () = assert!(size_of::<CompactPingPongBindArgs>() == 152);
 const _: () = assert!(size_of::<CompactSenderEndpointArgs>() == 96);
 

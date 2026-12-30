@@ -1,4 +1,4 @@
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 
 use jolt_field::{One, Zero, F128};
 
@@ -201,6 +201,8 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                     words: null(),
                     prefix: null(),
                     prefix_fields: 0,
+                    windows: null_mut(),
+                    window_fields: 0,
                     header_kind: PortHeaderKind::Call4 as u32,
                     live: LIVE as u32,
                     capacity: ROWS as u32,

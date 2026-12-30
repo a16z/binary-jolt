@@ -77,7 +77,6 @@ enum CompactOpcode : uint32_t {
   kOpFmaConst = 7,
   kOpGroupFlagsPrefix = 8,
   kOpLoadOne = 9,
-  kOpSkipIfColZero = 10,
 };
 
 struct PortSourceDesc {
@@ -85,6 +84,8 @@ struct PortSourceDesc {
   const uint64_t* words;
   const F128* prefix;
   uint64_t prefix_fields;
+  F128* windows;
+  uint64_t window_fields;
   uint32_t header_kind;
   uint32_t live;
   uint32_t capacity;
@@ -236,7 +237,7 @@ struct CompactPushedPrebankArgs {
   uint32_t pushed_cols_at;
   uint32_t num_pushed_cols;
   uint32_t round;
-  uint32_t is_fold;
+  enum class Op : uint32_t { Generate, Fold, Windows } operation;
 };
 
 struct CompactPingPongBindArgs {
@@ -285,7 +286,7 @@ struct CompactSenderEndpointArgs {
   uint32_t num_fields;
 };
 
-static_assert(sizeof(PortSourceDesc) == 96, "PortSourceDesc ABI size");
+static_assert(sizeof(PortSourceDesc) == 112, "PortSourceDesc ABI size");
 static_assert(sizeof(CompactColDesc) == 32, "CompactColDesc ABI size");
 static_assert(sizeof(CompactMultiChunk) == 8, "CompactMultiChunk ABI size");
 static_assert(sizeof(CompactFoldJob) == 16, "CompactFoldJob ABI size");
@@ -294,9 +295,9 @@ static_assert(sizeof(CompactOp) == 8, "CompactOp ABI size");
 static_assert(sizeof(CompactMemberProg) == 32, "CompactMemberProg ABI size");
 static_assert(sizeof(CompactEndpointField) == 8, "CompactEndpointField ABI size");
 static_assert(sizeof(CompactDictFoldArgs) == 72, "CompactDictFoldArgs ABI size");
-static_assert(sizeof(CompactFamilyRoundArgs) == 224, "CompactFamilyRoundArgs ABI size");
-static_assert(sizeof(CompactMaterializeFold2Args) == 240, "CompactMaterializeFold2Args ABI size");
-static_assert(sizeof(CompactPushedPrebankArgs) == 184, "CompactPushedPrebankArgs ABI size");
+static_assert(sizeof(CompactFamilyRoundArgs) == 240, "CompactFamilyRoundArgs ABI size");
+static_assert(sizeof(CompactMaterializeFold2Args) == 256, "CompactMaterializeFold2Args ABI size");
+static_assert(sizeof(CompactPushedPrebankArgs) == 200, "CompactPushedPrebankArgs ABI size");
 static_assert(sizeof(CompactPingPongBindArgs) == 152, "CompactPingPongBindArgs ABI size");
 static_assert(sizeof(CompactSenderEndpointArgs) == 96, "CompactSenderEndpointArgs ABI size");
 
@@ -527,10 +528,57 @@ struct CpReject {
   BJC_CP_INLINE void operator()() const { *bad = true; }
 };
 
+// Each high coordinate owns 32 fields in the idle bind bank. A window of
+// n <= 8 coordinates needs 2^n <= 32*n fields. Its slot follows directly
+// from the packet offset, so the producer and reader need no extra directory.
+template <bool Build>
+struct PrefixWindows {
+  F128* products;
+  uint64_t capacity;
+  unsigned index;
+  uint64_t zero;
+
+  BJC_CP_INLINE unsigned visit(const F128* prefix, uint64_t base, uint64_t at, unsigned high,
+                               uint64_t local, F128* weight) const {
+    unsigned bit = 0;
+    while (bit < high) {
+      const unsigned n = high - bit < 8 ? high - bit : 8;
+      const unsigned size = 1u << n;
+      if (at < base || capacity < size || at - base + bit > (capacity - size) / 32) break;
+      const uint64_t offset = (at - base + bit) * 32;
+      if constexpr (Build) {
+        if (index < size) {
+          F128 product = f128_add(prefix[at + bit], F128{1u ^ (index & 1u), 0});
+          for (unsigned j = 1; j < n; ++j) {
+            F128 value = f128_add(prefix[at + bit + j], F128{1u ^ ((index >> j) & 1u), 0});
+            product = f128_mul(product, value, zero);
+          }
+          products[offset + index] = product;
+        }
+      } else {
+        const uint64_t digit = (local >> bit) & (size - 1u);
+        *weight = f128_mul(*weight, cp_ldg_f128(products + offset + digit), zero);
+      }
+      bit += n;
+    }
+    return bit;
+  }
+
+  BJC_CP_INLINE bool prepare(const F128* prefix, uint64_t base, uint64_t at, unsigned high) const {
+    if constexpr (Build) visit(prefix, base, at, high, 0, nullptr);
+    return Build;
+  }
+  BJC_CP_INLINE unsigned apply(F128& weight, uint64_t base, uint64_t at, unsigned high,
+                               uint64_t local) const {
+    return visit(nullptr, base, at, high, local, &weight);
+  }
+};
+
 BJC_CP_INLINE F128 eval_pushed_raw(const PortSourceDesc& s, uint32_t port, bool is_output,
                                    uint32_t lane, uint32_t record, bool* bad, uint64_t zero = 0) {
   return port_weight_core(CpMul{zero}, CpAdd{}, CpReject{bad}, s.prefix, s.prefix_slot, port, lane,
-                          record, is_output, s.prefix_fields, s.record_bits);
+                          record, is_output, s.prefix_fields, s.record_bits,
+                          PrefixWindows<false>{s.windows, s.window_fields, 0, zero});
 }
 
 BJC_CP_INLINE F128 eq_lane_weight(const F128* fold_state, uint32_t lane_start, uint32_t bound_bits,
@@ -1056,10 +1104,9 @@ BJC_CP_UNROLL1
   return false;
 }
 
-// Evaluates `(lo, hi)` endpoints of `col` on a record round (`a.round >= a.source.lane_bits`).
-// `BankedOnly` omits the `k < 2` unbanked path; `UnbankedOnly` omits the `k >= 2` banked witness
-// path (still reading prebanked pushed columns when `a.active_bank != nullptr`);
-template <bool BankedOnly, bool UnbankedOnly>
+// Stage each factor once per pair. Before the second bind, narrow records
+// are already decoded in shared memory. Later rounds own folded columns.
+template <bool Folded>
 BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
                                              const CompactColDesc& col, const F128* word_lut,
                                              uint64_t pair, const DecodedRecord* pair_recs,
@@ -1125,45 +1172,39 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
     return true;
   }
 
-  if (col.kind == kFactorPushed) {
-    if (BankedOnly || k >= 2u || (a.active_bank != nullptr && a.bank_pushed_stride != 0ull)) {
-      if (a.active_bank == nullptr || pair >= a.bank_pushed_stride / 2ull) {
-        *bad = true;
-        *lo_out = {0, 0};
-        return false;
-      }
-      const uint64_t off = a.bank_pushed_base + uint64_t(col.bank_col) * a.bank_pushed_stride;
-      *lo_out = cp_ldg_f128(a.active_bank + off + 2ull * pair);
-      *hi_out = cp_ldg_f128(a.active_bank + off + 2ull * pair + 1ull);
-      return true;
+  const bool pushed = col.kind == kFactorPushed;
+  if (pushed && (Folded || a.bank_pushed_stride)) {
+    if (!a.active_bank || pair >= a.bank_pushed_stride / 2ull) {
+      *bad = true;
+      *lo_out = {0, 0};
+      return false;
     }
+    const uint64_t off = a.bank_pushed_base + uint64_t(col.bank_col) * a.bank_pushed_stride;
+    *lo_out = cp_ldg_f128(a.active_bank + off + 2ull * pair);
+    *hi_out = cp_ldg_f128(a.active_bank + off + 2ull * pair + 1ull);
+    return true;
   }
 
-  if constexpr (!UnbankedOnly) {
-    if (BankedOnly || k >= 2u) {
-      const uint64_t active_live = active_live_rows(s.live, k);
-      const uint64_t row0 = 2ull * pair;
-      const uint64_t row1 = row0 + 1ull;
-      if (row0 >= active_live) {
-        *lo_out = witness_tail(col, a.pub_tables, a.meta, a.fold_state);
-        return false;
-      }
-      if (a.active_bank == nullptr) {
-        *bad = true;
-        *lo_out = {0, 0};
-        return false;
-      }
-      const uint64_t col_base = uint64_t(col.bank_col) * a.bank_witness_stride;
-      *lo_out = cp_ldg_f128(a.active_bank + col_base + row0);
-      *hi_out = (row1 < active_live) ? cp_ldg_f128(a.active_bank + col_base + row1)
-                                     : witness_tail(col, a.pub_tables, a.meta, a.fold_state);
-      return true;
+  if constexpr (Folded) {
+    const uint64_t live = active_live_rows(s.live, k);
+    const uint64_t row = 2ull * pair;
+    if (row >= live) {
+      *lo_out = witness_tail(col, a.pub_tables, a.meta, a.fold_state);
+      return false;
     }
-  }
-
-  if constexpr (!BankedOnly) {
+    if (!a.active_bank || row >= a.bank_witness_stride) {
+      *bad = true;
+      *lo_out = {0, 0};
+      return false;
+    }
+    const auto* p = a.active_bank + uint64_t(col.bank_col) * a.bank_witness_stride + row;
+    *lo_out = cp_ldg_f128(p);
+    *hi_out = row + 1 < live ? cp_ldg_f128(p + 1)
+                             : witness_tail(col, a.pub_tables, a.meta, a.fold_state);
+    return true;
+  } else {
     const uint32_t base = static_cast<uint32_t>(pair << (k + 1u));
-    if (col.kind != kFactorPushed && base >= s.live) {
+    if (!pushed && base >= s.live) {
       *lo_out = witness_tail(col, a.pub_tables, a.meta, a.fold_state);
       return false;
     }
@@ -1171,9 +1212,8 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
     F128 lo{0, 0}, hi{0, 0};
 BJC_CP_UNROLL1
     for (uint32_t t = 0u; t < count; ++t) {
-      const DecodedRecord* rec_t = (pair_recs != nullptr) ? (pair_recs + t) : nullptr;
       const F128 v = eval_bound_record_col(
-          s, col, a.pub_tables, a.meta, a.fold_state, word_lut, base + t, rec_t, bad, zero);
+          s, col, a.pub_tables, a.meta, a.fold_state, word_lut, base + t, pair_recs + t, bad, zero);
       if (k == 0u || (t & 1u) == 0u) {
         if (t == 0u) lo = v;
         else hi = v;
@@ -1185,10 +1225,6 @@ BJC_CP_UNROLL1
     *lo_out = lo;
     *hi_out = hi;
     return true;
-  } else {
-    (void)word_lut;
-    (void)pair_recs;
-    return false;
   }
 }
 
@@ -1261,13 +1297,13 @@ BJC_CP_INLINE F128 eval_materialize_pushed_from_bank(const CompactMaterializeFol
 
 BJC_CP_INLINE bool pushed_prebank_valid(const CompactPushedPrebankArgs& a, uint64_t* dst_rows_out) {
   const PortSourceDesc& s = a.source;
-  if (!source_dims_valid(s) || a.meta == nullptr || a.is_fold > 1u) return false;
+  if (!source_dims_valid(s) || a.meta == nullptr || a.operation == CompactPushedPrebankArgs::Op::Windows) return false;
   if (a.num_pushed_cols == 0u) {
     *dst_rows_out = 0ull;
     return true;
   }
   if (a.dst_bank == nullptr) return false;
-  if (a.is_fold == 0u) {
+  if (a.operation == CompactPushedPrebankArgs::Op::Generate) {
     if (a.round > s.lane_bits || a.fold_state == nullptr || s.prefix == nullptr ||
         s.prefix_slot >= s.prefix_fields) {
       return false;

@@ -48,7 +48,7 @@ use super::compact::{
     CompactBankLayout, CompactColDesc, CompactDictFoldArgs, CompactEndpointField,
     CompactFamilyRoundArgs, CompactFoldJob, CompactMaterializeFold2Args, CompactMemberProg,
     CompactMultiChunk, CompactPingPongBindArgs, CompactPushedPrebankArgs,
-    CompactSenderEndpointArgs, CompactSplitEqDesc, PortHeaderKind, PortSourceDesc,
+    CompactSenderEndpointArgs, CompactSplitEqDesc, PortHeaderKind, PortSourceDesc, PushedOperation,
     COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
     COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS,
     COMPACT_NONE, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_WORD_LUT_FIELDS,
@@ -705,6 +705,8 @@ impl PortProjectionPlan {
                 words: ptr::null(),
                 prefix: ptr::null(),
                 prefix_fields,
+                windows: ptr::null_mut(),
+                window_fields: 0,
                 header_kind: header_kind as u32,
                 live: live as u32,
                 capacity: capacity as u32,
@@ -1156,7 +1158,7 @@ impl CompactPortDriver {
                         pushed_cols_at: self.image.pushed_cols_at,
                         num_pushed_cols: self.image.num_pushed_cols,
                         round: prev as u32,
-                        is_fold: 1,
+                        operation: PushedOperation::Fold,
                     };
                     return Ok(exec.pushed_prebank(&pre_args));
                 }
@@ -1288,10 +1290,18 @@ impl CompactPortDriver {
                         }
                         self.folded_rounds.set(fam_round);
                     }
-                    if self.pushed_start_r == Some(fam_round) {
+                    // The first full pushed bank is written to A. Until its first bind,
+                    // B can store the high record products shared by all lane rounds.
+                    let mut source = exec.source_desc()?;
+                    if self.pushed_start_r.is_some_and(|sr| fam_round <= sr) {
+                        source.windows = bufs.bank_b;
+                        source.window_fields = self.caps.bank_b as u64;
+                    }
+                    let initialize = self.pushed_start_r == Some(fam_round);
+                    if initialize || (fam_round == 0 && self.pushed_start_r.is_some()) {
                         let dst_stride = 1u64 << (self.image.fam_rounds - fam_round);
                         let pre_args = CompactPushedPrebankArgs {
-                            source: exec.source_desc()?,
+                            source,
                             meta: bufs.meta,
                             fold_state: bufs.fold_state.cast_const(),
                             src_bank: ptr::null(),
@@ -1305,11 +1315,22 @@ impl CompactPortDriver {
                             pushed_cols_at: self.image.pushed_cols_at,
                             num_pushed_cols: self.image.num_pushed_cols,
                             round: fam_round as u32,
-                            is_fold: 0,
+                            operation: PushedOperation::Generate,
                         };
-                        let status = exec.pushed_prebank(&pre_args);
-                        if status != SUCCESS {
-                            return Ok(status);
+                        if fam_round == 0 {
+                            let status = exec.pushed_prebank(&CompactPushedPrebankArgs {
+                                operation: PushedOperation::Windows,
+                                ..pre_args
+                            });
+                            if status != SUCCESS {
+                                return Ok(status);
+                            }
+                        }
+                        if initialize {
+                            let status = exec.pushed_prebank(&pre_args);
+                            if status != SUCCESS {
+                                return Ok(status);
+                            }
                         }
                     }
                     let pairs = 1u64 << (self.image.fam_rounds - 1 - fam_round);
@@ -1358,7 +1379,7 @@ impl CompactPortDriver {
                         ptr::null()
                     };
                     let round_args = CompactFamilyRoundArgs {
-                        source: exec.source_desc()?,
+                        source,
                         pub_tables: bufs.pub_tables,
                         meta: bufs.meta,
                         fold_state: bufs.fold_state.cast_const(),

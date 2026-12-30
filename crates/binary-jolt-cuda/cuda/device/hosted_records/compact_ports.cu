@@ -218,11 +218,7 @@ __device__ __forceinline__ bool check_member(const CompactFamilyRoundArgs& a,
     bad |= op > kOpLoadOne || dst >= slots;
     if (op == kOpAdd || op == kOpMul) bad |= rhs >= slots;
     if (op >= kOpAdd && op <= kOpFmaConst) bad |= lhs >= slots;
-    if (op == kOpLoadCol || op == kOpMulCol || op == kOpAddCol) {
-      const unsigned kind = rhs >> 6, count = rhs & 63u;
-      const unsigned n = kind < 2u ? count + 1u : count * (kind + 1u);
-      bad |= arg >= prog.columns || !n || n > prog.num_ops - pc;
-    }
+    if (op == kOpLoadCol || op == kOpMulCol || op == kOpAddCol) bad |= arg >= prog.columns;
     if (op == kOpGroupFlagsPrefix) {
       if (rhs < 2u || rhs > kCompactMaxGroupFlags) return false;
       const unsigned eq = a.meta[arg];
@@ -270,7 +266,7 @@ __device__ __noinline__ bool load_panel(const CompactFamilyRoundArgs& a,
     if constexpr (phase == Phase::Lane) {
       varying = eval_col_endpoints_lane(a, col, lut, pair, row, &bad, &lo, &hi, zero);
     } else {
-      varying = eval_col_endpoints_record<phase == Phase::Folded, phase == Phase::Initial>(
+      varying = eval_col_endpoints_record<phase == Phase::Folded>(
           a, col, lut, pair, row, &bad, &lo, &hi, zero);
     }
     lines[2 * i * pairs + j] = lo;
@@ -761,6 +757,15 @@ __global__ void __launch_bounds__(kBlockThreads)
   }
 }
 
+__global__ void port_prefix_windows_kernel(PortSourceDesc s, uint32_t* fault, uint64_t zero) {
+  if (block_faulted(fault)) return;
+  bool bad = false;
+  port_weight_core(CpMul{zero}, CpAdd{}, CpReject{&bad}, s.prefix, s.prefix_slot, blockIdx.y,
+                   blockIdx.x, 0u, false, s.prefix_fields, s.record_bits,
+                   PrefixWindows<true>{s.windows, s.window_fields, threadIdx.x, zero});
+  if (bad) device_latch(fault);
+}
+
 // Each (column, row) owns one destination. The stream orders reads from the opposite bank.
 __global__ void __launch_bounds__(kBlockThreads)
     port_pushed_prebank_kernel(CompactPushedPrebankArgs a, uint64_t zero) {
@@ -774,7 +779,7 @@ __global__ void __launch_bounds__(kBlockThreads)
   if (total == 0ull) return;
 
   bool any_bad = false;
-  if (a.is_fold != 0u) {
+  if (a.operation == CompactPushedPrebankArgs::Op::Fold) {
     const bjc::F128 r = *a.challenge;
     const uint32_t shift = a.source.lane_bits + a.source.record_bits - 1u - a.round;
     const uint64_t mask = dst_rows - 1ull;
@@ -973,13 +978,23 @@ extern "C" int bjg_compact_port_pushed_prebank(
   if (args == nullptr || args->meta == nullptr) {
     return int(cudaErrorInvalidValue);
   }
+  using Op = bjc::compact_ports::CompactPushedPrebankArgs::Op;
+  if (args->operation == Op::Windows) {
+    const auto& s = args->source;
+    if (!bjc::compact_ports::source_dims_valid(s) || !s.windows || !s.prefix)
+      return int(cudaErrorInvalidValue);
+    const dim3 grid(1u << s.lane_bits, s.ports);
+    bjg::compact_ports::port_prefix_windows_kernel<<<grid, 256, 0,
+        static_cast<cudaStream_t>(stream)>>>(s, args->fault, 0ull);
+    return int(cudaGetLastError());
+  }
   uint64_t dst_rows = 0ull;
   if (!bjc::compact_ports::pushed_prebank_valid(*args, &dst_rows)) {
     return int(cudaErrorInvalidValue);
   }
   const uint64_t work = uint64_t(args->num_pushed_cols) * dst_rows;
   if (work == 0ull) return int(cudaSuccess);
-  const dim3 grid = args->is_fold ? dim3(bjg::grid_for(work))
+  const dim3 grid = args->operation == Op::Fold ? dim3(bjg::grid_for(work))
                                  : dim3(bjg::grid_for(dst_rows), args->num_pushed_cols);
   bjg::compact_ports::port_pushed_prebank_kernel<<<grid, bjg::kBlockThreads, 0,
                                                    static_cast<cudaStream_t>(stream)>>>(*args,

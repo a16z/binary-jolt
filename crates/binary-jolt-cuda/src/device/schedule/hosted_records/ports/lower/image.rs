@@ -346,7 +346,6 @@ fn pack_operands(
         if op == CompactOpcode::LoadCol as u32
             || op == CompactOpcode::AddCol as u32
             || op == CompactOpcode::MulCol as u32
-            || op == CompactOpcode::SkipIfColZero as u32
         {
             indices.push(at + 1);
         } else if op == CompactOpcode::GroupFlagsPrefix as u32 {
