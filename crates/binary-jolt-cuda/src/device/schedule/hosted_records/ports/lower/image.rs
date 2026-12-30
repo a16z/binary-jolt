@@ -19,13 +19,14 @@ use jolt_field::{One, Zero, F128};
 use super::super::super::lower::check_span;
 use super::super::compact::{
     compact_eval_width, meta_words, CompactColDesc, CompactEndpointField, CompactFactorClass,
-    CompactFoldJob, CompactMultiChunk, CompactOpcode, CompactSplitEqDesc, CompactWordKind,
-    COMPACT_ACTIVE_COLS_MASK, COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_LANE_DEP_COLS_SHIFT,
-    COMPACT_LANE_MEMBERS, COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
-    COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS,
-    COMPACT_NIBBLE_PATTERNS, COMPACT_NONE, COMPACT_REMAP_COLS, COMPACT_STATE_EQ_LANE_OFFSET,
-    COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET,
-    COMPACT_VARY_COLS_SHIFT, COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
+    CompactFoldJob, CompactMemberProg, CompactMultiChunk, CompactOpcode, CompactSplitEqDesc,
+    CompactWordKind, COMPACT_ACTIVE_COLS_MASK, COMPACT_FLAG_SKIP_SAMPLE_ONE,
+    COMPACT_LANE_DEP_COLS_SHIFT, COMPACT_LANE_MEMBERS, COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS,
+    COMPACT_MAX_CHUNK_RADIX, COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS,
+    COMPACT_MAX_RECORD_BITS, COMPACT_NIBBLE_PATTERNS, COMPACT_NONE, COMPACT_REMAP_COLS,
+    COMPACT_STAGE_PAIRS, COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET,
+    COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET, COMPACT_VARY_COLS_SHIFT,
+    COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
 };
 use super::super::{HostedRecordError, PORT_MAX_DEGREE, PORT_STRIDE};
 use super::schedule::{schedule_member_dag, ScheduledMemberDag};
@@ -200,14 +201,23 @@ pub struct CompactPortMemberImage {
     pub schedule: ScheduledMemberDag,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct RoundGroup {
+    pub first: usize,
+    pub members_at: u32,
+    pub count: u32,
+    pub width: u32,
+    pub columns: u32,
+}
+
 /// Per-family-round fused member table in `meta`.
 #[derive(Clone, Debug)]
 pub struct CompactRoundMembers {
     pub members_at: u32,
     pub num_members: u32,
-    pub max_width: u32,
     pub max_slots: u32,
-    pub max_active_cols: u32,
+    pub skip_one: bool,
+    pub(crate) groups: Vec<RoundGroup>,
     /// Indexed by family member index `0..M`: `Some((active_mi, width))` if active at this round.
     pub active_slot: Vec<Option<(usize, u32)>>,
 }
@@ -1372,6 +1382,7 @@ impl CompactPortFamilyImage {
         for r in 0..fam_rounds {
             let members_at = meta.at()?;
             let mut active_slot = vec![None; members.len()];
+            let mut active = [(0usize, 0u32); COMPACT_MAX_FUSED_MEMBERS];
             let mut active_mi = 0usize;
             let mut max_width = 0u32;
             let mut max_slots = 0usize;
@@ -1390,6 +1401,7 @@ impl CompactPortFamilyImage {
                     *dst |= src;
                 }
                 meta.extend(m_img.schedule.program(width).to_words());
+                active[active_mi] = (member_idx, width);
                 active_slot[member_idx] = Some((active_mi, width));
                 active_mi += 1;
             }
@@ -1431,17 +1443,57 @@ impl CompactPortFamilyImage {
             } else {
                 active_cols.min(COMPACT_ACTIVE_COLS_MASK)
             };
-            let max_active_cols = if use_skip_one {
-                packed_cols | COMPACT_FLAG_SKIP_SAMPLE_ONE
-            } else {
-                packed_cols
-            };
+            // A width split changes the set of operands. Size each tile from
+            // its own members, preserving the order of the partial rows.
+            let active = &active[..active_mi];
+            let boundary = if eval_max_width > 16 { 16 } else { 8 };
+            let wide = |width| compact_eval_width(width, use_skip_one) > boundary;
+            let same_tile = |a: &(usize, u32), b: &(usize, u32)| wide(a.1) == wide(b.1);
+            let split = r >= nu
+                && (1usize << (fam_rounds - r - 1)) > COMPACT_STAGE_PAIRS
+                && eval_max_width > 8
+                && (2..=3).contains(&active.chunk_by(same_tile).count());
+            let mut first = 0;
+            let mut groups = Vec::new();
+            for group in active.chunk_by(|a, b| !split || same_tile(a, b)) {
+                let columns = if split {
+                    let mut bits = [0u64; REMAP_WORDS];
+                    for &(member, _) in group {
+                        for (dst, src) in bits.iter_mut().zip(member_col_bits[member]) {
+                            *dst |= src;
+                        }
+                    }
+                    bits.iter().map(|word| word.count_ones()).sum()
+                } else {
+                    packed_cols
+                };
+                let word_offset = first * meta_words::<CompactMemberProg>();
+                groups.push(RoundGroup {
+                    first,
+                    members_at: members_at
+                        .checked_add(offset(word_offset)?)
+                        .ok_or_else(invalid)?,
+                    count: offset(group.len())?,
+                    width: group
+                        .iter()
+                        .map(|&(_, width)| width)
+                        .max()
+                        .ok_or_else(invalid)?,
+                    columns: columns
+                        | if use_skip_one {
+                            COMPACT_FLAG_SKIP_SAMPLE_ONE
+                        } else {
+                            0
+                        },
+                });
+                first += group.len();
+            }
             round_members.push(CompactRoundMembers {
                 members_at,
                 num_members: offset(active_mi)?,
-                max_width,
                 max_slots: offset(max_slots)?,
-                max_active_cols,
+                skip_one: use_skip_one,
+                groups,
                 active_slot,
             });
         }
