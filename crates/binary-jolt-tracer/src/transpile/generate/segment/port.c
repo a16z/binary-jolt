@@ -59,9 +59,7 @@ int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
         const uint64_t last_word = first_word + input.len - 1;
         if (last_word > census->highest_word) census->highest_word = last_word;
         if (index != writer) {
-            for (size_t lane = 0; lane < input.len; ++lane) {
-                segment_tape_word(log->tape + lane, input.words[lane]);
-            }
+            segment_copy_words(log->tape, input.words, input.len);
             log->tape += input.len;
             continue;
         }
@@ -81,9 +79,7 @@ int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
             for (; lane + 4 <= input.len; lane += 4) {
                 const __m256i vpre = _mm256_loadu_si256((const __m256i *)(pre + lane));
                 const __m256i vpost = _mm256_loadu_si256((const __m256i *)(post_out + lane));
-                for (size_t i = 0; i < 4; ++i) {
-                    segment_tape_word(tape + lane + i, pre[lane + i]);
-                }
+                _mm256_storeu_si256((__m256i *)(tape + lane), vpre);
                 const unsigned pre_z = (unsigned)_mm256_movemask_pd(
                     _mm256_castsi256_pd(_mm256_cmpeq_epi64(vpre, zero)));
                 const unsigned post_z = (unsigned)_mm256_movemask_pd(
@@ -93,14 +89,14 @@ int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
             for (; lane < input.len; ++lane) {
                 const uint64_t before = pre[lane];
                 const uint64_t after = post_out[lane];
-                segment_tape_word(tape + lane, before);
+                tape[lane] = before;
                 delta += (int64_t)(after != 0) - (int64_t)(before != 0);
             }
 #else
             for (size_t lane = 0; lane < input.len; ++lane) {
                 const uint64_t before = pre[lane];
                 const uint64_t after = post_out[lane];
-                segment_tape_word(tape + lane, before);
+                tape[lane] = before;
                 delta += (int64_t)(after != 0) - (int64_t)(before != 0);
             }
 #endif
@@ -110,7 +106,7 @@ int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
                 const uint64_t word = first_word + lane;
                 const uint64_t before = pre[lane];
                 const uint64_t after = post_out[lane];
-                segment_tape_word(tape + lane, before);
+                tape[lane] = before;
                 if (__builtin_expect((before == 0) != (after == 0), 0)) {
                     const unsigned width = word ? 64 - __builtin_clzll(word) : 0;
                     census->nonzero_delta[width] += (after != 0) ? 1 : -1;

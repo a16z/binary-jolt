@@ -268,9 +268,7 @@ impl NativeSegmentProgram {
         // The portable compiler flags enable ADX beyond the x86-64-v3 baseline.
         #[cfg(target_arch = "x86_64")]
         if !options.native_tuning && !std::is_x86_feature_detected!("adx") {
-            return Err(TranspileError::TraceLog(
-                "portable native scout requires ADX",
-            ));
+            return Err(TranspileError::TraceLog("portable native scout requires ADX"));
         }
         Ok(segment_optimization(options.optimization))
     }
