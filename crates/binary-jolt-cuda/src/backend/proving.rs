@@ -1094,19 +1094,6 @@ impl ProvingBackend for CudaSession<'_> {
                 .map_err(device)?;
             proof.prove_reduce_cycles(checked, kernels, transcript, inputs, families, host, sends)
         });
-        #[cfg(feature = "cuda")]
-        if let Some(gate) = self
-            .reduce_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
-            if result.is_ok() && self.context.record_after_reduce().is_ok() {
-                gate.signal_ready();
-            } else {
-                gate.cancel();
-            }
-        }
         if result.is_err() {
             self.invalidate_strict_bigint();
         }

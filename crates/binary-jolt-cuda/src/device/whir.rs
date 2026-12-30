@@ -59,11 +59,6 @@ use self::arena::{bytes, Span, WhirArena, WhirRegions};
 use self::fold::DeviceFold;
 use self::grind::grind_on;
 pub(crate) use self::grind::GRIND_FIELDS;
-#[cfg(feature = "cuda")]
-pub(crate) use self::ingress::{
-    spawn_staged_ingress, stage_rows_compact_or_staged, PendingIngress, ReduceGate, StagedIngress,
-    StagedIngressTarget,
-};
 use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
 pub(super) use self::levels::OpeningPlan;
@@ -108,11 +103,6 @@ pub(super) const AUX_OPEN: &str = "auxiliary WHIR open";
 /// Lanes of one level-zero leaf.
 const LANES: usize = 32;
 const DIGEST_BYTES: u64 = 32;
-/// Below 16,384 cycles (512 KiB of `BitsRow`s), raw H2D is faster than pipelining.
-const MIN_COMPACT_CYCLES: usize = 1 << 14;
-/// Maximum rows per compact tile (16 MiB compact input, 32 MiB expanded output).
-const MAX_TILE_ROWS: usize = 1 << 20;
-const MIN_TILE_ROWS: usize = 1024;
 
 /// A folded commit or opening that the arena or the request refuses, or a device fault.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -483,26 +473,6 @@ pub(crate) fn stage_rows(
     Ok(claimed)
 }
 
-fn tile_rows_for(cycles: usize, upload_bytes: usize) -> Option<usize> {
-    if cycles < MIN_COMPACT_CYCLES || !cycles.is_power_of_two() {
-        return None;
-    }
-    let max_by_upload = upload_bytes / 16;
-    if max_by_upload < MIN_TILE_ROWS {
-        return None;
-    }
-    let upload_pow2 = 1_usize << max_by_upload.ilog2();
-    let tile = (cycles / 4).min(MAX_TILE_ROWS).min(upload_pow2);
-    (tile >= MIN_TILE_ROWS).then_some(tile)
-}
-
-/// Number of `tile_rows`-sized tiles per native sheet when compact on-card
-/// ingress applies to a `cycles`-row trace under `upload_bytes`, or `None`
-/// when ingress copies rows verbatim without compute launches.
-pub fn compact_ingress_tiles(cycles: usize, upload_bytes: usize) -> Option<usize> {
-    tile_rows_for(cycles, upload_bytes).map(|tile_rows| cycles / tile_rows)
-}
-
 /// The level-zero oracle of a folded commit and the PCS state that opening continues.
 pub struct FoldedWhirOracle {
     state: BackendProverState<ResidentLevelZero>,
@@ -826,8 +796,6 @@ mod auxiliary;
 mod batch;
 mod fold;
 mod grind;
-#[cfg(any(feature = "cuda", test))]
-mod ingress;
 #[cfg(feature = "cuda")]
 mod kernels;
 mod launch;

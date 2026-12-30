@@ -112,8 +112,6 @@ use crate::device::whir::{
     self, ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows,
     RecordRowsLease,
 };
-#[cfg(feature = "cuda")]
-use crate::device::whir::{ReduceGate, StagedIngress};
 use crate::device::DeviceTable;
 use crate::device::{
     fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
@@ -312,12 +310,6 @@ impl CudaBackend {
                 resident_bigint: Mutex::default(),
                 reduce_runs: AtomicUsize::default(),
                 staged: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                staged_ingress: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                expand_gate: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                reduce_gate: Mutex::default(),
                 record_rows: Mutex::default(),
                 next_resident_token: AtomicU64::new(1),
                 expanded,
@@ -341,12 +333,8 @@ impl CudaBackend {
     }
 }
 
-#[cfg(feature = "cuda")]
+#[cfg(all(test, feature = "cuda"))]
 impl CudaBackend {
-    pub(crate) fn open_high_water(&self) -> u64 {
-        self.device.plan().open_high_water()
-    }
-
     pub(crate) fn arena_generation(&self) -> u64 {
         self.device.arena_generation()
     }
@@ -444,15 +432,6 @@ pub struct SessionResources<'a> {
     reduce_runs: AtomicUsize,
     /// Committed rows, pending device execution, and resident commit handoff.
     staged: Mutex<StagedState>,
-    /// Compact ingress pre-staged into the dead tail of the previous cut's arena.
-    #[cfg(feature = "cuda")]
-    staged_ingress: Mutex<Option<StagedIngress>>,
-    /// Gate signaled when this cut finishes consuming or draining `staged_ingress`.
-    #[cfg(feature = "cuda")]
-    expand_gate: Mutex<Option<Arc<ReduceGate>>>,
-    /// Gate signaled when this cut's `REDUCE_CYCLES` finishes on `device.compute`.
-    #[cfg(feature = "cuda")]
-    reduce_gate: Mutex<Option<Arc<ReduceGate>>>,
     /// Looks up the live oracle's lease for the record reduction.
     record_rows: Mutex<Option<Weak<RecordRows>>>,
     next_resident_token: AtomicU64,
@@ -484,40 +463,7 @@ impl SessionResources<'_> {
         }
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn set_staged_ingress(
-        &self,
-        staged: Option<StagedIngress>,
-        expand_gate: Option<Arc<ReduceGate>>,
-    ) {
-        *self
-            .staged_ingress
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = staged;
-        *self
-            .expand_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = expand_gate;
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn set_reduce_gate(&self, gate: Option<Arc<ReduceGate>>) {
-        *self
-            .reduce_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = gate;
-    }
-
     pub(super) fn mark_host_quiet(&self) {
-        #[cfg(feature = "cuda")]
-        if let Some(gate) = self
-            .reduce_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            gate.mark_host_quiet();
-        }
         if let Some(stream) = self.stream.as_ref() {
             stream.set_host_quiet(true);
         }
@@ -538,25 +484,6 @@ impl Drop for SessionResources<'_> {
             );
         } else {
             self.clear_early_prebuild();
-        }
-        #[cfg(feature = "cuda")]
-        {
-            if let Some(gate) = self
-                .expand_gate
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                gate.cancel();
-            }
-            if let Some(gate) = self
-                .reduce_gate
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                gate.cancel();
-            }
         }
         self.clear_all_compact_ports();
     }

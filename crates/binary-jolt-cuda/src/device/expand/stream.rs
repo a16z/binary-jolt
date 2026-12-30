@@ -1,8 +1,9 @@
 use binary_jolt_arith::{BitsRow, BytecodeRow, Layout};
+#[cfg(test)]
 use binary_jolt_prover::continuation::{AssembledChunk, PrecomputedExpandInput};
-use binary_jolt_prover::plane::{
-    BinaryJoltWitness, CycleReader, DigitWord, InitialRam, WitnessReader,
-};
+#[cfg(test)]
+use binary_jolt_prover::plane::{BinaryJoltWitness, WitnessReader};
+use binary_jolt_prover::plane::{CycleReader, DigitWord, InitialRam};
 use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use rayon::prelude::*;
 use std::any::Any;
@@ -15,9 +16,10 @@ use jolt_field::F128;
 
 use super::{
     static_table, ConstantSuffix, CpuWords, ExpandInput, ExpandInputError, ExpandLayout,
-    ExpandScratch, Geometry, HostRows, Limits, TraceOrigin, BASE_WORDS, CHECKPOINT_WORDS, INPUTS,
-    MAX_WORDS,
+    ExpandScratch, Geometry, HostRows, Limits, TraceOrigin, INPUTS, MAX_WORDS,
 };
+#[cfg(test)]
+use super::{BASE_WORDS, CHECKPOINT_WORDS};
 use crate::device::schedule::ram::{InputError, RamInitial};
 use crate::device::table::{bytes_of, DeviceCopy};
 use crate::device::upload::PinnedUpload;
@@ -157,50 +159,6 @@ pub(super) fn upload_inputs(
 }
 
 impl Prebuilt {
-    pub(crate) fn precomputed(&self) -> Option<&Arc<PrecomputedExpandInput>> {
-        self.input.precomputed()
-    }
-
-    /// Attaches `[checkpoints, explicit, tape, patches]` already D2D-copied into
-    /// `layout.inputs[1..5]` during staged ingress, and binds cached `statics`
-    /// on `layout.inputs[0]` without host-to-device transfers after chunk 0.
-    pub(crate) fn attach_d2d_staged(
-        &mut self,
-        ctx: &ProofContext,
-        layout: &ExpandLayout,
-        stream: &Arc<StreamInputs>,
-        d2d_tables: [DeviceTable<u64>; 4],
-    ) -> bool {
-        if self.staged.is_some() || !layout.can_stage_at_commit() {
-            return false;
-        }
-        let plan = &ctx.device().plan;
-        if layout
-            .launch(plan, 0, self.geometry.clone(), &self.input)
-            .is_none()
-        {
-            return false;
-        }
-        let Ok(statics) = stream
-            .statics
-            .get(ctx, layout.inputs[0], &self.input.statics, |id| {
-                let upload = PinnedUpload::<u64>::new(ctx, self.input.statics.len())?;
-                upload.upload(id, &self.input.statics)
-            })
-        else {
-            return false;
-        };
-        let mut tables = Vec::with_capacity(INPUTS);
-        tables.push(statics);
-        tables.extend(d2d_tables);
-        self.staged = Some(StagedExpand {
-            ctx: ctx.clone(),
-            inputs: layout.inputs,
-            tables,
-        });
-        true
-    }
-
     /// Stages prebuilt expansion inputs onto `device.copy` during the WHIR
     /// commit window. Any mismatch or refusal leaves `self.staged` empty so
     /// `expand` performs its normal upload path without altering commit errors.
@@ -266,6 +224,7 @@ impl StreamInputs {
     )]
     pub(crate) fn set_host_quiet(&self, _: bool) {}
 
+    #[cfg(test)]
     fn record_rejected(&self, rows: &Arc<[BitsRow]>, error: ExpandInputError) {
         *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.rejected.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -304,6 +263,7 @@ impl StreamInputs {
 
     /// Installs single-pass expansion inputs emitted for a scouted chunk,
     /// recording a typed rejection if the chunk lacks or fails validation.
+    #[cfg(test)]
     pub(crate) fn install_scout_chunk(
         &self,
         layout: &ExpandLayout,
@@ -327,6 +287,7 @@ impl StreamInputs {
 
     /// Installs single-pass expansion inputs emitted during `trace.expand`
     /// without re-replaying the chunk on CPU.
+    #[cfg(test)]
     pub(crate) fn install_precomputed(
         &self,
         layout: &ExpandLayout,
@@ -349,6 +310,7 @@ impl StreamInputs {
         }
     }
 
+    #[cfg(test)]
     fn build_precomputed(
         &self,
         layout: &ExpandLayout,

@@ -281,8 +281,10 @@ impl ExpandCapacity {
 /// missing, malformed, or disagrees with the witness or layout at expansion.
 #[derive(Clone, Debug, PartialEq, Eq, ThisError)]
 pub(crate) enum ExpandInputError {
+    #[cfg(test)]
     #[error("scout-emitted expansion input is missing")]
     Missing,
+    #[cfg(test)]
     #[error("scout-emitted expansion input is invalid: {0}")]
     Invalid(&'static str),
     #[error("scout-emitted expansion input does not match expansion: {0}")]
@@ -507,15 +509,6 @@ impl ExpandLayout {
 
     pub(crate) fn can_stage_at_commit(&self) -> bool {
         self.staged_at_commit
-    }
-
-    pub(crate) fn d2d_input_tables(&self) -> [TableId<u64>; 4] {
-        [
-            self.inputs[1],
-            self.inputs[2],
-            self.inputs[3],
-            self.inputs[4],
-        ]
     }
 
     /// The bytes of every expansion table.

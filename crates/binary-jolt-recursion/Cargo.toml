@@ -32,10 +32,6 @@ required-features = ["test-utils"]
 name = "rv64im_block_stress"
 required-features = ["test-utils"]
 
-[[example]]
-name = "exec_device_segments"
-required-features = ["cuda"]
-
 [[bin]]
 name = "binary-jolt-eth"
 

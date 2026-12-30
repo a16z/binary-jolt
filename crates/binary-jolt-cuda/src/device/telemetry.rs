@@ -1059,7 +1059,7 @@ mod tests {
         let events = tracing::subscriber::with_default(subscriber, || {
             called("cudaStreamSynchronize");
             let (_, mut events) = observe(Stage::Ingress, Producer::Batch, || {
-                called("bjg_ingress_expand_tile_packed");
+                called("bjg_execute_segments");
                 Ok::<_, ()>(())
             });
             called("cudaGraphInstantiateWithFlags");
@@ -1184,7 +1184,7 @@ mod tests {
         const STAGED_BYTES: u64 = 1 << 30;
         let global_before = DeviceTelemetry::now().h2d_bytes;
         let (_, events) = observe(Stage::Ingress, Producer::Batch, || {
-            called("bjg_ingress_expand_tile_packed");
+            called("bjg_execute_segments");
             super::attribute_local_h2d(STAGED_BYTES);
             Ok::<_, ()>(())
         });

@@ -559,25 +559,6 @@ impl ProofContext {
         self.device().arena_capacity as u64
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn device_inner(&self) -> Arc<DeviceInner> {
-        Arc::clone(&self.inner.device)
-    }
-
-    /// Records the post-reduce event on `device.compute` so an asynchronous
-    /// cross-chunk ingress copy may enter the arena tail once `REDUCE_CYCLES` finishes.
-    #[cfg(feature = "cuda")]
-    pub(crate) fn record_after_reduce(&self) -> Result<(), GpuError> {
-        self.selected(|device, state| {
-            if device.staging.after_reduce.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `after_reduce` and `compute` belong to the selected device.
-            let status = unsafe { cuda_event_record(device.staging.after_reduce, device.compute) };
-            state.check("cudaEventRecord", status)
-        })
-    }
-
     pub(crate) fn new(device: Arc<DeviceInner>) -> Result<Self, GpuError> {
         device.check_healthy()?;
         if device

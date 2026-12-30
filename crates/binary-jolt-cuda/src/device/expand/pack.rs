@@ -5,12 +5,15 @@
 use std::mem::MaybeUninit;
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(test)]
 use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
 use binary_jolt_arith::{BitsRow, Chunk, Layout, SHEET_COLUMNS};
 use binary_jolt_pcs::advise_large_buffer;
-use binary_jolt_prover::continuation::{PrecomputedConstantSuffix, PrecomputedExpandInput};
+use binary_jolt_prover::continuation::PrecomputedConstantSuffix;
+#[cfg(test)]
+use binary_jolt_prover::continuation::PrecomputedExpandInput;
 use rayon::prelude::*;
 use thiserror::Error;
 
@@ -379,6 +382,7 @@ enum ExpandPayload {
         patches: Vec<u64>,
         last_next_pc: u64,
     },
+    #[cfg(test)]
     Precomputed(Arc<PrecomputedExpandInput>),
 }
 
@@ -411,6 +415,7 @@ impl PartialEq for ExpandPayload {
                     patches.as_slice(),
                     *last_next_pc,
                 ),
+                #[cfg(test)]
                 ExpandPayload::Precomputed(pre) => (
                     pre.checkpoints.as_slice(),
                     pre.explicit.as_slice(),
@@ -472,6 +477,7 @@ struct Block {
 }
 
 impl ExpandInput {
+    #[cfg(test)]
     pub(crate) fn from_precomputed(statics: Vec<u64>, pre: Arc<PrecomputedExpandInput>) -> Self {
         Self {
             statics,
@@ -479,16 +485,10 @@ impl ExpandInput {
         }
     }
 
-    pub(crate) fn precomputed(&self) -> Option<&Arc<PrecomputedExpandInput>> {
-        match &self.payload {
-            ExpandPayload::Precomputed(pre) => Some(pre),
-            ExpandPayload::Owned { .. } => None,
-        }
-    }
-
     pub(crate) fn checkpoints(&self) -> &[u64] {
         match &self.payload {
             ExpandPayload::Owned { checkpoints, .. } => checkpoints,
+            #[cfg(test)]
             ExpandPayload::Precomputed(pre) => &pre.checkpoints,
         }
     }
@@ -496,6 +496,7 @@ impl ExpandInput {
     pub(crate) fn explicit(&self) -> &[u64] {
         match &self.payload {
             ExpandPayload::Owned { explicit, .. } => explicit,
+            #[cfg(test)]
             ExpandPayload::Precomputed(pre) => &pre.explicit,
         }
     }
@@ -503,6 +504,7 @@ impl ExpandInput {
     pub(crate) fn tape(&self) -> &[u64] {
         match &self.payload {
             ExpandPayload::Owned { tape, .. } => tape,
+            #[cfg(test)]
             ExpandPayload::Precomputed(pre) => &pre.tape,
         }
     }
@@ -510,6 +512,7 @@ impl ExpandInput {
     pub(crate) fn patches(&self) -> &[u64] {
         match &self.payload {
             ExpandPayload::Owned { patches, .. } => patches,
+            #[cfg(test)]
             ExpandPayload::Precomputed(pre) => &pre.patches,
         }
     }
@@ -517,6 +520,7 @@ impl ExpandInput {
     pub(crate) fn last_next_pc(&self) -> u64 {
         match &self.payload {
             ExpandPayload::Owned { last_next_pc, .. } => *last_next_pc,
+            #[cfg(test)]
             ExpandPayload::Precomputed(pre) => pre.last_next_pc,
         }
     }
@@ -552,6 +556,7 @@ impl ExpandInput {
                     patches,
                 }),
             ),
+            #[cfg(test)]
             ExpandPayload::Precomputed(pre) => {
                 drop(pre);
                 (self.statics, None)
