@@ -22,6 +22,7 @@ use binary_jolt_arith::MAX_CHUNKS;
 use jolt_field::F128;
 use thiserror::Error;
 
+pub(crate) use self::admission::ORACLE_UPLOAD_BYTES;
 pub use self::admission::{fits, ARENA_RESERVE_BYTES, DEVICE_BYTES};
 use self::continuation::ContinuationLayouts;
 pub use self::continuation::{
