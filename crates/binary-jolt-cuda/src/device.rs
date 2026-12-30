@@ -1099,7 +1099,7 @@ impl DeviceInner {
                 }
                 #[cfg(feature = "cuda")]
                 {
-                    let events = std::mem::take(&mut *context::lock(&self.timeline_events));
+                    let events = mem::take(&mut *context::lock(&self.timeline_events));
                     for addr in events {
                         let status = cuda_event_destroy(ptr::with_exposed_provenance_mut(addr));
                         if status != SUCCESS {

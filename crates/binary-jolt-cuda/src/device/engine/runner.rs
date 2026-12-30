@@ -7,10 +7,8 @@ use std::mem::size_of;
 use std::ops::Range;
 use std::ptr;
 
-use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_transcript::schedule::{EndState, Run, Values};
-use jolt_field::{Zero, F128};
-use jolt_poly::UnivariatePoly;
+use jolt_field::F128;
 
 use super::decl::{shape_error, MemberSpec, SummandKind};
 pub use super::ffi::RoundSink;
@@ -28,7 +26,7 @@ use super::plan::{
     grid_blocks, suffix_fields, to_limbs, CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule,
     PositiveGrind, ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
 };
-use crate::device::schedule::{cuda_memcpy_async, ScheduleError, MEMCPY_DEVICE_TO_DEVICE};
+use crate::device::schedule::ScheduleError;
 use crate::device::telemetry;
 use crate::device::{DeviceTable, ProofContext, RegionLease, SUCCESS};
 
@@ -211,110 +209,6 @@ pub trait MemberHooks {
     /// Consumer lane: `p2-migrate-router-slots-v2`.
     fn before_finish(&mut self) -> Result<(), Self::Error> {
         Ok(())
-    }
-}
-
-/// Bridges a CPU [`HostedProver`] member into a [`BatchSession`] round-by-round.
-/// Consumer lane: `p2-migrate-outer-v2`.
-pub struct HostStep<'a> {
-    member: &'a mut dyn HostedProver,
-    member_idx: usize,
-    offset: usize,
-    rounds: usize,
-    first_output: usize,
-    output_len: usize,
-    prev_poly: Option<UnivariatePoly<F128>>,
-}
-
-impl<'a> HostStep<'a> {
-    pub fn new(
-        member: &'a mut dyn HostedProver,
-        member_idx: usize,
-        offset: usize,
-        rounds: usize,
-        first_output: usize,
-        output_len: usize,
-    ) -> Self {
-        Self {
-            member,
-            member_idx,
-            offset,
-            rounds,
-            first_output,
-            output_len,
-            prev_poly: None,
-        }
-    }
-
-    pub fn run_round(
-        &mut self,
-        session: &mut BatchSession<'_>,
-        step: RoundStep,
-    ) -> Result<(), ScheduleError> {
-        ensure(
-            step.member_idx == self.member_idx,
-            "host step member mismatch",
-        )?;
-        let local = step
-            .batch_round
-            .checked_sub(self.offset)
-            .ok_or_else(|| shape_error("host step batch round precedes offset"))?;
-        let (bind, claim) = if local == 0 {
-            (None, self.member.input_claim())
-        } else {
-            let r = session.read_challenge(step.batch_round - 1)?;
-            let prev = self
-                .prev_poly
-                .as_ref()
-                .ok_or_else(|| shape_error("missing prev poly"))?;
-            (Some(r), prev.evaluate(r))
-        };
-        let poly = self
-            .member
-            .prove_round(bind, local, claim)
-            .map_err(|_| shape_error("hosted prover round failed"))?;
-        let deg = *self
-            .member
-            .degrees()
-            .get(local)
-            .ok_or_else(|| shape_error("hosted degree index out of bounds"))?;
-        let src = poly.coefficients();
-        ensure(
-            deg > 0 && deg <= MAX_DEGREE && src.len() <= deg + 1,
-            "hosted degree out of bounds",
-        )?;
-        let mut coeffs = vec![F128::zero(); deg + 1];
-        coeffs[..src.len()].copy_from_slice(src);
-        session.run_host_round(step, &coeffs, false)?;
-        self.prev_poly = Some(poly);
-        Ok(())
-    }
-
-    pub fn finish_terminal(self, session: &mut BatchSession<'_>) -> Result<F128, ScheduleError> {
-        let final_claim = if self.rounds == 0 {
-            self.member.input_claim()
-        } else {
-            let r = session.read_challenge(self.offset + self.rounds - 1)?;
-            self.member
-                .finish_rounds(r)
-                .map_err(|_| shape_error("hosted prover finish failed"))?;
-            self.prev_poly
-                .as_ref()
-                .ok_or_else(|| shape_error("missing final poly"))?
-                .evaluate(r)
-        };
-        let outputs = self
-            .member
-            .output_claims()
-            .map_err(|_| shape_error("hosted output claims failed"))?;
-        ensure(
-            outputs.len() == self.output_len,
-            "hosted output count mismatch",
-        )?;
-        if !outputs.is_empty() {
-            session.write_host_outputs(self.first_output, &outputs)?;
-        }
-        Ok(final_claim)
     }
 }
 
@@ -1103,31 +997,6 @@ impl<'a> BatchSession<'a> {
         ))
     }
 
-    /// Reads the squeezed challenge after `batch_round` back to host via internal scratch.
-    /// Consumer lane: `p2-migrate-outer-v2`.
-    pub fn read_challenge(&mut self, batch_round: usize) -> Result<F128, ScheduleError> {
-        let slot = self
-            .lowered
-            .round_challenge_slot(batch_round)
-            .ok_or_else(|| shape_error("missing challenge slot for batch round"))?;
-        let src = self
-            .data
-            .device()
-            .wrapping_byte_add(slot as usize * size_of::<F128>());
-        let dst = self.partials.device_mut();
-        // SAFETY: `slot` lies in `self.data`, `self.partials` holds >= 1 `F128`, both leased by `submit_raw`.
-        unsafe {
-            self.submit_raw("bje_read_challenge", &[], |stream| {
-                cuda_memcpy_async(dst, src, size_of::<F128>(), MEMCPY_DEVICE_TO_DEVICE, stream)
-            })?;
-        }
-        self.partials
-            .to_host_prefix(1)?
-            .first()
-            .copied()
-            .ok_or_else(|| shape_error("empty challenge readback"))
-    }
-
     fn ops_args(&self, action: u32) -> ScheduleOpsArgs {
         ScheduleOpsArgs {
             ops: self.ops_ptr(),
@@ -1183,79 +1052,6 @@ impl<'a> BatchSession<'a> {
         };
         // SAFETY: caller guarantees `src`, `direct_sink`, `count`, and `leases`.
         unsafe { self.submit_raw(call, leases, |s| ops::bje_schedule_ops(&raw const args, s)) }
-    }
-
-    /// Uploads a host-computed monomial polynomial into scratch and feeds it into the round sink.
-    /// Consumer lane: `p2-migrate-outer-v2`.
-    pub fn run_host_round(
-        &mut self,
-        step: RoundStep,
-        coeffs: &[F128],
-        preweighted: bool,
-    ) -> Result<(), ScheduleError> {
-        let (local_round, max_deg) =
-            self.validate_plain_round(step.member_idx, step.batch_round)?;
-        ensure(
-            coeffs.len() >= 2 && coeffs.len() <= MAX_DEGREE + 1,
-            "host coeff count out of bounds",
-        )?;
-        let degree = (coeffs.len() - 1) as u8;
-        ensure(degree <= max_deg, "host round degree exceeds member bound")?;
-        self.ctx.write_host(&self.partials, coeffs)?;
-        let flags = sink_flags(step.reset_wire, step.finish_round, preweighted);
-        let sink = self.make_sink(
-            ptr::null(),
-            step.member_idx,
-            local_round,
-            step.batch_round,
-            degree,
-            SINK_DIRECT_POLY,
-            flags,
-            1,
-        )?;
-        // SAFETY: `coeffs` live in `self.partials`; `kActionDirectSink` never writes `sink.partials`.
-        unsafe {
-            self.submit_direct_sink(
-                "bje_schedule_host_round",
-                self.partials.device(),
-                sink,
-                coeffs.len() as u32,
-                &[],
-            )
-        }
-    }
-
-    /// Uploads host-computed terminal outputs into contiguous computed slots starting at `first_output`.
-    /// Consumer lane: `p2-migrate-outer-v2`.
-    pub fn write_host_outputs(
-        &mut self,
-        first_output: usize,
-        values: &[F128],
-    ) -> Result<(), ScheduleError> {
-        ensure(
-            !values.is_empty() && values.len() <= self.partials.len(),
-            "invalid host output len",
-        )?;
-        ensure_pending_outputs(
-            &self.pending_output_range(),
-            &self.tail_terminals,
-            first_output,
-            values.len(),
-        )?;
-        let out_slot = self
-            .lowered
-            .contiguous_output_slot(first_output, values.len())?;
-        self.ctx.write_host(&self.partials, values)?;
-        // SAFETY: `values` live in `self.partials` and `out_slot..out_slot + len` lies in `self.data`.
-        unsafe {
-            self.submit_copy_output(
-                "bje_schedule_copy_host_output",
-                self.partials.device(),
-                out_slot,
-                values.len() as u32,
-                &[],
-            )
-        }
     }
 
     /// Writes `member_idx`'s scaled running claim after `challenge_round` into computed

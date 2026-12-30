@@ -3,7 +3,7 @@
 //! Provides schedule lowering ([`LoweredSchedule`], [`MemberSpec`]), paired arena-shape /
 //! live table declarations ([`define_tables!`], [`CoreStorage`]), receipt replay
 //! ([`replay_run`], [`replay_run_filtered`]), and the `cuda`-gated checked [`BatchSession`]
-//! lifecycle runner ([`BatchSession::execute`], [`MemberHooks`], [`HostStep`]) over
+//! lifecycle runner ([`BatchSession::execute`], [`MemberHooks`]) over
 //! `cuda/engine/{common.cuh,eq.cu,round.cu}`.
 
 mod decl;
@@ -28,7 +28,7 @@ pub use router_slots::{RouterSlotsBatch, RouterSlotsPrefix, RouterSlotsRunInputs
 #[cfg(feature = "cuda")]
 pub use runner::{
     BatchSession, DirectRoundSpec, EqMode, EqProtection, EqSource, ExternalLaunch,
-    ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, HostStep, MemberHooks,
+    ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, MemberHooks,
     MultiPlainQuadRoundSpec, MultiPlainQuadShapeSpec, MultiPlainQuadTerminalShape, PolyInput,
     RoundSink, RoundStep, TableAccess, TailGruenSpec, TailMemberSpec, TailTerminalSpec,
 };

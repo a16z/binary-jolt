@@ -15,7 +15,7 @@
 use binary_jolt_prover::state::ProofScope;
 use std::cell::{Cell, RefCell};
 use std::fmt::Debug;
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-utils", feature = "cuda"))]
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(any(test, feature = "test-utils", feature = "cuda"))]
@@ -89,7 +89,7 @@ thread_local! {
     #[cfg(feature = "cuda")]
     static SUBMISSION_SEQ: Cell<u64> = const { Cell::new(0) };
     #[cfg(feature = "cuda")]
-    static STAGE_RANGES: RefCell<Vec<(Stage, std::ops::Range<u64>)>> = const { RefCell::new(Vec::new()) };
+    static STAGE_RANGES: RefCell<Vec<(Stage, Range<u64>)>> = const { RefCell::new(Vec::new()) };
     #[cfg(feature = "cuda")]
     static LAST_KERNEL: Cell<Option<&'static str>> = const { Cell::new(None) };
     static ATTEMPT: RefCell<Attempt> = RefCell::default();

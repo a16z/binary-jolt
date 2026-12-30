@@ -6,6 +6,8 @@ mod transfer;
 mod upload;
 
 use std::any::TypeId;
+#[cfg(feature = "cuda")]
+use std::cmp::Reverse;
 use std::ffi::c_void;
 use std::mem::{size_of, MaybeUninit};
 use std::ops::Range;
@@ -29,6 +31,8 @@ use crate::device::ffi::{
 use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIALS};
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
 use crate::device::telemetry;
+#[cfg(feature = "cuda")]
+use crate::device::telemetry::DeviceTelemetry;
 use crate::device::whir::WhirWorkspace;
 use crate::device::{AuthenticatedStaticTable, DeviceInner};
 
@@ -1035,7 +1039,7 @@ impl ProofContext {
             }
             return body();
         };
-        let syncs_before = telemetry::DeviceTelemetry::local().blocking_syncs;
+        let syncs_before = DeviceTelemetry::local().blocking_syncs;
         let seq = telemetry::next_submission_seq();
         telemetry::clear_last_kernel();
         // SAFETY: `start_ev` and `device.compute` belong to the selected device.
@@ -1043,7 +1047,7 @@ impl ProofContext {
         let result = body();
         // SAFETY: `end_ev` and `device.compute` belong to the selected device.
         let _ = unsafe { cuda_event_record(end_ev, device.compute) };
-        let syncs_after = telemetry::DeviceTelemetry::local().blocking_syncs;
+        let syncs_after = DeviceTelemetry::local().blocking_syncs;
         let label = if call == "sched.produce" {
             telemetry::take_last_kernel().unwrap_or(call)
         } else {
@@ -1510,7 +1514,7 @@ impl ContextInner {
                 sync_gaps = total_sync_gaps,
             );
             let mut stages: Vec<_> = by_stage.into_iter().collect();
-            stages.sort_by_key(|(_, acc)| std::cmp::Reverse(acc.busy_us));
+            stages.sort_by_key(|(_, acc)| Reverse(acc.busy_us));
             for (stage, acc) in stages {
                 let _ = tracing::info_span!(
                     "cuda.stage.gpu",
@@ -1526,7 +1530,7 @@ impl ContextInner {
                 .into_iter()
                 .filter(|(_, acc)| acc.busy_us >= 200 || acc.gap_sync_us >= 500)
                 .collect();
-            calls.sort_by_key(|(_, acc)| std::cmp::Reverse(acc.busy_us));
+            calls.sort_by_key(|(_, acc)| Reverse(acc.busy_us));
             for ((stage, call), acc) in calls {
                 let _ = tracing::info_span!(
                     "cuda.call.gpu",

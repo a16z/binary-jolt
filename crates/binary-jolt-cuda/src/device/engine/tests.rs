@@ -536,9 +536,8 @@ mod device_tests {
 
     /// 3-member, 3-round IC2 parity batch vs CPU `run_host`: multi-shape masked `PlainQuad`
     /// (`[0b111, 0b001, 0b010]` covering all 4 `(bind, active)` paths, multi-CTA arrival, and
-    /// terminal `bind` true/false), `SampleEval` (deg `MAX_DEGREE = 31`) + `read_challenge` /
-    /// `run_host_round` / `write_host_outputs`, `OmittedLinear` + `preweighted` across 2 inactive
-    /// pad rounds + `write_member_claim`.
+    /// terminal `bind` true/false), `SampleEval` (deg `MAX_DEGREE = 31`), and `OmittedLinear` +
+    /// `preweighted` across 2 inactive pad rounds + `write_member_claim`.
     #[expect(clippy::unwrap_used, reason = "device parity failure fails the test")]
     fn assert_ic2_modes_and_multi_plain_quad_match_cpu() {
         const TOTAL: usize = 3;
@@ -567,8 +566,9 @@ mod device_tests {
 
         struct CpuJoint {
             shapes: Vec<(Vec<F128>, Vec<F128>, F128)>,
-            p: [Vec<F128>; 2],
+            p0: Vec<F128>,
             q0: Vec<F128>,
+            a1: F128,
             a2: F128,
             out: usize,
         }
@@ -580,7 +580,7 @@ mod device_tests {
             ) -> Result<RoundMessage, Failure> {
                 let sq = inp.recorded.squeezed;
                 let (a0, a1, a2) = (sq[0], sq[1], sq[2]);
-                self.a2 = a2;
+                (self.a1, self.a2) = (a1, a2);
                 if r > 0 {
                     let rp = sq[2 + r as usize];
                     for (s, (f, w, sc)) in self.shapes.iter_mut().enumerate() {
@@ -603,21 +603,17 @@ mod device_tests {
                 }
                 match r {
                     0 => {
-                        add_scaled(&mut joint, a1, &self.p[0]);
+                        add_scaled(&mut joint, a1, &self.p0);
                         add_scaled(&mut joint, a2, &self.q0);
                     }
                     1 => {
-                        self.p[1] = honest_poly(0x3200, 3, eval_poly(&self.p[0], sq[3]));
-                        add_scaled(&mut joint, a1, &self.p[1]);
-                        add_scaled(
-                            &mut joint,
-                            a2 * eval_poly(&self.q0, sq[3]),
-                            &[F128::one(); 2],
-                        );
+                        let pad = a1 * eval_poly(&self.p0, sq[3]) + a2 * eval_poly(&self.q0, sq[3]);
+                        add_scaled(&mut joint, pad, &[F128::one(); 2]);
                     }
                     _ => {
-                        let pad = a1 * eval_poly(&self.p[1], sq[4])
-                            + a2 * eval_poly(&self.q0, sq[3]) * (F128::one() + sq[4]);
+                        let pad = (a1 * eval_poly(&self.p0, sq[3])
+                            + a2 * eval_poly(&self.q0, sq[3]))
+                            * (F128::one() + sq[4]);
                         add_scaled(&mut joint, pad, &[F128::one(); 2]);
                     }
                 }
@@ -632,7 +628,12 @@ mod device_tests {
                         bind_vec(&self.shapes[i].0, sq[5])[0]
                     }
                     0..=2 => self.shapes[i].0[0],
-                    3 => eval_poly(&self.p[1], sq[4]),
+                    3 => {
+                        self.a1
+                            * eval_poly(&self.p0, sq[3])
+                            * (F128::one() + sq[4])
+                            * (F128::one() + sq[5])
+                    }
                     _ => {
                         self.a2
                             * eval_poly(&self.q0, sq[3])
@@ -647,8 +648,9 @@ mod device_tests {
                 .iter()
                 .map(|(f, w)| (f.clone(), w.clone(), F128::one()))
                 .collect(),
-            p: [p0.clone(), Vec::new()],
+            p0: p0.clone(),
             q0: q0.clone(),
+            a1: F128::zero(),
             a2: F128::zero(),
             out: 0,
         };
@@ -662,7 +664,7 @@ mod device_tests {
             .collect();
         let specs = [
             MemberSpec::plain(0, TOTAL),
-            MemberSpec::plain(0, 2).with_degrees(vec![MAX_DEGREE as u8, 3]),
+            MemberSpec::plain(0, 1).with_degrees(vec![MAX_DEGREE as u8]),
             MemberSpec::plain(0, 1).with_degrees(vec![5]),
         ];
         let lowered = LoweredSchedule::lower(&schedule, &specs).unwrap();
@@ -704,8 +706,6 @@ mod device_tests {
             offsets: [usize; 3],
             lens: [usize; 3],
             bank: [usize; 3],
-            p0: &'a [F128],
-            p1: Vec<F128>,
         }
         impl MemberHooks for JointHooks<'_> {
             type Error = ScheduleError;
@@ -767,10 +767,6 @@ mod device_tests {
                         },
                         false,
                     ),
-                    (1, 1) => {
-                        self.p1 = honest_poly(0x3200, 3, eval_poly(self.p0, s.read_challenge(0)?));
-                        return s.run_host_round(step, &self.p1, false);
-                    }
                     (2, 0) => (
                         PolyInput::OmittedLinear {
                             coeffs: &self.live.o0,
@@ -800,8 +796,7 @@ mod device_tests {
                     })
                     .collect();
                 s.run_multi_plain_quad_terminal(0, TOTAL - 1, &shapes)?;
-                let r1 = s.read_challenge(1)?;
-                s.write_host_outputs(3, &[eval_poly(&self.p1, r1)])?;
+                s.write_member_claim(1, 2, 3)?;
                 s.write_member_claim(2, 2, 4)
             }
         }
@@ -811,8 +806,6 @@ mod device_tests {
             offsets,
             lens: [8, 2, 2],
             bank: [0; 3],
-            p0: &p0,
-            p1: Vec::new(),
         };
         let gpu_run = BatchSession::start(&ctx, tables.core, &lowered, &start, &values)
             .unwrap()
