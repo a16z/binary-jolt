@@ -3,5 +3,5 @@ mod snapshot;
 
 pub(super) use snapshot::SnapshotRegistry;
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;

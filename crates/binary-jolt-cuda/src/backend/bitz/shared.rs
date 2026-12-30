@@ -3,7 +3,6 @@
 use super::BitzError;
 use crate::backend::{device, CudaSession};
 use crate::keccak_gkr::KeccakGkrBackend;
-#[cfg(feature = "cuda")]
 use crate::{
     backend::bitz::native::writer::submit::EventLog,
     device::{DeviceTable, Handle},
@@ -14,21 +13,16 @@ use crate::{
 };
 use binary_jolt_keccak::{LayerChallenge, ProveError, ProverBackend, RoundEvaluations, Shape};
 use binary_jolt_prover::error::BinaryJoltProverError;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::Output;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::grinding::VectorProver;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::F128;
 use std::cell::RefCell;
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 use std::error::Error;
 use std::rc::Rc;
 
-#[cfg(feature = "cuda")]
 pub(in crate::backend) struct Shared<'a, 'k> {
     pub(super) session: &'a CudaSession<'a>,
     pub(super) driver: &'a mut (dyn SharedKeccakDriver + 'k),
@@ -36,11 +30,9 @@ pub(in crate::backend) struct Shared<'a, 'k> {
 }
 
 pub(in crate::backend) struct Completed {
-    #[cfg(feature = "cuda")]
     layers: usize,
 }
 
-#[cfg(feature = "cuda")]
 impl Completed {
     pub(in crate::backend) fn layers(self) -> usize {
         self.layers
@@ -53,14 +45,12 @@ struct SharedKeccakState {
 }
 
 /// Handle to the resident Keccak GKR backend shared with [`Kernels`] on one stream.
-#[cfg(feature = "cuda")]
 pub(super) struct SharedTickHandle {
     state: Rc<RefCell<SharedKeccakState>>,
     stream: Handle,
     timing: RefCell<(EventLog, usize, bool)>,
 }
 
-#[cfg(feature = "cuda")]
 impl SharedTickHandle {
     fn dev<T, E>(
         &self,
@@ -161,7 +151,6 @@ impl SharedTickHandle {
         Ok(())
     }
 }
-#[cfg(feature = "cuda")]
 impl Shared<'_, '_> {
     pub(super) fn prove(
         self,
@@ -230,7 +219,6 @@ impl Shared<'_, '_> {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn reserve_keccak_arena(
     session: &CudaSession<'_>,
 ) -> Result<Option<DeviceTable<u8>>, BinaryJoltProverError> {
@@ -253,7 +241,6 @@ pub(in crate::backend) struct Kernels<'a> {
 }
 
 impl<'a> Kernels<'a> {
-    #[cfg(feature = "cuda")]
     fn handle(&self, stream: Handle) -> SharedTickHandle {
         SharedTickHandle {
             state: Rc::clone(&self.state),
@@ -269,33 +256,24 @@ impl<'a> Kernels<'a> {
         point: &[F128],
         completion: &'a mut Option<Completed>,
     ) -> Result<(Self, Vec<[F128; 25]>), BinaryJoltProverError> {
-        #[cfg(feature = "cuda")]
-        {
-            let ctx = &session.context;
-            let arena = reserve_keccak_arena(session)?;
-            if arena.is_some() {
-                // Earlier users of the same range may have queued copies.
-                ctx.sync().map_err(device)?;
-            }
-            let (device, lanes) =
-                KeccakGkrBackend::shared(ctx.device().ordinal, shape, inputs, point, arena)
-                    .map_err(device)?;
-            Ok((
-                Self {
-                    state: Rc::new(RefCell::new(SharedKeccakState { device, layers: 0 })),
-                    completion,
-                },
-                lanes,
-            ))
+        let ctx = &session.context;
+        let arena = reserve_keccak_arena(session)?;
+        if arena.is_some() {
+            // Earlier users of the same range may have queued copies.
+            ctx.sync().map_err(device)?;
         }
-        #[cfg(not(feature = "cuda"))]
-        {
-            let _ = (session, shape, inputs, point, completion);
-            Err(device(BitzError::ScheduleReceipt))
-        }
+        let (device, lanes) =
+            KeccakGkrBackend::shared(ctx.device().ordinal, shape, inputs, point, arena)
+                .map_err(device)?;
+        Ok((
+            Self {
+                state: Rc::new(RefCell::new(SharedKeccakState { device, layers: 0 })),
+                completion,
+            },
+            lanes,
+        ))
     }
 
-    #[cfg(feature = "cuda")]
     fn seed_with_mask(
         session: &CudaSession<'_>,
         shape: Shape,
@@ -406,7 +384,6 @@ impl ProverBackend for Kernels<'_> {
             .fold_inputs(pack)
             .map_err(|_| ProveError::Device)?;
         *self.completion = Some(Completed {
-            #[cfg(feature = "cuda")]
             layers: state.layers,
         });
         Ok(inputs)
@@ -414,7 +391,7 @@ impl ProverBackend for Kernels<'_> {
 }
 
 // keep: (e) An input fold without the device layer endpoints cannot certify shared ticks.
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 #[ignore = "requires CUDA"]
 #[test]
 fn strict_keccak_rejects_premature_fold() -> Result<(), Box<dyn Error>> {

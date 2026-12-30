@@ -42,8 +42,6 @@ use binary_jolt_prover::prover::backend::{
 use binary_jolt_prover::prover::bigint::{
     ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
 };
-#[cfg(doc)]
-use binary_jolt_prover::prover::CpuBackend;
 use binary_jolt_prover::prover::{
     ClearSends, CpuKernels, ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
 };
@@ -105,9 +103,8 @@ use crate::device::schedule::ScheduleError;
 use crate::device::telemetry::{self, Observation, Phase, ProofExecution, Stage};
 use crate::device::whir::{
     ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows, RecordRowsLease,
+    ReduceGate, StagedIngress,
 };
-#[cfg(feature = "cuda")]
-use crate::device::whir::{ReduceGate, StagedIngress};
 use crate::device::DeviceTable;
 use crate::device::{
     fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
@@ -241,11 +238,8 @@ impl CudaBackend {
                 resident_bigint: Mutex::default(),
                 reduce_runs: AtomicUsize::default(),
                 staged: Mutex::default(),
-                #[cfg(feature = "cuda")]
                 staged_ingress: Mutex::default(),
-                #[cfg(feature = "cuda")]
                 expand_gate: Mutex::default(),
-                #[cfg(feature = "cuda")]
                 reduce_gate: Mutex::default(),
                 record_rows: Mutex::default(),
                 expanded,
@@ -269,7 +263,6 @@ impl CudaBackend {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl CudaBackend {
     pub(crate) fn open_high_water(&self) -> u64 {
         self.device.plan().open_high_water()
@@ -311,7 +304,7 @@ fn admit(
 /// kernels on them. Batch `spartan.outer` runs folded on the device when the
 /// shape declared its tables. Batch `memory.image` runs on the device when
 /// the shape declared its tables and the session staged the program image.
-/// Each path produces the same proof bytes as [`CpuBackend`]. When the shape
+/// Each path produces the same proof bytes as the CPU prover. When the shape
 /// declared trace expansion, the outer override expands the trace words
 /// into the arena from the staged rows before it proves the batch (see
 /// [`CudaSession::with_expanded_trace`]).
@@ -373,13 +366,10 @@ pub struct SessionResources<'a> {
     /// Committed rows kept for expansion or cycle reduction.
     staged: Mutex<Option<StagedRows>>,
     /// Compact ingress pre-staged into the dead tail of the previous cut's arena.
-    #[cfg(feature = "cuda")]
     staged_ingress: Mutex<Option<StagedIngress>>,
     /// Gate signaled when this cut finishes consuming or draining `staged_ingress`.
-    #[cfg(feature = "cuda")]
     expand_gate: Mutex<Option<Arc<ReduceGate>>>,
     /// Gate signaled when this cut's `REDUCE_CYCLES` finishes on `device.compute`.
-    #[cfg(feature = "cuda")]
     reduce_gate: Mutex<Option<Arc<ReduceGate>>>,
     /// Looks up the live oracle's lease for the record reduction.
     record_rows: Mutex<Option<Weak<RecordRows>>>,
@@ -411,7 +401,6 @@ impl SessionResources<'_> {
         }
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn set_staged_ingress(
         &self,
         staged: Option<StagedIngress>,
@@ -427,7 +416,6 @@ impl SessionResources<'_> {
             .unwrap_or_else(PoisonError::into_inner) = expand_gate;
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn set_reduce_gate(&self, gate: Option<Arc<ReduceGate>>) {
         *self
             .reduce_gate
@@ -436,7 +424,6 @@ impl SessionResources<'_> {
     }
 
     pub(super) fn mark_host_quiet(&self) {
-        #[cfg(feature = "cuda")]
         if let Some(gate) = self
             .reduce_gate
             .lock()
@@ -466,24 +453,21 @@ impl Drop for SessionResources<'_> {
         } else {
             self.clear_early_prebuild();
         }
-        #[cfg(feature = "cuda")]
+        if let Some(gate) = self
+            .expand_gate
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
         {
-            if let Some(gate) = self
-                .expand_gate
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                gate.cancel();
-            }
-            if let Some(gate) = self
-                .reduce_gate
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                gate.cancel();
-            }
+            gate.cancel();
+        }
+        if let Some(gate) = self
+            .reduce_gate
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            gate.cancel();
         }
         self.clear_all_compact_ports();
     }
@@ -1344,7 +1328,6 @@ impl CudaSession<'_> {
                 has_sparse: !layouts.sparse.is_empty(),
                 has_auxiliary: layouts.auxiliary_whir().is_some(),
                 has_outer: self.shape.outer_layout().is_some(),
-                cuda: cfg!(feature = "cuda"),
             }),
             _ => None,
         };
@@ -1367,10 +1350,7 @@ impl CudaSession<'_> {
                 None => members.is_empty(),
             },
         };
-        if !supported
-            || (!members.is_empty()
-                && (self.shape.outer_layout().is_none() || !cfg!(feature = "cuda")))
-        {
+        if !supported || (!members.is_empty() && self.shape.outer_layout().is_none()) {
             return Err(self.fail_device_stage("spartan.outer"));
         }
         let layout = self.shape.outer_layout();
@@ -1459,7 +1439,6 @@ struct PlacedOuterAdmission {
     has_sparse: bool,
     has_auxiliary: bool,
     has_outer: bool,
-    cuda: bool,
 }
 
 impl PlacedOuterAdmission {
@@ -1478,7 +1457,6 @@ impl PlacedOuterAdmission {
             && !self.has_sparse
             && self.has_auxiliary
             && self.has_outer
-            && self.cuda
             && is_resident_auxiliary(first)
             && specs.all(is_resident_auxiliary)
     }
@@ -1517,29 +1495,26 @@ mod proof_tests {
             has_sparse: bool,
             has_auxiliary: bool,
             has_outer: bool,
-            cuda: bool,
         ) -> PlacedOuterAdmission {
             PlacedOuterAdmission {
                 has_writer,
                 has_sparse,
                 has_auxiliary,
                 has_outer,
-                cuda,
             }
         }
 
         let aux = || [Some(HostedDeviceSpec::ResidentAuxiliary)];
-        let ok = case(false, false, true, true, true);
+        let ok = case(false, false, true, true);
         assert!(ok.admits(aux()));
-        assert!(case(true, true, true, true, true).admits(std::iter::empty()));
-        for (writer, sparse, has_aux, outer, cuda) in [
-            (true, false, true, true, true),
-            (false, true, true, true, true),
-            (false, false, false, true, true),
-            (false, false, true, false, true),
-            (false, false, true, true, false),
+        assert!(case(true, true, true, true).admits(std::iter::empty()));
+        for (writer, sparse, has_aux, outer) in [
+            (true, false, true, true),
+            (false, true, true, true),
+            (false, false, false, true),
+            (false, false, true, false),
         ] {
-            assert!(!case(writer, sparse, has_aux, outer, cuda).admits(aux()));
+            assert!(!case(writer, sparse, has_aux, outer).admits(aux()));
         }
         assert!(!ok.admits([None]));
         assert!(!ok.admits([Some(HostedDeviceSpec::ResidentAuxiliary), None]));

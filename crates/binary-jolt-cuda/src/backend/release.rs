@@ -7,7 +7,6 @@ use std::sync::PoisonError;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 
-#[cfg(feature = "cuda")]
 use super::bitz::shared::Completed;
 use super::bitz::{AbsenceReceipt, BridgeExit, RegistrationReceipt};
 use super::{device, CudaSession};
@@ -75,7 +74,6 @@ impl StrictReleaseTracker {
         }
     }
 
-    #[cfg(feature = "cuda")]
     fn record_shared_ticks(&mut self, generation: u64, layers: usize) {
         if self.current.generation == generation {
             self.current.shared_ticks += 1;
@@ -310,7 +308,6 @@ impl CudaSession<'_> {
         }
     }
 
-    #[cfg(feature = "cuda")]
     pub(super) fn note_shared_ticks_completion(&self, receipt: Completed) {
         let generation = self.resident_session_binding().active_generation;
         if generation != 0 {

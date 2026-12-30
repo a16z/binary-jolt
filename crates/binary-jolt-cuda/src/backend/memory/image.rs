@@ -690,5 +690,5 @@ impl ImageDriver for OnDevice<'_> {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;

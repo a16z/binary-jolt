@@ -1,11 +1,9 @@
-#[cfg(feature = "cuda")]
 use std::sync::Arc;
 
 use crate::capability::{
     strict_release_configuration_capability, strict_release_proof_capability, RELEASE_CONFIGURATION,
 };
 use crate::continuation_plan::{AdvisedCut, CutPlanCache};
-#[cfg(feature = "cuda")]
 use crate::continuation_plan::{CompiledCut, ReleaseOracles};
 use crate::device::schedule::router_slots::ResidentPrefixTables;
 use crate::device::{fits, ExpandCapacity, Rv64iPlanError, Shape, StrictReleaseCapacities};
@@ -32,7 +30,6 @@ use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::continuation::Role;
 use binary_jolt_verifier::grinding::RoundBatch;
 use binary_jolt_verifier::proof::{self, LinkPresence};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::whir::params::ParameterSet;
@@ -528,7 +525,6 @@ fn build_mask63_occupied_elf() -> Vec<u8> {
     build_mask63_occupied_elf_words(false)
 }
 
-#[cfg(feature = "cuda")]
 fn crossings(words: &mut Vec<u32>) {
     // Interleaved classes, five ranks and nonzero deltas in both words.
     for offset in [199, 195, 199, 195, 199] {
@@ -538,7 +534,6 @@ fn crossings(words: &mut Vec<u32>) {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn build_mask63_multi_provider_elf(with_crossings: bool, mul_blocks: i32) -> Vec<u8> {
     use binary_jolt_isa::{BigintFlavour, KeccakCall};
 
@@ -576,21 +571,15 @@ struct Occupied {
     statement: Statement,
     witness: BinaryJoltWitness,
     cpu_proof: Vec<u8>,
-    #[cfg(feature = "cuda")]
     advice: AdviceRegion,
-    #[cfg(feature = "cuda")]
     compiled: Arc<CompiledCut>,
-    #[cfg(feature = "cuda")]
     families: FamilyDescriptor,
 }
 
 enum Occupancy {
     Binary,
-    #[cfg(feature = "cuda")]
     Providers,
-    #[cfg(feature = "cuda")]
     Crossings,
-    #[cfg(feature = "cuda")]
     Mixed,
 }
 
@@ -605,11 +594,8 @@ fn occupied_with_elf(suite: HashSuite, elf: Vec<u8>) -> Occupied {
 fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Occupied {
     let (binary, straddles, providers) = match occupancy {
         Occupancy::Binary => (true, true, true),
-        #[cfg(feature = "cuda")]
         Occupancy::Providers => (false, false, true),
-        #[cfg(feature = "cuda")]
         Occupancy::Crossings => (false, true, false),
-        #[cfg(feature = "cuda")]
         Occupancy::Mixed => (false, true, true),
     };
     let advice_bytes = [0u8; 8];
@@ -738,24 +724,19 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
     assert_eq!(memory.has_pair_reads(), binary);
     assert_eq!(memory.has_pair_writes(), binary);
     assert!(memory.covers_hosted_ports(&checked));
-    #[cfg(feature = "cuda")]
     let families = checked.families().clone();
     Occupied {
         pre,
         statement,
         witness,
         cpu_proof,
-        #[cfg(feature = "cuda")]
         advice,
-        #[cfg(feature = "cuda")]
         compiled,
-        #[cfg(feature = "cuda")]
         families,
     }
 }
 
 // keep: (d) native CUDA mask-63 strict release matches CPU proof bytes across both Sha3_256 and Keccak256
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires CUDA"]
 fn strict_release_mask63_cuda_matches_cpu_both_suites() {
@@ -865,7 +846,6 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
 }
 
 // keep: (d) multi-provider M + Xbigint + Keccak prefix matches CPU bytes and verifies on CUDA in both suites.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires CUDA"]
 fn strict_release_multi_provider_prefix_matches_cpu() {
@@ -879,7 +859,6 @@ fn strict_release_multi_provider_prefix_matches_cpu() {
 }
 
 // keep: (b) placed M with no sparse members and an auxiliary oracle proves byte-equal on CUDA.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires CUDA"]
 fn strict_release_mul_only_auxiliary_matches_cpu() {
@@ -921,7 +900,6 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
 }
 
 // keep: (d) scalar-only and mixed strict cuts match CPU bytes on both suites across lease reuse.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires CUDA"]
 fn strict_release_straddle_ports_both_suites() {
@@ -942,7 +920,6 @@ fn strict_release_straddle_ports_both_suites() {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn check_binary_empty(case: Occupied) {
     use crate::backend::MemoryWork;
     use crate::CudaBackend;

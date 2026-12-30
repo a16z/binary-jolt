@@ -17,7 +17,6 @@ use binary_jolt_prover::prover::{
 };
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::BitsWire;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
@@ -25,13 +24,12 @@ use jolt_field::F128;
 
 use super::{device, CudaOracle, CudaResidentRows, CudaSession, DeviceOracle};
 use crate::device::telemetry::Stage;
-#[cfg(feature = "cuda")]
 use crate::device::whir::PopulatedAuxiliaryRows;
 use crate::device::whir::{
     self, FoldedAuxiliaryOracle, FoldedWhirError, RecordRows, RecordRowsLease, RowsClaim,
     WhirWorkspace,
 };
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 use crate::device::CpuWords;
 use crate::device::{
     expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError, TableId,
@@ -91,7 +89,6 @@ pub(super) struct CudaAuxiliaryCommitted {
     pub(super) oracle: FoldedAuxiliaryOracle,
 }
 
-#[cfg(feature = "cuda")]
 impl CudaAuxiliaryCommitted {
     pub(super) fn commit<T: PreparedTranscript>(
         source: &AuxSource,
@@ -165,7 +162,7 @@ impl CudaSession<'_> {
         Ok(Some(table))
     }
 
-    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+    #[cfg(all(test, feature = "test-utils"))]
     pub(super) fn stage_ingress<'a>(
         &self,
         rows: TraceRows<'a, CudaResidentRows>,
@@ -213,7 +210,6 @@ impl CudaSession<'_> {
         let Some(offset) = whir::rows_offset(&self.context.device().plan, host.len()) else {
             return Err(self.fail_device_stage("ingress"));
         };
-        #[cfg(feature = "cuda")]
         let (compact_claimed, d2d_tables) = {
             let staged = self
                 .staged_ingress
@@ -262,14 +258,6 @@ impl CudaSession<'_> {
                 Some(res) => (Some(res.claimed), res.expand_tables),
                 None => (None, None),
             }
-        };
-        #[cfg(not(feature = "cuda"))]
-        let (compact_claimed, d2d_tables) = {
-            let _ = (compact, rects, d2d_expand);
-            if self.shape.is_strict_release() {
-                return Err(self.fail_device_stage("ingress"));
-            }
-            (None, None)
         };
         let claimed = match compact_claimed {
             Some(claimed) => claimed,
@@ -633,7 +621,7 @@ impl CudaSession<'_> {
 
     /// Expands and publishes the trace under the lock shared with its readers
     /// and openings.
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     pub(crate) fn publish_expansion<T: CpuWords>(
         &self,
         source: ExpandSource<'_, T>,

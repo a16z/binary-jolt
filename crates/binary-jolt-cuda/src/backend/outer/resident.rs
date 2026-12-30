@@ -367,7 +367,7 @@ impl Args {
         Ok(leases)
     }
 
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     fn bind_maps(
         &mut self,
         ctx: &ProofContext,
@@ -432,23 +432,15 @@ pub(super) fn count(receipt: &[F128]) -> Option<usize> {
 /// reserves three u64 words per cycle, one status field and 193 fields per patch.
 #[expect(unsafe_code, reason = "the CUDA C ABI launch over leased tables")]
 pub(super) unsafe fn launch(args: &Args, stream: *mut c_void) -> i32 {
-    #[cfg(feature = "cuda")]
-    {
-        extern "C" {
-            fn bjg_outer_resident(args: *const Args, stream: *mut c_void) -> i32;
-        }
-        crate::device::resident_launch_called("bjg_outer_resident");
-        // SAFETY: forwarded from the caller.
-        unsafe { bjg_outer_resident(args, stream) }
+    extern "C" {
+        fn bjg_outer_resident(args: *const Args, stream: *mut c_void) -> i32;
     }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (args, stream);
-        crate::device::resident_unlinked()
-    }
+    crate::device::resident_launch_called("bjg_outer_resident");
+    // SAFETY: forwarded from the caller.
+    unsafe { bjg_outer_resident(args, stream) }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod crossings {
     #![expect(
         clippy::unwrap_used,

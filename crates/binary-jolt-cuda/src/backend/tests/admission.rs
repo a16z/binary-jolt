@@ -33,7 +33,6 @@ fn session_admits_only_the_allocated_plan() -> Result<(), Box<dyn Error>> {
 }
 
 // keep: (a) after refusing a foreign shape the allocated shape opens a usable session
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn allocated_shape_opens_a_usable_session() -> Result<(), Box<dyn Error>> {

@@ -29,30 +29,24 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::proof::BitsColumns;
 use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
 use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorClaim};
-use binary_jolt_verifier::stages::reduce::cycles::verify::{from_upstream, Output, ReductionShape};
-#[cfg(feature = "cuda")]
-use binary_jolt_verifier::stages::reduce::cycles::{verify::Inputs, ReduceCyclesBatchChallenges};
+use binary_jolt_verifier::stages::reduce::cycles::verify::{
+    from_upstream, Inputs, Output, ReductionShape,
+};
+use binary_jolt_verifier::stages::reduce::cycles::ReduceCyclesBatchChallenges;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
 use jolt_field::F128;
 
-#[cfg(feature = "cuda")]
 use super::memory::composite::Translated;
 use super::{CudaSession, StagedRows};
 use crate::device::schedule::reduce_family::{FamilyDeclaration, FamilyProgram};
-use crate::device::schedule::reduce_natives::NativesInputs;
-#[cfg(feature = "cuda")]
-use crate::device::schedule::reduce_natives::PrelaunchedRound0;
+use crate::device::schedule::reduce_natives::{NativesInputs, PrelaunchedRound0};
 use crate::device::schedule::ScheduleError;
 use crate::device::whir::{ResidentTraceRows, RowsClaim};
 use layout::{CyclesLayout, CyclesSchedule};
 
 type Proved = (BitsColumns, Output);
-
-#[cfg(feature = "cuda")]
 type EarlyRound0 = Option<PrelaunchedRound0>;
-#[cfg(not(feature = "cuda"))]
-type EarlyRound0 = ();
 
 const BATCH: &str = "reduce.cycles";
 
@@ -138,10 +132,7 @@ impl CudaSession<'_> {
         let shape = ReductionShape::new(checked)?;
 
         let mut hosted = Vec::new();
-        #[cfg(feature = "cuda")]
         let mut prelaunched = None;
-        #[cfg(not(feature = "cuda"))]
-        let prelaunched = ();
         let (challenges, (schedule, family, witness_family, translated)) =
             stage_prelude(transcript, |trial| {
                 let claims = families(trial)?;
@@ -167,18 +158,15 @@ impl CudaSession<'_> {
                                     && drawn.trace_columns() == checked.layout().columns() =>
                             {
                                 let translated = family.schedule.translate(&plan)?;
-                                #[cfg(feature = "cuda")]
-                                {
-                                    prelaunched = self.try_prelaunch_round0(
-                                        layout,
-                                        (&family.schedule, &translated),
-                                        &inputs,
-                                        &challenges,
-                                        &rows,
-                                        drawn.input_claim(),
-                                        trial.integer_prover_transcript(),
-                                    )?;
-                                }
+                                prelaunched = self.try_prelaunch_round0(
+                                    layout,
+                                    (&family.schedule, &translated),
+                                    &inputs,
+                                    &challenges,
+                                    &rows,
+                                    drawn.input_claim(),
+                                    trial.integer_prover_transcript(),
+                                )?;
                                 match build_family_program(tables, &rows.host, drawn, recipes) {
                                     Ok(program) => Some((
                                         &family.schedule,
@@ -202,7 +190,6 @@ impl CudaSession<'_> {
                     _ => None,
                 };
                 let Some(selection) = selection else {
-                    #[cfg(feature = "cuda")]
                     if let Some(pre) = prelaunched.take() {
                         pre.discard().map_err(device_error)?;
                     }
@@ -372,7 +359,6 @@ impl CudaSession<'_> {
         ))
     }
 
-    #[cfg(feature = "cuda")]
     #[expect(
         clippy::too_many_arguments,
         reason = "prelaunch validates the same inputs run_reduce_cycles uses"
@@ -427,7 +413,6 @@ impl CudaSession<'_> {
                 })
                 .transpose()
                 .map_err(device_error)?;
-            #[cfg(feature = "cuda")]
             let prepared = match prelaunched {
                 Some(pre) => schedule.composite.prepare_resident_prelaunched(
                     &self.context,
@@ -447,21 +432,6 @@ impl CudaSession<'_> {
                 ),
             }
             .map_err(device_error)?;
-            #[cfg(not(feature = "cuda"))]
-            let prepared = {
-                let () = prelaunched;
-                schedule
-                    .composite
-                    .prepare_resident(
-                        &self.context,
-                        native,
-                        rows,
-                        prepared_family
-                            .as_ref()
-                            .map(|(inputs, work)| (inputs, work)),
-                    )
-                    .map_err(device_error)?
-            };
             drop(span);
             let _ = host_rows;
             let start = EndState::capture(transcript)

@@ -27,7 +27,6 @@ pub(crate) struct Groups {
 }
 
 /// Preallocated device buffers, by role.
-#[cfg(feature = "cuda")]
 pub(crate) struct Buffers {
     pub extent: u64,
     pub embed: u64,
@@ -145,7 +144,6 @@ impl Groups {
             .map(|(_, bytes)| bytes)
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn layout(
         self,
         base: u64,

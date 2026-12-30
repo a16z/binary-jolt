@@ -37,14 +37,11 @@ use binary_jolt_verifier::HashSuite;
 use jolt_field::F128;
 use rayon::prelude::*;
 
-#[cfg(feature = "cuda")]
 use super::native::writer::submit::Input as SubmitInput;
 use super::native::MissingPlacement;
-#[cfg(feature = "cuda")]
 use super::shared::Shared;
 use super::{device_error, BitzError};
 use crate::backend::CudaSession;
-#[cfg(feature = "cuda")]
 use crate::bitz::aux_reduce::records_projection::ScatterRows;
 use crate::bitz::compact::{CompactSource, PayloadWriter};
 use crate::bitz::pack::m_records::{MClassTable, MScatterPlan, M_CLASSES, M_STATUS_WORDS};
@@ -62,7 +59,6 @@ use crate::device::{
 pub(crate) type StrictScatter =
     Box<dyn FnMut(PayloadWriter<'_>, Option<PayloadWriter<'_>>) -> Result<(), BitzError> + Send>;
 
-#[cfg(feature = "cuda")]
 fn forward_scatter(
     scatter: &mut StrictScatter,
 ) -> impl FnMut(PayloadWriter<'_>, Option<PayloadWriter<'_>>) -> Result<(), BitzError> + '_ {
@@ -1193,11 +1189,7 @@ impl CudaSession<'_> {
         };
         drop(slot);
 
-        #[cfg(not(feature = "cuda"))]
-        let _ = (&keccak, &vectors);
-        #[cfg(feature = "cuda")]
         let mut receipt = None;
-        #[cfg(feature = "cuda")]
         let result = {
             let keccak = keccak.map(|driver| Shared {
                 session: self,
@@ -1264,20 +1256,6 @@ impl CudaSession<'_> {
                 Ok(run)
             })
         };
-        #[cfg(not(feature = "cuda"))]
-        let result: Result<IntegerRun, BinaryJoltProverError> = {
-            let _ = (
-                proof,
-                source,
-                layouts,
-                native_binding,
-                &mut scatter,
-                keccak,
-                wire,
-            );
-            telemetry::decline("bitz.missing_placement", true);
-            Err(device(MissingPlacement))
-        };
 
         let run = match result {
             Ok(run) => run,
@@ -1305,7 +1283,6 @@ impl CudaSession<'_> {
         let _ = self.bitz_runs.fetch_add(1, Ordering::Relaxed);
         drop(slot);
         self.note_front_completion();
-        #[cfg(feature = "cuda")]
         if let Some(receipt) = receipt {
             self.note_shared_ticks_completion(receipt);
         }
@@ -1367,27 +1344,19 @@ impl CudaSession<'_> {
             self.invalidate_strict_bigint();
             return Err(device(BitzError::Shape));
         }
-        #[cfg(feature = "cuda")]
-        {
-            joint
-                .bind(
-                    &self.context,
-                    run,
-                    prepared,
-                    transcript,
-                    layouts.auxiliary_reduction(),
-                    &layouts.sparse,
-                )
-                .map_err(|error| {
-                    self.invalidate_strict_bigint();
-                    device(error)
-                })
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            let _ = (joint, prepared, layouts, transcript);
-            Ok(run)
-        }
+        joint
+            .bind(
+                &self.context,
+                run,
+                prepared,
+                transcript,
+                layouts.auxiliary_reduction(),
+                &layouts.sparse,
+            )
+            .map_err(|error| {
+                self.invalidate_strict_bigint();
+                device(error)
+            })
     }
 
     #[cfg(not(target_os = "zkvm"))]

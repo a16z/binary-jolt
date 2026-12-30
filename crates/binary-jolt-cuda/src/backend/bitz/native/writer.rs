@@ -1,10 +1,8 @@
 //! One device transcript, interrupted only to commit the WHIR rows.
 use self::submit::Launch;
-#[cfg(feature = "cuda")]
 use super::messages::ForestWriter;
 use super::*;
 use crate::backend::bitz::shared::Shared;
-#[cfg(feature = "cuda")]
 use crate::backend::bitz::shared::SharedTickHandle;
 use crate::backend::memory::replay_verifier;
 use crate::backend::{outer::sparse::JointOuter, CudaAuxiliaryCommitted};
@@ -13,33 +11,25 @@ use crate::bitz::tree::folded::{writer_basis, BatchPlan, ForestLease};
 use crate::bitz::{compact::Geometry, query::QueryGeometry};
 use crate::device::encoding::{from_limbs, limbs};
 use crate::device::telemetry::{self, Producer, Stage};
-#[cfg(feature = "cuda")]
 use crate::keccak_gkr::{
     SharedTickPlan, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS, SHARED_RECEIPT_CHALLENGES_OFFSET,
     SHARED_RECEIPT_SELECTOR_OFFSET,
 };
 use binary_jolt_integer::SMALL_PRIMES;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::bitz::exponent::lent;
 use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun, PlacedGeometry};
 use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::{EndState, Output};
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::sumcheck::append_scheduled_round;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::exponent::{
     batch::{BatchLayer, ARITY, ARITY_LOG},
     gkr::{child_point, combine_children},
     proof::{ExponentSend, ProofWriter},
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::chains::Tick;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::grinding::VectorProver;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::{absorb, bind_derived_clear_hook, Fields128};
 use binary_jolt_verifier::{
     bitz::{
@@ -110,9 +100,7 @@ unsafe extern "C" {
     fn binary_jolt_bitz_front_size() -> u64;
     fn binary_jolt_bitz_forest_size(pieces: u32) -> u64;
 }
-#[cfg(feature = "cuda")]
 const OP_ROOTS: u32 = 2;
-#[cfg(feature = "cuda")]
 const SHARED_TICK_BIT: u64 = 1u64 << 63;
 type Table = DeviceTable<F128>;
 fn address(t: &Table) -> u64 {
@@ -468,7 +456,6 @@ impl ArithmeticWriter<'_, '_> {
             &partials,
         )
         .map_err(device_error)?;
-        #[cfg(feature = "cuda")]
         if let Some(shared) = self.keccak.take() {
             let check_fault = |status: u32| -> Result<(), BitzError> {
                 if status != 0 {
@@ -646,7 +633,6 @@ impl ArithmeticWriter<'_, '_> {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn round_groups(batch: Batch<'_>, parent_vars: usize) -> impl Iterator<Item = (usize, u32)> {
     let slots = batch.slot_log();
     let axes = parent_vars - slots;
@@ -661,7 +647,6 @@ fn round_groups(batch: Batch<'_>, parent_vars: usize) -> impl Iterator<Item = (u
         .chain((slots != 0).then_some((axes + 1, slots as u32)))
 }
 
-#[cfg(feature = "cuda")]
 #[expect(
     clippy::too_many_arguments,
     reason = "enqueues one shared BitZ+Keccak tick on device and replays its receipt fail-closed"

@@ -1,42 +1,30 @@
 //! Committed join planning and device parity tests against the CPU prover.
 
-#[cfg(feature = "cuda")]
 use std::sync::Arc;
 
 use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_pcs::backend::CheckedCommitShape;
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::backend::PcsExecutionError;
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::commit::{commit_static, commit_with_parameters, StaticProverState};
 use binary_jolt_pcs::levels::JoinedLevels;
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::open::{
     open_committed_backend_oracle_with_selection, open_committed_with_selection,
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::{LaneInspection, ScriptedLaneInspection};
 use binary_jolt_verifier::commitment::{BitsGeometry, StaticGeometry};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::{BitsOpening, FaceClaim, StaticOpening};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::join::CommittedOpeningProof;
 use binary_jolt_verifier::whir::join_schedule::Selection;
 use binary_jolt_verifier::whir::params::{ParameterSet, Schedule, TraceOpening};
-#[cfg(feature = "cuda")]
 use jolt_field::F128;
 
 use super::super::levels::KeptLevels;
 use super::super::WhirArena;
-#[cfg(feature = "cuda")]
 use super::super::{FoldedWhirError, FoldedWhirOracle};
-#[cfg(feature = "cuda")]
 use super::rows;
 use crate::device::{fits, Shape};
 
-#[cfg(feature = "cuda")]
 fn values(seed: u128, len: usize) -> Vec<F128> {
     (0..len as u128)
         .map(|i| F128::from_raw((seed + i).rotate_left(43) ^ 0x5bd1_e995))
@@ -45,7 +33,6 @@ fn values(seed: u128, len: usize) -> Vec<F128> {
 
 /// A committed trace with a static table and claims on both, under the
 /// forced join of `(log_rows, bytecode_log)`.
-#[cfg(feature = "cuda")]
 struct JoinCase {
     geometry: BitsGeometry,
     statics: StaticGeometry,
@@ -55,7 +42,6 @@ struct JoinCase {
     points: [Vec<F128>; 6],
 }
 
-#[cfg(feature = "cuda")]
 impl JoinCase {
     fn new(log_rows: usize, bytecode_log: usize) -> Self {
         let geometry = BitsGeometry { log_rows };
@@ -195,7 +181,6 @@ fn production_join_at_t26_plans_in_the_fold_part() {
 }
 
 // keep: (a) on a device, a forced join kept in the fold part opens byte for byte like the CPU prover
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_kept_join_opens_like_cpu() {
@@ -203,7 +188,6 @@ fn device_kept_join_opens_like_cpu() {
 }
 
 // keep: (c) compact scalar and multi-level static prefixes authenticate from independent query queues.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite"]
 fn device_resident_static_prefixes() {
@@ -211,7 +195,6 @@ fn device_resident_static_prefixes() {
     device_join_case(12, 1);
 }
 
-#[cfg(feature = "cuda")]
 fn device_join_case(log_rows: usize, bytecode_log: usize) {
     use super::super::{commit_claimed_with, stage_rows};
     use crate::device::{Device, DeviceTelemetry};

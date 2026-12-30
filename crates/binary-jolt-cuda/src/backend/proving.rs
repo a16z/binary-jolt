@@ -19,31 +19,19 @@ impl CudaSession<'_> {
         events: &RamPortEvents,
         channels: (&mut T, ShardDraws<'_, impl VectorChallenges<T>>),
     ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
-        #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
-        {
-            use super::bitz::shared::Kernels;
-            use binary_jolt_prover::stages::link::keccak::port_link;
-            let mut receipt = None;
-            let proof = port_link::prove_device_shards(
-                partitions,
-                events,
-                channels,
-                |shape, inputs, point| Kernels::seed(self, shape, inputs, point, &mut receipt),
-            )?;
-            if receipt.is_none() {
-                return Err(device(BitzError::ScheduleReceipt).into());
-            }
-            Ok(proof)
+        use super::bitz::shared::Kernels;
+        use binary_jolt_prover::stages::link::keccak::port_link;
+        let mut receipt = None;
+        let proof = port_link::prove_device_shards(
+            partitions,
+            events,
+            channels,
+            |shape, inputs, point| Kernels::seed(self, shape, inputs, point, &mut receipt),
+        )?;
+        if receipt.is_none() {
+            return Err(device(BitzError::ScheduleReceipt).into());
         }
-        #[cfg(not(any(feature = "cuda", all(test, feature = "test-utils"))))]
-        {
-            let _ = (partitions, events, channels);
-            self.invalidate_strict_bigint();
-            Err(device(CapabilityMiss::Stage {
-                stage: "keccak.gkr",
-            })
-            .into())
-        }
+        Ok(proof)
     }
 }
 
@@ -83,7 +71,7 @@ impl ProvingBackend for CudaSession<'_> {
         checked: &CheckedInputs<'_, S>,
         proof: ProofScope,
     ) -> bool {
-        cfg!(feature = "cuda") && self.has_resident_ports(checked, proof)
+        self.has_resident_ports(checked, proof)
     }
 
     fn prepare_integer_trace<D: DigitWord>(
@@ -870,7 +858,6 @@ impl ProvingBackend for CudaSession<'_> {
                 .map_err(device)?;
             proof.prove_reduce_cycles(checked, kernels, transcript, inputs, families, host, sends)
         });
-        #[cfg(feature = "cuda")]
         if let Some(gate) = self
             .reduce_gate
             .lock()

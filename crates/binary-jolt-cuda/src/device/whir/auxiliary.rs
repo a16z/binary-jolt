@@ -100,7 +100,6 @@ pub struct AuxiliaryRows {
 }
 
 impl AuxiliaryRows {
-    #[cfg(feature = "cuda")]
     pub(crate) fn table(&self) -> &DeviceTable<[u64; 4]> {
         &self.rows
     }

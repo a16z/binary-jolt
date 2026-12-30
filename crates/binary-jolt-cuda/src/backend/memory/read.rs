@@ -417,7 +417,7 @@ impl ReadLayout {
     ) -> Result<RamInitial, BinaryJoltProverError> {
         let ctx = session.context();
         let _prepare = tracing::info_span!("cuda.memory.read.ram_initial").entered();
-        let resident_snapshot = if cfg!(feature = "cuda") && !initial.is_empty() {
+        let resident_snapshot = if !initial.is_empty() {
             checked.continuation().and_then(|cont| {
                 let &snapshot_in = cont.snapshot_in()?;
                 let snapshot_rows = session.incoming_snapshot_rows(cont.index(), snapshot_in)?;
@@ -803,5 +803,5 @@ where
     Err(session.fail_device_stage(BATCH))
 }
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 mod tests;

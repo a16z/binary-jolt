@@ -4,52 +4,35 @@
     reason = "fixtures use admitted shapes and checked proofs"
 )]
 
-#[cfg(feature = "cuda")]
 use std::sync::Arc;
 
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::backend::{CheckedCommitShape, PcsExecutionError};
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::commit::commit_with_plan;
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::open::{open, open_stream};
-#[cfg(feature = "cuda")]
 use binary_jolt_pcs::opening_search::GrindSite;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry, BitsOpening};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::grinding::GrindBits;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::hash_suite::HashSuite;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::error::WhirPhase;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::params::{ParameterSet, Schedule, TraceOpening};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::WhirBits;
-#[cfg(feature = "cuda")]
 use jolt_field::F128;
 
 use super::grind::grind_reply;
-#[cfg(feature = "cuda")]
 use super::{
     commit_claimed_with, grind_on, stage_rows, ClaimedRows, FoldedWhirOracle, Stream,
     WhirWorkspace, LANES,
 };
 use super::{FoldedWhirError, Span, WhirArena};
 use crate::device::{fits, Shape};
-#[cfg(feature = "cuda")]
 use crate::device::{Device, GpuError, OpError, ProofContext};
 
 mod auxiliary;
 mod join;
 mod levels;
 
-#[cfg(feature = "cuda")]
 fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
     let geometry = BitsGeometry { log_rows };
     CheckedCommitShape::trace(geometry, ParameterSet::default(), TraceOpening::Public)
@@ -58,7 +41,6 @@ fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
 }
 
 /// Rows from a fixed splitmix sequence.
-#[cfg(feature = "cuda")]
 fn rows(log_rows: usize) -> Arc<[[u64; 4]]> {
     let mut state = 0x9e37_79b9_7f4a_7c15_u64 ^ log_rows as u64;
     let mut next = || {
@@ -72,7 +54,6 @@ fn rows(log_rows: usize) -> Arc<[[u64; 4]]> {
 }
 
 /// Column `k` at `point`: the eq-weighted sum of bit `k` of every row.
-#[cfg(feature = "cuda")]
 fn columns(rows: &[[u64; 4]], point: &[F128]) -> Vec<F128> {
     let mut columns = vec![F128::from_raw(0); 256];
     for (r, row) in rows.iter().enumerate() {
@@ -96,7 +77,6 @@ fn columns(rows: &[[u64; 4]], point: &[F128]) -> Vec<F128> {
 }
 
 /// One opening of fixed rows, with the CPU prover's commitment and proof bytes.
-#[cfg(feature = "cuda")]
 struct Case {
     suite: HashSuite,
     geometry: BitsGeometry,
@@ -108,7 +88,6 @@ struct Case {
     proof: Vec<u8>,
 }
 
-#[cfg(feature = "cuda")]
 impl Case {
     fn with_suite(log_rows: usize, suite: HashSuite) -> Self {
         use binary_jolt_transcript::schedule::Output as WireOutput;
@@ -221,7 +200,6 @@ fn inconsistent_grind_replies_are_refused() {
 }
 
 // keep: (d) the device must return the CPU's first hit even when warps race across claims
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: requires CUDA"]
 fn device_opening_grind_returns_least_nonce() {
@@ -246,7 +224,6 @@ fn device_opening_grind_returns_least_nonce() {
 }
 
 // keep: (a) on a device, the folded commit and the opening with its device level-0 fold match the CPU prover byte for byte under both hash suites
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_folded_commit_opens_like_cpu() {
@@ -256,7 +233,6 @@ fn device_folded_commit_opens_like_cpu() {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn assert_trace_refusals(
     ctx: &ProofContext,
     shape: &CheckedCommitShape,
@@ -311,7 +287,6 @@ fn assert_trace_refusals(
     assert!(!claimed(ctx.whir_workspace()));
 }
 
-#[cfg(feature = "cuda")]
 fn device_trace_open_matches_cpu(log_t: u32, sheets: u32, log_rows: usize) {
     use crate::native_suite::extent;
 

@@ -1,20 +1,14 @@
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::{
     auxiliary::AuxSource,
     plan::{AuxRoot, BitzVersion, Levels},
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::BitsWire;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::hash_suite::SUB_PROTOCOL_SUITE;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::{error::WhirError, merkle::Leaves};
 
 use super::*;
 use crate::device::whir::levels::KeptLevels;
-#[cfg(feature = "cuda")]
 use crate::device::whir::{AuxiliaryRows, AuxiliaryWhir, PopulatedAuxiliaryRows};
-#[cfg(feature = "cuda")]
 use crate::device::ProofContext;
 use crate::device::DEVICE_BYTES;
 
@@ -65,11 +59,9 @@ fn bitz_t26_auxiliary_whir_budget_keeps_later_levels() {
     assert!(KeptLevels::plan(&arena, schedule).is_some(), "{schedule:?}");
 }
 
-#[cfg(feature = "cuda")]
 const AUX_CASES: [(u8, u8, bool); 4] =
     [(10, 8, true), (10, 1, false), (11, 5, true), (11, 1, false)];
 
-#[cfg(feature = "cuda")]
 struct Pair {
     shape: Shape,
     trace: CheckedCommitShape,
@@ -77,7 +69,6 @@ struct Pair {
     auxiliary: AuxiliaryWhir,
 }
 
-#[cfg(feature = "cuda")]
 impl Pair {
     fn new(log_bits: u8, rate: u8) -> Self {
         let trace = commit_shape(12, SUB_PROTOCOL_SUITE);
@@ -295,7 +286,6 @@ impl Pair {
 }
 
 // keep: (d) both co-resident device oracles match CPU proof bytes and transcript effects in either opening order
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_concurrent_auxiliary_and_trace_match_cpu() {
@@ -340,7 +330,6 @@ fn device_concurrent_auxiliary_and_trace_match_cpu() {
 }
 
 // keep: (d) 32-symbol auxiliary WHIR opens retained device leaves and rejects tampering
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_concurrent_folded_auxiliary_and_trace_match_cpu() {

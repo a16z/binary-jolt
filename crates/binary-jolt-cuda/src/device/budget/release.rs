@@ -702,8 +702,6 @@ impl Shape {
         self.reduce_cycles(layout, capacities.reduce_family)?;
 
         let keccak = self.keccak.take();
-        #[cfg(not(feature = "cuda"))]
-        let _ = keccak;
         let layouts = ContinuationLayouts {
             outer_products: self.outer_products.take(),
             families: families.clone(),
@@ -711,7 +709,6 @@ impl Shape {
             routers: mem::take(&mut self.routers),
             reduce: mem::take(&mut self.reduce),
             bitz: self.bitz.take(),
-            #[cfg(feature = "cuda")]
             keccak,
         };
         let binding = StrictReleaseCutBinding {

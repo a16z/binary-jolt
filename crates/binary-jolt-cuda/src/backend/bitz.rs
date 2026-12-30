@@ -2,20 +2,11 @@
 
 pub(super) mod native;
 mod partials;
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "host planning uses the table declarations")
-)]
 mod piop;
 pub(super) use piop::resident_fault;
 pub use piop::ResidentFault;
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
 pub(super) mod shared;
 mod strict;
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "host planning uses the table declarations")
-)]
 pub(crate) mod tree;
 
 use binary_jolt_prover::error::BinaryJoltProverError;

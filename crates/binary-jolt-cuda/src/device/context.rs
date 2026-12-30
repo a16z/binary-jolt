@@ -1,6 +1,5 @@
 //! Proof-scoped region leases and CUDA submission ordering.
 
-#[cfg(feature = "cuda")]
 mod ingress;
 mod transfer;
 mod upload;
@@ -16,13 +15,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use jolt_field::F128;
 
 use crate::device::error::{CudaFault, GpuError, OpError};
-#[cfg(feature = "cuda")]
-use crate::device::ffi::MEMCPY_DEVICE_TO_DEVICE;
 use crate::device::ffi::{
     cuda_event_record, cuda_event_synchronize, cuda_graph_exec_destroy, cuda_graph_launch,
     cuda_memcpy, cuda_memcpy_async, cuda_memset_async, cuda_set_device, cuda_stream_synchronize,
-    cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_HOST,
-    MEMCPY_HOST_TO_DEVICE, SUCCESS,
+    cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_DEVICE,
+    MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, SUCCESS,
 };
 use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIALS};
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
@@ -76,7 +73,6 @@ struct DeviceOwner {
     compute_addr: usize,
     copy_addr: usize,
     before_copy_addr: usize,
-    #[cfg(feature = "cuda")]
     arena_generation: u64,
 }
 
@@ -89,7 +85,6 @@ impl DeviceOwner {
             compute_addr: device.compute.addr(),
             copy_addr: device.copy.addr(),
             before_copy_addr: device.before_copy.addr(),
-            #[cfg(feature = "cuda")]
             arena_generation: device.arena_generation(),
         }
     }
@@ -424,7 +419,6 @@ impl Submission {
     /// `base..base + total_bytes` must lie inside the device arena, its first
     /// `seed_bytes` must already be queued on `device.copy`, and the caller must
     /// hold `device.upload_next`.
-    #[cfg(feature = "cuda")]
     unsafe fn enqueue_copy_d2d_repeat(
         &mut self,
         device: &DeviceInner,
@@ -560,14 +554,12 @@ impl ProofContext {
         self.device().arena_capacity as u64
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn device_inner(&self) -> Arc<DeviceInner> {
         Arc::clone(&self.inner.device)
     }
 
     /// Records the post-reduce event on `device.compute` so an asynchronous
     /// cross-chunk ingress copy may enter the arena tail once `REDUCE_CYCLES` finishes.
-    #[cfg(feature = "cuda")]
     pub(crate) fn record_after_reduce(&self) -> Result<(), GpuError> {
         self.selected(|device, state| {
             if device.staging.after_reduce.is_null() {
@@ -761,7 +753,7 @@ impl ProofContext {
         let exec: Handle = ptr::with_exposed_provenance_mut(entry.exec);
         let captured_launches = entry.captured_launches;
         bucket.entries.push(entry);
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         super::ffi::vram::mark("reuse", stream.addr(), exec.addr(), 0);
         // SAFETY: holding `cache` keeps `exec` alive in this device's bucket
         // through `cudaGraphLaunch`; caller holds exclusive stream submission.
@@ -1287,29 +1279,6 @@ impl Drop for ContextInner {
             self.device.record_fault(GpuError::Busy {
                 ordinal: self.device.ordinal as usize,
             });
-        }
-    }
-}
-
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-mod unsubmitted {
-    use super::{Arc, ContextInner, DeviceInner, Mutex, ProofContext, Submission};
-    use crate::device::budget::{fits, Refusal};
-    use crate::device::Shape;
-
-    impl ProofContext {
-        /// A context over an unallocated device plan that leases `shape`'s
-        /// regions and submits nothing, for host tests of checks before
-        /// submission.
-        pub(crate) fn unsubmitted(shape: &Shape) -> Result<Self, Refusal> {
-            let device = Arc::new(DeviceInner::empty(0, 0, fits(shape)?));
-            Ok(Self {
-                inner: Arc::new(ContextInner {
-                    state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
-                    whir: Arc::default(),
-                    device,
-                }),
-            })
         }
     }
 }

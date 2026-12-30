@@ -231,7 +231,7 @@ impl StaticRows {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests {
     #![expect(
         clippy::unwrap_used,

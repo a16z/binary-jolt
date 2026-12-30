@@ -6,16 +6,13 @@ use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_pcs::levels::JoinedLevels;
 use binary_jolt_pcs::query::LevelZeroQueryCapacity;
 use binary_jolt_verifier::commitment::{BitsGeometry, StaticGeometry};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::hash_suite::HashSuite;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::recorded_fixture;
 use binary_jolt_verifier::whir::join_schedule::Selection;
 use binary_jolt_verifier::whir::params::{Level, ParameterSet, Schedule, TraceOpening};
 
 use super::super::levels::KeptLevels;
 use super::super::WhirArena;
-#[cfg(feature = "cuda")]
 use super::Case;
 use crate::device::plan::WhirReadbackOracle;
 use crate::device::{fits, ArenaPlan, Refusal, Shape};
@@ -121,7 +118,6 @@ fn admitted_trace_static_pairs_keep_the_selected_chain() {
 }
 
 // keep: (a) on a device, openings that keep levels 1.. in the fold part match the CPU prover byte for byte under both hash suites, including a four-level schedule whose last level has 16-lane leaves
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_kept_levels_open_like_cpu_large() {
