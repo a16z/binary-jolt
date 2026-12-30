@@ -1,7 +1,12 @@
 //! A streamed proof keeps one address range across cuts. Only its mapped
 //! prefix consumes device memory, and growth never moves an in-flight upload.
 
-use super::{context::lock, ffi, setup, DeviceInner, GpuError, Handle, OpError, DEVICE_BYTES};
+#[cfg(all(test, feature = "cuda"))]
+use super::Device;
+use super::{
+    context::lock, ffi, setup, DeviceInner, GpuError, Handle, OpError, DEVICE_BYTES,
+    ERROR_MEMORY_ALLOCATION,
+};
 use std::sync::Mutex;
 
 const RESERVATION: usize = DEVICE_BYTES as usize;
@@ -99,7 +104,7 @@ impl DeviceInner {
             .max(bytes);
         match self.extend_stream(requested) {
             Err(GpuError::Device(fault))
-                if fault.code == ffi::ERROR_MEMORY_ALLOCATION && requested > bytes =>
+                if fault.code == ERROR_MEMORY_ALLOCATION && requested > bytes =>
             {
                 self.extend_stream(bytes)
             }
@@ -120,9 +125,6 @@ impl DeviceInner {
 }
 
 // keep: (b) the strict device suite must read the old tail intact after a larger cut is installed
-#[cfg(all(test, feature = "cuda"))]
-use super::Device;
-
 #[cfg(all(test, feature = "cuda"))]
 impl Device {
     pub(crate) fn check_stream_growth() -> Result<(), GpuError> {
@@ -154,12 +156,20 @@ impl Device {
         assert_eq!(device.inner.arena, base);
         assert_eq!(device.arena_generation(), generation);
         assert_eq!(device.arena_capacity(), required);
-        let mut read = 0_u8;
-        // SAFETY: the original byte remains mapped and the host output is writable.
+        let suffix = base.wrapping_byte_add(required as usize - 1);
+        let other = !marker;
+        // SAFETY: the idle device now owns the new last byte as well.
         setup("cudaMemcpy", unsafe {
-            cuda_memcpy((&raw mut read).cast(), tail, 1, MEMCPY_DEVICE_TO_HOST)
+            cuda_memcpy(suffix, (&raw const other).cast(), 1, MEMCPY_HOST_TO_DEVICE)
         })?;
-        assert_eq!(read, marker);
+        for (address, expected) in [(tail, marker), (suffix, other)] {
+            let mut read = 0_u8;
+            // SAFETY: both pages remain mapped and the host output is writable.
+            setup("cudaMemcpy", unsafe {
+                cuda_memcpy((&raw mut read).cast(), address, 1, MEMCPY_DEVICE_TO_HOST)
+            })?;
+            assert_eq!(read, expected);
+        }
         device.finish_idle()
     }
 }
