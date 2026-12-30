@@ -299,7 +299,7 @@ impl Chunk {
 struct Measurement {
     elapsed: Duration,
     chunks: Vec<Chunk>,
-    digest: Option<ScoutDigest>,
+    digest: Option<(ScoutDigest, ScoutDigest)>,
     segments: Vec<Segment>,
 }
 
@@ -307,7 +307,7 @@ impl Measurement {
     fn run(mut scout: Scout, target_rows: u64, digest: bool) -> Result<Self, Box<dyn Error>> {
         let _span = tracing::info_span!("trace.scout").entered();
         let mut measurement = Self {
-            digest: digest.then(ScoutDigest::default),
+            digest: digest.then(Default::default),
             ..Self::default()
         };
         const BARE_BATCH_SIZE: usize = 32;
@@ -343,26 +343,37 @@ impl Measurement {
         if chunk.rows == 0 {
             measurement.elapsed += start.elapsed();
             if measurement.chunks.is_empty() {
-                if let Some(digest) = &mut measurement.digest {
-                    digest.chunk(scout.data(), &[], &[]);
+                if let Some((raw, sorted)) = &mut measurement.digest {
+                    raw.chunk(scout.data(), &[], &[]);
+                    sorted.chunk(scout.data(), &[], &[]);
                 }
             }
         } else {
             measurement.finish_chunk(&mut scout, chunk, start);
         }
         if scout.panicked() {
+            if let Some((raw, sorted)) = measurement.digest {
+                eprintln!(
+                    "guest panic segment_sha256={} sorted_pages_sha256={}",
+                    raw.finish(),
+                    sorted.finish()
+                );
+            }
             return Err(MeasurementError::GuestPanic.into());
         }
         Ok(measurement)
     }
 
     fn finish_chunk(&mut self, scout: &mut Scout, mut chunk: Chunk, start: Instant) {
-        let dirty_pages = scout.take_dirty_pages();
+        let mut dirty_pages = scout.take_dirty_pages();
         chunk.dirty_pages = dirty_pages.len();
         self.chunks.push(chunk);
         self.elapsed += start.elapsed();
-        if let Some(digest) = &mut self.digest {
-            digest.chunk(scout.data(), &self.segments, &dirty_pages);
+        if let Some((raw, sorted)) = &mut self.digest {
+            raw.chunk(scout.data(), &self.segments, &dirty_pages);
+            // The page set can be enumerated in write order or bitmap order.
+            dirty_pages.sort_unstable();
+            sorted.chunk(scout.data(), &self.segments, &dirty_pages);
             self.segments.clear();
         }
     }
@@ -500,6 +511,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             .transpose()?;
         Measurement::run(scout, options.target_rows, options.digest)?
     };
+    let (raw, sorted) = digest.unzip();
     let seconds = elapsed.as_secs_f64();
     let (rows, tape_words) = chunks
         .iter()
@@ -531,7 +543,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 serde_json::json!(options.producer)
             },
             "compile": compile_timings,
-            "segment_sha256": digest.map(ScoutDigest::finish),
+            "segment_sha256": raw.map(ScoutDigest::finish),
+            "sorted_pages_sha256": sorted.map(ScoutDigest::finish),
             "target_rows_per_chunk": options.target_rows,
             "profile_mask": options.configuration.mask(),
             "rows": rows,
