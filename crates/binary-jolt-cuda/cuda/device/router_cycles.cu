@@ -1,7 +1,6 @@
 // Folded `router.cycles` rounds: the five native weighted members lifted from the
 // resident trace words, the message that combines them, and the terminal binds. `src/device/schedule/router_cycles.rs`
-// declares the argument layouts and `router_cycles/model.rs` mirrors every kernel
-// on the host for the fake-driver parity tests.
+// declares the argument layouts.
 //
 // Columns are the five sources in shape order, the eight selector factors in
 // factor order, then the additive column. Round k pairs entries 2p and 2p + 1 of
@@ -60,7 +59,7 @@ struct RcImage {
   uint32_t sources[kShapes];
   uint32_t columns[kFactors];
   uint32_t word_terms[kMaxWords], digit_shapes[kMaxDigits];
-  uint32_t words, digits, additive, selectors[kMaxDigits], inc_word, pad;
+  uint32_t words, digits, additive, selectors[kMaxDigits], inc_word, row_sources;
 };
 
 // `RoundArgs` in `router_cycles.rs`.
@@ -69,20 +68,20 @@ struct RcRoundArgs {
   uint64_t index, digits, flags, rows, cycles, image, state, eq, read, write, r_cycle;
   uint64_t draws[kDecoded];
   uint64_t pairs, prefix_pairs, read_last, read_stride, write_stride, lo_offset, hi_offset;
-  uint64_t crossings[2], history_fault;
+  uint64_t crossings[2], history_fault, scaled, variant, prefix;
   uint32_t lo_bits, bound, decoded, blocks;
   RcImage layout;
 };
 
 // `ConfigureArgs` in `router_cycles.rs`.
 struct RcConfigureArgs {
-  uint64_t state, claims, image, r_cycle;
+  uint64_t state, claims, image, r_cycle, scaled, word_coefficients, byte_map;
   uint64_t coefficients[kShapes];
   uint64_t factor_tables[kFactors];
   uint32_t factor_lens[kFactors];
   uint32_t kind[kFactors];
   uint32_t sources[kShapes];
-  uint32_t additive_role, log_t, pad;
+  uint32_t additive_role, log_t, split, words, pad;
 };
 
 // `FinishArgs` in `router_cycles.rs`.
@@ -98,7 +97,7 @@ struct RcFinishArgs {
 // `EndpointArgs` in `router_cycles.rs`.
 struct RcEndpointArgs {
   uint64_t words[kMaxWords], index, image, scratch, draws[kMaxLogT], cycles, prefix;
-  uint64_t crossings[2], history_fault, hist, hist_cap;
+  uint64_t crossings[2], history_fault, hist, hist_cap, folded;
   uint32_t words_len, blocks, log_t, pad;
   RcImage layout;
 };
@@ -113,13 +112,13 @@ struct RcTerminalArgs {
 static_assert(sizeof(RcImage) == (6 + kMaxDigits + kFactors) * 8 +
               (5 + kShapes + 3 * kFactors + kMaxWords + 3 * kMaxDigits) * 4,
               "RcImage layout");
-static_assert(sizeof(RcRoundArgs) == 32 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
-static_assert(sizeof(RcConfigureArgs) == (4 + kShapes + kFactors) * 8 + (16 + kFactors) * 4,
+static_assert(sizeof(RcRoundArgs) == 35 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
+static_assert(sizeof(RcConfigureArgs) == (7 + kShapes + kFactors) * 8 + (18 + kFactors) * 4,
               "RcConfigureArgs layout");
 static_assert(sizeof(RcFinishArgs) == 6 * 8 + 2 * 4 + 6 * 8, "RcFinishArgs layout");
 static_assert(sizeof(RcTerminalArgs) == 7 * 8 + (2 + kOpeningsPerOp) * 4 + sizeof(RcImage),
               "RcTerminalArgs layout");
-static_assert(sizeof(RcEndpointArgs) == (kMaxWords + 10 + kMaxLogT) * 8 + 4 * 4 + sizeof(RcImage),
+static_assert(sizeof(RcEndpointArgs) == (kMaxWords + 11 + kMaxLogT) * 8 + 4 * 4 + sizeof(RcImage),
               "RcEndpointArgs layout");
 
 __device__ __forceinline__ bool is_zero(F128 x) { return (x.lo | x.hi) == 0; }
@@ -302,6 +301,15 @@ __global__ void rc_image(RcImage layout, const F128* program, F128* image, F128M
       for (int w = 0; w < kBytecodeWords; ++w) {
         if (!is_zero(recipe[w + 1])) value = f128_add(value, mul(recipe[w + 1], lifted[w]));
       }
+      // A bytecode selector depends only on the fetched row, even when
+      // thousands of cycles share it. Fold it into that row's source once.
+      for (uint32_t k = 0; k < layout.digits; ++k) {
+        const uint32_t rule = layout.selectors[k];
+        if ((rule >> 24) != router_selector::kRowDigit || !(layout.digit_shapes[k] & (1u << s))) continue;
+        const uint32_t e = uint32_t(program[3 * row + 2].lo >> (8 * (rule & 0xffffffu))) & 255;
+        const uint32_t len = layout.digit_lens[k];
+        if (e < len) value = f128_add(value, image[layout.digit_tables[k] + s * len + e]);
+      }
       image[layout.rows + row * kShapes + s] = value;
     }
     if (row == 0) {
@@ -422,6 +430,7 @@ __device__ void rc_sources_regs(const RcRoundArgs& a, uint64_t cycle, RcRow row,
     const uint32_t len = L.digit_lens[k];
     const uint32_t shapes = L.digit_shapes[k] & mask;
     if (shapes == 0) continue;
+    if (L.row_sources && row.index < L.row_count && (L.selectors[k] >> 24) == router_selector::kRowDigit) continue;
     const uint32_t e = rc_digit(a, cycle, k, row.digits);
     if (e >= len) continue;
 #pragma unroll
@@ -678,7 +687,7 @@ __device__ __forceinline__ uint32_t rc_sheet12_digit(const RcSheet12& sr, uint32
 }
 
 // s_meta layout: [0]=used_words_mask, [1]=committed_digits_mask, [2]=row_digits_mask,
-// [3]=flags (bit 0: single_sheet_12, bit 1: has_crossings).
+// [3]=flags (bit 0: single_sheet_12, bit 1: has_crossings, bit 2: reuse variant).
 __device__ __forceinline__ void rc_init_meta_and_base(uint32_t (&s_meta)[4],
                                                       F128 (&s_digit_base)[kShapes],
                                                       const RcRoundArgs& a) {
@@ -719,7 +728,13 @@ __device__ __forceinline__ void rc_init_meta_and_base(uint32_t (&s_meta)[4],
     s_meta[0] = used_words;
     s_meta[1] = comm_digits;
     s_meta[2] = row_digits;
-    s_meta[3] = (sheet12 ? 1u : 0u) | (has_cross ? 2u : 0u);
+    // Only the variant may depend on committed columns once the factor
+    // digits are cached. Row digits are independent of the sheet.
+    bool reuse = a.variant && sheet12;
+    for (uint32_t bits = comm_digits; bits; bits &= bits - 1) {
+      if (L.digit_shapes[__ffs(bits) - 1] & ~(1u << L.sources[0])) reuse = false;
+    }
+    s_meta[3] = (sheet12 ? 1u : 0u) | (has_cross ? 2u : 0u) | (reuse ? 4u : 0u);
   }
   __syncthreads();
   if (threadIdx.x < uint32_t(kShapes)) {
@@ -775,6 +790,17 @@ __device__ __forceinline__ bool rc_fac_is_nz96(const RcRoundArgs& a, int pos, ui
   return !is_zero(rc_factor_ldg(a, f, e, mul));
 }
 
+constexpr uint32_t kWordMap = 8 * 256;
+
+__device__ __forceinline__ F128 rc_scaled_word(uint64_t maps, uint32_t term, uint64_t word) {
+  F128 value = {};
+#pragma unroll 1
+  for (uint32_t at = term * kWordMap; word; word >>= 8, at += 256) {
+    value = f128_add(value, rc_ldg_f128(maps, at + (word & 255)));
+  }
+  return value;
+}
+
 __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, RcRow row,
                                     const RcSheet12& sr, const uint32_t (&s_meta)[4],
                                     uint32_t mask, const F128* s_nibble,
@@ -799,6 +825,15 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
     if (terms == 0u) continue;
     const uint64_t word = rc_ld_u64(reinterpret_cast<const uint64_t*>(a.words[w]) + cycle);
     if (word == 0ull) continue;
+    if (a.scaled && (terms & 0x2aau) && __popc(terms) == 1) {
+      const uint32_t shape = uint32_t(__ffs(terms) - 1) >> 1;
+      const F128 value = rc_scaled_word(a.scaled, shape * L.words + w, word);
+#pragma unroll
+      for (int s = 0; s < kShapes; ++s) {
+        if (s == shape) v[s] = f128_add(v[s], value);
+      }
+      continue;
+    }
     const F128 lifted = rc_lift_nibble(s_nibble, word);
 #pragma unroll
     for (int s = 0; s < kShapes; ++s) {
@@ -854,7 +889,7 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
         }
       }
     }
-    uint32_t rdm = s_meta[2];
+    uint32_t rdm = L.row_sources && row.index < L.row_count ? 0 : s_meta[2];
     while (rdm != 0u) {
       const uint32_t k = uint32_t(__ffs(int(rdm)) - 1);
       rdm &= rdm - 1u;
@@ -875,6 +910,7 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
       const uint32_t len = L.digit_lens[k];
       const uint32_t shapes = L.digit_shapes[k] & mask;
       if (shapes == 0u) continue;
+      if (L.row_sources && row.index < L.row_count && (L.selectors[k] >> 24) == router_selector::kRowDigit) continue;
       const uint32_t e = rc_digit(a, cycle, k, row.digits);
       if (e >= len) continue;
 #pragma unroll
@@ -1046,6 +1082,8 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   __shared__ uint32_t s_meta[4];
   __shared__ F128 s_r0_9[kRcWarps][9];
   __shared__ uint8_t s_qact[kRcWarps][8];
+  // Keep the two branch digits out of the live register set during source lifting.
+  __shared__ volatile uint32_t branch_digits[kRcThreads];
   __shared__ F128 quartic[kRcWarps][25];
   __shared__ union {
     F128 col[kRcWarps][6][32];
@@ -1103,6 +1141,7 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       e_pack[pos >> 1] |= (e & 0xffffu) << (16 * (pos & 1));
       if (rc_fac_is_nz96(a, pos, e, s_fac_nz, mul)) nz |= 1u << pos;
     }
+    branch_digits[threadIdx.x] = e_pack[3];
     const bool is_exit = a.layout.additive && valid && row.exit && !is_zero(s_additive_scale);
     if (is_exit) nz |= 1u << kFactors;
     uint32_t quad_nz = nz | __shfl_xor_sync(0xffffffffu, nz, 1);
@@ -1119,9 +1158,10 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       quad_active &= ~16u;
     }
     const uint32_t tile_active = __reduce_or_sync(0xffffffffu, quad_active);
-    if (tile_active == 0u) continue;
+    const bool reuse = (s_meta[3] & 4u) != 0;
+    if (!reuse && tile_active == 0u) continue;
 
-    uint32_t shapes_mask = 0u;
+    uint32_t shapes_mask = reuse ? 1u << a.layout.sources[0] : 0u;
 #pragma unroll
     for (int role = 0; role < kShapes; ++role) {
       if (quad_active & (1u << role)) shapes_mask |= 1u << a.layout.sources[role];
@@ -1132,6 +1172,19 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
                                 mul);
     }
 
+    if (valid && reuse) {
+      // Row digits fit one byte, flags one bit and sheet12 chunks at most
+      // seven bits. WeightedRoles assigns each factor a unique column.
+      uint64_t digits = 0;
+#pragma unroll
+      for (int pos = 0; pos < kFactors; ++pos) {
+        const uint64_t e = (e_pack[pos >> 1] >> (16 * (pos & 1))) & 255;
+        digits |= e << (8 * a.layout.columns[pos]);
+      }
+      store(a.variant, cycle, rc_role(v, a.layout.sources[0]));
+      reinterpret_cast<uint64_t*>(a.variant + a.cycles * sizeof(F128))[cycle] = digits;
+    }
+    if (tile_active == 0u) continue;
     F128 w_tmp = {0, 0};
     if (lane < 8u) {
       const uint32_t q = base_q + lane;
@@ -1140,7 +1193,8 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     const F128 w_q = rc_shfl_f128(w_tmp, int(lane >> 2));
 
     auto e_at = [&](int pos) -> uint32_t {
-      return (e_pack[pos >> 1] >> (16 * (pos & 1))) & 0xffffu;
+      const uint32_t pair = pos >= 6 ? branch_digits[threadIdx.x] : e_pack[pos >> 1];
+      return (pair >> (16 * (pos & 1))) & 0xffffu;
     };
     auto fac_at = [&](int pos) -> F128 {
       return rc_factor_ldg(a, a.layout.columns[pos], e_at(pos), mul);
@@ -1425,10 +1479,29 @@ __global__ void rc_round_r1_from_bivar_kernel(const __grid_constant__ RcRoundArg
   store(a.state, kPartials + gid, value);
 }
 
+// At the last decoded round the unbound selector table is dead. Every RV64I
+// selector fits four 64-entry slices of the same cache (zero has no entry).
+constexpr int kQuadDigits = (kFactorCacheLen - 1) / 4;
+
+__global__ void rc_quad_factors(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
+  const uint32_t f = blockIdx.x;
+  const uint32_t len = a.layout.factor_lens[f];
+  const uint32_t e = threadIdx.x + 1;
+  if (len > kQuadDigits + 1 || e >= len) return;
+  const uint32_t base = kFactorCache + f * kFactorCacheLen + e;
+  const F128 value = load(a.state, base);
+  const F128 x = load(a.draws[0], 0), y = load(a.draws[1], 0);
+  const F128 vx = mul(value, x), vy = mul(value, y), vxy = mul(vx, y);
+  store(a.state, base, f128_add(f128_add(value, vx), f128_add(vy, vxy)));
+  store(a.state, base + kQuadDigits, f128_add(vx, vxy));
+  store(a.state, base + 2 * kQuadDigits, f128_add(vy, vxy));
+  store(a.state, base + 3 * kQuadDigits, vxy);
+}
+
 // Decoded round 2: 1 warp processes 2 consecutive 32-cycle sub-tiles (16 halves = 8 pairs),
 // binds each 4-cycle quad with streaming reads and single-load sheet12 digits, flushes Bank A
 // in 32-lane 64-byte stripe bursts, and evaluates all 8 pairs x 4 reply slots across 32 lanes.
-__global__ void __launch_bounds__(kRcThreads, 5)
+__global__ void __launch_bounds__(kRcThreads, 4)
 rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   constexpr int kHalves = 16;
   constexpr int kPairs = 8;
@@ -1489,19 +1562,26 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       const uint32_t half_idx = uint32_t(sub * 8) + (lane >> 2);
       const uint64_t cycle = (sub_base_p << 3) + lane;
       const RcRow row = valid ? rc_row_stream(a, cycle) : RcRow{0, 0, false};
-      const RcSheet12 sr = (valid && sheet12) ? rc_load_sheet12(a, cycle) : RcSheet12{0, 0};
+      const bool reuse = (s_meta[3] & 4u) != 0;
+      const RcSheet12 sr = valid && sheet12 && !reuse ? rc_load_sheet12(a, cycle) : RcSheet12{};
+      // R2 covers a wider representative of the repeated suffix than R0.
+      const uint64_t cached = cycle < a.prefix ? cycle : a.prefix;
+      const uint64_t digits = valid && reuse
+          ? reinterpret_cast<const uint64_t*>(a.variant + a.cycles * sizeof(F128))[cached] : 0;
 
 #pragma unroll 1
       for (int f = 0; f < kFactors; ++f) {
         const uint32_t slot = a.layout.factor_digit[f];
-        const uint32_t e = valid
-            ? (sheet12 ? rc_sheet12_digit(sr, a.layout.selectors[slot], row.digits)
-                       : rc_digit(a, cycle, slot, row.digits))
-            : 0u;
-        const uint32_t e0 = __shfl_sync(0xffffffffu, e, quad_leader);
+        const uint32_t e = reuse ? uint32_t(digits >> (8 * f)) & 255u
+            : !valid ? 0u : sheet12 ? rc_sheet12_digit(sr, a.layout.selectors[slot], row.digits)
+                                     : rc_digit(a, cycle, slot, row.digits);
+        const uint32_t len = a.layout.factor_lens[f];
         F128 bound_val;
-        if (__all_sync(0xffffffffu, e == e0)) {
-          bound_val = write_half ? rc_factor_ldg(a, f, e0, mul) : F128{0, 0};
+        if (a.write && len <= kQuadDigits + 1) {
+          const uint32_t base = kFactorCache + f * kFactorCacheLen + q_off * kQuadDigits;
+          const F128 term = e && e < len ? rc_ldg_f128(a.state, base + e) : F128{0, 0};
+          const F128 pair = f128_add(term, shuffle_xor(term, 1));
+          bound_val = f128_add(pair, shuffle_xor(pair, 2));
         } else {
           const F128 raw = valid ? rc_factor_ldg(a, f, e, mul) : F128{0, 0};
           bound_val = bind_quad(raw);
@@ -1519,8 +1599,16 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       }
       F128 v[kShapes] = {};
       if (valid) {
-        rc_sources_regs_sheet12(a, cycle, row, sr, s_meta, kAllShapes, s_nibble, s_digit_base,
-                                     v, mul);
+        const uint32_t variant = a.layout.sources[0];
+        const uint32_t mask = reuse ? kAllShapes ^ (1u << variant) : kAllShapes;
+        rc_sources_regs_sheet12(a, cycle, row, sr, s_meta, mask, s_nibble, s_digit_base, v, mul);
+        if (reuse) {
+          const F128 value = load(a.variant, cached);
+#pragma unroll
+          for (int s = 0; s < kShapes; ++s) {
+            if (s == variant) v[s] = value;
+          }
+        }
       }
 #pragma unroll
       for (int s = 0; s < kShapes; ++s) {
@@ -2070,6 +2158,32 @@ rc_bank_round_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
 
 __global__ void rc_configure_kernel(RcConfigureArgs a, F128Mul mul) {
   const F128 one = {1, 0};
+  if (blockIdx.x > kFactors) {
+    const uint32_t gid = (blockIdx.x - kFactors - 1) * blockDim.x + threadIdx.x;
+    const uint32_t maps = a.scaled ? kShapes * a.words * kWordMap : 0;
+    if (gid < maps) {
+      const F128 c = load(a.image, a.word_coefficients + gid / kWordMap);
+      if (!is_zero(c) && (c.lo != 1 || c.hi)) {
+        store(a.scaled, gid, mul(c, load(a.image, a.byte_map + gid % kWordMap)));
+      }
+      return;
+    }
+    const uint32_t i = gid - maps;
+    const uint32_t low_size = 2u << a.split;
+    const bool low = i < low_size;
+    const uint32_t node = low ? i : i - low_size;
+    if (!node || (!low && node >= (1u << (a.log_t - a.split)))) return;
+    // The leading bit encodes suffix width. Remaining bits index that suffix LSB first.
+    const uint32_t width = 31u - __clz(node);
+    const uint32_t start = (low ? 1 + a.split : a.log_t) - width;
+    F128 eq = one;
+    for (uint32_t bit = 0; bit < width; ++bit) {
+      const F128 r = load(a.r_cycle, start + bit);
+      eq = mul(eq, (node >> bit) & 1u ? r : f128_add(one, r));
+    }
+    store(a.claims, kShapes + i, eq);
+    return;
+  }
   F128 shape[kShapes];
 #pragma unroll
   for (int s = 0; s < kShapes; ++s) shape[s] = load(a.coefficients[s], 0);
@@ -2080,7 +2194,7 @@ __global__ void rc_configure_kernel(RcConfigureArgs a, F128Mul mul) {
     coefficient[r] = rc_role(shape, a.sources[r]);
     if (!is_zero(coefficient[r])) active |= 1u << r;
   }
-  // One block per factor keeps the scaled tables independent and immutable across rounds.
+  // Each block scales one selector table for the decoded rounds.
   if (blockIdx.x < kFactors) {
     const int f = blockIdx.x;
     const F128 c = rc_role(coefficient, a.kind[f]);
@@ -2263,7 +2377,7 @@ __device__ __forceinline__ bool rc_endpoint_visit(const RcEndpointArgs& a, uint6
 #pragma unroll
     for (uint32_t word = 0; word < kEndpointWordGroup; ++word) {
       const uint32_t slot = first_word + word;
-      if (slot < a.words_len) {
+      if (slot < a.words_len && !(a.folded && (slot < 3 || slot == 5))) {
         const uint64_t value = reinterpret_cast<const uint64_t*>(a.words[slot])[cycle];
         if (value != 0) product(word, rc_lift_nibble(s_nibble, value));
       }
@@ -2348,6 +2462,13 @@ __device__ void rc_endpoint_scan_group(const RcEndpointArgs& a, uint32_t first_w
   if (threadIdx.x == 0) {
 #pragma unroll
     for (uint32_t word = 0; word < fields; ++word) {
+      if constexpr (!Fetched) {
+        const uint32_t slot = first_word + word;
+        if (a.folded && blockIdx.x == 0 && (slot < 3 || slot == 5)) {
+          const uint32_t at = 2 * (slot == 5 ? 0 : slot + 1);
+          sums[word] = rc_bind(load(a.folded, at), load(a.folded, at + 1), load(a.draws[a.log_t - 1], 0), mul);
+        }
+      }
       store(a.scratch, partials + uint64_t(blockIdx.x) * kScannedFields + first_word + word, sums[word]);
     }
   }
@@ -2573,7 +2694,10 @@ extern "C" int bjg_router_cycles_image(const RcImage* args, const F128* program,
 }
 
 extern "C" int bjg_router_cycles_configure(const RcConfigureArgs* args, void* stream) {
-  rc_configure_kernel<<<kFactors + 1, kRcThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
+  const uint32_t nodes = (2u << args->split) + (1u << (args->log_t - args->split));
+  const uint32_t maps = args->scaled ? kShapes * args->words * kWordMap : 0;
+  const uint32_t blocks = kFactors + 1 + (maps + nodes + kRcThreads - 1) / kRcThreads;
+  rc_configure_kernel<<<blocks, kRcThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return cudaGetLastError();
 }
 
@@ -2600,7 +2724,14 @@ extern "C" int bjg_router_cycles_round(const RcRoundArgs* args, void* stream) {
       if (args->write) rc_round_warp_kernel<1, false><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
       else rc_round_warp_kernel<1, true><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
       break;
-    case 2: rc_round_r2_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
+    case 2:
+      if (args->write) {
+        rc_quad_factors<<<kFactors, kQuadDigits, 0, st>>>(*args, mul);
+        const auto status = cudaGetLastError();
+        if (status != cudaSuccess) return status;
+      }
+      rc_round_r2_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
+      break;
     case kDecoded: rc_round_warp_kernel<kDecoded><<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
     default: rc_bank_round_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
   }
@@ -2646,4 +2777,3 @@ extern "C" int bjg_router_cycles_terminal(const RcTerminalArgs* args, void* stre
 }
 
 #include "router_cycles/hosted.cuh"
-#include "router_cycles/bridge.cuh"

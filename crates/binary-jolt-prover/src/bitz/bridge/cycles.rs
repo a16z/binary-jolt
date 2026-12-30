@@ -6,7 +6,7 @@ use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::device::{
     missing_completion, CycleOutputSpec, DeviceCompletion, HostedDeviceSpec, NativeCyclesSpec,
-    ResidentBigintCycleSpec, ResidentJoinPosition,
+    ResidentBigintCycleSpec, ResidentJoinPosition, StraddleProjection,
 };
 use crate::stages::hosted::HostedProver;
 use crate::state::{BinaryProofState, CycleMembers, HostCycles};
@@ -239,6 +239,7 @@ impl HostedProver for JoinedResidentCycles {
 }
 
 enum PushedEndpoints {
+    Straddles(Vec<StraddleProjection>),
     Host {
         reads: Vec<PushedRead>,
         batch: Option<Arc<EndpointBatch>>,
@@ -263,6 +264,21 @@ impl NativeCycles {
                 batch,
             },
             scalars,
+        )
+    }
+
+    pub(super) fn straddles(
+        completion: Arc<CycleCompletion>,
+        rounds: usize,
+        input: F128,
+        projections: Vec<StraddleProjection>,
+    ) -> Self {
+        Self::new_inner(
+            completion,
+            rounds,
+            input,
+            PushedEndpoints::Straddles(projections),
+            Vec::new(),
         )
     }
 
@@ -432,8 +448,11 @@ impl HostedProver for NativeCycles {
 
 impl CycleOutput {
     fn wire_len(&self, ordered_reads: usize) -> usize {
-        let PushedEndpoints::Host { reads, .. } = &self.pushed;
-        reads.len() + ordered_reads + self.scalars.len() + self.coverage.len()
+        let pushed = match &self.pushed {
+            PushedEndpoints::Host { reads, .. } => reads.len(),
+            PushedEndpoints::Straddles(projections) => projections.len(),
+        };
+        pushed + ordered_reads + self.scalars.len() + self.coverage.len()
     }
 
     fn device_cache<'a>(
@@ -441,7 +460,9 @@ impl CycleOutput {
         wire: &'a [F128],
         coverage: &mut impl Iterator<Item = F128>,
     ) -> Result<Option<DeviceCycleCache<'a>>, SumcheckError<F128>> {
-        let PushedEndpoints::Host { reads, batch } = &self.pushed;
+        let PushedEndpoints::Host { reads, batch } = &self.pushed else {
+            return Ok(None);
+        };
         let pushed = wire
             .get(..reads.len())
             .ok_or_else(|| missing_completion("pushed cycle reads"))?;
@@ -455,13 +476,21 @@ impl CycleOutput {
     }
 
     fn device_spec(&self) -> CycleOutputSpec<'_> {
-        let PushedEndpoints::Host { reads, batch } = &self.pushed;
+        let (pushed_reads, straddles, cached_coverage_cycles) = match &self.pushed {
+            PushedEndpoints::Host { reads, batch } => (
+                reads.as_slice(),
+                &[][..],
+                batch.as_ref().map(|batch| batch.cycles()),
+            ),
+            PushedEndpoints::Straddles(projections) => (&[][..], projections.as_slice(), None),
+        };
         CycleOutputSpec {
-            pushed_reads: reads,
+            pushed_reads,
+            straddles,
             weight_openings: &[],
             scalar_slots: &self.scalars,
             coverage: &self.coverage,
-            cached_coverage_cycles: batch.as_ref().map(|batch| batch.cycles()),
+            cached_coverage_cycles,
         }
     }
 
@@ -472,6 +501,9 @@ impl CycleOutput {
     ) -> Result<Vec<F128>, SumcheckError<F128>> {
         let claims = completion.claims()?;
         let mut outputs = match &self.pushed {
+            PushedEndpoints::Straddles(_) => {
+                return Err(missing_completion("device straddle endpoints"))
+            }
             PushedEndpoints::Host {
                 reads,
                 batch: Some(batch),

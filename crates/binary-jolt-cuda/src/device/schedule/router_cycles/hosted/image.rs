@@ -13,13 +13,14 @@ use binary_jolt_prover::bitz::bridge::sources::{
     CycleColumnSpec, Fetched, NativeKind, NativeRead, PushedRead,
 };
 use binary_jolt_prover::stages::hosted::device::{CycleOutputSpec, CycleWeightOpening};
+use binary_jolt_prover::stages::link::ports::PortRecord;
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
 use binary_jolt_verifier::bitz::bridge::reads::Read;
 use binary_jolt_verifier::bitz::bridge::weights::{OmegaTensor, TableBits};
 use jolt_field::{One, Zero, F128};
 use rayon::prelude::*;
 
-use super::{equality, packed, shape_error, MAX_WORDS};
+use super::{equality, packed, shape_error, LinkSource, MAX_WORDS};
 use crate::device::schedule::ScheduleError;
 
 // Descriptors are consumed by router_cycles/hosted.cuh.
@@ -45,6 +46,7 @@ const STRADDLE_ADDRESS: u32 = 17;
 const CONST_ONE: u32 = 18;
 const PROJECTED: u32 = 20;
 const PROJECTED_GATHER: u32 = 21;
+const SOLE_GATHER: u32 = 22;
 
 const OFFSET26_LIMIT: usize = 1 << 26;
 
@@ -124,11 +126,11 @@ fn narrow(value: usize) -> Result<u32, ScheduleError> {
 #[derive(Debug)]
 enum Source<'a> {
     Fields(Cow<'a, [F128]>),
-    Scaled(&'a [F128], F128),
     /// One cycle and word to a field.
     Entries(&'a [(usize, u64)]),
     /// [`LANES`] cycles to a field; zeros fill the last one.
     Cycles(CycleList<'a, usize>),
+    Straddles(&'a [PortRecord]),
     Indices(CycleList<'a, u32>),
 }
 
@@ -136,8 +138,8 @@ impl Source<'_> {
     fn len(&self) -> usize {
         match self {
             Self::Fields(fields) => fields.len(),
-            Self::Scaled(fields, _) => fields.len(),
             Self::Entries(entries) => entries.len(),
+            Self::Straddles(records) => records.len().div_ceil(LANES),
             Self::Cycles(list) => list.len.div_ceil(LANES),
             Self::Indices(list) => list.len.div_ceil(LANES),
         }
@@ -148,14 +150,18 @@ impl Source<'_> {
         let range = at..at + out.len();
         match self {
             Self::Fields(fields) => out.copy_from_slice(&fields[range]),
-            Self::Scaled(fields, scale) => {
-                for (field, &value) in out.iter_mut().zip(&fields[range]) {
-                    *field = value * *scale;
-                }
-            }
             Self::Entries(entries) => {
                 for (field, &(cycle, word)) in out.iter_mut().zip(&entries[range]) {
                     *field = packed(cycle as u64, word);
+                }
+            }
+            Self::Straddles(records) => {
+                for (field, rows) in out.iter_mut().zip(records[at * LANES..].chunks(LANES)) {
+                    let mut packed = 0u128;
+                    for (lane, row) in rows.iter().enumerate() {
+                        packed |= (row.cycle as u128) << (32 * lane);
+                    }
+                    *field = F128::from_raw(packed);
                 }
             }
             Self::Cycles(list) => list.write(at, out, |cycle| cycle as u32),
@@ -321,8 +327,29 @@ pub(super) struct CompiledGather {
 }
 
 impl CompiledGather {
-    pub(super) fn contributes(&self) -> bool {
-        self.col_idx.is_some() && !self.alpha.is_zero() && !self.drafts.is_empty()
+    pub(super) fn column(&self) -> Option<usize> {
+        self.col_idx
+            .filter(|_| !self.alpha.is_zero() && !self.drafts.is_empty())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CycleMap<'a> {
+    Shared(&'a [usize]),
+    Straddle(&'a [PortRecord]),
+}
+
+impl CycleMap<'_> {
+    fn window(self, tensor: &OmegaTensor) -> Option<(usize, usize)> {
+        match self {
+            Self::Shared(cycles) => active_window(tensor, cycles.len()),
+            Self::Straddle(records) => {
+                // Each reservation pads its own tile. Keep the original rank for equality.
+                let (start, end) = active_window(tensor, records.len())?;
+                let live = records[start..end].partition_point(|record| record.flavour.is_some());
+                (live != 0).then_some((start, start + live))
+            }
+        }
     }
 }
 
@@ -664,17 +691,29 @@ impl<'a> Builder<'a> {
         Ok((at, lo_bits as u32))
     }
 
+    pub(super) fn cycle_map(&mut self, map: CycleMap<'a>) -> Result<u32, ScheduleError> {
+        match map {
+            CycleMap::Shared(cycles) => self.pushed_cycles(cycles, vec![(0, cycles.len())]),
+            CycleMap::Straddle(records) => {
+                if records.par_iter().any(|record| record.cycle >= self.cycles) {
+                    return Err(shape_error());
+                }
+                narrow(self.push(Source::Straddles(records)))
+            }
+        }
+    }
+
     pub(super) fn compile_projected_gather(
         &mut self,
         gather: &SourceGather,
         alpha: F128,
         r_bit: &[F128],
-        live: usize,
+        map: CycleMap<'a>,
         col_idx: Option<usize>,
     ) -> Result<CompiledGather, ScheduleError> {
         let mut drafts: Vec<TermDraft> = Vec::new();
         for tensor in gather.omega.table_tensors() {
-            let Some((start, end)) = active_window(tensor, live) else {
+            let Some((start, end)) = map.window(tensor) else {
                 continue;
             };
             let len = end - start;
@@ -742,6 +781,7 @@ impl<'a> Builder<'a> {
         &mut self,
         compiled: CompiledGather,
         cycles_off: u32,
+        sole: bool,
     ) -> Result<F128, ScheduleError> {
         if compiled.drafts.is_empty() {
             return Ok(zero_descriptor());
@@ -765,7 +805,7 @@ impl<'a> Builder<'a> {
             Some(c) if !compiled.alpha.is_zero() => narrow(c)?,
             _ => u32::MAX,
         };
-        let lo = u64::from(PROJECTED_GATHER)
+        let lo = u64::from(if sole { SOLE_GATHER } else { PROJECTED_GATHER })
             | ((terms_count as u64) << 8)
             | (u64::from(cycles_off) << 32);
         let hi = u64::from(terms_off) | (u64::from(col) << 32);
@@ -822,9 +862,24 @@ impl<'a> Builder<'a> {
     pub(super) fn finish(
         mut self,
         projections: Vec<F128>,
-        endpoints: Vec<F128>,
+        mut endpoints: Vec<F128>,
         wire_fields: usize,
     ) -> Image<'a> {
+        // A read of a source already folded by this member needs no terminal trace scan.
+        for entry in &mut endpoints {
+            if matches!(
+                entry.to_raw() as u32 & 255,
+                WORD | BIT | AFFINE | FETCHED | POSITION | ONE_HOT
+            ) {
+                if let Some(slot) = projections
+                    .iter()
+                    .step_by(2)
+                    .position(|source| source == entry)
+                {
+                    *entry = descriptor(SOURCE_ENDPOINT, (slot * 2) as u32, 0);
+                }
+            }
+        }
         let mut table = |fields: Vec<F128>| {
             let count = fields.len() as u64;
             packed(self.push(Source::Fields(fields.into())) as u64, count)
@@ -842,6 +897,7 @@ impl<'a> Builder<'a> {
             },
         );
         Image {
+            link_sources: Vec::new(),
             runs: self.runs,
             len: self.len,
         }
@@ -851,6 +907,7 @@ impl<'a> Builder<'a> {
 /// The fields of one program's input table.
 #[derive(Debug)]
 pub(super) struct Image<'a> {
+    pub(super) link_sources: Vec<(Option<LinkSource>, u32)>,
     /// Nonempty and contiguous from field zero.
     runs: Vec<Run<'a>>,
     len: usize,

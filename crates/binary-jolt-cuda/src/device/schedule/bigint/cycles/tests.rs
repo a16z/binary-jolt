@@ -257,6 +257,7 @@ fn run_fault_latch_cases() {
             image_endpoints: (8 * 256) as u64,
             row_count: trace.row_count as u64,
             endpoint: 0,
+            position_cache: 0,
             cycles,
             prefix: 8,
             word_count: 6,
