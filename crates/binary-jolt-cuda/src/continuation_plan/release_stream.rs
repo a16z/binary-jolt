@@ -71,7 +71,7 @@ pub(crate) fn working_envelope_bytes(
     }
     let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
     let cap_aligned = aligned_cap(budget_cap, device_free);
-    let target = plan_bytes.saturating_add((plan_bytes / 6).clamp(1536 << 20, 3584 << 20));
+    let target = plan_bytes.saturating_add((plan_bytes / 10).clamp(1536 << 20, 2 << 30));
     let target_aligned = target
         .checked_next_multiple_of(ALIGN)
         .unwrap_or(cap_aligned);

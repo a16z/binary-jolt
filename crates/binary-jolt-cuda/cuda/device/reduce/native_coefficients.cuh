@@ -45,39 +45,6 @@ __device__ __forceinline__ void times_linear(F128 (&p)[Cap + 1], int deg, F128 c
   }
 }
 
-template <int Cap>
-__device__ __forceinline__ void times_quadratic(F128 (&p)[Cap + 1], int deg, F128 qa, F128 qb,
-                                                F128 qc, F128Mul mul) {
-  if (deg == 0) {
-    p[0] = qa;
-    p[1] = qb;
-    p[2] = qc;
-    return;
-  }
-#pragma unroll
-  for (int k = Cap; k >= 2; --k) {
-    if (k == deg + 2) {
-      p[k] = mul(qc, p[k - 2]);
-    } else if (k == deg + 1) {
-      F128Accumulator sum;
-      sum.add(qb, p[k - 1], mul.zero);
-      sum.add(qc, p[k - 2], mul.zero);
-      p[k] = sum.reduce();
-    } else if (k <= deg) {
-      F128Accumulator sum;
-      sum.add(qa, p[k], mul.zero);
-      sum.add(qb, p[k - 1], mul.zero);
-      sum.add(qc, p[k - 2], mul.zero);
-      p[k] = sum.reduce();
-    }
-  }
-  F128Accumulator s1;
-  s1.add(qa, p[1], mul.zero);
-  s1.add(qb, p[0], mul.zero);
-  p[1] = s1.reduce();
-  p[0] = mul(qa, p[0]);
-}
-
 template <int J, int N>
 __device__ __forceinline__ void accumulate_coeff(
     F128 coeff, F128 (&acc)[kLow], F128 (&high)[(N > kLow ? N - kLow : 1)][kBlockThreads]) {
@@ -101,20 +68,20 @@ __device__ __forceinline__ void stream_single(
 
 template <int J, int N, int HalfA, int HalfB>
 __device__ __forceinline__ void stream_product(
-    const F128 (&a)[HalfA + 1], int deg_a, const F128 (&b)[HalfB + 1], int deg_b, int total,
-    F128Mul mul, F128 (&acc)[kLow], F128 (&high)[(N > kLow ? N - kLow : 1)][kBlockThreads]) {
+    const F128 (&a)[HalfA + 1], const F128 (&b)[HalfB + 1], int deg_b, int total, F128Mul mul,
+    F128 (&acc)[kLow], F128 (&high)[(N > kLow ? N - kLow : 1)][kBlockThreads]) {
   if (J <= total) {
     F128Accumulator sum;
     constexpr int i_lo = J > HalfB ? J - HalfB : 0;
     constexpr int i_hi = J < HalfA ? J : HalfA;
 #pragma unroll
     for (int i = i_lo; i <= i_hi; ++i) {
-      if (i <= deg_a && J - i <= deg_b) sum.add(a[i], b[J - i], mul.zero);
+      if (J - i <= deg_b) sum.add(a[i], b[J - i], mul.zero);
     }
     accumulate_coeff<J, N>(sum.reduce(), acc, high);
   }
   if constexpr (J + 1 < N)
-    stream_product<J + 1, N, HalfA, HalfB>(a, deg_a, b, deg_b, total, mul, acc, high);
+    stream_product<J + 1, N, HalfA, HalfB>(a, b, deg_b, total, mul, acc, high);
 }
 
 // Holds a side's linear factors as two half-degree register polynomials A and B
@@ -130,12 +97,6 @@ struct Address {
   int deg_a;
   int deg_b;
 
-  __device__ __forceinline__ void start_unit() {
-    deg_a = 0;
-    deg_b = 0;
-    scale = {1, 0};
-  }
-
   __device__ __forceinline__ void start(F128 w0, F128 w1) {
     deg_a = 0;
     deg_b = 0;
@@ -150,8 +111,9 @@ struct Address {
     }
   }
 
-  __device__ __forceinline__ void push_linear(F128 c0, F128 delta, F128Mul mul) {
+  __device__ __forceinline__ void push(F128 c0, F128 c1, F128Mul mul) {
     if (!nonzero(scale)) return;
+    const F128 delta = f128_add(c0, c1);
     if (nonzero(delta)) {
       if (deg_a < kHalfA) {
         times_linear<kHalfA>(a, deg_a, c0, delta, mul);
@@ -167,25 +129,6 @@ struct Address {
     }
   }
 
-  __device__ __forceinline__ void push(F128 c0, F128 c1, F128Mul mul) {
-    push_linear(c0, f128_add(c0, c1), mul);
-  }
-
-  __device__ __forceinline__ void push_quadratic(F128 qa, F128 qb, F128 qc, F128Mul mul) {
-    if (!nonzero(qc)) {
-      push_linear(qa, qb, mul);
-      return;
-    }
-    if (!nonzero(scale)) return;
-    if (deg_a + 2 <= kHalfA) {
-      times_quadratic<kHalfA>(a, deg_a, qa, qb, qc, mul);
-      deg_a += 2;
-    } else {
-      times_quadratic<kHalfB>(b, deg_b, qa, qb, qc, mul);
-      deg_b += 2;
-    }
-  }
-
   __device__ __forceinline__ void finish(F128 (&acc)[kLow],
                                          F128 (&high)[(N > kLow ? N - kLow : 1)][kBlockThreads],
                                          F128Mul mul) {
@@ -198,27 +141,27 @@ struct Address {
       stream_single<0, N, kHalfA>(a, deg_a, nonzero(one_plus(scale)), scale, mul, acc, high);
       return;
     }
+    // B only receives factors once A has reached kHalfA.
     if (nonzero(one_plus(scale))) {
-      if (deg_b <= deg_a) {
+      if (deg_b < kHalfA) {
 #pragma unroll
         for (int k = 0; k <= kHalfB; ++k)
           if (k <= deg_b) b[k] = mul(b[k], scale);
       } else {
 #pragma unroll
-        for (int k = 0; k <= kHalfA; ++k)
-          if (k <= deg_a) a[k] = mul(a[k], scale);
+        for (int k = 0; k <= kHalfA; ++k) a[k] = mul(a[k], scale);
       }
     }
-    stream_product<0, N, kHalfA, kHalfB>(a, deg_a, b, deg_b, deg_a + deg_b, mul, acc, high);
+    stream_product<0, N, kHalfA, kHalfB>(a, b, deg_b, kHalfA + deg_b, mul, acc, high);
   }
 };
 
-template <int N>
+template <int N, bool Balanced>
 struct SideState {
   Address<N> address;
 };
 
 template <>
-struct SideState<kLow> {
+struct SideState<kLow, false> {
   F128 p[kLow];
 };

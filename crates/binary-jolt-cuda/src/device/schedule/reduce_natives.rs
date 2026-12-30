@@ -480,7 +480,7 @@ impl NativesLayout {
 
     // Wider products bind into the factor banks a round earlier.
     fn decoded_rounds(&self) -> usize {
-        DECODED - usize::from(self.bytecode.max(self.ram) > 8)
+        DECODED - usize::from(self.bytecode.max(self.ram) > 3)
     }
 
     // The first folded round binds one more variable than the last decode.
