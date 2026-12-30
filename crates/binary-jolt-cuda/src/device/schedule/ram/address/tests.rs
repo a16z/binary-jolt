@@ -1,10 +1,11 @@
 use std::error::Error;
 
 use binary_jolt_kernels::round::eq::eq_table;
-use binary_jolt_transcript::schedule::{Op, ValueRange};
+use binary_jolt_transcript::schedule::{Op, Schedule, ValueRange};
 
 use super::*;
 use crate::device::schedule::ram::{point_fields, point_lo_bits, suffix_fields, suffix_windows};
+use crate::device::schedule::SchedulePlan;
 use crate::device::Device;
 
 const ZERO: F128 = F128::from_raw(0);
@@ -45,10 +46,10 @@ fn prepare<'a>(
     layout: &AddressLayout,
     ctx: &ProofContext,
     [cycle, suffix, registers, reg_eq]: [TableId<F128>; 4],
-    bits: usize,
+    point: &[F128],
     tables: AddressTables<'a>,
 ) -> Result<FoldedAddress<'a>, Box<dyn Error>> {
-    let point = vec![F128::from_raw(0); bits];
+    let bits = point.len();
     let constants: Vec<_> = (0..=bits)
         .map(|i| F128::from_raw((i + 3) as u128))
         .collect();
@@ -56,7 +57,7 @@ fn prepare<'a>(
     let cycle_eq = ctx.reserve(suffix, fields)?;
     let register_eq = ctx.reserve(reg_eq, point_fields(bits) + fields)?;
     let points = ReadPoints {
-        cycle: &DeviceTable::from_host(ctx, cycle, &point)?,
+        cycle: &DeviceTable::from_host(ctx, cycle, point)?,
         cycle_eq: &cycle_eq,
         registers: &DeviceTable::from_host(ctx, registers, &constants)?,
         register_eq: &register_eq,
@@ -69,7 +70,7 @@ fn prepare<'a>(
     };
     check(
         &read.work[Work::CycleEq as usize].to_host()?,
-        &point,
+        point,
         bits / 2,
     );
     let cycle = cycle_eq.to_host()?;
@@ -86,13 +87,29 @@ fn prepare<'a>(
     Ok(read)
 }
 
+struct ScanOptions {
+    native: bool,
+    cache: [usize; 3],
+    cycle: F128,
+}
+
+impl ScanOptions {
+    fn raw(t: usize) -> Self {
+        Self {
+            native: true,
+            cache: [t / 4; 3],
+            cycle: ZERO,
+        }
+    }
+}
+
 fn with_scan_case<const LOG_T: usize, const BITS: usize>(
     seeds: &[(u64, u64)],
     indices: &[u64],
     stores: &[bool],
     old: &[u64],
     delta: &[u64],
-    lifted: &[F128],
+    options: ScanOptions,
     check: impl FnOnce(
         &ProofContext,
         &FoldedAddress<'_>,
@@ -108,7 +125,7 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
         [t / 2, seeds.len(), 1, 1, 64, t, 1, BITS].map(|len| shape.table(len, 0..=0));
     let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
     let compact_id = shape.table(t / 2, 0..=0)?;
-    let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
+    let [w0_id, w1_id, binc_id] = options.cache.map(|len| shape.table(len, 0..=0));
     let suffix = suffix_fields(LOG_T)?;
     let [a, b, c, d] =
         [LOG_T, suffix, LOG_T + 1, point_fields(LOG_T) + suffix].map(|len| shape.table(len, 0..=0));
@@ -117,16 +134,21 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
     let old_table = DeviceTable::from_host(&ctx, old_id?, old)?;
     let delta_table = DeviceTable::from_host(&ctx, raw_id?, delta)?;
     let fault = DeviceTable::from_host(&ctx, fault_id?, &[ZERO])?;
-    let w0 = ctx.reserve(w0_id?, t / 4)?;
-    let w1 = ctx.reserve(w1_id?, t / 4)?;
-    let binc = ctx.reserve(binc_id?, t / 4)?;
+    let [first, second, changes] = options.cache;
+    let w0 = ctx.reserve(w0_id?, first)?;
+    let w1 = ctx.reserve(w1_id?, second)?;
+    let binc = ctx.reserve(binc_id?, changes)?;
     let mut weights = [ZERO; 64];
     weights[0] = ONE;
     let trace = RamTrace::upload(&ctx, trace_id?, indices, stores, BITS, LOG_T)?;
     let initial = RamInitial::upload(&ctx, initial_id?, seeds, BITS)?;
     let ranges = RamRanges::upload(&ctx, ranges_id?, &[], BITS)?;
     let gamma = DeviceTable::from_host(&ctx, gamma_id?, &[ZERO])?;
-    let inc = DeviceTable::from_host(&ctx, inc_id?, lifted)?;
+    let lifted: Vec<_> = delta
+        .iter()
+        .map(|&d| F128::from_raw(u128::from(d & 1)))
+        .collect();
+    let inc = DeviceTable::from_host(&ctx, inc_id?, &lifted)?;
     let lift = DeviceTable::from_host(&ctx, lift_id?, &weights)?;
     let tables = AddressTables {
         expanded: None,
@@ -140,8 +162,10 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
         compact_weights: &ctx.reserve(compact_id, t / 2)?,
         phase_scratch: [&w0, &w1, &binc],
     };
-    let mut read = prepare(&layout, &ctx, points, LOG_T, tables)?;
-    read.native = Some([old_table.ordered_fields(), delta_table.ordered_fields()]);
+    let mut read = prepare(&layout, &ctx, points, &[options.cycle; LOG_T], tables)?;
+    if options.native {
+        read.native = Some([old_table.ordered_fields(), delta_table.ordered_fields()]);
+    }
     let cells = &read.work[Work::Checkpoints as usize];
     ctx.write_host(cells, &vec![ZERO; cells.len()])?;
     let point: [F128; BITS] = std::array::from_fn(|i| F128::from_raw((i + 3) as u128));
@@ -186,13 +210,108 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
     check(&ctx, &read, &old_table, &fault, &launch)
 }
 
+fn packed_history_at_cache_boundaries() -> Result<(), Box<dyn Error>> {
+    // 64 stores, two single reads and one compact idle read per 4096-cycle chunk.
+    for (cache, flags) in [([32, 35, 64], 3), ([32, 35, 63], 1), ([32, 34, 64], 0)] {
+        packed_history::<9, 18>(10, true, cache, flags, false)?;
+    }
+    packed_history::<9, 18>(10, true, [32, 35, 64], 3, true)?;
+    packed_history::<8, 2>(0, false, [32, 35, 64], 3, false)?;
+    packed_history::<8, 3>(0, false, [32, 35, 64], 3, false)?;
+    packed_history::<13, 4>(0, true, [32, 36, 64], 0, false)?;
+    packed_history::<13, 4>(0, false, [32, 36, 64], 3, false)
+}
+
+fn packed_history<const LOG_T: usize, const BITS: usize>(
+    phase: usize,
+    native: bool,
+    cache: [usize; 3],
+    flags: u128,
+    cancel: bool,
+) -> Result<(), Box<dyn Error>> {
+    let t = 1usize << LOG_T;
+    let (a, b) = (1u64 << phase, 2u64 << phase);
+    let mut indices = vec![0; t];
+    indices[..32].fill(a);
+    indices[32..64].fill(b);
+    indices[64..66].copy_from_slice(&[a, b]);
+    let mut stores = vec![false; t];
+    stores[..64].fill(true);
+    let mut delta = vec![0; t];
+    for j in [0, 31, 32] {
+        delta[j] = 1;
+    }
+    delta[63] = u64::from(cancel);
+    let mut old = vec![0; t];
+    old[0] = 2;
+    old[1..32].fill(3);
+    old[33..64].fill(1);
+    old[64] = 2;
+    old[65] = u64::from(!cancel);
+
+    // Only bit zero is lifted. Both factors have the same bound low address.
+    // Larger packs use ternary digits 0/1 for a diagonal and 2 for a cross term.
+    let cycle = F128::from_raw(2);
+    let draws: Vec<_> = (0..BITS).map(|i| F128::from_raw((i + 3) as u128)).collect();
+    let prefix = eq_table(&draws[..phase], None)[0];
+    let weights = eq_table(&[cycle; LOG_T], Some(prefix * prefix));
+    let (slots, bb, ab, idle_b) = match BITS {
+        2 => (9, 2, 7, 5),
+        4 => (81, 3, 8, 6),
+        _ => (27, 3, 8, 6),
+    };
+    let mut expected = vec![ZERO; slots];
+    expected[1] = weights[1..32].iter().copied().sum();
+    expected[bb] = weights[33..64].iter().copied().sum();
+    if !cancel {
+        expected[ab] = weights[64];
+        expected[bb] += weights[65];
+        expected[idle_b] = weights[66..].iter().copied().sum();
+    }
+    assert_ne!(expected[1], ZERO);
+    with_scan_case::<LOG_T, BITS>(
+        &[(a, 2)],
+        &indices,
+        &stores,
+        &old,
+        &delta,
+        ScanOptions { native, cache, cycle },
+        |_, read, _, fault, launch| {
+            launch(0)?;
+            if phase != 0 {
+                launch(phase)?;
+            }
+            assert_eq!(fault.to_host()?, [ZERO]);
+            let meta = read.work[Work::Tickets as usize].to_host_prefix(1)?[0].to_raw();
+            assert_eq!(meta as u32, 66 + (t as u32).div_ceil(4096));
+            assert_eq!((meta >> 32) as u32, 64);
+            assert_eq!((meta >> 96) & 3, flags);
+            // All records are in a single block of the final phase.
+            let partials = &read.work[Work::Partials as usize];
+            assert_eq!(partials.to_host_prefix(slots)?, expected);
+            if phase != 0 {
+                launch(phase + 3)?;
+                let e = eq_table(&draws[phase..phase + 3], None);
+                let mut folded = [ZERO; 27];
+                folded[0] = expected[1] * e[1] * e[1]
+                    + expected[bb] * e[2] * e[2]
+                    + expected[ab] * e[1] * e[2]
+                    + expected[idle_b] * e[0] * e[2];
+                assert_eq!(partials.to_host_prefix(slots)?, folded);
+            }
+            Ok(())
+        },
+    )
+}
+
 // keep: (e) a flipped high bit or nonzero-lane cross-warp old word must fault before any address bind
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda"]
 fn native_chronological_old_words_precede_any_address_bind() -> Result<(), Box<dyn Error>> {
     native_history::<18, 12>(&[(0, 1), (1, 2), (1024, 5), (1025, 9)])?;
     native_history::<13, 11>(&[(0, 1), (1, 2), (1024, 5), (1025, 9)])?;
-    warp_conflict_nonzero_lane()
+    warp_conflict_nonzero_lane()?;
+    packed_history_at_cache_boundaries()
 }
 
 fn native_history<const LOG_T: usize, const BITS: usize>(
@@ -212,17 +331,13 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
         }
         state[lane] ^= delta[j];
     }
-    let lifted: Vec<_> = delta
-        .iter()
-        .map(|&d| F128::from_raw(u128::from(d & 1)))
-        .collect();
     with_scan_case::<LOG_T, BITS>(
         seeds,
         &indices,
         &stores,
         &old,
         &delta,
-        &lifted,
+        ScanOptions::raw(t),
         |ctx, read, old_table, fault, launch| {
             launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
@@ -269,15 +384,24 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
         &stores,
         &old,
         &delta,
-        &vec![ZERO; t],
+        ScanOptions::raw(t),
         |ctx, _, old_table, fault, launch| {
             launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
+            let schedule = Schedule::builder(0, 0, 0)
+                .build(None)
+                .map_err(|e| ScheduleError::at(e.op_index, e.kind))?;
+            let plan = SchedulePlan::new(&mut Shape::new(LOG_T as u32, 1, Vec::new()), schedule)?;
             for bad in [old[33] ^ (1 << 63), old[33] ^ 1, 0x11] {
                 ctx.write_host(fault, &[ZERO])?;
                 ctx.write_host_at(old_table, 33, &[bad])?;
                 launch(0)?;
-                assert_eq!(fault.to_host()?[0].to_raw(), FAULT_CODE);
+                let status = fault.to_host()?;
+                assert_eq!(status[0].to_raw(), FAULT_CODE);
+                assert!(matches!(
+                    plan.receipt(&status),
+                    Err(ScheduleError::Op { op_index: 7, kind: Failure::Sink })
+                ));
             }
             ctx.write_host(fault, &[ZERO])?;
             ctx.write_host_at(old_table, 33, &[old[33]])?;
