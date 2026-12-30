@@ -49,7 +49,7 @@ fn carry(
     let z = scratch + 1;
     out.push(encode(CompactOpcode::LoadCol, x, 0, 0, last[0].word1));
     out.push(encode(CompactOpcode::LoadCol, y, 0, 0, last[1].word1));
-    for row in ops[..end].chunks_exact(4).rev() {
+    for row in ops[..end].as_chunks::<4>().0.iter().rev() {
         out.push(encode(CompactOpcode::MulCol, z, x, 0, row[1].word1));
         out.push(encode(CompactOpcode::MulCol, y, y, 0, row[3].word1));
         out.push(encode(CompactOpcode::Add, y, y, z, 0));
@@ -130,8 +130,8 @@ pub(super) fn contract(ops: &[CompactOp], result: usize, peak: &mut usize) -> Ve
 
 pub(super) fn knots(words: &[u32], varies: &[u64], round: usize, out: &mut Vec<u32>) {
     let mut degrees = [0u32; COMPACT_MAX_SLOTS];
-    for inst in words.chunks_exact(2) {
-        let [op, dst, a, b] = inst[0].to_le_bytes();
+    for &[header, arg] in words.as_chunks::<2>().0 {
+        let [op, dst, a, b] = header.to_le_bytes();
         let dst = usize::from(dst);
         let l = degrees[usize::from(a)];
         let mut r = 0;
@@ -142,7 +142,7 @@ pub(super) fn knots(words: &[u32], varies: &[u64], round: usize, out: &mut Vec<u
             || code == CompactOpcode::MulCol as u32
             || code == CompactOpcode::AddCol as u32
         {
-            let col = ((varies[inst[1] as usize] >> round) & 1) as u32;
+            let col = ((varies[arg as usize] >> round) & 1) as u32;
             if code == CompactOpcode::LoadCol as u32 {
                 col
             } else if code == CompactOpcode::AddCol as u32 {
