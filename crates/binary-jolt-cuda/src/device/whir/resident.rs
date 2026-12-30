@@ -3,6 +3,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::atomic::Ordering;
 
 use binary_jolt_arith::{BitsRow, SHEET_COLUMNS};
 use binary_jolt_pcs::backend::{
@@ -48,12 +49,7 @@ impl<'a> ResidentTraceRows<'a> {
         claim: &'a RowsClaim,
         expected_rows: usize,
     ) -> Result<Self, FoldedWhirError> {
-        if !claim
-            .claim
-            .staged
-            .load(std::sync::atomic::Ordering::Acquire)
-            || !claim.belongs_to(ctx.whir_workspace())
-        {
+        if !claim.claim.staged.load(Ordering::Acquire) || !claim.belongs_to(ctx.whir_workspace()) {
             return Err(FoldedWhirError::Binding);
         }
         if claim.rows() != expected_rows {

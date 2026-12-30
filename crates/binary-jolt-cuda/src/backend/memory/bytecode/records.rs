@@ -10,6 +10,7 @@ use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::memory::bytecode::queued_match;
 use binary_jolt_prover::state::{PortReplayState, ProofScope};
 use binary_jolt_transcript::schedule::EndState;
+use binary_jolt_verifier::bitz::bridge::coverage::RecordReduction;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::hosting::Hosting;
 use binary_jolt_verifier::proof::BatchProof;
@@ -79,10 +80,7 @@ impl Drop for BoundPortSourcesGuard {
 }
 
 enum Prepared<'a> {
-    Integer(
-        RecordTables<'a>,
-        &'a binary_jolt_verifier::bitz::bridge::coverage::RecordReduction,
-    ),
+    Integer(RecordTables<'a>, &'a RecordReduction),
     Projection(Box<dyn ResidentProjection + 'a>),
 }
 

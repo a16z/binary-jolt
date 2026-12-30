@@ -3204,11 +3204,7 @@ mod tests {
                 )
             });
             let result = result.unwrap().unwrap();
-            assert!(result
-                .claimed
-                .claim
-                .staged
-                .load(std::sync::atomic::Ordering::Acquire));
+            assert!(result.claimed.claim.staged.load(Ordering::Acquire));
             assert_eq!(events.len(), 1);
             assert_eq!(events[0].traffic.h2d_bytes, h2d_bytes);
             assert!(events[0].traffic.launches > 0);

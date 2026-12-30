@@ -1,5 +1,6 @@
 use crate::device::telemetry::Phase;
 use binary_jolt_transcript::schedule::Output as WireOutput;
+use std::ops::Range;
 use std::sync::Arc;
 
 use binary_jolt_arith::{Bytecode, Layout, Variant};
@@ -63,7 +64,7 @@ const BATCH: &str = "router.slots";
 struct OwnedGather {
     pairs: Vec<[Vec<F128>; 2]>,
     coefficients: Vec<F128>,
-    exit_shares: Vec<std::ops::Range<usize>>,
+    exit_shares: Vec<Range<usize>>,
 }
 
 impl OwnedGather {

@@ -84,7 +84,7 @@ impl CudaSession<'_> {
         let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
         let holds = |rows: &StagedRows| rows.holds(self.context.whir_workspace(), native);
         if self.shape.has_reduce_cycles() {
-            let rows = staged.as_ref().filter(|&rows| holds(rows))?;
+            let rows = staged.rows.as_ref().filter(|&rows| holds(rows))?;
             return Some(StagedRows {
                 host: rows.host.clone(),
                 row_count: rows.row_count,
@@ -92,7 +92,7 @@ impl CudaSession<'_> {
                 owner: Arc::clone(&rows.owner),
             });
         }
-        staged.take_if(|rows| holds(rows))
+        staged.rows.take_if(|rows| holds(rows))
     }
 
     #[expect(
@@ -300,6 +300,7 @@ impl CudaSession<'_> {
             .staged
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .rows
             .as_ref()
             .filter(|rows| !rows.claim.retired() && rows.claim.rows() == expected_rows)
             .map(|rows| rows.claim.share());
@@ -361,7 +362,7 @@ impl CudaSession<'_> {
         let total_rows =
             1_usize.checked_shl(u32::try_from(checked.families().placement().log_rows()).ok()?)?;
         let staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-        let rows = staged.as_ref().filter(|rows| {
+        let rows = staged.rows.as_ref().filter(|rows| {
             rows.holds_witness(self.context.whir_workspace(), inputs.witness, total_rows)
         })?;
         Some((

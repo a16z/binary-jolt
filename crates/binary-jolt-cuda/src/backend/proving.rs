@@ -665,9 +665,10 @@ impl ProvingBackend for CudaSession<'_> {
             return Ok(None);
         }
         let pending = self
-            .pending_device_exec
+            .staged
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .pending_device_exec
             .take()
             .ok_or_else(|| device(FoldedWhirError::Binding))?;
         #[cfg(any(test, feature = "test-utils"))]
@@ -793,10 +794,10 @@ impl ProvingBackend for CudaSession<'_> {
         *self.expanded.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(pending.expanded.bind_proof(proof));
         let token = self.next_resident_token.fetch_add(1, Ordering::AcqRel);
-        *self
-            .resident_commits
+        self.staged
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some((
+            .unwrap_or_else(PoisonError::into_inner)
+            .resident_commit = Some((
             token,
             CudaResidentRows {
                 proof: Some(proof_id),

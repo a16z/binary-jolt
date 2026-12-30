@@ -144,6 +144,13 @@ pub(super) struct PendingDeviceExec {
     pub(super) exec_h2d_bytes: u64,
 }
 
+#[derive(Debug, Default)]
+struct StagedState {
+    rows: Option<StagedRows>,
+    pending_device_exec: Option<PendingDeviceExec>,
+    resident_commit: Option<(u64, CudaResidentRows)>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ResidentSessionBinding {
     pub(crate) active_generation: u64,
@@ -272,8 +279,6 @@ impl CudaBackend {
                 #[cfg(feature = "cuda")]
                 reduce_gate: Mutex::default(),
                 record_rows: Mutex::default(),
-                pending_device_exec: Mutex::default(),
-                resident_commits: Mutex::default(),
                 next_resident_token: AtomicU64::new(1),
                 expanded,
                 replay_invocation: Mutex::default(),
@@ -397,8 +402,8 @@ pub struct SessionResources<'a> {
     resident_cycles: Mutex<Option<(ProofScope, Vec<ResidentCycleAttachment>)>>,
     resident_bigint: Mutex<Option<Arc<ResidentBigintSession>>>,
     reduce_runs: AtomicUsize,
-    /// Committed rows kept for expansion or cycle reduction.
-    staged: Mutex<Option<StagedRows>>,
+    /// Committed rows, pending device execution, and resident commit handoff.
+    staged: Mutex<StagedState>,
     /// Compact ingress pre-staged into the dead tail of the previous cut's arena.
     #[cfg(feature = "cuda")]
     staged_ingress: Mutex<Option<StagedIngress>>,
@@ -410,10 +415,6 @@ pub struct SessionResources<'a> {
     reduce_gate: Mutex<Option<Arc<ReduceGate>>>,
     /// Looks up the live oracle's lease for the record reduction.
     record_rows: Mutex<Option<Weak<RecordRows>>>,
-    /// Staged device segment execution awaiting `prepare_batch_replay`.
-    pending_device_exec: Mutex<Option<PendingDeviceExec>>,
-    /// Device-resident rows awaiting `commit_resident_trace`.
-    resident_commits: Mutex<Option<(u64, CudaResidentRows)>>,
     next_resident_token: AtomicU64,
     /// The expanded trace, from the outer override until the next write that
     /// may reuse its memory. The WHIR workspace refers to this slot.
@@ -939,19 +940,14 @@ impl CudaSession<'_> {
         let Some(rows_offset) = whir::rows_offset(&self.context.device().plan, total_rows) else {
             return Err(self.fail_device_stage("ingress"));
         };
-        if self
-            .pending_device_exec
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
-        {
-            return Err(device(FoldedWhirError::Claimed));
-        }
         self.release_retired_front();
         {
             let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-            drop(staged.take_if(|rows| rows.can_replace()));
-            if staged.is_some() {
+            drop(staged.rows.take_if(|rows| rows.can_replace()));
+            if staged.rows.is_some()
+                || staged.pending_device_exec.is_some()
+                || staged.resident_commit.is_some()
+            {
                 return Err(device(FoldedWhirError::Claimed));
             }
         }
@@ -1009,14 +1005,11 @@ impl CudaSession<'_> {
             },
             output.constant_suffix,
         );
-        let mut slot = self
-            .pending_device_exec
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if slot.is_some() {
+        let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
+        if staged.pending_device_exec.is_some() {
             return Err(device(FoldedWhirError::Claimed));
         }
-        *slot = Some(PendingDeviceExec {
+        staged.pending_device_exec = Some(PendingDeviceExec {
             exec_id,
             claimed,
             expanded,
@@ -1027,7 +1020,7 @@ impl CudaSession<'_> {
             exec_events,
             exec_h2d_bytes,
         });
-        drop(slot);
+        drop(staged);
         self.record(4);
         Ok(DeviceChunkOutput {
             exec_id,
