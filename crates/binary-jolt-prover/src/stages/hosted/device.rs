@@ -11,7 +11,10 @@ pub use crate::bitz::bridge::sources::{
 pub use crate::optimized::routers::links::CycleLinkSpec;
 use crate::stages::link::cycle::{LinkColumn, LinkProduct};
 pub use crate::stages::link::ports::DigitRead;
-pub use crate::stages::router::cycles::links::{LinkGroup, LinkOutput, LinkSource, LinkTerm};
+use crate::stages::link::ports::PortRecord;
+pub use crate::stages::router::cycles::links::{
+    LinkGroup, LinkOutput, LinkSource, LinkTerm, RankedCall, RankedLink,
+};
 use binary_jolt_arith::{
     family::segments::Rect, keccak::KeccakPartition, straddle::Family, BitsRow,
 };
@@ -564,10 +567,18 @@ pub struct NativeCyclesSpec<'a> {
     pub joined: Vec<(usize, CycleOutputSpec<'a>)>,
 }
 
+/// Each straddle family has its own tiled rank space and cycle map.
+pub struct StraddleProjection {
+    pub gather: SourceGather,
+    pub alpha: F128,
+    pub records: Arc<Vec<PortRecord>>,
+}
+
 /// An endpoint's wire order is pushed reads, ordered reads, scalar source
 /// slots, then coverage reads. Cached coverage is published separately.
 pub struct CycleOutputSpec<'a> {
     pub pushed_reads: &'a [PushedRead],
+    pub straddles: &'a [StraddleProjection],
     /// From the same source weight folded by the round engine, in pushed-read order.
     pub weight_openings: &'a [Option<CycleWeightOpening>],
     pub scalar_slots: &'a [usize],

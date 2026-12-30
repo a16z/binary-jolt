@@ -128,37 +128,6 @@ impl CudaSession<'_> {
             return Err(device(shape_error()));
         }
         let members = queued.members();
-        let mut projected_weights = self.take_projected_weights(proof);
-        if projected_weights.is_none() && layouts.bridge_projection.is_some() {
-            if let (Some(terms), Some(proj)) = (
-                kernels.session().device_cycle_terms(),
-                kernels.session().device_cycle_projection(),
-            ) {
-                match self.project_resident_gathers_for(
-                    proof,
-                    checked.families(),
-                    proj.gathers,
-                    proj.alphas,
-                    terms.r_bit,
-                    proj.record_cycles,
-                    1_usize << checked.log_T(),
-                ) {
-                    Ok(_) => {
-                        projected_weights = self.take_projected_weights(proof);
-                    }
-                    Err(BridgeError::DeviceUnavailable) => {}
-                    Err(error) => return Err(BinaryJoltProverError::Device(Box::new(error))),
-                }
-            }
-        }
-        if let Some(ref weights) = projected_weights {
-            if weights.cycles != (1_usize << checked.log_T())
-                || !self.context().same_context(&weights.unscaled.ctx)
-                || !self.context().same_context(&weights.combined.ctx)
-            {
-                return Err(device(shape_error()));
-            }
-        }
         let resident_members = has_resident_cycle(members);
         let hosted = self.measure(CYCLES, || {
             let terms = kernels.session().device_cycle_terms();
@@ -172,7 +141,6 @@ impl CudaSession<'_> {
                     .map(|(regs, unproj)| (regs.as_slice(), unproj.as_slice())),
                 links.as_ref(),
                 checked.log_T(),
-                projected_weights.as_ref(),
                 checked.families(),
                 checked.port_links(),
             );
@@ -215,7 +183,7 @@ impl CudaSession<'_> {
                         }
                         self.take_resident_cycles(proof)
                     };
-                    CyclesLayout::prepare_hosted(self, &programs, None, resident).map_err(device)
+                    CyclesLayout::prepare_hosted(self, &programs, resident).map_err(device)
                 })
                 .transpose()
         });
@@ -236,27 +204,6 @@ impl CudaSession<'_> {
         let (members, _) = queued.into_members();
         crate::device::telemetry::phase(Phase::Preparation);
         let output = self.measure(CYCLES, || {
-            let attached_links = kernels
-                .session()
-                .device_cycle_links()
-                .filter(|links| !links.has_host_claims());
-            if let Some(links) = attached_links {
-                self.with_router_trace(proof, |trace| {
-                    for (member, producer) in members.iter().zip(&hosted) {
-                        if let Some(HostedDeviceSpec::AttachedLink(spec)) = member.device_spec() {
-                            let CycleProducer::Hosted(hosted_producer) = producer else {
-                                return Err(shape_error());
-                            };
-                            let claim =
-                                hosted_producer.compute_input_claim(self.context(), trace)?;
-                            if !links.set_device_claim(spec.group_key, claim) {
-                                return Err(shape_error());
-                            }
-                        }
-                    }
-                    Ok(())
-                })?;
-            }
             let setup = tracing::info_span!("cuda.router_cycles.host_setup").entered();
             let image = layout.image(&slots.x).map_err(device)?;
             let (mut head, mut coefficients) = prepared
@@ -274,23 +221,36 @@ impl CudaSession<'_> {
                 .map(|member| member.input_claim)
                 .chain(members.iter().map(|member| member.input_claim()))
                 .collect::<Vec<_>>();
-            translation.send_inputs(&mut claims).map_err(device)?;
             let schedule = layout.job.schedule();
-            let mut values = values(schedule, &claims).map_err(device)?;
-            translation.derive(&mut values).map_err(device)?;
+            let mut initial_values = values(schedule, &claims).map_err(device)?;
+            translation.derive(&mut initial_values).map_err(device)?;
             let native_count = layout.terminals.openings().len();
             let mut base = native_count;
             let mut limits = Vec::with_capacity(hosted.len());
+            let mut attached = Vec::new();
             let members_fields = translation.members();
             if hosted.len() != members_fields.len() {
                 return Err(device(shape_error()));
             }
-            for ((i, producer), &(fields, inc)) in hosted.iter().enumerate().zip(members_fields) {
-                if producer.wire_fields() != fields || producer.is_straddle_load() != inc {
+            for ((i, producer), &fields) in hosted.iter().enumerate().zip(members_fields) {
+                if producer.wire_fields() != fields {
                     return Err(device(shape_error()));
                 }
                 let start = base;
                 base += producer.wire_fields();
+                let spec = members
+                    .get(i)
+                    .ok_or_else(|| device(shape_error()))?
+                    .device_spec();
+                match (spec, producer.claim_member()) {
+                    (Some(HostedDeviceSpec::AttachedLink(spec)), Some(_)) => {
+                        attached.push((ROUTERS.len() + i, spec.group_key));
+                    }
+                    (Some(HostedDeviceSpec::AttachedLink(_)), None) | (_, Some(_)) => {
+                        return Err(device(shape_error()));
+                    }
+                    (_, None) => {}
+                }
                 limits.push(HostedCycleMember {
                     index: ROUTERS.len() + i,
                     openings: start..base,
@@ -326,10 +286,13 @@ impl CudaSession<'_> {
                         .bind_coefficient_draw(draw)
                         .map_err(|kind| ScheduleError::at(0, kind))?;
                 }
-                let run = if limits.is_empty() {
-                    unit.run(&start, &values, TailMode::Graph)?
+                let (run, inputs) = if limits.is_empty() {
+                    (
+                        unit.run(&start, &initial_values, TailMode::Graph)?,
+                        Vec::new(),
+                    )
                 } else {
-                    unit.run_hosted(&start, &values, TailMode::Graph, &limits)?
+                    unit.run_hosted(&start, &initial_values, TailMode::Graph, &limits)?
                 };
                 // Check resident device fault latches immediately after the run, before
                 // computing terminals, publishing hosted claims, or writing proof bytes.
@@ -343,7 +306,6 @@ impl CudaSession<'_> {
                     .get(..native_count)
                     .ok_or_else(shape_error)?;
                 let native_wire = layout.terminals.wire(native)?;
-                let mut straddle_load_incs = Vec::new();
                 let terminals = limits
                     .iter()
                     .zip(&hosted)
@@ -364,18 +326,31 @@ impl CudaSession<'_> {
                             .computed
                             .get(member.openings.clone())
                             .ok_or_else(shape_error)?;
-                        if producer.is_straddle_load() {
-                            straddle_load_incs.push(*fields.last().ok_or_else(shape_error)?);
-                        }
                         producer.terminal(coefficient, fields, Some(&native_wire))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, ScheduleError>((run, terminals, straddle_load_incs))
+                Ok::<_, ScheduleError>((run, inputs, terminals))
             };
-            let (mut run, terminals, straddle_load_incs) =
+            let (mut run, inputs, terminals) =
                 self.with_read_preparation(checked, kernels, view, || {
                     self.with_router_trace(proof, execute)
                 })?;
+            if !attached.is_empty() {
+                let links = kernels
+                    .session()
+                    .device_cycle_links()
+                    .ok_or_else(|| device(shape_error()))?;
+                for (index, key) in attached {
+                    let claim = *inputs.get(index).ok_or_else(|| device(shape_error()))?;
+                    if !links.set_device_claim(key, claim) {
+                        return Err(device(shape_error()));
+                    }
+                    *claims.get_mut(index).ok_or_else(|| device(shape_error()))? = claim;
+                }
+            }
+            translation.send_inputs(&mut claims).map_err(device)?;
+            let mut values = values(schedule, &claims).map_err(device)?;
+            translation.derive(&mut values).map_err(device)?;
             translation.send_run(schedule, &mut run).map_err(device)?;
             let _replay = tracing::info_span!("cuda.router_cycles.host_replay").entered();
             let reduced =
@@ -389,13 +364,6 @@ impl CudaSession<'_> {
                 .get(..native_count)
                 .ok_or_else(|| device(shape_error()))?;
             let output = output_claims(&prepared.batch, native)?;
-            // The device-only Inc copies of straddle loads.
-            if straddle_load_incs
-                .iter()
-                .any(|&inc| output.memory.inc != Some(inc))
-            {
-                return Err(device(shape_error()));
-            }
             let points = prepared
                 .batch
                 .derive_opening_points(&reduced.point, &prepared.points)
@@ -446,7 +414,6 @@ impl CudaSession<'_> {
             crate::device::telemetry::phase(Phase::Publication);
             let outcomes =
                 device_outcomes(members, &reduced.point, terminals, None).map_err(prover)?;
-            drop(projected_weights);
             prepared.finish_stream(checked, kernels, (output, points), (outcomes, reads))
         })?;
         self.record(CYCLES);
