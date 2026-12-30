@@ -14,7 +14,8 @@ pub(crate) use counts::{exponents_from_counts, FamilyCallCounts};
 use crate::error::{BinaryJoltProverError, PrecompileReplayError, PrecompileStream};
 use crate::integer::{IntegerRecords, IntegerWitnessError};
 use crate::plane::{
-    clear_spare_columns, CycleReader, DigitWord, PrecompileCycles, TraceRef, WitnessTrace,
+    clear_spare_columns, CycleReader, DeviceExecId, DigitWord, PrecompileCycles, TraceRef,
+    WitnessTrace,
 };
 use crate::stages::link::binary::BinaryRecordTable;
 use binary_jolt_arith::bytecode::Mode;
@@ -805,11 +806,11 @@ pub struct FamilyWitness {
     integer: Option<Arc<IntegerRecords>>,
     bigint: Option<BigintRecordSource>,
     device_only: bool,
+    device_exec_id: Option<DeviceExecId>,
     device_m_ops: Option<Arc<[DeviceMOp]>>,
     device_binary_ops: Option<Arc<[DeviceBinaryOp]>>,
     device_precompile_cycles: Option<Arc<PrecompileCycles>>,
     device_port_calls: Option<Arc<[PortCycle]>>,
-    device_bigint_rows: Option<Arc<[BigintRows; BIGINT_CLASSES]>>,
 }
 
 impl PartialEq for FamilyWitness {
@@ -821,11 +822,11 @@ impl PartialEq for FamilyWitness {
             && self.integer == other.integer
             && self.bigint == other.bigint
             && self.device_only == other.device_only
+            && self.device_exec_id == other.device_exec_id
             && self.device_m_ops == other.device_m_ops
             && self.device_binary_ops == other.device_binary_ops
             && self.device_precompile_cycles == other.device_precompile_cycles
             && self.device_port_calls == other.device_port_calls
-            && self.device_bigint_rows == other.device_bigint_rows
             && match (&self.straddle_witness, &other.straddle_witness) {
                 (Some(a), Some(b)) => a.id.same(&b.id),
                 (None, None) => true,
@@ -835,6 +836,29 @@ impl PartialEq for FamilyWitness {
 }
 
 impl Eq for FamilyWitness {}
+
+/// Claim-bound evidence that a device backend scattered Xbigint advice,
+/// pointer, and delta bands for one execution directly into `committed_rows`
+/// and checked the device fault latch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceBigintClaim {
+    exec_id: DeviceExecId,
+    counts: BigintCounts,
+}
+
+impl DeviceBigintClaim {
+    pub fn new(exec_id: DeviceExecId, counts: BigintCounts) -> Self {
+        Self { exec_id, counts }
+    }
+
+    pub fn exec_id(&self) -> DeviceExecId {
+        self.exec_id
+    }
+
+    pub fn counts(&self) -> &BigintCounts {
+        &self.counts
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ResidentBigintSource {
@@ -955,6 +979,7 @@ impl FamilyWitness {
             resident_bigint,
             precompile_cycles,
             port_calls,
+            None,
         )
     }
 
@@ -965,33 +990,22 @@ impl FamilyWitness {
         resident_bigint: Option<ResidentBigintSource>,
         precompile_cycles: Arc<PrecompileCycles>,
         port_calls: Arc<[PortCycle]>,
+        device_exec_id: Option<DeviceExecId>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
         let bigint = descriptor.layout().configuration().xbigint();
         if !bigint && !descriptor.has_live_records() {
             return Ok(None);
         }
         let has_straddles = descriptor.straddle_records().iter().any(Option::is_some);
-        let needs_device_bigint_rows =
-            bigint && descriptor.bigint_placement().is_some() && resident_bigint.is_none();
-        let ((family_res, straddle_res), bigint_rows_res) = rayon::join(
+        let (family_res, straddle_res) = rayon::join(
+            || Self::new(&decoded.calls, descriptor),
             || {
-                rayon::join(
-                    || Self::new(&decoded.calls, descriptor),
-                    || {
-                        has_straddles
-                            .then(|| straddle_records(descriptor, decoded.straddles))
-                            .transpose()
-                    },
-                )
-            },
-            || {
-                needs_device_bigint_rows
-                    .then(|| crate::prover::bigint::encode_device_rows(&port_calls).map(Arc::new))
+                has_straddles
+                    .then(|| straddle_records(descriptor, decoded.straddles))
                     .transpose()
             },
         );
         let family = family_res?;
-        let device_bigint_rows = bigint_rows_res?;
         let live = descriptor.has_bigint_records() || descriptor.has_integer_records();
         let bigint_source = match resident_bigint {
             Some(resident) if bigint && live => Some(BigintRecordSource::Resident(resident)),
@@ -1005,7 +1019,7 @@ impl FamilyWitness {
                 .map(|f| f.with_integer_records(integer)),
             (false, None) => family,
         };
-        if family.is_none() && (device_bigint_rows.is_some() || has_straddles) {
+        if family.is_none() && (descriptor.has_bigint_records() || has_straddles) {
             family = Some(Self::default());
         }
         if let Some((straddle_rows, straddle_reads)) = placed_straddles {
@@ -1017,25 +1031,31 @@ impl FamilyWitness {
         }
         if let Some(family) = family.as_mut() {
             family.device_only = true;
+            family.device_exec_id = device_exec_id;
             family.device_m_ops = Some(Arc::from(sidecars.m_ops.as_slice()));
             family.device_binary_ops = Some(Arc::from(sidecars.binary_ops.as_slice()));
             family.device_precompile_cycles = Some(precompile_cycles);
             family.device_port_calls = Some(port_calls);
-            family.device_bigint_rows = device_bigint_rows;
         }
         Ok(family)
     }
 
     /// Collects cleared-rectangle scatter jobs so a device backend can render family
     /// rectangles into small staging strips without allocating a full host `BitsRow` table.
+    ///
+    /// When `descriptor.has_bigint_records()` is set on a device-only or resident
+    /// family witness, the caller must supply a [`DeviceBigintClaim`] bound to this
+    /// execution's identity and `BigintCounts` proving the device already scattered
+    /// Xbigint bands directly into `committed_rows`.
     pub fn band_jobs<'a>(
         &'a self,
         descriptor: &'a FamilyDescriptor,
+        bigint_claim: Option<&DeviceBigintClaim>,
     ) -> Result<Vec<BandJob<'a>>, BinaryJoltProverError> {
         let total_rows = committed_row_count(descriptor);
         let shapes = binary_records::shapes(descriptor).map_err(BinaryJoltVerifierError::from)?;
         let (jobs, fallback) =
-            self.collect_all_band_jobs(total_rows, descriptor, &shapes, true, true)?;
+            self.collect_all_band_jobs(total_rows, descriptor, &shapes, true, bigint_claim)?;
         if !fallback.is_empty() {
             return Err(failure("binary family table fell back out of band jobs"));
         }
@@ -1182,7 +1202,7 @@ impl FamilyWitness {
         });
         no_integer
             && self.bigint_records().is_none()
-            && self.device_bigint_rows.is_none()
+            && !descriptor.has_bigint_records()
             && descriptor.binary().is_empty()
             && descriptor.keccak_ports().is_empty()
             && self.straddles.iter().all(|records| records.is_empty())
@@ -1407,7 +1427,7 @@ impl FamilyWitness {
         descriptor: &'a FamilyDescriptor,
         shapes: &[BinaryRecordShape],
         rectangles_clear: bool,
-        skip_resident_bigint: bool,
+        bigint_claim: Option<&DeviceBigintClaim>,
     ) -> Result<(Vec<BandJob<'a>>, Vec<usize>), BinaryJoltProverError> {
         let (mut bitz_res, mut bigint_res, mut keccak_res, mut straddle_res) = (
             Ok(Vec::new()),
@@ -1440,27 +1460,24 @@ impl FamilyWitness {
                             .ok_or_else(|| failure("missing bigint placement"))?;
                         crate::prover::bigint::collect_jobs(total_rows, placement, records, jobs)
                     }
-                    Some(BigintRecordSource::Resident(_)) if skip_resident_bigint => Ok(()),
-                    Some(BigintRecordSource::Resident(_)) => Err(failure(
-                        "resident bigint records cannot scatter through host witness",
-                    )),
-                    None => {
-                        if let (Some(placement), Some(port_calls), Some(rows)) = (
-                            descriptor.bigint_placement(),
-                            self.device_port_calls.as_deref(),
-                            self.device_bigint_rows.as_deref(),
-                        ) {
-                            crate::prover::bigint::collect_device_jobs(
-                                total_rows,
-                                placement,
-                                descriptor.layout().lowest_address(),
-                                port_calls,
-                                rows,
-                                jobs,
-                            )
-                        } else {
-                            Ok(())
+                    Some(BigintRecordSource::Resident(_)) | None => {
+                        if !descriptor.has_bigint_records() {
+                            return Ok(());
                         }
+                        let placement = descriptor
+                            .bigint_placement()
+                            .ok_or_else(|| failure("missing bigint placement"))?;
+                        let claim = bigint_claim.ok_or_else(|| {
+                            failure("missing device bigint scatter claim for Xbigint placement")
+                        })?;
+                        if claim.counts() != placement.counts()
+                            || self
+                                .device_exec_id
+                                .is_some_and(|expected| claim.exec_id() != expected)
+                        {
+                            return Err(failure("device bigint scatter claim mismatch"));
+                        }
+                        Ok(())
                     }
                 });
             });
@@ -1514,7 +1531,7 @@ impl FamilyWitness {
         let prepare = tracing::info_span!("mext.witness.committed_rows.prepare").entered();
         let shapes = binary_records::shapes(descriptor).map_err(BinaryJoltVerifierError::from)?;
         let (jobs, binary_fallback) =
-            self.collect_all_band_jobs(total_rows, descriptor, &shapes, rectangles_clear, false)?;
+            self.collect_all_band_jobs(total_rows, descriptor, &shapes, rectangles_clear, None)?;
         drop(prepare);
 
         execute_band_jobs(values, &jobs)?;

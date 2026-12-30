@@ -28,7 +28,7 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-pub(crate) use budget::{family_prefix_shares, StreamArtifacts, BITZ_FRONT};
+pub(crate) use budget::{family_prefix_shares, StreamArtifacts, BITZ_FRONT, EXPAND};
 pub use budget::{
     fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
     StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
@@ -54,7 +54,7 @@ pub use ffi::prefer_eager_module_loading;
 pub(crate) use ffi::{
     binary_jolt_m_records_launch, binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch,
 };
-pub(crate) use ffi::{Handle, Status, SUCCESS};
+pub(crate) use ffi::{binary_jolt_x_scatter_bands_launch, Handle, Status, SUCCESS};
 pub use ops::{add, bind, bind_round, eq, mul, round, split_eq, sum, Scalar};
 pub use plan::{ArenaPlan, PlanError, Region, TableId};
 pub(crate) use plan::{StaticInput, ALIGN};

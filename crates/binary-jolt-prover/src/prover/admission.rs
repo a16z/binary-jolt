@@ -806,6 +806,7 @@ impl WitnessAdmission {
                 resident_bigint,
                 precompile_cycles,
                 port_calls,
+                witness.exec_id(),
             )
         })??;
         let admission = Self {

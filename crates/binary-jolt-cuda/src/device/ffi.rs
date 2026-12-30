@@ -143,6 +143,7 @@ cuda_api! {
     "binary_jolt_x_pack_replay_launch" => fn binary_jolt_x_pack_replay_launch(args: *const c_void, stream: Handle);
     #[cfg(feature = "cuda")]
     "binary_jolt_x_ingress_launch" => fn binary_jolt_x_ingress_launch(args: *const c_void, stream: Handle);
+    "binary_jolt_x_scatter_bands_launch" => fn binary_jolt_x_scatter_bands_launch(args: *const c_void, stream: Handle);
 }
 
 #[repr(C)]

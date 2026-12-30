@@ -2,9 +2,11 @@
 
 use super::pcs::CompactCommitInput;
 use super::*;
+use crate::bitz::pack::x_ingress::scatter_bigint_bands_on_device;
 use crate::device::schedule::preparation_pool;
 use crate::device::whir::FoldedAuxiliaryOracle;
 use binary_jolt_arith::family::segments::Rect;
+use binary_jolt_prover::family::DeviceBigintClaim;
 use binary_jolt_prover::plane::{CompactIngressInputs, CycleReader};
 use binary_jolt_prover::prover::backend::{
     KeccakNativeProof, KeccakProverError, PortPartition, RoutedClaims,
@@ -719,15 +721,54 @@ impl ProvingBackend for CudaSession<'_> {
                         self.context.scratch().addr(),
                         pending.claimed.generation(),
                     );
+                    let has_bigint = checked.families().has_bigint_records();
+                    let needs_tail_zero = pending.total_rows > pending.native_rows;
+                    if needs_tail_zero {
+                        whir::zero_committed_tail(
+                            &self.context,
+                            pending.rows_offset,
+                            pending.native_rows,
+                            pending.total_rows,
+                        )
+                        .map_err(device)?;
+                    }
+                    let scratch = self
+                        .context
+                        .reserve(layout.exec_scratch(), layout.exec_scratch_words())
+                        .map_err(device)?;
+                    let bigint_claim = if has_bigint {
+                        let fam = family.ok_or_else(|| device(FoldedWhirError::Binding))?;
+                        let placement = checked
+                            .families()
+                            .bigint_placement()
+                            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                        if self.resident_bigint_session(proof).is_none() {
+                            let _ = self.stage_host_bigint_views(checked, proof, fam)?;
+                        }
+                        let resident = self
+                            .resident_bigint_session(proof)
+                            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                        let views = resident.views();
+                        if let Err(err) = scatter_bigint_bands_on_device(
+                            &self.context,
+                            pending.rows_offset,
+                            pending.total_rows,
+                            placement,
+                            &views,
+                            &scratch,
+                        ) {
+                            self.clear_attached_bigint(Some(proof));
+                            return Err(device(err));
+                        }
+                        Some(DeviceBigintClaim::new(pending.exec_id, *placement.counts()))
+                    } else {
+                        None
+                    };
                     let jobs = match family {
-                        Some(fam) => fam.band_jobs(checked.families())?,
+                        Some(fam) => fam.band_jobs(checked.families(), bigint_claim.as_ref())?,
                         None => Vec::new(),
                     };
-                    if pending.total_rows > pending.native_rows || !jobs.is_empty() {
-                        let scratch = self
-                            .context
-                            .reserve(layout.exec_scratch(), layout.exec_scratch_words())
-                            .map_err(device)?;
+                    if !jobs.is_empty() {
                         whir::overlay_band_jobs(
                             &self.context,
                             pending.rows_offset,
@@ -735,6 +776,7 @@ impl ProvingBackend for CudaSession<'_> {
                             pending.total_rows,
                             &scratch,
                             &jobs,
+                            false,
                         )
                         .map_err(device)?;
                     }

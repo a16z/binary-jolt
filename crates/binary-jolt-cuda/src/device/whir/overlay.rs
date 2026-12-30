@@ -166,9 +166,47 @@ pub(super) fn pack_narrow_rect_trimmed(
     Some((first_row, end_row - first_row, trimmed_bytes))
 }
 
-/// Zeroes growth sheets above `native_rows` and overlays rendered family `BandJob`s
-/// directly onto device-resident `committed rows` using `scratch` as a disjoint
-/// double-buffered upload staging slab.
+/// Zeroes growth sheets `[native_rows .. total_rows)` directly in device-resident
+/// `committed rows`.
+pub(crate) fn zero_committed_tail(
+    ctx: &ProofContext,
+    offset: u64,
+    native_rows: usize,
+    total_rows: usize,
+) -> Result<(), FoldedWhirError> {
+    if rows_offset(&ctx.device().plan, total_rows) != Some(offset) || native_rows > total_rows {
+        return Err(FoldedWhirError::Binding);
+    }
+    if total_rows == native_rows {
+        return Ok(());
+    }
+    let row_byte_offset = native_rows
+        .checked_mul(size_of::<BitsRow>())
+        .and_then(|bytes| offset.checked_add(bytes as u64))
+        .ok_or(FoldedWhirError::Geometry)?;
+    let end = total_rows
+        .checked_mul(size_of::<BitsRow>())
+        .and_then(|bytes| offset.checked_add(bytes as u64))
+        .ok_or(FoldedWhirError::Geometry)?;
+    if end > ctx.device().plan.bytes() {
+        return Err(FoldedWhirError::Geometry);
+    }
+    let dst_off = usize::try_from(row_byte_offset).map_err(|_| FoldedWhirError::Geometry)?;
+    let fill_args = IngressFillArgs {
+        dst: ctx.device().arena.wrapping_byte_add(dst_off).addr() as u64,
+        count: (total_rows - native_rows) as u64,
+        row: [0; 4],
+    };
+    ctx.launch_leases("bjg_ingress_fill_row", std::iter::empty(), |stream| {
+        // SAFETY: `fill_args.dst` spans `[native_rows .. total_rows)` in `committed rows`.
+        unsafe { bjg_ingress_fill_row((&raw const fill_args).cast(), stream) }
+    })
+    .map_err(FoldedWhirError::from)
+}
+
+/// Zeroes growth sheets above `native_rows` (when `zero_tail`) and overlays rendered
+/// family `BandJob`s directly onto device-resident `committed rows` using `scratch`
+/// as a disjoint double-buffered upload staging slab.
 pub(crate) fn overlay_band_jobs(
     ctx: &ProofContext,
     offset: u64,
@@ -176,6 +214,7 @@ pub(crate) fn overlay_band_jobs(
     total_rows: usize,
     scratch: &DeviceTable<u64>,
     jobs: &[BandJob<'_>],
+    zero_tail: bool,
 ) -> Result<(), FoldedWhirError> {
     if rows_offset(&ctx.device().plan, total_rows) != Some(offset) || native_rows > total_rows {
         return Err(FoldedWhirError::Binding);
@@ -193,7 +232,7 @@ pub(crate) fn overlay_band_jobs(
     }
 
     let mut pipe = ctx.begin_overlay_ingress(offset, total_bytes, scratch, slot_bytes)?;
-    if total_rows > native_rows {
+    if zero_tail && total_rows > native_rows {
         let fill_args = IngressFillArgs {
             dst: pipe.row_addr(native_rows)?,
             count: (total_rows - native_rows) as u64,

@@ -212,42 +212,6 @@ pub(super) fn collect_witness_jobs<'a>(
     collect_class_jobs_from_grouped(total_rows, placement, &records.rows, grouped, lowest, jobs)
 }
 
-/// Collects validated row-band scatter jobs for every port-mode class directly
-/// from decoded device port calls and encoded class rows.
-pub(super) fn collect_port_cycle_jobs<'a>(
-    total_rows: usize,
-    placement: &'a BigintPlacement,
-    lowest: u64,
-    port_calls: &'a [PortCycle],
-    rows: &'a [BigintRows; BIGINT_CLASSES],
-    jobs: &mut Vec<BandJob<'a>>,
-) -> Result<(), BinaryJoltProverError> {
-    let classes = port_classes(placement)?;
-    let counts = placement.counts();
-    let mut grouped: [Vec<&'a PortCycle>; BIGINT_CLASSES] = array::from_fn(|ordinal| {
-        Vec::with_capacity(usize::try_from(counts.get(ordinal).copied().unwrap_or(0)).unwrap_or(0))
-    });
-    for call in port_calls {
-        let PortCall::Bigint(flavour) = call.call else {
-            continue;
-        };
-        let ordinal = usize::from(flavour.index());
-        let _ = classes.get(ordinal).copied().flatten().ok_or_else(shape)?;
-        grouped.get_mut(ordinal).ok_or_else(shape)?.push(call);
-    }
-    for ((ordinal, group), class) in grouped.iter().enumerate().zip(&classes) {
-        let live = counts.get(ordinal).copied().unwrap_or(0);
-        let row_len = rows.get(ordinal).map_or(0, BigintRows::len);
-        if group.len() != class.map_or(0, |class| class.live)
-            || group.len() as u64 != live
-            || row_len as u64 != live
-        {
-            return Err(shape());
-        }
-    }
-    collect_class_jobs_from_grouped(total_rows, placement, rows, grouped, lowest, jobs)
-}
-
 fn collect_class_jobs_from_grouped<'a>(
     total_rows: usize,
     placement: &'a BigintPlacement,

@@ -21,8 +21,8 @@ use crate::continuation::{
 };
 use crate::error::BinaryJoltProverError;
 use crate::family::{
-    DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceSidecars,
-    DeviceStraddle, FamilyWitness,
+    DeviceBigintClaim, DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts,
+    DeviceSidecars, DeviceStraddle, FamilyWitness,
 };
 use crate::plane::{
     BinaryJoltWitness, CycleReader, DeviceChunkInputs, DeviceChunkWitness, DigitWord, ReplayInput,
@@ -298,13 +298,51 @@ fn extract_device_sidecars_typed<D: DigitWord>(
 
 /// Clears every `BandJob` rectangle on `expected`, renders every strip from
 /// `device_family`, and asserts bit-for-bit equality with `expected`.
+///
+/// When `descriptor.has_bigint_records()` is set, also checks that omitting or
+/// mismatching `DeviceBigintClaim` fails closed before passing the matching claim.
 fn render_and_verify_band_jobs(
     expected: &Arc<[BitsRow]>,
     device_family: &FamilyWitness,
     descriptor: &FamilyDescriptor,
+    exec_id: Option<DeviceExecId>,
 ) -> Arc<[BitsRow]> {
+    let bigint_claim = if descriptor.has_bigint_records() {
+        let placement = descriptor.bigint_placement().unwrap();
+        assert!(
+            device_family.band_jobs(descriptor, None).is_err(),
+            "device family with Xbigint placement must reject missing scatter claim"
+        );
+        let id = exec_id.unwrap();
+        let mut wrong_counts = *placement.counts();
+        wrong_counts[0] = wrong_counts[0].wrapping_add(1);
+        assert!(
+            device_family
+                .band_jobs(descriptor, Some(&DeviceBigintClaim::new(id, wrong_counts)))
+                .is_err(),
+            "device family must reject mismatched Xbigint counts claim"
+        );
+        let wrong_id = DeviceExecId {
+            plan_token: id.plan_token.wrapping_add(1),
+            ..id
+        };
+        assert!(
+            device_family
+                .band_jobs(
+                    descriptor,
+                    Some(&DeviceBigintClaim::new(wrong_id, *placement.counts())),
+                )
+                .is_err(),
+            "device family must reject mismatched Xbigint exec_id claim"
+        );
+        Some(DeviceBigintClaim::new(id, *placement.counts()))
+    } else {
+        None
+    };
     let mut rows = expected.to_vec();
-    let jobs = device_family.band_jobs(descriptor).unwrap();
+    let jobs = device_family
+        .band_jobs(descriptor, bigint_claim.as_ref())
+        .unwrap();
     assert!(!jobs.is_empty(), "mask-63 chunk must emit family band jobs");
     for job in &jobs {
         let rect = job.rect();
@@ -528,6 +566,7 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
                     &expected_rows,
                     assembled.family_witness().unwrap(),
                     checked.families(),
+                    Some(exec_id),
                 );
                 Ok(true)
             },
@@ -662,7 +701,12 @@ fn device_only_mask63_zero_m_with_live_keccak_builds_band_jobs() {
                     .unwrap()
                     .checked_device(&prep, assembled.statement(), assembled.witness(), false)
                     .unwrap();
-                let _ = render_and_verify_band_jobs(&expected_rows, family, checked.families());
+                let _ = render_and_verify_band_jobs(
+                    &expected_rows,
+                    family,
+                    checked.families(),
+                    Some(exec_id),
+                );
                 Ok(true)
             },
         )
