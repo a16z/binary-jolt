@@ -291,7 +291,11 @@ impl RamPortEvents {
     }
 
     pub fn record_count(&self) -> usize {
-        self.0.as_ref().map_or(0, |data| data.starts.len())
+        self.0.as_ref().map_or(0, |data| {
+            data.runs
+                .as_ref()
+                .map_or(data.starts.len(), |runs| runs.records)
+        })
     }
 
     pub fn word_count(&self) -> usize {
@@ -336,7 +340,7 @@ impl RamPortEvents {
     #[inline]
     pub fn at(&self, cycle: usize) -> &[RamPortWord] {
         let Some(data) = &self.0 else { return &[] };
-        let Ok(i) = data.starts.binary_search_by_key(&cycle, |&(j, _)| j) else {
+        let Ok(i) = data.locations().binary_search_by_key(&cycle, |&(j, _)| j) else {
             return &[];
         };
         data.group(i)
@@ -347,11 +351,12 @@ impl RamPortEvents {
     pub fn cursor<'a>(&'a self, start: usize) -> impl FnMut(usize) -> &'a [RamPortWord] + 'a {
         let data = self.0.as_deref();
         let mut next = data.map_or(0, |data| {
-            data.starts.partition_point(|&(cycle, _)| cycle < start)
+            data.locations()
+                .partition_point(|&(cycle, _)| cycle < start)
         });
         move |cycle| -> &[RamPortWord] {
             let Some(data) = data else { return &[] };
-            while let Some(&(occupied, _)) = data.starts.get(next) {
+            while let Some(&(occupied, _)) = data.locations().get(next) {
                 if occupied > cycle {
                     break;
                 }
@@ -368,14 +373,14 @@ impl RamPortEvents {
     /// Each occupied cycle with its contiguous words, in cycle order.
     pub fn records(&self) -> impl Iterator<Item = (usize, &[RamPortWord])> {
         self.0.iter().flat_map(|data| {
-            (data.starts.iter().enumerate()).map(|(i, &(cycle, _))| (cycle, data.group(i)))
+            (data.locations().iter().enumerate()).map(|(i, &(cycle, _))| (cycle, data.group(i)))
         })
     }
 
     /// Occupied cycle and words at group `index`, if within `self.record_count()`.
     pub fn record_at(&self, index: usize) -> Option<(usize, &[RamPortWord])> {
         let data = self.0.as_deref()?;
-        let &(cycle, _) = data.starts.get(index)?;
+        let &(cycle, _) = data.locations().get(index)?;
         Some((cycle, data.group(index)))
     }
 
@@ -394,7 +399,7 @@ impl RamPortEvents {
             .map_init(
                 || None,
                 |group: &mut Option<usize>, (position, word)| {
-                    let cycle = data.starts[data.advance(group, position)].0;
+                    let cycle = data.locations()[data.advance(group, position)].0;
                     RamPortEntry {
                         cycle,
                         address: word.address,
@@ -453,9 +458,12 @@ impl Occupied {
     /// The group holding word `position`, moving `group` forward from its
     /// previous value or seeking it on first use.
     fn advance(&self, group: &mut Option<usize>, position: usize) -> usize {
-        let mut next = group
-            .unwrap_or_else(|| self.starts.partition_point(|&(_, first)| first <= position) - 1);
-        while (self.starts.get(next + 1)).is_some_and(|&(_, first)| first <= position) {
+        let mut next = group.unwrap_or_else(|| {
+            self.locations()
+                .partition_point(|&(_, first)| first <= position)
+                - 1
+        });
+        while (self.locations().get(next + 1)).is_some_and(|&(_, first)| first <= position) {
             next += 1;
         }
         *group = Some(next);
@@ -465,10 +473,10 @@ impl Occupied {
     fn group(&self, i: usize) -> &[RamPortWord] {
         let words = self.all_words();
         let end = self
-            .starts
+            .locations()
             .get(i + 1)
             .map_or(words.len(), |&(_, offset)| offset);
-        &words[self.starts[i].1..end]
+        &words[self.locations()[i].1..end]
     }
 }
 

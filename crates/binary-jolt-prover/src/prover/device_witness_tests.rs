@@ -1331,7 +1331,7 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         PortCycle { cycle, call, ports }
     };
 
-    // 4,500 calls + 4,500 straddles cross both PARTITION_CHUNK and SCAN_CHUNK (4,096).
+    // 4,500 calls + 4,500 straddles cross both the port and family scan boundaries (4,096).
     let n = 4_500_usize;
     let port_calls: Vec<PortCycle> = (0..n)
         .map(|i| {
@@ -1482,6 +1482,34 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         offset: 7,
         _pad: [0; 2],
     };
+    let read = DeviceStraddle {
+        kind_code: 1,
+        delta: [0; 2],
+        ..colliding_straddle
+    };
+    let shared = indexed(std::slice::from_ref(&colliding_call), &[read]).unwrap();
+    let width = colliding_call
+        .ports
+        .iter()
+        .map(|p| p.pre_words.len())
+        .sum::<usize>()
+        + 2;
+    assert_eq!((shared.record_count(), shared.word_count()), (1, width));
+    assert_eq!(shared.group_at(10).words().count(), width);
+    assert_eq!(shared.group_at(9).words().count(), 0);
+    let mut cursor = shared.group_cursor(10);
+    assert!(cursor(10).words().eq(shared.at(10).iter().copied()));
+    assert_eq!(shared.record_at(0).unwrap().0, 10);
+    assert!(shared.record_at(1).is_none());
+    assert!(indexed(
+        &[],
+        &[DeviceStraddle {
+            ram_index: ram_words as u64 - 1,
+            ..read
+        }]
+    )
+    .is_err());
+    assert!(indexed(&[], &[read, read]).is_err());
     let collision_err = indexed(&[colliding_call], &[colliding_straddle]).unwrap_err();
     assert!(
         matches!(

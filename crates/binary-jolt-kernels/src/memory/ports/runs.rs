@@ -53,23 +53,41 @@ impl RamPortRun<'_> {
 /// One crossing followed by at most three call ports. Implementations retain
 /// the checked immutable records for the lifetime of any borrowed group.
 pub trait RamPortSource: Debug + Send + Sync {
-    fn group(&self, index: usize) -> [Option<RamPortRun<'_>>; 4];
+    fn group(&self, cycle: usize) -> [Option<RamPortRun<'_>>; 4];
+    fn visit(&self, emit: &mut dyn FnMut(usize, usize));
 }
 
 #[derive(Debug)]
 pub(super) struct Runs {
     source: Box<dyn RamPortSource>,
     pub(super) count: usize,
+    pub(super) records: usize,
+    index: OnceLock<Vec<(usize, usize)>>,
     expanded: OnceLock<Vec<RamPortWord>>,
 }
 
 impl Occupied {
+    pub(super) fn locations(&self) -> &[(usize, usize)] {
+        let Some(runs) = &self.runs else {
+            return &self.starts;
+        };
+        runs.index.get_or_init(|| {
+            let mut index = Vec::with_capacity(runs.records);
+            let mut offset = 0;
+            runs.source.visit(&mut |cycle, width| {
+                index.push((cycle, offset));
+                offset += width;
+            });
+            index
+        })
+    }
+
     pub(super) fn all_words(&self) -> &[RamPortWord] {
         match &self.runs {
             None => &self.words,
             Some(runs) => runs.expanded.get_or_init(|| {
                 let mut words = Vec::with_capacity(runs.count);
-                for i in 0..self.starts.len() {
+                for i in 0..runs.records {
                     words.extend(self.compact_group(i).words());
                 }
                 words
@@ -80,7 +98,7 @@ impl Occupied {
     fn compact_group(&self, index: usize) -> RamPortGroup<'_> {
         match &self.runs {
             Some(runs) => RamPortGroup {
-                packed: Some((&*runs.source, index)),
+                packed: Some((&*runs.source, self.locations()[index].0)),
                 words: &[],
             },
             None => RamPortGroup {
@@ -113,7 +131,9 @@ impl<'a> RamPortGroup<'a> {
     }
 
     pub fn runs(self) -> Option<Vec<RamPortRun<'a>>> {
-        self.packed.map(|_| self.ports().collect())
+        self.packed
+            .map(|_| self.ports().collect::<Vec<_>>())
+            .filter(|ports| !ports.is_empty())
     }
 
     pub fn call_deltas(self) -> impl Iterator<Item = u64> + 'a {
@@ -138,41 +158,30 @@ impl<'a> RamPortGroup<'a> {
 }
 
 impl RamPortEvents {
-    /// The caller checks the source ABI, ranks, writer disjointness and addresses
-    /// while producing the ordered (cycle, width) index.
-    pub fn from_index(
+    /// The producer validates both sorted streams, their intersections, and all
+    /// word ranges. Only consumers of contiguous host slices need a merged index.
+    pub fn from_source(
         cycles: usize,
         ram_words: usize,
-        mut starts: Vec<(usize, usize)>,
+        records: usize,
+        count: usize,
         source: impl RamPortSource + 'static,
     ) -> Result<Self, RamPortError> {
-        if starts.is_empty() {
+        if records > cycles || count < records || (count == 0) != (records == 0) {
+            return Err(RamPortError::Shape);
+        }
+        if count > u32::MAX as usize {
+            return Err(RamPortError::Capacity);
+        }
+        if records == 0 {
             return Ok(Self::EMPTY);
         }
-        let mut count = 0usize;
-        let mut previous = None;
-        for (cycle, width) in &mut starts {
-            if *cycle >= cycles || previous.is_some_and(|prev| prev >= *cycle) {
-                return Err(RamPortError::Cycle {
-                    cycle: *cycle,
-                    cycles,
-                });
-            }
-            if *width == 0 {
-                return Err(RamPortError::Shape);
-            }
-            previous = Some(*cycle);
-            let n = std::mem::replace(width, count);
-            count = count.checked_add(n).ok_or(RamPortError::Capacity)?;
-            if count > u32::MAX as usize || *cycle > u32::MAX as usize {
-                return Err(RamPortError::Capacity);
-            }
-        }
         let mut data = Occupied::new(cycles, ram_words);
-        data.starts = starts;
         data.runs = Some(Runs {
             source: Box::new(source),
+            records,
             count,
+            index: OnceLock::new(),
             expanded: OnceLock::new(),
         });
         Ok(Self(Some(Arc::new(data))))
@@ -180,7 +189,7 @@ impl RamPortEvents {
 
     pub fn groups(&self) -> impl Iterator<Item = (usize, RamPortGroup<'_>)> {
         self.0.iter().flat_map(|data| {
-            data.starts
+            data.locations()
                 .iter()
                 .enumerate()
                 .map(|(i, &(cycle, _))| (cycle, data.compact_group(i)))
@@ -188,33 +197,38 @@ impl RamPortEvents {
     }
 
     pub fn group_at(&self, cycle: usize) -> RamPortGroup<'_> {
-        self.0
-            .as_ref()
-            .and_then(|data| {
-                data.starts
-                    .binary_search_by_key(&cycle, |&(row, _)| row)
-                    .ok()
-                    .map(|i| data.compact_group(i))
-            })
-            .unwrap_or_default()
+        if let Some(runs) = self.0.as_ref().and_then(|data| data.runs.as_ref()) {
+            RamPortGroup {
+                packed: Some((&*runs.source, cycle)),
+                words: &[],
+            }
+        } else {
+            RamPortGroup {
+                packed: None,
+                words: self.at(cycle),
+            }
+        }
     }
 
     pub fn group_cursor<'a>(&'a self, start: usize) -> impl FnMut(usize) -> RamPortGroup<'a> + 'a {
-        let data = self.0.as_deref();
-        let mut next = data.map_or(0, |d| d.starts.partition_point(|&(cycle, _)| cycle < start));
+        let mut cursor = self
+            .0
+            .as_ref()
+            .filter(|data| data.runs.is_none())
+            .map(|_| self.cursor(start));
+        let mut first = Some(start);
         move |cycle| {
-            if let Some(data) = data {
-                while let Some(&(row, _)) = data.starts.get(next) {
-                    if row > cycle {
-                        break;
-                    }
-                    next += 1;
-                    if row == cycle {
-                        return data.compact_group(next - 1);
-                    }
-                }
+            if first.is_none_or(|next| cycle < next) {
+                return RamPortGroup::default();
             }
-            RamPortGroup::default()
+            first = cycle.checked_add(1);
+            match cursor.as_mut() {
+                Some(read) => RamPortGroup {
+                    words: read(cycle),
+                    packed: None,
+                },
+                None => self.group_at(cycle),
+            }
         }
     }
 }
