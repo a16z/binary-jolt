@@ -956,17 +956,17 @@ impl BlockSource<'_> {
         };
         let (preprocessing, genesis) = (self.preprocessing, self.genesis);
         let assembly = tracing::info_span!("continuation.block.assemble");
-        let mut first_ingress: Option<Receiver<()>> = None;
+        let mut first_router: Option<Receiver<()>> = None;
         let mut assemble = |assembler: &mut ChunkAssembler<'_, WhirBits>,
                             cut: PlannedChunk,
                             release: &mut dyn FnMut()|
          -> StreamResult<()> {
             // Take the next cut off the scout queue before waiting. Only the
             // assembly thread waits, outside both the handoff and the Rayon pool.
-            if let Some(ready) = first_ingress.take() {
-                tracing::info_span!("continuation.block.first_ingress_wait")
+            if let Some(ready) = first_router.take() {
+                tracing::info_span!("continuation.block.first_router_wait")
                     .in_scope(|| ready.recv())
-                    .map_err(|_| "first cut stopped before ingress")?;
+                    .map_err(|_| "first cut stopped before releasing assembly")?;
             }
             let active = assembly.enter();
             let chunk = tracing::info_span!(
@@ -994,13 +994,13 @@ impl BlockSource<'_> {
                 planner.plan_and_assemble(preprocessing, genesis, cut, |cut| {
                     assembler.assemble_planned(cut, release).map_err(Into::into)
                 })?;
-            let (plan, witness, ingress) = assembler.run_in_expansion_pool(|| {
-                let ingress = planner.prepare(&plan, &witness);
-                (plan, witness, ingress)
+            let (plan, witness, ready) = assembler.run_in_expansion_pool(|| {
+                let ready = planner.prepare(&plan, &witness);
+                (plan, witness, ready)
             });
             drop(chunk);
             drop(active);
-            first_ingress = ingress;
+            first_router = ready;
             publish((witness, geometry, declared, plan))
         };
         #[cfg(feature = "cuda")]

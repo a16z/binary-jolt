@@ -257,7 +257,7 @@ pub(crate) struct StreamInputs {
     scratch: Arc<HostScratch>,
     prepared: Mutex<Vec<Prepared>>,
     single_cut: bool,
-    first_ingress: OnceLock<SyncSender<()>>,
+    first_router: OnceLock<SyncSender<()>>,
 }
 
 impl StreamInputs {
@@ -269,12 +269,12 @@ impl StreamInputs {
 
     pub(crate) fn defer_successor(&self) -> Option<Receiver<()>> {
         let (ready, wait) = sync_channel(1);
-        self.first_ingress.set(ready).ok()?;
+        self.first_router.set(ready).ok()?;
         Some(wait)
     }
 
     pub(crate) fn finish_ingress(&self) {
-        if let Some(ready) = self.first_ingress.get() {
+        if let Some(ready) = self.first_router.get() {
             let _ = ready.try_send(());
         }
     }

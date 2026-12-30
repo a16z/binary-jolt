@@ -617,9 +617,8 @@ pub struct WorkingCut {
 }
 
 impl WorkingCut {
-    /// Keep successor assembly off the first packed upload. Wait only after
-    /// handing this cut to the sealer. Dropping the cut before ingress
-    /// disconnects the receiver, including on a failed session setup.
+    /// Wait outside the expansion pool after handing the first cut to the sealer.
+    /// Failed setup drops the only sender and disconnects the receiver.
     pub fn defer_successor(&self) -> Option<Receiver<()>> {
         if self.index != 0 || !self.role.has_output() {
             return None;
@@ -988,6 +987,10 @@ impl ReleaseStream<'_> {
             )
             .entered();
             let result = seal(&session);
+            // A layout with no router cycles still has to release assembly.
+            if result.is_ok() {
+                session.release_successor();
+            }
             drop(arenas);
             if let Some(mut guard) = active_guard {
                 if result.is_ok() {

@@ -14,14 +14,14 @@ use super::*;
 use crate::device::{whir, Shape};
 use crate::CudaBackend;
 
-// keep: (b) A failed first cut must wake assembly even when ingress never ran.
+// keep: (b) A failed first cut must wake assembly even when the router never ran.
 #[test]
-fn first_ingress_releases_successor_or_disconnects() {
+fn first_router_releases_successor_or_disconnects() {
     let inputs = StreamInputs::default();
     let wait = inputs.defer_successor().unwrap();
     assert!(inputs.defer_successor().is_none());
     assert_eq!(wait.try_recv(), Err(TryRecvError::Empty));
-    inputs.finish_ingress();
+    inputs.release_successor();
     assert_eq!(wait.try_recv(), Ok(()));
 
     let cancelled = StreamInputs::default();
