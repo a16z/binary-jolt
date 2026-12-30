@@ -1010,6 +1010,24 @@ impl<C> Scout<C> {
         }
     }
 
+    /// Reserves the usual segment and tape storage for a single unsplit chunk.
+    /// Allocation failure leaves the scout free to grow each buffer on demand.
+    pub fn reserve_chunk(&mut self, cycles: usize) {
+        let segments = cycles / SEGMENT_ROWS;
+        self.reserve_slab(
+            segments
+                .saturating_mul(512)
+                .min(36_000_000)
+                .saturating_add(65_536),
+            segments.saturating_add(16),
+            8_192,
+            65_536,
+            segments
+                .saturating_mul(self.domain_count)
+                .saturating_add(self.domain_count.saturating_mul(64)),
+        );
+    }
+
     /// Pre-sizes the current empty slab to avoid repeated growth reallocations
     /// and page-table shootdowns during long streaming chunks.
     pub fn reserve_slab(

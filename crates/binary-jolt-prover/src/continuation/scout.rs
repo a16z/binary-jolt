@@ -995,19 +995,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             plan.fragment_record_offsets
                 .reserve(STREAM_BATCH_SEGMENTS.saturating_mul(count));
         } else if self.cutter.cycles >= (1 << 22) {
-            let segments = self.cutter.cycles / SEGMENT_ROWS;
-            scout.reserve_slab(
-                segments
-                    .saturating_mul(512)
-                    .min(36_000_000)
-                    .saturating_add(65_536),
-                segments.saturating_add(16),
-                8_192,
-                65_536,
-                segments
-                    .saturating_mul(count)
-                    .saturating_add(count.saturating_mul(64)),
-            );
+            scout.reserve_chunk(self.cutter.cycles);
             plan.fragments.reserve(peak_fragments);
             plan.fragment_record_offsets.reserve(peak_offsets);
         }

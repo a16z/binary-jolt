@@ -25,6 +25,7 @@ use binary_jolt_prover::{
     plane::{DeviceChunkInputs, DeviceChunkWitness},
     prover::prove_device_with_untrusted_advice_in,
 };
+use binary_jolt_tracer::segment::SEGMENT_ROWS;
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::{
@@ -225,6 +226,9 @@ impl NodeProver for GpuNodeProver {
             Vec::new(),
             node.memory,
         ))?;
+        let domain_count = node.scout_domains.0.count();
+        let domain_types = &node.scout_domains.1;
+        let mut counts = [0_u64; RecordType::COUNT];
         let mut segments = Vec::new();
         let mut expanded_rows = 0_usize;
         let mut highest_word = 0_u64;
@@ -241,6 +245,36 @@ impl NodeProver for GpuNodeProver {
                 .into());
             }
             highest_word = highest_word.max(seg.census.highest_word);
+            // Small guests need no full-chunk allocation. Grow the slab once for production nodes.
+            if segments.len() == (1 << 22) / SEGMENT_ROWS {
+                scout.reserve_chunk(TRACE_CAP);
+                let _ =
+                    segments.try_reserve((TRACE_CAP / SEGMENT_ROWS).saturating_sub(segments.len()));
+            }
+            let start = usize::try_from(seg.census.record_start)?;
+            let end = start
+                .checked_add(domain_count)
+                .ok_or("node segment record count overflow")?;
+            let slice = scout
+                .data()
+                .record_counts
+                .get(start..end)
+                .ok_or("node segment record counts out of bounds")?;
+            for (dom, &count) in slice.iter().enumerate() {
+                if count == 0 {
+                    continue;
+                }
+                let ty = domain_types
+                    .get(dom)
+                    .copied()
+                    .ok_or("node segment emitted unknown record domain")?;
+                if matches!(ty, RecordType::Bigint(_)) {
+                    return Err("recursion node trace contains a bigint instruction".into());
+                }
+                counts[usize::from(ty.id())] = counts[usize::from(ty.id())]
+                    .checked_add(count)
+                    .ok_or("node record count overflow")?;
+            }
             segments.push(seg);
         }
         if segments.is_empty() {
@@ -294,39 +328,13 @@ impl NodeProver for GpuNodeProver {
         let ram_words = 1_usize
             .checked_shl(u32::from(log_K_ram))
             .ok_or(NodeRowsError::Overflow)?;
+        let ram = tracing::info_span!("recursion.node.final_ram", ram_words).entered();
         let mut final_ram = vec![0_u64; ram_words];
         scout.copy_final_ram_into_zeroed(&mut final_ram);
+        drop(ram);
         let data = scout.take_data();
         drop(scout);
 
-        let domain_count = node.scout_domains.0.count();
-        let domain_types = &node.scout_domains.1;
-        let mut counts = [0_u64; RecordType::COUNT];
-        for seg in &segments {
-            let start = usize::try_from(seg.census.record_start)?;
-            let end = start
-                .checked_add(domain_count)
-                .ok_or("node segment record count overflow")?;
-            let slice = data
-                .record_counts
-                .get(start..end)
-                .ok_or("node segment record counts out of bounds")?;
-            for (dom, &count) in slice.iter().enumerate() {
-                if count == 0 {
-                    continue;
-                }
-                let ty = domain_types
-                    .get(dom)
-                    .copied()
-                    .ok_or("node segment emitted unknown record domain")?;
-                if matches!(ty, RecordType::Bigint(_)) {
-                    return Err("recursion node trace contains a bigint instruction".into());
-                }
-                counts[usize::from(ty.id())] = counts[usize::from(ty.id())]
-                    .checked_add(count)
-                    .ok_or("node record count overflow")?;
-            }
-        }
         let policy = CapacityPolicy::default();
         let mut entries = Vec::new();
         for (id, count) in counts.into_iter().enumerate() {
@@ -360,7 +368,14 @@ impl NodeProver for GpuNodeProver {
             .checked_shl(checked.families().placement().log_committed_sheets() as u32)
             .ok_or(NodeRowsError::Overflow)?;
         let expansion = ExpandCapacity::for_descriptor(checked.families(), bytecode.rows().len());
-        let shape = Shape::strict_node(pre, &checked, region, expansion).map_err(device)?;
+        let shape = tracing::info_span!(
+            "recursion.node.shape",
+            expanded_rows,
+            cycles,
+            committed_rows
+        )
+        .in_scope(|| Shape::strict_node(pre, &checked, region, expansion))
+        .map_err(device)?;
         let plan = GpuNodePlan {
             program: node.program_digest,
             advice_log_words: region.log_words(),
@@ -456,6 +471,8 @@ impl NodeProver for GpuNodeProver {
         }
         self.next_plan_token = self.next_plan_token.wrapping_add(1).max(1);
         let plan_token = self.next_plan_token;
+        let bytes = exec_input.h2d_breakdown(exec_program.program_bytes());
+        let counts = exec_input.sidecar_counts();
         let wire = {
             let arena = self
                 .arena
@@ -471,8 +488,17 @@ impl NodeProver for GpuNodeProver {
                 cycles,
                 plan.committed_rows,
             );
-            let exec_out =
-                session.execute_device_segments(pre, target, &exec_program, exec_input)?;
+            let exec_out = tracing::info_span!(
+                "recursion.node.replay",
+                segments = exec_input.segment_count(),
+                h2d_bytes = bytes.total_with_program_bytes(),
+                tape_bytes = bytes.tape_bytes,
+                binary = counts.binary,
+                ports = counts.port,
+                straddles = counts.straddle,
+                m = counts.m,
+            )
+            .in_scope(|| session.execute_device_segments(pre, target, &exec_program, exec_input))?;
             let assembling = tracing::info_span!("recursion.node.sidecars").entered();
             let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
                 layout: plan.families.layout().clone(),
