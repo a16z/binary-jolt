@@ -20,10 +20,7 @@ use crate::commitment::{
 use crate::continuation::ContinuationSnapshots;
 use crate::error::BinaryJoltProverError;
 use crate::family::{FamilyWitness, ResidentBigintSource};
-use crate::plane::{
-    BinaryJoltPlane, BinaryJoltWitness, BinaryWitnessView, CompactIngressInputs, CycleReader,
-    DigitWord,
-};
+use crate::plane::{BinaryJoltPlane, BinaryJoltWitness, BinaryWitnessView, DigitWord};
 pub use crate::stages::hosted::device::*;
 pub use crate::stages::hosted::{HostedOutcome, HostedProver, HostedRecording};
 #[cfg(not(target_os = "zkvm"))]
@@ -44,7 +41,6 @@ use crate::stages::{
     spartan::lane as spartan_outer,
 };
 use crate::state::{BinaryProofState, ProofScope};
-use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::linear::{LinearEquations, Unsupported};
 use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
 #[cfg(not(target_os = "zkvm"))]
@@ -384,6 +380,10 @@ pub trait ProvingBackend {
             BitzInput::Shared(adapter) => {
                 adapter.prove_cpu(checked, self, transcript, (None, &mut ClearSends))
             }
+            BitzInput::Device => Err(BinaryJoltProverError::Device(Box::new(IoError::new(
+                ErrorKind::Unsupported,
+                "CPU backend cannot prove a device BitZ front",
+            )))),
         }
     }
 
@@ -422,6 +422,10 @@ pub trait ProvingBackend {
             BitzInput::Shared(adapter) => {
                 adapter.prove_cpu(checked, self, transcript, (Some(wire), sends))
             }
+            BitzInput::Device => Err(BinaryJoltProverError::Device(Box::new(IoError::new(
+                ErrorKind::Unsupported,
+                "CPU backend cannot prove a device BitZ front",
+            )))),
         }
     }
 
@@ -562,7 +566,8 @@ pub trait ProvingBackend {
         _checked: &CheckedInputs<'_, S>,
         _proof: ProofScope,
         _witness: BinaryWitnessView<'_>,
-        _rows: &Arc<[BitsRow]>,
+        _family: Option<&FamilyWitness>,
+        _rows: Option<&Arc<[BitsRow]>>,
     ) -> Result<Option<ResidentRowHandle>, BinaryJoltProverError> {
         Ok(None)
     }
@@ -589,43 +594,6 @@ pub trait ProvingBackend {
         rows: TraceRows<'a, Self::Resident>,
     ) -> Result<TraceRows<'a, Self::Resident>, BinaryJoltProverError> {
         Ok(rows)
-    }
-
-    /// Brings the admitted trace's committed rows into the proof before the
-    /// commit, optionally expanding native rows on device from `compact` and
-    /// overlaying family `rects`. The default delegates to [`Self::ingress`].
-    fn ingress_compact<'a, S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        rows: TraceRows<'a, Self::Resident>,
-        _compact: Option<CompactIngressInputs<'_>>,
-        _rects: &[Rect],
-    ) -> Result<TraceRows<'a, Self::Resident>, BinaryJoltProverError> {
-        self.ingress(checked, rows)
-    }
-
-    /// Stages and commits a compact host trace, optionally overlapping host
-    /// expansion prebuild with the device commit when not prepared ahead of the cut.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "forwards checked inputs, commit setup, compact rows, reader, and transcript"
-    )]
-    fn ingress_and_commit_compact<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        commit: TraceCommit<'_, S>,
-        rows: &Arc<[BitsRow]>,
-        compact: Option<CompactIngressInputs<'_>>,
-        rects: &[Rect],
-        reader: Option<CycleReader<'_, D>>,
-        transcript: &mut T,
-        execution: CommitExecution,
-    ) -> Result<(S::Commitment, Self::Oracle<S>), PcsDispatchError> {
-        let _ = reader;
-        let staged = self
-            .ingress_compact(checked, TraceRows::Host(rows), compact, rects)
-            .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
-        self.commit_trace(commit, staged, transcript, execution)
     }
 
     /// Commits device-resident rows owned by [`ResidentRowHandle`] without

@@ -9,12 +9,8 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-#[cfg(feature = "cuda")]
-use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::Configuration;
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandInput};
-use binary_jolt_prover::{continuation::AssembledChunk, prover::ProverPreprocessing};
+use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_verifier::{
     admission::{
         descriptor::{rows, DescriptorDigest},
@@ -31,19 +27,14 @@ use binary_jolt_verifier::{
 };
 
 use super::{trace_commits, AdvisedCut};
-#[cfg(feature = "cuda")]
-use crate::device::{
-    whir::{PendingIngress, ReduceGate, StagedIngressTarget},
-    DeviceInner,
-};
 use crate::{
     capability::{strict_release_configuration_capability, RELEASE_CONFIGURATION},
     device::{
         device_free_bytes, whir, ArenaPlan, DeviceHandles, ExpandCapacity, StreamArtifacts,
         StreamInputs, ALIGN, DEVICE_BYTES,
     },
-    fits, virtual_operand_capability, CapabilityMiss, ContinuationPlanError, CudaBackend,
-    CudaSession, GpuError, Refusal, Shape,
+    fits, CapabilityMiss, ContinuationPlanError, CudaBackend, CudaSession, GpuError, Refusal,
+    Shape,
 };
 
 // Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~701 MiB on 5090).
@@ -106,8 +97,6 @@ struct CutPlanKey {
 pub(crate) struct CompiledCut {
     pub(crate) shape: Shape,
     pub(crate) arena: ArenaPlan,
-    #[cfg(feature = "cuda")]
-    rects: Vec<Rect>,
 }
 
 #[derive(Debug, Default)]
@@ -267,12 +256,7 @@ fn compile_working(
     if commits.iter().any(|commit| !whir::admits(&arena, commit)) {
         return Err(CapabilityMiss::Continuation.into());
     }
-    Ok(CompiledCut {
-        shape,
-        arena,
-        #[cfg(feature = "cuda")]
-        rects: cut.families.placement().rects().to_vec(),
-    })
+    Ok(CompiledCut { shape, arena })
 }
 
 /// Request-local advice and seam storage, independent of the working trace.
@@ -309,8 +293,6 @@ impl ReleaseOracles {
             oracle_bytes: self.backend.arena_bytes(),
             max_log_words: self.max_log_words,
             plans: Mutex::default(),
-            #[cfg(feature = "cuda")]
-            staging: IngressStagingSlot::default(),
             working: Mutex::new(WorkingArena::Handles(handles)),
         })
     }
@@ -322,155 +304,11 @@ impl ReleaseOracles {
     }
 }
 
-#[cfg(feature = "cuda")]
-struct ActiveArena {
-    chunk: usize,
-    device: Arc<DeviceInner>,
-    plan_bytes: u64,
-    open_high_water: u64,
-    gate: Arc<ReduceGate>,
-    prior_expand: Option<Arc<ReduceGate>>,
-}
-
-#[cfg(feature = "cuda")]
-#[derive(Default)]
-struct StagingState {
-    active: Option<ActiveArena>,
-    pending: Option<PendingIngress>,
-}
-
-#[cfg(feature = "cuda")]
-#[derive(Default)]
-struct IngressStagingSlot(Mutex<StagingState>);
-
-#[cfg(feature = "cuda")]
-impl IngressStagingSlot {
-    fn install_active(&self, active: ActiveArena) {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(prev) = state.active.replace(active) {
-            prev.gate.cancel();
-            if let Some(expand) = prev.prior_expand {
-                expand.cancel();
-            }
-        }
-    }
-
-    fn finish_active(&self, ok: bool) -> Option<PendingIngress> {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(active) = state.active.take() {
-            if ok {
-                active.gate.mark_uncontended();
-                active.gate.cancel_if_waiting();
-                if let Some(expand) = active.prior_expand {
-                    expand.cancel_if_waiting();
-                }
-            } else {
-                active.gate.cancel();
-                if let Some(expand) = active.prior_expand {
-                    expand.cancel();
-                }
-            }
-        }
-        if ok {
-            None
-        } else {
-            state.pending.take()
-        }
-    }
-
-    fn take_pending(&self, cancel_active: bool) -> Option<PendingIngress> {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if cancel_active {
-            if let Some(active) = state.active.take() {
-                active.gate.cancel();
-                if let Some(expand) = active.prior_expand {
-                    expand.cancel();
-                }
-            }
-        }
-        state.pending.take()
-    }
-
-    fn spawn_if_matching(
-        &self,
-        cut: &WorkingCut,
-        source: CompactIngressSource,
-        expand: Option<Arc<PrecomputedExpandInput>>,
-    ) {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.pending.is_some() {
-            return;
-        }
-        let Some(active) = state.active.as_ref() else {
-            return;
-        };
-        if active.chunk.checked_add(1) != Some(cut.index) {
-            return;
-        }
-        let rects = if source.has_family() {
-            cut.compiled.rects.clone()
-        } else {
-            Vec::new()
-        };
-        let target = StagedIngressTarget {
-            chunk: cut.index,
-            device: Arc::clone(&active.device),
-            plan_bytes: active.plan_bytes,
-            open_high_water: active.open_high_water,
-            gate: Arc::clone(&active.gate),
-            prior_expand: active.prior_expand.clone(),
-        };
-        state.pending = whir::spawn_staged_ingress(
-            target,
-            source,
-            expand,
-            rects,
-            cut.compiled.arena.upload_bytes(),
-        );
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl Drop for IngressStagingSlot {
-    fn drop(&mut self) {
-        drop(self.take_pending(true));
-    }
-}
-
-#[cfg(feature = "cuda")]
-struct ActiveArenaGuard<'a> {
-    slot: &'a IngressStagingSlot,
-    ok: bool,
-}
-
-#[cfg(feature = "cuda")]
-impl<'a> ActiveArenaGuard<'a> {
-    fn new(slot: &'a IngressStagingSlot, active: ActiveArena) -> Self {
-        slot.install_active(active);
-        Self { slot, ok: false }
-    }
-
-    fn mark_ok(&mut self) {
-        self.ok = true;
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl Drop for ActiveArenaGuard<'_> {
-    fn drop(&mut self) {
-        drop(self.slot.finish_active(self.ok));
-    }
-}
-
 pub struct ReleaseStream<'a> {
     oracles: CudaSession<'a>,
     oracle_bytes: u64,
     max_log_words: u8,
     plans: Mutex<CutPlanCache>,
-    // Declared before `working` so any staging worker is cancelled and joined
-    // before `working` drops its parked `CudaBackend` or unused `DeviceHandles`.
-    #[cfg(feature = "cuda")]
-    staging: IngressStagingSlot,
     working: Mutex<WorkingArena>,
 }
 
@@ -521,21 +359,6 @@ pub struct WorkingCut {
     inputs: Option<Arc<StreamInputs>>,
 }
 
-impl WorkingCut {
-    /// Install single-pass replay inputs emitted during `trace.expand`.
-    /// Returns `false` if a scout input was missing or rejected so the caller
-    /// skips background ingress staging before commit surfaces the typed error.
-    pub fn prepare_expansion(&self, chunk: &AssembledChunk) -> bool {
-        let (Some(inputs), Some(layout)) = (&self.inputs, self.compiled.shape.expand_layout())
-        else {
-            return true;
-        };
-        inputs
-            .install_scout_chunk(layout, self.compiled.arena.upload_bytes(), chunk)
-            .is_ok()
-    }
-}
-
 impl ReleaseStream<'_> {
     pub fn oracles(&self) -> &CudaSession<'_> {
         &self.oracles
@@ -545,15 +368,8 @@ impl ReleaseStream<'_> {
     /// working backend so callers can reuse it or close it explicitly.
     pub fn finish(self) -> Result<Option<CudaBackend>, GpuError> {
         let Self {
-            oracles,
-            #[cfg(feature = "cuda")]
-            staging,
-            working,
-            ..
+            oracles, working, ..
         } = self;
-        #[cfg(feature = "cuda")]
-        drop(staging);
-        oracles.clear_early_prebuild();
         let (mut parked, mut first_error) =
             match working.into_inner().unwrap_or_else(PoisonError::into_inner) {
                 WorkingArena::Handles(handles) => {
@@ -588,7 +404,6 @@ impl ReleaseStream<'_> {
     }
 
     fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
-        virtual_operand_capability(&cut.families)?;
         if let Some(words) = cut.snapshot.filter(|&n| n > self.max_log_words) {
             return Err(format!(
                 "snapshot exponent {words} exceeds the streaming limit {}",
@@ -625,7 +440,6 @@ impl ReleaseStream<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .plan_working(preprocessing, log_t, index, role, cut, oracle_bytes)?;
         let inputs = self.oracles.working_inputs(&compiled.shape);
-        let _ = self.oracles.early_prebuild_slot();
         Ok(WorkingCut {
             index,
             role,
@@ -633,25 +447,6 @@ impl ReleaseStream<'_> {
             oracle_bytes,
             inputs,
         })
-    }
-
-    /// Packs and DMAs `chunk`'s compact ingress into the dead tail of the
-    /// preceding cut's working arena while that cut finishes on the device.
-    pub fn prepare_ingress(&self, cut: &WorkingCut, chunk: &AssembledChunk) {
-        let _ = (cut, chunk);
-        #[cfg(feature = "cuda")]
-        {
-            if cut.index == 0 {
-                return;
-            }
-            if let Some(source) = chunk.compact_ingress_source() {
-                self.staging.spawn_if_matching(
-                    cut,
-                    source,
-                    chunk.precomputed_expand_input().cloned(),
-                );
-            }
-        }
     }
 
     /// Retain the working allocation only after a successful seal and session teardown.
@@ -681,24 +476,6 @@ impl ReleaseStream<'_> {
                 }
                 .into());
             }
-        };
-        #[cfg(feature = "cuda")]
-        let (staged, prior_generation) = {
-            let staged = match self.staging.take_pending(false) {
-                Some(pending) => match pending.join() {
-                    Ok(staged) => staged,
-                    Err(error) => {
-                        let _ = working.close_live(live);
-                        return Err(error.into());
-                    }
-                },
-                None => None,
-            };
-            let prior_generation = match &live {
-                LiveWorking::Parked(backend) => Some(backend.arena_generation()),
-                LiveWorking::Handles(_) => None,
-            };
-            (staged, prior_generation)
         };
         let oracle_budget = match self.oracle_budget(cut.role) {
             Ok(budget) => budget,
@@ -766,35 +543,6 @@ impl ReleaseStream<'_> {
             if !session.stage_image(preprocessing) {
                 return CutRun::StageImage;
             }
-            #[cfg(feature = "cuda")]
-            let expand_gate = {
-                // Discard staging unless the parked arena kept the same allocation generation.
-                let staged = staged.filter(|_| {
-                    prior_generation.is_some_and(|prior| backend.arena_generation() == prior)
-                });
-                let expand_gate = (staged.is_some() && cut.role.has_output())
-                    .then(|| Arc::new(ReduceGate::new()));
-                session.set_staged_ingress(staged, expand_gate.clone());
-                expand_gate
-            };
-            #[cfg(feature = "cuda")]
-            let active_guard = if cut.role.has_output() {
-                let gate = Arc::new(ReduceGate::new());
-                session.set_reduce_gate(Some(Arc::clone(&gate)));
-                Some(ActiveArenaGuard::new(
-                    &self.staging,
-                    ActiveArena {
-                        chunk: cut.index,
-                        device: session.context().device_inner(),
-                        plan_bytes: backend.arena_bytes(),
-                        open_high_water: backend.open_high_water(),
-                        gate,
-                        prior_expand: expand_gate,
-                    },
-                ))
-            } else {
-                None
-            };
             drop(setup);
             // All non-single roles reserve the same snapshot rotation, even on a smaller cut.
             let capacity = session.context().arena_capacity();
@@ -810,12 +558,6 @@ impl ReleaseStream<'_> {
             .entered();
             let result = seal(&session);
             drop(arenas);
-            #[cfg(feature = "cuda")]
-            if let Some(mut guard) = active_guard {
-                if result.is_ok() {
-                    guard.mark_ok();
-                }
-            }
             let _teardown =
                 tracing::info_span!("continuation.cut.teardown", chunk = cut.index).entered();
             let context = session.context().clone();
@@ -831,8 +573,6 @@ impl ReleaseStream<'_> {
                 Ok(result)
             }
             CutRun::Ran { result, finish } => {
-                #[cfg(feature = "cuda")]
-                drop(self.staging.take_pending(true));
                 let released = backend.finish_idle();
                 if let Err(error) = finish {
                     working.record_fault(&error);
@@ -845,15 +585,11 @@ impl ReleaseStream<'_> {
                 Ok(result)
             }
             CutRun::SessionFault(error) => {
-                #[cfg(feature = "cuda")]
-                drop(self.staging.take_pending(true));
                 working.record_fault(&error);
                 let _ = backend.finish_idle();
                 Err(error.into())
             }
             CutRun::StageImage => {
-                #[cfg(feature = "cuda")]
-                drop(self.staging.take_pending(true));
                 if let Err(error) = backend.finish_idle() {
                     working.record_fault(&error);
                     return Err(error.into());

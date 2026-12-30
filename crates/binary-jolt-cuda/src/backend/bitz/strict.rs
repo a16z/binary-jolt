@@ -430,15 +430,14 @@ impl CudaSession<'_> {
         if !checked.families().has_bigint_records() {
             return Ok(None);
         }
-        if !self.binding.as_ref().is_some_and(|binding| {
-            binding
-                .rows
-                .as_ref()
-                .is_some_and(|rows| rows.strong_count() != 0)
-        }) {
+        if !self
+            .binding
+            .as_ref()
+            .is_some_and(|binding| binding.is_live())
+        {
             return Err(device(MissingPlacement));
         }
-        if family.host_bigint_rows_and_pointers().is_none() {
+        if family.port_calls().is_none() {
             // A supplied resident bridge needs no host promotion.
             return Ok(None);
         }
@@ -462,7 +461,7 @@ impl CudaSession<'_> {
         let Some(placement) = checked.families().bigint_placement() else {
             return Ok(None);
         };
-        let Some(host) = family.host_bigint_rows_and_pointers() else {
+        let Some(calls) = family.port_calls() else {
             return Ok(None);
         };
         // Release any prior cut's resident port views before re-reserving staged_views slots.
@@ -490,8 +489,7 @@ impl CudaSession<'_> {
                 .map_err(|_| device(BitzError::Shape))?,
             log_t: u32::try_from(checked.log_T()).map_err(|_| device(BitzError::Shape))?,
         };
-        let lowest = host.witness.layout().lowest_address();
-        let calls = host.witness.port_calls();
+        let lowest = layout.lowest_address();
         let max_cycles = 1usize
             .checked_shl(identity.log_t)
             .ok_or_else(|| device(BitzError::Shape))?;
@@ -590,7 +588,7 @@ impl CudaSession<'_> {
             Ok(out)
         };
 
-        const CHUNK_CALLS: usize = 16_384;
+        const CHUNK_CALLS: usize = 4_096;
         let packed_chunks: Vec<Vec<ClassChunk>> = if calls.len() < 2 * CHUNK_CALLS {
             vec![pack_chunk(calls).map_err(device)?]
         } else {

@@ -4,6 +4,7 @@ use super::{port, Lanes, PortRecord};
 use crate::{
     error::BinaryJoltProverError,
     family::scatter::{band_record_range, live_row_count, BandJob},
+    family::DeviceStraddle,
     plane::{CycleReader, DigitWord},
 };
 #[cfg(test)]
@@ -13,7 +14,7 @@ use binary_jolt_arith::straddle::{Family, Pair};
 #[cfg(test)]
 use binary_jolt_arith::FamilyKind;
 use binary_jolt_arith::{Configuration, Variant};
-use binary_jolt_kernels::memory::ports::{RamPortError, RamPortId, RamPortWord};
+use binary_jolt_kernels::memory::ports::{RamPortAccess, RamPortError, RamPortId, RamPortWord};
 use binary_jolt_verifier::stages::link::pointer::PointerLayout;
 use binary_jolt_verifier::stages::reduce::ports::{
     delta_words, PointerSegments, PortError, WordSource,
@@ -21,7 +22,7 @@ use binary_jolt_verifier::stages::reduce::ports::{
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use rayon::prelude::{
     IndexedParallelIterator, IntoParallelIterator, IntoParallelRefIterator,
-    IntoParallelRefMutIterator, ParallelIterator,
+    IntoParallelRefMutIterator, ParallelIterator, ParallelSlice,
 };
 #[cfg(test)]
 use std::ops::Range;
@@ -154,6 +155,154 @@ impl StraddleEvents {
                             ordinal: raw.ordinal + base,
                             ..raw
                         });
+                    }
+                }
+                Ok(())
+            })?;
+        Ok(Self { by_class })
+    }
+
+    pub(crate) fn from_device_sidecars(
+        straddles: &[DeviceStraddle],
+        cycles: usize,
+    ) -> Result<Self, BinaryJoltProverError> {
+        const SCAN_CHUNK: usize = 4096;
+        if straddles.is_empty() {
+            return Ok(Self::default());
+        }
+        let parts = straddles
+            .par_chunks(SCAN_CHUNK)
+            .enumerate()
+            .map(|(chunk_idx, chunk)| -> Result<_, BinaryJoltProverError> {
+                let mut by_class: [Vec<RawStraddle>; RecordType::STRADDLE_CLASSES] =
+                    std::array::from_fn(|_| Vec::new());
+                let mut family_counts = [0_usize; 2];
+                let mut previous = (chunk_idx * SCAN_CHUNK)
+                    .checked_sub(1)
+                    .and_then(|last| straddles.get(last))
+                    .map(|entry| entry.cycle as usize);
+                for entry in chunk {
+                    let cycle = entry.cycle as usize;
+                    if cycle >= cycles || previous.is_some_and(|last| last >= cycle) {
+                        return Err(RamPortError::Shape.into());
+                    }
+                    previous = Some(cycle);
+                    let (slot, family, kind) = match entry.kind_code {
+                        1..=8 => (
+                            0,
+                            Family::StraddleLoad,
+                            Family::StraddleLoad.kinds()[usize::from(entry.kind_code - 1)],
+                        ),
+                        9..=11 => (
+                            1,
+                            Family::StraddleStore,
+                            Family::StraddleStore.kinds()[usize::from(entry.kind_code - 9)],
+                        ),
+                        _ => return Err(RamPortError::Shape.into()),
+                    };
+                    if slot == 0 && entry.delta != [0, 0] {
+                        return Err(RamPortError::Shape.into());
+                    }
+                    let class = RecordType::straddle(Pair {
+                        kind,
+                        offset: entry.offset,
+                    })
+                    .filter(|class| class.family().code() == family.kind())
+                    .ok_or(RamPortError::Shape)?;
+                    let class_idx = class.straddle_index().ok_or(RamPortError::Shape)?;
+                    let (RecordType::StraddleLoad(pair) | RecordType::StraddleStore(pair)) = class
+                    else {
+                        return Err(RamPortError::Shape.into());
+                    };
+                    let base =
+                        usize::try_from(entry.ram_index).map_err(|_| RamPortError::Capacity)?;
+                    let _ = base.checked_add(2).ok_or(RamPortError::Capacity)?;
+                    let ordinal = family_counts[slot];
+                    family_counts[slot] = ordinal.checked_add(1).ok_or(RamPortError::Capacity)?;
+                    let port_id = |lane| RamPortId {
+                        family: family.ram_port_id(),
+                        record: ordinal,
+                        port: 0,
+                        lane,
+                    };
+                    let access = |lane| {
+                        if slot == 1 {
+                            RamPortAccess::Write {
+                                old: Some(entry.pre[lane]),
+                                delta: entry.delta[lane],
+                            }
+                        } else {
+                            RamPortAccess::Read {
+                                old: Some(entry.pre[lane]),
+                            }
+                        }
+                    };
+                    let bucket = by_class.get_mut(class_idx).ok_or(RamPortError::Shape)?;
+                    bucket.try_reserve(1).map_err(|_| RamPortError::Capacity)?;
+                    bucket.push(RawStraddle {
+                        pair,
+                        ordinal,
+                        cycle,
+                        ram_index: entry.ram_index,
+                        rd_pre_value: entry.rd_pre,
+                        inc: entry.inc,
+                        low: RamPortWord {
+                            id: port_id(0),
+                            address: base,
+                            access: access(0),
+                        },
+                        high: Some(RamPortWord {
+                            id: port_id(1),
+                            address: base + 1,
+                            access: access(1),
+                        }),
+                        word_count: 2,
+                    });
+                }
+                Ok((by_class, family_counts))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut family_bases = Vec::with_capacity(parts.len());
+        let mut running_family = [0_usize; 2];
+        let mut counts = [0_u64; RecordType::STRADDLE_CLASSES];
+        for (by_class, family_counts) in &parts {
+            family_bases.push(running_family);
+            for (running, &added) in running_family.iter_mut().zip(family_counts) {
+                *running = running.checked_add(added).ok_or(RamPortError::Capacity)?;
+            }
+            for (dst, src) in counts.iter_mut().zip(by_class) {
+                *dst = dst
+                    .checked_add(src.len() as u64)
+                    .ok_or(RamPortError::Capacity)?;
+            }
+        }
+
+        let mut by_class: Box<[Vec<RawStraddle>; RecordType::STRADDLE_CLASSES]> =
+            Box::new(std::array::from_fn(|_| Vec::new()));
+        by_class
+            .as_mut_slice()
+            .par_iter_mut()
+            .enumerate()
+            .try_for_each(|(class_idx, dest)| -> Result<(), BinaryJoltProverError> {
+                let total_len =
+                    usize::try_from(counts[class_idx]).map_err(|_| RamPortError::Capacity)?;
+                if total_len == 0 {
+                    return Ok(());
+                }
+                dest.try_reserve_exact(total_len)
+                    .map_err(|_| RamPortError::Capacity)?;
+                let slot = usize::from(class_idx >= RecordType::LOAD_CLASSES);
+                for ((chunk_buckets, _), bases) in parts.iter().zip(&family_bases) {
+                    let base = bases[slot];
+                    for &(mut raw) in &chunk_buckets[class_idx] {
+                        let ordinal = raw.ordinal + base;
+                        raw.ordinal = ordinal;
+                        raw.low.id.record = ordinal;
+                        if let Some(high) = &mut raw.high {
+                            high.id.record = ordinal;
+                        }
+                        dest.push(raw);
                     }
                 }
                 Ok(())

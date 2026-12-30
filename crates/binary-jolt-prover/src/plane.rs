@@ -60,9 +60,12 @@ pub use trace_words::TraceWords;
 #[cfg(feature = "test-utils")]
 mod synthetic;
 mod trace_ref;
-pub use trace_ref::CompactIngressInputs;
 mod view;
-pub use view::{BinaryWitnessView, InitialRam};
+#[cfg(test)]
+pub(crate) use view::build_device_ram_ports;
+pub use view::{
+    BinaryWitnessView, DeviceChunkInputs, DeviceChunkWitness, DeviceExecId, InitialRam,
+};
 pub(crate) use {
     device_sources::ReplayInput,
     identity::WitnessId,

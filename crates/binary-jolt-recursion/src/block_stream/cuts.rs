@@ -8,6 +8,8 @@ use std::{
 
 #[cfg(feature = "test-utils")]
 use binary_jolt_arith::{family::capacity::RecordType, keccak::KeccakPartition};
+#[cfg(all(feature = "test-utils", feature = "cuda-plan"))]
+use binary_jolt_isa::{PortCall, PortCycle};
 use binary_jolt_prover::continuation::{ChunkingError, PlannedCut};
 #[cfg(feature = "test-utils")]
 use binary_jolt_prover::{family::FamilyCallCounts, plane::BinaryJoltWitness};
@@ -111,6 +113,22 @@ impl ChunkCut {
     pub(super) fn count_flags(&mut self, witness: &BinaryJoltWitness) -> StreamResult<()> {
         let calls = FamilyCallCounts::of_witness(witness);
         let [short, sponge] = calls.keccak;
+        self.set_keccak_counts(short, sponge)
+    }
+
+    #[cfg(all(feature = "test-utils", feature = "cuda-plan"))]
+    pub(super) fn count_port_flags(&mut self, ports: &[PortCycle]) -> StreamResult<()> {
+        let mut counts = [0_usize; 2];
+        for port in ports {
+            if let PortCall::Keccak(call) = port.call {
+                counts[KeccakPartition::of(call).index()] += 1;
+            }
+        }
+        self.set_keccak_counts(counts[0], counts[1])
+    }
+
+    #[cfg(feature = "test-utils")]
+    fn set_keccak_counts(&mut self, short: usize, sponge: usize) -> StreamResult<()> {
         for (ty, count) in [
             (RecordType::Keccak(KeccakPartition::Short), short),
             (RecordType::Keccak(KeccakPartition::Sponge), sponge),

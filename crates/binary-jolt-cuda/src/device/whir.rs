@@ -59,19 +59,14 @@ use self::arena::{bytes, Span, WhirArena, WhirRegions};
 use self::fold::DeviceFold;
 use self::grind::grind_on;
 pub(crate) use self::grind::GRIND_FIELDS;
-#[cfg(feature = "cuda")]
-pub(crate) use self::ingress::{
-    spawn_staged_ingress, stage_rows_compact_or_staged, PendingIngress, ReduceGate, StagedIngress,
-    StagedIngressTarget,
-};
 use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
 pub(super) use self::levels::OpeningPlan;
+pub(crate) use self::overlay::{overlay_band_jobs, zero_committed_tail};
 use self::resident::ResidentLevelZero;
 use self::stream::{run, Stream};
 use crate::device::context::lock;
 use crate::device::encoding::limbs;
-use crate::device::expand::Prebuilt;
 #[cfg(all(feature = "test-utils", feature = "cuda"))]
 use crate::device::ffi::vram::{self, ENABLED as VRAM_ENABLED};
 #[cfg(all(feature = "test-utils", any(feature = "cuda", test)))]
@@ -107,11 +102,6 @@ pub(super) const AUX_OPEN: &str = "auxiliary WHIR open";
 /// Lanes of one level-zero leaf.
 const LANES: usize = 32;
 const DIGEST_BYTES: u64 = 32;
-/// Below 16,384 cycles (512 KiB of `BitsRow`s), raw H2D is faster than pipelining.
-const MIN_COMPACT_CYCLES: usize = 1 << 14;
-/// Maximum rows per compact tile (16 MiB compact input, 32 MiB expanded output).
-const MAX_TILE_ROWS: usize = 1 << 20;
-const MIN_TILE_ROWS: usize = 1024;
 
 /// A folded commit or opening that the arena or the request refuses, or a device fault.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -231,7 +221,7 @@ impl WhirWorkspace {
             workspace: Arc::clone(self),
             generation,
             retired: AtomicBool::new(false),
-            staged: false,
+            staged: AtomicBool::new(false),
         })
     }
 
@@ -264,7 +254,7 @@ struct WhirClaim {
     generation: u64,
     /// Set when the oracle that took the claim has been opened or dropped.
     retired: AtomicBool,
-    staged: bool,
+    staged: AtomicBool,
 }
 
 impl WhirClaim {
@@ -279,7 +269,10 @@ impl WhirClaim {
 impl Drop for WhirClaim {
     fn drop(&mut self) {
         #[cfg(all(feature = "test-utils", feature = "cuda"))]
-        if VRAM_ENABLED && self.staged && !self.retired.load(Ordering::Acquire) {
+        if VRAM_ENABLED
+            && self.staged.load(Ordering::Acquire)
+            && !self.retired.load(Ordering::Acquire)
+        {
             vram::mark("cancel", 0, 0, self.generation);
         }
         self.workspace.claimed.store(false, Ordering::Release);
@@ -289,6 +282,7 @@ impl Drop for WhirClaim {
 /// Rows that [`stage_rows`] wrote into the "committed rows" region under the
 /// workspace's claim, which they hold until [`commit_claimed_with`] moves it into the
 /// oracle or they drop.
+#[derive(Debug)]
 pub(crate) struct ClaimedRows {
     rows: usize,
     claim: Arc<WhirClaim>,
@@ -322,6 +316,14 @@ impl ClaimedRows {
 
     pub(crate) fn belongs_to(&self, workspace: &Arc<WhirWorkspace>) -> bool {
         self.claim.holds(workspace)
+    }
+
+    pub(crate) fn mark_staged(&self) {
+        self.claim.staged.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.claim.generation
     }
 }
 
@@ -367,14 +369,21 @@ pub struct RecordRowsLease(Arc<RecordRows>);
 
 #[derive(Debug)]
 pub(crate) struct RecordRows {
-    host: Arc<[BitsRow]>,
+    host: Option<Arc<[BitsRow]>>,
     claim: RowsClaim,
 }
 
 impl RecordRowsLease {
     pub(crate) fn new(rows: &ClaimedRows, host: Arc<[BitsRow]>) -> Self {
         Self(Arc::new(RecordRows {
-            host,
+            host: Some(host),
+            claim: rows.share(),
+        }))
+    }
+
+    pub(crate) fn new_device(rows: &ClaimedRows) -> Self {
+        Self(Arc::new(RecordRows {
+            host: None,
             claim: rows.share(),
         }))
     }
@@ -394,7 +403,10 @@ impl RecordRows {
         Arc::ptr_eq(&self.claim.claim, &expanded.claim)
             && self.claim.belongs_to(workspace)
             && !self.claim.retired()
-            && integer_rows.is_none_or(|host| Arc::ptr_eq(&self.host, host))
+            && match integer_rows {
+                Some(host) => self.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, host)),
+                None => true,
+            }
     }
 }
 
@@ -417,8 +429,8 @@ fn unopened_oracle_cancels() -> Result<(), FoldedWhirError> {
     use crate::device::ffi::vram::LAST_ORACLE;
 
     let workspace = Arc::new(WhirWorkspace::default());
-    let mut staged = workspace.claim()?;
-    staged.staged = true;
+    let staged = workspace.claim()?;
+    staged.staged.store(true, Ordering::Release);
     let share = Arc::new(staged);
     drop(OracleClaim(Arc::clone(&share)));
     assert!(share.retired.load(Ordering::Acquire));
@@ -447,7 +459,7 @@ pub(crate) fn stage_rows(
     if rows.checked_mul(size_of::<BitsRow>()) != Some(size_of_val(words)) {
         return Err(FoldedWhirError::Geometry);
     }
-    let mut claimed = ClaimedRows::claim(ctx.whir_workspace(), rows)?;
+    let claimed = ClaimedRows::claim(ctx.whir_workspace(), rows)?;
     #[cfg(all(feature = "test-utils", feature = "cuda"))]
     vram::mark(
         "ingress",
@@ -456,30 +468,8 @@ pub(crate) fn stage_rows(
         claimed.claim.generation,
     );
     ctx.stage_region(offset, words)?;
-    Arc::get_mut(&mut claimed.claim)
-        .ok_or(FoldedWhirError::Binding)?
-        .staged = true;
+    claimed.mark_staged();
     Ok(claimed)
-}
-
-fn tile_rows_for(cycles: usize, upload_bytes: usize) -> Option<usize> {
-    if cycles < MIN_COMPACT_CYCLES || !cycles.is_power_of_two() {
-        return None;
-    }
-    let max_by_upload = upload_bytes / 16;
-    if max_by_upload < MIN_TILE_ROWS {
-        return None;
-    }
-    let upload_pow2 = 1_usize << max_by_upload.ilog2();
-    let tile = (cycles / 4).min(MAX_TILE_ROWS).min(upload_pow2);
-    (tile >= MIN_TILE_ROWS).then_some(tile)
-}
-
-/// Number of `tile_rows`-sized tiles per native sheet when compact on-card
-/// ingress applies to a `cycles`-row trace under `upload_bytes`, or `None`
-/// when ingress copies rows verbatim without compute launches.
-pub fn compact_ingress_tiles(cycles: usize, upload_bytes: usize) -> Option<usize> {
-    tile_rows_for(cycles, upload_bytes).map(|tile_rows| cycles / tile_rows)
 }
 
 /// The level-zero oracle of a folded commit and the PCS state that opening continues.
@@ -488,7 +478,6 @@ pub struct FoldedWhirOracle {
     /// Released when the opening ends or the oracle drops, unless a
     /// [`RowsClaim`] share still holds it.
     claim: OracleClaim,
-    pub(crate) prebuilt: Option<Arc<Mutex<Option<Prebuilt>>>>,
     record_rows: Option<RecordRowsLease>,
 }
 
@@ -528,7 +517,6 @@ pub(crate) fn commit_claimed_with<T: FieldTranscript<F128>>(
         FoldedWhirOracle {
             state,
             claim: OracleClaim(rows.claim),
-            prebuilt: None,
             record_rows: None,
         },
     ))
@@ -601,10 +589,8 @@ impl FoldedWhirOracle {
         let Self {
             state,
             claim,
-            prebuilt,
             record_rows,
         } = self;
-        drop(prebuilt);
         let result = claim.0.workspace.overwriting_expansion(|| open(state));
         drop(claim);
         drop(record_rows);
@@ -805,13 +791,12 @@ mod auxiliary;
 mod batch;
 mod fold;
 mod grind;
-#[cfg(any(feature = "cuda", test))]
-mod ingress;
 #[cfg(feature = "cuda")]
 mod kernels;
 mod launch;
 mod layout;
 mod levels;
+mod overlay;
 mod resident;
 pub(crate) mod snapshot;
 pub(in crate::device) mod static_rows;

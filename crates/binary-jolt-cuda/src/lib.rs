@@ -17,8 +17,8 @@ mod native_suite;
 mod prime_word;
 
 pub use backend::{
-    CudaBackend, CudaOracle, CudaSession, DeviceWork, MemoryTelemetry, MemoryWork,
-    ResidentCycleAttachment, ResidentCycleKind, ResidentCycleProducer, StageTelemetry,
+    CudaBackend, CudaOracle, CudaSession, DeviceExecTarget, DeviceWork, MemoryTelemetry,
+    MemoryWork, ResidentCycleAttachment, ResidentCycleKind, ResidentCycleProducer, StageTelemetry,
     StrictReleaseCompletions,
 };
 pub use capability::{

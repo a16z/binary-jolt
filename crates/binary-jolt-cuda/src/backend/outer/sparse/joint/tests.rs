@@ -139,8 +139,8 @@ fn joint_outer(records: Option<&RecordEntries>) -> Result<(), Box<dyn Error>> {
             diagnostic: session.diagnostic(),
             admission: Weak::new(),
             rows: Some(Arc::downgrade(&Arc::from([]))),
+            device_only: false,
             thread: thread::current().id(),
-            program: [0; 32],
             history: Arc::downgrade(&session.proofs),
         });
         {

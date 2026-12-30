@@ -16,6 +16,8 @@ use binary_jolt_verifier::{
     statement::Statement,
 };
 use common::jolt_device::JoltDevice;
+#[cfg(feature = "cuda")]
+use std::env;
 
 fn fixture() -> (HostNode, Vec<u8>, Vec<u8>) {
     let image = GpuNodeProver::default()
@@ -75,9 +77,29 @@ fn gpu_node_authenticates_children() {
             Some(&node.key)
         )
         .is_err());
+    let cpu_request = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
     let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
-    assert_eq!(request.prepared.witness.cycle_count(), 1 << 14);
-    let proof = CpuNodeProver.dispatch(&node, request.prepared).unwrap();
+    assert_eq!(request.cycles, 1 << 14);
+    assert_eq!(request.cycles, cpu_request.witness.cycle_count());
+    assert_eq!(request.expanded_rows, cpu_request.expanded_rows);
+    assert_eq!(request.final_pc, cpu_request.witness.final_pc());
+    assert_eq!(request.statement, cpu_request.statement);
+    assert_eq!(request.advice, cpu_request.advice);
+    assert_eq!(request.initial_ram, cpu_request.witness.initial_ram());
+    assert_eq!(
+        request.final_ram.as_slice(),
+        cpu_request.witness.final_ram()
+    );
+    assert_eq!(
+        request.initial_registers,
+        cpu_request.witness.initial_registers()
+    );
+    assert_eq!(
+        request.final_registers,
+        cpu_request.witness.final_registers()
+    );
+    assert_ne!(request.segments.len(), 0);
+    let proof = CpuNodeProver.dispatch(&node, cpu_request).unwrap();
     let header = inspect(&proof.wire, node.preprocessing.verifier(), &proof.statement).unwrap();
     assert_eq!(header.records(), &request.records);
     let copy = || SerializedNodeProof {
@@ -149,7 +171,6 @@ fn gpu_node_requires_cuda() {
 // keep: (d) two dispatches must reproduce the CPU proof and authenticated frame on one CUDA arena
 #[cfg(feature = "cuda")]
 #[test]
-#[ignore = "requires CUDA"]
 fn gpu_node_matches_cpu() {
     let (node, public, advice) = fixture();
     let request = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
@@ -160,7 +181,24 @@ fn gpu_node_matches_cpu() {
     let mut prover = GpuNodeProver::default();
     for _ in 0..2 {
         let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
-        let proof = prover.dispatch(&node, request).unwrap();
+        let proof = match prover.dispatch(&node, request) {
+            Ok(proof) => proof,
+            Err(error)
+                if env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none()
+                    && error
+                        .downcast_ref::<BinaryJoltProverError>()
+                        .and_then(|err| match err {
+                            BinaryJoltProverError::Device(inner) => {
+                                inner.downcast_ref::<GpuError>()
+                            }
+                            _ => None,
+                        })
+                        .is_some_and(|err| matches!(err, GpuError::NoDevice(_))) =>
+            {
+                return;
+            }
+            other => other.unwrap(),
+        };
         assert_eq!(proof.wire, wire);
         let gpu = GpuNodeProver::verify(&node, proof).unwrap();
         assert_eq!(gpu.frame, cpu.frame);

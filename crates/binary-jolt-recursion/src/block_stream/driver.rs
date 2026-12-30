@@ -74,11 +74,11 @@ fn read_thp_setting(name: &str) -> String {
     clippy::too_many_arguments,
     reason = "the shared stream driver keeps request, optional pre-admitted program, callbacks, and markers explicit"
 )]
-pub(super) fn prove_inner<'m>(
+pub(super) fn prove_inner<'m, P: CutPlanner>(
     request: ProgramRequest<'_>,
     prepared: Option<PreparedBlock<'_>>,
     admission: &Admission,
-    (proving, planner): (&impl ProvingBackend<Sink = ClearSends>, &impl CutPlanner),
+    (proving, planner): (&impl ProvingBackend<Sink = ClearSends>, &P),
     purpose: StreamPurpose<'_>,
     counters: Option<&BaseCounters>,
     start: impl FnOnce(&BlockSource<'_>, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
@@ -452,67 +452,63 @@ pub(super) fn prove_inner<'m>(
         // A push can release the previous cut while retaining the current one.
         let mut planned = VecDeque::with_capacity(2);
         drop(setup);
-        let mut consume = |(witness, cut, declared, plan): PreparedChunk<_>| -> StreamResult<()> {
-            #[cfg(feature = "test-utils")]
-            let cut = {
+        let mut consume =
+            |(witness, cut, declared, plan): PreparedChunk<P::Plan, P::Chunk>| -> StreamResult<()> {
+                #[cfg(feature = "test-utils")]
                 let mut cut = cut;
-                if count_flags {
-                    cut.count_flags(witness.witness())?;
+                let index = P::chunk_statement(&witness)
+                    .continuation
+                    .as_ref()
+                    .map_or(0, Continuation::index);
+                // The last cut fixes the context for every leaf. Finish the preceding
+                // certificate now so its leaf can prepare during the last seal.
+                if recursive && cut.role == Role::Last && !planned.is_empty() {
+                    failure_stage = "continuation.certificate.drain";
+                    let count = index.checked_add(1).ok_or("chunk count overflow")?;
+                    let ready = stream.drain(&mut sealer)?.ok_or("missing pending chunk")?;
+                    publish_proof(
+                        ready,
+                        Some(count),
+                        planned.pop_front().ok_or("missing planned cut")?,
+                        sealer
+                            .advised_execution()
+                            .ok_or("missing advised execution")?,
+                        &mut failure_stage,
+                        &mut failure_cut,
+                        &mut marker_state,
+                    )?;
                 }
-                cut
-            };
-            let index = witness
-                .statement()
-                .continuation
-                .as_ref()
-                .map_or(0, Continuation::index);
-            // The last cut fixes the context for every leaf. Finish the preceding
-            // certificate now so its leaf can prepare during the last seal.
-            if recursive && cut.role == Role::Last && !planned.is_empty() {
-                failure_stage = "continuation.certificate.drain";
-                let count = index.checked_add(1).ok_or("chunk count overflow")?;
-                let ready = stream.drain(&mut sealer)?.ok_or("missing pending chunk")?;
-                publish_proof(
-                    ready,
-                    Some(count),
-                    planned.pop_front().ok_or("missing planned cut")?,
-                    sealer
+                failure_stage = "continuation.seal";
+                failure_cut = index;
+                let ready = planner.push(
+                    plan,
+                    preprocessing,
+                    &mut stream,
+                    &mut sealer,
+                    witness,
+                    #[cfg(feature = "test-utils")]
+                    count_flags.then_some(&mut cut),
+                    counters,
+                )?;
+                planned.push_back((cut, declared));
+                if let Some(ready) = ready {
+                    let common = sealer
                         .advised_execution()
-                        .ok_or("missing advised execution")?,
-                    &mut failure_stage,
-                    &mut failure_cut,
-                    &mut marker_state,
-                )?;
-            }
-            planned.push_back((cut, declared));
-            failure_stage = "continuation.seal";
-            failure_cut = index;
-            let ready = planner.push(
-                plan,
-                preprocessing,
-                &mut stream,
-                &mut sealer,
-                witness,
-                counters,
-            )?;
-            if let Some(ready) = ready {
-                let common = sealer
-                    .advised_execution()
-                    .ok_or("missing advised execution")?;
-                publish_proof(
-                    ready,
-                    None,
-                    planned.pop_front().ok_or("missing planned cut")?,
-                    common,
-                    &mut failure_stage,
-                    &mut failure_cut,
-                    &mut marker_state,
-                )?;
-            }
-            failure_stage = "continuation.block.stream";
-            failure_cut = index.saturating_add(1);
-            Ok(())
-        };
+                        .ok_or("missing advised execution")?;
+                    publish_proof(
+                        ready,
+                        None,
+                        planned.pop_front().ok_or("missing planned cut")?,
+                        common,
+                        &mut failure_stage,
+                        &mut failure_cut,
+                        &mut marker_state,
+                    )?;
+                }
+                failure_stage = "continuation.block.stream";
+                failure_cut = index.saturating_add(1);
+                Ok(())
+            };
         let expected = replay_cuts.map(|(_, cuts)| cuts);
         // Host sealing and expansion share Rayon and each needs a full witness slab.
         // Keep only the compact scout plan ahead. Resident snapshots can overlap both.

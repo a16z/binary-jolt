@@ -7,8 +7,9 @@ use super::{
 #[cfg(all(test, feature = "test-utils"))]
 use super::{DigitWord, Witness};
 use crate::error::{PrecompileReplayError, PrecompileStream};
+use crate::family::DeviceSidecars;
 use binary_jolt_arith::{BytecodeRow, MemoryCall, MemoryFamily, Mode, Variant};
-use binary_jolt_isa::GfPairWords;
+use binary_jolt_isa::{GfPairWords, PortCall};
 use binary_jolt_verifier::points::WordLift;
 use jolt_field::F128;
 use jolt_kernels::KernelError;
@@ -41,6 +42,125 @@ pub(crate) struct PrecompileCycles {
 }
 
 impl PrecompileCycles {
+    pub(crate) fn from_device_sidecars(
+        cycles: usize,
+        sidecars: &DeviceSidecars,
+    ) -> Result<Self, PrecompileReplayError> {
+        let mut out = Self::default();
+        for op in &sidecars.m_ops {
+            let cycle = op.cycle as usize;
+            if cycle >= cycles {
+                return Err(PrecompileReplayError::Row {
+                    stream: PrecompileStream::Advice,
+                    cycle,
+                });
+            }
+        }
+        for op in &sidecars.binary_ops {
+            let cycle = op.cycle as usize;
+            if cycle >= cycles || op.flavour > 2 {
+                return Err(PrecompileReplayError::Row {
+                    stream: if op.kind == 1 {
+                        PrecompileStream::Gf
+                    } else {
+                        PrecompileStream::Carryless
+                    },
+                    cycle,
+                });
+            }
+            match op.kind {
+                0 => out.carryless.push((cycle, op.flavour)),
+                1 => {
+                    out.gf.push((cycle, op.flavour));
+                    out.gf_pairs.push(GfPairWords {
+                        cycle: u64::from(op.cycle),
+                        rs1_hi: op.rs1_hi,
+                        rs2_hi: op.rs2_hi,
+                        rd_hi_pre: op.rd_hi_pre,
+                        rd_hi_post: op.rd_hi_post,
+                    });
+                }
+                _ => {
+                    return Err(PrecompileReplayError::Row {
+                        stream: PrecompileStream::Gf,
+                        cycle,
+                    });
+                }
+            }
+        }
+        for call in &sidecars.port_calls {
+            let cycle = call.cycle as usize;
+            let decoded = PortCall::from_advice_code(u32::from(call.advice_code)).ok_or(
+                PrecompileReplayError::Row {
+                    stream: PrecompileStream::KeccakCall,
+                    cycle,
+                },
+            )?;
+            if cycle >= cycles {
+                return Err(PrecompileReplayError::Row {
+                    stream: PrecompileStream::Advice,
+                    cycle,
+                });
+            }
+            match decoded {
+                PortCall::Keccak(_) => out.keccak_calls.push(cycle),
+                PortCall::Bigint(_) => out.bigint_calls.push(cycle),
+            }
+        }
+        let mut advice = Vec::with_capacity(
+            sidecars.m_ops.len() + sidecars.binary_ops.len() + sidecars.port_calls.len(),
+        );
+        let (mut mi, mut bi, mut pi) = (0_usize, 0_usize, 0_usize);
+        let mut prev: Option<usize> = None;
+        while mi < sidecars.m_ops.len()
+            || bi < sidecars.binary_ops.len()
+            || pi < sidecars.port_calls.len()
+        {
+            let m = sidecars
+                .m_ops
+                .get(mi)
+                .map_or(usize::MAX, |op| op.cycle as usize);
+            let b = sidecars
+                .binary_ops
+                .get(bi)
+                .map_or(usize::MAX, |op| op.cycle as usize);
+            let p = sidecars
+                .port_calls
+                .get(pi)
+                .map_or(usize::MAX, |call| call.cycle as usize);
+            let next = if m <= b && m <= p {
+                mi += 1;
+                m
+            } else if b <= p {
+                bi += 1;
+                b
+            } else {
+                pi += 1;
+                p
+            };
+            if let Some(previous) = prev.filter(|&previous| previous >= next) {
+                return Err(PrecompileReplayError::Order {
+                    stream: PrecompileStream::Advice,
+                    previous,
+                    cycle: next,
+                });
+            }
+            prev = Some(next);
+            advice.push(next);
+        }
+        out.counts = ReplayCounts {
+            advice: advice.len(),
+            gf: out.gf.len(),
+            carryless: out.carryless.len(),
+            keccak_calls: out.keccak_calls.len(),
+            keccak_lanes: 0,
+            bigint_calls: out.bigint_calls.len(),
+            bigint_lanes: 0,
+        };
+        out.advice = advice;
+        Ok(out)
+    }
+
     pub(crate) fn record(&mut self, cycle: usize, row: &BytecodeRow) {
         if row.variant == Some(Variant::ADVICE) {
             self.counts.advice += 1;
@@ -337,6 +457,9 @@ impl BinaryJoltWitness {
             initial_registers: &self.initial_registers,
             final_ram: &self.final_ram,
             final_pc: self.final_pc,
+            device_straddles: None,
+            device_port_calls: None,
+            device_exec_id: None,
         }
     }
 }

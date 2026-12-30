@@ -546,7 +546,13 @@ fn stage_slots_mixed_multi_family_short_last_block_matches_unstaged_order() {
         Err(BigintScheduleError::DeviceFault)
     ));
     assert!(matches!(
-        session.resident_slot_tables(id.proof, checked.families(), &members, expected_shares),
+        session.resident_slot_tables(
+            id.proof,
+            None,
+            checked.families(),
+            &members,
+            expected_shares,
+        ),
         Err(BinaryJoltProverError::Device(error))
             if matches!(error.downcast_ref(), Some(BigintScheduleError::DeviceFault))
     ));

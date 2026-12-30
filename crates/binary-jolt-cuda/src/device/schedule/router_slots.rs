@@ -9,6 +9,7 @@
 //! of one shape and sums its message terms, and the last block to finish turns
 //! the sums into the batched message as `RouterShortCore` does.
 
+pub(crate) mod device_gather;
 mod hosted;
 mod program;
 #[cfg(test)]
@@ -45,7 +46,8 @@ use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::plan::{PlanError, TableId};
 use crate::device::{whir, DeviceTable, ExpandedTrace, ProofContext, Shape};
 use crate::CudaSession;
-pub(crate) use hosted::validate_gather;
+pub(crate) use device_gather::DeviceGatherContext;
+pub(crate) use hosted::{validate_gather, PrefixGatherMember};
 pub use hosted::{validate_resident_gather_fields, ResidentGatherPlan, ResidentPrefixTables};
 use hosted::{GatherExit, GatherLayout, GatherRound, GatherTables, PrefixPlan};
 
@@ -1414,6 +1416,20 @@ impl RouterSlotsProgram {
             return Err(ScheduleError::at(0, Failure::TableShape));
         };
         layout.stage_resident(ctx, plan, gathers)
+    }
+
+    /// Stages mixed host and device-native prefix gathers directly into this
+    /// program's declared prefix table on the GPU.
+    pub(crate) fn stage_device_prefix_tables(
+        &self,
+        ctx: &ProofContext,
+        members: &[PrefixGatherMember<'_>],
+        gather_ctx: &DeviceGatherContext<'_>,
+    ) -> Result<ResidentPrefixTables, ScheduleError> {
+        let Some((plan, layout)) = self.plan.prefix.zip(self.gathers.as_ref()) else {
+            return Err(ScheduleError::at(0, Failure::TableShape));
+        };
+        layout.stage_device_prefix(ctx, plan, members, gather_ctx)
     }
 
     /// Runs with optional validated Z2 crossing maps bound into Variant's fold,

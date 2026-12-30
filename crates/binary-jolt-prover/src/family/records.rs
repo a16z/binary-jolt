@@ -53,6 +53,7 @@ impl FamilyWitness {
             straddles: Default::default(),
             straddle_reads: Default::default(),
             straddle_witness: None,
+            ..Self::default()
         }))
     }
 }

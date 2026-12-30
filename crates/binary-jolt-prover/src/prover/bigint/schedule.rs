@@ -91,10 +91,13 @@ impl<'a> Schedule<'a> {
             families: checked.families(),
             run: None,
         };
-        let Some(source) = family
+        let source = family
             .as_deref()
-            .and_then(|family| family.witness.bigint_source())
-        else {
+            .and_then(|family| family.witness.bigint_source());
+        let device_only = family
+            .as_deref()
+            .is_some_and(|family| family.witness.is_device_only());
+        if source.is_none() && !(device_only && checked.bigint_plan().is_some()) {
             if checked.layout().configuration().xbigint() {
                 proving.prepare_bigint_resident(
                     checked,
@@ -105,7 +108,7 @@ impl<'a> Schedule<'a> {
                 )?;
             }
             return Ok((integer, schedule));
-        };
+        }
         if checked.bigint_plan().is_none() {
             proving.prepare_bigint_resident(
                 checked,
@@ -191,8 +194,26 @@ impl<'a> Schedule<'a> {
                     wire,
                 )?
             }
+        } else if device_only {
+            if schedule.families.has_bigint_records() {
+                return Err(shape());
+            }
+            proving.prepare_bigint_resident(
+                checked,
+                proof,
+                active_cycles,
+                family_witness,
+                transcript,
+            )?;
+            ProofExecution::prove_bigint_device(
+                checked,
+                proving,
+                (transcript, wire, sends),
+                #[cfg(not(target_os = "zkvm"))]
+                chain.as_deref_mut().map(|chain| (chain, &mut *vectors)),
+            )?
         } else {
-            let BigintRecordSource::Host(records) = source else {
+            let Some(BigintRecordSource::Host(records)) = source else {
                 return Err(shape());
             };
             proving.prepare_bigint_resident(
@@ -240,7 +261,7 @@ impl<'a> Schedule<'a> {
                     },
                 )?)
             } else {
-                let BigintRecordSource::Host(records) = source else {
+                let Some(BigintRecordSource::Host(records)) = source else {
                     return Err(shape());
                 };
                 proving.check_host_bigint_registration(checked)?;

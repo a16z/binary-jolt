@@ -459,47 +459,50 @@ impl BigintRecords {
             .par_iter_mut()
             .zip(grouped.par_iter())
             .enumerate()
-            .try_for_each(|(ordinal, (rows_slot, items))| {
-                if items.is_empty() {
-                    return Ok(());
-                }
-                let class = IntegerClass::bigint_arithmetic(ordinal).ok_or_else(shape)?;
-                let stride = rows_slot.stride();
-                let excess = class.logical_bits() % u64::BITS;
-                let total_words = items.len().checked_mul(stride).ok_or_else(shape)?;
-                let mut words = vec![0_u64; total_words];
-                let encode =
-                    |(dst, &(call, record)): (&mut [u64], &(&PortCycle, &BigintCallRecord))| {
-                        let input = BigintCallRecord::input(record.flavour, &call.ports)
-                            .ok_or_else(shape)?;
-                        let encoded = class
-                            .encode_outputs(input, &record.outputs)
-                            .map_err(crate::bitz::front::error)?;
-                        let src = encoded.logical_words();
-                        if src.len() != stride
-                            || (excess != 0 && src.last().is_some_and(|&last| last >> excess != 0))
-                        {
-                            return Err(crate::bitz::front::error(ProverError::Shape));
-                        }
-                        dst.copy_from_slice(src);
-                        Ok::<_, BinaryJoltProverError>(())
-                    };
-                if items.len() < 8 {
-                    words
-                        .chunks_exact_mut(stride)
-                        .zip(items.iter())
-                        .try_for_each(encode)?;
-                } else {
-                    words
-                        .par_chunks_exact_mut(stride)
-                        .zip(items.par_iter())
-                        .with_min_len(4)
-                        .try_for_each(encode)?;
-                }
-                *rows_slot = BigintRows::from_checked_words(class, items.len(), words)
-                    .map_err(crate::bitz::front::error)?;
-                Ok(())
-            })
+            .try_for_each(
+                |(ordinal, (rows_slot, items))| -> Result<(), BinaryJoltProverError> {
+                    if items.is_empty() {
+                        return Ok(());
+                    }
+                    let class = IntegerClass::bigint_arithmetic(ordinal).ok_or_else(shape)?;
+                    let stride = rows_slot.stride();
+                    let excess = class.logical_bits() % u64::BITS;
+                    let total_words = items.len().checked_mul(stride).ok_or_else(shape)?;
+                    let mut words = vec![0_u64; total_words];
+                    let encode =
+                        |(dst, &(call, record)): (&mut [u64], &(&PortCycle, &BigintCallRecord))| {
+                            let input = BigintCallRecord::input(record.flavour, &call.ports)
+                                .ok_or_else(shape)?;
+                            let encoded = class
+                                .encode_outputs(input, &record.outputs)
+                                .map_err(crate::bitz::front::error)?;
+                            let src = encoded.logical_words();
+                            if src.len() != stride
+                                || (excess != 0
+                                    && src.last().is_some_and(|&last| last >> excess != 0))
+                            {
+                                return Err(crate::bitz::front::error(ProverError::Shape));
+                            }
+                            dst.copy_from_slice(src);
+                            Ok::<_, BinaryJoltProverError>(())
+                        };
+                    if items.len() < 8 {
+                        words
+                            .chunks_exact_mut(stride)
+                            .zip(items.iter())
+                            .try_for_each(encode)?;
+                    } else {
+                        words
+                            .par_chunks_exact_mut(stride)
+                            .zip(items.par_iter())
+                            .with_min_len(4)
+                            .try_for_each(encode)?;
+                    }
+                    *rows_slot = BigintRows::from_checked_words(class, items.len(), words)
+                        .map_err(crate::bitz::front::error)?;
+                    Ok(())
+                },
+            )
     }
 }
 

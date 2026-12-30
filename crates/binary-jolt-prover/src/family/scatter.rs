@@ -18,7 +18,8 @@ type BandWriteFn<'a> =
 
 /// One validated rectangle scatter whose `write(slice, first_row)` populates
 /// live cells for rectangle rows `first_row .. first_row + slice.len()`.
-pub(crate) struct BandJob<'a> {
+pub struct BandJob<'a> {
+    rect: Rect,
     rect_start: usize,
     rect_end: usize,
     live_end: usize,
@@ -53,6 +54,7 @@ impl<'a> BandJob<'a> {
         }
         let live_end = rect_start.checked_add(aligned_live)?;
         Some(Self {
+            rect,
             rect_start,
             rect_end,
             live_end,
@@ -61,8 +63,49 @@ impl<'a> BandJob<'a> {
         })
     }
 
-    fn rows_per_record(&self) -> usize {
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    pub fn rect_start(&self) -> usize {
+        self.rect_start
+    }
+
+    pub fn rect_end(&self) -> usize {
+        self.rect_end
+    }
+
+    pub fn live_end(&self) -> usize {
+        self.live_end
+    }
+
+    pub fn live_rows(&self) -> usize {
+        self.live_end - self.rect_start
+    }
+
+    pub fn rows_per_record(&self) -> usize {
         self.rows_per_record
+    }
+
+    /// Renders rectangle-local rows `first_row .. first_row + slice.len()` into `slice`,
+    /// which must be zeroed and aligned to `rows_per_record()`.
+    pub fn render_strip(
+        &self,
+        slice: &mut [BitsRow],
+        first_row: usize,
+    ) -> Result<(), BinaryJoltProverError> {
+        let end = first_row
+            .checked_add(slice.len())
+            .ok_or_else(|| crate::family::failure("band strip overflow"))?;
+        if !first_row.is_multiple_of(self.rows_per_record)
+            || !slice.len().is_multiple_of(self.rows_per_record)
+            || end > self.live_rows()
+        {
+            return Err(crate::family::failure(
+                "band strip misaligned or out of live range",
+            ));
+        }
+        self.apply(slice, first_row)
     }
 
     fn apply(&self, slice: &mut [BitsRow], first_row: usize) -> Result<(), BinaryJoltProverError> {

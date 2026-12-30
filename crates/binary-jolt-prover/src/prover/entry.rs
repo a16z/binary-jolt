@@ -1,10 +1,11 @@
 use super::admission::{admit_typed_with_records, AdmissionRows, IntegerAdmission};
 use super::{
-    advice::{CommittedAdvice, StagedHeader},
+    advice::{CommittedAdvice, GenesisAdvice, ImportedAdvice, StagedHeader},
     *,
 };
 use crate::bitz::piop::IntegerMask;
-use binary_jolt_verifier::advice::AdviceError;
+use crate::plane::DeviceChunkWitness;
+use binary_jolt_verifier::advice::{AdviceError, CheckedAdvisedExecution};
 
 /// Prove a standalone execution with a kind-5 header. The verifier must
 /// supply the integer declarations separately through `VerifyRequest::staged`.
@@ -182,6 +183,291 @@ pub fn prove_with_untrusted_advice_in<S: BitsCommitmentProver>(
         advice,
         |_| {},
     )
+}
+
+/// Proves a device-only committed-program Single execution with a
+/// prover-selected untrusted genesis advice stream.
+pub fn prove_device_with_untrusted_advice_in<S: BitsCommitmentProver>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &DeviceChunkWitness,
+    backend: &BinaryJoltBackend<F128>,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+    bytes: &[u8],
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    let _prove = tracing::info_span!("rv64i.prove").entered();
+    binary_jolt_verifier::advice::check_context(
+        preprocessing.verifier(),
+        statement,
+        witness.trace_exponent()?,
+    )?;
+    preprocessing
+        .verifier()
+        .admit_default_integer_route(statement, witness.trace_exponent()?)?;
+    let advice = CommittedAdvice::new_with_backend::<BinaryJoltTranscript>(
+        &statement.device.memory_layout,
+        bytes,
+        proving,
+    )?;
+    let replay = advice
+        .replay()
+        .ok_or(BinaryJoltProverError::Advice(AdviceError::Replay))?;
+    let (checked, mut admission) =
+        WitnessAdmission::new_device_with_advice(preprocessing, statement, witness, Some(&replay))?;
+    let parameters = preprocessing.registered_parameters()?;
+    let advice = advice.single(&checked, S::transcript_parameter_set(&parameters), 1)?;
+    let context = advice.context().clone();
+    admission.bind_genesis(&replay, &context)?;
+    prove_device_advised_in(
+        preprocessing,
+        statement,
+        witness,
+        &admission,
+        &context,
+        backend,
+        proving,
+        &parameters,
+        advice,
+        |_| {},
+    )
+}
+
+/// Proves an admitted device-only chunk witness through the shared proving
+/// pipeline without host `BitsRow` or `TraceView` allocations.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the statement, its device witness and admission, and the proof's execution"
+)]
+pub fn prove_device_admitted_in<S: BitsCommitmentProver>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &DeviceChunkWitness,
+    admission: &WitnessAdmission,
+    backend: &BinaryJoltBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+    parameters: &S::TraceParameters,
+    observe: impl FnMut(&'static str),
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    let _prove = tracing::info_span!("rv64i.prove").entered();
+    preprocessing.verifier().check_advice_profile(false)?;
+    preprocessing
+        .verifier()
+        .admit_default_integer_route(statement, witness.trace_exponent()?)?;
+    if !admission.admits_device(preprocessing, statement, witness)? {
+        return Err(BinaryJoltProverError::AdmissionMismatch);
+    }
+    let checked = admission.checked_device(preprocessing, statement, witness, false)?;
+    prove_device_checked(
+        preprocessing,
+        checked,
+        witness,
+        admission,
+        backend,
+        proving,
+        parameters,
+        (),
+        observe,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the statement, its device witness and admission, genesis advice, and the proof's execution"
+)]
+pub(crate) fn prove_device_genesis_in<S: BitsCommitmentProver>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &DeviceChunkWitness,
+    admission: &WitnessAdmission,
+    context: &CheckedAdvisedExecution,
+    backend: &BinaryJoltBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+    parameters: &S::TraceParameters,
+    advice: GenesisAdvice,
+    observe: impl FnMut(&'static str),
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    prove_device_advised_in(
+        preprocessing,
+        statement,
+        witness,
+        admission,
+        context,
+        backend,
+        proving,
+        parameters,
+        advice,
+        observe,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the statement, its device witness and admission, imported advice, and the proof's execution"
+)]
+pub(crate) fn prove_device_imported_in<S: BitsCommitmentProver>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &DeviceChunkWitness,
+    admission: &WitnessAdmission,
+    context: &CheckedAdvisedExecution,
+    backend: &BinaryJoltBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+    parameters: &S::TraceParameters,
+    advice: ImportedAdvice,
+    observe: impl FnMut(&'static str),
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    prove_device_advised_in(
+        preprocessing,
+        statement,
+        witness,
+        admission,
+        context,
+        backend,
+        proving,
+        parameters,
+        advice,
+        observe,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the statement, its device witness and admission, advice, and the proof's execution"
+)]
+fn prove_device_advised_in<S: BitsCommitmentProver>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &DeviceChunkWitness,
+    admission: &WitnessAdmission,
+    context: &CheckedAdvisedExecution,
+    backend: &BinaryJoltBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+    parameters: &S::TraceParameters,
+    advice: impl ProverAdvice,
+    observe: impl FnMut(&'static str),
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    let _prove = tracing::info_span!("rv64i.prove").entered();
+    preprocessing.verifier().check_advice_profile(true)?;
+    preprocessing
+        .verifier()
+        .admit_default_integer_route(statement, witness.trace_exponent()?)?;
+    if !admission.admits_device_advised(preprocessing, statement, witness, context)? {
+        return Err(BinaryJoltProverError::AdmissionMismatch);
+    }
+    let checked = admission.checked_device(preprocessing, statement, witness, true)?;
+    prove_device_checked(
+        preprocessing,
+        checked,
+        witness,
+        admission,
+        backend,
+        proving,
+        parameters,
+        advice,
+        observe,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "checked device proof inputs and the proving backend"
+)]
+fn prove_device_checked<S: BitsCommitmentProver>(
+    preprocessing: &ProverPreprocessing<S>,
+    checked: CheckedInputs<'_, S>,
+    witness: &DeviceChunkWitness,
+    admission: &WitnessAdmission,
+    backend: &BinaryJoltBackend,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+    parameters: &S::TraceParameters,
+    advice: impl ProverAdvice,
+    observe: impl FnMut(&'static str),
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    if checked.is_zero_knowledge() {
+        return Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
+            "device-only witness does not support zero knowledge",
+        ))
+        .into());
+    }
+    let configuration = checked.layout().configuration();
+    if witness.is_wide {
+        let trace = WitnessAdmission::device_trace::<u128>(witness);
+        let wide_backend = BinaryJoltBackend::optimized();
+        if configuration.xbigint() {
+            bigint::prove_checked::<S, BinaryJoltTranscript, u128, _>(
+                preprocessing,
+                (checked, admission.log_K_ram(), trace, admission.family()),
+                &wide_backend,
+                (proving, &mut ClearSends),
+                parameters,
+                advice,
+                observe,
+            )
+            .map(|(proof, _)| proof)
+        } else if !configuration.m() {
+            ProofExecution::new(SourcePreparation::Cpu)
+                .run(|execution| {
+                    prove_in_execution_with::<S, BinaryJoltTranscript, u128, _, _>(
+                        preprocessing,
+                        checked,
+                        admission.log_K_ram(),
+                        trace,
+                        admission.family(),
+                        &wide_backend,
+                        (proving, &mut ClearSends),
+                        parameters,
+                        execution,
+                        (None, None),
+                        advice,
+                        observe,
+                    )
+                })
+                .map(|(proof, _)| proof)
+        } else {
+            Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                "device-only M witness requires Xbigint",
+            ))
+            .into())
+        }
+    } else {
+        let trace = WitnessAdmission::device_trace::<u64>(witness);
+        if configuration.xbigint() {
+            bigint::prove_checked::<S, BinaryJoltTranscript, u64, _>(
+                preprocessing,
+                (checked, admission.log_K_ram(), trace, admission.family()),
+                backend,
+                (proving, &mut ClearSends),
+                parameters,
+                advice,
+                observe,
+            )
+            .map(|(proof, _)| proof)
+        } else if !configuration.m() {
+            ProofExecution::new(SourcePreparation::Cpu)
+                .run(|execution| {
+                    prove_in_execution_with::<S, BinaryJoltTranscript, u64, _, _>(
+                        preprocessing,
+                        checked,
+                        admission.log_K_ram(),
+                        trace,
+                        admission.family(),
+                        backend,
+                        (proving, &mut ClearSends),
+                        parameters,
+                        execution,
+                        (None, None),
+                        advice,
+                        observe,
+                    )
+                })
+                .map(|(proof, _)| proof)
+        } else {
+            Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                "device-only M witness requires Xbigint",
+            ))
+            .into())
+        }
+    }
 }
 
 /// Proves with `proving`, the general entry. Uses `admission` when it was

@@ -1,171 +1,82 @@
-//! Pipelined copy-and-compute staging for on-card trace ingress.
-
-use rayon::prelude::*;
+//! Pipelined copy-and-compute staging for family-rectangle overlays on
+//! device-resident committed rows.
 
 use super::*;
 use crate::device::upload::UploadGuard;
 
-/// Double-buffered copy-and-compute pipeline that reuses two scratch slots
-/// carved out of the committed-rows region itself (zero extra VRAM).
-pub(crate) struct CompactIngressPipe<'a> {
+/// Double-buffered copy-and-compute pipeline that stages family-rectangle
+/// strips through a disjoint writable scratch table.
+pub(crate) struct OverlayIngressPipe<'a> {
     ctx: &'a ProofContext,
     slot: UploadGuard<'a>,
     base_addr: u64,
     dev_slots: [Handle; 2],
     slot_bytes: usize,
     slot_compute: [u64; 2],
+    scratch_index: usize,
 }
 
 impl ProofContext {
-    /// Opens a pipelined compact ingress into `[offset .. offset + total_bytes)`
-    /// using two `slot_bytes` scratch buffers inside
-    /// `[scratch_offset .. scratch_offset + 2 * slot_bytes)`.
-    pub(crate) fn begin_compact_ingress(
+    /// Opens a pipelined overlay ingress into `[offset .. offset + total_bytes)`
+    /// using two `slot_bytes` scratch slots inside a disjoint writable `scratch`
+    /// table (`scratch.len() * 8 >= 2 * slot_bytes`).
+    pub(crate) fn begin_overlay_ingress(
         &self,
         offset: u64,
         total_bytes: usize,
-        scratch_offset: u64,
+        scratch: &DeviceTable<u64>,
         slot_bytes: usize,
-    ) -> Result<CompactIngressPipe<'_>, GpuError> {
+    ) -> Result<OverlayIngressPipe<'_>, GpuError> {
+        if !self.same_context(&scratch.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let index = writable_index(scratch)?;
         let device = self.device();
+        let table_bytes = byte_len::<u64>(scratch.len())?;
         let scratch_bytes = slot_bytes
             .checked_mul(2)
             .ok_or_else(|| GpuError::from(OpError::Address))?;
         let end = offset
             .checked_add(total_bytes as u64)
             .ok_or_else(|| GpuError::from(OpError::Address))?;
+        let scratch_start = scratch
+            .device()
+            .addr()
+            .checked_sub(device.arena.addr())
+            .ok_or(OpError::Address)?;
+        let scratch_offset = scratch_start as u64;
         let scratch_end = scratch_offset
             .checked_add(scratch_bytes as u64)
             .ok_or_else(|| GpuError::from(OpError::Address))?;
+        let disjoint = scratch_end <= offset || end <= scratch_offset;
         if slot_bytes == 0
             || slot_bytes > device.upload_slot_bytes()
+            || scratch_bytes > table_bytes
             || end > device.plan.bytes()
-            || scratch_offset < offset
-            || scratch_end > end
+            || scratch_end > device.plan.bytes()
+            || !disjoint
         {
             return Err(OpError::Address.into());
         }
         let slot = device.upload_next.lock()?;
         self.selected(|device, state| state.order_copy_after_compute(device, state.compute_tail))?;
         let base_start = usize::try_from(offset).map_err(|_| OpError::Address)?;
-        let scratch_start = usize::try_from(scratch_offset).map_err(|_| OpError::Address)?;
         let dev_slot_0 = device.arena.wrapping_byte_add(scratch_start);
         let dev_slot_1 = device.arena.wrapping_byte_add(scratch_start + slot_bytes);
         let base_addr = device.arena.wrapping_byte_add(base_start).addr() as u64;
-        Ok(CompactIngressPipe {
+        Ok(OverlayIngressPipe {
             ctx: self,
             slot,
             base_addr,
             dev_slots: [dev_slot_0, dev_slot_1],
             slot_bytes,
             slot_compute: [0, 0],
-        })
-    }
-
-    /// Orders `device.compute` after `device.staging.done`, runs `launch` on
-    /// `device.compute` under the submission lock, copies any `d2d_copies` from
-    /// staged arena-tail offsets into their reserved tables on `device.compute`,
-    /// records `after_expand`, and advances `compute_tail`. Orders `device.copy`
-    /// after `device.compute` only when `order_copy` is true (i.e. when the
-    /// staged slice lies below `device.plan.bytes()` and a later copy-stream
-    /// upload could overlap it).
-    pub(crate) fn expand_staged_ingress(
-        &self,
-        order_copy: bool,
-        d2d_copies: &[(usize, &DeviceTable<u64>)],
-        launch: impl FnOnce(
-            Handle,
-            &mut dyn FnMut(&'static str, Status) -> Result<(), GpuError>,
-        ) -> Result<(), GpuError>,
-    ) -> Result<(), GpuError> {
-        let capacity = self.device().arena_capacity();
-        let arena_base = self.device().arena.addr();
-        let mut verified = Vec::with_capacity(d2d_copies.len());
-        for &(src_offset, table) in d2d_copies {
-            if !self.same_context(&table.ctx) {
-                return Err(OpError::ForeignTable.into());
-            }
-            let index = writable_index(table)?;
-            let bytes = byte_len::<u64>(table.len())?;
-            let src_end = src_offset.checked_add(bytes).ok_or(OpError::Address)?;
-            if src_end > capacity {
-                return Err(OpError::Address.into());
-            }
-            let dst_offset = table
-                .device()
-                .addr()
-                .checked_sub(arena_base)
-                .ok_or(OpError::Address)?;
-            let dst_end = dst_offset.checked_add(bytes).ok_or(OpError::Address)?;
-            if bytes > 0 && !(dst_end <= src_offset || src_end <= dst_offset) {
-                return Err(OpError::Address.into());
-            }
-            verified.push((index, src_offset, table.device_mut(), bytes));
-        }
-        self.selected(|device, state| {
-            if !verified.is_empty() {
-                self.wait_for_copy(state, verified.iter().map(|&(index, _, _, _)| index))?;
-            }
-            if !device.staging.done.is_null() {
-                // SAFETY: `staging.done` was recorded on `device.staging.stream` for this device.
-                let status =
-                    unsafe { cuda_stream_wait_event(device.compute, device.staging.done, 0) };
-                state.check("cudaStreamWaitEvent", status)?;
-            }
-            let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
-            let mut check = |op: &'static str, status: Status| state.check(op, status);
-            launch(device.compute, &mut check)?;
-            for &(_, src_offset, dst_ptr, bytes) in &verified {
-                if bytes == 0 {
-                    continue;
-                }
-                let src_ptr = device.arena.wrapping_byte_add(src_offset).cast_const();
-                // SAFETY: `src_offset..src_offset + bytes` lies in the staged arena tail,
-                // `dst_ptr` owns a disjoint writable lease in `device.arena`, and `device.compute`
-                // already waited on `staging.done` and any prior copy-stream writes to `dst`.
-                let status = unsafe {
-                    cuda_memcpy_async(
-                        dst_ptr,
-                        src_ptr,
-                        bytes,
-                        MEMCPY_DEVICE_TO_DEVICE,
-                        device.compute,
-                    )
-                };
-                state.check("cudaMemcpyAsync", status)?;
-            }
-            if !device.staging.after_expand.is_null() {
-                // SAFETY: `after_expand` and `compute` belong to the selected device.
-                let status =
-                    unsafe { cuda_event_record(device.staging.after_expand, device.compute) };
-                state.check("cudaEventRecord", status)?;
-            }
-            state.compute_tail = serial;
-            for &(index, _, _, _) in &verified {
-                state.uses[index].compute = serial;
-            }
-            if order_copy {
-                state.order_copy_after_compute(device, serial)?;
-            }
-            Ok(())
-        })
-    }
-
-    /// Drains `device.staging.stream` when a pre-staged payload is discarded
-    /// on fallback, ensuring no background H2D overlaps later arena writes.
-    pub(crate) fn drain_staged_ingress(&self) -> Result<(), GpuError> {
-        self.selected(|device, state| {
-            if device.staging.stream.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `staging.stream` belongs to the selected device.
-            let status = unsafe { cuda_stream_synchronize(device.staging.stream) };
-            state.check("cudaStreamSynchronize", status)
+            scratch_index: index,
         })
     }
 }
 
-impl CompactIngressPipe<'_> {
+impl OverlayIngressPipe<'_> {
     /// Device address of row `row` relative to the committed-rows base.
     pub(crate) fn row_addr(&self, row: usize) -> Result<u64, GpuError> {
         let byte = (row as u64).checked_mul(32).ok_or(OpError::Address)?;
@@ -239,6 +150,8 @@ impl CompactIngressPipe<'_> {
             let status = launch(dev_addr, device.compute);
             state.check(op, status)?;
             state.compute_tail = serial;
+            state.uses[self.scratch_index].copy = Some(transfer);
+            state.uses[self.scratch_index].compute = serial;
             Ok(serial)
         })?;
         self.slot_compute[s] = new_serial;
@@ -298,74 +211,12 @@ impl CompactIngressPipe<'_> {
             let status = launch(dev_addr, meta, device.compute);
             state.check(op, status)?;
             state.compute_tail = serial;
+            state.uses[self.scratch_index].copy = Some(transfer);
+            state.uses[self.scratch_index].compute = serial;
             Ok(serial)
         })?;
         self.slot_compute[s] = new_serial;
         *self.slot ^= 1;
-        Ok(())
-    }
-
-    /// Waits for all prior compute work on the scratch slots, then streams
-    /// `bytes` verbatim into `[dst_offset .. dst_offset + bytes.len())` on
-    /// `device.copy` and orders subsequent compute after the final DMA.
-    pub(crate) fn stream_verbatim(
-        &mut self,
-        dst_offset: u64,
-        bytes: &[u8],
-    ) -> Result<(), GpuError> {
-        const FILL: usize = 1 << 20;
-        let device = self.ctx.device();
-        if dst_offset
-            .checked_add(bytes.len() as u64)
-            .is_none_or(|end| end > device.plan.bytes())
-        {
-            return Err(OpError::Address.into());
-        }
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        self.ctx
-            .selected(|device, state| state.order_copy_after_compute(device, state.compute_tail))?;
-        let start = usize::try_from(dst_offset).map_err(|_| OpError::Address)?;
-        let mut at = 0;
-        let mut last = None;
-        while at < bytes.len() {
-            let len = self.slot_bytes.min(bytes.len() - at);
-            let s = *self.slot;
-            self.ctx.wait_for_slot(s)?;
-            let buffer = &device.uploads[s];
-            // SAFETY: `self.slot` is held and `wait_for_slot` confirmed prior DMA completion.
-            let host = unsafe { std::slice::from_raw_parts_mut(buffer.host.cast::<u8>(), len) };
-            let src = &bytes[at..at + len];
-            host.par_chunks_mut(FILL)
-                .zip(src.par_chunks(FILL))
-                .for_each(|(dst, src)| dst.copy_from_slice(src));
-            let transfer = self.ctx.selected(|device, state| {
-                // SAFETY: `[start + at .. start + at + len)` was bounds-checked above.
-                unsafe {
-                    state.enqueue_copy_slot(
-                        device,
-                        s,
-                        device.arena.wrapping_byte_add(start + at),
-                        len,
-                    )
-                }
-            })?;
-            last = Some(transfer);
-            *self.slot ^= 1;
-            at += len;
-        }
-        if let Some(last) = last {
-            self.ctx.selected(|device, state| {
-                // SAFETY: `self.slot` is still held, so `done` names `last`.
-                let status = unsafe {
-                    cuda_stream_wait_event(device.compute, device.uploads[last.slot].done, 0)
-                };
-                state.check("cudaStreamWaitEvent", status)?;
-                state.compute_waited_copy = state.compute_waited_copy.max(last.serial);
-                Ok(())
-            })?;
-        }
         Ok(())
     }
 }

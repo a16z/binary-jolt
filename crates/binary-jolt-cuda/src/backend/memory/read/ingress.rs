@@ -260,7 +260,6 @@ mod tests {
         (plan, ports): (&RamPortPlan, &PortFamilies),
     ) {
         let sheets = 1 << checked.families().placement().log_committed_sheets();
-        let used = ExpandCapacity::of_witness(probe.witness).unwrap();
         let prefix_fields = inputs.port_prefix.map_or(0, |weights| {
             Prefix::new(plan, &weights.as_prefix())
                 .unwrap()
@@ -271,13 +270,12 @@ mod tests {
             .memory_read_for_families(checked.families(), plan, ports, prefix_fields)
             .unwrap();
         shape.memory_value(checked.layout()).unwrap();
-        let default = ExpandCapacity::for_trace(probe.log_t, used.zicclsm, used.bytecode_rows);
         shape
-            .expand(ExpandCapacity {
-                tape: default.tape.max(used.tape),
-                patches: default.patches.max(used.patches),
-                ..default
-            })
+            .expand(ExpandCapacity::for_trace(
+                probe.log_t,
+                probe.witness.layout().configuration().zicclsm(),
+                probe.witness.bytecode().rows().len(),
+            ))
             .unwrap();
         let backend = CudaBackend::new(0, &shape).unwrap();
         let session = backend.session(&shape).unwrap();
@@ -297,16 +295,22 @@ mod tests {
                 TraceRows::Host(_) => None,
             }
             .unwrap();
-            let expanded = session
-                .expand_trace(
-                    kernels,
-                    inputs.witness,
-                    inputs.witness.bits().unwrap(),
-                    StagedRows::new(&resident),
-                    None,
-                )
-                .unwrap()
-                .unwrap();
+            let reader = kernels.session().cycle_reader(inputs.witness).unwrap();
+            let expand_layout = session.shape.expand_layout().unwrap();
+            use crate::device::{ExpandedTrace, TraceOrigin, TraceRows as DeviceTraceRows};
+            let rows_info = DeviceTraceRows {
+                stream: None,
+                native: inputs.witness.bits().unwrap().len(),
+                origin: TraceOrigin::new(inputs.witness.layout(), inputs.witness.bytecode().rows()),
+                claim: StagedRows::new(&resident).claim,
+            };
+            let expanded = ExpandedTrace::from_host_reader(
+                session.context(),
+                expand_layout,
+                &reader,
+                rows_info,
+            )
+            .unwrap();
             *session.expanded.lock().unwrap() = Some(expanded.bind_proof(scope));
             proof
         };

@@ -25,6 +25,7 @@ enum JointRequest<'a> {
     Prepared(&'a IntegerSlot),
     Bigint(&'a BigintRecords),
     Resident(&'a ResidentRowHandle),
+    Device,
 }
 
 /// One proof's finalization and the selection it was attached with: its source
@@ -108,6 +109,33 @@ impl ProofExecution {
         }
     }
 
+    pub(super) fn prove_bigint_device<T: PreparedTranscript, B: ProvingBackend>(
+        checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
+        proving: &B,
+        (transcript, wire, sends): (&mut T, &mut Wire, &mut B::Sink),
+        #[cfg(not(target_os = "zkvm"))] chains: ChainInput<'_, '_>,
+    ) -> Result<IntegerRun, BinaryJoltProverError> {
+        #[cfg(not(target_os = "zkvm"))]
+        {
+            Self::prove_front(
+                checked,
+                JointRequest::Device,
+                checked.bigint_plan(),
+                checked.bigint_auxiliary(),
+                proving,
+                (transcript, Some((wire, sends))),
+                chains,
+            )
+        }
+        #[cfg(target_os = "zkvm")]
+        {
+            let run =
+                proving.prove_bitz_stream(checked, BitzInput::Device, transcript, wire, sends)?;
+            run.validate_front(checked.bigint_plan(), checked.bigint_auxiliary())?;
+            Ok(run)
+        }
+    }
+
     /// Private strict resident front entry built on [`Self::prove_front`].
     /// Routes a device-resident [`ResidentRowHandle`] through `proving.prove_bitz`,
     /// refuses any host fallback, and enforces [`IntegerRun::validate_front`].
@@ -185,6 +213,7 @@ impl ProofExecution {
                 witness: &records.witness,
             },
             JointRequest::Resident(handle) => SharedBitzSource::Resident(handle),
+            JointRequest::Device => SharedBitzSource::Device,
         };
         let input = match (source, chains.as_mut()) {
             (SharedBitzSource::Prepared(slot), None) => BitzInput::Prepared(slot),
@@ -194,6 +223,7 @@ impl ProofExecution {
             (SharedBitzSource::Resident(handle), None) => {
                 BitzInput::Shared(SharedBitzAdapter::resident(handle))
             }
+            (SharedBitzSource::Device, None) => BitzInput::Device,
             (source, Some(chain)) => BitzInput::Shared(SharedBitzAdapter::new(source, Some(chain))),
         };
         let run = match wire {

@@ -31,13 +31,16 @@ use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::bitz::auxiliary;
 use binary_jolt_prover::bitz::front::IntegerRun;
 use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
-use binary_jolt_prover::continuation::ContinuationSnapshots;
+use binary_jolt_prover::continuation::{
+    ContinuationSnapshots, DeviceChunkOutput, DeviceExecId, StagedDeviceChunk,
+};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::{
     AdviceCommitmentState, AdviceReductionRequest, AuxiliaryCommitted, BitzAuxiliaryState,
     BitzInput, MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs, ReduceCyclesInputs,
+    ResidentRowHandle,
 };
 use binary_jolt_prover::prover::bigint::{
     ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
@@ -45,7 +48,8 @@ use binary_jolt_prover::prover::bigint::{
 #[cfg(doc)]
 use binary_jolt_prover::prover::CpuBackend;
 use binary_jolt_prover::prover::{
-    ClearSends, CpuKernels, ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
+    ClearSends, CpuKernels, ProverPreprocessing, ProvingBackend, TraceCommit, TraceOpeningRequest,
+    TraceRows,
 };
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::router::cycles::LinkWitness;
@@ -76,11 +80,10 @@ use jolt_program::preprocess::PublicIoMemory;
 use std::collections::BTreeSet;
 use std::error::Error as StdError;
 use std::ops::Deref;
-use std::ptr;
 #[cfg(any(test, feature = "test-utils"))]
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::ThreadId;
 
 use self::bitz::{AdmittedArithmetic, BitzError, StrictBigintState, StrictDispatch};
@@ -88,6 +91,7 @@ use self::continuation::SnapshotRegistry;
 use self::memory::{MemoryState, ReadPorts};
 use self::pcs::{scheme, CudaAuxiliaryCommitted, StagedRows};
 use crate::capability::{strict_release_configuration_capability, virtual_operand_capability};
+use crate::device::execute::{execute_planned_segments, ExecChunkInput, ExecProgram};
 use crate::device::schedule::bigint::{
     BigintScheduleError, ResidentArithmetic, ResidentBigintPortView, ResidentBigintSession,
     ResidentBridge,
@@ -102,23 +106,47 @@ use crate::device::schedule::router_slots::{
     CrossingMaps, ResidentGatherPlan, ResidentPrefixTables,
 };
 use crate::device::schedule::ScheduleError;
-use crate::device::telemetry::{self, Observation, Phase, ProofExecution, Stage};
+use crate::device::telemetry::{self, Execution, Observation, Phase, ProofExecution, Stage};
 use crate::device::whir::{
-    ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows, RecordRowsLease,
+    self, ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows,
+    RecordRowsLease,
 };
-#[cfg(feature = "cuda")]
-use crate::device::whir::{ReduceGate, StagedIngress};
 use crate::device::DeviceTable;
 use crate::device::{
-    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
-    GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
+    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, ExpandedTrace, GpuError, HostScratch,
+    OpError, ProofContext, Shape, StreamInputs,
 };
+use crate::device::{TraceOrigin, TraceRows as ExpandedTraceRows};
 use crate::{CapabilityMiss, CudaError};
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
 
-#[cfg(test)]
-use self::history::observe_batch;
+use self::history::{observe_batch, run_observed};
 const RESIDENT_OUTER_WORK: usize = 7;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CudaResidentToken {
+    pub(super) token: u64,
+}
+
+#[derive(Debug)]
+pub(super) struct PendingDeviceExec {
+    pub(super) exec_id: DeviceExecId,
+    pub(super) claimed: ClaimedRows,
+    pub(super) expanded: ExpandedTrace,
+    pub(super) cycles: usize,
+    pub(super) native_rows: usize,
+    pub(super) total_rows: usize,
+    pub(super) rows_offset: u64,
+    pub(super) exec_events: Vec<Execution>,
+    pub(super) exec_h2d_bytes: u64,
+}
+
+#[derive(Debug, Default)]
+struct StagedState {
+    rows: Option<StagedRows>,
+    pending_device_exec: Option<PendingDeviceExec>,
+    resident_commit: Option<(u64, CudaResidentRows)>,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ResidentSessionBinding {
@@ -129,6 +157,46 @@ pub(crate) struct ResidentSessionBinding {
 struct ResidentSessionState {
     active_generation: u64,
     poisoned: BTreeSet<u64>,
+}
+
+/// Execution identity and table dimensions for one device segment replay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceExecTarget {
+    program_digest: [u8; 32],
+    plan_token: u64,
+    cut_index: u32,
+    cycles: usize,
+    committed_rows: usize,
+}
+
+impl DeviceExecTarget {
+    /// Target for a single-chunk execution (such as a recursion node).
+    pub const fn single_chunk(
+        program_digest: [u8; 32],
+        plan_token: u64,
+        cycles: usize,
+        committed_rows: usize,
+    ) -> Self {
+        Self {
+            program_digest,
+            plan_token,
+            cut_index: 0,
+            cycles,
+            committed_rows,
+        }
+    }
+}
+
+impl From<&StagedDeviceChunk> for DeviceExecTarget {
+    fn from(staged: &StagedDeviceChunk) -> Self {
+        Self {
+            program_digest: staged.program_digest(),
+            plan_token: staged.plan_token(),
+            cut_index: staged.cut_index(),
+            cycles: staged.cycles(),
+            committed_rows: staged.committed_rows(),
+        }
+    }
 }
 
 /// One CUDA device with the single arena it allocated for its planned shape.
@@ -241,27 +309,20 @@ impl CudaBackend {
                 resident_bigint: Mutex::default(),
                 reduce_runs: AtomicUsize::default(),
                 staged: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                staged_ingress: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                expand_gate: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                reduce_gate: Mutex::default(),
                 record_rows: Mutex::default(),
+                next_resident_token: AtomicU64::new(1),
                 expanded,
                 replay_invocation: Mutex::default(),
                 crossings: Mutex::default(),
                 resident_prefix: Mutex::default(),
                 projected_weights: Mutex::default(),
                 snapshots: Arc::default(),
-                program_statics: OnceLock::new(),
                 host_scratch: stream
                     .as_ref()
                     .map(|s| s.shared_scratch())
                     .or_else(|| oracles.map(|o| Arc::clone(&o.host_scratch)))
                     .unwrap_or_default(),
                 stream,
-                early_prebuild: Arc::default(),
                 resident_state: Mutex::new(resident_state),
                 release_completions: Mutex::default(),
             }),
@@ -269,12 +330,8 @@ impl CudaBackend {
     }
 }
 
-#[cfg(feature = "cuda")]
+#[cfg(all(test, feature = "cuda"))]
 impl CudaBackend {
-    pub(crate) fn open_high_water(&self) -> u64 {
-        self.device.plan().open_high_water()
-    }
-
     pub(crate) fn arena_generation(&self) -> u64 {
         self.device.arena_generation()
     }
@@ -370,19 +427,11 @@ pub struct SessionResources<'a> {
     resident_cycles: Mutex<Option<(ProofScope, Vec<ResidentCycleAttachment>)>>,
     resident_bigint: Mutex<Option<Arc<ResidentBigintSession>>>,
     reduce_runs: AtomicUsize,
-    /// Committed rows kept for expansion or cycle reduction.
-    staged: Mutex<Option<StagedRows>>,
-    /// Compact ingress pre-staged into the dead tail of the previous cut's arena.
-    #[cfg(feature = "cuda")]
-    staged_ingress: Mutex<Option<StagedIngress>>,
-    /// Gate signaled when this cut finishes consuming or draining `staged_ingress`.
-    #[cfg(feature = "cuda")]
-    expand_gate: Mutex<Option<Arc<ReduceGate>>>,
-    /// Gate signaled when this cut's `REDUCE_CYCLES` finishes on `device.compute`.
-    #[cfg(feature = "cuda")]
-    reduce_gate: Mutex<Option<Arc<ReduceGate>>>,
+    /// Committed rows, pending device execution, and resident commit handoff.
+    staged: Mutex<StagedState>,
     /// Looks up the live oracle's lease for the record reduction.
     record_rows: Mutex<Option<Weak<RecordRows>>>,
+    next_resident_token: AtomicU64,
     /// The expanded trace, from the outer override until the next write that
     /// may reuse its memory. The WHIR workspace refers to this slot.
     expanded: Arc<ExpansionSlot>,
@@ -395,10 +444,8 @@ pub struct SessionResources<'a> {
     /// Device-resident projected cycle weights for the active proof's `router.cycles`.
     projected_weights: Mutex<Option<(ProofScope, ProjectedCycleWeights)>>,
     snapshots: Arc<SnapshotRegistry>,
-    program_statics: OnceLock<ProgramStatics>,
     host_scratch: Arc<HostScratch>,
     stream: Option<Arc<StreamInputs>>,
-    early_prebuild: Arc<Mutex<Option<EarlyPrebuildSlot>>>,
     resident_state: Mutex<ResidentSessionState>,
     release_completions: Mutex<StrictReleaseTracker>,
 }
@@ -411,80 +458,20 @@ impl SessionResources<'_> {
         }
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn set_staged_ingress(
-        &self,
-        staged: Option<StagedIngress>,
-        expand_gate: Option<Arc<ReduceGate>>,
-    ) {
-        *self
-            .staged_ingress
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = staged;
-        *self
-            .expand_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = expand_gate;
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn set_reduce_gate(&self, gate: Option<Arc<ReduceGate>>) {
-        *self
-            .reduce_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = gate;
-    }
-
     pub(super) fn mark_host_quiet(&self) {
-        #[cfg(feature = "cuda")]
-        if let Some(gate) = self
-            .reduce_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            gate.mark_host_quiet();
-        }
         if let Some(stream) = self.stream.as_ref() {
             stream.set_host_quiet(true);
         }
     }
 
-    pub(crate) fn clear_early_prebuild(&self) {
-        EarlyPrebuildSlot::clear(&self.early_prebuild);
+    #[cfg(all(test, feature = "cuda"))]
+    pub(crate) fn install_test_expanded(&self, expanded: ExpandedTrace) {
+        *self.expanded.lock().unwrap_or_else(PoisonError::into_inner) = Some(expanded);
     }
 }
 
 impl Drop for SessionResources<'_> {
     fn drop(&mut self) {
-        if let Some(slot) = Arc::get_mut(&mut self.early_prebuild) {
-            drop(
-                slot.get_mut()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take(),
-            );
-        } else {
-            self.clear_early_prebuild();
-        }
-        #[cfg(feature = "cuda")]
-        {
-            if let Some(gate) = self
-                .expand_gate
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                gate.cancel();
-            }
-            if let Some(gate) = self
-                .reduce_gate
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                gate.cancel();
-            }
-        }
         self.clear_all_compact_ports();
     }
 }
@@ -508,9 +495,19 @@ pub struct ProofBinding {
     diagnostic: bool,
     admission: Weak<PublicIoMemory>,
     rows: Option<Weak<[BitsRow]>>,
+    device_only: bool,
     thread: ThreadId,
-    program: [u8; 32],
     history: Weak<Mutex<History>>,
+}
+
+impl ProofBinding {
+    pub(super) fn is_live(&self) -> bool {
+        self.device_only
+            || self
+                .rows
+                .as_ref()
+                .is_some_and(|rows| rows.strong_count() != 0)
+    }
 }
 
 impl CudaSession<'_> {
@@ -518,14 +515,9 @@ impl CudaSession<'_> {
         Arc::clone(&self.snapshots)
     }
 
-    pub(crate) fn early_prebuild_slot(&self) -> Weak<Mutex<Option<EarlyPrebuildSlot>>> {
-        Arc::downgrade(&self.early_prebuild)
-    }
-
     pub(crate) fn working_inputs(&self, shape: &Shape) -> Option<Arc<StreamInputs>> {
         let mut inputs = shape.stream_inputs()?;
         inputs.set_single_cut();
-        inputs.share_statics(&self.program_statics);
         inputs.share_scratch(&self.host_scratch);
         Some(Arc::new(inputs))
     }
@@ -868,6 +860,124 @@ impl CudaSession<'_> {
         self.diagnostic.store(enabled, Ordering::Relaxed);
     }
 
+    /// Executes scouted segments directly into the proof arena's committed rows,
+    /// trace words, bytecode index, and RAM trace tables, returning the compact
+    /// sidecars and staging the device witness for `prepare_batch_replay`.
+    pub fn execute_device_segments<S: BitsCommitmentProver>(
+        &self,
+        preprocessing: &ProverPreprocessing<S>,
+        target: impl Into<DeviceExecTarget>,
+        program: &ExecProgram,
+        chunk: ExecChunkInput,
+    ) -> Result<DeviceChunkOutput, BinaryJoltProverError> {
+        let target = target.into();
+        let program_digest = *preprocessing.program().binding_digest();
+        if program.binding_digest() != Some(program_digest)
+            || target.program_digest != program_digest
+        {
+            return Err(device(FoldedWhirError::Binding));
+        }
+        let cycles = chunk.cycles() as usize;
+        if cycles != target.cycles {
+            return Err(device(FoldedWhirError::Geometry));
+        }
+        let total_rows = target.committed_rows;
+        let bytecode = preprocessing.bytecode();
+        let Some(layout) = self.shape.expand_layout() else {
+            return Err(self.fail_device_stage("trace.expand"));
+        };
+        let Some(rows_offset) = whir::rows_offset(&self.context.device().plan, total_rows) else {
+            return Err(self.fail_device_stage("ingress"));
+        };
+        self.release_retired_front();
+        {
+            let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
+            drop(staged.rows.take_if(|rows| rows.can_replace()));
+            if staged.rows.is_some()
+                || staged.pending_device_exec.is_some()
+                || staged.resident_commit.is_some()
+            {
+                return Err(device(FoldedWhirError::Claimed));
+            }
+        }
+        let claimed =
+            ClaimedRows::claim(self.context.whir_workspace(), total_rows).map_err(device)?;
+        let exec_id = DeviceExecId {
+            plan_token: target.plan_token,
+            cut: target.cut_index,
+            program: program_digest,
+            arena_generation: claimed.generation(),
+        };
+        #[cfg(any(test, feature = "test-utils"))]
+        let diag = self.diagnostic();
+        #[cfg(not(any(test, feature = "test-utils")))]
+        let diag = false;
+        let (exec_result, exec_events) = run_observed(diag, || {
+            observe_batch(Stage::Expand, || {
+                self.measure(4, || {
+                    execute_planned_segments(
+                        &self.context,
+                        layout,
+                        self.shape.memory_trace(),
+                        rows_offset,
+                        total_rows,
+                        program,
+                        &chunk,
+                    )
+                })
+            })
+        });
+        let output = exec_result.map_err(device)?;
+        let exec_h2d_bytes = exec_events
+            .iter()
+            .map(|event| event.traffic.h2d_bytes)
+            .sum();
+        let native_rows = cycles
+            .checked_mul(if program.two_sheets() { 2 } else { 1 })
+            .ok_or_else(|| device(FoldedWhirError::Geometry))?;
+        let origin = match self.stream.as_ref() {
+            Some(cache) => cache
+                .origin(program.layout(), bytecode.rows())
+                .map_err(device)?,
+            None => TraceOrigin::new(program.layout(), bytecode.rows()),
+        };
+        let expanded = ExpandedTrace::from_device_exec(
+            output.words,
+            output.index,
+            output.ram_trace,
+            ExpandedTraceRows {
+                stream: self.stream.clone(),
+                native: native_rows,
+                origin,
+                claim: claimed.share(),
+            },
+            output.constant_suffix,
+        );
+        let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
+        if staged.pending_device_exec.is_some() {
+            return Err(device(FoldedWhirError::Claimed));
+        }
+        staged.pending_device_exec = Some(PendingDeviceExec {
+            exec_id,
+            claimed,
+            expanded,
+            cycles,
+            native_rows,
+            total_rows,
+            rows_offset,
+            exec_events,
+            exec_h2d_bytes,
+        });
+        drop(staged);
+        self.record(4);
+        Ok(DeviceChunkOutput {
+            exec_id,
+            sidecars: output.sidecars,
+            post_words: chunk.into_post_words(),
+            resident_bigint: None,
+        })
+    }
+
     pub fn context(&self) -> &ProofContext {
         &self.context
     }
@@ -1038,13 +1148,16 @@ impl<S: BitsCommitmentProver> CudaOracle<S> {
 /// the device commit moves it into the oracle, and a strong reference to the
 /// host rows they copied, so the commit refuses them with any other session or
 /// allocation.
+#[derive(Debug)]
 pub struct CudaResidentRows {
     proof: Option<usize>,
     claimed: ClaimedRows,
-    /// The staged host rows. Holding them keeps the allocation shared, so
+    /// The staged host rows when ingress copied host memory, or `None` for
+    /// device-executed chunks. Holding them keeps the allocation shared, so
     /// nothing changes it in place while the device copy is live, and a
     /// copy-on-write gives a new allocation that [`Self::matches`] refuses.
-    host: Arc<[BitsRow]>,
+    host: Option<Arc<[BitsRow]>>,
+    row_count: usize,
 }
 
 fn device(error: impl StdError + Send + Sync + 'static) -> BinaryJoltProverError {
