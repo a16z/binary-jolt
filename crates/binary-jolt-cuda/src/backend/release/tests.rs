@@ -850,13 +850,8 @@ fn clone_segment_data(data: &SegmentData) -> SegmentData {
 }
 
 #[cfg(feature = "cuda")]
-fn prove_occupied_cut(
-    case: &Occupied,
-    session: &CudaSession<'_>,
-    cut_index: u64,
-    advice_bytes: &[u8],
-) -> Vec<u8> {
-    let exec_input = ExecChunkInput::from_segment_data(
+fn occupied_input(case: &Occupied) -> ExecChunkInput {
+    ExecChunkInput::from_segment_data(
         &case.exec_program,
         case.pre.bytecode(),
         &case.segments,
@@ -864,7 +859,17 @@ fn prove_occupied_cut(
         case.cycles,
         case.final_pc,
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[cfg(feature = "cuda")]
+fn prove_occupied_cut(
+    case: &Occupied,
+    session: &CudaSession<'_>,
+    cut_index: u64,
+    advice_bytes: &[u8],
+) -> Vec<u8> {
+    let exec_input = occupied_input(case);
     let target = DeviceExecTarget::single_chunk(
         *case.pre.program().binding_digest(),
         cut_index,
@@ -1073,11 +1078,40 @@ fn strict_release_straddle_ports_both_suites() {
 
 #[cfg(feature = "cuda")]
 fn check_binary_empty(case: Occupied) {
+    use std::env;
+
     use crate::backend::MemoryWork;
+    use crate::device::GpuError;
     use crate::CudaBackend;
     use binary_jolt_verifier::verifier::{verify, VerifyRequest};
 
-    let oracles = ReleaseOracles::new(&case.pre, case.advice, 5).unwrap();
+    let _ = verify(VerifyRequest::required_bytes(
+        case.pre.verifier(),
+        &case.statement,
+        &case.cpu_proof,
+    ))
+    .unwrap();
+    crate::device::execute::check_placement_rules(&case.families).unwrap();
+    let oracles = ReleaseOracles::new(&case.pre, case.advice, 5);
+    let failure = oracles
+        .as_ref()
+        .err()
+        .and_then(|e| e.downcast_ref::<GpuError>());
+    if let Some(GpuError::NoDevice(fault)) = failure {
+        assert!(env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none(), "{fault}");
+        // Both the oracle and the working arena must refuse the same missing device.
+        assert_eq!(fault.call, "cudaSetDevice");
+        assert_eq!(
+            CudaBackend::new(0, &case.compiled.shape).err(),
+            Some(GpuError::NoDevice(fault.clone()))
+        );
+        let input = occupied_input(&case);
+        assert_eq!(input.admitted_rows() as usize, case.expanded_rows);
+        assert_eq!(input.sidecar_counts().port as usize, case.data.ports.len());
+        assert_eq!(input.sidecar_counts().binary, 0);
+        return;
+    }
+    let oracles = oracles.unwrap();
     let oracle_session = oracles.session().unwrap();
     let backend = CudaBackend::new(0, &case.compiled.shape).unwrap();
     let session = backend
