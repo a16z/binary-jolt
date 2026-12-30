@@ -795,6 +795,9 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     }
 }
 
+/// The host's check of every rank against a Classes block, Keccak flags and pointers.
+type Holds = Box<dyn Fn(&[bool], &[u8], &[u64]) -> bool>;
+
 /// The records host's classes of `calls` and `words` at log_T 8 under `configuration`, after
 /// checking that the verifier's cells decode each rank's pointer and Keccak flags from the trace,
 /// with `log_T` and a check of every rank against a Classes block, flags and pointers. The next
@@ -803,11 +806,7 @@ fn records_host(
     configuration: Configuration,
     calls: &[Call],
     words: &[u32],
-) -> (
-    CrossingRecords,
-    usize,
-    impl Fn(&[bool], &[u8], &[u64]) -> bool,
-) {
+) -> (CrossingRecords, usize, Holds) {
     let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
     let m = MBlock::Run(words);
     let guest =
@@ -871,7 +870,7 @@ fn records_host(
             .is_ok()
         })
     };
-    (records, t, holds)
+    (records, t, Box::new(holds))
 }
 
 // keep: (e) three calls of one Xbigint flavour under capacity 4 join the records host with a
