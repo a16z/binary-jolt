@@ -407,10 +407,10 @@ impl<'a> Results<'a> {
             )?;
             writeln!(
                 stdout,
-                "  guest={} elf_sha256={} input_sha256={} configuration={} mode={} admission={:?} descriptor={}",
+                "  guest={} elf_sha256={} input_sha256={} configuration={} mode={} admission={:?} descriptor={} parameter_set={}",
                 metrics.guest, identity.guest_elf_sha256, identity.guest_input_sha256,
                 metrics.configuration, metrics.program_mode, identity.admission,
-                metrics.descriptor.as_deref().unwrap_or("none"),
+                metrics.descriptor.as_deref().unwrap_or("none"), metrics.parameter_set,
             )?;
             for ((label, unit, scale, precision), values) in [
                 ("preprocess", "ms", 1e6, 3),

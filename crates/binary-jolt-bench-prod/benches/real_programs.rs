@@ -153,7 +153,12 @@ impl Options {
             .get()
             .checked_mul(cases.len())
             .ok_or("--samples count overflows paired sample order")?;
-        let (json, phases) = open_outputs(self.json.as_deref(), self.phases.as_deref(), count)?;
+        let items = ["clear", "zk"][..1 + usize::from(self.zk)].iter();
+        let items = items
+            .filter_map(|arm| prove::items_path(arm))
+            .collect::<Vec<_>>();
+        let (json, phases) =
+            open_outputs(self.json.as_deref(), self.phases.as_deref(), &items, count)?;
         let mut phases = phases.iter().map(PathBuf::as_path);
         let mut sampling_error = None;
         'samples: for sample_index in 1..=self.samples.get() {
@@ -193,6 +198,7 @@ impl Options {
 fn open_outputs(
     json: Option<&Path>,
     phases: Option<&Path>,
+    items: &[PathBuf],
     count: usize,
 ) -> BenchResult<(Option<File>, Vec<PathBuf>)> {
     let mut identities = HashMap::new();
@@ -218,6 +224,9 @@ fn open_outputs(
     };
 
     let json = json.map(&mut open).transpose()?;
+    for path in items {
+        drop(open(path)?);
+    }
     let mut traces = Vec::new();
     if let Some(prefix) = phases {
         traces.try_reserve_exact(count)?;

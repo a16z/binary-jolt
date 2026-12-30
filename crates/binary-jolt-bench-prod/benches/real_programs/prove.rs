@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, time::Instant};
 
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
@@ -58,6 +58,9 @@ pub(super) struct Metrics {
     pub configuration_mask: u16,
     pub program_mode: String,
     pub descriptor: Option<String>,
+    /// The parameter set of the row the arm's verifier admits; pairs may differ in it.
+    #[serde(default)]
+    pub parameter_set: u16,
     pub iterations: u32,
     pub trace_cycles: usize,
     pub log_t: u8,
@@ -286,6 +289,7 @@ impl Workload {
         };
         let (bytes, [prove_ns, verify_ns, decode_ns]) =
             S::prove_verify(&preprocessing, &statement, &witness, admission)?;
+        let row = preprocessing.verifier().admission().selected_row();
 
         Ok(Measurement {
             guest_elf_sha256: sha256(&guest.elf),
@@ -297,6 +301,7 @@ impl Workload {
                 configuration_mask: configuration.mask(),
                 program_mode: format!("{mode:?}"),
                 descriptor: descriptor.map(|digest| format!("{digest:?}")),
+                parameter_set: row.fields().parameter_set,
                 iterations: self.iterations,
                 trace_cycles,
                 log_t: self.exponent.get(),
@@ -343,20 +348,16 @@ impl Driver for WhirBits {
         admission: ByteAdmission,
     ) -> BenchResult<(Vec<u8>, [u128; 3])> {
         let backend = BinaryJoltBackend::optimized();
-        let started = Instant::now();
-        let bytes = items("clear", || {
-            prove(preprocessing, statement, witness, &backend)
-        })??;
-        let prove_ns = started.elapsed().as_nanos();
+        let prove = || Ok(prove(preprocessing, statement, witness, &backend)?);
+        let (bytes, prove_ns) = timed_prove("clear", prove)?;
         let verifier = preprocessing.verifier();
-        let started = Instant::now();
-        let request =
-            VerifyRequest::bytes(verifier, statement, &bytes, admission, Single::default());
-        verify(request)?;
-        let verify_ns = started.elapsed().as_nanos();
-        let started = Instant::now();
-        let _ = std::hint::black_box(inspect(&bytes, verifier, statement)?);
-        Ok((bytes, [prove_ns, verify_ns, started.elapsed().as_nanos()]))
+        let ((), verify_ns) = timed(|| {
+            let request =
+                VerifyRequest::bytes(verifier, statement, &bytes, admission, Single::default());
+            Ok(verify(request)?)
+        })?;
+        let (_, decode_ns) = timed(|| Ok(inspect(&bytes, verifier, statement)?))?;
+        Ok((bytes, [prove_ns, verify_ns, decode_ns]))
     }
 }
 
@@ -370,40 +371,62 @@ impl Driver for ZkDriver {
     ) -> BenchResult<(Vec<u8>, [u128; 3])> {
         let backend = BinaryJoltBackend::optimized();
         let seed = Seed::new([7; 32]);
-        let started = Instant::now();
-        let prove =
-            || binary_jolt_zk_prover::prove(preprocessing, statement, witness, &backend, seed);
-        let bytes = items("zk", prove)??;
-        let prove_ns = started.elapsed().as_nanos();
+        let prove = || {
+            Ok(binary_jolt_zk_prover::prove(
+                preprocessing,
+                statement,
+                witness,
+                &backend,
+                seed,
+            )?)
+        };
+        let (bytes, prove_ns) = timed_prove("zk", prove)?;
         let verifier = preprocessing.verifier();
         let digest = verifier.admission().selected_row().digest();
-        let started = Instant::now();
-        let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0)?;
-        binary_jolt_zk_verifier::verify(&bytes, &context, verifier)?;
-        let verify_ns = started.elapsed().as_nanos();
-        let started = Instant::now();
-        let _ = std::hint::black_box(binary_jolt_zk_verifier::inspect(&bytes, &context)?);
-        Ok((bytes, [prove_ns, verify_ns, started.elapsed().as_nanos()]))
+        let (context, verify_ns) = timed(|| {
+            let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0)?;
+            binary_jolt_zk_verifier::verify(&bytes, &context, verifier)?;
+            Ok(context)
+        })?;
+        let (_, decode_ns) = timed(|| Ok(binary_jolt_zk_verifier::inspect(&bytes, &context)?))?;
+        Ok((bytes, [prove_ns, verify_ns, decode_ns]))
     }
 }
 
-/// `prove()`. Under `test-utils`, writes the proof's wire items to
-/// `$BENCH_ITEMS.<arm>.tsv` when that variable is set.
+/// `run()` and its time; `black_box` keeps the result from being optimised away.
+fn timed<R>(run: impl FnOnce() -> BenchResult<R>) -> BenchResult<(R, u128)> {
+    let started = Instant::now();
+    let value = std::hint::black_box(run()?);
+    Ok((value, started.elapsed().as_nanos()))
+}
+
+/// Where a `test-utils` build writes the wire items of the `arm` proof when `BENCH_ITEMS` is set.
+pub(super) fn items_path(arm: &str) -> Option<PathBuf> {
+    let mut path = std::env::var_os("BENCH_ITEMS").filter(|_| cfg!(feature = "test-utils"))?;
+    path.push(format!(".{arm}.tsv"));
+    Some(path.into())
+}
+
+/// Times `prove`, then writes the proof's wire items to `items_path(arm)` if it is set.
 #[cfg_attr(
     not(feature = "test-utils"),
     expect(unused_variables, reason = "only test-utils builds log wire items")
 )]
-fn items<R>(arm: &str, prove: impl FnOnce() -> R) -> BenchResult<R> {
+fn timed_prove(
+    arm: &str,
+    prove: impl FnOnce() -> BenchResult<Vec<u8>>,
+) -> BenchResult<(Vec<u8>, u128)> {
     #[cfg(feature = "test-utils")]
-    if let Some(mut path) = std::env::var_os("BENCH_ITEMS") {
-        let (result, mut proofs) = binary_jolt_prover::prover::wire_log::capture(prove);
+    if let Some(path) = items_path(arm) {
+        let capture = || Ok(binary_jolt_prover::prover::wire_log::capture(prove));
+        let ((bytes, mut proofs), prove_ns) = timed(capture)?;
+        let bytes = bytes?;
         let lines = proofs.pop().unwrap_or_default().into_iter().map(|item| {
             let (start, len) = (item.range.start, item.range.len());
             format!("{}\t{}\t{start}\t{len}\n", item.label, item.kind)
         });
-        path.push(format!(".{arm}.tsv"));
         std::fs::write(path, lines.collect::<String>())?;
-        return Ok(result);
+        return Ok((bytes, prove_ns));
     }
-    Ok(prove())
+    timed(prove)
 }

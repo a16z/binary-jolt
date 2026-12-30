@@ -152,18 +152,22 @@ and both miss the prover and verifier budgets:
 | Public RV64I | 280,240 → 243,626 (−13.1%) | 263 → 2,097 ms (7.96×) | 1.1 → 877 ms (829×) | 1,366 → 2,544 MiB |
 | Committed RV64I | 311,200 → 303,554 (−2.5%) | 271 → 2,294 ms (8.44×) | 1.2 → 3,264 ms (2,741×) | 1,366 → 2,677 MiB |
 
-The stage items are byte-identical in the two runs. The ZK-only stage items add
-4,048 bytes (public) and 4,144 bytes (committed). The private-trace opening under set
-128's own schedule is 40,672 bytes (public) and 11,800 bytes (committed) smaller than the
-clear WHIR opening, so the byte margin reflects a different opening schedule as well as
-the hiding cost. ZK verifier time grows linearly with the trace: on the public row it is
+The shared stage items have equal byte counts in the two runs. The bench records item
+lengths, not contents. The ZK proof adds 10 bytes to the proof front and 4,048 bytes
+(public) and 4,144 bytes (committed) of ZK-only stage items. Its private-trace opening
+under set 128's own schedule is 40,672 bytes (public) and 11,800 bytes (committed) smaller
+than the clear WHIR opening. The net changes are 10 + 4,048 − 40,672 = −36,614 bytes
+(public) and 10 + 4,144 − 11,800 = −7,646 bytes (committed), so the byte margin reflects a
+different opening schedule as well as the hiding cost. ZK verifier time grows linearly with the trace: on the public row it is
 22 ms at 16, 223 ms at 20 and 877 ms at 22, while clear verification stays near 1 ms.
 At 22 on the committed row, about 43% of verifier samples are in
 `crates/binary-jolt-zk-verifier/src/opening.rs::Packed::claim`, which builds dense weights over
 the private trace, and 38% are in `crates/binary-jolt-verifier/src/whir/sample.rs::PaddedSamples::weight`,
-which the verifier calls for each trace coordinate. Configurations with M, including
-every bench row with the binary-field families, are refused before proving with
-`AdmissionError::RouteUndefined` ("family plan admission failed") at every exponent the bench admits.
+which the verifier calls for each trace coordinate. The bench build omits
+`binary-jolt-zk-verifier/test-utils`, which gates the integer schedule. In that build,
+configurations with M, including every bench row with the binary-field families, are
+refused before proving with `AdmissionError::RouteUndefined` ("family plan admission
+failed") at every exponent the bench admits.
 
 | Quantity | Evidence relative to clear | Measurement required |
 |---|---|---|
