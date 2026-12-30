@@ -849,3 +849,29 @@ extern "C" int bjg_router_slots_gather_exit(const RouterGatherExit* args, void* 
   router_gather_exit<<<1, kRoundThreads, 0, cudaStream_t(stream)>>>(*args, bjg::multiplier());
   return int(cudaGetLastError());
 }
+
+namespace {
+
+__global__ void router_weights(const F128* columns, unsigned column_bits, unsigned routes,
+                               F128* weights) {
+  const unsigned count = 1u << column_bits;
+  const auto* route = reinterpret_cast<const uint32_t*>(columns + count);
+  for (uint64_t i = blockIdx.x * blockDim.x + threadIdx.x; i < routes;
+       i += uint64_t(gridDim.x) * blockDim.x) {
+    const unsigned pair = route[i];
+    scatter(weights, pair >> column_bits, columns[pair & (count - 1)]);
+  }
+}
+
+}  // namespace
+
+extern "C" int bjg_router_slots_weights(const F128* columns, uint32_t column_bits, uint32_t routes,
+                                        F128* weights, uint64_t fields, void* stream) {
+  if (column_bits >= 32) return int(cudaErrorInvalidValue);
+  const cudaStream_t s = cudaStream_t(stream);
+  const cudaError_t cleared = cudaMemsetAsync(weights, 0, fields * sizeof(F128), s);
+  if (cleared != cudaSuccess || routes == 0) return int(cleared);
+  router_weights<<<bjg::grid_for(routes), bjg::kBlockThreads, 0, s>>>(columns, column_bits, routes,
+                                                                    weights);
+  return int(cudaGetLastError());
+}

@@ -148,6 +148,7 @@ pub(super) fn warp_only(cycles: usize, constant_suffix: Option<usize>) -> bool {
 /// the ordered shapes that generated its passes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoldProgram {
+    pub(super) weights: RouteWeights,
     shapes: Vec<RouterShape>,
     origin: TraceOrigin,
     fields: Vec<F128>,
@@ -219,6 +220,7 @@ impl FoldProgram {
             return Err(Unsupported("folds past 2^32 fields"));
         }
         check_indices(shapes, &passes, &builder.indices)?;
+        let weights = RouteWeights::new(shapes, &passes, &builder.indices)?;
         let mut words = Vec::with_capacity(bytecode.len() * ROW_STRIDE);
         for (index, row) in bytecode.iter().enumerate() {
             let row_words = bytecode_words(row);
@@ -268,6 +270,7 @@ impl FoldProgram {
         }
         let sheets = builder.sheets();
         Ok(Self {
+            weights,
             shapes: shapes.to_vec(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
             fields,
@@ -449,59 +452,67 @@ impl SelectorProgram {
 /// Returns `None` unless `output_weights` holds exactly `2^log_outputs`
 /// weights for every shape, as `RouterShortCore` requires.
 pub fn route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Option<Vec<F128>> {
-    let mut weights = RouteWeights::default();
-    weights.fill(shapes, output_weights)?;
-    Some(weights.fields)
+    let mut fields = Vec::new();
+    for shape in shapes {
+        if 1_usize.checked_shl(shape.log_outputs() as u32) != Some(output_weights.len()) {
+            return None;
+        }
+        let base = fields.len();
+        fields.resize(base.checked_add(shape.fold_len())?, F128::default());
+        for entry in shape.route() {
+            fields[base + shape.fold_index(entry.source, entry.selector)] +=
+                output_weights[entry.column];
+        }
+    }
+    Some(fields)
 }
 
-#[derive(Debug, Default)]
+/// Each route uses one u32, with the output column below the global fold
+/// index. Different columns can contribute to the same fold entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RouteWeights {
-    pub(super) fields: Vec<F128>,
-    offsets: Vec<usize>,
+    pub(super) packed: Vec<F128>,
+    pub(super) count: u32,
+    pub(super) column_bits: u32,
 }
 
 impl RouteWeights {
-    pub(super) fn new(shapes: &[RouterShape], fields: usize) -> Self {
-        let scratch = shapes
-            .iter()
-            .map(|shape| shape.sources().len() + shape.selectors())
-            .max()
-            .unwrap_or_default();
-        Self {
-            fields: vec![F128::default(); fields],
-            offsets: Vec::with_capacity(scratch),
+    fn new(shapes: &[RouterShape], passes: &[Pass], indices: &[u32]) -> Result<Self, Unsupported> {
+        let invalid = Unsupported("a router weight outside the packed route");
+        let bits = shapes[0].log_outputs();
+        if bits >= u32::BITS as usize || shapes.iter().any(|s| s.log_outputs() != bits) {
+            return Err(invalid);
         }
-    }
-
-    pub(super) fn fill(&mut self, shapes: &[RouterShape], output_weights: &[F128]) -> Option<()> {
-        let mut fields = 0usize;
-        for shape in shapes {
-            if 1_usize.checked_shl(shape.log_outputs() as u32) != Some(output_weights.len()) {
-                return None;
-            }
-            fields = fields.checked_add(shape.fold_len())?;
-        }
-        // Scatter adds to the destination, so only the allocation can survive a new draw.
-        self.fields.clear();
-        self.fields.resize(fields, F128::default());
-        let mut remaining = self.fields.as_mut_slice();
-        let offsets = &mut self.offsets;
-        for shape in shapes {
-            let table = remaining.split_off_mut(..shape.fold_len())?;
-            // The first six slots are always the source bit. The other two
-            // disjoint parts are the same offsets the device fold uses.
-            offsets.clear();
-            offsets.extend(word_offsets(shape));
-            offsets.extend(selector_offsets(shape));
-            let (words, selectors) = offsets.split_at(shape.sources().len());
+        let mut packed = Vec::new();
+        let mut count = 0u32;
+        let mut field = 0u128;
+        for (shape, pass) in shapes.iter().zip(passes) {
             for entry in shape.route() {
-                let at = words[entry.source >> SOURCE_BITS]
-                    | selectors[entry.selector]
-                    | (entry.source & 0x3f);
-                table[at] += output_weights[entry.column];
+                // RouterShape validates the three axes. check_indices bounds
+                // the two slices, and the source offset includes the shape base.
+                let source = indices[pass.src_offset as usize + (entry.source >> SOURCE_BITS)];
+                let selector = indices[pass.sel_offset as usize + entry.selector];
+                let at = source + selector + (entry.source & 63) as u32;
+                if at > u32::MAX >> bits {
+                    return Err(invalid);
+                }
+                let route = (at << bits) | entry.column as u32;
+                field |= u128::from(route) << ((count % 4) * 32);
+                count = count.checked_add(1).ok_or(invalid)?;
+                if count.is_multiple_of(4) {
+                    packed.push(F128::from_raw(field));
+                    field = 0;
+                }
             }
         }
-        Some(())
+        if !count.is_multiple_of(4) {
+            packed.push(F128::from_raw(field));
+        }
+        Ok(Self {
+            packed,
+            count,
+            column_bits: bits as u32,
+        })
     }
 }
 
