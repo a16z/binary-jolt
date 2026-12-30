@@ -1649,25 +1649,6 @@ mod raw {
     }
 }
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-pub(crate) mod host_compact {
-    use std::collections::BTreeMap;
-
-    use binary_jolt_verifier::stages::memory::read::ports::RamMemoryRead;
-    use jolt_field::{Zero, F128};
-
-    pub(crate) fn cpu_word_weights(
-        memory: &RamMemoryRead<F128>,
-    ) -> BTreeMap<(usize, usize, usize, usize), F128> {
-        // RamPre and RamPost both contribute to a read-write port's old word.
-        let mut weights = BTreeMap::new();
-        for &(id, weight) in &memory.words {
-            *weights.entry(id).or_insert(F128::zero()) += weight;
-        }
-        weights
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{compact_meta_words, validate_compact_meta, CompactPortKind, CompactSlotSpec};

@@ -773,22 +773,6 @@ impl ExpandedTrace {
 
 #[cfg(all(test, feature = "cuda"))]
 impl ExpandedTrace {
-    #[cfg(feature = "test-utils")]
-    pub(crate) fn with_fixture_rows(
-        mut self,
-        layout: &Layout,
-        native: usize,
-        claim: RowsClaim,
-    ) -> Self {
-        self.rows = Some(TraceRows {
-            stream: None,
-            native,
-            origin: TraceOrigin::new(layout, &[]),
-            claim,
-        });
-        self
-    }
-
     /// A trace over tables a device test uploaded itself.
     pub(crate) fn from_tables(words: Vec<DeviceTable<u64>>, index: DeviceTable<u32>) -> Self {
         Self {
