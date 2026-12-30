@@ -3,12 +3,28 @@
 use super::pcs::CompactCommitInput;
 use super::*;
 use crate::device::schedule::preparation_pool;
+use crate::device::telemetry::Producer;
 use crate::device::whir::FoldedAuxiliaryOracle;
 use binary_jolt_arith::linear::{EquationError, Unsupported};
 use binary_jolt_prover::prover::backend::{
     KeccakNativeProof, KeccakProverError, PortPartition, RoutedClaims,
 };
 use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
+
+impl Shape {
+    pub(super) fn slots_fold_stage(&self, families: &FamilyDescriptor) -> Stage {
+        // A hosted auxiliary outcome keeps OUTER scratch until the caller
+        // finishes the batch. A joint sparse proof publishes only endpoints.
+        if self
+            .bitz_layouts_for(families)
+            .is_some_and(|bitz| bitz.sparse.is_empty() && bitz.auxiliary_reduction().is_some())
+        {
+            Stage::Slots
+        } else {
+            Stage::Outer
+        }
+    }
+}
 
 impl CudaSession<'_> {
     fn device_shards_stream<T: PreparedTranscript>(
@@ -536,8 +552,10 @@ impl ProvingBackend for CudaSession<'_> {
                 if expanded.is_some() && !early {
                     self.record(4);
                 }
-                if let Some(trace) = expanded.as_ref() {
-                    use crate::device::telemetry::Producer;
+                if proof.shape.slots_fold_stage(checked.families()) == Stage::Outer {
+                    let trace = expanded
+                        .as_ref()
+                        .ok_or_else(|| proof.fail_device_stage("trace.expand"))?;
                     proof.track_producer(
                         proof.binding.as_ref().map(|binding| binding.proof),
                         Stage::Slots,

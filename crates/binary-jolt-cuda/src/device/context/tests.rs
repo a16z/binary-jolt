@@ -1,5 +1,21 @@
-use super::GpuError;
+use super::{Arc, ContextInner, DeviceInner, GpuError, Mutex, ProofContext, Submission};
+use crate::device::ArenaPlan;
 use std::error::Error;
+
+impl ProofContext {
+    // Use only the lease table. No device storage backs these addresses.
+    pub(crate) fn for_lease_test(plan: ArenaPlan) -> Self {
+        let device = Arc::new(DeviceInner::empty(0, 0, plan));
+        Self {
+            inner: Arc::new(ContextInner {
+                state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
+                whir: Arc::default(),
+                timeline: Mutex::default(),
+                device,
+            }),
+        }
+    }
+}
 
 // keep: (a) a real CUDA error becomes the proof's sticky sync error
 #[test]
@@ -22,7 +38,7 @@ fn cuda_fault_is_sticky() -> Result<(), Box<dyn Error>> {
 #[cfg(feature = "test-utils")]
 #[test]
 fn bind_static_table_shares_live_deduplicated_claim() -> Result<(), Box<dyn Error>> {
-    use super::{Arc, ContextInner, DeviceInner, Mutex, OpError, ProofContext, Submission};
+    use super::OpError;
     use crate::device::budget::fits;
     use crate::device::plan::{PlanBuilder, StaticInput};
     use crate::device::Shape;
@@ -36,16 +52,7 @@ fn bind_static_table_shares_live_deduplicated_claim() -> Result<(), Box<dyn Erro
     let mut shape = Shape::new(8, 1, Vec::new());
     let first_id = shape.static_input(StaticInput::Fetched, 16, 1..=2)?;
 
-    // No CUDA submission is needed to exercise the lease table.
-    let device = Arc::new(DeviceInner::empty(0, 0, fits(&shape)?));
-    let ctx = ProofContext {
-        inner: Arc::new(ContextInner {
-            state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
-            whir: Arc::default(),
-            timeline: Mutex::default(),
-            device,
-        }),
-    };
+    let ctx = ProofContext::for_lease_test(fits(&shape)?);
     let digest = [0x5Au8; 32];
     let other_digest = [0xA5u8; 32];
     let mut staged = 0usize;

@@ -586,15 +586,37 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
     strict_release_straddle_ports_both_suites();
 }
 
-// keep: (b) the MUL-only auxiliary proof must fit the working arena without live aliases
+// keep: (b) a hosted auxiliary holds OUTER leases until the caller consumes the outcome
 #[test]
 fn mul_only_auxiliary_placement() {
+    use crate::device::telemetry::Stage;
+    use crate::device::ProofContext;
+
     for suite in HashSuite::ALL {
         let case = occupied(suite, Population::MulOnly);
-        let arena = &case.compiled.arena;
-        assert!(
-            !arena.tables[293].shares.contains(&99),
-            "early outer allocation overlaps a live MUL-only table"
+        let shape = &case.compiled.shape;
+        let bitz = shape.bitz_layouts_for(&case.families).unwrap();
+        assert!(bitz.sparse.is_empty());
+        let auxiliary = bitz.auxiliary_reduction().unwrap();
+        let slots = shape
+            .router_layouts_for(&case.families)
+            .slots
+            .as_ref()
+            .unwrap();
+        let ctx = ProofContext::for_lease_test(case.compiled.arena.clone());
+        let reserve = |id| ctx.reserve(id, ctx.table_capacity(id).unwrap()).unwrap();
+        let hosted = auxiliary.member_tables().map(reserve);
+        let stage = shape.slots_fold_stage(&case.families);
+        if stage == Stage::Slots {
+            drop(hosted);
+        }
+        let _fold = slots.native.fold_tables().map(reserve);
+        assert_eq!(stage, Stage::Slots);
+
+        let joint = occupied(suite, Population::Joint);
+        assert_eq!(
+            joint.compiled.shape.slots_fold_stage(&joint.families),
+            Stage::Outer
         );
     }
 }

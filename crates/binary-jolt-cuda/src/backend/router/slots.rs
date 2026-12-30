@@ -1,4 +1,4 @@
-use crate::device::telemetry::Phase;
+use crate::device::telemetry::{self, Phase, Producer, Stage};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use std::sync::Arc;
 
@@ -267,7 +267,7 @@ pub(crate) struct SlotsLayout {
     pub(super) origin: TraceOrigin,
     straddle_load: bool,
     fold: Arc<FoldProgram>,
-    native: RouterSlotsBatch,
+    pub(in crate::backend) native: RouterSlotsBatch,
     prefix: Option<RouterSlotsBatch>,
 }
 
@@ -523,6 +523,14 @@ impl CudaSession<'_> {
                 return Err(error);
             }
             return Err(self.fail_device_stage(BATCH));
+        }
+        if self.shape.slots_fold_stage(checked.families()) == Stage::Slots {
+            self.with_proof_expansion(proof, |trace| {
+                let trace = trace.ok_or_else(|| device(shape_error()))?;
+                telemetry::child(Stage::Slots, Producer::SlotsFold, || {
+                    self.start_router_slots(checked, proof, witness, outer, trace)
+                })
+            })?;
         }
         check_queued(kernels, &SlotsShape::new(checked)?)?;
         let members = kernels

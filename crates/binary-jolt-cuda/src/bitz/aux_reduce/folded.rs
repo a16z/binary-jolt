@@ -76,6 +76,18 @@ fn place_factors(plan: &mut Plan, terms: &[&TensorTerm]) -> Vec<F128> {
 }
 
 impl FoldedReduction {
+    #[cfg(test)]
+    pub(crate) fn member_tables(&self) -> [TableId<F128>; 6] {
+        [
+            self.descriptors,
+            self.coefficients,
+            self.lift,
+            self.bank,
+            self.scratch,
+            self.replies,
+        ]
+    }
+
     pub(crate) fn declare_resident(
         shape: &mut Shape,
         source: &AuxSource,

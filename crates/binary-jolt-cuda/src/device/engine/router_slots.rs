@@ -19,6 +19,8 @@ use crate::device::schedule::router_slots::{
     ResidentPrefixTables, SHAPES,
 };
 use crate::device::schedule::ScheduleError;
+#[cfg(test)]
+use crate::device::TableId;
 use crate::device::{DeviceTable, ExpandedTrace, PlanError, ProofContext, Shape};
 
 use super::ffi::{ops, RouterSlotsGatherExitArgs, RouterSlotsGatherRoundArgs};
@@ -145,6 +147,16 @@ pub struct RouterSlotsBatch {
 }
 
 impl RouterSlotsBatch {
+    #[cfg(test)]
+    pub(crate) fn fold_tables(&self) -> [TableId<F128>; 4] {
+        [
+            self.tables.program,
+            self.tables.fold,
+            self.tables.eq,
+            self.tables.fold_partials,
+        ]
+    }
+
     /// Declares a native-only `router.slots` batch in `shape`.
     pub fn declare(
         shape: &mut Shape,
