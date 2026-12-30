@@ -1,7 +1,6 @@
 // Folded `router.cycles` rounds: the five native weighted members lifted from the
 // resident trace words, the message that combines them, and the terminal binds. `src/device/schedule/router_cycles.rs`
-// declares the argument layouts and `router_cycles/model.rs` mirrors every kernel
-// on the host for the fake-driver parity tests.
+// declares the argument layouts.
 //
 // Columns are the five sources in shape order, the eight selector factors in
 // factor order, then the additive column. Round k pairs entries 2p and 2p + 1 of
@@ -82,7 +81,7 @@ struct RcConfigureArgs {
   uint32_t factor_lens[kFactors];
   uint32_t kind[kFactors];
   uint32_t sources[kShapes];
-  uint32_t additive_role, log_t, pad;
+  uint32_t additive_role, log_t, split;
 };
 
 // `FinishArgs` in `router_cycles.rs`.
@@ -2070,6 +2069,23 @@ rc_bank_round_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
 
 __global__ void rc_configure_kernel(RcConfigureArgs a, F128Mul mul) {
   const F128 one = {1, 0};
+  if (blockIdx.x > kFactors) {
+    const uint32_t i = (blockIdx.x - kFactors - 1) * blockDim.x + threadIdx.x;
+    const uint32_t low_size = 2u << a.split;
+    const bool low = i < low_size;
+    const uint32_t node = low ? i : i - low_size;
+    if (!node || (!low && node >= (1u << (a.log_t - a.split)))) return;
+    // The leading bit encodes suffix width. Remaining bits index that suffix LSB first.
+    const uint32_t width = 31u - __clz(node);
+    const uint32_t start = (low ? 1 + a.split : a.log_t) - width;
+    F128 eq = one;
+    for (uint32_t bit = 0; bit < width; ++bit) {
+      const F128 r = load(a.r_cycle, start + bit);
+      eq = mul(eq, (node >> bit) & 1u ? r : f128_add(one, r));
+    }
+    store(a.claims, kShapes + i, eq);
+    return;
+  }
   F128 shape[kShapes];
 #pragma unroll
   for (int s = 0; s < kShapes; ++s) shape[s] = load(a.coefficients[s], 0);
@@ -2573,7 +2589,9 @@ extern "C" int bjg_router_cycles_image(const RcImage* args, const F128* program,
 }
 
 extern "C" int bjg_router_cycles_configure(const RcConfigureArgs* args, void* stream) {
-  rc_configure_kernel<<<kFactors + 1, kRcThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
+  const uint32_t nodes = (2u << args->split) + (1u << (args->log_t - args->split));
+  const uint32_t blocks = kFactors + 1 + (nodes + kRcThreads - 1) / kRcThreads;
+  rc_configure_kernel<<<blocks, kRcThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return cudaGetLastError();
 }
 

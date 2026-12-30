@@ -43,7 +43,7 @@ pub use self::image::{
 pub(crate) use self::image::{ImageArgs, ProgramBytecode, ResidentProgram};
 use self::state::FIELDS;
 use super::compile::{Step, FIELDS as SCHEDULE_FIELDS};
-use super::outer::{equality, Region, Slots, Table};
+use super::outer::{Region, Slots, Table};
 use super::router_slots::{CrossingMaps, Resident, SelectorProgram};
 use super::{PreparedSchedule, Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
 pub(crate) use crate::device::budget::ROUTER_CYCLES;
@@ -299,16 +299,14 @@ impl RouterCyclesPlan {
         self.claim
     }
 
-    /// The fields of the public table: `r_cycle`, the member claims, then
-    /// [`Self::cycle_equality`].
+    // Round k only needs r_cycle[k+1..]. Each half stores suffixes of
+    // width w at indices 2^w..2^(w+1), including the empty suffix.
+    fn split(&self) -> usize {
+        (self.log_t - 1) / 2
+    }
+
     fn public_fields(&self) -> usize {
-        let equality: usize = (0..self.log_t)
-            .map(|round| {
-                let bits = self.log_t - round - 1;
-                (1 << (bits / 2)) + (1 << (bits - bits / 2))
-            })
-            .sum();
-        self.log_t + SHAPES + equality
+        self.log_t + SHAPES + (2 << self.split()) + (1 << (self.log_t - self.split()))
     }
 
     /// Kernel launches the producer enqueues over the batch: a configure
@@ -384,30 +382,14 @@ impl RouterCyclesPlan {
         (round - self.first_write()).is_multiple_of(2)
     }
 
-    /// The low and high suffix-equality halves of each round, concatenated:
-    /// round `k` weights pair `i` by `eq(r_cycle[k + 1..], i)`.
-    pub fn cycle_equality(&self, r_cycle: &[F128]) -> Option<Vec<F128>> {
-        (r_cycle.len() == self.log_t).then_some(())?;
-        let mut table = Vec::new();
-        for round in 0..self.log_t {
-            let suffix = &r_cycle[round + 1..];
-            let (lo, hi) = suffix.split_at(suffix.len() / 2);
-            table.extend(equality(lo));
-            table.extend(equality(hi));
-        }
-        Some(table)
-    }
-
-    /// Each round's `(lo_offset, lo_bits, hi_offset)` in [`Self::cycle_equality`].
+    /// Each round's (low offset, low bits, high offset) in the device equality table.
     pub fn cycle_windows(&self) -> Vec<[usize; 3]> {
-        let mut offset = 0;
+        let split = self.split();
         (0..self.log_t)
             .map(|round| {
-                let bits = self.log_t - round - 1;
-                let (lo_bits, hi_bits) = (bits / 2, bits - bits / 2);
-                let window = [offset, lo_bits, offset + (1 << lo_bits)];
-                offset += (1 << lo_bits) + (1 << hi_bits);
-                window
+                let lo = split.saturating_sub(round);
+                let hi = self.log_t - round - 1 - lo;
+                [1 << lo, lo, (2 << split) + (1 << hi)]
             })
             .collect()
     }
@@ -528,7 +510,7 @@ pub(crate) struct ConfigureArgs {
     pub sources: [u32; SHAPES],
     pub additive_role: u32,
     pub log_t: u32,
-    pub pad: u32,
+    pub split: u32,
 }
 
 /// `RcFinishArgs` in `cuda/device/router_cycles.cu`.
@@ -777,9 +759,14 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         let cycles = 1_usize << plan.log_t;
         let [a, b] = plan.bank_fields();
         let layout = image.layout();
-        let writable = [tables.banks[0], tables.banks[1], tables.state]
-            .into_iter()
-            .all(|t| !t.region().read_only);
+        let writable = [
+            tables.banks[0],
+            tables.banks[1],
+            tables.state,
+            tables.public,
+        ]
+        .into_iter()
+        .all(|t| !t.region().read_only);
         let resident = tables.resident.is_some();
         let digits_ok = match (layout.digits, tables.digits) {
             (0, _) => true,
@@ -889,7 +876,7 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                 sources: image.sources,
                 additive_role: u32::from(plan.additive) * 4 + u32::from(!plan.additive) * 255,
                 log_t: plan.log_t as u32,
-                pad: 0,
+                split: plan.split() as u32,
                 ..ConfigureArgs::default()
             };
             for (slot, &member) in args.coefficients.iter_mut().zip(&plan.members) {
@@ -1527,12 +1514,10 @@ impl RouterCyclesLayout {
             .transpose()?;
         let mut public = inputs.r_cycle.to_vec();
         public.extend(plan.members.iter().map(|&member| inputs.claims[member]));
-        public.extend(plan.cycle_equality(inputs.r_cycle).ok_or_else(refuse)?);
-        let upload = |id, values: &[F128]| {
-            let table = ctx.reserve(id, values.len())?;
-            ctx.stage_table(&table, values)?;
-            Ok::<_, GpuError>(table.into_read_only())
-        };
+        let public_table = ctx.reserve(ids.public, plan.public_fields())?;
+        let prefix =
+            DeviceTable::<F128>::new(ctx.clone(), public_table.lease.clone(), public.len());
+        ctx.stage_table(&prefix, &public)?;
         let raw = |id: Option<(TableId<u64>, usize)>, values: &[u64]| {
             id.map(|(id, _)| {
                 DeviceTable::from_host(ctx, id, values).map(DeviceTable::into_read_only)
@@ -1571,7 +1556,7 @@ impl RouterCyclesLayout {
             resident,
             crossings,
             endpoint,
-            public: upload(ids.public, &public)?,
+            public: public_table,
             banks: [
                 ctx.reserve(ids.banks[0], a * COLUMNS)?,
                 ctx.reserve(ids.banks[1], b * COLUMNS)?,

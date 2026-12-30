@@ -106,7 +106,6 @@ pub(crate) struct HostedCyclesLayout {
     banks: [TableId<F128>; 2],
     work: TableId<F128>,
     cache: TableId<F128>,
-    eq: TableId<F128>,
 }
 
 /// A compiled member. Its image borrows the member's host data until
@@ -310,7 +309,7 @@ impl<'a> HostedCyclesProgram<'a> {
             .iter()
             .map(|(_, view)| matches!(view, CycleColumnSpec::Sparse { entries: [], .. }))
             .collect();
-        let mut col_has_projected = vec![false; columns];
+        let mut contributors = vec![0usize; columns];
         let groups = std::iter::once(&member.first).chain(member.joined.iter().map(|(_, g)| g));
         // Compile all gather tables before pushing sparse sources or cycle maps so
         // every 26-bit folded/split-eq offset stays below `OFFSET26_LIMIT`.
@@ -335,8 +334,8 @@ impl<'a> HostedCyclesProgram<'a> {
                 let active_col = (!alpha.is_zero() && !empty_source[col_idx]).then_some(col_idx);
                 let compiled =
                     image.compile_projected_gather(gather, alpha, r_bit, live, active_col)?;
-                if let Some(col) = active_col.filter(|_| compiled.contributes()) {
-                    col_has_projected[col] = true;
+                if let Some(col) = compiled.column() {
+                    contributors[col] += 1;
                 }
                 compiled_gathers.push(compiled);
             }
@@ -350,6 +349,15 @@ impl<'a> HostedCyclesProgram<'a> {
                 SourceShape::Scalar => EMBED,
             };
             source_descs.push(image.projection(view, flags)?);
+        }
+        let mut col_sparse: Vec<Vec<&SparseCycleColumn>> = vec![Vec::new(); columns];
+        for &(slot, weight) in unprojected {
+            if slot >= columns {
+                return Err(shape_error());
+            }
+            if !weight_is_empty(weight) {
+                col_sparse[slot].push(weight);
+            }
         }
         let mut endpoints = Vec::new();
         let mut cached = Vec::new();
@@ -367,7 +375,12 @@ impl<'a> HostedCyclesProgram<'a> {
                 let cycles_off =
                     image.pushed_cycles(record_cycles, vec![(0, record_cycles.len())])?;
                 for compiled in compiled_gathers {
-                    endpoints.push(Some(image.finish_projected_gather(compiled, cycles_off)?));
+                    let sole = compiled
+                        .column()
+                        .is_some_and(|col| contributors[col] == 1 && col_sparse[col].is_empty());
+                    endpoints.push(Some(
+                        image.finish_projected_gather(compiled, cycles_off, sole)?,
+                    ));
                 }
                 endpoints.extend_from_slice(slice);
                 for &slot in group.scalar_slots {
@@ -384,26 +397,15 @@ impl<'a> HostedCyclesProgram<'a> {
             }
             start = end;
         }
-        let mut col_sparse: Vec<Vec<&SparseCycleColumn>> = vec![Vec::new(); columns];
-        for &(slot, weight) in unprojected {
-            if slot >= columns {
-                return Err(shape_error());
-            }
-            if !weight_is_empty(weight) {
-                col_sparse[slot].push(weight);
-            }
-        }
         let mut projections = Vec::with_capacity(columns * 2);
         let mut any_projected_weight = false;
-        for ((src_desc, &has_proj), sparse_weights) in source_descs
-            .into_iter()
-            .zip(&col_has_projected)
-            .zip(&col_sparse)
+        for ((src_desc, &count), sparse_weights) in
+            source_descs.into_iter().zip(&contributors).zip(&col_sparse)
         {
             projections.push(src_desc);
-            let weight_desc = if !has_proj && sparse_weights.is_empty() {
+            let weight_desc = if count == 0 && sparse_weights.is_empty() {
                 image::zero_descriptor()
-            } else if !has_proj && sparse_weights.len() == 1 {
+            } else if count == 0 && sparse_weights.len() == 1 {
                 image.weights(sparse_weights[0])?
             } else {
                 let mut sparse_descs = Vec::with_capacity(sparse_weights.len());
@@ -525,7 +527,6 @@ impl HostedCyclesLayout {
             let banks = [table(bank_len(a)?.max(1))?, table(bank_len(b)?.max(1))?];
             let work = table(work_fields(capacity.wire_fields)?)?;
             let cache = table(1 + MAX_COVERAGE)?;
-            let eq = table(equality_fields(log_t))?;
             Ok(Self {
                 capacity,
                 log_t,
@@ -534,7 +535,6 @@ impl HostedCyclesLayout {
                 banks,
                 work,
                 cache,
-                eq,
             })
         })
     }
@@ -586,7 +586,6 @@ impl HostedCyclesLayout {
         let banks = [bank(self.banks[0], a)?, bank(self.banks[1], b)?];
         let work = ctx.reserve(self.work, work_fields(geometry.wire_fields)?)?;
         let cache = ctx.reserve(self.cache, geometry.cache_fields())?;
-        let eq = ctx.reserve(self.eq, equality_fields(self.log_t))?;
         Ok(HostedCycles {
             geometry: *geometry,
             input,
@@ -594,7 +593,6 @@ impl HostedCyclesLayout {
             banks,
             work,
             cache,
-            eq,
         })
     }
 }
@@ -602,6 +600,7 @@ impl HostedCyclesLayout {
 fn work_fields(wire: usize) -> Result<usize, ScheduleError> {
     wire.checked_add(MAX_COVERAGE)
         .and_then(|fields| fields.checked_mul(END_BLOCKS + 1))
+        .and_then(|fields| fields.checked_add(3))
         .map(|fields| fields.max(ROUND_BLOCKS * 3))
         .ok_or_else(shape_error)
 }
@@ -623,7 +622,6 @@ pub(crate) struct HostedCycles {
     banks: [DeviceTable<F128>; 2],
     work: DeviceTable<F128>,
     cache: DeviceTable<F128>,
-    eq: DeviceTable<F128>,
 }
 
 #[repr(C)]
@@ -663,10 +661,10 @@ struct EndpointArgs {
     input: u64,
     work: u64,
     cache: u64,
-    equality: u64,
+    native: u64,
     bank: u64,
     stride: u64,
-    draws: [u64; LOG_T_MAX as usize],
+    bind: u64,
     log_t: u32,
     wire_fields: u32,
     cached: u32,
@@ -686,9 +684,7 @@ struct CopyArgs {
 const _: () = {
     assert!(ROW_WORDS == 4 && SHEET_COLUMNS == 256);
     assert!(size_of::<RoundArgs>() == size_of::<TraceArgs>() + (9 + DECODED_ROUNDS) * 8 + 6 * 4);
-    assert!(
-        size_of::<EndpointArgs>() == size_of::<TraceArgs>() + (6 + LOG_T_MAX as usize) * 8 + 4 * 4
-    );
+    assert!(size_of::<EndpointArgs>() == size_of::<TraceArgs>() + 7 * 8 + 4 * 4);
     assert!(size_of::<CopyArgs>() == 2 * 8 + 4 * 4);
 };
 
@@ -709,7 +705,6 @@ impl HostedCycles {
             &self.banks[1],
             &self.work,
             &self.cache,
-            &self.eq,
         ]
         .into_iter()
     }
@@ -842,8 +837,7 @@ impl HostedCycles {
         };
         let (read, read_stride) = if decoded {
             if relation == Relation::Projected && first > 0 && round == first - 1 {
-                let addr = step.input(&self.banks[0])?.addr() as u64;
-                (addr, (2 * bank_fields(self.geometry.log_t)[0]) as u64)
+                bank(first)?
             } else {
                 (0, 0)
             }
@@ -909,9 +903,8 @@ impl HostedCycles {
         let (out, stream) = step.destination();
         let work = step.input(&self.work)?.addr() as u64;
         if first == 0 {
-            let mut draws = [0; LOG_T_MAX as usize];
-            for (i, slot) in draws.iter_mut().take(log_t).enumerate() {
-                *slot = draw(step, first_round_draw + i)?;
+            if resident.endpoint == 0 {
+                return Err(Failure::TableShape);
             }
             let index = (log_t - 1 - DECODED_ROUNDS.min(log_t - 1)) % 2;
             let args = EndpointArgs {
@@ -919,10 +912,10 @@ impl HostedCycles {
                 input: step.input(&self.input)?.addr() as u64,
                 work,
                 cache: step.input(&self.cache)?.addr() as u64,
-                equality: step.input(&self.eq)?.addr() as u64,
+                native: resident.endpoint,
                 bank: step.input(&self.banks[index])?.addr() as u64,
                 stride: bank_fields(log_t)[index] as u64,
-                draws,
+                bind: draw(step, first_round_draw + log_t - 1)?,
                 log_t: log_t as u32,
                 wire_fields: self.geometry.wire_fields as u32,
                 cached: (self.geometry.cache_fields() - 1) as u32,
@@ -937,7 +930,7 @@ impl HostedCycles {
             }
         }
         let args = CopyArgs {
-            work,
+            work: work + 3 * size_of::<F128>() as u64,
             out: out.addr() as u64,
             count: len as u32,
             first: first as u32,

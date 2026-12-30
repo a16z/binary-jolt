@@ -49,6 +49,7 @@ const STRADDLE_ADDRESS: u32 = 17;
 const CONST_ONE: u32 = 18;
 const PROJECTED: u32 = 20;
 const PROJECTED_GATHER: u32 = 21;
+const SOLE_GATHER: u32 = 22;
 
 const OFFSET26_LIMIT: usize = 1 << 26;
 
@@ -325,8 +326,9 @@ pub(super) struct CompiledGather {
 }
 
 impl CompiledGather {
-    pub(super) fn contributes(&self) -> bool {
-        self.col_idx.is_some() && !self.alpha.is_zero() && !self.drafts.is_empty()
+    pub(super) fn column(&self) -> Option<usize> {
+        self.col_idx
+            .filter(|_| !self.alpha.is_zero() && !self.drafts.is_empty())
     }
 }
 
@@ -746,6 +748,7 @@ impl<'a> Builder<'a> {
         &mut self,
         compiled: CompiledGather,
         cycles_off: u32,
+        sole: bool,
     ) -> Result<F128, ScheduleError> {
         if compiled.drafts.is_empty() {
             return Ok(zero_descriptor());
@@ -769,7 +772,7 @@ impl<'a> Builder<'a> {
             Some(c) if !compiled.alpha.is_zero() => narrow(c)?,
             _ => u32::MAX,
         };
-        let lo = u64::from(PROJECTED_GATHER)
+        let lo = u64::from(if sole { SOLE_GATHER } else { PROJECTED_GATHER })
             | ((terms_count as u64) << 8)
             | (u64::from(cycles_off) << 32);
         let hi = u64::from(terms_off) | (u64::from(col) << 32);

@@ -51,6 +51,8 @@ use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 use super::state::FIELDS;
 use super::*;
 use crate::device::budget::ROUTER_CYCLES;
+#[cfg(feature = "cuda")]
+use crate::device::schedule::outer::equality;
 use crate::device::{fits, ExpandCapacity, DEVICE_BYTES};
 
 /// A named change to a good set of regions.
