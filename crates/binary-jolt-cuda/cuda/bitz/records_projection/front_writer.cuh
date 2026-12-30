@@ -401,9 +401,9 @@ struct FrontStorage {
                                                 bjc_bitz::Tape& tape,
                                                 const bjc_bitz::PrimePlan& prime_plan) {
     using namespace bjc_bitz;
-    grind.active = 0;
     SearchResult hit{};
     if (grind.projection.bits) {
+      grind.active = 0;
       hit = {grind_found ? grind_nonce-grind.prime_first+1
                          : grind.projection.end-grind.prime_first,grind_nonce,grind_found};
       if (!front.ledger.charge(hit.queries)) {

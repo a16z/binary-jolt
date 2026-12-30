@@ -185,6 +185,11 @@ BJC_BATCH BatchStatus batch_prepare_equations(BatchCursor& b, bjc_bitz::Arithmet
 
 BJC_BATCH bool batch_rows(const BatchCursor& b, const ForestLease* leases, F128* output) {
   bool valid = true;
+  const auto& front = *b.front;
+  const auto* point = reinterpret_cast<const bjc::PrimeWord*>(front.input.workspace.point);
+  if (!point) return false;
+  for (unsigned i = forest_rank(); i < front.input.shape.bits; i += forest_size())
+    if (!bjc::prime_zero(bjc::prime_sub_raw(point[i],front.query[i]))) valid = false;
   auto rows = b.row_storage;
   for (unsigned f = 0; f < b.forests; ++f) {
     const auto& t = b.terms[f];
@@ -210,7 +215,13 @@ BJC_BATCH bool batch_rows(const BatchCursor& b, const ForestLease* leases, F128*
     for (unsigned i = forest_rank(); i < count; i += forest_size()) {
       const auto weight = batch_row_weight(b,leases[f],f,i);
       if (output) output[i] = weight;
-      else if (!batch_equal(rows[i],weight)) valid = false;
+      else {
+        // Check the retained lift against the query independently of the projection.
+        const auto lift = batch_lift(front,f,i);
+        const auto odd = reinterpret_cast<const uint8_t*>(leases[f].p[14])[i];
+        if (!batch_equal(rows[i],weight) || !batch_equal(fields(leases[f].p[4])[i],batch_base(lift)) ||
+            odd != (lift.lo & 1)) valid = false;
+      }
     }
     rows += count;
     if (output) output += count;
