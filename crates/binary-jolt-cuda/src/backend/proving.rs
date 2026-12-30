@@ -738,12 +738,20 @@ impl ProvingBackend for CudaSession<'_> {
         }
         #[cfg(feature = "cuda")]
         if let Some(trace) = expanded.as_ref() {
-            proof.start_router_slots(
-                checked,
-                kernels.session().proof_scope(),
-                witness,
-                &proved,
-                trace,
+            use crate::device::telemetry::Producer;
+            proof.track_producer(
+                proof.binding.as_ref().map(|binding| binding.proof),
+                Stage::Slots,
+                Producer::SlotsFold,
+                || {
+                    proof.start_router_slots(
+                        checked,
+                        kernels.session().proof_scope(),
+                        witness,
+                        &proved,
+                        trace,
+                    )
+                },
             )?;
         }
         *slot = expanded;

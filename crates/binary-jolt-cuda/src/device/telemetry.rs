@@ -454,6 +454,7 @@ pub enum Outcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Producer {
     Batch,
+    SlotsFold,
     WitnessPayload,
     WitnessMetadata,
     HostPreparation(&'static str),
@@ -473,6 +474,40 @@ pub struct Execution {
     /// Monotonic interval captured only when diagnostic instrumentation is enabled.
     #[cfg(any(test, feature = "test-utils"))]
     pub ns: Option<Range<u64>>,
+}
+
+impl Execution {
+    fn valid(&self) -> bool {
+        let traffic = self.traffic;
+        match self.producer {
+            Producer::HostPreparation(_) => self.outcome == Outcome::Prepared,
+            Producer::WitnessPayload => {
+                self.stage == Stage::Bitz
+                    && self.outcome == Outcome::Resident
+                    && traffic.launches > 0
+                    && traffic.h2d_bytes == 0
+                    && traffic.d2h_bytes == 0
+            }
+            Producer::WitnessMetadata => {
+                self.stage == Stage::Bitz
+                    && self.outcome == Outcome::Resident
+                    && traffic.h2d_bytes > 0
+                    && traffic.d2h_bytes == 0
+            }
+            Producer::SlotsFold => {
+                self.stage == Stage::Slots
+                    && self.outcome == Outcome::Resident
+                    && traffic.launches > 0
+            }
+            Producer::Batch => {
+                self.outcome == Outcome::Resident
+                    && match self.stage {
+                        Stage::Ingress => traffic.h2d_bytes > 0,
+                        _ => traffic.launches > 0,
+                    }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -560,77 +595,31 @@ impl ProofExecution {
             Stage::Reduce,
             Stage::Open,
         ];
-        self.events.iter().all(|event| {
-            let traffic = event.traffic;
-            match event.producer {
-                Producer::HostPreparation(_) => event.outcome == Outcome::Prepared,
-                Producer::WitnessPayload => {
-                    event.stage == Stage::Bitz
-                        && event.outcome == Outcome::Resident
-                        && traffic.launches > 0
-                        && traffic.h2d_bytes == 0
-                        && traffic.d2h_bytes == 0
-                }
-                Producer::WitnessMetadata => {
-                    event.stage == Stage::Bitz
-                        && event.outcome == Outcome::Resident
-                        && traffic.h2d_bytes > 0
-                        && traffic.d2h_bytes == 0
-                }
-                Producer::Batch => {
-                    event.outcome == Outcome::Resident
-                        && match event.stage {
-                            Stage::Ingress => traffic.h2d_bytes > 0,
-                            _ => traffic.launches > 0,
-                        }
-                }
-            }
-        }) && stages.into_iter().all(|stage| {
-            let required = match stage {
-                Stage::Bitz => self.integer,
-                Stage::Image => self.image,
-                _ => true,
-            };
-            self.events
-                .iter()
-                .filter(|e| e.stage == stage && e.producer == Producer::Batch)
-                .count()
-                == usize::from(required)
-        }) && [Producer::WitnessPayload, Producer::WitnessMetadata]
-            .into_iter()
-            .all(|role| {
-                self.events.iter().filter(|e| e.producer == role).count()
-                    == usize::from(self.integer)
+        self.events.iter().all(Execution::valid)
+            && stages.into_iter().all(|stage| {
+                let required = match stage {
+                    Stage::Bitz => self.integer,
+                    Stage::Image => self.image,
+                    _ => true,
+                };
+                self.events
+                    .iter()
+                    .filter(|e| e.stage == stage && e.producer == Producer::Batch)
+                    .count()
+                    == usize::from(required)
             })
+            && [Producer::WitnessPayload, Producer::WitnessMetadata]
+                .into_iter()
+                .all(|role| {
+                    self.events.iter().filter(|e| e.producer == role).count()
+                        == usize::from(self.integer)
+                })
     }
 
     pub(crate) fn first_failure(&self) -> Option<String> {
         for event in &self.events {
             let traffic = event.traffic;
-            let ok = match event.producer {
-                Producer::HostPreparation(_) => event.outcome == Outcome::Prepared,
-                Producer::WitnessPayload => {
-                    event.stage == Stage::Bitz
-                        && event.outcome == Outcome::Resident
-                        && traffic.launches > 0
-                        && traffic.h2d_bytes == 0
-                        && traffic.d2h_bytes == 0
-                }
-                Producer::WitnessMetadata => {
-                    event.stage == Stage::Bitz
-                        && event.outcome == Outcome::Resident
-                        && traffic.h2d_bytes > 0
-                        && traffic.d2h_bytes == 0
-                }
-                Producer::Batch => {
-                    event.outcome == Outcome::Resident
-                        && match event.stage {
-                            Stage::Ingress => traffic.h2d_bytes > 0,
-                            _ => traffic.launches > 0,
-                        }
-                }
-            };
-            if !ok {
+            if !event.valid() {
                 let error = event
                     .error
                     .as_deref()

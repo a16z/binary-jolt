@@ -182,8 +182,18 @@ impl CudaSession<'_> {
         stage: Stage,
         body: impl FnOnce() -> Result<R, E>,
     ) -> Result<R, E> {
+        self.track_producer(active, stage, Producer::Batch, body)
+    }
+
+    pub(super) fn track_producer<R, E: Debug>(
+        &self,
+        active: Option<usize>,
+        stage: Stage,
+        producer: Producer,
+        body: impl FnOnce() -> Result<R, E>,
+    ) -> Result<R, E> {
         let (result, events) = run_observed(frozen_diagnostic(self, active), || {
-            observe_batch(stage, body)
+            telemetry::observe(stage, producer, body)
         });
         if let Some(index) = active {
             if let Some(report) = self
