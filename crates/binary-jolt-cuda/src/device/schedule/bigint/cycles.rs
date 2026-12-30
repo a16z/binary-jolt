@@ -1181,6 +1181,11 @@ struct ResidentBigintCycleMember {
 }
 
 impl ResidentCycleProducer for ResidentBigintCycleMember {
+    fn folded_sources(&self, round: usize) -> Option<&DeviceTable<F128>> {
+        (self.is_leader && (DENSE_ROUND..self.group.log_t).contains(&round))
+            .then(|| &self.group.banks[(round - DENSE_ROUND) % 2])
+    }
+
     fn wire_fields(&self) -> usize {
         match self.role {
             ResidentCycleRole::ClassLink { wire_fields, .. }
