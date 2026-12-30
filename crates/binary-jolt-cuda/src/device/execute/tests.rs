@@ -1152,7 +1152,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     assert_eq!(admission.straddles, exp_str);
     assert_eq!(admission.binary_ops, exp_bin);
     assert_eq!(admission.port_calls, calls);
-    assert_eq!(admission.port_pre_words, pre_words);
+    assert_eq!(*admission.port_pre_words, pre_words);
     assert_eq!(admission.selector_counts, selectors);
     drop(uploaded);
 

@@ -14,7 +14,7 @@ fn read_words(
     partition: KeccakPartition,
     index: usize,
     record: &KeccakPortRecord,
-    events: &[RamPortWord],
+    events: impl Iterator<Item = RamPortWord>,
     writer: usize,
     output: &mut [u64],
 ) -> Result<[u64; 25], KeccakProverError> {
@@ -26,10 +26,7 @@ fn read_words(
         _ => return Err(failure("Keccak live record must select one flavour").into()),
     };
     let mut words = [[None; 25]; 3];
-    for event in events
-        .iter()
-        .filter(|event| (event.id.family, event.id.record) == (family, index))
-    {
+    for event in events.filter(|event| (event.id.family, event.id.record) == (family, index)) {
         let entry = words
             .get_mut(event.id.port)
             .and_then(|port| port.get_mut(event.id.lane))
@@ -139,7 +136,7 @@ impl<'a> RecordEvaluations<'a> {
                     partition,
                     index,
                     record,
-                    events.at(record.cycle),
+                    events.group_at(record.cycle).words(),
                     writer,
                     &mut output[..abi.words],
                 )?;

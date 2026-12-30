@@ -152,7 +152,7 @@ const _: () = {
 pub struct DeviceSidecars {
     pub m_ops: Vec<DeviceMOp>,
     pub port_calls: Vec<DevicePortCall>,
-    pub port_pre_words: Vec<u64>,
+    pub port_pre_words: Arc<Vec<u64>>,
     pub straddles: Vec<DeviceStraddle>,
     pub binary_ops: Vec<DeviceBinaryOp>,
     pub selector_counts: DeviceSelectorCounts,

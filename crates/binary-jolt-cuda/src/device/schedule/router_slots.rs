@@ -741,18 +741,15 @@ impl CrossingUploadLayout {
         let mut counts = [0_usize; 2];
         let load_id = Family::StraddleLoad.ram_port_id();
         let store_id = Family::StraddleStore.ram_port_id();
-        for (cycle, words) in ram_ports.records() {
+        for (cycle, group) in ram_ports.groups() {
             if cycle >= cycles {
                 return Err(refuse());
             }
-            for word in words {
-                if word.id.lane != 0 {
-                    continue;
-                }
-                if word.id.family == load_id {
+            for id in group.port_ids() {
+                if id.family == load_id {
                     bitmaps[0][cycle >> 6] |= 1_u64 << (cycle & 63);
                     counts[0] += 1;
-                } else if word.id.family == store_id {
+                } else if id.family == store_id {
                     bitmaps[1][cycle >> 6] |= 1_u64 << (cycle & 63);
                     counts[1] += 1;
                 }

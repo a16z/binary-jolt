@@ -243,7 +243,7 @@ pub(super) fn records<T>(
     Ok(DeviceSidecars {
         m_ops,
         port_calls,
-        port_pre_words,
+        port_pre_words: port_pre_words.into(),
         straddles,
         binary_ops,
         selector_counts,

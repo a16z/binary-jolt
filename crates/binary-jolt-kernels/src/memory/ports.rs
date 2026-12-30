@@ -9,7 +9,10 @@ use std::sync::Arc;
 use thiserror::Error;
 
 mod expansion;
+mod runs;
 mod validate;
+use runs::Runs;
+pub use runs::{RamPortGroup, RamPortRun, RunValues};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RamPortId {
@@ -90,6 +93,7 @@ struct Occupied {
     /// (Local cycle, first occurrence). The next offset delimits the slice.
     starts: Vec<(usize, usize)>,
     words: Vec<RamPortWord>,
+    runs: Option<Runs>,
 }
 
 /// The bridge's keyed word weight before the RAM fold.
@@ -291,7 +295,11 @@ impl RamPortEvents {
     }
 
     pub fn word_count(&self) -> usize {
-        self.0.as_ref().map_or(0, |data| data.words.len())
+        self.0.as_ref().map_or(0, |data| {
+            data.runs
+                .as_ref()
+                .map_or(data.words.len(), |runs| runs.count)
+        })
     }
 
     /// Reclaims the cleared backing vectors when this handle holds the unique reference.
@@ -381,7 +389,7 @@ impl RamPortEvents {
         };
         let mut entries = Vec::new();
         // Each job seeks its first word's group once, then walks its words in order.
-        (data.words.par_iter().enumerate())
+        (data.all_words().par_iter().enumerate())
             .with_min_len(PROJECT_GRAIN)
             .map_init(
                 || None,
@@ -407,6 +415,7 @@ impl Occupied {
             shape: (cycles, words),
             starts: Vec::new(),
             words: Vec::new(),
+            runs: None,
         }
     }
 
@@ -454,11 +463,12 @@ impl Occupied {
     }
 
     fn group(&self, i: usize) -> &[RamPortWord] {
+        let words = self.all_words();
         let end = self
             .starts
             .get(i + 1)
-            .map_or(self.words.len(), |&(_, offset)| offset);
-        &self.words[self.starts[i].1..end]
+            .map_or(words.len(), |&(_, offset)| offset);
+        &words[self.starts[i].1..end]
     }
 }
 

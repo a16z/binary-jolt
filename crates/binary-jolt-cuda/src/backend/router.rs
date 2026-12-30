@@ -75,14 +75,11 @@ pub(super) fn straddle_dimensions_from_ports(
     let mut counts = [0_usize; 2];
     let load_id = Family::StraddleLoad.ram_port_id();
     let store_id = Family::StraddleStore.ram_port_id();
-    for (_, words) in ram_ports.records() {
-        for word in words {
-            if word.id.lane != 0 {
-                continue;
-            }
-            if word.id.family == load_id {
+    for (_, group) in ram_ports.groups() {
+        for id in group.port_ids() {
+            if id.family == load_id {
                 counts[0] += 1;
-            } else if word.id.family == store_id {
+            } else if id.family == store_id {
                 counts[1] += 1;
             }
         }

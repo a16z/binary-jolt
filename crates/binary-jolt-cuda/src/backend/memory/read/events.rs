@@ -1,7 +1,9 @@
 use binary_jolt_arith::straddle::{kind_code, Family, Pair};
 use binary_jolt_arith::{AccessKind, Bytecode, Configuration, Layout};
 use binary_jolt_isa::PortCall;
-use binary_jolt_kernels::memory::ports::{RamPortError, RamPortEvents, RamPortId, RamPortWord};
+use binary_jolt_kernels::memory::ports::{
+    RamPortError, RamPortEvents, RamPortGroup, RamPortId, RamPortWord, RunValues,
+};
 use binary_jolt_prover::family::{DevicePortCall, DeviceStraddle};
 use binary_jolt_prover::plane::{CycleReader, DeviceExecId};
 use binary_jolt_verifier::stages::memory::read::ports::RamPortFamily;
@@ -359,13 +361,17 @@ impl EncodeState {
         cursor: &mut DeviceRecordCursor<'_>,
         family: &RamPortFamily,
         cycle: usize,
-        words: &[RamPortWord],
+        group: RamPortGroup<'_>,
         id: RamPortId,
     ) -> Result<(), BinaryJoltProverError> {
         let tag = u64::from(u32::try_from(cycle).map_err(|_| RamPortError::Capacity)?);
+        let runs = group.runs().ok_or(RamPortError::Shape)?;
         let record = if let Some(crossing) = family.lowering.straddle_family() {
             let invalid = || RamPortError::Straddle { cycle };
-            let [low, high] = words else {
+            let [run] = runs else {
+                return Err(invalid().into());
+            };
+            let RunValues::Crossing { old, delta } = run.values else {
                 return Err(invalid().into());
             };
             let entry = cursor
@@ -378,23 +384,22 @@ impl EncodeState {
             if entry.cycle as usize != cycle
                 || offset >= 8
                 || !crossing.pairs().contains(&Pair { kind, offset })
-                || entry.ram_index != low.address as u64
-                || high.id != (RamPortId { lane: 1, ..id })
-                || high.address != low.address + 1
-                || words
-                    .iter()
-                    .any(|word| word.access.delta().is_some() != family.writes)
+                || entry.ram_index != run.address as u64
+                || delta.is_some() != family.writes
+                || old != entry.pre
+                || delta.unwrap_or_default() != entry.delta
             {
                 return Err(invalid().into());
             }
-            self.counts.writers += usize::from(family.writes) * words.len();
+            self.counts.writers += usize::from(family.writes) * 2;
+            self.counts.occurrences += 2;
             [
                 tag | (u64::from(entry.kind_code) << 32) | (u64::from(offset) << 40),
-                low.address as u64,
-                low.access.old().ok_or_else(invalid)?,
-                high.access.old().ok_or_else(invalid)?,
-                low.access.delta().unwrap_or(0),
-                high.access.delta().unwrap_or(0),
+                run.address as u64,
+                old[0],
+                old[1],
+                entry.delta[0],
+                entry.delta[1],
             ]
         } else {
             let entry = cursor
@@ -416,7 +421,25 @@ impl EncodeState {
             }
             *live += 1;
             let start = self.deltas.len();
-            let [a, b, c] = call_bases(*call, id, words, &mut self.deltas)?;
+            let mut bases = [0; 3];
+            if runs.len() != call.ports().count() || runs.len() > bases.len() {
+                return Err(RamPortError::Shape.into());
+            }
+            for (port, (run, abi)) in runs.iter().zip(call.ports()).enumerate() {
+                let RunValues::Call { len, post, .. } = run.values else {
+                    return Err(RamPortError::Shape.into());
+                };
+                if run.id != (RamPortId { port, ..id })
+                    || len != abi.words
+                    || post.is_some() != abi.access.writes()
+                {
+                    return Err(RamPortError::Shape.into());
+                }
+                bases[port] = run.address as u64;
+                self.counts.occurrences += len;
+            }
+            let [a, b, c] = bases;
+            self.deltas.extend(group.call_deltas());
             self.counts.writers += self.deltas.len() - start;
             [
                 tag | (advice_code << 32) | (1 << 63),
@@ -427,7 +450,6 @@ impl EncodeState {
                 id.record as u64,
             ]
         };
-        self.counts.occurrences += words.len();
         self.counts.writer_groups += usize::from(family.writes);
         self.records.push(record);
         Ok(())
@@ -504,8 +526,8 @@ pub(crate) fn encode_device_reusing(
         straddle_idx: 0,
         port_idx: 0,
     };
-    for (cycle, words) in events.records() {
-        let id = words.first().ok_or(RamPortError::Shape)?.id;
+    for (cycle, group) in events.groups() {
+        let id = group.port_ids().next().ok_or(RamPortError::Shape)?;
         let (family, rank) = plan
             .families()
             .iter()
@@ -516,7 +538,7 @@ pub(crate) fn encode_device_reusing(
             return Err(RamPortError::Shape.into());
         }
         *rank += 1;
-        state.encode_device_record(&mut cursor, family, cycle, words, id)?;
+        state.encode_device_record(&mut cursor, family, cycle, group, id)?;
     }
     if cursor.straddle_idx != straddles.len() || cursor.port_idx != port_calls.len() {
         return Err(RamPortError::Shape.into());

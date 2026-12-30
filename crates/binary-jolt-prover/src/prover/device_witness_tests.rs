@@ -292,7 +292,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
         DeviceSidecars {
             m_ops,
             port_calls,
-            port_pre_words,
+            port_pre_words: port_pre_words.into(),
             straddles,
             binary_ops,
             selector_counts: DeviceSelectorCounts {
@@ -1360,7 +1360,7 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         let (port_calls, port_pre_words, post) = encode_calls(calls);
         let sidecars = DeviceSidecars {
             port_calls,
-            port_pre_words,
+            port_pre_words: port_pre_words.into(),
             ..DeviceSidecars::default()
         };
         let records = DeviceRecords::new(sidecars, post, cycles).unwrap();
@@ -1439,6 +1439,21 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     let ser_ports = RamPortEvents::new(cycles, ram_words, serial_events).unwrap();
     assert_eq!(par_ports.record_count(), ser_ports.record_count());
     assert_eq!(par_ports.word_count(), ser_ports.word_count());
+    let mut cursor = par_ports.group_cursor(0);
+    for ((row, group), (cycle, words)) in par_ports.groups().zip(ser_ports.records()) {
+        assert_eq!(row, cycle);
+        assert!(group.words().eq(words.iter().copied()));
+        assert!(cursor(row).words().eq(words.iter().copied()));
+        assert!(par_ports.group_at(row).words().eq(words.iter().copied()));
+        assert!(group
+            .port_ids()
+            .eq(words.iter().filter(|w| w.id.lane == 0).map(|w| w.id)));
+        if group.runs().unwrap().iter().all(|r| r.values.width() != 2) {
+            assert!(group
+                .call_deltas()
+                .eq(words.iter().filter_map(|w| w.access.delta())));
+        }
+    }
     for (a, b) in par_ports.records().zip(ser_ports.records()) {
         assert_eq!(a, b);
     }
