@@ -125,6 +125,13 @@ impl Level {
         (1_u64 << (self.k + self.c)) + self.lanes.as_ref().map_or(0, |lanes| lanes.carry)
     }
 
+    /// `Z` at a private level 0: a 16-byte field at every domain point for each lane of a
+    /// leaf and, when this tree is also the `last`, the final mask lane, whose reconstruction
+    /// saves wire bytes only (`specs/zk-whir.md`, "Leaves, commitments and sessions").
+    pub fn initial_symbols(&self, last: bool) -> u64 {
+        16 * self.n() * ((1 << self.k) + u64::from(last))
+    }
+
     /// `E = D - K`: the coefficients a private level carries into the next.
     pub fn extra(&self) -> u64 {
         self.length() - self.big_k()
