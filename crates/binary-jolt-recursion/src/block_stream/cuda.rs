@@ -21,7 +21,7 @@ use binary_jolt_tracer::{BinaryJoltProgram, WorkerPanicContext};
 use binary_jolt_verifier::{
     admission::{Admission, AdmissionError, ContinuationPolicy, DescriptorPolicy},
     advice::{check_context, AdviceRegion},
-    continuation::Continuation,
+    continuation::{Continuation, Role},
     statement::Statement,
     whir::{params::ParameterSet, WhirBits},
 };
@@ -31,7 +31,7 @@ use libc::{clock_gettime, timespec, CLOCK_THREAD_CPUTIME_ID};
 #[cfg(feature = "test-utils")]
 use serde_json::Value;
 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-use std::sync::{Mutex, PoisonError};
+use std::sync::mpsc::Sender;
 use std::{
     any::Any,
     cell::Cell,
@@ -40,8 +40,8 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{channel, sync_channel, SyncSender},
-        Arc,
+        mpsc::{channel, sync_channel, Receiver, SyncSender},
+        Arc, Mutex, PoisonError,
     },
     thread::{self, Builder, JoinHandle},
     time::{Duration, Instant},
@@ -49,8 +49,9 @@ use std::{
 
 use super::{
     check_guest_layout, monotonic_ns, AdmittedBlockProgram, BaseCounters, BlockProgram,
-    BlockSource, CutPlanner, PreStartedScout, PreparedBlock, PreparedProgram, ProgramRequest,
-    RamPlan, ScoutSource, ScoutWorkerPanic, StreamEvent, StreamPurpose, StreamResult,
+    BlockSource, CutPlanner, FirstCut, PreStartedScout, PreparedBlock, PreparedProgram,
+    ProgramRequest, RamPlan, ScoutSource, ScoutWorkerPanic, StreamEvent, StreamPurpose,
+    StreamResult,
 };
 #[cfg(feature = "test-utils")]
 use super::{BlockChunkTiming, BlockChunkWire, ScoutedBlock};
@@ -127,9 +128,74 @@ impl Error for ReleaseStreamError {
     }
 }
 
+struct CutSpec {
+    index: usize,
+    role: Role,
+    descriptor: AdvisedCut,
+}
+
+impl CutSpec {
+    fn reserve(
+        session: &ReleaseStream<'_>,
+        preprocessing: &ProverPreprocessing<WhirBits>,
+        genesis: &Statement,
+        trace: TraceExponent,
+        cut: &PlannedChunk,
+    ) -> StreamResult<Self> {
+        let index = cut.index();
+        let role = cut.geometry().role;
+        let families = cut.family_descriptor(preprocessing, genesis, trace)?;
+        let refusal = |error: Box<dyn Error>| ContinuationPlanError::StreamCut {
+            index,
+            reason: error.to_string(),
+        };
+        let descriptor =
+            AdvisedCut::new(&families, cut.snapshot_out_log_words()?).map_err(refusal)?;
+        session
+            .prepare_snapshot_slots(role, &descriptor)
+            .map_err(refusal)?;
+        Ok(Self {
+            index,
+            role,
+            descriptor,
+        })
+    }
+
+    fn compile(
+        self,
+        session: &ReleaseStream<'_>,
+        preprocessing: &ProverPreprocessing<WhirBits>,
+        trace: TraceExponent,
+    ) -> StreamResult<WorkingCut> {
+        let _span = tracing::info_span!("continuation.cut.plan", chunk = self.index).entered();
+        session
+            .plan_cut(
+                preprocessing,
+                trace.get(),
+                self.index,
+                self.role,
+                &self.descriptor,
+            )
+            .map_err(|error| {
+                ContinuationPlanError::StreamCut {
+                    index: self.index,
+                    reason: error.to_string(),
+                }
+                .into()
+            })
+    }
+}
+
+struct PendingPlan {
+    result: Receiver<StreamResult<WorkingCut>>,
+    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+    release: Option<Sender<()>>,
+}
+
 pub(super) struct Streaming<'a> {
     session: &'a ReleaseStream<'a>,
     trace: TraceExponent,
+    first: Mutex<Option<PendingPlan>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     hold_plan_until_assemble: bool,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -141,6 +207,7 @@ impl<'a> Streaming<'a> {
         Self {
             session,
             trace,
+            first: Mutex::new(None),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -195,18 +262,25 @@ impl CutPlanner for Streaming<'_> {
         cut: PlannedChunk,
         assemble: impl FnOnce(PlannedChunk) -> StreamResult<AssembledChunk>,
     ) -> StreamResult<(WorkingCut, AssembledChunk)> {
-        let index = cut.index();
-        let role = cut.geometry().role;
-        let families = cut.family_descriptor(preprocessing, genesis, self.trace)?;
-        let refusal = |error: Box<dyn Error>| ContinuationPlanError::StreamCut {
-            index,
-            reason: error.to_string(),
-        };
-        let descriptor =
-            AdvisedCut::new(&families, cut.snapshot_out_log_words()?).map_err(refusal)?;
-        self.session
-            .prepare_snapshot_slots(role, &descriptor)
-            .map_err(refusal)?;
+        if cut.index() == 0 {
+            let pending = self
+                .first
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(pending) = pending {
+                let witness = catch_unwind(AssertUnwindSafe(|| assemble(cut)))
+                    .unwrap_or_else(|_| Err("chunk assembly panicked".into()));
+                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+                drop(pending.release);
+                let plan = pending
+                    .result
+                    .recv()
+                    .map_err(|_| "cut planning thread panicked")??;
+                return Ok((plan, witness?));
+            }
+        }
+        let spec = CutSpec::reserve(self.session, preprocessing, genesis, self.trace, &cut)?;
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
         let (release, wait) = self.hold_plan_until_assemble.then(channel::<()>).unzip();
@@ -219,17 +293,7 @@ impl CutPlanner for Streaming<'_> {
                     let _ = rx.recv();
                 }
                 tracing::dispatcher::with_default(&dispatch, || {
-                    let _span =
-                        tracing::info_span!("continuation.cut.plan", chunk = index).entered();
-                    self.session
-                        .plan_cut(preprocessing, self.trace.get(), index, role, &descriptor)
-                        .map_err(|error| -> Box<dyn Error + Send + Sync> {
-                            ContinuationPlanError::StreamCut {
-                                index,
-                                reason: error.to_string(),
-                            }
-                            .into()
-                        })
+                    spec.compile(self.session, preprocessing, self.trace)
                 })
             },
             move || {
@@ -710,8 +774,9 @@ fn run_fresh_release_stream<T>(
                 })
             })
         });
+        let (first_tx, first_rx) = channel();
         let mut prestarted = Some(PreStartedScout {
-            receive: Some(receive),
+            receive: Some(first_rx),
             cancel,
             done: done_rx,
         });
@@ -739,12 +804,58 @@ fn run_fresh_release_stream<T>(
             let oracles = tracing::info_span!("continuation.block.pre.oracles")
                 .in_scope(|| ReleaseOracles::new(program.preprocessing(), region, max_log_words))?;
             let prestarted = prestarted.take();
-            run_with_oracles(oracles, handles, trace, |planner, session| {
+            run_with_oracles(oracles, handles, trace, |mut planner, session| {
                 let prepared = PreparedBlock {
                     admitted: PreparedProgram::Borrowed(&program),
                     prestarted,
                 };
-                run(request, prepared, planner, session)
+                let preprocessing = program.preprocessing();
+                let genesis = &genesis;
+                let dispatch = tracing::dispatcher::get_default(Clone::clone);
+                let (plan_tx, result) = channel();
+                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+                let (release, wait) = planner.hold_plan_until_assemble.then(channel::<()>).unzip();
+                planner.first = Mutex::new(Some(PendingPlan {
+                    result,
+                    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+                    release,
+                }));
+                thread::scope(|scope| {
+                    let worker = Builder::new().name("first-cut-plan".into()).spawn_scoped(
+                        scope,
+                        move || {
+                            tracing::dispatcher::with_default(&dispatch, || {
+                                let Ok(cut) = receive.recv() else { return };
+                                let spec = match CutSpec::reserve(
+                                    session,
+                                    preprocessing,
+                                    genesis,
+                                    trace,
+                                    &cut,
+                                ) {
+                                    Ok(spec) => spec,
+                                    Err(error) => {
+                                        let _ = first_tx.send(Err(error));
+                                        return;
+                                    }
+                                };
+                                // Transfer the only receiver with the first cut. No later cut can
+                                // overtake it or keep a cancelled scout blocked on a full queue.
+                                if first_tx.send(Ok(FirstCut { cut, rest: receive })).is_err() {
+                                    return;
+                                }
+                                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+                                if let Some(rx) = wait {
+                                    let _ = rx.recv();
+                                }
+                                let _ = plan_tx.send(spec.compile(session, preprocessing, trace));
+                            });
+                        },
+                    )?;
+                    let output = run(request, prepared, planner, session);
+                    worker.join().map_err(|_| "cut planning thread panicked")?;
+                    output
+                })
             })
         })();
         let (run_result, backend) = match run_result {

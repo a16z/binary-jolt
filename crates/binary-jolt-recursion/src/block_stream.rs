@@ -190,8 +190,14 @@ pub struct AdmittedBlockProgram {
 }
 
 #[cfg(feature = "cuda-plan")]
+struct FirstCut {
+    cut: PlannedChunk,
+    rest: Receiver<PlannedChunk>,
+}
+
+#[cfg(feature = "cuda-plan")]
 pub(super) struct PreStartedScout {
-    pub(super) receive: Option<Receiver<PlannedChunk>>,
+    receive: Option<Receiver<StreamResult<FirstCut>>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
@@ -977,13 +983,21 @@ impl BlockSource<'_> {
             drop(cutter);
             drop(start);
             let expanded = (|| -> StreamResult<()> {
-                let Some(receive) = prestarted.receive.as_ref() else {
+                let Some(first) = prestarted.receive.as_ref() else {
                     return Err("missing prestarted scout channel".into());
                 };
+                let wait = tracing::info_span!("continuation.block.plan_wait", chunk = 0).entered();
+                let Ok(result) = first.recv() else {
+                    // The scout can fail before publishing a cut. Join for its typed error.
+                    return Ok(());
+                };
+                let FirstCut { cut, rest } = result?;
+                drop(wait);
+                assemble(cut, &mut || {})?;
                 loop {
                     let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty)
                         .entered();
-                    let Ok(cut) = receive.recv() else {
+                    let Ok(cut) = rest.recv() else {
                         break;
                     };
                     let _ = wait.record("chunk", cut.index());

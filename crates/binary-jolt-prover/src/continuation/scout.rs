@@ -156,7 +156,7 @@ impl SlabCounts {
                 for part in words.spare_capacity_mut().chunks_mut(1 << 24) {
                     let _ = Builder::new().spawn_scoped(scope, move || {
                         for page in part.iter_mut().step_by(4096 / size_of::<u64>()) {
-                            page.write(0);
+                            let _ = page.write(0);
                         }
                     });
                 }
@@ -554,9 +554,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         })
     }
 
-    fn plan_execution_cached<E>(
+    fn plan_execution_cached<'scope, E>(
         mut self,
-        scope: &thread::Scope<'_, '_>,
+        scope: &'scope thread::Scope<'scope, '_>,
         start: impl FnOnce(RecordDomains, &[(u64, u64)]) -> Result<Scout, E>,
         check_halt: impl FnOnce(&Scout) -> Result<(), E>,
         mut consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
