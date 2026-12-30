@@ -483,32 +483,26 @@ impl NativesLayout {
     }
 
     fn decoded_rounds(&self) -> usize {
-        DECODED
+        self.log_t.min(DECODED)
     }
 
     // The first folded round binds one more variable than the last decode.
-    fn bank_columns(&self, log_t: usize) -> [usize; 2] {
-        let cycles = 1usize << log_t;
+    fn bank_columns(&self) -> [usize; 2] {
+        let cycles = 1usize << self.log_t;
         let decoded = self.decoded_rounds();
         [(cycles >> (decoded - 1)).max(2), (cycles >> decoded).max(2)]
     }
 
-    fn bank_fields_at(&self, log_t: usize) -> [usize; 2] {
-        let [a, b] = self
-            .bank_columns(log_t)
-            .map(|column| column * self.factors());
+    /// Fields of banks `a` and `b`.
+    pub fn bank_fields(&self) -> [usize; 2] {
+        let [a, b] = self.bank_columns().map(|column| column * self.factors());
         // A holds two full Bits legs and two half-length outputs. B holds
         // three codes and a mask per cycle, then weights, slots and IDs per group.
-        let cycles = 1usize << log_t;
-        let groups = cycles >> split(log_t).0.min(3);
+        let cycles = 1usize << self.log_t;
+        let groups = cycles >> split(self.log_t).0.min(3);
         let group_bytes = 8 * size_of::<F128>() + 9 * size_of::<u32>();
         let dictionary = (13 * cycles + group_bytes * groups).div_ceil(size_of::<F128>());
         [a.max(3 * cycles), b.max(dictionary)]
-    }
-
-    /// Fields of banks `a` and `b`.
-    pub fn bank_fields(&self) -> [usize; 2] {
-        self.bank_fields_at(self.log_t)
     }
 
     /// Fields of the run's scratch.

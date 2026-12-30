@@ -292,9 +292,8 @@ impl<'a, T: Table> NativesCore<'a, T> {
     ) -> Result<(), Failure> {
         let layout = &self.plan.layout;
         let log_t = layout.log_t;
-        let decode_limit = layout.decoded_rounds();
-        let decoded = decode_limit.min(log_t);
-        let [a_len, b_len] = layout.bank_columns(log_t);
+        let decoded = layout.decoded_rounds();
+        let [a_len, b_len] = layout.bank_columns();
         let (a, b) = (step.input(self.tables.a)?, step.input(self.tables.b)?);
         if round == 0 {
             for (k, beta) in args.betas.iter_mut().enumerate() {
@@ -307,7 +306,7 @@ impl<'a, T: Table> NativesCore<'a, T> {
         args.pairs = 1 << (log_t - round - 1);
         (args.round, args.degree) = (round as u32, degree as u32);
         if round < decoded {
-            args.decoded = decode_limit as u32;
+            args.decoded = decoded as u32;
             args.write = u32::from(round + 1 == decoded && log_t > decoded);
             args.src = b;
             (args.dst, args.dst_stride) = (a, a_len as u64);
