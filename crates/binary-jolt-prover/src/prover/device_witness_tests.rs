@@ -121,7 +121,7 @@ fn mask63_continuation_elf() -> (Vec<u8>, Vec<u8>, MemoryConfig) {
 
 /// Extracts the locked `DeviceSidecars` and `post_words` from a dense witness
 /// to simulate the device executor's compact output.
-fn extract_device_sidecars(dense: &BinaryJoltWitness) -> (DeviceSidecars, Vec<u64>) {
+pub(crate) fn extract_device_sidecars(dense: &BinaryJoltWitness) -> (DeviceSidecars, Vec<u64>) {
     match dense.trace() {
         WitnessTraceRef::Narrow(trace_ref) => extract_device_sidecars_typed(dense, trace_ref),
         WitnessTraceRef::Wide(trace_ref) => extract_device_sidecars_typed(dense, trace_ref),

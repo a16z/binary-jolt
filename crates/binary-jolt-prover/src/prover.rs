@@ -699,4 +699,4 @@ mod p7_tests;
 #[cfg(all(test, feature = "test-utils"))]
 mod coverage_tests;
 #[cfg(all(test, feature = "test-utils"))]
-mod device_witness_tests;
+pub(crate) mod device_witness_tests;

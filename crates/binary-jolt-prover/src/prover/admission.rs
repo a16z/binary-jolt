@@ -1370,11 +1370,10 @@ impl<'w> FamilyInputs<'w> {
             (false, Some(integer)) => family.map(|f| f.with_integer_records(Arc::clone(integer))),
             (false, None) => family,
         };
-        if let Some((straddle_rows, straddle_reads)) = placed_straddles {
+        if let Some(straddle_rows) = placed_straddles {
             let family = family.as_mut().ok_or_else(shape)?;
             family.straddle_witness = Some(Arc::new(self.witness.clone()));
             family.straddles = straddle_rows;
-            family.straddle_reads = straddle_reads;
         }
         Ok(family)
     }

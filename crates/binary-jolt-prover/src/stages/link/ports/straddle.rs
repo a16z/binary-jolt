@@ -1,10 +1,10 @@
 //! Straddle records in public tile order and their virtual input words.
 
-use super::{port, Lanes, PortRecord};
+use super::{port, straddle_rows::Rank, Lanes, PortRecord, StraddleRows};
 use crate::{
     error::BinaryJoltProverError,
     family::scatter::{band_record_range, live_row_count, BandJob},
-    family::DeviceStraddle,
+    family::{DeviceRecords, DeviceStraddle},
     plane::{CycleReader, DigitWord},
 };
 #[cfg(test)]
@@ -45,10 +45,10 @@ pub(crate) struct StraddleEvents<T = RawStraddle> {
     by_class: Box<[Vec<T>; RecordType::STRADDLE_CLASSES]>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CrossingIndex {
-    row: u32,
-    ordinal: u32,
+    pub(super) row: u32,
+    pub(super) ordinal: u32,
 }
 
 impl<T> Default for StraddleEvents<T> {
@@ -306,7 +306,7 @@ fn straddle_class(
 /// The RAM stream numbers events in cycle order. A gather visits them in
 /// public rank order and uses `ordinal` to push a read back to that stream; a
 /// neutral record has none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StraddleRead {
     pub(crate) ordinal: Option<usize>,
     pub(crate) old: [u64; 2],
@@ -319,6 +319,7 @@ pub(crate) fn live_reads(reads: &[StraddleRead]) -> usize {
     reads.iter().filter(|read| read.ordinal.is_some()).count()
 }
 
+#[cfg(test)]
 type Placed = ([Arc<Vec<PortRecord>>; 2], [Arc<Vec<StraddleRead>>; 2]);
 
 #[cfg(test)]
@@ -442,42 +443,61 @@ fn build_straddle_entry(
 pub(crate) fn straddle_records(
     descriptor: &FamilyDescriptor,
     events: StraddleEvents,
-) -> Result<Placed, BinaryJoltProverError> {
-    place_straddles(descriptor, events, |family, _, raw| {
-        build_straddle_entry(family, raw)
-    })
+) -> Result<[StraddleRows; 2], BinaryJoltProverError> {
+    let placed = place_straddles(
+        descriptor,
+        events,
+        |store| PortRecord {
+            flavour: None,
+            ..record(0, 0, 0, store.then_some([0; 2]))
+        },
+        |family, _, raw| build_straddle_entry(family, raw),
+    )?;
+    Ok(placed.map(|(rows, reads)| StraddleRows::host(Arc::new(rows), Arc::new(reads))))
 }
 
 pub(crate) fn device_straddle_records(
     descriptor: &FamilyDescriptor,
     events: StraddleEvents<CrossingIndex>,
-    rows: &[DeviceStraddle],
-) -> Result<Placed, BinaryJoltProverError> {
-    place_straddles(descriptor, events, |family, pair, index| {
-        let s = rows.get(index.row as usize).ok_or(RamPortError::Shape)?;
-        let store = family == Family::StraddleStore;
-        if store != (s.kind_code > 8) {
-            return Err(RamPortError::Shape.into());
-        }
-        let base = usize::try_from(s.ram_index).map_err(|_| RamPortError::Capacity)?;
-        let row = record(pair, s.cycle as usize, base, store.then_some(s.delta));
-        Ok((
-            row,
-            StraddleRead {
-                ordinal: Some(index.ordinal as usize),
-                old: s.pre,
-                source: if store { s.rd_pre } else { s.rd_pre ^ s.inc },
-            },
-        ))
-    })
+    inputs: &Arc<DeviceRecords>,
+) -> Result<[StraddleRows; 2], BinaryJoltProverError> {
+    let placed = place_straddles(
+        descriptor,
+        events,
+        |_| None,
+        |family, pair, index| {
+            let s = inputs
+                .sidecars
+                .straddles
+                .get(index.row as usize)
+                .ok_or(RamPortError::Shape)?;
+            if (family == Family::StraddleStore) != (s.kind_code > 8) {
+                return Err(RamPortError::Shape.into());
+            }
+            Ok((
+                Some(Rank {
+                    index: *index,
+                    pair,
+                }),
+                (),
+            ))
+        },
+    )?;
+    let [(loads, _), (stores, _)] = placed;
+    Ok([
+        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleLoad, loads),
+        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleStore, stores),
+    ])
 }
 
-fn place_straddles<T: Sync>(
+type PlacedRows<R, D> = [(Vec<R>, Vec<D>); 2];
+
+fn place_straddles<T: Sync, R: Clone + Sync + Send + Default, D: Clone + Default + Send>(
     descriptor: &FamilyDescriptor,
     events: StraddleEvents<T>,
-    build: impl Fn(Family, usize, &T) -> Result<(PortRecord, StraddleRead), BinaryJoltProverError>
-        + Sync,
-) -> Result<Placed, BinaryJoltProverError> {
+    neutral: impl Fn(bool) -> R + Sync,
+    build: impl Fn(Family, u8, &T) -> Result<(R, D), BinaryJoltProverError> + Sync,
+) -> Result<PlacedRows<R, D>, BinaryJoltProverError> {
     const BUILD_CHUNK: usize = 1024;
     let _span = tracing::info_span!("mext.straddle.records").entered();
     let occupied = descriptor.straddle_records();
@@ -490,26 +510,9 @@ fn place_straddles<T: Sync>(
         let tiles = tiles.scalar_tiles(family).map_err(port)?;
         let ranks = tiles.iter().map(|tile| 1_usize << tile.log_size).sum();
         let store = family == Family::StraddleStore;
-        let neutral = PortRecord {
-            flavour: None,
-            ..record(0, 0, 0, store.then_some([0; 2]))
-        };
-        // Placeholders allocate nothing; only the gaps receive `neutral`.
-        let placeholder = PortRecord {
-            flavour: None,
-            cycle: 0,
-            bases: Vec::new(),
-            words: Vec::new(),
-        };
-        let mut records = vec![placeholder; ranks];
-        let mut reads = vec![
-            StraddleRead {
-                ordinal: None,
-                old: [0; 2],
-                source: 0,
-            };
-            ranks
-        ];
+        let neutral = neutral(store);
+        let mut records = vec![R::default(); ranks];
+        let mut reads = vec![D::default(); ranks];
         let mut class_cursor = [0_usize; RecordType::STRADDLE_CLASSES];
         let mut rec_rest = records.as_mut_slice();
         let mut read_rest = reads.as_mut_slice();
@@ -541,13 +544,7 @@ fn place_straddles<T: Sync>(
                 let (read_chunk, rd_tail) = tile_reads.split_at_mut(take);
                 tile_recs = r_tail;
                 tile_reads = rd_tail;
-                tasks.push((
-                    class_idx,
-                    usize::from(pair),
-                    src_start + offset,
-                    rec_chunk,
-                    read_chunk,
-                ));
+                tasks.push((class_idx, pair, src_start + offset, rec_chunk, read_chunk));
                 offset += take;
             }
         }
@@ -591,12 +588,7 @@ fn place_straddles<T: Sync>(
         || build_family(Family::StraddleLoad),
         || build_family(Family::StraddleStore),
     );
-    let (loads, load_reads) = load_res?;
-    let (stores, store_reads) = store_res?;
-    Ok((
-        [loads, stores].map(Arc::new),
-        [load_reads, store_reads].map(Arc::new),
-    ))
+    Ok([load_res?, store_res?])
 }
 
 #[derive(Clone, Copy)]
@@ -679,7 +671,7 @@ fn pointer_block_plans(
 pub(crate) fn write_straddle_records<'a>(
     total_rows: usize,
     descriptor: &FamilyDescriptor,
-    records: &'a [Arc<Vec<PortRecord>>; 2],
+    records: &'a [StraddleRows; 2],
     jobs: &mut Vec<BandJob<'a>>,
 ) -> Result<(), BinaryJoltProverError> {
     let shape = || -> BinaryJoltProverError {
@@ -703,7 +695,7 @@ pub(crate) fn write_straddle_records<'a>(
             .iter()
             .position(|other| *other == kind)
             .ok_or_else(shape)?;
-        let family_records = records.get(slot).ok_or_else(shape)?;
+        let family_records = records.get(slot).ok_or_else(shape)?.port_records();
         let table = tables.get(slot).copied().flatten().ok_or_else(shape)?;
         if family_records.len() > table.ranks() as usize {
             return Err(RamPortError::Capacity.into());
@@ -741,7 +733,8 @@ pub(crate) fn write_straddle_records<'a>(
             }
             let span_cap = 1_usize.checked_shl(log).ok_or_else(shape)?;
             let end = family_records.len().min(offset.saturating_add(span_cap));
-            let span_records = &family_records[offset..end];
+            let span_range = offset..end;
+            let span_records = &family_records[span_range.clone()];
             offset = end;
             let rectangle = |segment: usize| {
                 segment
@@ -761,12 +754,15 @@ pub(crate) fn write_straddle_records<'a>(
                 let rows_per_record = 1_usize << 7_u32.saturating_sub(rect.log_columns);
                 let live_rows =
                     live_row_count(rect.log_columns, 7, span_records.len()).ok_or_else(shape)?;
+                let rows = Arc::clone(&family_records);
+                let ranks = span_range.clone();
                 let job = BandJob::new_live(
                     total_rows,
                     rect,
                     rows_per_record,
                     live_rows,
                     move |rows_slice, first_row| {
+                        let span_records = &rows[ranks.clone()];
                         let range = band_record_range(
                             rect.log_columns,
                             7,
@@ -836,12 +832,15 @@ pub(crate) fn write_straddle_records<'a>(
                     let check_bounds = block_idx == 0;
                     let active = block.active.clone();
                     let geometries = Arc::clone(&geometries);
+                    let rows = Arc::clone(&family_records);
+                    let ranks = span_range.clone();
                     let job = BandJob::new_live(
                         total_rows,
                         rect,
                         rows_per_record,
                         live_rows,
                         move |rows_slice, first_row| {
+                            let span_records = &rows[ranks.clone()];
                             let range = band_record_range(
                                 rect.log_columns,
                                 log_width,
@@ -915,7 +914,12 @@ pub fn straddle_record(
     record(pair, cycle, base, delta)
 }
 
-fn record(pair: usize, cycle: usize, base: usize, delta: Option<[u64; 2]>) -> PortRecord {
+pub(super) fn record(
+    pair: usize,
+    cycle: usize,
+    base: usize,
+    delta: Option<[u64; 2]>,
+) -> PortRecord {
     PortRecord {
         flavour: Some(pair),
         cycle,
@@ -1008,7 +1012,8 @@ mod placement_tests {
 
 #[cfg(all(test, feature = "test-utils"))]
 mod tests {
-    use super::{RecordType, WordSource};
+    use super::{device_straddle_records, DeviceRecords, RecordType, StraddleEvents, WordSource};
+    use crate::prover::device_witness_tests::extract_device_sidecars;
     use crate::{
         backend::BinaryJoltBackend,
         continuation::capacity::{CapacityPolicy, CapacityProfile},
@@ -1024,6 +1029,7 @@ mod tests {
         whir::WhirBits,
     };
     use std::error::Error;
+    use std::sync::Arc;
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
     // keep: (c) parallel reconstruction preserves both live prefixes across interleaved accesses
@@ -1049,14 +1055,34 @@ mod tests {
             (),
             &Admission::fixture::<WhirBits>(config, mode),
         );
-        let (_, admitted) = WitnessAdmission::new(
+        let (checked, admitted) = WitnessAdmission::new(
             &prepared.preprocessing,
             &prepared.statement,
             &prepared.witness,
         )?;
         let (family, _) = admitted.family_for_test().ok_or("missing straddles")?;
-        let [loads, stores] = &family.straddles;
-        let [load_reads, store_reads] = &family.straddle_reads;
+        let [(loads, load_reads), (stores, store_reads)] = [
+            family.straddles[0].host_slices().ok_or("missing loads")?,
+            family.straddles[1].host_slices().ok_or("missing stores")?,
+        ];
+        let cycles = prepared.witness.cycle_count();
+        let (sidecars, post) = extract_device_sidecars(&prepared.witness);
+        let events = StraddleEvents::from_device_sidecars(&sidecars.straddles, cycles)?;
+        let inputs = Arc::new(DeviceRecords::new(sidecars, post, cycles)?);
+        let indexed = device_straddle_records(checked.families(), events, &inputs)?;
+        let supports = family.straddle_counts()?;
+        for ((rows, dense), support) in indexed.iter().zip(&family.straddles).zip(supports) {
+            assert_eq!(rows.len(), dense.len());
+            assert_eq!(rows.live(), dense.live());
+            assert_eq!(rows.port_records(), dense.port_records());
+            assert_eq!(rows.indexed_counts()?.flatten(), support.flatten());
+            for rank in 0..rows.len() {
+                assert_eq!(rows.cycle(rank), dense.cycle(rank));
+                assert_eq!(rows.read(rank), dense.read(rank));
+                assert_eq!(rows.ordinal(rank), dense.ordinal(rank));
+                assert_eq!(rows.delta(rank), dense.delta(rank));
+            }
+        }
         assert_eq!((loads.len(), stores.len()), (1025, 1025));
         assert_eq!((load_reads.len(), store_reads.len()), (1025, 1025));
         assert!(stores.iter().is_sorted_by(|a, b| a.cycle < b.cycle));

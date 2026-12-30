@@ -6,6 +6,10 @@ mod engine;
 mod pointer;
 #[cfg(not(target_os = "zkvm"))]
 pub(crate) mod straddle;
+#[cfg(not(target_os = "zkvm"))]
+mod straddle_rows;
+#[cfg(not(target_os = "zkvm"))]
+pub use straddle_rows::StraddleRows;
 mod tables;
 pub use tables::{FamilyTables, SymbolicFamilyTables};
 pub mod weights;
@@ -42,7 +46,7 @@ use std::ops::{Deref, DerefMut};
 
 /// One record's committed port data. A dead record and an unused port carry
 /// base zero; the certificate rejects anything else.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PortRecord {
     /// The flavour whose flag is set, if any.
     pub flavour: Option<usize>,

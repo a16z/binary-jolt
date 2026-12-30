@@ -36,9 +36,9 @@ use binary_jolt_verifier::key::FamilyEntry;
 use crate::bitz::piop::BigintRows;
 use crate::prover::bigint::ResidentBigintBridge;
 use crate::stages::link::ports::straddle::{
-    device_straddle_records, straddle_counts, CrossingIndex, StraddleEvents, StraddleRead,
+    device_straddle_records, straddle_counts, CrossingIndex, StraddleEvents,
 };
-use crate::stages::link::ports::{write_straddle_records, PortRecord};
+use crate::stages::link::ports::{write_straddle_records, StraddleRows};
 use binary_jolt_pcs::advise_large_buffer;
 use binary_jolt_tracer::segment::copy_zeroed_bits;
 use binary_jolt_verifier::bitz::piop::{BigintCounts, BIGINT_CLASSES};
@@ -779,8 +779,7 @@ pub struct FamilyWitness {
     binary: Vec<BinaryRecordTable>,
     /// The `2^{m_K}` Keccak port records of a port key, padded.
     keccak_port: [Option<Arc<[KeccakPortRecord]>>; 2],
-    pub(crate) straddles: [Arc<Vec<PortRecord>>; 2],
-    pub(crate) straddle_reads: [Arc<Vec<StraddleRead>>; 2],
+    pub(crate) straddles: [StraddleRows; 2],
     pub(crate) straddle_witness: Option<Arc<BinaryJoltWitness>>,
     integer: Option<Arc<IntegerRecords>>,
     bigint: Option<BigintRecordSource>,
@@ -796,7 +795,6 @@ impl PartialEq for FamilyWitness {
         self.binary == other.binary
             && self.keccak_port == other.keccak_port
             && self.straddles == other.straddles
-            && self.straddle_reads == other.straddle_reads
             && self.integer == other.integer
             && self.bigint == other.bigint
             && self.device_only == other.device_only
@@ -980,13 +978,7 @@ impl FamilyWitness {
             || Self::new(&decoded.calls, descriptor),
             || {
                 has_straddles
-                    .then(|| {
-                        device_straddle_records(
-                            descriptor,
-                            decoded.straddles,
-                            &inputs.sidecars.straddles,
-                        )
-                    })
+                    .then(|| device_straddle_records(descriptor, decoded.straddles, &inputs))
                     .transpose()
             },
         );
@@ -1007,12 +999,11 @@ impl FamilyWitness {
         if family.is_none() && (descriptor.has_bigint_records() || has_straddles) {
             family = Some(Self::default());
         }
-        if let Some((straddle_rows, straddle_reads)) = placed_straddles {
+        if let Some(straddle_rows) = placed_straddles {
             let family = family
                 .as_mut()
                 .ok_or_else(|| failure("missing straddle family"))?;
             family.straddles = straddle_rows;
-            family.straddle_reads = straddle_reads;
         }
         if let Some(family) = family.as_mut() {
             family.device_only = true;
@@ -1616,7 +1607,6 @@ mod tests {
             binary: Vec::new(),
             keccak_port: [None, None],
             straddles: Default::default(),
-            straddle_reads: Default::default(),
             straddle_witness: Some(Arc::new(witness.clone())),
             integer: None,
             bigint: None,
