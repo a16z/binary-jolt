@@ -731,3 +731,182 @@ fn native_segment_partial_block_and_mid_block_jalr_match_interpreter() {
         interp_scout.take_dirty_pages()
     );
 }
+
+// keep: (c) batched native segment execution matches single-segment and interpreter across mid-block boundaries, port calls, and refusals.
+#[test]
+fn native_segment_batch_matches_single_and_interpreter() {
+    use crate::segment::Segment;
+
+    let mut inputs = Fixture::new().inputs;
+    inputs.memory_config.heap_size = 1 << 16;
+    let inv = BigintFlavour::from_slot(0, true).unwrap();
+    let mul = BigintFlavour::from_slot(0, false).unwrap();
+    let sd = |rs2: u8, rs1: u8, imm: i32| -> u32 { store(3, rs1, rs2, imm) };
+    let ld = |rd: u8, rs1: u8, imm: i32| -> u32 { immediate(0x03, 3, rd, rs1, imm) };
+    let bne_m4: u32 =
+        (1 << 31) | (0x3f << 25) | (5 << 15) | (1 << 12) | (0xe << 8) | (1 << 7) | 0x63;
+
+    // 4 setup + 3 repeats of (508-iter loop + straddling 8-inst block + port calls) -> ~4 segments.
+    let mut words = vec![
+        (PAGE_WORDS as u32 * 8) | (10 << 7) | 0x17, // auipc x10, page
+        immediate(0x13, 0, 11, 10, 64),             // x11 = b
+        immediate(0x13, 0, 12, 10, 128),            // x12 = out
+        immediate(0x13, 0, 6, 0, 7),                // x6 = 7
+        sd(6, 10, 0),                               // ram[0] = 7
+    ];
+    for _ in 0..3 {
+        words.push(immediate(0x13, 0, 5, 0, 508));
+        words.push(immediate(0x13, 0, 5, 5, -1));
+        words.push(bne_m4);
+        // 8-instruction straight-line block straddling the 1024-row segment boundary.
+        words.extend([
+            immediate(0x13, 0, 6, 6, 3),
+            sd(6, 10, 192),
+            immediate(0x13, 0, 6, 6, 5),
+            sd(6, 10, 200),
+            ld(7, 10, 192),
+            ld(8, 10, 200),
+            immediate(0x13, 0, 6, 7, 1),
+            sd(6, 10, 208),
+            KeccakCall::KeccakF.word(),
+            inv.word(),
+            mul.word(),
+        ]);
+    }
+    words.push(JOLT_SUCCESS_WORD);
+
+    let configuration = Configuration::RV64I
+        .with(Addon::Xkeccak)
+        .with(Addon::Xbigint);
+    let mode = DecodeMode::Strict;
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let registered =
+        preprocess_with_configuration(&elf, inputs.memory_config, mode, configuration).unwrap();
+    inputs.memory_config = registered.memory_config;
+    let program =
+        BinaryJoltProgram::from_elf_bytes_with_profile(elf, configuration.source_profile());
+    let domains = RecordDomains::new(Vec::new(), [0; RecordType::STRADDLE_CLASSES], 1).unwrap();
+    let native = NativeSegmentProgram::compile(
+        &program,
+        mode,
+        &registered.bytecode,
+        None,
+        &domains,
+        NativeSegmentOptions::default(),
+    )
+    .unwrap();
+
+    let mut batch_scout = native
+        .start_with_ram(inputs.clone(), Some(&registered.image))
+        .unwrap();
+    let mut single_scout = native
+        .start_with_ram(inputs.clone(), Some(&registered.image))
+        .unwrap();
+    let mut interp_scout = SourceTracerBackend::for_bytecode(&registered.bytecode, mode)
+        .start_interpreter_scout(
+            &program,
+            inputs.clone(),
+            domains.clone(),
+            Some(&registered.image),
+        )
+        .unwrap();
+
+    let mut batch_segs = Vec::new();
+    let mut buf = [Segment::default(); 8];
+    loop {
+        let (n, start) = batch_scout.next_segments_into(&mut buf).unwrap();
+        if n == 0 {
+            assert!(start.is_none());
+            break;
+        }
+        let base_start = start.unwrap();
+        for (i, &seg) in buf[..n].iter().enumerate() {
+            assert_eq!(seg.entry, base_start.entry + i as u64);
+            batch_segs.push(seg);
+        }
+    }
+    let mut single_segs = Vec::new();
+    while let Some(seg) = single_scout.next_segment().unwrap() {
+        single_segs.push(seg);
+    }
+    let mut interp_segs = Vec::new();
+    while let Some(seg) = interp_scout.next_segment().unwrap() {
+        interp_segs.push(seg);
+    }
+    assert!(batch_segs.len() >= 3);
+    assert_eq!(batch_segs, single_segs);
+    assert_eq!(batch_segs, interp_segs);
+    assert_eq!(batch_scout.checkpoint(), interp_scout.checkpoint());
+    assert_eq!(
+        batch_scout.data().checkpoints,
+        interp_scout.data().checkpoints
+    );
+    assert_eq!(batch_scout.data().tape, interp_scout.data().tape);
+    assert_eq!(batch_scout.data().ports, interp_scout.data().ports);
+    assert_eq!(
+        batch_scout.data().post_words,
+        interp_scout.data().post_words
+    );
+    assert_eq!(
+        batch_scout.data().record_counts,
+        interp_scout.data().record_counts
+    );
+    assert_eq!(
+        batch_scout.take_dirty_pages(),
+        interp_scout.take_dirty_pages()
+    );
+    assert_eq!(batch_scout.keccak_counts(), interp_scout.keccak_counts());
+    assert_eq!(batch_scout.bigint_calls(), interp_scout.bigint_calls());
+    assert_eq!(batch_scout.dimensions(), interp_scout.dimensions());
+
+    // Refusal inside a multi-segment batch (zeroing x10's InvMod input after segment 0).
+    let fail_words = [
+        (PAGE_WORDS as u32 * 8) | (10 << 7) | 0x17,
+        immediate(0x13, 0, 11, 10, 64),
+        immediate(0x13, 0, 12, 10, 128),
+        immediate(0x13, 0, 5, 0, 515),
+        immediate(0x13, 0, 5, 5, -1),
+        bne_m4,
+        inv.word(),
+        JOLT_SUCCESS_WORD,
+    ];
+    let fail_elf = build_elf64(&fail_words, &[], StrtabOrder::GnuLd);
+    let fail_reg =
+        preprocess_with_configuration(&fail_elf, inputs.memory_config, mode, configuration)
+            .unwrap();
+    let fail_prog =
+        BinaryJoltProgram::from_elf_bytes_with_profile(fail_elf, configuration.source_profile());
+    let fail_native = NativeSegmentProgram::compile(
+        &fail_prog,
+        mode,
+        &fail_reg.bytecode,
+        None,
+        &domains,
+        NativeSegmentOptions::default(),
+    )
+    .unwrap();
+    let mut fail_batch = fail_native
+        .start_with_ram(inputs.clone(), Some(&fail_reg.image))
+        .unwrap();
+    let mut fail_interp = SourceTracerBackend::for_bytecode(&fail_reg.bytecode, mode)
+        .start_interpreter_scout(&fail_prog, inputs, domains, Some(&fail_reg.image))
+        .unwrap();
+    let mut expected_segs = Vec::new();
+    let expected_err = loop {
+        match fail_interp.next_segment() {
+            Ok(Some(seg)) => expected_segs.push(seg),
+            Ok(None) => panic!("expected refusal"),
+            Err(err) => break err.to_string(),
+        }
+    };
+    let mut got_segs = Vec::new();
+    let got_err = loop {
+        match fail_batch.next_segments_into(&mut buf) {
+            Ok((0, _)) => panic!("expected refusal"),
+            Ok((n, _)) => got_segs.extend_from_slice(&buf[..n]),
+            Err(err) => break err.to_string(),
+        }
+    };
+    assert_eq!(got_segs, expected_segs);
+    assert_eq!(got_err, expected_err);
+}

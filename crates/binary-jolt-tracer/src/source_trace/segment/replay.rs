@@ -163,6 +163,30 @@ impl<'a, 's, const IO: bool> FragmentReplay<'a, 's, IO> {
         longest_unaligned_run: usize,
         io: Option<OutputReplay<'a>>,
     ) -> Result<Self, SegmentError> {
+        Self::new_with_limit(
+            state,
+            fragment,
+            word_zero_address,
+            Some(SEGMENT_ROWS + longest_unaligned_run),
+            io,
+        )
+    }
+
+    pub(super) fn new_unbounded(
+        state: &'s mut ReplayState,
+        fragment: Fragment<'a>,
+        word_zero_address: u64,
+    ) -> Result<Self, SegmentError> {
+        Self::new_with_limit(state, fragment, word_zero_address, None, None)
+    }
+
+    fn new_with_limit(
+        state: &'s mut ReplayState,
+        fragment: Fragment<'a>,
+        word_zero_address: u64,
+        max_rows: Option<usize>,
+        io: Option<OutputReplay<'a>>,
+    ) -> Result<Self, SegmentError> {
         let Fragment {
             entry,
             exit,
@@ -175,7 +199,7 @@ impl<'a, 's, const IO: bool> FragmentReplay<'a, 's, IO> {
             .row
             .checked_sub(entry.row)
             .and_then(|rows| usize::try_from(rows).ok())
-            .filter(|&rows| rows <= SEGMENT_ROWS + longest_unaligned_run)
+            .filter(|&rows| max_rows.is_none_or(|limit| rows <= limit))
         else {
             return Err(SegmentError::Geometry);
         };
@@ -203,6 +227,40 @@ impl<'a, 's, const IO: bool> FragmentReplay<'a, 's, IO> {
             exit,
             port_end: ports.len() as u64,
         })
+    }
+
+    #[inline(always)]
+    pub(super) fn step_store_events(
+        &mut self,
+        program: &SourceProgram,
+        replay: &[ReplayInst],
+        lowest_address: u64,
+        stores: &mut Vec<(u64, u64)>,
+    ) -> Result<bool, SegmentError> {
+        let Some(step) = self.step_raw(program, replay, None)? else {
+            return Ok(false);
+        };
+        if step.ram_kind == RAM_WRITE {
+            let word = (step.ram_address - lowest_address) / 8;
+            stores.push((word, step.ram_pre_value));
+            if step.has_event {
+                if let Some(ExpandEvent::Second(second)) = self.state.event.take() {
+                    stores.push((word + 1, second.pre_value));
+                }
+            }
+        } else if step.has_event {
+            if let Some(ExpandEvent::Port(port_cycle)) = self.state.event.take() {
+                for port in port_cycle.ports {
+                    if port.xor_deltas.is_some() {
+                        let first = (port.first_address - lowest_address) / 8;
+                        for (lane, &pre) in port.pre_words.iter().enumerate() {
+                            stores.push((first + lane as u64, pre));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(true)
     }
 
     #[inline(always)]
@@ -371,6 +429,21 @@ impl<'a, 's, const IO: bool> FragmentReplay<'a, 's, IO> {
 
     pub(super) fn finish(self) -> Result<(), SegmentError> {
         if !self.memory.ports.is_empty() || self.checkpoint() != self.exit {
+            return Err(SegmentError::ExitMismatch { row: self.exit.row });
+        }
+        Ok(())
+    }
+
+    /// Exit verification for store-rewind replay, where the caller may not have
+    /// resolved `entry.word_zero` yet before publishing the boundary RAM version.
+    pub(super) fn finish_ignoring_word_zero(self) -> Result<(), SegmentError> {
+        let actual = self.checkpoint();
+        if !self.memory.ports.is_empty()
+            || actual.registers != self.exit.registers
+            || actual.pc != self.exit.pc
+            || actual.row != self.exit.row
+            || actual.tape_cursor != self.exit.tape_cursor
+        {
             return Err(SegmentError::ExitMismatch { row: self.exit.row });
         }
         Ok(())

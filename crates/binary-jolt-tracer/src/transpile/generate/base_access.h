@@ -1,9 +1,14 @@
+#ifdef JOLT_X86_SINGLE_TU
+static int jolt_base_access_slow(BaseMemory*,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t*);
+static int jolt_base_access_straddle(BaseMemory*,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t*);
+#else
 __attribute__((visibility("hidden")))
 int jolt_base_access_slow(BaseMemory*,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t*);
 __attribute__((visibility("hidden")))
 int jolt_base_access_straddle(BaseMemory*,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t*);
 __attribute__((visibility("hidden")))
 int jolt_base_access(BaseMemory*,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t*);
+#endif
 
 #define BASE_ACCESS_ERROR 4
 static inline int finish_access(BaseLog *base, const Mem *m, int store, uint64_t metadata) {

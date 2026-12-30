@@ -190,8 +190,14 @@ pub struct AdmittedBlockProgram {
 }
 
 #[cfg(feature = "cuda")]
+struct FirstCut {
+    cut: PlannedChunk,
+    rest: Receiver<PlannedChunk>,
+}
+
+#[cfg(feature = "cuda")]
 pub(super) struct PreStartedScout {
-    pub(super) receive: Receiver<PlannedChunk>,
+    receive: Receiver<StreamResult<FirstCut>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
@@ -470,7 +476,7 @@ impl ProgramRequest<'_> {
             .builder(&program.preprocessing, &genesis, log_T, &parameters)
             .map_err(|error| -> Box<dyn Error> { error })?
             .with_untrusted_advice(advice, chunk_cap)?;
-        let (cutter, _) = builder.into_scout_stages()?;
+        let cutter = builder.into_scout_cutter()?;
         drop(setup);
         let require_output = !genesis.device.outputs.is_empty();
         let _span = tracing::info_span!("continuation.block.pre.scout").entered();
@@ -993,20 +999,20 @@ impl BlockSource<'_> {
             // The running scout already owns the extent census and its copy of genesis RAM.
             let (_, mut assembler) = builder.into_stages();
             drop(start);
-            receive_plans(&prestarted.receive, |cut| {
-                assemble(&mut assembler, cut, &mut || {})
-            })?;
+            let first = tracing::info_span!("continuation.block.plan_wait", chunk = 0)
+                .in_scope(|| prestarted.receive.recv());
+            // If the scout stopped before its first cut, collect its error from the join.
+            if let Ok(result) = first {
+                let FirstCut { cut, rest } = result?;
+                assemble(&mut assembler, cut, &mut || {})?;
+                receive_plans(&rest, |cut| assemble(&mut assembler, cut, &mut || {}))?;
+            }
             tracing::info_span!("continuation.block.trace_join")
                 .in_scope(|| prestarted.done.recv())
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
         let (cutter, mut assembler) = builder.into_scout_stages()?;
-        let cutter = if !profiled && expected.is_none() {
-            cutter.with_chunk0_streaming()
-        } else {
-            cutter
-        };
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
         // Buffered cuts own immutable RAM versions. Only the rendezvous path

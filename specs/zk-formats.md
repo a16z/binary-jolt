@@ -96,7 +96,7 @@ arithmetic parts, ZK chunk decoder, recursive ZK verifier or CUDA requirement.
   `compatibility::registered_bytes` ran and passed against the frozen table.
   The complete clear golden suite passes with every original vector unchanged.
 - [ ] A dependency check finds no normal, build or development edge from an existing
-  crate to a ZK crate. A verifier-only build rejects the ZK prefix with the typed error
+  crate to a ZK crate, except the benchmark edge that [S1, Crates and dependencies](zk-overview.md#crates-and-dependencies) allows. A verifier-only build rejects the ZK prefix with the typed error
   below. A downstream build verifies it with a matching ZK fixture.
 
 ### Testing Strategy

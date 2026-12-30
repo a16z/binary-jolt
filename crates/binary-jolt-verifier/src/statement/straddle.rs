@@ -2,6 +2,7 @@ use super::{Declarations, FamilyDescriptor, KeccakPortFamily};
 use crate::error::ProofDecodeError;
 use crate::stages::link::keccak_port::KeccakSegment;
 use crate::stages::link::pointer::PointerLayout;
+use crate::stages::memory::records::first_ranks;
 use crate::stages::reduce::ports::{straddle_family, PortGeometry, TileTable};
 use binary_jolt_arith::family::capacity::{RecordTable, RecordType, Reservation};
 use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
@@ -118,8 +119,7 @@ impl FamilyDescriptor {
                 ));
             }
         }
-        let mut first = 0;
-        for class in classes {
+        for (class, first) in first_ranks(classes) {
             if let RecordType::Keccak(partition) = class.ty() {
                 let family = (self.keccak.iter())
                     .find(|family| family.shape.partition() == partition)
@@ -149,7 +149,6 @@ impl FamilyDescriptor {
                     .tables
                     .push((first, rects.clone(), masks(pointer.pointer().widths())));
             }
-            first += u64::from(class.capacity());
         }
         Ok(cells)
     }
