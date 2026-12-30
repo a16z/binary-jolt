@@ -120,6 +120,58 @@ pub(crate) fn eq_bits<F: JoltField>(point: &[F], index: usize) -> F {
     point.iter().enumerate().map(bit).product()
 }
 
+/// `Σ_(x < len) Π_l f[l][x_l]·eq(point, offset + x)` over the `x` of `f.len() < 64`
+/// bits, zero wherever `offset + x` leaves the cube of `point`: a weight of product form
+/// evaluated at `point` from `offset`. An aligned whole block takes one product per
+/// variable; any other range runs a carry and comparison automaton over the bits.
+pub fn shifted_sum<F: JoltField>(point: &[F], offset: u64, f: &[[F; 2]], len: u64) -> F {
+    let n = f.len();
+    let full = 1u64.checked_shl(n as u32).is_some_and(|size| len >= size);
+    let bit = |value: u64, l: usize| value.checked_shr(l as u32).unwrap_or(0) & 1;
+    let at = |l: usize| point.get(l).copied();
+    let factor = |l: usize, y: u64| match (at(l), y) {
+        (Some(p), 1) => p,
+        (Some(p), _) => F::one() - p,
+        (None, 1) => F::zero(),
+        (None, _) => F::one(),
+    };
+    let fx = |l: usize, x: u64| {
+        f.get(l)
+            .map_or_else(F::one, |&[f0, f1]| if x == 1 { f1 } else { f0 })
+    };
+    if full && offset.trailing_zeros() as usize >= n {
+        let low = (0..n).map(|l| fx(l, 0) * factor(l, 0) + fx(l, 1) * factor(l, 1));
+        let high = (n..point.len().max(64)).map(|l| factor(l, bit(offset, l)));
+        return low.chain(high).fold(F::one(), |acc, x| acc * x);
+    }
+    // `state[2·carry + less]`, where `less` is `x mod 2^l < len mod 2^l`.
+    let mut state = [F::one(), F::zero(), F::zero(), F::zero()];
+    let top = n.max(point.len()).max(64 - offset.leading_zeros() as usize) + 1;
+    for l in 0..top {
+        let mut next = [F::zero(); 4];
+        for (from, &value) in (0..).zip(&state) {
+            for x in 0..if l < n { 2 } else { 1 } {
+                let sum = x + bit(offset, l) + (from >> 1);
+                let less = if l < n && x != bit(len, l) {
+                    u64::from(x == 0)
+                } else {
+                    from & 1
+                };
+                if let Some(slot) = next.get_mut(((sum >> 1) * 2 + less) as usize) {
+                    *slot += value * fx(l, x) * factor(l, sum & 1);
+                }
+            }
+        }
+        state = next;
+    }
+    let [equal, less, ..] = state;
+    if full {
+        equal + less
+    } else {
+        less
+    }
+}
+
 /// Allocates one equality table in low-variable-first index order, expanding it
 /// serially with `2^n - 2` multiplications for a nonempty point. Rejects dimensions that cannot be
 /// shifted on this host before allocating.
