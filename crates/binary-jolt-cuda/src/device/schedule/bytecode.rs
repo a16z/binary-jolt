@@ -19,7 +19,7 @@ mod inputs;
 mod job;
 pub mod projection;
 use host_public::{launch_public, PublicArgs};
-use inputs::{BytecodeInputs, Scalars};
+use inputs::{BytecodeInputs, PublicTables, Scalars};
 use job::STATIC_ROWS_ROLE;
 pub use job::{BytecodeJob, BytecodeLayout, DeviceBytecode};
 
@@ -53,7 +53,9 @@ use jolt_transcript::ProverState;
 
 use super::outer::{disjoint, Region, Slots, Table};
 use super::ScheduleError;
-use crate::device::ffi::{cuda_memset_async, Handle, Status, SUCCESS};
+#[cfg(test)]
+use crate::device::ffi::cuda_memset_async;
+use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::{Shape, StaticInput, TableId};
 
 /// Output claims: the address claim, then the static bytecode columns.
@@ -584,7 +586,7 @@ fn limbs(value: F128) -> [u64; 2] {
 /// One launch of a folded step.
 #[derive(Clone, Copy)]
 pub(crate) enum Launch<'a> {
-    /// Zeroes `fields` fields at `at`.
+    #[cfg(test)]
     Clear {
         at: *const c_void,
         fields: usize,
@@ -611,13 +613,13 @@ struct Cuda;
 
 impl Kernels for Cuda {
     unsafe fn launch(&self, launch: Launch<'_>, stream: Handle) -> Status {
-        let bytes = |fields: usize| fields * size_of::<F128>();
         // SAFETY: forwarded from this function's contract; each launcher copies
         // its arguments by value.
         unsafe {
             match launch {
+                #[cfg(test)]
                 Launch::Clear { at, fields } => {
-                    cuda_memset_async(at.cast_mut(), 0, bytes(fields), stream)
+                    cuda_memset_async(at.cast_mut(), 0, fields * size_of::<F128>(), stream)
                 }
                 Launch::Public(args) => launch_public(args, stream),
                 Launch::Scatter(args) => kernels::scatter(args, stream),
@@ -708,8 +710,13 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
         let valid = own
             && job.scalars().final_index < job.geometry().rows()
             && tables.fit(&job.geometry())
-            && (job.compact_public().is_none()
-                || (!tables.public.region().read_only && !tables.eq.region().read_only))
+            && match job.public() {
+                PublicTables::Device(_) => {
+                    !tables.public.region().read_only && !tables.eq.region().read_only
+                }
+                #[cfg(test)]
+                PublicTables::Synthetic(_) => true,
+            }
             && disjoint(tables.into_array().map(Table::region));
         valid
             .then_some(Self { job, tables })
@@ -819,23 +826,21 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
                 lo_bits: geometry.lo_bits as u32,
                 chunk_bits: geometry.chunk_bits as u32,
             };
-            let public = self
-                .job
-                .compact_public()
-                .map(|compact| {
-                    Ok::<_, Failure>(compact.args(
+            let public;
+            let init = match self.job.public() {
+                PublicTables::Device(compact) => {
+                    public = compact.args(
                         step.input(tables.rows)?,
                         scratch,
                         step.input(tables.public)?,
                         scatter.eq,
                         weights,
                         geometry,
-                    ))
-                })
-                .transpose()?;
-            let init = match &public {
-                Some(args) => Launch::Public(args),
-                None => Launch::Clear {
+                    );
+                    Launch::Public(&public)
+                }
+                #[cfg(test)]
+                PublicTables::Synthetic(_) => Launch::Clear {
                     at: weights,
                     fields: tables.weights.region().fields,
                 },

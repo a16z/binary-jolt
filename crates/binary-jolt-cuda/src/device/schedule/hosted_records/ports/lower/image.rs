@@ -20,13 +20,12 @@ use super::super::super::lower::check_span;
 use super::super::compact::{
     compact_eval_width, meta_words, CompactColDesc, CompactEndpointField, CompactFactorClass,
     CompactFoldJob, CompactMemberProg, CompactMultiChunk, CompactOpcode, CompactSplitEqDesc,
-    CompactWordKind, COMPACT_ACTIVE_COLS_MASK, COMPACT_FLAG_SKIP_SAMPLE_ONE,
-    COMPACT_LANE_DEP_COLS_SHIFT, COMPACT_LANE_MEMBERS, COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS,
-    COMPACT_MAX_CHUNK_RADIX, COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS,
-    COMPACT_MAX_RECORD_BITS, COMPACT_NIBBLE_PATTERNS, COMPACT_NONE, COMPACT_REMAP_COLS,
-    COMPACT_STAGE_PAIRS, COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET,
-    COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET, COMPACT_VARY_COLS_SHIFT,
-    COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
+    CompactWordKind, COMPACT_ACTIVE_COLS_MASK, COMPACT_LANE_DEP_COLS_SHIFT, COMPACT_LANE_MEMBERS,
+    COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX, COMPACT_MAX_FUSED_MEMBERS,
+    COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS, COMPACT_NIBBLE_PATTERNS,
+    COMPACT_NONE, COMPACT_REMAP_COLS, COMPACT_STAGE_PAIRS, COMPACT_STATE_EQ_LANE_OFFSET,
+    COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET,
+    COMPACT_VARY_COLS_SHIFT, COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
 };
 use super::super::{HostedRecordError, PORT_MAX_DEGREE, PORT_STRIDE};
 use super::lane::{mark_cycle_products, Products};
@@ -217,7 +216,6 @@ pub struct CompactRoundMembers {
     pub members_at: u32,
     pub num_members: u32,
     pub max_slots: u32,
-    pub skip_one: bool,
     pub(crate) groups: Vec<RoundGroup>,
     /// Indexed by family member index `0..M`: `Some((active_mi, width))` if active at this round.
     pub active_slot: Vec<Option<(usize, u32)>>,
@@ -1387,9 +1385,6 @@ impl CompactPortFamilyImage {
         };
         let member_col_bits: Vec<_> = members.iter().map(|m| columns_used(m.schedule)).collect();
         let lane_col_bits: Vec<_> = lane_programs.iter().copied().map(columns_used).collect();
-        // Reconstructing p(1) = claim ^ p(0) relies on the caller's initial claims; evaluate
-        // x = 1 directly when all initial claims are zero.
-        let use_skip_one = initial_claims.iter().any(|c| !c.is_zero());
         let mut round_members = Vec::with_capacity(fam_rounds);
         for r in 0..fam_rounds {
             let members_at = meta.at()?;
@@ -1427,7 +1422,7 @@ impl CompactPortFamilyImage {
                     "port family round has no active members",
                 ));
             }
-            let eval_max_width = compact_eval_width(max_width, use_skip_one);
+            let eval_max_width = compact_eval_width(max_width);
             let is_lane_tile = r < nu
                 && active_mi <= COMPACT_LANE_MEMBERS
                 && eval_max_width as usize <= COMPACT_LANE_SAMPLES;
@@ -1464,7 +1459,7 @@ impl CompactPortFamilyImage {
             // its own members, preserving the order of the partial rows.
             let active = &active[..active_mi];
             let boundary = if eval_max_width > 16 { 16 } else { 8 };
-            let wide = |width| compact_eval_width(width, use_skip_one) > boundary;
+            let wide = |width| compact_eval_width(width) > boundary;
             let same_tile = |a: &(usize, u32), b: &(usize, u32)| wide(a.1) == wide(b.1);
             let split = r >= nu
                 && (1usize << (fam_rounds - r - 1)) > COMPACT_STAGE_PAIRS
@@ -1496,12 +1491,7 @@ impl CompactPortFamilyImage {
                         .map(|&(_, width)| width)
                         .max()
                         .ok_or_else(invalid)?,
-                    columns: columns
-                        | if use_skip_one {
-                            COMPACT_FLAG_SKIP_SAMPLE_ONE
-                        } else {
-                            0
-                        },
+                    columns,
                 });
                 first += group.len();
             }
@@ -1509,7 +1499,6 @@ impl CompactPortFamilyImage {
                 members_at,
                 num_members: offset(active_mi)?,
                 max_slots: offset(max_slots)?,
-                skip_one: use_skip_one,
                 groups,
                 active_slot,
             });

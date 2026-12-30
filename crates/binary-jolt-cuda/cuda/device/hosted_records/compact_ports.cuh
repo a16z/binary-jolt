@@ -30,18 +30,12 @@ constexpr uint32_t kCompactNone = 0xffffffffu;
 constexpr uint32_t kCompactActiveColsMask = 0x1ffu;
 constexpr uint32_t kCompactVaryColsShift = 9u;
 constexpr uint32_t kCompactLaneDepColsShift = 18u;
-constexpr uint32_t kCompactFlagSkipSampleOne = 1u << 31;
-
-BJC_CP_INLINE bool compact_skip_sample_one(uint32_t max_active_cols) {
-  return (max_active_cols & kCompactFlagSkipSampleOne) != 0u;
+BJC_CP_INLINE uint32_t compact_eval_width(uint32_t width) {
+  return (width >= 2u) ? (width - 1u) : width;
 }
 
-BJC_CP_INLINE uint32_t compact_eval_width(uint32_t width, bool skip_one) {
-  return (skip_one && width >= 2u) ? (width - 1u) : width;
-}
-
-BJC_CP_INLINE uint32_t compact_eval_x(uint32_t sample, bool skip_one) {
-  return (skip_one && sample != 0u) ? (sample + 1u) : sample;
+BJC_CP_INLINE uint32_t compact_eval_x(uint32_t sample) {
+  return (sample != 0u) ? (sample + 1u) : sample;
 }
 
 BJC_CP_INLINE uint32_t compact_slot_limit(uint32_t slots) {

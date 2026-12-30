@@ -2,6 +2,7 @@ use std::ptr::{null, null_mut};
 
 use jolt_field::{One, Zero, F128};
 
+use super::super::launch::{launch_port_reply, PortReplyArgs};
 use super::{
     compact_partials_fields, launch_compact_port_family_round, launch_compact_port_sender_endpoint,
     CompactBankLayout, CompactColDesc, CompactEndpointField, CompactFactorClass,
@@ -158,7 +159,12 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
     state[0] = f(71);
     state.resize(BANK_START + bank_a.fields + bank_b.fields, f(999));
     let data = DeviceTable::from_host(&ctx, sd, &state)?;
-    for widths in [&[1, 2, 3, 4][..], &[1, 2, 3, 5], &[1, 2, 3, 4, 2]] {
+    for widths in [
+        &[1, 2, 3, 4][..],
+        &[1, 2, 3, 5],
+        &[1, 2, 3, 6],
+        &[1, 2, 3, 4, 2],
+    ] {
         meta.truncate(members_at);
         for &width in widths {
             let (ops_at, num_ops): (u32, u32) = match width {
@@ -271,6 +277,57 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+// keep: (c) a zero target followed by a constant round must carry the unscaled constant forward.
+pub(in crate::device::schedule::hosted_records) fn zero_claim_port_replies() -> Result<(), GpuError>
+{
+    let mut shape = Shape::new(16, 1, Vec::new());
+    let samples_id = shape.table(COMPACT_PORT_STRIDE, 0..=0).expect("samples");
+    let poly_id = shape.table(COMPACT_PORT_STRIDE, 0..=0).expect("polynomial");
+    let out_id = shape.table(3, 0..=0).expect("wire");
+    let constants_id = shape.table(2, 0..=0).expect("constants");
+    let ctx = Device::new(0, &shape)?.begin()?;
+    let [a, b, c, d, r, scale] = [1, 2, 3, 4, 5, 6].map(f);
+    let constants = DeviceTable::from_host(&ctx, constants_id, &[scale, r])?;
+    let poly = DeviceTable::from_host(&ctx, poly_id, &[F128::zero(); COMPACT_PORT_STRIDE])?;
+    let out = DeviceTable::from_host(&ctx, out_id, &[F128::zero(); 3])?;
+    let x = F128::from_raw(2);
+    let quadratic = d + b + r * a;
+    let mut prev_width = 0;
+    for (width, first, third, wire) in [
+        (1, a, F128::zero(), [a, F128::zero(), F128::zero()]),
+        (2, b, F128::zero(), [b, F128::zero(), a]),
+        (3, c, c + x * (d + x * quadratic), [c, quadratic, d]),
+    ] {
+        let mut samples = [f(8); COMPACT_PORT_STRIDE];
+        samples[0] = first;
+        samples[1] = third;
+        let partials = DeviceTable::from_host(&ctx, samples_id, &samples)?;
+        let args = PortReplyArgs {
+            partials: partials.device(),
+            coefficient: constants.device(),
+            out: out.device_mut(),
+            claim_poly: poly.device_mut(),
+            prev_challenge: if prev_width == 0 {
+                null()
+            } else {
+                constants.device().wrapping_byte_add(size_of::<F128>())
+            },
+            blocks: 1,
+            width,
+            degree: 2,
+            prev_width,
+        };
+        let leases = [&partials.lease, &constants.lease, &out.lease, &poly.lease];
+        ctx.launch_leases("zero claim reply", leases.into_iter(), |stream| {
+            // SAFETY: all inputs, the polynomial and the three output fields remain leased.
+            unsafe { launch_port_reply(&[args], stream) }
+        })?;
+        assert_eq!(out.to_host()?, wire.map(|coefficient| coefficient * scale));
+        prev_width = width;
     }
     Ok(())
 }

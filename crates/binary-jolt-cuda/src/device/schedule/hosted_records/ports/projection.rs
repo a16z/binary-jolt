@@ -1407,13 +1407,12 @@ impl CompactPortDriver {
                 let member_partials = partials.wrapping_byte_add(
                     compact_partials_fields(active_mi, blocks as usize) * size_of::<F128>(),
                 );
-                let skip_one = round_info.skip_one;
                 let claim_poly_fields =
                     self.image.claim_poly_offset as usize + member * PORT_STRIDE;
                 let claim_poly = bufs
                     .fold_state
                     .wrapping_byte_add(claim_poly_fields * size_of::<F128>());
-                let (prev_challenge, prev_width) = if skip_one && round > 0 {
+                let (prev_challenge, prev_width) = if round > 0 {
                     (
                         exec.previous_challenge(fam_round)?,
                         m_img.round_widths[round - 1],
@@ -1431,8 +1430,6 @@ impl CompactPortDriver {
                     width,
                     degree: u32::from(degree),
                     prev_width,
-                    skip_sample_one: u32::from(skip_one),
-                    reserved: 0,
                 };
                 let mut replies = self.replies.borrow_mut();
                 if replies.len() != active_mi {

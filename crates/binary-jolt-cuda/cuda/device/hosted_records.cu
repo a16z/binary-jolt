@@ -491,10 +491,9 @@ struct HostedPortReplyArgs {
   F128* claim_poly;
   const F128* prev_challenge;
   uint32_t blocks, width, degree, prev_width;
-  uint32_t skip_sample_one, reserved;
 };
 
-static_assert(sizeof(HostedPortReplyArgs) == 64);
+static_assert(sizeof(HostedPortReplyArgs) == 56);
 
 struct PortReplies {
   HostedPortReplyArgs jobs[bjc::compact_ports::kCompactMaxFusedMembers];
@@ -525,7 +524,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   __shared__ F128 claim;
   const unsigned k = threadIdx.x % kPortStride;
   const unsigned lane = threadIdx.x / kPortStride;
-  const bool skip = a.skip_sample_one && a.width >= 2;
+  const bool skip = a.width >= 2;
   F128 s{0, 0};
   if (k < a.width - unsigned(skip)) {
     for (uint32_t b = lane; b < a.blocks; b += kPortLanes)
@@ -552,7 +551,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   const F128 coeff = port_interpolate(value, k, a.width, mul);
   if (k <= a.degree) {
     const F128 unscaled = k < a.width ? coeff : F128{0, 0};
-    if (a.skip_sample_one) a.claim_poly[k] = unscaled;
+    // A constant round also sets the claim for its successor.
+    a.claim_poly[k] = unscaled;
     // Wire order is [c0, c2..cd, c1].
     const unsigned dst = k == 0 ? 0 : (k == 1 ? a.degree : k - 1);
     a.out[dst] = mul(unscaled, *a.coefficient);
@@ -631,9 +631,8 @@ extern "C" int bjg_hosted_ports_reply(const HostedPortReplyArgs* jobs, unsigned 
     const auto& a = jobs[i];
     if (!a.width || a.width > kPortStride || a.degree >= kPortStride ||
         a.width > a.degree + 1 || !a.blocks || !a.partials || !a.coefficient || !a.out ||
-        a.skip_sample_one > 1 ||
-        (a.skip_sample_one && (!a.claim_poly ||
-          (a.prev_challenge && (!a.prev_width || a.prev_width > kPortStride)))))
+        !a.claim_poly || a.prev_width > kPortStride ||
+        (a.prev_challenge != nullptr) != (a.prev_width != 0))
       return cudaErrorInvalidValue;
     batch.jobs[i] = a;
   }

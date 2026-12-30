@@ -38,11 +38,9 @@ pub(super) struct PortReplyArgs {
     pub width: u32,
     pub degree: u32,
     pub prev_width: u32,
-    pub skip_sample_one: u32,
-    pub reserved: u32,
 }
 
-const _: () = assert!(size_of::<PortReplyArgs>() == 64);
+const _: () = assert!(size_of::<PortReplyArgs>() == 56);
 
 mod raw {
     use super::{Handle, PortReplyArgs, Status};

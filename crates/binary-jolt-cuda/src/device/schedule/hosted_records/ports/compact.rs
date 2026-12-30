@@ -28,12 +28,9 @@ pub const COMPACT_ACTIVE_COLS_MASK: u32 = 0x1ff;
 pub const COMPACT_VARY_COLS_SHIFT: u32 = 9;
 /// Bit shift for encoded lane-dependent column count (`lane_dep + 1`) in `max_active_cols`.
 pub const COMPACT_LANE_DEP_COLS_SHIFT: u32 = 18;
-/// High-bit flag in `max_active_cols` enabling `s = 1` sample elimination (`p(1) = claim ^ p(0)`).
-pub const COMPACT_FLAG_SKIP_SAMPLE_ONE: u32 = 1u32 << 31;
-
-/// Number of evaluated sample points for `width` when `skip_one` omits `x = 1`.
-pub const fn compact_eval_width(width: u32, skip_one: bool) -> u32 {
-    if skip_one && width >= 2 {
+/// The reply reconstructs the value at one from the claim and the value at zero.
+pub const fn compact_eval_width(width: u32) -> u32 {
+    if width >= 2 {
         width - 1
     } else {
         width
