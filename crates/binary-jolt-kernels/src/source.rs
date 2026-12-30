@@ -2,7 +2,8 @@
 //! `2^bits(column)`; a row-based column is a function of the bytecode row alone.
 
 use self::layout::TraceLayout;
-use self::trace::{DigitWord, TraceGeometry};
+use self::trace::{DigitWord, TraceGeometry, TraceView};
+use self::walk::Walk;
 use jolt_field::JoltField;
 use jolt_kernel_algorithms::lazy_ra::{ChunkIndexSource, GatherRow};
 use jolt_utils::unsafe_allocate_zero_vec;
@@ -712,11 +713,42 @@ pub fn encode_digit(digit: Option<usize>) -> u16 {
 #[derive(Debug, Clone)]
 pub struct ValidatedTrace<S: CycleSource> {
     source: Arc<S>,
+    digit_cycles: usize,
     #[cfg(feature = "test-utils")]
     witness_memory: bool,
 }
 
+impl<D: DigitWord> ValidatedTrace<TraceView<D>> {
+    /// Like [`Self::validate`], with equal trailing packed digits checked once.
+    /// Both the bytecode index and all digit views are functions of this word
+    /// and immutable tables. Trace words, including delayed words, are unrelated.
+    pub fn validate_packed(
+        source: Arc<TraceView<D>>,
+        request: PrepareRequest,
+    ) -> Result<(Self, PreparedGroupPlan), SourceError> {
+        const BLOCK: usize = 1 << 14;
+        let words = source.as_slice().digits();
+        let last = words[words.len() - 1];
+        let prefix = words
+            .par_chunks(BLOCK)
+            .enumerate()
+            .find_map_last(|(i, block)| {
+                block
+                    .iter()
+                    .rposition(|&word| word != last)
+                    .map(|j| i * BLOCK + j + 2)
+            })
+            .unwrap_or(1);
+        Self::validate_prefix(source, request, prefix)
+    }
+}
+
 impl<S: CycleSource> ValidatedTrace<S> {
+    /// Number of cycles to decode, including one copy of the repeating digit row.
+    pub fn digit_cycles(&self) -> usize {
+        self.digit_cycles
+    }
+
     pub fn new(source: Arc<S>) -> Result<Self, SourceError> {
         Self::prepare(source, PrepareRequest::default()).map(|(trace, _)| trace)
     }
@@ -735,7 +767,7 @@ impl<S: CycleSource> ValidatedTrace<S> {
         source: Arc<S>,
         request: PrepareRequest,
     ) -> Result<(Self, PreparedGroups), SourceError> {
-        Self::prepare_with(source, request, true)
+        Self::prepare_with(source, request, Walk::Emit)
     }
 
     /// Runs `prepare`'s checks and walk, with its fault order, but writes no group:
@@ -745,7 +777,16 @@ impl<S: CycleSource> ValidatedTrace<S> {
         source: Arc<S>,
         request: PrepareRequest,
     ) -> Result<(Self, PreparedGroupPlan), SourceError> {
-        let (trace, groups) = Self::prepare_with(source, request, false)?;
+        let cycles = source.cycles();
+        Self::validate_prefix(source, request, cycles)
+    }
+
+    fn validate_prefix(
+        source: Arc<S>,
+        request: PrepareRequest,
+        digit_cycles: usize,
+    ) -> Result<(Self, PreparedGroupPlan), SourceError> {
+        let (trace, groups) = Self::prepare_with(source, request, Walk::Validate(digit_cycles))?;
         Ok((
             trace,
             PreparedGroupPlan {

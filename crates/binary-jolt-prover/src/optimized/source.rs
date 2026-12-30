@@ -112,7 +112,7 @@ impl<T> LazyGroup<T> {
         &mut self,
         resource: &'static str,
         trace: Option<&SourceTrace<D>>,
-        decode: impl FnOnce(&TraceView<D>, GroupPlan) -> Result<T, KernelError<F128>>,
+        decode: impl FnOnce(&ValidatedTrace<TraceView<D>>, GroupPlan) -> Result<T, KernelError<F128>>,
     ) -> Result<T, KernelError<F128>> {
         match std::mem::replace(self, Self::Taken) {
             Self::Held(group) => Ok(group),
@@ -120,7 +120,7 @@ impl<T> LazyGroup<T> {
                 let trace = trace.ok_or(KernelError::InvariantViolation {
                     reason: "device-only source has no host trace",
                 })?;
-                decode(trace.source(), plan)
+                decode(trace, plan)
             }
             Self::Taken => Err(already_taken(resource)),
         }
@@ -139,7 +139,7 @@ enum CompiledColumn {
 }
 
 fn decode_group_bytes<D: DigitWord>(
-    trace: &TraceView<D>,
+    trace: &ValidatedTrace<TraceView<D>>,
     plan: &GroupPlan,
     optional: bool,
 ) -> Result<Vec<u8>, KernelError<F128>> {
@@ -149,8 +149,39 @@ fn decode_group_bytes<D: DigitWord>(
     if width == 0 || cycles == 0 {
         return Ok(Vec::new());
     }
+    let mut bytes = unsafe_allocate_zero_vec::<u8>(plan.len());
+    let (prefix, tail) = bytes.split_at_mut(trace.digit_cycles() * width);
+    decode_prefix(trace.source(), plan, optional, prefix)?;
+    if !tail.is_empty() {
+        let row = &prefix[prefix.len() - width..];
+        if row.iter().all(|&b| b == 0) {
+            return Ok(bytes);
+        }
+        tail.par_chunks_mut(DECODE_CHUNK_CYCLES * width)
+            .for_each(|block| {
+                block[..width].copy_from_slice(row);
+                let mut n = width;
+                while n < block.len() {
+                    let len = n.min(block.len() - n);
+                    block.copy_within(..len, n);
+                    n += len;
+                }
+            });
+    }
+    Ok(bytes)
+}
+
+fn decode_prefix<D: DigitWord>(
+    trace: &TraceView<D>,
+    plan: &GroupPlan,
+    optional: bool,
+    bytes: &mut [u8],
+) -> Result<(), KernelError<F128>> {
+    let cols = plan.columns();
+    let width = cols.len();
+    let cycles = plan.cycles();
     let decode = trace.decode_plan();
-    let digits = trace.as_slice().digits();
+    let digits = &trace.as_slice().digits()[..bytes.len() / width];
     let bias = u16::from(!optional);
     let rules: Vec<ColumnDecode> = cols
         .iter()
@@ -164,7 +195,6 @@ fn decode_group_bytes<D: DigitWord>(
                 })
         })
         .collect::<Result<_, _>>()?;
-    let mut bytes = unsafe_allocate_zero_vec::<u8>(plan.len());
     if let Some(fields) = rules
         .iter()
         .map(|rule| match *rule {
@@ -186,7 +216,7 @@ fn decode_group_bytes<D: DigitWord>(
                     }
                 }
             });
-        return Ok(bytes);
+        return Ok(());
     }
     if rules
         .iter()
@@ -232,7 +262,7 @@ fn decode_group_bytes<D: DigitWord>(
                     }
                 });
         }
-        return Ok(bytes);
+        return Ok(());
     }
     if let [ColumnDecode::Kind { selector }] = rules.as_slice() {
         let mut lut = [0_u8; TraceDecodePlan::VARIANT_ROWS];
@@ -251,7 +281,7 @@ fn decode_group_bytes<D: DigitWord>(
                     *slot = lut[variant];
                 }
             });
-        return Ok(bytes);
+        return Ok(());
     }
     let rows = trace.bytecode_rows();
     let compiled: Vec<CompiledColumn> = cols
@@ -320,11 +350,11 @@ fn decode_group_bytes<D: DigitWord>(
                 }
             }
         });
-    Ok(bytes)
+    Ok(())
 }
 
 fn decode_present<D: DigitWord>(
-    trace: &TraceView<D>,
+    trace: &ValidatedTrace<TraceView<D>>,
     plan: GroupPlan,
 ) -> Result<PresentGroup, KernelError<F128>> {
     let bytes = decode_group_bytes(trace, &plan, false)?;
@@ -332,7 +362,7 @@ fn decode_present<D: DigitWord>(
 }
 
 fn decode_optional<D: DigitWord>(
-    trace: &TraceView<D>,
+    trace: &ValidatedTrace<TraceView<D>>,
     plan: GroupPlan,
 ) -> Result<OptionalGroup, KernelError<F128>> {
     let bytes = decode_group_bytes(trace, &plan, true)?;
@@ -461,7 +491,7 @@ impl<D: DigitWord> SharedSource<D> {
         let (trace, groups) = match preparation {
             SourcePreparation::Cpu if lazy => {
                 let (trace, plans) = tracing::info_span!("source.validate")
-                    .in_scope(|| ValidatedTrace::validate(source, request))
+                    .in_scope(|| ValidatedTrace::validate_packed(source, request))
                     .map_err(BinaryJoltKernelError::from)?;
                 let mut present = plans.present.into_iter().map(LazyGroup::Planned);
                 let mut optional = plans.optional.into_iter().map(LazyGroup::Planned);

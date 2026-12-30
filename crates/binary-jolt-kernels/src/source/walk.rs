@@ -7,15 +7,22 @@ use crate::par::CycleChunks;
 use rayon::prelude::*;
 use std::{mem::size_of, sync::Arc};
 
+pub(super) enum Walk {
+    Emit,
+    Validate(usize),
+}
+
 impl<S: CycleSource> ValidatedTrace<S> {
-    /// When `emit` is false, requested groups are planned and checked without
-    /// allocating or writing their bytes.
     pub(super) fn prepare_with(
         source: Arc<S>,
         request: PrepareRequest,
-        emit: bool,
+        walk: Walk,
     ) -> Result<(Self, PreparedGroups), SourceError> {
         let cycles = source.cycles();
+        let (emit, digit_cycles) = match walk {
+            Walk::Emit => (true, cycles),
+            Walk::Validate(prefix) => (false, prefix),
+        };
         if !cycles.is_power_of_two() {
             return Err(SourceError::CycleCount { cycles });
         }
@@ -142,12 +149,12 @@ impl<S: CycleSource> ValidatedTrace<S> {
         };
         let geometry = CycleChunks::new(cycles.ilog2() as usize, 0)
             .map_err(|_| SourceError::CycleCount { cycles })?;
-        let chunk_count = cycles / geometry.chunk_len();
+        let chunk_count = digit_cycles.div_ceil(geometry.chunk_len());
         let validate = |chunk: usize, output: &mut [Option<GroupChunk<'_>>]| {
             let start = chunk * geometry.chunk_len();
             validation.validate_chunk(
                 source.as_ref(),
-                start..start + geometry.chunk_len(),
+                start..(start + geometry.chunk_len()).min(digit_cycles),
                 rows,
                 output,
             )
@@ -215,6 +222,7 @@ impl<S: CycleSource> ValidatedTrace<S> {
         Ok((
             Self {
                 source,
+                digit_cycles,
                 #[cfg(feature = "test-utils")]
                 witness_memory,
             },
