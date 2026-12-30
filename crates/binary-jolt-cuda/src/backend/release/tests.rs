@@ -1114,8 +1114,8 @@ fn strict_release_straddle_ports_both_suites() {
 }
 
 fn check_binary_empty(case: Occupied) {
-    assert!(case.families.binary().is_empty());
-    prove_and_check_parity(case, false)
+    assert_eq!(case.families.binary(), []);
+    prove_and_check_parity(case, false);
 }
 
 fn prove_and_check_parity(case: Occupied, require_gpu: bool) {
