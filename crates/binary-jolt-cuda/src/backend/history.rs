@@ -5,9 +5,9 @@ use super::bitz::{
 #[cfg(test)]
 use super::CudaResidentRows;
 use super::{device, scheme, CudaOracle, CudaSession, History, ProofBinding};
-use crate::device::telemetry::{
-    self, Execution, Observation, Outcome, Producer, ProofExecution, Stage,
-};
+#[cfg(any(test, feature = "test-utils"))]
+use crate::device::telemetry::ProofExecution;
+use crate::device::telemetry::{self, Execution, Observation, Outcome, Producer, Stage};
 use crate::device::whir::FoldedWhirError;
 use crate::{CudaError, DeviceTelemetry};
 use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};

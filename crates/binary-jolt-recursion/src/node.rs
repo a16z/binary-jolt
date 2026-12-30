@@ -42,7 +42,13 @@ use binary_jolt_tracer::transpile::{NativeNodeProgram, TranspileError};
     any(target_arch = "aarch64", target_arch = "x86_64")
 ))]
 use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram};
-use binary_jolt_tracer::{BinaryJoltProgram, KeccakTrace, SourceTracerBackend};
+#[cfg(any(
+    test,
+    feature = "scoped-eth",
+    not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
+))]
+use binary_jolt_tracer::SourceTracerBackend;
+use binary_jolt_tracer::{BinaryJoltProgram, KeccakTrace};
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_verifier::bitz::piop::{BigintCounts, RecordCounts};
 use binary_jolt_verifier::{
