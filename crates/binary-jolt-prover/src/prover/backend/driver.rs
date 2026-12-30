@@ -2,11 +2,13 @@
 //! existing oracle type and its overrides for schemes that implement the prover.
 use super::*;
 use crate::commitment::driver::Commitment;
-use crate::plane::WitnessBits;
+use crate::plane::TraceRef;
 
-pub(crate) struct TraceSource<'a> {
-    pub rows: WitnessBits<'a>,
-    pub replay: Option<ResidentRowHandle>,
+pub(crate) struct TraceSource<'a, D: DigitWord> {
+    pub trace: TraceRef<'a, D>,
+    pub proof: ProofScope,
+    pub family: Option<&'a FamilyWitness>,
+    pub defer: bool,
 }
 
 /// `E` is the sink of every sent element.
@@ -19,11 +21,11 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver, E: StageSink = ClearSend
     fn backend(&self) -> &Self::Backend;
     fn defer(&self, oracle: Self::Oracle) -> Self::Oracle;
 
-    fn commit<T: PreparedTranscript>(
+    fn commit<D: DigitWord, T: PreparedTranscript>(
         &self,
         checked: &CheckedInputs<'_, S::Scheme>,
         commit: TraceCommit<'_, S>,
-        source: TraceSource<'_>,
+        source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(Commitment<S>, Self::Oracle), PcsDispatchError>;
 
@@ -36,28 +38,6 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver, E: StageSink = ClearSend
         wire: &mut Output,
         sends: &mut E,
     ) -> Result<(), PcsDispatchError>;
-
-    fn read<D: DigitWord, T: PreparedTranscript>(
-        &self,
-        checked: &CheckedInputs<'_, S::Scheme>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut VectorProver, &mut Output),
-        inputs: MemoryReadInputs<'_>,
-        sends: &mut E,
-    ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
-        memory_read::prove_stream(checked, kernels, channels, inputs, sends)
-    }
-
-    fn value<D: DigitWord, T: PreparedTranscript>(
-        &self,
-        checked: &CheckedInputs<'_, S::Scheme>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut Output),
-        inputs: MemoryValueInputs<'_>,
-        sends: &mut E,
-    ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
-        memory_value::prove_stream(checked, kernels, channels, inputs, sends)
-    }
 }
 
 /// Any driver on the CPU with every sent element passed through `E`. The
@@ -70,20 +50,23 @@ impl<S: BitsCommitmentDriver, E: StageSink> DriverBackend<S, E> for SinkBackend<
         self
     }
 
-    fn commit<T: PreparedTranscript>(
+    fn commit<D: DigitWord, T: PreparedTranscript>(
         &self,
         _checked: &CheckedInputs<'_, S::Scheme>,
         commit: TraceCommit<'_, S>,
-        source: TraceSource<'_>,
+        source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(Commitment<S>, Self::Oracle), PcsDispatchError> {
-        if source.replay.is_some() {
-            return Err(PcsDispatchError::MissingResidentLease);
-        }
-        let rows = source.rows.host().map_err(|error| {
+        let rows = source.trace.plane_view().bits.host().map_err(|error| {
             PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into())))
         })?;
-        S::commit_trace(commit, rows, transcript)
+        let (commitment, state) = S::commit_trace(commit, rows, transcript)?;
+        let state = if source.defer {
+            S::defer_trace(state)
+        } else {
+            state
+        };
+        Ok((commitment, state))
     }
 
     fn defer(&self, oracle: Self::Oracle) -> Self::Oracle {
@@ -111,28 +94,28 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
         self
     }
 
-    fn commit<T: PreparedTranscript>(
+    fn commit<D: DigitWord, T: PreparedTranscript>(
         &self,
         checked: &CheckedInputs<'_, S>,
         commit: TraceCommit<'_, S>,
-        source: TraceSource<'_>,
+        source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, Self::Oracle), PcsDispatchError> {
-        if let Some(handle) = source.replay {
-            self.commit_resident_trace(commit, handle, transcript)
-        } else {
-            let rows = source.rows.host().map_err(|error| {
-                PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into())))
-            })?;
-            let staged = self
-                .ingress(checked, TraceRows::Host(rows))
-                .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
-            self.commit_trace(commit, staged, transcript, CommitExecution::Cpu)
-        }
+        self.commit_trace(
+            TraceCommitInput {
+                checked,
+                commit,
+                trace: source.trace,
+                proof: source.proof,
+                family: source.family,
+                defer: source.defer,
+            },
+            transcript,
+        )
     }
 
     fn defer(&self, oracle: Self::Oracle) -> Self::Oracle {
-        self.defer_trace::<S>(oracle)
+        oracle
     }
 
     fn open<T: PreparedTranscript>(
@@ -144,28 +127,6 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
         wire: &mut Output,
         sends: &mut B::Sink,
     ) -> Result<(), PcsDispatchError> {
-        self.open_linear_trace_stream(setup, oracle, request, transcript, wire, sends)
-    }
-
-    fn read<D: DigitWord, T: PreparedTranscript>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut VectorProver, &mut Output),
-        inputs: MemoryReadInputs<'_>,
-        sends: &mut B::Sink,
-    ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
-        self.memory_read_stream(checked, kernels, channels, inputs, sends)
-    }
-
-    fn value<D: DigitWord, T: PreparedTranscript>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut Output),
-        inputs: MemoryValueInputs<'_>,
-        sends: &mut B::Sink,
-    ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
-        self.memory_value_stream(checked, kernels, channels, inputs, sends)
+        self.open_trace(setup, oracle, request, transcript, wire, sends)
     }
 }

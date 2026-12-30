@@ -20,7 +20,7 @@
 //! from the prepared Keccak lanes in the "WHIR open" region's grind part.
 //!
 //! A proof context holds at most one trace lease and one auxiliary lease.
-//! [`stage_rows`] claims the trace workspace before writing its rows.
+//! Compact ingress claims the trace workspace before writing its rows.
 //! [`AuxiliaryWhir`] uses a separate typed row lease and retains the
 //! codeword for queries. Its regions cannot overlap the trace or its expansion.
 //!
@@ -67,7 +67,7 @@ use self::resident::ResidentLevelZero;
 use self::stream::{run, Stream};
 use crate::device::context::lock;
 use crate::device::encoding::limbs;
-#[cfg(all(feature = "test-utils", feature = "cuda"))]
+#[cfg(feature = "test-utils")]
 use crate::device::ffi::vram::{
     self, oracle as audit_oracle, OracleEvent, ENABLED as VRAM_ENABLED,
 };
@@ -228,7 +228,7 @@ impl WhirWorkspace {
     /// Registers the expansion slot of the context's session.
     pub(crate) fn guard_expansion(&self, slot: &Arc<ExpansionSlot>) {
         let _ = self.expansion.set(Arc::downgrade(slot));
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         vram::mark("session", 0, 0, 0);
     }
 
@@ -268,7 +268,7 @@ impl WhirClaim {
 
 impl Drop for WhirClaim {
     fn drop(&mut self) {
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         if VRAM_ENABLED
             && self.staged.load(Ordering::Acquire)
             && !self.retired.load(Ordering::Acquire)
@@ -279,7 +279,7 @@ impl Drop for WhirClaim {
     }
 }
 
-/// Rows that [`stage_rows`] wrote into the "committed rows" region under the
+/// Rows that ingress wrote into the "committed rows" region under the
 /// workspace's claim, which they hold until [`commit_claimed_with`] moves it into the
 /// oracle or they drop.
 #[derive(Debug)]
@@ -327,7 +327,7 @@ impl ClaimedRows {
     }
 }
 
-/// A share of the claim under which [`stage_rows`] staged rows.
+/// A share of the claim under which ingress staged rows.
 #[derive(Debug)]
 pub(crate) struct RowsClaim {
     claim: Arc<WhirClaim>,
@@ -369,21 +369,12 @@ pub struct RecordRowsLease(Arc<RecordRows>);
 
 #[derive(Debug)]
 pub(crate) struct RecordRows {
-    host: Option<Arc<[BitsRow]>>,
     claim: RowsClaim,
 }
 
 impl RecordRowsLease {
-    pub(crate) fn new(rows: &ClaimedRows, host: Arc<[BitsRow]>) -> Self {
-        Self(Arc::new(RecordRows {
-            host: Some(host),
-            claim: rows.share(),
-        }))
-    }
-
     pub(crate) fn new_device(rows: &ClaimedRows) -> Self {
         Self(Arc::new(RecordRows {
-            host: None,
             claim: rows.share(),
         }))
     }
@@ -403,10 +394,7 @@ impl RecordRows {
         Arc::ptr_eq(&self.claim.claim, &expanded.claim)
             && self.claim.belongs_to(workspace)
             && !self.claim.retired()
-            && match integer_rows {
-                Some(host) => self.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, host)),
-                None => true,
-            }
+            && integer_rows.is_none()
     }
 }
 
@@ -416,7 +404,7 @@ struct OracleClaim(Arc<WhirClaim>);
 
 impl Drop for OracleClaim {
     fn drop(&mut self) {
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         audit_oracle(OracleEvent::Drop, self.0.generation);
         self.0.retired.store(true, Ordering::Release);
     }
@@ -426,6 +414,7 @@ impl Drop for OracleClaim {
 /// at arena offset `offset`. An outstanding claim refuses the upload with
 /// [`FoldedWhirError::Claimed`] before any slot or region is written; a failed
 /// upload releases the claim.
+#[cfg(test)]
 pub(crate) fn stage_rows(
     ctx: &ProofContext,
     offset: u64,
@@ -439,7 +428,7 @@ pub(crate) fn stage_rows(
         return Err(FoldedWhirError::Geometry);
     }
     let claimed = ClaimedRows::claim(ctx.whir_workspace(), rows)?;
-    #[cfg(all(feature = "test-utils", feature = "cuda"))]
+    #[cfg(feature = "test-utils")]
     vram::mark(
         "ingress",
         ctx.device().copy.addr(),
@@ -563,7 +552,7 @@ impl FoldedWhirOracle {
     }
 
     fn with_open<R>(self, open: impl FnOnce(BackendProverState<ResidentLevelZero>) -> R) -> R {
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         audit_oracle(OracleEvent::Opening, self.claim.0.generation);
         let Self {
             state,
@@ -770,7 +759,6 @@ mod auxiliary;
 mod batch;
 mod fold;
 mod grind;
-#[cfg(feature = "cuda")]
 mod kernels;
 mod launch;
 mod layout;

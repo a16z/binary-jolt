@@ -17,7 +17,6 @@ use super::{check_disjoint_device_ranges, PackError};
 use crate::bitz::compact::BigintPayloadLayout;
 use crate::device::schedule::bigint::ResidentBigintPortView;
 use crate::device::whir;
-#[cfg(feature = "cuda")]
 use crate::device::{binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch, SUCCESS};
 use crate::device::{binary_jolt_x_scatter_bands_launch, DeviceTable, ProofContext, RegionLease};
 
@@ -379,7 +378,6 @@ impl XIngressPlan {
             tile_counts.len() as u64,
             fault.device_mut().addr() as u64,
         )?;
-        #[cfg(feature = "cuda")]
         {
             let mut tables = vec![
                 events.ordered_fields(),
@@ -424,11 +422,6 @@ impl XIngressPlan {
                 return Err(PackError::KernelFlags { flags: fault_bits });
             }
             Ok(())
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            let _ = (pack_args, launch);
-            Err(PackError::LaunchGeometry)
         }
     }
 }
@@ -880,9 +873,6 @@ pub(crate) fn scatter_bigint_bands_on_device(
     views: &[ResidentBigintPortView],
     scratch: &DeviceTable<u64>,
 ) -> Result<(), PackError> {
-    if !cfg!(feature = "cuda") {
-        return Err(PackError::LaunchGeometry);
-    }
     if whir::rows_offset(&ctx.device().plan, total_rows) != Some(rows_offset) {
         return Err(PackError::LaunchGeometry);
     }
@@ -917,9 +907,6 @@ fn scatter_bigint_bands_at_addr(
     scratch: &DeviceTable<u64>,
     rows_lease: Option<&RegionLease>,
 ) -> Result<(), PackError> {
-    if !cfg!(feature = "cuda") {
-        return Err(PackError::LaunchGeometry);
-    }
     let committed_bytes = total_rows
         .checked_mul(size_of::<BitsRow>())
         .ok_or(PackError::LaunchGeometry)?;
@@ -1137,7 +1124,7 @@ fn scatter_bigint_bands_at_addr(
     Ok(())
 }
 
-#[cfg(all(test, feature = "test-utils", feature = "cuda"))]
+#[cfg(all(test, feature = "test-utils"))]
 #[expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,

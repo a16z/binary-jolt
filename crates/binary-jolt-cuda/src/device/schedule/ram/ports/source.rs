@@ -7,7 +7,7 @@ use binary_jolt_verifier::stages::memory::read::ports::RamPortFamily;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 
 use super::super::address::address_plan;
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 use super::PortBinding;
 use super::{
     invalid, Binding, DeviceTable, Layout, PortLease, Prefix, RamPortCounts, ScheduleError,
@@ -161,7 +161,7 @@ impl Layout {
         Ok(())
     }
 
-    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+    #[cfg(all(test, feature = "test-utils"))]
     pub(crate) fn bind(
         &self,
         proof: ProofScope,

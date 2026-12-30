@@ -3,7 +3,7 @@
 use binary_jolt_arith::Configuration;
 use binary_jolt_kernels::router::inner_recipe::InnerFoldRecipe;
 
-use crate::error::CapabilityMiss;
+use crate::error::CudaError;
 use binary_jolt_verifier::admission::{descriptor::rows, DescriptorPolicy};
 use binary_jolt_verifier::chains::Chains;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -23,11 +23,11 @@ const MAX_STRICT_LOG_RAM: usize = 26;
 /// Configuration capability for the strict release mask-63 device route.
 pub fn strict_release_configuration_capability(
     configuration: Configuration,
-) -> Result<(), CapabilityMiss> {
+) -> Result<(), CudaError> {
     if configuration != RELEASE_CONFIGURATION
         || !InnerFoldRecipe::supports_configuration(configuration)
     {
-        return Err(CapabilityMiss::Configuration { configuration });
+        return Err(CudaError::Configuration { configuration });
     }
     Ok(())
 }
@@ -35,12 +35,12 @@ pub fn strict_release_configuration_capability(
 /// Statement capability for a complete strict release plan. Validates the mask-63
 /// configuration, device dimension ceilings (including rejecting RAM 27-28),
 /// optional `DescriptorPolicy::release()` + committed `scoped_eth_block_for` row,
-/// and shared-tick / bigint / port consistency.
+/// and bigint / port consistency.
 pub fn strict_release_proof_capability<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
-    chains: Chains<'_>,
+    _chains: Chains<'_>,
     require_release_policy: bool,
-) -> Result<(), CapabilityMiss> {
+) -> Result<(), CudaError> {
     let layout = checked.layout();
     let configuration = layout.configuration();
     strict_release_configuration_capability(configuration)?;
@@ -49,38 +49,33 @@ pub fn strict_release_proof_capability<S: BitsCommitmentScheme>(
         || !(MIN_STRICT_LOG_RAM..=MAX_STRICT_LOG_RAM).contains(&layout.log_K_ram())
         || !layout.lowest_address().is_multiple_of(8)
     {
-        return Err(CapabilityMiss::Configuration { configuration });
+        return Err(CudaError::Configuration { configuration });
     }
     let preprocessing = checked.preprocessing();
     if require_release_policy {
         if *preprocessing.admission().policy() != DescriptorPolicy::release()
             || preprocessing.key().is_none()
         {
-            return Err(CapabilityMiss::Configuration { configuration });
+            return Err(CudaError::Configuration { configuration });
         }
         let expected =
             rows::scoped_eth_block_for(RELEASE_CONFIGURATION, preprocessing.hash_suite())
-                .map_err(|_| CapabilityMiss::Configuration { configuration })?;
+                .map_err(|_| CudaError::Configuration { configuration })?;
         let registered = preprocessing
             .registration()
-            .map_err(|_| CapabilityMiss::Configuration { configuration })?;
+            .map_err(|_| CudaError::Configuration { configuration })?;
         if registered != Some(&expected) {
-            return Err(CapabilityMiss::Configuration { configuration });
+            return Err(CudaError::Configuration { configuration });
         }
     }
     let families = checked.families();
-    if chains.has_shared_ticks()
-        && !(configuration.xkeccak() && (configuration.m() || configuration.xbigint()))
-    {
-        return Err(CapabilityMiss::SharedChainTicks { configuration });
-    }
     if families.has_bigint_records()
         && (!configuration.xbigint() || checked.bigint_plan().is_none())
     {
-        return Err(CapabilityMiss::Configuration { configuration });
+        return Err(CudaError::Configuration { configuration });
     }
     if checked.ports_present() && !(configuration.port_calls() || configuration.zicclsm()) {
-        return Err(CapabilityMiss::Configuration { configuration });
+        return Err(CudaError::Configuration { configuration });
     }
     Ok(())
 }
@@ -99,10 +94,10 @@ pub(crate) const fn supports_compiled_target(major: u32, minor: u32) -> bool {
 
 /// Checks replay and plans without host-prepared product rows. Even a
 /// reserved binary family needs a product provider before device setup.
-pub fn virtual_operand_capability(families: &FamilyDescriptor) -> Result<(), CapabilityMiss> {
+pub fn virtual_operand_capability(families: &FamilyDescriptor) -> Result<(), CudaError> {
     let configuration = families.layout().configuration();
     if !families.binary().is_empty() {
-        return Err(CapabilityMiss::Configuration { configuration });
+        return Err(CudaError::Configuration { configuration });
     }
     Ok(())
 }

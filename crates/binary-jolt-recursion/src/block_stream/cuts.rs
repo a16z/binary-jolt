@@ -8,7 +8,7 @@ use std::{
 
 #[cfg(feature = "test-utils")]
 use binary_jolt_arith::{family::capacity::RecordType, keccak::KeccakPartition};
-#[cfg(all(feature = "test-utils", feature = "cuda-plan"))]
+#[cfg(all(feature = "test-utils", feature = "cuda"))]
 use binary_jolt_isa::PortCall;
 use binary_jolt_prover::continuation::{ChunkingError, PlannedCut};
 #[cfg(feature = "test-utils")]
@@ -116,7 +116,7 @@ impl ChunkCut {
         self.set_keccak_counts(short, sponge)
     }
 
-    #[cfg(all(feature = "test-utils", feature = "cuda-plan"))]
+    #[cfg(all(feature = "test-utils", feature = "cuda"))]
     pub(super) fn count_port_flags(
         &mut self,
         ports: impl Iterator<Item = PortCall>,

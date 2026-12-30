@@ -2,23 +2,28 @@ use std::{error::Error, ops::Range, sync::Arc, time::Instant};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use std::{sync::OnceLock, thread::Builder as ThreadBuilder};
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::family::capacity::RecordType;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_arith::Mode;
 use binary_jolt_arith::{Bytecode, TraceExponent};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use binary_jolt_cuda::CudaBackend;
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 use binary_jolt_isa::DecodeMode;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_isa::PortCall;
+#[cfg(any(
+    test,
+    feature = "scoped-eth",
+    not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
+))]
 use binary_jolt_isa::SourceExecutionError;
 use binary_jolt_kernels::source::layout::TraceLayout;
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::RecordBudget;
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
@@ -27,12 +32,12 @@ use binary_jolt_prover::{
     prover::{prove_with_untrusted_advice, ProverPreprocessing},
 };
 use binary_jolt_trace::{adapt_with_keccak_records, Execution};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use binary_jolt_tracer::segment::RecordDomains;
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_tracer::transpile::{NativeNodeProgram, TranspileError};
 #[cfg(all(
-    feature = "cuda-plan",
+    feature = "cuda",
     unix,
     any(target_arch = "aarch64", target_arch = "x86_64")
 ))]
@@ -58,11 +63,17 @@ use binary_jolt_verifier::{
 };
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 use common::protected_words::ProtectedWords;
-use jolt_program::execution::{TraceError, TraceInputs, TraceOutput};
+#[cfg(any(
+    test,
+    feature = "scoped-eth",
+    not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
+))]
+use jolt_program::execution::TraceError;
+use jolt_program::execution::{TraceInputs, TraceOutput};
 #[cfg(feature = "scoped-eth")]
 #[path = "scoped_eth/node/profile.rs"]
 mod profile;
@@ -86,7 +97,7 @@ use crate::{
     PipelineResult,
 };
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 pub(crate) mod gpu;
 
 pub struct HostNode {
@@ -95,23 +106,28 @@ pub struct HostNode {
     row: RegistrationDescriptor,
     is_node_guest: bool,
     kind: NodeKind,
+    #[cfg(any(
+        test,
+        feature = "scoped-eth",
+        not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
+    ))]
     backend: SourceTracerBackend,
     #[cfg(any(
-        feature = "cuda-plan",
+        feature = "cuda",
         all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
     ))]
     protected: ProtectedWords,
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    native: Arc<OnceLock<Option<NativeNodeProgram>>>,
+    native: Arc<OnceLock<Result<NativeNodeProgram, String>>>,
     layout: MemoryLayout,
     memory: MemoryConfig,
     image: Vec<(u64, u64)>,
     input_binding: InputBinding,
     bytecode_bits: u8,
     entry_pc: u64,
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     program_digest: [u8; 32],
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     scout_domains: (RecordDomains, Arc<[RecordType]>),
     key: Vec<u8>,
 }
@@ -169,7 +185,7 @@ pub trait NodeProver {
         "cpu"
     }
 
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     fn reuse_cuda_backend(&mut self, _ordinal: usize, _backend: CudaBackend) {}
 
     /// Releases any owned device backend and surfaces late drain or teardown faults.
@@ -329,7 +345,7 @@ impl HostNode {
         let (guest, memory, protected) =
             Guest::load_node_with_protected(&image.elf, &image.traps, kind, &row, key)?;
         #[cfg(not(any(
-            feature = "cuda-plan",
+            feature = "cuda",
             all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
         )))]
         drop(protected);
@@ -341,9 +357,9 @@ impl HostNode {
         let metadata = preprocessing.verifier().program().metadata();
         let bytecode_bits = u8::try_from(metadata.geometry.log_K_bytecode())?;
         let entry_pc = metadata.entry_pc;
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         let program_digest = *preprocessing.program().binding_digest();
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         let scout_domains = {
             let rows = preprocessing.bytecode().rows();
             let budget = RecordBudget::unlimited(rows, row.fields().configuration.xbigint())?;
@@ -364,9 +380,14 @@ impl HostNode {
             row,
             is_node_guest,
             kind,
+            #[cfg(any(
+                test,
+                feature = "scoped-eth",
+                not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
+            ))]
             backend: guest.backend,
             #[cfg(any(
-                feature = "cuda-plan",
+                feature = "cuda",
                 all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
             ))]
             protected,
@@ -377,9 +398,9 @@ impl HostNode {
             input_binding: guest.input_binding,
             bytecode_bits,
             entry_pc,
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             program_digest,
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             scout_domains,
         };
         Ok(NodeImage {
@@ -403,7 +424,7 @@ impl HostNode {
         }
     }
 
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     pub(crate) fn prewarm_segment(&self) {
         #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
         {
@@ -429,29 +450,27 @@ impl HostNode {
     }
 
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    fn native_compiler(&self) -> impl FnOnce() -> Option<NativeNodeProgram> + 'static {
+    fn native_compiler(&self) -> impl FnOnce() -> Result<NativeNodeProgram, String> + 'static {
         let program = Arc::clone(&self.program);
         let bytecode = self.preprocessing.shared_bytecode().clone();
         let protected = self.protected.clone();
-        move || match NativeNodeProgram::compile_cached(
-            program,
-            bytecode.bytecode(),
-            DecodeMode::DataHoles,
-            Some(protected),
-        ) {
-            Ok(program) => Some(program),
-            Err(error) => {
-                tracing::warn!(%error, "native node compilation unavailable; using portable tracer");
-                None
-            }
+        move || {
+            NativeNodeProgram::compile_cached(
+                program,
+                bytecode.bytecode(),
+                DecodeMode::DataHoles,
+                Some(protected),
+            )
+            .map_err(|error| error.to_string())
         }
     }
 
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    fn native_program(&self) -> Option<&NativeNodeProgram> {
+    fn native_program(&self) -> NodeResult<&NativeNodeProgram> {
         self.native
             .get_or_init(|| self.native_compiler()())
             .as_ref()
+            .map_err(|error| error.clone().into())
     }
 
     #[cfg(feature = "scoped-eth")]
@@ -492,23 +511,29 @@ impl HostNode {
         #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
         {
             #[cfg(feature = "scoped-eth")]
-            let needs_observer = observation.census.is_some() || observation.counts.is_some();
-            #[cfg(not(feature = "scoped-eth"))]
-            let needs_observer = false;
-            if !needs_observer {
-                if let Some(native) = self.native_program() {
-                    return self.prepare_trace_native(
-                        native,
-                        public,
-                        advice,
-                        capture_witness,
-                        max_rows,
-                        started,
-                        &mut phase,
-                    );
-                }
+            if observation.census.is_some() || observation.counts.is_some() {
+                return self.prepare_trace_interpreted(
+                    public,
+                    advice,
+                    capture_witness,
+                    max_rows,
+                    started,
+                    observation,
+                    &mut phase,
+                );
             }
+            let native = self.native_program()?;
+            self.prepare_trace_native(
+                native,
+                public,
+                advice,
+                capture_witness,
+                max_rows,
+                started,
+                &mut phase,
+            )
         }
+        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
         self.prepare_trace_interpreted(
             public,
             advice,
@@ -580,11 +605,16 @@ impl HostNode {
         )
     }
 
+    #[cfg(any(
+        test,
+        feature = "scoped-eth",
+        not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
+    ))]
     #[cfg_attr(
         feature = "scoped-eth",
         expect(
             clippy::too_many_arguments,
-            reason = "fallback shares exact prepare_trace parameters and observation hooks"
+            reason = "scoped observation shares exact prepare_trace parameters and hooks"
         )
     )]
     fn prepare_trace_interpreted(
@@ -911,9 +941,7 @@ impl HostNode {
         let _ = AdviceRegion::new(&self.layout, advice.len() as u64)?;
         let started = Instant::now();
         let trace = if use_native {
-            let native = self
-                .native_program()
-                .ok_or("native node compilation unavailable")?;
+            let native = self.native_program()?;
             self.prepare_trace_native(native, public, advice, true, max_rows, started, |_, _| {})?
         } else {
             self.prepare_trace_interpreted(

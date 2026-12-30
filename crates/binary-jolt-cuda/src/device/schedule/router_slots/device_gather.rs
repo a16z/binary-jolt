@@ -974,7 +974,6 @@ mod tests {
     }
 
     // keep: (c) GPU bjg_gather_prefix_bit_sums matches CPU bit sums across AffineWordXor and Fetched sources and latches fault on invalid bytecode
-    #[cfg(feature = "cuda")]
     #[test]
     fn device_prefix_bit_sums_matches_cpu_all_kinds_and_faults_invalid_bytecode() {
         use std::env;

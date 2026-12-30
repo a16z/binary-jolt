@@ -709,7 +709,6 @@ impl HostedRounds {
         if self.members.is_empty() {
             return SUCCESS;
         }
-        #[cfg(feature = "cuda")]
         crate::device::telemetry::called("bjg_router_cycles_hosted_round");
         // SAFETY: CUDA copies the descriptors at launch. The producer leases all banks
         // through completion and every member adds to this step's destination.
@@ -1001,7 +1000,6 @@ impl HostedCycles {
                 cached: (self.geometry.cache_fields() - 1) as u32,
                 relation: self.geometry.relation,
             };
-            #[cfg(feature = "cuda")]
             crate::device::telemetry::called("bjg_router_cycles_hosted_endpoints");
             // SAFETY: expanded rows and every listed working table remain leased for the batch.
             let status = unsafe { raw::endpoints(&raw const args, stream) };
@@ -1017,7 +1015,6 @@ impl HostedCycles {
             offset: offset as u32,
             total: (self.geometry.wire_fields + self.geometry.cache_fields() - 1) as u32,
         };
-        #[cfg(feature = "cuda")]
         crate::device::telemetry::called("bjg_router_cycles_hosted_copy");
         // SAFETY: the prior endpoint launches filled the receipt table and the schedule owns the destination.
         Ok(unsafe { raw::copy(&raw const args, stream) })
@@ -1055,7 +1052,6 @@ fn draw(step: &ProducerStep<'_>, index: usize) -> Result<u64, Failure> {
     Ok(address.addr() as u64)
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{CopyArgs, EndpointArgs, Handle, RoundArgs, Status};
 
@@ -1066,20 +1062,5 @@ mod raw {
         pub(super) fn endpoints(args: *const EndpointArgs, stream: Handle) -> Status;
         #[link_name = "bjg_router_cycles_hosted_copy"]
         pub(super) fn copy(args: *const CopyArgs, stream: Handle) -> Status;
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-mod raw {
-    use super::{CopyArgs, EndpointArgs, Handle, RoundArgs, Status};
-
-    pub(super) unsafe fn round(_: *const RoundArgs, _: usize, _: Handle) -> Status {
-        crate::device::ffi::unlinked()
-    }
-    pub(super) unsafe fn endpoints(_: *const EndpointArgs, _: Handle) -> Status {
-        crate::device::ffi::unlinked()
-    }
-    pub(super) unsafe fn copy(_: *const CopyArgs, _: Handle) -> Status {
-        crate::device::ffi::unlinked()
     }
 }

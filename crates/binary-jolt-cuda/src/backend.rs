@@ -26,12 +26,11 @@ pub(crate) use reduce::ReduceLayouts;
 pub(crate) use router::{CyclesLayout, RouterLayouts, SlotsLayout};
 pub use router::{ResidentCycleAttachment, ResidentCycleKind, ResidentCycleProducer};
 
-use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
+use binary_jolt_arith::BitsRow;
 use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_pcs::backend::CheckedCommitShape;
-use binary_jolt_prover::bitz::auxiliary;
 use binary_jolt_prover::bitz::front::IntegerRun;
-use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
+use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::continuation::{
     ContinuationSnapshots, DeviceChunkOutput, DeviceExecId, StagedDeviceChunk,
 };
@@ -39,51 +38,29 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::{
-    AdviceCommitmentState, AdviceReductionRequest, AuxiliaryCommitted, BitzAuxiliaryState,
-    BitzInput, MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs, ReduceCyclesInputs,
-    ResidentRowHandle,
+    AdviceOp, AdviceOut, BackendHooks, BackendQuery, BatchOp, BatchOut, BitzAuxiliaryState,
+    BitzInput, FrontOp, FrontOut, LinearTraceRequest, QueryOut, TraceCommitInput,
 };
-use binary_jolt_prover::prover::bigint::{
-    ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
-};
-#[cfg(doc)]
-use binary_jolt_prover::prover::CpuBackend;
-use binary_jolt_prover::prover::{
-    ClearSends, CpuKernels, ProverPreprocessing, ProvingBackend, TraceCommit, TraceOpeningRequest,
-    TraceRows,
-};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels, ProverPreprocessing, ProvingBackend};
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-use binary_jolt_prover::stages::router::cycles::LinkWitness;
 use binary_jolt_prover::stages::spartan::lane as spartan_outer;
 use binary_jolt_prover::state::{Host, ProofScope, PublishHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{Failure, Output as WireOutput};
-use binary_jolt_verifier::advice::{reduction::AdviceReductionProof, AdviceRegion};
-use binary_jolt_verifier::bitz::auxiliary::AuxSource;
-use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
-use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsOpening, StaticWire};
+use binary_jolt_verifier::commitment::{BitsCommitmentScheme, StaticWire};
 use binary_jolt_verifier::grinding::VectorProver;
-use binary_jolt_verifier::proof::{BitsColumns, RouterCycleValues};
-use binary_jolt_verifier::stages::memory::bytecode::Output as MemoryBytecodeBatchOutput;
-use binary_jolt_verifier::stages::memory::image::Output as MemoryImageBatchOutput;
-use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
-use binary_jolt_verifier::stages::memory::value::Output as MemoryValueBatchOutput;
-use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
-use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorClaim};
-use binary_jolt_verifier::stages::reduce::cycles::verify::Output as ReduceCyclesBatchOutput;
-use binary_jolt_verifier::stages::router::cycles::Output as RouterCyclesBatchOutput;
-use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
 use binary_jolt_verifier::stages::spartan::lane::Output;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use jolt_program::preprocess::PublicIoMemory;
 use std::collections::BTreeSet;
 use std::error::Error as StdError;
+use std::marker::PhantomData;
 use std::ops::Deref;
 #[cfg(any(test, feature = "test-utils"))]
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::ThreadId;
 
@@ -109,7 +86,6 @@ use crate::device::schedule::ScheduleError;
 use crate::device::telemetry::{self, Execution, Observation, Phase, ProofExecution, Stage};
 use crate::device::whir::{
     self, ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows,
-    RecordRowsLease,
 };
 use crate::device::DeviceTable;
 use crate::device::{
@@ -117,15 +93,10 @@ use crate::device::{
     OpError, ProofContext, Shape, StreamInputs,
 };
 use crate::device::{TraceOrigin, TraceRows as ExpandedTraceRows};
-use crate::{CapabilityMiss, CudaError};
+use crate::CudaError;
 
 use self::history::{observe_batch, run_observed};
 const RESIDENT_OUTER_WORK: usize = 7;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct CudaResidentToken {
-    pub(super) token: u64,
-}
 
 #[derive(Debug)]
 pub(super) struct PendingDeviceExec {
@@ -145,7 +116,6 @@ pub(super) struct PendingDeviceExec {
 struct StagedState {
     rows: Option<StagedRows>,
     pending_device_exec: Option<PendingDeviceExec>,
-    resident_commit: Option<(u64, CudaResidentRows)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -310,7 +280,6 @@ impl CudaBackend {
                 reduce_runs: AtomicUsize::default(),
                 staged: Mutex::default(),
                 record_rows: Mutex::default(),
-                next_resident_token: AtomicU64::new(1),
                 expanded,
                 replay_invocation: Mutex::default(),
                 crossings: Mutex::default(),
@@ -329,7 +298,7 @@ impl CudaBackend {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 impl CudaBackend {
     pub(crate) fn arena_generation(&self) -> u64 {
         self.device.arena_generation()
@@ -359,7 +328,7 @@ fn admit(
 /// and the [`ProvingBackend`] that places the session's batches.
 ///
 /// Native and continuation plans require device execution from ingress through opening.
-/// A missing resource or an unsupported batch returns a [`CapabilityMiss`].
+/// A missing resource or an unsupported batch returns a [`CudaError`].
 /// Partial shapes built with [`Shape::new`] permit individual CPU batches.
 ///
 /// Ingress stages the committed rows into the arena when the shape declared
@@ -367,7 +336,7 @@ fn admit(
 /// kernels on them. Batch `spartan.outer` runs folded on the device when the
 /// shape declared its tables. Batch `memory.image` runs on the device when
 /// the shape declared its tables and the session staged the program image.
-/// Each path produces the same proof bytes as [`CpuBackend`]. When the shape
+/// Each path produces the same proof bytes as the CPU prover. When the shape
 /// declared trace expansion, the outer override expands the trace words
 /// into the arena from the staged rows before it proves the batch (see
 /// [`CudaSession::with_expanded_trace`]).
@@ -426,11 +395,10 @@ pub struct SessionResources<'a> {
     resident_cycles: Mutex<Option<(ProofScope, Vec<ResidentCycleAttachment>)>>,
     resident_bigint: Mutex<Option<Arc<ResidentBigintSession>>>,
     reduce_runs: AtomicUsize,
-    /// Committed rows, pending device execution, and resident commit handoff.
+    /// Committed rows and the pending device execution.
     staged: Mutex<StagedState>,
     /// Looks up the live oracle's lease for the record reduction.
     record_rows: Mutex<Option<Weak<RecordRows>>>,
-    next_resident_token: AtomicU64,
     /// The expanded trace, from the outer override until the next write that
     /// may reuse its memory. The WHIR workspace refers to this slot.
     expanded: Arc<ExpansionSlot>,
@@ -461,7 +429,7 @@ impl SessionResources<'_> {
         }
     }
 
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     pub(crate) fn install_test_expanded(&self, expanded: ExpandedTrace) {
         *self.expanded.lock().unwrap_or_else(PoisonError::into_inner) = Some(expanded);
     }
@@ -770,10 +738,7 @@ impl CudaSession<'_> {
         {
             let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
             drop(staged.rows.take_if(|rows| rows.can_replace()));
-            if staged.rows.is_some()
-                || staged.pending_device_exec.is_some()
-                || staged.resident_commit.is_some()
-            {
+            if staged.rows.is_some() || staged.pending_device_exec.is_some() {
                 return Err(device(FoldedWhirError::Claimed));
             }
         }
@@ -978,18 +943,11 @@ impl CudaSession<'_> {
     }
 }
 
-/// A session's trace oracle: the folded commit's resident rows and tree, or
-/// the scheme's dispatch state when the trace committed on the CPU.
-pub enum CudaOracle<S: BitsCommitmentProver> {
-    Host {
-        binding: Option<Arc<ProofBinding>>,
-        state: S::DispatchState,
-        /// Identifies the pending expansion without keeping the rows claimed.
-        expansion_owner: Option<Arc<()>>,
-        /// Keeps the committed tables resident while this oracle can use them.
-        record_rows: Option<RecordRowsLease>,
-    },
-    Device(Box<DeviceOracle>),
+/// A session's device-resident trace oracle: the folded commit's resident rows
+/// and Merkle tree.
+pub struct CudaOracle<S: BitsCommitmentProver> {
+    device: Box<DeviceOracle>,
+    _scheme: PhantomData<fn() -> S>,
 }
 
 pub struct DeviceOracle {
@@ -999,25 +957,23 @@ pub struct DeviceOracle {
 }
 
 impl<S: BitsCommitmentProver> CudaOracle<S> {
-    fn binding(&mut self) -> &mut Option<Arc<ProofBinding>> {
-        match self {
-            Self::Host { binding, .. } => binding,
-            Self::Device(device) => &mut device.binding,
+    fn new(device: DeviceOracle) -> Self {
+        Self {
+            device: Box::new(device),
+            _scheme: PhantomData,
         }
+    }
+
+    fn binding(&mut self) -> &mut Option<Arc<ProofBinding>> {
+        &mut self.device.binding
     }
 
     fn binding_ref(&self) -> Option<&Arc<ProofBinding>> {
-        match self {
-            Self::Host { binding, .. } => binding.as_ref(),
-            Self::Device(device) => device.binding.as_ref(),
-        }
+        self.device.binding.as_ref()
     }
 
     fn device_shape(&self) -> Option<&CheckedCommitShape> {
-        match self {
-            Self::Host { .. } => None,
-            Self::Device(device) => Some(&device.shape),
-        }
+        Some(&self.device.shape)
     }
 }
 
@@ -1265,7 +1221,7 @@ impl CudaSession<'_> {
         if generation != 0 {
             self.poison_resident_generation(generation);
         }
-        device(CapabilityMiss::Stage { stage })
+        device(CudaError::Stage { stage })
     }
 
     #[expect(
@@ -1335,7 +1291,6 @@ impl CudaSession<'_> {
                 has_sparse: !layouts.sparse.is_empty(),
                 has_auxiliary: layouts.auxiliary_whir().is_some(),
                 has_outer: self.shape.outer_layout().is_some(),
-                cuda: cfg!(feature = "cuda"),
             }),
             _ => None,
         };
@@ -1358,10 +1313,7 @@ impl CudaSession<'_> {
                 None => members.is_empty(),
             },
         };
-        if !supported
-            || (!members.is_empty()
-                && (self.shape.outer_layout().is_none() || !cfg!(feature = "cuda")))
-        {
+        if !supported || (!members.is_empty() && self.shape.outer_layout().is_none()) {
             return Err(self.fail_device_stage("spartan.outer"));
         }
         let layout = self.shape.outer_layout();
@@ -1450,7 +1402,6 @@ struct PlacedOuterAdmission {
     has_sparse: bool,
     has_auxiliary: bool,
     has_outer: bool,
-    cuda: bool,
 }
 
 impl PlacedOuterAdmission {
@@ -1469,7 +1420,6 @@ impl PlacedOuterAdmission {
             && !self.has_sparse
             && self.has_auxiliary
             && self.has_outer
-            && self.cuda
             && is_resident_auxiliary(first)
             && specs.all(is_resident_auxiliary)
     }

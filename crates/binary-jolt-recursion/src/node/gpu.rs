@@ -339,9 +339,6 @@ impl NodeProver for GpuNodeProver {
                 && arena.families == plan.families
         });
         if !matches_arena {
-            if !cfg!(feature = "cuda") {
-                return Err(device("GpuNodeProver requires the cuda feature").into());
-            }
             let exec_program = ExecProgram::build_bound(
                 pre,
                 plan.families.layout(),

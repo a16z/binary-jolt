@@ -16,12 +16,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use jolt_field::F128;
 
 use crate::device::error::{CudaFault, GpuError, OpError};
-use crate::device::ffi::MEMCPY_DEVICE_TO_DEVICE;
 use crate::device::ffi::{
     cuda_event_record, cuda_event_synchronize, cuda_graph_exec_destroy, cuda_graph_launch,
     cuda_memcpy, cuda_memcpy_async, cuda_memset_async, cuda_set_device, cuda_stream_synchronize,
-    cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_HOST,
-    MEMCPY_HOST_TO_DEVICE, SUCCESS,
+    cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_DEVICE,
+    MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, SUCCESS,
 };
 use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIALS};
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
@@ -52,9 +51,8 @@ const MAX_CACHED_GRAPHS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CachedStep {
-    Interpret(Option<u32>),
+    Interpret,
     Grind(u32),
-    DenseRound,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,7 +62,6 @@ pub(crate) struct GraphCacheKey {
     pub(crate) round_at: u32,
     pub(crate) multiprocessors: u32,
     pub(crate) spans: Vec<(u32, u32, CachedStep)>,
-    pub(crate) dense: Option<(u64, [usize; 7])>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,7 +72,6 @@ struct DeviceOwner {
     compute_addr: usize,
     copy_addr: usize,
     before_copy_addr: usize,
-    #[cfg(feature = "cuda")]
     arena_generation: u64,
 }
 
@@ -88,7 +84,6 @@ impl DeviceOwner {
             compute_addr: device.compute.addr(),
             copy_addr: device.copy.addr(),
             before_copy_addr: device.before_copy.addr(),
-            #[cfg(feature = "cuda")]
             arena_generation: device.arena_generation(),
         }
     }
@@ -443,7 +438,6 @@ impl Submission {
     /// `base..base + total_bytes` must lie inside the device arena, its first
     /// `seed_bytes` must already be queued on `device.copy`, and the caller must
     /// hold `device.upload_next`.
-    #[cfg(feature = "cuda")]
     unsafe fn enqueue_copy_d2d_repeat(
         &mut self,
         device: &DeviceInner,
@@ -761,7 +755,7 @@ impl ProofContext {
         let exec: Handle = ptr::with_exposed_provenance_mut(entry.exec);
         let captured_launches = entry.captured_launches;
         bucket.entries.push(entry);
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         super::ffi::vram::mark("reuse", stream.addr(), exec.addr(), 0);
         // SAFETY: holding `cache` keeps `exec` alive in this device's bucket
         // through `cudaGraphLaunch`; caller holds exclusive stream submission.

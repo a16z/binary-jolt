@@ -15,7 +15,7 @@ use binary_jolt_arith::bytecode::{variant_code, BytecodeRow};
 use binary_jolt_arith::{FamilyKind, Layout};
 use binary_jolt_kernels::source::trace::exit_code;
 use binary_jolt_prover::plane::TraceWords;
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 use binary_jolt_prover::plane::{CycleReader, DigitWord};
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_verifier::statement::FamilyDescriptor;
@@ -24,9 +24,9 @@ use rayon::prelude::*;
 
 use crate::backend::ResidentOuterLayout;
 use crate::device::budget::{EXPAND, REDUCE_CYCLES};
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 use crate::device::context::ProofContext;
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 use crate::device::error::{GpuError, OpError};
 use crate::device::execute::{exec_scratch_words, ExecHistory};
 use crate::device::plan::{PlanError, TableId};
@@ -49,7 +49,7 @@ pub(crate) struct ConstantSuffix {
     pub words: [u64; MAX_WORDS],
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 impl ConstantSuffix {
     pub(crate) fn of_tail<D: DigitWord>(
         reader: &CycleReader<'_, D>,
@@ -447,7 +447,7 @@ impl ExpandedTrace {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 impl ExpandedTrace {
     /// A trace over tables a device test uploaded itself.
     pub(crate) fn from_tables(words: Vec<DeviceTable<u64>>, index: DeviceTable<u32>) -> Self {
