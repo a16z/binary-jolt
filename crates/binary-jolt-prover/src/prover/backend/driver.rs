@@ -8,7 +8,7 @@ pub(crate) struct TraceSource<'a, D: DigitWord> {
     pub rows: &'a Arc<[BitsRow]>,
     pub trace: TraceRef<'a, D>,
     pub rects: &'a [Rect],
-    pub replay: Option<ResidentRowHandle>,
+    pub defer: bool,
 }
 
 /// `E` is the sink of every sent element.
@@ -38,28 +38,6 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver, E: StageSink = ClearSend
         wire: &mut Output,
         sends: &mut E,
     ) -> Result<(), PcsDispatchError>;
-
-    fn read<D: DigitWord, T: PreparedTranscript>(
-        &self,
-        checked: &CheckedInputs<'_, S::Scheme>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut VectorProver, &mut Output),
-        inputs: MemoryReadInputs<'_>,
-        sends: &mut E,
-    ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
-        memory_read::prove_stream(checked, kernels, channels, inputs, sends)
-    }
-
-    fn value<D: DigitWord, T: PreparedTranscript>(
-        &self,
-        checked: &CheckedInputs<'_, S::Scheme>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut Output),
-        inputs: MemoryValueInputs<'_>,
-        sends: &mut E,
-    ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
-        memory_value::prove_stream(checked, kernels, channels, inputs, sends)
-    }
 }
 
 /// Any driver on the CPU with every sent element passed through `E`. The
@@ -79,10 +57,13 @@ impl<S: BitsCommitmentDriver, E: StageSink> DriverBackend<S, E> for SinkBackend<
         source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(Commitment<S>, Self::Oracle), PcsDispatchError> {
-        if source.replay.is_some() {
-            return Err(PcsDispatchError::MissingResidentLease);
-        }
-        S::commit_trace(commit, source.rows, transcript)
+        let (commitment, state) = S::commit_trace(commit, source.rows, transcript)?;
+        let state = if source.defer {
+            S::defer_trace(state)
+        } else {
+            state
+        };
+        Ok((commitment, state))
     }
 
     fn defer(&self, oracle: Self::Oracle) -> Self::Oracle {
@@ -117,24 +98,22 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
         source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, Self::Oracle), PcsDispatchError> {
-        if let Some(handle) = source.replay {
-            self.commit_resident_trace(commit, handle, transcript)
-        } else {
-            self.ingress_and_commit_compact(
+        self.commit_trace(
+            TraceCommitInput {
                 checked,
                 commit,
-                source.rows,
-                source.trace.compact_ingress_inputs(source.rows),
-                source.rects,
-                source.trace.try_reader(),
-                transcript,
-                CommitExecution::Cpu,
-            )
-        }
+                rows: source.rows,
+                compact: source.trace.compact_ingress_inputs(source.rows),
+                rects: source.rects,
+                reader: source.trace.try_reader(),
+                defer: source.defer,
+            },
+            transcript,
+        )
     }
 
     fn defer(&self, oracle: Self::Oracle) -> Self::Oracle {
-        self.defer_trace::<S>(oracle)
+        oracle
     }
 
     fn open<T: PreparedTranscript>(
@@ -146,28 +125,6 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
         wire: &mut Output,
         sends: &mut B::Sink,
     ) -> Result<(), PcsDispatchError> {
-        self.open_linear_trace_stream(setup, oracle, request, transcript, wire, sends)
-    }
-
-    fn read<D: DigitWord, T: PreparedTranscript>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut VectorProver, &mut Output),
-        inputs: MemoryReadInputs<'_>,
-        sends: &mut B::Sink,
-    ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
-        self.memory_read_stream(checked, kernels, channels, inputs, sends)
-    }
-
-    fn value<D: DigitWord, T: PreparedTranscript>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut Output),
-        inputs: MemoryValueInputs<'_>,
-        sends: &mut B::Sink,
-    ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
-        self.memory_value_stream(checked, kernels, channels, inputs, sends)
+        self.open_trace(setup, oracle, request, transcript, wire, sends)
     }
 }

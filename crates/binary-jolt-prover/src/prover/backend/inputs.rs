@@ -3,59 +3,558 @@
 use super::*;
 use crate::bitz::exponent::Stream;
 
-/// Opaque, non-cloneable handle to device-resident prepared rows and views
-/// passed across the prover/device boundary without host `BitsRow` storage.
-pub struct ResidentRowHandle {
-    payload: Box<dyn Any + Send + Sync>,
-}
-
-impl Debug for ResidentRowHandle {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        f.debug_struct("ResidentRowHandle").finish_non_exhaustive()
-    }
-}
-
-impl ResidentRowHandle {
-    pub fn new<T: Any + Send + Sync + 'static>(payload: T) -> Self {
-        Self {
-            payload: Box::new(payload),
-        }
-    }
-
-    pub fn downcast<T: Any + Send + Sync + 'static>(self) -> Result<Box<T>, Self> {
-        self.payload
-            .downcast::<T>()
-            .map_err(|payload| Self { payload })
-    }
-
-    pub fn downcast_ref<T: Any + Send + Sync + 'static>(&self) -> Option<&T> {
-        self.payload.downcast_ref::<T>()
-    }
-}
-
 /// The CPU kernel registry that a proof over digit word `D` hands each
 /// [`ProvingBackend`] method.
 pub type CpuKernels<'a, D> =
     KernelContext<'a, F128, BinaryJoltBackend<F128, D>, BinaryJoltPlane, BinaryProofState<D>>;
 
-/// The committed trace rows after ingress, typed by where they reside.
-pub enum TraceRows<'a, R = ()> {
-    /// Exactly the `2^log_rows` packed rows the commit reads, in host memory.
-    Host(&'a Arc<[BitsRow]>),
-    /// The same rows after a device backend's ingress copied them into its
-    /// device memory, carrying the backend's residency token alongside the
-    /// host rows kept for CPU stages.
-    Resident {
-        host: &'a Arc<[BitsRow]>,
-        resident: R,
+/// Optional backend hooks inspected by continuation streaming and ZK masking.
+#[derive(Default)]
+pub struct BackendHooks<'a> {
+    /// Snapshot commitment and column evaluation for a continuation stream.
+    pub snapshots: Option<&'a dyn ContinuationSnapshots>,
+    /// The pads of a zero-knowledge proof's prime sends.
+    pub integer_mask: Option<&'a dyn IntegerMask>,
+}
+
+/// Session-level capability checks, residency queries, and lifecycle signals.
+pub enum BackendQuery<'a, 'c, S: BitsCommitmentScheme> {
+    /// Checks configuration support before any proof work on the device.
+    CheckConfiguration(Configuration),
+    /// Returns `true` when this backend lowers hosted port families symbolically
+    /// on device and reads `memory.read` from compact device port prefixes.
+    HasResidentPorts {
+        checked: &'a CheckedInputs<'c, S>,
+        proof: ProofScope,
+    },
+    /// Optionally promotes a host-staged [`FamilyWitness`] Xbigint source into a
+    /// device-resident [`ResidentBigintSource`].
+    PromoteBigintResident {
+        checked: &'a CheckedInputs<'c, S>,
+        proof: ProofScope,
+        family: &'a FamilyWitness,
+    },
+    /// Retires this proof's staged bigint resources on exit, including aborts
+    /// before bytecode. Backends that release at last use must tolerate a repeat.
+    ReleaseBigintResident(ProofScope),
+    /// Records a completed shared-Keccak K6 split before bigint registration
+    /// on `SharedKeccak` routes.
+    RecordSharedKeccakSplit {
+        checked: &'a CheckedInputs<'c, S>,
+        vector_draws: usize,
+        proof_fields: usize,
+    },
+    /// Checks whether host bigint registration is allowed before `Run::register`.
+    CheckHostBigintRegistration { checked: &'a CheckedInputs<'c, S> },
+}
+
+/// Result of [`ProvingBackend::query`].
+pub enum QueryOut {
+    Unit,
+    Bool(bool),
+    Promoted(Option<ResidentBigintSource>),
+}
+
+impl QueryOut {
+    pub fn into_unit(self) -> Result<(), BinaryJoltProverError> {
+        match self {
+            Self::Unit => Ok(()),
+            Self::Bool(_) | Self::Promoted(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_bool(self) -> Result<bool, BinaryJoltProverError> {
+        match self {
+            Self::Bool(value) => Ok(value),
+            Self::Unit | Self::Promoted(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_promoted(self) -> Result<Option<ResidentBigintSource>, BinaryJoltProverError> {
+        match self {
+            Self::Promoted(value) => Ok(value),
+            Self::Unit | Self::Bool(_) => Err(shape()),
+        }
+    }
+}
+
+/// Checked geometry and staged trace inputs for [`ProvingBackend::commit_trace`].
+pub struct TraceCommitInput<'a, 'c, S: BitsCommitmentProver, D: DigitWord> {
+    pub checked: &'a CheckedInputs<'c, S>,
+    pub commit: TraceCommit<'a, S>,
+    pub rows: &'a Arc<[BitsRow]>,
+    pub compact: Option<CompactIngressInputs<'a>>,
+    pub rects: &'a [Rect],
+    pub reader: Option<CycleReader<'a, D>>,
+    /// Release regenerable CPU codeword storage when proving a continuation chunk.
+    pub defer: bool,
+}
+
+/// Genesis advice operations dispatched through [`ProvingBackend::advice`].
+pub enum AdviceOp<'a, 'q, T: PreparedTranscript, E: StageSink> {
+    /// Commits the packed advice once and retains the genesis oracle.
+    Commit {
+        region: AdviceRegion,
+        rows: &'a Arc<[[u64; ROW_WORDS]]>,
+        transcript: &'a mut T,
+    },
+    /// Reduces the genesis advice evaluation to the committed columns, enforcing
+    /// `expected_generation` when present.
+    Reduce {
+        state: &'a AdviceCommitmentState,
+        expected_generation: Option<u64>,
+        request: AdviceReductionRequest<'a>,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        sends: &'a mut E,
+    },
+    /// Opens the advice oracle at the reduced genesis claim, enforcing
+    /// `expected_generation` when present.
+    Open {
+        state: AdviceCommitmentState,
+        expected_generation: Option<u64>,
+        opening: &'a BitsOpening<'q>,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        sends: &'a mut E,
     },
 }
 
-impl<'a, R> TraceRows<'a, R> {
-    /// The host rows, which every variant keeps.
-    pub fn host(&self) -> &'a Arc<[BitsRow]> {
+/// Result of [`ProvingBackend::advice`].
+pub enum AdviceOut {
+    Committed(Box<(WhirCommitment, AdviceCommitmentState)>),
+    Reduced(Box<(F128, ColumnsClaim)>),
+    Opened,
+}
+
+impl AdviceOut {
+    pub fn into_committed(
+        self,
+    ) -> Result<(WhirCommitment, AdviceCommitmentState), BinaryJoltProverError> {
         match self {
-            Self::Host(rows) | Self::Resident { host: rows, .. } => rows,
+            Self::Committed(value) => Ok(*value),
+            Self::Reduced(_) | Self::Opened => Err(shape()),
+        }
+    }
+
+    pub fn into_reduced(self) -> Result<(F128, ColumnsClaim), BinaryJoltProverError> {
+        match self {
+            Self::Reduced(value) => Ok(*value),
+            Self::Committed(_) | Self::Opened => Err(shape()),
+        }
+    }
+
+    pub fn into_opened(self) -> Result<(), BinaryJoltProverError> {
+        match self {
+            Self::Opened => Ok(()),
+            Self::Committed(_) | Self::Reduced(_) => Err(shape()),
+        }
+    }
+}
+
+/// Arithmetic front, Xbigint resident setup, BitZ auxiliary, and Keccak port
+/// shard operations dispatched through [`ProvingBackend::front`].
+pub enum FrontOp<
+    'a,
+    'c,
+    'k,
+    S: BitsCommitmentScheme,
+    T: PreparedTranscript,
+    D: DigitWord,
+    E: StageSink,
+> {
+    /// Lets a device expand the committed rows once for both BitZ and the outer batch.
+    PrepareIntegerTrace {
+        kernels: &'a CpuKernels<'k, D>,
+        witness: BinaryWitnessView<'a>,
+    },
+    /// Proves BitZ arithmetic after trace commitment, advancing the shared
+    /// transcript and stream to the bound source splits.
+    ProveBitz {
+        checked: &'a CheckedInputs<'c, S>,
+        input: BitzInput<'a>,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        sends: &'a mut E,
+    },
+    /// Prepares device-resident bigint execution before `BigintSchedule::prepare`.
+    PrepareBigintResident {
+        checked: &'a CheckedInputs<'c, S>,
+        proof: ProofScope,
+        active_cycles: usize,
+        family: Option<&'a FamilyWitness>,
+        transcript: &'a mut T,
+    },
+    /// Proves or consumes resident bigint arithmetic on the active backend.
+    ProveBigintResident {
+        checked: &'a CheckedInputs<'c, S>,
+        bridge: &'a dyn ResidentBigintBridge,
+        transcript: &'a mut T,
+        vectors: &'a mut VectorProver,
+        #[cfg(not(target_os = "zkvm"))]
+        keccak: Option<&'a mut dyn SharedKeccakDriver>,
+        wire: &'a mut Output,
+    },
+    /// Registers resident bigint records after arithmetic completes and before
+    /// `BindPlacedOuter` binds any deferred sparse prologue.
+    RegisterBigintResident {
+        checked: &'a CheckedInputs<'c, S>,
+        bridge: &'a dyn ResidentBigintBridge,
+        normalized: &'a NormalizedLeaves,
+        transcript: &'a mut T,
+        vectors: &'a mut VectorProver,
+    },
+    /// Binds any deferred resident sparse prologue after X registration
+    /// completes and before `spartan.outer` draws its challenges.
+    BindPlacedOuter {
+        checked: &'a CheckedInputs<'c, S>,
+        run: IntegerRun,
+        transcript: &'a mut T,
+    },
+    /// Binds and commits the completed auxiliary rows before the exponent proof.
+    CommitBitzAuxiliary {
+        source: &'a AuxSource,
+        rows: Arc<[[u64; 4]]>,
+        transcript: &'a mut T,
+    },
+    /// Opens a device auxiliary root on the stream.
+    OpenBitzAuxiliary {
+        state: BitzAuxiliaryState,
+        claim: &'a ColumnsClaim,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        sends: &'a mut E,
+    },
+    /// Emits routed messages, native Keccak GKR, and split targets on the stream.
+    #[cfg(not(target_os = "zkvm"))]
+    KeccakPortShards {
+        partitions: &'a [PortPartition<'a>],
+        events: &'a RamPortEvents,
+        transcript: &'a mut T,
+        vectors: &'a mut VectorProver,
+        wire: &'a mut Output,
+        sends: &'a mut E,
+    },
+}
+
+/// Result of [`ProvingBackend::front`].
+pub enum FrontOut {
+    Unit,
+    IntegerRun(Box<IntegerRun>),
+    BigintRun(Box<dyn ResidentBigintRun>),
+    AuxiliaryCommitted(Box<AuxiliaryCommitted>),
+    #[cfg(not(target_os = "zkvm"))]
+    KeccakShards(Box<(KeccakNativeProof, RoutedClaims)>),
+}
+
+impl FrontOut {
+    pub fn into_unit(self) -> Result<(), BinaryJoltProverError> {
+        match self {
+            Self::Unit => Ok(()),
+            Self::IntegerRun(_) | Self::BigintRun(_) | Self::AuxiliaryCommitted(_) => Err(shape()),
+            #[cfg(not(target_os = "zkvm"))]
+            Self::KeccakShards(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_integer_run(self) -> Result<IntegerRun, BinaryJoltProverError> {
+        match self {
+            Self::IntegerRun(value) => Ok(*value),
+            Self::Unit | Self::BigintRun(_) | Self::AuxiliaryCommitted(_) => Err(shape()),
+            #[cfg(not(target_os = "zkvm"))]
+            Self::KeccakShards(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_bigint_run(self) -> Result<Box<dyn ResidentBigintRun>, BinaryJoltProverError> {
+        match self {
+            Self::BigintRun(value) => Ok(value),
+            Self::Unit | Self::IntegerRun(_) | Self::AuxiliaryCommitted(_) => Err(shape()),
+            #[cfg(not(target_os = "zkvm"))]
+            Self::KeccakShards(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_auxiliary_committed(self) -> Result<AuxiliaryCommitted, BinaryJoltProverError> {
+        match self {
+            Self::AuxiliaryCommitted(value) => Ok(*value),
+            Self::Unit | Self::IntegerRun(_) | Self::BigintRun(_) => Err(shape()),
+            #[cfg(not(target_os = "zkvm"))]
+            Self::KeccakShards(_) => Err(shape()),
+        }
+    }
+
+    #[cfg(not(target_os = "zkvm"))]
+    pub fn into_keccak_shards(
+        self,
+    ) -> Result<(KeccakNativeProof, RoutedClaims), BinaryJoltProverError> {
+        match self {
+            Self::KeccakShards(value) => Ok(*value),
+            Self::Unit | Self::IntegerRun(_) | Self::BigintRun(_) | Self::AuxiliaryCommitted(_) => {
+                Err(shape())
+            }
+        }
+    }
+}
+
+/// Host callback run during `memory.bytecode` to finish hosted address claims.
+pub type BytecodeHostCallback<'a, T, D, E> = &'a mut dyn FnMut(
+    &mut T,
+    &mut CpuKernels<'_, D>,
+    &mut Output,
+    &mut E,
+)
+    -> Result<(), BinaryJoltProverError>;
+
+/// Family-claim callback run during `reduce.cycles`.
+pub type ReduceFamiliesCallback<'a, T> =
+    &'a mut dyn FnMut(&mut T) -> Result<Vec<TensorClaim>, BinaryJoltProverError>;
+
+/// Host callback run during `reduce.cycles` after drawing family challenges.
+pub type ReduceHostCallback<'a, T, D> = &'a mut dyn FnMut(
+    Vec<TensorClaim>,
+    &mut T,
+    &mut CpuKernels<'_, D>,
+) -> Result<(), BinaryJoltProverError>;
+
+/// Sumcheck batch operations dispatched through [`ProvingBackend::prove_batch`].
+pub enum BatchOp<
+    'a,
+    'c,
+    'k,
+    S: BitsCommitmentScheme,
+    T: PreparedTranscript,
+    D: DigitWord,
+    E: StageSink,
+> {
+    Outer {
+        checked: &'a CheckedInputs<'c, S>,
+        kernels: &'a mut CpuKernels<'k, D>,
+        witness: BinaryWitnessView<'a>,
+        transcript: &'a mut T,
+        vectors: &'a mut VectorProver,
+        wire: &'a mut Output,
+        sends: &'a mut E,
+    },
+    RouterSlots {
+        checked: &'a CheckedInputs<'c, S>,
+        kernels: &'a mut CpuKernels<'k, D>,
+        witness: BinaryWitnessView<'a>,
+        transcript: &'a mut T,
+        outer: &'a SpartanOuterBatchOutput,
+        wire: &'a mut Output,
+        sends: &'a mut E,
+    },
+    RouterCycles {
+        checked: &'a CheckedInputs<'c, S>,
+        kernels: &'a mut CpuKernels<'k, D>,
+        witness: LinkWitness<'a>,
+        transcript: &'a mut T,
+        vectors: &'a mut VectorProver,
+        wire: &'a mut Output,
+        outer: &'a SpartanOuterBatchOutput,
+        slots: &'a RouterSlotsBatchOutput,
+        sends: &'a mut E,
+    },
+    MemoryRead {
+        checked: &'a CheckedInputs<'c, S>,
+        kernels: &'a mut CpuKernels<'k, D>,
+        transcript: &'a mut T,
+        vectors: &'a mut VectorProver,
+        wire: &'a mut Output,
+        inputs: MemoryReadInputs<'a>,
+        sends: &'a mut E,
+    },
+    MemoryImage {
+        checked: &'a CheckedInputs<'c, S>,
+        kernels: &'a mut CpuKernels<'k, D>,
+        witness: BinaryWitnessView<'a>,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        slots: &'a RouterSlotsBatchOutput,
+        read: &'a MemoryReadBatchOutput,
+        sends: &'a mut E,
+    },
+    MemoryValue {
+        checked: &'a CheckedInputs<'c, S>,
+        kernels: &'a mut CpuKernels<'k, D>,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        inputs: MemoryValueInputs<'a>,
+        sends: &'a mut E,
+    },
+    MemoryBytecode {
+        checked: &'a CheckedInputs<'c, S>,
+        kernels: &'a mut CpuKernels<'k, D>,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        inputs: MemoryBytecodeInputs<'a>,
+        host: BytecodeHostCallback<'a, T, D, E>,
+        sends: &'a mut E,
+    },
+    ReduceCycles {
+        checked: &'a CheckedInputs<'c, S>,
+        kernels: &'a mut CpuKernels<'k, D>,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        inputs: ReduceCyclesInputs<'a>,
+        families: ReduceFamiliesCallback<'a, T>,
+        host: ReduceHostCallback<'a, T, D>,
+        sends: &'a mut E,
+    },
+    ReduceColumns {
+        member: &'a FamilyMember,
+        point: &'a [F128],
+        columns: &'a [F128],
+        coefficient: F128,
+        residual: F128,
+        transcript: &'a mut T,
+        wire: &'a mut Output,
+        sends: &'a mut E,
+    },
+}
+
+/// Result of [`ProvingBackend::prove_batch`].
+pub enum BatchOut {
+    Outer(Box<SpartanOuterBatchOutput>),
+    RouterSlots(Box<RouterSlotsBatchOutput>),
+    RouterCycles(Box<(RouterCycleValues, RouterCyclesBatchOutput)>),
+    MemoryRead(Box<MemoryReadBatchOutput>),
+    MemoryImage(Box<MemoryImageBatchOutput>),
+    MemoryValue(Box<MemoryValueBatchOutput>),
+    MemoryBytecode(Box<MemoryBytecodeBatchOutput>),
+    ReduceCycles(Box<(BitsColumns, ReduceCyclesBatchOutput)>),
+    ReduceColumns(Box<Option<ColumnsClaim>>),
+}
+
+impl BatchOut {
+    pub fn into_outer(self) -> Result<SpartanOuterBatchOutput, BinaryJoltProverError> {
+        match self {
+            Self::Outer(value) => Ok(*value),
+            Self::RouterSlots(_)
+            | Self::RouterCycles(_)
+            | Self::MemoryRead(_)
+            | Self::MemoryImage(_)
+            | Self::MemoryValue(_)
+            | Self::MemoryBytecode(_)
+            | Self::ReduceCycles(_)
+            | Self::ReduceColumns(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_router_slots(self) -> Result<RouterSlotsBatchOutput, BinaryJoltProverError> {
+        match self {
+            Self::RouterSlots(value) => Ok(*value),
+            Self::Outer(_)
+            | Self::RouterCycles(_)
+            | Self::MemoryRead(_)
+            | Self::MemoryImage(_)
+            | Self::MemoryValue(_)
+            | Self::MemoryBytecode(_)
+            | Self::ReduceCycles(_)
+            | Self::ReduceColumns(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_router_cycles(
+        self,
+    ) -> Result<(RouterCycleValues, RouterCyclesBatchOutput), BinaryJoltProverError> {
+        match self {
+            Self::RouterCycles(value) => Ok(*value),
+            Self::Outer(_)
+            | Self::RouterSlots(_)
+            | Self::MemoryRead(_)
+            | Self::MemoryImage(_)
+            | Self::MemoryValue(_)
+            | Self::MemoryBytecode(_)
+            | Self::ReduceCycles(_)
+            | Self::ReduceColumns(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_memory_read(self) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
+        match self {
+            Self::MemoryRead(value) => Ok(*value),
+            Self::Outer(_)
+            | Self::RouterSlots(_)
+            | Self::RouterCycles(_)
+            | Self::MemoryImage(_)
+            | Self::MemoryValue(_)
+            | Self::MemoryBytecode(_)
+            | Self::ReduceCycles(_)
+            | Self::ReduceColumns(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_memory_image(self) -> Result<MemoryImageBatchOutput, BinaryJoltProverError> {
+        match self {
+            Self::MemoryImage(value) => Ok(*value),
+            Self::Outer(_)
+            | Self::RouterSlots(_)
+            | Self::RouterCycles(_)
+            | Self::MemoryRead(_)
+            | Self::MemoryValue(_)
+            | Self::MemoryBytecode(_)
+            | Self::ReduceCycles(_)
+            | Self::ReduceColumns(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_memory_value(self) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
+        match self {
+            Self::MemoryValue(value) => Ok(*value),
+            Self::Outer(_)
+            | Self::RouterSlots(_)
+            | Self::RouterCycles(_)
+            | Self::MemoryRead(_)
+            | Self::MemoryImage(_)
+            | Self::MemoryBytecode(_)
+            | Self::ReduceCycles(_)
+            | Self::ReduceColumns(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_memory_bytecode(self) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
+        match self {
+            Self::MemoryBytecode(value) => Ok(*value),
+            Self::Outer(_)
+            | Self::RouterSlots(_)
+            | Self::RouterCycles(_)
+            | Self::MemoryRead(_)
+            | Self::MemoryImage(_)
+            | Self::MemoryValue(_)
+            | Self::ReduceCycles(_)
+            | Self::ReduceColumns(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_reduce_cycles(
+        self,
+    ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
+        match self {
+            Self::ReduceCycles(value) => Ok(*value),
+            Self::Outer(_)
+            | Self::RouterSlots(_)
+            | Self::RouterCycles(_)
+            | Self::MemoryRead(_)
+            | Self::MemoryImage(_)
+            | Self::MemoryValue(_)
+            | Self::MemoryBytecode(_)
+            | Self::ReduceColumns(_) => Err(shape()),
+        }
+    }
+
+    pub fn into_reduce_columns(self) -> Result<Option<ColumnsClaim>, BinaryJoltProverError> {
+        match self {
+            Self::ReduceColumns(value) => Ok(*value),
+            Self::Outer(_)
+            | Self::RouterSlots(_)
+            | Self::RouterCycles(_)
+            | Self::MemoryRead(_)
+            | Self::MemoryImage(_)
+            | Self::MemoryValue(_)
+            | Self::MemoryBytecode(_)
+            | Self::ReduceCycles(_) => Err(shape()),
         }
     }
 }
@@ -181,8 +680,6 @@ pub enum SharedBitzSource<'a> {
         rows: &'a [BigintRows],
         witness: &'a BinaryJoltWitness,
     },
-    /// Device-resident prepared source without host witness tables.
-    Resident(&'a ResidentRowHandle),
 }
 
 /// Scoped adapter pairing an arithmetic source with an optional shared-tick
@@ -202,23 +699,8 @@ impl<'a> SharedBitzAdapter<'a> {
         Self { source, chain }
     }
 
-    /// Constructs a resident-source adapter with no host witness tables.
-    pub fn resident(handle: &'a ResidentRowHandle) -> Self {
-        Self {
-            source: SharedBitzSource::Resident(handle),
-            chain: None,
-        }
-    }
-
     pub fn source(&self) -> &SharedBitzSource<'a> {
         &self.source
-    }
-
-    pub fn resident_handle(&self) -> Option<&'a ResidentRowHandle> {
-        match self.source {
-            SharedBitzSource::Resident(handle) => Some(handle),
-            SharedBitzSource::Prepared(_) | SharedBitzSource::Bigint { .. } => None,
-        }
     }
 
     pub fn has_shared_ticks(&self) -> bool {
@@ -258,7 +740,6 @@ impl<'a> SharedBitzAdapter<'a> {
     }
 
     /// Unwraps the host source and optional chain cursor for the CPU oracle.
-    /// Refuses resident handles with a typed error rather than synthesizing host state.
     pub(crate) fn prove_cpu<S: BitsCommitmentScheme, T: PreparedTranscript>(
         self,
         checked: &CheckedInputs<'_, S>,
@@ -267,12 +748,6 @@ impl<'a> SharedBitzAdapter<'a> {
         (mut wire, sends): Stream<'_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         match (self.source, self.chain) {
-            (SharedBitzSource::Resident(_), _) => {
-                Err(BinaryJoltProverError::Device(Box::new(IoError::new(
-                    ErrorKind::Unsupported,
-                    "CPU backend cannot prove a resident BitZ handle",
-                ))))
-            }
             (SharedBitzSource::Prepared(slot), Some(chain)) => {
                 let prepared = checked.prepared_integer()?;
                 chain.with_chain(&mut |keccak, vectors| {
@@ -338,8 +813,8 @@ pub enum BitzInput<'a> {
         rows: &'a [BigintRows],
         witness: &'a BinaryJoltWitness,
     },
-    /// Scoped front input carrying either a host source with an optional shared
-    /// Keccak chain cursor or a device-resident [`ResidentRowHandle`].
+    /// Scoped front input carrying a host source with an optional shared
+    /// Keccak chain cursor.
     #[cfg(not(target_os = "zkvm"))]
     Shared(SharedBitzAdapter<'a>),
 }

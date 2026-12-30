@@ -54,8 +54,8 @@ before it. It counts when its record type is the Xbigint type of the call's flav
 
 How to read it: `List.finRange n` lists the steps `0, ..., n - 1` in order. Rust groups the
 run's port calls by flavour in that order.
-`crates/binary-jolt-prover/src/prover/bigint.rs:405` (`place_calls`),
-`crates/binary-jolt-prover/src/prover/bigint.rs:444` (the grouping loop) -/
+`crates/binary-jolt-prover/src/prover/bigint.rs:413` (`place_calls`),
+`crates/binary-jolt-prover/src/prover/bigint.rs:452` (the grouping loop) -/
 def bigintSteps (call : Call) : List (Fin n) :=
   (List.finRange n).filter fun step =>
     decide (stepType typing prog (states step.castSucc) =

@@ -2,7 +2,7 @@
 
 mod arithmetic;
 mod outer;
-use binary_jolt_transcript::{event::ClearSends, schedule::Output};
+use binary_jolt_transcript::schedule::Output;
 
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;
@@ -53,7 +53,7 @@ use binary_jolt_verifier::bitz::sparse::{SparseGeometry, SparsePrologue};
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use binary_jolt_verifier::{commitment::BitsCommitmentScheme, statement::CheckedInputs};
 use jolt_field::F128;
 use jolt_transcript::ClearDomain;

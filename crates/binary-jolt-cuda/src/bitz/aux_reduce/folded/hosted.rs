@@ -1,6 +1,5 @@
 //! A hosted auxiliary member over the immutable WHIR row lease.
 
-#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 
 use binary_jolt_prover::stages::hosted::{device::HostedDeviceSpec, HostedProver};
@@ -13,7 +12,6 @@ use jolt_field::F128;
 use jolt_poly::{CompressedPoly, UnivariatePoly};
 use jolt_sumcheck::{ProveRounds, SumcheckError};
 
-#[cfg(feature = "cuda")]
 use super::weights::window;
 use super::{
     FoldedReduction, FoldedReductionError, Plan, ProjectionTables, Weights, FIELD_WORDS, SYMBOL_LOG,
@@ -23,14 +21,11 @@ use crate::bitz::aux_reduce::{
     Reduction,
 };
 use crate::device::schedule::ram::batch::BoundMember;
-#[cfg(feature = "cuda")]
 use crate::device::schedule::ram::batch::{LocalStep, Projection};
-#[cfg(feature = "cuda")]
 use crate::device::schedule::SchedulePlan;
 use crate::device::DeviceTable;
 use binary_jolt_transcript::schedule::Failure;
 
-#[cfg(feature = "cuda")]
 #[expect(
     unsafe_code,
     reason = "same launch ABI as the auxiliary projection backend"
@@ -202,17 +197,6 @@ impl Reduction for Member {
 }
 
 impl Member {
-    #[cfg(not(feature = "cuda"))]
-    fn submit(
-        _: &[DeviceTable<F128>; 7],
-        _: AuxArgs,
-        _: bool,
-        _: Option<&DeviceTable<F128>>,
-    ) -> Result<(), FoldedReductionError> {
-        Err(FoldedReductionError::Geometry)
-    }
-
-    #[cfg(feature = "cuda")]
     #[expect(unsafe_code, reason = "the projection plan bounds every table range")]
     fn submit(
         inputs: &[DeviceTable<F128>; 7],
@@ -301,21 +285,10 @@ impl Member {
     pub(crate) fn bound(&self) -> BoundMember<'_> {
         BoundMember {
             inputs: self.tables.iter().collect(),
-            emit: Box::new(move |step, local| {
-                #[cfg(feature = "cuda")]
-                {
-                    self.emit(step, local)
-                }
-                #[cfg(not(feature = "cuda"))]
-                {
-                    let _ = (step, local);
-                    Err(Failure::Sink)
-                }
-            }),
+            emit: Box::new(move |step, local| self.emit(step, local)),
         }
     }
 
-    #[cfg(feature = "cuda")]
     #[expect(
         unsafe_code,
         reason = "the composite producer holds each projection and draw slot"

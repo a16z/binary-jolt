@@ -1,10 +1,6 @@
-// Included in each replay and consumer namespace, including the host oracle.
+// Included in each replay and consumer namespace.
 namespace ranked {
-#ifdef __CUDACC__
 #define BJK_RANKED __host__ __device__
-#else
-#define BJK_RANKED
-#endif
 constexpr unsigned cycle_bits = 26;
 BJK_RANKED constexpr unsigned cycle(uint32_t header) {
   return header & ((1u << cycle_bits) - 1);

@@ -710,7 +710,7 @@ fn prove_public_block(
             builder,
             |source, domains, image| source.start(domains, image),
             &Fixed,
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             None,
             StreamPurpose::Flat(None),
             None,
@@ -1054,7 +1054,7 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
         "unexpected error: {tampered_err}"
     );
 
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     {
         use std::sync::mpsc::sync_channel;
         use std::time::Instant;

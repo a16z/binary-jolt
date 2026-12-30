@@ -15,11 +15,14 @@ use crate::bitz::bridge::committed::CoverageSlot;
 use crate::bitz::front::{error, IntegerSlot};
 use crate::bitz::piop::Witness;
 use crate::bitz::witness::BuiltWitness;
-use crate::commitment::BitsCommitmentProver;
+use crate::commitment::{BitsCommitmentProver, PcsDispatchError};
 use crate::error::BinaryJoltProverError;
 use crate::key::StaticBytecode;
-use crate::plane::{BinaryJoltWitness, CycleReader, WitnessTrace};
-use crate::prover::backend::{AuxiliaryCommitted, BitzAuxiliaryState, BitzInput, IntegerRun};
+use crate::plane::{BinaryJoltWitness, CycleReader, DigitWord, WitnessTrace};
+use crate::prover::backend::{
+    commit_cpu_trace, open_cpu_trace, AuxiliaryCommitted, BitzInput, FrontOp, FrontOut, IntegerRun,
+    LinearTraceRequest, TraceCommitInput,
+};
 use crate::prover::{prove, prove_owned, CpuBackend, ProvingBackend, WitnessAdmission};
 use crate::witness_fixtures::{
     asm,
@@ -41,11 +44,11 @@ use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::inspect;
 use binary_jolt_verifier::stages::reduce::cycles::columns::{ColumnsClaim, PARTIALS};
-use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::{
     recorded_fixture, BinaryJoltTranscript, PreparedTranscript,
 };
 use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
+use binary_jolt_verifier::whir::wire::WhirOpeningProof;
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::F128;
 use jolt_verifier::VerifierError;
@@ -113,41 +116,59 @@ struct CountingBitz {
 impl ProvingBackend for CountingBitz {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        CpuBackend::from_host_state::<S>(state)
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        CpuBackend::host_state::<S>(state)
-    }
-
-    fn prove_bitz_stream<S: BitsCommitmentScheme, T: PreparedTranscript>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        input: BitzInput<'_>,
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+    }
+
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
-        sends: &mut Self::Sink,
-    ) -> Result<IntegerRun, BinaryJoltProverError> {
-        assert_eq!(matches!(input, BitzInput::Bigint { .. }), self.bigint);
-        if let BitzInput::Prepared(slot) = &input {
-            assert!(slot.built.borrow().is_none());
-        }
-        self.calls.set(self.calls.get() + 1);
-        CpuBackend.prove_bitz_stream(checked, input, transcript, wire, sends)
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
     }
 
-    fn open_bitz_auxiliary<T: PreparedTranscript>(
+    fn front<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
-        state: BitzAuxiliaryState,
-        _: &ColumnsClaim,
-        _: &mut T,
-    ) -> Result<Vec<u8>, BinaryJoltProverError> {
-        Ok(*state.downcast::<Vec<u8>>().unwrap())
+        op: FrontOp<'_, '_, '_, S, T, D, Self::Sink>,
+    ) -> Result<FrontOut, BinaryJoltProverError> {
+        match op {
+            FrontOp::ProveBitz {
+                checked,
+                input,
+                transcript,
+                wire,
+                sends,
+            } => {
+                assert_eq!(matches!(input, BitzInput::Bigint { .. }), self.bigint);
+                if let BitzInput::Prepared(slot) = &input {
+                    assert!(slot.built.borrow().is_none());
+                }
+                self.calls.set(self.calls.get() + 1);
+                CpuBackend.front::<S, T, D>(FrontOp::ProveBitz {
+                    checked,
+                    input,
+                    transcript,
+                    wire,
+                    sends,
+                })
+            }
+            FrontOp::OpenBitzAuxiliary { state, wire, .. } => {
+                let bytes = *state.downcast::<Vec<u8>>().unwrap();
+                wire.append("bitz.auxiliary", "opening", &bytes);
+                Ok(FrontOut::Unit)
+            }
+            other => CpuBackend.front(other),
+        }
     }
 }
 
@@ -276,8 +297,29 @@ fn bitz_backend_reduces_and_opens_device_auxiliary() {
     let output = &outcomes[0];
     let partials = output.output_claims.as_slice().try_into().unwrap();
     let (column, row) = output.point.split_at(LOG_SHEET_COLUMNS);
-    let pending = state.into_pending(ColumnsClaim::new(column.to_vec(), row.to_vec(), partials));
-    let opening = auxiliary::open(pending, &mut transcript).unwrap();
+    let claim = ColumnsClaim::new(column.to_vec(), row.to_vec(), partials);
+    let mut streamed = transcript.fork();
+    let start = transcript.events().len();
+    let stream_start = streamed.events().len();
+    let opening = auxiliary::open(state.into_pending(claim.clone()), &mut transcript).unwrap();
+    let mut ordered = Vec::new();
+    WhirOpeningProof::read_for(
+        &opening,
+        source.geometry(),
+        source.parameters(),
+        AuxSource::OPENING,
+    )
+    .unwrap()
+    .write_ordered(&mut ordered, &source.schedule().unwrap())
+    .unwrap();
+    let (_, _, oracle) = device_auxiliary_root(&mut recorded_fixture(b"device-auxiliary"));
+    let mut wire = Output::default();
+    auxiliary::open_stream(oracle.into_pending(claim), &mut streamed, &mut wire).unwrap();
+    assert_eq!(wire.into_bytes(), ordered);
+    assert_eq!(
+        &streamed.events()[stream_start..],
+        &transcript.events()[start..]
+    );
     let mut counts = Witness::default().counts();
     counts[MOpcode::MUL as usize] = 1;
     let layout = IntegerLayout::new(&counts).unwrap();
@@ -320,12 +362,12 @@ fn bitz_backend_reduces_and_opens_device_auxiliary() {
     for invalid in [vec![9], [opening.as_slice(), &[9]].concat()] {
         let mut run = run(Some(commit(invalid)));
         finish(&mut run, &mut transcript);
-        assert!(is_shape(run.open(&proving, &mut transcript).err()));
+        assert!(is_shape(run.open_fixture(&proving, &mut transcript).err()));
     }
 
     let mut run = run(Some(commit(opening.clone())));
     finish(&mut run, &mut transcript);
-    let proof = run.open(&proving, &mut transcript).unwrap().unwrap();
+    let proof = run.open_fixture(&proving, &mut transcript).unwrap();
     assert_eq!(
         proof.auxiliary,
         Some(AuxiliaryProof {
@@ -373,7 +415,14 @@ fn bitz_backend_rejects_prefilled_auxiliary_without_planned_root() {
     let mut transcript = recorded_fixture(b"prefilled-auxiliary");
     for error in [
         run().validate_auxiliary(false).err(),
-        run().open(&CpuBackend, &mut transcript).err(),
+        run()
+            .open_stream(
+                &CpuBackend,
+                &mut transcript,
+                &mut Output::default(),
+                &mut ClearSends,
+            )
+            .err(),
     ] {
         assert!(matches!(
             error,

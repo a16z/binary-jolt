@@ -42,15 +42,13 @@ pub use input::{InputError, RamInitial, RamRanges, RamTrace};
 pub use output::{FoldedOutput, OutputTables};
 pub use plan::{Kind, Member, PlannedStep, RamPlan, RamStep};
 use ports::History;
-pub use value::{value_suffix, FoldedValue, ValueTables};
+pub use value::{FoldedValue, ValueTables};
 
 use binary_jolt_transcript::schedule::Failure;
 use jolt_field::F128;
 
-use super::outer::{disjoint, equality, Slots, Table};
+use super::outer::{disjoint, Slots, Table};
 use super::ScheduleError;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::SUCCESS;
 use cycle::CycleRegions;
 use output::OutputRegions;
@@ -145,14 +143,6 @@ pub fn point_lo_bits(bits: usize) -> usize {
 pub fn point_fields(bits: usize) -> usize {
     let lo = point_lo_bits(bits);
     (1 << lo) + (1 << (bits - lo))
-}
-
-/// The point table of [`point_fields`] at `point`.
-pub fn point_table(point: &[F128]) -> Vec<F128> {
-    let (lo, hi) = point.split_at(point_lo_bits(point.len()));
-    let mut table = equality(lo);
-    table.extend(equality(hi));
-    table
 }
 
 /// Field `index` of a leased table.
@@ -400,7 +390,6 @@ pub trait Kernels {
     unsafe fn launch(&self, launch: &Launch, stream: *mut c_void) -> c_int;
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::*;
     extern "C" {
@@ -414,12 +403,10 @@ mod raw {
     }
 }
 
-/// The CUDA launchers of `cuda/device/ram.cu`. Without feature `cuda` each
-/// launch reports `cudaErrorNoDevice`, as the runtime does without a GPU.
+/// The CUDA launchers of `cuda/device/ram.cu`.
 pub struct Cuda;
 
 impl Kernels for Cuda {
-    #[cfg(feature = "cuda")]
     unsafe fn launch(&self, launch: &Launch, stream: *mut c_void) -> c_int {
         crate::device::telemetry::called(launch.symbol());
         // SAFETY: forwarded from this function's contract; each launcher copies
@@ -435,11 +422,6 @@ impl Kernels for Cuda {
                 Launch::Value(args) => raw::bjg_ram_value(args, stream),
             }
         }
-    }
-
-    #[cfg(not(feature = "cuda"))]
-    unsafe fn launch(&self, _: &Launch, _: *mut c_void) -> c_int {
-        ERROR_NO_DEVICE
     }
 }
 
@@ -780,5 +762,5 @@ macro_rules! producer {
 }
 use producer;
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 mod tests;

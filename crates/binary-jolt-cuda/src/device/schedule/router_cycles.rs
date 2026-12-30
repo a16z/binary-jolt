@@ -21,7 +21,7 @@ pub mod bridge;
 pub(crate) mod hosted;
 pub use hosted::{HostedCyclesCapacity, HostedCyclesProgram};
 mod image;
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;
 
 use std::ffi::c_void;
@@ -606,10 +606,6 @@ const _: () = assert!(
 
 /// One kernel launch of a folded step.
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "read by the CUDA launch")
-)]
 pub(crate) enum Launch<'a> {
     Configure(&'a ConfigureArgs),
     Round(&'a RoundArgs),
@@ -639,7 +635,6 @@ impl Kernels for Cuda {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{c_void, EndpointArgs, ImageArgs, TerminalArgs};
     use super::{ConfigureArgs, FinishArgs, Handle, Launch, RoundArgs, Status};
@@ -695,27 +690,6 @@ mod raw {
         };
         crate::device::telemetry::called(name);
         status
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-mod raw {
-    use super::{c_void, Handle, ImageArgs, Launch, Status};
-    use crate::device::ffi::ERROR_NO_DEVICE;
-
-    pub(super) unsafe fn build_image(
-        _: &ImageArgs,
-        _: *const c_void,
-        _: *mut c_void,
-        _: Handle,
-    ) -> Status {
-        crate::device::ffi::unlinked()
-    }
-
-    /// # Safety
-    /// Never touches memory; a featureless build has no device.
-    pub(super) unsafe fn launch(_: Launch<'_>, _: Handle) -> Status {
-        ERROR_NO_DEVICE
     }
 }
 
@@ -1185,7 +1159,7 @@ fn graph_nodes(lowered: &SchedulePlan, plan: &RouterCyclesPlan) -> GraphNodes {
     let spans = &lowered.spans;
     let count = |f: fn(&Step) -> bool| spans.iter().filter(|s| f(&s.step)).count();
     GraphNodes {
-        interpreters: count(|s| matches!(s, Step::Interpret(_))),
+        interpreters: count(|s| matches!(s, Step::Interpret)),
         producer: plan.producer_launches(),
         grinds: count(|s| matches!(s, Step::Grind(_))),
         spans: spans.len(),

@@ -66,7 +66,7 @@ impl BigintPayloadLayout {
         self.spans.get(ordinal)?.as_ref()
     }
 
-    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+    #[cfg(all(test, feature = "test-utils"))]
     pub(crate) fn append_class(
         &self,
         ordinal: usize,

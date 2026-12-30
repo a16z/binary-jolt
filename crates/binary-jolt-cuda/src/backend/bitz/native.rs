@@ -1,10 +1,7 @@
-#[cfg(feature = "cuda")]
 mod messages;
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 pub(in crate::backend) mod oracle;
-#[cfg(feature = "cuda")]
 pub(in crate::backend) mod writer;
-#[cfg(feature = "cuda")]
 use writer::Layout as WriterLayout;
 
 use crate::backend::CudaSession;
@@ -35,7 +32,6 @@ use crate::device::{ProofContext, Shape, TableId, BITZ_FRONT, OUTER};
 
 use super::partials::PartialLayout;
 use super::piop::BitzPiopLayout;
-#[cfg(feature = "cuda")]
 use super::piop::PrimeParameters;
 use super::{device_error, BitzError};
 use crate::backend::outer::sparse::{SparseLayout, SparseReplay};
@@ -79,7 +75,6 @@ pub(crate) struct BitzLayouts {
     tree: Box<PlacedForestLayout>,
     auxiliary: Option<Auxiliary>,
     guard: TableId<F128>,
-    #[cfg(feature = "cuda")]
     writer: Option<WriterLayout>,
     catalogue: (TableId<F128>, Vec<[u64; 10]>),
     fault_slot: Option<TableId<F128>>,
@@ -167,27 +162,12 @@ impl BitzLayouts {
         Ok((advice, primary, secondary))
     }
 
-    #[cfg(feature = "cuda")]
     pub(in crate::backend) fn auxiliary_reduction(&self) -> Option<&FoldedReduction> {
         self.auxiliary.as_ref().map(|a| &a.reduction)
     }
 
     pub(crate) fn auxiliary_whir(&self) -> Option<&AuxiliaryWhir> {
         self.auxiliary.as_ref().map(|a| &a.whir)
-    }
-
-    #[cfg(not(feature = "cuda"))]
-    pub(in crate::backend) fn submit_placed<R>(
-        &self,
-        ctx: &ProofContext,
-        input: Option<BorrowedArithmetic<'_, R>>,
-    ) -> Result<R, BinaryJoltProverError> {
-        let Some(input) = input else {
-            crate::device::telemetry::decline("bitz.missing_placement", true);
-            return Err(BinaryJoltProverError::Device(Box::new(MissingPlacement)));
-        };
-        self.produce(ctx, input)
-            .map_err(|error| BinaryJoltProverError::Device(Box::new(error)))
     }
 
     fn produce<R>(
@@ -478,7 +458,6 @@ impl BitzLayouts {
             tree,
             auxiliary,
             guard,
-            #[cfg(feature = "cuda")]
             writer: Some(WriterLayout::declare(shape, integer, plan, split_pieces)?),
             catalogue,
             fault_slot: None,

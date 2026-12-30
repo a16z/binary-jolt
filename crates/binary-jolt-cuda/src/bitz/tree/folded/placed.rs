@@ -290,7 +290,6 @@ fn declare_fields<const N: usize>(
     tables.try_into().map_err(|_| PlanError::Overflow)
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) fn writer_basis() -> Result<Vec<F128>, Error> {
     use crate::backend::bitz::tree::batch::interpolation;
 
