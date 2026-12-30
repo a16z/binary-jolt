@@ -3,13 +3,13 @@
 // Until R4 overwrites bank B, it holds eight fields and nine u32s per
 // group, then three packed indices and an escape mask per original cycle.
 struct Dictionary {
-  F128* weights;
-  unsigned* slots;
-  unsigned* ids;
-  unsigned* count;
-  unsigned* codes;
-  uint8_t* escapes;
-  unsigned groups;
+  F128* weights{};
+  unsigned* slots{};
+  unsigned* ids{};
+  unsigned* count{};
+  unsigned* codes{};
+  uint8_t* escapes{};
+  unsigned groups{};
 
   __device__ explicit Dictionary(const Args& a) {
     if (!a.decoded) return;
