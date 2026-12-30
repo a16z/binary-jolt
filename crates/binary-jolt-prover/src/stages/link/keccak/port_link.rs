@@ -8,11 +8,12 @@ mod shards;
 pub use kernel::link_member_columns;
 pub use shards::{
     prove_device_shards, prove_link_shards, prove_link_shards_stream, DeviceBoundary,
-    PortPartition, ShardDraws,
+    PortPartition, ShardDraws, ShardPartition,
 };
 pub(crate) use shards::{prove_link_shards_with, CpuClaim, CpuShards, DeviceShards, ShardBackend};
 
 use crate::error::BinaryJoltProverError;
+use crate::family::KeccakRows;
 use crate::stages::hosted::{HostedOutcome, HostedProver};
 use binary_jolt_arith::{BitLinearMap, WORD_BYTES};
 use binary_jolt_transcript::event::Sends;
@@ -54,6 +55,15 @@ pub fn address_share(
     link: &PortLink,
     r_bit: &[F128],
 ) -> Result<F128, BinaryJoltProverError> {
+    address_from_rows(family, records.into(), link, r_bit)
+}
+
+pub(super) fn address_from_rows(
+    family: &PortFamily,
+    records: KeccakRows<'_>,
+    link: &PortLink,
+    r_bit: &[F128],
+) -> Result<F128, BinaryJoltProverError> {
     if r_bit.len() != 6 {
         return Err(failure("r_bit must have 6 coordinates"));
     }
@@ -73,11 +83,12 @@ pub fn address_share(
         };
         terms.push((f, term.port, term.coefficient));
     }
-    let acc = records
-        .par_iter()
+    let acc = (0..records.len())
+        .into_par_iter()
         .zip(&weights[..records.len()])
         .with_min_len(256)
-        .try_fold(F128Accumulator::default, |mut acc, (record, &weight)| {
+        .try_fold(F128Accumulator::default, |mut acc, (index, &weight)| {
+            let record = records.header(index);
             if !record.flags[0] && !record.flags[1] {
                 return Ok::<_, BinaryJoltProverError>(acc);
             }
@@ -118,7 +129,7 @@ where
     T: FieldTranscript<F128>,
 {
     let draw = shape.open_link(address, transcript, vectors)?;
-    let provers = drawn_provers(shape, records, link, &draw)?;
+    let provers = drawn_provers(shape, records.into(), link, &draw)?;
     Ok((draw, provers))
 }
 
@@ -147,7 +158,7 @@ pub(super) fn open_link_stream<T: FieldTranscript<F128> + ProverTranscript>(
 
 pub(super) fn drawn_provers(
     shape: &KeccakPortShape,
-    records: &[KeccakPortRecord],
+    records: KeccakRows<'_>,
     link: &EarlyLink<'_>,
     draw: &KeccakPortLinkDraw,
 ) -> Result<Vec<Box<dyn HostedProver>>, BinaryJoltProverError> {

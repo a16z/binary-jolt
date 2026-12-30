@@ -7,6 +7,7 @@ use std::ptr;
 use binary_jolt_arith::bytecode::{MemoryCall, Mode};
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::integer::MOpcode;
+use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, Bytecode, BytecodeRow, Configuration, CycleFacts, Layout, Variant};
 use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 
@@ -1172,13 +1173,18 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     assert_eq!(resident.raw_ports, raw.raw_ports);
     let mut bigint_counts = [0_u32; BigintFlavour::COUNT];
     let mut hashes = Vec::new();
+    let mut counts = [0_u32; 2];
     for (call, raw) in exec.ports.iter().zip(&raw.raw_ports) {
         match call.call {
             PortCall::Bigint(x) => bigint_counts[usize::from(x.index())] += 1,
-            PortCall::Keccak(_) => hashes.push(*raw),
+            PortCall::Keccak(k) => {
+                counts[KeccakPartition::of(k).index()] += 1;
+                hashes.push(*raw);
+            }
         }
     }
     assert_eq!(admission.resident_bigint_counts, bigint_counts);
+    assert_eq!(admission.resident_keccak_counts, Some(counts));
     let (hash_calls, hash_pre) = prepared.unpack_port_sidecars(&hashes).unwrap();
     assert_eq!(admission.port_calls, hash_calls);
     assert_eq!(*admission.port_pre_words, hash_pre);

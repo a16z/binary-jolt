@@ -294,6 +294,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
         DeviceSidecars {
             m_ops: DeviceMRecords::Retained(m_ops),
             resident_bigint_counts: Default::default(),
+            resident_keccak_counts: None,
             port_calls,
             port_pre_words: port_pre_words.into(),
             straddles: DeviceCrossings::Retained(straddles),
@@ -1441,11 +1442,15 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     let mut duplicate = (*all.sidecars).clone();
     duplicate.resident_bigint_counts = sparse.resident_bigint_counts;
     assert!(DeviceRecords::new(duplicate, (*all.post).clone(), cycles).is_err());
-    let resident = DeviceRecords::new(sparse, (*all.post).clone(), cycles).unwrap();
+    let counts = dense.calls.counts().keccak.map(|n| n as u32);
+    sparse.resident_keccak_counts = Some(counts);
+    let mut resident = DeviceRecords::new(sparse, (*all.post).clone(), cycles).unwrap();
     let live = decode_device_sidecars(cycles, false, &resident).unwrap();
     assert_eq!(live.calls.counts(), dense.calls.counts());
     assert_eq!(live.calls.bigint_counts, dense.calls.bigint_counts);
     assert_eq!(resident.decoded(), hashes);
+    Arc::make_mut(&mut resident.sidecars).resident_keccak_counts = Some([counts[0] + 1, counts[1]]);
+    assert!(decode_device_sidecars(cycles, false, &resident).is_err());
 
     hashes[7].ports[2].xor_deltas.as_mut().unwrap()[0] ^= 1;
     assert!(decode_device_sidecars(cycles, false, &compact(&hashes)).is_err());

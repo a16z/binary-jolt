@@ -220,6 +220,8 @@ pub struct DeviceSidecars {
     pub m_ops: DeviceMRecords,
     /// Counts of Xbigint calls held exclusively by the bound replay arena.
     pub resident_bigint_counts: [u32; BigintFlavour::COUNT],
+    /// Live prefixes whose checkpoints and output checks belong to replay.
+    pub resident_keccak_counts: Option<[u32; 2]>,
     pub port_calls: Vec<DevicePortCall>,
     pub port_pre_words: Arc<Vec<u64>>,
     pub straddles: DeviceCrossings,
@@ -308,7 +310,20 @@ pub(crate) fn decode_device_sidecars(
                     _ => return Err(failure("unknown device binary op kind")),
                 }
             }
-            if !port_calls.is_empty() {
+            if let Some(expected) = sidecars.resident_keccak_counts {
+                let mut counts = [0_u32; 2];
+                calls.keccak_calls.reserve_exact(port_calls.len());
+                for port in port_calls {
+                    let PortCall::Keccak(flavour) = port.call else {
+                        return Err(failure("host Xbigint call in replay projection"));
+                    };
+                    counts[KeccakPartition::of(flavour).index()] += 1;
+                    calls.keccak_calls.push((port.cycle, flavour));
+                }
+                if counts != expected {
+                    return Err(failure("Keccak replay differs from the scout census"));
+                }
+            } else if !port_calls.is_empty() {
                 let port_chunks = port_calls
                     .par_chunks(SCAN_CHUNK)
                     .map(|chunk| -> Result<_, BinaryJoltProverError> {
@@ -851,12 +866,73 @@ pub(crate) fn scan_family<D: DigitWord>(
     Ok(calls)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeccakHeader {
+    pub bases: [usize; 3],
+    pub cycle: usize,
+    pub flags: [bool; 2],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum KeccakTable {
+    Host(Arc<[KeccakPortRecord]>),
+    Resident(Arc<[KeccakHeader]>),
+}
+
+#[derive(Clone, Copy)]
+pub enum KeccakRows<'a> {
+    Host(&'a [KeccakPortRecord]),
+    Resident(&'a [KeccakHeader]),
+}
+
+impl<'a> From<&'a [KeccakPortRecord]> for KeccakRows<'a> {
+    fn from(rows: &'a [KeccakPortRecord]) -> Self {
+        Self::Host(rows)
+    }
+}
+
+impl<'a> KeccakRows<'a> {
+    pub(crate) fn host(self) -> Result<&'a [KeccakPortRecord], BinaryJoltProverError> {
+        match self {
+            Self::Host(rows) => Ok(rows),
+            Self::Resident(_) => Err(failure("Keccak checkpoints belong to the device")),
+        }
+    }
+
+    pub(crate) fn len(self) -> usize {
+        match self {
+            Self::Host(rows) => rows.len(),
+            Self::Resident(rows) => rows.len(),
+        }
+    }
+
+    pub(crate) fn live(self) -> usize {
+        match self {
+            Self::Host(rows) => rows
+                .iter()
+                .rposition(|r| r.flags != [false; 2])
+                .map_or(0, |i| i + 1),
+            Self::Resident(rows) => rows.len(),
+        }
+    }
+
+    pub(crate) fn header(self, i: usize) -> KeccakHeader {
+        match self {
+            Self::Host(rows) => KeccakHeader {
+                bases: rows[i].bases,
+                cycle: rows[i].cycle,
+                flags: rows[i].flags,
+            },
+            Self::Resident(rows) => rows[i],
+        }
+    }
+}
+
 /// Binary and Keccak records plus the retained integer advice used by placement.
 #[derive(Clone, Debug, Default)]
 pub struct FamilyWitness {
     binary: Vec<BinaryRecordTable>,
-    /// The `2^{m_K}` Keccak port records of a port key, padded.
-    keccak_port: [Option<Arc<[KeccakPortRecord]>>; 2],
+    keccak_port: [Option<KeccakTable>; 2],
     pub(crate) straddles: [StraddleRows; 2],
     pub(crate) straddle_witness: Option<Arc<BinaryJoltWitness>>,
     integer: Option<Arc<IntegerRecords>>,
@@ -980,7 +1056,7 @@ pub struct HostBigintView<'a> {
 /// retired witness slabs can be released in parallel without blocking on drops.
 pub(crate) struct DetachedFamilyDrop {
     pub(crate) binary: Vec<BinaryRecordTable>,
-    pub(crate) keccak_port: [Option<Arc<[KeccakPortRecord]>>; 2],
+    pub(crate) keccak_port: [Option<KeccakTable>; 2],
     pub(crate) straddles: [StraddleRows; 2],
     pub(crate) integer: Option<Arc<IntegerRecords>>,
     pub(crate) bigint_rows: Option<[BigintRows; BIGINT_CLASSES]>,
@@ -1012,10 +1088,7 @@ impl FamilyWitness {
         if records.calls.len() + records.resident_bigint != calls {
             return None;
         }
-        Some(
-            self.keccak_port_records(partition)?
-                .partition_point(|record| record.flags != [false; 2]),
-        )
+        Some(self.keccak_rows(partition)?.live())
     }
 
     /// Owned port data for callers that require the ISA representation.
@@ -1067,6 +1140,9 @@ impl FamilyWitness {
         device_exec_id: Option<DeviceExecId>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
         inputs.sidecars.m_ops.validate(descriptor)?;
+        if inputs.sidecars.resident_keccak_counts.is_some() && device_exec_id.is_none() {
+            return Err(failure("unbound Keccak checkpoints"));
+        }
         if inputs.resident_bigint != 0
             && (device_exec_id.is_none()
                 || descriptor.bigint_placement().map(|p| p.counts())
@@ -1087,7 +1163,16 @@ impl FamilyWitness {
         }
         let has_straddles = descriptor.straddle_records().iter().any(Option::is_some);
         let (family_res, straddle_res) = rayon::join(
-            || Self::new(&decoded.calls, descriptor),
+            || {
+                Self::place(
+                    &decoded.calls,
+                    descriptor,
+                    inputs
+                        .sidecars
+                        .resident_keccak_counts
+                        .map(|counts| (counts, inputs.sidecars.port_calls.as_slice())),
+                )
+            },
             || match decoded.straddles {
                 Some(events) => has_straddles
                     .then(|| device_straddle_records(descriptor, events, &inputs))
@@ -1173,13 +1258,22 @@ impl FamilyWitness {
             .map_err(failure)?;
         }
         for family in descriptor.keccak_ports() {
-            let records = self
-                .keccak_port_records(family.shape.partition())
+            let rows = self
+                .keccak_rows(family.shape.partition())
                 .ok_or_else(|| failure("missing Keccak partition records"))?;
-            if records.len() as u64 != family.shape.capacity() {
-                return Err(failure("Keccak placement count mismatch"));
+            match rows {
+                KeccakRows::Host(records) => {
+                    if records.len() as u64 != family.shape.capacity() {
+                        return Err(failure("Keccak placement count mismatch"));
+                    }
+                    keccak_port::validate_records(&family.shape, records).map_err(failure)?;
+                }
+                KeccakRows::Resident(headers) => {
+                    if headers.len() as u64 > family.shape.capacity() {
+                        return Err(failure("Keccak replay exceeds placement"));
+                    }
+                }
             }
-            keccak_port::validate_records(&family.shape, records).map_err(failure)?;
         }
         Ok(())
     }
@@ -1316,7 +1410,14 @@ impl FamilyWitness {
         &self,
         partition: KeccakPartition,
     ) -> Option<&[KeccakPortRecord]> {
-        self.keccak_port[partition.index()].as_deref()
+        self.keccak_rows(partition)?.host().ok()
+    }
+
+    pub(crate) fn keccak_rows(&self, partition: KeccakPartition) -> Option<KeccakRows<'_>> {
+        Some(match self.keccak_port[partition.index()].as_ref()? {
+            KeccakTable::Host(rows) => KeccakRows::Host(rows),
+            KeccakTable::Resident(headers) => KeccakRows::Resident(headers),
+        })
     }
 
     pub(crate) fn bigint_source(&self) -> Option<&BigintRecordSource> {

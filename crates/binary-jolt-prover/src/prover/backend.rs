@@ -23,7 +23,7 @@ pub use crate::stages::hosted::{HostedOutcome, HostedProver, HostedRecording};
 #[cfg(not(target_os = "zkvm"))]
 pub use crate::stages::link::keccak::{
     framework::KeccakChain,
-    port_link::{prove_link_shards, prove_link_shards_stream, PortPartition},
+    port_link::{prove_link_shards, prove_link_shards_stream, PortPartition, ShardPartition},
     KeccakProverError,
 };
 pub use crate::stages::memory::read::{prepare_memory_read, PreparedMemoryRead};
@@ -349,12 +349,13 @@ pub trait ProvingBackend {
                 wire,
                 sends,
             } => {
-                let shards = prove_link_shards_stream(
-                    partitions,
-                    events,
-                    (transcript, vectors),
-                    (wire, sends),
-                )?;
+                let host = partitions
+                    .iter()
+                    .copied()
+                    .map(ShardPartition::host)
+                    .collect::<Result<Vec<_>, _>>()?;
+                let shards =
+                    prove_link_shards_stream(&host, events, (transcript, vectors), (wire, sends))?;
                 Ok(FrontOut::KeccakShards(Box::new(shards)))
             }
         }

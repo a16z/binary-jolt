@@ -693,23 +693,14 @@ fn prove_from_outer<
                     for word in &port_nonces.0 {
                         _wire.append("memory.bytecode.ports", "nonce", &word.to_le_bytes());
                     }
-                    let keccak_draws = keccak_chain
-                        .as_ref()
-                        .map_or_else(Vec::new, KeccakChain::bound_draws);
-                    let keccak_headers = keccak_chain
-                        .as_ref()
-                        .map_or_else(Vec::new, KeccakChain::bound_headers);
-                    kernels.apply_state(SetPortReplay(
-                        PortReplayState::new(
-                            combined_prefix.take(),
-                            router_cycles.ports.clone(),
-                            keccak_addresses,
-                            port_nonces,
-                            port_plan,
-                            &port_transcript_before,
-                        )
-                        .with_peer_draws(keccak_draws, keccak_headers),
-                    ));
+                    kernels.apply_state(SetPortReplay(PortReplayState::new(
+                        combined_prefix.take(),
+                        router_cycles.ports.clone(),
+                        keccak_addresses,
+                        port_nonces,
+                        port_plan,
+                        &port_transcript_before,
+                    )));
                     prepared_ports = Some((prepared.members.len(), prepared.endpoints));
                     kernels.apply_state(HostMembers {
                         group: MemberGroup::Ports,

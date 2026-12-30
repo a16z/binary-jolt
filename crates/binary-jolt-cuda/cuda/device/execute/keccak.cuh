@@ -101,6 +101,15 @@ __global__ void place_keccak(const __grid_constant__ Keccak p) {
       }
     }
   }
+  if (call) {
+#pragma unroll
+    for (unsigned round = 12; round < 24; ++round) keccak_round(state, rc.values[round]);
+#pragma unroll
+    for (unsigned j = 0; j < 25; ++j) {
+      if (j < call->post_len && state[j] != p.post[call->post_start + j])
+        atomicExch(p.fault, 3u);
+    }
+  }
 }
 
 }  // namespace bjc::exec
