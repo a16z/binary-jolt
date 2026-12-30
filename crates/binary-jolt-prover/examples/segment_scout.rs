@@ -63,7 +63,8 @@ use lock::BenchLock;
 use binary_jolt_recursion::ethblock_memory;
 use ethblock_memory::ETHEREUM_BLOCK_MEMORY;
 
-const USAGE: &str = "segment_scout ELF --log-t N [--mode bare|full] [--producer interpreter|native] \
+const USAGE: &str =
+    "segment_scout ELF --log-t N [--mode bare|full] [--producer interpreter|native] \
     [--native-scout DIR] [--row production|benchmark] [--suite sha3_256|keccak256] [--repeats N] \
     [--profile-mask MASK] [--input FILE | --jeth JEF] [--trace PATH] [--digest] \
     [--public-memory INPUT,OUTPUT,STACK,HEAP] [--optimization O1|O2|O3] \

@@ -19,45 +19,48 @@ const BLOCKS_PER_SHARD: usize = 4096;
 
 // Frame layout relative to `rbp = rsp_base + 128` (`FRAME_SIZE = 472`).
 const FRAME_SIZE: i32 = 472;
-const OFF_RAM_WORDS: i32 = 0;
-const OFF_RAM_SPAN: i32 = 8;
-const OFF_STORE_LO: i32 = 16;
-const OFF_STORE_WORDS: i32 = 24;
-const OFF_STORE_SPAN: i32 = 32;
-const OFF_STORE_BIAS: i32 = 40;
-const OFF_CENSUS_NZ_BASE: i32 = 48;
-const OFF_RAM_WORD_BIAS: i32 = 56;
-const OFF_DIRTY_MARKS: i32 = 64;
-const OFF_COUNTS: i32 = 72;
-const OFF_OBS_MIN: i32 = 80;
-const OFF_OBS_SPAN: i32 = 88;
-const OFF_SHADOW_DEPTH: i32 = 96;
+const OFF_LOAD_LO: i32 = 0;
+const OFF_LOAD_WORDS: i32 = 8;
+const OFF_LOAD_SPAN: i32 = 16;
+const OFF_STORE_LO_FAST: i32 = 24;
+const OFF_STORE_WORDS_FAST: i32 = 32;
+const OFF_STORE_SPAN_FAST: i32 = 40;
+const OFF_STORE_REL_BIAS: i32 = 48;
+const OFF_REL_WORD_BIAS: i32 = 56;
+const OFF_MAX_REL: i32 = 64;
+const OFF_DIRTY_MARKS: i32 = 72;
+const OFF_COUNTS: i32 = 80;
+const OFF_SHADOW_DEPTH: i32 = 88;
+const OFF_CENSUS_NZ_BASE: i32 = 96;
 const OFF_RSP_BASE: i32 = 104;
 const OFF_SEG: i32 = 112;
 const OFF_BASE: i32 = 120;
 const OFF_STATE: i32 = 184;
 const OFF_BUDGET: i32 = 192;
 const OFF_START_ROW: i32 = 200;
-const OFF_INIT_MIN_IDX: i32 = 208;
+const OFF_COLD_A: i32 = 208;
 const OFF_BASE_MEM: i32 = 216;
 const OFF_LOADED: i32 = 240;
 const OFF_COLD_DESC: i32 = 248;
 const OFF_BASES: i32 = 256;
 const OFF_SAVE_REGS: i32 = 280;
-const OFF_MAX_IDX: i32 = 328;
+const OFF_COLD_B: i32 = 328;
 
 const OFF_SEG_RAM_WORDS: i32 = 0;
 const OFF_SEG_RAM_SPAN: i32 = 8;
 const OFF_SEG_STORE_LO: i32 = 32;
 const OFF_SEG_STORE_WORDS: i32 = 40;
 const OFF_SEG_STORE_SPAN: i32 = 48;
-const OFF_SEG_STORE_BIAS: i32 = 56;
 const OFF_SEG_RAM_WORD_BIAS: i32 = 72;
 const OFF_SEG_COUNTS: i32 = 80;
 const OFF_SEG_TAPE: i32 = 88;
 const OFF_SEG_DIRTY_MARKS: i32 = 96;
 const OFF_SEG_CENSUS: i32 = 104;
 const OFF_SEG_CALLS: i32 = 112;
+const OFF_SEG_DATA_LO: i32 = 168;
+const OFF_SEG_DATA_HI: i32 = 176;
+const OFF_SEG_IO0: i32 = 184;
+const OFF_CENSUS_STRADDLES: i32 = 16;
 const OFF_CENSUS_HI_WORD: i32 = 32;
 const OFF_CENSUS_NZ: i32 = 48;
 
@@ -1005,14 +1008,14 @@ fn emit_load(
     let w = width(kind);
     let signed = matches!(kind, Kind::LB | Kind::LH | Kind::LW);
     if w == 8 {
-        emit_ea(out, rs1, imm, RAM_START_ADDRESS);
+        emit_ea(out, rs1, imm, 0);
         writeln!(
             out,
-            "ror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             mov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_obs_{id}\n.L_aobs_{id}:",
-            mem64(OFF_RAM_WORDS),
-            mem64(OFF_OBS_MIN),
-            mem64(OFF_OBS_SPAN),
+            "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
+             cmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:",
+            mem64(OFF_LOAD_LO),
+            mem64(OFF_LOAD_WORDS),
+            mem64(OFF_MAX_REL),
         )
         .unwrap();
         match rd {
@@ -1037,8 +1040,14 @@ fn emit_load(
             }
         }
     } else {
-        emit_ea(out, rs1, imm, RAM_START_ADDRESS);
-        writeln!(out, "cmp rax,{}\njae .L_cold_{id}", mem64(OFF_RAM_SPAN)).unwrap();
+        emit_ea(out, rs1, imm, 0);
+        writeln!(
+            out,
+            "sub rax,{}\ncmp rax,{}\njae .L_cold_{id}",
+            mem64(OFF_LOAD_LO),
+            mem64(OFF_LOAD_SPAN),
+        )
+        .unwrap();
         if w > 1 || !matches!(rd, RegLoc::Zero) {
             out.push_str("mov ecx,eax\nand ecx,7\n");
         }
@@ -1057,10 +1066,9 @@ fn emit_load(
         }
         writeln!(
             out,
-            "shr rax,3\nmov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_obs_{id}\n.L_aobs_{id}:\n\
+            "shr rax,3\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
              mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
-            mem64(OFF_OBS_MIN),
-            mem64(OFF_OBS_SPAN),
+            mem64(OFF_MAX_REL),
         )
         .unwrap();
         if !matches!(rd, RegLoc::Zero) {
@@ -1083,8 +1091,9 @@ fn emit_load(
     // Cold stubs in `.text.unlikely` and descriptor in `.rodata`.
     writeln!(
         cold,
-        ".L_obs_{id}:\ncall jolt_x86_obs_update\njmp .L_aobs_{id}\n\
+        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
          .L_cold_{id}:",
+        mem64(OFF_MAX_REL),
     )
     .unwrap();
     emit_load_reg(cold, "rax", "eax", rs1);
@@ -1131,14 +1140,12 @@ fn emit_store(
         writeln!(
             out,
             "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             add rax,{}\n\
-             mov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_obs_{id}\n.L_aobs_{id}:\n\
+             add rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
              mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
-            mem64(OFF_STORE_LO),
-            mem64(OFF_STORE_WORDS),
-            mem64(OFF_STORE_BIAS),
-            mem64(OFF_OBS_MIN),
-            mem64(OFF_OBS_SPAN),
+            mem64(OFF_STORE_LO_FAST),
+            mem64(OFF_STORE_WORDS_FAST),
+            mem64(OFF_STORE_REL_BIAS),
+            mem64(OFF_MAX_REL),
         )
         .unwrap();
         match rs2 {
@@ -1146,7 +1153,7 @@ fn emit_store(
                 writeln!(
                     out,
                     "mov qword ptr [r14+rax*8],0\nadd rax,{}\ntest rdx,rdx\njnz .L_nz_{id}\n.L_anz_{id}:",
-                    mem64(OFF_RAM_WORD_BIAS),
+                    mem64(OFF_REL_WORD_BIAS),
                 )
                 .unwrap();
                 writeln!(cold, ".L_nz_{id}:\ncall jolt_x86_nz_dec\njmp .L_anz_{id}").unwrap();
@@ -1157,7 +1164,7 @@ fn emit_store(
                     "mov [r14+rax*8],{}\nadd rax,{}\n\
                      test rdx,rdx\nsete dl\ntest {},{}\nsete cl\ncmp dl,cl\njne .L_nz_{id}\n.L_anz_{id}:",
                     p2.r64,
-                    mem64(OFF_RAM_WORD_BIAS),
+                    mem64(OFF_REL_WORD_BIAS),
                     p2.r64,
                     p2.r64,
                 )
@@ -1174,7 +1181,7 @@ fn emit_store(
                     "mov rcx,{}\nmov [r14+rax*8],rcx\nadd rax,{}\n\
                      test rdx,rdx\nsete dl\ntest rcx,rcx\nsete cl\ncmp dl,cl\njne .L_nz_{id}\n.L_anz_{id}:",
                     mem64(off),
-                    mem64(OFF_RAM_WORD_BIAS),
+                    mem64(OFF_REL_WORD_BIAS),
                 )
                 .unwrap();
                 writeln!(
@@ -1194,9 +1201,9 @@ fn emit_store(
         emit_ea(out, rs1, imm, 0);
         writeln!(
             out,
-            "mov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_cold_{id}\nmov ecx,eax\nand ecx,7",
-            mem64(OFF_STORE_LO),
-            mem64(OFF_STORE_SPAN),
+            "sub rax,{}\ncmp rax,{}\njae .L_cold_{id}\nmov ecx,eax\nand ecx,7",
+            mem64(OFF_STORE_LO_FAST),
+            mem64(OFF_STORE_SPAN_FAST),
         )
         .unwrap();
         if w == 2 {
@@ -1212,15 +1219,13 @@ fn emit_store(
                 writeln!(out, "test ecx,3\njnz .L_cold_{id}").unwrap();
             }
         }
-        emit_load_imm(out, "rdx", "edx", RAM_START_ADDRESS);
         writeln!(
             out,
-            "sub rax,rdx\nshr rax,3\n\
-             mov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_obs_{id}\n.L_aobs_{id}:\n\
+            "shr rax,3\nadd rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
              mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n\
              mov {},rax\nshl ecx,3",
-            mem64(OFF_OBS_MIN),
-            mem64(OFF_OBS_SPAN),
+            mem64(OFF_STORE_REL_BIAS),
+            mem64(OFF_MAX_REL),
             mem64(OFF_LOADED),
         )
         .unwrap();
@@ -1250,7 +1255,7 @@ fn emit_store(
              cmp dl,cl\njne .L_nz_{id}\n.L_anz_{id}:\n\
              shr rax,12\nadd rax,{}\nmov byte ptr [rax],1",
             mem64(OFF_LOADED),
-            mem64(OFF_RAM_WORD_BIAS),
+            mem64(OFF_REL_WORD_BIAS),
             mem64(OFF_DIRTY_MARKS),
         )
         .unwrap();
@@ -1265,8 +1270,9 @@ fn emit_store(
 
     writeln!(
         cold,
-        ".L_obs_{id}:\ncall jolt_x86_obs_update\njmp .L_aobs_{id}\n\
+        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
          .L_cold_{id}:",
+        mem64(OFF_MAX_REL),
     )
     .unwrap();
     emit_load_reg(cold, "rax", "eax", rs1);
@@ -1304,37 +1310,32 @@ fn emit_ld_run(
 ) {
     let first_id = run[0].0;
     let span_words = ((max_imm - min_imm) / 8) as u64;
-    emit_ea(out, rs1, min_imm, RAM_START_ADDRESS);
+    emit_ea(out, rs1, min_imm, 0);
     writeln!(
         out,
-        "ror rax,3\ncmp rax,{}\njae .L_rld_cold_{first_id}",
-        mem64(OFF_RAM_WORDS),
+        "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rld_cold_{first_id}",
+        mem64(OFF_LOAD_LO),
+        mem64(OFF_LOAD_WORDS),
     )
     .unwrap();
     if span_words != 0 {
         writeln!(
             out,
-            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rld_cold_{first_id}",
-            mem64(OFF_RAM_WORDS),
+            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rld_cold_{first_id}\n\
+             cmp rcx,{}\njg .L_rld_max_{first_id}",
+            mem64(OFF_LOAD_WORDS),
+            mem64(OFF_MAX_REL),
         )
         .unwrap();
-    }
-    writeln!(
-        out,
-        "mov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_rld_obs_{first_id}",
-        mem64(OFF_OBS_MIN),
-        mem64(OFF_OBS_SPAN),
-    )
-    .unwrap();
-    if span_words != 0 {
+    } else {
         writeln!(
             out,
-            "add rdx,{span_words}\ncmp rdx,{}\njae .L_rld_obs_{first_id}",
-            mem64(OFF_OBS_SPAN),
+            "cmp rax,{}\njg .L_rld_max_{first_id}",
+            mem64(OFF_MAX_REL),
         )
         .unwrap();
     }
-    writeln!(out, ".L_rld_aobs_{first_id}:\nlea rax,[r14+rax*8]").unwrap();
+    writeln!(out, ".L_rld_amax_{first_id}:\nlea rax,[r14+rax*8]").unwrap();
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -1364,16 +1365,15 @@ fn emit_ld_run(
     }
     writeln!(out, "add r13,{}\n.L_rld_done_{first_id}:", run.len() * 8).unwrap();
 
-    // Cold obs update and per-instruction slow-access fallback.
-    writeln!(cold, ".L_rld_obs_{first_id}:\ncall jolt_x86_obs_update").unwrap();
-    if span_words != 0 {
-        writeln!(
-            cold,
-            "add rax,{span_words}\ncall jolt_x86_obs_update\nsub rax,{span_words}"
-        )
-        .unwrap();
-    }
-    writeln!(cold, "jmp .L_rld_aobs_{first_id}\n.L_rld_cold_{first_id}:").unwrap();
+    // Cold max update and per-instruction slow-access fallback.
+    let max_src = if span_words != 0 { "rcx" } else { "rax" };
+    writeln!(
+        cold,
+        ".L_rld_max_{first_id}:\nmov {},{max_src}\njmp .L_rld_amax_{first_id}\n\
+         .L_rld_cold_{first_id}:",
+        mem64(OFF_MAX_REL),
+    )
+    .unwrap();
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rd_u8 = o.rd.unwrap_or(0);
@@ -1423,35 +1423,35 @@ fn emit_sd_run(
     writeln!(
         out,
         "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rsd_cold_{first_id}",
-        mem64(OFF_STORE_LO),
-        mem64(OFF_STORE_WORDS),
+        mem64(OFF_STORE_LO_FAST),
+        mem64(OFF_STORE_WORDS_FAST),
     )
     .unwrap();
     if span_words != 0 {
         writeln!(
             out,
             "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rsd_cold_{first_id}",
-            mem64(OFF_STORE_WORDS),
+            mem64(OFF_STORE_WORDS_FAST),
         )
         .unwrap();
     }
-    writeln!(
-        out,
-        "add rax,{}\nmov rdx,rax\nsub rdx,{}\ncmp rdx,{}\njae .L_rsd_obs_{first_id}",
-        mem64(OFF_STORE_BIAS),
-        mem64(OFF_OBS_MIN),
-        mem64(OFF_OBS_SPAN),
-    )
-    .unwrap();
+    writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
     if span_words != 0 {
         writeln!(
             out,
-            "add rdx,{span_words}\ncmp rdx,{}\njae .L_rsd_obs_{first_id}",
-            mem64(OFF_OBS_SPAN),
+            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njg .L_rsd_max_{first_id}",
+            mem64(OFF_MAX_REL),
+        )
+        .unwrap();
+    } else {
+        writeln!(
+            out,
+            "cmp rax,{}\njg .L_rsd_max_{first_id}",
+            mem64(OFF_MAX_REL),
         )
         .unwrap();
     }
-    writeln!(out, ".L_rsd_aobs_{first_id}:").unwrap();
+    writeln!(out, ".L_rsd_amax_{first_id}:").unwrap();
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -1479,7 +1479,7 @@ fn emit_sd_run(
                 writeln!(
                     cold,
                     ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
-                    mem64(OFF_RAM_WORD_BIAS)
+                    mem64(OFF_REL_WORD_BIAS)
                 )
                 .unwrap();
                 if word_off != 0 {
@@ -1501,7 +1501,7 @@ fn emit_sd_run(
                 writeln!(
                     cold,
                     ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
-                    mem64(OFF_RAM_WORD_BIAS)
+                    mem64(OFF_REL_WORD_BIAS)
                 )
                 .unwrap();
                 if word_off != 0 {
@@ -1523,7 +1523,7 @@ fn emit_sd_run(
                 writeln!(
                     cold,
                     ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
-                    mem64(OFF_RAM_WORD_BIAS)
+                    mem64(OFF_REL_WORD_BIAS)
                 )
                 .unwrap();
                 if word_off != 0 {
@@ -1541,7 +1541,7 @@ fn emit_sd_run(
         out,
         "add r13,{}\nadd rax,{}\nmov rcx,{}\nmov rdx,rax\nshr rdx,12\nmov byte ptr [rcx+rdx],1",
         run.len() * 8,
-        mem64(OFF_RAM_WORD_BIAS),
+        mem64(OFF_REL_WORD_BIAS),
         mem64(OFF_DIRTY_MARKS),
     )
     .unwrap();
@@ -1554,16 +1554,15 @@ fn emit_sd_run(
     }
     writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
-    // Cold obs update and per-instruction slow-access fallback.
-    writeln!(cold, ".L_rsd_obs_{first_id}:\ncall jolt_x86_obs_update").unwrap();
-    if span_words != 0 {
-        writeln!(
-            cold,
-            "add rax,{span_words}\ncall jolt_x86_obs_update\nsub rax,{span_words}"
-        )
-        .unwrap();
-    }
-    writeln!(cold, "jmp .L_rsd_aobs_{first_id}\n.L_rsd_cold_{first_id}:").unwrap();
+    // Cold max update and per-instruction slow-access fallback.
+    let max_src = if span_words != 0 { "rcx" } else { "rax" };
+    writeln!(
+        cold,
+        ".L_rsd_max_{first_id}:\nmov {},{max_src}\njmp .L_rsd_amax_{first_id}\n\
+         .L_rsd_cold_{first_id}:",
+        mem64(OFF_MAX_REL),
+    )
+    .unwrap();
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rs2 = regmap.loc(o.rs2.unwrap_or(0));
@@ -1598,6 +1597,7 @@ pub(super) fn emit_asm_shards(
     ordinary: &[(usize, &Instruction)],
     blocks: &[(usize, usize)],
     block_starts: &HashMap<u64, usize>,
+    mid_entries: &HashMap<u64, usize>,
     nop_ranges: &[(u64, u64)],
     segment: &SegmentCodegen,
     regmap: &RegMap,
@@ -1688,6 +1688,21 @@ pub(super) fn emit_asm_shards(
                 let rs1 = regmap.loc(rs1_u8);
                 let rs2 = regmap.loc(rs2_u8);
 
+                if j > 0 && mid_entries.contains_key(&pc) {
+                    writeln!(text, ".L_mid_{index}:").unwrap();
+                    let rem_len = block_len - j;
+                    writeln!(
+                        cold,
+                        ".globl jolt_m_{index}\n.hidden jolt_m_{index}\njolt_m_{index}:\n\
+                         cmp r12,{rem_len}\njb .L_mst_{index}\n\
+                         add r12,{j}\njmp .L_mid_{index}\n\
+                         .L_mst_{index}:"
+                    )
+                    .unwrap();
+                    emit_load_imm(&mut cold, "rcx", "ecx", pc);
+                    cold.push_str("jmp jolt_x86_slow_step\n");
+                }
+
                 // Coalesce runs of consecutive aligned LD or SD sharing one base register.
                 if !is_native_call(instruction)
                     && matches!(kind, Kind::LD | Kind::SD)
@@ -1705,6 +1720,7 @@ pub(super) fn emit_asm_shards(
                         if is_native_call(next_inst)
                             || ns.kind() != kind
                             || segment.domain(next_inst.address()).is_some()
+                            || mid_entries.contains_key(&next_inst.address())
                         {
                             break;
                         }
@@ -2040,7 +2056,15 @@ pub(super) fn emit_asm_shards(
         shards.push(text);
     }
 
-    let dispatch = emit_dispatch_asm(ordinary, blocks, block_starts, nop_ranges, regmap);
+    let dispatch = emit_dispatch_asm(
+        ordinary,
+        blocks,
+        block_starts,
+        mid_entries,
+        nop_ranges,
+        regmap,
+        allow_misaligned,
+    );
     Ok((dispatch, shards))
 }
 
@@ -2049,8 +2073,10 @@ fn emit_dispatch_asm(
     ordinary: &[(usize, &Instruction)],
     blocks: &[(usize, usize)],
     block_starts: &HashMap<u64, usize>,
+    mid_entries: &HashMap<u64, usize>,
     nop_ranges: &[(u64, u64)],
     regmap: &RegMap,
+    allow_misaligned: bool,
 ) -> String {
     let off = StructOffsets::compute();
     let mut s = String::with_capacity(64 * 1024);
@@ -2078,7 +2104,9 @@ fn emit_dispatch_asm(
          add rax,rsi\n\
          mov [rdx+{}],rax\n\
          mov r9,[rdx+{}]\n\
-         mov {},r9",
+         mov {},r9\n\
+         mov rax,[r9+{OFF_SEG_DIRTY_MARKS}]\nmov {},rax\n\
+         mov rax,[r9+{OFF_SEG_COUNTS}]\nmov {},rax",
         mem64(OFF_STATE),
         mem64(OFF_BUDGET),
         mem64(OFF_BASE),
@@ -2092,58 +2120,20 @@ fn emit_dispatch_asm(
         off.source_row,
         off.seg,
         mem64(OFF_SEG),
+        mem64(OFF_DIRTY_MARKS),
+        mem64(OFF_COUNTS),
     )
     .unwrap();
 
-    for (frame_off, seg_off) in [
-        (OFF_RAM_WORDS, OFF_SEG_RAM_WORDS),
-        (OFF_RAM_SPAN, OFF_SEG_RAM_SPAN),
-        (OFF_STORE_LO, OFF_SEG_STORE_LO),
-        (OFF_STORE_WORDS, OFF_SEG_STORE_WORDS),
-        (OFF_STORE_SPAN, OFF_SEG_STORE_SPAN),
-        (OFF_STORE_BIAS, OFF_SEG_STORE_BIAS),
-        (OFF_RAM_WORD_BIAS, OFF_SEG_RAM_WORD_BIAS),
-        (OFF_DIRTY_MARKS, OFF_SEG_DIRTY_MARKS),
-        (OFF_COUNTS, OFF_SEG_COUNTS),
-    ] {
-        writeln!(s, "mov rax,[r9+{seg_off}]\nmov {},rax", mem64(frame_off)).unwrap();
-    }
     let nz_off = OFF_CENSUS_NZ + 64 * 8;
     writeln!(
         s,
-        "mov rax,[r9+{OFF_SEG_CENSUS}]\nadd rax,{nz_off}\nmov {},rax",
-        mem64(OFF_CENSUS_NZ_BASE)
-    )
-    .unwrap();
-
-    // Initialize OFF_MAX_IDX = -1, OFF_OBS_SPAN = 0, and OFF_OBS_MIN / OFF_INIT_MIN_IDX from node->min_address.
-    writeln!(
-        s,
-        "mov {},-1\nmov {},0\nmov rax,[rdx+{}]",
-        mem64(OFF_MAX_IDX),
-        mem64(OFF_OBS_SPAN),
-        off.min_addr
-    )
-    .unwrap();
-    emit_load_imm(&mut s, "r10", "r10d", RAM_START_ADDRESS);
-    writeln!(
-        s,
-        "cmp rax,r10\njbe .L_init_min_zero\n\
-         sub rax,r10\nadd rax,7\njnc 1f\nmov rax,-1\n1:\nshr rax,3\n\
-         movabs r10,0x7fffffffffffffff\ncmp rax,r10\ncmova rax,r10\njmp .L_init_min_done\n\
-         .L_init_min_zero:\nxor eax,eax\n\
-         .L_init_min_done:\n\
-         mov {},rax\nmov {},rax",
-        mem64(OFF_OBS_MIN),
-        mem64(OFF_INIT_MIN_IDX),
-    )
-    .unwrap();
-
-    // Load hot host pointers and guest PC.
-    writeln!(
-        s,
-        "mov r12,rsi\nmov r14,[rdx+{}]\nmov r13,[r9+{OFF_SEG_TAPE}]\nmov rcx,[rdi+256]",
-        off.ram
+        "mov rax,[r9+{OFF_SEG_CENSUS}]\nadd rax,{nz_off}\nmov {},rax\n\
+         mov r12,rsi\nmov r13,[r9+{OFF_SEG_TAPE}]\n\
+         call jolt_x86_refresh_obs\n\
+         mov rdi,{}\nmov rcx,[rdi+256]",
+        mem64(OFF_CENSUS_NZ_BASE),
+        mem64(OFF_STATE),
     )
     .unwrap();
 
@@ -2242,20 +2232,77 @@ fn emit_dispatch_asm(
          mov eax,1\njmp jolt_x86_exit\n",
     );
 
-    // jolt_x86_obs_update: rax = ram word index (preserves rax, clobbers rdx)
+    // jolt_x86_flush_max: flushes OFF_MAX_REL into node->max_address (clobbers rax, rdx).
     writeln!(
         s,
-        ".globl jolt_x86_obs_update\n.hidden jolt_x86_obs_update\njolt_x86_obs_update:\n\
-         cmp rax,{}\njae 1f\nmov {},rax\n1:\n\
-         cmp rax,{}\njle 2f\nmov {},rax\n2:\n\
-         mov rdx,{}\nsub rdx,{}\ninc rdx\nmov {},rdx\nret",
-        mem64(OFF_OBS_MIN),
-        mem64(OFF_OBS_MIN),
-        mem64(OFF_MAX_IDX),
-        mem64(OFF_MAX_IDX),
-        mem64(OFF_MAX_IDX),
-        mem64(OFF_OBS_MIN),
-        mem64(OFF_OBS_SPAN),
+        ".globl jolt_x86_flush_max\n.hidden jolt_x86_flush_max\njolt_x86_flush_max:\n\
+         mov rax,{}\ntest rax,rax\njs 1f\n\
+         shl rax,3\nadd rax,{}\n\
+         mov rdx,{}\ncmp rax,[rdx+{}]\njbe 1f\nmov [rdx+{}],rax\n1:\nret",
+        mem64(OFF_MAX_REL),
+        mem64(OFF_LOAD_LO),
+        mem64(OFF_BASE),
+        off.max_addr,
+        off.max_addr,
+    )
+    .unwrap();
+
+    // jolt_x86_refresh_obs: refreshes r14 and single-check frame bounds from node & seg
+    // (clobbers rax, rcx, rdx, r8, r9, r10, r11; updates r14).
+    writeln!(
+        s,
+        ".globl jolt_x86_refresh_obs\n.hidden jolt_x86_refresh_obs\njolt_x86_refresh_obs:\n\
+         mov rdx,{}\nmov r9,{}\nmov rax,[rdx+{}]",
+        mem64(OFF_BASE),
+        mem64(OFF_SEG),
+        off.min_addr,
+    )
+    .unwrap();
+    emit_load_imm(&mut s, "r10", "r10d", RAM_START_ADDRESS);
+    writeln!(
+        s,
+        "cmp rax,r10\njbe .L_ro_min0\n\
+         sub rax,r10\nadd rax,7\njnc 1f\nmov rax,-1\n1:\nshr rax,3\njmp .L_ro_clamp\n\
+         .L_ro_min0:\nxor eax,eax\n\
+         .L_ro_clamp:\n\
+         mov r8,[r9+{OFF_SEG_RAM_WORDS}]\ncmp rax,r8\ncmova rax,r8\n\
+         mov r11,[rdx+{}]\nlea r14,[r11+rax*8]\n\
+         lea rcx,[r10+rax*8]\nmov {},rcx\n\
+         sub r8,rax\nmov {},r8\n\
+         mov r8,[r9+{OFF_SEG_RAM_SPAN}]\nmov r11,rax\nshl r11,3\nsub r8,r11\nmov {},r8\n\
+         mov r8,[r9+{OFF_SEG_RAM_WORD_BIAS}]\nadd r8,rax\nmov {},r8\n\
+         mov r11,[r9+{OFF_SEG_STORE_LO}]\ncmp rcx,r11\nja .L_ro_store_clamped\n\
+         mov {},r11\n\
+         mov r8,[r9+{OFF_SEG_STORE_WORDS}]\nmov {},r8\n\
+         mov r8,[r9+{OFF_SEG_STORE_SPAN}]\nmov {},r8\n\
+         sub r11,rcx\nshr r11,3\nmov {},r11\njmp .L_ro_max\n\
+         .L_ro_store_clamped:\n\
+         mov {},rcx\nmov {},0\n\
+         mov r8,rcx\nsub r8,r11\n\
+         mov r10,[r9+{OFF_SEG_STORE_SPAN}]\nsub r10,r8\njnc 2f\nxor r10d,r10d\n2:\n\
+         mov {},r10\n\
+         shr r8,3\nmov r10,[r9+{OFF_SEG_STORE_WORDS}]\nsub r10,r8\njnc 3f\nxor r10d,r10d\n3:\n\
+         mov {},r10\n\
+         .L_ro_max:\n\
+         mov rax,[rdx+{}]\ncmp rax,rcx\njb .L_ro_max_neg\n\
+         sub rax,rcx\nshr rax,3\nmov {},rax\nret\n\
+         .L_ro_max_neg:\nmov {},-1\nret",
+        off.ram,
+        mem64(OFF_LOAD_LO),
+        mem64(OFF_LOAD_WORDS),
+        mem64(OFF_LOAD_SPAN),
+        mem64(OFF_REL_WORD_BIAS),
+        mem64(OFF_STORE_LO_FAST),
+        mem64(OFF_STORE_WORDS_FAST),
+        mem64(OFF_STORE_SPAN_FAST),
+        mem64(OFF_STORE_REL_BIAS),
+        mem64(OFF_STORE_LO_FAST),
+        mem64(OFF_STORE_REL_BIAS),
+        mem64(OFF_STORE_SPAN_FAST),
+        mem64(OFF_STORE_WORDS_FAST),
+        off.max_addr,
+        mem64(OFF_MAX_REL),
+        mem64(OFF_MAX_REL),
     )
     .unwrap();
 
@@ -2293,30 +2340,191 @@ fn emit_dispatch_asm(
     );
 
     // jolt_x86_cold_access: rax = a, rdx = b, rcx = &X86AccessDesc -> rdx = loaded (or exits on error)
+    // Pure-asm fast paths handle Zicclsm RAM straddle loads, io_regions[0] aligned loads,
+    // and .data/.bss non-straddling stores without spilling to C.
     writeln!(
         s,
         ".globl jolt_x86_cold_access\n.hidden jolt_x86_cold_access\njolt_x86_cold_access:\n\
-         mov {},rsi\nmov {},rdi\nmov {},r8\nmov {},r9\nmov {},r10\nmov {},r11\n\
-         mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\nmov {},rcx\n\
-         lea rdi,[rbp+{}]\nmov rsi,rcx\nmov rcx,rdx\nmov rdx,rax\nmov r8,r12\nlea r9,[rbp+{}]\n\
+         mov {},rax\nmov {},rdx\nmov {},rcx\n\
+         mov {},r8\nmov {},r9\nmov {},r10\nmov {},r11\n\
+         movsxd r8,dword ptr [rcx+24]\nadd r8,rax\n\
+         mov r9,[rcx]\n\
+         mov rcx,r9\nshr rcx,32\nand ecx,3\nmov r11d,1\nshl r11d,cl\n\
+         bt r9,35\njc .L_cold_store",
+        mem64(OFF_COLD_A),
+        mem64(OFF_COLD_B),
+        mem64(OFF_COLD_DESC),
+        mem64(OFF_SAVE_REGS + 16),
+        mem64(OFF_SAVE_REGS + 24),
+        mem64(OFF_SAVE_REGS + 32),
+        mem64(OFF_SAVE_REGS + 40),
+    )
+    .unwrap();
+    if allow_misaligned {
+        // Sub-case L1: Zicclsm RAM straddle load.
+        writeln!(
+            s,
+            "mov r10,r8\nsub r10,{}\njb .L_cold_try_io\n\
+             cmp r10,{}\njae .L_cold_to_c\n\
+             lea rax,[r10+r11]\ncmp rax,{}\nja .L_cold_to_c\n\
+             mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\njbe .L_cold_to_c\n\
+             shr r10,3\nlea rax,[r10+1]\ncmp rax,{}\njle 1f\nmov {},rax\n1:\n\
+             mov rax,[r14+r10*8]\nmov rdx,[r14+r10*8+8]\n\
+             mov [r13],rax\nmov [r13+8],rdx\nadd r13,16\n\
+             mov r10,{}\nmov r10,[r10+{OFF_SEG_CENSUS}]\ninc qword ptr [r10+{OFF_CENSUS_STRADDLES}]\n\
+             mov r10,{}\nmov r10,[r10+8]\nshr r10,32\nshl r10,3\nadd r10,rcx\n\
+             lea r11,[rip+jolt_x86_straddle_domains]\nmovzx r10d,word ptr [r11+r10*2]\n\
+             cmp r10d,{NO_DOMAIN_U32}\njae 2f\n\
+             mov r11,{}\ninc qword ptr [r11+r10*8]\n2:\n\
+             shl ecx,3\nshrd rax,rdx,cl\nmov rdx,rax\n\
+             shr r9,32\nand r9d,7\n\
+             cmp r9d,3\nje .L_cold_fast_ret\n\
+             cmp r9d,2\nje .L_cold_z4\n\
+             cmp r9d,6\nje .L_cold_s4\n\
+             cmp r9d,1\nje .L_cold_z2\n\
+             jmp .L_cold_s2",
+            mem64(OFF_LOAD_LO),
+            mem64(OFF_LOAD_SPAN),
+            mem64(OFF_LOAD_SPAN),
+            mem64(OFF_MAX_REL),
+            mem64(OFF_MAX_REL),
+            mem64(OFF_SEG),
+            mem64(OFF_COLD_DESC),
+            mem64(OFF_COUNTS),
+        )
+        .unwrap();
+    }
+    // Sub-case L2: io_regions[0] non-straddling load.
+    s.push_str(".L_cold_try_io:\n");
+    if !allow_misaligned {
+        s.push_str("lea eax,[r11-1]\ntest r8d,eax\njnz .L_cold_to_c\n");
+    }
+    writeln!(
+        s,
+        "mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\nja .L_cold_to_c\n\
+         mov r10,{}\nmov rax,[r10+{}+8]\ncmp r8,rax\njb .L_cold_to_c\n\
+         cmp r8,[r10+{}+24]\njae .L_cold_to_c\n\
+         mov rdx,r8\nand rdx,-8\n\
+         mov r11,{}\ncmp rdx,[r11+{}]\njb .L_cold_to_c\n\
+         sub rdx,rax\n\
+         mov rax,[r10+{}+16]\nsub rax,8\njb .L_cold_to_c\n\
+         cmp rdx,rax\nja .L_cold_to_c\n\
+         mov rax,r8\nand rax,-8\ncmp rax,[r11+{}]\njbe 3f\nmov [r11+{}],rax\n3:\n\
+         mov rax,[r10+{}]\nmov rdx,[rax+rdx]\n\
+         mov [r13],rdx\nadd r13,8\n\
+         mov r10,{}\nmov eax,dword ptr [r10+8]\ncmp eax,{NO_DOMAIN_U32}\njae 4f\n\
+         mov r10,{}\ninc qword ptr [r10+rax*8]\n4:\n\
+         shl ecx,3\nshrx rdx,rdx,rcx\n\
+         shr r9,32\nand r9d,7\n\
+         cmp r9d,3\nje .L_cold_fast_ret\n\
+         cmp r9d,0\nje .L_cold_z1\n\
+         cmp r9d,2\nje .L_cold_z4\n\
+         cmp r9d,6\nje .L_cold_s4\n\
+         cmp r9d,1\nje .L_cold_z2\n\
+         cmp r9d,4\nje .L_cold_s1\n\
+         .L_cold_s2:\nmovsx rdx,dx\njmp .L_cold_fast_ret\n\
+         .L_cold_s1:\nmovsx rdx,dl\njmp .L_cold_fast_ret\n\
+         .L_cold_z1:\nmovzx edx,dl\njmp .L_cold_fast_ret\n\
+         .L_cold_z2:\nmovzx edx,dx\njmp .L_cold_fast_ret\n\
+         .L_cold_z4:\nmov edx,edx\njmp .L_cold_fast_ret\n\
+         .L_cold_s4:\nmovsxd rdx,edx\n\
+         .L_cold_fast_ret:\n\
+         mov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\nret",
+        mem64(OFF_SEG),
+        OFF_SEG_IO0,
+        OFF_SEG_IO0,
+        mem64(OFF_BASE),
+        off.min_addr,
+        OFF_SEG_IO0,
+        off.max_addr,
+        off.max_addr,
+        OFF_SEG_IO0,
+        mem64(OFF_COLD_DESC),
+        mem64(OFF_COUNTS),
+        mem64(OFF_SAVE_REGS + 16),
+        mem64(OFF_SAVE_REGS + 24),
+        mem64(OFF_SAVE_REGS + 32),
+        mem64(OFF_SAVE_REGS + 40),
+    )
+    .unwrap();
+
+    // Sub-case S1: .data/.bss non-straddling store.
+    s.push_str(".L_cold_store:\n");
+    if !allow_misaligned {
+        s.push_str("lea eax,[r11-1]\ntest r8d,eax\njnz .L_cold_to_c\n");
+    }
+    writeln!(
+        s,
+        "mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\nja .L_cold_to_c\n\
+         mov r10,{}\ncmp r8,[r10+{OFF_SEG_DATA_LO}]\njb .L_cold_to_c\n\
+         cmp r8,[r10+{OFF_SEG_DATA_HI}]\njae .L_cold_to_c\n\
+         mov rdx,r8\nand rdx,-8\n\
+         mov rax,{}\ncmp rdx,[rax+{}]\njb .L_cold_to_c\n\
+         cmp rdx,[rax+{}]\njbe 5f\nmov [rax+{}],rdx\n5:",
+        mem64(OFF_SEG),
+        mem64(OFF_BASE),
+        off.min_addr,
+        off.max_addr,
+        off.max_addr,
+    )
+    .unwrap();
+    emit_load_imm(&mut s, "r9", "r9d", RAM_START_ADDRESS);
+    writeln!(
+        s,
+        "sub rdx,r9\nshr rdx,3\n\
+         mov rax,[rax+{}]\nlea r9,[rax+rdx*8]\n\
+         mov rax,[r9]\nmov [r13],rax\nadd r13,8\n\
+         cmp r11d,8\njne .L_cold_store_sub\n\
+         mov r10,{}\njmp .L_cold_store_wr\n\
+         .L_cold_store_sub:\n\
+         shl r11d,3\nmov r10d,1\nshlx r10,r10,r11\ndec r10\n\
+         shl ecx,3\nmov r11,{}\nand r11,r10\nshlx r11,r11,rcx\n\
+         shlx r10,r10,rcx\nandn r10,r10,rax\nor r10,r11\n\
+         .L_cold_store_wr:\n\
+         mov [r9],r10\n\
+         mov r11,{}\nadd rdx,[r11+{OFF_SEG_RAM_WORD_BIAS}]\n\
+         mov r9,rdx\nshr r9,12\nmov r11,{}\nmov byte ptr [r11+r9],1\n\
+         test rax,rax\nsete al\ntest r10,r10\nsete cl\ncmp al,cl\nje 6f\n\
+         movzx ecx,cl\nneg rcx\nor rcx,1\n\
+         lzcnt r9,rdx\nneg r9\nshl r9,3\nadd r9,{}\nadd qword ptr [r9],rcx\n6:\n\
+         mov r10,{}\nmov eax,dword ptr [r10+8]\ncmp eax,{NO_DOMAIN_U32}\njae .L_cold_fast_ret\n\
+         mov r10,{}\ninc qword ptr [r10+rax*8]\njmp .L_cold_fast_ret",
+        off.ram,
+        mem64(OFF_COLD_B),
+        mem64(OFF_COLD_B),
+        mem64(OFF_SEG),
+        mem64(OFF_DIRTY_MARKS),
+        mem64(OFF_CENSUS_NZ_BASE),
+        mem64(OFF_COLD_DESC),
+        mem64(OFF_COUNTS),
+    )
+    .unwrap();
+
+    // C fallback for all remaining cold accesses (min_address drops, io tails, straddle stores, faults).
+    writeln!(
+        s,
+        ".L_cold_to_c:\n\
+         mov {},rsi\nmov {},rdi\n\
+         call jolt_x86_flush_max\n\
+         mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\n\
+         lea rdi,[rbp+{}]\nmov rsi,{}\nmov rdx,{}\nmov rcx,{}\nmov r8,r12\nlea r9,[rbp+{}]\n\
          sub rsp,8\ncall jolt_x86_access_c\nadd rsp,8\n\
-         mov rdx,{}\nmov r14,[rdx+{}]\nmov rdx,{}\nmov r13,[rdx+{OFF_SEG_TAPE}]\n\
+         mov {},eax\n\
+         mov rdx,{}\nmov r13,[rdx+{OFF_SEG_TAPE}]\n\
+         call jolt_x86_refresh_obs\n\
          mov rsi,{}\nmov rdi,{}\nmov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\n\
-         test eax,eax\njnz .L_cold_acc_err\nmov rdx,{}\nret\n\
+         mov eax,{}\ntest eax,eax\njnz .L_cold_acc_err\nmov rdx,{}\nret\n\
          .L_cold_acc_err:\nmov rax,{}\nmov edx,dword ptr [rax+28]\nsub r12,rdx\n\
          mov rcx,qword ptr [rax+16]\nmov eax,4\njmp jolt_x86_exit",
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
-        mem64(OFF_SAVE_REGS + 16),
-        mem64(OFF_SAVE_REGS + 24),
-        mem64(OFF_SAVE_REGS + 32),
-        mem64(OFF_SAVE_REGS + 40),
         mem64(OFF_SEG),
-        mem64(OFF_COLD_DESC),
         OFF_BASE_MEM,
+        mem64(OFF_COLD_DESC),
+        mem64(OFF_COLD_A),
+        mem64(OFF_COLD_B),
         OFF_LOADED,
-        mem64(OFF_BASE),
-        off.ram,
+        mem32(OFF_COLD_A),
         mem64(OFF_SEG),
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
@@ -2324,6 +2532,7 @@ fn emit_dispatch_asm(
         mem64(OFF_SAVE_REGS + 24),
         mem64(OFF_SAVE_REGS + 32),
         mem64(OFF_SAVE_REGS + 40),
+        mem32(OFF_COLD_A),
         mem64(OFF_LOADED),
         mem64(OFF_COLD_DESC),
     )
@@ -2338,13 +2547,18 @@ fn emit_dispatch_asm(
     writeln!(
         s,
         "mov {},rsi\nmov {},rdi\nmov {},r8\nmov {},r9\nmov {},r10\nmov {},r11\n\
-         mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\nmov {},rcx\n\
+         mov {},rcx\n\
+         call jolt_x86_flush_max\n\
+         mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\n\
+         mov rcx,{}\n\
          lea rdi,[rbp+{}]\nmov rsi,[rcx]\nmov rax,{}\nmov rdx,[rax+{}]\nsub rdx,r12\n\
          mov r8d,dword ptr [rcx+8]\nlea rcx,[rbp+{}]\n\
          sub rsp,8\ncall jolt_segment_port\nadd rsp,8\n\
-         mov rdx,{}\nmov r14,[rdx+{}]\nmov rdx,{}\nmov r13,[rdx+{OFF_SEG_TAPE}]\n\
+         mov {},eax\n\
+         mov rdx,{}\nmov r13,[rdx+{OFF_SEG_TAPE}]\n\
+         call jolt_x86_refresh_obs\n\
          mov rsi,{}\nmov rdi,{}\nmov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\n\
-         test eax,eax\njnz .L_port_err\n\
+         mov eax,{}\ntest eax,eax\njnz .L_port_err\n\
          mov rax,{}\nmov ecx,dword ptr [rax+12]\nmov rdx,{}\nmov rdx,[rdx+{OFF_SEG_CALLS}]\n\
          inc qword ptr [rdx+rcx]\n\
          mov ecx,dword ptr [rax+16]\ncmp ecx,{NO_DOMAIN_U32}\njae 1f\n\
@@ -2356,14 +2570,14 @@ fn emit_dispatch_asm(
         mem64(OFF_SAVE_REGS + 24),
         mem64(OFF_SAVE_REGS + 32),
         mem64(OFF_SAVE_REGS + 40),
+        mem64(OFF_COLD_DESC),
         mem64(OFF_SEG),
         mem64(OFF_COLD_DESC),
         OFF_BASE_MEM,
         mem64(OFF_BASE),
         off.source_row,
         OFF_BASES,
-        mem64(OFF_BASE),
-        off.ram,
+        mem32(OFF_LOADED),
         mem64(OFF_SEG),
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
@@ -2371,6 +2585,7 @@ fn emit_dispatch_asm(
         mem64(OFF_SAVE_REGS + 24),
         mem64(OFF_SAVE_REGS + 32),
         mem64(OFF_SAVE_REGS + 40),
+        mem32(OFF_LOADED),
         mem64(OFF_COLD_DESC),
         mem64(OFF_SEG),
         mem64(OFF_COUNTS),
@@ -2402,22 +2617,22 @@ fn emit_dispatch_asm(
     }
     writeln!(
         s,
-        "mov rax,{}\nmov [rax+{OFF_SEG_TAPE}],r13\n\
+        "call jolt_x86_flush_max\n\
+         mov rax,{}\nmov [rax+{OFF_SEG_TAPE}],r13\n\
          mov {},r12\n\
-         mov rdi,rdx\nlea rsi,[rbp+{}]\nlea rdx,[rbp+{}]\n\
+         mov rdi,{}\nlea rsi,[rbp+{}]\nlea rdx,[rbp+{}]\n\
          call jolt_x86_step_c\n\
          mov r12,{}\n\
          cmp eax,5\njne .L_step_exit_ready\n\
-         mov rdx,{}\nmov r14,[rdx+{}]\n\
          mov rdx,{}\nmov r13,[rdx+{OFF_SEG_TAPE}]\n\
+         call jolt_x86_refresh_obs\n\
          mov rdx,{}\nmov rcx,[rdx+256]",
         mem64(OFF_SEG),
         mem64(OFF_COLD_DESC),
+        mem64(OFF_STATE),
         OFF_COLD_DESC,
         OFF_BASE_MEM,
         mem64(OFF_COLD_DESC),
-        mem64(OFF_BASE),
-        off.ram,
         mem64(OFF_SEG),
         mem64(OFF_STATE),
     )
@@ -2439,11 +2654,9 @@ fn emit_dispatch_asm(
         s,
         "jmp jolt_x86_dispatch\n\
          .L_step_exit_ready:\n\
-         mov {},eax\nmov rdx,{}\nmov rsi,{}\njmp .L_exit_state_ready\n\
+         mov {},eax\njmp .L_exit_state_ready\n\
          .L_step_ret1:\nmov eax,1\njmp jolt_x86_exit",
         mem32(OFF_LOADED),
-        mem64(OFF_STATE),
-        mem64(OFF_SEG),
     )
     .unwrap();
 
@@ -2471,37 +2684,11 @@ fn emit_dispatch_asm(
     writeln!(
         s,
         "mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\n\
+         call jolt_x86_flush_max\n\
          .L_exit_state_ready:\n\
+         mov rdx,{}\nmov rsi,{}\n\
          mov r8,{}\nsub r8,r12\nmov [rdx+264],r8\n\
          mov r9,{}\nmov r10,{}\nadd r10,r8\nmov [r9+{}],r10\n\
-         mov r10,{}\ntest r10,r10\njs .L_no_fmax\n\
-         shl r10,3",
-        mem64(OFF_SEG),
-        mem64(OFF_BUDGET),
-        mem64(OFF_BASE),
-        mem64(OFF_START_ROW),
-        off.source_row,
-        mem64(OFF_MAX_IDX),
-    )
-    .unwrap();
-    emit_load_imm(&mut s, "r11", "r11d", RAM_START_ADDRESS);
-    writeln!(
-        s,
-        "add r10,r11\ncmp r10,[r9+{}]\njbe .L_no_fmax\nmov [r9+{}],r10\n\
-         .L_no_fmax:\n\
-         mov r10,{}\ncmp r10,{}\njae .L_no_fmin\n\
-         shl r10,3",
-        off.max_addr,
-        off.max_addr,
-        mem64(OFF_OBS_MIN),
-        mem64(OFF_INIT_MIN_IDX),
-    )
-    .unwrap();
-    emit_load_imm(&mut s, "r11", "r11d", RAM_START_ADDRESS);
-    writeln!(
-        s,
-        "add r10,r11\ncmp r10,[r9+{}]\njae .L_no_fmin\nmov [r9+{}],r10\n\
-         .L_no_fmin:\n\
          mov r10,[r9+{}]\ntest r10,r10\njz .L_no_hiw\n\
          mov r11,[r9+{}]\ncmp r10,r11\njb .L_no_hiw\n\
          sub r10,r11\nshr r10,3\n\
@@ -2510,8 +2697,13 @@ fn emit_dispatch_asm(
          .L_no_hiw:\n\
          mov eax,{}\nadd rsp,{FRAME_SIZE}\n\
          pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\nret",
-        off.min_addr,
-        off.min_addr,
+        mem64(OFF_SEG),
+        mem64(OFF_STATE),
+        mem64(OFF_SEG),
+        mem64(OFF_BUDGET),
+        mem64(OFF_BASE),
+        mem64(OFF_START_ROW),
+        off.source_row,
         off.max_addr,
         off.lowest,
         mem32(OFF_LOADED),
@@ -2528,10 +2720,15 @@ fn emit_dispatch_asm(
             }
         }
         let mut slot_entries: Vec<Option<usize>> = vec![None; slots];
+        let mut mid_slot_entries: Vec<Option<usize>> = vec![None; slots];
         let mut is_slow = vec![false; slots];
         for (&pc, &idx) in block_starts {
             let slot = ((pc - min_pc) / INSTRUCTION_BYTES) as usize;
             slot_entries[slot] = Some(idx);
+        }
+        for (&pc, &idx) in mid_entries {
+            let slot = ((pc - min_pc) / INSTRUCTION_BYTES) as usize;
+            mid_slot_entries[slot] = Some(idx);
         }
         for pc in mid_pcs {
             let slot = ((pc - min_pc) / INSTRUCTION_BYTES) as usize;
@@ -2549,6 +2746,8 @@ fn emit_dispatch_asm(
         for slot in 0..slots {
             if let Some(idx) = slot_entries[slot] {
                 writeln!(s, ".long jolt_b_{idx}-.").unwrap();
+            } else if let Some(idx) = mid_slot_entries[slot] {
+                writeln!(s, ".long jolt_m_{idx}-.").unwrap();
             } else if is_slow[slot] {
                 s.push_str(".long jolt_x86_slow_step-.\n");
             } else {

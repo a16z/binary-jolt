@@ -558,6 +558,7 @@ impl TranspiledProgram {
                 Some(generate::generate(
                     &instructions,
                     entry,
+                    program.elf_bytes(),
                     straddles.as_ref(),
                     execution_plan.map(|_| &table),
                     abi,

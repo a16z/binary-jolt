@@ -239,6 +239,14 @@ static inline const uint64_t *segment_port_read_words(BaseLog *base, uint64_t ad
             if (*io_used + words > 25) return NULL;
             uint64_t *dst = io_buf + *io_used;
             *io_used += words;
+#if __BYTE_ORDER__ != __ORDER_BIG_ENDIAN__
+            const uint64_t off = address - reg->start;
+            const uint64_t bytes = (uint64_t)words * 8;
+            if (__builtin_expect(reg->len >= bytes && off <= reg->len - bytes, 1)) {
+                __builtin_memcpy(dst, reg->bytes + off, bytes);
+                return dst;
+            }
+#endif
             for (size_t i = 0; i < words; ++i) {
                 dst[i] = segment_io_load_word(reg, address + 8 * i);
             }

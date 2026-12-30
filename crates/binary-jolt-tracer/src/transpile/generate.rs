@@ -105,10 +105,13 @@ fn literal(value: u64) -> String {
 pub(super) fn generate(
     instructions: &[Instruction],
     entry: u64,
+    elf_bytes: &[u8],
     straddles: Option<&StraddleRows>,
     execution_plan: Option<&InstructionTable>,
     capture: Option<CaptureAbi<'_>>,
 ) -> Result<Source, TranspileError> {
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = elf_bytes;
     #[cfg(target_arch = "x86_64")]
     if let (Some(table), Some(CaptureAbi::Segment(plan, domains))) = (execution_plan, capture) {
         return Ok(Source {
@@ -117,6 +120,7 @@ pub(super) fn generate(
             x86: Some(segment_x86::generate(
                 instructions,
                 entry,
+                elf_bytes,
                 straddles.is_some(),
                 table,
                 plan,

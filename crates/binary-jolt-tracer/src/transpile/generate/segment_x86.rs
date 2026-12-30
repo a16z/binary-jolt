@@ -36,6 +36,7 @@ pub(in crate::transpile) struct X86Source {
 pub(super) fn generate(
     instructions: &[Instruction],
     entry: u64,
+    elf_bytes: &[u8],
     allow_misaligned: bool,
     table: &InstructionTable,
     plan: NativeBasePlan<'_>,
@@ -121,13 +122,27 @@ pub(super) fn generate(
     flush_nops(&mut pending_nops, &mut ordinary, &mut nop_ranges);
 
     // Collect basic-block entry targets: ELF entry, branch/JAL targets, JAL ra fallthroughs,
-    // any non-NOP immediately following alignment NOP padding, and AUIPC/LUI+ADDI/JALR code addresses.
+    // any non-NOP immediately following alignment NOP padding, AUIPC/LUI+ADDI/JALR code addresses,
+    // ELF symbol functions, and .rodata/.data text addresses. Also detect Duff's-device JALR sites.
     let mut block_targets: HashSet<u64> = HashSet::new();
     let _ = block_targets.insert(entry);
+    let mut min_pc = u64::MAX;
+    let mut max_pc = 0_u64;
+    for &(_, inst) in &ordinary {
+        let pc = inst.address();
+        min_pc = min_pc.min(pc);
+        max_pc = max_pc.max(pc);
+    }
+    if min_pc <= max_pc {
+        extract_elf_code_targets(elf_bytes, min_pc, max_pc, &mut block_targets);
+    }
     let mut reg_hi: [(u64, usize); 32] = [(0, 0); 32];
+    let mut auipc_derived: [usize; 32] = [0; 32];
+    let mut mid_ranges: Vec<(u64, u64)> = Vec::new();
     for (pos, &(_, instruction)) in ordinary.iter().enumerate() {
+        let pc = instruction.address();
         if pos > 0 && is_uncounted_nop(ordinary[pos - 1].1) && !is_uncounted_nop(instruction) {
-            let _ = block_targets.insert(instruction.address());
+            let _ = block_targets.insert(pc);
         }
         let source = instruction.source_instruction();
         let kind = source.kind();
@@ -137,18 +152,19 @@ pub(super) fn generate(
             Kind::BEQ | Kind::BNE | Kind::BLT | Kind::BGE | Kind::BLTU | Kind::BGEU | Kind::JAL
         ) {
             let imm = o.imm as u64;
-            let _ = block_targets.insert(instruction.address().wrapping_add(imm));
+            let _ = block_targets.insert(pc.wrapping_add(imm));
             if kind == Kind::JAL && o.rd == Some(1) {
-                let _ = block_targets.insert(instruction.address().wrapping_add(INSTRUCTION_BYTES));
+                let _ = block_targets.insert(pc.wrapping_add(INSTRUCTION_BYTES));
             }
         } else if matches!(kind, Kind::AUIPC | Kind::LUI) {
             if let Some(rd) = o.rd.filter(|&r| (1..32).contains(&r)) {
                 let val = if kind == Kind::AUIPC {
-                    instruction.address().wrapping_add(o.imm as u64)
+                    pc.wrapping_add(o.imm as u64)
                 } else {
                     o.imm as u64
                 };
                 reg_hi[usize::from(rd)] = (val, pos + 1);
+                auipc_derived[usize::from(rd)] = if kind == Kind::AUIPC { pos + 1 } else { 0 };
             }
         } else if matches!(kind, Kind::ADDI | Kind::JALR) {
             if let Some(rs1) = o.rs1.filter(|&r| (1..32).contains(&r)) {
@@ -159,12 +175,49 @@ pub(super) fn generate(
                         let _ = block_targets.insert(addr);
                     }
                 }
+                let astamp = auipc_derived[usize::from(rs1)];
+                if kind == Kind::JALR
+                    && o.rd.unwrap_or(0) == 0
+                    && astamp > 0
+                    && pos + 1 - astamp <= 10
+                {
+                    mid_ranges.push((pc.saturating_sub(256), pc.saturating_add(1024)));
+                }
+                if kind == Kind::ADDI {
+                    if let Some(rd) = o.rd.filter(|&r| (1..32).contains(&r)) {
+                        auipc_derived[usize::from(rd)] = if astamp > 0 && pos + 1 - astamp <= 8 {
+                            pos + 1
+                        } else {
+                            0
+                        };
+                    }
+                }
+            } else if let Some(rd) = o.rd.filter(|&r| (1..32).contains(&r)) {
+                auipc_derived[usize::from(rd)] = 0;
             }
             if let Some(rd) = o.rd.filter(|&r| (1..32).contains(&r)) {
+                reg_hi[usize::from(rd)].1 = 0;
+                if kind == Kind::JALR {
+                    auipc_derived[usize::from(rd)] = 0;
+                }
+            }
+        } else if matches!(kind, Kind::ADD | Kind::SUB) {
+            if let Some(rd) = o.rd.filter(|&r| (1..32).contains(&r)) {
+                let s1 = o
+                    .rs1
+                    .filter(|&r| (1..32).contains(&r))
+                    .map_or(0, |r| auipc_derived[usize::from(r)]);
+                let s2 = o
+                    .rs2
+                    .filter(|&r| (1..32).contains(&r))
+                    .map_or(0, |r| auipc_derived[usize::from(r)]);
+                let live = (s1 > 0 && pos + 1 - s1 <= 8) || (s2 > 0 && pos + 1 - s2 <= 8);
+                auipc_derived[usize::from(rd)] = if live { pos + 1 } else { 0 };
                 reg_hi[usize::from(rd)].1 = 0;
             }
         } else if let Some(rd) = o.rd.filter(|&r| (1..32).contains(&r)) {
             reg_hi[usize::from(rd)].1 = 0;
+            auipc_derived[usize::from(rd)] = 0;
         }
     }
 
@@ -227,11 +280,24 @@ pub(super) fn generate(
         blocks.push((start, pos));
     }
 
+    let mut mid_entries: HashMap<u64, usize> = HashMap::new();
+    if !mid_ranges.is_empty() {
+        for &(start, end) in &blocks {
+            for &(idx, inst) in &ordinary[start + 1..end] {
+                let pc = inst.address();
+                if mid_ranges.iter().any(|&(lo, hi)| pc >= lo && pc <= hi) {
+                    let _ = mid_entries.insert(pc, idx);
+                }
+            }
+        }
+    }
+
     let regmap = RegMap::from_instructions(&ordinary);
     let (dispatch_asm, shard_asms) = emit_asm_shards(
         &ordinary,
         &blocks,
         &block_starts,
+        &mid_entries,
         &nop_ranges,
         &segment,
         &regmap,
@@ -336,6 +402,11 @@ _Static_assert(sizeof(NodeLog)=={},"native node log ABI");
          _Static_assert(offsetof(SegmentLog, dirty_marks) == 96, \"x86 Seg.dirty_marks\");\n\
          _Static_assert(offsetof(SegmentLog, census) == 104, \"x86 Seg.census\");\n\
          _Static_assert(offsetof(SegmentLog, calls) == 112, \"x86 Seg.calls\");\n\
+         _Static_assert(offsetof(SegmentLog, data_store_lo) == 168, \"x86 Seg.data_store_lo\");\n\
+         _Static_assert(offsetof(SegmentLog, data_store_hi) == 176, \"x86 Seg.data_store_hi\");\n\
+         _Static_assert(offsetof(SegmentLog, io_regions) == 184, \"x86 Seg.io_regions\");\n\
+         _Static_assert(offsetof(SegmentIoRegion, bytes) == 0 && offsetof(SegmentIoRegion, start) == 8 && offsetof(SegmentIoRegion, len) == 16 && offsetof(SegmentIoRegion, end) == 24, \"x86 IoRegion\");\n\
+         _Static_assert(offsetof(Census, straddles) == 16, \"x86 Census.straddles\");\n\
          _Static_assert(offsetof(Census, highest_word) == 32, \"x86 Census.highest_word\");\n\
          _Static_assert(offsetof(Census, nonzero_delta) == 48, \"x86 Census.nonzero_delta\");\n\
          _Static_assert(offsetof(CallCounts, keccak) == 0 && offsetof(CallCounts, bigint) == 32, \"x86 CallCounts\");",
@@ -359,4 +430,87 @@ _Static_assert(sizeof(NodeLog)=={},"native node log ABI");
     );
     out.push_str(include_str!("segment_x86/runtime.c"));
     out
+}
+
+fn read_u16_le(bytes: &[u8], off: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(
+        bytes.get(off..off.checked_add(2)?)?.try_into().ok()?,
+    ))
+}
+
+fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(
+        bytes.get(off..off.checked_add(4)?)?.try_into().ok()?,
+    ))
+}
+
+fn read_u64_le(bytes: &[u8], off: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(
+        bytes.get(off..off.checked_add(8)?)?.try_into().ok()?,
+    ))
+}
+
+fn extract_elf_code_targets(elf: &[u8], min_pc: u64, max_pc: u64, targets: &mut HashSet<u64>) {
+    if elf.get(0..6) != Some(&[0x7f, b'E', b'L', b'F', 2, 1]) {
+        return;
+    }
+    let (Some(shoff), Some(shentsize), Some(shnum)) = (
+        read_u64_le(elf, 40).and_then(|v| usize::try_from(v).ok()),
+        read_u16_le(elf, 58).map(usize::from),
+        read_u16_le(elf, 60).map(usize::from),
+    ) else {
+        return;
+    };
+    if shentsize < 64 {
+        return;
+    }
+    for i in 0..shnum {
+        let Some(off) = i.checked_mul(shentsize).and_then(|d| shoff.checked_add(d)) else {
+            break;
+        };
+        let (Some(sh_type), Some(sh_flags), Some(sh_offset), Some(sh_size), Some(sh_entsize)) = (
+            read_u32_le(elf, off + 4),
+            read_u64_le(elf, off + 8),
+            read_u64_le(elf, off + 24).and_then(|v| usize::try_from(v).ok()),
+            read_u64_le(elf, off + 32).and_then(|v| usize::try_from(v).ok()),
+            read_u64_le(elf, off + 56).and_then(|v| usize::try_from(v).ok()),
+        ) else {
+            continue;
+        };
+        let Some(end) = sh_offset.checked_add(sh_size) else {
+            continue;
+        };
+        let Some(data) = elf.get(sh_offset..end) else {
+            continue;
+        };
+        if (sh_type == 2 || sh_type == 11) && sh_entsize >= 24 {
+            for entry in data.chunks_exact(sh_entsize) {
+                if let (Some(&st_info), Some(st_value)) = (entry.get(4), read_u64_le(entry, 8)) {
+                    if (st_info & 0x0f) == 2
+                        && st_value & 3 == 0
+                        && (min_pc..=max_pc).contains(&st_value)
+                    {
+                        let _ = targets.insert(st_value);
+                    }
+                }
+            }
+        } else if sh_type == 1 && (sh_flags & 2) != 0 && (sh_flags & 4) == 0 {
+            for chunk in data.chunks_exact(4) {
+                if let Ok(arr) = <[u8; 4]>::try_from(chunk) {
+                    let v = u64::from(u32::from_le_bytes(arr));
+                    if v & 3 == 0 && (min_pc..=max_pc).contains(&v) {
+                        let _ = targets.insert(v);
+                    }
+                }
+            }
+            for chunk in data.chunks_exact(8) {
+                if let Ok(arr) = <[u8; 8]>::try_from(chunk) {
+                    let v = u64::from_le_bytes(arr);
+                    if v & 3 == 0 && (min_pc..=max_pc).contains(&v) {
+                        let _ = targets.insert(v);
+                    }
+                }
+            }
+        }
+    }
 }

@@ -205,7 +205,7 @@ impl SegmentOrder {
         len: usize,
         exponents: impl Iterator<Item = u32> + Clone,
     ) {
-        self.reset_count(len, exponents.zip(std::iter::repeat(0)));
+        self.count(len, exponents.zip(std::iter::repeat(0)));
     }
 
     pub(crate) fn reset_with_leading(
@@ -217,14 +217,14 @@ impl SegmentOrder {
         let mut words = words.iter().peekable();
         let groups =
             (0..len).map(move |j| usize::from(words.next_if(|&&(index, _)| index == j).is_none()));
-        self.reset_count(len, exponents.zip(groups));
+        self.count(len, exponents.zip(groups));
     }
 
     #[expect(
         clippy::indexing_slicing,
         reason = "group and key are bounded by construction, and each run owns its slice of indices"
     )]
-    fn reset_count(&mut self, len: usize, keys: impl Iterator<Item = (u32, usize)> + Clone) {
+    fn count(&mut self, len: usize, keys: impl Iterator<Item = (u32, usize)> + Clone) {
         let key = |s: u32| (MAX_SIZE + 1).saturating_sub(s as usize);
         self.ends.fill(0);
         self.present = [0; 2];
