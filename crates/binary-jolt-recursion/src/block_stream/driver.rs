@@ -188,6 +188,7 @@ pub(super) fn prove_inner<'m>(
             sink: m.sink,
         }
     });
+    let recursive = !matches!(purpose, StreamPurpose::Flat(_));
     let release_immediately = matches!(purpose, StreamPurpose::Flat(None));
     let mut chunks = Vec::new();
     let mut proofs = Vec::new();
@@ -195,6 +196,7 @@ pub(super) fn prove_inner<'m>(
     let mut failure_stage: &'static str = "continuation.block.stream";
     let mut failure_cut: u32 = 0;
     let mut publish_proof = |ready: StreamChunk,
+                             terminal_count: Option<u32>,
                              (cut, declared): (ChunkCut, Option<CapacityProfile>),
                              common: &CheckedAdvisedExecution,
                              failure_stage: &mut &'static str,
@@ -371,6 +373,7 @@ pub(super) fn prove_inner<'m>(
             chunks: &mut chunks,
             proofs: &proofs,
             last,
+            terminal_count,
             cpu_prove_seconds: Some(prove.as_secs_f64()),
             timing,
         }))
@@ -410,7 +413,7 @@ pub(super) fn prove_inner<'m>(
         Ok(())
     };
     #[cfg(feature = "test-utils")]
-    let count_flags = !matches!(purpose, StreamPurpose::Flat(_)) || replay_cuts.is_some();
+    let count_flags = recursive || replay_cuts.is_some();
     let mut dropper = None;
     let proved = (|| -> StreamResult<()> {
         let (source, protected) = match (&owned_source, borrowed_program) {
@@ -463,6 +466,24 @@ pub(super) fn prove_inner<'m>(
                 .continuation
                 .as_ref()
                 .map_or(0, Continuation::index);
+            // The last cut fixes the context for every leaf. Finish the preceding
+            // certificate now so its leaf can prepare during the last seal.
+            if recursive && cut.role == Role::Last && !planned.is_empty() {
+                failure_stage = "continuation.certificate.drain";
+                let count = index.checked_add(1).ok_or("chunk count overflow")?;
+                let ready = stream.drain(&mut sealer)?.ok_or("missing pending chunk")?;
+                publish_proof(
+                    ready,
+                    Some(count),
+                    planned.pop_front().ok_or("missing planned cut")?,
+                    sealer
+                        .advised_execution()
+                        .ok_or("missing advised execution")?,
+                    &mut failure_stage,
+                    &mut failure_cut,
+                    &mut marker_state,
+                )?;
+            }
             planned.push_back((cut, declared));
             failure_stage = "continuation.seal";
             failure_cut = index;
@@ -480,6 +501,7 @@ pub(super) fn prove_inner<'m>(
                     .ok_or("missing advised execution")?;
                 publish_proof(
                     ready,
+                    None,
                     planned.pop_front().ok_or("missing planned cut")?,
                     common,
                     &mut failure_stage,
@@ -539,6 +561,7 @@ pub(super) fn prove_inner<'m>(
                 .ok_or("missing advised execution")?;
             if let Err(error) = publish_proof(
                 last,
+                None,
                 planned.pop_front().ok_or("missing final cut")?,
                 common,
                 &mut failure_stage,

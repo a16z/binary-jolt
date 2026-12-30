@@ -1825,9 +1825,16 @@ mod tests {
             super::super::plan_leaves(budgets, super::super::base_group_budget())
         };
 
-        for (overflow, expected_nodes, expected_full) in [
-            (Some(2..5), vec![(0, 2), (2, 3), (3, 5), (2, 5), (0, 5)], 2),
-            (None, vec![(0, 2), (2, 5), (0, 5)], 1),
+        for (first, overflow, expected_nodes, expected_full) in [
+            (
+                0..2,
+                Some(2..5),
+                vec![(0, 2), (2, 3), (3, 5), (2, 5), (0, 5)],
+                2,
+            ),
+            (0..2, None, vec![(0, 2), (2, 5), (0, 5)], 1),
+            // A different terminal request size can change the first leaf.
+            (0..3, None, vec![(0, 2), (2, 5), (0, 5)], 2),
         ] {
             let image = PackedImage {
                 chunk_requests: chunk_requests.clone(),
@@ -1850,9 +1857,9 @@ mod tests {
                 }
                 let early = spawn_early_leaves::<PackedDagProver>(
                     scope,
-                    0..2,
+                    first.clone(),
                     &chunks,
-                    &shapes,
+                    if first.end == 3 { &[] } else { &shapes },
                     b"ctx",
                     EarlyContext {
                         image: &image,

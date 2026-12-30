@@ -539,14 +539,17 @@ fn plan_leaves(mut chunks: Vec<ChunkBudget>, budget: GroupBudget) -> Result<Plan
     })
 }
 
-fn build_dag(chunks: &[ChunkRequest]) -> PipelineResult<TreeDag> {
+fn build_dag(chunks: &[ChunkRequest], pending_bytes: Option<usize>) -> PipelineResult<TreeDag> {
+    let count = chunks.len() + usize::from(pending_bytes.is_some());
     let flag = env::var("BINARY_JOLT_LEAF_ARITY").ok();
-    if let Some(plan) = WidePlan::new(chunks.len(), flag.as_deref()) {
+    if let Some(plan) = WidePlan::new(count, flag.as_deref()) {
         return TreeDag::from_wide(plan);
     }
     let estimates: Vec<_> = chunks
         .iter()
-        .map(|chunk| estimate_chunk(chunk.request.len()))
+        .map(|chunk| chunk.request.len())
+        .chain(pending_bytes)
+        .map(estimate_chunk)
         .collect();
     Ok(TreeDag::from_plan(plan_leaves(
         estimates,
@@ -597,58 +600,89 @@ where
         mut chunk: ChunkPublication<'_>,
         route: &'static str,
     ) -> PipelineResult<()> {
-        if self.chunk_count.is_some() {
+        if self.dag.is_some() || (self.chunk_count.is_some() && !chunk.last) {
             return Err(PlanError::Order.into());
         }
         let row = self
             .base_admission
             .continuation_advice_row(chunk.configuration)
             .ok_or("missing base descriptor")?;
-        if !chunk.last {
-            for index in self.preencoded.len()..chunk.chunks.len() {
+        let published = chunk.chunks.len();
+        let count = if chunk.last {
+            u32::try_from(published)?
+        } else {
+            for index in self.preencoded.len()..published {
                 let (request, cap) = chunk.encode_invariant(index, row)?;
                 self.advice_worker
                     .submit_base(index, request.request.clone());
                 self.preencoded.push((request, cap));
             }
-            return Ok(());
-        }
-        let count = u32::try_from(chunk.chunks.len())?;
+            let Some(count) = chunk.terminal_count else {
+                return Ok(());
+            };
+            count
+        };
         check_chunks(count as usize)?;
-        self.chunk_count = Some(count);
-        let last = chunk.chunks.len() - 1;
-        if self.preencoded.len() != last || !driver.chunks.is_empty() {
+        let last = count as usize - 1;
+        if published != last + usize::from(chunk.last) {
             return Err(PlanError::Order.into());
         }
-        let mut requests = Vec::with_capacity(chunk.chunks.len());
-        for (i, (mut req, cap)) in std::mem::take(&mut self.preencoded).into_iter().enumerate() {
-            ChunkPublication::bind_invariant_count(&mut req, i, cap, count)?;
-            requests.push(req);
+        if self.chunk_count.is_none() {
+            if self.preencoded.len() != last || !driver.chunks.is_empty() {
+                return Err(PlanError::Order.into());
+            }
+            self.chunk_count = Some(count);
+            for (i, (mut req, cap)) in std::mem::take(&mut self.preencoded).into_iter().enumerate()
+            {
+                ChunkPublication::bind_invariant_count(&mut req, i, cap, count)?;
+                self.push(driver, req, false)?;
+            }
+        }
+        if self.chunk_count != Some(count) || driver.chunks.len() != last {
+            return Err(PlanError::Order.into());
+        }
+        if !chunk.last {
+            // Estimate only the missing request length. run_dag adopts the work
+            // only if the final plan chooses the same first interval.
+            let previous = driver.chunks.last().ok_or(PlanError::Order)?;
+            if let Ok(predicted) = build_dag(&driver.chunks, Some(previous.request.len())) {
+                self.start_leaf(&driver.chunks, &predicted)?;
+            }
+            return Ok(());
         }
         let terminal = chunk.encode_in_scope(last, count, row)?;
         self.advice_worker
             .submit_base(last, terminal.request.clone());
-        requests.push(terminal);
-        for (index, request) in requests.into_iter().enumerate() {
+        self.push(driver, terminal, false)?;
+        for (index, request) in driver.chunks.iter().enumerate() {
             self.chunk_shapes.push(emit_chunk_event(
                 &mut chunk,
                 row,
                 index,
                 route,
-                &request,
+                request,
                 &mut driver.observe,
             )?);
-            self.push(driver, request, false)?;
         }
-        let context = self.context.as_deref().ok_or("missing node context")?;
-        let dag = build_dag(&driver.chunks)?;
-        let first = dag.pick_next_ready().map(|id| dag.interval(id).clone());
+        let dag = build_dag(&driver.chunks, None)?;
+        if self.early.is_none() {
+            self.start_leaf(&driver.chunks, &dag)?;
+        }
         self.dag = Some(dag);
-        self.early = first.and_then(|interval| {
-            spawn_early_leaves::<P>(
+        Ok(())
+    }
+
+    fn start_leaf(&mut self, chunks: &[ChunkRequest], dag: &TreeDag) -> PipelineResult<()> {
+        let context = self.context.as_deref().ok_or("missing node context")?;
+        let Some(id) = dag.pick_next_ready() else {
+            return Ok(());
+        };
+        let interval = dag.interval(id);
+        if interval.end <= chunks.len() {
+            self.early = spawn_early_leaves::<P>(
                 self.scope,
-                interval,
-                &driver.chunks,
+                interval.clone(),
+                chunks,
                 &self.chunk_shapes,
                 context,
                 EarlyContext {
@@ -657,8 +691,8 @@ where
                     base_advice: self.advice_worker.base_cache(),
                     parent_span: self.outer_span.clone(),
                 },
-            )
-        });
+            );
+        }
         Ok(())
     }
 
@@ -698,7 +732,7 @@ where
             for (index, chunk) in driver.chunks.iter().enumerate() {
                 self.advice_worker.submit_base(index, chunk.request.clone());
             }
-            build_dag(&driver.chunks)?
+            build_dag(&driver.chunks, None)?
         } else {
             self.dag.take().ok_or("missing live recursion plan")?
         };
@@ -851,6 +885,8 @@ mod tests {
         for (sizes, ends) in [
             (&[687_881, 865_209, 857_865, 778_345][..], &[4][..]),
             (&[695_505, 860_265, 837_545, 829_569], &[3, 4]),
+            (&[696_945, 868_121, 836_209, 836_209], &[3, 4]),
+            (&[696_945, 868_121, 836_209, 850_993], &[3, 4]),
             (&[688_017, 862_617, 872_329, 873_393, 814_593], &[2, 5]),
             (&[850_000; 5], &[3, 5]),
         ] {
