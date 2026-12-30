@@ -1132,6 +1132,13 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         .map(|c| port_call_to_port_cycle(c, &pre_words, &post).unwrap())
         .collect();
     assert_eq!(got_ports, exec.ports);
+    let admission = super::context::projected_records(&arena, &prog, &prepared, &uploaded).unwrap();
+    assert_eq!(admission.m_ops, exp_m);
+    assert_eq!(admission.straddles, exp_str);
+    assert_eq!(admission.binary_ops, exp_bin);
+    assert_eq!(admission.port_calls, calls);
+    assert_eq!(admission.port_pre_words, pre_words);
+    assert_eq!(admission.selector_counts, selectors);
     drop(uploaded);
 
     assert!(prepared

@@ -6,6 +6,7 @@
 
 #include "execute/step.cuh"
 #include "execute/bigint.cuh"
+#include "execute/admission.cuh"
 
 namespace {
 

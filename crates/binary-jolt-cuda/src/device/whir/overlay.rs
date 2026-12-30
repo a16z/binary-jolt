@@ -204,8 +204,7 @@ pub(crate) fn zero_committed_tail(
     .map_err(FoldedWhirError::from)
 }
 
-/// Zeroes growth sheets above `native_rows` (when `zero_tail`) and overlays rendered
-/// family `BandJob`s directly onto device-resident `committed rows` using `scratch`
+/// Overlays family jobs onto resident committed rows using `scratch`
 /// as a disjoint double-buffered upload staging slab.
 pub(crate) fn overlay_band_jobs(
     ctx: &ProofContext,
@@ -214,7 +213,6 @@ pub(crate) fn overlay_band_jobs(
     total_rows: usize,
     scratch: &DeviceTable<u64>,
     jobs: &[BandJob<'_>],
-    zero_tail: bool,
 ) -> Result<(), FoldedWhirError> {
     if rows_offset(&ctx.device().plan, total_rows) != Some(offset) || native_rows > total_rows {
         return Err(FoldedWhirError::Binding);
@@ -232,18 +230,6 @@ pub(crate) fn overlay_band_jobs(
     }
 
     let mut pipe = ctx.begin_overlay_ingress(offset, total_bytes, scratch, slot_bytes)?;
-    if zero_tail && total_rows > native_rows {
-        let fill_args = IngressFillArgs {
-            dst: pipe.row_addr(native_rows)?,
-            count: (total_rows - native_rows) as u64,
-            row: [0; 4],
-        };
-        pipe.launch_compute("bjg_ingress_fill_row", |stream| {
-            // SAFETY: `fill_args.dst` spans `[native_rows .. total_rows)` in `committed rows`.
-            unsafe { bjg_ingress_fill_row((&raw const fill_args).cast(), stream) }
-        })?;
-    }
-
     let mut strip_buf: Vec<BitsRow> = Vec::new();
     for job in jobs {
         let live_rows = job.live_rows();

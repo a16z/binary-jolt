@@ -2,6 +2,7 @@
 //! from checkpoints, an immutable validated program table, the RAM tape, and
 //! port records, checking replay invariants with a sticky device fault.
 
+mod admission;
 mod bigint;
 #[cfg(test)]
 mod context;
@@ -20,7 +21,7 @@ pub use context::{
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::iter;
-use std::mem::{align_of, size_of, MaybeUninit};
+use std::mem::{align_of, size_of};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
@@ -2229,44 +2230,6 @@ fn pod_bytes<T>(slice: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(slice.as_ptr().cast::<u8>(), std::mem::size_of_val(slice)) }
 }
 
-fn pod_bytes_mut<T>(slice: &mut [T]) -> &mut [u8] {
-    // SAFETY: only called for `#[repr(C)]` POD structs with no invalid bit patterns.
-    unsafe {
-        std::slice::from_raw_parts_mut(
-            slice.as_mut_ptr().cast::<u8>(),
-            std::mem::size_of_val(slice),
-        )
-    }
-}
-
-/// Allocates `count` uninitialized `T` elements and populates them directly
-/// from `scratch` at `byte_offset`, avoiding a serial host zero-fill before D2H copy.
-///
-/// # Safety
-/// `T` must be a `#[repr(C)]` POD type for which every bit pattern is valid.
-unsafe fn read_pod_vec<T>(
-    ctx: &ProofContext,
-    scratch: &DeviceTable<u64>,
-    byte_offset: usize,
-    count: usize,
-) -> Result<Vec<T>, ExecError> {
-    let mut out = Vec::with_capacity(count);
-    let bytes = count
-        .checked_mul(size_of::<T>())
-        .ok_or(ExecError::Overflow("sidecar read"))?;
-    if bytes != 0 {
-        let raw = out.spare_capacity_mut();
-        // SAFETY: `raw` has length at least `count`, so `bytes` spans `out`'s spare bytes.
-        let byte_slice = unsafe {
-            std::slice::from_raw_parts_mut(raw.as_mut_ptr().cast::<MaybeUninit<u8>>(), bytes)
-        };
-        ctx.read_host_uninit_bytes_at(scratch, byte_offset, byte_slice)?;
-        // SAFETY: `read_host_uninit_bytes_at` populated all `bytes` and `T` accepts any bit pattern.
-        unsafe { out.set_len(count) };
-    }
-    Ok(out)
-}
-
 /// Executes `chunk` directly into the proof arena's `committed rows`, `words`,
 /// `index`, and `ram_trace` tables, using `layout.exec_scratch()` as temporary
 /// staging and returning the decoded host sidecars.
@@ -2478,56 +2441,8 @@ pub(crate) fn execute_planned_segments(
         enqueue_segments(ctx, leases, &args)?;
     }
 
-    let (m_ops, raw_ports, straddles, binary_ops, raw_selectors) = {
-        let _dl = tracing::info_span!("cuda.exec.segments.download").entered();
-        let mut fault = ExecFault::default();
-        ctx.read_host_bytes_at(
-            &scratch,
-            fault_off,
-            pod_bytes_mut(std::slice::from_mut(&mut fault)),
-        )?;
-        if fault.code != 0 {
-            return Err(ExecError::Fault {
-                code: ExecFaultCode::from_raw(fault.code),
-                raw_code: fault.code,
-                segment: fault.segment,
-                row: fault.row,
-                pc: fault.pc,
-            });
-        }
-        let mut stats = ExecStats::default();
-        ctx.read_host_bytes_at(
-            &scratch,
-            stats_off,
-            pod_bytes_mut(std::slice::from_mut(&mut stats)),
-        )?;
-        let expected_segments = chunk.segments.len() as u64;
-        let expected_rows = u64::from(chunk.admitted_rows);
-        if stats.covered_segments != expected_segments || stats.covered_rows != expected_rows {
-            return Err(ExecError::IncompleteCoverage {
-                covered_segments: stats.covered_segments,
-                expected_segments,
-                covered_rows: stats.covered_rows,
-                expected_rows,
-            });
-        }
-
-        // SAFETY: all four sidecar structs are `#[repr(C)]` POD types accepting any bit pattern.
-        let m_ops: Vec<DeviceMOp> = unsafe { read_pod_vec(ctx, &scratch, m_off, sc.m as usize)? };
-        // SAFETY: `ExecSidecarPortRaw` is a `#[repr(C)]` POD type accepting any bit pattern.
-        let raw_ports: Vec<ExecSidecarPortRaw> =
-            unsafe { read_pod_vec(ctx, &scratch, port_off, sc.port as usize)? };
-        // SAFETY: `DeviceStraddle` is a `#[repr(C)]` POD type accepting any bit pattern.
-        let straddles: Vec<DeviceStraddle> =
-            unsafe { read_pod_vec(ctx, &scratch, straddle_off, sc.straddle as usize)? };
-        // SAFETY: `DeviceBinaryOp` is a `#[repr(C)]` POD type accepting any bit pattern.
-        let binary_ops: Vec<DeviceBinaryOp> =
-            unsafe { read_pod_vec(ctx, &scratch, bin_off, sc.binary as usize)? };
-        let mut raw_selectors = [0_u64; SELECTOR_ROWS];
-        ctx.read_host_bytes_at(&scratch, sel_off, pod_bytes_mut(&mut raw_selectors))?;
-        (m_ops, raw_ports, straddles, binary_ops, raw_selectors)
-    };
-
+    let sidecars = tracing::info_span!("cuda.exec.admission")
+        .in_scope(|| admission::records(&scratch, &args, chunk))?;
     let arena = ExecSidecarArena {
         scratch,
         ports: port_off,
@@ -2542,14 +2457,6 @@ pub(crate) fn execute_planned_segments(
     };
     drop(prog_tbl);
 
-    let (port_calls, port_pre_words) =
-        unpack_port_sidecars(&raw_ports, &chunk.tape, &chunk.post_words)?;
-    let selector_counts = finalize_selector_counts(
-        raw_selectors,
-        chunk.admitted_rows,
-        chunk.cycles,
-        chunk.padding_selector,
-    )?;
     let constant_suffix = if chunk.admitted_rows < chunk.cycles {
         let start = (chunk.admitted_rows as usize + 2)
             .max(4)
@@ -2567,18 +2474,11 @@ pub(crate) fn execute_planned_segments(
         ram_trace_tbl.map(|tbl| RamTrace::from_expansion(tbl, ram_bits, cycles.ilog2() as usize));
 
     Ok(ArenaExecOutput {
-        arena,
         words,
         index,
         ram_trace,
-        sidecars: DeviceSidecars {
-            m_ops,
-            port_calls,
-            port_pre_words,
-            straddles,
-            binary_ops,
-            selector_counts,
-        },
+        sidecars,
+        arena,
         constant_suffix,
     })
 }

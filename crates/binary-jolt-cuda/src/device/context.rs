@@ -1145,15 +1145,6 @@ impl ProofContext {
         self.read_host_raw_at(table, byte_offset, dst.as_mut_ptr().cast(), dst.len())
     }
 
-    pub(crate) fn read_host_uninit_bytes_at(
-        &self,
-        table: &DeviceTable<u64>,
-        byte_offset: usize,
-        dst: &mut [MaybeUninit<u8>],
-    ) -> Result<(), GpuError> {
-        self.read_host_raw_at(table, byte_offset, dst.as_mut_ptr().cast(), dst.len())
-    }
-
     pub(crate) fn read_host<T>(
         &self,
         table: &DeviceTable<T>,

@@ -85,21 +85,6 @@ impl OverlayIngressPipe<'_> {
             .ok_or_else(|| OpError::Address.into())
     }
 
-    /// Launches a compute-stream kernel ordered after prior compute launches.
-    pub(crate) fn launch_compute(
-        &mut self,
-        op: &'static str,
-        launch: impl FnOnce(Handle) -> Status,
-    ) -> Result<(), GpuError> {
-        self.ctx.selected(|device, state| {
-            let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
-            let status = launch(device.compute);
-            state.check(op, status)?;
-            state.compute_tail = serial;
-            Ok(())
-        })
-    }
-
     /// Fills the next pinned upload slot with `bytes`, and if `fill` returns
     /// `Ok(true)`, DMAs it into the corresponding device scratch slot on
     /// `device.copy` and runs `launch(dev_slot_addr, compute_stream)` after

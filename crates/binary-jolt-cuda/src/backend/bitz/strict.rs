@@ -482,8 +482,8 @@ impl CudaSession<'_> {
             views.push(view);
         }
         self.attach_resident_bigint(proof, checked, views, identity, invocation, None)
-            .map_err(device)?;
-        Ok(())
+            .map(drop)
+            .map_err(device)
     }
 
     /// Production `ProvingBackend::prepare_bigint_resident` hook: validates an

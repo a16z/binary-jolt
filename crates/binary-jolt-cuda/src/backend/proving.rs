@@ -704,7 +704,6 @@ impl ProvingBackend for CudaSession<'_> {
                             pending.total_rows,
                             &scratch,
                             &jobs,
-                            false,
                         )
                         .map_err(device)?;
                     }
