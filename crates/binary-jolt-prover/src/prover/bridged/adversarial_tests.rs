@@ -340,12 +340,12 @@ fn bitz_backend_reduces_and_opens_device_auxiliary() {
     for invalid in [vec![9], [opening.as_slice(), &[9]].concat()] {
         let mut run = run(Some(commit(invalid)));
         finish(&mut run, &mut transcript);
-        assert!(is_shape(run.open(&proving, &mut transcript).err()));
+        assert!(is_shape(run.open_fixture(&proving, &mut transcript).err()));
     }
 
     let mut run = run(Some(commit(opening.clone())));
     finish(&mut run, &mut transcript);
-    let proof = run.open(&proving, &mut transcript).unwrap().unwrap();
+    let proof = run.open_fixture(&proving, &mut transcript).unwrap();
     assert_eq!(
         proof.auxiliary,
         Some(AuxiliaryProof {
@@ -393,7 +393,14 @@ fn bitz_backend_rejects_prefilled_auxiliary_without_planned_root() {
     let mut transcript = recorded_fixture(b"prefilled-auxiliary");
     for error in [
         run().validate_auxiliary(false).err(),
-        run().open(&CpuBackend, &mut transcript).err(),
+        run()
+            .open_stream(
+                &CpuBackend,
+                &mut transcript,
+                &mut Output::default(),
+                &mut ClearSends,
+            )
+            .err(),
     ] {
         assert!(matches!(
             error,
