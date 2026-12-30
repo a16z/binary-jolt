@@ -193,6 +193,7 @@ impl Bytes {
     }
 
     /// `(whole, frac)`: the bytes are `whole + frac / 2^128`.
+    #[cfg(feature = "test-utils")]
     pub const fn parts(self) -> (u64, u128) {
         (self.whole, self.frac)
     }
