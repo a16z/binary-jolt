@@ -36,7 +36,7 @@ use binary_jolt_verifier::key::FamilyEntry;
 use crate::bitz::piop::BigintRows;
 use crate::prover::bigint::ResidentBigintBridge;
 use crate::stages::link::ports::straddle::{
-    straddle_counts, straddle_records, StraddleEvents, StraddleRead,
+    device_straddle_records, straddle_counts, CrossingIndex, StraddleEvents, StraddleRead,
 };
 use crate::stages::link::ports::{write_straddle_records, PortRecord};
 use binary_jolt_pcs::advise_large_buffer;
@@ -161,7 +161,7 @@ pub struct DeviceSidecars {
 pub(crate) struct DecodedDeviceSidecars {
     pub(crate) calls: TraceCalls,
     pub(crate) integer: Option<Arc<IntegerRecords>>,
-    pub(crate) straddles: StraddleEvents,
+    pub(crate) straddles: StraddleEvents<CrossingIndex>,
     pub(crate) straddle_counts: [u64; RecordType::STRADDLE_CLASSES],
 }
 
@@ -980,7 +980,13 @@ impl FamilyWitness {
             || Self::new(&decoded.calls, descriptor),
             || {
                 has_straddles
-                    .then(|| straddle_records(descriptor, decoded.straddles))
+                    .then(|| {
+                        device_straddle_records(
+                            descriptor,
+                            decoded.straddles,
+                            &inputs.sidecars.straddles,
+                        )
+                    })
                     .transpose()
             },
         );

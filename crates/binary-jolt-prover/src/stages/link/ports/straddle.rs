@@ -14,7 +14,7 @@ use binary_jolt_arith::straddle::{Family, Pair};
 #[cfg(test)]
 use binary_jolt_arith::FamilyKind;
 use binary_jolt_arith::{Configuration, Variant};
-use binary_jolt_kernels::memory::ports::{RamPortAccess, RamPortError, RamPortId, RamPortWord};
+use binary_jolt_kernels::memory::ports::{RamPortError, RamPortId, RamPortWord};
 use binary_jolt_verifier::stages::link::pointer::PointerLayout;
 use binary_jolt_verifier::stages::reduce::ports::{
     delta_words, PointerSegments, PortError, WordSource,
@@ -29,7 +29,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
-struct RawStraddle {
+pub(crate) struct RawStraddle {
     pair: u8,
     ordinal: usize,
     cycle: usize,
@@ -41,11 +41,17 @@ struct RawStraddle {
     word_count: usize,
 }
 
-pub(crate) struct StraddleEvents {
-    by_class: Box<[Vec<RawStraddle>; RecordType::STRADDLE_CLASSES]>,
+pub(crate) struct StraddleEvents<T = RawStraddle> {
+    by_class: Box<[Vec<T>; RecordType::STRADDLE_CLASSES]>,
 }
 
-impl Default for StraddleEvents {
+#[derive(Clone, Copy)]
+pub(crate) struct CrossingIndex {
+    row: u32,
+    ordinal: u32,
+}
+
+impl<T> Default for StraddleEvents<T> {
     fn default() -> Self {
         Self {
             by_class: Box::new(std::array::from_fn(|_| Vec::new())),
@@ -165,23 +171,23 @@ impl StraddleEvents {
     pub(crate) fn from_device_sidecars(
         straddles: &[DeviceStraddle],
         cycles: usize,
-    ) -> Result<Self, BinaryJoltProverError> {
+    ) -> Result<StraddleEvents<CrossingIndex>, BinaryJoltProverError> {
         const SCAN_CHUNK: usize = 4096;
         if straddles.is_empty() {
-            return Ok(Self::default());
+            return Ok(StraddleEvents::default());
         }
         let parts = straddles
             .par_chunks(SCAN_CHUNK)
             .enumerate()
             .map(|(chunk_idx, chunk)| -> Result<_, BinaryJoltProverError> {
-                let mut by_class: [Vec<RawStraddle>; RecordType::STRADDLE_CLASSES] =
+                let mut by_class: [Vec<CrossingIndex>; RecordType::STRADDLE_CLASSES] =
                     std::array::from_fn(|_| Vec::new());
                 let mut family_counts = [0_usize; 2];
                 let mut previous = (chunk_idx * SCAN_CHUNK)
                     .checked_sub(1)
                     .and_then(|last| straddles.get(last))
                     .map(|entry| entry.cycle as usize);
-                for entry in chunk {
+                for (local, entry) in chunk.iter().enumerate() {
                     let cycle = entry.cycle as usize;
                     if cycle >= cycles || previous.is_some_and(|last| last >= cycle) {
                         return Err(RamPortError::Shape.into());
@@ -210,53 +216,17 @@ impl StraddleEvents {
                     .filter(|class| class.family().code() == family.kind())
                     .ok_or(RamPortError::Shape)?;
                     let class_idx = class.straddle_index().ok_or(RamPortError::Shape)?;
-                    let (RecordType::StraddleLoad(pair) | RecordType::StraddleStore(pair)) = class
-                    else {
-                        return Err(RamPortError::Shape.into());
-                    };
                     let base =
                         usize::try_from(entry.ram_index).map_err(|_| RamPortError::Capacity)?;
                     let _ = base.checked_add(2).ok_or(RamPortError::Capacity)?;
                     let ordinal = family_counts[slot];
                     family_counts[slot] = ordinal.checked_add(1).ok_or(RamPortError::Capacity)?;
-                    let port_id = |lane| RamPortId {
-                        family: family.ram_port_id(),
-                        record: ordinal,
-                        port: 0,
-                        lane,
-                    };
-                    let access = |lane| {
-                        if slot == 1 {
-                            RamPortAccess::Write {
-                                old: Some(entry.pre[lane]),
-                                delta: entry.delta[lane],
-                            }
-                        } else {
-                            RamPortAccess::Read {
-                                old: Some(entry.pre[lane]),
-                            }
-                        }
-                    };
                     let bucket = by_class.get_mut(class_idx).ok_or(RamPortError::Shape)?;
                     bucket.try_reserve(1).map_err(|_| RamPortError::Capacity)?;
-                    bucket.push(RawStraddle {
-                        pair,
-                        ordinal,
-                        cycle,
-                        ram_index: entry.ram_index,
-                        rd_pre_value: entry.rd_pre,
-                        inc: entry.inc,
-                        low: RamPortWord {
-                            id: port_id(0),
-                            address: base,
-                            access: access(0),
-                        },
-                        high: Some(RamPortWord {
-                            id: port_id(1),
-                            address: base + 1,
-                            access: access(1),
-                        }),
-                        word_count: 2,
+                    bucket.push(CrossingIndex {
+                        row: u32::try_from(chunk_idx * SCAN_CHUNK + local)
+                            .map_err(|_| RamPortError::Capacity)?,
+                        ordinal: ordinal as u32,
                     });
                 }
                 Ok((by_class, family_counts))
@@ -278,7 +248,7 @@ impl StraddleEvents {
             }
         }
 
-        let mut by_class: Box<[Vec<RawStraddle>; RecordType::STRADDLE_CLASSES]> =
+        let mut by_class: Box<[Vec<CrossingIndex>; RecordType::STRADDLE_CLASSES]> =
             Box::new(std::array::from_fn(|_| Vec::new()));
         by_class
             .as_mut_slice()
@@ -295,23 +265,21 @@ impl StraddleEvents {
                 let slot = usize::from(class_idx >= RecordType::LOAD_CLASSES);
                 for ((chunk_buckets, _), bases) in parts.iter().zip(&family_bases) {
                     let base = bases[slot];
-                    for &(mut raw) in &chunk_buckets[class_idx] {
-                        let ordinal = raw.ordinal + base;
-                        raw.ordinal = ordinal;
-                        raw.low.id.record = ordinal;
-                        if let Some(high) = &mut raw.high {
-                            high.id.record = ordinal;
-                        }
-                        dest.push(raw);
+                    for &index in &chunk_buckets[class_idx] {
+                        let ordinal = u32::try_from(index.ordinal as usize + base)
+                            .map_err(|_| RamPortError::Capacity)?;
+                        dest.push(CrossingIndex { ordinal, ..index });
                     }
                 }
                 Ok(())
             })?;
-        Ok(Self { by_class })
+        Ok(StraddleEvents { by_class })
     }
 }
 
-pub(crate) fn straddle_counts(events: &StraddleEvents) -> [u64; RecordType::STRADDLE_CLASSES] {
+pub(crate) fn straddle_counts<T>(
+    events: &StraddleEvents<T>,
+) -> [u64; RecordType::STRADDLE_CLASSES] {
     events.by_class.each_ref().map(|bucket| bucket.len() as u64)
 }
 
@@ -475,6 +443,41 @@ pub(crate) fn straddle_records(
     descriptor: &FamilyDescriptor,
     events: StraddleEvents,
 ) -> Result<Placed, BinaryJoltProverError> {
+    place_straddles(descriptor, events, |family, _, raw| {
+        build_straddle_entry(family, raw)
+    })
+}
+
+pub(crate) fn device_straddle_records(
+    descriptor: &FamilyDescriptor,
+    events: StraddleEvents<CrossingIndex>,
+    rows: &[DeviceStraddle],
+) -> Result<Placed, BinaryJoltProverError> {
+    place_straddles(descriptor, events, |family, pair, index| {
+        let s = rows.get(index.row as usize).ok_or(RamPortError::Shape)?;
+        let store = family == Family::StraddleStore;
+        if store != (s.kind_code > 8) {
+            return Err(RamPortError::Shape.into());
+        }
+        let base = usize::try_from(s.ram_index).map_err(|_| RamPortError::Capacity)?;
+        let row = record(pair, s.cycle as usize, base, store.then_some(s.delta));
+        Ok((
+            row,
+            StraddleRead {
+                ordinal: Some(index.ordinal as usize),
+                old: s.pre,
+                source: if store { s.rd_pre } else { s.rd_pre ^ s.inc },
+            },
+        ))
+    })
+}
+
+fn place_straddles<T: Sync>(
+    descriptor: &FamilyDescriptor,
+    events: StraddleEvents<T>,
+    build: impl Fn(Family, usize, &T) -> Result<(PortRecord, StraddleRead), BinaryJoltProverError>
+        + Sync,
+) -> Result<Placed, BinaryJoltProverError> {
     const BUILD_CHUNK: usize = 1024;
     let _span = tracing::info_span!("mext.straddle.records").entered();
     let occupied = descriptor.straddle_records();
@@ -514,6 +517,10 @@ pub(crate) fn straddle_records(
         let mut tasks = Vec::new();
         for tile in tiles {
             let class_idx = tile.class_id.straddle_index().ok_or(RamPortError::Shape)?;
+            let (RecordType::StraddleLoad(pair) | RecordType::StraddleStore(pair)) = tile.class_id
+            else {
+                return Err(RamPortError::Shape.into());
+            };
             let start = tile.global_start as usize;
             let len = 1_usize << tile.log_size;
             if start != global_cursor || start + len > ranks {
@@ -534,7 +541,13 @@ pub(crate) fn straddle_records(
                 let (read_chunk, rd_tail) = tile_reads.split_at_mut(take);
                 tile_recs = r_tail;
                 tile_reads = rd_tail;
-                tasks.push((class_idx, src_start + offset, rec_chunk, read_chunk));
+                tasks.push((
+                    class_idx,
+                    usize::from(pair),
+                    src_start + offset,
+                    rec_chunk,
+                    read_chunk,
+                ));
                 offset += take;
             }
         }
@@ -554,7 +567,7 @@ pub(crate) fn straddle_records(
             return Err(RamPortError::Shape.into());
         }
         tasks.into_par_iter().try_for_each(
-            |(class_idx, src_start, rec_chunk, read_chunk)| -> Result<(), BinaryJoltProverError> {
+            |(class_idx, pair, src_start, rec_chunk, read_chunk)| -> Result<(), BinaryJoltProverError> {
                 let class = &events.by_class[class_idx];
                 let src = class.get(src_start..).unwrap_or_default();
                 for ((raw, dst_rec), dst_read) in src
@@ -562,7 +575,7 @@ pub(crate) fn straddle_records(
                     .zip(rec_chunk.iter_mut())
                     .zip(read_chunk.iter_mut())
                 {
-                    let (row, read) = build_straddle_entry(family, raw)?;
+                    let (row, read) = build(family, pair, raw)?;
                     *dst_rec = row;
                     *dst_read = read;
                 }
