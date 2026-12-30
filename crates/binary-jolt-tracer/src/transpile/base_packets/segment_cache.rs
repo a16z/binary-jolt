@@ -55,7 +55,6 @@ pub(super) static GENERATOR_FINGERPRINT: LazyLock<Hash> = LazyLock::new(|| {
         include_bytes!("../generate/segment/bigint.h"),
         include_bytes!("../generate/segment/bigint.rs"),
         include_bytes!("../generate/segment/gf.h"),
-        include_bytes!("../generate/segment/keccak.h"),
         include_bytes!("../generate/segment/port.c"),
         include_bytes!("../generate/segment/reachability.rs"),
         include_bytes!("../generate/segment_x86.rs"),

@@ -129,7 +129,11 @@ impl Fixture {
         // Leave 64-bit reads and writes outside the first, inlined 256-byte region.
         words.resize(words.len().max(64), addi(0, 0, 0));
         words.extend([ld(16, 10, 0), sd(18, 10, 0)]);
-        words.push(EBREAK_WORD);
+        words.extend([
+            KeccakCall::Sha3_256_64.word(),
+            KeccakCall::Keccak256_64.word(),
+            EBREAK_WORD,
+        ]);
         let configuration = Configuration::from_mask(63).unwrap();
         Self::from_words(&words, memory, configuration, (1..=16).collect())
     }

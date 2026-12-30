@@ -12,6 +12,7 @@ use binary_jolt_arith::Bytecode;
 use binary_jolt_isa::{DecodeMode, PortCall, PortWords, SourceExecutionError, SourceTraceError};
 use common::{constants::RAM_START_ADDRESS, protected_words::ProtectedWords};
 use jolt_program::execution::TraceInputs;
+use keccak::Keccak;
 
 use super::NativeBaseLog;
 use crate::{
@@ -455,11 +456,16 @@ struct SegmentLog {
     data_store_hi: u64,
     io_regions: [SegmentIoRegion; 3],
     batch: *mut NativeBatchLog,
+    permute: extern "C" fn(&mut [u64; 25]),
 }
 
 const _: () = assert!(std::mem::size_of::<SegmentIoRegion>() == 32);
 const _: () = assert!(std::mem::size_of::<NativeBatchLog>() == 168);
-const _: () = assert!(std::mem::size_of::<SegmentLog>() == 288);
+const _: () = assert!(std::mem::size_of::<SegmentLog>() == 296);
+
+extern "C" fn permute(state: &mut [u64; 25]) {
+    Keccak::new().with_f1600(|f1600| f1600(state));
+}
 
 type SegmentPortFn = unsafe extern "C" fn(
     *mut c_void,
@@ -648,6 +654,7 @@ impl NativeSegmentSession {
             data_store_hi: self.data_store_hi,
             io_regions,
             batch: null_mut(),
+            permute,
         };
         self.base.segment = std::ptr::from_mut(&mut log).cast();
         let stop = self.kernel.native.run_segment(
@@ -801,6 +808,7 @@ impl NativeSegmentSession {
             data_store_hi: self.data_store_hi,
             io_regions,
             batch: &raw mut batch,
+            permute,
         };
         self.base.segment = std::ptr::from_mut(&mut log).cast();
         let stop = self.kernel.native.run_segment_batch(

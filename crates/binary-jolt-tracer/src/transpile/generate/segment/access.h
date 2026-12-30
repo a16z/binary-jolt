@@ -58,11 +58,12 @@ typedef struct SegmentLog {
     uint64_t data_store_lo, data_store_hi;
     SegmentIoRegion io_regions[3];
     BatchLog *batch;
+    void (*permute)(uint64_t *);
 } SegmentLog;
 
 _Static_assert(sizeof(Checkpoint)==288 && sizeof(Census)==568 && sizeof(Segment)==600 &&
                sizeof(BatchLog)==168 && sizeof(SegmentIoRegion)==32 &&
-               sizeof(SegmentLog)==288 && sizeof(SegmentPort)==280 &&
+               sizeof(SegmentLog)==296 && sizeof(SegmentPort)==280 &&
                sizeof(PortRecord)==24, "native segment ABI");
 
 static inline void segment_count(SegmentLog *log, unsigned domain) {
