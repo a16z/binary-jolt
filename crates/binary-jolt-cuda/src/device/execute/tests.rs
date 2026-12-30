@@ -1243,7 +1243,10 @@ fn run_fixture(
 fn check_two_sheets() {
     use binary_jolt_arith::BitsBuilder;
 
-    use super::{read_committed_sheet, tape::corrupt_header_for_test};
+    use super::{
+        execute_segments_on_context, read_committed_sheet, tape::corrupt_header_for_test,
+        upload_exec_chunk,
+    };
 
     const BASE: u64 = 0x1000;
     const LOWEST: u64 = 0x8000_0000;
@@ -1352,7 +1355,38 @@ fn check_two_sheets() {
             );
         }
     }
+    // Identical geometry does not authorize replacing a live upload or replaying
+    // its bytes with the next chunk's host metadata.
+    let mut other = spec.clone();
+    other.tape[1] = u64::MAX - 1;
+    let other = ExecPreparedChunk::pack(&program, other).unwrap();
+    assert_eq!(other.upload_bytes(), prepared.upload_bytes());
+    assert_eq!(other.scratch_bytes(), prepared.scratch_bytes());
+    assert!(matches!(
+        upload_exec_chunk(arena.ctx(), &other, arena.scratch_table()),
+        Err(ExecError::Geometry("scratch already holds a live upload"))
+    ));
+    assert!(matches!(
+        execute_segments_on_context(
+            arena.ctx(),
+            &program,
+            arena.program_table(),
+            &other,
+            &uploaded,
+            &arena.outputs(),
+        ),
+        Err(ExecError::Geometry(
+            "uploaded inputs do not match prepared chunk"
+        ))
+    ));
     drop(uploaded);
+    let next = run_fixture(&arena, &program, &other, ExecFaultCode::None);
+    assert_eq!(
+        arena.word_table(3).unwrap().to_host().unwrap(),
+        [0x33, 0x55, u64::MAX - 1, 0x55]
+    );
+    drop(next);
+
     // The only literal is a discarded load. Exit register equality alone cannot detect corruption.
     for offset in [0, u64::MAX] {
         corrupt_header_for_test(&mut prepared.chunk_mut_for_test().packed_tape, offset);
