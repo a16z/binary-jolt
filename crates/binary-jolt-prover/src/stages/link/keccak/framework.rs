@@ -2,8 +2,8 @@
 
 use super::port_link::{
     address_share, drawn_provers, finish_link, open_link_stream, prove_link_shards,
-    prove_link_shards_with, resident_link_provers, DeviceShards, PortPartition, ShardBackend,
-    ShardDraws,
+    prove_link_shards_with, resident_link_provers, DeviceBoundary, DeviceShards, PortPartition,
+    ShardBackend, ShardDraws,
 };
 use super::{failure, KeccakProverError};
 use crate::bitz::exponent::{lent, Messages};
@@ -498,7 +498,7 @@ impl<'a> KeccakChain<'a> {
     }
 
     /// Use the supplied device kernels for both the shared and the standalone layers.
-    pub fn prove_ticked_device<B: ProverBackend<Error = ProveError>, R>(
+    pub fn prove_ticked_device<B: DeviceBoundary, R>(
         &mut self,
         channels: (&mut BinaryJoltTranscript, &mut VectorProver),
         stream: (&mut Output, &mut dyn Sends<F128>),

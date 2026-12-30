@@ -7,7 +7,8 @@ mod shards;
 
 pub use kernel::link_member_columns;
 pub use shards::{
-    prove_device_shards, prove_link_shards, prove_link_shards_stream, PortPartition, ShardDraws,
+    prove_device_shards, prove_link_shards, prove_link_shards_stream, DeviceBoundary,
+    PortPartition, ShardDraws,
 };
 pub(crate) use shards::{prove_link_shards_with, CpuClaim, CpuShards, DeviceShards, ShardBackend};
 

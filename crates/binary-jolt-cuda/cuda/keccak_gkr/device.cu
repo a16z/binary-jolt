@@ -120,7 +120,8 @@ __global__ void __launch_bounds__(64) middle_kernel(MiddleLaunch l, const unsign
     const uint64_t* block = slice(l.extent, segment * l.extent.groups.stored + uint32_t(word / WORDS));
     acc.add(eq[word], lookup_bytes(table, block[j * WORDS + word % WORDS], 8));
   }
-  const F128 total = block_xor(f128_mul_guarded(acc.reduce(), F128{uint64_t(1) << t, 0}), scratch);
+  const F128 weight = at<const F128>(l.bit_weights)[t];
+  const F128 total = block_xor(f128_mul_guarded(acc.reduce(), weight), scratch);
   if (t == 0) xor_atomic(at<F128>(l.out) + LANES * segment + lane, total);
 }
 
