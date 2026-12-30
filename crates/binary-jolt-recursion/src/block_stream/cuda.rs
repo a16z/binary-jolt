@@ -229,7 +229,6 @@ impl CutPlanner for Streaming<'_> {
     type Plan = WorkingCut;
     type Chunk = PreparedCut;
     const BUFFERED_CUTS: usize = 1;
-    const DEVICE_SEGMENTS: bool = true;
 
     fn chunk_statement(chunk: &Self::Chunk) -> &Statement {
         chunk.staged.statement()
@@ -505,7 +504,6 @@ pub(super) fn run_prestarted_scout_checked(
                 total_timings.try_seg_ms += timings.try_seg_ms;
                 total_timings.boundary_ms += timings.boundary_ms;
                 total_timings.publish_ms += timings.publish_ms;
-                total_timings.stream_ms += timings.stream_ms;
                 total_timings.segments += timings.segments;
                 total_timings.boundary_replays += timings.boundary_replays;
                 let (chunk_idx, chunk_rows, total_rows, is_last) = (
@@ -540,7 +538,6 @@ pub(super) fn run_prestarted_scout_checked(
                     try_seg_ms = timings.try_seg_ms,
                     boundary_ms = timings.boundary_ms,
                     publish_ms = timings.publish_ms,
-                    stream_ms = timings.stream_ms,
                     segments = timings.segments,
                     boundary_replays = timings.boundary_replays,
                     cycles_per_sec = chunk_cps,
@@ -567,7 +564,6 @@ pub(super) fn run_prestarted_scout_checked(
                         try_seg_ms = total_timings.try_seg_ms,
                         boundary_ms = total_timings.boundary_ms,
                         publish_ms = total_timings.publish_ms,
-                        stream_ms = total_timings.stream_ms,
                         segments = total_timings.segments,
                         boundary_replays = total_timings.boundary_replays,
                         cycles_per_sec = total_cps,

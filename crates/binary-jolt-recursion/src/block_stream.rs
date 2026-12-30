@@ -998,11 +998,6 @@ impl BlockSource<'_> {
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
-        let cutter = if !P::DEVICE_SEGMENTS && !profiled && expected.is_none() {
-            cutter.with_chunk0_streaming()
-        } else {
-            cutter
-        };
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
         // Buffered cuts own immutable RAM versions. Only the rendezvous path
