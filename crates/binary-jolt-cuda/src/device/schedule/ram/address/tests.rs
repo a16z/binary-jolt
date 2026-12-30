@@ -275,7 +275,11 @@ fn packed_history<const LOG_T: usize, const BITS: usize>(
         &stores,
         &old,
         &delta,
-        ScanOptions { native, cache, cycle },
+        ScanOptions {
+            native,
+            cache,
+            cycle,
+        },
         |_, read, _, fault, launch| {
             launch(0)?;
             if phase != 0 {
@@ -400,7 +404,10 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
                 assert_eq!(status[0].to_raw(), FAULT_CODE);
                 assert!(matches!(
                     plan.receipt(&status),
-                    Err(ScheduleError::Op { op_index: 7, kind: Failure::Sink })
+                    Err(ScheduleError::Op {
+                        op_index: 7,
+                        kind: Failure::Sink
+                    })
                 ));
             }
             ctx.write_host(fault, &[ZERO])?;

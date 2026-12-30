@@ -12,7 +12,7 @@ use super::{
 use crate::device::schedule::ram::ports::{
     CompactPortIdentity, CompactPortIngress, CompactPortLease, PortLease, Prefix,
 };
-use crate::device::MEMORY_VALUE;
+use crate::device::{GpuError, OpError, ProofContext, MEMORY_VALUE};
 
 #[derive(Debug)]
 pub(super) struct Ingress {
@@ -116,6 +116,20 @@ impl Shape {
     }
 }
 
+// Keep both vectors on the copy stream. Using the compute stream's staging
+// buffer for a small vector can force a host wait before the next upload.
+pub(super) fn upload(
+    ctx: &ProofContext,
+    id: TableId<u64>,
+    head: &[u64],
+    tail: &[u64],
+) -> Result<DeviceTable<u64>, GpuError> {
+    let len = head.len().checked_add(tail.len()).ok_or(OpError::Address)?;
+    let table = ctx.reserve(id, len)?;
+    ctx.stage_table_pair(&table, head, tail)?;
+    Ok(table)
+}
+
 impl ReadLayout {
     pub(super) fn stage_ports<D: DigitWord>(
         &self,
@@ -147,20 +161,26 @@ impl ReadLayout {
             .transpose()
             .map_err(device_error)?
             .unwrap_or_default();
-        let call_deltas = if encoded.deltas.is_empty() {
+        let (head, tail) = (encoded.head, encoded.tail);
+        let call_deltas = if head.deltas.is_empty() && tail.deltas.is_empty() {
             None
         } else {
             let id = ingress.deltas.ok_or_else(|| device_error(shape_error()))?;
-            Some(DeviceTable::from_host(ctx, id, &encoded.deltas).map_err(device_error)?)
+            Some(upload(ctx, id, &head.deltas, &tail.deltas).map_err(device_error)?)
         };
         let source = ResidentPorts {
-            events: DeviceTable::from_host(ctx, ingress.events, encoded.records.as_flattened())
-                .map_err(device_error)?,
+            events: upload(
+                ctx,
+                ingress.events,
+                head.records.as_flattened(),
+                tail.records.as_flattened(),
+            )
+            .map_err(device_error)?,
             calls: encoded.calls,
             call_deltas,
             prefix,
         };
-        session.return_read_port_buffers(encoded.records, encoded.deltas);
+        session.return_read_port_buffers(head);
         let lease = ports
             .bind_live(proof, source, encoded.counts)
             .map_err(device_error)?;

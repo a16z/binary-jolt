@@ -120,10 +120,7 @@ impl CudaSession<'_> {
             Err(error) => {
                 if let Some(outcome) = outcome {
                     let recycled = match outcome {
-                        Ok((encoded, _)) => ReadPortScratch {
-                            records: encoded.records,
-                            deltas: encoded.deltas,
-                        },
+                        Ok((encoded, _)) => encoded.head,
                         Err(scratch) => scratch,
                     };
                     self.host_scratch.return_read_ports(recycled);
@@ -178,7 +175,7 @@ impl CudaSession<'_> {
         {
             Some(prepared.encoded)
         } else {
-            self.return_read_port_buffers(prepared.encoded.records, prepared.encoded.deltas);
+            self.host_scratch.return_read_ports(prepared.encoded.head);
             None
         }
     }
@@ -187,16 +184,15 @@ impl CudaSession<'_> {
         self.host_scratch.take_read_ports()
     }
 
-    pub(super) fn return_read_port_buffers(&self, records: Vec<[u64; 6]>, deltas: Vec<u64>) {
-        self.host_scratch
-            .return_read_ports(ReadPortScratch { records, deltas });
+    pub(super) fn return_read_port_buffers(&self, head: ReadPortScratch) {
+        self.host_scratch.return_read_ports(head);
     }
 }
 
 #[derive(Debug)]
 pub(super) struct Encoded {
-    pub(super) records: Vec<[u64; 6]>,
-    pub(super) deltas: Vec<u64>,
+    pub(super) head: ReadPortScratch,
+    pub(super) tail: ReadPortScratch,
     pub(super) calls: CallCounts,
     pub(super) counts: RamPortCounts,
 }
@@ -378,21 +374,24 @@ fn encode_reader_reusing<D: DigitWord>(
         *rank += 1;
         state.encode_record(reader, family, cycle, words, id)?;
     }
-    finish_head(HeadHalf { state, ranks }).map_err(|(err, _)| err)
+    finish_head(HeadHalf { state, ranks }, ReadPortScratch::default()).map_err(|(err, _)| err)
 }
 
-fn finish_head(mut head: HeadHalf) -> Result<Encoded, (BinaryJoltProverError, ReadPortScratch)> {
-    head.state.counts.groups = head.state.records.len();
-    head.state.counts.cycles = head.state.records.len();
+fn finish_head(
+    mut head: HeadHalf,
+    tail: ReadPortScratch,
+) -> Result<Encoded, (BinaryJoltProverError, ReadPortScratch)> {
+    head.state.counts.groups = head.state.records.len() + tail.records.len();
+    head.state.counts.cycles = head.state.counts.groups;
     let calls = match CallCounts::new(&head.state.calls) {
         Ok(calls) => calls,
         Err(err) => return Err((device_error(err), head.state.into_scratch())),
     };
     Ok(Encoded {
-        records: head.state.records,
-        deltas: head.state.deltas,
         calls,
         counts: head.state.counts,
+        head: head.state.into_scratch(),
+        tail,
     })
 }
 
@@ -400,7 +399,6 @@ fn encode_range_head<D: DigitWord>(
     reader: &CycleReader<'_, D>,
     plan: &RamPortPlan,
     range: Range<usize>,
-    reserve_records: usize,
     scratch: ReadPortScratch,
 ) -> Result<HeadHalf, (BinaryJoltProverError, ReadPortScratch)> {
     let witness = reader.common();
@@ -410,6 +408,7 @@ fn encode_range_head<D: DigitWord>(
         mut deltas,
     } = scratch;
     records.clear();
+    let reserve_records = range.len();
     if records.capacity() < reserve_records {
         records.reserve_exact(reserve_records);
     }
@@ -510,12 +509,10 @@ fn merge_encoded_halves(
         };
         *left = sum;
     }
-    head.state.records.extend_from_slice(&tail.state.records);
-    head.state.deltas.extend_from_slice(&tail.state.deltas);
     head.state.counts.occurrences += tail.state.counts.occurrences;
     head.state.counts.writers += tail.state.counts.writers;
     head.state.counts.writer_groups += tail.state.counts.writer_groups;
-    finish_head(head).map_err(|(_, scratch)| scratch)
+    finish_head(head, tail.state.into_scratch()).map_err(|(_, scratch)| scratch)
 }
 
 fn encode_two_core<D: DigitWord>(
@@ -527,9 +524,9 @@ fn encode_two_core<D: DigitWord>(
     let total = reader.common().ram_port_events().record_count();
     if total < 2 {
         // A miss repeats the checked encoding at memory.read, preserving error order.
-        let head = encode_range_head(reader, plan, 0..total, total, scratch)
-            .map_err(|(_, scratch)| scratch)?;
-        return finish_head(head).map_err(|(_, scratch)| scratch);
+        let head =
+            encode_range_head(reader, plan, 0..total, scratch).map_err(|(_, scratch)| scratch)?;
+        return finish_head(head, ReadPortScratch::default()).map_err(|(_, scratch)| scratch);
     }
     let mid = total / 2;
     let (left, right) = thread::scope(|scope| {
@@ -542,7 +539,7 @@ fn encode_two_core<D: DigitWord>(
             });
         let left = {
             let _span = tracing::info_span!("cuda.memory.read.precompute.half0").entered();
-            encode_range_head(reader, plan, 0..mid, total, scratch)
+            encode_range_head(reader, plan, 0..mid, scratch)
         };
         let right = match right_worker {
             Ok(handle) => handle.join().ok(),
