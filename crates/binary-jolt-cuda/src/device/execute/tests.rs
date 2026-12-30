@@ -1387,6 +1387,15 @@ fn check_two_sheets() {
     );
     drop(next);
 
+    prepared.chunk_mut_for_test().segments[2].output_offset = 0;
+    drop(run_fixture(
+        &arena,
+        &program,
+        &prepared,
+        ExecFaultCode::Geometry,
+    ));
+    prepared.chunk_mut_for_test().segments[2].output_offset = 1;
+
     // The only literal is a discarded load. Exit register equality alone cannot detect corruption.
     for offset in [0, u64::MAX] {
         corrupt_header_for_test(&mut prepared.chunk_mut_for_test().packed_tape, offset);
