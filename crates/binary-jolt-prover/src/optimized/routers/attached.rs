@@ -237,6 +237,7 @@ pub(super) struct AttachedReads {
 
 pub(super) struct AttachedLift {
     pub(super) source: DeferredCycleLift,
+    pub(super) bridge_tail: Option<usize>,
     pub(super) words: RetainedWordLifts,
     pub(super) terms: Option<CycleAttachments>,
     pub(super) reads: Option<AttachedReads>,
@@ -307,7 +308,11 @@ fn write_source(
     match source.shape() {
         SourceShape::Word => {
             for (out, word) in out.iter_mut().zip(words) {
-                *out = lift.evaluate(word);
+                *out = if let Ok(byte) = u8::try_from(word) {
+                    lift.tables()[0][usize::from(byte)]
+                } else {
+                    lift.evaluate(word)
+                };
             }
         }
         SourceShape::Scalar => {
@@ -679,6 +684,11 @@ impl AttachedEvaluation {
 
     fn fill(&self, start: usize, lift: &BitLinearMap<F128>, words: WordTile<'_>, out: &mut [F128]) {
         match self {
+            Self::ReadColumn(column, ..)
+                if let Some(values) = column.values.sheet_tile(start, out.len()) =>
+            {
+                write_source(column.source, lift, values, out);
+            }
             Self::NativeWord(word) => out.copy_from_slice(words.word(*word)),
             Self::NativeAffine {
                 word,
@@ -738,6 +748,7 @@ pub(super) fn lift<D: DigitWord>(
         return Ok(AttachedLift {
             source,
             words,
+            bridge_tail: None,
             terms: None,
             reads: None,
         });
@@ -767,7 +778,10 @@ pub(super) fn lift<D: DigitWord>(
     let (link_extras, channels) = match links {
         Some(links) => {
             let banks = links
-                .into_banks((sources.len(), weights.len()))
+                .into_banks(
+                    (sources.len(), weights.len()),
+                    reads.as_ref().map_or(&[], |r| r.words.as_slice()),
+                )
                 .map_err(KernelError::backend)?;
             sources.extend(banks.sources);
             weights.extend(banks.weights);
@@ -776,6 +790,13 @@ pub(super) fn lift<D: DigitWord>(
         }
         None => (None, Vec::new()),
     };
+    let bridge_tail = deferred
+        .iter()
+        .try_fold(0, |start, (column, identity, ..)| match identity {
+            SourceIdentity::NativeWord(_) => Some(start),
+            SourceIdentity::NativeAffine(relation) if relation.read_word().is_some() => Some(start),
+            _ => column.values.repeated_from().map(|tail| start.max(tail)),
+        });
     let bridge_extras = deferred.len();
     let extras = bridge_extras + link_extras.as_ref().map_or(0, LinkExtras::len);
     let (source, retained) = source_lift_deferred_with(
@@ -827,6 +848,7 @@ pub(super) fn lift<D: DigitWord>(
     Ok(AttachedLift {
         source,
         words: retained,
+        bridge_tail,
         terms: Some(attachments),
         reads,
     })

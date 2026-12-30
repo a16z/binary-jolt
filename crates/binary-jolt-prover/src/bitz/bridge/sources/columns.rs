@@ -503,6 +503,67 @@ impl ColumnValues {
             .project(native.witness.bits(), native.cycles)
     }
 
+    /// Only the fetched row and these native fields are functions of the current
+    /// packed digits. Supplied and cached columns can differ from the replay.
+    pub(crate) fn repeated_from(&self) -> Option<usize> {
+        let Storage::Native(column) = &self.0 else {
+            return None;
+        };
+        let witness = column.witness.view();
+        if !witness.canonical_rows
+            || column.dense.get().is_some()
+            || column.cycles != witness.cycle_count()
+        {
+            return None;
+        }
+        let layout = witness.layout;
+        let repeats = match column.kind {
+            NativeKind::Fetched(_) => true,
+            NativeKind::Read(NativeRead::Bit(bit)) => [
+                layout.should_branch(),
+                layout.keys_differ(),
+                layout.jalr_low_bit(),
+            ]
+            .contains(&bit),
+            NativeKind::Position { chunk, .. } => layout.pos_ra().contains(&chunk),
+            _ => false,
+        };
+        witness.replay_constant_tail.filter(|_| repeats)
+    }
+
+    /// Resolve the sheet and word once for consecutive cycles of a native bit or one-hot digit.
+    #[inline]
+    pub(crate) fn sheet_tile(
+        &self,
+        start: usize,
+        count: usize,
+    ) -> Option<impl Iterator<Item = u64> + '_> {
+        let Storage::Native(native) = &self.0 else {
+            return None;
+        };
+        if native.dense.get().is_some() || start.checked_add(count)? > native.cycles {
+            return None;
+        }
+        let (column, position) = match native.kind {
+            NativeKind::Read(NativeRead::Bit(column)) => (column, None),
+            NativeKind::Position {
+                chunk,
+                one_hot: true,
+            } => (usize::from(chunk.start()), Some(chunk)),
+            _ => return None,
+        };
+        let address = BitAddress::new(column, native.witness.cycle_count())?;
+        let first = address.row_start.checked_add(start)?;
+        let rows = native
+            .witness
+            .bits()
+            .get(first..first.checked_add(count)?)?;
+        Some(rows.iter().map(move |row| match position {
+            None => (row[address.word] >> address.bit) & 1,
+            Some(chunk) => chunk.full(row),
+        }))
+    }
+
     pub(crate) fn from_pairs(pairs: &Arc<ReflectedPairs>, field: usize) -> Self {
         Self(Storage::Reflected(Arc::new(ReflectedColumn {
             pairs: Arc::clone(pairs),

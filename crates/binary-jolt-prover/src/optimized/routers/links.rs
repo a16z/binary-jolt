@@ -180,6 +180,7 @@ impl LinkCycleTerms {
     pub(super) fn into_banks(
         self,
         (sources, weights): (usize, usize),
+        bridge_words: &[(usize, usize)],
     ) -> Result<LinkBanks, SparseCycleError> {
         if !self.cells.is_host() {
             return Err(SparseCycleError::Dimension {
@@ -189,6 +190,12 @@ impl LinkCycleTerms {
         let rounds = self.cells.rounds;
         let mut interned = Vec::new();
         let mut bank = |source: LinkSource| {
+            // Both groups lift the same trace at r_bit. Only exact native words have slots here.
+            if let Some(word) = LinkCells::word(source) {
+                if let Some(&(_, slot)) = bridge_words.iter().find(|&&(w, _)| w == word) {
+                    return slot;
+                }
+            }
             sources
                 + interned
                     .iter()
