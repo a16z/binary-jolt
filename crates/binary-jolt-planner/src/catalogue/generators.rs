@@ -116,18 +116,19 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
     let &[(rate, shrink)] = pairs.as_slice() else {
         return Err(generator(owner, "private rows with different rates"));
     };
-    let mut lists: BTreeMap<(CarryMode, u32), (Vec<String>, Vec<String>)> = BTreeMap::new();
+    let mut lists: BTreeMap<_, (Vec<String>, Vec<String>)> = BTreeMap::new();
     for (row, _) in certified.rows() {
         let RowId::Private {
             t,
             carry,
             mode,
             sheets,
+            binary,
         } = row.id
         else {
             return Err(generator(owner, format!("{} is not a private row", row.id)));
         };
-        let (rows, sites) = lists.entry((mode, sheets)).or_default();
+        let (rows, sites) = lists.entry((mode, sheets, binary)).or_default();
         rows.push(format!(
             "    ZkTraceRow {{ log_T: {t}, mu: {}, carry: {}, levels: {}, closing_g: &{:?} }},\n",
             row.mu(),
@@ -156,15 +157,18 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
          /// The set's starting rate exponent and its domain shrink at each transition.\n\
          const ZK_RATES: (u32, u32) = ({rate}, {shrink});\n",
     );
-    for (carry, sheets) in [0, PRICED_LOG_SHEETS]
-        .map(|s| CarryMode::ALL.map(|c| (c, s)))
-        .concat()
-    {
-        let (rows, sites) = lists.remove(&(carry, sheets)).unwrap_or_default();
+    let keys =
+        [false, true].map(|b| [0, PRICED_LOG_SHEETS].map(|s| CarryMode::ALL.map(|c| (c, s, b))));
+    for (carry, sheets, binary) in keys.concat().concat() {
+        let (rows, sites) = lists.remove(&(carry, sheets, binary)).unwrap_or_default();
         let (mut name, mut upper) = (carry.name().to_owned(), carry.name().to_uppercase());
         if sheets > 0 {
             name = format!("{name} 2^{sheets}-sheet");
             upper.push_str("_SHEETED");
+        }
+        if binary {
+            name.push_str(" binary");
+            upper.push_str("_BINARY");
         }
         write!(
             text,

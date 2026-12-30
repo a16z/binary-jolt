@@ -181,13 +181,15 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             carry,
             mode,
             sheets,
+            binary,
         } = private.id
         else {
             unreachable!("a certified private row")
         };
+        let mode = [mode.name(), if binary { " binary" } else { "" }].concat();
         let mode = match sheets {
-            0 => mode.name().to_owned(),
-            _ => format!("{} on 2^{sheets} sheets", mode.name()),
+            0 => mode,
+            _ => format!("{mode} on 2^{sheets} sheets"),
         };
         let clear = trace_row(clear, t + sheets, ParameterSet::default())?;
         let (_, clear_milli) = public_floor(clear, &public_front_ends(t + sheets));
@@ -263,10 +265,10 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
     };
     let (base, slope) = (carry(0)?, carry(1)? - carry(0)?);
     let advice = advice_cells(PRICED_ADVICE_BYTES).ok_or_else(|| ReportError::new("advice"))?;
-    let at = |mode| private_trace_carry(1, mode).ok_or_else(|| ReportError::new("carry"));
+    let at = |mode| private_trace_carry(1, mode, false).ok_or_else(|| ReportError::new("carry"));
     let committed = at(CarryMode::Committed)? - at(CarryMode::Public)?;
     Ok(format!(
-        "{rows}\nOpening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, \
+        "{rows}\nOpening bytes are rounded planner estimates: clear rows on the clear wire (expected LEB128 nonces, count words, \
          paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred \
          counts, path bytes rounded up to 2^-128 per level). The private root takes every width 3 <= k_0 <= 5. \
          κ_avg composes with the clear public front ends. The \
@@ -277,10 +279,13 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          shape cells; the pads of the RV64I front at the largest admitted bytecode and RAM \
          exponents, an allowance of 70 residual cells and the 129 bridge fields; and the crossing \
          pads of the records host over the Classes allowance and of the straddle family stages. A \
+         binary row, of a configuration with Zbc or Xgf128, adds binary_pads(log T), a bound on the \
+         pads that their classes add over every placement the binary descriptor admits. A \
          committed carry adds the {committed} pads of a committed program at the largest admitted \
          image, and an advised carry adds those and the {advice} cells of a genesis with 4 KiB of \
          advice. A BitZ carry takes ceil((W + J_bits)/128) shape cells, with J_bits the integer pad bits' \
-         pricing allowance.\n\n{sites}\n\
+         pricing allowance, and a BitZ binary carry also adds xbigint_port_pads(), a bound on the \
+         pads that the Xbigint ports add when the binary search widens their RAM base pointer.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \

@@ -62,7 +62,8 @@ use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
 };
 use binary_jolt_verifier::whir::lanes::{
-    classes_allowance, crossing_pads, front_pads, PACKING_FIELDS,
+    binary_pads, classes_allowance, crossing_pads, front_pads, private_trace_carry,
+    xbigint_port_pads, CarryMode, PACKING_FIELDS,
 };
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::residual::DEGREE;
@@ -1077,39 +1078,98 @@ fn private_trace_carry_covers_the_front() {
     }
 }
 
-// keep: (e) the shared plan refuses a front that level 0 cannot carry before any
-// draw: the committed one-sheet front at (log_T, n_bc, log_image_words,
-// log_K_ram) = (16, 20, 16, 31) with 2^(t−3) records per Xgf128 class, 2^(t−5)
-// per Zbc class, 2,048 crossing loads and 1,024 stores needs 3,540 of 3,536
-// cells, and the same reservations on a public program at n_bc = 20 need 2,989
-// of the public 2,965. The public n_bc = 2 front with those binary classes and
-// one crossing load and store about half the allowance each fits at log_T 16,
-// 22 and 28; it is not a maximal front, and wider public fronts fit less.
+// keep: (c) the binary rows' carry holds binary fronts beyond the slack of the rows
+// without binary pads: the committed one-sheet front at (log_T, n_bc,
+// log_image_words, log_K_ram) = (16, 20, 16, 31) with 2^(t−3) records per Xgf128
+// class, 2^(t−5) per Zbc class, 2,048 crossing loads and 1,024 stores needs 3,540
+// cells, 4 more than the committed carry without them, and the same reservations
+// on a public program at n_bc = 20 need 2,989, 24 more than the public carry. Both
+// plan, and so does the public n_bc = 2 front with those binary classes and one
+// crossing load and store about half the allowance each at log_T 16, 22 and 28.
+// binary_pads bounds the pad growth of the review's three layouts, whose placement
+// raises the read-address chunks, and Zbc or Xgf128 alone opens the binary row. With
+// xbigint_port_pads it also bounds the growth of the review's two Xbigint fronts under
+// fixed Xbigint reservations, which then fit the BitZ binary carry.
 #[test]
-fn binary_fronts_overrunning_the_carry_are_refused() {
+fn binary_fronts_fit_the_binary_carry() {
     fn front(
         (verifier, statement): &(VerifierPreprocessing<ZkBits>, Statement),
-        t: u32,
-        [gf, zbc, load, store]: [u32; 4],
+        (t, ram): (u32, u8),
+        mut classes: Vec<(RecordType, u32)>,
     ) -> Result<Front<'_>, EntryError> {
-        let gf = (0..3).map(|i| (RecordType::GfMultiply(i), gf));
-        let zbc = (0..3).map(|i| (RecordType::CarrylessMultiply(i), zbc));
-        let mut classes: Vec<_> = gf.chain(zbc).collect();
-        classes.push((RecordType::StraddleLoad(0), load));
-        classes.push((RecordType::StraddleStore(0), store));
         classes.sort_by_key(|(ty, _)| ty.id());
         let classes = classes.into_iter().map(|(ty, c)| Reservation::new(ty, c));
         let reservations = Reservations::new(classes.map(Result::unwrap)).unwrap();
-        let shape = (TraceExponent::try_from(u64::from(t)).unwrap(), 31);
+        let shape = (TraceExponent::try_from(u64::from(t)).unwrap(), ram);
         Front::new(verifier, statement, shape, reservations)
     }
-    let configuration = Configuration::RV64I.with(Addon::Zicclsm);
-    let configuration = configuration.with(Addon::Zbc).with(Addon::Xgf128);
+    let binary = |gf: &[u32], zbc: &[u32]| {
+        let gf = gf
+            .iter()
+            .zip(0..)
+            .map(|(&c, i)| (RecordType::GfMultiply(i), c));
+        let zbc = zbc
+            .iter()
+            .zip(0..)
+            .map(|(&c, i)| (RecordType::CarrylessMultiply(i), c));
+        gf.chain(zbc).collect::<Vec<_>>()
+    };
+    let uniform = |[gf, zbc, load, store]: [u32; 4]| {
+        let mut classes = binary(&[gf; 3], &[zbc; 3]);
+        classes.extend([
+            (RecordType::StraddleLoad(0), load),
+            (RecordType::StraddleStore(0), store),
+        ]);
+        classes
+    };
+    let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
+    for (addon, opens) in [
+        (None, false),
+        (Some(Addon::Zbc), true),
+        (Some(Addon::Xgf128), true),
+    ] {
+        let configuration = addon.map_or(zicclsm, |addon| zicclsm.with(addon));
+        let program = public_front(configuration, 2, 31);
+        let front = front(&program, (16, 31), Vec::new()).unwrap();
+        let level = front.schedule().private_level(0).unwrap().unwrap();
+        let carry = private_trace_carry(16, CarryMode::Public, opens).unwrap();
+        assert_eq!(level.carry() as u64, carry, "{addon:?}");
+    }
+    let configuration = zicclsm.with(Addon::Zbc).with(Addon::Xgf128);
+    let layouts = [
+        (27, 16, 19, binary(&[1 << 26, 1 << 25], &[(1 << 25) - 1])),
+        (28, 15, 24, binary(&[1 << 27, 1 << 26, 1 << 25], &[1 << 24])),
+        (28, 2, 31, binary(&[1 << 24], &[1 << 24])),
+    ];
+    for (t, n_bc, ram, classes) in layouts {
+        let program = public_front(configuration, n_bc, ram);
+        let pads = |classes| {
+            let plan = front(&program, (t, ram as u8), classes).and_then(|f| f.plan());
+            plan.unwrap().layout().unwrap().num_pads as u64
+        };
+        let growth = pads(classes) - pads(Vec::new());
+        let priced = binary_pads(t).unwrap();
+        assert!(growth <= priced, "t = {t}, n = {n_bc}: {growth} > {priced}");
+    }
+    let bitz = configuration.with(Addon::M).with(Addon::Xbigint);
+    let program = public_front(bitz, 16, 19);
+    for (t, ids, cap) in [(16, 19..24, 32_763), (28, 19..20, (1 << 27) - 1)] {
+        let held: Vec<_> = ids
+            .map(|id| (RecordType::from_id(id).unwrap(), 1))
+            .collect();
+        let pads = |classes| {
+            let plan = front(&program, (t, 19), classes).and_then(|f| f.plan());
+            plan.unwrap().layout().unwrap().num_pads as u64
+        };
+        let growth = pads([held.clone(), binary(&[cap], &[cap])].concat()) - pads(held);
+        let priced = binary_pads(t).unwrap() + xbigint_port_pads().unwrap();
+        assert!(growth <= priced, "t = {t}: {growth} > {priced}");
+    }
     let public = public_front(configuration, 2, 31);
     for t in [16_u32, 22, 28] {
         let a = classes_allowance(t).unwrap() as u32;
-        let full = [1 << (t - 3), 1 << (t - 5), a / 2 + 1, a / 2 - 1];
-        let fits = front(&public, t, full).and_then(|f| f.plan()).err();
+        let full = uniform([1 << (t - 3), 1 << (t - 5), a / 2 + 1, a / 2 - 1]);
+        let fits = front(&public, (t, 31), full).and_then(|f| f.plan()).err();
         assert!(fits.is_none(), "t = {t}: {fits:?}");
     }
     let (verifier, statement) = public;
@@ -1124,15 +1184,12 @@ fn binary_fronts_overrunning_the_carry_are_refused() {
     let key = ProgramKey::new_descriptor(&(), digest, [0; 32], metadata, slot, &admission);
     let committed = VerifierPreprocessing::committed(key.unwrap(), (), &admission);
     let wide = public_front(configuration, 20, 31);
-    for front in [&(committed, statement), &wide].map(|f| front(f, 16, [8192, 2048, 2048, 1024])) {
-        let front = front.unwrap();
-        let scheduled = front.schedule().private_level(0).unwrap().unwrap().carry();
-        match front.plan() {
-            Err(EntryError::Opening(OpeningError::Carry { needed, carry })) => {
-                assert!(needed > carry && carry == scheduled, "{needed} of {carry}");
-            }
-            other => panic!("{:?}", other.err()),
-        }
+    let classes = uniform([8192, 2048, 2048, 1024]);
+    for program in [&(committed, statement), &wide] {
+        let plan = front(program, (16, 31), classes.clone())
+            .and_then(|f| f.plan())
+            .err();
+        assert!(plan.is_none(), "{plan:?}");
     }
 }
 
