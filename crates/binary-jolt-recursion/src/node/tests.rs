@@ -229,6 +229,19 @@ pub(crate) fn synthetic_image(salt: i32, copy_receipt: bool) -> GuestImage {
 }
 
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+// keep: (b) a failed native prewarm must stop preparation even for an interpretable guest
+#[test]
+fn node_propagates_native_compilation_failure() {
+    use super::{Arc, TranspileError};
+
+    let node = synthetic_host_node(6);
+    let failure = Arc::new(TranspileError::Identity);
+    assert!(node.native.set(Err(Arc::clone(&failure))).is_ok());
+    let error = node.prepare(&[0; 8], &[0; 8], |_, _| {}).err().unwrap();
+    assert!(Arc::ptr_eq(error.downcast_ref().unwrap(), &failure));
+}
+
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 // keep: (c) native and interpreted HostNode prepare/prove produce bit-identical proofs and cap refusals
 #[test]
 fn native_and_interpreted_host_node_match_statement_witness_proof_and_cap() {
