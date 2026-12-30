@@ -105,14 +105,21 @@ fn sender_rejects_bad_field_in_second_warp() -> Result<(), GpuError> {
 #[test]
 #[ignore = "requires a CUDA device"]
 fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
+    let packed = round_tile_sums(0)?;
+    assert_eq!(round_tile_sums(123)?, packed);
+    assert_eq!(round_tile_sums(256)?, packed);
+    Ok(())
+}
+
+fn round_tile_sums(first: u32) -> Result<Vec<F128>, GpuError> {
+    let mut sums = Vec::new();
     const BANK_START: usize = 1 + 32 * 2;
     const KEYS: [(u8, u8); 6] = [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)];
     const COLS: usize = KEYS.len();
-    const FULL_DOMAIN: u32 = 3;
     const M: usize = 5;
     const ROWS: usize = 1 << M;
     const LIVE: usize = ROWS - 1;
-    let mut meta = const_one_column().to_words().repeat(123);
+    let mut meta = const_one_column().to_words().repeat(first as usize);
     for (col, &(ptr_kind, shift)) in KEYS.iter().enumerate() {
         let aux0 = u16::from(ptr_kind) | (u16::from(shift) << 8);
         let desc = CompactColDesc {
@@ -128,22 +135,18 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
     let op0 = meta.len() as u32;
     meta.extend(CompactOp::encode(CompactOpcode::LoadOne, 8, 0, 0, 0).to_words());
     let op1 = meta.len() as u32;
-    meta.extend(CompactOp::encode(CompactOpcode::LoadCol, 8, 0, 0, 123).to_words());
+    meta.extend(CompactOp::encode(CompactOpcode::LoadCol, 8, 0, 0, first).to_words());
     let op2 = meta.len() as u32;
-    meta.extend(CompactOp::encode(CompactOpcode::LoadCol, 8, 0, 0, 124).to_words());
-    meta.extend(CompactOp::encode(CompactOpcode::MulCol, 8, 8, 0, 125).to_words());
+    meta.extend(CompactOp::encode(CompactOpcode::LoadCol, 8, 0, 0, first + 1).to_words());
+    meta.extend(CompactOp::encode(CompactOpcode::MulCol, 8, 8, 0, first + 2).to_words());
     let op3 = meta.len() as u32;
-    meta.extend(CompactOp::encode(CompactOpcode::LoadCol, 8, 0, 0, 126).to_words());
-    for i in [127, 128, 123] {
+    meta.extend(CompactOp::encode(CompactOpcode::LoadCol, 8, 0, 0, first + 3).to_words());
+    for i in [first + 4, first + 5, first] {
         meta.extend(CompactOp::encode(CompactOpcode::MulCol, 8, 8, 0, i).to_words());
     }
-    let columns_at = meta.len() as u32;
-    meta.extend(0..129);
-    let knots_at = meta.len() as u32;
-    meta.extend([0x7fff; 4]);
     let members_at = meta.len();
     let mut shape = Shape::new(16, 1, Vec::new());
-    let md = shape.table(members_at + 5 * 8, 0..=0).expect("programs");
+    let md = shape.table(members_at + 5 * 4, 0..=0).expect("programs");
     let hd = shape.table(ROWS * 4, 0..=0).expect("headers");
     let sd = shape
         .table(BANK_START + 48 + 24, 0..=0)
@@ -172,10 +175,6 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                 ops_at,
                 num_ops,
                 result_slot: 8,
-                columns_at,
-                columns: 129,
-                tail: FULL_DOMAIN,
-                knots_at,
                 width,
             };
             meta.extend(prog.to_words());
@@ -238,14 +237,14 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                 bank_pushed_stride: 0,
                 round: 0,
                 cols_at: 0,
-                num_cols: 129,
+                num_cols: first + COLS as u32,
                 members_at: members_at as u32,
                 num_members: widths.len() as u32,
                 max_width: *widths.iter().max().expect("members"),
                 blocks: 3,
                 word_lut_offset: COMPACT_NONE,
                 max_slots: 0,
-                max_active_cols: 129,
+                max_active_cols: first + COLS as u32,
             };
             let leases = [
                 &records.lease,
@@ -259,14 +258,18 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                 unsafe { launch_compact_port_family_round(&args, stream) }
             })?;
             assert_eq!(latch.to_host()?, [u32::from(bad)]);
+            let gpu = out.to_host()?;
+            let blocks = gpu.as_chunks::<COMPACT_PORT_STRIDE>().0;
             if bad {
-                let gpu = out.to_host()?;
-                let blocks = gpu.as_chunks::<COMPACT_PORT_STRIDE>().0;
                 for mi in 0..widths.len() {
                     assert!(blocks[3 * mi + 2].iter().all(Zero::is_zero));
+                }
+            } else {
+                for [a, b, c] in blocks.as_chunks::<3>().0 {
+                    sums.extend((0..COMPACT_PORT_STRIDE).map(|i| a[i] + b[i] + c[i]));
                 }
             }
         }
     }
-    Ok(())
+    Ok(sums)
 }

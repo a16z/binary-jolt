@@ -14,10 +14,9 @@ use binary_jolt_verifier::stages::reduce::ports::{Functional, Pointer, PortColum
 use jolt_field::{Field, One, Zero, F128};
 
 use super::super::compact::{
-    CompactOp, CompactOpcode, COMPACT_HOT_SLOTS, COMPACT_MAX_GROUP_FLAGS, COMPACT_MAX_SLOTS,
-    COMPACT_NONE,
+    CompactMemberProg, CompactOp, CompactOpcode, COMPACT_HOT_SLOTS, COMPACT_MAX_GROUP_FLAGS,
+    COMPACT_MAX_SLOTS, COMPACT_NONE,
 };
-use super::polynomial::contract;
 use super::{offset, HostedRecordError, Meta};
 
 const SKIP_MIN_PRODUCTS: usize = 4;
@@ -34,6 +33,17 @@ pub struct ScheduledMemberDag {
     pub result_slot: u8,
     pub peak_slots: usize,
     pub product_count: usize,
+}
+
+impl ScheduledMemberDag {
+    pub(in super::super) fn program(self, width: u32) -> CompactMemberProg {
+        CompactMemberProg {
+            ops_at: self.ops_at,
+            num_ops: self.num_ops,
+            result_slot: u32::from(self.result_slot),
+            width,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -824,73 +834,6 @@ struct Program {
     result_slot: usize,
 }
 
-// The high byte of a column instruction has no source operand. Mark runs
-// there after register allocation, so guards, slot liveness and column
-// discovery still see the original instruction stream. No run spans a guard.
-fn mark_column_runs(ops: &mut [CompactOp]) {
-    let mut pc = 0;
-    while pc < ops.len() {
-        let rest = &ops[pc..];
-        let first = rest[0].word0;
-        let op = first & 255;
-        let dst = (first >> 8) & 255;
-        let mul = CompactOpcode::MulCol as u32;
-        let add = CompactOpcode::AddCol as u32;
-        let load = CompactOpcode::LoadCol as u32;
-        if op != load && op != mul && op != add {
-            pc += 1;
-            continue;
-        }
-        let in_place = (dst << 8) | (dst << 16);
-        let second = rest.get(1).map_or(0, |x| x.word0);
-        let third = rest.get(2).map_or(0, |x| x.word0);
-        let acc = (third >> 8) & 255;
-        let tmp = (second >> 8) & 255;
-        let rhs = (second >> 16) & 255;
-        // t = x*y, a += c*t. Keep the final t as it may be read again.
-        let (kind, stride) = if first == load | (dst << 8)
-            && second == mul | in_place
-            && third == CompactOpcode::FmaConst as u32 | (acc << 8) | (dst << 16)
-            && dst != acc
-        {
-            (2, 3)
-        } else if first == mul | in_place
-            && second == mul | (tmp << 8) | (rhs << 16)
-            && third == CompactOpcode::Add as u32 | in_place | (tmp << 24)
-            && rest
-                .get(3)
-                .is_some_and(|x| x.word0 == mul | (rhs << 8) | (rhs << 16))
-            && dst != tmp
-            && dst != rhs
-            && tmp != rhs
-        {
-            // a = a*x + b*y, b *= z. Preserve the final temporary b*y.
-            (3, 4)
-        } else {
-            let is_add = second == add | in_place;
-            let next = (if is_add { add } else { mul }) | in_place;
-            let n = rest
-                .iter()
-                .skip(1)
-                .take(63)
-                .take_while(|x| x.word0 == next)
-                .count();
-            if n != 0 {
-                ops[pc].word0 |= ((usize::from(is_add) << 6 | n) as u32) << 24;
-            }
-            pc += 1 + n;
-            continue;
-        };
-        let n = rest
-            .chunks_exact(stride)
-            .take(63)
-            .take_while(|chunk| chunk.iter().zip(rest).all(|(a, b)| a.word0 == b.word0))
-            .count();
-        ops[pc].word0 |= ((kind << 6 | n) as u32) << 24;
-        pc += stride * n;
-    }
-}
-
 impl Program {
     fn improves_on(&self, other: &Self, max_slots: usize, max_consts: usize) -> bool {
         if self.peak_slots > max_slots || self.consts.len() > max_consts {
@@ -928,12 +871,8 @@ impl Program {
         pub_tables.extend_from_slice(&self.consts);
 
         let ops_at = meta.at()?;
-        let mut ops = self.ops;
-        mark_column_runs(&mut ops);
-        let mut peak_slots = self.peak_slots;
-        let ops = contract(&ops, self.result_slot, &mut peak_slots);
-        let num_ops = offset(ops.len())?;
-        for mut op in ops {
+        let num_ops = offset(self.ops.len())?;
+        for mut op in self.ops {
             let code = op.word0 & 0xff;
             if code == CompactOpcode::LoadConst as u32
                 || code == CompactOpcode::MulConst as u32
@@ -950,7 +889,7 @@ impl Program {
             ops_at,
             num_ops,
             result_slot: self.result_slot as u8,
-            peak_slots,
+            peak_slots: self.peak_slots,
             product_count: self.product_count,
         })
     }
@@ -2640,35 +2579,4 @@ pub fn schedule_member_dag(
     schedule_gated(nodes, &active_terms, tables, &best_plain, max_consts)?
         .unwrap_or(best_plain)
         .append(meta, pub_tables)
-}
-
-// keep: (c) column runs must preserve guard targets, slot aliases and all immediate operands.
-#[test]
-fn column_runs_stop_at_guards_and_aliases() {
-    let op = CompactOp::encode;
-    let mut ops = [
-        op(CompactOpcode::LoadCol, 1, 0, 0, 5),
-        op(CompactOpcode::MulCol, 1, 1, 0, 6),
-        op(CompactOpcode::FmaConst, 0, 1, 0, 7),
-        op(CompactOpcode::LoadCol, 1, 0, 0, 8),
-        op(CompactOpcode::MulCol, 1, 1, 0, 9),
-        op(CompactOpcode::FmaConst, 0, 1, 0, 10),
-        CompactOp::skip_if_col_zero(4, 1),
-        op(CompactOpcode::MulCol, 0, 0, 0, 11),
-        op(CompactOpcode::MulCol, 2, 1, 0, 12),
-        op(CompactOpcode::Add, 0, 0, 2, 0),
-        op(CompactOpcode::MulCol, 1, 1, 0, 13),
-        op(CompactOpcode::MulCol, 0, 0, 0, 14),
-        op(CompactOpcode::MulCol, 1, 1, 0, 15),
-        op(CompactOpcode::Add, 0, 0, 1, 0),
-        op(CompactOpcode::MulCol, 1, 1, 0, 16),
-        op(CompactOpcode::AddCol, 1, 1, 0, 17),
-        op(CompactOpcode::AddCol, 1, 1, 0, 18),
-    ];
-    let mut expected = ops;
-    expected[0].word0 |= 0x82 << 24;
-    expected[7].word0 |= 0xc1 << 24;
-    expected[14].word0 |= 0x42 << 24;
-    mark_column_runs(&mut ops);
-    assert_eq!(ops, expected);
 }
