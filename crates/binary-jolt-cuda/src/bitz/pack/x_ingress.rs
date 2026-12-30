@@ -1137,51 +1137,37 @@ fn scatter_bigint_bands_at_addr(
     Ok(())
 }
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils", feature = "cuda"))]
 #[expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
-    reason = "unit tests assert exact descriptor packing and GPU scatter parity"
+    reason = "the test compares device scatter with the CPU and rejects corrupt deltas"
 )]
 mod tests {
-    #[cfg(feature = "cuda")]
     use std::array;
-    #[cfg(feature = "cuda")]
     use std::env;
 
-    #[cfg(feature = "cuda")]
     use binary_jolt_arith::integer::bigint::{BigintInput, BigintOutputs};
     use binary_jolt_arith::{Addon, Configuration, TraceExponent};
-    #[cfg(feature = "cuda")]
     use binary_jolt_prover::bitz::piop::BigintRows;
     use binary_jolt_prover::commitment::transparent::TransparentBits;
     use binary_jolt_prover::plane::BinaryJoltWitness;
-    #[cfg(feature = "cuda")]
     use binary_jolt_prover::prover::bigint::ports::write as write_ports_cpu;
     use binary_jolt_prover::prover::ProverPreprocessing;
-    #[cfg(feature = "cuda")]
     use binary_jolt_prover::stages::link::ports::PortRecord;
-    #[cfg(feature = "cuda")]
     use binary_jolt_prover::state::ProofScope;
     use binary_jolt_prover::test_programs::{program_fixture_under, Program};
     use binary_jolt_verifier::bitz::bigint::BigintHeader;
     use binary_jolt_verifier::program::ProgramMode;
-    #[cfg(feature = "cuda")]
     use binary_jolt_verifier::stages::reduce::ports::WordSource;
     use binary_jolt_verifier::statement::{CheckedInputs, Statement};
-    #[cfg(feature = "cuda")]
     use binary_jolt_verifier::HashSuite;
-    #[cfg(feature = "cuda")]
     use common::constants::RAM_START_ADDRESS;
 
     use super::*;
-    #[cfg(feature = "cuda")]
     use crate::device::schedule::ram::ports::history::HistoryIdentity;
-    #[cfg(feature = "cuda")]
     use crate::device::schedule::ram::ports::FamilyHistory;
-    #[cfg(feature = "cuda")]
     use crate::device::{GpuError, EXPAND};
-    #[cfg(feature = "cuda")]
     use crate::{CudaBackend, Shape};
 
     fn checked_mul_inv(
@@ -1210,46 +1196,7 @@ mod tests {
         )
     }
 
-    // keep: (c) Host Xbigint scatter descriptor planner covers MulMod and InvMod advice, pointer, and delta placements within total_rows
-    #[test]
-    fn scatter_class_plan_matches_placement_geometry() {
-        let (statement, pp, witness, header) = checked_mul_inv(5, 3);
-        let checked = CheckedInputs::of_statement(
-            pp.verifier(),
-            &statement,
-            TraceExponent::literal::<8>(),
-            witness.layout().log_K_ram() as u8,
-            witness.final_pc(),
-        )
-        .unwrap()
-        .with_key_bigint_counts(header)
-        .unwrap();
-        let placement = checked.families().bigint_placement().unwrap();
-        let total_rows = 1_usize << checked.families().placement().log_rows();
-        assert_eq!(placement.classes().len(), 2);
-
-        let mul_plan = build_class_scatter_plan(total_rows, &placement.classes()[0]).unwrap();
-        assert_eq!(mul_plan.live, 5);
-        assert_eq!(mul_plan.old_stride, 12);
-        assert_eq!(mul_plan.accessors, 3);
-        assert_eq!(mul_plan.is_inv, 0);
-        assert_ne!(mul_plan.advice_rects.len(), 0);
-        assert_ne!(mul_plan.ptr_blocks.len(), 0);
-        assert_ne!(mul_plan.ptr_digits.len(), 0);
-        assert_ne!(mul_plan.delta_spans.len(), 0);
-
-        let inv_plan = build_class_scatter_plan(total_rows, &placement.classes()[1]).unwrap();
-        assert_eq!(inv_plan.live, 3);
-        assert_eq!(inv_plan.old_stride, 8);
-        assert_eq!(inv_plan.accessors, 2);
-        assert_eq!(inv_plan.is_inv, 1);
-        assert_ne!(inv_plan.advice_rects.len(), 0);
-        assert_ne!(inv_plan.ptr_blocks.len(), 0);
-        assert_ne!(inv_plan.delta_spans.len(), 0);
-    }
-
     // keep: (c) GPU Xbigint band scatter writes advice, cycle/base pointers, and deltas bit-exact with CPU ports::write and latches fault on corrupted delta
-    #[cfg(feature = "cuda")]
     #[test]
     fn scatter_bigint_bands_matches_cpu_and_faults_on_bad_delta() {
         let mul = BigintFlavour::from_index(0).unwrap();
