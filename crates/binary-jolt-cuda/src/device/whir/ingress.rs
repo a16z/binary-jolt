@@ -38,7 +38,7 @@ const PACK_BLOCK_ROWS: usize = 256;
 const PACK_BLOCKS_PER_TASK: usize = 64;
 const STAGED_PAYLOAD_ALIGN: usize = 256;
 const _: () = assert!(STAGED_PAYLOAD_ALIGN as u64 == ALIGN);
-const STAGING_PACK_THREADS: usize = 4;
+const INGRESS_PACK_THREADS: usize = 4;
 /// Chunk cap for paced staged H2D transfers while the preceding proof runs so
 /// `staging.stream` yields the copy engine without starving small H2D copies.
 const STAGING_STREAM_CHUNK_BYTES: usize = 8 << 20;
@@ -895,6 +895,20 @@ fn copy_u64_slice_par(src: &[u64], dst: &mut [u8]) {
         .for_each(|(d, s)| d.copy_from_slice(s));
 }
 
+fn copy_native_tile(sheet: usize, inc: &[u64], digits: &[u64], slot: &mut [u8]) -> usize {
+    let bytes = size_of_val(digits);
+    if sheet != 0 {
+        copy_u64_slice_par(digits, &mut slot[..bytes]);
+        return bytes;
+    }
+    let (inc_dst, digit_dst) = slot[..2 * bytes].split_at_mut(bytes);
+    rayon::join(
+        || copy_u64_slice_par(inc, inc_dst),
+        || copy_u64_slice_par(digits, digit_dst),
+    );
+    2 * bytes
+}
+
 fn align_up_usize(value: usize, align: usize) -> Option<usize> {
     let rem = value % align;
     if rem == 0 {
@@ -1087,10 +1101,7 @@ fn pack_compact_ingress_into<S: IngressPayloadSink>(
                     ) {
                         return Ok(Some((packed_bytes, true)));
                     }
-                    let raw_bytes = count * 16;
-                    let (inc_dst, digit_dst) = slot[..raw_bytes].split_at_mut(count * 8);
-                    copy_u64_slice_par(inc_slice, inc_dst);
-                    copy_u64_slice_par(digit_slice, digit_dst);
+                    let raw_bytes = copy_native_tile(sheet, inc_slice, digit_slice, slot);
                     Ok(Some((raw_bytes, false)))
                 })? {
                     if packed {
@@ -1111,13 +1122,7 @@ fn pack_compact_ingress_into<S: IngressPayloadSink>(
             } else {
                 let bytes = if sheet == 0 { count * 16 } else { count * 8 };
                 if let Some((payload_offset, ())) = sink.write_op(bytes, |slot| {
-                    if sheet == 0 {
-                        let (inc_dst, digit_dst) = slot.split_at_mut(count * 8);
-                        copy_u64_slice_par(inc_slice, inc_dst);
-                        copy_u64_slice_par(digit_slice, digit_dst);
-                    } else {
-                        copy_u64_slice_par(digit_slice, slot);
-                    }
+                    let bytes = copy_native_tile(sheet, inc_slice, digit_slice, slot);
                     Ok(Some((bytes, ())))
                 })? {
                     ops.push(StagedIngressOp::ExpandRaw {
@@ -1449,7 +1454,7 @@ pub(crate) struct StagedIngressTarget {
     pub prior_expand: Option<Arc<ReduceGate>>,
 }
 
-static STAGING_PACK_POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
+static INGRESS_PACK_POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
 
 fn build_pack_pool(threads: usize, prefix: &'static str) -> Option<ThreadPool> {
     let max_threads = rayon::current_num_threads().max(1);
@@ -1461,9 +1466,9 @@ fn build_pack_pool(threads: usize, prefix: &'static str) -> Option<ThreadPool> {
         .ok()
 }
 
-fn staging_pack_pool() -> Option<&'static ThreadPool> {
-    let init = || build_pack_pool(STAGING_PACK_THREADS, "bj-ingress-pack");
-    STAGING_PACK_POOL.get_or_init(init).as_ref()
+fn ingress_pack_pool() -> Option<&'static ThreadPool> {
+    let init = || build_pack_pool(INGRESS_PACK_THREADS, "bj-ingress-pack");
+    INGRESS_PACK_POOL.get_or_init(init).as_ref()
 }
 
 fn run_pack<R: Send>(pool: &ThreadPool, gate: &ReduceGate, work: impl FnOnce() -> R + Send) -> R {
@@ -1945,7 +1950,7 @@ pub(crate) fn spawn_staged_ingress(
                 let arena_generation = device.arena_generation();
                 let rows_weak = Arc::downgrade(source.rows());
                 let pool =
-                    staging_pack_pool().ok_or(StageAbort::Failed("packing pool unavailable"))?;
+                    ingress_pack_pool().ok_or(StageAbort::Failed("packing pool unavailable"))?;
                 let mut sink = ArenaTailSink::new(
                     &device,
                     &gate,
@@ -2353,6 +2358,7 @@ fn stage_rows_compact(
         .checked_add((scratch_start as u64) * 32)
         .ok_or(FoldedWhirError::Geometry)?;
 
+    let pool = ingress_pack_pool().ok_or(FoldedWhirError::IngressPool)?;
     let mut claimed = ClaimedRows::claim(ctx.whir_workspace(), total_rows)?;
     #[cfg(feature = "test-utils")]
     vram::mark(
@@ -2391,102 +2397,38 @@ fn stage_rows_compact(
             let dst = pipe.row_addr(sheet * cycles + row)?;
             let inc_slice = &compact.inc[row..row + count];
             let digit_slice = &compact.digits[row..row + count];
-            if sheet == 0 && spec.can_pack_digits {
-                pipe.send_packed_and_compute(
-                    |slot| {
-                        if let Some(packed_bytes) = pack_native_tile(
-                            inc_slice,
-                            digit_slice,
-                            spec.ram_shift,
-                            spec.ram_bits,
-                            slot,
-                        ) {
-                            return Ok(Some((packed_bytes, true)));
-                        }
-                        let raw_bytes = count * 16;
-                        let (inc_dst, digit_dst) = slot[..raw_bytes].split_at_mut(count * 8);
-                        copy_u64_slice_par(inc_slice, inc_dst);
-                        copy_u64_slice_par(digit_slice, digit_dst);
-                        Ok(Some((raw_bytes, false)))
-                    },
-                    "bjg_ingress_expand_tile",
-                    |dev_slot, packed, stream| {
-                        if packed {
-                            let args = IngressExpandPackedArgs {
-                                packed: dev_slot,
-                                dst,
-                                count: count as u64,
-                                chunks: spec.chunks[0],
-                                chunk_count: spec.chunk_counts[0],
-                                sheet: 0,
-                                pos_shift: spec.pos_shift,
-                                keys_differ_shift: spec.keys_differ_shift,
-                                should_branch_shift: spec.should_branch_shift,
-                                jalr_low_bit_shift: spec.jalr_low_bit_shift,
-                                ram_shift: spec.ram_shift,
-                                ram_bits: spec.ram_bits,
-                            };
-                            // SAFETY: `dev_slot` holds the packed tile and `dst` lies in the arena.
-                            unsafe { bjg_ingress_expand_tile_packed(&raw const args, stream) }
+            // Direct ingress has no preceding seal to hide a size pass. Fill
+            // the two fixed-width columns without sharing the witness pool.
+            pipe.send_packed_and_compute(
+                |slot| {
+                    let bytes =
+                        pool.install(|| copy_native_tile(sheet, inc_slice, digit_slice, slot));
+                    Ok(Some((bytes, ())))
+                },
+                "bjg_ingress_expand_tile",
+                |dev_slot, (), stream| {
+                    let args = IngressExpandArgs {
+                        inc: if sheet == 0 { dev_slot } else { 0 },
+                        digits: if sheet == 0 {
+                            dev_slot + (count as u64) * 8
                         } else {
-                            let args = IngressExpandArgs {
-                                inc: dev_slot,
-                                digits: dev_slot + (count as u64) * 8,
-                                dst,
-                                count: count as u64,
-                                chunks: spec.chunks[0],
-                                chunk_count: spec.chunk_counts[0],
-                                sheet: 0,
-                                pos_shift: spec.pos_shift,
-                                keys_differ_shift: spec.keys_differ_shift,
-                                should_branch_shift: spec.should_branch_shift,
-                                jalr_low_bit_shift: spec.jalr_low_bit_shift,
-                                pad: 0,
-                            };
-                            // SAFETY: `dev_slot` holds the raw tile and `dst` lies in the arena.
-                            unsafe { bjg_ingress_expand_tile(&raw const args, stream) }
-                        }
-                    },
-                )?;
-            } else {
-                let bytes = if sheet == 0 { count * 16 } else { count * 8 };
-                pipe.send_and_compute(
-                    bytes,
-                    |slot| {
-                        if sheet == 0 {
-                            let (inc_dst, digit_dst) = slot.split_at_mut(count * 8);
-                            copy_u64_slice_par(inc_slice, inc_dst);
-                            copy_u64_slice_par(digit_slice, digit_dst);
-                        } else {
-                            copy_u64_slice_par(digit_slice, slot);
-                        }
-                        Ok(true)
-                    },
-                    "bjg_ingress_expand_tile",
-                    |dev_slot, stream| {
-                        let args = IngressExpandArgs {
-                            inc: if sheet == 0 { dev_slot } else { 0 },
-                            digits: if sheet == 0 {
-                                dev_slot + (count as u64) * 8
-                            } else {
-                                dev_slot
-                            },
-                            dst,
-                            count: count as u64,
-                            chunks: spec.chunks[sheet],
-                            chunk_count: spec.chunk_counts[sheet],
-                            sheet: sheet as u8,
-                            pos_shift: spec.pos_shift,
-                            keys_differ_shift: spec.keys_differ_shift,
-                            should_branch_shift: spec.should_branch_shift,
-                            jalr_low_bit_shift: spec.jalr_low_bit_shift,
-                            pad: 0,
-                        };
-                        // SAFETY: `dev_slot` holds the uploaded tile and `dst` lies in the arena.
-                        unsafe { bjg_ingress_expand_tile(&raw const args, stream) }
-                    },
-                )?;
-            }
+                            dev_slot
+                        },
+                        dst,
+                        count: count as u64,
+                        chunks: spec.chunks[sheet],
+                        chunk_count: spec.chunk_counts[sheet],
+                        sheet: sheet as u8,
+                        pos_shift: spec.pos_shift,
+                        keys_differ_shift: spec.keys_differ_shift,
+                        should_branch_shift: spec.should_branch_shift,
+                        jalr_low_bit_shift: spec.jalr_low_bit_shift,
+                        pad: 0,
+                    };
+                    // SAFETY: `dev_slot` holds the uploaded tile and `dst` lies in the arena.
+                    unsafe { bjg_ingress_expand_tile(&raw const args, stream) }
+                },
+            )?;
             row += count;
         }
         if expand_end < sheet_limit {

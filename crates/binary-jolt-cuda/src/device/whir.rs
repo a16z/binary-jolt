@@ -136,6 +136,8 @@ pub enum FoldedWhirError {
     Bounds,
     #[error("a launch reaches {bytes} bytes at arena offset {offset} outside its assigned region")]
     Outside { offset: u64, bytes: u64 },
+    #[error("the ingress packing pool is unavailable")]
+    IngressPool,
     #[error("another folded WHIR commit or oracle of this proof context is outstanding")]
     Claimed,
     #[error("the folded arena keeps the codeword on the device and returns no host oracle")]
