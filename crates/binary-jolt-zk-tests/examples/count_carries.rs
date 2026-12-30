@@ -395,6 +395,7 @@ fn main() -> Result<(), String> {
     let log_Ts = log_Ts.unwrap_or_else(|| (1..=u32::from(LOG_T_MAX)).collect());
     let mut text = String::from("{\n");
     for (index, &(mode, keccak)) in keys.iter().enumerate() {
+        let started = Instant::now();
         let counts = carries((mode, keccak), (&log_Ts, n_bc, workers))?;
         let row: Vec<String> = log_Ts
             .iter()
@@ -402,7 +403,7 @@ fn main() -> Result<(), String> {
             .filter_map(|(t, c)| Some(format!("[{t}, {}]", c?)))
             .collect();
         let name = mode.rows_name(keccak);
-        eprintln!("{name}: {}", row.join(" "));
+        eprintln!("{name}: {} in {:?}", row.join(" "), started.elapsed());
         let comma = if index + 1 < keys.len() { "," } else { "" };
         let line = writeln!(text, "  \"{name}\": [{}]{comma}", row.join(", "));
         line.map_err(|e| e.to_string())?;
