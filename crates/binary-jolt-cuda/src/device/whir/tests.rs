@@ -72,7 +72,9 @@ fn rows(log_rows: usize) -> Arc<[[u64; 4]]> {
 /// Column `k` at `point`: the eq-weighted sum of bit `k` of every row.
 #[cfg(feature = "cuda")]
 fn columns(rows: &[[u64; 4]], point: &[F128]) -> Vec<F128> {
-    binary_jolt_kernels::column_pass::column_pass(rows, point).unwrap()
+    binary_jolt_kernels::column_pass::column_pass(rows, point)
+        .unwrap()
+        .to_vec()
 }
 
 /// One opening of fixed rows, with the CPU prover's commitment and proof bytes.
