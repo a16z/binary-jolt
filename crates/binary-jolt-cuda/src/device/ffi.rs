@@ -66,10 +66,7 @@ macro_rules! cuda_api {
 }
 
 cuda_api! {
-    "binary_jolt_arena_reserve" => fn arena_reserve(ordinal: c_int, bytes: usize, base: *mut Handle, page: *mut usize);
-    "binary_jolt_arena_map" => fn arena_map(ordinal: c_int, start: Handle, bytes: usize) => Call::Allocate(&raw const start, bytes);
-    "binary_jolt_arena_unmap" => fn arena_unmap(start: Handle, bytes: usize) => Call::Free(start);
-    "binary_jolt_arena_free" => fn arena_free(base: Handle, bytes: usize);
+    "cudaGetLastError" => fn cuda_get_last_error();
     "cudaSetDevice" => fn cuda_set_device(device: c_int) => Call::Select;
     "cudaDeviceGetAttribute" => fn cuda_device_get_attribute(value: *mut c_int, attr: c_int, device: c_int);
     "cudaDeviceGetStreamPriorityRange" => fn cuda_device_get_stream_priority_range(least: *mut c_int, greatest: *mut c_int);

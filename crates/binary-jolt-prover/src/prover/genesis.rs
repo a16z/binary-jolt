@@ -170,7 +170,6 @@ pub(crate) fn prove_admitted_imported_owned<S: BitsCommitmentProver>(
     parameters: &S::TraceParameters,
     preparation: SourcePreparation,
     context: Arc<CheckedAdvisedExecution>,
-    observe: impl FnMut(&'static str),
     retire: impl FnOnce(WitnessAdmission, BinaryJoltWitness),
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     let _prove = tracing::info_span!("rv64i.prove").entered();
@@ -185,7 +184,7 @@ pub(crate) fn prove_admitted_imported_owned<S: BitsCommitmentProver>(
             parameters,
             preparation,
             context,
-            observe,
+            |_| {},
         );
     }
     preprocessing.verifier().check_advice_profile(true)?;
@@ -216,7 +215,7 @@ pub(crate) fn prove_admitted_imported_owned<S: BitsCommitmentProver>(
         parameters,
         preparation,
         advice,
-        observe,
+        |_| {},
     );
     retire(admission, witness);
     result

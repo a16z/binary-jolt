@@ -1,7 +1,6 @@
 //! Device-wide arena, streams and transfer resources.
 
 pub(crate) mod advice;
-mod arena;
 mod budget;
 mod context;
 pub(crate) mod encoding;
@@ -74,12 +73,11 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use arena::ArenaStorage;
 use ffi::cuda_stream_synchronize;
 use ffi::{
     cuda_device_get_attribute, cuda_device_get_stream_priority_range, cuda_event_create_with_flags,
-    cuda_event_destroy, cuda_free, cuda_free_host, cuda_host_alloc, cuda_malloc, cuda_mem_get_info,
-    cuda_stream_create_with_priority, cuda_stream_destroy,
+    cuda_event_destroy, cuda_free, cuda_free_host, cuda_get_last_error, cuda_host_alloc,
+    cuda_malloc, cuda_mem_get_info, cuda_stream_create_with_priority, cuda_stream_destroy,
     DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR,
     DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, ERROR_MEMORY_ALLOCATION, EVENT_DISABLE_TIMING,
     HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING,
@@ -310,7 +308,7 @@ pub(crate) struct DeviceInner {
     pub multiprocessors: u32,
     pub plan: ArenaPlan,
     pub arena: Handle,
-    storage: ArenaStorage,
+    arena_capacity: usize,
     arena_generation: u64,
     pub compute: Handle,
     pub copy: Handle,
@@ -485,6 +483,38 @@ pub(crate) fn device_free_bytes(ordinal: usize) -> Option<u64> {
     u64::try_from(free).ok()
 }
 
+/// Allocates at least `plan_bytes`, requesting `min_capacity` when larger and
+/// falling back to `plan_bytes` if the larger envelope request OOMs.
+unsafe fn allocate_arena(
+    arena: &mut Handle,
+    plan_bytes: usize,
+    min_capacity: u64,
+) -> Result<usize, GpuError> {
+    let requested = usize::try_from(min_capacity)
+        .ok()
+        .filter(|&cap| cap > plan_bytes)
+        .unwrap_or(plan_bytes);
+    let allocation =
+        tracing::info_span!("continuation.block.pre.arena_alloc", bytes = requested).entered();
+    // SAFETY: `arena` is writable on the selected device.
+    let status = unsafe { cuda_malloc(arena, requested) };
+    if status == SUCCESS {
+        drop(allocation);
+        return Ok(requested);
+    }
+    if status == ERROR_MEMORY_ALLOCATION && requested > plan_bytes {
+        // SAFETY: clear the speculative envelope OOM before falling back to `plan_bytes`.
+        let _ = unsafe { cuda_get_last_error() };
+        drop(allocation);
+        let _fallback =
+            tracing::info_span!("continuation.block.pre.arena_alloc", bytes = plan_bytes).entered();
+        // SAFETY: `arena` is writable on the selected device.
+        setup("cudaMalloc", unsafe { cuda_malloc(arena, plan_bytes) })?;
+        return Ok(plan_bytes);
+    }
+    setup("cudaMalloc", status).map(|()| requested)
+}
+
 unsafe fn alloc_upload_slot(bytes: usize) -> Result<Handle, GpuError> {
     let mut host = ptr::null_mut();
     // SAFETY: `host` is writable and zeroed before any caller borrows the slot.
@@ -556,7 +586,8 @@ impl Device {
         let bytes = usize::try_from(plan.bytes()).map_err(|_| OpError::Address)?;
         let mut device = DeviceInner::empty(ordinal, handles.multiprocessors, plan);
         let needed_uploads = upload_slab_bytes(&device.plan, device.whir_transfer_bytes)?;
-        device.reserve_stream(bytes, min_capacity)?;
+        // SAFETY: `device.arena` is writable on `ordinal`.
+        device.arena_capacity = unsafe { allocate_arena(&mut device.arena, bytes, min_capacity)? };
         device.arena_generation = 1;
 
         device.compute = mem::replace(&mut handles.compute, ptr::null_mut());
@@ -613,9 +644,7 @@ impl Device {
         // SAFETY: all out parameters are writable. The selected device owns
         // every successful allocation, including on partial setup failure.
         unsafe {
-            tracing::info_span!("continuation.block.pre.arena_alloc", bytes)
-                .in_scope(|| setup("cudaMalloc", cuda_malloc(&raw mut device.arena, bytes)))?;
-            device.storage = ArenaStorage::Standalone(bytes);
+            device.arena_capacity = allocate_arena(&mut device.arena, bytes, 0)?;
             device.arena_generation = 1;
             let _span = tracing::info_span!("continuation.block.pre.streams").entered();
             let (_, greatest_priority) = stream_priorities()?;
@@ -667,8 +696,8 @@ impl Device {
 
     /// Rebinds this idle device to `shape`, keeping the existing CUDA streams,
     /// events, VRAM arena, and pinned upload buffers whenever `shape` fits in
-    /// the already-allocated capacities. Stream growth maps only the missing
-    /// pages. Standalone buffers are released before replacement.
+    /// the already-allocated capacities. Grows a buffer by freeing the smaller
+    /// allocation first so peak memory never holds both.
     pub fn replan(mut self, shape: &Shape) -> Result<Self, GpuError> {
         let inner = self.idle_inner_mut()?;
         let plan = tracing::info_span!("continuation.block.pre.arena_fit")
@@ -688,7 +717,7 @@ impl Device {
         max_capacity: u64,
     ) -> Result<(), GpuError> {
         let inner = self.idle_inner_mut()?;
-        let capacity = u64::try_from(inner.arena_capacity()).map_err(|_| OpError::Address)?;
+        let capacity = u64::try_from(inner.arena_capacity).map_err(|_| OpError::Address)?;
         let selected = select_in_place_plan(plan, capacity, max_capacity)?;
         let grows = selected.bytes() > capacity;
         Self::replan_with(inner, selected, grows)
@@ -704,41 +733,37 @@ impl Device {
         let needed_uploads = upload_slab_bytes(&plan, whir_transfer)?;
         // SAFETY: select this device on the calling thread before touching allocations.
         setup("cudaSetDevice", unsafe { cuda_set_device(inner.ordinal) })?;
-        if allow_grow && needed_arena > inner.arena_capacity() {
-            if matches!(inner.storage, ArenaStorage::Stream(_)) {
-                inner.extend_stream(needed_arena)?;
-            } else {
-                inner.invalidate_static_whir();
-                let _span =
-                    tracing::info_span!("continuation.block.pre.arena_alloc", bytes = needed_arena)
-                        .entered();
-                if !inner.arena.is_null() {
-                    if !inner.staging.stream.is_null() {
-                        // SAFETY: drain any staging copy before freeing the arena.
-                        let status = unsafe { cuda_stream_synchronize(inner.staging.stream) };
-                        if status != SUCCESS {
-                            let error = GpuError::from_status("cudaStreamSynchronize", status);
-                            inner.record_fault(error.clone());
-                            return Err(error);
-                        }
-                    }
-                    // SAFETY: `inner` is uniquely owned and idle; free before growing.
-                    let status = unsafe { cuda_free(inner.arena) };
-                    inner.arena = ptr::null_mut();
-                    inner.storage = ArenaStorage::Standalone(0);
+        if allow_grow && needed_arena > inner.arena_capacity {
+            inner.invalidate_static_whir();
+            let _span =
+                tracing::info_span!("continuation.block.pre.arena_alloc", bytes = needed_arena)
+                    .entered();
+            if !inner.arena.is_null() {
+                if !inner.staging.stream.is_null() {
+                    // SAFETY: drain any staging copy before freeing the arena.
+                    let status = unsafe { cuda_stream_synchronize(inner.staging.stream) };
                     if status != SUCCESS {
-                        let error = GpuError::from_status("cudaFree", status);
+                        let error = GpuError::from_status("cudaStreamSynchronize", status);
                         inner.record_fault(error.clone());
                         return Err(error);
                     }
                 }
-                // SAFETY: out pointer is writable on the selected device.
-                setup("cudaMalloc", unsafe {
-                    cuda_malloc(&raw mut inner.arena, needed_arena)
-                })?;
-                inner.storage = ArenaStorage::Standalone(needed_arena);
-                inner.arena_generation = inner.arena_generation.wrapping_add(1);
+                // SAFETY: `inner` is uniquely owned and idle; free before growing.
+                let status = unsafe { cuda_free(inner.arena) };
+                inner.arena = ptr::null_mut();
+                inner.arena_capacity = 0;
+                if status != SUCCESS {
+                    let error = GpuError::from_status("cudaFree", status);
+                    inner.record_fault(error.clone());
+                    return Err(error);
+                }
             }
+            // SAFETY: out pointer is writable on the selected device.
+            setup("cudaMalloc", unsafe {
+                cuda_malloc(&raw mut inner.arena, needed_arena)
+            })?;
+            inner.arena_capacity = needed_arena;
+            inner.arena_generation = inner.arena_generation.wrapping_add(1);
         }
         for (index, (slot, needed)) in inner.uploads.iter_mut().zip(needed_uploads).enumerate() {
             if needed > inner.upload_capacities[index] {
@@ -837,7 +862,7 @@ impl DeviceInner {
             multiprocessors,
             plan,
             arena: ptr::null_mut(),
-            storage: ArenaStorage::Standalone(0),
+            arena_capacity: 0,
             arena_generation: 0,
             compute: ptr::null_mut(),
             copy: ptr::null_mut(),
@@ -881,10 +906,7 @@ impl DeviceInner {
     }
 
     pub(crate) fn arena_capacity(&self) -> usize {
-        match &self.storage {
-            ArenaStorage::Standalone(bytes) => *bytes,
-            ArenaStorage::Stream(mapping) => context::lock(mapping).capacity(),
-        }
+        self.arena_capacity
     }
 
     pub(crate) fn arena_generation(&self) -> u64 {
@@ -1008,16 +1030,11 @@ impl DeviceInner {
                 }
                 if !self.arena.is_null() {
                     if free_arena {
-                        let result = match &mut self.storage {
-                            ArenaStorage::Stream(mapping) => mapping
-                                .get_mut()
-                                .unwrap_or_else(PoisonError::into_inner)
-                                .release(self.arena),
-                            ArenaStorage::Standalone(_) => setup("cudaFree", cuda_free(self.arena)),
-                        };
+                        let status = cuda_free(self.arena);
                         self.arena = ptr::null_mut();
-                        if let Err(error) = result {
-                            let _ = first_error.get_or_insert(error);
+                        if status != SUCCESS {
+                            let _ = first_error
+                                .get_or_insert_with(|| GpuError::from_status("cudaFree", status));
                         }
                     } else {
                         self.arena = ptr::null_mut();
@@ -1116,10 +1133,62 @@ mod capability_tests {
 }
 
 #[cfg(test)]
+impl Device {
+    // keep: (b) only replans within capacity may preserve staged bytes and their generation
+    pub(crate) fn check_stream_growth() -> Result<(), GpuError> {
+        use ffi::{cuda_memcpy, MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE};
+
+        let small = Shape::new(10, 1, Vec::new());
+        let large = Shape::new(17, 1, Vec::new());
+        let mut device = Self::from_handles_with_plan(
+            DeviceHandles::for_log_t(0, 17)?,
+            &small,
+            fits(&small)?,
+            0,
+        )?;
+        let old_end = device.inner.arena_capacity();
+        let plan = fits(&large)?;
+        let required = plan.bytes();
+        assert!(required > old_end as u64);
+        let initial = device.inner.arena_generation();
+        device.replan_in_place(&large, plan, required)?;
+        assert_ne!(device.inner.arena_generation(), initial);
+        device.replan_in_place(&small, fits(&small)?, required)?;
+        let base = device.inner.arena;
+        let generation = device.inner.arena_generation();
+        let marker = 0xa5_u8;
+        let tail = base.wrapping_byte_add(old_end - 1);
+        // SAFETY: the idle arena owns the last byte and marker lives through the synchronous copy.
+        setup("cudaMemcpy", unsafe {
+            cuda_memcpy(tail, (&raw const marker).cast(), 1, MEMCPY_HOST_TO_DEVICE)
+        })?;
+        device.replan_in_place(&large, fits(&large)?, required)?;
+        assert_eq!(device.inner.arena, base);
+        assert_eq!(device.inner.arena_generation(), generation);
+        assert_eq!(device.arena_capacity(), required);
+        let suffix = base.wrapping_byte_add(required as usize - 1);
+        let other = !marker;
+        // SAFETY: the idle device now owns the new last byte as well.
+        setup("cudaMemcpy", unsafe {
+            cuda_memcpy(suffix, (&raw const other).cast(), 1, MEMCPY_HOST_TO_DEVICE)
+        })?;
+        for (address, expected) in [(tail, marker), (suffix, other)] {
+            let mut read = 0_u8;
+            // SAFETY: both bytes remain allocated and the host output is writable.
+            setup("cudaMemcpy", unsafe {
+                cuda_memcpy((&raw mut read).cast(), address, 1, MEMCPY_DEVICE_TO_HOST)
+            })?;
+            assert_eq!(read, expected);
+        }
+        device.finish_idle()
+    }
+}
+
+#[cfg(test)]
 mod arena_tests {
     use super::{
-        fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, ArenaStorage, BudgetError,
-        Device, DeviceInner, GpuError, Shape, ORACLE_UPLOAD_BYTES, ORACLE_WHIR_TRANSFER_BYTES,
+        fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, BudgetError, Device,
+        DeviceInner, GpuError, Shape, ORACLE_UPLOAD_BYTES, ORACLE_WHIR_TRANSFER_BYTES,
         PREALLOC_UPLOAD_SLAB_BYTES,
     };
     use std::sync::Arc;
@@ -1172,12 +1241,12 @@ mod arena_tests {
         let (small_plan, large_plan) = (fits(&small).unwrap(), fits(&large).unwrap());
         let mut inner = DeviceInner::empty(0, 0, small_plan.clone());
         inner.arena = std::ptr::dangling_mut();
-        inner.storage = ArenaStorage::Standalone(usize::try_from(small_plan.bytes()).unwrap());
+        inner.arena_capacity = usize::try_from(small_plan.bytes()).unwrap();
         inner.released = true;
         let mut device = Device {
             inner: Arc::new(inner),
         };
-        let state = |d: &Device| (d.inner.arena, d.inner.arena_capacity(), d.inner.plan.id);
+        let state = |d: &Device| (d.inner.arena, d.inner.arena_capacity, d.inner.plan.id);
         let before = state(&device);
         assert!(matches!(
             device.replan_in_place(&large, large_plan.clone(), small_plan.bytes()),
