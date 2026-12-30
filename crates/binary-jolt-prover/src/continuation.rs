@@ -225,18 +225,7 @@ impl AssembledChunk {
     /// First cycle from which the chunk's trace words and digits repeat,
     /// combining `replay_constant_tail` and `TraceView::constant_tail`.
     pub fn constant_tail(&self) -> Option<usize> {
-        let trace_tail = match &self.0.witness.trace {
-            WitnessTrace::Narrow(packed) => packed.trace.constant_tail(),
-            WitnessTrace::Wide(packed) => packed.trace.constant_tail(),
-        };
-        self.0
-            .witness
-            .view()
-            .replay_constant_tail
-            .into_iter()
-            .chain(trace_tail)
-            .min()
-            .filter(|&start| start < self.0.witness.cycle_count())
+        self.0.witness.view().replay_constant_tail
     }
 
     /// Returns the admitted committed rows and canonical compact native inputs

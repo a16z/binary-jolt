@@ -283,7 +283,7 @@ impl<D: DigitWord> RelayoutTrace<D> {
         TraceRef {
             common: BinaryWitnessView {
                 layout: &self.layout,
-                replay_constant_tail: self.witness.replay_constant_tail,
+                replay_constant_tail: self.witness.constant_tail(),
                 bits: match &self.bits {
                     // `with_relayout_rows` checks this immutable native prefix.
                     RelaidBits::Host(bits) => WitnessBits::NativePrefix(NativePrefix {
@@ -328,7 +328,7 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
     pub(crate) fn new(common: BinaryWitnessView<'a>, witness: &'a Witness<D>) -> Self {
         Self {
             common: BinaryWitnessView {
-                replay_constant_tail: witness.replay_constant_tail,
+                replay_constant_tail: witness.constant_tail(),
                 ..common
             },
             input: TraceInputRef::Host(witness),
