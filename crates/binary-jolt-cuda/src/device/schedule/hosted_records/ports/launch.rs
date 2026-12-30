@@ -3,10 +3,7 @@ use std::mem::size_of;
 
 use super::compact::compact_partials_fields;
 use super::COMPACT_PORT_MAX_BLOCKS;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
-#[cfg(feature = "cuda")]
 use crate::device::telemetry;
 
 // Size the grid before the live clamp. Extra physical warps share a block's partial row.
@@ -48,7 +45,6 @@ pub struct PortReplyArgs {
 
 const _: () = assert!(size_of::<PortReplyArgs>() == 72);
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{Handle, PortReplyArgs, Status};
 
@@ -61,18 +57,8 @@ mod raw {
 ///
 /// # Safety
 /// Every device pointer in `args` must stay live for the extent the kernel reads or writes.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_port_reply(args: &PortReplyArgs, stream: Handle) -> Status {
     telemetry::called("bjg_hosted_ports_reply");
     // SAFETY: forwarded from caller contract; launcher copies `args` by value.
     unsafe { raw::bjg_hosted_ports_reply(args, stream) }
-}
-
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_port_reply(_: &PortReplyArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
 }

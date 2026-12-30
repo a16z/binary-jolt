@@ -202,7 +202,15 @@ pub fn prepare_bigint_for_test<S: BitsCommitmentProver, T: PreparedTranscript>(
         None,
     )?;
     integer_run
-        .map(|run| proving.bind_placed_outer(checked, run, transcript))
+        .map(|run| {
+            proving
+                .front::<S, T, u64>(FrontOp::BindPlacedOuter {
+                    checked,
+                    run,
+                    transcript,
+                })?
+                .into_integer_run()
+        })
         .transpose()
 }
 

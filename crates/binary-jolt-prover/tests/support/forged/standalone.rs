@@ -16,7 +16,7 @@ use binary_jolt_prover::plane::{
     BinaryJoltPlane, BinaryJoltWitness, DigitWord, InitialRam, TraceRef, WitnessTraceRef,
 };
 use binary_jolt_prover::prover::backend::{
-    CpuKernels, LinkWitness, MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs,
+    BatchOp, CpuKernels, LinkWitness, MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs,
     ProvingBackend,
 };
 use binary_jolt_prover::prover::{CpuBackend, ProverPreprocessing};
@@ -28,7 +28,7 @@ use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::advice::CheckedAdvisedExecution;
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
 use binary_jolt_verifier::bitz::placement::commit_preamble;
-use binary_jolt_verifier::commitment::{BitsGeometry, BitsWire};
+use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry, BitsWire};
 use binary_jolt_verifier::continuation;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::VectorProver;
@@ -223,72 +223,87 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
         KernelContext::<_, _, BinaryJoltPlane, _>::with_plane(&backend, Box::new(view), state);
     let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
     let outer = CpuBackend
-        .outer_stream(
+        .prove_batch(BatchOp::Outer {
             checked,
-            &mut kernels,
-            view,
+            kernels: &mut kernels,
+            witness: view,
             transcript,
-            &mut vectors,
+            vectors: &mut vectors,
             wire,
-            &mut ClearSends,
-        )
+            sends: &mut ClearSends,
+        })
+        .unwrap()
+        .into_outer()
         .unwrap();
     let slots = CpuBackend
-        .router_slots_stream(
+        .prove_batch(BatchOp::RouterSlots {
             checked,
-            &mut kernels,
-            view,
+            kernels: &mut kernels,
+            witness: view,
             transcript,
-            &outer,
+            outer: &outer,
             wire,
-            &mut ClearSends,
-        )
+            sends: &mut ClearSends,
+        })
+        .unwrap()
+        .into_router_slots()
         .unwrap();
     let empty = Default::default();
     let (_rc_vals, cycles) = CpuBackend
-        .router_cycles_stream(
+        .prove_batch(BatchOp::RouterCycles {
             checked,
-            &mut kernels,
-            LinkWitness {
+            kernels: &mut kernels,
+            witness: LinkWitness {
                 witness: view,
                 records: Vec::new(),
                 advice: &[],
                 straddle_order: Default::default(),
                 straddles: &empty,
             },
-            (transcript, &mut vectors, wire),
-            &outer,
-            &slots,
-            &mut ClearSends,
-        )
+            transcript,
+            vectors: &mut vectors,
+            wire,
+            outer: &outer,
+            slots: &slots,
+            sends: &mut ClearSends,
+        })
+        .unwrap()
+        .into_router_cycles()
         .unwrap();
     let read = CpuBackend
-        .memory_read_stream(
+        .prove_batch(BatchOp::MemoryRead {
             checked,
-            &mut kernels,
-            (transcript, &mut vectors, wire),
-            MemoryReadInputs {
+            kernels: &mut kernels,
+            transcript,
+            vectors: &mut vectors,
+            wire,
+            inputs: MemoryReadInputs {
                 port_prefix: None,
                 witness: view,
                 router_slots: &slots,
                 router_cycles: &cycles,
                 memory: None,
             },
-            &mut ClearSends,
-        )
+            sends: &mut ClearSends,
+        })
+        .unwrap()
+        .into_memory_read()
         .unwrap();
     let image = match checked.program_shape() {
         ProgramShape::Committed(_) if !checked.role().has_input() => Some(
             CpuBackend
-                .memory_image_stream(
+                .prove_batch(BatchOp::MemoryImage {
                     checked,
-                    &mut kernels,
-                    view,
-                    (transcript, wire),
-                    &slots,
-                    &read,
-                    &mut ClearSends,
-                )
+                    kernels: &mut kernels,
+                    witness: view,
+                    transcript,
+                    wire,
+                    slots: &slots,
+                    read: &read,
+                    sends: &mut ClearSends,
+                })
+                .unwrap()
+                .into_memory_image()
                 .unwrap(),
         ),
         _ => None,
@@ -310,11 +325,12 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
     })
     .unwrap();
     let value = CpuBackend
-        .memory_value_stream(
+        .prove_batch(BatchOp::MemoryValue {
             checked,
-            &mut kernels,
-            (transcript, wire),
-            MemoryValueInputs {
+            kernels: &mut kernels,
+            transcript,
+            wire,
+            inputs: MemoryValueInputs {
                 witness: view,
                 router_slots: &slots,
                 memory_read: &read,
@@ -322,8 +338,10 @@ fn nonhalt_stages<S: BitsCommitmentProver, D: DigitWord>(
                 snapshots: &requests.evaluations,
                 advice: AdvisedRam::default(),
             },
-            &mut ClearSends,
-        )
+            sends: &mut ClearSends,
+        })
+        .unwrap()
+        .into_memory_value()
         .unwrap();
     emit_forged_memory_bytecode(
         checked,
@@ -496,7 +514,7 @@ fn outer_with_loads<S: BitsCommitmentProver, D: DigitWord>(
 }
 
 pub(super) fn emit_forged_memory_read<
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: PreparedTranscript,
     D: DigitWord,
 >(

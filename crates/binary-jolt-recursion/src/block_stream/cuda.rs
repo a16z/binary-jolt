@@ -5,7 +5,7 @@ use binary_jolt_cuda::device::telemetry::ProofExecution;
 use binary_jolt_cuda::CudaSession;
 use binary_jolt_cuda::{
     continuation_plan::{AdvisedCut, ReleaseOracles, ReleaseStream, WorkingCut},
-    strict_release_configuration_capability, CapabilityMiss, ContinuationPlanError, CudaBackend,
+    strict_release_configuration_capability, ContinuationPlanError, CudaBackend, CudaError,
     DeviceHandles, MemoryWork,
 };
 use binary_jolt_isa::DecodeMode;
@@ -1105,7 +1105,7 @@ fn strict_release_admission(
     strict_release_configuration_capability(configuration)?;
     let row = admission
         .continuation_advice_row(configuration)
-        .ok_or(CapabilityMiss::Configuration { configuration })?;
+        .ok_or(CudaError::Configuration { configuration })?;
     Ok(Admission::admit(
         DescriptorPolicy::release(),
         &row.encode(),
