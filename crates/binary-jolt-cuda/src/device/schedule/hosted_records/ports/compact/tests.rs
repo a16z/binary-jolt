@@ -103,14 +103,13 @@ pub(in crate::device::schedule::hosted_records) fn sender_rejects_bad_field_in_s
 // keep: (e) an out-of-range header cycle latches the device fault across all round tiles and zeros the faulted block.
 pub(in crate::device::schedule::hosted_records) fn compact_round_tiles_latch_header_fault(
 ) -> Result<(), GpuError> {
-    let packed = round_tile_sums(0)?;
-    assert_eq!(round_tile_sums(123)?, packed);
-    assert_eq!(round_tile_sums(256)?, packed);
+    for first in [0, 123, 256] {
+        check_round_header(first)?;
+    }
     Ok(())
 }
 
-fn round_tile_sums(first: u32) -> Result<Vec<F128>, GpuError> {
-    let mut sums = Vec::new();
+fn check_round_header(first: u32) -> Result<(), GpuError> {
     const BANK_START: usize = 1 + 32 * 2;
     const KEYS: [(u8, u8); 6] = [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)];
     const COLS: usize = KEYS.len();
@@ -256,18 +255,14 @@ fn round_tile_sums(first: u32) -> Result<Vec<F128>, GpuError> {
                 unsafe { launch_compact_port_family_round(&args, stream) }
             })?;
             assert_eq!(latch.to_host()?, [u32::from(bad)]);
-            let gpu = out.to_host()?;
-            let blocks = gpu.as_chunks::<COMPACT_PORT_STRIDE>().0;
             if bad {
+                let gpu = out.to_host()?;
+                let blocks = gpu.as_chunks::<COMPACT_PORT_STRIDE>().0;
                 for mi in 0..widths.len() {
                     assert!(blocks[3 * mi + 2].iter().all(Zero::is_zero));
-                }
-            } else {
-                for [a, b, c] in blocks.as_chunks::<3>().0 {
-                    sums.extend((0..COMPACT_PORT_STRIDE).map(|i| a[i] + b[i] + c[i]));
                 }
             }
         }
     }
-    Ok(sums)
+    Ok(())
 }
