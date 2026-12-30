@@ -133,7 +133,7 @@ cuda_api! {
     "bjg_outer_decode" => fn bjg_outer_decode(args: *const DecodeArgs, stream: Handle);
     "binary_jolt_launch_image" => fn bjg_image(stream: Handle, args: *const ImageArgs);
     "bjg_execute_segments" => fn bjg_execute_segments(args: *const c_void, stream: Handle);
-    "bjg_gather_native_source" => fn bjg_gather_native_source(args: *const c_void, stream: Handle);
+    "bjg_gather_prefix_bit_sums" => fn bjg_gather_prefix_bit_sums(args: *const c_void, stream: Handle);
     "bjg_ingress_fill_row" => fn bjg_ingress_fill_row(args: *const c_void, stream: Handle);
     "bjg_ingress_overlay_rect" => fn bjg_ingress_overlay_rect(args: *const c_void, stream: Handle);
     #[cfg(feature = "cuda")]

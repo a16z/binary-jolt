@@ -231,8 +231,11 @@ impl CudaSession<'_> {
         // and their claim refuses the upload below.
         {
             let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-            drop(staged.take_if(|rows| rows.can_replace()));
-            if staged.is_some() {
+            drop(staged.rows.take_if(|rows| rows.can_replace()));
+            if staged.rows.is_some()
+                || staged.pending_device_exec.is_some()
+                || staged.resident_commit.is_some()
+            {
                 return Err(device(FoldedWhirError::Claimed));
             }
         }
@@ -446,11 +449,10 @@ impl CudaSession<'_> {
             .downcast::<CudaResidentToken>()
             .map_err(|_| PcsDispatchError::MissingResidentLease)?;
         let resident = {
-            let mut slot = self
-                .resident_commits
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            slot.take_if(|(expected, _)| *expected == token.token)
+            let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
+            staged
+                .resident_commit
+                .take_if(|(expected, _)| *expected == token.token)
                 .map(|(_, resident)| resident)
         }
         .ok_or(PcsDispatchError::MissingResidentLease)?;
@@ -471,7 +473,10 @@ impl CudaSession<'_> {
                 let owner = self.keep_rows_after_commit().then(|| {
                     let staged = StagedRows::new(&resident);
                     let owner = Arc::clone(&staged.owner);
-                    *self.staged.lock().unwrap_or_else(PoisonError::into_inner) = Some(staged);
+                    self.staged
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .rows = Some(staged);
                     owner
                 });
                 self.commit_claimed_rows(commit, resident, None, transcript, None)
@@ -506,7 +511,10 @@ impl CudaSession<'_> {
         let owner = self.keep_rows_after_commit().then(|| {
             let staged = StagedRows::new(&resident);
             let owner = Arc::clone(&staged.owner);
-            *self.staged.lock().unwrap_or_else(PoisonError::into_inner) = Some(staged);
+            self.staged
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .rows = Some(staged);
             owner
         });
         self.commit_claimed_rows(commit, resident, Some(host), transcript, after_encode)
@@ -633,7 +641,7 @@ impl CudaSession<'_> {
     pub(super) fn release_staged(&self, owner: Option<&Arc<()>>) {
         if let Some(owner) = owner {
             let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-            drop(staged.take_if(|rows| Arc::ptr_eq(&rows.owner, owner)));
+            drop(staged.rows.take_if(|rows| Arc::ptr_eq(&rows.owner, owner)));
         }
     }
 
@@ -641,6 +649,7 @@ impl CudaSession<'_> {
         self.staged
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .rows
             .take()
     }
 
