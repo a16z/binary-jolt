@@ -102,6 +102,7 @@ pub(crate) struct ImageArgs {
     pub additive: u32,
     pub selectors: [u32; MAX_DIGITS],
     pub inc_word: u32,
+    /// Shapes whose per-bytecode-row contribution can be nonzero.
     pub row_sources: u32,
 }
 
@@ -319,9 +320,15 @@ impl RouterCyclesImage {
             image.args.count_weights = image.values.len() as u64;
             image.values.extend(weights);
         }
-        image.args.row_sources = 1;
-        // The device fills the two K-row sections and the variant terminal recipe.
-        for shape in lift.shapes() {
+        image.args.row_sources = image
+            .args
+            .digit_shapes
+            .iter()
+            .fold(0, |mask, bits| mask | bits);
+        for (s, shape) in lift.shapes().iter().enumerate() {
+            if shape.constant != ZERO || shape.bytecode.iter().any(|&v| v != ZERO) {
+                image.args.row_sources |= 1 << s;
+            }
             image.values.push(shape.constant);
             let mut coefficients = [ZERO; TraceLayout::BYTECODE_WORDS];
             for (&word, &value) in lift.bytecode_words().iter().zip(&shape.bytecode) {

@@ -76,6 +76,7 @@ struct RcRoundArgs {
 // `ConfigureArgs` in `router_cycles.rs`.
 struct RcConfigureArgs {
   uint64_t state, claims, image, r_cycle, scaled, word_coefficients, byte_map;
+  uint32_t word_terms[kMaxWords];
   uint64_t coefficients[kShapes];
   uint64_t factor_tables[kFactors];
   uint32_t factor_lens[kFactors];
@@ -113,7 +114,7 @@ static_assert(sizeof(RcImage) == (6 + kMaxDigits + kFactors) * 8 +
               (5 + kShapes + 3 * kFactors + kMaxWords + 3 * kMaxDigits) * 4,
               "RcImage layout");
 static_assert(sizeof(RcRoundArgs) == 35 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
-static_assert(sizeof(RcConfigureArgs) == (7 + kShapes + kFactors) * 8 + (18 + kFactors) * 4,
+static_assert(sizeof(RcConfigureArgs) == (7 + kShapes + kFactors) * 8 + (18 + kFactors + kMaxWords) * 4,
               "RcConfigureArgs layout");
 static_assert(sizeof(RcFinishArgs) == 6 * 8 + 2 * 4 + 6 * 8, "RcFinishArgs layout");
 static_assert(sizeof(RcTerminalArgs) == 7 * 8 + (2 + kOpeningsPerOp) * 4 + sizeof(RcImage),
@@ -430,7 +431,7 @@ __device__ void rc_sources_regs(const RcRoundArgs& a, uint64_t cycle, RcRow row,
     const uint32_t len = L.digit_lens[k];
     const uint32_t shapes = L.digit_shapes[k] & mask;
     if (shapes == 0) continue;
-    if (L.row_sources && row.index < L.row_count && (L.selectors[k] >> 24) == router_selector::kRowDigit) continue;
+    if (L.endpoints && row.index < L.row_count && (L.selectors[k] >> 24) == router_selector::kRowDigit) continue;
     const uint32_t e = rc_digit(a, cycle, k, row.digits);
     if (e >= len) continue;
 #pragma unroll
@@ -792,11 +793,21 @@ __device__ __forceinline__ bool rc_fac_is_nz96(const RcRoundArgs& a, int pos, ui
 
 constexpr uint32_t kWordMap = 8 * 256;
 
-__device__ __forceinline__ F128 rc_scaled_word(uint64_t maps, uint32_t term, uint64_t word) {
+// A word can feed several sources. Place all general coefficients for one
+// byte next to each other. The map stride counts even the masked-out sources.
+constexpr uint32_t kGeneralTerms = 0x2aau;
+constexpr uint32_t kUnitTerms = 0x155u;
+
+__device__ __forceinline__ uint32_t rc_word_map(uint32_t w, uint32_t general, uint32_t shape) {
+  return w * kShapes * kWordMap + __popc(general & ((1u << (2 * shape)) - 1));
+}
+
+__device__ __forceinline__ F128 rc_scaled_word(uint64_t maps, uint32_t base, uint32_t stride,
+                                               uint64_t word) {
   F128 value = {};
 #pragma unroll 1
-  for (uint32_t at = term * kWordMap; word; word >>= 8, at += 256) {
-    value = f128_add(value, rc_ldg_f128(maps, at + (word & 255)));
+  for (uint32_t at = base; word; word >>= 8, at += 256 * stride) {
+    value = f128_add(value, rc_ldg_f128(maps, at + (word & 255) * stride));
   }
   return value;
 }
@@ -814,7 +825,9 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
     v[s] = {0, 0};
     if (mask & (1u << s)) {
       word_mask |= 3u << (2 * s);
-      if (row.index < L.row_count) v[s] = rc_ldg_f128(img, L.rows + uint64_t(row.index) * kShapes + s);
+      if ((!L.endpoints || (L.row_sources & (1u << s))) && row.index < L.row_count) {
+        v[s] = rc_ldg_f128(img, L.rows + uint64_t(row.index) * kShapes + s);
+      }
     }
   }
   uint32_t wm = s_meta[0];
@@ -825,22 +838,17 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
     if (terms == 0u) continue;
     const uint64_t word = rc_ld_u64(reinterpret_cast<const uint64_t*>(a.words[w]) + cycle);
     if (word == 0ull) continue;
-    if (a.scaled && (terms & 0x2aau) && __popc(terms) == 1) {
-      const uint32_t shape = uint32_t(__ffs(terms) - 1) >> 1;
-      const F128 value = rc_scaled_word(a.scaled, shape * L.words + w, word);
-#pragma unroll
-      for (int s = 0; s < kShapes; ++s) {
-        if (s == shape) v[s] = f128_add(v[s], value);
-      }
-      continue;
-    }
-    const F128 lifted = rc_lift_nibble(s_nibble, word);
+    const uint32_t general = L.word_terms[w] & kGeneralTerms;
+    const F128 lifted = (!a.scaled || (terms & kUnitTerms)) ? rc_lift_nibble(s_nibble, word) : F128{};
 #pragma unroll
     for (int s = 0; s < kShapes; ++s) {
       const uint32_t term = (terms >> (2 * s)) & 3u;
       if (term == 1u) v[s] = f128_add(v[s], lifted);
       else if (term == 2u) {
-        v[s] = f128_add(v[s], mul(rc_ldg_f128(img, L.coefficients + s * L.words + w), lifted));
+        const F128 value = a.scaled
+            ? rc_scaled_word(a.scaled, rc_word_map(w, general, s), __popc(general), word)
+            : mul(rc_ldg_f128(img, L.coefficients + s * L.words + w), lifted);
+        v[s] = f128_add(v[s], value);
       }
     }
   }
@@ -889,7 +897,7 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
         }
       }
     }
-    uint32_t rdm = L.row_sources && row.index < L.row_count ? 0 : s_meta[2];
+    uint32_t rdm = L.endpoints && row.index < L.row_count ? 0 : s_meta[2];
     while (rdm != 0u) {
       const uint32_t k = uint32_t(__ffs(int(rdm)) - 1);
       rdm &= rdm - 1u;
@@ -910,7 +918,7 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
       const uint32_t len = L.digit_lens[k];
       const uint32_t shapes = L.digit_shapes[k] & mask;
       if (shapes == 0u) continue;
-      if (L.row_sources && row.index < L.row_count && (L.selectors[k] >> 24) == router_selector::kRowDigit) continue;
+      if (L.endpoints && row.index < L.row_count && (L.selectors[k] >> 24) == router_selector::kRowDigit) continue;
       const uint32_t e = rc_digit(a, cycle, k, row.digits);
       if (e >= len) continue;
 #pragma unroll
@@ -2162,9 +2170,13 @@ __global__ void rc_configure_kernel(RcConfigureArgs a, F128Mul mul) {
     const uint32_t gid = (blockIdx.x - kFactors - 1) * blockDim.x + threadIdx.x;
     const uint32_t maps = a.scaled ? kShapes * a.words * kWordMap : 0;
     if (gid < maps) {
-      const F128 c = load(a.image, a.word_coefficients + gid / kWordMap);
-      if (!is_zero(c) && (c.lo != 1 || c.hi)) {
-        store(a.scaled, gid, mul(c, load(a.image, a.byte_map + gid % kWordMap)));
+      const uint32_t term = gid / kWordMap;
+      const uint32_t w = term % a.words, shape = term / a.words;
+      const uint32_t general = a.word_terms[w] & kGeneralTerms;
+      if (general & (2u << (2 * shape))) {
+        const F128 c = load(a.image, a.word_coefficients + term);
+        const uint32_t index = rc_word_map(w, general, shape) + (gid % kWordMap) * __popc(general);
+        store(a.scaled, index, mul(c, load(a.image, a.byte_map + gid % kWordMap)));
       }
       return;
     }
