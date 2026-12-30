@@ -1701,7 +1701,9 @@ fn parallel_fragment_gather_matches_serial_prefixes() {
         }
     }
     let slices: Vec<_> = dense
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|row| &row[..row[0] as usize])
         .collect();
     let expected = slices.concat();
