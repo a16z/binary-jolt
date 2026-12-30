@@ -1,11 +1,10 @@
 use std::error::Error;
 
+use binary_jolt_kernels::round::eq::eq_table;
 use binary_jolt_transcript::schedule::{Op, ValueRange};
 
 use super::*;
-use crate::device::schedule::outer::equality;
-use crate::device::schedule::ram::{point_fields, suffix_equality, suffix_fields};
-use crate::device::schedule::registers::read_equality;
+use crate::device::schedule::ram::{point_fields, point_lo_bits, suffix_fields, suffix_windows};
 use crate::device::Device;
 
 const ZERO: F128 = F128::from_raw(0);
@@ -64,13 +63,26 @@ fn prepare<'a>(
         output: None,
     };
     let read = layout.prepare(ctx, points, tables)?;
-    let (lo, hi) = point.split_at(bits / 2);
-    assert_eq!(
-        read.work[Work::CycleEq as usize].to_host()?,
-        [equality(lo), equality(hi)].concat()
+    let check = |actual: &[F128], point: &[F128], low| {
+        let (lo, hi) = point.split_at(low);
+        assert_eq!(actual, [eq_table(lo, None), eq_table(hi, None)].concat());
+    };
+    check(
+        &read.work[Work::CycleEq as usize].to_host()?,
+        &point,
+        bits / 2,
     );
-    assert_eq!(cycle_eq.to_host()?, suffix_equality(&point).0);
-    assert_eq!(register_eq.to_host()?, read_equality(&constants[1..]));
+    let cycle = cycle_eq.to_host()?;
+    let registers = register_eq.to_host()?;
+    let (full, suffix) = registers.split_at(point_fields(bits));
+    assert_eq!(cycle.len(), fields);
+    assert_eq!(suffix.len(), fields);
+    check(full, &constants[1..], point_lo_bits(bits));
+    for (round, [lo, low, hi, high]) in suffix_windows(bits).into_iter().enumerate() {
+        let end = hi + (1 << high);
+        check(&cycle[lo..end], &point[round + 1..], low);
+        check(&suffix[lo..end], &constants[round + 2..], low);
+    }
     Ok(read)
 }
 

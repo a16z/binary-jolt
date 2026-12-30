@@ -57,7 +57,7 @@ pub struct CycleTables<'a> {
     pub b: [&'a DeviceTable<F128>; 2],
     /// `r_cycle`, one field per cycle bit.
     pub r_cycle: &'a DeviceTable<F128>,
-    /// The table of [`super::suffix_equality`] at `r_cycle`.
+    /// The suffix tables in [`super::suffix_windows`] order at `r_cycle`.
     pub eq: &'a DeviceTable<F128>,
     /// [`super::SCRATCH_FIELDS`] fields this run owns.
     pub scratch: &'a DeviceTable<F128>,

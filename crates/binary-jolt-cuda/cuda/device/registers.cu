@@ -613,27 +613,14 @@ __device__ __forceinline__ void collect_delta(F128* changes, unsigned row, unsig
   if ((threadIdx.x & 31) == 31u - __clz(peers)) changes[row] = f128_add(changes[row], total);
 }
 
-// Two-bit packed address scan for `(bit, bit + 1)`: produces the nine four-corner
-// moments in one pass over operands and `inc`, answering round `bit` directly and
-// caching the moments for round `bit + 1` with zero second scan.
-template <uint32_t BITS>
+// The first two address bits share nine moments. Short or unaligned chunks
+// evaluate the cycle weights directly instead of reading a precomputed bank.
 __global__ void __launch_bounds__(kBlockThreads, 2)
     registers_scan_packed(RegistersScanArgs a, F128Mul mul) {
-  using F = File<BITS>;
-  __shared__ F128 control[4 * F::REGISTERS];
-  __shared__ F128 running[kWarps][F::REGISTERS];
-  __shared__ F128 changes[kWarps][F::REGISTERS];
-  __shared__ unsigned lanes[kWarps][3][F::REGISTERS];
-  const uint32_t t = threadIdx.x, warp = t / 32, lane = t & 31;
-  const uint32_t bit = a.bit, mask = (1u << bit) - 1;
-  if (t < F::REGISTERS) {
-    const F128 w = eq_at(a.bound, bit, t, mul);
-    control[t] = w;
-#pragma unroll
-    for (uint32_t op = 0; op < 3; ++op)
-      control[F::REGISTERS * (1 + op) + t] = mul(a.coefficients[op], w);
-  }
-  __syncthreads();
+  __shared__ F128 running[kWarps][32];
+  __shared__ F128 changes[kWarps][32];
+  __shared__ unsigned lanes[kWarps][3][32];
+  const unsigned warp = threadIdx.x / 32, lane = threadIdx.x & 31;
   const uint64_t chunk = uint64_t(blockIdx.x) * kWarps + warp;
   const unsigned through = lane == 31 ? kFull : (2u << lane) - 1;
   const uint64_t lo_mask = (uint64_t(1) << a.lo_bits) - 1;
@@ -641,13 +628,10 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 #pragma unroll
   for (int k = 0; k < 9; ++k) values[k] = {0, 0};
   if (chunk < a.chunks) {
+    running[warp][lane] = {};
+    changes[warp][lane] = {};
 #pragma unroll
-    for (uint32_t slot = 0; slot < F::SLOTS; ++slot) {
-      running[warp][lane + 32 * slot] = {0, 0};
-      if (bit == 0) changes[warp][lane + 32 * slot] = {};
-#pragma unroll
-      for (uint32_t op = 0; op < 3; ++op) lanes[warp][op][lane + 32 * slot] = 0;
-    }
+    for (unsigned op = 0; op < 3; ++op) lanes[warp][op][lane] = 0;
     __syncwarp();
     const uint64_t start = chunk * a.chunk_len;
     const bool common = (start >> a.lo_bits) == ((start + a.chunk_len - 1) >> a.lo_bits);
@@ -662,21 +646,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         const F128 e = common ? a.eq[cycle & lo_mask]
                               : mul(a.eq[cycle & lo_mask], a.eq[a.hi_offset + (cycle >> a.lo_bits)]);
 #pragma unroll
-        for (uint32_t op = 0; op < 3; ++op)
-          v[op] = mul(e, control[F::REGISTERS * (1 + op) + (reg<BITS>(packed, op) & mask)]);
-        if (writes(packed))
-          write = bit ? mul(control[reg<BITS>(packed, 2) & mask], a.inc[cycle]) : a.inc[cycle];
+        for (unsigned op = 0; op < 3; ++op) v[op] = mul(e, a.coefficients[op]);
+        if (writes(packed)) write = a.inc[cycle];
       }
-      const uint32_t column = reg<BITS>(packed, 2) >> bit;
+      const unsigned column = reg<5>(packed, 2);
       const bool writing = lane < count && writes(packed);
       F128 prefix[3];
       unsigned peers[3];
 #pragma unroll
       for (uint32_t op = 0; op < 3; ++op) {
-        const uint32_t row = reg<BITS>(packed, op) >> bit;
+        const uint32_t row = reg<5>(packed, op);
         peers[op] = __match_any_sync(kFull, row);
         prefix[op] = peer_prefix(v[op], peers[op]);
-        if (bit == 0 && op == 2) collect_delta(changes[warp], row, peers[op], write);
+        if (op == 2) collect_delta(changes[warp], row, peers[op], write);
         if (lane == 31 - __clz(peers[op])) lanes[warp][op][row] = peers[op];
       }
       __syncwarp();
@@ -697,7 +679,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       __syncwarp();
 #pragma unroll
       for (uint32_t op = 0; op < 3; ++op) {
-        const uint32_t row = reg<BITS>(packed, op) >> bit;
+        const uint32_t row = reg<5>(packed, op);
         if (lane == 31 - __clz(peers[op])) {
           running[warp][row] = f128_add(running[warp][row], prefix[op]);
           lanes[warp][op][row] = 0;
@@ -705,23 +687,11 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         __syncwarp();
       }
     }
-#pragma unroll
-    for (uint32_t slot = 0; slot < F::SLOTS; ++slot) {
-      const uint32_t k = lane + 32 * slot, own = k >> bit;
-      const uint64_t index = (chunk + 1) * F::REGISTERS + k;
-      if (bit == 0) {
-        if (chunk == 0) a.checkpoints[k] = a.coefficients[3 + k];
-        a.checkpoints[index] = changes[warp][k];
-        F128 total = running[warp][k];
-        if (common) total = mul(total, a.eq[a.hi_offset + (start >> a.lo_bits)]);
-        a.totals[k * a.chunks + chunk] = total;
-        continue;
-      }
-      const F128 end = mul(control[k & mask], a.checkpoints[index]);
-#pragma unroll
-      for (uint32_t d = 0; d < 4; ++d)
-        route_packed(values, d, own & 3u, mul(running[warp][own ^ d], end));
-    }
+    if (chunk == 0) a.checkpoints[lane] = a.coefficients[3 + lane];
+    a.checkpoints[(chunk + 1) * 32 + lane] = changes[warp][lane];
+    F128 total = running[warp][lane];
+    if (common) total = mul(total, a.eq[a.hi_offset + (start >> a.lo_bits)]);
+    a.totals[lane * a.chunks + chunk] = total;
     if (common) {
       const F128 high = a.eq[a.hi_offset + (start >> a.lo_bits)];
 #pragma unroll
@@ -731,11 +701,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   write_partials<9>(values, a.partials);
 }
 
-// Precomputes `eq(r_cycle_lo, i) * control[op][m]` into idle bank `a[0]` for
-// `registers_scan_packed_fast<BITS, BIT>`.
-// BIT = 0: `eq_c[op * lo_len + i]` (`3 * lo_len` fields).
-// BIT = 2: tiled per 32-cycle step `eq_c[(i >> 5) * 384 + (op * 4 + m) * 32 + (i & 31)]`
-// (`12 * lo_len` fields) for contiguous, bank-conflict-free cooperative SMEM loads.
+// The first two bits read three contiguous columns. Correlation reads
+// twelve columns tiled by warp, one for each operand and bound low pair.
 template <uint32_t BIT>
 __global__ void registers_scan_eq_c(RegistersScanArgs a, F128Mul mul) {
   static_assert(BIT == 0 || BIT == 2, "eq_c precompute supports bit 0 or 2");
@@ -769,51 +736,22 @@ __global__ void registers_scan_eq_c(RegistersScanArgs a, F128Mul mul) {
   }
 }
 
-// Specialized two-bit packed address scan for `BIT = 0` or `BIT = 2`, when `a.eq_c`
-// holds the precomputed `eq * control` table, `chunk_len == 2^lo_bits` (multiple of 32),
-// and `chunks` is a nonzero multiple of `kWarps`.
-template <uint32_t BITS, uint32_t BIT>
+// Each warp covers a full, aligned low half of the cycle equality table.
 __global__ void __launch_bounds__(kBlockThreads, 2)
     registers_scan_packed_fast(RegistersScanArgs a, F128Mul mul) {
-  static_assert(BIT == 0 || BIT == 2, "fast packed scan supports bit 0 or 2");
-  using F = File<BITS>;
-  constexpr uint32_t ROWS = F::REGISTERS >> BIT;
-  constexpr uint32_t ROW_SLOTS = (ROWS + 31u) / 32u;
-  constexpr uint32_t ROW_MASK = ROWS < 32u ? (ROWS - 1u) : 31u;
-  __shared__ F128 running[kWarps][ROWS];
-  __shared__ F128 changes[kWarps][BIT == 0 ? ROWS : 1];
-  __shared__ unsigned lanes[kWarps][3][ROWS];
-  __shared__ F128 w_eq[BIT == 2 ? 4 : 1];
-  __shared__ F128 smem_eq_c[BIT == 2 ? 2 : 1][BIT == 2 ? 384 : 1];
-  const uint32_t t = threadIdx.x, warp = t / 32, lane = t & 31;
+  __shared__ F128 running[kWarps][32];
+  __shared__ F128 changes[kWarps][32];
+  __shared__ unsigned lanes[kWarps][3][32];
+  const unsigned warp = threadIdx.x / 32, lane = threadIdx.x & 31;
   const uint64_t chunk = uint64_t(blockIdx.x) * kWarps + warp;
   const unsigned through = lane == 31u ? kFull : (2u << lane) - 1u;
   const uint64_t num_tiles = a.chunk_len >> 5;
   const uint64_t start = chunk * a.chunk_len;
+  changes[warp][lane] = {};
+  running[warp][lane] = {};
 #pragma unroll
-  for (uint32_t slot = 0; slot < ROW_SLOTS; ++slot) {
-    const uint32_t r = lane + 32u * slot;
-    if constexpr (BIT == 0) changes[warp][r] = {};
-    if constexpr (ROWS >= 32u) {
-      running[warp][r] = {0, 0};
-#pragma unroll
-      for (uint32_t op = 0; op < 3; ++op) lanes[warp][op][r] = 0;
-    } else if (r < ROWS) {
-      running[warp][r] = {0, 0};
-#pragma unroll
-      for (uint32_t op = 0; op < 3; ++op) lanes[warp][op][r] = 0;
-    }
-  }
-  if constexpr (BIT == 2) {
-    if (t < 4u) w_eq[t] = eq_at(a.bound, 2, t, mul);
-    smem_eq_c[0][t] = a.eq_c[t];
-    if (t < 128u) smem_eq_c[0][256u + t] = a.eq_c[256u + t];
-    __syncthreads();
-  } else {
-    (void)w_eq;
-    (void)smem_eq_c;
-    __syncwarp();
-  }
+  for (unsigned op = 0; op < 3; ++op) lanes[warp][op][lane] = 0;
+  __syncwarp();
 
   F128 values[9];
 #pragma unroll
@@ -823,55 +761,21 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     const uint64_t offset = tile << 5;
     const uint64_t cycle = start + offset + lane;
     const uint32_t packed = a.operands[cycle];
-    F128 v[3];
-    if constexpr (BIT == 0) {
-      const uint64_t eq_idx = offset + lane;
-      v[0] = a.eq_c[eq_idx];
-      v[1] = a.eq_c[a.chunk_len + eq_idx];
-      v[2] = a.eq_c[2 * a.chunk_len + eq_idx];
-    } else {
-      const uint32_t cur = uint32_t(tile & 1u);
-#pragma unroll
-      for (uint32_t op = 0; op < 3; ++op) {
-        const uint32_t m = reg<BITS>(packed, op) & 3u;
-        v[op] = smem_eq_c[cur][(op * 4u + m) * 32u + lane];
-      }
-      if (tile + 1 < num_tiles) {
-        const F128* next_src = a.eq_c + (tile + 1) * 384ull;
-        const uint32_t nxt = cur ^ 1u;
-        smem_eq_c[nxt][t] = next_src[t];
-        if (t < 128u) smem_eq_c[nxt][256u + t] = next_src[256u + t];
-      }
-    }
-    F128 write = {0, 0};
-    bool writing = false;
-    if (writes(packed)) {
-      const F128 inc = a.inc[cycle];
-      if ((inc.lo | inc.hi) != 0) {
-        writing = true;
-        if constexpr (BIT == 2) {
-          write = mul(w_eq[reg<BITS>(packed, 2) & 3u], inc);
-        } else {
-          write = inc;
-        }
-      }
-    }
-
+    const F128 write = writes(packed) ? a.inc[cycle] : F128{};
+    const bool writing = (write.lo | write.hi) != 0;
     F128 prefix[3];
 #pragma unroll
     for (uint32_t op = 0; op < 3; ++op) {
-      const uint32_t row = reg<BITS>(packed, op) >> BIT;
+      const uint32_t row = reg<5>(packed, op);
       const unsigned peers = __match_any_sync(kFull, row);
-      prefix[op] = peer_prefix(v[op], peers);
-      if constexpr (BIT == 0) {
-        if (op == 2) collect_delta(changes[warp], row, peers, write);
-      }
+      prefix[op] = peer_prefix(a.eq_c[op * a.chunk_len + offset + lane], peers);
+      if (op == 2) collect_delta(changes[warp], row, peers, write);
       if (lane == 31u - __clz(peers)) lanes[warp][op][row] = peers;
     }
     __syncwarp();
 
     if (__any_sync(kFull, writing)) {
-      const uint32_t column = reg<BITS>(packed, 2) >> BIT;
+      const uint32_t column = reg<5>(packed, 2);
       const uint32_t own = column & 3u;
 #pragma unroll
       for (uint32_t d = 0; d < 4; ++d) {
@@ -887,58 +791,24 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       }
     }
 
-    F128 add_run[ROW_SLOTS];
+    F128 acc{};
 #pragma unroll
-    for (uint32_t slot = 0; slot < ROW_SLOTS; ++slot) {
-      const uint32_t r = (lane & ROW_MASK) + 32u * slot;
-      F128 acc = {0, 0};
-#pragma unroll
-      for (uint32_t op = 0; op < 3; ++op) {
-        const unsigned m = lanes[warp][op][r];
-        const F128 tot = shuffle_from(prefix[op], m ? 31u - __clz(m) : lane);
-        if (m) acc = f128_add(acc, tot);
-      }
-      add_run[slot] = acc;
+    for (unsigned op = 0; op < 3; ++op) {
+      const unsigned m = lanes[warp][op][lane];
+      const F128 tot = shuffle_from(prefix[op], m ? 31u - __clz(m) : lane);
+      if (m) acc = f128_add(acc, tot);
     }
     __syncwarp();
+    running[warp][lane] = f128_add(running[warp][lane], acc);
 #pragma unroll
-    for (uint32_t slot = 0; slot < ROW_SLOTS; ++slot) {
-      const uint32_t r = lane + 32u * slot;
-      if constexpr (ROWS >= 32u) {
-        running[warp][r] = f128_add(running[warp][r], add_run[slot]);
-        lanes[warp][0][r] = 0;
-        lanes[warp][1][r] = 0;
-        lanes[warp][2][r] = 0;
-      } else if (r < ROWS) {
-        running[warp][r] = f128_add(running[warp][r], add_run[slot]);
-        lanes[warp][0][r] = 0;
-        lanes[warp][1][r] = 0;
-        lanes[warp][2][r] = 0;
-      }
-    }
-    if constexpr (BIT == 2) {
-      __syncthreads();
-    } else {
-      __syncwarp();
-    }
+    for (unsigned op = 0; op < 3; ++op) lanes[warp][op][lane] = 0;
+    __syncwarp();
   }
 
   const F128 high = a.eq[a.hi_offset + chunk];
-#pragma unroll
-  for (uint32_t slot = 0; slot < F::SLOTS; ++slot) {
-    const uint32_t k = lane + 32u * slot, own = k >> BIT;
-    const uint64_t index = (chunk + 1) * F::REGISTERS + k;
-    if constexpr (BIT == 0) {
-      if (chunk == 0) a.checkpoints[k] = a.coefficients[3 + k];
-      a.checkpoints[index] = changes[warp][k];
-      a.totals[k * a.chunks + chunk] = mul(running[warp][k], high);
-    } else {
-      const F128 end = mul(w_eq[k & 3u], a.checkpoints[index]);
-#pragma unroll
-      for (uint32_t d = 0; d < 4; ++d)
-        route_packed(values, d, own & 3u, mul(running[warp][own ^ d], end));
-    }
-  }
+  if (chunk == 0) a.checkpoints[lane] = a.coefficients[3 + lane];
+  a.checkpoints[(chunk + 1) * 32 + lane] = changes[warp][lane];
+  a.totals[lane * a.chunks + chunk] = mul(running[warp][lane], high);
 #pragma unroll
   for (int k = 0; k < 9; ++k) values[k] = mul(values[k], high);
   write_partials<9>(values, a.partials);
@@ -1935,38 +1805,19 @@ extern "C" int bjg_registers_scan(const RegistersScanArgs* args, void* stream) {
     return int(cudaGetLastError());
   }
   if (args->mode == 1) {
-    if (args->bit + 1 >= args->bits || (args->bit & 1u) != 0) return kInvalidValue;
-    if (args->bit == 0 && !args->totals) return kInvalidValue;
-    const bool use_fast = args->eq_c != nullptr && (args->bit == 0u || args->bit == 2u) &&
-                          args->chunks > 0u && (args->chunks & (kWarps - 1u)) == 0u &&
-                          lo_len > 0u && args->chunk_len == lo_len &&
-                          (args->chunk_len & 31u) == 0u;
-    if (use_fast) {
-      if (args->bits != 5u && args->bits != 6u) return kInvalidValue;
-      const unsigned grid = chunk_grid(args->chunks);
-      const unsigned eq_grid = grid_for(lo_len);
-      if (args->bit == 0u) {
-        registers_scan_eq_c<0><<<eq_grid, kBlockThreads, 0, s>>>(*args, m);
-      } else {
-        registers_scan_eq_c<2><<<eq_grid, kBlockThreads, 0, s>>>(*args, m);
-      }
-      const cudaError_t eq_err = cudaGetLastError();
-      if (eq_err != cudaSuccess) return int(eq_err);
-      if (args->bit == 0u) {
-        if (args->bits == 5u) {
-          registers_scan_packed_fast<5, 0><<<grid, kBlockThreads, 0, s>>>(*args, m);
-        } else {
-          registers_scan_packed_fast<6, 0><<<grid, kBlockThreads, 0, s>>>(*args, m);
-        }
-      } else {
-        if (args->bits != 6u) return kInvalidValue;
-        registers_scan_packed_fast<6, 2><<<grid, kBlockThreads, 0, s>>>(*args, m);
-      }
+    if (args->bits != 5 || args->bit != 0 || !args->totals) return kInvalidValue;
+    const unsigned grid = chunk_grid(args->chunks);
+    if (args->eq_c) {
+      if (!args->chunks || args->chunks % kWarps || !lo_len || args->chunk_len != lo_len ||
+          (lo_len & 31u))
+        return kInvalidValue;
+      registers_scan_eq_c<0><<<grid_for(lo_len), kBlockThreads, 0, s>>>(*args, m);
+      if (cudaError_t err = cudaGetLastError(); err != cudaSuccess) return int(err);
+      registers_scan_packed_fast<<<grid, kBlockThreads, 0, s>>>(*args, m);
     } else {
-      BJG_REGISTER_FILE(registers_scan_packed, args->bits, chunk_grid(args->chunks), *args, m);
+      registers_scan_packed<<<grid, kBlockThreads, 0, s>>>(*args, m);
     }
     if (cudaError_t err = cudaGetLastError(); err != cudaSuccess) return int(err);
-    if (args->bit != 0) return int(cudaSuccess);
     const RegistersPrefixArgs prefix{args->checkpoints, args->chunks, args->bits, 0};
     registers_prefix<<<1u << args->bits, kBlockThreads, 0, s>>>(
         prefix, args->totals, args->partials + 9 * chunk_grid(args->chunks), m);
@@ -1991,28 +1842,13 @@ extern "C" int bjg_registers_packed_address_message(const RegistersPackedAddress
 }
 
 extern "C" int bjg_registers_decode(const RegistersDecodeArgs* args, void* stream) {
+  if (args->bits != 5 || args->cycle > 1) return kInvalidValue;
   const unsigned grid = chunk_grid(args->chunks);
-  if (args->cycle == 0) {
-    if (args->bits == 5) {
-      registers_decode<5, 0><<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
-    } else if (args->bits == 6) {
-      registers_decode<6, 0><<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
-    } else {
-      return kInvalidValue;
-    }
-    return int(cudaGetLastError());
-  }
-  if (args->cycle == 1) {
-    if (args->bits == 5) {
-      registers_decode<5, 1><<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
-    } else if (args->bits == 6) {
-      registers_decode<6, 1><<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
-    } else {
-      return kInvalidValue;
-    }
-    return int(cudaGetLastError());
-  }
-  return kInvalidValue;
+  if (args->cycle == 0)
+    registers_decode<5, 0><<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
+  else
+    registers_decode<5, 1><<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
+  return int(cudaGetLastError());
 }
 
 extern "C" int bjg_registers_round(const RegistersRoundArgs* args, void* stream) {
@@ -2034,7 +1870,8 @@ extern "C" int bjg_registers_point(const RegistersPointArgs* args, void* stream)
 }
 
 extern "C" int bjg_registers_claims(const RegistersClaimsArgs* args, void* stream) {
-  BJG_REGISTER_FILE(registers_claims, args->bits, args->blocks, *args, multiplier());
+  if (args->bits != 5) return kInvalidValue;
+  registers_claims<5><<<args->blocks, kBlockThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return int(cudaGetLastError());
 }
 

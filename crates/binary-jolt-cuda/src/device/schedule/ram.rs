@@ -91,21 +91,7 @@ fn writes_a(round: usize) -> bool {
     round < 2 || round % 2 == 1
 }
 
-/// Low and high suffix-equality halves of each round, concatenated: round `k`
-/// weights pair `i` by `eq(point[k + 1..], i)`. Returns the table and each
-/// round's `(lo_offset, lo_bits, hi_offset, hi_bits)`, which are [`suffix_windows`].
-pub fn suffix_equality(point: &[F128]) -> (Vec<F128>, Vec<[usize; 4]>) {
-    let mut table = Vec::new();
-    for round in 0..point.len() {
-        let suffix = &point[round + 1..];
-        let (lo, hi) = suffix.split_at(suffix.len() / 2);
-        table.extend(equality(lo));
-        table.extend(equality(hi));
-    }
-    (table, suffix_windows(point.len()))
-}
-
-/// The value-independent windows of [`suffix_equality`] for `rounds` rounds.
+/// Offsets and bit counts of the low and high equality tables for each round's suffix.
 pub fn suffix_windows(rounds: usize) -> Vec<[usize; 4]> {
     let mut offset = 0;
     (0..rounds)
@@ -479,7 +465,7 @@ pub(crate) struct PairRegions<T> {
     pub(crate) b: [T; 2],
     /// The equality point, one field per round.
     pub(crate) point: T,
-    /// The table of [`suffix_equality`] at `point`.
+    /// The suffix tables in [`suffix_windows`] order at `point`.
     pub(crate) eq: T,
     pub(crate) scratch: T,
 }

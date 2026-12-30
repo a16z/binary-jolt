@@ -30,8 +30,8 @@ use super::launch::{
     TerminalPacket,
 };
 use super::{
-    admit, chunking, draws, field, grid, round_windows, split_equality, windows_end, writes_a,
-    Member, MemberPlan, MemberStep, Slots, MAX_BLOCKS, MAX_CHUNKS, WARPS,
+    admit, chunking, draws, field, grid, round_windows, windows_end, writes_a, Member, MemberPlan,
+    MemberStep, Slots, MAX_BLOCKS, MAX_CHUNKS, WARPS,
 };
 use crate::device::schedule::ScheduleError;
 use crate::device::DeviceTable;
@@ -64,7 +64,7 @@ pub struct ReadSizes {
     pub inc: usize,
     /// [`read_constants`].
     pub constants: usize,
-    /// [`read_equality`].
+    /// Split cycle point followed by the suffix halves for each round.
     pub eq: usize,
     /// The register file before each chunk and after the last.
     pub checkpoints: usize,
@@ -94,7 +94,7 @@ impl ReadSizes {
     }
 }
 
-/// Each chunk needs up to 64 selector totals in bank a[1], which has T/2 fields.
+/// Each chunk needs 32 selector totals in bank a[1], which has T/2 fields.
 /// Shorter traces use one chunk and keep its totals in scratch.
 fn read_chunks(log_t: usize) -> (usize, usize) {
     let cycles = 1usize << log_t;
@@ -159,17 +159,6 @@ fn windows(log_t: usize) -> Vec<[usize; 4]> {
 /// `[c_rs1, c_rs2, c_rd]`, the initial lifted registers, then `r_cycle`.
 pub fn read_constants(coefficients: [F128; 3], initial: &[F128], r_cycle: &[F128]) -> Vec<F128> {
     [&coefficients[..], initial, r_cycle].concat()
-}
-
-/// The split `eq(r_cycle, j)` of the address scans, then each cycle round `c`'s split
-/// `eq(r_cycle[c + 1..], i)` over its pairs.
-pub fn read_equality(r_cycle: &[F128]) -> Vec<F128> {
-    let mut table = split_equality(r_cycle, SplitPoint::new(r_cycle.len()).lo);
-    for cycle in 0..r_cycle.len() {
-        let suffix = &r_cycle[cycle + 1..];
-        table.extend(split_equality(suffix, suffix.len() / 2));
-    }
-    table
 }
 
 /// The tables of a read check, each of at least its [`ReadSizes`] fields and all
@@ -478,11 +467,12 @@ impl<'a> RegistersRead<'a> {
         let (log_t, bits) = (self.plan.log_t(), self.plan.bits() as u32);
         let (chunks, chunk_len) = read_chunks(log_t);
         let split = SplitPoint::new(log_t);
-        let mode = match (bits, bit) {
-            (5, 2) => 3,
-            (5, 3) => 4,
-            (5, 4) => 2,
-            _ => 1 + (bit as u32 & 1),
+        let mode = match bit {
+            0 => 1,
+            1 | 4 => 2,
+            2 => 3,
+            3 => 4,
+            _ => return Err(Failure::TableShape),
         };
         let blocks = chunks.div_ceil(WARPS);
         let cached = matches!(mode, 2 | 4);

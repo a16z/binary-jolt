@@ -92,7 +92,7 @@ pub struct OutputTables<'a> {
     pub b: [&'a DeviceTable<F128>; 2],
     /// `τ`, one field per address bit.
     pub tau: &'a DeviceTable<F128>,
-    /// The table of [`super::suffix_equality`] at `τ`.
+    /// The suffix tables in [`super::suffix_windows`] order at `τ`.
     pub eq: &'a DeviceTable<F128>,
     /// [`super::SCRATCH_FIELDS`] fields this run owns.
     pub scratch: &'a DeviceTable<F128>,
