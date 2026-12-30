@@ -11,7 +11,7 @@ use binary_jolt_arith::straddle::{kind_code, Family};
 use binary_jolt_prover::family::FamilyWitness;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 
-use super::{pod_bytes, whir, ExecError, ExecSidecarArena};
+use super::{pod_bytes, whir, ExecError, ExecSidecarArena, Upload};
 use crate::device::ffi::{bjg_exec_place, Handle};
 
 const M: usize = MOpcode::ALL.len();
@@ -53,7 +53,7 @@ struct Rule {
 
 // SAFETY: Rule consists of thirteen 32-bit fields, including the repr(u32) tag.
 // Only host-to-device byte reads are permitted.
-unsafe impl super::Upload for Rule {}
+unsafe impl Upload for Rule {}
 
 #[repr(C)]
 struct Placement {

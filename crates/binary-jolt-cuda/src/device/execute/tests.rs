@@ -1,6 +1,7 @@
 #[cfg(feature = "test-utils")]
 mod timing;
 
+use super::tape::LENGTH_SHIFT;
 use std::ptr;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode};
@@ -1419,9 +1420,8 @@ fn check_two_sheets() {
 
     // The only literal is a discarded load. Exit register equality alone cannot detect corruption.
     // Keep the allocation intact but truncate the wide pair to one u32.
-    let base =
-        prepared.chunk_mut_for_test().packed_tape[0] & ((1u64 << super::tape::LENGTH_SHIFT) - 1);
-    for offset in [base | (1u64 << super::tape::LENGTH_SHIFT), 0, u64::MAX] {
+    let base = prepared.chunk_mut_for_test().packed_tape[0] & ((1u64 << LENGTH_SHIFT) - 1);
+    for offset in [base | (1u64 << LENGTH_SHIFT), 0, u64::MAX] {
         corrupt_header_for_test(&mut prepared.chunk_mut_for_test().packed_tape, offset);
         drop(run_fixture(
             &arena,
@@ -1664,7 +1664,7 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
 )]
 fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
     const GROUP: usize = 8192;
-    use super::tape::{TapePool, LENGTH_SHIFT};
+    use super::tape::TapePool;
     let pool = TapePool::default();
     assert_eq!(&**super::tape::pack(&pool, &[]).unwrap(), &[0_u64; 0]);
     let mut tape: Vec<u64> = (0..GROUP as u64).map(|i| u64::MAX - i).collect();
