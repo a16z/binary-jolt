@@ -42,7 +42,6 @@ struct FrontStorage {
     bjc_bitz::FormConstant terms[3*bjc_bitz::AbsorbedClaims::MaxEquations];
   };
   GrindState grind;
-  bjc_bitz::Tape trial;
   BitzCompactArgs outer_scratch;
   uint64_t grind_nonce;
   bool grind_found;
@@ -179,7 +178,7 @@ struct FrontStorage {
         (!a.native_count && !a.wide_count) || !a.wide_words || !a.catalogue || !a.windows ||
         a.absorb_pos > prime.rate || a.squeeze_pos > prime.rate || !a.jobs.valid() ||
         (a.levels > 1) != bool(a.auxiliary) || !a.terminal || !a.subsets) return Status::BadPlan;
-    auto& rows = front.input;
+    Borrowed rows{};
     rows.shape = {unsigned(a.slots),unsigned(a.bits_log),unsigned(a.equation_slots),
                   unsigned(a.levels),a.native_count,a.wide_count,{},a.wide_words,{}};
     for (unsigned i = 0; i < a.levels; ++i) {
@@ -204,7 +203,7 @@ struct FrontStorage {
     rows.retired = scatter.retired;
     rows.catalogue = scatter.catalogue;
     rows.workspace = scatter.workspace;
-    const auto status = front.prepare_begin(empty);
+    const auto status = front.prepare_begin(rows,empty);
     if (status != Status::Ok || empty) return status;
     return check_level_capacities();
   }
@@ -412,7 +411,7 @@ struct FrontStorage {
       }
     }
     bool retry = false;
-    auto result = select_prime_try(tape,trial,grind.meter,prime_plan,grind.fixed,grind.projection,
+    auto result = select_prime_try(tape,grind.meter,prime_plan,grind.fixed,grind.projection,
                                    grind.prime_first,&hit,front.ledger,front.selected,
                                    front.single_cause,retry);
     if (result != Status::Ok) { bjc_records::latch(fault,unsigned(result)); return; }

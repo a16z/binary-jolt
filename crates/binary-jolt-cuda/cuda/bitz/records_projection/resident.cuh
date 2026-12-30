@@ -303,12 +303,13 @@ struct Arithmetic {
     return input.check();
   }
 
-  BJC_FRONT Status prepare_begin(bool& empty) {
+  BJC_FRONT Status prepare_begin(const Borrowed& rows, bool& empty) {
     empty = false;
     if (step != Step::Fresh) return Status::Order;
     step = Step::Failed;
-    const auto valid = input.check();
+    const auto valid = rows.check();
     if (valid != Status::Ok) return valid;
+    input = rows;
     if (!input.shape.levels) { step = Step::Complete; empty = true; return Status::Ok; }
     return Status::Ok;
   }

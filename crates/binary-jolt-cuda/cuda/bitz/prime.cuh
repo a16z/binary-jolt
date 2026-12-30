@@ -213,12 +213,12 @@ BITZ_PRIME Status select_prime_check(const PrimeMeter& meter, const PrimePlan& p
 }
 
 template<class Cursor>
-BITZ_PRIME Status select_prime_try(Cursor& bound, Cursor& trial, PrimeMeter& meter, const PrimePlan& plan,
+BITZ_PRIME Status select_prime_try(Cursor& bound, PrimeMeter& meter, const PrimePlan& plan,
                                    bool fixed, Site projection, uint64_t& first,
                                    const SearchResult* hit, QueryLedger& ledger, Selection& out,
                                    Status& single_cause, bool& retry) {
   retry = false;
-  trial = bound;
+  Cursor trial = bound;
   PrimeMeter budget = meter;
   budget.rate = plan.rate;
   Selection next{};
