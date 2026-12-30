@@ -24,7 +24,7 @@ use std::mem::size_of;
 use std::ops::RangeInclusive;
 use std::ptr;
 
-use lower::VIEW_WORDS;
+use lower::MemberWindow;
 
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::stages::hosted::device::{DeviceCompletion, DeviceMemberTerminal};
@@ -132,7 +132,7 @@ impl RecordPlan {
     /// Any other op, including a query-index squeeze, is refused.
     pub fn new(schedule: &Schedule, image: &RecordImage) -> Result<Self, ScheduleError> {
         let outputs = image.outputs.len();
-        let recorded = standalone_schedule(&image.degrees, outputs)?;
+        let recorded = standalone_schedule(image.degrees(), outputs)?;
         if let Some(index) = first_difference(schedule, &recorded) {
             return Err(ScheduleError::at(index, Failure::TableShape));
         }
@@ -171,7 +171,7 @@ impl RecordPlan {
                     shape(
                         round as usize == rounds
                             && draws == rounds + 1
-                            && image.degrees.get(rounds) == Some(&degree)
+                            && image.degrees().get(rounds) == Some(&degree)
                             && degree <= usize::from(u8::MAX),
                     )?;
                     steps.push((
@@ -208,7 +208,7 @@ impl RecordPlan {
         (rounds == image.rounds && draws == rounds + 1 && written == outputs)
             .then(|| Self {
                 rounds,
-                degrees: image.degrees.clone(),
+                degrees: image.degrees().to_vec(),
                 outputs,
                 steps,
                 ops,
@@ -237,7 +237,7 @@ impl RecordPlan {
     /// output count.
     fn binds(&self, image: &RecordImage) -> bool {
         self.rounds == image.rounds
-            && self.degrees == image.degrees
+            && self.degrees == image.degrees()
             && self.outputs == image.outputs.len()
     }
 }
@@ -559,6 +559,8 @@ pub(crate) struct RecordCore<'a, T> {
     plan: Option<&'a RecordPlan>,
     image: &'a RecordImage,
     tables: RecordRegions<T>,
+    member: &'a MemberWindow,
+    first_member: bool,
 }
 
 impl<'a, T: Table> RecordCore<'a, T> {
@@ -581,10 +583,24 @@ impl<'a, T: Table> RecordCore<'a, T> {
         image: &'a RecordImage,
         tables: RecordRegions<T>,
     ) -> Result<Self, ScheduleError> {
+        Self::for_member(image, tables, 0)
+    }
+
+    fn for_member(
+        image: &'a RecordImage,
+        tables: RecordRegions<T>,
+        index: usize,
+    ) -> Result<Self, ScheduleError> {
+        let member = image
+            .members
+            .get(index)
+            .ok_or(ScheduleError::at(0, Failure::TableShape))?;
         tables
             .fit(image)
             .then_some(Self {
                 plan: None,
+                member,
+                first_member: index == 0,
                 image,
                 tables,
             })
@@ -621,7 +637,7 @@ impl<'a, T: Table> RecordCore<'a, T> {
         };
         match planned {
             RecordStep::Round { round, degree } => {
-                if self.image.degrees.get(round) != Some(&degree) {
+                if self.member.degrees.get(round) != Some(&degree) {
                     return Err(Failure::TableShape);
                 }
                 self.round(step, kernels, &leased, round, degree)
@@ -678,7 +694,9 @@ impl<'a, T: Table> RecordCore<'a, T> {
         degree: usize,
     ) -> Result<(i32, u8), Failure> {
         let image = self.image;
-        let fold = match round.checked_sub(1) {
+        // The batch visits equal-length members in order on the same stream.
+        // Only the sender emits the terminal, including the last fold.
+        let fold = match round.checked_sub(1).filter(|_| self.first_member) {
             Some(bound) => self.fold(step, leased, bound)?,
             None => None,
         };
@@ -686,8 +704,8 @@ impl<'a, T: Table> RecordCore<'a, T> {
         let blocks = pairs
             .div_ceil(THREADS as u64)
             .min(ROUND_LAUNCH_MAX_BLOCKS as u64) as u32;
-        let width = image.width.min(degree + 1) as u32;
-        let num_cols = (image.views[round + 1] - image.views[round]) / VIEW_WORDS as u32;
+        let width = self.member.width.min(degree + 1) as u32;
+        let num_cols = self.member.columns;
         let (out, stream) = step.destination();
         let fuse_fold = blocks == 1 && fold.is_some();
         let (challenge, fold_jobs_at, fold_jobs, fold_widest) = match (&fold, fuse_fold) {
@@ -704,9 +722,9 @@ impl<'a, T: Table> RecordCore<'a, T> {
             challenge,
             pairs,
             level_at: image.level_at,
-            view_at: image.views[round],
-            terms_at: image.terms_at,
-            terms: image.terms,
+            view_at: image.views[round] + self.member.view_offset,
+            terms_at: image.terms_at + self.member.term_offset,
+            terms: self.member.terms,
             width,
             degree: degree as u32,
             blocks,
@@ -759,7 +777,7 @@ impl<'a, T: Table> RecordCore<'a, T> {
             out,
             challenge,
             level_at: image.level_at,
-            view_at: image.views[image.rounds],
+            view_at: image.views[image.rounds] + self.member.view_offset,
             columns_at: image.outputs_at + first as u32,
             len: len as u32,
             fold_jobs_at,
@@ -931,7 +949,7 @@ impl RecordProgram {
         let records = &run.records;
         let rounds = self.image.rounds;
         let messages = records.rounds.len() == rounds
-            && (records.rounds.iter().zip(&self.image.degrees))
+            && (records.rounds.iter().zip(self.image.degrees()))
                 .all(|(message, &degree)| message.compressed.len() == degree);
         let exact = messages
             && records.squeezed.len() == rounds + 1
