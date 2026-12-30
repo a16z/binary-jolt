@@ -293,7 +293,8 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
         "{rows}\nOpening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, \
          paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred \
          counts, path bytes rounded up to 2^-128 per level). The private root takes every width 3 <= k_0 <= 5. \
-         κ_avg composes with the clear public front ends. The \
+         κ_avg composes with the public-program front ends, clear and then private, whose \
+         sheet fold and trace column point carry loss 8 + log sheets. The \
          hiding bits cover only the unopened-leaf term of the per-query account \
          Adv(Q) <= Q / 2^128; the root and duplex terms are added when the full account is \
          certified (milestone M8). Prover time is unavailable. \
