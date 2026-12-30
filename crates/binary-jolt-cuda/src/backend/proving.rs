@@ -780,7 +780,7 @@ impl CudaSession<'_> {
                 self.measure(0, || {
                     let _span = tracing::info_span!("cuda.ingress.overlay").entered();
                     #[cfg(feature = "test-utils")]
-                    crate::device::vram::mark(
+                    crate::device::mark_vram(
                         "ingress",
                         self.context.device().copy.addr(),
                         self.context.scratch().addr(),

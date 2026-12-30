@@ -98,9 +98,9 @@ fn mask63_fixture(
     (pre, statement, out.trace.final_pc(), out.trace.log_K_ram)
 }
 
-fn empty_bigint_header() -> BigintHeader {
+fn bigint_header(mul: u64) -> BigintHeader {
     BigintHeader {
-        integer_counts: [0; MOpcode::ALL.len()],
+        integer_counts: MOpcode::ALL.map(|op| u64::from(op == MOpcode::MUL) * mul),
         counts: [0; 10],
     }
 }
@@ -155,25 +155,25 @@ fn strict_release_policy_gates() {
     for suite in HashSuite::ALL {
         let (pre, statement, final_pc, log_ram) =
             release_mask63_fixture(suite, DescriptorPolicy::release());
-        let checked = admit_resident_statement(
-            &pre,
-            ResidentAdmissionSpec {
-                statement: &statement,
-                log_T: TraceExponent::literal::<8>(),
-                log_K_ram: log_ram,
-                exponents: &[0; 8],
-                final_pc,
-                integer_counts: None,
-                bigint_header: Some(empty_bigint_header()),
-                require_release_policy: true,
-            },
-        )
-        .unwrap();
-        let chains = checked.chains().unwrap();
-        assert_eq!(
-            strict_release_proof_capability(&checked, chains, true),
-            Ok(())
-        );
+        let admit = |mul| {
+            admit_resident_statement(
+                &pre,
+                ResidentAdmissionSpec {
+                    statement: &statement,
+                    log_T: TraceExponent::literal::<8>(),
+                    log_K_ram: log_ram,
+                    exponents: &[0; 8],
+                    final_pc,
+                    integer_counts: None,
+                    bigint_header: Some(bigint_header(mul)),
+                    require_release_policy: true,
+                },
+            )
+            .unwrap()
+        };
+        let checked = admit(0);
+        let cap = strict_release_proof_capability(&checked, checked.chains().unwrap(), true);
+        assert_eq!(cap, Ok(()));
         let shape = strict_shape_for(&pre, &checked, true).unwrap();
         assert!(shape.is_strict_release() && shape.requires_device());
         assert_eq!(shape.check_strict_release_binding(&checked), Ok(()));
@@ -204,7 +204,7 @@ fn strict_release_policy_gates() {
         exponents: &[0; 8],
         final_pc: final_pc_exp,
         integer_counts: None,
-        bigint_header: Some(empty_bigint_header()),
+        bigint_header: Some(bigint_header(0)),
         require_release_policy: true,
     };
     assert!(admit_resident_statement(&pre_exp, exp_spec).is_err());
@@ -301,7 +301,7 @@ fn strict_release_mask63_resident_prefix() {
         (true, true, [0, 0, 0, 0, 0, 0, 1, 1], 8, 2),
         (true, true, [1, 10, 10, 0, 1, 0, 1, 1], 10, 4),
     ] {
-        let mut header = empty_bigint_header();
+        let mut header = bigint_header(0);
         header.integer_counts = MOpcode::ALL.map(|op| u64::from(m && op == MOpcode::MUL));
         header.counts[0] = u64::from(x);
         let checked = admit_resident_statement(

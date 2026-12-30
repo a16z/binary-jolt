@@ -35,8 +35,7 @@ use crate::{
         device_free_bytes, whir, ArenaPlan, CudaFault, DeviceHandles, ExpandCapacity,
         StreamArtifacts, StreamInputs, ALIGN, DEVICE_BYTES,
     },
-    fits, virtual_operand_capability, BudgetError, ContinuationPlanError, CudaBackend, CudaError,
-    CudaSession, GpuError, Shape,
+    fits, BudgetError, ContinuationPlanError, CudaBackend, CudaError, CudaSession, GpuError, Shape,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]

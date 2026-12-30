@@ -158,7 +158,6 @@ impl ProofExecution {
         }
     }
 
-    /// Private strict resident front entry built on [`Self::prove_front`].
     #[cfg(not(target_os = "zkvm"))]
     fn check_chain_input(
         admitted_shared: bool,

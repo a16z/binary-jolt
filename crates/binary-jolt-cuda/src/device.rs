@@ -18,7 +18,7 @@ pub mod schedule;
 mod table;
 pub mod telemetry;
 #[cfg(feature = "test-utils")]
-pub(crate) use ffi::vram;
+pub(crate) use ffi::vram::mark as mark_vram;
 pub(crate) use telemetry::called as count_launch;
 pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
