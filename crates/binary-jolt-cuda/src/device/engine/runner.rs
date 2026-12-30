@@ -181,7 +181,6 @@ pub trait MemberHooks {
         session: &mut BatchSession<'_>,
         step: RoundStep,
     ) -> Result<(), Self::Error>;
-    /// Consumer lane: `p2-migrate-router-slots-v2`.
     fn on_exit(
         &mut self,
         _session: &mut BatchSession<'_>,
@@ -190,7 +189,6 @@ pub trait MemberHooks {
     ) -> Result<(), Self::Error> {
         Ok(())
     }
-    /// Consumer lane: `p2-migrate-outer-v2`.
     fn has_external_terminals(&self) -> bool {
         false
     }
@@ -202,11 +200,9 @@ pub trait MemberHooks {
     ) -> Result<(), Self::Error> {
         Err(shape_error("tail_start < total_rounds requires run_tail").into())
     }
-    /// Consumer lanes: `p2-migrate-outer-v2`, `p2-migrate-router-slots-v2`.
     fn on_terminal(&mut self, _session: &mut BatchSession<'_>) -> Result<(), Self::Error> {
         Ok(())
     }
-    /// Consumer lane: `p2-migrate-router-slots-v2`.
     fn before_finish(&mut self) -> Result<(), Self::Error> {
         Ok(())
     }
@@ -259,10 +255,8 @@ pub enum ExternalSinkMode<'a> {
     /// Direct monomial polynomial sink (`SINK_DIRECT_POLY`, degree `1..=MAX_DEGREE`).
     DirectPoly,
     /// `member_degree + 1` evaluations `[p(0), ..., p(d)]` interpolated on device (`SINK_SAMPLE_EVAL`).
-    /// Consumer lane: `p2-migrate-outer-v2`.
     SampleEval,
     /// Compressed wire layout `[c_0, c_2, ..., c_d, c_1]` (`SINK_OMITTED_LINEAR`).
-    /// Consumer lane: `p2-migrate-outer-v2`.
     OmittedLinear,
 }
 
@@ -274,7 +268,6 @@ pub struct ExternalSinkSpec<'a> {
     pub member_degree: u8,
     pub mode: ExternalSinkMode<'a>,
     /// True when the producer already multiplied by the member's batching coefficient (`SINK_PREWEIGHTED`).
-    /// Consumer lane: `p2-migrate-outer-v2`.
     pub preweighted: bool,
     pub reset_wire: bool,
     pub finish_round: bool,
@@ -470,14 +463,12 @@ pub enum PolyInput<'a> {
         offset: usize,
     },
     /// `degree + 1` evaluations `[p(0), ..., p(degree)]` interpolated on device (`SINK_SAMPLE_EVAL`).
-    /// Consumer lane: `p2-migrate-outer-v2`.
     SampleEval {
         samples: &'a DeviceTable<F128>,
         offset: usize,
         degree: u8,
     },
     /// Compressed wire layout `[c_0, c_2, ..., c_degree, c_1]` (`SINK_OMITTED_LINEAR`).
-    /// Consumer lane: `p2-migrate-outer-v2`.
     OmittedLinear {
         coeffs: &'a DeviceTable<F128>,
         offset: usize,
@@ -492,14 +483,12 @@ pub struct DirectRoundSpec<'a> {
     pub batch_round: usize,
     pub poly: PolyInput<'a>,
     /// True when the payload already carries the member's batching coefficient (`SINK_PREWEIGHTED`).
-    /// Consumer lane: `p2-migrate-outer-v2`.
     pub preweighted: bool,
     pub reset_wire: bool,
     pub finish_round: bool,
 }
 
 /// One shape's masked `PlainQuad` banks for [`BatchSession::run_multi_plain_quad_round`].
-/// Consumer lane: `p2-migrate-router-slots-v2`.
 #[derive(Clone, Copy)]
 pub struct MultiPlainQuadShapeSpec<'a> {
     pub fold_in: &'a DeviceTable<F128>,
@@ -515,7 +504,6 @@ pub struct MultiPlainQuadShapeSpec<'a> {
 }
 
 /// Checked specification for one batched multi-shape masked `PlainQuad` round.
-/// Consumer lane: `p2-migrate-router-slots-v2`.
 #[derive(Clone, Copy)]
 pub struct MultiPlainQuadRoundSpec<'a> {
     pub member_idx: usize,
@@ -527,7 +515,6 @@ pub struct MultiPlainQuadRoundSpec<'a> {
 }
 
 /// One shape's final fold slice for [`BatchSession::run_multi_plain_quad_terminal`].
-/// Consumer lane: `p2-migrate-router-slots-v2`.
 #[derive(Clone, Copy)]
 pub struct MultiPlainQuadTerminalShape<'a> {
     pub fold: &'a DeviceTable<F128>,
@@ -1436,7 +1423,6 @@ impl<'a> BatchSession<'a> {
     }
 
     /// Batched multi-shape masked `PlainQuad` round (`bje_round_multi_plain_quad`).
-    /// Consumer lane: `p2-migrate-router-slots-v2`.
     pub fn run_multi_plain_quad_round(
         &mut self,
         spec: &MultiPlainQuadRoundSpec<'_>,
@@ -1563,7 +1549,6 @@ impl<'a> BatchSession<'a> {
     }
 
     /// Binds final per-shape fold pairs and writes computed outputs starting at `first_output`.
-    /// Consumer lane: `p2-migrate-router-slots-v2`.
     pub fn run_multi_plain_quad_terminal(
         &mut self,
         first_output: usize,

@@ -92,13 +92,11 @@ impl MemberSpec {
         }
     }
 
-    /// Consumer lane: `p2-migrate-outer-v2`.
     pub fn with_gruen_start(mut self, gruen_start: usize) -> Self {
         self.gruen_start = gruen_start;
         self
     }
 
-    /// Consumer lane: `p2-migrate-outer-v2`.
     pub fn with_degrees(mut self, degrees: Vec<u8>) -> Self {
         self.degrees = degrees;
         self

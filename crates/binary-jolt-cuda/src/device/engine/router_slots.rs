@@ -78,7 +78,8 @@ pub struct RouterSlotsRunInputs<'a> {
 
 /// Hosted prefix source for a `router.slots` batch invocation.
 pub enum RouterSlotsPrefix<'a> {
-    Host(&'a [BridgeGatherSpec<'a>]),
+    None,
+    Gathers(&'a [BridgeGatherSpec<'a>]),
     Resident(&'a ResidentPrefixTables),
     Bound(DeviceTable<F128>, &'a ResidentGatherPlan),
 }
@@ -469,8 +470,8 @@ impl RouterSlotsBatch {
         let (live, program, live_prefix, chunk, session) = {
             let _upload = tracing::info_span!("cuda.router.slots.upload").entered();
             let live_prefix = match (&self.prefix, prefix) {
-                (Some(layout), RouterSlotsPrefix::Host(gathers)) => {
-                    Some(layout.prepare_host(ctx, gathers)?)
+                (Some(layout), RouterSlotsPrefix::Gathers(gathers)) => {
+                    Some(layout.stage_gathers(ctx, gathers)?)
                 }
                 (Some(layout), RouterSlotsPrefix::Resident(tables)) => {
                     Some(layout.prepare_resident(ctx, tables)?)
@@ -478,7 +479,7 @@ impl RouterSlotsBatch {
                 (Some(layout), RouterSlotsPrefix::Bound(fields, plan)) => {
                     Some(layout.prepare_bound(ctx, fields, plan)?)
                 }
-                (None, RouterSlotsPrefix::Host([])) => None,
+                (None, RouterSlotsPrefix::None) => None,
                 _ => return Err(refuse()),
             };
             let program = match &resident.rows().stream {
@@ -806,7 +807,7 @@ impl PrefixLayout {
     }
 
     #[cfg(feature = "cuda")]
-    fn prepare_host(
+    fn stage_gathers(
         &self,
         ctx: &ProofContext,
         gathers: &[BridgeGatherSpec<'_>],
@@ -1286,7 +1287,7 @@ mod tests {
                             output_weights: &case.device.weights,
                             r_1: &case.device.r_1,
                         },
-                        RouterSlotsPrefix::Host(&[]),
+                        RouterSlotsPrefix::None,
                         None,
                         || {},
                     )

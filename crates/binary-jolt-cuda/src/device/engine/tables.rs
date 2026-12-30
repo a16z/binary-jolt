@@ -52,7 +52,6 @@ pub fn reserve_array<T: DeviceCopy, const N: usize>(
 /// Entries: optional leading `core: CoreStorage,`, `name: T`, `name: [T; N]`,
 /// `static(StaticInput::...) name: F128`, or any of those prefixed with `id_only` (kept in
 /// `<Shape>` and `bytes()`, omitted from `<Live>`).
-/// Consumer lanes: `p2-migrate-outer-v2`, `p2-migrate-router-slots-v2`.
 #[macro_export]
 macro_rules! define_tables {
     ($vis:vis struct $shape:ident / $live:ident / $lens:ident { core: CoreStorage, $($rest:tt)* }) => {

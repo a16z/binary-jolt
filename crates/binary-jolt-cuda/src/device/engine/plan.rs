@@ -244,7 +244,6 @@ impl LoweredSchedule {
     /// Supports single-member plain batches, equal-length parallel plain batches, and
     /// prefix-retiring batches (`1 + restarts` members where member 0 spans all rounds and
     /// each `Op::RestartClaim` retires one prefix member, as in `router.slots`).
-    /// Consumer lane: `p2-migrate-router-slots-v2`.
     pub fn from_schedule(schedule: &Schedule) -> Result<Self, ScheduleError> {
         let claim = schedule
             .batch_claim()
@@ -926,7 +925,6 @@ impl LoweredSchedule {
 
 /// Replays a device [`Run`] against `schedule` into `transcript`, `values`, and `out`,
 /// returning the reduced claim and compressed sumcheck proof.
-/// Consumer lane: `p2-migrate-outer-v2` (replaces `backend/outer.rs::replay_outer_run`).
 pub fn replay_run(
     schedule: &Schedule,
     transcript: &mut BinaryJoltTranscript,
@@ -948,7 +946,6 @@ pub fn replay_run(
 }
 
 /// Replays a device [`Run`] with a per-slot output filter `send(source, slot)`.
-/// Consumer lane: `p2-migrate-router-slots-v2` (replaces `backend/router.rs::finish_and_replay`).
 pub fn replay_run_filtered(
     schedule: &Schedule,
     transcript: &mut BinaryJoltTranscript,

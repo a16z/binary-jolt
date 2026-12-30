@@ -174,7 +174,7 @@ fn has_resident_prefix(members: &[Box<dyn HostedProver>]) -> bool {
 
 enum SlotsAdmission<'a> {
     Native,
-    HostGathers(Vec<BridgeGatherSpec<'a>>),
+    Gathers(Vec<BridgeGatherSpec<'a>>),
     ResidentBigintPrefix {
         members: Vec<MixedSlotMember<'a>>,
         exit_shares: usize,
@@ -241,20 +241,22 @@ fn admit_slots_members<'a>(
         }
     }
     if gathers.len() == members.len() {
-        Ok(SlotsAdmission::HostGathers(gathers))
+        Ok(SlotsAdmission::Gathers(gathers))
     } else {
         Ok(SlotsAdmission::Unsupported)
     }
 }
 
 enum SelectedSlots<'a> {
-    Host(&'a RouterSlotsBatch, Vec<BridgeGatherSpec<'a>>),
+    Native(&'a RouterSlotsBatch),
+    Gathers(&'a RouterSlotsBatch, Vec<BridgeGatherSpec<'a>>),
     Bound(&'a RouterSlotsBatch, DeviceTable<F128>, ResidentGatherPlan),
     ResidentPending(&'a RouterSlotsBatch, Vec<MixedSlotMember<'a>>, usize),
 }
 
 enum PreparedSlots<'a> {
-    Host(&'a RouterSlotsBatch, Vec<BridgeGatherSpec<'a>>),
+    Native(&'a RouterSlotsBatch),
+    Gathers(&'a RouterSlotsBatch, Vec<BridgeGatherSpec<'a>>),
     Bound(&'a RouterSlotsBatch, DeviceTable<F128>, ResidentGatherPlan),
     Resident(&'a RouterSlotsBatch, ResidentPrefixTables),
 }
@@ -505,13 +507,11 @@ impl CudaSession<'_> {
             admit_slots_members(&members, checked.families())
                 .map_err(device)
                 .and_then(|admission| match admission {
-                    SlotsAdmission::Native => {
-                        Ok(Some(SelectedSlots::Host(&layout.native, Vec::new())))
-                    }
-                    SlotsAdmission::HostGathers(gathers) => layout
+                    SlotsAdmission::Native => Ok(Some(SelectedSlots::Native(&layout.native))),
+                    SlotsAdmission::Gathers(gathers) => layout
                         .select(&gathers)
                         .map_err(device)
-                        .map(|job| job.map(|job| SelectedSlots::Host(job, gathers))),
+                        .map(|job| job.map(|job| SelectedSlots::Gathers(job, gathers))),
                     SlotsAdmission::ResidentBigintPrefix {
                         members: mixed_members,
                         exit_shares,
@@ -577,7 +577,8 @@ impl CudaSession<'_> {
             None
         };
         let selected = match selected {
-            SelectedSlots::Host(job, gathers) => PreparedSlots::Host(job, gathers),
+            SelectedSlots::Native(job) => PreparedSlots::Native(job),
+            SelectedSlots::Gathers(job, gathers) => PreparedSlots::Gathers(job, gathers),
             SelectedSlots::Bound(job, fields, plan) => PreparedSlots::Bound(job, fields, plan),
             SelectedSlots::ResidentPending(job, mixed_members, exit_shares) => {
                 match self.resident_slot_tables(
@@ -601,7 +602,8 @@ impl CudaSession<'_> {
             }
         };
         let job = match &selected {
-            PreparedSlots::Host(job, _)
+            PreparedSlots::Native(job)
+            | PreparedSlots::Gathers(job, _)
             | PreparedSlots::Bound(job, _, _)
             | PreparedSlots::Resident(job, _) => *job,
         };
@@ -667,7 +669,10 @@ impl CudaSession<'_> {
                     )
                 };
                 match selected {
-                    PreparedSlots::Host(_, gathers) => submit(RouterSlotsPrefix::Host(&gathers)),
+                    PreparedSlots::Native(_) => submit(RouterSlotsPrefix::None),
+                    PreparedSlots::Gathers(_, gathers) => {
+                        submit(RouterSlotsPrefix::Gathers(&gathers))
+                    }
                     PreparedSlots::Bound(_, fields, plan) => {
                         submit(RouterSlotsPrefix::Bound(fields, &plan))
                     }
