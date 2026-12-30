@@ -153,7 +153,7 @@ impl Options {
             .get()
             .checked_mul(cases.len())
             .ok_or("--samples count overflows paired sample order")?;
-        let items = ["clear", "zk"][..1 + usize::from(self.zk)].iter();
+        let items = ["clear", "zk"][..=usize::from(self.zk)].iter();
         let items = items
             .filter_map(|arm| prove::items_path(arm))
             .collect::<Vec<_>>();
