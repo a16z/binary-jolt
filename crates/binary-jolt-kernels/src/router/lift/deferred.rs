@@ -392,7 +392,7 @@ where
     let geometry = CycleChunks::new(source.cycles().ilog2() as usize, 0)?;
     let words: Vec<_> = plan.trace.iter().map(|word| word.word).collect();
     let callback = setup_callback(&words)?;
-    let (words, tile_only): (Vec<_>, Vec<_>) = words.into_iter().partition(|&word| retain(word));
+
     let mut rows: Vec<_> = plan
         .shapes
         .iter()
@@ -403,7 +403,8 @@ where
         plan.rows(source.as_ref(), &lift, &mut rows, geometry.chunk_len());
     }
     let arithmetic = CycleArithmetic::new(&plan);
-    let tail = detect_deferred_tail(source.as_ref(), &plan, &arithmetic, &lift, &rows);
+    let tail = detect_deferred_tail(trace, &words, &plan, &arithmetic, &lift, &rows);
+    let (words, tile_only): (Vec<_>, Vec<_>) = words.into_iter().partition(|&word| retain(word));
     let tail_start = tail.as_ref().map_or(source.cycles(), |t| t.start);
     let tail_shapes = tail.as_ref().map(|t| t.shapes.clone());
     let tables = if words.is_empty() {

@@ -11,7 +11,7 @@ use crate::packed::scatter::ScatterPlan;
 use crate::par::CycleChunks;
 use crate::round::eq::eq_table;
 use crate::source::{CycleSource, RowDigits, ValidatedTrace};
-use arena::{detect_fold_tail, tail_eq_weight, ArenaLayout, ArenaPool, CycleArena};
+use arena::{tail_eq_weight, ArenaLayout, ArenaPool, CycleArena};
 use buckets::{
     bucket_gathered_words, bucket_row_words, bucket_words, gather_plan, FastShape, RowWord, PERIOD,
 };
@@ -141,7 +141,7 @@ pub fn fold_pass<S: CycleSource>(
     );
     let pool = ArenaPool::new(&arena_layout);
     CyclePass {
-        source,
+        trace,
         layout,
         arena_layout: &arena_layout,
         shapes,
@@ -341,7 +341,7 @@ impl<'a, S: CycleSource> Histograms<'a, S> {
 }
 
 struct CyclePass<'a, S: CycleSource> {
-    source: &'a S,
+    trace: &'a ValidatedTrace<S>,
     layout: &'a FoldLayout,
     arena_layout: &'a ArenaLayout,
     shapes: &'a [RouterShape],
@@ -360,7 +360,7 @@ impl<S: CycleSource> CyclePass<'_, S> {
             .shapes
             .iter()
             .any(|shape| shape.selector_slots.is_some());
-        let bulk = !compact && self.source.cycles() >= DIGIT_TILE_MIN_CYCLES;
+        let bulk = !compact && self.trace.source().cycles() >= DIGIT_TILE_MIN_CYCLES;
         match (bulk, compact, self.fuse_rows) {
             (false, true, true) => self.run_digits::<false, true, true>(),
             (false, true, false) => self.run_digits::<false, true, false>(),
@@ -557,7 +557,7 @@ impl<S: CycleSource> CyclePass<'_, S> {
 
     fn run_digits<const BULK_DIGITS: bool, const COMPACT: bool, const FUSE_ROWS: bool>(self) {
         let Self {
-            source,
+            trace,
             layout,
             arena_layout,
             shapes,
@@ -568,6 +568,7 @@ impl<S: CycleSource> CyclePass<'_, S> {
             high,
             fuse_rows: _,
         } = self;
+        let source = trace.source().as_ref();
         if layout.shapes.is_empty() && histograms.direct.is_empty() {
             return;
         }
@@ -609,7 +610,7 @@ impl<S: CycleSource> CyclePass<'_, S> {
             || reads
                 .iter()
                 .any(|r| r.iter().any(|w| matches!(w, WordRead::Bytecode(_))));
-        let tail_start = detect_fold_tail(source, &all_trace_words, columns, check_bytecode);
+        let tail_start = trace.router_suffix(&all_trace_words, columns, check_bytecode);
         let cycles = geometry.len();
         let live_cycles = tail_start.min(cycles);
         let chunk_len = geometry.chunk_len();

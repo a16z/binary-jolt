@@ -17,6 +17,7 @@ mod decoder;
 pub mod layout;
 pub(crate) use decoder::TraceDecoder;
 pub use decoder::{ColumnDecode, EncodedField, TraceDecodePlan};
+mod tail;
 pub mod trace;
 mod validation;
 mod walk;
