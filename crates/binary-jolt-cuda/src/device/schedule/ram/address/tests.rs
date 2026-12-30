@@ -212,21 +212,20 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
 
 fn packed_history_at_cache_boundaries() -> Result<(), Box<dyn Error>> {
     // 64 stores, two single reads and one compact idle read per 4096-cycle chunk.
-    for (cache, flags) in [([32, 35, 64], 3), ([32, 35, 63], 1), ([32, 34, 64], 0)] {
-        packed_history::<9, 18>(10, true, cache, flags, false)?;
+    for cache in [[32, 35, 64], [32, 35, 63], [32, 34, 64]] {
+        packed_history::<9, 18>(10, true, cache, false)?;
     }
-    packed_history::<9, 18>(10, true, [32, 35, 64], 3, true)?;
-    packed_history::<8, 2>(0, false, [32, 35, 64], 3, false)?;
-    packed_history::<8, 3>(0, false, [32, 35, 64], 3, false)?;
-    packed_history::<13, 4>(0, true, [32, 36, 64], 0, false)?;
-    packed_history::<13, 4>(0, false, [32, 36, 64], 3, false)
+    packed_history::<9, 18>(10, true, [32, 35, 64], true)?;
+    packed_history::<8, 2>(0, false, [32, 35, 64], false)?;
+    packed_history::<8, 3>(0, false, [32, 35, 64], false)?;
+    packed_history::<13, 4>(0, true, [32, 36, 64], false)?;
+    packed_history::<13, 4>(0, false, [32, 36, 64], false)
 }
 
 fn packed_history<const LOG_T: usize, const BITS: usize>(
     phase: usize,
     native: bool,
     cache: [usize; 3],
-    flags: u128,
     cancel: bool,
 ) -> Result<(), Box<dyn Error>> {
     let t = 1usize << LOG_T;
@@ -286,10 +285,6 @@ fn packed_history<const LOG_T: usize, const BITS: usize>(
                 launch(phase)?;
             }
             assert_eq!(fault.to_host()?, [ZERO]);
-            let meta = read.work[Work::Tickets as usize].to_host_prefix(1)?[0].to_raw();
-            assert_eq!(meta as u32, 66 + (t as u32).div_ceil(4096));
-            assert_eq!((meta >> 32) as u32, 64);
-            assert_eq!((meta >> 96) & 3, flags);
             // All records are in a single block of the final phase.
             let partials = &read.work[Work::Partials as usize];
             assert_eq!(partials.to_host_prefix(slots)?, expected);

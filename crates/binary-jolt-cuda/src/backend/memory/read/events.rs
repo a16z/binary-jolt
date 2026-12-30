@@ -60,94 +60,54 @@ impl CudaSession<'_> {
         let scratch = self.host_scratch.take_read_ports();
         // Keep CUDA and transcript access on the caller, including on a single-worker pool.
         let _overlap = tracing::info_span!("cuda.router_cycles.with_read_preparation").entered();
-        let (result, outcome) = if checked.role().has_input() {
-            let mut prepared = None;
-            let result = rayon::in_place_scope(|scope| {
-                scope.spawn(|_| {
-                    let _span = tracing::info_span!("cuda.memory.read.precompute").entered();
-                    // A miss repeats the checked encoding at memory.read, preserving error order.
-                    let Ok(encoded) = encode_reader_reusing(&reader, plan, scratch) else {
-                        return;
-                    };
-                    let digest = if hash {
-                        RamDigest::prepare(reader.common().initial_ram())
-                    } else {
-                        None
-                    };
-                    prepared = Some((encoded, digest));
-                });
-                run()
-            });
-            (result, prepared.map(Ok))
-        } else {
-            let dispatch = tracing::dispatcher::get_default(Clone::clone);
-            let mut digest = None;
-            let (result, encoded) = rayon::in_place_scope(|pool_scope| {
-                if hash {
-                    let slot = &mut digest;
-                    let initial_ram = reader.common().initial_ram();
-                    let pool_dispatch = dispatch.clone();
-                    pool_scope.spawn(move |_| {
-                        tracing::dispatcher::with_default(&pool_dispatch, || {
-                            let _span =
-                                tracing::info_span!("cuda.memory.read.precompute.digest").entered();
-                            *slot = RamDigest::prepare(initial_ram);
-                        });
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let mut digest = None;
+        let (result, encoded) = rayon::in_place_scope(|pool_scope| {
+            if hash {
+                let slot = &mut digest;
+                let initial_ram = reader.common().initial_ram();
+                let pool_dispatch = dispatch.clone();
+                pool_scope.spawn(move |_| {
+                    tracing::dispatcher::with_default(&pool_dispatch, || {
+                        let _span =
+                            tracing::info_span!("cuda.memory.read.precompute.digest").entered();
+                        *slot = RamDigest::prepare(initial_ram);
                     });
-                }
-                // Run first-chunk encoding on two dedicated off-pool threads joined before
-                // exiting the pool scope, so a one-worker global pool cannot deadlock.
-                thread::scope(|os_scope| {
-                    let worker = Builder::new()
-                        .name("read-precompute-0".into())
-                        .spawn_scoped(os_scope, || {
-                            tracing::dispatcher::with_default(&dispatch, || {
-                                let _span =
-                                    tracing::info_span!("cuda.memory.read.precompute").entered();
-                                encode_two_core(&reader, plan, scratch, &dispatch)
-                            })
-                        });
-                    let result = run();
-                    let encoded = worker.ok().and_then(|handle| handle.join().ok());
-                    (result, encoded)
-                })
-            });
-            let outcome = encoded.map(|res| res.map(|enc| (enc, digest)));
-            (result, outcome)
-        };
-        let value = match result {
-            Ok(value) => value,
-            Err(error) => {
-                if let Some(outcome) = outcome {
-                    let recycled = match outcome {
-                        Ok((encoded, _)) => encoded.head,
-                        Err(scratch) => scratch,
-                    };
-                    self.host_scratch.return_read_ports(recycled);
-                }
-                return Err(error);
+                });
             }
-        };
-        if let Some(outcome) = outcome {
-            match outcome {
-                Ok((encoded, digest)) => {
-                    let mut ports = binding
-                        .ram_ports
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner);
-                    ports.prepared = Some(Box::new(PreparedEvents {
-                        scope: kernels.session().proof_scope(),
-                        events: witness.ram_port_events().clone(),
-                        bytecode: Arc::clone(witness.bytecode()),
-                        layout: witness.layout().clone(),
-                        cycles: witness.cycle_count(),
-                        plan: plan.clone(),
-                        encoded,
-                    }));
-                    ports.digest = digest;
-                }
-                Err(scratch) => self.host_scratch.return_read_ports(scratch),
-            }
+            // Run both halves on dedicated threads joined before
+            // exiting the pool scope, so a one-worker global pool cannot deadlock.
+            thread::scope(|os_scope| {
+                let worker = Builder::new()
+                    .name("read-precompute-0".into())
+                    .spawn_scoped(os_scope, || {
+                        tracing::dispatcher::with_default(&dispatch, || {
+                            let _span =
+                                tracing::info_span!("cuda.memory.read.precompute").entered();
+                            encode_two_core(&reader, plan, scratch, &dispatch)
+                        })
+                    });
+                let result = run();
+                let encoded = worker.ok().and_then(|handle| handle.join().ok());
+                (result, encoded)
+            })
+        });
+        let value = result?;
+        if let Some(Ok(encoded)) = encoded {
+            let mut ports = binding
+                .ram_ports
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            ports.prepared = Some(Box::new(PreparedEvents {
+                scope: kernels.session().proof_scope(),
+                events: witness.ram_port_events().clone(),
+                bytecode: Arc::clone(witness.bytecode()),
+                layout: witness.layout().clone(),
+                cycles: witness.cycle_count(),
+                plan: plan.clone(),
+                encoded,
+            }));
+            ports.digest = digest;
         }
         Ok(value)
     }
@@ -175,24 +135,24 @@ impl CudaSession<'_> {
         {
             Some(prepared.encoded)
         } else {
-            self.host_scratch.return_read_ports(prepared.encoded.head);
+            self.host_scratch
+                .return_read_ports(prepared.encoded.buffers);
             None
         }
     }
 
-    pub(super) fn take_read_port_scratch(&self) -> ReadPortScratch {
+    pub(super) fn take_read_port_scratch(&self) -> [ReadPortScratch; 2] {
         self.host_scratch.take_read_ports()
     }
 
-    pub(super) fn return_read_port_buffers(&self, head: ReadPortScratch) {
-        self.host_scratch.return_read_ports(head);
+    pub(super) fn return_read_port_buffers(&self, buffers: [ReadPortScratch; 2]) {
+        self.host_scratch.return_read_ports(buffers);
     }
 }
 
 #[derive(Debug)]
 pub(super) struct Encoded {
-    pub(super) head: ReadPortScratch,
-    pub(super) tail: ReadPortScratch,
+    pub(super) buffers: [ReadPortScratch; 2],
     pub(super) calls: CallCounts,
     pub(super) counts: RamPortCounts,
 }
@@ -313,54 +273,61 @@ impl EncodeState {
     }
 }
 
-struct HeadHalf {
+struct Half {
     state: EncodeState,
-    ranks: Vec<usize>,
+    ranks: Vec<Option<Range<usize>>>,
 }
 
-struct TailHalf {
-    state: EncodeState,
-    first_ranks: Vec<Option<usize>>,
-}
-
-// Crossing deltas are inline. Calls index a separate stream in writing-port order,
-// including zero deltas, as consumed by port_emit in ram/ports.cuh.
+// A failed speculative encoding is checked again in cycle order at Read, so
+// a later port error cannot mask an earlier one or a router error.
 pub(super) fn encode_reusing<D: DigitWord>(
     kernels: &CpuKernels<'_, D>,
     witness: BinaryWitnessView<'_>,
     plan: &RamPortPlan,
-    scratch: ReadPortScratch,
+    [scratch, _]: [ReadPortScratch; 2],
 ) -> Result<Encoded, BinaryJoltProverError> {
     let reader = kernels
         .session()
         .cycle_reader(witness)
         .map_err(device_error)?;
-    encode_reader_reusing(&reader, plan, scratch)
+    let total = reader.common().ram_port_events().record_count();
+    let head = encode_range(&reader, plan, 0..total, scratch)?;
+    finish(head.state, ReadPortScratch::default())
 }
 
-fn encode_reader_reusing<D: DigitWord>(
+fn finish(mut head: EncodeState, tail: ReadPortScratch) -> Result<Encoded, BinaryJoltProverError> {
+    head.counts.groups = head.records.len() + tail.records.len();
+    head.counts.cycles = head.counts.groups;
+    Ok(Encoded {
+        calls: CallCounts::new(&head.calls).map_err(device_error)?,
+        counts: head.counts,
+        buffers: [head.into_scratch(), tail],
+    })
+}
+
+fn encode_range<D: DigitWord>(
     reader: &CycleReader<'_, D>,
     plan: &RamPortPlan,
+    range: Range<usize>,
     scratch: ReadPortScratch,
-) -> Result<Encoded, BinaryJoltProverError> {
+) -> Result<Half, BinaryJoltProverError> {
     let witness = reader.common();
-    let expected_records = witness.ram_port_events().record_count();
-    let expected_deltas = witness.ram_port_events().word_count();
+    let events = witness.ram_port_events();
     let ReadPortScratch {
         mut records,
         mut deltas,
     } = scratch;
     records.clear();
-    if records.capacity() < expected_records {
-        records.reserve_exact(expected_records);
-    }
+    records.reserve_exact(range.len());
     deltas.clear();
-    if deltas.capacity() < expected_deltas {
-        deltas.reserve(expected_deltas);
+    if deltas.capacity() == 0 {
+        deltas.reserve_exact(events.word_count().div_ceil(2));
     }
     let mut state = EncodeState::new(witness.layout().configuration(), plan, records, deltas);
-    let mut ranks = vec![0; plan.families().len()];
-    for (cycle, words) in witness.ram_port_events().records() {
+    let mut ranks = vec![None; plan.families().len()];
+    let head = range.start == 0;
+    for index in range {
+        let (cycle, words) = events.record_at(index).ok_or(RamPortError::Shape)?;
         let id = words.first().ok_or(RamPortError::Shape)?.id;
         let (family, rank) = plan
             .families()
@@ -368,199 +335,74 @@ fn encode_reader_reusing<D: DigitWord>(
             .zip(&mut ranks)
             .find(|(family, _)| family.id == id.family)
             .ok_or(RamPortError::Shape)?;
-        if id.record != *rank || id.port != 0 || id.lane != 0 {
+        let first = if head { 0 } else { id.record };
+        let span = rank.get_or_insert(first..first);
+        if id.record != span.end || id.port != 0 || id.lane != 0 {
             return Err(RamPortError::Shape.into());
         }
-        *rank += 1;
+        span.end = span.end.checked_add(1).ok_or(RamPortError::Shape)?;
         state.encode_record(reader, family, cycle, words, id)?;
     }
-    finish_head(HeadHalf { state, ranks }, ReadPortScratch::default()).map_err(|(err, _)| err)
+    Ok(Half { state, ranks })
 }
 
-fn finish_head(
-    mut head: HeadHalf,
-    tail: ReadPortScratch,
-) -> Result<Encoded, (BinaryJoltProverError, ReadPortScratch)> {
-    head.state.counts.groups = head.state.records.len() + tail.records.len();
-    head.state.counts.cycles = head.state.counts.groups;
-    let calls = match CallCounts::new(&head.state.calls) {
-        Ok(calls) => calls,
-        Err(err) => return Err((device_error(err), head.state.into_scratch())),
-    };
-    Ok(Encoded {
-        calls,
-        counts: head.state.counts,
-        head: head.state.into_scratch(),
-        tail,
-    })
-}
-
-fn encode_range_head<D: DigitWord>(
-    reader: &CycleReader<'_, D>,
-    plan: &RamPortPlan,
-    range: Range<usize>,
-    scratch: ReadPortScratch,
-) -> Result<HeadHalf, (BinaryJoltProverError, ReadPortScratch)> {
-    let witness = reader.common();
-    let events = witness.ram_port_events();
-    let ReadPortScratch {
-        mut records,
-        mut deltas,
-    } = scratch;
-    records.clear();
-    let reserve_records = range.len();
-    if records.capacity() < reserve_records {
-        records.reserve_exact(reserve_records);
-    }
-    let expected_deltas = events.word_count();
-    deltas.clear();
-    if deltas.capacity() < expected_deltas {
-        deltas.reserve(expected_deltas);
-    }
-    let mut state = EncodeState::new(witness.layout().configuration(), plan, records, deltas);
-    let mut ranks = vec![0; plan.families().len()];
-    for index in range {
-        let Some((cycle, words)) = events.record_at(index) else {
-            return Err((RamPortError::Shape.into(), state.into_scratch()));
-        };
-        let Some(first) = words.first() else {
-            return Err((RamPortError::Shape.into(), state.into_scratch()));
-        };
-        let id = first.id;
-        let Some((family, rank)) = plan
-            .families()
-            .iter()
-            .zip(&mut ranks)
-            .find(|(family, _)| family.id == id.family)
-        else {
-            return Err((RamPortError::Shape.into(), state.into_scratch()));
-        };
-        if id.record != *rank || id.port != 0 || id.lane != 0 {
-            return Err((RamPortError::Shape.into(), state.into_scratch()));
-        }
-        *rank += 1;
-        if let Err(err) = state.encode_record(reader, family, cycle, words, id) {
-            return Err((err, state.into_scratch()));
-        }
-    }
-    Ok(HeadHalf { state, ranks })
-}
-
-fn encode_range_tail<D: DigitWord>(
-    reader: &CycleReader<'_, D>,
-    plan: &RamPortPlan,
-    range: Range<usize>,
-) -> Result<TailHalf, BinaryJoltProverError> {
-    let witness = reader.common();
-    let events = witness.ram_port_events();
-    let records = Vec::with_capacity(range.len());
-    let mut state = EncodeState::new(witness.layout().configuration(), plan, records, Vec::new());
-    let mut first_ranks = vec![None; plan.families().len()];
-    let mut next_ranks = vec![0_usize; plan.families().len()];
-    for index in range {
-        let (cycle, words) = events.record_at(index).ok_or(RamPortError::Shape)?;
-        let id = words.first().ok_or(RamPortError::Shape)?.id;
-        let (family, (first_rank, next_rank)) = plan
-            .families()
-            .iter()
-            .zip(first_ranks.iter_mut().zip(&mut next_ranks))
-            .find(|(family, _)| family.id == id.family)
-            .ok_or(RamPortError::Shape)?;
-        if id.port != 0 || id.lane != 0 {
+fn merge_encoded_halves(head: Half, tail: Half) -> Result<Encoded, BinaryJoltProverError> {
+    for (left, right) in head.ranks.iter().zip(&tail.ranks) {
+        let next = left.as_ref().map_or(0, |r| r.end);
+        if right.as_ref().is_some_and(|r| r.start != next) {
             return Err(RamPortError::Shape.into());
         }
-        if first_rank.is_none() {
-            *first_rank = Some(id.record);
-            *next_rank = id.record.checked_add(1).ok_or(RamPortError::Shape)?;
-        } else {
-            if id.record != *next_rank {
-                return Err(RamPortError::Shape.into());
-            }
-            *next_rank = next_rank.checked_add(1).ok_or(RamPortError::Shape)?;
-        }
-        state.encode_record(reader, family, cycle, words, id)?;
     }
-    Ok(TailHalf { state, first_ranks })
-}
-
-fn merge_encoded_halves(
-    mut head: HeadHalf,
-    mut tail: TailHalf,
-) -> Result<Encoded, ReadPortScratch> {
-    for (&head_count, &tail_first) in head.ranks.iter().zip(&tail.first_ranks) {
-        if tail_first.is_some_and(|first| first != head_count) {
-            return Err(head.state.into_scratch());
-        }
-    }
-    let delta_offset = head.state.deltas.len() as u64;
+    let (mut head, mut tail) = (head.state, tail.state);
+    // Crossing deltas are inline. Calls index the concatenated writing-port stream.
+    let delta_offset = head.deltas.len() as u64;
     if delta_offset != 0 {
-        for [tag, _, _, _, start, _] in &mut tail.state.records {
+        for [tag, _, _, _, start, _] in &mut tail.records {
             if *tag & (1 << 63) != 0 {
-                let Some(shifted) = start.checked_add(delta_offset) else {
-                    return Err(head.state.into_scratch());
-                };
-                *start = shifted;
+                *start = start
+                    .checked_add(delta_offset)
+                    .ok_or(RamPortError::Capacity)?;
             }
         }
     }
-    for ((_, left), (_, right)) in head.state.calls.iter_mut().zip(&tail.state.calls) {
-        let Some(sum) = left.checked_add(*right) else {
-            return Err(head.state.into_scratch());
-        };
-        *left = sum;
+    for ((_, left), (_, right)) in head.calls.iter_mut().zip(&tail.calls) {
+        *left = left.checked_add(*right).ok_or(RamPortError::Capacity)?;
     }
-    head.state.counts.occurrences += tail.state.counts.occurrences;
-    head.state.counts.writers += tail.state.counts.writers;
-    head.state.counts.writer_groups += tail.state.counts.writer_groups;
-    finish_head(head, tail.state.into_scratch()).map_err(|(_, scratch)| scratch)
+    head.counts.occurrences += tail.counts.occurrences;
+    head.counts.writers += tail.counts.writers;
+    head.counts.writer_groups += tail.counts.writer_groups;
+    finish(head, tail.into_scratch())
 }
 
 fn encode_two_core<D: DigitWord>(
     reader: &CycleReader<'_, D>,
     plan: &RamPortPlan,
-    scratch: ReadPortScratch,
+    [left, right]: [ReadPortScratch; 2],
     dispatch: &Dispatch,
-) -> Result<Encoded, ReadPortScratch> {
+) -> Result<Encoded, BinaryJoltProverError> {
     let total = reader.common().ram_port_events().record_count();
     if total < 2 {
-        // A miss repeats the checked encoding at memory.read, preserving error order.
-        let head =
-            encode_range_head(reader, plan, 0..total, scratch).map_err(|(_, scratch)| scratch)?;
-        return finish_head(head, ReadPortScratch::default()).map_err(|(_, scratch)| scratch);
+        let head = encode_range(reader, plan, 0..total, left)?;
+        return finish(head.state, right);
     }
     let mid = total / 2;
-    let (left, right) = thread::scope(|scope| {
-        let right_worker = Builder::new()
+    thread::scope(|scope| {
+        let worker = Builder::new()
             .name("read-precompute-1".into())
             .spawn_scoped(scope, || {
                 tracing::dispatcher::with_default(dispatch, || {
-                    encode_right_half(reader, plan, mid..total)
+                    let _span = tracing::info_span!("cuda.memory.read.precompute.half1").entered();
+                    encode_range(reader, plan, mid..total, right)
                 })
-            });
-        let left = {
+            })
+            .map_err(|_| RamPortError::Shape)?;
+        let head = {
             let _span = tracing::info_span!("cuda.memory.read.precompute.half0").entered();
-            encode_range_head(reader, plan, 0..mid, scratch)
+            encode_range(reader, plan, 0..mid, left)
         };
-        let right = match right_worker {
-            Ok(handle) => handle.join().ok(),
-            Err(_) => Some(encode_right_half(reader, plan, mid..total)),
-        };
-        (left, right)
-    });
-    let head = left.map_err(|(_, scratch)| scratch)?;
-    match right {
-        Some(Ok(tail)) => merge_encoded_halves(head, tail),
-        Some(Err(_)) | None => Err(head.state.into_scratch()),
-    }
-}
-
-fn encode_right_half<D: DigitWord>(
-    reader: &CycleReader<'_, D>,
-    plan: &RamPortPlan,
-    range: Range<usize>,
-) -> Result<TailHalf, BinaryJoltProverError> {
-    let _span = tracing::info_span!("cuda.memory.read.precompute.half1").entered();
-    encode_range_tail(reader, plan, range)
+        let tail = worker.join().map_err(|_| RamPortError::Shape)?;
+        merge_encoded_halves(head?, tail?)
+    })
 }
 
 fn call_bases(

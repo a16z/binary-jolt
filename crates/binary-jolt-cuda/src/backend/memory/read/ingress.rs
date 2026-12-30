@@ -161,7 +161,7 @@ impl ReadLayout {
             .transpose()
             .map_err(device_error)?
             .unwrap_or_default();
-        let (head, tail) = (encoded.head, encoded.tail);
+        let [head, tail] = &encoded.buffers;
         let call_deltas = if head.deltas.is_empty() && tail.deltas.is_empty() {
             None
         } else {
@@ -180,7 +180,7 @@ impl ReadLayout {
             call_deltas,
             prefix,
         };
-        session.return_read_port_buffers(head);
+        session.return_read_port_buffers(encoded.buffers);
         let lease = ports
             .bind_live(proof, source, encoded.counts)
             .map_err(device_error)?;
