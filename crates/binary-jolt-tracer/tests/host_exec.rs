@@ -12,7 +12,8 @@ use binary_jolt_isa::{
 use binary_jolt_trace::{preprocess_with_configuration, Program};
 use binary_jolt_tracer::{
     segment::{
-        Fragment, RecordDomains, Scout, ScoutProducer, SegmentData, SegmentError, SEGMENT_ROWS,
+        Fragment, RecordDomains, Scout, ScoutProducer, Segment, SegmentData, SegmentError,
+        SEGMENT_ROWS,
     },
     transpile::{NativeSegmentOptions, NativeSegmentProgram, TranspileError},
     BinaryJoltProgram, SourceTracerBackend,
@@ -221,6 +222,51 @@ fn assert_data(native: &SegmentData, interpreter: &SegmentData) {
     assert_eq!(native.record_counts, interpreter.record_counts);
     assert_eq!(native.ports, interpreter.ports);
     assert_eq!(native.post_words, interpreter.post_words);
+}
+
+// keep: (c) the native RAM window resets at a checkpoint and covers both words of crossing loads.
+#[test]
+fn native_segment_load_window_matches_interpreter() {
+    let mut words = vec![
+        (4 << 12) | (10 << 7) | 0x17, // auipc x10, 4
+        addi(4, 0, -128),
+        sd(4, 10, 0),
+        sd(4, 10, 8),
+        ld(5, 10, 512),
+    ];
+    words.resize(SEGMENT_ROWS, addi(0, 0, 0));
+    words.extend([ld(6, 10, 8), ld(7, 10, 0)]);
+    for width in 0..=6 {
+        words.push(immediate(0x03, width, 11 + width, 10, 0));
+        words.push(immediate(0x03, width, 18 + width, 10, 7));
+    }
+    words.push(JOLT_SUCCESS_WORD);
+    let fixture = Fixture::from_words(
+        &words,
+        MemoryConfig {
+            heap_size: 1 << 16,
+            ..MemoryConfig::default()
+        },
+        Configuration::RV64I.with(Addon::Zicclsm),
+        vec![],
+    );
+    let (mut interpreter, mut native) = fixture.scouts(no_domains(), &[]);
+    let mut batch = [Segment::default(); 2];
+    let mut total = 0;
+    loop {
+        let (produced, _) = native.next_segments_into(&mut batch).unwrap();
+        if produced == 0 {
+            break;
+        }
+        for &segment in &batch[..produced] {
+            assert_eq!(interpreter.next_segment().unwrap(), Some(segment));
+        }
+        total += produced;
+    }
+    assert_eq!(total, 2);
+    assert!(interpreter.next_segment().unwrap().is_none());
+    assert_data(native.data(), interpreter.data());
+    assert_eq!(native.dimensions(), interpreter.dimensions());
 }
 
 // keep: (c) native segment scout matches the interpreter, including across slabs and an F128 pair
