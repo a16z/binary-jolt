@@ -18,6 +18,7 @@
     reason = "the generator prints the counted carries"
 )]
 
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::fs;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations}
 use binary_jolt_arith::layout::MAX_LOG_K_BYTECODE;
 use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent, LOG_T_MAX};
 use binary_jolt_isa::decode_instruction;
+use binary_jolt_planner::carries::key;
 use binary_jolt_verifier::admission::descriptor::{ContinuationScope, RegistrationDescriptor};
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::commitment::StaticGeometry;
@@ -48,14 +50,15 @@ const CARRIES: &str = concat!(
 /// The halt instruction of the one-instruction program of every counted front.
 const HALT: u32 = 0x0000_305b;
 
-/// The configuration whose fronts a row of `mode` counts: every add-on that the mode
-/// admits, with M and Xbigint on the BitZ rows. An advised ZK row is not BitZ.
-fn configuration(mode: CarryMode) -> Configuration {
-    let clear = Configuration::RV64I
+/// The configuration whose fronts a row of `mode` and Xkeccak flag `keccak` counts:
+/// every add-on that the row admits, with M and Xbigint on the BitZ rows. An advised ZK
+/// row is not BitZ.
+fn configuration(mode: CarryMode, keccak: bool) -> Configuration {
+    let binary = Configuration::RV64I
         .with(Addon::Zicclsm)
         .with(Addon::Zbc)
-        .with(Addon::Xgf128)
-        .with(Addon::Xkeccak);
+        .with(Addon::Xgf128);
+    let clear = if keccak { binary.with(Addon::Xkeccak) } else { binary };
     match mode {
         CarryMode::Public | CarryMode::Committed | CarryMode::Advised => clear,
         CarryMode::BitzPublic | CarryMode::BitzCommitted => {
@@ -209,17 +212,16 @@ type Moves<'a> = (&'a [RecordType], &'a dyn Fn(RecordType) -> bool, bool);
 
 /// Raises the capacities of the classes that `movable` selects from `capacities`: each
 /// pass raises each of them in turn to its [`next`] capacity and keeps the change when
-/// the row admits the front at `log_T` and, if `monotone`, it needs no fewer fields. The
+/// `count` admits the front and, if `monotone`, it needs no fewer fields. The
 /// classes grow in step until the row refuses every raise. Every admitted front goes to
 /// `counted`. Returns `None` when the row refuses the starting front.
 fn climb(
-    verifier: &Verifier,
+    count: &mut impl FnMut(&[u32]) -> Option<u64>,
     (classes, movable, monotone): Moves<'_>,
-    log_T: u32,
     capacities: &mut [u32],
     counted: &mut Counted,
 ) -> Option<()> {
-    let mut best = verifier.cells(log_T, reservations(classes, capacities)?)?;
+    let mut best = count(capacities)?;
     keep(counted, best, capacities);
     let mut changed = true;
     while changed {
@@ -227,8 +229,7 @@ fn climb(
         for (i, _) in classes.iter().enumerate().filter(|(_, &ty)| movable(ty)) {
             let mut raised = capacities.to_vec();
             raised[i] = next(raised[i])?;
-            let count = reservations(classes, &raised).and_then(|r| verifier.cells(log_T, r));
-            if let Some(count) = count {
+            if let Some(count) = count(&raised) {
                 keep(counted, count, &raised);
                 if !monotone || count >= best {
                     (best, changed) = (count, true);
@@ -255,12 +256,18 @@ fn climbs(verifier: &Verifier, classes: &[RecordType], log_T: u32) -> Counted {
             families.push(f);
         }
     }
+    let mut seen = HashMap::new();
+    let mut count = |capacities: &[u32]| {
+        *seen.entry(capacities.to_vec()).or_insert_with(|| {
+            reservations(classes, capacities).and_then(|r| verifier.cells(log_T, r))
+        })
+    };
     let mut counted = Counted::new();
     let mut starts = vec![vec![0; classes.len()], vec![1; classes.len()]];
     for f in families {
         let mut capacities = vec![0; classes.len()];
         let alone: Moves<'_> = (classes, &|ty| family(&ty) == f, true);
-        if climb(verifier, alone, log_T, &mut capacities, &mut counted).is_some() {
+        if climb(&mut count, alone, &mut capacities, &mut counted).is_some() {
             starts.push(capacities);
         }
     }
@@ -268,7 +275,7 @@ fn climbs(verifier: &Verifier, classes: &[RecordType], log_T: u32) -> Counted {
         for monotone in [true, false] {
             let mut capacities = start.clone();
             let every: Moves<'_> = (classes, &|_| true, monotone);
-            let _ = climb(verifier, every, log_T, &mut capacities, &mut counted);
+            let _ = climb(&mut count, every, &mut capacities, &mut counted);
         }
     }
     counted
@@ -308,14 +315,14 @@ fn each<I: Sync, T: Send>(items: &[I], workers: usize, f: impl Fn(&I) -> T + Syn
     results.into_iter().map(|(_, result)| result).collect()
 }
 
-/// The carry of each row of `mode` at `log_Ts`, or `None` at an exponent that the row
-/// does not admit: the largest count of the fronts that the [`climbs`] count at each
+/// The carry of each row of `mode` and Xkeccak flag `keccak` at `log_Ts`, or `None` at an
+/// exponent that the row does not admit: the largest count of the fronts that the [`climbs`] count at each
 /// bytecode exponent of [`CLIMB_BYTECODE`], and of the largest of them at the corner `n_bc`.
 fn carries(
-    mode: CarryMode,
+    (mode, keccak): (CarryMode, bool),
     (log_Ts, n_bc, workers): (&[u32], usize, usize),
 ) -> Result<Vec<Option<u64>>, String> {
-    let configuration = configuration(mode);
+    let configuration = configuration(mode, keccak);
     let all = (0..RecordType::COUNT).filter_map(|id| RecordType::from_id(id as u8));
     let classes: Vec<_> = all.filter(|ty| ty.enabled_in(configuration)).collect();
     let classes = &classes[..];
@@ -341,7 +348,7 @@ fn carries(
         .map(|(ends, corner)| ends.iter().map(|(count, _)| *count).chain(corner).max());
     let counts: Vec<_> = counts.collect();
     for (t, count) in log_Ts.iter().zip(&counts) {
-        eprintln!("{} t={t}: {count:?}", mode.name());
+        eprintln!("{} t={t}: {count:?}", key(mode, keccak));
     }
     Ok(counts)
 }
@@ -349,22 +356,11 @@ fn carries(
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut write, mut check, mut n_bc, mut log_Ts) = (false, false, MAX_LOG_K_BYTECODE, None);
-    let (mut workers, mut modes) = (4, CarryMode::ALL.to_vec());
+    let keys = [false, true].into_iter();
+    let keys = keys.flat_map(|keccak| CarryMode::ALL.map(|mode| (mode, keccak)));
+    let (mut workers, mut keys): (_, Vec<_>) = (4, keys.collect());
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--probe" => {
-                for n in [1, 12, 16, 20] {
-                    for mode in [CarryMode::Public, CarryMode::Committed, CarryMode::BitzPublic] {
-                        let v = Verifier::new(mode, configuration(mode), n)?;
-                        for t in [6, 16, 22, 28] {
-                            let start = std::time::Instant::now();
-                            let c = reservations(&[], &[]).and_then(|r| v.cells(t, r));
-                            eprintln!("PROBE n={n} {} t={t} {c:?} {:?}", mode.name(), start.elapsed());
-                        }
-                    }
-                }
-                return Ok(());
-            }
             "--write" => write = true,
             "--check" => check = true,
             "--bytecode" => {
@@ -381,7 +377,7 @@ fn main() -> Result<(), String> {
             }
             "--mode" => {
                 let name = args.next().ok_or("--mode NAME")?;
-                modes.retain(|mode| mode.name() == name);
+                keys.retain(|&(mode, keccak)| key(mode, keccak) == name);
             }
             "--log-t" => {
                 let list = args.next().ok_or("--log-t a,b,...")?;
@@ -393,16 +389,17 @@ fn main() -> Result<(), String> {
     }
     let log_Ts = log_Ts.unwrap_or_else(|| (1..=u32::from(LOG_T_MAX)).collect());
     let mut text = String::from("{\n");
-    for (index, &mode) in modes.iter().enumerate() {
-        let counts = carries(mode, (&log_Ts, n_bc, workers))?;
+    for (index, &(mode, keccak)) in keys.iter().enumerate() {
+        let counts = carries((mode, keccak), (&log_Ts, n_bc, workers))?;
         let row: Vec<String> = log_Ts
             .iter()
             .zip(counts)
             .filter_map(|(t, c)| Some(format!("[{t}, {}]", c?)))
             .collect();
-        eprintln!("{}: {}", mode.name(), row.join(" "));
-        let comma = if index + 1 < modes.len() { "," } else { "" };
-        let line = writeln!(text, "  \"{}\": [{}]{comma}", mode.name(), row.join(", "));
+        let name = key(mode, keccak);
+        eprintln!("{name}: {}", row.join(" "));
+        let comma = if index + 1 < keys.len() { "," } else { "" };
+        let line = writeln!(text, "  \"{name}\": [{}]{comma}", row.join(", "));
         line.map_err(|e| e.to_string())?;
     }
     text += "}\n";

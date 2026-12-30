@@ -44,7 +44,7 @@ use super::composite::{
 };
 use super::registers::{gf_capacity, BankLayout, Banks};
 use super::CudaSession;
-use crate::device::schedule::ram::address::{AddressLayout, AddressTables, MAX_RANGES};
+use crate::device::schedule::ram::address::{AddressLayout, AddressTables, ReadPoints, MAX_RANGES};
 use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep, Member};
 use crate::device::schedule::ram::cycle::{chunk_fields, cycle_member, CycleTables};
 use crate::device::schedule::ram::joint::{validate, Provider as ReadMember};
@@ -59,8 +59,8 @@ use crate::device::schedule::ram::{
     SCRATCH_FIELDS,
 };
 use crate::device::schedule::registers::{
-    paired_read_constants, read_constants, read_equality, Member as RegisterMember, MemberPlan,
-    PairedReadSizes, PairedReadTables, PairedRegistersRead, ReadSizes, ReadTables, RegistersRead,
+    paired_read_constants, read_constants, Member as RegisterMember, MemberPlan, PairedReadSizes,
+    PairedReadTables, PairedRegistersRead, ReadSizes, ReadTables, RegistersRead,
 };
 use crate::device::schedule::ScheduleError;
 use crate::device::telemetry::{self, Phase, Producer, Stage};
@@ -179,19 +179,19 @@ impl PairLayout {
         point: &[F128],
         address_bits: usize,
     ) -> Result<PairTables, BinaryJoltProverError> {
-        let (eq, windows) = ram::suffix_equality(point);
+        let fields = ram::suffix_fields(point.len()).map_err(device_error)?;
         Ok(PairTables {
             a: reserve_banks(ctx, self.a, self.banks[0]).map_err(device_error)?,
             b: reserve_banks(ctx, self.b, self.banks[1]).map_err(device_error)?,
             point: upload(ctx, self.point, point).map_err(device_error)?,
-            eq: upload(ctx, self.eq, &eq).map_err(device_error)?,
+            eq: ctx.reserve(self.eq, fields).map_err(device_error)?,
             scratch: ctx
                 .reserve(self.scratch, SCRATCH_FIELDS)
                 .map_err(device_error)?,
             weights: ctx
                 .reserve(self.weights, ram::point_fields(address_bits))
                 .map_err(device_error)?,
-            windows,
+            windows: ram::suffix_windows(point.len()),
         })
     }
 }

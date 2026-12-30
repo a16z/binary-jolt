@@ -178,13 +178,15 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             carry,
             mode,
             sheets,
+            keccak,
         } = private.id
         else {
             unreachable!("a certified private row")
         };
+        let mode = [mode.name(), if keccak { " keccak" } else { "" }].concat();
         let mode = match sheets {
-            0 => mode.name().to_owned(),
-            _ => format!("{} on 2^{sheets} sheets", mode.name()),
+            0 => mode,
+            _ => format!("{mode} on 2^{sheets} sheets"),
         };
         let clear = trace_row(clear, t + sheets, ParameterSet::default())?;
         let (_, clear_milli) = public_floor(clear, &public_front_ends(t + sheets));

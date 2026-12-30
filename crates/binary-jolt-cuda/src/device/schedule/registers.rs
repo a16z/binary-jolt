@@ -20,8 +20,8 @@ mod source;
 mod value;
 
 pub use read::{
-    pack_paired_operands, paired_read_constants, read_constants, read_equality, PairedReadSizes,
-    PairedReadTables, PairedRegistersRead, ReadSizes, ReadTables, RegistersRead,
+    pack_paired_operands, paired_read_constants, read_constants, PairedReadSizes, PairedReadTables,
+    PairedRegistersRead, ReadSizes, ReadTables, RegistersRead,
 };
 pub use source::validate_directory_live_gf;
 pub(crate) use source::{
@@ -108,7 +108,10 @@ impl MemberPlan {
         log_t: usize,
         bits: usize,
     ) -> Result<Self, ScheduleError> {
-        if !(1..=MAX_CYCLE_BITS).contains(&log_t) || !(5..=MAX_ADDRESS_BITS).contains(&bits) {
+        if !(1..=MAX_CYCLE_BITS).contains(&log_t)
+            || !(5..=MAX_ADDRESS_BITS).contains(&bits)
+            || (member == Member::Read && bits != 5)
+        {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
         Ok(Self {
@@ -139,7 +142,7 @@ impl MemberPlan {
     }
 }
 
-/// The read check's chunking at `log_t`: `chunks` warps of `chunk_len` cycles, at
+/// The paired read check's chunking at `log_t`: `chunks` warps of `chunk_len` cycles, at
 /// most [`MAX_CHUNKS`], with `chunks * chunk_len = T`.
 pub fn chunking(log_t: usize) -> (usize, usize) {
     let cycles = 1usize << log_t;
@@ -180,15 +183,6 @@ fn windows_end(windows: &[[usize; 4]], entry: usize) -> usize {
     windows
         .last()
         .map_or(0, |&[_, _, hi, hi_bits]| hi + entry * (1 << hi_bits))
-}
-
-/// `eq(point, x)` for every `x`, split into its low `lo_bits` coordinates' table
-/// followed by the rest's.
-fn split_equality(point: &[F128], lo_bits: usize) -> Vec<F128> {
-    let (lo, hi) = point.split_at(lo_bits);
-    let mut table = equality(lo);
-    table.extend(equality(hi));
-    table
 }
 
 /// Field `index` of a leased table.

@@ -16,7 +16,8 @@ use crate::key::{FamilyEntry, ProgramMetadata, StaticProfile};
 use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
-use crate::whir::lanes::PRICED_ADVICE_BYTES;
+use super::component_map::counted_carry;
+use crate::whir::lanes::{CarryMode, PRICED_ADVICE_BYTES};
 use crate::whir::WhirBits;
 use admission::Admission;
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
@@ -1068,13 +1069,16 @@ fn experimental_routes_a_bitz_zk_row_to_its_selected_schedule() {
         admit(Configuration::RV64I),
         admit(Configuration::RV64I.with(Addon::M)),
     );
-    let rows = [(plain.descriptor(), &shape), (m.descriptor(), &bigint)];
-    let carries = rows.map(|(row, shape)| {
+    let rows = [
+        (plain.descriptor(), &shape, CarryMode::Public),
+        (m.descriptor(), &bigint, CarryMode::BitzPublic),
+    ];
+    for (row, shape, mode) in rows {
         assert_eq!(row.bitz_zk_schedule(shape), absent);
         let schedule = row.private_trace_schedule(1, 0).unwrap();
-        schedule.private_lanes().unwrap().unwrap()[0].carry()
-    });
-    assert!(carries[1] > carries[0]);
+        let carry = schedule.private_lanes().unwrap().unwrap()[0].carry();
+        assert_eq!(Some(carry as u64), counted_carry((mode, false), 1));
+    }
     let xbigint = admit(Configuration::RV64I.with(Addon::M).with(Addon::Xbigint));
     (bigint.counts[secp.unwrap()], bigint.log_T) = (1 << 25, 25);
     let law = Err(DomainError::Resource("bigint records").into());

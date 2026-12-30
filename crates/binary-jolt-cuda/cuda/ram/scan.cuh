@@ -1,6 +1,10 @@
 #pragma once
 
 namespace bjg {
+constexpr unsigned kMaskBounds = 10;
+constexpr unsigned kMaskFields = 1 + 2 * kMaskBounds;
+constexpr unsigned kPortCorners = 16 * (kMaskBounds + 1);
+
 struct RamAddressControlArgs {
   const F128* draws[32];
   F128* phase_eq;
@@ -10,7 +14,9 @@ struct RamAddressControlArgs {
   const F128* ranges;
   const F128* gamma;
   const F128* q;
-  uint32_t phase, round, recent, ranges_count, new_phase, address_bits;
+  uint32_t phase, round, recent, ranges_count, pack_bits, address_bits;
+  F128* partials;
+  uint32_t shards, pad;
 };
 
 __host__ __device__ inline uint64_t ram_split_size(unsigned bits) {
@@ -45,9 +51,12 @@ __device__ inline void ram_address_eq(const F128Mul& mul, Coordinate draw, unsig
 __device__ inline void address_controls(const RamAddressControlArgs& args, F128Mul mul) {
   ram_address_eq(mul, [&](unsigned bit) { return *args.draws[bit]; }, args.round, args.address_eq);
   if (args.q && args.ranges_count)
-    ram_address_eq(mul, [&](unsigned bit) { return args.q[args.round + 1 + bit]; },
-                   args.address_bits - args.round - 1, args.phase_eq);
+    ram_address_eq(mul, [&](unsigned bit) { return args.q[args.round + args.pack_bits + bit]; },
+                   args.address_bits - args.round - args.pack_bits, args.phase_eq);
   const uint64_t i = global_thread();
+  const unsigned stride = args.pack_bits == 4 ? 96 : 32;
+  for (uint64_t j = i; j < stride * args.shards; j += grid_stride()) args.partials[j] = {};
+  if (args.q && args.ranges_count && i < kPortCorners) args.protection[kMaskFields + i] = {};
   if (i < args.recent) args.binds[i] = *args.draws[args.round - args.recent + i];
   if (args.ranges_count == 0) return;
   const F128 gamma = *args.gamma;
@@ -97,7 +106,7 @@ struct AddressStage {
   RawHistory raw;
   bjg::RamAddressControlArgs controls;
 };
-static_assert(sizeof(AddressStage) == 1848);
+static_assert(sizeof(AddressStage) == 1864);
 
 // Bit 31 tags a compacted native read (non-occupied) or a port row (occupied).
 constexpr uint64_t TAGGED_ROW = 1ull << 31;

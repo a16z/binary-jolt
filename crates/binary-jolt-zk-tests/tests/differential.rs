@@ -23,6 +23,7 @@ use binary_jolt_trace as segment_replay;
 
 use bigint_fixture::{Call, MBlock};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
+use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent};
 use binary_jolt_isa::decode_instruction;
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -406,23 +407,6 @@ fn shape_plans_the_proofs_of_its_programs() {
     assert_eq!(plans[0], plans[1]);
 }
 
-// keep: (c) a native Keccak proof (RV64I with Xkeccak, one Keccak call) is
-// planned over the value domain through its wrapper, GKR, routing and Keccak
-// links and the reduction stage's join of the Keccak and Xbigint claims, to
-// the end of the stages.
-#[test]
-fn native_keccak_plan_runs_through_the_stages() {
-    let config = Configuration::RV64I.with(Addon::Xkeccak);
-    let row = bigint_fixture::descriptor_with_configuration(config).encode();
-    let admission = Admission::admit(DescriptorPolicy::experimental(), &row).unwrap();
-    let keccak = bigint_fixture::trace_configured_calls(6, &[Call::Keccak], config, &admission);
-    let fixture = (&keccak.preprocessing, &keccak.statement);
-    let backend = BinaryJoltBackend::optimized();
-    let proof = prover::prove(fixture.0, fixture.1, &keccak.witness, &backend).unwrap();
-    let plan = shape_plan(fixture, &proof);
-    assert!(plan.is_ok(), "{plan:?}");
-}
-
 /// `zk`'s program under the ZK fixture row of `suite`.
 fn under_suite(
     zk: &ProverPreprocessing<ZkDriver>,
@@ -452,7 +436,8 @@ fn under_suite(
 // guest with five one-record load classes and four-record load and store
 // classes verifies with one records host, its hand-computed Classes columns
 // and offsets equal across two traces; with three of four crossing loads its
-// prover refuses with a typed error.
+// prover refuses with a typed error. The Xkeccak guest with three Short calls
+// under capacity 4 runs the Keccak stages with a neutral rank and verifies.
 #[test]
 fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     let backend = BinaryJoltBackend::optimized();
@@ -684,6 +669,13 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
             Err(EntryError::Verifier(BinaryJoltVerifierError::Opening(_)))
         );
         assert!(opening, "{refused:?}");
+        if configuration == Configuration::RV64I.with(Addon::Xkeccak) {
+            let admission = Admission::fixture::<ZkBits>(configuration, public);
+            let (calls, m) = ([Call::Keccak; 3], MBlock::Run(&[]));
+            let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
+            let keccak = trace(8, &calls, configuration, m, None, &admission);
+            let _ = verified(&keccak.preprocessing, &keccak.statement, &keccak.witness, 7);
+        }
         if configuration.zbc() || configuration.xgf128() || configuration.zicclsm() {
             let admission = Admission::fixture::<ZkBits>(configuration, public);
             let guest = |stored, pairs, mode| {
@@ -1055,7 +1047,9 @@ fn fits(
 // exponents with every crossing class or one load and one store sharing the Classes
 // allowance and 2^j binary records per class; the binary layouts (log_T, n_bc, log_K_ram)
 // = (27, 16, 19), (28, 15, 24) and (28, 2, 31), whose placement raises the read-address
-// chunks; Xbigint fronts with every flavour or one beside full binary classes; and the
+// chunks; under Xkeccak, every crossing class beside Keccak classes of a quarter of the
+// allowance each, of half of it in one class, or of one record each; Xbigint fronts with
+// every flavour or one beside full binary classes; and the
 // committed front at (16, 20, 16, 31) with uniform binary and crossing classes. One
 // record more than the allowance is refused. A public program's bytecode, encoded rows
 // and halt table each hold `2^n` entries, so the samples stay at or below `n = 20`.
@@ -1082,6 +1076,16 @@ fn no_sampled_front_needs_more_than_its_carry() {
                 for front in [every(a - straddles as u32 + 1, 1 << j), half] {
                     let _ = fits(&program, (t, ram as u8), front);
                 }
+            }
+        }
+        let program = public_front(configuration.with(Addon::Xkeccak), n_bc, ram);
+        for t in [16_u32, 22, 28] {
+            let a = classes_allowance(t).unwrap() as u32;
+            for keccak in [[a / 4, a / 4], [a / 2, 0], [1, 1]] {
+                let keccak = KeccakPartition::ALL.into_iter().zip(keccak);
+                let keccak = keccak.map(|(p, c)| (RecordType::Keccak(p), c));
+                let ones = classes(&vec![1; loads], &vec![1; straddles - loads], [&[], &[]]);
+                fits(&program, (t, ram as u8), ones.into_iter().chain(keccak).collect()).unwrap();
             }
         }
     }

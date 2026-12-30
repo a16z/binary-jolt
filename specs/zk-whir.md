@@ -458,13 +458,19 @@ following coefficient sequence after the main block.
   and the Classes allowance `A_t = max(2^(t−4), 64)`.
   The Classes range of `(1+t) A_t` bits follows the stall bits. It holds the columns
   `a, b_1, …, b_t` of `A_t` bits each, and the reserved Zicclsm crossing classes fill the
-  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero. Until
-  Xgf128 and Zbc classes join the records host, the sum `Σ_c B_c` runs over the crossing
-  classes only.
+  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero. The sum
+  `Σ_c B_c` runs over the classes of the records host: the crossing, Keccak and Xbigint
+  classes. Xgf128 and Zbc classes have not joined the host.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and Keccak capacities count toward
-  `Σ_c B_c`. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
+  `Σ_c B_c`. A configuration with Xkeccak takes its own private trace rows, keyed by
+  carry mode, sheets and a Keccak flag. Their count includes the host's two Keccak flag
+  lanes, the GKR proof of the native batch and the other Keccak stages of both
+  partitions. The native batch rounds both partitions up to the larger size, so at
+  `log_T = 13` a front with 257 Short records and one Sponge record proves 1,024
+  permutations, more than `A_t = 512`; the count reads the rounded batch. Rows without
+  Xkeccak keep their own counts. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
   which release admission refuses. It admits Xgf128 and Zbc classes, which stay
   outside the Classes range and the records host for now: their family stages read the
   capacity tiles, and the prover refuses a class whose live count is below its capacity
@@ -478,7 +484,8 @@ following coefficient sequence after the main block.
   `log_T` 22 and 28; such fronts take the schedules of "Committed sheets", whose rows
   share the one-sheet carry of their mode and `log_T`. One records host covers the whole
   Classes range, so its pads do not depend on how many classes the front reserves. Every
-  configuration outside BitZ shares the RV64I rows. Every admitted `n_bc` gives the same
+  configuration outside BitZ shares the rows of its Xkeccak flag, which count Zbc and
+  Xgf128 classes at their largest capacities. Every admitted `n_bc` gives the same
   `ceil(W/128)`, and the trace rows price the padding-bit run at `n_bc = 1`, its longest.
   An M or Xbigint configuration takes its own public and committed rows, whose count
   includes the integer pad bits `J_bits` of its largest front. Their padding-bit run takes
