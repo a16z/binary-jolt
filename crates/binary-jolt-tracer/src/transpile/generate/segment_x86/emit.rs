@@ -1643,6 +1643,54 @@ fn emit_load(
     .unwrap();
 }
 
+// CF from cmp(word, 1) is [word == 0]. Accumulate old_zero - new_zero
+// in rcx across a whole run. Keep each tape write before its possibly aliased SD.
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
+    writeln!(out, "mov rdx,{slot}\nmov {dst},rdx\ncmp rdx,1").unwrap();
+    let value = match src {
+        RegLoc::Zero => {
+            writeln!(out, "mov qword ptr {slot},0\nadc rcx,-1").unwrap();
+            return;
+        }
+        RegLoc::Pinned(p) => p.r64,
+        RegLoc::Spilled(off) => {
+            writeln!(out, "mov rdx,{}", mem64(off)).unwrap();
+            "rdx"
+        }
+    };
+    writeln!(
+        out,
+        "mov {slot},{value}\nadc rcx,0\ncmp {value},1\nsbb rcx,0"
+    )
+    .unwrap();
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_store_census(out: &mut String, span_words: u64) {
+    writeln!(
+        out,
+        "add rax,{}\nmov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
+        mem64(OFF_REL_WORD_BIAS),
+        mem64(OFF_DIRTY_MARKS),
+    )
+    .unwrap();
+    if span_words != 0 {
+        writeln!(
+            out,
+            "lea rdx,[rax+{span_words}]\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
+            mem64(OFF_DIRTY_MARKS),
+        )
+        .unwrap();
+    }
+    writeln!(
+        out,
+        "lzcnt rax,rax\nneg rax\nmov rdx,{}\nadd [rdx+rax*8],rcx",
+        mem64(OFF_CENSUS_NZ_BASE),
+    )
+    .unwrap();
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "all static instruction facts for one store"
@@ -1671,60 +1719,15 @@ fn emit_store(
             out,
             "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
              add rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
+             xor ecx,ecx",
             mem64(OFF_STORE_LO_FAST),
             mem64(OFF_STORE_WORDS_FAST),
             mem64(OFF_STORE_REL_BIAS),
             mem64(OFF_MAX_REL),
         )
         .unwrap();
-        match rs2 {
-            RegLoc::Zero => {
-                writeln!(
-                    out,
-                    "mov qword ptr [r14+rax*8],0\nadd rax,{}\n\
-                     mov rcx,rax\nshr rcx,12\nadd rcx,{}\nmov byte ptr [rcx],1\n\
-                     lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\n\
-                     xor ecx,ecx\ntest rdx,rdx\nsetnz cl\nsub [rax],rcx",
-                    mem64(OFF_REL_WORD_BIAS),
-                    mem64(OFF_DIRTY_MARKS),
-                    mem64(OFF_CENSUS_NZ_BASE),
-                )
-                .unwrap();
-            }
-            RegLoc::Pinned(p2) => {
-                writeln!(
-                    out,
-                    "mov [r14+rax*8],{}\nadd rax,{}\n\
-                     mov rcx,rax\nshr rcx,12\nadd rcx,{}\nmov byte ptr [rcx],1\n\
-                     lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\n\
-                     xor ecx,ecx\ntest rdx,rdx\nsetnz cl\n\
-                     xor edx,edx\ntest {},{}\nsetnz dl\nsub rdx,rcx\nadd [rax],rdx",
-                    p2.r64,
-                    mem64(OFF_REL_WORD_BIAS),
-                    mem64(OFF_DIRTY_MARKS),
-                    mem64(OFF_CENSUS_NZ_BASE),
-                    p2.r64,
-                    p2.r64,
-                )
-                .unwrap();
-            }
-            RegLoc::Spilled(off) => {
-                writeln!(
-                    out,
-                    "mov rcx,{}\nmov [r14+rax*8],rcx\nadd rax,{}\n\
-                     test rcx,rcx\nsetnz cl\nmovzx ecx,cl\n\
-                     test rdx,rdx\nsetnz dl\nmovzx edx,dl\nsub rcx,rdx\n\
-                     mov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1\n\
-                     lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\nadd [rax],rcx",
-                    mem64(off),
-                    mem64(OFF_REL_WORD_BIAS),
-                    mem64(OFF_DIRTY_MARKS),
-                    mem64(OFF_CENSUS_NZ_BASE),
-                )
-                .unwrap();
-            }
-        }
+        emit_sd_word(out, "[r14+rax*8]", "[r13]", rs2);
+        out.push_str("add r13,8\n");
     } else {
         emit_ea(out, rs1, imm, 0);
         writeln!(
@@ -1778,18 +1781,13 @@ fn emit_store(
         }
         writeln!(
             out,
-            "mov rax,{}\nmov [r14+rax*8],rdx\nadd rax,{}\n\
-             mov rcx,rdx\ntest rcx,rcx\nsetnz cl\nmovzx ecx,cl\n\
-             cmp qword ptr [r13-8],0\nsetnz dl\nmovzx edx,dl\nsub rcx,rdx\n\
-             mov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1\n\
-             lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\nadd [rax],rcx",
+            "mov rax,{}\nmov [r14+rax*8],rdx\ncmp rdx,1\nsbb rcx,rcx\n\
+             cmp qword ptr [r13-8],1\nadc rcx,0",
             mem64(OFF_LOADED),
-            mem64(OFF_REL_WORD_BIAS),
-            mem64(OFF_DIRTY_MARKS),
-            mem64(OFF_CENSUS_NZ_BASE),
         )
         .unwrap();
     }
+    emit_store_census(out, 0);
     emit_count(out, domain);
     writeln!(out, ".L_adone_{id}:").unwrap();
 
@@ -1979,7 +1977,7 @@ fn emit_sd_run(
         )
         .unwrap();
     }
-    writeln!(out, ".L_rsd_amax_{first_id}:\nmov {},0", mem64(OFF_LOADED)).unwrap();
+    writeln!(out, ".L_rsd_amax_{first_id}:\nxor ecx,ecx").unwrap();
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -1995,63 +1993,11 @@ fn emit_sd_run(
         } else {
             format!("[r13+{tape_off}]")
         };
-        writeln!(out, "mov rdx,{slot}\nmov {dst},rdx").unwrap();
-        match rs2 {
-            RegLoc::Zero => {
-                writeln!(
-                    out,
-                    "mov qword ptr {slot},0\ntest rdx,rdx\nsetnz dl\nmovzx edx,dl\nsub {},rdx",
-                    mem64(OFF_LOADED),
-                )
-                .unwrap();
-            }
-            RegLoc::Pinned(p2) => {
-                writeln!(
-                    out,
-                    "mov {slot},{}\ntest rdx,rdx\nsetnz dl\nmovzx edx,dl\n\
-                     test {},{}\nsetnz cl\nmovzx ecx,cl\nsub rcx,rdx\nadd {},rcx",
-                    p2.r64,
-                    p2.r64,
-                    p2.r64,
-                    mem64(OFF_LOADED),
-                )
-                .unwrap();
-            }
-            RegLoc::Spilled(off) => {
-                writeln!(
-                    out,
-                    "mov rcx,{}\nmov {slot},rcx\ntest rdx,rdx\nsetnz dl\nmovzx edx,dl\n\
-                     test rcx,rcx\nsetnz cl\nmovzx ecx,cl\nsub rcx,rdx\nadd {},rcx",
-                    mem64(off),
-                    mem64(OFF_LOADED),
-                )
-                .unwrap();
-            }
-        }
+        emit_sd_word(out, &slot, &dst, rs2);
     }
-    writeln!(
-        out,
-        "add r13,{}\nadd rax,{}\nmov rcx,{}\nmov rdx,rax\nshr rdx,12\nmov byte ptr [rcx+rdx],1",
-        run.len() * 8,
-        mem64(OFF_REL_WORD_BIAS),
-        mem64(OFF_DIRTY_MARKS),
-    )
-    .unwrap();
-    if span_words != 0 {
-        writeln!(
-            out,
-            "lea rdx,[rax+{span_words}]\nshr rdx,12\nmov byte ptr [rcx+rdx],1"
-        )
-        .unwrap();
-    }
-    writeln!(
-        out,
-        "lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\nmov rdx,{}\nadd [rax],rdx\n\
-         .L_rsd_done_{first_id}:",
-        mem64(OFF_CENSUS_NZ_BASE),
-        mem64(OFF_LOADED),
-    )
-    .unwrap();
+    writeln!(out, "add r13,{}", run.len() * 8).unwrap();
+    emit_store_census(out, span_words);
+    writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
     // Cold max update and per-instruction slow-access fallback.
     let max_src = if span_words != 0 { "rcx" } else { "rax" };
