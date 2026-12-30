@@ -768,7 +768,7 @@ impl<'a> SharedBitzAdapter<'a> {
         (mut wire, sends): Stream<'_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         match (self.source, self.chain) {
-            (SharedBitzSource::Device, _) => return Err(shape()),
+            (SharedBitzSource::Device, _) => Err(shape()),
             (SharedBitzSource::Prepared(slot), Some(chain)) => {
                 let prepared = checked.prepared_integer()?;
                 chain.with_chain(&mut |keccak, vectors| {
