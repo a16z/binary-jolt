@@ -417,7 +417,7 @@ impl HostNode {
                     if let Err(error) = NativeSegmentProgram::compile(
                         &program,
                         DecodeMode::DataHoles,
-                        bytecode.bytecode(),
+                        bytecode.bytecode().as_ref(),
                         Some(protected),
                         &domains,
                         NativeSegmentOptions::default(),

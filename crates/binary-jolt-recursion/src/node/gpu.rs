@@ -342,11 +342,10 @@ impl NodeProver for GpuNodeProver {
             if !cfg!(feature = "cuda") {
                 return Err(device("GpuNodeProver requires the cuda feature").into());
             }
-            let exec_program = ExecProgram::new(
-                pre.bytecode(),
+            let exec_program = ExecProgram::build_bound(
+                pre,
                 plan.families.layout(),
                 &ExecRecordDomains::from_record_domains(&node.scout_domains.0),
-                Some(plan.program),
             )
             .map_err(device)?;
             // Sessions borrow their original shape. Replan the idle backend when one exists.
@@ -409,7 +408,7 @@ impl NodeProver for GpuNodeProver {
                 final_pc,
                 capacity_policy: CapacityPolicy::default(),
                 post_words: exec_out.post_words,
-                io: statement.device.memory_layout,
+                io: statement.device.memory_layout.clone(),
                 sidecars: exec_out.sidecars,
                 exec_id: Some(exec_out.exec_id),
             })?;

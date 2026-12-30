@@ -98,7 +98,7 @@ fn gpu_node_authenticates_children() {
         request.final_registers,
         cpu_request.witness.final_registers()
     );
-    assert!(!request.segments.is_empty());
+    assert_ne!(request.segments.len(), 0);
     let proof = CpuNodeProver.dispatch(&node, cpu_request).unwrap();
     let header = inspect(&proof.wire, node.preprocessing.verifier(), &proof.statement).unwrap();
     assert_eq!(header.records(), &request.records);
@@ -197,7 +197,7 @@ fn gpu_node_matches_cpu() {
             {
                 return;
             }
-            Err(error) => panic!("GPU node dispatch failed: {error}"),
+            other => other.unwrap(),
         };
         assert_eq!(proof.wire, wire);
         let gpu = GpuNodeProver::verify(&node, proof).unwrap();
