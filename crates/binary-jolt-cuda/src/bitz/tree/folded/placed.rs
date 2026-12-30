@@ -209,8 +209,10 @@ fn forest_sizes(
         equality = equality.max(equality_offset(vars, vars).ok_or(BitzTreeError::Geometry)?);
         let rounds = layer.packed_rounds();
         if layer.stripes(rounds) {
-            let tiles = columns.group(1 << LeafStripes::COLUMN_LOG)?;
-            stripes = (layer.rows * tiles.work as usize).div_ceil(8);
+            let tiles = generations
+                .get(LeafStripes::COLUMN_LOG as usize)
+                .ok_or(BitzTreeError::Geometry)?;
+            stripes = (layer.rows * tiles[0]).div_ceil(8);
         }
         let first = rounds.unwrap_or_default();
         let children = layer.rows >> layer.level;

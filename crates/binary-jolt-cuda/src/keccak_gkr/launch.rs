@@ -90,6 +90,9 @@ pub(super) struct SkipLaunch {
     pub embed: Address,
     pub weights: Address,
     pub powers: Address,
+    pub constants: Address,
+    pub value: [u64; 2],
+    pub kappa: [u64; 2],
     pub eq_group: Address,
     pub out: Address,
     pub ones: u32,
@@ -285,7 +288,7 @@ pub(super) enum Launch {
 }
 
 /// Stream-ordered device memory and kernels. Downloads and `synchronize` wait for all
-/// earlier work. A successful `Launch::Walk` also waits for the in-place write to finish.
+/// earlier work.
 /// Uploads may return before their copy lands, and the caller may release the
 /// source slice as soon as `upload` returns. The driver owns every allocation until a free of
 /// it succeeds, and frees the rest when it drops.

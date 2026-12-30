@@ -21,12 +21,6 @@ pub(super) fn eq_table(r: &[F128]) -> Vec<F128> {
     out
 }
 
-/// The position `k` columns along from `j`, in the same row and slice.
-pub(super) fn along(j: usize, k: usize) -> usize {
-    let (lane, z) = (j / 64, j % 64);
-    64 * ((lane % 5 + k) % 5 + 5 * (lane / 5)) + z
-}
-
 /// Embeddings of each low byte, then each high byte, of a pack, and of all ones.
 pub(super) fn embed_tables(units: [u32; 16]) -> (Vec<u32>, u32) {
     let table = (0..512)
@@ -54,14 +48,6 @@ fn byte_subsets(values: &[F128], width: usize) -> Vec<F128> {
         .collect()
 }
 
-/// Byte subset sums of `s^k` for `k < 48`, to evaluate a product polynomial at `s`.
-pub(super) fn power_table(s: F128) -> Vec<F128> {
-    let powers: Vec<F128> = std::iter::successors(Some(F128::one()), |&p| Some(p * s))
-        .take(48)
-        .collect();
-    byte_subsets(&powers, 8)
-}
-
 /// Nibble subset sums of `eq(rhos, q) * mu[i]` over bit `16 * q + i` of half a block.
 pub(super) fn nibble_table(rhos: &[F128], mu: &[F128; 16]) -> Vec<F128> {
     let weights: Vec<F128> = eq_table(rhos)
@@ -69,13 +55,6 @@ pub(super) fn nibble_table(rhos: &[F128], mu: &[F128; 16]) -> Vec<F128> {
         .flat_map(|&pack| mu.iter().map(move |&instance| pack * instance))
         .collect();
     byte_subsets(&weights, 4)
-}
-
-/// `kappa * (w_j + w_{j+2})`, the linear coefficient of `T_{j+2}` in the layer summand.
-pub(super) fn constants(weights: &[F128], kappa: F128) -> Vec<F128> {
-    (0..BITS)
-        .map(|j| kappa * (weights[j] + weights[along(j, 2)]))
-        .collect()
 }
 
 /// The pattern index of a binary assignment among `{0, 1, infinity}^n`.

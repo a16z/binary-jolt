@@ -29,6 +29,7 @@ pub(crate) use launch::{
 };
 #[cfg(feature = "cuda")]
 use {
+    crate::device::encoding::limbs,
     crate::device::keccak::{Buffers, BLOCK_WORDS, FIELD_BYTES},
     binary_jolt_arith::records::KeccakRecord,
     binary_jolt_keccak::rmfe_embedding,
@@ -39,8 +40,8 @@ use {
         MiddleLaunch, ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
     },
     layer::{
-        bytes_field, constants, embed_tables, field_bytes, nibble_table, power_table, Skips, BITS,
-        POINTS, PRODUCT_BITS, SKIP,
+        bytes_field, embed_tables, field_bytes, nibble_table, Skips, BITS, POINTS, PRODUCT_BITS,
+        SKIP,
     },
 };
 
@@ -157,7 +158,6 @@ pub(crate) struct DeviceTickTable(Option<Table>);
 struct Layer {
     step: usize,
     point: Vec<F128>,
-    weights: Vec<F128>,
     stage: Stage,
 }
 
@@ -244,8 +244,13 @@ impl KeccakGkrBackend {
         let (embed, ones) = embed_tables(rmfe_embedding());
         let embed: Vec<u8> = embed.iter().flat_map(|e| e.to_le_bytes()).collect();
         driver.upload(buffers.embed, &embed)?;
-        tracing::info_span!("cuda.keccak.witness.upload")
-            .in_scope(|| lanes.upload(&mut *driver, buffers.extent))?;
+        tracing::info_span!(
+            "cuda.keccak.witness.upload",
+            counts = ?lanes.counts,
+            blocks = geometry.extent.groups.stored,
+            log_instances = lanes.shape.n_log(),
+        )
+        .in_scope(|| lanes.upload(&mut *driver, buffers.extent))?;
         let _span = tracing::info_span!("cuda.keccak.witness.generate").entered();
         let mut launch = WitnessLaunch::new(geometry.extent, lanes.counts);
         if let Some(point) = point {
@@ -282,9 +287,7 @@ impl KeccakGkrBackend {
             return Ok(());
         }
         let _span = tracing::info_span!("cuda.keccak.walk", from, to).entered();
-        // Earlier work can fail without changing the witness. Once dispatch starts,
-        // only a completed walk establishes a known position again.
-        self.driver.synchronize()?;
+        // All consumers queue on the same stream. A rejected launch poisons the position.
         self.position = None;
         if let Err(error) = self.driver.launch(&Launch::Walk(WalkLaunch {
             extent: self.geometry.extent,
@@ -357,12 +360,14 @@ impl KeccakGkrBackend {
         if layer.step != step || !matches!(layer.stage, Stage::Products) {
             return Err(KeccakGkrError::Order("prepare_layer"));
         }
-        let constants = constants(&layer.weights, kappa);
         let launch = Launch::Skip(SkipLaunch {
             extent: self.geometry.extent,
             embed: self.buffers.embed,
             weights: self.buffers.weights,
             powers: self.buffers.powers,
+            constants: self.buffers.constants,
+            value: limbs(value),
+            kappa: limbs(kappa),
             eq_group: self.buffers.eq,
             out: self.buffers.out,
             ones: self.ones,
@@ -374,9 +379,6 @@ impl KeccakGkrBackend {
             .take()
             .ok_or(KeccakGkrError::Order("prepare_layer"))?;
         self.walk(self.geometry.extent.depth - u32_of(step)?)?;
-        self.upload_field(self.buffers.powers, &power_table(value))?;
-        self.upload_field(self.buffers.constants, &constants)?;
-        self.driver.zero(self.buffers.out, POINTS * FIELD_BYTES)?;
         self.driver.launch(&launch)?;
         if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
             if !self.can_device_tick()
@@ -669,7 +671,6 @@ impl ProverBackend for KeccakGkrBackend {
         self.layer = Some(Layer {
             step,
             point: point.to_vec(),
-            weights: weights.to_vec(),
             stage: Stage::Products,
         });
         coefficients

@@ -432,7 +432,12 @@ impl ArithmeticWriter<'_, '_> {
             fault,
             completion: &workspace.partials[0],
         };
-        let status = launch.front(&prepared.prime)?;
+        let rate_log = self
+            .layouts
+            .auxiliary
+            .as_ref()
+            .map(|a| a.source.parameters().log_inverse_rate());
+        let status = launch.front(&prepared.prime, integer, rate_log)?;
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }

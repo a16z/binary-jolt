@@ -168,10 +168,7 @@ impl Runtime for CudaRuntime {
         unsafe {
             match launch {
                 Launch::Witness(l) => bjk_cuda_witness(stream, l),
-                Launch::Walk(l) => {
-                    crate::device::telemetry::called("cudaStreamSynchronize");
-                    bjk_cuda_walk(stream, l)
-                }
+                Launch::Walk(l) => bjk_cuda_walk(stream, l),
                 Launch::Eq(l) => bjk_cuda_eq(stream, l),
                 Launch::Middle(l) => bjk_cuda_middle(stream, l),
                 Launch::Products(l) => bjk_cuda_products(stream, l),

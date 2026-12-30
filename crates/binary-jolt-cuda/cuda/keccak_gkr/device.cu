@@ -207,6 +207,50 @@ constexpr uint32_t SKIP_THREADS = 192;
 constexpr uint32_t SKIP_GROUP = 96;
 constexpr uint32_t SKIP_ZTILE = 4;
 
+// Order the ternary points by the number of packs they combine. The binary
+// points stay in pack order so those threads can use a single direct load.
+struct SkipPoints {
+  uint32_t entries[POINTS]{};
+  constexpr SkipPoints() {
+    unsigned next = 0;
+    for (unsigned degree = 0; degree <= 4; ++degree) {
+      for (unsigned p = 0; p < POINTS; ++p) {
+        unsigned digits = p, count = 0, set = 1;
+        for (unsigned k = 0; k < 4; ++k, digits /= 3) {
+          const unsigned shifted = set << (1u << k);
+          if (digits % 3 == 1) set = shifted;
+          if (digits % 3 == 2) { set |= shifted; ++count; }
+        }
+        if (count == degree) entries[next++] = p << 16 | set;
+      }
+    }
+  }
+};
+__constant__ SkipPoints skip_points{};
+
+__global__ void skip_tables(SkipLaunch l) {
+  const unsigned t = threadIdx.x, j = blockIdx.x * blockDim.x + t;
+  if (j < POINTS) at<F128>(l.out)[j] = zero();
+  if (j < BITS) {
+    const auto* w = at<const F128>(l.weights);
+    const unsigned along = j / ROW * ROW + (j % ROW + 128) % ROW;
+    at<F128>(l.constants)[j] = f128_mul_guarded(l.kappa, bjc::f128_add(w[j], w[along]));
+  }
+  if (blockIdx.x >= POWER_TABLE / 256) return;
+  __shared__ F128 powers[8];
+  if (t < 8) {
+    F128 v = guarded_one(), base = l.value;
+    const unsigned exponent = 8 * blockIdx.x + t;
+    for (unsigned k = 0; k < 6; ++k) {
+      if ((exponent >> k) & 1) v = f128_mul_guarded(v, base);
+      base = f128_mul_guarded(base, base);
+    }
+    powers[t] = v;
+  }
+  __syncthreads();
+  at<F128>(l.powers)[j] = byte_subset(powers, t);
+}
+
 __global__ void __launch_bounds__(SKIP_THREADS) skip_kernel(SkipLaunch l) {
   __shared__ F128 powers[POWER_TABLE];
   __shared__ uint32_t table[EMBED_TABLE];
@@ -227,32 +271,8 @@ __global__ void __launch_bounds__(SKIP_THREADS) skip_kernel(SkipLaunch l) {
   const uint32_t local_t = t % SKIP_GROUP;
   const bool active = local_t < POINTS;
   const bool binary = local_t < 16;
-  uint32_t point = 0;
-  uint32_t pack_set = 0;
-  if (binary) {
-    point = (local_t & 1u) + 3u * ((local_t >> 1) & 1u) + 9u * ((local_t >> 2) & 1u) +
-            27u * ((local_t >> 3) & 1u);
-    pack_set = 1u << local_t;
-  } else if (active) {
-    // Group non-binary points by pack count (2, 4, 8, 16) to minimize warp divergence.
-    const uint32_t target = local_t - 16;
-    uint32_t seen = 0;
-    for (uint32_t infs = 1; infs <= 4 && !pack_set; ++infs) {
-      for (uint32_t p = 0; p < POINTS; ++p) {
-        uint32_t cnt = 0, tmp = p;
-        for (uint32_t k = 0; k < 4; ++k, tmp /= 3)
-          if (tmp % 3 == 2) ++cnt;
-        if (cnt == infs) {
-          if (seen == target) {
-            point = p;
-            pack_set = point_packs(p);
-            break;
-          }
-          ++seen;
-        }
-      }
-    }
-  }
+  const unsigned entry = active ? skip_points.entries[local_t] : 0;
+  const unsigned point = entry >> 16, pack_set = entry & 0xffffu;
 
   F128Accumulator acc;
   for (uint32_t zt = 0; zt < 32 / SKIP_ZTILE; ++zt) {
@@ -935,8 +955,7 @@ extern "C" int bjk_cuda_witness(uint64_t stream, const WitnessLaunch* l) {
 extern "C" int bjk_cuda_walk(uint64_t stream, const WalkLaunch* l) {
   const int pending = status();
   if (pending != 0) return pending;
-  const int launched = int(launch_walk_tiles(*l, nullptr, stream_of(stream)));
-  return launched != 0 ? launched : int(cudaStreamSynchronize(stream_of(stream)));
+  return int(launch_walk_tiles(*l, nullptr, stream_of(stream)));
 }
 
 extern "C" int bjk_cuda_eq(uint64_t stream, const EqLaunch* l) {
@@ -959,6 +978,9 @@ extern "C" int bjk_cuda_products(uint64_t stream, const ProductsLaunch* l) {
 }
 
 extern "C" int bjk_cuda_skip(uint64_t stream, const SkipLaunch* l) {
+  static_assert(POWER_TABLE <= BITS && POWER_TABLE % 256 == 0);
+  skip_tables<<<(BITS + 255) / 256, 256, 0, stream_of(stream)>>>(*l);
+  if (const int err = status()) return err;
   const dim3 blocks(l->extent.groups.stored * l->extent.segments, 2, 5);
   skip_kernel<<<blocks, SKIP_THREADS, 0, stream_of(stream)>>>(*l);
   return status();

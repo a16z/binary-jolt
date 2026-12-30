@@ -300,7 +300,12 @@ impl Launch<'_> {
             })?;
         Ok(())
     }
-    pub(super) fn front(&self, prime: &PrimeParameters) -> Result<u32, BitzError> {
+    pub(super) fn front(
+        &self,
+        prime: &PrimeParameters,
+        integer: &IntegerLayout,
+        rate_log: Option<u8>,
+    ) -> Result<u32, BitzError> {
         let c = self.config;
         let span = tracing::info_span!(
             "cuda.bitz.front",
@@ -312,6 +317,8 @@ impl Launch<'_> {
             row_logs = ?c.row_log,
             dimensions = ?c.dimensions,
             aux_bytes = c.auxiliary_words * 8,
+            rate_log = ?rate_log,
+            live_bits = integer.blocks().iter().map(|b| b.records * u64::from(b.kind.logical_bits())).sum::<u64>(),
             physical_columns = ?self.banks.forests.iter().map(|t| t[5].len()).collect::<Vec<_>>(),
             init_ms = Empty,
             setup_ms = Empty,
