@@ -23,6 +23,8 @@ static inline void segment_copy_words(uint64_t *__restrict dst, const uint64_t *
         __builtin_memcpy(dst, src, 4 * sizeof(uint64_t));
     } else if (len == 25) {
         __builtin_memcpy(dst, src, 25 * sizeof(uint64_t));
+    } else if (len == 17) {
+        __builtin_memcpy(dst, src, 17 * sizeof(uint64_t));
     } else {
         __builtin_memcpy(dst, src, len * sizeof(uint64_t));
     }

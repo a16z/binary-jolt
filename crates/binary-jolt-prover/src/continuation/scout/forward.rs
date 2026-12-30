@@ -12,6 +12,7 @@ use super::{
     info_span, lower, mem, split_last_segment, Arc, BitsCommitmentProver, Bytecode, ChunkEnd,
     ChunkRam, ChunkingError, CutChunk, ExecutionPlan, ExpandTableCache, HaltSuccessor, Image,
     PlannedChunk, PlannedFragment, PortEvent, Scout, ScoutCutter, ScoutedExecution, SegmentData,
+    SEGMENTS_PER_TASK,
 };
 
 struct Slab {
@@ -190,6 +191,11 @@ impl Forward {
             let offset = (self.position.checkpoint.row - self.plan.start.row) as usize;
             let exit = slab.exit;
             let ports = slab.port(&self.position)?..slab.port(&exit)?;
+            if self.plan.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+                self.plan
+                    .fragment_record_offsets
+                    .extend_from_slice(&self.plan.counts);
+            }
             self.plan.fragments.push(PlannedFragment {
                 data: Some(Arc::clone(&slab.data)),
                 entry: 0,
@@ -199,9 +205,6 @@ impl Forward {
                 ports,
                 output_offset: offset,
             });
-            self.plan
-                .fragment_record_offsets
-                .extend_from_slice(&self.plan.counts);
             for (total, remaining) in self.plan.counts.iter_mut().zip(&slab.counts) {
                 *total = total
                     .checked_add(*remaining)
@@ -295,6 +298,11 @@ impl Forward {
                 return Err(ChunkingError::Dimension);
             }
             let ports = slab.port(&self.position)?..slab.port(&exit)?;
+            if self.plan.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+                self.plan
+                    .fragment_record_offsets
+                    .extend_from_slice(&self.plan.counts);
+            }
             self.plan.fragments.push(PlannedFragment {
                 data: Some(Arc::clone(&slab.data)),
                 entry: 0,
@@ -304,9 +312,6 @@ impl Forward {
                 ports,
                 output_offset: offset,
             });
-            self.plan
-                .fragment_record_offsets
-                .extend_from_slice(&self.plan.counts);
             for ((total, remaining), target) in self
                 .plan
                 .counts

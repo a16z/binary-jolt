@@ -139,7 +139,7 @@ static void jolt_segment_keccak_f(uint64_t *__restrict words) {
     uint64_t c2 = a[2] ^ a[7] ^ a[12] ^ a[17] ^ a[22];
     uint64_t c3 = a[3] ^ a[8] ^ a[13] ^ a[18] ^ a[23];
     uint64_t c4 = a[4] ^ a[9] ^ a[14] ^ a[19] ^ a[24];
-    #pragma clang loop unroll(full)
+    #pragma clang loop unroll(disable)
     for (unsigned round = 0; round < 24; round += 2) {
         SEGMENT_KECCAK_ROUND(a, e, segment_keccak_constants[round]);
         SEGMENT_KECCAK_ROUND(e, a, segment_keccak_constants[round + 1]);

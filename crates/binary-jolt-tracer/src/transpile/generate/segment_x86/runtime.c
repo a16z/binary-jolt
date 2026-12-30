@@ -296,9 +296,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
         --rem;
         ip = fallthrough;
         if (is_last) {
-            s->pc = ip;
-            *rem_ptr = rem;
-            return 5;
+            return step_finish(s, rem_ptr, ip, rem);
         }
         ++pos;
     }

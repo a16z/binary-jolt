@@ -72,7 +72,7 @@ pub(in crate::continuation) use expand::{
     ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
     MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
 };
-use expand::{ExpandTableCache, Expansion};
+use expand::{ExpandTableCache, Expansion, SEGMENTS_PER_TASK};
 
 mod expand;
 mod forward;
@@ -567,7 +567,10 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         };
         let (mut peak_fragments, mut peak_offsets) = if self.cutter.cycles >= (1 << 22) {
             let segments = self.cutter.cycles / SEGMENT_ROWS;
-            (segments.saturating_add(16), segments.saturating_mul(count))
+            (
+                segments.saturating_add(16),
+                segments.div_ceil(SEGMENTS_PER_TASK).saturating_mul(count),
+            )
         } else {
             (0, 0)
         };
@@ -1318,7 +1321,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
 }
 
 const DEFAULT_SCOUT_PROBE_THREADS: usize = 4;
-const MAX_PENDING_SEGMENTS: usize = 4096;
+const MAX_PENDING_SEGMENTS: usize = 32_768;
 
 fn max_worker_threads() -> usize {
     available_parallelism().map_or(1, NonZeroUsize::get)
@@ -1871,6 +1874,9 @@ impl ExecutionPlan {
         else {
             return Err(ChunkingError::Dimension);
         };
+        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+            self.fragment_record_offsets.extend_from_slice(&self.counts);
+        }
         self.fragments.push(PlannedFragment {
             data: data.cloned(),
             split: None,
@@ -1879,10 +1885,18 @@ impl ExecutionPlan {
             ports: fragment.port_start..fragment.port_end,
             output_offset,
         });
-        self.fragment_record_offsets.extend_from_slice(&self.counts);
         if let Some(counts) = counts {
-            for (total, segment) in self.counts.iter_mut().zip(counts) {
-                *total += segment;
+            let (total_chunks, total_tail) = self.counts.as_chunks_mut::<8>();
+            let (seg_chunks, seg_tail) = counts.as_chunks::<8>();
+            for (tc, sc) in total_chunks.iter_mut().zip(seg_chunks) {
+                if sc.iter().fold(0_u64, |acc, &v| acc | v) != 0 {
+                    for (t, &s) in tc.iter_mut().zip(sc) {
+                        *t += s;
+                    }
+                }
+            }
+            for (t, &s) in total_tail.iter_mut().zip(seg_tail) {
+                *t += s;
             }
         }
         Ok(())
@@ -1903,6 +1917,9 @@ impl ExecutionPlan {
         else {
             return Err(ChunkingError::Dimension);
         };
+        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+            self.fragment_record_offsets.extend_from_slice(&self.counts);
+        }
         self.fragments.push(PlannedFragment {
             data: Some(data),
             split: Some(split),
@@ -1911,7 +1928,6 @@ impl ExecutionPlan {
             ports,
             output_offset,
         });
-        self.fragment_record_offsets.extend_from_slice(&self.counts);
         for (total, segment) in self.counts.iter_mut().zip(counts) {
             *total += segment;
         }
