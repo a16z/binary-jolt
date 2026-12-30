@@ -311,13 +311,15 @@ struct BitSums {
 };
 
 // One node per distinct selector in a warp. Its leader's thread index encodes
-// both the tile containing the weights and a unique slot for the link. Only
-// the first insertion queues a selector. No list exceeds kFoldWarps nodes.
+// both the tile containing the weights and a unique slot for the link.
+// Only nonzero (selector, source) pairs need a consumer warp.
 struct Segments {
   static constexpr unsigned kKeys = 512;
-  static constexpr unsigned kBatch = 3;
+  static constexpr unsigned kBatch = 4;
+  static_assert(kSources <= 32 && kKeys * kBatch <= 65536);
   unsigned head[kKeys], next[kFoldThreads], peers[kFoldThreads];
-  unsigned keys[kFoldThreads], count, offsets[kBatch];
+  unsigned seen[kKeys], counts[(kSources + kBatch - 1) / kBatch], offsets[kBatch];
+  uint16_t tasks[kBatch * kFoldThreads];
   uint32_t active[kBatch][kFoldWarps];
   BitMasks bits[kBatch][kFoldThreads];
 
@@ -327,19 +329,22 @@ struct Segments {
       uint64_t cycle, const uint64_t* row, const PackedDigits<Groups>& digits, unsigned h,
       const F128 (&weights)[kFoldWarps][32]) {
     const unsigned tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
-    for (unsigned k = tid; k < pass.selectors; k += kFoldThreads) head[k] = kNone;
-    if (tid == 0) count = 0;
+    for (unsigned k = tid; k < pass.selectors; k += kFoldThreads) {
+      head[k] = kNone;
+      seen[k] = 0;
+    }
+    if (tid < (kSources + kBatch - 1) / kBatch) counts[tid] = 0;
     if (!__syncthreads_or(h != kNone)) return;
     const uint32_t same = __match_any_sync(FULL, h);
-    if (h != kNone && lane == unsigned(__ffs(same) - 1)) {
+    const bool leader = h != kNone && lane == unsigned(__ffs(same) - 1);
+    if (leader) {
       peers[tid] = same;
       next[tid] = atomicExch(&head[h], tid);
-      if (next[tid] == kNone) keys[atomicAdd(&count, 1u)] = h;
     }
 
     unsigned remaining = pass.dynamic_sources;
-    while (remaining != 0) {
-      unsigned n = 0;
+    for (unsigned batch = 0; remaining != 0; ++batch) {
+      unsigned n = 0, present = 0;
       for (; n < kBatch && remaining != 0; ++n, remaining &= remaining - 1) {
         const unsigned s = __ffs(remaining) - 1;
         if (tid == 0) offsets[n] = indices[pass.src_offset + s];
@@ -347,15 +352,27 @@ struct Segments {
             h == kNone ? 0 : source_word<false>(a, pass.sources[s], cycle, row, digits);
         const uint32_t nonzero = __ballot_sync(FULL, word != 0);
         if (lane == 0) active[n][warp] = nonzero;
+        if (same & nonzero) present |= 1u << n;
         if (nonzero != 0) bits[n][tid] = encode(word, lane);
       }
+      // Each batch has its own bits, so the next batch can reuse the queue
+      // without clearing the directory. At most kFoldThreads keys occur.
+      if (leader && present != 0) {
+        const unsigned shift = batch * kBatch;
+        const unsigned previous = atomicOr(&seen[h], present << shift);
+        unsigned fresh = present & ~(previous >> shift);
+        if (fresh != 0) {
+          unsigned out = atomicAdd(&counts[batch], __popc(fresh));
+          for (; fresh; fresh &= fresh - 1) {
+            tasks[out++] = uint16_t(h * kBatch + (__ffs(fresh) - 1));
+          }
+        }
+      }
       __syncthreads();
-      // A warp owns both halves of one (selector, source) at a time.
-      for (unsigned task = warp; task < count * n; task += kFoldWarps) {
-        static_assert(kBatch <= 3, "extend the constant divisors for larger source batches");
-        const unsigned segment = n == 3 ? task / 3 : (n == 2 ? task / 2 : task);
-        const unsigned slot = task - segment * n;
-        const unsigned key = keys[segment];
+      for (unsigned task = warp; task < counts[batch]; task += kFoldWarps) {
+        const unsigned pair = tasks[task];
+        const unsigned slot = pair % kBatch;
+        const unsigned key = pair / kBatch;
         BitSums sums{};
         for (unsigned node = head[key]; node != kNone; node = next[node]) {
           const unsigned tile = node / 32;
