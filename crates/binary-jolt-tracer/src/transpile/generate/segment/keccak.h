@@ -151,7 +151,8 @@ static void jolt_segment_keccak_f(uint64_t *__restrict words) {
 #undef SEGMENT_ROL64
 #endif
 
-static void jolt_segment_keccak(uint64_t *out, const uint64_t *first, const uint64_t *second,
+static void jolt_segment_keccak(uint64_t *__restrict out, const uint64_t *__restrict first,
+                               const uint64_t *__restrict second,
                                unsigned state_words, unsigned message_words,
                                uint64_t delimiter, uint64_t final_lane) {
     if (state_words) {

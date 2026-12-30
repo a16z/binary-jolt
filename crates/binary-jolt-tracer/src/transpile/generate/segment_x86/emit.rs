@@ -13,12 +13,12 @@ use super::super::{access::width, segment::SegmentCodegen};
 use super::step::NO_DOMAIN_U32;
 use crate::transpile::TranspileError;
 
-pub(super) const X86_MAX_BB_LEN: usize = 64;
+pub(super) const X86_MAX_BB_LEN: usize = 16;
 const MAX_JTAB_SLOTS: usize = 4_000_000;
 const BLOCKS_PER_SHARD: usize = 4096;
 
-// Frame layout relative to `rbp = rsp_base + 128` (`FRAME_SIZE = 472`).
-const FRAME_SIZE: i32 = 472;
+// Frame layout relative to `rbp = rsp_base + 128` (`FRAME_SIZE = 504`).
+const FRAME_SIZE: i32 = 504;
 const OFF_LOAD_LO: i32 = 0;
 const OFF_LOAD_WORDS: i32 = 8;
 const OFF_LOAD_SPAN: i32 = 16;
@@ -45,6 +45,9 @@ const OFF_COLD_DESC: i32 = 248;
 const OFF_BASES: i32 = 256;
 const OFF_SAVE_REGS: i32 = 280;
 const OFF_COLD_B: i32 = 328;
+const OFF_IO0_LO: i32 = 336;
+const OFF_IO0_SPAN: i32 = 344;
+const OFF_IO0_PTR: i32 = 352;
 
 const OFF_SEG_RAM_WORDS: i32 = 0;
 const OFF_SEG_RAM_SPAN: i32 = 8;
@@ -420,7 +423,7 @@ fn emit_cmp(out: &mut String, rs1: RegLoc, rs2: RegLoc) {
         (RegLoc::Pinned(p1), RegLoc::Spilled(o2)) => {
             writeln!(out, "cmp {},{}", p1.r64, mem64(o2)).unwrap();
         }
-        (RegLoc::Pinned(p1), RegLoc::Zero) => writeln!(out, "cmp {},0", p1.r64).unwrap(),
+        (RegLoc::Pinned(p1), RegLoc::Zero) => writeln!(out, "test {},{}", p1.r64, p1.r64).unwrap(),
         (RegLoc::Spilled(o1), RegLoc::Pinned(p2)) => {
             writeln!(out, "cmp {},{}", mem64(o1), p2.r64).unwrap();
         }
@@ -524,6 +527,15 @@ fn emit_alu(
             (RegLoc::Pinned(pd), RegLoc::Pinned(p1), d) => {
                 writeln!(out, "lea {},[{}{}]", pd.r64, p1.r64, disp(d)).unwrap();
             }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), d) => {
+                writeln!(out, "mov {},{}", pd.r64, mem64(o1)).unwrap();
+                if d != 0 {
+                    writeln!(out, "add {},{d}", pd.r64).unwrap();
+                }
+            }
+            (RegLoc::Spilled(od), RegLoc::Pinned(p1), 0) => {
+                writeln!(out, "mov {},{}", mem64(od), p1.r64).unwrap();
+            }
             (RegLoc::Spilled(od), RegLoc::Spilled(o1), d) if od == o1 => {
                 if d != 0 {
                     writeln!(out, "add {},{d}", mem64(od)).unwrap();
@@ -540,6 +552,51 @@ fn emit_alu(
         Kind::ADD => match (rd, rs1, rs2) {
             (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) => {
                 writeln!(out, "lea {},[{}+{}]", pd.r64, p1.r64, p2.r64).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) if pd.r64 == p1.r64 => {
+                writeln!(out, "add {},{}", pd.r64, mem64(o2)).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) if pd.r64 == p2.r64 => {
+                writeln!(out, "add {},{}", pd.r64, mem64(o1)).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) => {
+                writeln!(
+                    out,
+                    "mov {},{}\nadd {},{}",
+                    pd.r64,
+                    p1.r64,
+                    pd.r64,
+                    mem64(o2)
+                )
+                .unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) => {
+                writeln!(
+                    out,
+                    "mov {},{}\nadd {},{}",
+                    pd.r64,
+                    p2.r64,
+                    pd.r64,
+                    mem64(o1)
+                )
+                .unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Spilled(o2)) => {
+                writeln!(
+                    out,
+                    "mov {},{}\nadd {},{}",
+                    pd.r64,
+                    mem64(o1),
+                    pd.r64,
+                    mem64(o2)
+                )
+                .unwrap();
+            }
+            (RegLoc::Spilled(od), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) if od == o1 => {
+                writeln!(out, "add {},{}", mem64(od), p2.r64).unwrap();
+            }
+            (RegLoc::Spilled(od), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) if od == o2 => {
+                writeln!(out, "add {},{}", mem64(od), p1.r64).unwrap();
             }
             (_, RegLoc::Zero, _) => {
                 emit_load_reg(out, "rax", "eax", rs2);
@@ -559,60 +616,269 @@ fn emit_alu(
                 emit_store_reg(out, rd, "rax");
             }
         },
-        Kind::SUB => {
-            emit_load_reg(out, "rax", "eax", rs1);
-            match rs2 {
-                RegLoc::Pinned(p2) => writeln!(out, "sub rax,{}", p2.r64).unwrap(),
-                RegLoc::Spilled(o2) => writeln!(out, "sub rax,{}", mem64(o2)).unwrap(),
-                RegLoc::Zero => {}
+        Kind::SUB => match (rd, rs1, rs2) {
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) if pd.r64 == p1.r64 => {
+                writeln!(out, "sub {},{}", pd.r64, p2.r64).unwrap();
             }
-            emit_store_reg(out, rd, "rax");
-        }
-        Kind::ADDIW => {
-            emit_load_reg32(out, "eax", rs1);
-            if imm32 != 0 {
-                writeln!(out, "add eax,{imm32}").unwrap();
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) if pd.r64 == p1.r64 => {
+                writeln!(out, "sub {},{}", pd.r64, mem64(o2)).unwrap();
             }
-            out.push_str("movsxd rax,eax\n");
-            emit_store_reg(out, rd, "rax");
-        }
-        Kind::ADDW => {
-            emit_load_reg32(out, "eax", rs1);
-            match rs2 {
-                RegLoc::Pinned(p2) => writeln!(out, "add eax,{}", p2.r32).unwrap(),
-                RegLoc::Spilled(o2) => writeln!(out, "add eax,{}", mem32(o2)).unwrap(),
-                RegLoc::Zero => {}
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) if pd.r64 != p2.r64 => {
+                writeln!(out, "mov {},{}\nsub {},{}", pd.r64, p1.r64, pd.r64, p2.r64).unwrap();
             }
-            out.push_str("movsxd rax,eax\n");
-            emit_store_reg(out, rd, "rax");
-        }
-        Kind::SUBW => {
-            emit_load_reg32(out, "eax", rs1);
-            match rs2 {
-                RegLoc::Pinned(p2) => writeln!(out, "sub eax,{}", p2.r32).unwrap(),
-                RegLoc::Spilled(o2) => writeln!(out, "sub eax,{}", mem32(o2)).unwrap(),
-                RegLoc::Zero => {}
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) => {
+                writeln!(
+                    out,
+                    "mov {},{}\nsub {},{}",
+                    pd.r64,
+                    p1.r64,
+                    pd.r64,
+                    mem64(o2)
+                )
+                .unwrap();
             }
-            out.push_str("movsxd rax,eax\n");
-            emit_store_reg(out, rd, "rax");
-        }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) if pd.r64 != p2.r64 => {
+                writeln!(
+                    out,
+                    "mov {},{}\nsub {},{}",
+                    pd.r64,
+                    mem64(o1),
+                    pd.r64,
+                    p2.r64
+                )
+                .unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Spilled(o2)) => {
+                writeln!(
+                    out,
+                    "mov {},{}\nsub {},{}",
+                    pd.r64,
+                    mem64(o1),
+                    pd.r64,
+                    mem64(o2)
+                )
+                .unwrap();
+            }
+            (RegLoc::Spilled(od), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) if od == o1 => {
+                writeln!(out, "sub {},{}", mem64(od), p2.r64).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Zero, RegLoc::Pinned(p2)) if pd.r64 == p2.r64 => {
+                writeln!(out, "neg {}", pd.r64).unwrap();
+            }
+            _ => {
+                emit_load_reg(out, "rax", "eax", rs1);
+                match rs2 {
+                    RegLoc::Pinned(p2) => writeln!(out, "sub rax,{}", p2.r64).unwrap(),
+                    RegLoc::Spilled(o2) => writeln!(out, "sub rax,{}", mem64(o2)).unwrap(),
+                    RegLoc::Zero => {}
+                }
+                emit_store_reg(out, rd, "rax");
+            }
+        },
+        Kind::ADDIW => match (rd, rs1) {
+            (_, RegLoc::Zero) => emit_store_imm(out, rd, i64::from(imm32) as u64),
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1)) if pd.r64 == p1.r64 => {
+                if imm32 != 0 {
+                    writeln!(out, "add {},{imm32}", pd.r32).unwrap();
+                }
+                writeln!(out, "movsxd {},{}", pd.r64, pd.r32).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1)) => {
+                if imm32 == 0 {
+                    writeln!(out, "movsxd {},{}", pd.r64, p1.r32).unwrap();
+                } else {
+                    writeln!(
+                        out,
+                        "lea {},[{}{}]\nmovsxd {},{}",
+                        pd.r32,
+                        p1.r64,
+                        disp(imm32),
+                        pd.r64,
+                        pd.r32
+                    )
+                    .unwrap();
+                }
+            }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1)) => {
+                if imm32 == 0 {
+                    writeln!(out, "movsxd {},{}", pd.r64, mem32(o1)).unwrap();
+                } else {
+                    writeln!(
+                        out,
+                        "mov {},{}\nadd {},{imm32}\nmovsxd {},{}",
+                        pd.r32,
+                        mem32(o1),
+                        pd.r32,
+                        pd.r64,
+                        pd.r32
+                    )
+                    .unwrap();
+                }
+            }
+            _ => {
+                emit_load_reg32(out, "eax", rs1);
+                if imm32 != 0 {
+                    writeln!(out, "add eax,{imm32}").unwrap();
+                }
+                out.push_str("movsxd rax,eax\n");
+                emit_store_reg(out, rd, "rax");
+            }
+        },
+        Kind::ADDW => match (rd, rs1, rs2) {
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) => {
+                writeln!(
+                    out,
+                    "lea {},[{}+{}]\nmovsxd {},{}",
+                    pd.r32, p1.r64, p2.r64, pd.r64, pd.r32
+                )
+                .unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) if pd.r64 == p1.r64 => {
+                writeln!(
+                    out,
+                    "add {},{}\nmovsxd {},{}",
+                    pd.r32,
+                    mem32(o2),
+                    pd.r64,
+                    pd.r32
+                )
+                .unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) if pd.r64 == p2.r64 => {
+                writeln!(
+                    out,
+                    "add {},{}\nmovsxd {},{}",
+                    pd.r32,
+                    mem32(o1),
+                    pd.r64,
+                    pd.r32
+                )
+                .unwrap();
+            }
+            _ => {
+                emit_load_reg32(out, "eax", rs1);
+                match rs2 {
+                    RegLoc::Pinned(p2) => writeln!(out, "add eax,{}", p2.r32).unwrap(),
+                    RegLoc::Spilled(o2) => writeln!(out, "add eax,{}", mem32(o2)).unwrap(),
+                    RegLoc::Zero => {}
+                }
+                out.push_str("movsxd rax,eax\n");
+                emit_store_reg(out, rd, "rax");
+            }
+        },
+        Kind::SUBW => match (rd, rs1, rs2) {
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) if pd.r64 == p1.r64 => {
+                writeln!(
+                    out,
+                    "sub {},{}\nmovsxd {},{}",
+                    pd.r32, p2.r32, pd.r64, pd.r32
+                )
+                .unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) if pd.r64 == p1.r64 => {
+                writeln!(
+                    out,
+                    "sub {},{}\nmovsxd {},{}",
+                    pd.r32,
+                    mem32(o2),
+                    pd.r64,
+                    pd.r32
+                )
+                .unwrap();
+            }
+            _ => {
+                emit_load_reg32(out, "eax", rs1);
+                match rs2 {
+                    RegLoc::Pinned(p2) => writeln!(out, "sub eax,{}", p2.r32).unwrap(),
+                    RegLoc::Spilled(o2) => writeln!(out, "sub eax,{}", mem32(o2)).unwrap(),
+                    RegLoc::Zero => {}
+                }
+                out.push_str("movsxd rax,eax\n");
+                emit_store_reg(out, rd, "rax");
+            }
+        },
         Kind::AND | Kind::OR | Kind::XOR => {
             let op = match kind {
                 Kind::AND => "and",
                 Kind::OR => "or",
                 _ => "xor",
             };
-            emit_load_reg(out, "rax", "eax", rs1);
-            match rs2 {
-                RegLoc::Pinned(p2) => writeln!(out, "{op} rax,{}", p2.r64).unwrap(),
-                RegLoc::Spilled(o2) => writeln!(out, "{op} rax,{}", mem64(o2)).unwrap(),
-                RegLoc::Zero => {
-                    if kind == Kind::AND {
-                        out.push_str("xor eax,eax\n");
+            match (rd, rs1, rs2) {
+                (_, RegLoc::Zero, _) | (_, _, RegLoc::Zero) if kind == Kind::AND => {
+                    emit_store_imm(out, rd, 0);
+                }
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2))
+                    if pd.r64 == p1.r64 =>
+                {
+                    writeln!(out, "{op} {},{}", pd.r64, p2.r64).unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2))
+                    if pd.r64 == p2.r64 =>
+                {
+                    writeln!(out, "{op} {},{}", pd.r64, p1.r64).unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) => {
+                    writeln!(out, "mov {},{}\n{op} {},{}", pd.r64, p1.r64, pd.r64, p2.r64).unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2))
+                    if pd.r64 == p1.r64 =>
+                {
+                    writeln!(out, "{op} {},{}", pd.r64, mem64(o2)).unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Pinned(p2))
+                    if pd.r64 == p2.r64 =>
+                {
+                    writeln!(out, "{op} {},{}", pd.r64, mem64(o1)).unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) => {
+                    writeln!(
+                        out,
+                        "mov {},{}\n{op} {},{}",
+                        pd.r64,
+                        p1.r64,
+                        pd.r64,
+                        mem64(o2)
+                    )
+                    .unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) => {
+                    writeln!(
+                        out,
+                        "mov {},{}\n{op} {},{}",
+                        pd.r64,
+                        p2.r64,
+                        pd.r64,
+                        mem64(o1)
+                    )
+                    .unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Spilled(o2)) => {
+                    writeln!(
+                        out,
+                        "mov {},{}\n{op} {},{}",
+                        pd.r64,
+                        mem64(o1),
+                        pd.r64,
+                        mem64(o2)
+                    )
+                    .unwrap();
+                }
+                (RegLoc::Spilled(od), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) if od == o1 => {
+                    writeln!(out, "{op} {},{}", mem64(od), p2.r64).unwrap();
+                }
+                (RegLoc::Spilled(od), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) if od == o2 => {
+                    writeln!(out, "{op} {},{}", mem64(od), p1.r64).unwrap();
+                }
+                _ => {
+                    emit_load_reg(out, "rax", "eax", rs1);
+                    match rs2 {
+                        RegLoc::Pinned(p2) => writeln!(out, "{op} rax,{}", p2.r64).unwrap(),
+                        RegLoc::Spilled(o2) => writeln!(out, "{op} rax,{}", mem64(o2)).unwrap(),
+                        RegLoc::Zero => {}
                     }
+                    emit_store_reg(out, rd, "rax");
                 }
             }
-            emit_store_reg(out, rd, "rax");
         }
         Kind::ANDI | Kind::ORI | Kind::XORI => {
             let op = match kind {
@@ -620,9 +886,29 @@ fn emit_alu(
                 Kind::ORI => "or",
                 _ => "xor",
             };
-            emit_load_reg(out, "rax", "eax", rs1);
-            writeln!(out, "{op} rax,{imm32}").unwrap();
-            emit_store_reg(out, rd, "rax");
+            match (rd, rs1) {
+                (_, RegLoc::Zero) => {
+                    let v = if kind == Kind::ANDI { 0 } else { imm as u64 };
+                    emit_store_imm(out, rd, v);
+                }
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1)) if pd.r64 == p1.r64 => {
+                    writeln!(out, "{op} {},{imm32}", pd.r64).unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1)) => {
+                    writeln!(out, "mov {},{}\n{op} {},{imm32}", pd.r64, p1.r64, pd.r64).unwrap();
+                }
+                (RegLoc::Pinned(pd), RegLoc::Spilled(o1)) => {
+                    writeln!(out, "mov {},{}\n{op} {},{imm32}", pd.r64, mem64(o1), pd.r64).unwrap();
+                }
+                (RegLoc::Spilled(od), RegLoc::Spilled(o1)) if od == o1 => {
+                    writeln!(out, "{op} {},{imm32}", mem64(od)).unwrap();
+                }
+                _ => {
+                    emit_load_reg(out, "rax", "eax", rs1);
+                    writeln!(out, "{op} rax,{imm32}").unwrap();
+                    emit_store_reg(out, rd, "rax");
+                }
+            }
         }
         Kind::SLT | Kind::SLTU => {
             let setcc = if kind == Kind::SLT { "setl" } else { "setb" };
@@ -659,11 +945,38 @@ fn emit_alu(
                 Kind::SRLI => "shr",
                 _ => "sar",
             };
-            emit_load_reg(out, "rax", "eax", rs1);
-            if shamt != 0 {
-                writeln!(out, "{op} rax,{shamt}").unwrap();
+            match (rd, rs1) {
+                (_, RegLoc::Zero) => emit_store_imm(out, rd, 0),
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1)) if pd.r64 == p1.r64 => {
+                    if shamt != 0 {
+                        writeln!(out, "{op} {},{shamt}", pd.r64).unwrap();
+                    }
+                }
+                (RegLoc::Pinned(pd), RegLoc::Pinned(p1)) => {
+                    writeln!(out, "mov {},{}", pd.r64, p1.r64).unwrap();
+                    if shamt != 0 {
+                        writeln!(out, "{op} {},{shamt}", pd.r64).unwrap();
+                    }
+                }
+                (RegLoc::Pinned(pd), RegLoc::Spilled(o1)) => {
+                    writeln!(out, "mov {},{}", pd.r64, mem64(o1)).unwrap();
+                    if shamt != 0 {
+                        writeln!(out, "{op} {},{shamt}", pd.r64).unwrap();
+                    }
+                }
+                (RegLoc::Spilled(od), RegLoc::Spilled(o1)) if od == o1 => {
+                    if shamt != 0 {
+                        writeln!(out, "{op} {},{shamt}", mem64(od)).unwrap();
+                    }
+                }
+                _ => {
+                    emit_load_reg(out, "rax", "eax", rs1);
+                    if shamt != 0 {
+                        writeln!(out, "{op} rax,{shamt}").unwrap();
+                    }
+                    emit_store_reg(out, rd, "rax");
+                }
             }
-            emit_store_reg(out, rd, "rax");
         }
         Kind::SLL | Kind::SRL | Kind::SRA => {
             let op = match kind {
@@ -743,15 +1056,55 @@ fn emit_alu(
                 }
             }
         }
-        Kind::MUL => {
-            emit_load_reg(out, "rax", "eax", rs1);
-            match rs2 {
-                RegLoc::Pinned(p2) => writeln!(out, "imul rax,{}", p2.r64).unwrap(),
-                RegLoc::Spilled(o2) => writeln!(out, "imul rax,{}", mem64(o2)).unwrap(),
-                RegLoc::Zero => out.push_str("xor eax,eax\n"),
+        Kind::MUL => match (rd, rs1, rs2) {
+            (_, RegLoc::Zero, _) | (_, _, RegLoc::Zero) => emit_store_imm(out, rd, 0),
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) if pd.r64 == p1.r64 => {
+                writeln!(out, "imul {},{}", pd.r64, p2.r64).unwrap();
             }
-            emit_store_reg(out, rd, "rax");
-        }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) if pd.r64 == p2.r64 => {
+                writeln!(out, "imul {},{}", pd.r64, p1.r64).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Pinned(p2)) => {
+                writeln!(out, "mov {},{}\nimul {},{}", pd.r64, p1.r64, pd.r64, p2.r64).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) if pd.r64 == p1.r64 => {
+                writeln!(out, "imul {},{}", pd.r64, mem64(o2)).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) if pd.r64 == p2.r64 => {
+                writeln!(out, "imul {},{}", pd.r64, mem64(o1)).unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Pinned(p1), RegLoc::Spilled(o2)) => {
+                writeln!(
+                    out,
+                    "mov {},{}\nimul {},{}",
+                    pd.r64,
+                    p1.r64,
+                    pd.r64,
+                    mem64(o2)
+                )
+                .unwrap();
+            }
+            (RegLoc::Pinned(pd), RegLoc::Spilled(o1), RegLoc::Pinned(p2)) => {
+                writeln!(
+                    out,
+                    "mov {},{}\nimul {},{}",
+                    pd.r64,
+                    p2.r64,
+                    pd.r64,
+                    mem64(o1)
+                )
+                .unwrap();
+            }
+            _ => {
+                emit_load_reg(out, "rax", "eax", rs1);
+                match rs2 {
+                    RegLoc::Pinned(p2) => writeln!(out, "imul rax,{}", p2.r64).unwrap(),
+                    RegLoc::Spilled(o2) => writeln!(out, "imul rax,{}", mem64(o2)).unwrap(),
+                    RegLoc::Zero => unreachable!(),
+                }
+                emit_store_reg(out, rd, "rax");
+            }
+        },
         Kind::MULW => {
             emit_load_reg32(out, "eax", rs1);
             match rs2 {
@@ -1152,26 +1505,30 @@ fn emit_store(
             RegLoc::Zero => {
                 writeln!(
                     out,
-                    "mov qword ptr [r14+rax*8],0\nadd rax,{}\ntest rdx,rdx\njnz .L_nz_{id}\n.L_anz_{id}:",
+                    "mov qword ptr [r14+rax*8],0\nadd rax,{}\n\
+                     mov rcx,rax\nshr rcx,12\nadd rcx,{}\nmov byte ptr [rcx],1\n\
+                     lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\n\
+                     xor ecx,ecx\ntest rdx,rdx\nsetnz cl\nsub [rax],rcx",
                     mem64(OFF_REL_WORD_BIAS),
+                    mem64(OFF_DIRTY_MARKS),
+                    mem64(OFF_CENSUS_NZ_BASE),
                 )
                 .unwrap();
-                writeln!(cold, ".L_nz_{id}:\ncall jolt_x86_nz_dec\njmp .L_anz_{id}").unwrap();
             }
             RegLoc::Pinned(p2) => {
                 writeln!(
                     out,
                     "mov [r14+rax*8],{}\nadd rax,{}\n\
-                     test rdx,rdx\nsete dl\ntest {},{}\nsete cl\ncmp dl,cl\njne .L_nz_{id}\n.L_anz_{id}:",
+                     mov rcx,rax\nshr rcx,12\nadd rcx,{}\nmov byte ptr [rcx],1\n\
+                     lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\n\
+                     xor ecx,ecx\ntest rdx,rdx\nsetnz cl\n\
+                     xor edx,edx\ntest {},{}\nsetnz dl\nsub rdx,rcx\nadd [rax],rdx",
                     p2.r64,
                     mem64(OFF_REL_WORD_BIAS),
+                    mem64(OFF_DIRTY_MARKS),
+                    mem64(OFF_CENSUS_NZ_BASE),
                     p2.r64,
                     p2.r64,
-                )
-                .unwrap();
-                writeln!(
-                    cold,
-                    ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}"
                 )
                 .unwrap();
             }
@@ -1179,24 +1536,18 @@ fn emit_store(
                 writeln!(
                     out,
                     "mov rcx,{}\nmov [r14+rax*8],rcx\nadd rax,{}\n\
-                     test rdx,rdx\nsete dl\ntest rcx,rcx\nsete cl\ncmp dl,cl\njne .L_nz_{id}\n.L_anz_{id}:",
+                     test rcx,rcx\nsetnz cl\nmovzx ecx,cl\n\
+                     test rdx,rdx\nsetnz dl\nmovzx edx,dl\nsub rcx,rdx\n\
+                     mov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1\n\
+                     lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\nadd [rax],rcx",
                     mem64(off),
                     mem64(OFF_REL_WORD_BIAS),
-                )
-                .unwrap();
-                writeln!(
-                    cold,
-                    ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}"
+                    mem64(OFF_DIRTY_MARKS),
+                    mem64(OFF_CENSUS_NZ_BASE),
                 )
                 .unwrap();
             }
         }
-        writeln!(
-            out,
-            "shr rax,12\nadd rax,{}\nmov byte ptr [rax],1",
-            mem64(OFF_DIRTY_MARKS),
-        )
-        .unwrap();
     } else {
         emit_ea(out, rs1, imm, 0);
         writeln!(
@@ -1251,17 +1602,14 @@ fn emit_store(
         writeln!(
             out,
             "mov rax,{}\nmov [r14+rax*8],rdx\nadd rax,{}\n\
-             mov rcx,rdx\ncmp qword ptr [r13-8],0\nsete dl\ntest rcx,rcx\nsete cl\n\
-             cmp dl,cl\njne .L_nz_{id}\n.L_anz_{id}:\n\
-             shr rax,12\nadd rax,{}\nmov byte ptr [rax],1",
+             mov rcx,rdx\ntest rcx,rcx\nsetnz cl\nmovzx ecx,cl\n\
+             cmp qword ptr [r13-8],0\nsetnz dl\nmovzx edx,dl\nsub rcx,rdx\n\
+             mov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1\n\
+             lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\nadd [rax],rcx",
             mem64(OFF_LOADED),
             mem64(OFF_REL_WORD_BIAS),
             mem64(OFF_DIRTY_MARKS),
-        )
-        .unwrap();
-        writeln!(
-            cold,
-            ".L_nz_{id}:\ncall jolt_x86_nz_update\njmp .L_anz_{id}"
+            mem64(OFF_CENSUS_NZ_BASE),
         )
         .unwrap();
     }
@@ -1439,7 +1787,10 @@ fn emit_sd_run(
     if span_words != 0 {
         writeln!(
             out,
-            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njg .L_rsd_max_{first_id}",
+            "mov rdx,rax\nadd rdx,{}\nlea rcx,[rdx+{span_words}]\n\
+             lzcnt rdx,rdx\nlzcnt rcx,rcx\ncmp rdx,rcx\njne .L_rsd_cold_{first_id}\n\
+             lea rcx,[rax+{span_words}]\ncmp rcx,{}\njg .L_rsd_max_{first_id}",
+            mem64(OFF_REL_WORD_BIAS),
             mem64(OFF_MAX_REL),
         )
         .unwrap();
@@ -1451,11 +1802,10 @@ fn emit_sd_run(
         )
         .unwrap();
     }
-    writeln!(out, ".L_rsd_amax_{first_id}:").unwrap();
+    writeln!(out, ".L_rsd_amax_{first_id}:\nmov {},0", mem64(OFF_LOADED)).unwrap();
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
-        let word_off = (byte_off / 8) as u64;
         let tape_off = m * 8;
         let rs2 = regmap.loc(o.rs2.unwrap_or(0));
         let slot = if byte_off == 0 {
@@ -1473,65 +1823,30 @@ fn emit_sd_run(
             RegLoc::Zero => {
                 writeln!(
                     out,
-                    "mov qword ptr {slot},0\ntest rdx,rdx\njnz .L_rnz_{first_id}_{m}\n.L_ranzm_{first_id}_{m}:"
-                )
-                .unwrap();
-                writeln!(
-                    cold,
-                    ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
-                    mem64(OFF_REL_WORD_BIAS)
-                )
-                .unwrap();
-                if word_off != 0 {
-                    writeln!(cold, "add rax,{word_off}").unwrap();
-                }
-                writeln!(
-                    cold,
-                    "call jolt_x86_nz_dec\npop rax\njmp .L_ranzm_{first_id}_{m}"
+                    "mov qword ptr {slot},0\ntest rdx,rdx\nsetnz dl\nmovzx edx,dl\nsub {},rdx",
+                    mem64(OFF_LOADED),
                 )
                 .unwrap();
             }
             RegLoc::Pinned(p2) => {
                 writeln!(
                     out,
-                    "mov {slot},{}\ntest rdx,rdx\nsete dl\ntest {},{}\nsete cl\ncmp dl,cl\njne .L_rnz_{first_id}_{m}\n.L_ranzm_{first_id}_{m}:",
-                    p2.r64, p2.r64, p2.r64
-                )
-                .unwrap();
-                writeln!(
-                    cold,
-                    ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
-                    mem64(OFF_REL_WORD_BIAS)
-                )
-                .unwrap();
-                if word_off != 0 {
-                    writeln!(cold, "add rax,{word_off}").unwrap();
-                }
-                writeln!(
-                    cold,
-                    "call jolt_x86_nz_update\npop rax\njmp .L_ranzm_{first_id}_{m}"
+                    "mov {slot},{}\ntest rdx,rdx\nsetnz dl\nmovzx edx,dl\n\
+                     test {},{}\nsetnz cl\nmovzx ecx,cl\nsub rcx,rdx\nadd {},rcx",
+                    p2.r64,
+                    p2.r64,
+                    p2.r64,
+                    mem64(OFF_LOADED),
                 )
                 .unwrap();
             }
             RegLoc::Spilled(off) => {
                 writeln!(
                     out,
-                    "mov rcx,{}\nmov {slot},rcx\ntest rdx,rdx\nsete dl\ntest rcx,rcx\nsete cl\ncmp dl,cl\njne .L_rnz_{first_id}_{m}\n.L_ranzm_{first_id}_{m}:",
-                    mem64(off)
-                )
-                .unwrap();
-                writeln!(
-                    cold,
-                    ".L_rnz_{first_id}_{m}:\npush rax\nadd rax,{}",
-                    mem64(OFF_REL_WORD_BIAS)
-                )
-                .unwrap();
-                if word_off != 0 {
-                    writeln!(cold, "add rax,{word_off}").unwrap();
-                }
-                writeln!(
-                    cold,
-                    "call jolt_x86_nz_update\npop rax\njmp .L_ranzm_{first_id}_{m}"
+                    "mov rcx,{}\nmov {slot},rcx\ntest rdx,rdx\nsetnz dl\nmovzx edx,dl\n\
+                     test rcx,rcx\nsetnz cl\nmovzx ecx,cl\nsub rcx,rdx\nadd {},rcx",
+                    mem64(off),
+                    mem64(OFF_LOADED),
                 )
                 .unwrap();
             }
@@ -1548,11 +1863,18 @@ fn emit_sd_run(
     if span_words != 0 {
         writeln!(
             out,
-            "add rax,{span_words}\nshr rax,12\nmov byte ptr [rcx+rax],1"
+            "lea rdx,[rax+{span_words}]\nshr rdx,12\nmov byte ptr [rcx+rdx],1"
         )
         .unwrap();
     }
-    writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
+    writeln!(
+        out,
+        "lzcnt rax,rax\nneg rax\nshl rax,3\nadd rax,{}\nmov rdx,{}\nadd [rax],rdx\n\
+         .L_rsd_done_{first_id}:",
+        mem64(OFF_CENSUS_NZ_BASE),
+        mem64(OFF_LOADED),
+    )
+    .unwrap();
 
     // Cold max update and per-instruction slow-access fallback.
     let max_src = if span_words != 0 { "rcx" } else { "rax" };
@@ -2285,8 +2607,26 @@ fn emit_dispatch_asm(
          mov {},r10\n\
          .L_ro_max:\n\
          mov rax,[rdx+{}]\ncmp rax,rcx\njb .L_ro_max_neg\n\
-         sub rax,rcx\nshr rax,3\nmov {},rax\nret\n\
-         .L_ro_max_neg:\nmov {},-1\nret",
+         sub rax,rcx\nshr rax,3\nmov {},rax\njmp .L_ro_io0\n\
+         .L_ro_max_neg:\nmov {},-1\n\
+         .L_ro_io0:\n\
+         mov r10,[r9+{OFF_SEG_IO0}]\ntest r10,r10\njz .L_ro_io0_empty\n\
+         mov r11,[r9+{}+8]\n\
+         mov r8,[r9+{}+16]\nand r8,-8\njz .L_ro_io0_empty\n\
+         add r8,r11\n\
+         mov rax,[rdx+{}]\n\
+         cmp rax,r11\njbe .L_ro_io0_use_start\n\
+         cmp rax,r8\njae .L_ro_io0_empty\n\
+         add rax,7\nand rax,-8\n\
+         cmp rax,r8\njae .L_ro_io0_empty\n\
+         jmp .L_ro_io0_set\n\
+         .L_ro_io0_use_start:\nmov rax,r11\n\
+         .L_ro_io0_set:\n\
+         mov {},rax\n\
+         sub r8,rax\nmov {},r8\n\
+         sub rax,r11\nadd r10,rax\nmov {},r10\nret\n\
+         .L_ro_io0_empty:\n\
+         mov {},0\nmov {},0\nmov {},0\nret",
         off.ram,
         mem64(OFF_LOAD_LO),
         mem64(OFF_LOAD_WORDS),
@@ -2303,21 +2643,15 @@ fn emit_dispatch_asm(
         off.max_addr,
         mem64(OFF_MAX_REL),
         mem64(OFF_MAX_REL),
-    )
-    .unwrap();
-
-    // Branchless jolt_x86_nz_update / dec (preserves rax = word, clobbers rcx, rdx).
-    writeln!(
-        s,
-        ".globl jolt_x86_nz_update\n.hidden jolt_x86_nz_update\njolt_x86_nz_update:\n\
-         movzx ecx,cl\nneg rcx\nor rcx,1\n\
-         lzcnt rdx,rax\nneg rdx\nshl rdx,3\nadd rdx,{}\n\
-         add qword ptr [rdx],rcx\nret\n\
-         .globl jolt_x86_nz_dec\n.hidden jolt_x86_nz_dec\njolt_x86_nz_dec:\n\
-         lzcnt rdx,rax\nneg rdx\nshl rdx,3\nadd rdx,{}\n\
-         dec qword ptr [rdx]\nret",
-        mem64(OFF_CENSUS_NZ_BASE),
-        mem64(OFF_CENSUS_NZ_BASE),
+        OFF_SEG_IO0,
+        OFF_SEG_IO0,
+        off.min_addr,
+        mem64(OFF_IO0_LO),
+        mem64(OFF_IO0_SPAN),
+        mem64(OFF_IO0_PTR),
+        mem64(OFF_IO0_LO),
+        mem64(OFF_IO0_SPAN),
+        mem64(OFF_IO0_PTR),
     )
     .unwrap();
 
@@ -2377,12 +2711,7 @@ fn emit_dispatch_asm(
              cmp r10d,{NO_DOMAIN_U32}\njae 2f\n\
              mov r11,{}\ninc qword ptr [r11+r10*8]\n2:\n\
              shl ecx,3\nshrd rax,rdx,cl\nmov rdx,rax\n\
-             shr r9,32\nand r9d,7\n\
-             cmp r9d,3\nje .L_cold_fast_ret\n\
-             cmp r9d,2\nje .L_cold_z4\n\
-             cmp r9d,6\nje .L_cold_s4\n\
-             cmp r9d,1\nje .L_cold_z2\n\
-             jmp .L_cold_s2",
+             jmp .L_cold_extract",
             mem64(OFF_LOAD_LO),
             mem64(OFF_LOAD_SPAN),
             mem64(OFF_LOAD_SPAN),
@@ -2394,7 +2723,7 @@ fn emit_dispatch_asm(
         )
         .unwrap();
     }
-    // Sub-case L2: io_regions[0] non-straddling load.
+    // Sub-case L2: io_regions[0] non-straddling load via frame-cached bounds.
     s.push_str(".L_cold_try_io:\n");
     if !allow_misaligned {
         s.push_str("lea eax,[r11-1]\ntest r8d,eax\njnz .L_cold_to_c\n");
@@ -2402,43 +2731,28 @@ fn emit_dispatch_asm(
     writeln!(
         s,
         "mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\nja .L_cold_to_c\n\
-         mov r10,{}\nmov rax,[r10+{}+8]\ncmp r8,rax\njb .L_cold_to_c\n\
-         cmp r8,[r10+{}+24]\njae .L_cold_to_c\n\
-         mov rdx,r8\nand rdx,-8\n\
-         mov r11,{}\ncmp rdx,[r11+{}]\njb .L_cold_to_c\n\
-         sub rdx,rax\n\
-         mov rax,[r10+{}+16]\nsub rax,8\njb .L_cold_to_c\n\
-         cmp rdx,rax\nja .L_cold_to_c\n\
-         mov rax,r8\nand rax,-8\ncmp rax,[r11+{}]\njbe 3f\nmov [r11+{}],rax\n3:\n\
-         mov rax,[r10+{}]\nmov rdx,[rax+rdx]\n\
+         mov rax,r8\nsub rax,{}\ncmp rax,{}\njae .L_cold_to_c\n\
+         cmp {},0\njl .L_cold_to_c\n\
+         and rax,-8\n\
+         mov r10,{}\nmov rdx,[r10+rax]\n\
          mov [r13],rdx\nadd r13,8\n\
          mov r10,{}\nmov eax,dword ptr [r10+8]\ncmp eax,{NO_DOMAIN_U32}\njae 4f\n\
          mov r10,{}\ninc qword ptr [r10+rax*8]\n4:\n\
          shl ecx,3\nshrx rdx,rdx,rcx\n\
-         shr r9,32\nand r9d,7\n\
-         cmp r9d,3\nje .L_cold_fast_ret\n\
-         cmp r9d,0\nje .L_cold_z1\n\
-         cmp r9d,2\nje .L_cold_z4\n\
-         cmp r9d,6\nje .L_cold_s4\n\
-         cmp r9d,1\nje .L_cold_z2\n\
-         cmp r9d,4\nje .L_cold_s1\n\
-         .L_cold_s2:\nmovsx rdx,dx\njmp .L_cold_fast_ret\n\
-         .L_cold_s1:\nmovsx rdx,dl\njmp .L_cold_fast_ret\n\
-         .L_cold_z1:\nmovzx edx,dl\njmp .L_cold_fast_ret\n\
-         .L_cold_z2:\nmovzx edx,dx\njmp .L_cold_fast_ret\n\
-         .L_cold_z4:\nmov edx,edx\njmp .L_cold_fast_ret\n\
-         .L_cold_s4:\nmovsxd rdx,edx\n\
+         .L_cold_extract:\n\
+         mov rcx,r9\nshr rcx,32\nand ecx,3\n\
+         mov eax,8\nshl eax,cl\n\
+         mov ecx,64\nsub ecx,eax\n\
+         shlx rdx,rdx,rcx\n\
+         shrx r10,rdx,rcx\n\
+         sarx rdx,rdx,rcx\n\
+         bt r9,34\ncmovnc rdx,r10\n\
          .L_cold_fast_ret:\n\
          mov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\nret",
-        mem64(OFF_SEG),
-        OFF_SEG_IO0,
-        OFF_SEG_IO0,
-        mem64(OFF_BASE),
-        off.min_addr,
-        OFF_SEG_IO0,
-        off.max_addr,
-        off.max_addr,
-        OFF_SEG_IO0,
+        mem64(OFF_IO0_LO),
+        mem64(OFF_IO0_SPAN),
+        mem64(OFF_MAX_REL),
+        mem64(OFF_IO0_PTR),
         mem64(OFF_COLD_DESC),
         mem64(OFF_COUNTS),
         mem64(OFF_SAVE_REGS + 16),
@@ -2549,6 +2863,7 @@ fn emit_dispatch_asm(
         "mov {},rsi\nmov {},rdi\nmov {},r8\nmov {},r9\nmov {},r10\nmov {},r11\n\
          mov {},rcx\n\
          call jolt_x86_flush_max\n\
+         mov rdx,{}\nmov rax,[rdx+{}]\nmov {},rax\nmov rax,[rdx+{}]\nmov {},rax\n\
          mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\n\
          mov rcx,{}\n\
          lea rdi,[rbp+{}]\nmov rsi,[rcx]\nmov rax,{}\nmov rdx,[rax+{}]\nsub rdx,r12\n\
@@ -2556,7 +2871,15 @@ fn emit_dispatch_asm(
          sub rsp,8\ncall jolt_segment_port\nadd rsp,8\n\
          mov {},eax\n\
          mov rdx,{}\nmov r13,[rdx+{OFF_SEG_TAPE}]\n\
+         mov rdx,{}\n\
+         mov rax,[rdx+{}]\ncmp rax,{}\njne .L_port_refresh\n\
+         mov rax,[rdx+{}]\ncmp rax,{}\njne .L_port_refresh\n\
+         mov rax,[rdx+{}]\nmov rcx,{}\ncmp rax,rcx\njb .L_port_after_obs\n\
+         sub rax,rcx\nshr rax,3\ncmp rax,{}\njle .L_port_after_obs\n\
+         mov {},rax\njmp .L_port_after_obs\n\
+         .L_port_refresh:\n\
          call jolt_x86_refresh_obs\n\
+         .L_port_after_obs:\n\
          mov rsi,{}\nmov rdi,{}\nmov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\n\
          mov eax,{}\ntest eax,eax\njnz .L_port_err\n\
          mov rax,{}\nmov ecx,dword ptr [rax+12]\nmov rdx,{}\nmov rdx,[rdx+{OFF_SEG_CALLS}]\n\
@@ -2571,6 +2894,11 @@ fn emit_dispatch_asm(
         mem64(OFF_SAVE_REGS + 32),
         mem64(OFF_SAVE_REGS + 40),
         mem64(OFF_COLD_DESC),
+        mem64(OFF_BASE),
+        off.min_addr,
+        mem64(OFF_COLD_A),
+        off.ram,
+        mem64(OFF_COLD_B),
         mem64(OFF_SEG),
         mem64(OFF_COLD_DESC),
         OFF_BASE_MEM,
@@ -2579,6 +2907,15 @@ fn emit_dispatch_asm(
         OFF_BASES,
         mem32(OFF_LOADED),
         mem64(OFF_SEG),
+        mem64(OFF_BASE),
+        off.min_addr,
+        mem64(OFF_COLD_A),
+        off.ram,
+        mem64(OFF_COLD_B),
+        off.max_addr,
+        mem64(OFF_LOAD_LO),
+        mem64(OFF_MAX_REL),
+        mem64(OFF_MAX_REL),
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
         mem64(OFF_SAVE_REGS + 16),
