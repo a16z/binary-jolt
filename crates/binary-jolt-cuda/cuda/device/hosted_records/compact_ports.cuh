@@ -1423,7 +1423,7 @@ struct DeadColSampler {
 };
 
 // scan_member_programs checks all operands before either a cached or a direct sample.
-template <typename SlotFile, typename ColSampler>
+template <bool FuseColumns = true, typename SlotFile, typename ColSampler>
 BJC_CP_INLINE F128 eval_member_program(const uint32_t* meta, const F128* pub_tables,
                                               const CompactMemberProg& prog, uint32_t sample,
                                               SlotFile& slots, const ColSampler& col_sampler,
@@ -1449,8 +1449,10 @@ BJC_CP_INLINE F128 eval_member_program(const uint32_t* meta, const F128* pub_tab
     if (op == kOpLoadCol || op == kOpAddCol || op == kOpMulCol) {
       // mark_column_runs encodes the operation in the top two bits and the
       // number of repeats in the low six. Only column immediates vary in a run.
-      const uint32_t count = src_b & 63u;
-      const uint32_t kind = src_b >> 6;
+      // Warp-striped slots consume one operand at a time to avoid keeping
+      // several decoded records live across a direct column read.
+      const uint32_t count = FuseColumns ? src_b & 63u : 0u;
+      const uint32_t kind = FuseColumns ? src_b >> 6 : 0u;
       if (kind == 3u) {
         const uint32_t rhs = words[2u * pc + 2u] >> 16;
         const uint32_t tmp = (words[2u * pc + 2u] >> 8) & 255u;

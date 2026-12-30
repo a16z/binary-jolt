@@ -63,7 +63,7 @@ struct RoundTile {
   static constexpr uint32_t smem_limit = (Warps == 4u) ? kStage3BlockDynSmem : kMaxRoundDynSmem;
   static constexpr uint32_t stage_ops = kCompactStageOps;
   static constexpr bool has_cold = HasCold;
-  static constexpr unsigned min_blocks_per_sm = 384u / threads;
+  static constexpr unsigned min_blocks_per_sm = 256u / threads;
   static constexpr uint32_t max_eval_x = (SubWidth == 32u) ? 32u : (SubWidth + 1u);
 
   static_assert(Warps == 1u || Warps == 2u || Warps == 4u);
@@ -230,10 +230,10 @@ compute_round_smem_layout(const CompactFamilyRoundArgs& a) {
   if (Tile::warps > 1u && a.pairs >= kCompactStagePairs && program_off < Tile::smem_limit) {
     const uint32_t headers = sizeof(RoundProgram) * a.num_members;
     const uint32_t request = headers + sizeof(CompactOp) * Tile::stage_ops;
-    // Cap optional program staging at the tile's 16W (full) or 12W (3/4) SMEM occupancy tier.
-    constexpr uint32_t kFullOccCap = kSmemPoolBytes / Tile::min_blocks_per_sm - kRoundStaticBytes;
+    // Limit optional staging to the shared-memory tier already needed by the tile.
+    constexpr uint32_t kFullOccCap = kSmemPoolBytes / (512u / Tile::threads) - kRoundStaticBytes;
     constexpr uint32_t kThreeQtrCap =
-        kSmemPoolBytes / ((Tile::min_blocks_per_sm * 3u) / 4u) - kRoundStaticBytes;
+        kSmemPoolBytes / (384u / Tile::threads) - kRoundStaticBytes;
     uint32_t stage_cap = Tile::smem_limit;
     if (program_off <= kFullOccCap) {
       stage_cap = kFullOccCap;
@@ -1719,7 +1719,7 @@ __device__ __noinline__ bool run_unbanked_record_loop(RoundStaticStorage<false>*
 }
 
 template <bool IsRecord, bool IsLane>
-__device__ __noinline__ bool add_direct_sample(const RoundStaticStorage<IsLane>* shared,
+__device__ __forceinline__ bool add_direct_sample(const RoundStaticStorage<IsLane>* shared,
                                                uint32_t mi, uint32_t sample, uint64_t pair,
                                                uint32_t rec_off) {
   const auto& a = shared->args;
@@ -1729,7 +1729,7 @@ __device__ __noinline__ bool add_direct_sample(const RoundStaticStorage<IsLane>*
   bool bad = false;
   WarpSlotFile slots{};
   const DirectSampler<IsRecord> sampler{a, rec_off | uint32_t(has_lut), pair, &bad, shared->zero};
-  const bjc::F128 v = eval_member_program(a.meta, a.pub_tables, prog,
+  const bjc::F128 v = eval_member_program<false>(a.meta, a.pub_tables, prog,
                                          compact_eval_x(sample, skip_one), slots, sampler,
                                          shared->zero, a.meta + prog.ops_at);
   if (!bad && threadIdx.x % kWarpSize == 0u) {
