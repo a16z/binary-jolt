@@ -236,7 +236,7 @@ impl ScratchLayout {
             _ => return Err(ExecError::Geometry("unknown arena probe")),
         };
         if transpose != 0 {
-            ScratchRegion::alloc(
+            let _boundaries = ScratchRegion::alloc(
                 &mut cursor,
                 chunk.segments.len(),
                 32,
