@@ -371,12 +371,15 @@ mod tests {
                 .map(|tensor| tensor.fold_bits(&bits).unwrap()[0])
                 .sum::<F128>();
             let coverage = F128::from_raw(177);
-            let weight = (0..live as usize)
-                .map(|i| {
-                    eq_index(&rho, i).unwrap()
-                        * (bit_factor * eq_index(&tau, i).unwrap() + coverage)
-                })
-                .sum::<F128>();
+            let prefix_weight = |len: u32| {
+                (0..len as usize)
+                    .map(|i| {
+                        eq_index(&rho, i).unwrap()
+                            * (bit_factor * eq_index(&tau, i).unwrap() + coverage)
+                    })
+                    .sum::<F128>()
+            };
+            let weight = prefix_weight(live);
             let expected = values[..8].iter().fold(weight, |product, &d| product * d)
                 + certificate.terminal(&rho, &reads).unwrap();
             let weight = (&membership, bits.as_slice(), coverage);
@@ -440,12 +443,7 @@ mod tests {
                         .sum::<F128>()
             };
             assert_eq!(runs.iter().map(run).sum::<F128>(), a);
-            let capacity_weight = (0..capacity as usize)
-                .map(|i| {
-                    eq_index(&rho, i).unwrap()
-                        * (bit_factor * eq_index(&tau, i).unwrap() + coverage)
-                })
-                .sum::<F128>();
+            let capacity_weight = prefix_weight(capacity);
             let origin = eq_index(&cycle, 0).unwrap();
             let activated = values[..8]
                 .iter()
@@ -455,7 +453,9 @@ mod tests {
             let mut sent = reads.clone();
             sent.push(a);
             let sum = active.bigint_terminal(&rho, &sent, weight, &mut Counted::default());
-            let sum = sum.unwrap().close(&mut ClearDomain, &F128::zero());
+            let sum = sum.unwrap();
+            assert_eq!(sum.pairs[0].1, capacity_weight * reads[7]);
+            let sum = sum.close(&mut ClearDomain, &F128::zero());
             assert_eq!((sent.len(), sum.unwrap()), (18, activated));
             assert!(active
                 .bigint_terminal(&rho, &reads, weight, &mut Counted::default())

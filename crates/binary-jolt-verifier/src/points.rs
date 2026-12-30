@@ -109,7 +109,7 @@ pub fn eq_index<F: JoltField>(point: &[F], index: usize) -> Result<F, PointsErro
 
 /// The low `log` coordinates of `point` and the mass `eq(high, first >> log)` of the
 /// dyadic span of `2^log` ranks from `first` in its high coordinates.
-pub fn dyadic_span<F: JoltField>(
+pub(crate) fn dyadic_span<F: JoltField>(
     point: &[F],
     log: u32,
     first: u64,
