@@ -139,7 +139,7 @@ impl MemberPlan {
     }
 }
 
-/// The read check's chunking at `log_t`: `chunks` warps of `chunk_len` cycles, at
+/// The paired read check's chunking at `log_t`: `chunks` warps of `chunk_len` cycles, at
 /// most [`MAX_CHUNKS`], with `chunks * chunk_len = T`.
 pub fn chunking(log_t: usize) -> (usize, usize) {
     let cycles = 1usize << log_t;

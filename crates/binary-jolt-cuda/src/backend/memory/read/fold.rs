@@ -191,7 +191,7 @@ impl ReadLayout {
                     gamma: &gamma,
                     lift: &lift,
                     inc: &source.inc,
-                    compact_weights: Some(&cycle.a[0]),
+                    compact_weights: &cycle.a[0],
                     phase_scratch: [&cycle.a[1], &cycle.b[0], &cycle.b[1]],
                 },
             )

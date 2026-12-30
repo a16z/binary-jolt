@@ -225,7 +225,7 @@ pub struct SourceArgs {
     extra: *const c_void,
     /// Output: the 64 bit-lift weights; cycle: the address point table.
     weights: *const c_void,
-    /// Cycle: each chunk's starting value.
+    /// Output: the prior draws in the terminal point buffer. Cycle: each chunk's starting value.
     chunks: *const c_void,
     ports: History,
     entries: u64,

@@ -95,6 +95,7 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
     let [trace_id, initial_id, ranges_id, gamma_id, lift_id, inc_id, fault_id, point_id] =
         [t / 2, seeds.len(), 1, 1, 64, t, 1, BITS].map(|len| shape.table(len, 0..=0));
     let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
+    let compact_id = shape.table(t / 2, 0..=0)?;
     let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
     let suffix = suffix_fields(LOG_T)?;
     let [a, b, c, d] =
@@ -124,7 +125,7 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
         inc: &inc,
         lift: &lift,
         ports: None,
-        compact_weights: None,
+        compact_weights: &ctx.reserve(compact_id, t / 2)?,
         phase_scratch: [&w0, &w1, &binc],
     };
     let mut read = prepare(&layout, &ctx, points, LOG_T, tables)?;

@@ -365,41 +365,6 @@ __device__ __forceinline__ uint64_t find_port_cycle_u32(const uint32_t* director
   return lo;
 }
 
-__device__ __forceinline__ void emit_port_range(const RamArgs& a, const RawHistory& raw,
-                                                const uint32_t* directory,
-                                                const uint32_t* occurrences,
-                                                const uint32_t* writers, uint64_t* stage_buf,
-                                                uint64_t stage_base, uint64_t range_start,
-                                                uint64_t range_end, uint64_t& g_cur, uint64_t g_end,
-                                                unsigned& count, unsigned lane) {
-  uint64_t j = range_start;
-  while (g_cur < g_end) {
-    const uint32_t* grp = directory + 4ull * g_cur;
-    const uint32_t cyc = grp[0];
-    if (cyc >= range_end) break;
-    for (uint64_t c = j + lane; c < cyc; c += 32)
-      stage_buf[stage_base + count + (c - j)] = load_native_rec(a, raw, c);
-    count += unsigned(cyc - j);
-    const uint32_t r0 = grp[1], r1 = grp[5];
-    for (uint64_t r = uint64_t(r0) + lane; r < r1; r += 32)
-      stage_buf[stage_base + count + (r - r0)] =
-          make_rec(a, r, occurrences[2ull * r + 1], false, true);
-    count += (r1 - r0);
-    if (lane == 0) stage_buf[stage_base + count] = load_native_rec(a, raw, cyc);
-    count += 1;
-    const uint32_t w0 = grp[2], w1 = grp[6];
-    for (uint64_t w = uint64_t(w0) + lane; w < w1; w += 32)
-      stage_buf[stage_base + count + (w - w0)] =
-          make_rec(a, w, occurrences[2ull * writers[w] + 1], true, true);
-    count += (w1 - w0);
-    j = uint64_t(cyc) + 1;
-    g_cur += 1;
-  }
-  for (uint64_t c = j + lane; c < range_end; c += 32)
-    stage_buf[stage_base + count + (c - j)] = load_native_rec(a, raw, c);
-  count += unsigned(range_end - j);
-}
-
 // Pass 1 layout inside Checkpoints (u32):
 //   [0 .. cycle_chunks + 1): chunk_counts / chunk_offsets
 //   [cycle_chunks + 1 .. 2*cycle_chunks + 1): chunk_stores
@@ -419,7 +384,6 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
   const unsigned below = (1u << lane) - 1;
   uint32_t* w_hist = top_buckets > 1 ? sh_hist + warp * top_buckets : nullptr;
   const bool occ = is_occupied(a);
-  const bool do_compact = !occ || (a.x[22] != 0);
   const uint64_t compact_flag = occ ? COMPACT_ROW : TAGGED_ROW;
   const uint32_t* directory = reinterpret_cast<const uint32_t*>(a.ports.cycles);
   const auto* occurrences = reinterpret_cast<const uint32_t*>(a.ports.occurrences);
@@ -451,10 +415,7 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
     unsigned count = 0;
     uint64_t g_cur = g_start;
 
-    if (!do_compact) {
-      emit_port_range(a, raw, directory, occurrences, writers, stage_buf, stage_base, first,
-                      chunk_end, g_cur, g_end, count, lane);
-    } else {
+    {
       const uint64_t weight_base = first >> 1;
       unsigned weight_count = 0, open_slot = 0, open_len = 0;
       bool open = false;
@@ -482,13 +443,17 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
 
       for (uint64_t at = first; at < chunk_end; at += 32) {
         const uint64_t step_end = at + 32 < chunk_end ? at + 32 : chunk_end;
-        if (occ && g_cur < g_end && directory[4ull * g_cur] < step_end) {
-          close_open();
-          emit_port_range(a, raw, directory, occurrences, writers, stage_buf, stage_base, at,
-                          step_end, g_cur, g_end, count, lane);
-          continue;
+        // Insert port reads before the native access and port writes after
+        // it. Only writes break a run of equal native reads. The directory
+        // has one group per occupied cycle, in strictly increasing order.
+        unsigned groups = 0, barriers = 0;
+        if (g_cur < g_end && directory[4ull * g_cur] < step_end) {
+          const auto* d = directory + 4ull * (g_cur + lane < g_end ? g_cur + lane : g_end);
+          const bool live = g_cur + lane < g_end && d[0] < step_end;
+          const unsigned here = live ? 1u << unsigned(d[0] - at) : 0u;
+          groups = __reduce_or_sync(full, here);
+          barriers = __reduce_or_sync(full, live && d[2] != d[6] ? here : 0u);
         }
-
         const uint64_t c = at + lane;
         const bool active = c < chunk_end;
         const uint64_t native = active ? load_native_rec(a, raw, c) : 0;
@@ -497,10 +462,10 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
         const bool idle = active && !stored && address == 0;
         const bool nonzero_read = active && !stored && address != 0;
         const unsigned active_mask = __ballot_sync(full, active);
-        const unsigned stores = __ballot_sync(full, stored);
+        const unsigned stores = __ballot_sync(full, stored) | barriers;
         const unsigned idles = __ballot_sync(full, idle);
 
-        if (!stores && idles == active_mask) {
+        if (!groups && !stores && idles == active_mask) {
           if (raw.native_old) {
             const uint64_t old_v = active ? native_old_at(raw, c) : 0;
             const uint64_t ref_old = open ? open_old : lane_u64(old_v, 0);
@@ -532,7 +497,7 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
         const F128 idle_sum = idle ? peer_f128(e_val, idle_peers) : F128{0, 0};
 
         const bool prior_open = open;
-        const unsigned m0 = stores ? ((1u << (unsigned(__ffs(stores)) - 1u)) - 1u) : full;
+        const unsigned m0 = stores ? (stores ^ (stores - 1u)) : full;
         const unsigned idles0 = idles & m0;
         if (prior_open && idles0) {
           const unsigned l0 = unsigned(__ffs(idles0)) - 1u;
@@ -575,7 +540,23 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
                           closed_idle_merged || opens_tail;
         const bool weighted = read_leader || closed_idle_merged;
         const unsigned emits = __ballot_sync(full, emit);
-        const unsigned slot = count + unsigned(__popc(emits & below));
+        unsigned slot = count + unsigned(__popc(emits & below));
+        if (groups) {
+          const auto* head = directory + 4ull * g_cur;
+          const auto* d = head + 4 * __popc(groups & below);
+          slot += (d[1] - head[1]) + (d[2] - head[2]);
+          if (groups & (1u << lane)) {
+            for (unsigned r = d[1]; r < d[5]; ++r)
+              stage_buf[stage_base + slot++] = make_rec(a, r, occurrences[2ull * r + 1], false, true);
+            unsigned out = slot + unsigned(emit);
+            for (unsigned w = d[2]; w < d[6]; ++w)
+              stage_buf[stage_base + out++] =
+                  make_rec(a, w, occurrences[2ull * writers[w] + 1], true, true);
+          }
+          const unsigned n = __popc(groups);
+          count += (head[4 * n + 1] - head[1]) + (head[4 * n + 2] - head[2]);
+          g_cur += n;
+        }
         const unsigned leaders = __ballot_sync(full, weighted);
         const unsigned wslot = weight_count + unsigned(__popc(leaders & below));
 
@@ -1926,7 +1907,7 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
                                ext.cap_w1 == 0 || ext.cap_inc == 0;
   if (has_indexed || missing_scratch || a.x[31] != 0 || !raw.status ||
       bool(raw.native_old) != bool(raw.native_inc) || (occ && raw.native_old != 0) ||
-      a.x[22] > 1 || (a.x[22] && (!occ || !a.p[17])) || bits < 2 || bits > 30 || phase >= bits ||
+      !a.p[17] || bits < 2 || bits > 30 || phase >= bits ||
       width < 1 || (width == 1 && (phase == 0 || phase + 1 != bits)) || width > 10 ||
       width > bits - phase ||
       bound < phase || bound >= phase + width || a.x[9] == 0 || a.x[9] > kMaxBlocks ||

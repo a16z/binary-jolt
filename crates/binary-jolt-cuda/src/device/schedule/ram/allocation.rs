@@ -272,7 +272,7 @@ impl RamAllocationPlan {
 /// `x[16..19]` holds the RAM chunk shifts, one byte each;
 /// `x[19]` is the protection controls' offset from `p[10]` in fields, `x[20]`
 /// their bound count (zero for a relation with no protection).
-/// Scheduled Read uses `x[21]` for the fault index and `x[22]` for port compaction.
+/// Scheduled Read uses `x[21]` for the fault index.
 /// `x[24]` is address_bits;
 /// `x[25..27]` holds challenge_high64 as two limbs; `x[27]` selects the packed cycle
 /// kernel (0: chunk moments, 1: prefix and first reply, 2: first bind and next reply).

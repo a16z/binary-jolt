@@ -520,9 +520,8 @@ __device__ void pair_wire(const F128Mul& mul, const F128 (&v)[3], F128 s, F128 t
   out[3] = add(mul(l0, b), mul(s, v[0]));
 }
 
-__device__ __forceinline__ void pair_finish(const RamPairArgs& args, const F128Mul& mul, F128 r,
-                                            F128 (&v)[3]) {
-  if (!grid_xor<3>(v, scratch_at(args.scratch, kPartials))) return;
+__device__ __forceinline__ void pair_message(const RamPairArgs& args, const F128Mul& mul, F128 r,
+                                             const F128 (&v)[3]) {
   F128* state = args.scratch + kState;
   F128 s = F128{1, 0};
   if (args.round != 0) s = mul(state[kScalar], add(add(F128{1, 0}, args.point[args.round - 1]), r));
@@ -532,6 +531,11 @@ __device__ __forceinline__ void pair_finish(const RamPairArgs& args, const F128M
   pair_wire(mul, v, s, args.point[args.round], message);
 #pragma unroll
   for (int k = 0; k < 4; ++k) args.out[k] = mul(message[k], coefficient);
+}
+
+__device__ __forceinline__ void pair_finish(const RamPairArgs& args, const F128Mul& mul, F128 r,
+                                            F128 (&v)[3]) {
+  if (grid_xor<3>(v, scratch_at(args.scratch, kPartials))) pair_message(args, mul, r, v);
 }
 
 __global__ void __launch_bounds__(kBlockThreads, 2)
@@ -576,14 +580,15 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   pair_finish(args, mul, r, v);
 }
 
-__global__ void pair_output_kernel(RamPairArgs args, F128Mul mul) {
+__global__ void pair_output_kernel(RamPairArgs args, F128Mul mul, uint64_t first, uint64_t last) {
   const F128 r = scalar(args.challenge, F128{0, 0});
   PairSums sums;
   const RamSource& s = args.source;
   __shared__ F128 sw[64];
   if (threadIdx.x < 64) sw[threadIdx.x] = s.weights[threadIdx.x];
   __syncthreads();
-  for (uint64_t i = global_thread(); i < args.pairs; i += grid_stride()) {
+  if (args.round && global_thread() == 0) s.chunks[0] = r;
+  for (uint64_t i = first + global_thread(); i <= last; i += grid_stride()) {
     F128 x[2], y[2];
     if (args.mode == kDecode) {
       output_pair(s, sw, i, x, y);
@@ -608,6 +613,89 @@ __global__ void pair_output_kernel(RamPairArgs args, F128Mul mul) {
   }
   F128 v[3] = {sums.zero.reduce(), sums.lead.reduce(), sums.one.reduce()};
   pair_finish(args, mul, r, v);
+}
+
+// The prior round materialized children [lo, hi]. Only their two outer
+// siblings can affect this round without having a value in the bank.
+struct OutputSpan {
+  uint64_t lo, hi;
+
+  __host__ __device__ bool left() const { return (lo & 1) != 0; }
+  __host__ __device__ bool right() const { return (hi & 1) == 0; }
+};
+
+__device__ __forceinline__ F128 output_eq(const F128Mul& mul, const RamPairArgs& args, F128 r,
+                                          uint64_t index, unsigned first, unsigned end) {
+  F128 weight{1, 0};
+  for (unsigned bit = first; bit < end; ++bit) {
+    const F128 draw = bit + 1 == args.round ? r : args.source.chunks[bit];
+    weight = mul(weight, ((index >> bit) & 1) ? draw : add(F128{1, 0}, draw));
+  }
+  return weight;
+}
+
+// Outside the window M = 0 and D is the lifted RAM word. Each sibling
+// covers 2^round disjoint words. Reuse one low weight per thread and one
+// high weight per row of 256 words across the block and both siblings.
+__device__ __forceinline__ void output_siblings(const RamPairArgs& args, const F128Mul& mul, F128 r,
+                                                OutputSpan span, F128& left, F128& right) {
+  __shared__ F128 weights[64], high[kBlockThreads];
+  const RamSource& s = args.source;
+  if (threadIdx.x < 64) weights[threadIdx.x] = s.weights[threadIdx.x];
+  const uint64_t size = uint64_t(1) << args.round;
+  F128Accumulator a, b;
+  for (uint64_t base = uint64_t(blockIdx.x) * kBlockThreads; base < size;
+       base += kBlockThreads * grid_stride()) {
+    const uint64_t row = base + threadIdx.x * grid_stride();
+    __syncthreads();
+    if (row < size) high[threadIdx.x] = output_eq(mul, args, r, row, 8, args.round);
+    __syncthreads();
+    uint64_t j = base + threadIdx.x;
+    for (unsigned k = 0; k < kBlockThreads && j < size; ++k, j += grid_stride()) {
+      const uint64_t x = span.left() ? word_at(s.words, (span.lo - 1) * size + j) : 0;
+      const uint64_t y = span.right() ? word_at(s.words, (span.hi + 1) * size + j) : 0;
+      if (x) a.add(high[k], lift(weights, x), mul.zero);
+      if (y) b.add(high[k], lift(weights, y), mul.zero);
+    }
+  }
+  const F128 low = output_eq(mul, args, r, threadIdx.x, 0, args.round < 8 ? args.round : 8);
+  left = mul(low, a.reduce());
+  right = mul(low, b.reduce());
+}
+
+// The missing sibling's mask is zero. Its D contributes only to the leading
+// coefficient, multiplied by the other child's mask and the pair's weight.
+__device__ __forceinline__ F128 output_cross(const RamPairArgs& args, const F128Mul& mul, F128 r,
+                                             uint64_t child, F128 sibling) {
+  args.b[1][child ^ 1] = sibling;
+  const F128* masks = args.a[0] + 2 * child;
+  const F128 mask = bind(mul, masks[0], masks[1], r);
+  return mul(pair_weight(mul, args, child >> 1), mul(mask, sibling));
+}
+
+__global__ void output_fold_kernel(RamPairArgs args, F128Mul mul, OutputSpan span) {
+  const F128 r = *args.challenge;
+  if (global_thread() == 0) args.source.chunks[args.round - 1] = r;
+  PairSums sums;
+  for (uint64_t i = (span.lo >> 1) + global_thread(); i <= (span.hi >> 1); i += grid_stride()) {
+    F128 x[2]{}, y[2]{};
+#pragma unroll
+    for (int col = 0; col < 2; ++col) {
+      const F128* from = args.a[col] + 4 * i;
+      if (2 * i >= span.lo) x[col] = bind(mul, from[0], from[1], r);
+      if (2 * i + 1 <= span.hi) y[col] = bind(mul, from[2], from[3], r);
+      if (col == 0 || 2 * i >= span.lo) args.b[col][2 * i] = x[col];
+      if (col == 0 || 2 * i + 1 <= span.hi) args.b[col][2 * i + 1] = y[col];
+    }
+    sums.add_pair(mul, pair_weight(mul, args, i), x, y);
+  }
+  F128 v[5] = {sums.zero.reduce(), sums.lead.reduce(), sums.one.reduce(), {}, {}};
+  if (span.left() || span.right()) output_siblings(args, mul, r, span, v[3], v[4]);
+  if (!grid_xor<5>(v, scratch_at(args.scratch, kPartials))) return;
+  if (span.left()) v[1] = add(v[1], output_cross(args, mul, r, span.lo, v[3]));
+  if (span.right()) v[1] = add(v[1], output_cross(args, mul, r, span.hi, v[4]));
+  const F128 message[3] = {v[0], v[1], v[2]};
+  pair_message(args, mul, r, message);
 }
 
 // A 64-cycle tile spans 32 pairs or 16 quads. Both decodes use its
@@ -1483,10 +1571,22 @@ extern "C" int bjg_ram_reset(const RamResetArgs* args, void* stream) {
 extern "C" int bjg_ram_pair(const RamPairArgs* args, void* stream) {
   const cudaStream_t s = cudaStream_t(stream);
   const F128Mul m = multiplier();
-  if (args->mode == kFused) {
+  if (args->source.kind != kCycle) {
+    // For an empty mask, retain the path through address zero to form D at the terminal.
+    const RamSource& src = args->source;
+    const OutputSpan span = src.start == src.end
+                                ? OutputSpan{0, 0}
+                                : OutputSpan{src.start >> args->round, (src.end - 1) >> args->round};
+    const uint64_t first = span.lo >> 1, last = span.hi >> 1;
+    uint64_t work = last - first + 1;
+    if (args->mode == kFused) {
+      if (span.left() || span.right()) work += (uint64_t(1) << args->round) / 64;
+      output_fold_kernel<<<grid_for(work), kBlockThreads, 0, s>>>(*args, m, span);
+    } else {
+      pair_output_kernel<<<grid_for(work), kBlockThreads, 0, s>>>(*args, m, first, last);
+    }
+  } else if (args->mode == kFused) {
     pair_fused_kernel<<<grid_for(args->pairs), kBlockThreads, 0, s>>>(*args, m);
-  } else if (args->source.kind != kCycle) {
-    pair_output_kernel<<<grid_for(args->pairs), kBlockThreads, 0, s>>>(*args, m);
   } else if (args->mode == kDecode) {
     pair_decode_kernel<false><<<grid_for(args->pairs), kBlockThreads, 0, s>>>(*args, m);
   } else {

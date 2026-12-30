@@ -22,7 +22,7 @@ pub(super) const SHARDS: usize = 32;
 // Slot 0 holds q_prefix, slots 1..82 hold up to 81 packed moments, and slots
 // 82..85 hold the degree-2 claim state when ports are absent.
 const MESSAGE_FIELDS: usize = 1 + 81 + 3;
-const TABLES: usize = 13;
+const TABLES: usize = 12;
 
 enum DeviceRound {
     Scan {
@@ -116,7 +116,6 @@ pub enum Work {
     Groups,
     Checkpoints,
     Representatives,
-    Weights,
     Controls,
     Partials,
     Message,
@@ -177,7 +176,6 @@ pub(crate) fn address_tables(
             Work::Representatives,
             if compact { cycles.div_ceil(16) } else { 1 },
         ),
-        (Work::Weights, if compact { cycles / 2 } else { 1 }),
         (Work::Controls, plan.control_entries()),
         (
             Work::Partials,
@@ -308,9 +306,9 @@ impl AddressLayout {
     ) -> Result<Self, ScheduleError> {
         let (plan, tables) = address_tables(log_t, address_bits, counts)?;
         let sizes = tables.map(|(_, size)| size);
-        let [a, b, c, d, e, f, g, h, i, j, k, l, m] =
+        let [a, b, c, d, e, f, g, h, i, j, k, l] =
             sizes.map(|size| shape.table(size, live.clone()));
-        let ids = [a?, b?, c?, d?, e?, f?, g?, h?, i?, j?, k?, l?, m?];
+        let ids = [a?, b?, c?, d?, e?, f?, g?, h?, i?, j?, k?, l?];
         Ok(Self {
             plan,
             counts,
@@ -357,7 +355,7 @@ impl AddressLayout {
             || tables.inc.len() < cycles
             || tables.gamma.len() != 1
             || tables.lift.len() != 64
-            || tables.compact_weights.is_some_and(|w| w.len() < cycles / 2)
+            || tables.compact_weights.len() < cycles / 2
             || tables.phase_scratch.iter().any(|b| b.is_empty())
             || tables
                 .ports
@@ -368,7 +366,7 @@ impl AddressLayout {
         }
         let counts = tables.ports.map(|ports| ports.counts).unwrap_or_default();
         let (plan, sizes) = self.active(counts)?;
-        let [a, b, c, d, e, f, g, h, i, j, k, l, m] =
+        let [a, b, c, d, e, f, g, h, i, j, k, l] =
             std::array::from_fn(|slot| ctx.reserve(self.ids[slot], sizes[slot]));
         let native = if tables.ports.is_none() {
             tables
@@ -401,7 +399,7 @@ impl AddressLayout {
             native,
             plan,
             tables,
-            work: [a?, b?, c?, d?, e?, f?, g?, h?, i?, j?, k?, l?, m?],
+            work: [a?, b?, c?, d?, e?, f?, g?, h?, i?, j?, k?, l?],
         };
         if !disjoint(
             folded
@@ -478,10 +476,8 @@ pub(crate) struct AddressTables<'a> {
     pub(crate) lift: &'a DeviceTable<F128>,
     pub(crate) inc: &'a DeviceTable<F128>,
     pub(crate) ports: Option<AddressPorts<'a>>,
-    /// Optional `cycles / 2`-field scratch bank (e.g. `cycle.a[0]`, unused until
-    /// cycle round 1) enabling idle/repeated-read compaction in `Ports` mode
-    /// with zero extra VRAM.
-    pub(crate) compact_weights: Option<&'a DeviceTable<F128>>,
+    /// Cycle bank a[0] holds at most T/2 merged read weights until cycle decoding.
+    pub(crate) compact_weights: &'a DeviceTable<F128>,
     /// Unused cycle banks (`[cycle.a[1], cycle.b[0], cycle.b[1]]`) for
     /// phase-level weight/delta materialization during address rounds at zero extra VRAM.
     pub(crate) phase_scratch: [&'a DeviceTable<F128>; 3],
@@ -508,6 +504,7 @@ impl FoldedAddress<'_> {
                 self.tables.gamma,
                 self.tables.lift,
                 self.tables.inc,
+                self.tables.compact_weights,
             ])
             .chain(
                 self.tables
@@ -515,7 +512,6 @@ impl FoldedAddress<'_> {
                     .iter()
                     .flat_map(AddressPorts::address_inputs),
             )
-            .chain(self.tables.compact_weights)
             .chain(self.tables.phase_scratch)
     }
 
@@ -701,7 +697,6 @@ impl FoldedAddress<'_> {
             (6, Work::Checkpoints),
             (9, Work::CycleEq),
             (14, Work::Partials),
-            (17, Work::Weights),
         ] {
             p[slot] = work(name)?.addr() as u64;
         }
@@ -711,12 +706,7 @@ impl FoldedAddress<'_> {
         p[11] = checkpoint_bind.addr() as u64;
         p[12] = field(eq_capacity).addr() as u64;
         p[13] = step.input(self.tables.lift)?.addr() as u64;
-        let compact_ports = self.tables.ports.is_some()
-            && raw.native_old == 0
-            && self.tables.compact_weights.is_some();
-        if let Some(weights) = self.tables.compact_weights.filter(|_| compact_ports) {
-            p[17] = step.input(weights)?.addr() as u64;
-        }
+        p[17] = step.input(self.tables.compact_weights)?.addr() as u64;
         p[23] = step.input(self.tables.trace.table())?.addr() as u64;
         p[24] = work(Work::Representatives)?.addr() as u64;
         let mut n = [0; 13];
@@ -740,7 +730,6 @@ impl FoldedAddress<'_> {
         x[19] = protected_offset as u32;
         x[20] = (2 * ranges.len()) as u32;
         x[21] = u32::try_from(step.index()).map_err(|_| Failure::TableShape)?;
-        x[22] = u32::from(compact_ports);
         x[24] = address_bits as u32;
         let grid = x[9];
         let shards = if pack_mode == 3 { grid / 3 } else { grid }.min(SHARDS as u32);

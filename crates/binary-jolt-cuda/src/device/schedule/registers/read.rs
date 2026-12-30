@@ -2,8 +2,8 @@
 //! `Sel(k, j) = c_rs1 [rs1_j = k] + c_rs2 [rs2_j = k] + c_rd [rd_j = k]` and
 //! `Val(k, j)` the initial register plus the writes before `j`.
 //!
-//! Each address scan covers two or three bits and starts from the register checkpoints
-//! built in round 0. Cycle rounds 0 and 1 decode the selector and value at the
+//! The first address scan builds the checkpoints for the remaining scans.
+//! Cycle rounds 0 and 1 decode the selector and value at the
 //! bound address from the operands, and the later cycle rounds fold the banks. The
 //! terminal sums the three operands' address openings over the bound cycle point,
 //! each over every address coordinate: the verifier closes the relation as
@@ -24,10 +24,10 @@ use jolt_field::F128;
 
 use super::launch::{
     bjg_registers_claims, bjg_registers_copy, bjg_registers_cycle_message, bjg_registers_decode,
-    bjg_registers_deltas, bjg_registers_finish, bjg_registers_packed_address_message,
-    bjg_registers_point, bjg_registers_prefix, bjg_registers_round, bjg_registers_scan, launch_seq,
-    ClaimsArgs, CopyArgs, CycleMessageArgs, DecodeArgs, DeltasArgs, FinishArgs,
-    PackedAddressMessageArgs, PointArgs, PrefixArgs, RoundArgs, ScanArgs, TerminalPacket,
+    bjg_registers_finish, bjg_registers_packed_address_message, bjg_registers_point,
+    bjg_registers_round, bjg_registers_scan, launch_seq, ClaimsArgs, CopyArgs, CycleMessageArgs,
+    DecodeArgs, FinishArgs, PackedAddressMessageArgs, PointArgs, RoundArgs, ScanArgs,
+    TerminalPacket,
 };
 use super::{
     admit, chunking, draws, field, grid, round_windows, split_equality, windows_end, writes_a,
@@ -43,7 +43,9 @@ const DECODED: usize = 2;
 const SCALAR: usize = 3 * MAX_BLOCKS;
 /// At most three ternary moment axes, disjoint from the scan's partials.
 const PACKED_STATE: usize = SCALAR - 27;
-const _: () = assert!(9 * (MAX_CHUNKS / WARPS) <= PACKED_STATE);
+/// One selector total per register when the trace is too small for bank a[1].
+const TINY_TOTALS: usize = PACKED_STATE - 64;
+const _: () = assert!(9 * (MAX_CHUNKS / WARPS + 64) <= TINY_TOTALS);
 /// The scratch's two-entry selector and value columns of the last decoded level,
 /// on a shape with no fused round.
 const TAIL: usize = SCALAR + 1;
@@ -84,12 +86,20 @@ impl ReadSizes {
             inc: cycles,
             constants: COEFFICIENTS + registers + log_t,
             eq: windows_end(&windows(log_t), 1),
-            checkpoints: (chunking(log_t).0 + 1) * registers,
+            checkpoints: (read_chunks(log_t).0 + 1) * registers,
             scratch: SplitPoint::new(log_t).scratch_fields(),
             a: if banked { cycles / 2 } else { 0 },
             b: if banked { cycles / 4 } else { 0 },
         }
     }
+}
+
+/// Each chunk needs up to 64 selector totals in bank a[1], which has T/2 fields.
+/// Shorter traces use one chunk and keep its totals in scratch.
+fn read_chunks(log_t: usize) -> (usize, usize) {
+    let cycles = 1usize << log_t;
+    let chunk_len = chunking(log_t).1.max(cycles.min(128));
+    (cycles / chunk_len, chunk_len)
 }
 
 /// Whether a read check at `log_t` has a fused round, and so its banks.
@@ -466,7 +476,7 @@ impl<'a> RegistersRead<'a> {
     ) -> Result<(i32, u8), Failure> {
         let l = self.leased(step)?;
         let (log_t, bits) = (self.plan.log_t(), self.plan.bits() as u32);
-        let (chunks, chunk_len) = chunking(log_t);
+        let (chunks, chunk_len) = read_chunks(log_t);
         let split = SplitPoint::new(log_t);
         let mode = match (bits, bit) {
             (5, 2) => 3,
@@ -487,13 +497,14 @@ impl<'a> RegistersRead<'a> {
         } else {
             l.scratch
         };
+        let corrections = if bit == 0 { self.plan.registers() } else { 0 };
         let message = PackedAddressMessageArgs {
             partials,
             state: field(l.scratch, PACKED_STATE).cast_mut(),
             previous: if cached { step.draw(bit)? } else { ptr::null() },
             coefficient: step.draw(0)?,
             out,
-            blocks: blocks as u64,
+            blocks: (blocks + corrections) as u64,
             mode,
             reserved: 0,
         };
@@ -507,14 +518,22 @@ impl<'a> RegistersRead<'a> {
         } else {
             ptr::null_mut()
         };
+        let totals = if bit != 0 {
+            ptr::null_mut()
+        } else if chunks == 1 {
+            field(l.scratch, TINY_TOTALS).cast_mut()
+        } else {
+            step.input(self.tables.a[1])?.cast_mut()
+        };
         let scan = ScanArgs {
             operands: l.operands,
             inc: l.inc,
-            checkpoints: l.checkpoints,
+            checkpoints: l.checkpoints.cast_mut(),
             eq: l.eq,
             coefficients: l.constants,
             partials: partials.cast_mut(),
             eq_c,
+            totals,
             bound: draws(step, 1, bit)?,
             chunks: chunks as u64,
             chunk_len: chunk_len as u64,
@@ -524,42 +543,14 @@ impl<'a> RegistersRead<'a> {
             bits,
             mode,
         };
-        let status = if bit == 0 {
-            let deltas = DeltasArgs {
-                operands: l.operands,
-                inc: l.inc,
-                initial: field(l.constants, COEFFICIENTS),
-                checkpoints: l.checkpoints.cast_mut(),
-                chunks: chunks as u64,
-                chunk_len: chunk_len as u64,
-                bits,
-                reserved: 0,
-            };
-            let prefix = PrefixArgs {
-                checkpoints: l.checkpoints.cast_mut(),
-                chunks: chunks as u64,
-                bits,
-                reserved: 0,
-            };
-            // SAFETY: every address is a leased input, this step's destination or a draw
-            // slot, sized and disjoint as `new` checked.
-            unsafe {
-                launch_seq!(
-                    bjg_registers_deltas(&deltas, stream),
-                    bjg_registers_prefix(&prefix, stream),
-                    bjg_registers_scan(&scan, stream),
-                    bjg_registers_packed_address_message(&message, stream),
-                )
-            }
-        } else {
-            // SAFETY: every address is a leased input, this step's destination or a draw
-            // slot, sized and disjoint as `new` checked.
-            unsafe {
-                launch_seq!(
-                    bjg_registers_scan(&scan, stream),
-                    bjg_registers_packed_address_message(&message, stream),
-                )
-            }
+        // SAFETY: the scan and prefix share the leased checkpoints. The selector
+        // totals and both sets of partials fit disjoint ranges by read_chunks and
+        // TINY_TOTALS. All launches run on this step's stream.
+        let status = unsafe {
+            launch_seq!(
+                bjg_registers_scan(&scan, stream),
+                bjg_registers_packed_address_message(&message, stream),
+            )
         };
         Ok((status, DEGREE[0]))
     }
@@ -573,7 +564,7 @@ impl<'a> RegistersRead<'a> {
         let (log_t, bits) = (self.plan.log_t(), self.plan.bits());
         let decoded = DECODED.min(log_t);
         let [lo, lo_bits, hi, _] = *self.windows.get(cycle).ok_or(Failure::TableShape)?;
-        let (chunks, chunk_len) = chunking(log_t);
+        let (chunks, chunk_len) = read_chunks(log_t);
         let pairs = self.plan.cycles() >> (cycle + 1);
         let bind = |c: usize| {
             if c == 0 {
