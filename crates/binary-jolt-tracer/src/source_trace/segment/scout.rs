@@ -726,6 +726,113 @@ impl Scout {
         }
         self.advance_mode::<false, _, _>(segment, |_, _| false, |_| {})
     }
+
+    /// Runs up to `segments.len()` consecutive segments in one native batch call
+    /// when the native backend supports batching and word zero is fixed, falling
+    /// back to one segment otherwise. Returns `(produced, base_start)` where
+    /// segment `i` has `entry = base_start.entry + i` and shares `output_len`
+    /// and `panicked` because the batch stops right after any Rust device callback.
+    pub fn next_segments_into(
+        &mut self,
+        segments: &mut [Segment],
+    ) -> Result<(usize, Option<SegmentStart>), SegmentError> {
+        if segments.is_empty() {
+            return Ok((0, None));
+        }
+        #[cfg(feature = "transpile-experimental")]
+        if segments.len() > 1 {
+            if let (Some(word_zero), Engine::Native(session)) =
+                (self.word_zero_fixed, &mut self.engine)
+            {
+                if session.supports_batch() {
+                    if let Some(error) = self.refusal {
+                        return Err(error.into());
+                    }
+                    if self.halted {
+                        return Ok((0, None));
+                    }
+                    let count = segments.len();
+                    let per_seg_rows = SEGMENT_ROWS + self.longest_unaligned_run.max(1);
+                    let entry_tape_cursor = match self.data.checkpoints.last() {
+                        Some(last) => last.tape_cursor,
+                        None => self.data.tape_origin + self.data.tape.len() as u64,
+                    };
+                    let batch_fits = count.checked_mul(per_seg_rows).is_some_and(|max_rows| {
+                        self.execution
+                            .dimensions
+                            .trace_length
+                            .checked_add(max_rows)
+                            .is_some()
+                            && entry_tape_cursor
+                                .checked_add((max_rows as u64).saturating_mul(42))
+                                .is_some()
+                            && self
+                                .capture
+                                .post_origin
+                                .checked_add(self.data.post_words.len() as u64)
+                                .and_then(|n| n.checked_add((max_rows as u64).saturating_mul(25)))
+                                .is_some()
+                    });
+                    if batch_fits {
+                        if self.data.checkpoints.is_empty() {
+                            Checkpoint::push_captured(
+                                &mut self.data.checkpoints,
+                                &self.execution.cpu,
+                                entry_tape_cursor,
+                                word_zero,
+                            );
+                        }
+                        if self.check_halt_at_pc() {
+                            self.halted = true;
+                            return Ok((0, None));
+                        }
+                        let entry = (self.data.checkpoints.len() - 1) as u64;
+                        let device = &self.execution.cpu.ram.jolt_device;
+                        let base_start = SegmentStart {
+                            entry,
+                            output_len: device.outputs.len(),
+                            panicked: device.panic,
+                        };
+                        let Engine::Native(session) = &mut self.engine else {
+                            return Err(SegmentError::Geometry);
+                        };
+                        let (produced, outcome) = session.run_batch(
+                            &mut self.execution,
+                            &mut self.data,
+                            &mut self.capture.dirty,
+                            segments,
+                            word_zero,
+                            &mut self.scratch,
+                            &mut self.call_counts,
+                            &mut self.capture.terminal,
+                            SEGMENT_ROWS,
+                        )?;
+                        match outcome {
+                            NativeOutcome::Finished => self.halted = true,
+                            NativeOutcome::Budget => {}
+                            NativeOutcome::Error(error) => self.refusal = Some(error),
+                        }
+                        if produced == 0 {
+                            if let NativeOutcome::Error(error) = outcome {
+                                return Err(error.into());
+                            }
+                            return Ok((0, None));
+                        }
+                        self.capture.start = Some(SegmentStart {
+                            entry: entry + (produced as u64 - 1),
+                            ..base_start
+                        });
+                        return Ok((produced, Some(base_start)));
+                    }
+                }
+            }
+        }
+        if self.next_segment_into(&mut segments[0])? {
+            Ok((1, self.capture.start))
+        } else {
+            Ok((0, None))
+        }
+    }
 }
 
 impl CheckpointScout {

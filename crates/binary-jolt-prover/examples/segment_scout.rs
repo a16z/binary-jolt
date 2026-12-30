@@ -37,7 +37,7 @@ use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::continuation::RecordBudget;
 use binary_jolt_trace::preprocess_with_configuration;
 use binary_jolt_tracer::{
-    segment::{Scout, Segment},
+    segment::{Scout, Segment, SEGMENT_ROWS},
     transpile::{NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram},
     BinaryJoltProgram, SourceTracerBackend,
 };
@@ -310,24 +310,34 @@ impl Measurement {
             digest: digest.then(ScoutDigest::default),
             ..Self::default()
         };
+        const BARE_BATCH_SIZE: usize = 32;
         let mut start = Instant::now();
         let mut chunk = Chunk::default();
-        while let Some(segment) = scout.next_segment()? {
-            chunk.rows = chunk
-                .rows
-                .checked_add(segment.census.rows)
-                .ok_or(MeasurementError::Counter)?;
-            chunk.tape_words = chunk
-                .tape_words
-                .checked_add(segment.census.tape_words)
-                .ok_or(MeasurementError::Counter)?;
-            if digest {
-                measurement.segments.push(segment);
+        let mut batch = vec![Segment::default(); BARE_BATCH_SIZE];
+        loop {
+            let cap = (target_rows.saturating_sub(chunk.rows) / SEGMENT_ROWS as u64)
+                .clamp(1, BARE_BATCH_SIZE as u64) as usize;
+            let (produced, _) = scout.next_segments_into(&mut batch[..cap])?;
+            if produced == 0 {
+                break;
             }
-            if chunk.rows >= target_rows {
-                measurement.finish_chunk(&mut scout, std::mem::take(&mut chunk), start);
-                scout.clear_data();
-                start = Instant::now();
+            for &segment in &batch[..produced] {
+                chunk.rows = chunk
+                    .rows
+                    .checked_add(segment.census.rows)
+                    .ok_or(MeasurementError::Counter)?;
+                chunk.tape_words = chunk
+                    .tape_words
+                    .checked_add(segment.census.tape_words)
+                    .ok_or(MeasurementError::Counter)?;
+                if digest {
+                    measurement.segments.push(segment);
+                }
+                if chunk.rows >= target_rows {
+                    measurement.finish_chunk(&mut scout, std::mem::take(&mut chunk), start);
+                    scout.clear_data();
+                    start = Instant::now();
+                }
             }
         }
         if chunk.rows == 0 {

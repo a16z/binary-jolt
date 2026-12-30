@@ -405,6 +405,8 @@ _Static_assert(sizeof(NodeLog)=={},"native node log ABI");
          _Static_assert(offsetof(SegmentLog, data_store_lo) == 168, \"x86 Seg.data_store_lo\");\n\
          _Static_assert(offsetof(SegmentLog, data_store_hi) == 176, \"x86 Seg.data_store_hi\");\n\
          _Static_assert(offsetof(SegmentLog, io_regions) == 184, \"x86 Seg.io_regions\");\n\
+         _Static_assert(offsetof(SegmentLog, batch) == 280, \"x86 Seg.batch\");\n\
+         _Static_assert(offsetof(BatchLog, checkpoints) == 8 && offsetof(BatchLog, max_segments) == 112 && offsetof(BatchLog, produced) == 120 && offsetof(BatchLog, stop_after_seg) == 128, \"x86 BatchLog\");\n\
          _Static_assert(offsetof(SegmentIoRegion, bytes) == 0 && offsetof(SegmentIoRegion, start) == 8 && offsetof(SegmentIoRegion, len) == 16 && offsetof(SegmentIoRegion, end) == 24, \"x86 IoRegion\");\n\
          _Static_assert(offsetof(Census, straddles) == 16, \"x86 Census.straddles\");\n\
          _Static_assert(offsetof(Census, highest_word) == 32, \"x86 Census.highest_word\");\n\

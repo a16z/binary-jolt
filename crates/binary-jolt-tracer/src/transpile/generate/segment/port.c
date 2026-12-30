@@ -5,6 +5,7 @@ int jolt_segment_port_slow(BaseMemory *mem, uint64_t pc, uint64_t row,
     BaseLog *base = mem->log;
     SegmentLog *log = base->segment;
     SegmentPort sp = {0};
+    if (log->batch) log->batch->stop_after_seg = 1;
     if (log->port(mem->ctx, log->scratch, pc, row, bases, &sp, &base->common.ram)) {
         return 1;
     }

@@ -48,6 +48,8 @@ const OFF_COLD_B: i32 = 328;
 const OFF_IO0_LO: i32 = 336;
 const OFF_IO0_SPAN: i32 = 344;
 const OFF_IO0_PTR: i32 = 352;
+const OFF_BATCH: i32 = 360;
+const OFF_BATCH_PC: i32 = 368;
 
 const OFF_SEG_RAM_WORDS: i32 = 0;
 const OFF_SEG_RAM_SPAN: i32 = 8;
@@ -2404,15 +2406,22 @@ fn emit_dispatch_asm(
     let mut s = String::with_capacity(64 * 1024);
     s.push_str(".intel_syntax noprefix\n.section .text,\"ax\",@progbits\n");
 
-    // Public entry point: int jolt_execute(State *s, uint64_t budget, Row *out, void *ctx, Memory memory)
+    // Public entry points:
+    //   int jolt_execute(State *s, uint64_t budget, BaseLog *base, void *ctx, Memory memory)
+    //   int jolt_execute_batch(..., BatchLog *batch)
     writeln!(
         s,
         ".globl jolt_execute\n\
          .type jolt_execute,@function\n\
          jolt_execute:\n\
+         xor r9d,r9d\n\
+         .globl jolt_execute_batch\n\
+         .type jolt_execute_batch,@function\n\
+         jolt_execute_batch:\n\
          push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15\n\
          sub rsp,{FRAME_SIZE}\n\
          lea rbp,[rsp+128]\n\
+         mov {},r9\n\
          mov {},rdi\n\
          mov {},rsi\n\
          mov {},rdx\n\
@@ -2429,6 +2438,7 @@ fn emit_dispatch_asm(
          mov {},r9\n\
          mov rax,[r9+{OFF_SEG_DIRTY_MARKS}]\nmov {},rax\n\
          mov rax,[r9+{OFF_SEG_COUNTS}]\nmov {},rax",
+        mem64(OFF_BATCH),
         mem64(OFF_STATE),
         mem64(OFF_BUDGET),
         mem64(OFF_BASE),
@@ -2955,6 +2965,7 @@ fn emit_dispatch_asm(
     writeln!(
         s,
         "call jolt_x86_flush_max\n\
+         mov rdx,{}\nmov rax,[rdx+{}]\nmov {},rax\nmov rax,[rdx+{}]\nmov {},rax\n\
          mov rax,{}\nmov [rax+{OFF_SEG_TAPE}],r13\n\
          mov {},r12\n\
          mov rdi,{}\nlea rsi,[rbp+{}]\nlea rdx,[rbp+{}]\n\
@@ -2962,8 +2973,22 @@ fn emit_dispatch_asm(
          mov r12,{}\n\
          cmp eax,5\njne .L_step_exit_ready\n\
          mov rdx,{}\nmov r13,[rdx+{OFF_SEG_TAPE}]\n\
-         call jolt_x86_refresh_obs\n\
+         mov rax,[rdx+{OFF_SEG_COUNTS}]\nmov {},rax\n\
+         mov rax,[rdx+{OFF_SEG_CENSUS}]\nadd rax,{nz_off}\nmov {},rax\n\
+         mov rdx,{}\nmov rax,[rdx+{}]\nsub rax,{}\nmov {},rax\n\
+         mov rax,[rdx+{}]\ncmp rax,{}\njne .L_step_refresh\n\
+         mov rax,[rdx+{}]\ncmp rax,{}\njne .L_step_refresh\n\
+         mov rax,[rdx+{}]\nmov rcx,{}\ncmp rax,rcx\njb .L_step_max_neg\n\
+         sub rax,rcx\nshr rax,3\nmov {},rax\njmp .L_step_after_obs\n\
+         .L_step_max_neg:\nmov {},-1\njmp .L_step_after_obs\n\
+         .L_step_refresh:\ncall jolt_x86_refresh_obs\n\
+         .L_step_after_obs:\n\
          mov rdx,{}\nmov rcx,[rdx+256]",
+        mem64(OFF_BASE),
+        off.min_addr,
+        mem64(OFF_COLD_A),
+        off.ram,
+        mem64(OFF_COLD_B),
         mem64(OFF_SEG),
         mem64(OFF_COLD_DESC),
         mem64(OFF_STATE),
@@ -2971,6 +2996,20 @@ fn emit_dispatch_asm(
         OFF_BASE_MEM,
         mem64(OFF_COLD_DESC),
         mem64(OFF_SEG),
+        mem64(OFF_COUNTS),
+        mem64(OFF_CENSUS_NZ_BASE),
+        mem64(OFF_BASE),
+        off.source_row,
+        mem64(OFF_BUDGET),
+        mem64(OFF_START_ROW),
+        off.min_addr,
+        mem64(OFF_COLD_A),
+        off.ram,
+        mem64(OFF_COLD_B),
+        off.max_addr,
+        mem64(OFF_LOAD_LO),
+        mem64(OFF_MAX_REL),
+        mem64(OFF_MAX_REL),
         mem64(OFF_STATE),
     )
     .unwrap();
@@ -3002,9 +3041,84 @@ fn emit_dispatch_asm(
         s,
         ".globl jolt_x86_exit\n.hidden jolt_x86_exit\njolt_x86_exit:\n\
          mov rsp,{}\nmov {},eax\n\
-         mov rdx,{}\nmov qword ptr [rdx],0\nmov [rdx+256],rcx",
+         cmp eax,1\njne .L_exit_spill\n\
+         mov rdx,{}\ntest rdx,rdx\njz .L_exit_spill\n\
+         cmp qword ptr [rdx+128],0\njne .L_exit_spill\n\
+         mov rax,[rdx+120]\ninc rax\ncmp rax,[rdx+112]\njae .L_exit_spill\n\
+         mov {},0\nmov {},rcx\n\
+         mov {},rsi\nmov {},rdi\nmov {},r8\nmov {},r9\nmov {},r10\nmov {},r11\n\
+         mov rax,{}\nmov [rax+{OFF_SEG_TAPE}],r13\n\
+         call jolt_x86_flush_max\n\
+         mov rax,{}\nmov rdx,[rax+120]\nimul rdx,rdx,288\nmov rdi,[rax+8]\nadd rdi,rdx",
         mem64(OFF_RSP_BASE),
         mem32(OFF_LOADED),
+        mem64(OFF_BATCH),
+        mem64(OFF_SHADOW_DEPTH),
+        mem64(OFF_BATCH_PC),
+        mem64(OFF_SAVE_REGS),
+        mem64(OFF_SAVE_REGS + 8),
+        mem64(OFF_SAVE_REGS + 16),
+        mem64(OFF_SAVE_REGS + 24),
+        mem64(OFF_SAVE_REGS + 32),
+        mem64(OFF_SAVE_REGS + 40),
+        mem64(OFF_SEG),
+        mem64(OFF_BATCH),
+    )
+    .unwrap();
+    for r in 1_u8..32 {
+        let cp_off = i32::from(r - 1) * 8;
+        match regmap.loc(r) {
+            RegLoc::Zero => {}
+            RegLoc::Pinned(p) => {
+                let saved = match p.r64 {
+                    "rsi" => Some(OFF_SAVE_REGS),
+                    "rdi" => Some(OFF_SAVE_REGS + 8),
+                    "r8" => Some(OFF_SAVE_REGS + 16),
+                    "r9" => Some(OFF_SAVE_REGS + 24),
+                    "r10" => Some(OFF_SAVE_REGS + 32),
+                    "r11" => Some(OFF_SAVE_REGS + 40),
+                    _ => None,
+                };
+                if let Some(save_off) = saved {
+                    writeln!(s, "mov rax,{}\nmov [rdi+{cp_off}],rax", mem64(save_off)).unwrap();
+                } else {
+                    writeln!(s, "mov [rdi+{cp_off}],{}", p.r64).unwrap();
+                }
+            }
+            RegLoc::Spilled(foff) => {
+                writeln!(s, "mov rax,{}\nmov [rdi+{cp_off}],rax", mem64(foff)).unwrap();
+            }
+        }
+    }
+    writeln!(
+        s,
+        "mov rdi,{}\nmov rsi,{}\nmov rdx,{}\ncall jolt_x86_batch_next_c\n\
+         mov rdx,{}\nmov rax,[rdx+{OFF_SEG_COUNTS}]\nmov {},rax\n\
+         mov rax,[rdx+{OFF_SEG_CENSUS}]\nadd rax,{nz_off}\nmov {},rax\n\
+         mov rdx,{}\nmov r12,{}\nmov rax,[rdx+{}]\nsub rax,r12\nmov {},rax\n\
+         mov {},-1\nmov rcx,{}\n\
+         mov rsi,{}\nmov rdi,{}\nmov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\n\
+         jmp jolt_x86_dispatch\n\
+         .L_exit_spill:\n\
+         mov rdx,{}\nmov qword ptr [rdx],0\nmov [rdx+256],rcx",
+        mem64(OFF_BASE),
+        mem64(OFF_BATCH),
+        mem64(OFF_BATCH_PC),
+        mem64(OFF_SEG),
+        mem64(OFF_COUNTS),
+        mem64(OFF_CENSUS_NZ_BASE),
+        mem64(OFF_BASE),
+        mem64(OFF_BUDGET),
+        off.source_row,
+        mem64(OFF_START_ROW),
+        mem64(OFF_MAX_REL),
+        mem64(OFF_BATCH_PC),
+        mem64(OFF_SAVE_REGS),
+        mem64(OFF_SAVE_REGS + 8),
+        mem64(OFF_SAVE_REGS + 16),
+        mem64(OFF_SAVE_REGS + 24),
+        mem64(OFF_SAVE_REGS + 32),
+        mem64(OFF_SAVE_REGS + 40),
         mem64(OFF_STATE),
     )
     .unwrap();
@@ -3023,6 +3137,10 @@ fn emit_dispatch_asm(
         "mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\n\
          call jolt_x86_flush_max\n\
          .L_exit_state_ready:\n\
+         mov rdx,{}\ntest rdx,rdx\njz .L_exit_single\n\
+         mov rdi,{}\nmov rsi,{}\nmov rcx,r12\ncall jolt_x86_batch_finish_c\n\
+         jmp .L_exit_epilogue\n\
+         .L_exit_single:\n\
          mov rdx,{}\nmov rsi,{}\n\
          mov r8,{}\nsub r8,r12\nmov [rdx+264],r8\n\
          mov r9,{}\nmov r10,{}\nadd r10,r8\nmov [r9+{}],r10\n\
@@ -3032,9 +3150,13 @@ fn emit_dispatch_asm(
          mov r11,[rsi+{OFF_SEG_CENSUS}]\ncmp r10,[r11+{OFF_CENSUS_HI_WORD}]\njbe .L_no_hiw\n\
          mov [r11+{OFF_CENSUS_HI_WORD}],r10\n\
          .L_no_hiw:\n\
+         .L_exit_epilogue:\n\
          mov eax,{}\nadd rsp,{FRAME_SIZE}\n\
          pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\nret",
         mem64(OFF_SEG),
+        mem64(OFF_BATCH),
+        mem64(OFF_STATE),
+        mem64(OFF_BASE),
         mem64(OFF_STATE),
         mem64(OFF_SEG),
         mem64(OFF_BUDGET),

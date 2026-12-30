@@ -226,6 +226,14 @@ type RunFn = unsafe extern "C" fn(
     *mut c_void,
     MemoryFn,
 ) -> c_int;
+type BatchRunFn = unsafe extern "C" fn(
+    *mut NativeState,
+    u64,
+    *mut SourceTraceRow,
+    *mut c_void,
+    MemoryFn,
+    *mut c_void,
+) -> c_int;
 
 const NATIVE_CC: &str = "cc";
 const NATIVE_CC_FLAGS: &[&str] = &[

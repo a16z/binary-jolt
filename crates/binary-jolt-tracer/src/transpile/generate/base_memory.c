@@ -174,6 +174,9 @@ int jolt_base_access_slow(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b
         return finish_access(base, &advice, 0, metadata);
     }
 #endif
+#ifdef JOLT_SEGMENT
+    if (base->segment->batch) base->segment->batch->stop_after_seg = 1;
+#endif
     Mem m = {0};
     if (mem->callback(mem->ctx, (uint32_t)site, a, b, &m)) return 1;
     node->ram = m.ram;

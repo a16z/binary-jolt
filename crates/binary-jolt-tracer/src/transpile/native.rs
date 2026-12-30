@@ -95,6 +95,77 @@ impl TranspiledProgram {
         Self::finish_segment_stop(status, program, context.cpu, state.pc, terminal)
     }
 
+    pub(super) const fn supports_batch_segment(&self) -> bool {
+        self.library.execute_batch.is_some()
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "forwards caller-owned native batch state across the FFI entry"
+    )]
+    #[inline]
+    pub(super) fn run_segment_batch(
+        &self,
+        program: &SourceProgram,
+        cpu: &mut SourceCpu,
+        dimensions: &mut ExecutionDimensions,
+        log: &mut NativeBaseLog,
+        batch: *mut c_void,
+        terminal: &mut Option<(TerminalEffect, bool)>,
+        budget: usize,
+    ) -> Result<NativeStop, TranspileError> {
+        let entry = self
+            .library
+            .execute_batch
+            .ok_or(TranspileError::TraceLog("batch segment entry unavailable"))?;
+        let mut x = [0_u64; 32];
+        for (dst, &src) in x.iter_mut().zip(&cpu.x) {
+            *dst = src as u64;
+        }
+        let mut state = NativeState {
+            x,
+            pc: cpu.read_pc(),
+            count: 0,
+        };
+        let mut context = Context {
+            program,
+            cpu,
+            dimensions,
+            error: None,
+        };
+        log.common.loan_ram(context.cpu);
+        let destination = std::ptr::from_mut(log).cast();
+        // SAFETY: state, context, log, and batch live for the synchronous call,
+        // and the batch kernel writes only into caller-reserved slab buffers.
+        let status = unsafe {
+            entry(
+                &raw mut state,
+                budget as u64,
+                destination,
+                (&raw mut context).cast(),
+                self.library.memory,
+                batch,
+            )
+        };
+        if matches!(context.error, Some(TranspileError::CallbackPanicked)) {
+            return Err(TranspileError::CallbackPanicked);
+        }
+        for (dst, src) in context.cpu.x.iter_mut().zip(state.x) {
+            *dst = src as i64;
+        }
+        context.cpu.update_pc(state.pc);
+        let source_rows = state.count as usize;
+        context.cpu.trace_len += source_rows;
+        context.dimensions.trace_length += source_rows;
+        if let Some(error) = context.error {
+            return Err(error);
+        }
+        if status == 1 {
+            return Ok(NativeStop::Budget);
+        }
+        Self::finish_segment_stop(status, program, context.cpu, state.pc, terminal)
+    }
+
     #[cold]
     #[inline(never)]
     fn finish_segment_stop(

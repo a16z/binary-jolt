@@ -19,8 +19,8 @@ use crate::segment::RecordDomains;
 #[cfg(target_arch = "x86_64")]
 use super::generate::X86Source;
 use super::{
-    generate::Source, streaming::TraceLogFn, MemoryFn, NativeBasePlan, Optimization, RunFn,
-    TranspileError, NATIVE_CC,
+    generate::Source, streaming::TraceLogFn, BatchRunFn, MemoryFn, NativeBasePlan, Optimization,
+    RunFn, TranspileError, NATIVE_CC,
 };
 
 const REGIONS_PER_UNIT: usize = 64;
@@ -93,6 +93,7 @@ pub(super) struct Library {
     handle: *mut c_void,
     pub(super) directory: Option<TemporaryDirectory>,
     pub(super) execute: RunFn,
+    pub(super) execute_batch: Option<BatchRunFn>,
     pub(super) emit: Option<RunFn>,
     pub(super) trace_log: Option<TraceLogFn>,
     pub(super) memory: MemoryFn,
@@ -232,7 +233,7 @@ impl Library {
             .map_err(|error| TranspileError::Load(error.to_string()))?;
         // SAFETY: compiled locally or supplied under the authenticated
         // release contract. generate.rs defines the symbol signatures and ABI.
-        let (handle, execute_ptr, execute, emit, trace_log) = unsafe {
+        let (handle, execute_ptr, execute, execute_batch, emit, trace_log) = unsafe {
             let handle = dlopen(filename.as_ptr(), RTLD_NOW);
             if handle.is_null() {
                 return Err(TranspileError::Load(loader_error()));
@@ -242,8 +243,11 @@ impl Library {
                 let _ = dlclose(handle);
                 return Err(TranspileError::Load(loader_error()));
             }
-            let (emit, trace_log) = if execution_only {
-                (None, None)
+            let (execute_batch, emit, trace_log) = if execution_only {
+                let batch_ptr = dlsym(handle, c"jolt_execute_batch".as_ptr());
+                let execute_batch = (!batch_ptr.is_null())
+                    .then(|| std::mem::transmute::<*mut c_void, BatchRunFn>(batch_ptr));
+                (execute_batch, None, None)
             } else {
                 let emit = dlsym(handle, c"jolt_emit".as_ptr());
                 let trace_log = dlsym(handle, c"jolt_trace_log".as_ptr());
@@ -252,6 +256,7 @@ impl Library {
                     return Err(TranspileError::Load(loader_error()));
                 }
                 (
+                    None,
                     Some(std::mem::transmute::<*mut c_void, RunFn>(emit)),
                     Some(std::mem::transmute::<*mut c_void, TraceLogFn>(trace_log)),
                 )
@@ -260,6 +265,7 @@ impl Library {
                 handle,
                 execute_ptr,
                 std::mem::transmute::<*mut c_void, RunFn>(execute_ptr),
+                execute_batch,
                 emit,
                 trace_log,
             )
@@ -268,6 +274,7 @@ impl Library {
             handle,
             directory,
             execute,
+            execute_batch,
             emit,
             trace_log,
             memory,

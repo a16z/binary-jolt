@@ -28,6 +28,65 @@ int jolt_x86_access_c(BaseMemory *mem, const X86AccessDesc *desc,
         loaded);
 }
 
+static inline void segment_batch_commit(const State *s, BaseLog *base, SegmentLog *seg,
+                                        BatchLog *batch, uint64_t ip, uint64_t rows,
+                                        int write_regs, int advance_next) {
+    const uint64_t idx = batch->produced;
+    Segment *const cur = &batch->segments[idx];
+    Checkpoint *const cp = &batch->checkpoints[idx];
+    batch->cur_row += rows;
+    cur->entry = batch->entry_cp_idx + idx;
+    cur->exit = cur->entry + 1;
+    cur->port_start = batch->cur_port_idx;
+    const uint64_t port_end = batch->ports_origin_idx + (uint64_t)(seg->ports - batch->ports_start);
+    cur->port_end = port_end;
+    batch->cur_port_idx = port_end;
+    cur->census.rows = rows;
+    cur->census.tape_words = (uint64_t)(seg->tape - batch->seg_start_tape);
+    batch->seg_start_tape = seg->tape;
+    cur->census.record_start = batch->record_start_base + idx * batch->domain_count;
+    const uint64_t max_addr = base->common.max_address;
+    if (max_addr != 0 && max_addr >= base->lowest) {
+        const uint64_t hi = (max_addr - base->lowest) >> 3;
+        if (hi > cur->census.highest_word) cur->census.highest_word = hi;
+    }
+    if (max_addr > batch->max_address) batch->max_address = max_addr;
+    base->common.max_address = 0;
+    if (write_regs) {
+        __builtin_memcpy(cp->registers, &s->x[1], 31 * sizeof(uint64_t));
+    }
+    cp->registers[31] = batch->reg32;
+    cp->pc = ip;
+    cp->row = batch->cur_row;
+    cp->tape_cursor = batch->entry_tape_cursor + (uint64_t)(seg->tape - batch->tape_start);
+    cp->word_zero = batch->word_zero;
+    const uint64_t next_idx = idx + 1;
+    batch->produced = next_idx;
+    if (advance_next) {
+        seg->census = &batch->segments[next_idx].census;
+        seg->counts = batch->counts_base + next_idx * batch->domain_count;
+        base->source_row = batch->cur_row + batch->seg_budget;
+    }
+}
+
+__attribute__((visibility("hidden"), noinline))
+void jolt_x86_batch_next_c(BaseLog *base, BatchLog *batch, uint64_t ip) {
+    segment_batch_commit(NULL, base, base->segment, batch, ip, batch->seg_budget, 0, 1);
+}
+
+__attribute__((visibility("hidden"), noinline))
+void jolt_x86_batch_finish_c(State *s, BaseLog *base, BatchLog *batch, uint64_t rem) {
+    const uint64_t rows = batch->seg_budget - rem;
+    if (rows > 0) {
+        segment_batch_commit(s, base, base->segment, batch, s->pc, rows, 1, 0);
+    } else if (base->common.max_address > batch->max_address) {
+        batch->max_address = base->common.max_address;
+    }
+    base->common.max_address = batch->max_address;
+    s->count = batch->cur_row - batch->entry_row;
+    base->source_row = batch->cur_row;
+}
+
 static inline int step_is_halt(uint64_t ip) {
     for (size_t i = 0; i < STEP_HALT_COUNT; ++i) {
         if (__builtin_expect(step_halt_pcs[i] == ip, 0)) return 1;
@@ -35,16 +94,27 @@ static inline int step_is_halt(uint64_t ip) {
     return 0;
 }
 
-static inline int step_finish(State *s, uint64_t *rem_ptr, uint64_t ip, uint64_t rem) {
-    s->pc = ip;
-    *rem_ptr = rem;
+static inline int step_finish(State *s, uint64_t *rem_ptr, BaseLog *base, SegmentLog *seg,
+                              uint64_t ip, uint64_t rem) {
     if (rem == 0 && !(ip & 3) && !step_is_halt(ip)) {
+        BatchLog *const batch = seg->batch;
+        if (batch && !batch->stop_after_seg && batch->produced + 1 < batch->max_segments) {
+            segment_batch_commit(s, base, seg, batch, ip, batch->seg_budget, 1, 1);
+            s->pc = ip;
+            *rem_ptr = batch->seg_budget;
+            return 5;
+        }
+        s->pc = ip;
+        *rem_ptr = 0;
         return 1;
     }
+    s->pc = ip;
+    *rem_ptr = rem;
     return 5;
 }
 
-static int step_try_nop(State *s, uint64_t *rem_ptr, uint64_t ip, uint64_t rem) {
+static int step_try_nop(State *s, uint64_t *rem_ptr, BaseLog *base, SegmentLog *seg,
+                        uint64_t ip, uint64_t rem) {
     if (STEP_NOP_COUNT > 0 && !(ip & 3)) {
         size_t lo = 0, hi = STEP_NOP_COUNT;
         while (lo < hi) {
@@ -58,7 +128,7 @@ static int step_try_nop(State *s, uint64_t *rem_ptr, uint64_t ip, uint64_t rem) 
                 if (rows > rem) rows = rem;
                 rem -= rows;
                 ip += rows << 2;
-                return step_finish(s, rem_ptr, ip, rem);
+                return step_finish(s, rem_ptr, base, seg, ip, rem);
             }
         }
     }
@@ -108,12 +178,19 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
     }
 #endif
     if (__builtin_expect(pos == STEP_INST_COUNT, 0)) {
-        return step_try_nop(s, rem_ptr, ip, rem);
+        return step_try_nop(s, rem_ptr, base, seg, ip, rem);
     }
 
     for (;;) {
         if (rem == 0) {
-            return step_finish(s, rem_ptr, ip, 0);
+            BatchLog *const batch = seg->batch;
+            if (batch && !batch->stop_after_seg && batch->produced + 1 < batch->max_segments
+                && !(ip & 3) && !step_is_halt(ip)) {
+                segment_batch_commit(s, base, seg, batch, ip, batch->seg_budget, 1, 1);
+                rem = batch->seg_budget;
+            } else {
+                return step_finish(s, rem_ptr, base, seg, ip, 0);
+            }
         }
         const StepInst inst = step_table[pos];
         const unsigned op = inst.meta & 127U;
@@ -156,7 +233,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             --rem;
             ip = fallthrough;
             if (is_last) {
-                return step_finish(s, rem_ptr, ip, rem);
+                return step_finish(s, rem_ptr, base, seg, ip, rem);
             }
             ++pos;
             continue;
@@ -180,7 +257,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             }
             segment_count(seg, domain);
             --rem;
-            return step_finish(s, rem_ptr, taken ? target : fallthrough, rem);
+            return step_finish(s, rem_ptr, base, seg, taken ? target : fallthrough, rem);
         }
 
         if (op == 61) {
@@ -193,7 +270,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             if (rd != 0) s->x[rd] = fallthrough;
             segment_count(seg, domain);
             --rem;
-            return step_finish(s, rem_ptr, target, rem);
+            return step_finish(s, rem_ptr, base, seg, target, rem);
         }
 
         if (op == 62) {
@@ -206,7 +283,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             if (rd != 0) s->x[rd] = fallthrough;
             segment_count(seg, domain);
             --rem;
-            return step_finish(s, rem_ptr, next, rem);
+            return step_finish(s, rem_ptr, base, seg, next, rem);
         }
 
 #ifdef JOLT_HAS_GF
@@ -235,7 +312,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             --rem;
             ip = fallthrough;
             if (is_last) {
-                return step_finish(s, rem_ptr, ip, rem);
+                return step_finish(s, rem_ptr, base, seg, ip, rem);
             }
             ++pos;
             continue;
@@ -296,7 +373,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
         --rem;
         ip = fallthrough;
         if (is_last) {
-            return step_finish(s, rem_ptr, ip, rem);
+            return step_finish(s, rem_ptr, base, seg, ip, rem);
         }
         ++pos;
     }

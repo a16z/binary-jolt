@@ -16,8 +16,8 @@ use jolt_program::execution::TraceInputs;
 use super::NativeBaseLog;
 use crate::{
     segment::{
-        CallCounts, Census, DirtyPages, PortRecord, RecordDomains, Scout, SegmentData,
-        SegmentError, TerminalEffect,
+        CallCounts, Census, Checkpoint, DirtyPages, PortRecord, RecordDomains, Scout, Segment,
+        SegmentData, SegmentError, TerminalEffect,
     },
     source_trace::{ram::RamWords, SourceCpu, SourceExecution},
     transpile::{
@@ -393,6 +393,31 @@ struct SegmentIoRegion {
 }
 
 #[repr(C)]
+struct NativeBatchLog {
+    segments: *mut Segment,
+    checkpoints: *mut Checkpoint,
+    counts_base: *mut u64,
+    domain_count: u64,
+    entry_cp_idx: u64,
+    entry_row: u64,
+    entry_tape_cursor: u64,
+    tape_start: *const u64,
+    ports_start: *const PortRecord,
+    ports_origin_idx: u64,
+    record_start_base: u64,
+    word_zero: u64,
+    reg32: u64,
+    seg_budget: u64,
+    max_segments: u64,
+    produced: u64,
+    stop_after_seg: u64,
+    seg_start_tape: *const u64,
+    cur_row: u64,
+    cur_port_idx: u64,
+    max_address: u64,
+}
+
+#[repr(C)]
 struct SegmentLog {
     ram_words: u64,
     ram_span: u64,
@@ -418,10 +443,12 @@ struct SegmentLog {
     data_store_lo: u64,
     data_store_hi: u64,
     io_regions: [SegmentIoRegion; 3],
+    batch: *mut NativeBatchLog,
 }
 
 const _: () = assert!(std::mem::size_of::<SegmentIoRegion>() == 32);
-const _: () = assert!(std::mem::size_of::<SegmentLog>() == 280);
+const _: () = assert!(std::mem::size_of::<NativeBatchLog>() == 168);
+const _: () = assert!(std::mem::size_of::<SegmentLog>() == 288);
 
 type SegmentPortFn = unsafe extern "C" fn(
     *mut c_void,
@@ -521,6 +548,37 @@ impl NativeSegmentSession {
         })
     }
 
+    pub(crate) fn supports_batch(&self) -> bool {
+        self.kernel.native.supports_batch_segment()
+    }
+
+    fn io_regions(&self, execution: &SourceExecution) -> [SegmentIoRegion; 3] {
+        let io_region = |(start, end): (u64, u64), bytes: &[u8]| -> SegmentIoRegion {
+            if end != 0 {
+                let len = (bytes.len() as u64).min(end - start);
+                SegmentIoRegion {
+                    bytes: if len == 0 { null() } else { bytes.as_ptr() },
+                    start,
+                    len,
+                    end,
+                }
+            } else {
+                SegmentIoRegion {
+                    bytes: null(),
+                    start: 0,
+                    len: 0,
+                    end: 0,
+                }
+            }
+        };
+        let device = &execution.cpu.ram.jolt_device;
+        [
+            io_region(self.io_bounds[0], &device.untrusted_advice),
+            io_region(self.io_bounds[1], &device.inputs),
+            io_region(self.io_bounds[2], &device.trusted_advice),
+        ]
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "the generated writer borrows disjoint scout buffers for one synchronous call"
@@ -551,30 +609,7 @@ impl NativeSegmentSession {
         self.base.common.reset_bounds(min_address);
         let first_row = execution.dimensions.trace_length;
         self.base.source_row = first_row;
-        let io_region = |(start, end): (u64, u64), bytes: &[u8]| -> SegmentIoRegion {
-            if end != 0 {
-                let len = (bytes.len() as u64).min(end - start);
-                SegmentIoRegion {
-                    bytes: if len == 0 { null() } else { bytes.as_ptr() },
-                    start,
-                    len,
-                    end,
-                }
-            } else {
-                SegmentIoRegion {
-                    bytes: null(),
-                    start: 0,
-                    len: 0,
-                    end: 0,
-                }
-            }
-        };
-        let device = &execution.cpu.ram.jolt_device;
-        let io_regions = [
-            io_region(self.io_bounds[0], &device.untrusted_advice),
-            io_region(self.io_bounds[1], &device.inputs),
-            io_region(self.io_bounds[2], &device.trusted_advice),
-        ];
+        let io_regions = self.io_regions(execution);
         let post = spare(&mut data.post_words);
         let mut log = SegmentLog {
             ram_words: self.ram_words,
@@ -601,6 +636,7 @@ impl NativeSegmentSession {
             data_store_lo: self.data_store_lo,
             data_store_hi: self.data_store_hi,
             io_regions,
+            batch: null_mut(),
         };
         self.base.segment = std::ptr::from_mut(&mut log).cast();
         let stop = self.kernel.native.run_segment(
@@ -636,6 +672,166 @@ impl NativeSegmentSession {
                 Err(TranspileError::TraceLog("unexpected native scout exit").into())
             }
         }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the batch native entry borrows disjoint scout slab buffers for one synchronous call"
+    )]
+    pub(crate) fn run_batch(
+        &mut self,
+        execution: &mut SourceExecution,
+        data: &mut SegmentData,
+        dirty: &mut DirtyPages,
+        segments: &mut [Segment],
+        word_zero: u64,
+        scratch: &mut [PortWords; 3],
+        calls: &mut CallCounts,
+        terminal: &mut Option<(TerminalEffect, bool)>,
+        budget: usize,
+    ) -> Result<(usize, NativeOutcome), SegmentError> {
+        let max_segments = segments.len();
+        if max_segments == 0 || data.checkpoints.is_empty() {
+            return Err(SegmentError::Geometry);
+        }
+        segments.fill(Segment::default());
+        let max_rows = max_segments
+            .checked_mul(budget + 1)
+            .ok_or(SegmentError::Geometry)?;
+        let words = max_rows
+            .checked_mul(self.kernel.words_per_row)
+            .ok_or(SegmentError::Geometry)?;
+        let write_words = max_rows
+            .checked_mul(MAX_PORT_WORDS)
+            .ok_or(SegmentError::Geometry)?;
+        let total_counts = max_segments
+            .checked_mul(self.kernel.domains)
+            .ok_or(SegmentError::Geometry)?;
+        reserve(&mut data.tape, words)?;
+        reserve(&mut data.ports, max_rows)?;
+        reserve(&mut data.post_words, write_words)?;
+        reserve(&mut data.checkpoints, max_segments)?;
+        let first_count = data.record_counts.len();
+        reserve(&mut data.record_counts, total_counts)?;
+        // SAFETY: `record_counts` has capacity for `total_counts` additional `u64`s.
+        unsafe {
+            std::ptr::write_bytes(
+                data.record_counts.as_mut_ptr().add(first_count),
+                0,
+                total_counts,
+            );
+        }
+        let min_address = execution
+            .dimensions
+            .ram_bounds
+            .min()
+            .map_or(u64::MAX, NonZeroU64::get);
+        self.base.common.reset_bounds(min_address);
+        let first_row = execution.dimensions.trace_length;
+        self.base.source_row = first_row;
+        let io_regions = self.io_regions(execution);
+        let tape_start = spare(&mut data.tape);
+        let ports_start = spare(&mut data.ports);
+        let ports_origin_idx = data.ports.len() as u64;
+        let post = spare(&mut data.post_words);
+        let cp_out = spare(&mut data.checkpoints);
+        let counts_base = spare(&mut data.record_counts);
+        let entry_cp_idx = (data.checkpoints.len() - 1) as u64;
+        let entry_tape_cursor = data.tape_origin + data.tape.len() as u64;
+        let mut batch = NativeBatchLog {
+            segments: segments.as_mut_ptr(),
+            checkpoints: cp_out,
+            counts_base,
+            domain_count: self.kernel.domains as u64,
+            entry_cp_idx,
+            entry_row: first_row as u64,
+            entry_tape_cursor,
+            tape_start,
+            ports_start,
+            ports_origin_idx,
+            record_start_base: first_count as u64,
+            word_zero,
+            reg32: execution.cpu.x[32] as u64,
+            seg_budget: budget as u64,
+            max_segments: max_segments as u64,
+            produced: 0,
+            stop_after_seg: 0,
+            seg_start_tape: tape_start,
+            cur_row: first_row as u64,
+            cur_port_idx: ports_origin_idx,
+            max_address: 0,
+        };
+        let mut log = SegmentLog {
+            ram_words: self.ram_words,
+            ram_span: self.ram_span,
+            obs_min_idx: u64::MAX,
+            obs_span_idx: 0,
+            store_lo: self.store_lo,
+            store_words: self.store_words,
+            store_span: self.store_span,
+            store_bias: self.store_bias,
+            store_word_bias: self.store_word_bias,
+            ram_word_bias: self.ram_word_bias,
+            counts: counts_base,
+            tape: tape_start,
+            dirty_marks: dirty.marks.as_mut_ptr(),
+            census: &raw mut segments[0].census,
+            calls,
+            ports: ports_start,
+            post,
+            post_origin: data.post_words.len() as u64,
+            post_start: post,
+            port: segment_port,
+            scratch,
+            data_store_lo: self.data_store_lo,
+            data_store_hi: self.data_store_hi,
+            io_regions,
+            batch: &raw mut batch,
+        };
+        self.base.segment = std::ptr::from_mut(&mut log).cast();
+        let stop = self.kernel.native.run_segment_batch(
+            &execution.program,
+            &mut execution.cpu,
+            &mut execution.dimensions,
+            &mut self.base,
+            std::ptr::from_mut(&mut batch).cast(),
+            terminal,
+            budget,
+        );
+        self.base.common.ram = null_mut();
+        self.base.segment = null_mut();
+        let produced = batch.produced as usize;
+        // SAFETY: `produced <= max_segments`, every committed segment initialized its
+        // checkpoint and zeroed/updated its domain counts, and every slab cursor stays
+        // within the reserved capacity.
+        unsafe {
+            extend(&mut data.tape, log.tape);
+            extend(&mut data.ports, log.ports);
+            extend(&mut data.post_words, log.post);
+            data.checkpoints.set_len(data.checkpoints.len() + produced);
+            data.record_counts
+                .set_len(first_count + produced * self.kernel.domains);
+        }
+        if produced > 0 {
+            if let Some(last_cp) = data.checkpoints.last_mut() {
+                last_cp.registers[31] = execution.cpu.x[32] as u64;
+            }
+        }
+        self.base
+            .common
+            .finish_ram(&mut execution.cpu, &mut execution.dimensions);
+        let outcome = match stop {
+            Ok(NativeStop::Finished) => NativeOutcome::Finished,
+            Ok(NativeStop::Budget) => NativeOutcome::Budget,
+            Err(TranspileError::Trace(SourceExecutionError::Source(error))) => {
+                NativeOutcome::Error(error)
+            }
+            Err(error) => return Err(error.into()),
+            Ok(NativeStop::Call) => {
+                return Err(TranspileError::TraceLog("unexpected native scout exit").into());
+            }
+        };
+        Ok((produced, outcome))
     }
 }
 

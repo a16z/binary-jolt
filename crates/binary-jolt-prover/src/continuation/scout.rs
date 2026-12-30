@@ -613,7 +613,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let mut spare_batch: Option<PendingBatch> = None;
         let mut chunk_span =
             Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
-        let mut segment = Segment::default();
+        const SCOUT_BATCH_SIZE: usize = 32;
+        let mut batch_segments = vec![Segment::default(); SCOUT_BATCH_SIZE];
         // Resolve earlier speculative cuts before reporting a later segment error.
         let segment_result = loop {
             if self
@@ -626,179 +627,327 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 return Ok(None);
             }
-            let seg_started = sampler.start_next();
-            let next_segment = scout.next_segment_into(&mut segment);
-            sampler.end_next(seg_started);
-            match next_segment {
-                Ok(true) => {}
-                Ok(false) => break Ok(()),
-                Err(error) => break Err(error),
-            }
-            let seg_start = scout.segment_start();
-            timings.segments += 1;
-            straddles += segment.census.straddles;
-            let census = &segment.census;
-            let from =
-                usize::try_from(census.record_start).map_err(|_| ChunkingError::Dimension)?;
-            let entry_row = scout.data().checkpoints[segment.entry as usize].row;
-            let Some(to) = from.checked_add(count) else {
-                return Err(ChunkingError::Dimension.into());
-            };
-
-            if probe_pool.is_some()
+            let batch_cap = if probe_pool.is_some()
                 && scout.pending_refusal().is_none()
                 && self.cutter.can_defer_joint_checks()
             {
-                let mut rejected_batch: Option<PendingBatch> = None;
-                let mut pool_failed = false;
-                let mut deferred_handled = false;
-                let mut try_started: Option<Instant> = None;
-                if let Some(pool) = probe_pool.as_mut() {
-                    if pending_batch
-                        .as_ref()
-                        .is_some_and(|batch| batch.segments.len() >= MAX_PENDING_SEGMENTS)
-                    {
-                        let drain_started = Instant::now();
-                        let status = pool.drain_blocking();
-                        timings.try_seg_ms += drain_started.elapsed().as_secs_f64() * 1e3;
-                        match status {
-                            DrainStatus::Admitted => {
-                                spare_batch = pending_batch.take();
-                            }
-                            status @ (DrainStatus::Rejected | DrainStatus::WorkerFailed) => {
-                                pool_failed = status == DrainStatus::WorkerFailed;
-                                let Some(mut batch) = pending_batch.take() else {
-                                    return Err(ChunkingError::Dimension.into());
-                                };
-                                let Some(start) = seg_start else {
-                                    return Err(ChunkingError::Dimension.into());
-                                };
-                                batch.segments.push((segment, start));
-                                rejected_batch = Some(batch);
-                            }
-                        }
-                    }
-                    if rejected_batch.is_none() {
-                        try_started = sampler.start_try();
-                        let Some(added) = scout.data().record_counts.get(from..to) else {
-                            return Err(ChunkingError::Dimension.into());
-                        };
-                        match self.cutter.classify_deferred_segment(census, added) {
-                            DeferredSegment::FastAccepted { any_added } => {
-                                if let Some(batch) = pending_batch.as_mut() {
+                let rem_rows = self
+                    .cutter
+                    .row_limit()
+                    .saturating_sub(self.cutter.row_count());
+                (rem_rows / SEGMENT_ROWS).clamp(1, SCOUT_BATCH_SIZE)
+            } else {
+                1
+            };
+            let seg_started = sampler.start_next();
+            let next_batch = scout.next_segments_into(&mut batch_segments[..batch_cap]);
+            sampler.end_next(seg_started);
+            let (produced, base_start) = match next_batch {
+                Ok((0, _)) => break Ok(()),
+                Ok(batch) => batch,
+                Err(error) => break Err(error),
+            };
+            for i in 0..produced {
+                let segment = batch_segments[i];
+                let seg_start = base_start.map(|start| SegmentStart {
+                    entry: start.entry + i as u64,
+                    ..start
+                });
+                let is_last_in_batch = i + 1 == produced;
+                let seg_has_refusal = is_last_in_batch && scout.pending_refusal().is_some();
+                timings.segments += 1;
+                straddles += segment.census.straddles;
+                let census = &segment.census;
+                let from =
+                    usize::try_from(census.record_start).map_err(|_| ChunkingError::Dimension)?;
+                let entry_row = scout.data().checkpoints[segment.entry as usize].row;
+                let Some(to) = from.checked_add(count) else {
+                    return Err(ChunkingError::Dimension.into());
+                };
+
+                if probe_pool.is_some() && !seg_has_refusal && self.cutter.can_defer_joint_checks()
+                {
+                    let mut rejected_batch: Option<PendingBatch> = None;
+                    let mut pool_failed = false;
+                    let mut deferred_handled = false;
+                    let mut try_started: Option<Instant> = None;
+                    if let Some(pool) = probe_pool.as_mut() {
+                        if pending_batch
+                            .as_ref()
+                            .is_some_and(|batch| batch.segments.len() >= MAX_PENDING_SEGMENTS)
+                        {
+                            let drain_started = Instant::now();
+                            let status = pool.drain_blocking();
+                            timings.try_seg_ms += drain_started.elapsed().as_secs_f64() * 1e3;
+                            match status {
+                                DrainStatus::Admitted => {
+                                    spare_batch = pending_batch.take();
+                                }
+                                status @ (DrainStatus::Rejected | DrainStatus::WorkerFailed) => {
+                                    pool_failed = status == DrainStatus::WorkerFailed;
+                                    let Some(mut batch) = pending_batch.take() else {
+                                        return Err(ChunkingError::Dimension.into());
+                                    };
                                     let Some(start) = seg_start else {
                                         return Err(ChunkingError::Dimension.into());
                                     };
                                     batch.segments.push((segment, start));
+                                    rejected_batch = Some(batch);
                                 }
-                                plan.add_fragment(
-                                    &segment,
-                                    entry_row,
-                                    None,
-                                    any_added.then_some(added),
-                                )?;
-                                if pending_batch.is_some() && pool.has_ready() {
-                                    pool.poll_nonblocking();
-                                    if pool.worker_failed || pool.rejected {
-                                        sampler.end_try(try_started.take());
-                                        let drain_started = Instant::now();
-                                        pool_failed =
-                                            pool.drain_blocking() == DrainStatus::WorkerFailed;
-                                        timings.try_seg_ms +=
-                                            drain_started.elapsed().as_secs_f64() * 1e3;
-                                        rejected_batch = pending_batch.take();
-                                    } else if pool.is_idle() {
-                                        spare_batch = pending_batch.take();
+                            }
+                        }
+                        if rejected_batch.is_none() {
+                            try_started = sampler.start_try();
+                            let Some(added) = scout.data().record_counts.get(from..to) else {
+                                return Err(ChunkingError::Dimension.into());
+                            };
+                            match self.cutter.classify_deferred_segment(census, added) {
+                                DeferredSegment::FastAccepted { any_added } => {
+                                    if let Some(batch) = pending_batch.as_mut() {
+                                        let Some(start) = seg_start else {
+                                            return Err(ChunkingError::Dimension.into());
+                                        };
+                                        batch.segments.push((segment, start));
                                     }
-                                }
-                                deferred_handled = rejected_batch.is_none();
-                            }
-                            DeferredSegment::NeedProbes {
-                                joint,
-                                probes,
-                                m_added,
-                            } => {
-                                let Some(start) = seg_start else {
-                                    return Err(ChunkingError::Dimension.into());
-                                };
-                                if pending_batch.is_none() {
-                                    pending_batch = Some(PendingBatch::capture_reusing(
-                                        &self.cutter,
-                                        &plan,
-                                        spare_batch.take(),
-                                    ));
-                                }
-                                if let Some(batch) = pending_batch.as_mut() {
-                                    batch.segments.push((segment, start));
-                                }
-                                if !self.cutter.commit_deferred_segment(census, added, m_added) {
-                                    return Err(ChunkingError::Dimension.into());
-                                }
-                                plan.add_fragment(&segment, entry_row, None, Some(added))?;
-                                pool.submit_probes(joint, probes);
-                                deferred_handled = true;
-                            }
-                            DeferredSegment::NeedReplay { state, m_added } => {
-                                let Some(start) = seg_start else {
-                                    return Err(ChunkingError::Dimension.into());
-                                };
-                                let job =
-                                    build_replay_job(&segment, scout.data(), entry_row, state)?;
-                                if pending_batch.is_none() {
-                                    pending_batch = Some(PendingBatch::capture_reusing(
-                                        &self.cutter,
-                                        &plan,
-                                        spare_batch.take(),
-                                    ));
-                                }
-                                if let Some(batch) = pending_batch.as_mut() {
-                                    batch.segments.push((segment, start));
-                                }
-                                if !self.cutter.commit_deferred_segment(census, added, m_added) {
-                                    return Err(ChunkingError::Dimension.into());
-                                }
-                                plan.add_fragment(&segment, entry_row, None, Some(added))?;
-                                pool.submit_replay(job);
-                                deferred_handled = true;
-                            }
-                            DeferredSegment::SyncRequired => {
-                                if pending_batch.is_some() {
-                                    sampler.end_try(try_started.take());
-                                    let drain_started = Instant::now();
-                                    let status = pool.drain_blocking();
-                                    timings.try_seg_ms +=
-                                        drain_started.elapsed().as_secs_f64() * 1e3;
-                                    match status {
-                                        DrainStatus::Admitted => {
+                                    plan.add_fragment(
+                                        &segment,
+                                        entry_row,
+                                        None,
+                                        any_added.then_some(added),
+                                    )?;
+                                    if pending_batch.is_some() && pool.has_ready() {
+                                        pool.poll_nonblocking();
+                                        if pool.worker_failed || pool.rejected {
+                                            sampler.end_try(try_started.take());
+                                            let drain_started = Instant::now();
+                                            pool_failed =
+                                                pool.drain_blocking() == DrainStatus::WorkerFailed;
+                                            timings.try_seg_ms +=
+                                                drain_started.elapsed().as_secs_f64() * 1e3;
+                                            rejected_batch = pending_batch.take();
+                                        } else if pool.is_idle() {
                                             spare_batch = pending_batch.take();
                                         }
-                                        status @ (DrainStatus::Rejected
-                                        | DrainStatus::WorkerFailed) => {
-                                            pool_failed = status == DrainStatus::WorkerFailed;
-                                            let Some(mut batch) = pending_batch.take() else {
-                                                return Err(ChunkingError::Dimension.into());
-                                            };
-                                            let Some(start) = seg_start else {
-                                                return Err(ChunkingError::Dimension.into());
-                                            };
-                                            batch.segments.push((segment, start));
-                                            rejected_batch = Some(batch);
+                                    }
+                                    deferred_handled = rejected_batch.is_none();
+                                }
+                                DeferredSegment::NeedProbes {
+                                    joint,
+                                    probes,
+                                    m_added,
+                                } => {
+                                    let Some(start) = seg_start else {
+                                        return Err(ChunkingError::Dimension.into());
+                                    };
+                                    if pending_batch.is_none() {
+                                        pending_batch = Some(PendingBatch::capture_reusing(
+                                            &self.cutter,
+                                            &plan,
+                                            spare_batch.take(),
+                                        ));
+                                    }
+                                    if let Some(batch) = pending_batch.as_mut() {
+                                        batch.segments.push((segment, start));
+                                    }
+                                    if !self.cutter.commit_deferred_segment(census, added, m_added)
+                                    {
+                                        return Err(ChunkingError::Dimension.into());
+                                    }
+                                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                                    pool.submit_probes(joint, probes);
+                                    deferred_handled = true;
+                                }
+                                DeferredSegment::NeedReplay { state, m_added } => {
+                                    let Some(start) = seg_start else {
+                                        return Err(ChunkingError::Dimension.into());
+                                    };
+                                    let job =
+                                        build_replay_job(&segment, scout.data(), entry_row, state)?;
+                                    if pending_batch.is_none() {
+                                        pending_batch = Some(PendingBatch::capture_reusing(
+                                            &self.cutter,
+                                            &plan,
+                                            spare_batch.take(),
+                                        ));
+                                    }
+                                    if let Some(batch) = pending_batch.as_mut() {
+                                        batch.segments.push((segment, start));
+                                    }
+                                    if !self.cutter.commit_deferred_segment(census, added, m_added)
+                                    {
+                                        return Err(ChunkingError::Dimension.into());
+                                    }
+                                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                                    pool.submit_replay(job);
+                                    deferred_handled = true;
+                                }
+                                DeferredSegment::SyncRequired => {
+                                    if pending_batch.is_some() {
+                                        sampler.end_try(try_started.take());
+                                        let drain_started = Instant::now();
+                                        let status = pool.drain_blocking();
+                                        timings.try_seg_ms +=
+                                            drain_started.elapsed().as_secs_f64() * 1e3;
+                                        match status {
+                                            DrainStatus::Admitted => {
+                                                spare_batch = pending_batch.take();
+                                            }
+                                            status @ (DrainStatus::Rejected
+                                            | DrainStatus::WorkerFailed) => {
+                                                pool_failed = status == DrainStatus::WorkerFailed;
+                                                let Some(mut batch) = pending_batch.take() else {
+                                                    return Err(ChunkingError::Dimension.into());
+                                                };
+                                                let Some(start) = seg_start else {
+                                                    return Err(ChunkingError::Dimension.into());
+                                                };
+                                                batch.segments.push((segment, start));
+                                                rejected_batch = Some(batch);
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    if pool_failed {
+                        shutdown_failed_pool(&mut probe_pool, &mut probe_error);
+                    }
+                    sampler.end_try(try_started);
+                    if let Some(mut batch) = rejected_batch {
+                        for (j, &seg) in batch_segments[(i + 1)..produced].iter().enumerate() {
+                            timings.segments += 1;
+                            straddles += seg.census.straddles;
+                            let start = base_start
+                                .map(|s| SegmentStart {
+                                    entry: s.entry + (i + 1 + j) as u64,
+                                    ..s
+                                })
+                                .ok_or(ChunkingError::Dimension)?;
+                            batch.segments.push((seg, start));
+                        }
+                        let keep_going = self.replay_rejected_batch(
+                            batch,
+                            count,
+                            scout.pending_refusal().is_some(),
+                            &mut scout,
+                            &mut plan,
+                            &chunk_slab_rx,
+                            &offsets_rx,
+                            &mut chunk_slab,
+                            &mut peak_slab,
+                            &mut peak_fragments,
+                            &mut peak_offsets,
+                            &mut timings,
+                            &mut sampler,
+                            &mut chunk_span,
+                            &mut consume,
+                        )?;
+                        if let Some(err) = probe_error.take() {
+                            return Err(err.into());
+                        }
+                        if !keep_going {
+                            if let Some(pool) = probe_pool.take() {
+                                pool.shutdown()?;
+                            }
+                            return Ok(None);
+                        }
+                        break;
+                    }
+                    if deferred_handled {
+                        continue;
+                    }
+                } else if pending_batch.is_some() {
+                    let try_started = Instant::now();
+                    let status = probe_pool.as_mut().map(ScoutProbePool::drain_blocking);
+                    timings.try_seg_ms += try_started.elapsed().as_secs_f64() * 1e3;
+                    if let Some(status) = status {
+                        match status {
+                            DrainStatus::Admitted => {
+                                spare_batch = pending_batch.take();
+                            }
+                            DrainStatus::Rejected | DrainStatus::WorkerFailed => {
+                                if status == DrainStatus::WorkerFailed {
+                                    shutdown_failed_pool(&mut probe_pool, &mut probe_error);
+                                }
+                                let mut batch =
+                                    pending_batch.take().ok_or(ChunkingError::Dimension)?;
+                                for (j, &seg) in batch_segments[i..produced].iter().enumerate() {
+                                    if j > 0 {
+                                        timings.segments += 1;
+                                        straddles += seg.census.straddles;
+                                    }
+                                    let start = base_start
+                                        .map(|s| SegmentStart {
+                                            entry: s.entry + (i + j) as u64,
+                                            ..s
+                                        })
+                                        .ok_or(ChunkingError::Dimension)?;
+                                    batch.segments.push((seg, start));
+                                }
+                                let keep_going = self.replay_rejected_batch(
+                                    batch,
+                                    count,
+                                    scout.pending_refusal().is_some(),
+                                    &mut scout,
+                                    &mut plan,
+                                    &chunk_slab_rx,
+                                    &offsets_rx,
+                                    &mut chunk_slab,
+                                    &mut peak_slab,
+                                    &mut peak_fragments,
+                                    &mut peak_offsets,
+                                    &mut timings,
+                                    &mut sampler,
+                                    &mut chunk_span,
+                                    &mut consume,
+                                )?;
+                                if let Some(err) = probe_error.take() {
+                                    return Err(err.into());
+                                }
+                                if !keep_going {
+                                    if let Some(pool) = probe_pool.take() {
+                                        pool.shutdown()?;
+                                    }
+                                    return Ok(None);
+                                }
+                                break;
+                            }
+                        }
+                    }
                 }
-                if pool_failed {
-                    shutdown_failed_pool(&mut probe_pool, &mut probe_error);
+
+                let Some(added) = scout.data().record_counts.get(from..to) else {
+                    return Err(ChunkingError::Dimension.into());
+                };
+                let try_started = sampler.start_try();
+                if !seg_has_refusal && self.cutter.try_segment(census, added) {
+                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                    sampler.end_try(try_started);
+                    continue;
                 }
                 sampler.end_try(try_started);
-                if let Some(batch) = rejected_batch {
+
+                if !is_last_in_batch {
+                    let mut batch =
+                        PendingBatch::capture_reusing(&self.cutter, &plan, spare_batch.take());
+                    for (j, &seg) in batch_segments[i..produced].iter().enumerate() {
+                        if j > 0 {
+                            timings.segments += 1;
+                            straddles += seg.census.straddles;
+                        }
+                        let start = base_start
+                            .map(|s| SegmentStart {
+                                entry: s.entry + (i + j) as u64,
+                                ..s
+                            })
+                            .ok_or(ChunkingError::Dimension)?;
+                        batch.segments.push((seg, start));
+                    }
                     let keep_going = self.replay_rejected_batch(
                         batch,
                         count,
-                        false,
+                        scout.pending_refusal().is_some(),
                         &mut scout,
                         &mut plan,
                         &chunk_slab_rx,
@@ -812,216 +961,154 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         &mut chunk_span,
                         &mut consume,
                     )?;
-                    if let Some(err) = probe_error.take() {
-                        return Err(err.into());
-                    }
                     if !keep_going {
                         if let Some(pool) = probe_pool.take() {
                             pool.shutdown()?;
                         }
                         return Ok(None);
                     }
-                    continue;
+                    break;
                 }
-                if deferred_handled {
-                    continue;
-                }
-            } else if pending_batch.is_some() {
-                let try_started = Instant::now();
-                let status = probe_pool.as_mut().map(ScoutProbePool::drain_blocking);
-                timings.try_seg_ms += try_started.elapsed().as_secs_f64() * 1e3;
-                if let Some(status) = status {
-                    match status {
-                        DrainStatus::Admitted => {
-                            spare_batch = pending_batch.take();
-                        }
-                        DrainStatus::Rejected | DrainStatus::WorkerFailed => {
-                            if status == DrainStatus::WorkerFailed {
-                                shutdown_failed_pool(&mut probe_pool, &mut probe_error);
-                            }
-                            let mut batch = pending_batch.take().ok_or(ChunkingError::Dimension)?;
-                            let start = seg_start.ok_or(ChunkingError::Dimension)?;
-                            batch.segments.push((segment, start));
-                            let last_has_refusal = scout.pending_refusal().is_some();
-                            let keep_going = self.replay_rejected_batch(
-                                batch,
-                                count,
-                                last_has_refusal,
-                                &mut scout,
-                                &mut plan,
-                                &chunk_slab_rx,
-                                &offsets_rx,
-                                &mut chunk_slab,
-                                &mut peak_slab,
-                                &mut peak_fragments,
-                                &mut peak_offsets,
-                                &mut timings,
-                                &mut sampler,
-                                &mut chunk_span,
-                                &mut consume,
-                            )?;
-                            if let Some(err) = probe_error.take() {
-                                return Err(err.into());
-                            }
-                            if !keep_going {
-                                if let Some(pool) = probe_pool.take() {
-                                    pool.shutdown()?;
-                                }
-                                return Ok(None);
-                            }
-                            continue;
-                        }
-                    }
-                }
-            }
 
-            let Some(added) = scout.data().record_counts.get(from..to) else {
-                return Err(ChunkingError::Dimension.into());
-            };
-            let try_started = sampler.start_try();
-            if scout.pending_refusal().is_none() && self.cutter.try_segment(census, added) {
-                plan.add_fragment(&segment, entry_row, None, Some(added))?;
-                sampler.end_try(try_started);
-                continue;
-            }
-            sampler.end_try(try_started);
-
-            let cut_span = info_span!("trace.cut", chunk = self.cutter.index).entered();
-            let boundary_started = Instant::now();
-            let mut cuts = Vec::new();
-            let mut cycle = usize::try_from(entry_row).map_err(|_| ChunkingError::Dimension)?;
-            let mut chunk_start = plan.start.row;
-            plan.boundary_replays += 1;
-            timings.boundary_replays += 1;
-            let replayed = scout
-                .replay_boundary(&segment, |row, replay| {
-                    let (fact, straddle) = lower(self.bytecode, cycle, &row.row, row.second_word)?;
-                    cycle += 1;
-                    let event = row.port.map(PortEvent::Call).or(straddle);
-                    if let Some(mut cut) = self.cutter.push_source(fact, event.as_ref())? {
-                        let end = u64::try_from(cut.admitted_rows())
-                            .ok()
-                            .and_then(|rows| chunk_start.checked_add(rows))
-                            .ok_or(ChunkingError::Dimension)?;
-                        chunk_start = end;
-                        let end = replay.cut_at(end)?;
-                        let successor = mem::replace(&mut cut.successor, Ok(()));
-                        cuts.push((cut, end));
-                        successor?;
-                    }
-                    Ok::<_, ChunkingError>(())
-                })
-                .map_err(ChunkingError::from)?;
-            timings.boundary_ms += boundary_started.elapsed().as_secs_f64() * 1e3;
-            if cuts.is_empty() {
-                drop(cut_span);
-                replayed?;
-                let counts = scout
-                    .data()
-                    .record_counts
-                    .get(from..)
-                    .ok_or(ChunkingError::Dimension)?;
-                plan.add_fragment(&segment, entry_row, None, Some(counts))?;
-                continue;
-            }
-            let (tail, remainder, remaining_records) = {
-                let publish_started = Instant::now();
-                let (mut data, mut versions) =
-                    scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
-                chunk_slab.add(&data);
-                let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
-                let first_cut = tail.checkpoints.len() as u64;
-                tail.checkpoints
-                    .extend(cuts.iter().map(|(_, end)| *end.checkpoint()));
-                let mut remaining_records = tail.record_counts.clone();
-                let tail = Arc::new(tail);
-                timings.publish_ms += publish_started.elapsed().as_secs_f64() * 1e3;
-                drop(cut_span);
-                drop(chunk_span.take());
-                let last_chunk_slab = mem::take(&mut chunk_slab);
-                peak_slab.max_with(last_chunk_slab);
-                for ((cut, end), exit) in cuts.into_iter().zip(first_cut..) {
-                    let entry_row = tail.checkpoints[remainder.entry as usize].row;
-                    let port_end = end
-                        .port_cursor()
-                        .checked_sub(segment.port_start)
-                        .ok_or(ChunkingError::Dimension)?;
-                    if end.checkpoint().row > entry_row {
-                        let added: Vec<_> = cut
-                            .record_counts
-                            .iter()
-                            .zip(&plan.counts)
-                            .map(|(total, prefix)| {
-                                total.checked_sub(*prefix).ok_or(ChunkingError::Dimension)
-                            })
-                            .collect::<Result<_, _>>()?;
-                        for (remaining, added) in remaining_records.iter_mut().zip(&added) {
-                            *remaining = remaining
-                                .checked_sub(*added)
+                let cut_span = info_span!("trace.cut", chunk = self.cutter.index).entered();
+                let boundary_started = Instant::now();
+                let mut cuts = Vec::new();
+                let mut cycle = usize::try_from(entry_row).map_err(|_| ChunkingError::Dimension)?;
+                let mut chunk_start = plan.start.row;
+                plan.boundary_replays += 1;
+                timings.boundary_replays += 1;
+                let replayed = scout
+                    .replay_boundary(&segment, |row, replay| {
+                        let (fact, straddle) =
+                            lower(self.bytecode, cycle, &row.row, row.second_word)?;
+                        cycle += 1;
+                        let event = row.port.map(PortEvent::Call).or(straddle);
+                        if let Some(mut cut) = self.cutter.push_source(fact, event.as_ref())? {
+                            let end = u64::try_from(cut.admitted_rows())
+                                .ok()
+                                .and_then(|rows| chunk_start.checked_add(rows))
                                 .ok_or(ChunkingError::Dimension)?;
+                            chunk_start = end;
+                            let end = replay.cut_at(end)?;
+                            let successor = mem::replace(&mut cut.successor, Ok(()));
+                            cuts.push((cut, end));
+                            successor?;
                         }
-                        let fragment = Segment {
-                            exit,
-                            port_end,
-                            ..remainder
-                        };
-                        plan.add_fragment(&fragment, entry_row, Some(&tail), Some(&added))?;
+                        Ok::<_, ChunkingError>(())
+                    })
+                    .map_err(ChunkingError::from)?;
+                timings.boundary_ms += boundary_started.elapsed().as_secs_f64() * 1e3;
+                if cuts.is_empty() {
+                    drop(cut_span);
+                    replayed?;
+                    let counts = scout
+                        .data()
+                        .record_counts
+                        .get(from..)
+                        .ok_or(ChunkingError::Dimension)?;
+                    plan.add_fragment(&segment, entry_row, None, Some(counts))?;
+                    continue;
+                }
+                let (tail, remainder, remaining_records) = {
+                    let publish_started = Instant::now();
+                    let (mut data, mut versions) =
+                        scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
+                    chunk_slab.add(&data);
+                    let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
+                    let first_cut = tail.checkpoints.len() as u64;
+                    tail.checkpoints
+                        .extend(cuts.iter().map(|(_, end)| *end.checkpoint()));
+                    let mut remaining_records = tail.record_counts.clone();
+                    let tail = Arc::new(tail);
+                    timings.publish_ms += publish_started.elapsed().as_secs_f64() * 1e3;
+                    drop(cut_span);
+                    drop(chunk_span.take());
+                    let last_chunk_slab = mem::take(&mut chunk_slab);
+                    peak_slab.max_with(last_chunk_slab);
+                    for ((cut, end), exit) in cuts.into_iter().zip(first_cut..) {
+                        let entry_row = tail.checkpoints[remainder.entry as usize].row;
+                        let port_end = end
+                            .port_cursor()
+                            .checked_sub(segment.port_start)
+                            .ok_or(ChunkingError::Dimension)?;
+                        if end.checkpoint().row > entry_row {
+                            let added: Vec<_> = cut
+                                .record_counts
+                                .iter()
+                                .zip(&plan.counts)
+                                .map(|(total, prefix)| {
+                                    total.checked_sub(*prefix).ok_or(ChunkingError::Dimension)
+                                })
+                                .collect::<Result<_, _>>()?;
+                            for (remaining, added) in remaining_records.iter_mut().zip(&added) {
+                                *remaining = remaining
+                                    .checked_sub(*added)
+                                    .ok_or(ChunkingError::Dimension)?;
+                            }
+                            let fragment = Segment {
+                                exit,
+                                port_end,
+                                ..remainder
+                            };
+                            plan.add_fragment(&fragment, entry_row, Some(&tail), Some(&added))?;
+                        }
+                        remainder.entry = exit;
+                        remainder.port_start = port_end;
+                        let pub_cut_started = Instant::now();
+                        let end = info_span!("trace.cut.publish", chunk = cut.index)
+                            .in_scope(|| versions.publish(&end, &tail))
+                            .map_err(ChunkingError::from)?;
+                        let ram = ChunkRam::Boundary(Image::new(end.ram)?);
+                        let cut_data = mem::take(&mut data);
+                        timings.publish_ms += pub_cut_started.elapsed().as_secs_f64() * 1e3;
+                        peak_fragments = peak_fragments.max(plan.fragments.len());
+                        peak_offsets = peak_offsets.max(plan.fragment_record_offsets.len());
+                        sampler.flush_into(&mut timings);
+                        let chunk_timings = mem::take(&mut timings);
+                        if !consume(plan.cut_with_timings(
+                            cut,
+                            &end.checkpoint,
+                            ram,
+                            cut_data,
+                            chunk_timings,
+                        )?)? {
+                            if let Some(pool) = probe_pool.take() {
+                                pool.shutdown()?;
+                            }
+                            return Ok(None);
+                        }
                     }
-                    remainder.entry = exit;
-                    remainder.port_start = port_end;
-                    let pub_cut_started = Instant::now();
-                    let end = info_span!("trace.cut.publish", chunk = cut.index)
-                        .in_scope(|| versions.publish(&end, &tail))
-                        .map_err(ChunkingError::from)?;
-                    let ram = ChunkRam::Boundary(Image::new(end.ram)?);
-                    let cut_data = mem::take(&mut data);
-                    timings.publish_ms += pub_cut_started.elapsed().as_secs_f64() * 1e3;
-                    peak_fragments = peak_fragments.max(plan.fragments.len());
-                    peak_offsets = peak_offsets.max(plan.fragment_record_offsets.len());
-                    sampler.flush_into(&mut timings);
-                    let chunk_timings = mem::take(&mut timings);
-                    if !consume(plan.cut_with_timings(
-                        cut,
-                        &end.checkpoint,
-                        ram,
-                        cut_data,
-                        chunk_timings,
-                    )?)? {
-                        if let Some(pool) = probe_pool.take() {
-                            pool.shutdown()?;
-                        }
-                        return Ok(None);
+                    (tail, remainder, remaining_records)
+                };
+                if let Ok(spare) = chunk_slab_rx.try_recv() {
+                    scout.install_recycled_slab(spare);
+                }
+                peak_slab.reserve_on(&mut scout, count);
+                if let Ok(mut recycled) = offsets_rx.try_recv() {
+                    recycled.clear();
+                    if plan.fragment_record_offsets.is_empty() {
+                        plan.fragment_record_offsets = recycled;
                     }
                 }
-                (tail, remainder, remaining_records)
-            };
-            if let Ok(spare) = chunk_slab_rx.try_recv() {
-                scout.install_recycled_slab(spare);
-            }
-            peak_slab.reserve_on(&mut scout, count);
-            if let Ok(mut recycled) = offsets_rx.try_recv() {
-                recycled.clear();
-                if plan.fragment_record_offsets.is_empty() {
-                    plan.fragment_record_offsets = recycled;
+                plan.fragments
+                    .reserve(peak_fragments.saturating_sub(plan.fragments.len()));
+                plan.fragment_record_offsets
+                    .reserve(peak_offsets.saturating_sub(plan.fragment_record_offsets.len()));
+                replayed?;
+                chunk_span = Some(
+                    info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered(),
+                );
+                if remainder.entry != remainder.exit
+                    && tail.checkpoints[remainder.entry as usize].row
+                        < tail.checkpoints[remainder.exit as usize].row
+                {
+                    plan.add_fragment(
+                        &remainder,
+                        tail.checkpoints[remainder.entry as usize].row,
+                        Some(&tail),
+                        Some(&remaining_records),
+                    )?;
                 }
-            }
-            plan.fragments
-                .reserve(peak_fragments.saturating_sub(plan.fragments.len()));
-            plan.fragment_record_offsets
-                .reserve(peak_offsets.saturating_sub(plan.fragment_record_offsets.len()));
-            replayed?;
-            chunk_span =
-                Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
-            if remainder.entry != remainder.exit
-                && tail.checkpoints[remainder.entry as usize].row
-                    < tail.checkpoints[remainder.exit as usize].row
-            {
-                plan.add_fragment(
-                    &remainder,
-                    tail.checkpoints[remainder.entry as usize].row,
-                    Some(&tail),
-                    Some(&remaining_records),
-                )?;
             }
         };
         if let (Some(pool), Some(batch)) = (probe_pool.as_mut(), pending_batch) {

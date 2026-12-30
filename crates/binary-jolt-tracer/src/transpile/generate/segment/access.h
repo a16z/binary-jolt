@@ -1,10 +1,42 @@
 typedef struct {
+    uint64_t registers[32];
+    uint64_t pc, row, tape_cursor, word_zero;
+} Checkpoint;
+typedef struct {
     uint64_t rows, ports, straddles, tape_words, highest_word, record_start;
     int64_t nonzero_delta[65];
 } Census;
+typedef struct {
+    uint64_t entry, exit, port_start, port_end;
+    Census census;
+} Segment;
 typedef struct { uint64_t cycle, post_start, post_count; } PortRecord;
 typedef struct { uint64_t address; const uint64_t *words; size_t len; } PortInput;
 typedef struct { PortInput input[3]; size_t writer; uint64_t post[25]; } SegmentPort;
+
+typedef struct BatchLog {
+    Segment *segments;
+    Checkpoint *checkpoints;
+    uint64_t *counts_base;
+    uint64_t domain_count;
+    uint64_t entry_cp_idx;
+    uint64_t entry_row;
+    uint64_t entry_tape_cursor;
+    const uint64_t *tape_start;
+    const PortRecord *ports_start;
+    uint64_t ports_origin_idx;
+    uint64_t record_start_base;
+    uint64_t word_zero;
+    uint64_t reg32;
+    uint64_t seg_budget;
+    uint64_t max_segments;
+    uint64_t produced;
+    uint64_t stop_after_seg;
+    const uint64_t *seg_start_tape;
+    uint64_t cur_row;
+    uint64_t cur_port_idx;
+    uint64_t max_address;
+} BatchLog;
 
 typedef struct { const uint8_t *bytes; uint64_t start, len, end; } SegmentIoRegion;
 typedef struct { uint64_t keccak[4], bigint; } CallCounts;
@@ -25,10 +57,12 @@ typedef struct SegmentLog {
     void *scratch;
     uint64_t data_store_lo, data_store_hi;
     SegmentIoRegion io_regions[3];
+    BatchLog *batch;
 } SegmentLog;
 
-_Static_assert(sizeof(Census)==568 && sizeof(SegmentIoRegion)==32 &&
-               sizeof(SegmentLog)==280 && sizeof(SegmentPort)==280 &&
+_Static_assert(sizeof(Checkpoint)==288 && sizeof(Census)==568 && sizeof(Segment)==600 &&
+               sizeof(BatchLog)==168 && sizeof(SegmentIoRegion)==32 &&
+               sizeof(SegmentLog)==288 && sizeof(SegmentPort)==280 &&
                sizeof(PortRecord)==24, "native segment ABI");
 
 static inline void segment_count(SegmentLog *log, unsigned domain) {
