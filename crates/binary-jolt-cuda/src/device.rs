@@ -938,6 +938,30 @@ fn setup(call: &'static str, status: Status) -> Result<(), GpuError> {
 }
 
 #[cfg(test)]
+impl Device {
+    pub(crate) fn fixed_arena_for_test(plan: ArenaPlan, capacity: usize) -> Self {
+        use std::ffi::c_void;
+        use std::ptr::NonNull;
+
+        let mut inner = DeviceInner::empty(0, 0, plan);
+        inner.arena = NonNull::<c_void>::dangling().as_ptr();
+        inner.arena_capacity = capacity;
+        inner.released = true;
+        Self {
+            inner: Arc::new(inner),
+        }
+    }
+
+    pub(crate) fn arena_state_for_test(&self) -> (usize, usize, u64) {
+        (
+            self.inner.arena as usize,
+            self.inner.arena_capacity,
+            self.inner.plan.id,
+        )
+    }
+}
+
+#[cfg(test)]
 mod capability_tests {
     use super::{check_capability, GpuError};
 

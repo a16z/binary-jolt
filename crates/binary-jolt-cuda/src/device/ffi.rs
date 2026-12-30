@@ -39,8 +39,8 @@ pub(crate) fn unlinked() -> Status {
     ERROR_NO_DEVICE
 }
 
-#[cfg(all(feature = "test-utils", any(feature = "cuda", test)))]
-pub(crate) mod vram;
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
+pub(super) mod vram;
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
 use vram::{Call, ENABLED as VRAM_ENABLED};
 

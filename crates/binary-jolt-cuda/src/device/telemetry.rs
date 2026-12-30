@@ -249,8 +249,11 @@ impl DeviceTelemetry {
 /// launch, and every `bjg_*`, `bje_*`, and `binary_jolt_launch_*` launcher is a launch,
 /// or a captured launcher call when this thread is [`capturing`].
 #[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "only cuda launches record calls")
+    not(any(feature = "cuda", test)),
+    expect(
+        dead_code,
+        reason = "only cuda launches and telemetry unit tests record calls"
+    )
 )]
 pub(crate) fn called(symbol: &str) {
     if matches!(
@@ -448,6 +451,28 @@ impl ProofExecution {
 
     pub fn graph_launches(&self) -> u64 {
         self.chunk_totals().graph_launches
+    }
+
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn matches_session(&self, session: u64, proof: usize) -> bool {
+        self.session == session && self.proof == proof
+    }
+
+    /// True when two runs executed the same stage/producer/outcome sequence,
+    /// independent of diagnostic timestamps or session/generation identifiers.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn same_proof_structure(&self, other: &Self) -> bool {
+        self.integer == other.integer
+            && self.image == other.image
+            && self.cut == other.cut
+            && self.events.len() == other.events.len()
+            && self.events.iter().zip(&other.events).all(|(a, b)| {
+                a.stage == b.stage
+                    && a.producer == b.producer
+                    && a.attempted == b.attempted
+                    && a.outcome == b.outcome
+                    && a.error == b.error
+            })
     }
 
     fn valid_work(&self) -> bool {
@@ -849,7 +874,7 @@ pub(crate) fn child<R, E: Debug>(
 mod tests {
     use super::{
         called, capturing, child, copied, decline, graph_executed, observe, phase, DeviceTelemetry,
-        Execution, Observation, Outcome, Phase, Producer, ProofExecution, Route, Stage, CAPTURING,
+        Observation, Outcome, Phase, Producer, ProofExecution, Stage, CAPTURING,
         MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE,
     };
     use std::collections::BTreeMap;
@@ -859,31 +884,6 @@ mod tests {
     use tracing::span::{Attributes, Id};
     use tracing::Subscriber;
     use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
-
-    impl Execution {
-        pub(crate) fn for_test(
-            stage: Stage,
-            producer: Producer,
-            phase: Phase,
-            attempted: Route,
-            outcome: Outcome,
-            traffic: DeviceTelemetry,
-            waits: u64,
-        ) -> Self {
-            Self {
-                stage,
-                producer,
-                phase,
-                attempted,
-                outcome,
-                traffic,
-                waits,
-                error: None,
-                prior: DeviceTelemetry::default(),
-                ns: None,
-            }
-        }
-    }
 
     // keep: (b) the audit samples thread-local counters for both spans and whole proofs.
     #[test]
