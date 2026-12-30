@@ -1095,10 +1095,39 @@ impl FamilyWitness {
         descriptor: &'a FamilyDescriptor,
         bigint_claim: Option<&DeviceBigintClaim>,
     ) -> Result<Vec<BandJob<'a>>, BinaryJoltProverError> {
+        self.checked_band_jobs(descriptor, bigint_claim, None)
+    }
+
+    /// Returns the Keccak and binary rectangles after the bound replay has
+    /// placed its integer and straddle records in the committed rows.
+    pub fn remaining_band_jobs<'a>(
+        &'a self,
+        descriptor: &'a FamilyDescriptor,
+        execution: DeviceExecId,
+        bigint_claim: Option<&DeviceBigintClaim>,
+    ) -> Result<Vec<BandJob<'a>>, BinaryJoltProverError> {
+        if self.device_exec_id != Some(execution) || !self.device_only {
+            return Err(failure("sparse placement belongs to a different execution"));
+        }
+        self.checked_band_jobs(descriptor, bigint_claim, Some(execution))
+    }
+
+    fn checked_band_jobs<'a>(
+        &'a self,
+        descriptor: &'a FamilyDescriptor,
+        bigint_claim: Option<&DeviceBigintClaim>,
+        placed: Option<DeviceExecId>,
+    ) -> Result<Vec<BandJob<'a>>, BinaryJoltProverError> {
         let total_rows = committed_row_count(descriptor);
         let shapes = binary_records::shapes(descriptor).map_err(BinaryJoltVerifierError::from)?;
-        let (jobs, fallback) =
-            self.collect_all_band_jobs(total_rows, descriptor, &shapes, true, bigint_claim)?;
+        let (jobs, fallback) = self.collect_all_band_jobs(
+            total_rows,
+            descriptor,
+            &shapes,
+            true,
+            bigint_claim,
+            placed,
+        )?;
         if !fallback.is_empty() {
             return Err(failure("binary family table fell back out of band jobs"));
         }
@@ -1479,6 +1508,7 @@ impl FamilyWitness {
         shapes: &[BinaryRecordShape],
         rectangles_clear: bool,
         bigint_claim: Option<&DeviceBigintClaim>,
+        placed: Option<DeviceExecId>,
     ) -> Result<(Vec<BandJob<'a>>, Vec<usize>), BinaryJoltProverError> {
         let (mut bitz_res, mut bigint_res, mut keccak_res, mut straddle_res) = (
             Ok(Vec::new()),
@@ -1494,6 +1524,12 @@ impl FamilyWitness {
                         if let Some((placement, records)) =
                             self.integer_placement_and_records(descriptor)?
                         {
+                            if placed.is_some() {
+                                return crate::bitz::placement::validate_retained(
+                                    total_rows, placement, records,
+                                )
+                                .map_err(failure);
+                            }
                             crate::bitz::placement::collect_retained_cleared_jobs(
                                 total_rows, placement, records, jobs,
                             )
@@ -1551,7 +1587,7 @@ impl FamilyWitness {
                 });
             });
             scope.spawn(|_| {
-                if self.straddles.iter().any(|records| !records.is_empty()) {
+                if placed.is_none() && self.straddles.iter().any(|records| !records.is_empty()) {
                     straddle_res = collect_band_jobs(|jobs| {
                         write_straddle_records(total_rows, descriptor, &self.straddles, jobs)
                     });
@@ -1581,8 +1617,14 @@ impl FamilyWitness {
         }
         let prepare = tracing::info_span!("mext.witness.committed_rows.prepare").entered();
         let shapes = binary_records::shapes(descriptor).map_err(BinaryJoltVerifierError::from)?;
-        let (jobs, binary_fallback) =
-            self.collect_all_band_jobs(total_rows, descriptor, &shapes, rectangles_clear, None)?;
+        let (jobs, binary_fallback) = self.collect_all_band_jobs(
+            total_rows,
+            descriptor,
+            &shapes,
+            rectangles_clear,
+            None,
+            None,
+        )?;
         drop(prepare);
 
         execute_band_jobs(values, &jobs)?;

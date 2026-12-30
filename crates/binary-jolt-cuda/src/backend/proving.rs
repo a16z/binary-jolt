@@ -667,6 +667,10 @@ impl ProvingBackend for CudaSession<'_> {
                     if has_bigint {
                         self.bind_exec_bigint(checked, proof, &pending.arena)?;
                     }
+                    pending
+                        .arena
+                        .place_records(checked.families(), pending.rows_offset, pending.total_rows)
+                        .map_err(device)?;
                     let scratch = pending.arena.into_scratch();
                     let bigint_claim = if has_bigint {
                         let placement = checked
@@ -693,7 +697,11 @@ impl ProvingBackend for CudaSession<'_> {
                         None
                     };
                     let jobs = match family {
-                        Some(fam) => fam.band_jobs(checked.families(), bigint_claim.as_ref())?,
+                        Some(fam) => fam.remaining_band_jobs(
+                            checked.families(),
+                            pending.exec_id,
+                            bigint_claim.as_ref(),
+                        )?,
                         None => Vec::new(),
                     };
                     if !jobs.is_empty() {

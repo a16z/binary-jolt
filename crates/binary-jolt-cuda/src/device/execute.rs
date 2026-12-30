@@ -6,6 +6,7 @@ mod admission;
 mod bigint;
 #[cfg(test)]
 mod context;
+mod place;
 mod tape;
 
 pub(crate) use bigint::ExecSidecarArena;
@@ -2445,6 +2446,11 @@ pub(crate) fn execute_planned_segments(
         .in_scope(|| admission::records(&scratch, &args, chunk))?;
     let arena = ExecSidecarArena {
         scratch,
+        mul: m_off,
+        straddles: straddle_off,
+        m_count: sc.m,
+        straddle_count: sc.straddle,
+        end: bump.cursor.next_multiple_of(256),
         ports: port_off,
         decoded: decoded_off,
         post: post_off,

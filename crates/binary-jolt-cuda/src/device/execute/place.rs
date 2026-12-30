@@ -1,0 +1,391 @@
+use std::mem::{size_of, size_of_val};
+use std::ops::Range;
+
+use binary_jolt_arith::family::capacity::RecordType;
+use binary_jolt_arith::family::pointer::packed::RecordSpan;
+use binary_jolt_arith::integer::{MOpcode, UpperCells};
+use binary_jolt_arith::straddle::{kind_code, Family};
+use binary_jolt_verifier::statement::FamilyDescriptor;
+
+use super::{pod_bytes, whir, ExecError, ExecSidecarArena};
+use crate::device::ffi::{bjg_exec_place, Handle};
+
+const M: usize = MOpcode::ALL.len();
+const CLASSES: usize = M + RecordType::STRADDLE_CLASSES;
+const INVALID: ExecError = ExecError::Geometry("executor family placement");
+
+#[repr(u32)]
+#[derive(Clone, Copy)]
+enum Field {
+    Cycle,
+    Base,
+    Delta,
+    Advice,
+    Interleaved,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Rule {
+    first: u32,
+    end: u32,
+    offset: u32,
+    row: u32,
+    column: u32,
+    log_columns: u32,
+    log_width: u32,
+    field: Field,
+    shift: u32,
+    mask: u32,
+    lo: u32,
+    hi: u32,
+    local: u32,
+}
+
+#[repr(C)]
+struct Placement {
+    mul: Handle,
+    crossings: Handle,
+    rules: Handle,
+    prefix: Handle,
+    fault: Handle,
+    rows: Handle,
+    m: u32,
+    s: u32,
+    height: u32,
+    rule_count: u32,
+    start: [u32; CLASSES + 1],
+    limit: [u32; CLASSES],
+    kind: [u32; 96],
+}
+
+const _: () = assert!(size_of::<Placement>() == 856 && size_of::<Rule>() == 52);
+
+fn narrow(value: u64) -> Result<u32, ExecError> {
+    u32::try_from(value).map_err(|_| INVALID)
+}
+
+struct Tile<'a> {
+    rules: &'a mut Vec<Rule>,
+    local: u64,
+    ranks: Range<u64>,
+    rows: u64,
+}
+
+impl Tile<'_> {
+    fn intersect(
+        &self,
+        span: &RecordSpan,
+        field: Field,
+        shift: u32,
+    ) -> Result<Option<Rule>, ExecError> {
+        let rect = span.rect;
+        let first = self.ranks.start.max(span.first);
+        let end = self.ranks.end.min(span.first + (1u64 << span.log_records));
+        if first >= end {
+            return Ok(None);
+        }
+        if rect.log_columns > 8
+            || rect.column + (1 << rect.log_columns) > 256
+            || rect.row + (1u64 << rect.log_rows) > self.rows
+            || span.log_width + span.log_records != rect.log_columns + rect.log_rows
+            || shift >= 64
+        {
+            return Err(INVALID);
+        }
+        Ok(Some(Rule {
+            first: narrow(self.local + first - self.ranks.start)?,
+            end: narrow(self.local + end - self.ranks.start)?,
+            offset: narrow(first - span.first)?,
+            row: narrow(rect.row)?,
+            column: rect.column as u32,
+            log_columns: rect.log_columns,
+            log_width: span.log_width,
+            field,
+            shift,
+            mask: 0,
+            lo: 0,
+            hi: 0,
+            local: 0,
+        }))
+    }
+
+    fn word(&mut self, span: &RecordSpan, field: Field, shift: u32) -> Result<(), ExecError> {
+        if span.log_width > 6 && !matches!(field, Field::Delta) {
+            return Err(INVALID);
+        }
+        if let Some(rule) = self.intersect(span, field, shift)? {
+            self.rules.push(rule);
+        }
+        Ok(())
+    }
+
+    fn digit(
+        &mut self,
+        span: &RecordSpan,
+        field: Field,
+        bits: Range<usize>,
+        columns: Range<usize>,
+        first_digit: usize,
+    ) -> Result<(), ExecError> {
+        let start = span.offset as usize;
+        let lo = start.max(columns.start);
+        let hi = (start + (1usize << span.log_width)).min(columns.end);
+        if lo >= hi {
+            return Ok(());
+        }
+        let Some(mut rule) = self.intersect(span, field, bits.start as u32)? else {
+            return Ok(());
+        };
+        rule.mask = 1u32.checked_shl(bits.len() as u32).ok_or(INVALID)? - 1;
+        rule.lo = (lo - columns.start + first_digit) as u32;
+        rule.hi = (hi - columns.start + first_digit) as u32;
+        rule.local = (lo - start) as u32;
+        // Both pointer layouts are affine, so zero has no stored indicator.
+        rule.lo = rule.lo.max(1);
+        self.rules.push(rule);
+        Ok(())
+    }
+}
+
+struct Plan {
+    classes: [Vec<Rule>; CLASSES],
+    limit: [u32; CLASSES],
+    kind: [u32; 96],
+    rows: u64,
+}
+
+impl Plan {
+    fn integer(&mut self, descriptor: &FamilyDescriptor) -> Result<(), ExecError> {
+        let Some(placement) = descriptor.integer_placement() else {
+            return Ok(());
+        };
+        if placement.live() == 0 {
+            return Ok(());
+        }
+        let layout = placement.advice().ok_or(INVALID)?;
+        let (advice, packed) = placement.record_rects().ok_or(INVALID)?;
+        let pointer = placement.pointer().ok_or(INVALID)?;
+        let upper = placement.upper_rects();
+        let field = if layout.upper_cells() == Some(UpperCells::InWord) {
+            Field::Interleaved
+        } else {
+            Field::Advice
+        };
+        for (limit, &count) in self.limit.iter_mut().zip(placement.counts()) {
+            *limit = narrow(count)?;
+        }
+        for tile in placement.tiles() {
+            let length = 1u64 << tile.log_size;
+            let mut dest = Tile {
+                rules: &mut self.classes[tile.class_id as usize],
+                local: tile.local_start,
+                ranks: tile.global_start..tile.global_start + length,
+                rows: self.rows,
+            };
+            for span in advice.spans() {
+                dest.word(span, field, 0)?;
+            }
+            for span in packed.spans() {
+                let mut shift = 0;
+                for (offset, width) in pointer.packed_chunks() {
+                    let end = shift + width as usize;
+                    dest.digit(
+                        span,
+                        Field::Cycle,
+                        shift..end,
+                        offset..offset + (1usize << width) - 1,
+                        1,
+                    )?;
+                    shift = end;
+                }
+            }
+            if let (Some(upper), Some(rank)) = (&upper, layout.upper_rank(tile.global_start)) {
+                dest.ranks = rank..rank + length;
+                for span in upper.spans() {
+                    dest.word(span, Field::Advice, 1 << layout.shared_log_stride())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn crossings(&mut self, descriptor: &FamilyDescriptor) -> Result<(), ExecError> {
+        let tables = descriptor.straddle_tables();
+        for geom in descriptor
+            .straddle_geometries(descriptor.layout())
+            .map_err(|_| INVALID)?
+        {
+            let family = &geom.family;
+            let kind = family.lowering.straddle_family().ok_or(INVALID)?;
+            let table = tables[kind as usize].ok_or(INVALID)?;
+            let segments = &family.segments;
+            let [base] = family.bases.as_slice() else {
+                return Err(INVALID);
+            };
+            let [base_segments] = segments.bases.as_slice() else {
+                return Err(INVALID);
+            };
+            for &pair in kind.pairs() {
+                let key = usize::from(kind_code(pair.kind).ok_or(INVALID)?) * 8
+                    + usize::from(pair.offset);
+                self.kind[key] = (M + RecordType::straddle_ordinal(pair).ok_or(INVALID)?) as u32;
+            }
+            let tiles = descriptor.straddle_tiles(kind).map_err(|_| INVALID)?;
+            for tile in tiles.scalar_tiles(kind).map_err(|_| INVALID)? {
+                let class = M + tile.class_id.straddle_index().ok_or(INVALID)?;
+                let length = 1u64 << tile.log_size;
+                let local = u64::from(self.limit[class]);
+                self.limit[class] = narrow(local + length)?;
+                let mut dest = Tile {
+                    rules: &mut self.classes[class],
+                    local,
+                    ranks: tile.global_start..tile.global_start + length,
+                    rows: self.rows,
+                };
+                for (index, (first, log_records)) in table.rank_spans().enumerate() {
+                    let span =
+                        |segment: usize, offset: u64, log_width: u32| -> Result<_, ExecError> {
+                            let rect = *geom
+                                .rects
+                                .get(segment * table.piece_count(1) + index)
+                                .ok_or(INVALID)?;
+                            Ok(RecordSpan {
+                                rect,
+                                first,
+                                log_records,
+                                offset,
+                                log_width,
+                            })
+                        };
+                    for (_, word) in &segments.words {
+                        if kind != Family::StraddleStore || word.lane_bits != 1 {
+                            return Err(INVALID);
+                        }
+                        dest.word(&span(word.segment, 0, 7)?, Field::Delta, 0)?;
+                    }
+                    for (layout, blocks, field) in [
+                        (&family.cycle, &segments.cycle, Field::Cycle),
+                        (base, base_segments, Field::Base),
+                    ] {
+                        if !layout.is_affine() {
+                            return Err(INVALID);
+                        }
+                        for block in &blocks.blocks {
+                            let column = blocks
+                                .layout_column(layout, block.columns.start)
+                                .ok_or(INVALID)?;
+                            let width = block.columns.len();
+                            if !width.is_power_of_two() {
+                                return Err(INVALID);
+                            }
+                            let span = span(block.segment, column as u64, width.ilog2())?;
+                            for digit in layout.chunks() {
+                                dest.digit(
+                                    &span,
+                                    field,
+                                    digit.bits.clone(),
+                                    digit.columns.clone(),
+                                    layout.first_digit(),
+                                )?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ExecSidecarArena {
+    pub(crate) fn place_records(
+        &self,
+        descriptor: &FamilyDescriptor,
+        offset: u64,
+        rows: usize,
+    ) -> Result<(), ExecError> {
+        let _span = tracing::info_span!(
+            "cuda.ingress.place",
+            m = self.m_count,
+            crossings = self.straddle_count
+        )
+        .entered();
+        let count = self
+            .m_count
+            .checked_add(self.straddle_count)
+            .ok_or(INVALID)?;
+        if count == 0 {
+            return Ok(());
+        }
+        let scratch = &self.scratch;
+        let ctx = &scratch.ctx;
+        if whir::rows_offset(&ctx.device().plan, rows) != Some(offset) {
+            return Err(INVALID);
+        }
+        let mut plan = Plan {
+            classes: std::array::from_fn(|_| Vec::new()),
+            limit: [0; CLASSES],
+            kind: [CLASSES as u32; 96],
+            rows: rows as u64,
+        };
+        plan.integer(descriptor)?;
+        if self.straddle_count > 0 {
+            plan.crossings(descriptor)?;
+        }
+        let mut rules = Vec::new();
+        let mut start = [0; CLASSES + 1];
+        for (i, class) in plan.classes.into_iter().enumerate() {
+            rules.extend(class);
+            start[i + 1] = narrow(rules.len() as u64)?;
+        }
+        let rule_bytes = size_of_val(rules.as_slice());
+        let prefix = rule_bytes + 8;
+        let bytes = prefix + count.div_ceil(256) as usize * CLASSES * 4;
+        // Tape and checkpoints die after X history. Do not overwrite the two
+        // resident source tables until scatter and its fault read have drained.
+        let end = self.end;
+        let base = if bytes <= self.mul { 0 } else { end };
+        if base + bytes > scratch.len() * 8 {
+            return Err(INVALID);
+        }
+        ctx.zero_bytes_at(scratch, base, 8)?;
+        ctx.write_host_bytes_at(scratch, base + 8, pod_bytes(&rules))?;
+        let ptr = scratch.device_mut();
+        let args = Placement {
+            mul: ptr.wrapping_byte_add(self.mul),
+            crossings: ptr.wrapping_byte_add(self.straddles),
+            rules: ptr.wrapping_byte_add(base + 8),
+            prefix: ptr.wrapping_byte_add(base + prefix),
+            fault: ptr.wrapping_byte_add(base),
+            rows: ctx.device().arena.wrapping_byte_add(offset as usize),
+            m: self.m_count,
+            s: self.straddle_count,
+            height: narrow(rows as u64)?,
+            rule_count: start[CLASSES],
+            start,
+            limit: plan.limit,
+            kind: plan.kind,
+        };
+        ctx.launch_leases(
+            "bjg_exec_place",
+            std::iter::once(&scratch.lease),
+            |stream| {
+                // SAFETY: validated rectangles lie inside the claimed rows and the
+                // scratch lease covers disjoint rules, prefixes and source records.
+                unsafe { bjg_exec_place((&raw const args).cast(), stream) }
+            },
+        )?;
+        let mut fault = [0u64];
+        let addr = args
+            .fault
+            .addr()
+            .checked_sub(ctx.device().arena.addr())
+            .ok_or(INVALID)?;
+        ctx.whir_download(&mut [(addr as u64, &mut fault)])?;
+        if fault[0] != 0 {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+}

@@ -13,6 +13,11 @@ use crate::device::DeviceTable;
 #[derive(Debug)]
 pub(crate) struct ExecSidecarArena {
     pub(super) scratch: DeviceTable<u64>,
+    pub(super) mul: usize,
+    pub(super) straddles: usize,
+    pub(super) m_count: u32,
+    pub(super) straddle_count: u32,
+    pub(super) end: usize,
     pub(super) ports: usize,
     pub(super) decoded: usize,
     pub(super) post: usize,
