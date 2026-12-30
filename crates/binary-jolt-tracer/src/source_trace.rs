@@ -33,6 +33,11 @@ use timing::{Shared, TimedSink};
 #[cfg(feature = "trace-timing")]
 mod timing;
 
+#[cfg(any(test, feature = "test-utils"))]
+pub use xmem::XmemCounts;
+#[cfg(any(test, feature = "test-utils"))]
+mod xmem;
+
 /// Traces source instructions without virtual-sequence expansion.
 ///
 /// Decoding uses Binary Jolt's base profile unless `with_profile` selects another uncompressed

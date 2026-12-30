@@ -28,6 +28,8 @@ pub use program::{AsDeclaredProgram, BinaryJoltProgram, DeclaredProgram, Program
 
 mod source_trace;
 pub use source_trace::segment;
+#[cfg(any(test, feature = "test-utils"))]
+pub use source_trace::XmemCounts;
 #[cfg(feature = "transpile-experimental")]
 pub mod transpile;
 

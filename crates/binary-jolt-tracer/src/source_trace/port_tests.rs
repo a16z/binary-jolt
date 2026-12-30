@@ -16,6 +16,7 @@ use super::*;
 mod bigint_vectors;
 mod binary_products;
 pub(super) mod keccak_vectors;
+mod xmem;
 
 const ENTRY: u64 = RAM_START_ADDRESS;
 
