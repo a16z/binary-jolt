@@ -1542,19 +1542,19 @@ fn emit_load(
             RegLoc::Pinned(p) => {
                 writeln!(
                     out,
-                    "mov {},[r14+rax*8]\nmov [r13],{}\nadd r13,8",
+                    "mov {},[r14+rax*8]\nmovnti [r13],{}\nadd r13,8",
                     p.r64, p.r64
                 )
                 .unwrap();
             }
             RegLoc::Spilled(off) => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+                out.push_str("mov rdx,[r14+rax*8]\nmovnti [r13],rdx\nadd r13,8\n");
                 if !sink_spilled {
                     writeln!(out, "mov {},rdx", mem64(off)).unwrap();
                 }
             }
             RegLoc::Zero => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+                out.push_str("mov rdx,[r14+rax*8]\nmovnti [r13],rdx\nadd r13,8\n");
             }
         }
     } else {
@@ -1585,7 +1585,7 @@ fn emit_load(
         writeln!(
             out,
             "shr rax,3\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
+             mov rdx,[r14+rax*8]\nmovnti [r13],rdx\nadd r13,8",
             mem64(OFF_MAX_REL),
         )
         .unwrap();
@@ -1647,7 +1647,7 @@ fn emit_load(
 // in rcx across a whole run. Keep each tape write before its possibly aliased SD.
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
-    writeln!(out, "mov rdx,{slot}\nmov {dst},rdx\ncmp rdx,1").unwrap();
+    writeln!(out, "mov rdx,{slot}\nmovnti {dst},rdx\ncmp rdx,1").unwrap();
     let value = match src {
         RegLoc::Zero => {
             writeln!(out, "mov qword ptr {slot},0\nadc rcx,-1").unwrap();
@@ -1753,7 +1753,7 @@ fn emit_store(
         writeln!(
             out,
             "shr rax,3\nadd rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n\
+             mov rdx,[r14+rax*8]\nmovnti [r13],rdx\nadd r13,8\n\
              mov {},rax\nshl ecx,3",
             mem64(OFF_STORE_REL_BIAS),
             mem64(OFF_MAX_REL),
@@ -1781,8 +1781,8 @@ fn emit_store(
         }
         writeln!(
             out,
-            "mov rax,{}\nmov [r14+rax*8],rdx\ncmp rdx,1\nsbb rcx,rcx\n\
-             cmp qword ptr [r13-8],1\nadc rcx,0",
+            "mov rax,{}\ncmp rdx,1\nsbb rcx,rcx\n\
+             cmp qword ptr [r14+rax*8],1\nmov [r14+rax*8],rdx\nadc rcx,0",
             mem64(OFF_LOADED),
         )
         .unwrap();
@@ -1876,13 +1876,18 @@ fn emit_ld_run(
         };
         match rd {
             RegLoc::Pinned(p) => {
-                writeln!(out, "mov {},{src}\nmov {dst},{}", p.r64, p.r64).unwrap();
+                writeln!(out, "mov {},{src}\nmovnti {dst},{}", p.r64, p.r64).unwrap();
             }
             RegLoc::Spilled(off) => {
-                writeln!(out, "mov rdx,{src}\nmov {dst},rdx\nmov {},rdx", mem64(off)).unwrap();
+                writeln!(
+                    out,
+                    "mov rdx,{src}\nmovnti {dst},rdx\nmov {},rdx",
+                    mem64(off)
+                )
+                .unwrap();
             }
             RegLoc::Zero => {
-                writeln!(out, "mov rdx,{src}\nmov {dst},rdx").unwrap();
+                writeln!(out, "mov rdx,{src}\nmovnti {dst},rdx").unwrap();
             }
         }
     }
@@ -2846,7 +2851,7 @@ fn emit_dispatch_asm(
              and rax,-8\n\
              add rax,{}\n\
              mov rax,[rax]\n\
-             mov [r13],rax\n\
+             movnti [r13],rax\n\
              add r13,8\n\
              and edx,7\n\
              shl edx,3\n\
@@ -2909,8 +2914,8 @@ fn emit_dispatch_asm(
                  1:\n\
                  mov rdx,[r14+rax*8+8]\n\
                  mov rax,[r14+rax*8]\n\
-                 mov [r13],rax\n\
-                 mov [r13+8],rdx\n\
+                 movnti [r13],rax\n\
+                 movnti [r13+8],rdx\n\
                  add r13,16\n\
                  shl ecx,3\n\
                  shrd rax,rdx,cl\n\
@@ -2968,7 +2973,7 @@ fn emit_dispatch_asm(
              and rdx,-8\n\
              add rdx,{}\n\
              mov rdx,[rdx]\n\
-             mov [r13],rdx\n\
+             movnti [r13],rdx\n\
              add r13,8",
             mem64(OFF_IO0_LO),
             mem64(OFF_IO0_SPAN),
@@ -3014,7 +3019,7 @@ fn emit_dispatch_asm(
              mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\njbe .L_cold_to_c\n\
              shr r10,3\nlea rax,[r10+1]\ncmp rax,{}\njle 1f\nmov {},rax\n1:\n\
              mov rax,[r14+r10*8]\nmov rdx,[r14+r10*8+8]\n\
-             mov [r13],rax\nmov [r13+8],rdx\nadd r13,16\n\
+             movnti [r13],rax\nmovnti [r13+8],rdx\nadd r13,16\n\
              mov r10,{}\nmov r10,[r10+{OFF_SEG_CENSUS}]\ninc qword ptr [r10+{OFF_CENSUS_STRADDLES}]\n\
              mov r10,{}\nmov r10,[r10+8]\nshr r10,32\nshl r10,3\nadd r10,rcx\n\
              lea r11,[rip+jolt_x86_straddle_domains]\nmovzx r10d,word ptr [r11+r10*2]\n\
@@ -3045,7 +3050,7 @@ fn emit_dispatch_asm(
          cmp {},0\njl .L_cold_to_c\n\
          and rax,-8\n\
          mov r10,{}\nmov rdx,[r10+rax]\n\
-         mov [r13],rdx\nadd r13,8\n\
+         movnti [r13],rdx\nadd r13,8\n\
          mov r10,{}\nmov eax,dword ptr [r10+8]\ncmp eax,{NO_DOMAIN_U32}\njae 4f\n\
          mov r10,{}\ninc qword ptr [r10+rax*8]\n4:\n\
          shl ecx,3\nshrx rdx,rdx,rcx\n\
@@ -3097,7 +3102,7 @@ fn emit_dispatch_asm(
         s,
         "sub rdx,r9\nshr rdx,3\n\
          mov rax,[rax+{}]\nlea r9,[rax+rdx*8]\n\
-         mov rax,[r9]\nmov [r13],rax\nadd r13,8\n\
+         mov rax,[r9]\nmovnti [r13],rax\nadd r13,8\n\
          cmp r11d,8\njne .L_cold_store_sub\n\
          mov r10,{}\njmp .L_cold_store_wr\n\
          .L_cold_store_sub:\n\
@@ -3432,6 +3437,8 @@ fn emit_dispatch_asm(
             }
         }
     }
+    // The tape is write-only within a native invocation. Fence its streaming
+    // stores once on every return, before replay can read or reuse the slab.
     writeln!(
         s,
         "mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\n\
@@ -3450,7 +3457,7 @@ fn emit_dispatch_asm(
          mov r11,[rsi+{OFF_SEG_CENSUS}]\ncmp r10,[r11+{OFF_CENSUS_HI_WORD}]\njbe .L_no_hiw\n\
          mov [r11+{OFF_CENSUS_HI_WORD}],r10\n\
          .L_no_hiw:\n\
-         .L_exit_epilogue:\n\
+         .L_exit_epilogue:\nmfence\n\
          mov eax,{}\nadd rsp,{FRAME_SIZE}\n\
          pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\nret",
         mem64(OFF_SEG),

@@ -77,6 +77,14 @@ static inline unsigned segment_word_width(uint64_t word) {
 #endif
 }
 
+static inline void segment_tape_word(uint64_t *dst, uint64_t word) {
+#ifdef JOLT_X86_SINGLE_TU
+    __builtin_nontemporal_store(word, dst);
+#else
+    *dst = word;
+#endif
+}
+
 static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before,
                                 uint64_t after, int store) {
     SegmentLog *log = base->segment;
@@ -89,7 +97,7 @@ static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before
             census->nonzero_delta[segment_word_width(word)] += (after != 0) ? 1 : -1;
         }
     }
-    *log->tape++ = before;
+    segment_tape_word(log->tape++, before);
 }
 
 #if defined(__clang__) && defined(__x86_64__) && __has_attribute(preserve_most)
@@ -161,7 +169,7 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
             jolt_segment_observe_cold(base, _idx); \
         } \
         const uint64_t _pre = ram[_idx]; \
-        *tape++ = _pre; \
+        segment_tape_word(tape++, _pre); \
         m.loaded = segment_extract_load(_pre, (unsigned)(_off & 7) * 8, (W), (SIGNED)); \
         if ((unsigned)(META) != NO_DOMAIN) { \
             ++segment->counts[(unsigned)(META)]; \
@@ -209,7 +217,7 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
             _post = (_pre & ~(_mask << _shift)) | (((B) & _mask) << _shift); \
         } \
         *_slot = _post; \
-        *tape++ = _pre; \
+        segment_tape_word(tape++, _pre); \
         segment->dirty_marks[_word >> SCOUT_PAGE_WORD_SHIFT] = 1; \
         if (__builtin_expect((_pre == 0) != (_post == 0), 0)) { \
             jolt_segment_nz_cold(segment, _word, _post); \
