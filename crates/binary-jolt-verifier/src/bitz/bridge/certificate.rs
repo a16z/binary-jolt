@@ -2,7 +2,7 @@
 
 use super::failure;
 use super::weights::prefix_mass;
-use crate::points::{eq_index, EqualityWindows};
+use crate::points::{dyadic_span, EqualityWindows};
 
 #[path = "bigint_record/terminal.rs"]
 mod terminal;
@@ -88,9 +88,19 @@ impl PointerRelation {
 #[derive(Clone, Debug)]
 pub struct PointerCertificate {
     rects: RecordRects,
+    /// The prefix `P_B`: the live count, or the capacity under `activity`.
     live: usize,
     relation: PointerRelation,
     tau: Vec<F128>,
+    activity: Option<Activity>,
+}
+
+/// A reserved Xbigint class's activity `a(u)` (`specs/zk-hidden-shape.md`, "Public weights
+/// and hidden products"): the records-host rank of its first record and `eq(r, 0)`.
+#[derive(Clone, Copy, Debug)]
+struct Activity {
+    host: u64,
+    origin: F128,
 }
 
 impl PointerCertificate {
@@ -116,6 +126,7 @@ impl PointerCertificate {
             live: placement.live() as usize,
             relation: PointerRelation::new(pointer, cycle, values)?,
             tau,
+            activity: None,
         })
     }
 
@@ -221,13 +232,9 @@ impl PointerCertificate {
         let mut points = Vec::with_capacity(ranks);
         let mut scales = Vec::with_capacity(ranks);
         for (first, log) in self.rects.rank_spans() {
-            let (low, high) = point
-                .split_at_checked(log as usize)
-                .ok_or_else(|| failure("pointer span exceeds the record point"))?;
-            scales.push(
-                eq_index(high, (first >> log) as usize)
-                    .map_err(|error| failure(error.to_string()))?,
-            );
+            let (low, scale) =
+                dyadic_span(point, log, first).map_err(|error| failure(error.to_string()))?;
+            scales.push(scale);
             points.push(low.to_vec());
         }
         // RecordRects repeats the same rank spans for each cell span.

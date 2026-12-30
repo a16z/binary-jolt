@@ -21,6 +21,7 @@ use crate::{
     error::{BinaryJoltVerifierError, ProofDecodeError},
     ids::OpeningId,
     proof::RouterCycleValues,
+    stages::memory::records::{self, first_ranks},
     stages::{
         engine::{self, Batch, Checked, Evidence, Hosted, Instance, Members, PrefixResult, Wire},
         reduce::cycles::bits_reduction::BitsColumnClaim,
@@ -40,6 +41,7 @@ use crate::{
     transcript::SessionTranscript,
     verifier::{bigint::merge_columns, reduce::in_batch, RouterSession},
 };
+use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::FamilyKind;
 use jolt_field::F128;
 use jolt_sumcheck::BatchPrelude;
@@ -742,6 +744,16 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
                 .with(&mut channel.stream, &mut channel.transcript, |t, v| {
                     registered.prepare(&*domain, placement, cycle, r_bit, r_3, (t, v))
                 })?;
+            for (class, host) in first_ranks(&records::classes(checked)?) {
+                let RecordType::Bigint(flavour) = class.ty() else {
+                    continue;
+                };
+                let ordinal = usize::from(flavour.index());
+                let record = bigint.iter_mut().find(|record| record.class() == ordinal);
+                record
+                    .ok_or(ProofDecodeError::ProofShape)?
+                    .activate(host, r_3)?;
+            }
             let inc = cycle.inc.clone();
             let claim = increment_claim(&*domain, inc, families, r_bit, &mut channel.transcript)?;
             columns = merge_columns(domain, columns, claim);

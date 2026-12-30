@@ -873,11 +873,11 @@ fn zicclsm_wide_access_hot_text_is_the_rv64i_text() {
     let (instructions, _, _, entry) =
         crate::decode_with_mode(program.elf_bytes(), &program.profile(), DecodeMode::Strict)
             .unwrap();
-    let rv64i = super::super::generate::generate(&instructions, entry, None, None, None)
+    let rv64i = super::super::generate::generate(&instructions, entry, &[], None, None, None)
         .unwrap()
         .text;
     let zicclsm =
-        super::super::generate::generate(&instructions, entry, Some(&ZICCLSM), None, None)
+        super::super::generate::generate(&instructions, entry, &[], Some(&ZICCLSM), None, None)
             .unwrap()
             .text;
     // The trace-log function from its TICK definition to its `tick` block.

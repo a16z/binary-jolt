@@ -131,26 +131,91 @@ static void jolt_segment_keccak_f(uint64_t words[25]) {
     (E)[24] = b4 ^ ((~b0) & b1); c4 ^= (E)[24]; \
 } while (0)
 
-static void jolt_segment_keccak_f(uint64_t words[25]) {
+#define SEGMENT_KECCAK_LAST_ROUND(A, E, RC) do { \
+    const uint64_t d0 = c4 ^ SEGMENT_ROL64(c1, 1); \
+    const uint64_t d1 = c0 ^ SEGMENT_ROL64(c2, 1); \
+    const uint64_t d2 = c1 ^ SEGMENT_ROL64(c3, 1); \
+    const uint64_t d3 = c2 ^ SEGMENT_ROL64(c4, 1); \
+    const uint64_t d4 = c3 ^ SEGMENT_ROL64(c0, 1); \
+    uint64_t b0, b1, b2, b3, b4; \
+    b0 = (A)[0] ^ d0; \
+    b1 = SEGMENT_ROL64((A)[6] ^ d1, 44); \
+    b2 = SEGMENT_ROL64((A)[12] ^ d2, 43); \
+    b3 = SEGMENT_ROL64((A)[18] ^ d3, 21); \
+    b4 = SEGMENT_ROL64((A)[24] ^ d4, 14); \
+    (E)[0] = b0 ^ ((~b1) & b2) ^ (RC); \
+    (E)[1] = b1 ^ ((~b2) & b3); \
+    (E)[2] = b2 ^ ((~b3) & b4); \
+    (E)[3] = b3 ^ ((~b4) & b0); \
+    (E)[4] = b4 ^ ((~b0) & b1); \
+    b0 = SEGMENT_ROL64((A)[3] ^ d3, 28); \
+    b1 = SEGMENT_ROL64((A)[9] ^ d4, 20); \
+    b2 = SEGMENT_ROL64((A)[10] ^ d0, 3); \
+    b3 = SEGMENT_ROL64((A)[16] ^ d1, 45); \
+    b4 = SEGMENT_ROL64((A)[22] ^ d2, 61); \
+    (E)[5] = b0 ^ ((~b1) & b2); \
+    (E)[6] = b1 ^ ((~b2) & b3); \
+    (E)[7] = b2 ^ ((~b3) & b4); \
+    (E)[8] = b3 ^ ((~b4) & b0); \
+    (E)[9] = b4 ^ ((~b0) & b1); \
+    b0 = SEGMENT_ROL64((A)[1] ^ d1, 1); \
+    b1 = SEGMENT_ROL64((A)[7] ^ d2, 6); \
+    b2 = SEGMENT_ROL64((A)[13] ^ d3, 25); \
+    b3 = SEGMENT_ROL64((A)[19] ^ d4, 8); \
+    b4 = SEGMENT_ROL64((A)[20] ^ d0, 18); \
+    (E)[10] = b0 ^ ((~b1) & b2); \
+    (E)[11] = b1 ^ ((~b2) & b3); \
+    (E)[12] = b2 ^ ((~b3) & b4); \
+    (E)[13] = b3 ^ ((~b4) & b0); \
+    (E)[14] = b4 ^ ((~b0) & b1); \
+    b0 = SEGMENT_ROL64((A)[4] ^ d4, 27); \
+    b1 = SEGMENT_ROL64((A)[5] ^ d0, 36); \
+    b2 = SEGMENT_ROL64((A)[11] ^ d1, 10); \
+    b3 = SEGMENT_ROL64((A)[17] ^ d2, 15); \
+    b4 = SEGMENT_ROL64((A)[23] ^ d3, 56); \
+    (E)[15] = b0 ^ ((~b1) & b2); \
+    (E)[16] = b1 ^ ((~b2) & b3); \
+    (E)[17] = b2 ^ ((~b3) & b4); \
+    (E)[18] = b3 ^ ((~b4) & b0); \
+    (E)[19] = b4 ^ ((~b0) & b1); \
+    b0 = SEGMENT_ROL64((A)[2] ^ d2, 62); \
+    b1 = SEGMENT_ROL64((A)[8] ^ d3, 55); \
+    b2 = SEGMENT_ROL64((A)[14] ^ d4, 39); \
+    b3 = SEGMENT_ROL64((A)[15] ^ d0, 41); \
+    b4 = SEGMENT_ROL64((A)[21] ^ d1, 2); \
+    (E)[20] = b0 ^ ((~b1) & b2); \
+    (E)[21] = b1 ^ ((~b2) & b3); \
+    (E)[22] = b2 ^ ((~b3) & b4); \
+    (E)[23] = b3 ^ ((~b4) & b0); \
+    (E)[24] = b4 ^ ((~b0) & b1); \
+} while (0)
+
+static void jolt_segment_keccak_f_into(uint64_t *__restrict out, uint64_t a[25]) {
     uint64_t e[25];
-    uint64_t c0 = words[0] ^ words[5] ^ words[10] ^ words[15] ^ words[20];
-    uint64_t c1 = words[1] ^ words[6] ^ words[11] ^ words[16] ^ words[21];
-    uint64_t c2 = words[2] ^ words[7] ^ words[12] ^ words[17] ^ words[22];
-    uint64_t c3 = words[3] ^ words[8] ^ words[13] ^ words[18] ^ words[23];
-    uint64_t c4 = words[4] ^ words[9] ^ words[14] ^ words[19] ^ words[24];
-    for (unsigned round = 0; round < 24; round += 2) {
-        SEGMENT_KECCAK_ROUND(words, e, segment_keccak_constants[round]);
-        SEGMENT_KECCAK_ROUND(e, words, segment_keccak_constants[round + 1]);
+    uint64_t c0 = a[0] ^ a[5] ^ a[10] ^ a[15] ^ a[20];
+    uint64_t c1 = a[1] ^ a[6] ^ a[11] ^ a[16] ^ a[21];
+    uint64_t c2 = a[2] ^ a[7] ^ a[12] ^ a[17] ^ a[22];
+    uint64_t c3 = a[3] ^ a[8] ^ a[13] ^ a[18] ^ a[23];
+    uint64_t c4 = a[4] ^ a[9] ^ a[14] ^ a[19] ^ a[24];
+    #pragma clang loop unroll(disable)
+    for (unsigned round = 0; round < 22; round += 2) {
+        SEGMENT_KECCAK_ROUND(a, e, segment_keccak_constants[round]);
+        SEGMENT_KECCAK_ROUND(e, a, segment_keccak_constants[round + 1]);
     }
+    SEGMENT_KECCAK_ROUND(a, e, segment_keccak_constants[22]);
+    SEGMENT_KECCAK_LAST_ROUND(e, out, segment_keccak_constants[23]);
 }
 
+#undef SEGMENT_KECCAK_LAST_ROUND
 #undef SEGMENT_KECCAK_ROUND
 #undef SEGMENT_ROL64
 #endif
 
-static void jolt_segment_keccak(uint64_t *out, const uint64_t *first, const uint64_t *second,
+static void jolt_segment_keccak(uint64_t *__restrict out, const uint64_t *__restrict first,
+                               const uint64_t *__restrict second,
                                unsigned state_words, unsigned message_words,
                                uint64_t delimiter, uint64_t final_lane) {
+#if defined(__aarch64__) && defined(__ARM_FEATURE_SHA3)
     if (state_words) {
         __builtin_memcpy(out, first, state_words * sizeof(*out));
         for (unsigned i = 0; i < message_words; ++i) out[i] ^= second[i];
@@ -165,4 +230,21 @@ static void jolt_segment_keccak(uint64_t *out, const uint64_t *first, const uint
         jolt_segment_keccak_f(state);
         __builtin_memcpy(out, state, half * sizeof(*state));
     }
+#else
+    if (state_words) {
+        uint64_t a[25];
+        __builtin_memcpy(a, first, state_words * sizeof(*a));
+        for (unsigned i = 0; i < message_words; ++i) a[i] ^= second[i];
+        jolt_segment_keccak_f_into(out, a);
+    } else {
+        uint64_t a[25] = {0}, res[25];
+        const unsigned half = message_words / 2;
+        __builtin_memcpy(a, first, half * sizeof(*a));
+        __builtin_memcpy(a + half, second, half * sizeof(*a));
+        a[8] = delimiter;
+        a[16] = final_lane;
+        jolt_segment_keccak_f_into(res, a);
+        __builtin_memcpy(out, res, half * sizeof(*out));
+    }
+#endif
 }
