@@ -24,12 +24,11 @@ use std::sync::Arc;
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_prover::stages::hosted::device::{FamilyBankSpec, FamilyReductionSpec};
 use jolt_field::{One, Zero, F128};
-use rayon::prelude::{IntoParallelIterator, ParallelIterator};
 
 /// Items in one block's share of a job.
 pub const CHUNK: usize = 1024;
 /// `u64` words per job record.
-pub const JOB_WORDS: usize = 12;
+pub const JOB_WORDS: usize = 16;
 /// Low prefix coordinates in the first equality table.
 pub const EQ_LO_BITS: usize = 12;
 /// The smallest round at which a source's 64-wide basis replaces direct sibling reads.
@@ -229,7 +228,7 @@ pub struct FamilyProgram {
     log_t: usize,
     banks: Vec<Bank>,
     sources: Vec<Source>,
-    pub(super) jobs: Arc<Vec<u64>>,
+    pub(super) jobs: Arc<[u64]>,
     pub(super) offsets: Vec<usize>,
     pub(super) dense_fields: usize,
     pub(super) generated_end: Option<usize>,
@@ -489,24 +488,12 @@ impl FamilyProgram {
                 [0, 0]
             });
         }
-        let mut per_round: Vec<[Vec<Job>; 4]> = (0..log_t)
-            .into_par_iter()
-            .map(|round| self.round_jobs(round, eq_lo, eq_hi, &layouts, &bases))
-            .collect();
-        if let Some(first) = per_round.first_mut() {
-            first[Kernel::Bind as usize].append(&mut builder.prepare);
-        }
-        let total_jobs = per_round
-            .iter()
-            .flat_map(|lists| lists.iter())
-            .try_fold(0usize, |acc, list| acc.checked_add(list.len()))
-            .ok_or(ProgramError::Overflow)?;
-        let total_words = total_jobs
-            .checked_mul(JOB_WORDS)
-            .ok_or(ProgramError::Overflow)?;
-        let mut jobs = Vec::with_capacity(total_words);
-        self.rounds.reserve(log_t);
-        for lists in per_round {
+        let mut jobs = Vec::new();
+        for round in 0..log_t {
+            let mut lists = self.round_jobs(round, eq_lo, eq_hi, &layouts, &bases);
+            if round == 0 {
+                lists[Kernel::Bind as usize].append(&mut builder.prepare);
+            }
             let mut ranges = [JobRange::default(); 4];
             for (range, list) in ranges.iter_mut().zip(lists) {
                 let first = jobs.len() / JOB_WORDS;
@@ -528,14 +515,14 @@ impl FamilyProgram {
             }
             self.rounds.push(ranges);
         }
-        self.jobs = Arc::new(jobs);
+        self.jobs = jobs.into();
         self.work_fields = builder.work;
         Ok(())
     }
 
     /// The jobs of round `j` for each kernel.
     fn round_jobs(
-        &self,
+        &mut self,
         j: usize,
         eq_lo: usize,
         eq_hi: usize,
@@ -543,13 +530,7 @@ impl FamilyProgram {
         bases: &[[usize; 2]],
     ) -> [Vec<Job>; 4] {
         let log_t = self.log_t;
-        let banks = self.banks.len();
-        let mut lists: [Vec<Job>; 4] = [
-            Vec::with_capacity(banks * 2 + self.sources.len() + 2),
-            Vec::with_capacity(banks + self.sources.len()),
-            Vec::with_capacity(banks),
-            Vec::with_capacity(banks),
-        ];
+        let mut lists: [Vec<Job>; 4] = Default::default();
         let [bind, rows, tables, finish] = &mut lists;
         // The prefix equality table over r_{<j}.
         if j == 0 {

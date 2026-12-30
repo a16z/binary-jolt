@@ -364,7 +364,7 @@ impl NativesPlan {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offsets {
-    /// Split equality tables of `r_3`, `r_4` and `r_5`, low half then high half.
+    /// High halves of the equality tables for `r_3`, `r_4` and `r_5`.
     pub eq: [u32; 3],
     /// The mirror coefficients `μ_c`, in mirror chunk order.
     pub mu: u32,
@@ -423,14 +423,14 @@ impl NativesLayout {
         if !valid {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
-        let (lo, hi) = split(log_t);
+        let (_, hi) = split(log_t);
         let mut at = 0;
         let mut take = |len: usize| {
             let start = at;
             at += len;
             start as u32
         };
-        let eq = [(); 3].map(|()| take((1 << lo) + (1 << hi)));
+        let eq = [(); 3].map(|()| take(1 << hi));
         let mu = take(mirrors);
         let folds = take(5);
         let ram_at = take(2);

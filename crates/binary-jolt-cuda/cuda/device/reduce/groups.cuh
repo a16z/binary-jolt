@@ -62,7 +62,15 @@ __device__ __forceinline__ void pack_row(const Args& a, const Dictionary& dict, 
   dict.escapes[row] = invalid;
 }
 
-__device__ __forceinline__ void xor_weight(F128* dst, F128 x) {
+__device__ __forceinline__ void xor_weight(F128* dst, F128 x, unsigned peers) {
+  if (peers & (peers - 1)) {
+    const unsigned lo = __reduce_xor_sync(peers, unsigned(x.lo));
+    const unsigned lh = __reduce_xor_sync(peers, unsigned(x.lo >> 32));
+    const unsigned hi = __reduce_xor_sync(peers, unsigned(x.hi));
+    const unsigned hh = __reduce_xor_sync(peers, unsigned(x.hi >> 32));
+    if ((threadIdx.x & 31) != unsigned(__ffs(peers) - 1)) return;
+    x = {lo | (uint64_t(lh) << 32), hi | (uint64_t(hh) << 32)};
+  }
   atomicXor(reinterpret_cast<unsigned long long*>(&dst->lo), (unsigned long long)x.lo);
   atomicXor(reinterpret_cast<unsigned long long*>(&dst->hi), (unsigned long long)x.hi);
 }
@@ -70,34 +78,47 @@ __device__ __forceinline__ void xor_weight(F128* dst, F128 x) {
 // The table stores indices into immutable codes. Only an exact match can
 // share work. On collision the group represents itself without probing.
 __device__ __forceinline__ unsigned representative(const Args& a, const Dictionary& dict,
-                                                    unsigned side, unsigned g, unsigned bad) {
-  if (bad & (1u << side)) return g;
+                                                    unsigned side, unsigned g, unsigned bad,
+                                                    unsigned active) {
+  const bool valid = !(bad & (1u << side));
+  const unsigned canonical = __ballot_sync(active, valid);
+  if (!valid) return g;
   const unsigned bits = group_bits(a), width = 1u << bits;
   const unsigned* codes = dict.codes + (uint64_t(side) << a.log_t);
-  unsigned hash = 0x9e3779b9, any = 0;
+  unsigned hash = 0x9e3779b9, variation = 0;
   for (unsigned i = 0; i < width; ++i) {
     const unsigned v = codes[(g << bits) + i];
-    any |= v;
+    variation |= v ^ codes[g << bits];
     hash = (hash ^ v) * 0x85ebca6b;
     hash = (hash << 13) | (hash >> 19);
   }
-  // Spread the common all-zero sequence across independent XOR locations.
-  if (!any) hash ^= g & 255;
+  // A terminal stall can repeat millions of times. Keep a warp together
+  // but distribute constant sequences across independent destinations.
+  if (!variation) hash ^= (g >> 5) & 4095;
   hash = (hash ^ (hash >> 16)) * 0x7feb352d;
   hash ^= hash >> 15;
   const unsigned bucket = hash & (2 * dict.groups - 1);
-  const unsigned prior = atomicCAS(dict.slots + 2ull * side * dict.groups + bucket, 0, g + 1);
-  if (!prior) return g;
+  const unsigned same = __match_any_sync(canonical, bucket);
+  const unsigned leader = __ffs(same) - 1;
+  unsigned owner = g;
+  if ((threadIdx.x & 31) == leader) {
+    const unsigned prior = atomicCAS(dict.slots + 2ull * side * dict.groups + bucket, 0, g + 1);
+    if (prior) owner = prior - 1;
+  }
+  owner = __shfl_sync(same, owner, leader);
+  if (g == owner) return g;
   unsigned diff = 0;
   for (unsigned i = 0; i < width; ++i)
-    diff |= codes[(g << bits) + i] ^ codes[((prior - 1) << bits) + i];
-  return diff ? g : prior - 1;
+    diff |= codes[(g << bits) + i] ^ codes[(owner << bits) + i];
+  return diff ? g : owner;
 }
 
 __global__ void group_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
   const unsigned bits = group_bits(a);
   const auto* carry = reinterpret_cast<const EqualityCarry*>(equality_scratch(a));
+  // Both the stride and any group count above a warp are multiples of 32.
+  const unsigned active = __ballot_sync(0xffffffffu, global_thread() < dict.groups);
   for (unsigned g = global_thread(); g < dict.groups; g += grid_stride()) {
     unsigned bad = 0;
     for (unsigned i = 0; i < (1u << bits); ++i) bad |= dict.escapes[(g << bits) + i];
@@ -109,18 +130,23 @@ __global__ void group_kernel(const __grid_constant__ Args a, F128Mul mul) {
     const F128 prev = g ? mul(carry->previous, group_high(a, 0, g - 1, mul)) : carry->entry;
 #pragma unroll 1
     for (unsigned side = 0; side < 3; ++side) {
-      const unsigned id = representative(a, dict, side, g, bad);
+      const unsigned id = representative(a, dict, side, g, bad, active);
+      const unsigned peers = __match_any_sync(active, id);
+      const unsigned fresh = __ballot_sync(active, id == g);
       if (id == g) {
-        const unsigned slot = atomicAdd(dict.count + side, 1);
+        const unsigned lane = threadIdx.x & 31, leader = __ffs(fresh) - 1;
+        unsigned start = 0;
+        if (lane == leader) start = atomicAdd(dict.count + side, __popc(fresh));
+        const unsigned slot = __shfl_sync(fresh, start, leader) + __popc(fresh & ((1u << lane) - 1));
         dict.ids[uint64_t(side) * dict.groups + slot] = g;
       }
       F128* w = dict.at(side, id);
-      xor_weight(w, q3);
+      xor_weight(w, q3, peers);
       if (side < 2) {
-        xor_weight(w + 1, q4);
-        xor_weight(w + 2, q5);
+        xor_weight(w + 1, q4, peers);
+        xor_weight(w + 2, q5, peers);
       }
-      if (!side) xor_weight(w + 3, prev);
+      if (!side) xor_weight(w + 3, prev, peers);
     }
   }
 }

@@ -146,7 +146,7 @@ __device__ __forceinline__ void prepare_equality(const Args& a, F128Mul mul) {
 }
 
 __device__ __forceinline__ F128 equality_high_at(const Args& a, unsigned q, uint64_t index) {
-  if (a.round < a.lo_bits) return a.consts[a.offsets.eq[q] + (1u << a.lo_bits) + index];
+  if (a.round < a.lo_bits) return a.consts[a.offsets.eq[q] + index];
   return equality_high(a)[(q << (a.log_t - a.round - 1)) + index];
 }
 
