@@ -7,7 +7,6 @@ use std::ptr;
 use binary_jolt_arith::bytecode::{MemoryCall, Mode};
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::integer::MOpcode;
-use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, Bytecode, BytecodeRow, Configuration, CycleFacts, Layout, Variant};
 use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 
@@ -692,7 +691,9 @@ fn port_unpacking_and_selector_finalization() {
 fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use std::collections::HashMap;
 
-    use binary_jolt_arith::{straddle::kind_code, BitsBuilder, TraceExponent};
+    use binary_jolt_arith::{
+        keccak::KeccakPartition, straddle::kind_code, BitsBuilder, TraceExponent,
+    };
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_prover::{
         continuation::{scout_elf_chunks, RecordBudget},
