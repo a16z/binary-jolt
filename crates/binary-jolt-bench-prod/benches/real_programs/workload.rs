@@ -9,6 +9,7 @@ pub enum Profile {
     #[default]
     InputLoop,
     Rv64iPublic,
+    Rv64iCommitted,
     Rv64im,
     AllFeaturesProduction,
     AllFeaturesFixture,
@@ -20,6 +21,7 @@ pub struct Workload {
     pub profile: Profile,
     pub exponent: TraceExponent,
     pub iterations: u32,
+    pub zk: bool,
 }
 
 #[derive(Debug, Error)]
@@ -42,7 +44,7 @@ impl Profile {
     pub fn workload(self, requested: Option<u64>) -> Result<Workload, LogTError> {
         let (minimum, default) = match self {
             Self::InputLoop => (5, 6),
-            Self::Rv64iPublic => (13, 20),
+            Self::Rv64iPublic | Self::Rv64iCommitted => (13, 20),
             Self::Rv64im => (12, 20),
             Self::AllFeaturesProduction | Self::AllFeaturesFixture | Self::AllOnBenchmark => {
                 (10, 20)
@@ -63,7 +65,7 @@ impl Profile {
         let cycles = exponent.cycles() as u64;
         let iterations = match self {
             Self::InputLoop => (cycles - 15) / 7,
-            Self::Rv64iPublic => 190 * cycles / (1 << 20),
+            Self::Rv64iPublic | Self::Rv64iCommitted => 190 * cycles / (1 << 20),
             Self::Rv64im => 3750 * cycles / (1 << 20),
             Self::AllFeaturesProduction | Self::AllFeaturesFixture | Self::AllOnBenchmark => {
                 3 * cycles / 8 - 100
@@ -73,6 +75,7 @@ impl Profile {
             profile: self,
             exponent,
             iterations: u32::try_from(iterations).map_err(|_| error())?,
+            zk: false,
         })
     }
 }

@@ -12,6 +12,7 @@ workspace = true
 default = ["arch"]
 arch = ["binary-jolt-prover/arch"]
 test-utils = ["binary-jolt-prover/test-utils"]
+zk = ["test-utils", "dep:binary-jolt-zk-prover", "dep:binary-jolt-zk-verifier"]
 trace-timing = [
   "binary-jolt-prover/trace-timing",
   "dep:tracing-chrome",
@@ -23,6 +24,8 @@ binary-jolt-arith.workspace = true
 binary-jolt-isa = { workspace = true, features = ["image"] }
 binary-jolt-prover = { path = "../binary-jolt-prover", default-features = false }
 binary-jolt-verifier.workspace = true
+binary-jolt-zk-prover = { path = "../binary-jolt-zk-prover", optional = true }
+binary-jolt-zk-verifier = { path = "../binary-jolt-zk-verifier", optional = true }
 binary-jolt-trace = { workspace = true, features = ["emulator"] }
 clap.workspace = true
 common.workspace = true

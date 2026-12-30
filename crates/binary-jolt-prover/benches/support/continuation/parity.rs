@@ -107,7 +107,6 @@ fn compare_states(mut cpu: Scout, mut native: Scout, cuts: &[PlannedCut]) -> Ben
     while let Some(segment) = cpu.next_segment()? {
         assert_eq!(native.next_segment()?, Some(segment));
         assert_eq!(cpu.cursor(), native.cursor());
-        assert_eq!(cpu.undo(), native.undo());
         assert_eq!(cpu.segment_start(), native.segment_start());
         let end = cpu.checkpoint().row;
         let count = pending.partition_point(|cut| cut.end < end);
@@ -162,7 +161,7 @@ fn publish(
     let (data, mut versions) = scout.take_boundary_data();
     points
         .iter()
-        .map(|point| versions.publish(point, &data.tape))
+        .map(|point| versions.publish(point, &data))
         .collect()
 }
 

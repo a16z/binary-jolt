@@ -29,14 +29,27 @@ fn odd_inv_mod_2_62(low: u64) -> u64 {
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 pub(super) fn write_segment_bigint(output: &mut String) {
     output.push_str(
-        "static const struct { uint64_t value[4], reciprocal[5]; int64_t mod62[5]; uint64_t modinv62; } segment_moduli[]={\n",
+        "static const struct { uint64_t value[4], barrett_mu[4]; int64_t mod62[5]; \
+         uint64_t modinv62, near_radix_c; unsigned barrett_shift; } segment_moduli[]={\n",
     );
-    let radix_squared = BigUint::from(1_u8) << (2 * BigintFlavour::WORDS * u64::BITS as usize);
     for flavour in BigintFlavour::all().filter(|flavour| !flavour.is_inverse()) {
         let modulus = flavour.modulus();
         let bytes: Vec<_> = modulus.into_iter().flat_map(u64::to_le_bytes).collect();
-        let mut reciprocal = (&radix_squared / BigUint::from_bytes_le(&bytes)).to_u64_digits();
-        reciprocal.resize(BigintFlavour::WORDS + 1, 0);
+        let shift = modulus[BigintFlavour::WORDS - 1].leading_zeros();
+        let bits = BigintFlavour::WORDS * u64::BITS as usize - shift as usize;
+        let two_2k = BigUint::from(1_u8) << (2 * bits);
+        let two_k = BigUint::from(1_u8) << bits;
+        let quotient = &two_2k / BigUint::from_bytes_le(&bytes);
+        debug_assert!(quotient >= two_k);
+        let mut barrett_mu = (&quotient - &two_k).to_u64_digits();
+        debug_assert!(barrett_mu.len() <= BigintFlavour::WORDS);
+        barrett_mu.resize(BigintFlavour::WORDS, 0);
+        let near_radix_c = if (modulus[1] & modulus[2] & modulus[3]) == u64::MAX && modulus[0] != 0
+        {
+            modulus[0].wrapping_neg()
+        } else {
+            0
+        };
         let mod62 = modulus_signed62(modulus);
         let modinv62 = odd_inv_mod_2_62(modulus[0]);
         let literal_words = |words: &[u64]| {
@@ -54,12 +67,13 @@ pub(super) fn write_segment_bigint(output: &mut String) {
             .join(",");
         writeln!(
             output,
-            "[{}]={{{{{}}},{{{}}},{{{}}},{}}},",
+            "[{}]={{{{{}}},{{{}}},{{{}}},{},{},{shift}U}},",
             flavour.prime_slot(),
             literal_words(&modulus),
-            literal_words(&reciprocal),
+            literal_words(&barrett_mu),
             signed_words,
             literal(modinv62),
+            literal(near_radix_c),
         )
         .unwrap();
     }
