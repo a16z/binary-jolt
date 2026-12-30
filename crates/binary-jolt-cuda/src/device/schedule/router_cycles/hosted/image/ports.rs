@@ -7,7 +7,7 @@ use binary_jolt_arith::{
 };
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_prover::bitz::bridge::sources::{Fetched, NativeKind};
-use binary_jolt_prover::stages::hosted::device::{RankedCall, RankedLink};
+use binary_jolt_prover::stages::hosted::device::{CycleWeightOpening, RankedCall, RankedLink};
 use binary_jolt_verifier::claims::router_cycle::ports::{
     ClassLink, ClassLinkDraw, FlagLink, FlagLinkDraw, LinkOutput, LinkSource, LinkTerm,
     PortRegister,
@@ -29,6 +29,7 @@ use super::{
 use crate::device::schedule::ScheduleError;
 
 const MAX_FLAVOURS: usize = 4;
+const SHARED_RANK: u32 = 1 << 11;
 
 fn factored_record_fields(
     log_t: usize,
@@ -326,7 +327,11 @@ fn compile_link_terms<'a>(
             &mut image,
             calls.len(),
             indices,
-            flags,
+            if flavours == 1 {
+                flags | SHARED_RANK
+            } else {
+                flags
+            },
             meta,
             coeffs,
         )?);
@@ -335,6 +340,14 @@ fn compile_link_terms<'a>(
     let mut endpoints = Vec::with_capacity(outputs.len());
     for &output in outputs {
         let desc = match output {
+            // The unscaled rank column survives even a zero link challenge.
+            LinkOutput::Weight(0) if flavours == 1 => image.weight_endpoint(
+                CycleWeightOpening {
+                    column: 0,
+                    inverse: F128::one(),
+                },
+                grouped.len(),
+            )?,
             LinkOutput::Weight(slot) if slot < flavours => {
                 let mut unit = vec![F128::zero(); flavours];
                 unit[slot] = F128::one();

@@ -495,6 +495,8 @@ pub(crate) struct RoundArgs {
     pub crossings: [u64; 2],
     pub history_fault: u64,
     pub scaled: u64,
+    pub variant: u64,
+    pub prefix: u64,
     pub lo_bits: u32,
     pub bound: u32,
     pub decoded: u32,
@@ -502,7 +504,7 @@ pub(crate) struct RoundArgs {
     pub layout: ImageArgs,
 }
 
-const _: () = assert!(size_of::<RoundArgs>() == 33 * 8 + 4 * 4 + size_of::<ImageArgs>());
+const _: () = assert!(size_of::<RoundArgs>() == 35 * 8 + 4 * 4 + size_of::<ImageArgs>());
 
 /// `RcConfigureArgs` in `cuda/device/router_cycles.cu`.
 #[repr(C)]
@@ -1014,8 +1016,22 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         } else {
             0
         };
+        // Keep the variant lift and the eight factor digits behind the byte
+        // maps. R2 consumes them before R3 reuses B as a dense bank.
+        let map_fields = SHAPES * MAX_WORDS * BYTE_ENTRIES;
+        let variant = if scaled != 0
+            && tables.resident.is_some()
+            && first_write == 2
+            && b_fields * COLUMNS >= map_fields + (3 << (plan.log_t - 1))
+        {
+            scaled + (map_fields * size_of::<F128>()) as u64
+        } else {
+            0
+        };
         Ok(RoundArgs {
             scaled,
+            variant,
+            prefix,
             words,
             index: tables.index.address as u64,
             digits: tables.digits.map_or(0, |d| d.address as u64),

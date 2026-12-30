@@ -68,7 +68,7 @@ struct RcRoundArgs {
   uint64_t index, digits, flags, rows, cycles, image, state, eq, read, write, r_cycle;
   uint64_t draws[kDecoded];
   uint64_t pairs, prefix_pairs, read_last, read_stride, write_stride, lo_offset, hi_offset;
-  uint64_t crossings[2], history_fault, scaled;
+  uint64_t crossings[2], history_fault, scaled, variant, prefix;
   uint32_t lo_bits, bound, decoded, blocks;
   RcImage layout;
 };
@@ -112,7 +112,7 @@ struct RcTerminalArgs {
 static_assert(sizeof(RcImage) == (6 + kMaxDigits + kFactors) * 8 +
               (5 + kShapes + 3 * kFactors + kMaxWords + 3 * kMaxDigits) * 4,
               "RcImage layout");
-static_assert(sizeof(RcRoundArgs) == 33 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
+static_assert(sizeof(RcRoundArgs) == 35 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
 static_assert(sizeof(RcConfigureArgs) == (7 + kShapes + kFactors) * 8 + (18 + kFactors) * 4,
               "RcConfigureArgs layout");
 static_assert(sizeof(RcFinishArgs) == 6 * 8 + 2 * 4 + 6 * 8, "RcFinishArgs layout");
@@ -687,7 +687,7 @@ __device__ __forceinline__ uint32_t rc_sheet12_digit(const RcSheet12& sr, uint32
 }
 
 // s_meta layout: [0]=used_words_mask, [1]=committed_digits_mask, [2]=row_digits_mask,
-// [3]=flags (bit 0: single_sheet_12, bit 1: has_crossings).
+// [3]=flags (bit 0: single_sheet_12, bit 1: has_crossings, bit 2: reuse variant).
 __device__ __forceinline__ void rc_init_meta_and_base(uint32_t (&s_meta)[4],
                                                       F128 (&s_digit_base)[kShapes],
                                                       const RcRoundArgs& a) {
@@ -728,7 +728,13 @@ __device__ __forceinline__ void rc_init_meta_and_base(uint32_t (&s_meta)[4],
     s_meta[0] = used_words;
     s_meta[1] = comm_digits;
     s_meta[2] = row_digits;
-    s_meta[3] = (sheet12 ? 1u : 0u) | (has_cross ? 2u : 0u);
+    // Only the variant may depend on committed columns once the factor
+    // digits are cached. Row digits are independent of the sheet.
+    bool reuse = a.variant && sheet12;
+    for (uint32_t bits = comm_digits; bits; bits &= bits - 1) {
+      if (L.digit_shapes[__ffs(bits) - 1] & ~(1u << L.sources[0])) reuse = false;
+    }
+    s_meta[3] = (sheet12 ? 1u : 0u) | (has_cross ? 2u : 0u) | (reuse ? 4u : 0u);
   }
   __syncthreads();
   if (threadIdx.x < uint32_t(kShapes)) {
@@ -1152,9 +1158,10 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       quad_active &= ~16u;
     }
     const uint32_t tile_active = __reduce_or_sync(0xffffffffu, quad_active);
-    if (tile_active == 0u) continue;
+    const bool reuse = (s_meta[3] & 4u) != 0;
+    if (!reuse && tile_active == 0u) continue;
 
-    uint32_t shapes_mask = 0u;
+    uint32_t shapes_mask = reuse ? 1u << a.layout.sources[0] : 0u;
 #pragma unroll
     for (int role = 0; role < kShapes; ++role) {
       if (quad_active & (1u << role)) shapes_mask |= 1u << a.layout.sources[role];
@@ -1165,6 +1172,19 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
                                 mul);
     }
 
+    if (valid && reuse) {
+      // Row digits fit one byte, flags one bit and sheet12 chunks at most
+      // seven bits. WeightedRoles assigns each factor a unique column.
+      uint64_t digits = 0;
+#pragma unroll
+      for (int pos = 0; pos < kFactors; ++pos) {
+        const uint64_t e = (e_pack[pos >> 1] >> (16 * (pos & 1))) & 255;
+        digits |= e << (8 * a.layout.columns[pos]);
+      }
+      store(a.variant, cycle, rc_role(v, a.layout.sources[0]));
+      reinterpret_cast<uint64_t*>(a.variant + a.cycles * sizeof(F128))[cycle] = digits;
+    }
+    if (tile_active == 0u) continue;
     F128 w_tmp = {0, 0};
     if (lane < 8u) {
       const uint32_t q = base_q + lane;
@@ -1481,7 +1501,7 @@ __global__ void rc_quad_factors(const __grid_constant__ RcRoundArgs a, F128Mul m
 // Decoded round 2: 1 warp processes 2 consecutive 32-cycle sub-tiles (16 halves = 8 pairs),
 // binds each 4-cycle quad with streaming reads and single-load sheet12 digits, flushes Bank A
 // in 32-lane 64-byte stripe bursts, and evaluates all 8 pairs x 4 reply slots across 32 lanes.
-__global__ void __launch_bounds__(kRcThreads, 5)
+__global__ void __launch_bounds__(kRcThreads, 4)
 rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   constexpr int kHalves = 16;
   constexpr int kPairs = 8;
@@ -1542,15 +1562,19 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       const uint32_t half_idx = uint32_t(sub * 8) + (lane >> 2);
       const uint64_t cycle = (sub_base_p << 3) + lane;
       const RcRow row = valid ? rc_row_stream(a, cycle) : RcRow{0, 0, false};
-      const RcSheet12 sr = (valid && sheet12) ? rc_load_sheet12(a, cycle) : RcSheet12{0, 0};
+      const bool reuse = (s_meta[3] & 4u) != 0;
+      const RcSheet12 sr = valid && sheet12 && !reuse ? rc_load_sheet12(a, cycle) : RcSheet12{};
+      // R2 covers a wider representative of the repeated suffix than R0.
+      const uint64_t cached = cycle < a.prefix ? cycle : a.prefix;
+      const uint64_t digits = valid && reuse
+          ? reinterpret_cast<const uint64_t*>(a.variant + a.cycles * sizeof(F128))[cached] : 0;
 
 #pragma unroll 1
       for (int f = 0; f < kFactors; ++f) {
         const uint32_t slot = a.layout.factor_digit[f];
-        const uint32_t e = valid
-            ? (sheet12 ? rc_sheet12_digit(sr, a.layout.selectors[slot], row.digits)
-                       : rc_digit(a, cycle, slot, row.digits))
-            : 0u;
+        const uint32_t e = reuse ? uint32_t(digits >> (8 * f)) & 255u
+            : !valid ? 0u : sheet12 ? rc_sheet12_digit(sr, a.layout.selectors[slot], row.digits)
+                                     : rc_digit(a, cycle, slot, row.digits);
         const uint32_t len = a.layout.factor_lens[f];
         F128 bound_val;
         if (a.write && len <= kQuadDigits + 1) {
@@ -1575,8 +1599,16 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       }
       F128 v[kShapes] = {};
       if (valid) {
-        rc_sources_regs_sheet12(a, cycle, row, sr, s_meta, kAllShapes, s_nibble, s_digit_base,
-                                     v, mul);
+        const uint32_t variant = a.layout.sources[0];
+        const uint32_t mask = reuse ? kAllShapes ^ (1u << variant) : kAllShapes;
+        rc_sources_regs_sheet12(a, cycle, row, sr, s_meta, mask, s_nibble, s_digit_base, v, mul);
+        if (reuse) {
+          const F128 value = load(a.variant, cached);
+#pragma unroll
+          for (int s = 0; s < kShapes; ++s) {
+            if (s == variant) v[s] = value;
+          }
+        }
       }
 #pragma unroll
       for (int s = 0; s < kShapes; ++s) {

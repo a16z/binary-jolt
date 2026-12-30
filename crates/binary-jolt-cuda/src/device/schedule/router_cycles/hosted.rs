@@ -666,6 +666,8 @@ struct RoundArgs {
     out: u64,
     coefficient: u64,
     folded: u64,
+    rank_weights: u64,
+    rank_fields: u64,
     sources: [u64; LINK_COLUMNS],
     draws: [u64; DECODED_ROUNDS],
     pairs: u64,
@@ -743,7 +745,7 @@ const _: () = {
     assert!(ROW_WORDS == 4 && SHEET_COLUMNS == 256);
     assert!(
         size_of::<RoundArgs>()
-            == size_of::<TraceArgs>() + (10 + LINK_COLUMNS + DECODED_ROUNDS) * 8 + 6 * 4
+            == size_of::<TraceArgs>() + (12 + LINK_COLUMNS + DECODED_ROUNDS) * 8 + 6 * 4
     );
     assert!(size_of::<EndpointArgs>() == size_of::<TraceArgs>() + 7 * 8 + 4 * 4);
     assert!(size_of::<CopyArgs>() == 2 * 8 + 4 * 4);
@@ -841,6 +843,8 @@ impl HostedCycles {
             pairs: pairs as u64,
             columns: self.geometry.columns as u32,
             folded: 0,
+            rank_weights: 0,
+            rank_fields: 0,
             sources: [0; LINK_COLUMNS],
             mode: RoundMode::Claim,
             bound: 0,
@@ -924,8 +928,17 @@ impl HostedCycles {
                 }
             }
         }
+        // The projected scatter targets A. B is free from R0 through
+        // that scatter, even when the last decoded round precedes R5.
+        let (rank_weights, rank_fields) = if relation == Relation::Projected && round < first {
+            (bank(first + 1)?.0, self.banks[1].len() as u64)
+        } else {
+            (0, 0)
+        };
         batch.members.push(RoundArgs {
             folded: batch.folded,
+            rank_weights,
+            rank_fields,
             sources,
             trace: self.trace(resident)?,
             input: step.input(&self.input)?.addr() as u64,
