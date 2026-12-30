@@ -487,7 +487,7 @@ fn extract_elf_code_targets(elf: &[u8], min_pc: u64, max_pc: u64, targets: &mut 
             for entry in data.chunks_exact(sh_entsize) {
                 if let (Some(&st_info), Some(st_value)) = (entry.get(4), read_u64_le(entry, 8)) {
                     if (st_info & 0x0f) == 2
-                        && st_value & 3 == 0
+                        && st_value.is_multiple_of(4)
                         && (min_pc..=max_pc).contains(&st_value)
                     {
                         let _ = targets.insert(st_value);
@@ -495,20 +495,16 @@ fn extract_elf_code_targets(elf: &[u8], min_pc: u64, max_pc: u64, targets: &mut 
                 }
             }
         } else if sh_type == 1 && (sh_flags & 2) != 0 && (sh_flags & 4) == 0 {
-            for chunk in data.chunks_exact(4) {
-                if let Ok(arr) = <[u8; 4]>::try_from(chunk) {
-                    let v = u64::from(u32::from_le_bytes(arr));
-                    if v & 3 == 0 && (min_pc..=max_pc).contains(&v) {
-                        let _ = targets.insert(v);
-                    }
+            for &arr in data.as_chunks::<4>().0 {
+                let v = u64::from(u32::from_le_bytes(arr));
+                if v.is_multiple_of(4) && (min_pc..=max_pc).contains(&v) {
+                    let _ = targets.insert(v);
                 }
             }
-            for chunk in data.chunks_exact(8) {
-                if let Ok(arr) = <[u8; 8]>::try_from(chunk) {
-                    let v = u64::from_le_bytes(arr);
-                    if v & 3 == 0 && (min_pc..=max_pc).contains(&v) {
-                        let _ = targets.insert(v);
-                    }
+            for &arr in data.as_chunks::<8>().0 {
+                let v = u64::from_le_bytes(arr);
+                if v.is_multiple_of(4) && (min_pc..=max_pc).contains(&v) {
+                    let _ = targets.insert(v);
                 }
             }
         }
