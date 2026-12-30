@@ -108,9 +108,10 @@ fn whir(error: &EntryError) -> Option<&WhirError> {
 }
 
 // keep: (e) each wire class of a kind-8 Single fails at its first check:
-// decoding, a grind and dispatch on changed bytes, and for each class of send
-// that a prover changes and then finishes honestly, the packing relation, or
-// the joint opening once the prover hides the relation's failure. It takes the
+// decoding, a grind and dispatch on changed bytes, and for each class of send,
+// and a committed endpoint bit, that a prover changes and then finishes honestly,
+// the packing relation, or the joint opening once the prover hides the
+// relation's failure. It takes the
 // first seed byte whose proof has positive nonces at the sites it lowers.
 #[test]
 fn kind_8_wire_classes_fail_at_their_first_check() {
@@ -284,7 +285,7 @@ fn wire_classes(byte: u8) -> bool {
         }
     }
 
-    let sends: [(&str, (&'static str, Message, usize), usize); 10] = [
+    let sends: [(&str, (&'static str, Message, usize), usize); 11] = [
         ("a stage round", ("spartan.outer", Message::Round, 0), 0),
         (
             "a stage output claim",
@@ -307,6 +308,7 @@ fn wire_classes(byte: u8) -> bool {
         ("the endpoint a", ("binary-residual", Message::Output, 0), 0),
         ("the endpoint b", ("binary-residual", Message::Output, 0), 1),
         ("the endpoint c", ("binary-residual", Message::Output, 0), 2),
+        ("a committed endpoint bit", ("shape", Message::Input, 0), 2),
     ];
     // The finalizer's two positive nonces precede the packing messages.
     let u = opening.start + 16;

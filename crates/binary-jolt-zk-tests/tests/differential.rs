@@ -559,6 +559,16 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert_eq!(format!("{refused:?}"), format!("{shape:?}"));
         let t = u32::from(header.log_T.get());
         let span = t as usize;
+        // The endpoint opens in lane order: bits 0 to 64 + n − 1 (n = 1), then p(r_3).
+        let recorded = front.rows(&plan, &hidden, &context).unwrap();
+        let block = vec![F128::from_raw(0); recorded.relation().num_witness];
+        let reads = recorded.resolve(&block).unwrap().obligations.into_iter();
+        let mut reads = reads
+            .map(|(.., read)| read)
+            .skip_while(|read| !matches!(read, TraceRead::Endpoint { .. }));
+        assert!((0..65).all(|bit| reads.next() == Some(TraceRead::Endpoint { bit })));
+        let stall = matches!(reads.next(), Some(TraceRead::Cycle { column: 0, point, shift: false }) if point.len() == span);
+        assert!(stall);
         let at = front.coordinates(0).unwrap();
         let zero = F128::from_raw(0);
         let (points, column) = (vec![zero; span + 1], [zero; 8]);
@@ -973,7 +983,7 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-        assert_eq!(front.plan().unwrap().obligations().len(), 6);
+        assert_eq!(front.plan().unwrap().obligations().len(), 71);
         let refused = verify(&proof, &context, verifier);
         let hidden = |e: &_| {
             let check = "auxiliary opening";
