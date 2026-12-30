@@ -8,7 +8,7 @@
 )]
 
 use crate::hiding::{take, Claims, Hiding, HidingError, RecordError};
-use crate::pads::{integer_pads, pads, Masks, PadError};
+use crate::pads::{integer_pads, pads, CommitAuxiliary, Masks, PadError};
 use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
 use binary_jolt_arith::family::capacity::RecordEntry;
@@ -28,7 +28,9 @@ use binary_jolt_prover::prover::{
 };
 use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
 use binary_jolt_verifier::advice::AdvicePolicy;
+use binary_jolt_verifier::bitz::auxiliary::{AuxHiding, AuxSource};
 use binary_jolt_verifier::bitz::piop::IntegerPads;
+use binary_jolt_verifier::bitz::prepared::ArithmeticShape;
 use binary_jolt_verifier::commitment::{StaticGeometry, StaticWire};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
@@ -42,6 +44,7 @@ use binary_jolt_verifier::whir::error::WhirError;
 use binary_jolt_verifier::whir::lanes::{single_shape_bits, LaneRows, PrivateJoin};
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use binary_jolt_verifier::whir::WhirBits;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{
@@ -53,7 +56,7 @@ use binary_jolt_zk_verifier::{
     advice_session, execution_digest, session, write_header, Context, EntryError, Front,
     ResidualError, StaticSlot, ZkBits, COMMITMENT_MARKER,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The prover side of [`ZkBits`]. A private trace commits only through
 /// [`prove`], which draws its lanes from the seed.
@@ -158,10 +161,13 @@ type MainRows = Arc<[[u64; 4]]>;
 /// A committed private source of the joint opening: its state and main rows.
 type Source = (ProverState, MainRows);
 
+/// The hiding auxiliary source, which the BitZ front commits after the trace.
+type Auxiliary = Arc<Mutex<Option<Source>>>;
+
 /// A committed private trace and what its opening needs: level 0's main rows
 /// and carried fields, a committed program's join with the static table, the
 /// later levels of the trace or the join's tail, an advised genesis's advice
-/// source, the schedule and coordinates of the private fields, the plan's obligations and
+/// source, a BitZ front's hiding auxiliary source, the schedule and coordinates of the private fields, the plan's obligations and
 /// the residual's claims, which the hiding sink sets. Only tests set `pack`,
 /// which changes the packing messages; it is the identity otherwise.
 pub struct TraceState {
@@ -170,6 +176,7 @@ pub struct TraceState {
     join: Option<PrivateJoin>,
     later: Vec<FreshLevel>,
     advice: Option<Source>,
+    auxiliary: Auxiliary,
     at: (Schedule, Coordinates),
     claims: (Vec<ObligationId>, Claims),
     #[cfg(feature = "test-utils")]
@@ -201,16 +208,19 @@ impl TraceState {
         let (main, carried) = self.values;
         let mut values = packed_rows(&main);
         values.extend(carried);
+        if self.join.is_some() {
+            values.resize(at.prefix(), F128::from_raw(0));
+        }
         let at = match statics {
             Some((state, geometry)) => {
-                values.resize(at.prefix(), F128::from_raw(0));
                 values.extend(packed_rows(state.rows()));
                 at.with_statics(1 << geometry.packed_variables())
             }
             None => at,
         };
+        let auxiliary = self.auxiliary.lock().map_err(|_| BodyError::Layout)?.take();
         let mut sources = vec![self.state];
-        if let Some((state, main)) = self.advice {
+        for (state, main) in self.advice.into_iter().chain(auxiliary) {
             values.extend(packed_rows(&main));
             sources.push(state);
         }
@@ -417,8 +427,29 @@ pub fn prove_changed<S: Sends<F128>>(
         (&plan, front.integer_pads()),
         &mut stream,
     )?;
+    let hiding = front.arithmetic().and_then(ArithmeticShape::auxiliary);
+    let hiding = hiding.and_then(AuxSource::hiding_source);
+    let auxiliary_tree = hiding.map(|_| stream.standalone(Object::Auxiliary));
+    let auxiliary_tree = auxiliary_tree.transpose()?;
+    let auxiliary = Auxiliary::default();
+    let commit_auxiliary = auxiliary_tree.as_ref().map(|tree| {
+        let auxiliary = Arc::clone(&auxiliary);
+        let scheme = |e: BodyError| BinaryJoltProverError::Scheme(Box::new(e));
+        Box::new(
+            move |hiding: &AuxHiding,
+                  rows: &Arc<[[u64; 4]]>,
+                  transcript: &mut BinaryJoltTranscript| {
+                let schedule = hiding.schedule.clone();
+                let committed = commit_trace(row, schedule, rows, &[], (tree, &nonce), transcript);
+                let (commitment, state, main) = committed.map_err(scheme)?;
+                let mut slot = auxiliary.lock().map_err(|_| scheme(BodyError::Layout))?;
+                *slot = Some((state, main));
+                Ok(commitment)
+            },
+        ) as CommitAuxiliary<'_>
+    });
     let masks = integer.zip(front.arithmetic());
-    let masks = masks.map(|(pads, arithmetic)| Masks(pads, arithmetic.clone()));
+    let masks = masks.map(|(pads, arithmetic)| Masks(pads, arithmetic.clone(), commit_auxiliary));
     let advice = committed.map(|(_, _, source)| source);
     let join = front.join().cloned();
     let opened = join.as_ref().map_or(front.schedule(), PrivateJoin::tail);
@@ -439,14 +470,17 @@ pub fn prove_changed<S: Sends<F128>>(
             (&tree, &nonce),
             transcript,
         );
-        let (frame, state, main) =
+        let (commitment, state, main) =
             committed.map_err(|e| BinaryJoltProverError::Scheme(Box::new(e)))?;
+        let frame =
+            frame(row, &commitment).map_err(|e| BinaryJoltProverError::Scheme(Box::new(e)))?;
         let state = TraceState {
             state,
             values: (main, carry),
             join,
             later,
             advice,
+            auxiliary,
             at: (schedule, at),
             claims: (obligations, claims),
             #[cfg(feature = "test-utils")]
@@ -546,15 +580,28 @@ fn commit_advice(
         (&tree, &nonce),
         &mut transcript,
     );
-    let (frame, state, main) = committed?;
-    Ok((nonce, frame, (state, main)))
+    let (commitment, state, main) = committed?;
+    Ok((nonce, frame(row, &commitment)?, (state, main)))
 }
 
-/// Commits `rows` privately on `transcript` under the row's trace `schedule`:
-/// the rows zero-extended to the main block, then `carry`, the
-/// sample pads and each lane's opening masks and seeds from `tree`, all else
-/// zero. Returns the frame `ff || byte(set) || root || answers`, the state
-/// and the main rows.
+/// The row's component set.
+fn component_set(row: &RegistrationDescriptor) -> Result<u8, BodyError> {
+    let set = u8::try_from(row.fields().parameter_set);
+    Ok(set.map_err(|_| EntryError::from(DomainError::Unknown("parameter set")))?)
+}
+
+/// The frame `ff || byte(set) || root || answers` of a private `commitment` of `row`.
+fn frame(row: &RegistrationDescriptor, commitment: &WhirCommitment) -> Result<Vec<u8>, BodyError> {
+    let mut frame = vec![COMMITMENT_MARKER, component_set(row)?];
+    commitment.write(&mut frame);
+    Ok(frame)
+}
+
+/// Commits `rows` privately on `transcript` under the private `schedule` of
+/// `row`: `W(set)`, then the rows zero-extended to the main block, then
+/// `carry`, the sample pads and each lane's opening masks and seeds from
+/// `tree`, all else zero. Returns the root and answers, the state and the
+/// main rows.
 fn commit_trace<T: PreparedTranscript>(
     row: &RegistrationDescriptor,
     schedule: Schedule,
@@ -562,9 +609,8 @@ fn commit_trace<T: PreparedTranscript>(
     carry: &[F128],
     (tree, nonce): (&TreeLevel<'_>, &[u8; 16]),
     transcript: &mut T,
-) -> Result<(Vec<u8>, ProverState, MainRows), BodyError> {
-    let set = u8::try_from(row.fields().parameter_set);
-    let set = set.map_err(|_| EntryError::from(DomainError::Unknown("parameter set")))?;
+) -> Result<(WhirCommitment, ProverState, MainRows), BodyError> {
+    let set = component_set(row)?;
     let geometry = PrivateTrace::geometry(&schedule);
     let invalid = WhirError::InvalidSchedule { level: 0 };
     let lanes = schedule.private_level(0)?.ok_or(invalid.clone())?;
@@ -615,9 +661,7 @@ fn commit_trace<T: PreparedTranscript>(
     let schedule = (schedule, row.hash_suite());
     let commit = commit_private_lanes(geometry, schedule, &main, extras, tree, transcript);
     let (commitment, state) = commit?;
-    let mut frame = vec![COMMITMENT_MARKER, set];
-    commitment.write(&mut frame);
-    Ok((frame, state, main))
+    Ok((commitment, state, main))
 }
 
 /// The levels after level 0 of the trace `tree` on `schedule`, or every level

@@ -42,13 +42,14 @@ pub fn tree_tag(nonce: &[u8; 16], [role, side, object, c, level]: [u64; 5]) -> T
 }
 
 /// The tags of a join's `levels` tail trees in the Single session with `nonce`:
-/// they follow the trace's root, so tail level `i` is the session's commitment
-/// and level `i + 1`.
-pub(crate) fn join_tags(nonce: &[u8; 16], levels: usize) -> Vec<TreeTag> {
+/// they follow the session's `roots` standalone roots, the trace's and any
+/// auxiliary root, so tail level `i` is level `i + 1` and the session's
+/// commitment `roots + i`.
+pub(crate) fn join_tags(nonce: &[u8; 16], roots: u64, levels: usize) -> Vec<TreeTag> {
     let (role, object) = (Role::Single.code(), Object::Join.code());
     let levels = 1..=levels as u64;
     levels
-        .map(|l| tree_tag(nonce, [role, 0, object, l, l]))
+        .map(|l| tree_tag(nonce, [role, 0, object, roots - 1 + l, l]))
         .collect()
 }
 
@@ -109,17 +110,28 @@ pub(crate) fn bind_trace<T: SessionTranscript>(
     (root, samples): ([u8; 32], Vec<F128>),
     transcript: &mut T,
 ) -> Result<PrivateTrace, WhirError> {
-    let (role, object) = (role.code(), object.code());
-    let levels = 0..schedule.levels().len() as u64;
-    let tags = levels.map(|l| tree_tag(nonce, [role, 0, object, l, l]));
+    let tags = source_tags((nonce, role, object), 0, schedule.levels().len());
     transcript.append(&u64::from(row.fields().parameter_set));
     let commitment = WhirCommitment {
         parameters: ParameterSet::UNPREFIXED,
         root,
         samples,
     };
-    let (suite, tags) = (row.hash_suite(), tags.collect());
-    PrivateTrace::commit(suite, schedule, tags, &commitment, transcript)
+    PrivateTrace::commit(row.hash_suite(), schedule, tags, &commitment, transcript)
+}
+
+/// The tags of the `levels` trees of a source of `object` whose root is the commitment
+/// `root` of the session of `role` with `nonce`: level `ℓ` is its commitment `root + ℓ`.
+pub(crate) fn source_tags(
+    (nonce, role, object): (&[u8; 16], Role, Object),
+    root: u64,
+    levels: usize,
+) -> Vec<TreeTag> {
+    let (role, object) = (role.code(), object.code());
+    let levels = 0..levels as u64;
+    levels
+        .map(|l| tree_tag(nonce, [role, 0, object, root + l, l]))
+        .collect()
 }
 
 impl BitsCommitmentScheme for ZkBits {

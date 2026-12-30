@@ -11,7 +11,7 @@
 use crate::opening::{self, Coordinates, OpeningError};
 use crate::residual::{self, Grinds, ResidualError, ResidualProof};
 use crate::rows::{Counting, Plan, Recorded, Recording};
-use crate::scheme::{bind_trace, join_tags, ZkBits};
+use crate::scheme::{bind_trace, join_tags, source_tags, ZkBits};
 use binary_jolt_arith::{
     family::capacity::{RecordType, Reservation, Reservations},
     integer::MOpcode,
@@ -25,6 +25,7 @@ use binary_jolt_verifier::{
     admission::wire_bound::BackendWireBound,
     admission::AdmissionError,
     advice::{AdviceError, AdvicePolicy, AdviceRegion},
+    bitz::auxiliary::{AuxHiding, AuxPending, AuxSource},
     bitz::piop::IntegerPads,
     bitz::plan::{IntegerClass, IntegerShape},
     bitz::prepared::ArithmeticShape,
@@ -52,7 +53,7 @@ use binary_jolt_verifier::{
         lanes::{classes_allowance, PrivateJoin},
         params::{Schedule, OOD_SAMPLES},
         verify::{JointClaim, PrivateTrace, SourceWeight},
-        WhirStaticState,
+        WhirStaticState, WhirVerifierState,
     },
 };
 use binary_jolt_zk_common::Object;
@@ -540,26 +541,30 @@ impl<'s> Front<'s> {
         let row = checked.families().registration_digest();
         let row = row.ok_or(DomainError::NotAdmitted)?;
         let row = preprocessing.admission().resolve_row(&row)?;
-        let checked = with_bitz(row, checked, &integer, &mut header)?;
         let sheets = checked.families().placement().log_committed_sheets();
         let sheets = u32::try_from(sheets).map_err(|_| length())?;
         let schedule = row.private_trace_schedule(checked.trace_exponent().get().into(), sheets);
         let schedule = schedule.map_err(opening_error)?;
+        let checked = with_bitz(row, checked, &integer, (&mut header, &schedule))?;
         let advice = if row.fields().continuation_scope == ContinuationScope::SingleAdvised {
             let layout = &statement.device.memory_layout;
             let region = AdviceRegion::new(layout, layout.max_untrusted_advice_size);
             let region = region.map_err(BinaryJoltVerifierError::from)?;
-            Some((region, schedule.private_advice().map_err(opening_error)?))
+            let advice = schedule.private_source(Schedule::ADVICE_MU);
+            Some((region, advice.map_err(opening_error)?))
         } else {
             None
         };
-        let sources = advice.as_ref().map(|(_, advice)| advice);
-        let join = checked.static_geometry();
-        let join = join.map(|geometry| committed_join(&schedule, geometry, sources));
-        let join = join.transpose()?;
-        if advice.is_some() && join.is_none() {
+        let statics = checked.static_geometry();
+        if advice.is_some() && statics.is_none() {
             return Err(DomainError::Context("advice join").into());
         }
+        let auxiliary = hiding(&checked).map(|(_, hiding)| hiding.schedule.clone());
+        let sources = advice.iter().map(|(_, advice)| advice.clone());
+        let sources: Vec<_> = sources.chain(auxiliary).collect();
+        let join = (statics.is_some() || !sources.is_empty())
+            .then(|| private_join(&schedule, statics, &sources))
+            .transpose()?;
         let clear = usize::try_from(header.byte_bound()).ok();
         // The prefix host of an advised row and the nonce before the sheet fold.
         let hidden = advice
@@ -600,7 +605,8 @@ impl<'s> Front<'s> {
         self.advice.as_ref().map(|(_, schedule)| schedule)
     }
 
-    /// The join of a committed program's trace with the key's static table.
+    /// The join of the trace with a committed program's static table, an advised row's
+    /// advice source and a BitZ row's auxiliary source.
     pub fn join(&self) -> Option<&PrivateJoin> {
         self.join.as_ref()
     }
@@ -655,7 +661,12 @@ impl<'s> Front<'s> {
         let t = checked.trace_exponent().get().into();
         let (n_bc, integer) = (checked.log_K_bytecode(), self.integer_bits());
         let shape = (t, sheets, n_bc, self.capacity(), integer);
-        Coordinates::new(&self.schedule, shape, private)
+        let at = Coordinates::new(&self.schedule, shape, private)?;
+        let Some((source, hiding)) = hiding(checked) else {
+            return Ok(at);
+        };
+        let mu = u32::try_from(hiding.schedule.mu()).map_err(|_| OpeningError::Layout)?;
+        Ok(at.with_auxiliary(mu, source.layout().live_bits()))
     }
 
     /// An advised row's advice capacity `A` in bytes, else zero.
@@ -746,15 +757,19 @@ impl<'s> Front<'s> {
                 .join
                 .as_ref()
                 .map_or(0, |join| join.tail().levels().len());
-            let tags = join_tags(&nonce, tail);
+            let roots = 1 + u64::from(auxiliary.is_some());
+            let tags = join_tags(&nonce, roots, tail);
             let join = self.join.as_ref().map(|join| (join, &tags[..], statics));
-            let sources = [trace].into_iter().chain(advice).collect();
-            let opened = PrivateTrace::open(sources, join, &mut stream, claim, &mut transcript);
+            let auxiliary = auxiliary.map(|state| {
+                let levels = hiding(&self.checked).map_or(0, |(_, h)| h.schedule.levels().len());
+                let source = (&nonce, Role::Single, Object::Auxiliary);
+                PrivateTrace::tagged(state, source_tags(source, 1, levels))
+            });
+            let auxiliary = auxiliary.transpose().map_err(WhirError::into_verifier)?;
+            let sources = [trace].into_iter().chain(advice).chain(auxiliary);
+            let opened =
+                PrivateTrace::open(sources.collect(), join, &mut stream, claim, &mut transcript);
             opened.map_err(WhirError::into_verifier)?;
-            if auxiliary {
-                let check = "auxiliary opening";
-                return Err(BinaryJoltVerifierError::HiddenValue { check }.into());
-            }
             Ok(stream.finish()?)
         })
     }
@@ -870,7 +885,7 @@ impl<'s> Front<'s> {
                 end: r.stream.position() - at,
                 transcript: r.transcript,
                 trace: r.trace,
-                auxiliary: r.auxiliary.is_some(),
+                auxiliary: r.auxiliary.map(AuxPending::into_state),
             })
         })?;
         Ok(read)
@@ -878,13 +893,12 @@ impl<'s> Front<'s> {
 }
 
 /// The stages read by [`Front::read`]: the transcript after them, their
-/// bytes, the trace commitment's state and whether they leave an auxiliary
-/// claim.
+/// bytes, the trace commitment's state and any hiding auxiliary root's.
 struct Read<T> {
     transcript: T,
     end: usize,
     trace: PrivateTrace,
-    auxiliary: bool,
+    auxiliary: Option<WhirVerifierState>,
 }
 
 /// The field elements of `answers`, 16 bytes each.
@@ -894,26 +908,33 @@ fn fields(answers: &[u8]) -> Vec<F128> {
     answers.iter().map(field).collect()
 }
 
-/// The join of the trace on `schedule` with a committed key's static table of
-/// `geometry` and any `advice` source, which needs at least 5 variables and a
-/// trace that folds [`Schedule::PRIVATE_STATIC_K`] at level 0, as admission
-/// checks.
-fn committed_join(
+/// The join of the trace on `schedule` with any committed key's static table of
+/// `statics` and the private `sources` after it. A static table needs at least 5
+/// variables and a trace that folds [`Schedule::PRIVATE_STATIC_K`] at level 0, as
+/// admission checks.
+fn private_join(
     schedule: &Schedule,
-    geometry: StaticGeometry,
-    advice: Option<&Schedule>,
+    statics: Option<StaticGeometry>,
+    sources: &[Schedule],
 ) -> Result<PrivateJoin, EntryError> {
-    let (mu_s, first) = (geometry.packed_variables(), schedule.levels().first());
-    let k = first.map_or(0, |level| level.k);
-    if mu_s < 5 {
-        return Err(OpeningError::StaticWidth(mu_s).into());
-    }
-    if k != Schedule::PRIVATE_STATIC_K {
-        return Err(OpeningError::TraceWidth(k).into());
+    let mu_s = statics.map(|geometry| geometry.packed_variables());
+    let k = schedule.levels().first().map_or(0, |level| level.k);
+    match mu_s {
+        Some(mu_s) if mu_s < 5 => return Err(OpeningError::StaticWidth(mu_s).into()),
+        Some(_) if k != Schedule::PRIVATE_STATIC_K => {
+            return Err(OpeningError::TraceWidth(k).into())
+        }
+        Some(_) | None => {}
     }
     Ok(schedule
-        .committed_join(mu_s, advice)
+        .private_join(mu_s, sources)
         .map_err(opening_error)?)
+}
+
+/// The auxiliary root of `checked`'s BitZ schedule, when it is a hiding source.
+fn hiding<'c>(checked: &'c CheckedInputs<'_, ZkBits>) -> Option<(&'c AuxSource, &'c AuxHiding)> {
+    let source = checked.arithmetic()?.auxiliary()?;
+    Some((source, source.hiding_source()?))
 }
 
 fn opening_error(error: WhirError) -> BinaryJoltVerifierError {
@@ -947,7 +968,7 @@ fn with_bitz<'s>(
     row: &RegistrationDescriptor,
     checked: CheckedInputs<'s, ZkBits>,
     shape: &IntegerShape,
-    header: &mut ClearHeader<'static, u64, Reservation>,
+    (header, trace): (&mut ClearHeader<'static, u64, Reservation>, &Schedule),
 ) -> Result<CheckedInputs<'s, ZkBits>, BinaryJoltVerifierError> {
     if shape.counts.iter().all(|&count| count == 0) {
         return Ok(checked);
@@ -957,10 +978,13 @@ fn with_bitz<'s>(
         .bitz_zk_schedule(shape)
         .map_err(ProofDecodeError::from)?
     {
-        let checked = checked.with_zk_schedule(&selected)?;
+        let set = u8::try_from(row.fields().parameter_set);
+        let set = set.map_err(|_| DomainError::Context("parameter set"))?;
+        let hiding = (trace, (row.hash_suite(), set));
+        let checked = checked.with_zk_schedule(&selected, hiding)?;
         header.reprice(&checked)?;
         return Ok(checked);
     }
-    let _ = (row, header);
+    let _ = (row, header, trace);
     Err(ProofDecodeError::from(AdmissionError::RouteUndefined).into())
 }

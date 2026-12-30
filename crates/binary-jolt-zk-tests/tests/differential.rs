@@ -949,9 +949,8 @@ fn records_host_checks_the_keccak_flags() {
 
 // keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ
 // front under the row's ZK schedule and work cap with its pads and registers its
-// pad-bit claims on `J_bits`. Under M the masked integer prover writes the whole
-// proof, which the verifier refuses at the auxiliary opening that the hiding
-// auxiliary commitment will open; the prover refuses Xbigint.
+// pad-bit claims on `J_bits`. Under M the proof verifies with its hiding
+// auxiliary source in the joint opening; the prover refuses Xbigint.
 #[test]
 fn kind_8_mul_runs_the_bitz_front_with_pads() {
     let m = Configuration::RV64I.with(Addon::M);
@@ -981,16 +980,8 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-        assert_eq!(front.plan().unwrap().obligations().len(), 71);
-        let refused = verify(&proof, &context, verifier);
-        let hidden = |e: &_| {
-            let check = "auxiliary opening";
-            matches!(e, BinaryJoltVerifierError::HiddenValue { check: c } if *c == check)
-        };
-        assert!(
-            matches!(&refused, Err(EntryError::Verifier(e)) if hidden(e)),
-            "{refused:?}"
-        );
+        assert_eq!(front.plan().unwrap().obligations().len(), 72);
+        verify(&proof, &context, verifier).unwrap();
     }
 }
 

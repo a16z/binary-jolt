@@ -217,6 +217,16 @@ pub(super) fn finish_stages<
             (value, read)
         });
     }
+    if let Some(claim) = auxiliary.as_ref().map(AuxPending::claim) {
+        domain.oblige_trace(|domain| {
+            let value = read_claim(domain, &claim.columns, &column_weights(&claim.column_point));
+            let read = TraceRead::Auxiliary {
+                row_point: claim.row_point.clone(),
+                column_point: claim.column_point.clone(),
+            };
+            (value, read)
+        });
+    }
     memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
     memory_bytecode::stall::verify_stream(checked, &mut channel, domain)?;
     cut::verify_stream(cut::host(checked), &mut channel, domain)?;

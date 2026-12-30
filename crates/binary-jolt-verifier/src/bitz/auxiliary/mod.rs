@@ -17,7 +17,7 @@
 
 pub mod reduce;
 
-use crate::hash_suite::SUB_PROTOCOL_SUITE;
+use crate::hash_suite::{HashSuite, SUB_PROTOCOL_SUITE};
 use crate::{
     bitz::front::FrontError,
     bitz::{
@@ -34,6 +34,7 @@ use crate::{
         error::WhirError,
         merkle::MerkleScratch,
         params::{ParameterSet, Schedule, TraceContext, TraceOpening},
+        verify::PrivateTrace,
         wire::WhirCommitment,
         WhirBits, WhirVerifierState,
     },
@@ -74,12 +75,24 @@ pub enum AuxError {
     Transcript(#[from] VerificationError),
 }
 
-/// The planned auxiliary root: the layout of its tables, its WHIR geometry and parameter set.
+/// The planned auxiliary root: the layout of its tables, its WHIR geometry and parameter set,
+/// and on a zero-knowledge row the hiding source that commits the tables instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuxSource {
     layout: AuxLayout,
     geometry: BitsGeometry,
     parameters: ParameterSet,
+    hiding: Option<AuxHiding>,
+}
+
+/// A hiding auxiliary source (`specs/zk-bitz.md`, "Committed quotient and binary opening"):
+/// the tables zero-extended to the main block of its private `schedule`, under the row's
+/// `suite` and parameter `set`. The joint opening with the trace opens it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuxHiding {
+    pub schedule: Schedule,
+    pub suite: HashSuite,
+    pub set: u8,
 }
 
 impl AuxSource {
@@ -106,7 +119,30 @@ impl AuxSource {
             layout,
             geometry,
             parameters: parameter_set(root.rate_log)?,
+            hiding: None,
         }))
+    }
+
+    /// This source committed as a hiding source joined to the private `trace` schedule of a
+    /// row with `suite` and parameter `set`, carrying no soundness claim: the experimental
+    /// [`Schedule::private_source`] over the tables' cells, at least the advice source's
+    /// [`Schedule::ADVICE_MU`] variables.
+    #[cfg(feature = "test-utils")]
+    pub fn hiding(self, trace: &Schedule, (suite, set): (HashSuite, u8)) -> Result<Self, AuxError> {
+        let mu = (self.geometry.log_rows + 1).max(Schedule::ADVICE_MU);
+        let schedule = trace.private_source(mu)?;
+        Ok(Self {
+            hiding: Some(AuxHiding {
+                schedule,
+                suite,
+                set,
+            }),
+            ..self
+        })
+    }
+
+    pub fn hiding_source(&self) -> Option<&AuxHiding> {
+        self.hiding.as_ref()
     }
 
     /// Reads exactly the commit session fixed by this source, leaving subsequent
@@ -201,6 +237,9 @@ pub fn commit_session<T: FieldTranscript<F128>>(
     check_commitment(source, &commitment, transcript).map(Some)
 }
 
+/// Reads and binds the planned root: a hiding source's `root || answers` after `W(set)`
+/// (`specs/zk-formats.md`, "Standalone commitment C"), whose trees the caller tags, or the
+/// clear root and samples.
 pub(super) fn commit_stream<T: FieldTranscript<F128>>(
     source: Option<AuxSource>,
     stream: &mut Stream<'_>,
@@ -209,6 +248,16 @@ pub(super) fn commit_stream<T: FieldTranscript<F128>>(
     let Some(source) = source else {
         return Ok(None);
     };
+    if let Some(hiding) = &source.hiding {
+        let samples = hiding.schedule.commit_samples();
+        let parameters = ParameterSet::UNPREFIXED;
+        let commitment = WhirCommitment::read_stream(stream, parameters, samples)?;
+        transcript.append(&u64::from(hiding.set));
+        let (suite, schedule) = (hiding.suite, hiding.schedule.clone());
+        let state = PrivateTrace::bind(suite, schedule, &commitment, transcript);
+        let state = state.map_err(AuxError::from).map_err(FrontError::from)?;
+        return Ok(Some(AuxCommitted { source, state }));
+    }
     let samples = source
         .schedule()
         .map_err(AuxError::from)
@@ -247,6 +296,11 @@ pub struct AuxPending<V = F128> {
 impl<V> AuxPending<V> {
     pub fn claim(&self) -> &ColumnsClaim<V> {
         &self.claim
+    }
+
+    /// The root's state, which a hiding source's joint opening takes with its tags.
+    pub fn into_state(self) -> WhirVerifierState {
+        self.state
     }
 }
 

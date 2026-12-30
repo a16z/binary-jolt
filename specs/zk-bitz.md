@@ -587,9 +587,18 @@ every bit of the region that the pad block does not read. Before it draws
 the auxiliary coefficients, the verifier registers each pad-bit claim as a
 deferred read of the private trace, which the trace's one joint opening
 proves with the other reads. The prover writes each pad's bits into
-`J_bits`. Until the hiding auxiliary commitment lands, the verifier keeps the
-auxiliary partials hidden and refuses a proof whose replay ends with an
-auxiliary claim.
+`J_bits`. The prover commits the auxiliary input as a private source with
+its own pads and sample answers. The verifier registers the claim on the
+hosted auxiliary partials as a deferred read of that source, which the
+chunk's joint opening proves with the trace's reads
+([S3, Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)).
+Until P6's sampled rows give the auxiliary geometry, the experimental route
+commits it on
+`crates/binary-jolt-verifier/src/whir/synthetic_schedule.rs::Schedule::private_source`
+with the larger of the root's packed variables and
+`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::ADVICE_MU`, in two
+Johnson levels with no soundness claim. Its padding runs cover the cells past
+the root's live bits. The ZK prover still refuses Xbigint.
 
 #### Committed quotient and binary opening
 

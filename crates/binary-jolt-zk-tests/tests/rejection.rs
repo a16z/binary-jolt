@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Mutex;
 
-use binary_jolt_arith::Configuration;
+use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::prover::{self, wire_log::capture};
@@ -422,6 +422,34 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     let (error, ..) = prove(&admission, &[3; 5], &mut change);
     assert!(change.hit);
     let error = error.unwrap_err();
+    let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
+    assert!(joint_opening, "{error:?}");
+}
+
+// keep: (e) a kind-8 MUL proof whose auxiliary partial the prover changes and
+// then finishes honestly fails at the joint opening, where only the hiding
+// auxiliary source binds the partials.
+#[test]
+fn kind_8_changed_auxiliary_partial_fails_at_the_joint_opening() {
+    let backend = BinaryJoltBackend::optimized();
+    let words = vec![0x0273_0533, asm::jolt_success()];
+    let (mode, configuration) = (ProgramMode::Public, Configuration::RV64I.with(Addon::M));
+    let fixture = program_words_fixture_with_facts::<ZkDriver>;
+    let (statement, zk, witness, _) = fixture(Program::ShiftXor, 1, words, 0, mode, configuration);
+    let verifier = zk.verifier();
+    let digest = verifier.admission().selected_row().digest();
+    let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
+    // The outer batch sends its three claims, then the auxiliary partials.
+    let mut change = Change {
+        at: ("spartan.outer", Message::Output, 0),
+        field: 3,
+        hit: false,
+    };
+    let changes = (&mut change, zero_traces as fn(&mut [F128]));
+    let secret = (Seed::new([7; 32]), None);
+    let proof = prove_changed(&zk, &statement, &witness, &backend, secret, changes).unwrap();
+    assert!(change.hit);
+    let error = verify(&proof, &context, verifier).unwrap_err();
     let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
     assert!(joint_opening, "{error:?}");
 }

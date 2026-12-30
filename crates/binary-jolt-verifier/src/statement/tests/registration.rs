@@ -239,7 +239,11 @@ fn node_populations_and_occupied_families_match_uncached_admission() {
             log_T: log_T.get(),
         };
         let selected = zk_schedule(&shape, &version, &ZkInputs::provisional(&version));
-        let zk = cached(&left, 1).with_zk_schedule(&selected.unwrap().unwrap());
+        let geometry = crate::commitment::BitsGeometry { log_rows: 12 };
+        let set = crate::whir::params::ParameterSet::new(5).unwrap();
+        let trace = crate::whir::params::Schedule::public_trace(geometry, set).unwrap();
+        let row = (&trace, (HashSuite::Sha3_256, 128));
+        let zk = cached(&left, 1).with_zk_schedule(&selected.unwrap().unwrap(), row);
         let rebuilt = zk.unwrap().bigint_arithmetic().unwrap().version(&version);
         assert_eq!(rebuilt.work_budget, version.zk_work_cap());
         assert_ne!(version.work_budget, version.zk_work_cap());

@@ -84,6 +84,12 @@ pub enum AuxiliaryCommitted {
         state: BitzAuxiliaryState,
         rows: Arc<[[u64; 4]]>,
     },
+    /// A hiding source's root and answers, and the rows for the hosted reduction; the
+    /// zero-knowledge prover keeps its state for the joint opening.
+    Hidden {
+        commitment: WhirCommitment,
+        rows: Arc<[[u64; 4]]>,
+    },
 }
 
 /// Builds a hosted member after the prover has drawn the ordered claim weights.
@@ -104,6 +110,8 @@ pub type BitzAuxiliaryState = Box<dyn Any + Send + Sync>;
 enum AuxiliaryPending {
     Cpu(Box<AuxProverPending>),
     Device(BitzAuxiliaryState, Box<ColumnsClaim>),
+    /// A hiding source, which the joint opening with the trace opens.
+    Hidden,
 }
 
 /// Pre-q witness input and the completed arithmetic messages of one execution.

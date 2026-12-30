@@ -15,7 +15,7 @@ use super::{
     auxiliary::AuxError,
     bridge::committed::CoverageProof,
     exponent::{proof::WireShape, BitzError},
-    piop::PiopProof,
+    piop::{PiopProof, RESIDUAL_ROUNDS},
     prepared::{ArithmeticShape, PreparedInteger},
     sparse::EndpointValues,
 };
@@ -27,6 +27,7 @@ use crate::{
     continuation::Role,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     format::ProofKind,
+    grinding::policy::BITZ_PRIME_MAX_BITS,
     program::ProgramShape,
     stages::reduce::cycles::columns::PARTIALS,
     statement::{CheckedInputs, FamilyDescriptor},
@@ -162,12 +163,26 @@ impl ArithmeticProof {
         let mut bound = WireBound::default();
         bound.nonces(shape.prime_nonce_bits, 1)?;
         bound.append(PiopProof::wire_bound(&shape.layout)?)?;
-        if let Some(source) = &shape.auxiliary {
-            let backend = BackendWireBound::public(source.geometry(), source.parameters())
-                .map_err(|_| ProofDecodeError::Scheme)?;
-            bound.append(backend.framed_commitment_bytes)?;
-            bound.fields(PARTIALS)?;
-            bound.append(backend.framed_opening_bytes)?;
+        if shape.zk_work_cap.is_some() {
+            // The masked PIOP's prime residual: per round two residues and a nonce, then
+            // the two endpoints.
+            bound.fields(2 * RESIDUAL_ROUNDS + 2)?;
+            bound.nonces(BITZ_PRIME_MAX_BITS, RESIDUAL_ROUNDS)?;
+        }
+        // A hiding source sends `root || answers` and opens in the joint opening.
+        match shape.auxiliary.as_ref().map(|s| (s, s.hiding_source())) {
+            Some((_, Some(hiding))) => {
+                bound.append(32)?;
+                bound.fields(hiding.schedule.commit_samples() + PARTIALS)?;
+            }
+            Some((source, None)) => {
+                let backend = BackendWireBound::public(source.geometry(), source.parameters())
+                    .map_err(|_| ProofDecodeError::Scheme)?;
+                bound.append(backend.framed_commitment_bytes)?;
+                bound.fields(PARTIALS)?;
+                bound.append(backend.framed_opening_bytes)?;
+            }
+            None => {}
         }
         bound.fields(shape.terminal_columns)?;
         bound.append(shape.exponent.wire_bound()?)?;
