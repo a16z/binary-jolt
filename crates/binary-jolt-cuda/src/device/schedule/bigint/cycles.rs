@@ -30,9 +30,6 @@ use crate::device::schedule::{ProducerStep, ScheduleError};
 use crate::device::{DeviceTable, ProofContext, Shape, TableId};
 use binary_jolt_prover::stages::hosted::device::{DeviceCompletion, DeviceMemberTerminal};
 
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
-
 pub const DENSE_ROUND: usize = 4;
 pub const NUM_SOURCES: usize = 6;
 pub const MAX_BIGINT_CLASSES: usize = 32;
@@ -235,7 +232,6 @@ fn draw_addr(step: &ProducerStep<'_>, index: usize) -> Result<u64, Failure> {
     Ok(address.addr() as u64)
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::*;
     extern "C" {
@@ -289,16 +285,10 @@ macro_rules! define_cycle_launcher {
         /// Every address in `args` must reference live device memory of the
         /// validated lengths for the duration of the launch.
         unsafe fn $fn_name(args: &$args, stream: Handle) -> Status {
-            #[cfg(feature = "cuda")]
             {
                 crate::device::telemetry::called($label);
                 // SAFETY: forwarded from caller's contract.
                 unsafe { raw::$cuda_sym(args, stream) }
-            }
-            #[cfg(not(feature = "cuda"))]
-            {
-                let _ = (args, stream);
-                ERROR_NO_DEVICE
             }
         }
     };
@@ -1386,5 +1376,5 @@ fn pack_u64(lo: u64, hi: u64) -> F128 {
     F128::from_raw(u128::from(lo) | (u128::from(hi) << 64))
 }
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 mod tests;

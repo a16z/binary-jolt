@@ -1359,7 +1359,6 @@ impl CudaSession<'_> {
             })
     }
 
-    #[cfg(not(target_os = "zkvm"))]
     pub(in crate::backend) fn prove_strict_bigint_with_keccak<
         S: BitsCommitmentScheme,
         T: PreparedTranscript,
@@ -1430,46 +1429,19 @@ impl CudaSession<'_> {
         bridge: &dyn ResidentBigintBridge,
         transcript: &mut T,
         vectors: &mut VectorProver,
-        #[cfg(not(target_os = "zkvm"))] keccak: Option<&mut dyn SharedKeccakDriver>,
+        keccak: Option<&mut dyn SharedKeccakDriver>,
         wire: &mut Output,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         let admitted = AdmittedArithmetic::from_checked(checked).map_err(device)?;
         if self.has_strict_bigint() {
-            #[cfg(not(target_os = "zkvm"))]
-            {
-                return self.prove_strict_bigint_with_keccak(
-                    checked,
-                    &admitted,
-                    transcript,
-                    keccak,
-                    Some(vectors),
-                    wire,
-                );
-            }
-            #[cfg(target_os = "zkvm")]
-            {
-                let mut dispatch = |session: &CudaSession<'_>| match session.prove_strict_bigint(
-                    checked,
-                    &admitted,
-                    transcript,
-                    None,
-                    Some(vectors),
-                    wire,
-                )? {
-                    StrictDispatch::Completed(run) => Ok(*run),
-                    StrictDispatch::NotInstalled => Err(device(BitzError::ScheduleReceipt)),
-                };
-                return if admitted.has_live_arithmetic() {
-                    if self.binding.is_some() {
-                        self.track(Stage::Bitz, || dispatch(self))
-                    } else {
-                        let proof = self.for_proof(checked)?;
-                        proof.track(Stage::Bitz, || dispatch(&proof))
-                    }
-                } else {
-                    dispatch(self)
-                };
-            }
+            return self.prove_strict_bigint_with_keccak(
+                checked,
+                &admitted,
+                transcript,
+                keccak,
+                Some(vectors),
+                wire,
+            );
         }
         let _ = bridge;
         telemetry::decline("bitz.missing_placement", true);

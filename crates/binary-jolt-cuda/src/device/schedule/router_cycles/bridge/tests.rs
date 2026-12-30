@@ -290,7 +290,6 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
 }
 
 // keep: (e) aliased projection outputs are rejected.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: native CUDA runner"]
 fn aliased_projection_and_oob_factor_offsets_are_rejected() {

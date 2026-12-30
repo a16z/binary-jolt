@@ -2,23 +2,18 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ops::RangeInclusive;
 use std::ptr;
-#[cfg(feature = "cuda")]
 use std::sync::Mutex;
 
 use binary_jolt_arith::{Layout, SHEET_COLUMNS};
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::{
     run_host_segment, OpSink, ProducerInputs, Reduction, RoundMessage, RunRecords,
 };
 use binary_jolt_transcript::schedule::{
     EndState, Failure, FieldSource, Op, RoundEncoding, RoundForm, Run, Schedule, Values,
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::LaneKeccak;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::F128;
-#[cfg(feature = "cuda")]
 use jolt_transcript::{protocol_tag, ProverState};
 
 use super::super::hosted_records::{
@@ -40,13 +35,8 @@ use super::{
     SCRATCH_COLUMNS,
 };
 use crate::device::budget::REDUCE_CYCLES;
-#[cfg(feature = "cuda")]
 use crate::device::context::lock;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
-#[cfg(feature = "cuda")]
-use crate::device::ffi::{cuda_memcpy_async, MEMCPY_DEVICE_TO_DEVICE};
-use crate::device::ffi::{Handle, Status, SUCCESS};
+use crate::device::ffi::{cuda_memcpy_async, Handle, Status, MEMCPY_DEVICE_TO_DEVICE, SUCCESS};
 use crate::device::whir::ResidentTraceRows;
 use crate::device::{DeviceTable, PlanError, ProofContext, Shape, TableId};
 
@@ -411,7 +401,6 @@ impl RoundKernels for Cuda {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn add_round(args: AddRound, stream: Handle) -> Status {
     extern "C" {
         fn bjg_reduce_add_round(
@@ -436,13 +425,6 @@ fn add_round(args: AddRound, stream: Handle) -> Status {
     }
 }
 
-#[cfg(not(feature = "cuda"))]
-fn add_round(args: AddRound, _: Handle) -> Status {
-    let _ = (args.out, args.source, args.degree, args.source_degree);
-    ERROR_NO_DEVICE
-}
-
-#[cfg(feature = "cuda")]
 fn scale_round(args: ScaleRound, stream: Handle) -> Status {
     extern "C" {
         fn bjg_reduce_scale_round(args: *const ScaleRound, stream: Handle) -> Status;
@@ -453,12 +435,6 @@ fn scale_round(args: ScaleRound, stream: Handle) -> Status {
     unsafe { bjg_reduce_scale_round(&raw const args, stream) }
 }
 
-#[cfg(not(feature = "cuda"))]
-fn scale_round(_: ScaleRound, _: Handle) -> Status {
-    ERROR_NO_DEVICE
-}
-
-#[cfg(feature = "cuda")]
 fn copy_round(out: *mut c_void, source: *const c_void, fields: usize, stream: Handle) -> Status {
     // SAFETY: `source` holds `fields` staged round-0 coefficients in leased
     // native scratch written on `stream` before this graph launched, and `out`
@@ -472,11 +448,6 @@ fn copy_round(out: *mut c_void, source: *const c_void, fields: usize, stream: Ha
             stream,
         )
     }
-}
-
-#[cfg(not(feature = "cuda"))]
-fn copy_round(_: *mut c_void, _: *const c_void, _: usize, _: Handle) -> Status {
-    ERROR_NO_DEVICE
 }
 
 struct Emitters<'a, N, F, H, R> {
@@ -850,17 +821,14 @@ impl CompositeDeclaration {
     }
 }
 
-#[cfg(feature = "cuda")]
 struct PrologueSink;
 
-#[cfg(feature = "cuda")]
 impl OpSink for PrologueSink {
     fn round_message(&mut self, _: u32, _: ProducerInputs<'_>) -> Result<RoundMessage, Failure> {
         Err(Failure::Sink)
     }
 }
 
-#[cfg(feature = "cuda")]
 struct PrelaunchSlots {
     index: usize,
     op: Op,
@@ -869,7 +837,6 @@ struct PrelaunchSlots {
     stream: Handle,
 }
 
-#[cfg(feature = "cuda")]
 impl Slots<CompositeTable<'_>> for PrelaunchSlots {
     fn index(&self) -> usize {
         self.index
@@ -901,7 +868,6 @@ impl Slots<CompositeTable<'_>> for PrelaunchSlots {
 ///
 /// Dropping without handing ownership into a [`PreparedComposite`] synchronizes
 /// the compute stream before releasing the underlying arena leases.
-#[cfg(feature = "cuda")]
 pub(crate) struct PrelaunchedRound0 {
     buffers: Option<NativesBuffers>,
     declaration: usize,
@@ -911,7 +877,6 @@ pub(crate) struct PrelaunchedRound0 {
     values: Values,
 }
 
-#[cfg(feature = "cuda")]
 impl PrelaunchedRound0 {
     /// Synchronizes the compute stream before releasing the pre-launched
     /// leases and reports any device fault observed on that stream.
@@ -925,7 +890,6 @@ impl PrelaunchedRound0 {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl Drop for PrelaunchedRound0 {
     fn drop(&mut self) {
         if let Some(buffers) = self.buffers.take() {
@@ -935,17 +899,14 @@ impl Drop for PrelaunchedRound0 {
     }
 }
 
-#[cfg(feature = "cuda")]
 struct PrelaunchedMatch {
     start: EndState,
     values: Values,
     rows_address: usize,
 }
 
-#[cfg(feature = "cuda")]
 struct SyncOnDrop<'a>(&'a ProofContext, bool);
 
-#[cfg(feature = "cuda")]
 impl Drop for SyncOnDrop<'_> {
     fn drop(&mut self) {
         if self.1 {
@@ -956,7 +917,6 @@ impl Drop for SyncOnDrop<'_> {
 
 enum NativesSource<'a> {
     Upload(&'a NativesInputs<'a>),
-    #[cfg(feature = "cuda")]
     Prelaunched(Box<PrelaunchedRound0>),
 }
 
@@ -999,7 +959,6 @@ impl CompositeDeclaration {
 
     /// Queues native round 0 (`Setup`, `Equality`, `Round(0)`) asynchronously on
     /// the compute stream using resident rows before family planning finishes.
-    #[cfg(feature = "cuda")]
     pub(crate) fn prelaunch_round0(
         &self,
         ctx: &ProofContext,
@@ -1020,7 +979,7 @@ impl CompositeDeclaration {
         )
     }
 
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     fn prelaunch_round0_table(
         &self,
         ctx: &ProofContext,
@@ -1032,7 +991,6 @@ impl CompositeDeclaration {
         self.prelaunch_round0_rows(ctx, inputs, CompositeTable::Arena(rows), transcript, values)
     }
 
-    #[cfg(feature = "cuda")]
     fn prelaunch_round0_rows(
         &self,
         ctx: &ProofContext,
@@ -1150,7 +1108,6 @@ impl CompositeDeclaration {
     }
 
     /// Consumes a pre-launched native round 0 on resident rows.
-    #[cfg(feature = "cuda")]
     pub(crate) fn prepare_resident_prelaunched<'a>(
         &'a self,
         ctx: &ProofContext,
@@ -1169,7 +1126,7 @@ impl CompositeDeclaration {
         )
     }
 
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     fn prepare_with_prelaunched<'a>(
         &'a self,
         ctx: &ProofContext,
@@ -1200,7 +1157,6 @@ impl CompositeDeclaration {
         if !rows.belongs_to(ctx) || !layout.rows_fit(rows.region().fields) {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
-        #[cfg(feature = "cuda")]
         if let NativesSource::Prelaunched(pre) = &source {
             let same_ctx = pre
                 .buffers
@@ -1241,7 +1197,6 @@ impl CompositeDeclaration {
             .map(|id| ctx.reserve(id, self.plan.temporary_fields()))
             .transpose()?;
         let schedule = self.schedule.prepare(ctx)?;
-        #[cfg(feature = "cuda")]
         let (natives, prelaunched) = match source {
             NativesSource::Upload(inputs) => (
                 self.native_ids
@@ -1261,12 +1216,6 @@ impl CompositeDeclaration {
                 (buffers, Some(matched))
             }
         };
-        #[cfg(not(feature = "cuda"))]
-        let natives = {
-            let NativesSource::Upload(inputs) = source;
-            self.native_ids
-                .upload_constants(ctx, layout, &constants(layout, inputs)?)?
-        };
         let prepared = PreparedComposite {
             declaration: self,
             schedule,
@@ -1275,7 +1224,6 @@ impl CompositeDeclaration {
             family,
             hosted,
             temporary,
-            #[cfg(feature = "cuda")]
             prelaunched: Mutex::new(prelaunched),
         };
         let _ = prepared.producer(None, false)?;
@@ -1304,7 +1252,6 @@ impl<'a> CompositeTable<'a> {
         }
     }
 
-    #[cfg(feature = "cuda")]
     fn device(self) -> *const c_void {
         match self {
             Self::Arena(table) => table.device(),
@@ -1360,11 +1307,9 @@ pub struct PreparedComposite<'a> {
     family: Option<FamilyCore<'a, CompositeTable<'a>>>,
     hosted: Vec<RecordBuffers>,
     temporary: Option<DeviceTable<F128>>,
-    #[cfg(feature = "cuda")]
     prelaunched: Mutex<Option<PrelaunchedMatch>>,
 }
 
-#[cfg(feature = "cuda")]
 impl Drop for PreparedComposite<'_> {
     fn drop(&mut self) {
         if lock(&self.prelaunched).take().is_some() {
@@ -1438,7 +1383,6 @@ impl PreparedComposite<'_> {
     /// Runs one graph. The schedule executor reads back at the batch boundary.
     pub fn run(&self, start: &EndState, values: &Values) -> Result<Run, ScheduleError> {
         let _span = tracing::info_span!("cuda.reduce_cycles.composite").entered();
-        #[cfg(feature = "cuda")]
         {
             let prelaunched = lock(&self.prelaunched).take();
             let mut guard = SyncOnDrop(&self.natives.scratch.ctx, prelaunched.is_some());
@@ -1466,13 +1410,6 @@ impl PreparedComposite<'_> {
             guard.1 = false;
             Ok(run)
         }
-        #[cfg(not(feature = "cuda"))]
-        self.schedule.run(
-            start,
-            values,
-            &self.producer(Some(values), false)?,
-            TailMode::Graph,
-        )
     }
 }
 

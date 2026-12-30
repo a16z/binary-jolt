@@ -3,10 +3,7 @@
 
 use std::ffi::c_void;
 
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
-#[cfg(feature = "cuda")]
 use crate::device::telemetry;
 
 /// Address coordinates a launch reads: six for a 64-register file.
@@ -394,7 +391,6 @@ pub(super) use launch_seq;
 
 macro_rules! launchers {
     ($($name:ident($args:ty);)*) => {
-        #[cfg(feature = "cuda")]
         mod raw {
             use super::*;
             extern "C" {
@@ -402,15 +398,10 @@ macro_rules! launchers {
             }
         }
         $(
-            #[cfg(feature = "cuda")]
             pub(super) unsafe fn $name(args: &$args, stream: Handle) -> Status {
                 telemetry::called(stringify!($name));
                 // SAFETY: forwarded from the caller; the launcher copies `args` by value.
                 unsafe { raw::$name(args, stream) }
-            }
-            #[cfg(not(feature = "cuda"))]
-            pub(super) unsafe fn $name(_: &$args, _: Handle) -> Status {
-                ERROR_NO_DEVICE
             }
         )*
     };

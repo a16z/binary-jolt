@@ -10,13 +10,12 @@ use binary_jolt_isa::DecodeMode;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 #[cfg(feature = "test-utils")]
 use binary_jolt_prover::continuation::{scout_elf_chunks, AssembledChunk, ChunkWitness};
-#[cfg(all(feature = "cuda", feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryJoltWitness, TraceRef, WitnessTraceRef};
 #[cfg(feature = "test-utils")]
 use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_prover::state::BinaryProofState;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::test_programs::PROGRAMS;
 use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program};
 #[cfg(feature = "test-utils")]
@@ -43,7 +42,7 @@ use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 use super::pack::{decode, Declined, MAX_CHUNKS};
 use super::*;
 use crate::device::{fits, whir, ArenaPlan, ExpandRefusal, Shape, DEVICE_BYTES};
-#[cfg(all(feature = "cuda", feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 use crate::error::CudaError;
 
 fn fixture(program: Program, configuration: Configuration, log_t: u8) -> BinaryJoltWitness {
@@ -1206,7 +1205,6 @@ fn expansion_declares_once_and_failures_withdraw() {
     );
 }
 
-#[cfg(feature = "cuda")]
 fn device_expansion(
     witness: &BinaryJoltWitness,
     rows: &[BitsRow],
@@ -1266,7 +1264,7 @@ fn device_expansion(
     (words, expanded.index.to_host().unwrap())
 }
 
-#[cfg(all(feature = "cuda", feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 fn device_expansion_scout_chunk(chunk: &AssembledChunk) -> (Vec<Vec<u64>>, Vec<u32>) {
     use crate::CudaBackend;
 
@@ -1333,7 +1331,6 @@ fn device_expansion_scout_chunk(chunk: &AssembledChunk) -> (Vec<Vec<u64>>, Vec<u
 }
 
 // keep: (a) device expansion matches CPU words, bytecode indices and RAM inputs for single-cut nodes and real scout chunks (edge cases, growth sheets, short suffixes)
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_expansion_matches_the_cpu_words() {
@@ -1589,10 +1586,7 @@ fn zicclsm_looping(iterations: u64) -> ZicclsmLoopFixture {
 // keep: (b) zero patch capacity exposes faulty warp and segment lookback on the raw device path.
 #[cfg(feature = "test-utils")]
 #[test]
-#[cfg_attr(
-    feature = "cuda",
-    ignore = "requires native CUDA; selected by the native inventory"
-)]
+#[ignore = "requires native CUDA; selected by the native inventory"]
 fn zicclsm_raw_delays_need_no_patches() {
     let case = zicclsm_looping(400);
     let t = case.facts.len();
@@ -1634,7 +1628,6 @@ fn zicclsm_raw_delays_need_no_patches() {
         .unwrap();
         assert_eq!(input.patch_count(), 0);
     }
-    #[cfg(feature = "cuda")]
     {
         use crate::CudaBackend;
         let backend = CudaBackend::new(0, &shape).unwrap();
@@ -1829,7 +1822,7 @@ fn strict_release_fixture() -> (Shape, BinaryJoltWitness) {
 }
 
 // keep: (e) strict-release ingress returns a typed stage error when compact ingress is unavailable rather than uploading verbatim rows
-#[cfg(all(feature = "cuda", feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 #[test]
 #[ignore = "requires native CUDA; selected by the native inventory"]
 fn strict_release_ingress_rejects_missing_compact_inputs() {

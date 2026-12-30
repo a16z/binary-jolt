@@ -5,7 +5,7 @@ use jolt_field::F128;
 
 use super::cuda::CudaDriver;
 use super::launch::Address;
-use super::{Groups, KeccakGkrBackend, KeccakGkrError, KeccakGkrInputs, BLOCK, LANES};
+use super::{Groups, KeccakGkrBackend, KeccakGkrError, BLOCK, LANES};
 use crate::device::DeviceTable;
 
 type State = [u64; LANES];
@@ -29,25 +29,6 @@ pub(super) struct Lanes<'a> {
 }
 
 impl<'a> Lanes<'a> {
-    pub(super) fn new(inputs: KeccakGkrInputs<'a>) -> Result<Self, KeccakGkrError> {
-        match inputs {
-            KeccakGkrInputs::Permutations { shape, inputs } => Self::single(shape, inputs),
-            KeccakGkrInputs::Partitions {
-                shape,
-                short,
-                sponge,
-            } => match (short, sponge) {
-                (Some(a), Some(b)) => Ok(Self {
-                    shape,
-                    counts: partition_counts(shape, Some(a.len()), Some(b.len()))?,
-                    parts: [a, b],
-                }),
-                (Some(inputs), None) | (None, Some(inputs)) => Self::single(shape, inputs),
-                (None, None) => Err(KeccakGkrError::Partitions),
-            },
-        }
-    }
-
     fn single(shape: Shape, inputs: &'a [State]) -> Result<Self, KeccakGkrError> {
         let counts = partition_counts(shape, Some(inputs.len()), None)?;
         let (a, b) = inputs.split_at(counts[0]);
@@ -55,6 +36,15 @@ impl<'a> Lanes<'a> {
             shape,
             counts,
             parts: [a, b],
+        })
+    }
+
+    fn pair(shape: Shape, short: &'a [State], sponge: &'a [State]) -> Result<Self, KeccakGkrError> {
+        let counts = partition_counts(shape, Some(short.len()), Some(sponge.len()))?;
+        Ok(Self {
+            shape,
+            counts,
+            parts: [short, sponge],
         })
     }
 
@@ -100,29 +90,19 @@ impl KeccakGkrBackend {
             return Err(KeccakGkrError::Partitions);
         }
         let mut packed;
-        let source = match inputs {
-            [single] => KeccakGkrInputs::Permutations {
-                shape,
-                inputs: single,
-            },
+        let lanes = match inputs {
+            [single] => Lanes::single(shape, single)?,
             [short, sponge] if shape.n() == BLOCK => {
                 // Both 256-row corners share one transpose block.
                 packed = short.to_vec();
                 packed.resize(BLOCK / 2, [0; LANES]);
                 packed.extend_from_slice(sponge);
-                KeccakGkrInputs::Permutations {
-                    shape,
-                    inputs: &packed,
-                }
+                Lanes::single(shape, &packed)?
             }
-            [short, sponge] => KeccakGkrInputs::Partitions {
-                shape,
-                short: Some(short),
-                sponge: Some(sponge),
-            },
+            [short, sponge] => Lanes::pair(shape, short, sponge)?,
             _ => return Err(KeccakGkrError::Partitions),
         };
-        let mut backend = Self::seed(CudaDriver::in_arena(arena), source, Some(point))?;
+        let mut backend = Self::seed(CudaDriver::in_arena(arena), lanes, point)?;
         let outputs = backend.download_field(
             backend.buffers.opening + size_of::<[F128; LANES]>() as u64,
             LANES * inputs.len(),

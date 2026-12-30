@@ -49,8 +49,6 @@ use jolt_field::F128;
 
 use super::outer::{disjoint, equality, Slots, Table};
 use super::ScheduleError;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::SUCCESS;
 use cycle::CycleRegions;
 use output::OutputRegions;
@@ -413,7 +411,6 @@ pub trait Kernels {
     unsafe fn launch(&self, launch: &Launch, stream: *mut c_void) -> c_int;
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::*;
     extern "C" {
@@ -427,12 +424,10 @@ mod raw {
     }
 }
 
-/// The CUDA launchers of `cuda/device/ram.cu`. Without feature `cuda` each
-/// launch reports `cudaErrorNoDevice`, as the runtime does without a GPU.
+/// The CUDA launchers of `cuda/device/ram.cu`.
 pub struct Cuda;
 
 impl Kernels for Cuda {
-    #[cfg(feature = "cuda")]
     unsafe fn launch(&self, launch: &Launch, stream: *mut c_void) -> c_int {
         crate::device::telemetry::called(launch.symbol());
         // SAFETY: forwarded from this function's contract; each launcher copies
@@ -448,11 +443,6 @@ impl Kernels for Cuda {
                 Launch::Value(args) => raw::bjg_ram_value(args, stream),
             }
         }
-    }
-
-    #[cfg(not(feature = "cuda"))]
-    unsafe fn launch(&self, _: &Launch, _: *mut c_void) -> c_int {
-        ERROR_NO_DEVICE
     }
 }
 
@@ -787,5 +777,5 @@ macro_rules! producer {
 }
 use producer;
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 mod tests;

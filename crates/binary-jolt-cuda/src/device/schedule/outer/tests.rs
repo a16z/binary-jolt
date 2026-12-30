@@ -6,7 +6,6 @@ impl Table for Region {
     }
 }
 
-#[cfg(feature = "cuda")]
 #[expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 mod leases {
     use super::super::*;

@@ -1383,7 +1383,6 @@ impl PreparedBuild<'_> {
             .map_or(ptr::null(), |args| &raw const *args);
         self.ctx
             .launch("bjg_ram_ports_build", self.tables.iter(), |stream| {
-                #[cfg(feature = "cuda")]
                 crate::device::telemetry::called("bjg_ram_ports_build");
                 // SAFETY: all inputs have matching leases and checked capacities.
                 unsafe { raw::bjg_ram_ports_build(&raw const self.args, compact_ptr, stream) }
@@ -1504,7 +1503,6 @@ impl Built {
             "bjg_ram_ports_final",
             tables.iter().chain([words]),
             |stream| {
-                #[cfg(feature = "cuda")]
                 crate::device::telemetry::called("bjg_ram_ports_final");
                 // SAFETY: the builder checked the occurrence and delta indices on this stream.
                 unsafe { raw::bjg_ram_ports_final(&raw const args, words.device_mut(), stream) }
@@ -1584,7 +1582,6 @@ impl Built {
             ]
             .into_iter(),
             |stream| {
-                #[cfg(feature = "cuda")]
                 crate::device::telemetry::called("bjg_ram_ports_weight");
                 // SAFETY: record IDs and rule slots were checked by the builder.
                 unsafe { raw::bjg_ram_ports_weight(&raw const args, stream) }
@@ -1613,7 +1610,6 @@ impl Built {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{Build, CompactScatter, Handle, Status, Weight};
     extern "C" {
@@ -1630,26 +1626,8 @@ mod raw {
         pub(super) fn bjg_ram_ports_weight(args: *const Weight, stream: Handle) -> Status;
     }
 }
-#[cfg(not(feature = "cuda"))]
-mod raw {
-    use super::{Build, CompactScatter, Handle, Status, Weight};
-    use crate::device::ffi::ERROR_NO_DEVICE;
-    pub(super) unsafe fn bjg_ram_ports_build(
-        _: *const Build,
-        _: *const CompactScatter,
-        _: Handle,
-    ) -> Status {
-        ERROR_NO_DEVICE
-    }
-    pub(super) unsafe fn bjg_ram_ports_final(_: *const Build, _: Handle, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-    pub(super) unsafe fn bjg_ram_ports_weight(_: *const Weight, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-}
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 pub(crate) mod host_compact {
     use std::collections::BTreeMap;
 

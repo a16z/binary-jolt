@@ -1,14 +1,11 @@
 //! Folded projections expand only compact transcript points and explicit row factors.
 
-#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 
 use super::super::Projection;
-#[cfg(feature = "cuda")]
 use super::PARTIALS;
 use super::{DeviceTable, FoldedReductionError, SYMBOL_LOG};
 use crate::device::encoding::limbs;
-#[cfg(feature = "cuda")]
 use crate::device::schedule::SchedulePlan;
 use binary_jolt_verifier::bitz::exponent::claims::TensorTerm;
 use jolt_field::F128;
@@ -33,7 +30,6 @@ pub(super) struct Lift {
 
 const _: () = assert!(size_of::<Weights>() == 1080 && size_of::<Lift>() == 120);
 
-#[cfg(feature = "cuda")]
 #[expect(
     unsafe_code,
     reason = "the launch arguments match the auxiliary CUDA ABI"
@@ -125,16 +121,6 @@ impl Weights {
         Self::launch(&args, output, None)
     }
 
-    #[cfg(not(feature = "cuda"))]
-    fn launch(
-        _: &Self,
-        _: &DeviceTable<F128>,
-        _: Option<&DeviceTable<F128>>,
-    ) -> Result<(), FoldedReductionError> {
-        Err(FoldedReductionError::Geometry)
-    }
-
-    #[cfg(feature = "cuda")]
     #[expect(unsafe_code, reason = "split and project check every table window")]
     fn launch(
         args: &Self,
@@ -154,12 +140,6 @@ impl Weights {
         Ok(())
     }
 
-    #[cfg(not(feature = "cuda"))]
-    pub(super) fn lift(_: &DeviceTable<F128>, _: &[F128]) -> Result<(), FoldedReductionError> {
-        Err(FoldedReductionError::Geometry)
-    }
-
-    #[cfg(feature = "cuda")]
     #[expect(unsafe_code, reason = "the lift writes one field per byte and subset")]
     pub(super) fn lift(
         output: &DeviceTable<F128>,

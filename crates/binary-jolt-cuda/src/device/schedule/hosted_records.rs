@@ -497,7 +497,6 @@ pub(crate) trait Kernels {
 
 macro_rules! launchers {
     ($($symbol:literal => fn $name:ident($args:ty);)*) => {
-        #[cfg(feature = "cuda")]
         mod raw {
             use super::*;
             extern "C" {
@@ -508,7 +507,6 @@ macro_rules! launchers {
             }
         }
         $(
-            #[cfg(feature = "cuda")]
             unsafe fn $name(
                 args: &$args,
                 stream: $crate::device::ffi::Handle,
@@ -516,13 +514,6 @@ macro_rules! launchers {
                 $crate::device::telemetry::called($symbol);
                 // SAFETY: forwarded from the caller; the launcher copies `args`.
                 unsafe { raw::$name(std::ptr::from_ref(args), stream) }
-            }
-            #[cfg(not(feature = "cuda"))]
-            unsafe fn $name(
-                _: &$args,
-                _: $crate::device::ffi::Handle,
-            ) -> $crate::device::ffi::Status {
-                $crate::device::ffi::ERROR_NO_DEVICE
             }
         )*
     };

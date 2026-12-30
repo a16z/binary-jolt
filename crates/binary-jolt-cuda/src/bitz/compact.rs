@@ -94,7 +94,7 @@ impl Geometry {
     }
 }
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 pub(crate) mod test_support {
     use binary_jolt_verifier::bitz::piop::BigintCounts;
 

@@ -41,7 +41,6 @@ use std::ptr;
 mod composite;
 mod inputs;
 mod launch;
-#[cfg(feature = "cuda")]
 pub(crate) use composite::PrelaunchedRound0;
 pub use composite::{
     CompositeDeclaration, CompositeFamily, CompositeMembers, PreparedComposite, ReduceComposite,

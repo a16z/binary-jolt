@@ -604,10 +604,6 @@ const _: () = assert!(
 
 /// One kernel launch of a folded step.
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "read by the CUDA launch")
-)]
 pub(crate) enum Launch<'a> {
     Configure(&'a ConfigureArgs),
     Round(&'a RoundArgs),
@@ -637,7 +633,6 @@ impl Kernels for Cuda {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{c_void, EndpointArgs, ImageArgs, TerminalArgs};
     use super::{ConfigureArgs, FinishArgs, Handle, Launch, RoundArgs, Status};
@@ -693,27 +688,6 @@ mod raw {
         };
         crate::device::telemetry::called(name);
         status
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-mod raw {
-    use super::{c_void, Handle, ImageArgs, Launch, Status};
-    use crate::device::ffi::ERROR_NO_DEVICE;
-
-    pub(super) unsafe fn build_image(
-        _: &ImageArgs,
-        _: *const c_void,
-        _: *mut c_void,
-        _: Handle,
-    ) -> Status {
-        crate::device::ffi::unlinked()
-    }
-
-    /// # Safety
-    /// Never touches memory; a featureless build has no device.
-    pub(super) unsafe fn launch(_: Launch<'_>, _: Handle) -> Status {
-        ERROR_NO_DEVICE
     }
 }
 

@@ -72,8 +72,6 @@ pub enum BridgeError {
     InvalidBuffer(&'static str),
     #[error("device launch failed: {0}")]
     Device(String),
-    #[error("CUDA device projection unavailable in non-CUDA build")]
-    DeviceUnavailable,
 }
 
 /// `bjg_bridge::MappedTerm` in `cuda/device/router_cycles/bridge.cuh` (64 bytes).
@@ -442,7 +440,6 @@ impl MappedGatherDirectory {
                 "device projection outputs must not alias each other or inputs",
             ));
         }
-        #[cfg(feature = "cuda")]
         {
             let gather_count_u32 =
                 u32::try_from(gather_count).map_err(|_| BridgeError::Overflow)?;
@@ -490,10 +487,6 @@ impl MappedGatherDirectory {
             })
             .map_err(|error| BridgeError::Device(error.to_string()))?;
             Ok(())
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            Err(BridgeError::DeviceUnavailable)
         }
     }
 
@@ -739,7 +732,6 @@ pub use layout::{
     CompactR2Tables, ProjectedCycleWeights,
 };
 
-#[cfg(feature = "cuda")]
 pub mod device_ffi {
     //! CUDA device launcher bindings for `cuda/device/router_cycles/bridge.cuh`.
 

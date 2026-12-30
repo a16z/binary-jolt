@@ -564,7 +564,7 @@ impl Producer for ImageRounds<'_> {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "admitted geometries")]
 mod tests {
     use jolt_field::{Zero, F128};

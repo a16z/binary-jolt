@@ -1758,7 +1758,6 @@ impl RouterSlotsLayout {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod ffi {
     use super::{
         FoldArgs, GatherExit, GatherRound, Handle, RoundArgs, Status, TerminalArgs, SUCCESS,
@@ -1838,31 +1837,5 @@ mod ffi {
         crate::device::telemetry::called("bjg_router_slots_terminal");
         // SAFETY: forwarded from the caller.
         unsafe { raw::bjg_router_slots_terminal(args, stream) }
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-mod ffi {
-    use super::{FoldArgs, GatherExit, GatherRound, Handle, RoundArgs, Status, TerminalArgs};
-    use crate::device::ffi::ERROR_NO_DEVICE;
-
-    pub(super) unsafe fn fold(_: &FoldArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn round(_: &RoundArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn gather_round(_: &GatherRound, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn gather_exit(_: &GatherExit, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn terminal(_: &TerminalArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
     }
 }

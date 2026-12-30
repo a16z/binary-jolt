@@ -62,24 +62,6 @@ pub enum KeccakGkrError {
     },
 }
 
-/// The permutations a backend proves.
-#[derive(Clone, Copy)]
-enum KeccakGkrInputs<'a> {
-    /// Input states, padded with all-zero inputs to the shape.
-    Permutations {
-        shape: Shape,
-        inputs: &'a [[u64; LANES]],
-    },
-    /// Pre-permutation states in the admitted joint shape. A lone partition
-    /// starts at zero. When both are declared Sponge starts at N/2.
-    /// `Some(&[])` preserves a declared but empty corner.
-    Partitions {
-        shape: Shape,
-        short: Option<&'a [[u64; LANES]]>,
-        sponge: Option<&'a [[u64; LANES]]>,
-    },
-}
-
 struct Geometry {
     shape: Shape,
     extent: Extent,
@@ -174,10 +156,9 @@ fn check_length(what: &'static str, expected: usize, actual: usize) -> Result<()
 impl KeccakGkrBackend {
     fn seed(
         mut driver: CudaDriver,
-        inputs: KeccakGkrInputs<'_>,
-        point: Option<&[F128]>,
+        lanes: Lanes<'_>,
+        point: &[F128],
     ) -> Result<Self, KeccakGkrError> {
-        let lanes = Lanes::new(inputs)?;
         let mut geometry = Geometry::new(lanes.shape, lanes.counts)?;
         let (_, bytes) = geometry.layout(0)?;
         if bytes > MAX_ARENA_BYTES {
@@ -201,20 +182,15 @@ impl KeccakGkrBackend {
             .in_scope(|| lanes.upload(&mut driver, buffers.extent))?;
         let _span = tracing::info_span!("cuda.keccak.witness.generate").entered();
         let mut launch = WitnessLaunch::new(geometry.extent, lanes.counts);
-        if let Some(point) = point {
-            launch.point = buffers.opening_point;
-            launch.outputs = buffers.opening;
-            launch.low = u32_of(point.len())?;
-            // Keep one immutable padding vector and accumulate the live deltas in each corner.
-            let dead: [F128; LANES] =
-                std::array::from_fn(|i| F128::from_raw(KeccakRecord::DEAD_OUTPUT[i].into()));
-            driver.upload(launch.point, &field_bytes(point))?;
-            driver.upload(launch.outputs, &field_bytes([dead; 3].as_flattened()))?;
-        }
+        launch.point = buffers.opening_point;
+        launch.outputs = buffers.opening;
+        launch.low = u32_of(point.len())?;
+        // Keep one immutable padding vector and accumulate the live deltas in each corner.
+        let dead: [F128; LANES] =
+            std::array::from_fn(|i| F128::from_raw(KeccakRecord::DEAD_OUTPUT[i].into()));
+        driver.upload(launch.point, &field_bytes(point))?;
+        driver.upload(launch.outputs, &field_bytes([dead; 3].as_flattened()))?;
         driver.launch(&Launch::Witness(launch))?;
-        if point.is_none() {
-            driver.synchronize()?;
-        }
         Ok(Self {
             driver,
             geometry,

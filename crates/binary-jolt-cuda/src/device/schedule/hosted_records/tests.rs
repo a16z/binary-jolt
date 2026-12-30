@@ -7,7 +7,6 @@ use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_transcript::LaneKeccak;
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
-#[cfg(feature = "cuda")]
 pub(in crate::device::schedule) use device_fixtures::Bigint;
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"hosted record rounds");
@@ -26,7 +25,6 @@ fn fields(seed: u64, len: usize) -> Vec<F128> {
     (0..len as u64).map(|k| field(seed << 20 | k)).collect()
 }
 
-#[cfg(feature = "cuda")]
 mod device_fixtures {
     use super::*;
     use binary_jolt_kernels::link::{

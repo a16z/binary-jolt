@@ -5,47 +5,31 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::Arc;
 
-#[cfg(feature = "cuda")]
 use binary_jolt_arith::{Addon, Configuration, CycleFacts, Layout as TraceGeometry};
 use binary_jolt_kernels::router::cycle::RouterRoundPlan;
-#[cfg(feature = "cuda")]
 use binary_jolt_kernels::router::cycle::{RouterCycleMember, RoutersCycleCore};
-#[cfg(feature = "cuda")]
 use binary_jolt_kernels::router::lift::source_lift_deferred;
 use binary_jolt_kernels::router::lift::{lift_plan, LiftPlan};
 use binary_jolt_kernels::router::shape::{synthetic_router_shapes, RouterShape};
-#[cfg(feature = "cuda")]
 use binary_jolt_kernels::source::layout::TraceLayout;
-#[cfg(feature = "cuda")]
 use binary_jolt_kernels::source::trace::TraceView;
 use binary_jolt_kernels::source::{CycleSource, ValidatedTrace};
-#[cfg(feature = "cuda")]
 use binary_jolt_kernels::source::{OptionalGroup, PrepareRequest};
 use binary_jolt_kernels::synth::{SynthProfile, SyntheticTrace};
 use binary_jolt_pcs::backend::CheckedCommitShape;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::key::StaticBytecode;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::optimized::routers::router_shapes;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::plane::{BinaryJoltWitness, WitnessTraceRef};
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::test_programs::{program_facts_under, Program};
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::{run_host, OpSink, ProducerInputs, RoundMessage, Values};
 use binary_jolt_transcript::schedule::{BatchClaim, Channel, RoundEncoding, ValueRange};
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::commitment::BitsGeometry;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::program::ProgramMode;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::public::routes::RouteTensors;
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 use jolt_sumcheck::GroupMemberInput;
-#[cfg(feature = "cuda")]
 use jolt_sumcheck::{GroupedRounds, ProveRounds};
-#[cfg(feature = "cuda")]
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 use super::state::FIELDS;
@@ -56,16 +40,13 @@ use crate::device::{fits, ExpandCapacity, DEVICE_BYTES};
 /// A named change to a good set of regions.
 type Tamper = (&'static str, fn(&mut Regions<Region>));
 
-#[cfg(feature = "cuda")]
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"folded router cycles");
 const BASE: usize = 1 << 24;
 const ZERO: F128 = F128::from_raw(0);
 const ONE: F128 = F128::from_raw(1);
 /// The factor positions of each role, as `WeightedRoles::columns` orders them.
-#[cfg(feature = "cuda")]
 const ROLE_FACTORS: [&[usize]; SHAPES] = [&[0], &[1, 2, 3], &[1, 2, 4], &[1, 5], &[6, 7]];
 
-#[cfg(feature = "cuda")]
 fn tape() -> ProverState<LaneKeccak> {
     ProverState::new_with_seed(&TAG.into(), &11u64, [0; 32])
 }
@@ -80,7 +61,6 @@ fn point(len: usize, seed: u64) -> Vec<F128> {
 }
 
 /// The value at `point` of the multilinear extension of `column`.
-#[cfg(feature = "cuda")]
 fn evaluate(column: &[F128], point: &[F128]) -> F128 {
     let weights = equality(point);
     column.iter().zip(&weights).map(|(&v, &w)| v * w).sum()
@@ -221,7 +201,6 @@ fn plan_for(layout: Layout, additive: bool) -> Result<RouterCyclesPlan, Schedule
     RouterCyclesPlan::new(&schedule(layout), layout.log_t, additive)
 }
 
-#[cfg(feature = "cuda")]
 struct ResidentOpenings {
     columns: Vec<(RouterCyclesOpening, Vec<F128>)>,
 }
@@ -230,20 +209,14 @@ struct ResidentOpenings {
 struct Fixture<S: CycleSource = SyntheticTrace> {
     log_t: usize,
     trace: ValidatedTrace<S>,
-    #[cfg(feature = "cuda")]
     shapes: Vec<RouterShape>,
-    #[cfg(feature = "cuda")]
     x: Vec<F128>,
-    #[cfg(feature = "cuda")]
     r_cycle: Vec<F128>,
-    #[cfg(feature = "cuda")]
     unit: RouterRoundPlan,
     image: RouterCyclesImage,
     /// Each column at every cycle, unscaled: sources, factors, then the flag.
-    #[cfg(feature = "cuda")]
     dense: Vec<Vec<F128>>,
     flags: Option<Vec<bool>>,
-    #[cfg(feature = "cuda")]
     resident: Option<ResidentOpenings>,
 }
 
@@ -275,9 +248,7 @@ impl<S: CycleSource> Fixture<S> {
         let log_t = source.cycles().ilog2() as usize;
         let trace = ValidatedTrace::new(source.clone()).unwrap();
         let x = point(17, seed);
-        #[cfg(feature = "cuda")]
         let mut r_cycle = point(log_t, seed + 1);
-        #[cfg(feature = "cuda")]
         if seed % 3 == 2 {
             // A singular coordinate: round 0's linear factor has `l1 = 0`.
             r_cycle[0] = ZERO;
@@ -292,7 +263,6 @@ impl<S: CycleSource> Fixture<S> {
         let unit = RouterRoundPlan::new(&shapes, &x, &unit_members).unwrap();
         let lift = lift_plan(&trace, &shapes, &x).unwrap();
         let image = compile(&lift, &unit);
-        #[cfg(feature = "cuda")]
         let dense = {
             let (deferred, _) = source_lift_deferred(&trace, &shapes, &x, |_| true).unwrap();
             let mut dense = deferred.materialize_tables();
@@ -316,31 +286,22 @@ impl<S: CycleSource> Fixture<S> {
         Self {
             log_t,
             trace,
-            #[cfg(feature = "cuda")]
             shapes,
-            #[cfg(feature = "cuda")]
             x,
-            #[cfg(feature = "cuda")]
             r_cycle,
-            #[cfg(feature = "cuda")]
             unit,
             image,
-            #[cfg(feature = "cuda")]
             dense,
             flags,
-            #[cfg(feature = "cuda")]
             resident: None,
         }
     }
 
     fn layout(&self) -> Layout {
-        #[cfg(feature = "cuda")]
         let outputs = self.resident.as_ref().map_or(
             SHAPES + FACTORS + usize::from(self.flags.is_some()),
             |resident| resident.columns.len(),
         );
-        #[cfg(not(feature = "cuda"))]
-        let outputs = SHAPES + FACTORS + usize::from(self.flags.is_some());
         Layout {
             log_t: self.log_t,
             members: SHAPES,
@@ -351,7 +312,6 @@ impl<S: CycleSource> Fixture<S> {
     fn plan(&self) -> RouterCyclesPlan {
         let layout = self.layout();
         let additive = self.flags.is_some();
-        #[cfg(feature = "cuda")]
         if let Some(resident) = &self.resident {
             let openings: Vec<_> = resident
                 .columns
@@ -371,7 +331,6 @@ impl<S: CycleSource> Fixture<S> {
     }
 
     /// Each shape's honest claim at `r_cycle`.
-    #[cfg(feature = "cuda")]
     fn claims(&self) -> Vec<F128> {
         let weights = equality(&self.r_cycle);
         let roles = self.unit.roles();
@@ -393,7 +352,6 @@ impl<S: CycleSource> Fixture<S> {
         claims
     }
 
-    #[cfg(feature = "cuda")]
     fn values(&self) -> Values {
         let layout = self.layout();
         let mut fields = vec![None; layout.slots() as usize];
@@ -403,7 +361,6 @@ impl<S: CycleSource> Fixture<S> {
         Values::new(fields, Vec::new())
     }
 
-    #[cfg(feature = "cuda")]
     fn optional_group(&self) -> OptionalGroup {
         let request = PrepareRequest {
             present: vec![],
@@ -415,12 +372,10 @@ impl<S: CycleSource> Fixture<S> {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn resident_fixture(additive: bool, compress_suffix: bool) -> Fixture<TraceView<u64>> {
     resident_fixture_at(6, additive, compress_suffix)
 }
 
-#[cfg(feature = "cuda")]
 fn resident_fixture_at(
     log_t: u8,
     additive: bool,
@@ -583,7 +538,6 @@ fn resident_fixture_at(
 
 /// The CPU reference: the weighted `RoutersCycleCore` for the native
 /// members, and the dense columns' values at the final point for the outputs.
-#[cfg(feature = "cuda")]
 struct Reference<'a, S: CycleSource> {
     fixture: &'a Fixture<S>,
     core: RoutersCycleCore,
@@ -593,7 +547,6 @@ struct Reference<'a, S: CycleSource> {
     outputs: Vec<F128>,
 }
 
-#[cfg(feature = "cuda")]
 impl<'a, S: CycleSource> Reference<'a, S> {
     fn new(fixture: &'a Fixture<S>) -> Self {
         let (deferred, _) =
@@ -690,7 +643,6 @@ impl<'a, S: CycleSource> Reference<'a, S> {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl<S: CycleSource> OpSink for Reference<'_, S> {
     fn round_message(
         &mut self,
@@ -852,7 +804,6 @@ fn launches(plan: &RouterCyclesPlan) -> Vec<&'static str> {
     log
 }
 
-#[cfg(feature = "cuda")]
 fn check_resident_image_transfers(fixture: &Fixture<TraceView<u64>>) {
     use crate::device::{Device, DeviceTelemetry};
 
@@ -1399,7 +1350,6 @@ fn native_program_fits_the_t26_arena() {
     );
 }
 
-#[cfg(feature = "cuda")]
 mod device {
     use super::*;
     use crate::device::{Device, ExpandedTrace};

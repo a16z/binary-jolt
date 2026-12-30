@@ -10,7 +10,7 @@ pub mod cycles;
 pub mod registration;
 pub mod view;
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 #[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
 mod tests;
 
@@ -23,8 +23,6 @@ use binary_jolt_verifier::bitz::bridge::slots::GATHER_DEGREES;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use thiserror::Error;
 
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, GpuError, ProofContext};
@@ -231,7 +229,6 @@ const _: () = assert!(size_of::<BigintPrefixBitSumsJob>() == 8);
 const _: () = assert!(size_of::<BigintPrefixBitSumsArgs>() == 56 + PREFIX_BIT_SUMS_MAX_BATCH * 8);
 const _: () = assert!(PREFIX_BIT_SUMS_LEN == 1 << GATHER_DEGREES.len());
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::*;
     extern "C" {
@@ -277,16 +274,10 @@ macro_rules! define_launcher {
         /// Every pointer in `args` must address live device memory of the
         /// validated lengths for the duration of the launch.
         pub(crate) unsafe fn $fn_name(args: &$args, stream: Handle) -> Status {
-            #[cfg(feature = "cuda")]
             {
                 crate::device::telemetry::called($label);
                 // SAFETY: forwarded from caller's contract.
                 unsafe { raw::$cuda_sym(args, stream) }
-            }
-            #[cfg(not(feature = "cuda"))]
-            {
-                let _ = (args, stream);
-                ERROR_NO_DEVICE
             }
         }
     };

@@ -33,7 +33,6 @@ use self::compile::{one_slot, slot_bits, Span, Tag, END_WORDS, FIELDS, NO_SLOT, 
 pub use self::submit::receipts;
 pub(crate) use self::submit::DenseTail;
 pub use self::submit::{Producer, ProducerStep};
-#[cfg(feature = "cuda")]
 pub(crate) use crate::device::ffi::{cuda_memcpy_async, MEMCPY_DEVICE_TO_DEVICE, SUCCESS};
 use crate::device::table::DeviceCopy;
 use crate::device::{DeviceTable, GpuError, PlanError, ProofContext, TableId};

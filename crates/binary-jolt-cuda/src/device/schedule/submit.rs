@@ -12,7 +12,7 @@ use jolt_field::F128;
 use super::compile::{Span, Step, FIELDS};
 use super::{Dense, PreparedSchedule, ScheduleError, SchedulePlan, TailMode};
 use crate::device::context::{CachedStep, GraphCacheKey};
-#[cfg(all(feature = "test-utils", feature = "cuda"))]
+#[cfg(feature = "test-utils")]
 use crate::device::ffi::vram;
 use crate::device::ffi::{
     bjg_schedule, bjg_schedule_grind, bjg_schedule_round, cuda_graph_destroy,
@@ -230,7 +230,6 @@ struct Dispatch {
 
 impl SchedulePlan {
     /// Accounts for one BitZ launcher in the active stream capture or submission.
-    #[cfg(feature = "cuda")]
     pub(crate) fn bitz_launch(symbol: &'static str, submit: impl FnOnce() -> i32) -> i32 {
         telemetry::called(symbol);
         submit()
@@ -300,7 +299,7 @@ impl PendingSchedule<'_> {
             } else {
                 ctx.whir_download(&mut [receipt])?;
             }
-            #[cfg(all(feature = "test-utils", feature = "cuda"))]
+            #[cfg(feature = "test-utils")]
             vram::mark("whir_complete", ctx.device().compute.addr(), 0, 0);
             plan.receipt(&values)
         } else {
@@ -400,7 +399,6 @@ impl PreparedSchedule<'_> {
     }
 
     /// Retain the contiguous squeeze slots of a draw-only schedule for the next producer.
-    #[cfg(feature = "cuda")]
     pub(crate) fn draws(
         &self,
         start: &EndState,
@@ -525,7 +523,7 @@ impl PreparedSchedule<'_> {
         let mut outcome = Ok(SUCCESS);
         let mut evicted = None;
         let whir = plan.is_whir(ctx);
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         vram::mark(
             if whir { "whir_submit" } else { "submit" },
             ctx.device().compute.addr(),
@@ -692,7 +690,7 @@ fn launch_graph(
     let mut exec = ptr::null_mut();
     // SAFETY: the context locks submission and selects this stream's device.
     unsafe {
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         let capture = vram::capture(stream);
         let status = cuda_stream_begin_capture(stream, THREAD_LOCAL);
         if status != SUCCESS {
@@ -704,7 +702,7 @@ fn launch_graph(
             .graph_nodes
             .saturating_sub(before_nodes);
         let ended = cuda_stream_end_capture(stream, &raw mut graph);
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         drop(capture);
         let mut status = queued.as_ref().copied().unwrap_or(SUCCESS);
         if status == SUCCESS {

@@ -400,7 +400,6 @@ impl CompactBridgeLayout {
                 "compact R1 outputs must not alias each other or inputs",
             ));
         }
-        #[cfg(feature = "cuda")]
         {
             let ordered = [
                 dev.tiles.ordered_fields(),
@@ -443,10 +442,6 @@ impl CompactBridgeLayout {
             })
             .map_err(|error| BridgeError::Device(error.to_string()))?;
             Ok(())
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            Err(BridgeError::DeviceUnavailable)
         }
     }
 
@@ -504,7 +499,6 @@ impl CompactBridgeLayout {
                 "compact R2 output must not alias inputs",
             ));
         }
-        #[cfg(feature = "cuda")]
         {
             let ordered = [
                 dev.compact_r1.ordered_fields(),
@@ -536,10 +530,6 @@ impl CompactBridgeLayout {
             })
             .map_err(|error| BridgeError::Device(error.to_string()))?;
             Ok(())
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            Err(BridgeError::DeviceUnavailable)
         }
     }
 }

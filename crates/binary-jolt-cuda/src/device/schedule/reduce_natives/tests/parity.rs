@@ -411,7 +411,6 @@ fn prove(
 /// Requires `runner`'s proof bytes to equal the CPU's in each configuration:
 /// RV64I, RV64IM and mask 63, which also proves under Keccak256 and Sha3-256
 /// descriptors.
-#[cfg(feature = "cuda")]
 pub(super) fn matches_cpu(runner: Runner) {
     let (rv64i, m) = (Configuration::RV64I, Configuration::RV64I.with(Addon::M));
     let mask = Configuration::from_mask(63).unwrap();

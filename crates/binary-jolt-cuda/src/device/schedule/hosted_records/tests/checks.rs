@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "cuda")]
 mod device {
     use super::device_fixtures::{host_shape, Case, MEMBERS, SINGLETONS, ZBC_CASES};
     use super::*;

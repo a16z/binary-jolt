@@ -4,70 +4,46 @@ use std::cell::Cell;
 
 use super::*;
 use crate::device::schedule::compile::Step as Lowered;
-#[cfg(feature = "cuda")]
 use binary_jolt_arith::{Addon, Configuration};
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::backend::BinaryJoltBackend;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::commitment::BitsCommitmentProver;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::error::BinaryJoltProverError;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::optimized::source::SourcePreparation;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::plane::{BinaryJoltWitness, DigitWord};
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::backend::{BatchProof, BitsColumns, ReduceCyclesBatchOutput};
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::{
     prove_admitted_in, CpuBackend, ProverPreprocessing, ProvingBackend,
 };
 use binary_jolt_prover::recorder::ClaimRecorder;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
 use binary_jolt_transcript::schedule::{extract, Channel, ClaimChannels, Error};
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::{
     replay_stream, Output as Wire, ProducerInputs, Run, Values,
 };
 use binary_jolt_transcript::LaneKeccak;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::hash_suite::HashSuite;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::program::{Isa, MachineConfig, ProgramMode};
 use binary_jolt_verifier::public::routes::SHORT_VARIABLES;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::stages::reduce::cycles::verify::from_upstream;
 use binary_jolt_verifier::stages::reduce::cycles::{
     BytecodeReadCycleInputClaims, ChunkMirrorInputClaims, RamRaProductInputClaims,
     ReduceCyclesBatchChallenges, ReduceCyclesBatchInputClaims, ReduceCyclesBatchSumchecks,
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::statement::Statement;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::PreparedTranscript;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::verifier::{
     verify as verify_proof, ByteAdmission, Single, VerifyRequest,
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::params::ParameterSet;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{One, Zero};
-#[cfg(feature = "cuda")]
 use jolt_poly::CompressedPoly;
-#[cfg(feature = "cuda")]
 use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_sumcheck::{ClearSumcheckRecorder, SumcheckRecorder};
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
-#[cfg(feature = "cuda")]
 use parity::Proved;
 
 type Batch = ReduceCyclesBatchSumchecks<F128>;
@@ -139,7 +115,6 @@ fn rebuild(
 }
 
 /// The schedule's values: each member's input claim.
-#[cfg(feature = "cuda")]
 fn values(schedule: &Schedule, claims: [F128; MEMBERS]) -> Values {
     let mut fields = vec![None; schedule.slot_counts().0 as usize];
     let inputs = schedule.batch_claim().unwrap().inputs;
@@ -193,7 +168,6 @@ impl Synthetic {
         Self::relations(layout, rows, seed, singular)
     }
 
-    #[cfg(feature = "cuda")]
     fn exempt(log_t: usize) -> impl Iterator<Item = Self> {
         [
             ([1, 2], [2, 2], false),
@@ -216,7 +190,6 @@ impl Synthetic {
         })
     }
 
-    #[cfg(feature = "cuda")]
     pub(super) fn from_rows(layout: Layout, rows: Vec<BitsRow>, seed: u64) -> Self {
         Self::relations(layout, rows, seed, false)
     }
@@ -384,11 +357,9 @@ fn tables(
 }
 
 /// The native relations of one batch.
-#[cfg(feature = "cuda")]
 type Relations<'a> = (&'a Batch, &'a Claims, &'a Challenges);
 
 /// Runs one native batch at `log T` from a transcript and returns its proof and point.
-#[cfg(feature = "cuda")]
 type Runner = fn(
     usize,
     &Layout,
@@ -399,7 +370,6 @@ type Runner = fn(
 ) -> Proved;
 
 /// The batch proof and point of `run`.
-#[cfg(feature = "cuda")]
 fn receipt(run: &Run, log_t: usize) -> Proved {
     let proof = BatchProof {
         rounds: CompressedSumcheckProof {
@@ -418,7 +388,6 @@ fn receipt(run: &Run, log_t: usize) -> Proved {
 
 mod parity;
 
-#[cfg(feature = "cuda")]
 mod device {
     use super::parity::{matches_cpu, Proved};
     use super::*;

@@ -22,7 +22,6 @@ use binary_jolt_verifier::whir::WhirBits;
 use jolt_sumcheck::ClearSumcheckRecorder;
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
-#[cfg(feature = "cuda")]
 use self::device::DeviceCase;
 use super::*;
 use crate::device::{fits, DEVICE_BYTES};
@@ -45,7 +44,6 @@ struct Case {
     shapes: Arc<[RouterShape]>,
     schedule: Schedule,
     program: FoldProgram,
-    #[cfg(feature = "cuda")]
     device: DeviceCase,
 }
 
@@ -102,7 +100,6 @@ fn case_for(configuration: Configuration, program: Program) -> Case {
     let batch =
         RouterSlotsBatchSumchecks::new((0..6).map(field).collect(), r_1.clone(), routes, layout)
             .unwrap();
-    #[cfg(feature = "cuda")]
     let device = {
         use super::program::MAX_TRACE_WORDS;
         use binary_jolt_verifier::ids::Router;
@@ -200,7 +197,6 @@ fn case_for(configuration: Configuration, program: Program) -> Case {
         shapes,
         schedule,
         program,
-        #[cfg(feature = "cuda")]
         device,
     }
 }
@@ -227,7 +223,6 @@ fn declared_tables_fit_at_log_t_26() {
     assert!(layout.bytes() < 21 << log_t, "{}", layout.bytes());
 }
 
-#[cfg(feature = "cuda")]
 mod device {
     use binary_jolt_arith::bytecode::BytecodeRow;
     use binary_jolt_kernels::round::eq::eq_table;

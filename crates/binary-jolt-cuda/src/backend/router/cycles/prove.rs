@@ -134,21 +134,18 @@ impl CudaSession<'_> {
                 kernels.session().device_cycle_terms(),
                 kernels.session().device_cycle_projection(),
             ) {
-                match self.project_resident_gathers_for(
-                    proof,
-                    checked.families(),
-                    proj.gathers,
-                    proj.alphas,
-                    terms.r_bit,
-                    proj.record_cycles,
-                    1_usize << checked.log_T(),
-                ) {
-                    Ok(_) => {
-                        projected_weights = self.take_projected_weights(proof);
-                    }
-                    Err(BridgeError::DeviceUnavailable) => {}
-                    Err(error) => return Err(BinaryJoltProverError::Device(Box::new(error))),
-                }
+                let _ = self
+                    .project_resident_gathers_for(
+                        proof,
+                        checked.families(),
+                        proj.gathers,
+                        proj.alphas,
+                        terms.r_bit,
+                        proj.record_cycles,
+                        1_usize << checked.log_T(),
+                    )
+                    .map_err(|error| BinaryJoltProverError::Device(Box::new(error)))?;
+                projected_weights = self.take_projected_weights(proof);
             }
         }
         if let Some(ref weights) = projected_weights {

@@ -59,7 +59,7 @@ use super::schedule::{error, hosted_schedule, HostedWindow};
 use super::{device, finish_and_replay, mark_skipped, prover, seed, shape_error, values, CYCLES};
 use crate::device::schedule::{
     router_cycles::{
-        bridge::{BridgeError, ProjectedCycleWeights},
+        bridge::ProjectedCycleWeights,
         hosted::{HostedCycles, HostedCyclesCapacity, HostedCyclesLayout, HostedCyclesProgram},
         CycleAttachmentProducer, HostedCycleMember, ResidentProgram, RouterCyclesImage,
         RouterCyclesInputs, RouterCyclesLayout, RouterCyclesOpening, RouterCyclesResident, DEGREE,

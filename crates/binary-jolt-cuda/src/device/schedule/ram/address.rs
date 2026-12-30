@@ -850,7 +850,6 @@ enum AddressKernel {
     PortWrites = 3,
 }
 
-#[cfg(feature = "cuda")]
 mod launches {
     use super::{AddressKernel, AddressScan, ControlArgs, Handle, MessageArgs, Status};
     use crate::device::telemetry;
@@ -895,25 +894,6 @@ mod launches {
         telemetry::called("bjg_ram_address_message");
         // SAFETY: the caller holds the stream-ordered leases.
         unsafe { raw::bjg_ram_address_message(args, stream) }
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-mod launches {
-    use super::{AddressKernel, AddressScan, ControlArgs, Handle, MessageArgs, Status};
-    use crate::device::ffi::ERROR_NO_DEVICE;
-
-    pub(super) unsafe fn build_controls(_: &ControlArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn address_launch(_: &AddressScan, kind: AddressKernel, _: Handle) -> Status {
-        let _ = kind as u32;
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn emit(_: &MessageArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
     }
 }
 
