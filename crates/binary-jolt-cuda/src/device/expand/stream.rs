@@ -426,21 +426,6 @@ impl StreamInputs {
         })
     }
 
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(crate) fn prebuilt_empty(&self) -> bool {
-        let committed = self
-            .committed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .upgrade();
-        let slot = committed
-            .as_deref()
-            .unwrap_or(&self.prebuilt)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        slot.is_none()
-    }
-
     pub(crate) fn build_input<D: DigitWord>(
         &self,
         layout: &ExpandLayout,

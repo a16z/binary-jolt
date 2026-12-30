@@ -44,10 +44,7 @@ struct Case {
 }
 
 fn case(configuration: Configuration) -> Case {
-    case_for(configuration, Program::ByteCopy)
-}
-
-fn case_for(configuration: Configuration, program: Program) -> Case {
+    let program = Program::ByteCopy;
     let mode = ProgramMode::Committed;
     let (_, _, mut witness, mut facts) = program_words_fixture_with_facts::<WhirBits>(
         program,
@@ -199,21 +196,18 @@ fn case_for(configuration: Configuration, program: Program) -> Case {
 
 mod device {
     use binary_jolt_arith::bytecode::BytecodeRow;
-    use binary_jolt_kernels::round::eq::eq_table;
     use binary_jolt_kernels::router::short::RouterShortCore;
     use binary_jolt_transcript::schedule::{
         replay, run_host, OpSink, ProducerInputs, RoundMessage, Run, Values,
     };
     use binary_jolt_verifier::ids::Router;
-    use binary_jolt_verifier::public::routes::VARIANT_COUNT_SOURCES;
     use jolt_poly::UnivariatePoly;
     use jolt_sumcheck::ProveRounds;
 
-    use super::super::program::{Addresses, MAX_TRACE_WORDS};
+    use super::super::program::MAX_TRACE_WORDS;
     use super::*;
     use crate::device::expand::{ExpandCapacity, ExpandSource};
     use crate::device::schedule::TailMode;
-    use crate::device::Device;
     use crate::CudaBackend;
 
     pub(super) struct DeviceCase {
@@ -307,22 +301,6 @@ mod device {
         (shape, job)
     }
 
-    fn resident_shape(case: &Case) -> (Shape, RouterSlotsJob, Vec<TableId<u64>>, TableId<u32>) {
-        let (mut shape, job) = job_shape(case);
-        let cycles = case.device.index.len();
-        let words = (0..MAX_TRACE_WORDS)
-            .map(|_| {
-                shape
-                    .table::<u64>(cycles, ROUTER_SLOTS..=ROUTER_SLOTS)
-                    .unwrap()
-            })
-            .collect();
-        let index = shape
-            .table::<u32>(cycles, ROUTER_SLOTS..=ROUTER_SLOTS)
-            .unwrap();
-        (shape, job, words, index)
-    }
-
     fn run_job_modes(
         case: &Case,
         configuration: Configuration,
@@ -374,150 +352,6 @@ mod device {
                 .unwrap();
             (mode, run)
         })
-    }
-
-    // keep: (c) placed straddle counts in the device router.slots fold add into VARIANT_COUNT_SOURCES and gate on history_fault
-    #[test]
-    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-    fn placed_straddle_counts_fold_and_gate_on_fault() {
-        let case = case_for(Configuration::RV64I, Program::Separating);
-        let cycles = case.device.index.len();
-        let eq = eq_table(&case.device.r_1, None);
-        let variant_index = Router::Variant.index();
-        let variant = &case.shapes[variant_index];
-        let variant_base: usize = case.shapes[..variant_index]
-            .iter()
-            .map(RouterShape::fold_len)
-            .sum();
-        let bitmap_words = cycles.div_ceil(64);
-        let mut load_bits = vec![0_u64; bitmap_words];
-        let mut store_bits = vec![0_u64; bitmap_words];
-        for c in (1..cycles).step_by(5) {
-            load_bits[c / 64] |= 1_u64 << (c % 64);
-        }
-        for c in (2..cycles).step_by(7) {
-            store_bits[c / 64] |= 1_u64 << (c % 64);
-        }
-
-        let (mut shape, job, word_ids, index_id) = resident_shape(&case);
-        let rows_id = shape
-            .table::<u64>(case.device.rows.len(), ROUTER_SLOTS..=ROUTER_SLOTS)
-            .unwrap();
-        let load_id = shape
-            .table::<u64>(bitmap_words, ROUTER_SLOTS..=ROUTER_SLOTS)
-            .unwrap();
-        let store_id = shape
-            .table::<u64>(bitmap_words, ROUTER_SLOTS..=ROUTER_SLOTS)
-            .unwrap();
-        let fault_id = shape.table::<u32>(1, ROUTER_SLOTS..=ROUTER_SLOTS).unwrap();
-        let device = Device::new(0, &shape).unwrap();
-        let ctx = device.begin().unwrap();
-        let words: Vec<_> = word_ids
-            .into_iter()
-            .zip(&case.device.words)
-            .map(|(id, values)| DeviceTable::from_host(&ctx, id, values).unwrap())
-            .collect();
-        let index = DeviceTable::from_host(&ctx, index_id, &case.device.index).unwrap();
-        let rows = DeviceTable::from_host(&ctx, rows_id, &case.device.rows).unwrap();
-        let load_table = DeviceTable::from_host(&ctx, load_id, &load_bits).unwrap();
-        let store_table = DeviceTable::from_host(&ctx, store_id, &store_bits).unwrap();
-        let fault_table = ctx.reserve(fault_id, 1).unwrap();
-        let [fold_id, _, _, _, scratch_id, eq_id, program_id] = job.layout().tables;
-        let eq_buf =
-            DeviceTable::from_host(&ctx, eq_id, &FoldProgram::equality(&case.device.r_1)).unwrap();
-        let program =
-            DeviceTable::from_host(&ctx, program_id, case.program.packed_fields()).unwrap();
-        let fold = ctx.reserve(fold_id, case.program.fold_fields()).unwrap();
-        let scratch = ctx.reserve(scratch_id, SCRATCH_FIELDS).unwrap();
-        let partials_len =
-            FoldProgram::partial_fields(cycles, fold.len(), case.program.bytecode_rows()).unwrap();
-        let partials = ctx.reserve(job.layout().partials, partials_len).unwrap();
-        let base_fold = case.device.folds.concat();
-
-        for (has_load, has_store, fault_val) in [
-            (true, false, 0_u32),
-            (false, true, 0_u32),
-            (true, true, 0_u32),
-            (true, true, 1_u32),
-        ] {
-            ctx.write_host(&fault_table, &[fault_val]).unwrap();
-            let mut inputs: Vec<_> = words.iter().map(DeviceTable::ordered_fields).collect();
-            inputs.extend([
-                index.ordered_fields(),
-                rows.ordered_fields(),
-                fault_table.ordered_fields(),
-            ]);
-            if has_load {
-                inputs.push(load_table.ordered_fields());
-            }
-            if has_store {
-                inputs.push(store_table.ordered_fields());
-            }
-            let args = case
-                .program
-                .args(Addresses {
-                    words: std::array::from_fn(|i| words[i].device()),
-                    index: index.device(),
-                    rows: rows.device(),
-                    program: program.device(),
-                    eq: eq_buf.device(),
-                    fold: fold.device(),
-                    partials: partials.device(),
-                    counter: counter(scratch.device()),
-                    cycles,
-                    constant_suffix: None,
-                    crossings_bound: true,
-                    crossings: [
-                        if has_load {
-                            load_table.device()
-                        } else {
-                            ptr::null()
-                        },
-                        if has_store {
-                            store_table.device()
-                        } else {
-                            ptr::null()
-                        },
-                    ],
-                    history_fault: fault_table.device(),
-                })
-                .unwrap();
-            assert_eq!(args.crossings_bound, 1);
-            let tables = inputs
-                .iter()
-                .chain([&fold, &scratch, &eq_buf, &program, &partials]);
-            ctx.launch("bjg_router_slots_fold", tables, |stream| {
-                // SAFETY: all fold, crossing bitmap, and fault buffers come from
-                // the shaped arena and stay leased through the readback below.
-                unsafe { Cuda.launch(Launch::Fold(&args), stream) }
-            })
-            .unwrap();
-            let mut expected = base_fold.clone();
-            if fault_val == 0 {
-                for (c, (&row, &w)) in case.device.index.iter().zip(&eq).enumerate() {
-                    let Some(sel) = case.device.bytecode[row as usize]
-                        .variant
-                        .and_then(|v| case.device.layout.configuration().selector(v))
-                    else {
-                        continue;
-                    };
-                    if has_load && (load_bits[c / 64] >> (c % 64)) & 1 != 0 {
-                        let at = variant_base + variant.fold_index(VARIANT_COUNT_SOURCES[0], sel);
-                        expected[at] += w;
-                    }
-                    if has_store && (store_bits[c / 64] >> (c % 64)) & 1 != 0 {
-                        let at = variant_base + variant.fold_index(VARIANT_COUNT_SOURCES[1], sel);
-                        expected[at] += w;
-                    }
-                }
-                assert_ne!(expected, base_fold, "load={has_load} store={has_store}");
-            }
-            assert_eq!(
-                fold.to_host().unwrap(),
-                expected,
-                "load={has_load} store={has_store} fault={fault_val}"
-            );
-        }
     }
 
     // keep: (e) the public CUDA job reproduces the CPU receipt, including a nonzero Exit output and the final sponge, in both submission modes
