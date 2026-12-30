@@ -60,7 +60,10 @@ use super::{device, finish_and_replay, mark_skipped, prover, seed, shape_error, 
 use crate::device::schedule::{
     router_cycles::{
         bridge::{BridgeError, ProjectedCycleWeights},
-        hosted::{HostedCycles, HostedCyclesCapacity, HostedCyclesLayout, HostedCyclesProgram},
+        hosted::{
+            HostedCycles, HostedCyclesCapacity, HostedCyclesLayout, HostedCyclesProgram,
+            HostedRounds,
+        },
         CycleAttachmentProducer, HostedCycleMember, ResidentProgram, RouterCyclesImage,
         RouterCyclesInputs, RouterCyclesLayout, RouterCyclesOpening, RouterCyclesResident, DEGREE,
         ROUTER_CYCLES,
@@ -251,8 +254,9 @@ impl CycleAttachmentProducer for CycleProducer {
         round: usize,
         first_round_draw: usize,
         coefficient_draw: usize,
-        degree: u8,
+        batch: &mut HostedRounds,
     ) -> Result<c_int, Failure> {
+        let degree = batch.degree;
         match self {
             Self::Hosted(hosted) => hosted.enqueue_round(
                 step,
@@ -260,7 +264,7 @@ impl CycleAttachmentProducer for CycleProducer {
                 round,
                 first_round_draw,
                 coefficient_draw,
-                degree,
+                batch,
             ),
             Self::Resident(producer) => producer.enqueue_round(
                 step,
@@ -279,7 +283,7 @@ impl CycleAttachmentProducer for CycleProducer {
                     round,
                     first_round_draw,
                     coefficient_draw,
-                    degree,
+                    batch,
                 )?;
                 if status != 0 {
                     return Ok(status);

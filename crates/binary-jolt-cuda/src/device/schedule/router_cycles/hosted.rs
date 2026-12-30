@@ -655,6 +655,37 @@ struct RoundArgs {
     relation: Relation,
 }
 
+pub(crate) struct HostedRounds {
+    pub(crate) degree: u8,
+    members: Vec<RoundArgs>,
+}
+
+impl HostedRounds {
+    pub(super) fn new(degree: u8) -> Self {
+        Self {
+            degree,
+            members: Vec::new(),
+        }
+    }
+
+    pub(super) fn submit(self, step: &ProducerStep<'_>) -> Status {
+        if self.members.is_empty() {
+            return SUCCESS;
+        }
+        #[cfg(feature = "cuda")]
+        crate::device::telemetry::called("bjg_router_cycles_hosted_round");
+        // SAFETY: CUDA copies the descriptors at launch. The producer leases all banks
+        // through completion and every member adds to this step's destination.
+        unsafe {
+            raw::round(
+                self.members.as_ptr(),
+                self.members.len(),
+                step.destination().1,
+            )
+        }
+    }
+}
+
 #[repr(C)]
 struct EndpointArgs {
     trace: TraceArgs,
@@ -808,7 +839,7 @@ impl HostedCycles {
             #[cfg(feature = "cuda")]
             crate::device::telemetry::called("bjg_router_cycles_hosted_round");
             // SAFETY: every table is leased in `ctx` and `bound == 0` reads no draw pointers.
-            unsafe { raw::round(&raw const args, stream) }
+            unsafe { raw::round(&raw const args, 1, stream) }
         })?;
         let head = DeviceTable::<F128>::new(ctx.clone(), self.work.lease.clone(), 3);
         let sums = head.to_host()?;
@@ -822,10 +853,10 @@ impl HostedCycles {
         round: usize,
         first_round_draw: usize,
         coefficient_draw: usize,
-        degree: u8,
+        batch: &mut HostedRounds,
     ) -> Result<Status, Failure> {
         let relation = self.geometry.relation;
-        if round >= self.geometry.log_t || degree < 2 {
+        if round >= self.geometry.log_t || batch.degree < 2 {
             return Err(Failure::TableShape);
         }
         let first = DECODED_ROUNDS.min(self.geometry.log_t - 1);
@@ -857,8 +888,8 @@ impl HostedCycles {
         for (i, slot) in draws.iter_mut().take(bound).enumerate() {
             *slot = draw(step, first_bind + i)?;
         }
-        let (out, stream) = step.destination();
-        let args = RoundArgs {
+        let (out, _) = step.destination();
+        batch.members.push(RoundArgs {
             trace: self.trace(resident)?,
             input: step.input(&self.input)?.addr() as u64,
             work: step.input(&self.work)?.addr() as u64,
@@ -874,13 +905,10 @@ impl HostedCycles {
             decoded: u32::from(decoded),
             bound: bound as u32,
             blocks: blocks as u32,
-            degree: u32::from(degree),
+            degree: u32::from(batch.degree),
             relation,
-        };
-        #[cfg(feature = "cuda")]
-        crate::device::telemetry::called("bjg_router_cycles_hosted_round");
-        // SAFETY: the producer leases every table and the step owns this round's destination.
-        Ok(unsafe { raw::round(&raw const args, stream) })
+        });
+        Ok(SUCCESS)
     }
 
     pub(crate) fn enqueue_terminal(
@@ -987,7 +1015,7 @@ mod raw {
 
     extern "C" {
         #[link_name = "bjg_router_cycles_hosted_round"]
-        pub(super) fn round(args: *const RoundArgs, stream: Handle) -> Status;
+        pub(super) fn round(args: *const RoundArgs, count: usize, stream: Handle) -> Status;
         #[link_name = "bjg_router_cycles_hosted_endpoints"]
         pub(super) fn endpoints(args: *const EndpointArgs, stream: Handle) -> Status;
         #[link_name = "bjg_router_cycles_hosted_copy"]
@@ -999,7 +1027,7 @@ mod raw {
 mod raw {
     use super::{CopyArgs, EndpointArgs, Handle, RoundArgs, Status};
 
-    pub(super) unsafe fn round(_: *const RoundArgs, _: Handle) -> Status {
+    pub(super) unsafe fn round(_: *const RoundArgs, _: usize, _: Handle) -> Status {
         crate::device::ffi::unlinked()
     }
     pub(super) unsafe fn endpoints(_: *const EndpointArgs, _: Handle) -> Status {

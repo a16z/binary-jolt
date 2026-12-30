@@ -36,7 +36,7 @@ use binary_jolt_transcript::schedule::{
 use binary_jolt_verifier::public::routes::{Factor, SourceWord};
 use jolt_field::{Field, F128};
 
-use self::hosted::HostedCycles;
+use self::hosted::{HostedCycles, HostedRounds};
 pub use self::image::{
     digit_words, ImageError, ImageShape, RouterCyclesImage, FACTORS, MAX_DIGITS, MAX_WORDS, SHAPES,
 };
@@ -1614,7 +1614,7 @@ pub(crate) trait CycleAttachmentProducer {
         round: usize,
         first_round_draw: usize,
         coefficient_draw: usize,
-        degree: u8,
+        batch: &mut HostedRounds,
     ) -> Result<Status, Failure>;
 
     fn enqueue_terminal(
@@ -1640,7 +1640,7 @@ impl CycleAttachmentProducer for HostedCycles {
         round: usize,
         first_round_draw: usize,
         coefficient_draw: usize,
-        degree: u8,
+        batch: &mut HostedRounds,
     ) -> Result<Status, Failure> {
         self.enqueue_round(
             step,
@@ -1648,7 +1648,7 @@ impl CycleAttachmentProducer for HostedCycles {
             round,
             first_round_draw,
             coefficient_draw,
-            degree,
+            batch,
         )
     }
 
@@ -1828,6 +1828,7 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
         let plan = self.native.core.plan;
         let planned = plan.step_for(step.index(), step.op())?;
         let (mut status, degree) = self.native.core.enqueue(&step, &Cuda)?;
+        let mut batch = HostedRounds::new(degree);
         for member in self.hosted {
             if status != SUCCESS {
                 break;
@@ -1843,7 +1844,7 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
                         round,
                         plan.first_round_draw(),
                         draw,
-                        degree,
+                        &mut batch,
                     )?
                 }
                 RouterCyclesStep::Terminal { first, len, .. } => {
@@ -1862,6 +1863,9 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
                     )?
                 }
             };
+        }
+        if status == SUCCESS {
+            status = batch.submit(&step);
         }
         Ok((status, degree))
     }
