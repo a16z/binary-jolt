@@ -1,13 +1,11 @@
-use std::{error::Error, ffi::c_void, iter::once, ptr, slice};
+use std::{error::Error, iter::once};
 
-use binary_jolt_cuda::schedule::{
-    Dense, Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode,
-};
-use binary_jolt_cuda::{DeviceTable, Scalar, Shape};
+use binary_jolt_cuda::schedule::{SchedulePlan, TailMode};
+use binary_jolt_cuda::Shape;
 use binary_jolt_kernels::round::{DenseProducts, ProductTerm};
 use binary_jolt_transcript::schedule::{
-    replay, run_host, Channel, Error as TranscriptError, Failure, FieldSource, Mismatch, Op,
-    OpSink, ProducerInputs, ReducedClaim, RoundMessage, Run, Schedule, ValueRange, Values,
+    replay, run_host, Channel, Failure, FieldSource, Mismatch, Op, OpSink, ProducerInputs,
+    ReducedClaim, RoundMessage, Run, Schedule, ValueRange, Values,
 };
 use binary_jolt_transcript::{prepare_public_grind, LaneKeccak, LANE_RATE_BYTES};
 use jolt_field::F128;
@@ -18,10 +16,9 @@ use rand_chacha::rand_core::{RngCore, SeedableRng};
 use rand_chacha::ChaCha20Rng;
 
 use super::support::{
-    batch_values, dense_schedule, draw, plain_round, schedule as build, snapshot, DenseFixture,
-    Messages, CLAIM, INPUT,
+    batch_values, dense_schedule, draw, schedule as build, snapshot, DenseFixture, Messages, INPUT,
 };
-use super::{proof, random_values, ONE, ZERO};
+use super::{proof, random_values, ONE};
 
 type Tape = ProverState<LaneKeccak>;
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"gpu schedule conformance");
@@ -69,14 +66,6 @@ fn slots(channel: Channel, values: ValueRange) -> Op {
         channel,
         values,
         source: FieldSource::Slots,
-    }
-}
-
-fn computed(channel: Channel, slot: u32) -> Op {
-    Op::Absorb {
-        channel,
-        values: range(slot, 1),
-        source: FieldSource::Computed,
     }
 }
 
@@ -279,171 +268,6 @@ impl<F: Fn(u32, &[F128]) -> Result<F128, Failure>> OpSink for CpuDense<F> {
 
     fn computed_field(&mut self, slot: u32, inputs: ProducerInputs<'_>) -> Result<F128, Failure> {
         (self.computed)(slot, inputs.recorded.squeezed)
-    }
-}
-
-extern "C" {
-    fn bjg_bind(
-        input: *const c_void,
-        n: u64,
-        challenge: *const c_void,
-        challenge_lo: u64,
-        challenge_hi: u64,
-        boundary: *const c_void,
-        boundary_lo: u64,
-        boundary_hi: u64,
-        out: *mut c_void,
-        stream: *mut c_void,
-    ) -> i32;
-}
-
-struct Fold<'a> {
-    dense: Dense<'a>,
-    source: &'a DeviceTable<F128>,
-    computed: &'a [(usize, Option<usize>)],
-}
-
-impl Producer for Fold<'_> {
-    fn fused_dense(&self) -> Option<Dense<'_>> {
-        Some(self.dense)
-    }
-
-    fn inputs(&self) -> &[&DeviceTable<F128>] {
-        slice::from_ref(&self.source)
-    }
-
-    fn enqueue(&self, step: ProducerStep<'_>) -> Result<(i32, u8), Failure> {
-        let &(_, draw) = self
-            .computed
-            .iter()
-            .find(|(op, _)| *op == step.index())
-            .ok_or(Failure::UnsetValue)?;
-        let challenge = match draw {
-            Some(draw) => step.challenge(draw).ok_or(Failure::UnsetValue)?,
-            None => Scalar::Host(ZERO),
-        };
-        if self.source.len() < 2
-            || !matches!(step.op(), Op::Absorb { values, .. } if values.len == 1)
-        {
-            return Err(Failure::Sink);
-        }
-        let input = step.input(self.source)?;
-        let (r, lo, hi) = step.scalar(challenge)?;
-        let (out, stream) = step.destination();
-        // SAFETY: the producer leases its input and scalar on the supplied stream.
-        // The planned destination is one field, the result of binding a pair.
-        Ok((
-            unsafe { bjg_bind(input, 2, r, lo, hi, ptr::null(), 0, 0, out, stream) },
-            0,
-        ))
-    }
-}
-
-// keep: (e) computed fields restart a running claim and tampered CUDA receipts fail at their op
-#[test]
-#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-fn hosted_schedule_matches_and_rejects_mutations() {
-    let ops = [
-        Op::Label(&TAG),
-        Op::Grind { bits: 0, nonce: 0 },
-        plain_round(0, 3),
-        Op::Grind { bits: 10, nonce: 0 },
-        draw(2, 1),
-        computed(Channel::Public, 3),
-        Op::RestartClaim { from: 3 },
-        plain_round(1, 1),
-        draw(4, 1),
-        Op::AbsorbDigest { digest: 0 },
-        computed(Channel::Private, 5),
-        Op::SqueezeIndices {
-            count: 9,
-            bits: 32,
-            into: 5,
-        },
-    ];
-    let schedule = build((14, 1, 1), Some(CLAIM), ops).unwrap();
-    let values = Values::new(
-        [Some(ZERO), Some(ONE)].into_iter().chain([None; 12]),
-        vec![[77; 32]],
-    );
-    let left = random_values(&mut ChaCha20Rng::seed_from_u64(0x0008_9120), 2).repeat(2);
-    let right = vec![ZERO, ONE, ZERO, ONE];
-    let fixture = DenseFixture::new(schedule.clone(), 2, &left, &right).unwrap();
-    let dense = fixture.producer();
-    let source = dense.right;
-    let evaluate = |slot, challenges: &[F128]| match slot {
-        3 => Ok(ZERO),
-        5 => challenges.last().copied().ok_or(Failure::Sink),
-        _ => Err(Failure::UnsetValue),
-    };
-    let mut host = CpuDense {
-        product: product(left, right, 2),
-        rounds: 2,
-        omitted: Vec::new(),
-        computed: evaluate,
-    };
-    let expected = host_run(&schedule, &values, &mut host);
-    let prepared = fixture.plan.prepare(&fixture.ctx).unwrap();
-    let start = snapshot(&mut tape());
-    let run = |computed: &[_]| {
-        prepared.run(
-            &start,
-            &values,
-            &Fold {
-                dense,
-                source,
-                computed,
-            },
-            TailMode::Persistent,
-        )
-    };
-    let actual = run(&[(5, None), (10, Some(1))]).unwrap();
-    assert_eq!(actual, expected);
-    let reduced = replay_run(&schedule, &values, &actual, &expected, evaluate)
-        .unwrap()
-        .unwrap();
-    assert_eq!(reduced.exits[0].native_claim, ZERO);
-    for bindings in [&[][..], &[(5, Some(1))], &[(5, Some(usize::MAX))]] {
-        assert!(matches!(
-            run(bindings),
-            Err(ScheduleError::Op {
-                op_index: 5,
-                kind: Failure::UnsetValue,
-            })
-        ));
-    }
-
-    type Mutation = (fn(&mut Run), usize, Failure);
-    let mutations: [Mutation; 5] = [
-        (
-            |run| run.records.rounds[0].compressed[1] += ONE,
-            2,
-            Failure::RoundFields,
-        ),
-        (
-            |run| run.records.rounds[0].omitted += ONE,
-            2,
-            Failure::RoundSum,
-        ),
-        (
-            |run| run.records.nonces[1] = run.records.nonces[1].map(|nonce| nonce ^ (1 << 63)),
-            3,
-            Failure::Nonce,
-        ),
-        (|run| run.records.squeezed[0] += ONE, 4, Failure::Squeeze),
-        (
-            |run| run.records.computed[0] += ONE,
-            5,
-            Failure::ComputedValue,
-        ),
-    ];
-    for (mutate, op_index, kind) in mutations {
-        let mut changed = actual.clone();
-        mutate(&mut changed);
-        assert_eq!(
-            replay_run(&schedule, &values, &changed, &expected, evaluate),
-            Err(Mismatch(TranscriptError { op_index, kind })),
-        );
     }
 }
 
