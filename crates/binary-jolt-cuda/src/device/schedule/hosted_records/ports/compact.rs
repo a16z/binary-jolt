@@ -316,7 +316,7 @@ pub struct CompactMemberProg {
     pub width: u32,
     pub columns_at: u32,
     pub columns: u32,
-    pub zero_tail: u32,
+    pub tail: u32,
     pub knots_at: u32,
 }
 
@@ -329,7 +329,7 @@ impl CompactMemberProg {
             self.width,
             self.columns_at,
             self.columns,
-            self.zero_tail,
+            self.tail,
             self.knots_at,
         ]
     }

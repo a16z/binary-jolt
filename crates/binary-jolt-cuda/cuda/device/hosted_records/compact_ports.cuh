@@ -137,6 +137,8 @@ struct CompactOp {
   uint32_t word1;
 };
 
+enum Tail : uint32_t { kZero, kConstant, kAffine, kNonlinear };
+
 struct CompactMemberProg {
   uint32_t ops_at;
   uint32_t num_ops;
@@ -144,7 +146,7 @@ struct CompactMemberProg {
   uint32_t width;
   uint32_t columns_at;
   uint32_t columns;
-  uint32_t zero_tail;
+  uint32_t tail;
   uint32_t knots_at;
 };
 
@@ -924,12 +926,27 @@ BJC_CP_INLINE bool eval_pushed_lane_unbanked(const CompactFamilyRoundArgs& a,
   return true;
 }
 
+// Sum eq(point, i) for i >= first, starting at the first unbound bit.
+// A zero bound bit admits the whole upper half, a one bit only its suffix.
+BJC_CP_INLINE F128 eq_suffix(const F128* point, uint32_t bit, uint32_t bits, uint64_t first,
+                             uint64_t zero) {
+  F128 sum{1, 0};
+  for (; bit < bits; ++bit, first >>= 1) {
+    const F128 u = cp_ldg_f128(point + bit);
+    if (first & 1)
+      sum = f128_mul(sum, u, zero);
+    else
+      sum = f128_add(sum, f128_mul(f128_add(sum, F128{1, 0}), u, zero));
+  }
+  return sum;
+}
+
 // Evaluates `(lo, hi)` endpoints of `col` on a lane round (`a.round < a.source.lane_bits`).
 BJC_CP_INLINE bool eval_col_endpoints_lane(const CompactFamilyRoundArgs& a,
                                            const CompactColDesc& col, const F128* word_lut,
                                            uint64_t pair, const DecodedRecord* pair_recs,
                                            bool* bad, F128* lo_out, F128* hi_out,
-                                           uint64_t zero = 0) {
+                                           bool suffix, uint64_t zero) {
   const PortSourceDesc& s = a.source;
   const uint32_t r = a.round;
   const uint32_t ls = col.lane_window & 0xffu;
@@ -957,7 +974,9 @@ BJC_CP_INLINE bool eval_col_endpoints_lane(const CompactFamilyRoundArgs& a,
     const uint32_t mask_col_idx = col.aux3;
     const uint64_t lo_idx = (half == 0u) ? 0ull : (uint64_t(g) & ((1ull << half) - 1ull));
     const uint64_t hi_idx = uint64_t(g) >> half;
-    const F128 rec_val = f128_mul(cp_ldg_f128(lo_pyr + lo_idx), cp_ldg_f128(hi_pyr + hi_idx), zero);
+    const F128 rec_val = suffix
+        ? eq_suffix(a.pub_tables + (col.data_offset - 1), 0, s.record_bits, g, zero)
+        : f128_mul(cp_ldg_f128(lo_pyr + lo_idx), cp_ldg_f128(hi_pyr + hi_idx), zero);
     if (mask_col_idx == kCompactNone) {
       *lo_out = rec_val;
       return false;
@@ -1111,7 +1130,7 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
                                              const CompactColDesc& col, const F128* word_lut,
                                              uint64_t pair, const DecodedRecord* pair_recs,
                                              bool* bad, F128* lo_out, F128* hi_out,
-                                             uint64_t zero = 0) {
+                                             bool suffix, uint64_t zero) {
   const PortSourceDesc& s = a.source;
   const uint32_t k = a.round - s.lane_bits;
 
@@ -1143,7 +1162,12 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
       common = f128_mul(common, a.fold_state[mcol.data_offset], zero);
     }
     F128 scale, a0, a1;
-    if (k < half) {
+    if (suffix) {
+      const auto* point = a.pub_tables + (col.data_offset - 1);
+      scale = f128_mul(common, eq_suffix(point, k + 1, s.record_bits, pair, zero), zero);
+      a1 = cp_ldg_f128(point + k);
+      a0 = f128_add(a1, F128{1, 0});
+    } else if (k < half) {
       const uint32_t lo_rem = half - k;
       const uint32_t lo_level_off = (1u << (half + 1u)) - (1u << (lo_rem + 1u));
       const uint32_t lo_pair_bits = lo_rem - 1u;

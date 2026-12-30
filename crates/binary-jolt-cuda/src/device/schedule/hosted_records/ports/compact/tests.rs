@@ -173,7 +173,7 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                 result_slot: 8,
                 columns_at,
                 columns: 129,
-                zero_tail: 0,
+                tail: 3,
                 knots_at,
                 width,
             };

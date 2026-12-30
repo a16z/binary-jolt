@@ -199,7 +199,7 @@ pub struct CompactPortMemberImage {
     pub knots_at: u32,
     pub columns_at: u32,
     pub columns: u32,
-    pub zero_tail: bool,
+    tail: Tail,
     pub uses_word_lut: bool,
 }
 
@@ -304,30 +304,64 @@ fn table_varies_mask(table: &SymbolicPortTable, nu: usize, m: usize) -> u64 {
     mask
 }
 
-// Terms are topologically ordered and checked before compiling this support mask.
-// Only factors with a zero extension can annihilate a padded product.
-fn vanishes_on_padding(
-    nodes: &[RecordProductNode],
-    terms: &[(F128, usize)],
-    cols: &[CompactColDesc],
-) -> bool {
-    let mut zero = Vec::with_capacity(nodes.len());
+// On padded records the witness pointers select digit zero. Each surviving
+// term is constant across records, affine in split equalities, or needs the
+// full domain. A zero factor kills a product even when another factor varies.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(u32)]
+enum Tail {
+    Zero,
+    Constant,
+    Affine,
+    Nonlinear,
+}
+
+impl Tail {
+    fn product(self, rhs: Self) -> Self {
+        match (self, rhs) {
+            (Self::Zero, _) | (_, Self::Zero) => Self::Zero,
+            (Self::Constant, x) | (x, Self::Constant) => x,
+            _ => Self::Nonlinear,
+        }
+    }
+}
+
+fn padding(nodes: &[RecordProductNode], terms: &[(F128, usize)], cols: &[CompactColDesc]) -> Tail {
+    let mut tails: Vec<Tail> = Vec::with_capacity(nodes.len());
     for node in nodes {
-        let empty = match node {
+        let tail = match node {
             RecordProductNode::Column(c) => {
                 let kind = cols[*c].kind;
-                kind == CompactFactorClass::Word as u32
+                if kind == CompactFactorClass::Word as u32
                     || kind == CompactFactorClass::Flag as u32
                     || kind == CompactFactorClass::RankWeight as u32
                     || kind == CompactFactorClass::Tile as u32
+                {
+                    Tail::Zero
+                } else if kind == CompactFactorClass::SplitEq as u32 {
+                    Tail::Affine
+                } else if kind == CompactFactorClass::Pushed as u32 {
+                    Tail::Nonlinear
+                } else {
+                    Tail::Constant
+                }
             }
-            RecordProductNode::Sum(ids) => ids.iter().all(|&i| zero[i]),
-            RecordProductNode::Product(ids) => ids.iter().any(|&i| zero[i]),
-            RecordProductNode::Product2(i, j) => zero[*i] || zero[*j],
+            RecordProductNode::Sum(ids) => {
+                ids.iter().map(|&i| tails[i]).max().unwrap_or(Tail::Zero)
+            }
+            RecordProductNode::Product(ids) => {
+                ids.iter().fold(Tail::Constant, |a, &i| a.product(tails[i]))
+            }
+            RecordProductNode::Product2(i, j) => tails[*i].product(tails[*j]),
         };
-        zero.push(empty);
+        tails.push(tail);
     }
-    terms.iter().all(|&(coeff, i)| coeff.is_zero() || zero[i])
+    terms
+        .iter()
+        .filter(|(coeff, _)| !coeff.is_zero())
+        .map(|&(_, i)| tails[i])
+        .max()
+        .unwrap_or(Tail::Zero)
 }
 
 // Rewrite each member once. Lanes in a warp fetch consecutive pairs of the same
@@ -1310,7 +1344,7 @@ impl CompactPortFamilyImage {
             }
             meta.extend(ranks);
             let (columns_at, columns, uses_word_lut) = pack_operands(&mut meta, &cols, schedule)?;
-            let zero_tail = vanishes_on_padding(sym.nodes, sym.terms, &cols);
+            let tail = padding(sym.nodes, sym.terms, &cols);
             peak_slots = peak_slots.max(schedule.peak_slots);
             total_products = total_products.saturating_add(schedule.product_count);
             members.push(CompactPortMemberImage {
@@ -1322,7 +1356,7 @@ impl CompactPortFamilyImage {
                 knots_at,
                 columns_at,
                 columns,
-                zero_tail,
+                tail,
                 uses_word_lut,
             });
         }
@@ -1433,7 +1467,7 @@ impl CompactPortFamilyImage {
                         width,
                         columns_at: m_img.columns_at,
                         columns: m_img.columns,
-                        zero_tail: u32::from(m_img.zero_tail),
+                        tail: m_img.tail as u32,
                         knots_at: m_img.knots_at + r.min(nu) as u32 * m_img.schedule.num_ops,
                     }
                     .to_words(),

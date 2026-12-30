@@ -72,10 +72,8 @@ pub const COLUMN_BLOCKS: usize = 64;
 pub const SCRATCH_FIELDS: usize = 3 * ROUND_BLOCKS + 1 + SHEET_COLUMNS * COLUMN_BLOCKS;
 /// Fields of the public table: `H_router`, `H_read`, `H_val`, `H_pc`, `Valid`.
 pub const PUBLIC_COLUMNS: usize = PAIRS + 1;
-/// Scatter threads a trace fills before each thread takes more than 16 cycles.
-const SCATTER_THREAD_BITS: usize = 19;
-/// The scatter's shortest per-thread run of cycles, as a power of two.
-const MIN_CHUNK_BITS: usize = 4;
+/// A shared directory holds the offsets of up to 2048 cycles.
+const GROUP_BITS: usize = 11;
 pub(crate) const DEGREE: u8 = 2;
 const THREADS: usize = 256;
 
@@ -101,10 +99,8 @@ impl Geometry {
     /// whose row indices need 32 bits, which the scatter reserves for no row.
     pub fn new(log_t: usize, log_k: usize) -> Option<Self> {
         let valid = (1..=40).contains(&log_t) && (1..MAX_ROUNDS).contains(&log_k);
-        let chunk_bits = log_t
-            .saturating_sub(SCATTER_THREAD_BITS)
-            .max(MIN_CHUNK_BITS.min(log_t));
-        let lo_bits = log_t.div_ceil(2).max(chunk_bits);
+        let lo_bits = log_t.div_ceil(2);
+        let chunk_bits = lo_bits.min(GROUP_BITS);
         valid.then_some(Self {
             log_t,
             log_k,
@@ -121,13 +117,13 @@ impl Geometry {
         self.log_k
     }
 
-    /// Cycle bits of the low equality half. A scatter thread's cycles share one
+    /// Cycle bits of the low equality half. A scatter group's cycles share one
     /// high index, so its run multiplies by the high factor once.
     pub fn lo_bits(&self) -> usize {
         self.lo_bits
     }
 
-    /// Each scatter thread takes `2^chunk_bits` consecutive cycles.
+    /// Each scatter group takes `2^chunk_bits` consecutive cycles.
     pub fn chunk_bits(&self) -> usize {
         self.chunk_bits
     }

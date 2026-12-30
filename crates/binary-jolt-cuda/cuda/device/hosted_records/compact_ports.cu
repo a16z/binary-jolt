@@ -263,11 +263,13 @@ __device__ __noinline__ bool load_panel(const CompactFamilyRoundArgs& a,
     const auto* row = records + j * kPairRecords;
     bjc::F128 lo{}, hi{};
     bool varying;
+    const unsigned lane_rem = phase == Phase::Lane ? a.source.lane_bits - 1 - a.round : 0;
+    const bool suffix = prog.tail == kAffine && end < a.pairs && pair + (1u << lane_rem) >= end;
     if constexpr (phase == Phase::Lane) {
-      varying = eval_col_endpoints_lane(a, col, lut, pair, row, &bad, &lo, &hi, zero);
+      varying = eval_col_endpoints_lane(a, col, lut, pair, row, &bad, &lo, &hi, suffix, zero);
     } else {
       varying = eval_col_endpoints_record<phase == Phase::Folded>(
-          a, col, lut, pair, row, &bad, &lo, &hi, zero);
+          a, col, lut, pair, row, &bad, &lo, &hi, suffix, zero);
     }
     lines[2 * i * pairs + j] = lo;
     lines[(2 * i + 1) * pairs + j] = varying ? bjc::f128_add(lo, hi) : bjc::F128{};
@@ -372,7 +374,16 @@ __global__ void __launch_bounds__(96, 2)
     const unsigned pair = warp * per_warp + local;
     PanelSlots panel{storage + warp * kWarpSize + local, per_warp, width, sample,
                      compact_eval_x(sample, skip && prog.width >= 2)};
-    const uint64_t end = prog.zero_tail ? live_pair_limit(a.source, a.round) : a.pairs;
+    uint64_t end = live_pair_limit(a.source, a.round);
+    if (prog.tail == kNonlinear) {
+      end = a.pairs;
+    } else if (end < a.pairs && prog.tail != kZero) {
+      // Preserve every unbound lane. An odd number of records admits one
+      // affine evaluation at the summed equalities, including its constant.
+      const unsigned rem = phase == Phase::Lane ? a.source.lane_bits - 1 - a.round : 0;
+      const uint64_t odd = ((a.pairs - end) >> rem) & 1;
+      end += (prog.tail == kConstant ? odd : 2 - odd) << rem;
+    }
     const bool stripe = a.pairs <= 64u;
     const unsigned step = stripe ? gridDim.x : 1u;
     const uint64_t first = stripe ? blockIdx.x : blockIdx.x * pairs;
