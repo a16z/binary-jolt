@@ -16,7 +16,7 @@ pub(crate) struct PortEntry {
 
 #[derive(Debug)]
 pub(crate) struct DeviceRecords {
-    pub sidecars: DeviceSidecars,
+    pub sidecars: Arc<DeviceSidecars>,
     pub calls: Vec<PortEntry>,
     pub(crate) post: Arc<Vec<u64>>,
     decoded: OnceLock<Vec<PortCycle>>,
@@ -81,7 +81,7 @@ impl DeviceRecords {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            sidecars,
+            sidecars: Arc::new(sidecars),
             calls,
             post: Arc::new(post),
             decoded: OnceLock::new(),

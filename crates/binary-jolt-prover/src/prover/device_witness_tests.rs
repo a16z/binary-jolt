@@ -1389,7 +1389,7 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
 
     let indexed = |calls: &[PortCycle], crossings: &[DeviceStraddle]| {
         let mut records = compact(calls);
-        records.sidecars.straddles = crossings.to_vec();
+        Arc::make_mut(&mut records.sidecars).straddles = crossings.to_vec();
         build_device_ram_ports(cycles, ram_words, &io, &Arc::new(records))
     };
     let par_ports = indexed(&port_calls, &straddles).unwrap();
@@ -1555,7 +1555,7 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     bad_m[1].cycle = bad_m[0].cycle;
     assert!(IntegerRecords::from_device_m_ops(&bad_m, cycles).is_err());
 
-    // 3-way merge in PrecompileCycles::from_device_sidecars merges sorted streams and rejects duplicates.
+    // Cross-stream collisions must fail before any host reader requests the ordered union.
     let binary_ops = vec![DeviceBinaryOp {
         cycle: 3,
         kind: 0,
@@ -1569,12 +1569,12 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
             ..Default::default()
         })
         .collect();
-    let mut sidecars = DeviceSidecars {
+    let mut sidecars = Arc::new(DeviceSidecars {
         m_ops: m_ops[..10].to_vec(),
         port_calls: dev_ports,
         binary_ops,
         ..Default::default()
-    };
+    });
     let precompiles = PrecompileCycles::from_device_sidecars(cycles, &sidecars).unwrap();
     let mut expected_advice: Vec<usize> = sidecars
         .m_ops
@@ -1586,7 +1586,21 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     expected_advice.sort_unstable();
     assert_eq!(precompiles.advice(), expected_advice.as_slice());
 
-    sidecars.binary_ops[0].cycle = sidecars.port_calls[0].cycle;
+    for bad_cycle in [0, 1, 36, 37] {
+        let mut bad = Arc::clone(&sidecars);
+        Arc::make_mut(&mut bad).binary_ops[0].cycle = bad_cycle;
+        assert!(matches!(
+            PrecompileCycles::from_device_sidecars(cycles, &bad),
+            Err(PrecompileReplayError::Order { .. })
+        ));
+    }
+    let mut overlap = Arc::clone(&sidecars);
+    Arc::make_mut(&mut overlap).port_calls[9].cycle = 36;
+    assert!(matches!(
+        PrecompileCycles::from_device_sidecars(cycles, &overlap),
+        Err(PrecompileReplayError::Order { .. })
+    ));
+    Arc::make_mut(&mut sidecars).m_ops.swap(8, 9);
     assert!(matches!(
         PrecompileCycles::from_device_sidecars(cycles, &sidecars),
         Err(PrecompileReplayError::Order { .. })

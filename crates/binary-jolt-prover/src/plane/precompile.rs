@@ -13,6 +13,8 @@ use binary_jolt_isa::{GfPairWords, PortCall};
 use binary_jolt_verifier::points::WordLift;
 use jolt_field::F128;
 use jolt_kernels::KernelError;
+use rayon::prelude::*;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ReplayCounts {
@@ -25,11 +27,113 @@ struct ReplayCounts {
     bigint_lanes: usize,
 }
 
+/// The device flag links read Fetched::Advice from the native trace.
+/// Only a host reader needs the ordered union of the three replay streams.
+#[derive(Clone, Debug)]
+enum Advice {
+    Host(Vec<usize>),
+    Device(Arc<DeviceSidecars>, OnceLock<Vec<usize>>),
+}
+
+impl Default for Advice {
+    fn default() -> Self {
+        Self::Host(Vec::new())
+    }
+}
+
+impl PartialEq for Advice {
+    fn eq(&self, other: &Self) -> bool {
+        self.positions() == other.positions()
+    }
+}
+
+impl Eq for Advice {}
+
+impl Advice {
+    fn positions(&self) -> &[usize] {
+        match self {
+            Self::Host(rows) => rows,
+            Self::Device(input, cache) => cache.get_or_init(|| {
+                let mut rows: Vec<_> = input
+                    .m_ops
+                    .iter()
+                    .map(|op| op.cycle as usize)
+                    .chain(input.binary_ops.iter().map(|op| op.cycle as usize))
+                    .chain(input.port_calls.iter().map(|call| call.cycle as usize))
+                    .collect();
+                rows.sort_unstable();
+                rows
+            }),
+        }
+    }
+
+    fn extend(&mut self, cycles: impl IntoIterator<Item = usize>) {
+        match self {
+            Self::Host(rows) => rows.extend(cycles),
+            Self::Device(..) => {
+                let mut rows = self.positions().to_vec();
+                rows.extend(cycles);
+                *self = Self::Host(rows);
+            }
+        }
+    }
+}
+
+fn ordered<T: Sync>(
+    rows: &[T],
+    cycle: impl Fn(&T) -> u32 + Sync,
+) -> Result<(), PrecompileReplayError> {
+    if let Some([prev, next]) = rows
+        .par_windows(2)
+        .find_first(|w| cycle(&w[0]) >= cycle(&w[1]))
+    {
+        return Err(PrecompileReplayError::Order {
+            stream: PrecompileStream::Advice,
+            previous: cycle(prev) as usize,
+            cycle: cycle(next) as usize,
+        });
+    }
+    Ok(())
+}
+
+/// Each chunk walks only the other stream's overlapping range.
+fn disjoint<T: Sync, U: Sync>(
+    left: &[T],
+    right: &[U],
+    a: impl Fn(&T) -> u32 + Sync,
+    b: impl Fn(&U) -> u32 + Sync,
+) -> Result<(), PrecompileReplayError> {
+    if right.is_empty() {
+        return Ok(());
+    }
+    let collision = left.par_chunks(4096).find_map_first(|chunk| {
+        let mut at = right.partition_point(|r| b(r) < a(&chunk[0]));
+        for item in chunk {
+            let cycle = a(item);
+            while b(right.get(at)?) < cycle {
+                at += 1;
+            }
+            if b(&right[at]) == cycle {
+                return Some(cycle as usize);
+            }
+        }
+        None
+    });
+    if let Some(cycle) = collision {
+        return Err(PrecompileReplayError::Order {
+            stream: PrecompileStream::Advice,
+            previous: cycle,
+            cycle,
+        });
+    }
+    Ok(())
+}
+
 /// Ordered positions from replay, including empty families.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PrecompileCycles {
     /// Every cycle that fetched an `ADVICE` row, the support of `Advice`.
-    advice: Vec<usize>,
+    advice: Advice,
     gf: Vec<(usize, u8)>,
     gf_pairs: Vec<GfPairWords>,
     carryless: Vec<(usize, u8)>,
@@ -44,17 +148,18 @@ pub(crate) struct PrecompileCycles {
 impl PrecompileCycles {
     pub(crate) fn from_device_sidecars(
         cycles: usize,
-        sidecars: &DeviceSidecars,
+        sidecars: &Arc<DeviceSidecars>,
     ) -> Result<Self, PrecompileReplayError> {
         let mut out = Self::default();
-        for op in &sidecars.m_ops {
-            let cycle = op.cycle as usize;
-            if cycle >= cycles {
-                return Err(PrecompileReplayError::Row {
-                    stream: PrecompileStream::Advice,
-                    cycle,
-                });
-            }
+        let (m, binary, ports) = (&sidecars.m_ops, &sidecars.binary_ops, &sidecars.port_calls);
+        ordered(m, |op| op.cycle)?;
+        ordered(binary, |op| op.cycle)?;
+        ordered(ports, |call| call.cycle)?;
+        if let Some(op) = m.last().filter(|op| op.cycle as usize >= cycles) {
+            return Err(PrecompileReplayError::Row {
+                stream: PrecompileStream::Advice,
+                cycle: op.cycle as usize,
+            });
         }
         for op in &sidecars.binary_ops {
             let cycle = op.cycle as usize;
@@ -107,49 +212,11 @@ impl PrecompileCycles {
                 PortCall::Bigint(_) => out.bigint_calls.push(cycle),
             }
         }
-        let mut advice = Vec::with_capacity(
-            sidecars.m_ops.len() + sidecars.binary_ops.len() + sidecars.port_calls.len(),
-        );
-        let (mut mi, mut bi, mut pi) = (0_usize, 0_usize, 0_usize);
-        let mut prev: Option<usize> = None;
-        while mi < sidecars.m_ops.len()
-            || bi < sidecars.binary_ops.len()
-            || pi < sidecars.port_calls.len()
-        {
-            let m = sidecars
-                .m_ops
-                .get(mi)
-                .map_or(usize::MAX, |op| op.cycle as usize);
-            let b = sidecars
-                .binary_ops
-                .get(bi)
-                .map_or(usize::MAX, |op| op.cycle as usize);
-            let p = sidecars
-                .port_calls
-                .get(pi)
-                .map_or(usize::MAX, |call| call.cycle as usize);
-            let next = if m <= b && m <= p {
-                mi += 1;
-                m
-            } else if b <= p {
-                bi += 1;
-                b
-            } else {
-                pi += 1;
-                p
-            };
-            if let Some(previous) = prev.filter(|&previous| previous >= next) {
-                return Err(PrecompileReplayError::Order {
-                    stream: PrecompileStream::Advice,
-                    previous,
-                    cycle: next,
-                });
-            }
-            prev = Some(next);
-            advice.push(next);
-        }
+        disjoint(ports, m, |call| call.cycle, |op| op.cycle)?;
+        disjoint(binary, m, |op| op.cycle, |op| op.cycle)?;
+        disjoint(binary, ports, |op| op.cycle, |call| call.cycle)?;
         out.counts = ReplayCounts {
-            advice: advice.len(),
+            advice: m.len() + binary.len() + ports.len(),
             gf: out.gf.len(),
             carryless: out.carryless.len(),
             keccak_calls: out.keccak_calls.len(),
@@ -157,14 +224,14 @@ impl PrecompileCycles {
             bigint_calls: out.bigint_calls.len(),
             bigint_lanes: 0,
         };
-        out.advice = advice;
+        out.advice = Advice::Device(Arc::clone(sidecars), OnceLock::new());
         Ok(out)
     }
 
     pub(crate) fn record(&mut self, cycle: usize, row: &BytecodeRow) {
         if row.variant == Some(Variant::ADVICE) {
             self.counts.advice += 1;
-            self.advice.push(cycle);
+            self.advice.extend([cycle]);
         }
         match row.mode {
             Some(Mode::Gf(flavour)) => {
@@ -207,7 +274,7 @@ impl PrecompileCycles {
         let mut counts = ReplayCounts::default();
         let mut gf_pairs = 0;
         for chunk in chunks {
-            counts.advice += chunk.advice.len();
+            counts.advice += chunk.advice().len();
             counts.gf += chunk.gf.len();
             gf_pairs += chunk.gf_pairs.len();
             counts.carryless += chunk.carryless.len();
@@ -217,7 +284,7 @@ impl PrecompileCycles {
             counts.bigint_lanes += chunk.bigint_lanes.len();
         }
         Self {
-            advice: Vec::with_capacity(counts.advice),
+            advice: Advice::Host(Vec::with_capacity(counts.advice)),
             gf: Vec::with_capacity(counts.gf),
             gf_pairs: Vec::with_capacity(gf_pairs),
             carryless: Vec::with_capacity(counts.carryless),
@@ -237,7 +304,7 @@ impl PrecompileCycles {
         self.counts.keccak_lanes += other.counts.keccak_lanes;
         self.counts.bigint_calls += other.counts.bigint_calls;
         self.counts.bigint_lanes += other.counts.bigint_lanes;
-        self.advice.extend(other.advice);
+        self.advice.extend(other.advice().iter().copied());
         self.gf.extend(other.gf);
         self.gf_pairs.extend(other.gf_pairs);
         self.carryless.extend(other.carryless);
@@ -248,7 +315,7 @@ impl PrecompileCycles {
     }
 
     pub(crate) fn advice(&self) -> &[usize] {
-        &self.advice
+        self.advice.positions()
     }
 
     pub(crate) fn gf(&self) -> &[(usize, u8)] {
@@ -304,7 +371,7 @@ impl PrecompileCycles {
             (
                 PrecompileStream::Advice,
                 self.counts.advice,
-                self.advice.len(),
+                self.advice().len(),
             ),
             (PrecompileStream::Gf, self.counts.gf, self.gf.len()),
             (

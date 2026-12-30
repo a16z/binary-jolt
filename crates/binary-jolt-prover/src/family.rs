@@ -950,7 +950,10 @@ impl FamilyWitness {
         )?);
         let decoded =
             decode_device_sidecars(cycles, descriptor.layout().configuration().m(), &inputs)?;
-        let precompile_cycles = Arc::new(PrecompileCycles::from_device_sidecars(cycles, sidecars)?);
+        let precompile_cycles = Arc::new(PrecompileCycles::from_device_sidecars(
+            cycles,
+            &inputs.sidecars,
+        )?);
         Self::from_decoded_device_sidecars(
             descriptor,
             decoded,
