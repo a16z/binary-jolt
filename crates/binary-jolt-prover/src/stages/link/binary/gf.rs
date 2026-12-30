@@ -9,6 +9,7 @@ use crate::stages::hosted::HostedProver;
 use binary_jolt_arith::family::binary::{CarrylessRecord, GfRecord};
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::family::dyadic_tiles::DyadicTiledTable;
+use binary_jolt_arith::BitLinearMap;
 use binary_jolt_kernels::link::{FusedRecordKernel, ProductTerm, RecordColumn};
 use binary_jolt_verifier::stages::link::binary::gf::RecordReduction;
 use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member as Hosted};
@@ -16,6 +17,7 @@ use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, RoundGroupKey, SumcheckError};
 use jolt_verifier::VerifierError;
+use rayon::prelude::*;
 
 trait Record {
     fn ty(class: u8) -> RecordType;
@@ -38,6 +40,21 @@ impl Record for CarrylessRecord {
     fn fields(&self) -> (Option<usize>, u64, u64) {
         (self.class(), self.cycle, self.h())
     }
+}
+
+// Records and product rows consume each class in the same cycle order.
+pub(crate) fn class_ranks(
+    tiles: &DyadicTiledTable<RecordType>,
+    classes: [RecordType; 3],
+) -> [impl Iterator<Item = usize> + '_; 3] {
+    classes.map(|class| {
+        tiles
+            .tiles()
+            .iter()
+            .filter(move |tile| tile.class_id == class)
+            .flat_map(|tile| tile.global_start..tile.global_start + (1 << tile.log_size))
+            .map(|rank| rank as usize)
+    })
 }
 
 impl BinaryRecordTable {
@@ -101,19 +118,12 @@ impl BinaryRecordTable {
         }
         let mut high = BinaryRecordGroup::new(64, rows)?;
         let mut pointers = BinaryRecordGroup::new(shape.pointer().aux_columns(), rows)?;
-        let mut ranks = [0, 1, 2].map(|class| {
-            tiles
-                .tiles()
-                .iter()
-                .filter(move |tile| tile.class_id == R::ty(class))
-                .flat_map(|tile| tile.global_start..tile.global_start + (1 << tile.log_size))
-        });
+        let mut ranks = class_ranks(tiles, [0, 1, 2].map(R::ty));
         for record in records {
             let (class, cycle, word) = record.fields();
             let rank = class
                 .and_then(|class| ranks[class].next())
-                .ok_or_else(|| error("binary call outside its public class"))?
-                as usize;
+                .ok_or_else(|| error("binary call outside its public class"))?;
             high.bits[rank] = word;
             for column in shape
                 .pointer()
@@ -289,7 +299,33 @@ pub fn member(
     // Evaluate all reads of a group together, including every hot bit in
     // a malformed record. A zero pointer is encoded explicitly in full mode.
     for (index, group) in table.groups.iter().enumerate() {
-        if !shape.is_gf() && index == 0 {
+        if index == 0 {
+            if shape.is_gf() {
+                for (i, read) in reduction
+                    .reads()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| r.group == 0)
+                {
+                    let weights = read
+                        .weights
+                        .as_slice()
+                        .try_into()
+                        .map_err(|_| invalid("binary high word weights"))?;
+                    let map = BitLinearMap::new(weights);
+                    tails[i] = read.constant;
+                    // The committed tail may be nonzero even outside the live tiles.
+                    let end = group.bits[live..]
+                        .iter()
+                        .rposition(|&word| word != 0)
+                        .map_or(live, |last| live + last + 1);
+                    group.bits[..end]
+                        .par_iter()
+                        .with_min_len(4096)
+                        .map(|&word| read.constant + map.evaluate(word))
+                        .collect_into_vec(&mut values[i]);
+                }
+            }
             continue;
         }
         let mut support = vec![Vec::new(); group.width];

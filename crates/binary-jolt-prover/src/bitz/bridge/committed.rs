@@ -144,7 +144,7 @@ impl ProductRun {
         let host = HostSources::new(
             registered.gathers(),
             Some(Pointers::sparse(cycles, 1 << log_t).map_err(error)?),
-            columns.prefix_sources,
+            None,
             columns.sources,
             columns.reads,
         )

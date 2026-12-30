@@ -227,7 +227,7 @@ pub struct DeviceChunkWitness {
     pub(crate) final_registers: Vec<u64>,
     pub(crate) final_ram: Arc<Vec<u64>>,
     pub(crate) final_pc: u64,
-    pub(crate) sidecars: DeviceSidecars,
+    pub(crate) sidecars: Arc<DeviceSidecars>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -677,7 +677,7 @@ impl DeviceChunkWitness {
             final_registers: inputs.final_registers,
             final_ram: inputs.final_ram,
             final_pc: inputs.final_pc,
-            sidecars: inputs.sidecars,
+            sidecars: Arc::new(inputs.sidecars),
         })
     }
 

@@ -850,8 +850,7 @@ pub struct FamilyWitness {
     bigint: Option<BigintRecordSource>,
     device_only: bool,
     device_exec_id: Option<DeviceExecId>,
-    device_m_ops: Option<Arc<[DeviceMOp]>>,
-    device_binary_ops: Option<Arc<[DeviceBinaryOp]>>,
+    device_sidecars: Option<Arc<DeviceSidecars>>,
     device_precompile_cycles: Option<Arc<PrecompileCycles>>,
     device_port_calls: Option<Arc<[PortCycle]>>,
 }
@@ -866,8 +865,8 @@ impl PartialEq for FamilyWitness {
             && self.bigint == other.bigint
             && self.device_only == other.device_only
             && self.device_exec_id == other.device_exec_id
-            && self.device_m_ops == other.device_m_ops
-            && self.device_binary_ops == other.device_binary_ops
+            && self.device_m_ops() == other.device_m_ops()
+            && self.device_binary_ops() == other.device_binary_ops()
             && self.device_precompile_cycles == other.device_precompile_cycles
             && self.device_port_calls == other.device_port_calls
             && match (&self.straddle_witness, &other.straddle_witness) {
@@ -973,11 +972,13 @@ impl FamilyWitness {
     }
 
     pub(crate) fn device_m_ops(&self) -> Option<&[DeviceMOp]> {
-        self.device_m_ops.as_deref()
+        self.device_sidecars.as_ref().map(|s| s.m_ops.as_slice())
     }
 
     pub(crate) fn device_binary_ops(&self) -> Option<&[DeviceBinaryOp]> {
-        self.device_binary_ops.as_deref()
+        self.device_sidecars
+            .as_ref()
+            .map(|s| s.binary_ops.as_slice())
     }
 
     pub(crate) fn device_precompile_cycles(&self) -> Option<&Arc<PrecompileCycles>> {
@@ -1018,7 +1019,7 @@ impl FamilyWitness {
         Self::from_decoded_device_sidecars(
             descriptor,
             decoded,
-            sidecars,
+            Arc::new(sidecars.clone()),
             resident_bigint,
             precompile_cycles,
             port_calls,
@@ -1029,7 +1030,7 @@ impl FamilyWitness {
     pub(crate) fn from_decoded_device_sidecars(
         descriptor: &FamilyDescriptor,
         decoded: DecodedDeviceSidecars,
-        sidecars: &DeviceSidecars,
+        sidecars: Arc<DeviceSidecars>,
         resident_bigint: Option<ResidentBigintSource>,
         precompile_cycles: Arc<PrecompileCycles>,
         port_calls: Arc<[PortCycle]>,
@@ -1075,8 +1076,7 @@ impl FamilyWitness {
         if let Some(family) = family.as_mut() {
             family.device_only = true;
             family.device_exec_id = device_exec_id;
-            family.device_m_ops = Some(Arc::from(sidecars.m_ops.as_slice()));
-            family.device_binary_ops = Some(Arc::from(sidecars.binary_ops.as_slice()));
+            family.device_sidecars = Some(sidecars);
             family.device_precompile_cycles = Some(precompile_cycles);
             family.device_port_calls = Some(port_calls);
         }

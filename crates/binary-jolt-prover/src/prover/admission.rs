@@ -809,7 +809,7 @@ impl WitnessAdmission {
                 families.has_straddle_load(),
             );
         }
-        let sidecars = witness.sidecars();
+        let sidecars = Arc::clone(&witness.sidecars);
         let precompile_cycles = Arc::clone(&witness.precompile_cycles);
         let port_calls = Arc::clone(&witness.port_calls);
         let family = run_in_pool(pool, "device witness admission build", || {

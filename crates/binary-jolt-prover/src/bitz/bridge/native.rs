@@ -105,7 +105,6 @@ impl ReflectedPairs {
 
 pub(crate) struct NativeColumns {
     pub sources: Vec<SourceColumn>,
-    pub prefix_sources: Option<Vec<SourceColumn>>,
     pub reads: ReadColumns,
     /// Record order from the binary product pass.
     pub record_cycles: Vec<usize>,
@@ -130,7 +129,6 @@ impl NativeColumns {
     ) -> Result<Self, BinaryJoltProverError> {
         let mut out = Self {
             sources: Vec::with_capacity(sources.len()),
-            prefix_sources: None,
             reads: ReadColumns::default(),
             record_cycles: Vec::new(),
         };
@@ -226,7 +224,6 @@ impl NativeColumns {
         if sources.is_empty() && reads.is_empty() {
             return Ok(Self {
                 sources: Vec::new(),
-                prefix_sources: None,
                 reads: ReadColumns::default(),
                 record_cycles: Vec::new(),
             });
@@ -244,7 +241,6 @@ impl NativeColumns {
         let mut read_sources = HashMap::new();
         let mut out = Self {
             sources: Vec::with_capacity(sources.len()),
-            prefix_sources: None,
             reads: ReadColumns::default(),
             record_cycles: Vec::new(),
         };
