@@ -29,7 +29,7 @@ use super::super::compact::{
     COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
 };
 use super::super::{HostedRecordError, PORT_MAX_DEGREE, PORT_STRIDE};
-use super::lane::Products;
+use super::lane::{mark_cycle_products, Products};
 use super::schedule::{schedule_member_dag, ScheduledMemberDag};
 use super::{lane_point, offset, Meta};
 use crate::device::schedule::bytecode::projection::Group;
@@ -1249,6 +1249,8 @@ impl CompactPortFamilyImage {
                 member.schedule
             });
         }
+
+        mark_cycle_products(members.iter().map(|m| m.schedule), &cols, &mut meta);
 
         // 7. Reserve SplitEq suffix pyramids in the tail of `pub_tables` for GPU expansion;
         //    positive-width JointTile columns reuse their matching SplitEq pyramid bases.

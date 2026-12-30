@@ -258,3 +258,66 @@ fn live_slots(ops: &[CompactOp], result: u8) -> Vec<u32> {
     }
     live
 }
+
+// Identical strings of cycle digits occur in more than one member at the
+// same point. The upper byte is unused by LoadCol and MulCol. It names the
+// string and gives its length, leaving every operand visible to validation.
+pub(super) fn mark_cycle_products(
+    programs: impl Iterator<Item = ScheduledMemberDag>,
+    cols: &[CompactColDesc],
+    meta: &mut Meta,
+) {
+    let mut runs: Vec<(Vec<u32>, Vec<usize>)> = Vec::new();
+    for p in programs {
+        let start = p.ops_at as usize;
+        let ops = &meta.words[start..start + 2 * p.num_ops as usize];
+        let mut pc = 0;
+        let mut targets = vec![false; p.num_ops as usize + 1];
+        for (i, op) in ops.chunks_exact(2).enumerate() {
+            if op[0] as u8 == SKIP {
+                targets[i + 1 + (op[0] >> 16) as usize] = true;
+            }
+        }
+        while pc < ops.len() {
+            let [code, dst, _, _] = ops[pc].to_le_bytes();
+            let cycle = |i: usize| {
+                let c = cols[ops[i + 1] as usize];
+                c.kind == CompactFactorClass::DictPtr as u32 && c.lane_window & 0x00ff_ffff == 0
+            };
+            let mut end = pc + 2;
+            if matches!(code, LOAD | MUL) && cycle(pc) {
+                while end < ops.len()
+                    && !targets[end / 2]
+                    && end - pc < 30
+                    && ops[end].to_le_bytes() == [MUL, dst, dst, 0]
+                    && cycle(end)
+                {
+                    end += 2;
+                }
+                if end - pc >= 8 {
+                    let ids = ops[pc + 1..end].iter().step_by(2).copied();
+                    if let Some((_, sites)) = runs
+                        .iter_mut()
+                        .find(|(key, _)| key.iter().copied().eq(ids.clone()))
+                    {
+                        sites.push(start + pc);
+                    } else {
+                        runs.push((ids.collect(), vec![start + pc]));
+                    }
+                }
+            }
+            pc = end;
+        }
+    }
+    for (id, (digits, sites)) in runs
+        .into_iter()
+        .filter(|(_, v)| v.len() > 1)
+        .take(15)
+        .enumerate()
+    {
+        let tag = ((id + 1) << 4) | digits.len();
+        for site in sites {
+            meta.words[site] |= (tag as u32) << 24;
+        }
+    }
+}

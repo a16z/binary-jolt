@@ -901,6 +901,9 @@ __device__ __noinline__ void check_banked_members(ShortRoundStorage* storage, ui
         const unsigned x = (w >> 16) & 0xffu;
         const unsigned y = w >> 24;
         bool valid = op <= kOpSkipIfColZero;
+        if ((op == kOpLoadCol || op == kOpMulCol) && y != 0u) {
+          valid &= (y & 15u) >= 4u && (y & 15u) <= prog.num_ops - pc;
+        }
         auto touch = [&](uint32_t c) {
           if (c >= remap_cols || shared.prepared.kinds[c] == kInvalidColumn) {
             valid = false;
@@ -1065,7 +1068,9 @@ __device__ __noinline__ void scan_member_programs(Storage* storage, uint32_t max
       const uint32_t dst = (w0 >> 8) & 0xffu;
       const uint32_t src_a = (w0 >> 16) & 0xffu;
       const uint32_t src_b = (w0 >> 24) & 0xffu;
-      if (dst >= max_slots) {
+      if (dst >= max_slots ||
+          ((op == kOpLoadCol || op == kOpMulCol) && src_b != 0u &&
+           ((src_b & 15u) < 4u || (src_b & 15u) > prog.num_ops - pc))) {
         prog_err = true;
         break;
       }
@@ -1357,10 +1362,11 @@ template <typename Tile, typename Storage, typename Sampler>
 __device__ __forceinline__ bjc::F128 run_cached_program(const Storage* shared,
                                                         const RoundProgram& program,
                                                         uint32_t eval_x,
-                                                        const Sampler& col_sampler) {
+                                                        const Sampler& col_sampler,
+                                                        SampleProduct& product) {
   DeviceSlotFile<Tile> slots(shared->layout.cold_off);
-  return eval_member_program_cached(shared->args.meta, shared->args.pub_tables, program.prog,
-                                    eval_x, slots, col_sampler, shared->zero, program.words);
+  return eval_member_program_cached<!Tile::is_lane>(shared->args.meta, shared->args.pub_tables, program.prog,
+                                    eval_x, slots, col_sampler, shared->zero, program.words, product);
 }
 
 __device__ __forceinline__ bool pair_has_flavour(const CompactFamilyRoundArgs& a, uint64_t pair,
@@ -1685,8 +1691,9 @@ __device__ __noinline__ bool add_dead_tail_contributions(Storage* shared) {
     if (sample >= compact_eval_width(program.prog.width, skip_one)) continue;
     const uint32_t eq_col = shared->dead_eq_col[mi];
     const DeadColSampler dead_sampler{a, eq_col, &bad};
-    const bjc::F128 c_mi = eval_member_program_cached(
-        a.meta, a.pub_tables, program.prog, eval_x, slots, dead_sampler, zero, program.words);
+    SampleProduct product;
+    const bjc::F128 c_mi = eval_member_program_cached<false>(
+        a.meta, a.pub_tables, program.prog, eval_x, slots, dead_sampler, zero, program.words, product);
     if (bad) break;
     bjc::F128 contrib = c_mi;
     if (is_lin) {
@@ -1812,14 +1819,18 @@ __device__ __noinline__ void eval_mixed_exchange_cached(Storage* shared) {
     const bool gather = w < narrow;
     const unsigned steps = gather ? 1u : 2u * (a.num_members - narrow);
     const unsigned x = gather ? l_sample % 4u : l_sample;
+    SampleProduct product;
+    const unsigned group = gather ? 1u : a.num_members - narrow;
     for (unsigned step = 0u; step < steps; ++step) {
+      if (step == group) product.tag = 0u;
+      const unsigned member = step < group ? step : step - group;
       unsigned mi;
       if constexpr (Tile::warps == 4u) {
-        mi = gather ? w + 1u : (step < 2u ? 0u : 3u);
+        mi = gather ? w + 1u : (member == 0u ? 0u : 3u);
       } else {
-        mi = gather ? (narrow == 2u ? w : 3u) : step / 2u;
+        mi = gather ? (narrow == 2u ? w : 3u) : member;
       }
-      const unsigned source = gather ? l_sample / 4u : w - narrow + (step & 1u) * narrow;
+      const unsigned source = gather ? l_sample / 4u : w - narrow + unsigned(step >= group) * narrow;
       const int delta = int(source) - int(w);
       auto sampler = make_fast_sampler<Tile>(shared, eval_slot);
       sampler.lo_base = uint32_t(int(sampler.lo_base) + delta * int(L.lo_entries_per_warp));
@@ -1828,7 +1839,7 @@ __device__ __noinline__ void eval_mixed_exchange_cached(Storage* shared) {
       const RoundProgram program = load_fast_program(shared, mi);
       bjc::F128 val{0, 0};
       if (x < compact_eval_width(program.prog.width, skip_one)) {
-        val = run_cached_program<Tile>(shared, program, compact_eval_x(x, skip_one), sampler);
+        val = run_cached_program<Tile>(shared, program, compact_eval_x(x, skip_one), sampler, product);
       }
       if (gather) {
         if constexpr (Tile::warps == 4u) val = bjc::f128_add(val, bjc::shuffle_xor(val, 8));
@@ -1902,6 +1913,7 @@ __device__ __noinline__ void eval_tile(Storage* shared) {
     }
   }();
   const unsigned l_sample = l_s / pass_pairs;
+  SampleProduct product;
   for (uint32_t mi = 0u; mi < shared->args.num_members; ++mi) {
     const bool live = st.active && !(st.dead && (((shared->dead_zero_mask >> mi) & 1u) != 0u));
     if (!__any_sync(0xffffffffu, live)) continue;
@@ -1913,7 +1925,7 @@ __device__ __noinline__ void eval_tile(Storage* shared) {
       const unsigned x = eval_slot ? first + l_s - Tile::primary : l_s;
       bjc::F128 val{0, 0};
       if (live && x < width) {
-        val = run_cached_program<Tile>(shared, program, compact_eval_x(x, skip_one), col_sampler);
+        val = run_cached_program<Tile>(shared, program, compact_eval_x(x, skip_one), col_sampler, product);
       }
       val = Tile::fold(val, l_s, first);
       if (l_s < Tile::primary) {
@@ -1924,7 +1936,7 @@ __device__ __noinline__ void eval_tile(Storage* shared) {
         bjc::F128 val{0, 0};
         if (live && base + l_sample < width) {
           val = run_cached_program<Tile>(
-              shared, program, compact_eval_x(base + l_sample, skip_one), col_sampler);
+              shared, program, compact_eval_x(base + l_sample, skip_one), col_sampler, product);
         }
         val = bjc::f128_add(val, bjc::shuffle_xor(val, output_pairs));
         val = reduce_output_pairs<output_pairs>(val);
@@ -1937,7 +1949,7 @@ __device__ __noinline__ void eval_tile(Storage* shared) {
       bjc::F128 val{0, 0};
       if (live && l_sample < width) {
         val = run_cached_program<Tile>(shared, program, compact_eval_x(l_sample, skip_one),
-                                       col_sampler);
+                                       col_sampler, product);
       }
       val = reduce_output_pairs<output_pairs>(val);
       if ((eval_slot % output_pairs) == 0u) {

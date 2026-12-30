@@ -1666,12 +1666,17 @@ struct DeadColSampler {
   }
 };
 
+struct SampleProduct {
+  F128 value{0, 0};
+  uint32_t tag = 0;
+};
+
 // The block prologue validates every member before its first sample.
-template <typename SlotFile, typename FastColSampler>
+template <bool Share, typename SlotFile, typename FastColSampler>
 BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* pub_tables,
                                               const CompactMemberProg& prog, uint32_t sample,
                                               SlotFile& slots, const FastColSampler& col_sampler,
-                                              uint64_t zero, const uint32_t* words) {
+                                              uint64_t zero, const uint32_t* words, SampleProduct& product) {
   if (prog.num_ops == 0u) return {0, 0};
   // A staged instruction may live in shared memory. Group payloads stay in meta.
   BJC_CP_UNROLL1
@@ -1693,7 +1698,23 @@ BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* 
     if (op == kOpLoadCol || op == kOpAddCol || op == kOpMulCol) {
       const F128 lhs = (op == kOpLoadCol) ? F128{0, 0} : slots.get(src_a);
       if (op != kOpMulCol || (lhs.lo | lhs.hi) != 0ull) {
-        const F128 col_val = col_sampler.eval(imm, sample);
+        F128 col_val;
+        if (Share && src_b && op != kOpAddCol) {
+          const uint32_t length = src_b & 15u;
+          if (product.tag != src_b) {
+            product.value = col_sampler.eval(imm, sample);
+            BJC_CP_UNROLL1
+            for (uint32_t i = 1; i < length; ++i) {
+              const F128 factor = col_sampler.eval(words[2u * (pc + i) + 1u], sample);
+              product.value = f128_mul(product.value, factor, zero);
+            }
+            product.tag = src_b;
+          }
+          col_val = product.value;
+          pc += length - 1u;
+        } else {
+          col_val = col_sampler.eval(imm, sample);
+        }
         if (op == kOpLoadCol) {
           res = col_val;
         } else if (op == kOpAddCol) {
@@ -1708,7 +1729,7 @@ BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* 
         const uint32_t ndst = (nw0 >> 8) & 0xffu;
         const uint32_t nsrc_a = (nw0 >> 16) & 0xffu;
         if (nop != kOpMulCol && nop != kOpAddCol) break;
-        if (ndst != dst || nsrc_a != dst) break;
+        if (ndst != dst || nsrc_a != dst || (Share && (nw0 >> 24))) break;
         ++pc;
         if (nop == kOpAddCol || (res.lo | res.hi) != 0ull) {
           const F128 nval = col_sampler.eval(words[2u * pc + 1u], sample);
