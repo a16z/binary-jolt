@@ -1387,8 +1387,12 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     hashes[7].ports[2].xor_deltas.as_mut().unwrap()[0] ^= 1;
     assert!(decode_device_sidecars(cycles, false, &compact(&hashes)).is_err());
 
-    let par_ports =
-        build_device_ram_ports(cycles, ram_words, &io, &compact(&port_calls), &straddles).unwrap();
+    let indexed = |calls: &[PortCycle], crossings: &[DeviceStraddle]| {
+        let mut records = compact(calls);
+        records.sidecars.straddles = crossings.to_vec();
+        build_device_ram_ports(cycles, ram_words, &io, &Arc::new(records))
+    };
+    let par_ports = indexed(&port_calls, &straddles).unwrap();
     let mut ordinals = BTreeMap::<usize, usize>::new();
     let mut serial_events = Vec::new();
     for i in 0..n {
@@ -1478,14 +1482,7 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         offset: 7,
         _pad: [0; 2],
     };
-    let collision_err = build_device_ram_ports(
-        cycles,
-        ram_words,
-        &io,
-        &compact(&[colliding_call]),
-        &[colliding_straddle],
-    )
-    .unwrap_err();
+    let collision_err = indexed(&[colliding_call], &[colliding_straddle]).unwrap_err();
     assert!(
         matches!(
             collision_err,

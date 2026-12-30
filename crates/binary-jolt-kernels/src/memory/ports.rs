@@ -12,7 +12,7 @@ mod expansion;
 mod runs;
 mod validate;
 use runs::Runs;
-pub use runs::{RamPortGroup, RamPortRun, RunValues};
+pub use runs::{RamPortGroup, RamPortRun, RamPortSource, RunValues};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RamPortId {
