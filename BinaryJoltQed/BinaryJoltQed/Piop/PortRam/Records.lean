@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 
 /-!
 # Port records
