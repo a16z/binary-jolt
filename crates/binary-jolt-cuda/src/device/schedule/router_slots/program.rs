@@ -93,8 +93,6 @@ pub(crate) struct FoldArgs {
     pub(crate) program: *const c_void,
     pub(crate) eq: *const c_void,
     pub(crate) fold: *const c_void,
-    pub(crate) weight: *const c_void,
-    pub(crate) output_weights: *const c_void,
     pub(crate) partials: *const c_void,
     pub(crate) crossings: [*const c_void; 2],
     pub(crate) history_fault: *const c_void,
@@ -103,7 +101,6 @@ pub(crate) struct FoldArgs {
     pub(crate) fold_fields: u64,
     pub(crate) luts: u64,
     pub(crate) indices: u64,
-    pub(crate) routes: u64,
     pub(crate) r_1: [[u64; 2]; 32],
     pub(crate) log_t: u32,
     pub(crate) lo_bits: u32,
@@ -111,8 +108,6 @@ pub(crate) struct FoldArgs {
     pub(crate) column_count: u32,
     pub(crate) pass_count: u32,
     pub(crate) shards: u32,
-    pub(crate) route_runs: u32,
-    pub(crate) warp_only: u32,
     pub(crate) crossings_bound: u32,
     pub(crate) crossing_src: [u32; 2],
     pub(crate) row_shards: u32,
@@ -123,7 +118,7 @@ pub(crate) struct FoldArgs {
 const _: () = assert!(size_of::<Pass>() == 28 * 4);
 #[cfg(feature = "cuda")]
 const _: () =
-    assert!(size_of::<FoldArgs>() == 19 * 8 + 70 * 8 + 12 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
+    assert!(size_of::<FoldArgs>() == 17 * 8 + 69 * 8 + 10 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
 
 /// The device addresses of one fold.
 #[cfg(feature = "cuda")]
@@ -134,26 +129,13 @@ pub(crate) struct Addresses<'a> {
     pub(crate) program: *const c_void,
     pub(crate) eq: *const c_void,
     pub(crate) fold: *const c_void,
-    pub(crate) weight: *const c_void,
-    pub(crate) output_weights: *const c_void,
     pub(crate) partials: *const c_void,
     pub(crate) r_1: &'a [F128],
     pub(crate) cycles: usize,
     pub(crate) multiprocessors: u32,
-    pub(crate) constant_suffix: Option<usize>,
     pub(crate) crossings_bound: bool,
     pub(crate) crossings: [*const c_void; 2],
     pub(crate) history_fault: *const c_void,
-}
-
-// Constant blocks skip aggregation but still reserve its registers and shared
-// memory. At T26, scaling the ~33 ms gain on SHA-2 to 1/128 of the trace gives
-// ~0.26 ms, below the ~0.54 ms slowdown on a padded trace. Keep the one-block
-// minimum and cap the prefix at one grid stride.
-#[cfg(feature = "cuda")]
-fn warp_only(cycles: usize, constant_suffix: Option<usize>) -> bool {
-    let prefix_limit = (cycles / 128).clamp(FOLD_THREADS, FOLD_THREADS * FOLD_BLOCKS);
-    constant_suffix.is_some_and(|start| start <= prefix_limit)
 }
 
 /// The value-independent fold description of one program and layout, bound to
@@ -326,6 +308,11 @@ impl FoldProgram {
         self.sheets
     }
 
+    #[cfg(feature = "cuda")]
+    pub(crate) fn route_runs(&self) -> (u64, u32) {
+        (self.routes as u64, self.route_runs)
+    }
+
     /// The program table's contents: its words, two to a field, low first.
     pub fn fields(&self) -> Vec<F128> {
         self.fields.clone()
@@ -401,7 +388,6 @@ impl FoldProgram {
         passes
             .get_mut(..self.passes.len())?
             .copy_from_slice(&self.passes);
-        let warp_only = !at.crossings_bound && warp_only(at.cycles, at.constant_suffix);
         let wave_cap = if at.multiprocessors == 0 {
             FOLD_BLOCKS
         } else {
@@ -419,8 +405,6 @@ impl FoldProgram {
             program: at.program,
             eq: at.eq,
             fold: at.fold,
-            weight: at.weight,
-            output_weights: at.output_weights,
             partials: at.partials,
             crossings: at.crossings,
             history_fault: at.history_fault,
@@ -429,7 +413,6 @@ impl FoldProgram {
             fold_fields: self.fold_fields as u64,
             luts: self.luts as u64,
             indices: self.indices as u64,
-            routes: self.routes as u64,
             r_1,
             log_t,
             lo_bits: log_t / 2,
@@ -437,8 +420,6 @@ impl FoldProgram {
             column_count: self.columns.len() as u32,
             pass_count: self.passes.len() as u32,
             shards: fold_shards(at.cycles) as u32,
-            route_runs: self.route_runs,
-            warp_only: u32::from(warp_only),
             crossings_bound: u32::from(at.crossings_bound),
             crossing_src: self.crossing_src,
             row_shards: row_shards(at.cycles) as u32,

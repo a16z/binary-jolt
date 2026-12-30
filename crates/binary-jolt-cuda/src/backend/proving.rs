@@ -736,6 +736,16 @@ impl ProvingBackend for CudaSession<'_> {
         if expanded.is_some() && !early {
             self.record(4);
         }
+        #[cfg(feature = "cuda")]
+        if let Some(trace) = expanded.as_ref() {
+            proof.start_router_slots(
+                checked,
+                kernels.session().proof_scope(),
+                witness,
+                &proved,
+                trace,
+            )?;
+        }
         *slot = expanded;
         Ok(proved)
     }

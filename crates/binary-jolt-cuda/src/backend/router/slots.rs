@@ -48,6 +48,8 @@ use crate::device::schedule::{
     },
     ScheduleError,
 };
+#[cfg(feature = "cuda")]
+use crate::device::ExpandedTrace;
 use crate::device::{DeviceTable, StreamArtifacts};
 use crate::{CudaSession, Shape};
 
@@ -417,6 +419,50 @@ impl CudaSession<'_> {
         })
     }
 
+    #[cfg(feature = "cuda")]
+    pub(in crate::backend) fn start_router_slots<S: BitsCommitmentScheme>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+        proof: ProofScope,
+        witness: BinaryWitnessView<'_>,
+        outer: &Outer,
+        trace: &ExpandedTrace,
+    ) -> Result<(), BinaryJoltProverError> {
+        let Some(layout) = &self.shape.router_layouts_for(checked.families()).slots else {
+            return Err(self.fail_device_stage(BATCH));
+        };
+        if !trace.belongs_to_proof(proof)
+            || layout.straddle_load != checked.families().has_straddle_load()
+        {
+            return Err(device(shape_error()));
+        }
+        let r_1 = outer.r_1()?;
+        self.measure(SLOTS, || {
+            let _span = tracing::info_span!("cuda.router.slots.fold").entered();
+            let declared = checked.families().straddle_records();
+            let crossings = if declared.iter().any(Option::is_some) {
+                let ports = witness.ram_port_events();
+                let maps = self
+                    .ensure_crossing_maps(proof, checked, trace, ports)
+                    .map_err(device)?
+                    .ok_or_else(|| device(shape_error()))?;
+                Some(maps)
+            } else {
+                None
+            };
+            layout
+                .native
+                .enqueue_fold(
+                    self.context(),
+                    trace,
+                    &layout.fold,
+                    r_1,
+                    crossings.as_ref().map(|(maps, inv)| (maps, *inv)),
+                )
+                .map_err(device)
+        })
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "the CPU fallback takes the session's sink"
@@ -555,9 +601,7 @@ impl CudaSession<'_> {
         let has_crossings = straddle_records.iter().any(Option::is_some);
         let crossings = if has_crossings {
             let ports = witness.ram_port_events();
-            let ensured = self.with_router_trace(proof, |trace| {
-                self.ensure_crossing_maps(proof, checked, trace, ports)
-            })?;
+            let ensured = self.crossing_maps_for(proof);
             if let Some((maps, invocation)) = ensured.filter(|(maps, _)| {
                 if maps.counted_from(ports) {
                     maps.records().map(|entry| entry.map(|(log, _)| log)) == straddle_records

@@ -458,6 +458,7 @@ const ABI_ENTRIES: &[(&str, &str)] = &[
     ("bje_schedule_ops", "args=*const ScheduleOpsArgs|const bje::ScheduleOpsArgs*; stream=Handle|void*"),
     ("bje_schedule_grind", "ops=*const EngineCommand|const bje::Command*; index=u32|uint32_t; data=*mut c_void|bje::F128*; state=*mut BatchState|bje::BatchState*; scratch=*mut c_void|void*; sms=u32|uint32_t; bits=u32|uint32_t; stream=Handle|void*"),
     ("bje_router_slots_fold", "args=*const c_void|const void*; stream=Handle|void*"),
+    ("bje_router_slots_weights", "program=*const c_void|const void*; weight=*mut c_void|void*; output_weights=*const c_void|const void*; routes=u64|uint64_t; route_runs=u32|uint32_t; fold_fields=u64|uint64_t; stream=Handle|void*"),
     ("bje_router_slots_gather_round", "args=*const RouterSlotsGatherRoundArgs|const bje::RouterSlotsGatherRoundArgs*; stream=Handle|void*"),
     ("bje_router_slots_gather_exit", "args=*const RouterSlotsGatherExitArgs|const bje::RouterSlotsGatherExitArgs*; stream=Handle|void*"),
     ("bje_outer_rows", "args=*const OuterRowsArgs|const bje::OuterRowsArgs*; stream=Handle|void*"),

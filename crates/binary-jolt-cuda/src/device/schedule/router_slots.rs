@@ -27,7 +27,7 @@ pub(crate) use hosted::{validate_gather, PrefixPlan};
 pub use hosted::{validate_resident_gather_fields, ResidentGatherPlan, ResidentPrefixTables};
 pub(crate) use program::SelectorProgram;
 #[cfg(feature = "cuda")]
-pub(crate) use program::{Addresses, FoldArgs, MAX_TRACE_WORDS};
+pub(crate) use program::{Addresses, MAX_TRACE_WORDS};
 pub use program::{FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 
 /// Router shapes, in `ROUTERS` order.
@@ -393,8 +393,6 @@ pub(crate) struct Resident<'a> {
     words: &'a [DeviceTable<u64>],
     index: &'a DeviceTable<u32>,
     rows: &'a TraceRows,
-    #[cfg(feature = "cuda")]
-    constant_suffix: Option<usize>,
 }
 
 /// The device addresses of a [`Resident`] that one fold reads.
@@ -413,8 +411,6 @@ impl<'a> Resident<'a> {
             words: trace.words(),
             index: trace.index(),
             rows: trace.rows()?,
-            #[cfg(feature = "cuda")]
-            constant_suffix: trace.constant_suffix(),
         })
     }
 
@@ -431,11 +427,6 @@ impl<'a> Resident<'a> {
     #[cfg(feature = "cuda")]
     pub(crate) fn rows(&self) -> &'a TraceRows {
         self.rows
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn constant_suffix(&self) -> Option<usize> {
-        self.constant_suffix
     }
 
     /// The addresses a fold of `program` over `cycles` cycles reads on `ctx`.

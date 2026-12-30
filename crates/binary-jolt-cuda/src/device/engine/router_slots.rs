@@ -32,7 +32,9 @@ use super::{
     TableAccess,
 };
 #[cfg(feature = "cuda")]
-use crate::device::schedule::router_slots::{Addresses, FoldArgs, Resident};
+use crate::device::context::lock;
+#[cfg(feature = "cuda")]
+use crate::device::schedule::router_slots::{Addresses, Resident};
 
 #[cfg(feature = "cuda")]
 const ROUND_THREADS: usize = 256;
@@ -48,15 +50,15 @@ const MISSING_EXPANSION: ScheduleError = ScheduleError::Unsupported {
 define_tables! {
     struct SlotsTables / LiveSlotsTables / SlotsLens {
         core: CoreStorage,
-        fold: F128,
+        id_only fold: F128,
         fold_half: F128,
         weight: F128,
         weight_half: F128,
         shape_state: F128,
-        eq: F128,
+        id_only eq: F128,
         id_only static(StaticInput::Router) program: F128,
         output_weights: F128,
-        fold_partials: F128,
+        id_only fold_partials: F128,
     }
 }
 
@@ -129,6 +131,16 @@ struct PreparedPrefix {
     receipt: DeviceTable<F128>,
     pairs: u32,
     plan: PrefixPlan,
+}
+
+#[cfg(feature = "cuda")]
+#[derive(Debug)]
+pub(crate) struct PendingFold {
+    fields: DeviceTable<F128>,
+    program: DeviceTable<F128>,
+    digest: [u8; 32],
+    r_1: Vec<F128>,
+    maps: Option<CrossingMaps>,
 }
 
 /// Planned arena tables, lowered schedule, and shape geometry for `router.slots`.
@@ -381,8 +393,95 @@ impl RouterSlotsBatch {
             .is_some_and(|p| p.plan.members == members && p.plan.shares == shares)
     }
 
-    /// Folds the resident expanded trace and runs `router.slots` through `BatchSession::execute`.
-    /// Calls `prepare` after all device work is enqueued and before the single receipt readback.
+    /// Only the cycle point is needed for F. The column weights and prefix claims arrive later.
+    #[cfg(feature = "cuda")]
+    pub(crate) fn enqueue_fold(
+        &self,
+        ctx: &ProofContext,
+        trace: &ExpandedTrace,
+        fold_program: &FoldProgram,
+        r_1: &[F128],
+        crossings: Option<(&CrossingMaps, u64)>,
+    ) -> Result<(), ScheduleError> {
+        let refuse = || ScheduleError::at(0, Failure::TableShape);
+        let mut pending = lock(&trace.slot_fold);
+        if pending.is_some() || !self.accepts(fold_program) || r_1.len() != self.log_t {
+            return Err(refuse());
+        }
+        let maps = match crossings {
+            Some((maps, inv)) if maps.matches_trace(ctx, trace, self.log_t, inv) => Some(maps),
+            Some(_) => return Err(refuse()),
+            None => None,
+        };
+        let resident = Resident::of(trace).ok_or(MISSING_EXPANSION)?;
+        let cycles = 1_usize << self.log_t;
+        let trace_addrs = resident.addresses(ctx, fold_program, cycles)?;
+        let partial_fields =
+            FoldProgram::partial_fields(cycles, self.fold_fields(), fold_program.bytecode_rows())
+                .ok_or_else(refuse)?;
+        let program = match &resident.rows().stream {
+            Some(cache) => cache.fields_with_digest(
+                ctx,
+                self.tables.program,
+                fold_program.fields_len(),
+                fold_program.packed_fields(),
+                fold_program.digest(),
+            )?,
+            None => DeviceTable::from_host(ctx, self.tables.program, fold_program.packed_fields())?
+                .into_read_only(),
+        };
+        let fields = ctx.reserve(self.tables.fold, self.fold_fields())?;
+        let eq = ctx.reserve(self.tables.eq, self.tables.lens.eq)?;
+        let partials = ctx.reserve(self.tables.fold_partials, partial_fields)?;
+        let args = fold_program
+            .args(Addresses {
+                words: trace_addrs.words,
+                index: trace_addrs.index,
+                rows: trace_addrs.rows,
+                program: program.device(),
+                eq: eq.device(),
+                fold: fields.device(),
+                partials: partials.device(),
+                r_1,
+                cycles,
+                multiprocessors: ctx.device().multiprocessors,
+                crossings_bound: maps.is_some(),
+                crossings: maps.map_or([ptr::null(); 2], |c| c.addresses),
+                history_fault: maps.map_or(ptr::null(), |c| c.fault_address),
+            })
+            .ok_or_else(refuse)?;
+        let leases = resident
+            .words()
+            .iter()
+            .map(|table| &table.lease)
+            .chain([
+                &resident.index().lease,
+                &program.lease,
+                &fields.lease,
+                &eq.lease,
+                &partials.lease,
+            ])
+            .chain(
+                maps.into_iter()
+                    .flat_map(|c| c.maps.iter().flatten().map(|m| &m.lease)),
+            )
+            .chain(maps.map(|c| &c.fault.lease));
+        ctx.launch_leases("bje_router_slots_fold", leases, |stream| {
+            // SAFETY: addresses() checks all source extents and the trace's WHIR row claim.
+            // Fresh output leases exclude aliases and record compute uses before scratch drops.
+            unsafe { ops::bje_router_slots_fold(ptr::from_ref(&args).cast(), stream) }
+        })?;
+        *pending = Some(PendingFold {
+            fields,
+            program,
+            digest: fold_program.digest(),
+            r_1: r_1.to_vec(),
+            maps: maps.cloned(),
+        });
+        Ok(())
+    }
+
+    /// Consumes the trace's pending fold and runs the short rounds and any gather prefix.
     #[expect(
         clippy::too_many_arguments,
         reason = "explicit resident inputs and overlap hook"
@@ -442,32 +541,35 @@ impl RouterSlotsBatch {
     ) -> Result<(Run, Vec<F128>), ScheduleError> {
         let _span = tracing::info_span!("cuda.router.slots").entered();
         let refuse = || ScheduleError::at(0, Failure::TableShape);
-        if !self.accepts(fold_program) {
+        let fold = lock(&trace.slot_fold).take().ok_or_else(refuse)?;
+        if !self.accepts(fold_program)
+            || fold.digest != fold_program.digest()
+            || !ctx.same_context(&fold.fields.ctx)
+            || fold.fields.len() != self.fold_fields()
+            || fold.r_1 != call.r_1
+            || call.output_weights.len() != self.output_weights_len
+        {
             return Err(refuse());
         }
-        let maps = match crossings {
-            Some((maps, inv)) if maps.matches_trace(ctx, trace, self.log_t, inv) => Some(maps),
-            Some(_) => return Err(refuse()),
-            None => None,
-        };
-        let resident = Resident::of(trace).ok_or(MISSING_EXPANSION)?;
-        if self.tables.fold.plan != ctx.device().plan.id {
-            return Err(ScheduleError::Unsupported {
-                op_index: 0,
-                op: "a proof context of another plan",
-            });
+        match (&fold.maps, crossings) {
+            (None, None) => {}
+            (Some(bound), Some((maps, inv)))
+                if bound.matches_trace(ctx, trace, self.log_t, inv)
+                    && maps.matches_trace(ctx, trace, self.log_t, inv)
+                    && bound.fault.lease.same_claim(&maps.fault.lease)
+                    && bound
+                        .maps
+                        .iter()
+                        .zip(&maps.maps)
+                        .all(|(a, b)| match (a, b) {
+                            (Some(a), Some(b)) => a.lease.same_claim(&b.lease),
+                            (None, None) => true,
+                            _ => false,
+                        }) => {}
+            _ => return Err(refuse()),
         }
-        if call.r_1.len() != self.log_t || call.output_weights.len() != self.output_weights_len {
-            return Err(refuse());
-        }
-        let cycles = 1_usize << self.log_t;
-        let trace_addrs = resident.addresses(ctx, fold_program, cycles)?;
-        let partial_fields =
-            FoldProgram::partial_fields(cycles, self.fold_fields(), fold_program.bytecode_rows())
-                .ok_or_else(refuse)?;
-
         let chunk_storage = ctx.device().plan.chunk_storage().ok_or_else(refuse)?;
-        let (live, program, live_prefix, chunk, session) = {
+        let (live, live_prefix, chunk, session) = {
             let _upload = tracing::info_span!("cuda.router.slots.upload").entered();
             let live_prefix = match (&self.prefix, prefix) {
                 (Some(layout), RouterSlotsPrefix::Gathers(gathers)) => {
@@ -482,22 +584,7 @@ impl RouterSlotsBatch {
                 (None, RouterSlotsPrefix::None) => None,
                 _ => return Err(refuse()),
             };
-            let program = match &resident.rows().stream {
-                Some(cache) => cache.fields_with_digest(
-                    ctx,
-                    self.tables.program,
-                    fold_program.fields_len(),
-                    fold_program.packed_fields(),
-                    fold_program.digest(),
-                )?,
-                None => {
-                    DeviceTable::from_host(ctx, self.tables.program, fold_program.packed_fields())?
-                        .into_read_only()
-                }
-            };
-            let live = self.tables.reserve(ctx, |lens| {
-                lens.fold_partials = partial_fields;
-            })?;
+            let live = self.tables.reserve(ctx, |_| {})?;
             ctx.write_host(&live.output_weights, call.output_weights)?;
             let chunk = ChunkTranscript::begin(ctx, chunk_storage)?;
             let session = BatchSession::start(
@@ -507,39 +594,16 @@ impl RouterSlotsBatch {
                 call.start,
                 call.values,
             )?;
-            (live, program, live_prefix, chunk, session)
+            (live, live_prefix, chunk, session)
         };
-
-        let fold_args = fold_program
-            .args(Addresses {
-                words: trace_addrs.words,
-                index: trace_addrs.index,
-                rows: trace_addrs.rows,
-                program: program.device(),
-                eq: live.eq.device(),
-                fold: live.fold.device(),
-                weight: live.weight.device(),
-                output_weights: live.output_weights.device(),
-                partials: live.fold_partials.device(),
-                r_1: call.r_1,
-                cycles,
-                multiprocessors: ctx.device().multiprocessors,
-                constant_suffix: resident.constant_suffix(),
-                crossings_bound: maps.is_some(),
-                crossings: maps.map_or([ptr::null(); 2], |c| c.addresses),
-                history_fault: maps.map_or(ptr::null(), |c| c.fault_address),
-            })
-            .ok_or_else(refuse)?;
 
         tracing::info_span!("cuda.router.slots.schedule").in_scope(|| {
             let mut hooks = SlotsHooks {
                 batch: self,
-                resident: &resident,
                 live: &live,
-                program: &program,
+                fold: &fold,
+                routes: fold_program.route_runs(),
                 prefix: live_prefix.as_ref(),
-                fold_args: &fold_args,
-                maps,
                 prepare: Some(prepare),
             };
             let mut chunk = chunk;
@@ -558,12 +622,10 @@ impl RouterSlotsBatch {
 #[cfg(feature = "cuda")]
 struct SlotsHooks<'a, F: FnOnce()> {
     batch: &'a RouterSlotsBatch,
-    resident: &'a Resident<'a>,
     live: &'a LiveSlotsTables,
-    program: &'a DeviceTable<F128>,
+    fold: &'a PendingFold,
+    routes: (u64, u32),
     prefix: Option<&'a PreparedPrefix>,
-    fold_args: &'a FoldArgs,
-    maps: Option<&'a CrossingMaps>,
     prepare: Option<F>,
 }
 
@@ -576,7 +638,7 @@ impl<'a, F: FnOnce()> SlotsHooks<'a, F> {
     ) -> (&'a DeviceTable<F128>, &'a DeviceTable<F128>, usize) {
         let offset = self.batch.offsets[shape];
         if bound.is_multiple_of(2) {
-            (&self.live.fold, &self.live.weight, offset)
+            (&self.fold.fields, &self.live.weight, offset)
         } else {
             (&self.live.fold_half, &self.live.weight_half, offset / 2)
         }
@@ -588,33 +650,21 @@ impl<F: FnOnce()> MemberHooks for SlotsHooks<'_, F> {
     type Error = ScheduleError;
 
     fn prepare(&mut self, session: &mut BatchSession<'_>) -> Result<(), ScheduleError> {
-        let mut fold_tables: Vec<TableAccess<'_>> = Vec::with_capacity(18);
-        fold_tables.extend(self.resident.words().iter().map(TableAccess::read));
-        fold_tables.extend([
-            TableAccess::read(self.resident.index()),
-            TableAccess::read(self.program),
+        let tables = [
+            TableAccess::read(&self.fold.program),
             TableAccess::read(&self.live.output_weights),
-            TableAccess::write(&self.live.fold),
             TableAccess::write(&self.live.weight),
-            TableAccess::write(&self.live.eq),
-            TableAccess::write(&self.live.fold_partials),
-        ]);
-        if let Some(c) = self.maps {
-            fold_tables.extend(c.maps.iter().flatten().map(TableAccess::read));
-            fold_tables.push(TableAccess::read(&c.fault));
-        }
-        // SAFETY: `fold_tables` leases and aliasing-checks every arena table; the expanded trace
-        // lock keeps `fold_args.rows` live through `session.finish`.
+        ];
+        // SAFETY: the checked fold program bounds each run in the declared weight tables.
         unsafe {
-            session.launch_external("bje_router_slots_fold", None, &fold_tables, |view| {
-                let _ = view.input(self.program)?;
-                let _ = view.input(&self.live.output_weights)?;
-                let _ = view.output(&self.live.fold)?;
-                let _ = view.output(&self.live.weight)?;
-                let _ = view.output(&self.live.eq)?;
-                let _ = view.output(&self.live.fold_partials)?;
-                Ok(ops::bje_router_slots_fold(
-                    ptr::from_ref(self.fold_args).cast(),
+            session.launch_external("bje_router_slots_weights", None, &tables, |view| {
+                Ok(ops::bje_router_slots_weights(
+                    view.input(&self.fold.program)?,
+                    view.output(&self.live.weight)?,
+                    view.input(&self.live.output_weights)?,
+                    self.routes.0,
+                    self.routes.1,
+                    self.live.weight.len() as u64,
                     view.stream(),
                 ))
             })
@@ -1277,6 +1327,7 @@ mod tests {
             let start = EndState::capture(&tape()).unwrap();
             let (run, _) = session
                 .with_expanded_trace(|trace| {
+                    batch.enqueue_fold(ctx, trace, &case.program, &case.device.r_1, None)?;
                     batch.run_resident(
                         ctx,
                         trace,

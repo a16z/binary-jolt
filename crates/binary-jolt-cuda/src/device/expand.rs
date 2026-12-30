@@ -60,6 +60,8 @@ pub(crate) use pack::{
 use crate::backend::ResidentOuterLayout;
 use crate::device::budget::{BITZ_FRONT, COMMIT, OUTER, REDUCE_CYCLES};
 use crate::device::context::ProofContext;
+#[cfg(feature = "cuda")]
+use crate::device::engine::router_slots::PendingFold;
 use crate::device::error::GpuError;
 #[cfg(not(feature = "cuda"))]
 use crate::device::ffi::unlinked;
@@ -688,6 +690,8 @@ pub struct ExpandedTrace {
     rows: Option<TraceRows>,
     proof: Option<ProofScope>,
     pub(crate) crossing_input: Mutex<Option<CrossingInput>>,
+    #[cfg(feature = "cuda")]
+    pub(crate) slot_fold: Mutex<Option<PendingFold>>,
     constant_suffix: Option<ConstantSuffix>,
 }
 
@@ -820,6 +824,7 @@ impl ExpandedTrace {
             rows: None,
             proof: None,
             crossing_input: Mutex::default(),
+            slot_fold: Mutex::default(),
             constant_suffix: None,
         }
     }
@@ -1010,6 +1015,8 @@ pub(crate) fn expand<T: CpuWords>(
         }),
         proof: None,
         crossing_input: Mutex::default(),
+        #[cfg(feature = "cuda")]
+        slot_fold: Mutex::default(),
         constant_suffix: launch.geometry.suffix,
     }))
 }
