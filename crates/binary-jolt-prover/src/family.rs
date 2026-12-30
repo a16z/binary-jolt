@@ -29,7 +29,7 @@ use binary_jolt_arith::integer::{placement::RecordPlacement, MOpcode, Record};
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::records::{ExecutionRecords, KeccakRecord};
 use binary_jolt_arith::{BitsRow, BytecodeRow, Layout, MemoryFamily, Variant};
-use binary_jolt_isa::{GfPairWords, KeccakCall, PortCall, PortCycle};
+use binary_jolt_isa::{BigintFlavour, GfPairWords, KeccakCall, PortCall, PortCycle};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::key::FamilyEntry;
 
@@ -218,6 +218,8 @@ impl DeviceCrossings {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceSidecars {
     pub m_ops: DeviceMRecords,
+    /// Counts of Xbigint calls held exclusively by the bound replay arena.
+    pub resident_bigint_counts: [u32; BigintFlavour::COUNT],
     pub port_calls: Vec<DevicePortCall>,
     pub port_pre_words: Arc<Vec<u64>>,
     pub straddles: DeviceCrossings,
@@ -266,6 +268,8 @@ pub(crate) fn decode_device_sidecars(
         || -> Result<TraceCalls, BinaryJoltProverError> {
             let mut records = ExecutionRecords::default();
             let mut calls = TraceCalls::empty();
+            calls.bigint_counts = sidecars.resident_bigint_counts.map(u64::from);
+            calls.bigint_calls = inputs.resident_bigint;
             let mut prev_bin = None;
             for op in &sidecars.binary_ops {
                 let cycle = op.cycle as usize;
@@ -1004,7 +1008,8 @@ impl FamilyWitness {
 
     /// Live prefix of the checked, tail-padded partition for this port stream.
     pub fn device_keccak_live(&self, partition: KeccakPartition, calls: usize) -> Option<usize> {
-        if self.device_records.as_ref()?.sidecars.port_calls.len() != calls {
+        let records = self.device_records.as_ref()?;
+        if records.calls.len() + records.resident_bigint != calls {
             return None;
         }
         Some(
@@ -1062,6 +1067,13 @@ impl FamilyWitness {
         device_exec_id: Option<DeviceExecId>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
         inputs.sidecars.m_ops.validate(descriptor)?;
+        if inputs.resident_bigint != 0
+            && (device_exec_id.is_none()
+                || descriptor.bigint_placement().map(|p| p.counts())
+                    != Some(&decoded.calls.bigint_counts))
+        {
+            return Err(failure("unbound resident Xbigint calls"));
+        }
         if decoded.straddles.is_none()
             && (device_exec_id.is_none()
                 || (!descriptor.has_live_records()

@@ -655,18 +655,6 @@ impl ProvingBackend for CudaSession<'_> {
                         sends,
                     )
                 });
-                if let Some(gate) = self
-                    .reduce_gate
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take()
-                {
-                    if result.is_ok() && self.context.record_after_reduce().is_ok() {
-                        gate.signal_ready();
-                    } else {
-                        gate.cancel();
-                    }
-                }
                 if result.is_err() {
                     self.invalidate_strict_bigint();
                 }

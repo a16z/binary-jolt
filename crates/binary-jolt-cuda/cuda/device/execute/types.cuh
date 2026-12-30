@@ -145,8 +145,9 @@ struct ExecSegment {
   uint32_t straddle_end;
   uint32_t binary_start;
   uint32_t binary_end;
+  uint32_t keccak_start;
 };
-static_assert(sizeof(ExecSegment) == 56);
+static_assert(sizeof(ExecSegment) == 60);
 
 // Compact sidecar records matching the prover's `Device*` contract.
 struct DeviceMOp {

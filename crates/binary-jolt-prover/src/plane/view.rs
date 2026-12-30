@@ -460,6 +460,15 @@ impl DeviceChunkWitness {
     /// Builds a device-only chunk witness from metadata and compact executor sidecars.
     pub fn from_device_sidecars(inputs: DeviceChunkInputs) -> Result<Self, BinaryJoltProverError> {
         let cycles = inputs.cycles;
+        if inputs
+            .sidecars
+            .resident_bigint_counts
+            .iter()
+            .any(|&n| n != 0)
+            && (inputs.exec_id.is_none() || !inputs.layout.configuration().xbigint())
+        {
+            return Err(BinaryJoltProverError::OutputLayoutMismatch);
+        }
         if inputs.sidecars.straddles.resident()
             && (inputs.exec_id.is_none()
                 || (!inputs.layout.configuration().zicclsm()
@@ -649,7 +658,7 @@ impl DeviceChunkWitness {
         self.final_pc
     }
 
-    /// Yields the validated call types in local cycle order.
+    /// Yields host-visible calls in local cycle order, including every Keccak call.
     pub fn port_kinds(&self) -> impl Iterator<Item = PortCall> + '_ {
         self.records.calls.iter().map(|entry| entry.call)
     }

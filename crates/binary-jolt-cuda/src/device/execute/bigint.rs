@@ -30,6 +30,8 @@ pub(crate) struct ExecSidecarArena {
     pub(super) decoded: usize,
     pub(super) post: usize,
     pub(super) count: u32,
+    pub(crate) bigint_calls: u32,
+    pub(crate) bigint_words: usize,
     pub(super) tape_words: u64,
     pub(super) post_words: u64,
     pub(super) cycles: u32,

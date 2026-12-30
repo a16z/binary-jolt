@@ -15,6 +15,7 @@ pub(crate) struct ExecHistory {
     pub(crate) events: DeviceTable<u64>,
     pub(crate) deltas: Option<DeviceTable<u64>>,
     pub(crate) calls: u32,
+    pub(crate) call_words: usize,
     pub(crate) crossings: [usize; 2],
 }
 
