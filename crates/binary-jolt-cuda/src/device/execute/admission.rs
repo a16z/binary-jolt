@@ -106,10 +106,12 @@ pub(super) fn records<T>(
     if capacity < 9 {
         return Err(ExecError::Geometry("missing admission window"));
     }
+    let slots = tracing::info_span!("cuda.exec.admission.slots").entered();
     let guard = device.upload_next.lock()?;
     for slot in 0..device.uploads.len() {
         ctx.wait_for_slot(slot)?;
     }
+    drop(slots);
     loop {
         let mut windows = [([0_u32; 4], 0); 2];
         for (window, slot) in windows.iter_mut().zip(&device.uploads) {
@@ -147,11 +149,22 @@ pub(super) fn records<T>(
         }
         // The status transfer fences both mapped windows and rejects incomplete
         // replay before any projected record is read.
+        let wait = tracing::info_span!(
+            "cuda.exec.admission.wait",
+            mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
+            status_bytes = if selectors.is_none() {
+                (SELECTOR_ROWS + 5) * 8
+            } else {
+                0
+            },
+        )
+        .entered();
         if selectors.is_none() {
             selectors = Some(status(ctx, args, chunk)?);
         } else {
             ctx.sync_whir_compute()?;
         }
+        drop(wait);
         for (([m, p, s, b], len), slot) in windows.into_iter().zip(&device.uploads) {
             if len == 0 {
                 break;

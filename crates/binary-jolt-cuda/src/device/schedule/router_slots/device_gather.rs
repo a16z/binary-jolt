@@ -58,6 +58,12 @@ struct GatherPrefixBitSumsArgs {
     param2: u32,
     stride: u32,
     offset: u32,
+    shape: FactorShape,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FactorShape {
     low_log: u32,
     split: u32,
     scalar_offset: u32,
@@ -200,15 +206,31 @@ fn equality_prefix(point: &[F128], count: usize) -> Result<Vec<F128>, ScheduleEr
     Ok(weights)
 }
 
-struct Factors {
-    values: Vec<F128>,
-    split: u32,
-    scalar_offset: u32,
-    low_log: u32,
+struct Factors<'a> {
+    inner: Vec<F128>,
+    outer: Vec<F128>,
+    scalar: &'a [F128],
 }
 
-impl Factors {
-    fn for_job(job: &DeviceGatherJob<'_>, count: usize) -> Result<Self, ScheduleError> {
+impl<'a> Factors<'a> {
+    fn shape(&self) -> FactorShape {
+        FactorShape {
+            low_log: self.scalar.len().max(1).ilog2(),
+            split: self.inner.len().ilog2(),
+            scalar_offset: (self.inner.len() + self.outer.len()) as u32,
+        }
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        self.inner
+            .iter()
+            .chain(&self.outer)
+            .chain(self.scalar)
+            .flat_map(|v| v.to_raw().to_le_bytes())
+            .collect()
+    }
+
+    fn for_job(job: &DeviceGatherJob<'a>, count: usize) -> Result<Self, ScheduleError> {
         let refuse = || ScheduleError::at(0, Failure::TableShape);
         let point = job.tensor.point();
         let low = job.tensor.low_records();
@@ -222,34 +244,31 @@ impl Factors {
         }
         let split = (high - 1).bit_width() / 2;
         let (inner, outer) = point.split_at(split as usize);
-        let mut values = equality_table(inner).map_err(|_| refuse())?;
+        let mut inner = equality_table(inner).map_err(|_| refuse())?;
         let scale = if job.is_scalar && low == 1 {
             job.tensor.coefficient * *job.tensor.table().first().ok_or_else(refuse)?
         } else {
             job.tensor.coefficient
         };
-        for v in &mut values {
+        for v in &mut inner {
             *v *= scale;
         }
-        values.extend(equality_prefix(outer, high.div_ceil(1 << split))?);
-        let scalar_offset = values.len() as u32;
-        let low_log = if job.is_scalar && low > 1 {
+        let outer = equality_prefix(outer, high.div_ceil(inner.len()))?;
+        let scalar = if job.is_scalar && low > 1 {
             if job.tensor.table().len() != low {
                 return Err(refuse());
             }
-            values.extend_from_slice(job.tensor.table());
-            job.tensor.low_log() as u32
+            job.tensor.table()
         } else {
-            0
+            &[]
         };
-        if values.len() > FACTOR_FIELDS {
+        if inner.len() + outer.len() + scalar.len() > FACTOR_FIELDS {
             return Err(refuse());
         }
         Ok(Self {
-            values,
-            split,
-            scalar_offset,
-            low_log,
+            inner,
+            outer,
+            scalar,
         })
     }
 }
@@ -509,12 +528,7 @@ pub(crate) fn launch_device_gathers<'a>(
                 continue;
             }
             let factors = Factors::for_job(job, total)?;
-            let bytes: Vec<_> = factors
-                .values
-                .iter()
-                .flat_map(|v| v.to_raw().to_le_bytes())
-                .collect();
-            ctx.write_host_bytes_at(scratch, weights_byte_off, &bytes)?;
+            ctx.write_host_bytes_at(scratch, weights_byte_off, &factors.bytes())?;
             let global_slot = pair_base.checked_add(job.local_slot).ok_or_else(refuse)?;
             let out_field_off = header_fields
                 .checked_add(global_slot.checked_mul(pair_stride).ok_or_else(refuse)?)
@@ -578,9 +592,7 @@ pub(crate) fn launch_device_gathers<'a>(
                     param2: 0,
                     stride: u32::try_from(step).map_err(|_| refuse())?,
                     offset: u32::try_from(offset).map_err(|_| refuse())?,
-                    low_log: factors.low_log,
-                    split: factors.split,
-                    scalar_offset: factors.scalar_offset,
+                    shape: factors.shape(),
                 };
                 match target {
                     SourceTarget::Word(t) => {
@@ -668,39 +680,69 @@ mod tests {
             .collect()
     }
 
+    const WINDOW: usize = 65539;
+
+    fn window_tensor(scalar: bool) -> OmegaTensor {
+        let (bits, width) = if scalar {
+            (TableBits::Scalar, 4)
+        } else {
+            (TableBits::Word, 128)
+        };
+        OmegaTensor::new(
+            0,
+            (0..17).map(elem).collect(),
+            bits,
+            (0..width).map(|i| elem(i + 17)).collect(),
+        )
+        .unwrap()
+        .scaled(elem(300))
+    }
+
+    fn window_factors(tensor: &OmegaTensor) -> Factors<'_> {
+        let is_scalar = tensor.bits() == TableBits::Scalar;
+        Factors::for_job(
+            &DeviceGatherJob {
+                local_slot: 0,
+                is_scalar,
+                tensor,
+                low_row: (!is_scalar).then_some(1),
+            },
+            WINDOW,
+        )
+        .unwrap()
+    }
+
+    fn cpu_weights(tensor: &OmegaTensor) -> impl Iterator<Item = F128> + '_ {
+        let scalar = tensor.bits() == TableBits::Scalar;
+        let eq = equality_table(tensor.point()).unwrap();
+        (0..WINDOW).map(move |i| {
+            let mut w = tensor.coefficient * eq[if scalar { i / 4 } else { i }];
+            if scalar {
+                w *= tensor.table()[i % 4];
+            }
+            w
+        })
+    }
+
     // keep: (c) split equality factors reproduce scalar and strided word weights across a partial tile
     #[test]
     fn gather_factors_match_truncated_windows() {
-        let point: Vec<_> = (0..17).map(elem).collect();
-        for (bits, width) in [(TableBits::Scalar, 4), (TableBits::Word, 128)] {
-            let tensor = OmegaTensor::new(
-                0,
-                point.clone(),
-                bits,
-                (0..width).map(|i| elem(i + 17)).collect(),
-            )
-            .unwrap()
-            .scaled(elem(300));
-            let scalar = bits == TableBits::Scalar;
-            let job = DeviceGatherJob {
-                local_slot: 0,
-                is_scalar: scalar,
-                tensor: &tensor,
-                low_row: (!scalar).then_some(1),
-            };
-            let n = 65539;
-            let f = Factors::for_job(&job, n).unwrap();
-            for i in [0, 1, 3, 4, 255, 256, 32767, 32768, 65538] {
-                let h = i >> f.low_log;
-                let size = 1usize << f.split;
-                let mut actual = f.values[h & (size - 1)] * f.values[size + (h >> f.split)];
-                let mut expected =
-                    tensor.coefficient * eq_index(&point, if scalar { i / 4 } else { i }).unwrap();
-                if scalar {
-                    actual *= f.values[f.scalar_offset as usize + (i & 3)];
-                    expected *= tensor.table()[i & 3];
-                }
-                assert_eq!(actual, expected);
+        for scalar in [false, true] {
+            let tensor = window_tensor(scalar);
+            let f = window_factors(&tensor);
+            let mut actual = f
+                .outer
+                .iter()
+                .flat_map(|&hi| f.inner.iter().map(move |&lo| lo * hi))
+                .flat_map(|w| {
+                    f.scalar
+                        .iter()
+                        .copied()
+                        .chain(f.scalar.is_empty().then_some(F128::one()))
+                        .map(move |s| w * s)
+                });
+            for expected in cpu_weights(&tensor) {
+                assert_eq!(actual.next(), Some(expected));
             }
         }
     }
@@ -927,20 +969,23 @@ mod tests {
             .map(|i| elem(500 + i as u64))
             .collect();
         let mut cycles_bytes = Vec::new();
-        let mut weights_bytes = Vec::new();
-        for (&c, &w) in record_cycles.iter().zip(&weights) {
+        for &c in &record_cycles {
             cycles_bytes.extend_from_slice(&(c as u32).to_le_bytes());
-            weights_bytes.extend_from_slice(&w.to_raw().to_le_bytes());
         }
+        let mut inner = weights.clone();
+        inner.resize(inner.len().next_power_of_two(), F128::zero());
+        let factors = Factors {
+            inner,
+            outer: vec![F128::one()],
+            scalar: &[],
+        };
         let weights_byte_off = (DEVICE_GATHER_TILE / 2) * size_of::<u64>();
         let fault_byte_off = weights_byte_off + (FACTOR_FIELDS * 2) * size_of::<u64>();
         let lut_byte_off = fault_byte_off + FAULT_WORDS * size_of::<u64>();
         let valid_byte_off = lut_byte_off + bytecode.rows().len().max(1) * size_of::<u64>();
 
-        weights_bytes.resize(16 * size_of::<F128>(), 0);
-        weights_bytes.extend_from_slice(&F128::one().to_raw().to_le_bytes());
         ctx.write_host_bytes_at(&scratch, 0, &cycles_bytes).unwrap();
-        ctx.write_host_bytes_at(&scratch, weights_byte_off, &weights_bytes)
+        ctx.write_host_bytes_at(&scratch, weights_byte_off, &factors.bytes())
             .unwrap();
         ctx.write_host_bytes_at(&scratch, fault_byte_off, &[0_u8; 4])
             .unwrap();
@@ -971,9 +1016,7 @@ mod tests {
             param2: 0,
             stride: 1,
             offset: 0,
-            low_log: 0,
-            split: 4,
-            scalar_offset: 17,
+            shape: factors.shape(),
         };
         ctx.launch_leases(
             "bjg_gather_prefix_bit_sums",
@@ -995,6 +1038,50 @@ mod tests {
             }
         }
         assert_eq!(gpu_sums.as_slice(), cpu_sums.as_slice());
+        let original = cycles_bytes.clone();
+        for scalar in [false, true] {
+            let tensor = window_tensor(scalar);
+            let factors = window_factors(&tensor);
+            ctx.write_host_bytes_at(&scratch, weights_byte_off, &factors.bytes())
+                .unwrap();
+            ctx.zero_table(&out).unwrap();
+            let mut expected = [F128::zero(); WORD_LEN];
+            let mut weights = cpu_weights(&tensor);
+            for offset in (0..WINDOW).step_by(DEVICE_GATHER_TILE) {
+                let count = (WINDOW - offset).min(DEVICE_GATHER_TILE);
+                cycles_bytes.clear();
+                for (i, w) in weights.by_ref().take(count).enumerate() {
+                    let cycle = record_cycles[(offset + i) % record_cycles.len()];
+                    cycles_bytes.extend_from_slice(&(cycle as u32).to_le_bytes());
+                    for (b, sum) in expected.iter_mut().enumerate() {
+                        let bit = if scalar { 0 } else { b };
+                        if (words_a_host[cycle] >> bit) & 1 != 0 {
+                            *sum += w;
+                        }
+                    }
+                }
+                ctx.write_host_bytes_at(&scratch, 0, &cycles_bytes).unwrap();
+                let window = GatherPrefixBitSumsArgs {
+                    count: count as u32,
+                    offset: offset as u32,
+                    kind: KIND_WORD,
+                    is_scalar: u32::from(scalar),
+                    shape: factors.shape(),
+                    ..args
+                };
+                ctx.launch_leases(
+                    "bjg_gather_prefix_bit_sums",
+                    [&scratch.lease, &out.lease, &words_a.lease, &words_b.lease].into_iter(),
+                    |stream| {
+                        // SAFETY: one tile of live cycles and the full window factors fit scratch.
+                        unsafe { bjg_gather_prefix_bit_sums((&raw const window).cast(), stream) }
+                    },
+                )
+                .unwrap();
+            }
+            assert_eq!(out.to_host().unwrap().as_slice(), expected.as_slice());
+        }
+        ctx.write_host_bytes_at(&scratch, 0, &original).unwrap();
         let mut fault_bytes = [0_u8; 4];
         ctx.read_host_bytes_at(&scratch, fault_byte_off, &mut fault_bytes)
             .unwrap();
