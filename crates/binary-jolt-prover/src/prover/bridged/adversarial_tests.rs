@@ -48,6 +48,7 @@ use binary_jolt_verifier::transcript::{
     recorded_fixture, BinaryJoltTranscript, PreparedTranscript,
 };
 use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
+use binary_jolt_verifier::whir::wire::WhirOpeningProof;
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::F128;
 use jolt_verifier::VerifierError;
@@ -296,8 +297,29 @@ fn bitz_backend_reduces_and_opens_device_auxiliary() {
     let output = &outcomes[0];
     let partials = output.output_claims.as_slice().try_into().unwrap();
     let (column, row) = output.point.split_at(LOG_SHEET_COLUMNS);
-    let pending = state.into_pending(ColumnsClaim::new(column.to_vec(), row.to_vec(), partials));
-    let opening = auxiliary::open(pending, &mut transcript).unwrap();
+    let claim = ColumnsClaim::new(column.to_vec(), row.to_vec(), partials);
+    let mut streamed = transcript.fork();
+    let start = transcript.events().len();
+    let stream_start = streamed.events().len();
+    let opening = auxiliary::open(state.into_pending(claim.clone()), &mut transcript).unwrap();
+    let mut ordered = Vec::new();
+    WhirOpeningProof::read_for(
+        &opening,
+        source.geometry(),
+        source.parameters(),
+        AuxSource::OPENING,
+    )
+    .unwrap()
+    .write_ordered(&mut ordered, &source.schedule().unwrap())
+    .unwrap();
+    let (_, _, oracle) = device_auxiliary_root(&mut recorded_fixture(b"device-auxiliary"));
+    let mut wire = Output::default();
+    auxiliary::open_stream(oracle.into_pending(claim), &mut streamed, &mut wire).unwrap();
+    assert_eq!(wire.into_bytes(), ordered);
+    assert_eq!(
+        &streamed.events()[stream_start..],
+        &transcript.events()[start..]
+    );
     let mut counts = Witness::default().counts();
     counts[MOpcode::MUL as usize] = 1;
     let layout = IntegerLayout::new(&counts).unwrap();

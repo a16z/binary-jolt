@@ -87,10 +87,8 @@ fn schedule(batch: &Batch, challenges: &Challenges, claims: &Claims) -> Schedule
 fn values(schedule: &Schedule, claims: [F128; MEMBERS]) -> Values {
     let mut fields = vec![None; schedule.slot_counts().0 as usize];
     let inputs = schedule.batch_claim().unwrap().inputs;
-    assert_eq!(inputs.len as usize, MEMBERS);
-    for (k, claim) in claims.into_iter().enumerate() {
-        fields[inputs.start as usize + k] = Some(claim);
-    }
+    let start = inputs.start as usize;
+    fields[start..start + inputs.len as usize].copy_from_slice(&claims.map(Some));
     let mut values = Values::new(fields, Vec::new());
     values.mark_derived(inputs).unwrap();
     values

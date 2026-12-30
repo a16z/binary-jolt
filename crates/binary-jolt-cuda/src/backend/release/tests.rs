@@ -186,52 +186,50 @@ fn strict_release_policy_gates() {
     assert!(admit_resident_statement(&pre_exp, exp_spec).is_err());
 }
 
-fn build_mask63_occupied_elf() -> Vec<u8> {
-    use binary_jolt_isa::{BigintFlavour, KeccakCall};
-
-    let mut words = vec![asm::auipc(10, 2), asm::addi(5, 0, 7), asm::addi(6, 0, 11)];
-    for lane in 0..8 {
-        words.push(asm::sd(10, 5, lane * 8));
-    }
-    // Integer M (`MUL x7`, `DIV x16`, `REM x17` on x5, x6) and Zbc (`CLMUL x8, x5, x6`).
-    words.extend([0x0262_83b3, 0x0262_c833, 0x0262_e8b3, 0x0a62_9433]);
-    // Unaligned straddle store + load at offset +3 (scratch buffer x10 + 192).
-    words.push(asm::addi(9, 10, 192));
-    words.push(asm::sd(9, 7, 3));
-    words.push(asm::ld(13, 9, 3));
-    // Xgf128 reads x2:x3 and x4:x5 and overwrites x8:x9 after the crossing.
-    words.extend([
-        asm::addi(2, 0, 7),
-        asm::addi(3, 0, 11),
-        asm::addi(4, 0, 11),
-        (0x60 << 25) | (4 << 20) | (2 << 15) | (8 << 7) | 0x0b,
-        asm::addi(14, 9, 1),
-        asm::addi(15, 9, 2),
-    ]);
-    // Xbigint 256-bit MULMOD uses x10 and x11 as inputs and x12 as output.
-    words.push(asm::addi(11, 10, 64));
-    words.push(asm::addi(12, 10, 128));
-    for lane in 0..4 {
-        words.push(asm::sd(11, 6, lane * 8));
-    }
-    words.push(BigintFlavour::from_slot(0, false).unwrap().word());
-    words.push(KeccakCall::Sha3_256_64.word());
-    words.push(asm::jolt_success());
-    build_elf64(&words, &[], StrtabOrder::GnuLd)
+#[derive(Clone, Copy)]
+enum Population {
+    Binary,
+    MulOnly,
+    Joint,
+    BinaryJoint,
 }
 
-fn build_mask63_mul_aux_elf(mul_blocks: i32) -> Vec<u8> {
+fn build_mask63_elf(population: Population) -> Vec<u8> {
     use binary_jolt_isa::{BigintFlavour, KeccakCall};
 
-    const UNROLL: i32 = 32;
     let mut words = vec![asm::auipc(10, 2), asm::addi(5, 0, 7), asm::addi(6, 0, 11)];
     for lane in 0..8 {
         words.push(asm::sd(10, 5, lane * 8));
     }
-    words.push(asm::addi(13, 0, mul_blocks));
-    words.extend(std::iter::repeat_n(0x0262_83b3, UNROLL as usize));
-    words.push(asm::addi(13, 13, -1));
-    words.push(asm::bne(13, 0, -4 * (UNROLL + 1)));
+    if !matches!(population, Population::MulOnly) {
+        // MUL, DIV and REM on x5 and x6 exercise both sparse members.
+        words.extend([0x0262_83b3, 0x0262_c833, 0x0262_e8b3]);
+    }
+    if matches!(population, Population::Binary | Population::BinaryJoint) {
+        words.push(0x0a62_9433);
+        // Unaligned straddle store + load at offset +3 (scratch buffer x10 + 192).
+        words.push(asm::addi(9, 10, 192));
+        words.push(asm::sd(9, 7, 3));
+        words.push(asm::ld(13, 9, 3));
+        // Xgf128 reads x2:x3 and x4:x5 and overwrites x8:x9 after the crossing.
+        words.extend([
+            asm::addi(2, 0, 7),
+            asm::addi(3, 0, 11),
+            asm::addi(4, 0, 11),
+            (0x60 << 25) | (4 << 20) | (2 << 15) | (8 << 7) | 0x0b,
+            asm::addi(14, 9, 1),
+            asm::addi(15, 9, 2),
+        ]);
+    }
+    if !matches!(population, Population::Binary) {
+        // 8,192 MULs plus MULMOD cross the auxiliary WHIR threshold.
+        const UNROLL: i32 = 32;
+        words.push(asm::addi(13, 0, 256));
+        words.extend(std::iter::repeat_n(0x0262_83b3, UNROLL as usize));
+        words.push(asm::addi(13, 13, -1));
+        words.push(asm::bne(13, 0, -4 * (UNROLL + 1)));
+    }
+    // Xbigint 256-bit MULMOD uses x10 and x11 as inputs and x12 as output.
     words.push(asm::addi(11, 10, 64));
     words.push(asm::addi(12, 10, 128));
     for lane in 0..4 {
@@ -253,7 +251,9 @@ struct Occupied {
     families: FamilyDescriptor,
 }
 
-fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, binary: bool) -> Occupied {
+fn occupied(suite: HashSuite, population: Population) -> Occupied {
+    let elf = build_mask63_elf(population);
+    let binary = matches!(population, Population::Binary | Population::BinaryJoint);
     let advice_bytes = [0u8; 8];
     let memory = MemoryConfig {
         max_input_size: 8,
@@ -414,15 +414,55 @@ fn prove_and_check_parity(case: Occupied) {
     oracles.finish().unwrap();
 }
 
+// keep: (b) a joint outer proof must authenticate the streamed auxiliary opening.
+#[test]
+fn joint_auxiliary_stream_rejects_tampering() {
+    use binary_jolt_verifier::proof::stream::{ProofReads, ReadSection};
+    use binary_jolt_verifier::verifier::{verify, VerifyRequest};
+
+    for suite in HashSuite::ALL {
+        for population in [Population::Joint, Population::BinaryJoint] {
+            let case = occupied(suite, population);
+            let check = |bytes: &[u8]| {
+                verify(VerifyRequest::required_bytes(
+                    case.pre.verifier(),
+                    &case.statement,
+                    bytes,
+                ))
+                .map(drop)
+            };
+            let mut proof = case.cpu_proof;
+            let reads = ProofReads::capture(|| check(&proof)).unwrap();
+            let start = reads.section_start(ReadSection::AuxiliaryOpening).unwrap();
+            assert!(check(&proof[..start]).is_err());
+            proof[start] ^= 1;
+            assert!(check(&proof).is_err());
+        }
+    }
+}
+
 // keep: (d) native CUDA mask-63 strict release matches CPU proof bytes across both Sha3_256 and Keccak256
 #[test]
 #[ignore = "requires CUDA"]
 fn strict_release_mask63_cuda_matches_cpu_both_suites() {
     for suite in HashSuite::ALL {
-        let case = occupied_from_elf(build_mask63_occupied_elf(), suite, true);
-        let bitz = case.compiled.shape.bitz_layouts_for(&case.families);
-        assert!(bitz.is_some_and(|b| !b.sparse.is_empty()));
-        prove_and_check_parity(case);
+        for population in [
+            Population::Binary,
+            Population::Joint,
+            Population::BinaryJoint,
+        ] {
+            let case = occupied(suite, population);
+            let bitz = case
+                .compiled
+                .shape
+                .bitz_layouts_for(&case.families)
+                .unwrap();
+            assert!(!bitz.sparse.is_empty());
+            if !matches!(population, Population::Binary) {
+                assert!(bitz.auxiliary_whir().is_some());
+            }
+            prove_and_check_parity(case);
+        }
     }
 }
 
@@ -431,9 +471,7 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
 #[ignore = "requires CUDA"]
 fn strict_release_mul_only_auxiliary_matches_cpu() {
     for suite in HashSuite::ALL {
-        // 256 * 32 = 8,192 MUL (2^21 bits) + 1 Secp256k1MulMod (1,281 bits) gives log_N = 22,
-        // the smallest exponent where BitzVersion::XBIGINT requires an auxiliary WHIR oracle.
-        let case = occupied_from_elf(build_mask63_mul_aux_elf(256), suite, false);
+        let case = occupied(suite, Population::MulOnly);
         let bitz = case
             .compiled
             .shape
