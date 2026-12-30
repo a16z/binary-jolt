@@ -231,6 +231,19 @@ impl MemoryTrace {
             })
     }
 
+    /// All native accesses in the interval read address zero. Port accesses
+    /// are independent and must be handled by the caller.
+    pub(crate) fn zero_reads(&self, start: usize, len: usize) -> bool {
+        fn zero(bytes: &[u8]) -> bool {
+            let (blocks, rest) = bytes.as_chunks::<128>();
+            blocks.iter().all(|block| *block == [0; 128]) && rest.iter().all(|&b| b == 0)
+        }
+        let width = self.ram.columns().len();
+        let end = start + len;
+        zero(&self.ram.bytes()[start * width..end * width])
+            && zero(&self.register_store.store.bytes()[start..end])
+    }
+
     /// The caller reads only cycles below `cycles()`.
     #[inline]
     pub(crate) fn index(&self, cycle: usize) -> usize {
