@@ -643,8 +643,8 @@ allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset functi
 so `W` does not depend on the reservations. Class `c` occupies ranks `S_c` through
 `S_c + B_c − 1` of each column, with `S_c = Σ_(c' < c) B_(c')` over the classes before it in
 ID order. The entry refuses `Σ_c B_c > A_t`. Until Xgf128 and Zbc classes join the records
-host, `Σ_c B_c` and the Classes range cover the reserved Zicclsm crossing and Xbigint classes
-only, and the record host's activity and order checks run over those classes; Xgf128 and Zbc classes stay
+host, `Σ_c B_c` and the Classes range cover the reserved Keccak, Zicclsm crossing and Xbigint
+classes only, and the record host's activity and order checks run over those classes; Xgf128 and Zbc classes stay
 outside them at full capacity ([S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)). Charge `W` separately from pads and masks. Reuse existing pointer,
 payload and Keccak flag cells. WHIR boundary tables and certificate inputs are separate sources
 under [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
@@ -774,14 +774,19 @@ The following lists fix the equation and source order. A bit check on `v` means 
   in turn check `(1−a)x_h=0`, the next borrow bit and its recurrence. Check the final borrow
   gate, then one neutral equality per payload group. Decode each pointer bit by summing the
   digit indicators whose value has that bit set. The family host still proves one-hotness.
-  The Zicclsm crossing classes and the Xbigint classes are its callers so far. One host proves
+  The Keccak, Zicclsm crossing and Xbigint classes are its callers so far. One host proves
   all their reserved classes, in ID order, over the global rank `j < A_t` of the Classes
   columns, where class `c` holds ranks `S_c` through `S_c + B_c − 1`, and the entry refuses
   `Σ_c B_c > A_t`. It runs after the stall host when at least one such class is reserved, and its events carry member 0. Its `log₂ A_t` rounds depend on `t` alone, so
-  they do not reveal `Σ_c B_c`. Its initial group `τ, c₀, …, c_(2+3t)` has loss
+  they do not reveal `Σ_c B_c`. Without a Keccak class its initial group `τ, c₀, …, c_(2+3t)` has loss
   `log₂ A_t + 1`, like the advice host's, and its exit sends `a, a⁺`, the pointer bits `x_h`,
   the next pointer bits `x_h⁺` and the borrows `b_1..b_t` in that order, with `b_0 = 0` and
-  `b_(h+1)` the borrow out of pointer bit `h` of `x − x⁺`. Every lane is zero from rank
+  `b_(h+1)` the borrow out of pointer bit `h` of `x − x⁺`. With a Keccak class the group adds
+  four coefficients, `c₀, …, c_(6+3t)`, and the exit adds the flags `s_0, s_1` after `a⁺`.
+  The Keccak classes have the lowest IDs, so their ranks come first, and the sum
+  check reads `K (s_0 + s_1 + a) = 0` for the public indicator `K` of those ranks, which the
+  verifier evaluates at the final point. Flag `f` is pointer bit `t + f` of the record's
+  flag cell, and other ranks have no flag cells. Every lane is zero from rank
   `Σ_c B_c` on. The shift `a⁺(j) = a(j+1)` stays inside a class: it is zero at the last rank
   `S_c + B_c − 1` of every class, so the prefix check makes each class's activity a prefix and
   the final gate never compares two classes. The next pointer `x⁺(j) = x(j+1)` crosses class

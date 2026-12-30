@@ -33,7 +33,7 @@ use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::wire_log::{capture, Item, FIELD_KINDS};
 use binary_jolt_prover::prover::{
-    self, prove_with_sends, ProverPreprocessing, StageSink, WitnessAdmission,
+    self, prove_with_sends, CrossingRecords, ProverPreprocessing, StageSink, WitnessAdmission,
 };
 use binary_jolt_prover::test_programs::{
     asm, program_fixture, program_words_fixture_with_facts, Program,
@@ -796,57 +796,66 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     }
 }
 
-// keep: (e) three calls of one Xbigint flavour under capacity 4 join the records host with a
-// neutral rank at cycle 0: the verifier's cells decode each rank's pointer from the trace, every
-// rank passes the host's check, and a gap in the activity fails it.
-#[test]
-fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
-    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
-    let calls = (3..6).map(|left| Call::MulMod(0, [left, 0, 0, 0], [5, 0, 0, 0]));
+/// The records host's classes of `calls` at log_T 8 under `configuration`, after checking
+/// that the verifier's cells decode each rank's pointer and Keccak flags from the trace,
+/// with the pointer width and a check of every rank against a Classes block and flags.
+fn records_host(
+    configuration: Configuration,
+    calls: &[Call],
+) -> (CrossingRecords, impl Fn(&[bool], &[u8]) -> bool) {
     let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
-    let (calls, m) = (calls.collect::<Vec<_>>(), MBlock::Run(&[]));
+    let m = MBlock::Run(&[]);
     let guest =
-        bigint_fixture::trace_calls_impl::<ZkDriver>(8, &calls, configuration, m, None, &admission);
+        bigint_fixture::trace_calls_impl::<ZkDriver>(8, calls, configuration, m, None, &admission);
     let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
     let (checked, _) = WitnessAdmission::new(zk, statement, witness).unwrap();
     let code = (witness.layout(), witness.bytecode().as_ref());
     let records = prover::crossing_records(&checked, code, witness.bits()).unwrap();
-    let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
-    assert!(classes.eq([(19, 4)]));
-    let cycles = &records.cycles;
-    assert!(cycles.len() == 4 && cycles[0] > 0 && cycles[..3].is_sorted() && cycles[3] == 0);
     let cells = checked.families().pointer_cells(&records.classes).unwrap();
     let bits = prover::family_commitment(zk, statement, witness)
         .unwrap()
         .1
         .unwrap()
         .1;
-    for (rank, &cycle) in (0..).zip(cycles) {
+    let t = checked.log_T();
+    for (rank, (&cycle, &flags)) in (0..).zip(records.cycles.iter().zip(&records.flags)) {
         let mut pointer = 0;
         let read = |(column, row): (usize, u64)| bits[row as usize][column / 64] >> (column % 64);
         cells
             .indicators(rank, |mask, cell| pointer ^= mask * (read(cell) & 1))
             .unwrap();
-        assert_eq!(pointer, cycle);
+        assert_eq!(pointer, cycle | u64::from(flags) << t);
     }
-    let t = checked.log_T();
+    let (cycles, keccak) = (
+        records.cycles.clone(),
+        records::keccak_ranks(&records.classes),
+    );
+    let flagged = records::flags(&records.classes);
     let allowance = records.block.len() / (1 + t);
-    let coefficients: Vec<_> = (0..3 + 3 * t as u128)
+    let coefficients: Vec<_> = (0..records::equations(t, flagged) as u128)
         .map(|k| F128::from_raw(3 + 2 * k))
         .collect();
     let field = |on: bool| F128::from_raw(u128::from(on));
-    let holds = |block: &[bool]| {
+    let holds = move |block: &[bool], flags: &[u8]| {
         (0..allowance).all(|j| {
             let a = |i: usize| field(block.get(i) == Some(&true));
             let x = |i: usize, h| field(cycles.get(i).is_some_and(|c| c >> h & 1 == 1));
-            let lanes = [a(j), if j + 1 < 4 { a(j + 1) } else { field(false) }].into_iter();
+            let s = (0..flagged).map(|f| field(flags.get(j).is_some_and(|s| s >> f & 1 == 1)));
+            let next = if j + 1 < cycles.len() {
+                a(j + 1)
+            } else {
+                field(false)
+            };
+            let lanes = [a(j), next].into_iter().chain(s);
             let lanes = lanes
                 .chain((0..t).map(|h| x(j, h)))
                 .chain((0..t).map(|h| x(j + 1, h)));
             let lanes: Vec<_> = lanes.chain((1..=t).map(|h| a(h * allowance + j))).collect();
+            let below = (flagged > 0).then(|| field((j as u64) < keccak));
+            let weight = (field(true), t, below);
             records::check(
                 &mut ClearDomain,
-                (field(true), t),
+                weight,
                 &coefficients,
                 &lanes,
                 &field(false),
@@ -854,10 +863,43 @@ fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
             .is_ok()
         })
     };
-    assert!(holds(&records.block));
+    (records, holds)
+}
+
+// keep: (e) three calls of one Xbigint flavour under capacity 4 join the records host with a
+// neutral rank at cycle 0: the verifier's cells decode each rank's pointer from the trace, every
+// rank passes the host's check, and a gap in the activity fails it.
+#[test]
+fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let calls = (3..6).map(|left| Call::MulMod(0, [left, 0, 0, 0], [5, 0, 0, 0]));
+    let (records, holds) = records_host(configuration, &calls.collect::<Vec<_>>());
+    let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
+    assert!(classes.eq([(19, 4)]));
+    let cycles = &records.cycles;
+    assert!(cycles.len() == 4 && cycles[0] > 0 && cycles[..3].is_sorted() && cycles[3] == 0);
+    assert!(holds(&records.block, &records.flags));
     let mut gap = records.block.clone();
     gap[1] = false;
-    assert!(!holds(&gap));
+    assert!(!holds(&gap, &records.flags));
+}
+
+// keep: (e) three Short Keccak calls under capacity 4 join the records host with a neutral
+// rank: the verifier's cells decode each rank's cycle and flags from the trace, every rank
+// passes the host's check, and a live call with its flags cleared or with both flags set fails.
+#[test]
+fn records_host_checks_the_keccak_flags() {
+    let configuration = Configuration::RV64I.with(Addon::Xkeccak);
+    let (records, holds) = records_host(configuration, &[Call::Keccak; 3]);
+    let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
+    assert!(classes.eq([(1, 4)]));
+    assert!(records.flags[..3].iter().all(|&s| s.is_power_of_two()) && records.flags[3] == 0);
+    assert!(holds(&records.block, &records.flags));
+    for tamper in [0, 3] {
+        let mut flags = records.flags.clone();
+        flags[1] = tamper;
+        assert!(!holds(&records.block, &flags), "{tamper}");
+    }
 }
 
 // keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ
