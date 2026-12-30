@@ -163,6 +163,7 @@ pub(super) enum WhirReadbackOracle {
 pub struct ArenaPlan {
     pub(crate) id: u64,
     pub(crate) tables: Vec<Placement>,
+    pub(super) router_input: Option<usize>,
     pub(crate) whir_schedule: Option<ScheduleStorage>,
     pub(super) whir_openings: Vec<Arc<OpeningPlan>>,
     pub(super) trace_log_rows: Vec<usize>,
@@ -320,6 +321,14 @@ impl PlanBuilder {
                         )
                     }))
         };
+        // A parked arena may retain this table only if every intervening
+        // plan protects the entire span, including during staged ingress.
+        let router_input = self.requests.iter().position(|r| {
+            r.input == Some(StaticInput::Router)
+                && r.variant.is_none()
+                && r.first == 0
+                && r.last == u32::MAX
+        });
         let static_pin = |i: usize, preserve: bool| {
             let request = &requests[i];
             if preserve || request.first != 0 || request.last != u32::MAX {
@@ -342,6 +351,7 @@ impl PlanBuilder {
                 (
                     request.variant,
                     static_pin(i, preserve),
+                    Some(i) != router_input,
                     preserve && late(i),
                     request.input == Some(StaticInput::ReduceFamily),
                 )
@@ -423,6 +433,7 @@ impl PlanBuilder {
         Ok(ArenaPlan {
             id: self.plan,
             tables,
+            router_input,
             whir_schedule: self.whir_schedule,
             whir_openings: Vec::new(),
             trace_log_rows: Vec::new(),
@@ -473,6 +484,11 @@ fn place_requests(
 }
 
 impl ArenaPlan {
+    pub(super) fn router_span(&self) -> Option<(u64, usize)> {
+        let placement = self.tables.get(self.router_input?)?;
+        Some((placement.offset, placement.len))
+    }
+
     pub(super) fn allows_smaller_trace(&self) -> bool {
         self.variable_trace_rows
     }

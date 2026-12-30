@@ -627,7 +627,7 @@ impl ProofContext {
         Ok(DeviceTable::new(self.clone(), lease, len))
     }
 
-    pub(crate) fn reserve<T: DeviceCopy>(
+    fn claim_table<T: DeviceCopy>(
         &self,
         id: TableId<T>,
         len: usize,
@@ -640,6 +640,42 @@ impl ProofContext {
         let mut state = lock(&self.inner.state);
         state.healthy()?;
         self.claim(&mut state, id.index, placement, len)
+    }
+
+    pub(crate) fn reserve<T: DeviceCopy>(
+        &self,
+        id: TableId<T>,
+        len: usize,
+    ) -> Result<DeviceTable<T>, GpuError> {
+        let table = self.claim_table(id, len)?;
+        if self.device().plan.router_input == Some(id.index) {
+            *lock(&self.device().router_program) = None;
+        }
+        Ok(table)
+    }
+
+    /// Reclaim the table on every cut. Only its immutable host identity can
+    /// outlive the lease. A parked context has drained both CUDA streams.
+    pub(crate) fn router_program(
+        &self,
+        id: TableId<F128>,
+        fields: &Arc<[F128]>,
+    ) -> Result<DeviceTable<F128>, GpuError> {
+        let table = self.claim_table(id, fields.len())?;
+        let device = self.device();
+        let pinned = device.plan.router_input == Some(id.index);
+        let hit = pinned
+            && lock(&device.router_program)
+                .take()
+                .is_some_and(|old| Arc::ptr_eq(&old, fields));
+        tracing::trace!(hit, fields = fields.len(), "router slots program");
+        if !hit {
+            self.stage_table(&table, fields)?;
+        }
+        if pinned {
+            *lock(&device.router_program) = Some(Arc::clone(fields));
+        }
+        Ok(table.into_read_only())
     }
 
     pub(crate) fn zero_table<T: DeviceCopy>(&self, table: &DeviceTable<T>) -> Result<(), GpuError> {

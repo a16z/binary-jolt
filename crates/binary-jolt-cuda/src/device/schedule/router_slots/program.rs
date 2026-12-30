@@ -4,6 +4,7 @@
 //! a selector part whose sum is `RouterShape::fold_index`.
 
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
 use binary_jolt_arith::KindSelector;
@@ -151,7 +152,7 @@ pub struct FoldProgram {
     pub(super) weights: RouteWeights,
     shapes: Vec<RouterShape>,
     origin: TraceOrigin,
-    fields: Vec<F128>,
+    fields: Arc<[F128]>,
     luts: usize,
     indices: usize,
     rows: usize,
@@ -312,10 +313,10 @@ impl FoldProgram {
 
     /// The program table's contents: its words, two to a field, low first.
     pub fn fields(&self) -> Vec<F128> {
-        self.fields.clone()
+        self.fields.to_vec()
     }
 
-    pub(super) fn packed_fields(&self) -> &[F128] {
+    pub(super) fn packed_fields(&self) -> &Arc<[F128]> {
         &self.fields
     }
 
