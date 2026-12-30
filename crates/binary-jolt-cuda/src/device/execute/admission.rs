@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use binary_jolt_isa::{KeccakCall, PortCall};
 use binary_jolt_prover::family::{DeviceCrossings, DeviceMRecords};
 use rayon::prelude::*;
 
@@ -64,24 +65,17 @@ fn status(
     Ok(selectors)
 }
 
-const WIDTHS: [usize; 2] = [3, 9];
+const WIDTHS: [usize; 2] = [4, 9];
 
 fn append<const N: usize, T: Send>(
     out: &mut Vec<T>,
     words: &mut &[u64],
     count: u32,
-    decode: impl Fn(usize, [u64; N]) -> T + Sync,
+    decode: impl Fn([u64; N]) -> T + Sync,
 ) {
-    let start = out.len();
     let (rows, rest) = words.split_at(count as usize * N);
     *words = rest;
-    out.par_extend(
-        rows.as_chunks::<N>()
-            .0
-            .par_iter()
-            .enumerate()
-            .map(|(i, &row)| decode(start + i, row)),
-    );
+    out.par_extend(rows.as_chunks::<N>().0.par_iter().map(|&row| decode(row)));
 }
 
 pub(super) fn records<T>(
@@ -92,33 +86,37 @@ pub(super) fn records<T>(
     let ctx = &scratch.ctx;
     let device = ctx.device();
     let sc = chunk.sidecar_counts;
-    let totals = [sc.port, sc.binary];
-    let mut raw = Vec::with_capacity(sc.port as usize);
+    let keccak = sc
+        .port
+        .checked_sub(chunk.bigint_counts.iter().sum())
+        .ok_or(ExecError::Geometry("port census"))?;
+    let codes = KeccakCall::ALL.map(|k| PortCall::Keccak(k).advice_code());
+    let totals = [keccak, sc.binary];
+    let mut raw = Vec::with_capacity(keccak as usize);
     let counts = chunk.crossing_counts.map(u64::from);
     if counts.iter().sum::<u64>() != u64::from(sc.straddle) {
         return Err(ExecError::Geometry("ambiguous crossing class"));
     }
     let straddles = DeviceCrossings::Resident(Box::new(counts));
     let mut binary_ops = Vec::with_capacity(sc.binary as usize);
-    let first = chunk
-        .segments
-        .first()
-        .ok_or(ExecError::Geometry("empty partition"))?;
-    let origin = chunk.checkpoints[first.entry_ckpt as usize].row;
     let lowest = args.lowest_address;
     let mut at = [0_u32; 2];
-    let mut selectors = None;
     let capacity = device.upload_slot_bytes() / 8;
     if capacity < 9 {
         return Err(ExecError::Geometry("missing admission window"));
     }
     let slots = tracing::info_span!("cuda.exec.admission.slots").entered();
-    let guard = device.upload_next.lock()?;
-    for slot in 0..device.uploads.len() {
-        ctx.wait_for_slot(slot)?;
-    }
+    let guard = if at == totals {
+        None
+    } else {
+        let guard = device.upload_next.lock()?;
+        for slot in 0..device.uploads.len() {
+            ctx.wait_for_slot(slot)?;
+        }
+        Some(guard)
+    };
     drop(slots);
-    loop {
+    let selectors = loop {
         let mut windows = [([0_u32; 2], 0); 2];
         for (window, slot) in windows.iter_mut().zip(&device.uploads) {
             if at == totals {
@@ -144,6 +142,8 @@ pub(super) fn records<T>(
                             capacity,
                             at.as_ptr(),
                             counts.as_ptr(),
+                            codes.as_ptr(),
+                            keccak,
                             stream,
                         )
                     }
@@ -159,18 +159,10 @@ pub(super) fn records<T>(
         let wait = tracing::info_span!(
             "cuda.exec.admission.wait",
             mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
-            status_bytes = if selectors.is_none() {
-                (SELECTOR_ROWS + 5) * 8
-            } else {
-                0
-            },
+            status_bytes = (SELECTOR_ROWS + 5) * 8,
         )
         .entered();
-        if selectors.is_none() {
-            selectors = Some(status(ctx, args, chunk)?);
-        } else {
-            ctx.sync_whir_compute()?;
-        }
+        let selectors = status(ctx, args, chunk)?;
         tracing::info!(
             elapsed_us = start.elapsed().as_micros() as u64,
             mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
@@ -184,9 +176,8 @@ pub(super) fn records<T>(
             telemetry::copied(MEMCPY_DEVICE_TO_HOST, len * 8);
             // SAFETY: the completed projection initialized these aligned words.
             let mut words = unsafe { std::slice::from_raw_parts(slot.host.cast::<u64>(), len) };
-            append(&mut raw, &mut words, p, |i, [xy, z, tape_off]| {
-                let port = chunk.ports[i];
-                let port_count = (z >> 56) as u8;
+            append(&mut raw, &mut words, p, |[xy, z, tape_off, key]| {
+                let port_count = (z >> 56) as u8 & 3;
                 let mut first_addr = [xy as u32, (xy >> 32) as u32, z as u32]
                     .map(|word| lowest.wrapping_add(u64::from(word) * 8));
                 if port_count < 3 {
@@ -195,11 +186,11 @@ pub(super) fn records<T>(
                 ExecSidecarPortRaw {
                     first_addr,
                     tape_off,
-                    cycle: (port.cycle - origin) as u32,
-                    post_start: port.post_start as u32,
+                    cycle: key as u32,
+                    post_start: (key >> 32) as u32,
                     advice_code: (z >> 32) as u16,
                     pre_len: u16::from((z >> 48) as u8),
-                    post_len: port.post_count as u16,
+                    post_len: (z >> 58) as u16,
                     port_count,
                     _pad: 0,
                 }
@@ -208,7 +199,7 @@ pub(super) fn records<T>(
                 &mut binary_ops,
                 &mut words,
                 b,
-                |_, [rs1, rs2, rd_pre, inc, rs1_hi, rs2_hi, rd_hi_pre, rd_hi_post, key]| {
+                |[rs1, rs2, rd_pre, inc, rs1_hi, rs2_hi, rd_hi_pre, rd_hi_post, key]| {
                     DeviceBinaryOp {
                         rs1,
                         rs2,
@@ -227,18 +218,19 @@ pub(super) fn records<T>(
             );
         }
         if at == totals {
-            break;
+            break selectors;
         }
-    }
+    };
     drop(guard);
     let (port_calls, port_pre_words) = unpack_port_sidecars(&raw, &chunk.tape, &chunk.post_words)?;
     let selector_counts = finalize_selector_counts(
-        selectors.ok_or(ExecError::Geometry("missing selectors"))?,
+        selectors,
         chunk.admitted_rows,
         chunk.cycles,
         chunk.padding_selector,
     )?;
     Ok(DeviceSidecars {
+        resident_bigint_counts: chunk.bigint_counts,
         m_ops: if sc.m == 0 {
             DeviceMRecords::default()
         } else {

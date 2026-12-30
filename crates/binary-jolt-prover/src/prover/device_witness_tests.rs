@@ -291,6 +291,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
     (
         DeviceSidecars {
             m_ops: DeviceMRecords::Retained(m_ops),
+            resident_bigint_counts: Default::default(),
             port_calls,
             port_pre_words: port_pre_words.into(),
             straddles: DeviceCrossings::Retained(straddles),

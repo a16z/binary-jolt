@@ -157,14 +157,11 @@ impl ReadLayout {
                 .flatten()
                 .ok_or_else(|| device_error(shape_error()))?;
             let [loads, stores] = history.crossings;
-            let groups = history.source.record_count() + loads + stores;
-            let call_words = history.source.word_count();
+            let groups = history.calls as usize + loads + stores;
+            let call_words = history.call_words;
             let occurrences = call_words + 2 * (loads + stores);
             let writers = history.deltas.as_ref().map_or(0, DeviceTable::len);
             let writer_families = ports.plan.writers().count();
-            if history.calls as usize != history.source.record_count() {
-                return Err(device_error(shape_error()));
-            }
             let calls = CallCounts::from_history(history.calls, call_words, writers)
                 .map_err(device_error)?;
             (
@@ -232,7 +229,11 @@ impl MemoryLayouts {
         let (calls, crossings, words) = arena.history_sizes();
         let groups = calls as usize + crossings as usize;
         let source = witness.ram_port_events();
-        if calls as usize != source.record_count() || words > u64::from(u32::MAX) {
+        // The host RAM source retains only Keccak. The proof-bound history
+        // also contains every Xbigint occurrence from the replay tape.
+        if calls as usize != source.record_count() + arena.bigint_calls as usize
+            || words > u64::from(u32::MAX)
+        {
             return Err(shape_error());
         }
         let Some(layout) = self.read.as_ref().and_then(|read| read.ingress.as_ref()) else {
@@ -252,6 +253,7 @@ impl MemoryLayouts {
                 Some(ctx.reserve(layout.deltas.ok_or_else(shape_error)?, words as usize)?)
             },
             calls,
+            call_words: source.word_count() + arena.bigint_words,
             crossings: [0; 2],
         });
         Ok(())

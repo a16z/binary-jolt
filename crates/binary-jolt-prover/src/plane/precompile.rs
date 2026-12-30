@@ -165,7 +165,9 @@ impl PrecompileCycles {
         let advice = resident
             .into_iter()
             .flatten()
-            .try_fold(m.len() + binary.len() + ports.len(), |n, &count| {
+            .copied()
+            .chain(sidecars.resident_bigint_counts.map(u64::from))
+            .try_fold(m.len() + binary.len() + ports.len(), |n, count| {
                 n.checked_add(usize::try_from(count).ok()?)
             })
             .filter(|&n| n <= cycles)
@@ -245,11 +247,12 @@ impl PrecompileCycles {
             bigint_calls: out.bigint_calls.len(),
             bigint_lanes: 0,
         };
-        out.advice = if resident.is_some() {
-            Advice::Resident
-        } else {
-            Advice::Device(Arc::clone(sidecars), OnceLock::new())
-        };
+        out.advice =
+            if resident.is_some() || sidecars.resident_bigint_counts.iter().any(|&n| n != 0) {
+                Advice::Resident
+            } else {
+                Advice::Device(Arc::clone(sidecars), OnceLock::new())
+            };
         Ok(out)
     }
 

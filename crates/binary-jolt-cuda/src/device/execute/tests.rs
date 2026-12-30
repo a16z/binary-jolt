@@ -1169,8 +1169,19 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         DeviceCrossings::Resident(Box::new(expected_crossings))
     );
     assert_eq!(admission.binary_ops, exp_bin);
-    assert_eq!(admission.port_calls, calls);
-    assert_eq!(*admission.port_pre_words, pre_words);
+    assert_eq!(resident.raw_ports, raw.raw_ports);
+    let mut bigint_counts = [0_u32; BigintFlavour::COUNT];
+    let mut hashes = Vec::new();
+    for (call, raw) in exec.ports.iter().zip(&raw.raw_ports) {
+        match call.call {
+            PortCall::Bigint(x) => bigint_counts[usize::from(x.index())] += 1,
+            PortCall::Keccak(_) => hashes.push(*raw),
+        }
+    }
+    assert_eq!(admission.resident_bigint_counts, bigint_counts);
+    let (hash_calls, hash_pre) = prepared.unpack_port_sidecars(&hashes).unwrap();
+    assert_eq!(admission.port_calls, hash_calls);
+    assert_eq!(*admission.port_pre_words, hash_pre);
     assert_eq!(admission.selector_counts, selectors);
     drop(uploaded);
 

@@ -230,6 +230,7 @@ pub(super) fn corrupt_header_for_test(packed: &mut Arc<PackedTape>, value: u64) 
 #[test]
 #[expect(clippy::unwrap_used, reason = "the declared production shape must fit")]
 fn planned_scratch_holds_incompressible_tape() {
+    use super::ExecSegment;
     use crate::device::expand::ExpandCapacity;
     use crate::device::Shape;
 
@@ -239,6 +240,6 @@ fn planned_scratch_holds_incompressible_tape() {
         .unwrap();
     let raw = 1_usize << 26;
     let staging = raw + raw / 4 + raw / GROUP;
-    let descriptors = raw / 1024 * (288 + 56) / 8;
+    let descriptors = raw / 1024 * (288 + size_of::<ExecSegment>()) / 8;
     assert!(shape.expand_layout().unwrap().exec_scratch_words() >= raw + staging + descriptors);
 }

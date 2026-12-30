@@ -41,7 +41,7 @@ use binary_jolt_arith::{
     BitsBuilder, BitsRow, Bytecode, BytecodeRow, Chunk, Configuration, CycleFacts, Layout, Variant,
     LOG_T_MAX, SHEET_COLUMNS, WORD_BYTES,
 };
-use binary_jolt_isa::{PortCall, PortCycle, PortWords};
+use binary_jolt_isa::{BigintFlavour, PortCall, PortCycle, PortWords};
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::continuation::DevicePlannedChunk;
 pub use binary_jolt_prover::family::{
@@ -272,8 +272,9 @@ struct ExecSegment {
     straddle_end: u32,
     binary_start: u32,
     binary_end: u32,
+    keccak_start: u32,
 }
-const _: () = assert!(size_of::<ExecSegment>() == 56);
+const _: () = assert!(size_of::<ExecSegment>() == 60);
 
 /// Device-internal port call record carrying `tape_off` into `chunk.tape`.
 #[repr(C)]
@@ -487,7 +488,8 @@ impl ExecRecordDomains {
 enum DomainKind {
     Unassigned,
     M(u8),
-    Port,
+    Keccak,
+    Bigint(u8),
     Straddle(Option<u8>),
     Binary,
     Ambiguous,
@@ -645,7 +647,11 @@ impl ExecProgram {
             let inst = lower_exec_inst(row, config, domain)?;
             let kind = match inst.op {
                 op if op == ExecOp::MulM as u8 => DomainKind::M(inst.aux),
-                op if op == ExecOp::PortCall as u8 => DomainKind::Port,
+                op if op == ExecOp::PortCall as u8 => match row.call {
+                    Some(MemoryCall::Bigint(flavour)) => DomainKind::Bigint(flavour.index()),
+                    Some(MemoryCall::Keccak(_)) => DomainKind::Keccak,
+                    None => return Err(ExecError::Geometry("missing port call")),
+                },
                 op if op == ExecOp::Clmul as u8 || op == ExecOp::Gf128 as u8 => DomainKind::Binary,
                 _ => DomainKind::Ambiguous,
             };
@@ -1238,6 +1244,7 @@ pub struct ExecChunkInput {
     padding_selector: u8,
     sidecar_counts: ExecSidecarCounts,
     m_counts: [u64; MOpcode::ALL.len()],
+    bigint_counts: [u32; BigintFlavour::COUNT],
     crossing_counts: [u32; RecordType::STRADDLE_CLASSES],
 }
 
@@ -1245,6 +1252,7 @@ struct Partition {
     segments: Vec<ExecSegment>,
     sidecar_counts: ExecSidecarCounts,
     m_counts: [u64; MOpcode::ALL.len()],
+    bigint_counts: [u32; BigintFlavour::COUNT],
     crossing_counts: [u32; RecordType::STRADDLE_CLASSES],
 }
 
@@ -1338,6 +1346,7 @@ impl ExecChunkInput {
             segments,
             sidecar_counts,
             m_counts,
+            bigint_counts,
             crossing_counts,
         } = partition?;
         Ok(Self {
@@ -1363,6 +1372,7 @@ impl ExecChunkInput {
             padding_selector,
             sidecar_counts,
             m_counts,
+            bigint_counts,
             crossing_counts,
         })
     }
@@ -1383,6 +1393,8 @@ impl ExecChunkInput {
         let mut totals = ExecSidecarCounts::default();
         let mut crossing_counts = [0_u32; RecordType::STRADDLE_CLASSES];
         let mut m_counts = [0_u64; MOpcode::ALL.len()];
+        let mut bigint_counts = [0_u32; BigintFlavour::COUNT];
+        let mut keccak = 0_u32;
 
         for seg in &spec.segments {
             let entry = spec
@@ -1461,6 +1473,7 @@ impl ExecChunkInput {
             let mut prev_dom: Option<u16> = None;
             let mut rec_sum = 0_u32;
             let mut seg_sc = ExecSidecarCounts::default();
+            let keccak_start = keccak;
             for entry_rec in rec_slice {
                 if prev_dom.is_some_and(|prev| entry_rec.domain <= prev) {
                     return Err(ExecError::Geometry(
@@ -1479,7 +1492,19 @@ impl ExecChunkInput {
                             m_counts[usize::from(op)] += u64::from(count);
                             &mut seg_sc.m
                         }
-                        DomainKind::Port => &mut seg_sc.port,
+                        DomainKind::Keccak => {
+                            keccak = keccak
+                                .checked_add(count)
+                                .ok_or(ExecError::Overflow("Keccak calls"))?;
+                            &mut seg_sc.port
+                        }
+                        DomainKind::Bigint(class) => {
+                            let total = &mut bigint_counts[usize::from(class)];
+                            *total = total
+                                .checked_add(count)
+                                .ok_or(ExecError::Overflow("bigint class"))?;
+                            &mut seg_sc.port
+                        }
                         DomainKind::Straddle(class) => {
                             if let Some(class) = class {
                                 let total = &mut crossing_counts[usize::from(class)];
@@ -1523,6 +1548,7 @@ impl ExecChunkInput {
                 rec_start: seg.rec_span.start,
                 rec_end: seg.rec_span.end,
                 rec_total: seg.rec_span.total,
+                keccak_start,
                 m_start: totals.m,
                 m_end,
                 straddle_start: totals.straddle,
@@ -1558,6 +1584,7 @@ impl ExecChunkInput {
             segments,
             sidecar_counts: totals,
             m_counts,
+            bigint_counts,
             crossing_counts,
         })
     }
@@ -2578,6 +2605,16 @@ pub(crate) fn execute_planned_segments(
         decoded: decoded_off,
         post: post_off,
         count: sc.port,
+        bigint_calls: chunk.bigint_counts.iter().sum(),
+        bigint_words: BigintFlavour::all()
+            .map(|flavour| {
+                let width = PortCall::Bigint(flavour)
+                    .ports()
+                    .map(|p| p.words)
+                    .sum::<usize>();
+                width * chunk.bigint_counts[usize::from(flavour.index())] as usize
+            })
+            .sum(),
         tape_words: args.tape_len,
         post_words: args.post_words_len,
         cycles: args.cycles,

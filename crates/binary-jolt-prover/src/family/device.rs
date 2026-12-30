@@ -18,6 +18,7 @@ pub(crate) struct PortEntry {
 pub(crate) struct DeviceRecords {
     pub sidecars: Arc<DeviceSidecars>,
     pub calls: Vec<PortEntry>,
+    pub resident_bigint: usize,
     pub(crate) post: Arc<Vec<u64>>,
     decoded: OnceLock<Vec<PortCycle>>,
 }
@@ -35,6 +36,12 @@ impl DeviceRecords {
         cycles: usize,
     ) -> Result<Self, BinaryJoltProverError> {
         let headers = &sidecars.port_calls;
+        let resident_bigint = sidecars
+            .resident_bigint_counts
+            .iter()
+            .try_fold(0_usize, |n, &count| n.checked_add(count as usize))
+            .filter(|&n| n <= cycles.saturating_sub(headers.len()))
+            .ok_or_else(|| failure("too many resident Xbigint calls"))?;
         if headers
             .last()
             .is_some_and(|entry| entry.cycle as usize >= cycles)
@@ -48,6 +55,9 @@ impl DeviceRecords {
             .map(|(index, entry)| {
                 let call = PortCall::from_advice_code(u32::from(entry.advice_code))
                     .ok_or_else(|| failure("unknown device port advice_code"))?;
+                if resident_bigint != 0 && matches!(call, PortCall::Bigint(_)) {
+                    return Err(failure("mixed Xbigint port ownership"));
+                }
                 let (mut count, mut reads, mut writes) = (0usize, 0usize, 0usize);
                 for abi in call.ports() {
                     count += 1;
@@ -83,6 +93,7 @@ impl DeviceRecords {
         Ok(Self {
             sidecars: Arc::new(sidecars),
             calls,
+            resident_bigint,
             post: Arc::new(post),
             decoded: OnceLock::new(),
         })

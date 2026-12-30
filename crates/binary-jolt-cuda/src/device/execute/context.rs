@@ -27,7 +27,7 @@ const SCRATCH_ALIGN: usize = 256;
 
 const _: () = assert!(size_of::<ExecInst>() == 16);
 const _: () = assert!(size_of::<ExecCheckpoint>() == 288);
-const _: () = assert!(size_of::<ExecSegment>() == 56);
+const _: () = assert!(size_of::<ExecSegment>() == 60);
 const _: () = assert!(size_of::<ExecPortRecord>() == 24);
 const _: () = assert!(size_of::<ExecRecordExpect>() == 4);
 const _: () = assert!(size_of::<ExecFault>() == 24);
@@ -493,7 +493,7 @@ pub fn upload_exec_chunk(
         ctx.write_host_at(scratch, layout.checkpoints.offset, raw)?;
     }
     if layout.segments.bytes != 0 {
-        // SAFETY: `ExecSegment` is `#[repr(C)]` with 56 bytes and no padding.
+        // SAFETY: `ExecSegment` is `#[repr(C)]` with 60 bytes and no padding.
         let raw = unsafe { pod_bytes(&chunk.segments) };
         ctx.write_host_at(scratch, layout.segments.offset, raw)?;
     }
