@@ -5,6 +5,7 @@ use crate::keccak::KeccakPartition;
 use crate::straddle::{Family, Pair};
 use crate::{AccessKind, Configuration, FamilyKind, Mode};
 use binary_jolt_isa::BigintFlavour;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::slice::Iter;
 
 /// Global wire order is independent of the configured families.
@@ -258,15 +259,27 @@ impl Declared for RecordEntry {
 
 /// Declarations in strictly increasing record ID order: by default those of a
 /// clear header, each with its live count.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecordEntries<E = RecordEntry>(Vec<E>);
+#[derive(Clone, PartialEq, Eq)]
+pub struct RecordEntries<E = RecordEntry> {
+    entries: Vec<E>,
+    index: [u8; RecordType::COUNT],
+}
+
+impl<E: Debug> Debug for RecordEntries<E> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_tuple("RecordEntries").field(&self.entries).finish()
+    }
+}
 
 /// The reservations of a zero-knowledge header, which carry no live count.
 pub type Reservations = RecordEntries<Reservation>;
 
 impl<E> Default for RecordEntries<E> {
     fn default() -> Self {
-        Self(Vec::new())
+        Self {
+            entries: Vec::new(),
+            index: [u8::MAX; RecordType::COUNT],
+        }
     }
 }
 
@@ -275,7 +288,7 @@ impl<'a, E> IntoIterator for &'a RecordEntries<E> {
     type IntoIter = Iter<'a, E>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+        self.entries.iter()
     }
 }
 
@@ -283,24 +296,32 @@ impl<E: Declared> RecordEntries<E> {
     pub fn new(entries: impl IntoIterator<Item = E>) -> Result<Self, CapacityError> {
         let mut checked = Self::default();
         for entry in entries {
-            let id = |entry: E| entry.reservation().ty.id();
-            if checked.0.last().is_some_and(|&prev| id(prev) >= id(entry)) {
+            let id = entry.reservation().ty.id();
+            if checked
+                .entries
+                .last()
+                .is_some_and(|&prev| prev.reservation().ty.id() >= id)
+            {
                 return Err(CapacityError::Order);
             }
-            checked.0.push(entry);
+            let pos = checked.entries.len();
+            let slot = checked
+                .index
+                .get_mut(usize::from(id))
+                .ok_or(CapacityError::InvalidGeometry)?;
+            *slot = pos as u8;
+            checked.entries.push(entry);
         }
         Ok(checked)
     }
 
     pub fn iter(&self) -> Iter<'_, E> {
-        self.0.iter()
+        self.entries.iter()
     }
 
     pub fn get(&self, ty: RecordType) -> Option<&E> {
-        self.0
-            .binary_search_by_key(&ty.id(), |e| e.reservation().ty.id())
-            .ok()
-            .and_then(|i| self.0.get(i))
+        let pos = *self.index.get(usize::from(ty.id()))?;
+        self.entries.get(usize::from(pos))
     }
 
     /// Capacities of public classes add to the family's reservation.
@@ -340,7 +361,7 @@ impl<E: Declared> RecordEntries<E> {
     pub fn statement_words(&self) -> StatementWords<'_, E> {
         StatementWords {
             entries: self.iter(),
-            pending: Some(self.0.len() as u64),
+            pending: Some(self.entries.len() as u64),
         }
     }
 }
@@ -348,7 +369,10 @@ impl<E: Declared> RecordEntries<E> {
 impl RecordEntries {
     /// The reservations alone, without live counts.
     pub fn reservations(&self) -> Reservations {
-        RecordEntries(self.iter().map(|entry| entry.reservation()).collect())
+        RecordEntries {
+            entries: self.iter().map(|entry| entry.reservation()).collect(),
+            index: self.index,
+        }
     }
 }
 

@@ -92,45 +92,6 @@ impl IntegerBuffers {
             self.integer_advice,
         )
     }
-
-    pub(super) fn merge(
-        totals: &RecordOffsets,
-        parts: Vec<Self>,
-    ) -> Result<IntegerRecords, ChunkingError> {
-        let mut integer_starts = [0_usize; OPCODES + 1];
-        for (class, count) in totals.m.into_iter().enumerate() {
-            integer_starts[class + 1] = integer_starts[class]
-                .checked_add(count)
-                .ok_or(ChunkingError::Dimension)?;
-        }
-        let total = integer_starts[OPCODES];
-        let mut integer_cycles = try_zeroed_vec(total)?;
-        let mut integer_advice = try_zeroed_vec(total)?;
-        for class in 0..OPCODES {
-            let mut cursor = integer_starts[class];
-            let end = integer_starts[class + 1];
-            for part in &parts {
-                let s = part.integer_starts[class];
-                let e = part.integer_starts[class + 1];
-                let len = e.checked_sub(s).ok_or(ChunkingError::Dimension)?;
-                let next = cursor.checked_add(len).ok_or(ChunkingError::Dimension)?;
-                if next > end {
-                    return Err(ChunkingError::Dimension);
-                }
-                integer_cycles[cursor..next].copy_from_slice(&part.integer_cycles[s..e]);
-                integer_advice[cursor..next].copy_from_slice(&part.integer_advice[s..e]);
-                cursor = next;
-            }
-            if cursor != end {
-                return Err(ChunkingError::Dimension);
-            }
-        }
-        Ok(IntegerRecords::from_bucketed(
-            integer_starts,
-            integer_cycles,
-            integer_advice,
-        ))
-    }
 }
 
 #[derive(Default)]
@@ -301,13 +262,6 @@ fn merge_vec_reusing<T>(
         return Err(ChunkingError::Dimension);
     }
     Ok(merged)
-}
-
-pub(super) fn merge_execution_records(
-    totals: &RecordOffsets,
-    parts: Vec<ExecutionRecords>,
-) -> Result<ExecutionRecords, ChunkingError> {
-    merge_execution_records_reusing(totals, parts, None)
 }
 
 pub(super) fn merge_execution_records_reusing(

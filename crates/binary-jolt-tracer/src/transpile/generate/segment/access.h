@@ -1,37 +1,69 @@
 typedef struct {
+    uint64_t registers[32];
+    uint64_t pc, row, tape_cursor, word_zero;
+} Checkpoint;
+typedef struct {
     uint64_t rows, ports, straddles, tape_words, highest_word, record_start;
     int64_t nonzero_delta[65];
 } Census;
-typedef struct { uint64_t word; size_t tape_index; } Undo;
+typedef struct {
+    uint64_t entry, exit, port_start, port_end;
+    Census census;
+} Segment;
 typedef struct { uint64_t cycle, post_start, post_count; } PortRecord;
 typedef struct { uint64_t address; const uint64_t *words; size_t len; } PortInput;
 typedef struct { PortInput input[3]; size_t writer; uint64_t post[25]; } SegmentPort;
+
+typedef struct BatchLog {
+    Segment *segments;
+    Checkpoint *checkpoints;
+    uint64_t *counts_base;
+    uint64_t domain_count;
+    uint64_t entry_cp_idx;
+    uint64_t entry_row;
+    uint64_t entry_tape_cursor;
+    const uint64_t *tape_start;
+    const PortRecord *ports_start;
+    uint64_t ports_origin_idx;
+    uint64_t record_start_base;
+    uint64_t word_zero;
+    uint64_t reg32;
+    uint64_t seg_budget;
+    uint64_t max_segments;
+    uint64_t produced;
+    uint64_t stop_after_seg;
+    const uint64_t *seg_start_tape;
+    uint64_t cur_row;
+    uint64_t cur_port_idx;
+    uint64_t max_address;
+} BatchLog;
 
 typedef struct { const uint8_t *bytes; uint64_t start, len, end; } SegmentIoRegion;
 typedef struct { uint64_t keccak[4], bigint; } CallCounts;
 typedef struct SegmentLog {
     uint64_t ram_words, ram_span, obs_min_idx, obs_span_idx;
     uint64_t store_lo, store_words, store_span;
-    const uint64_t *tape_start;
     uint64_t store_bias, store_word_bias, ram_word_bias;
     uint64_t *counts;
     uint64_t *tape;
-    Undo *undo;
+    uint8_t *dirty_marks;
     Census *census;
     CallCounts *calls;
     PortRecord *ports;
-    uint64_t *post, *dirty_pages, *dirty_bits;
+    uint64_t *post;
     uint64_t post_origin;
     const uint64_t *post_start;
     int (*port)(void*,void*,uint64_t,size_t,const uint64_t*,SegmentPort*,uint64_t**);
     void *scratch;
     uint64_t data_store_lo, data_store_hi;
     SegmentIoRegion io_regions[3];
+    BatchLog *batch;
 } SegmentLog;
 
-_Static_assert(sizeof(Census)==568 && sizeof(SegmentIoRegion)==32 &&
-               sizeof(SegmentLog)==304 && sizeof(SegmentPort)==280 &&
-               sizeof(Undo)==16 && sizeof(PortRecord)==24, "native segment ABI");
+_Static_assert(sizeof(Checkpoint)==288 && sizeof(Census)==568 && sizeof(Segment)==600 &&
+               sizeof(BatchLog)==168 && sizeof(SegmentIoRegion)==32 &&
+               sizeof(SegmentLog)==288 && sizeof(SegmentPort)==280 &&
+               sizeof(PortRecord)==24, "native segment ABI");
 
 static inline void segment_count(SegmentLog *log, unsigned domain) {
     if (domain != NO_DOMAIN) ++log->counts[domain];
@@ -52,7 +84,7 @@ static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before
     Census *census = log->census;
     if (word > census->highest_word) census->highest_word = word;
     if (store) {
-        *log->undo++ = (Undo){word, (uint64_t)(log->tape - log->tape_start)};
+        log->dirty_marks[word >> SCOUT_PAGE_WORD_SHIFT] = 1;
         if (__builtin_expect((before == 0) != (after == 0), 0)) {
             census->nonzero_delta[segment_word_width(word)] += (after != 0) ? 1 : -1;
         }
@@ -157,12 +189,10 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
     } \
     if (__builtin_expect(_miss, 0)) { \
         segment->tape = tape; \
-        segment->undo = undo; \
         const int _rc = jolt_segment_access_cold( \
             &base_mem, (SITE), (A), (B), (IMM), (base->source_row - rem) + (ROW_OFF), (META), &m.loaded); \
         ram = node->ram; \
         tape = segment->tape; \
-        undo = segment->undo; \
         if (__builtin_expect(_rc != 0, 0)) { rem -= (ROW_OFF); ip = (PC); RETURN(BASE_ACCESS_ERROR); } \
     } else { \
         if (__builtin_expect(_idx - segment->obs_min_idx > segment->obs_span_idx, 0)) { \
@@ -179,9 +209,8 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
             _post = (_pre & ~(_mask << _shift)) | (((B) & _mask) << _shift); \
         } \
         *_slot = _post; \
-        const size_t _tidx = (size_t)(tape - segment->tape_start); \
         *tape++ = _pre; \
-        *undo++ = (Undo){_word, _tidx}; \
+        segment->dirty_marks[_word >> SCOUT_PAGE_WORD_SHIFT] = 1; \
         if (__builtin_expect((_pre == 0) != (_post == 0), 0)) { \
             jolt_segment_nz_cold(segment, _word, _post); \
         } \
@@ -241,6 +270,21 @@ static inline const uint64_t *segment_port_read_words(BaseLog *base, uint64_t ad
     for (unsigned r = 0; r < 3; ++r) {
         const SegmentIoRegion *reg = &seg->io_regions[r];
         if (address >= reg->start && address <= reg->end && 8 * words <= reg->end - address) {
+#if __BYTE_ORDER__ != __ORDER_BIG_ENDIAN__
+            const uint64_t off = address - reg->start;
+            const uint64_t bytes = (uint64_t)words * 8;
+            if (__builtin_expect(reg->len >= bytes && off <= reg->len - bytes, 1)) {
+                const uint8_t *src = reg->bytes + off;
+                if (__builtin_expect((((uintptr_t)src) & 7U) == 0, 1)) {
+                    return (const uint64_t *)src;
+                }
+                if (*io_used + words > 25) return NULL;
+                uint64_t *dst = io_buf + *io_used;
+                *io_used += words;
+                __builtin_memcpy(dst, src, bytes);
+                return dst;
+            }
+#endif
             if (*io_used + words > 25) return NULL;
             uint64_t *dst = io_buf + *io_used;
             *io_used += words;

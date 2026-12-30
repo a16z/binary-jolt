@@ -397,19 +397,6 @@ impl<'a, S: BitsCommitmentProver> ChunkCutter<'a, S> {
         self.ram.pin(self.index)
     }
 
-    pub(super) fn current_log_K_ram(&self) -> Option<u8> {
-        self.joint
-            .as_ref()
-            .and_then(JointBudget::current_ram_exponent)
-            .or_else(|| self.pinned_ram())
-            .or_else(|| {
-                self.caps.as_ref().and_then(|caps| {
-                    caps.minimum(self.preprocessing.bytecode().configuration(), caps.access())
-                        .ok()
-                })
-            })
-    }
-
     /// The cap check before `fact` joins the chunk being filled.
     fn caps_admit(&self, fact: &CycleFacts, ports: PortRam<'_>) -> Result<bool, ChunkingError> {
         self.caps.as_ref().map_or(Ok(true), |caps| {
