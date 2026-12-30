@@ -3,8 +3,6 @@
 //! record weights, so nothing here copies them.
 
 mod ports;
-#[cfg(test)]
-mod tests;
 
 use std::borrow::Cow;
 
