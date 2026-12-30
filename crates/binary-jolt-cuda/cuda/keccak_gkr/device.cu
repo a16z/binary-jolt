@@ -545,21 +545,16 @@ struct BoundPacks { F128 rho[4]; };
 
 __global__ void __launch_bounds__(256) nibbles_kernel(BuildLaunch l, SharedTickBuffer* state,
                                                      const __grid_constant__ BoundPacks pack) {
-  __shared__ uint32_t s_abort;
   __shared__ F128 weights[256];
   const uint32_t t = threadIdx.x;
   if (t < ROUND_SUMS) at<F128>(l.sums)[t] = zero();
-  if (state) {
-    if (!t) {
-      const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
-      if (bf != 0) {
-        state->receipt.bitz_fault = bf;
-        if (!state->receipt.status) state->receipt.status = 0x53000001u;
-      }
-      s_abort = state->receipt.status;
+  // Even a rejected tick must initialize the table read by the queued build.
+  if (state && !t) {
+    const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
+    if (bf != 0) {
+      state->receipt.bitz_fault = bf;
+      if (!state->receipt.status) state->receipt.status = 0x53000001u;
     }
-    __syncthreads();
-    if (s_abort) return;
   }
   // A singleton byte subset is the corresponding instance weight. Read
   // all of them before overwriting the same storage with bound nibbles.
