@@ -18,6 +18,7 @@ peak RSS and proof size in bytes.
 | --- | --- | --- | --- | --- | ---: |
 | `input-loop` | input-loop | Public RV64I | Fixture row, release policy | Unregistered | 6 |
 | `rv64i-public` | sha256-chain | Public RV64I | Fixture row, release policy | Unregistered | 20 |
+| `rv64i-committed` | sha256-chain | Committed RV64I | Not available | Unregistered | 20 |
 | `rv64im` | modmul256 | Committed RV64IM | Not available | Fixture row | 20 |
 | `all-features-production` | m-keccak-mix-extended | Committed mask 63 | Fixture row, release policy | Unregistered | 20 |
 | `all-features-fixture` | m-keccak-mix-extended | Committed mask 63 | Not available | Fixture row | 20 |
@@ -25,10 +26,10 @@ peak RSS and proof size in bytes.
 
 The default build registers the canonical SHA3-256 fixture row for the
 profile's configuration and program mode, and admits it under the release
-policy. Build with Cargo's `--features test-utils` to select `rv64im`,
-`all-features-fixture` or `all-on-benchmark`. That build admits their rows
-under the experimental policy and runs the other three profiles without a
-descriptor.
+policy. Build with Cargo's `--features test-utils` to select `rv64i-committed`, `rv64im`,
+`all-features-fixture` or `all-on-benchmark`. That build admits the fixture
+rows of the last three under the experimental policy and runs the other four
+profiles without a descriptor.
 
 ## Options
 
@@ -46,6 +47,7 @@ accepts the same options directly.
 | `--commit SHA` | Record the full 40-character Git SHA. Defaults to `git rev-parse HEAD`. Pass it when running outside a Git checkout or when timing an executable from another revision. |
 | `--against EXE` | Pair EXE (base) with the current executable (head). Start with base, then alternate which arm goes first in each pair. Use an executable built from this benchmark command. |
 | `--base-commit SHA` | Record the full SHA for EXE. Defaults to the head commit. Requires `--against`. |
+| `--zk` | Prove and verify the head arm with the zero-knowledge crates under the ZK fixture row. Build with Cargo's `--features zk`, which implies `test-utils`. |
 
 The timers cover ELF and prover preprocessing, guest tracing and adaptation,
 checked inputs and witness replay, the optimized CPU prove call, verification
@@ -78,6 +80,11 @@ Use an even pair count for gain decisions. With equal numbers of comparable
 pairs in each order, the geometric mean cancels a constant multiplicative
 effect of launch position. The command warns about odd counts or unequal
 numbers of comparable pairs in the two orders.
+
+For the ZK overhead, pair the clear run with the ZK run of the same executable:
+`--against "$exe" --zk` runs the base arm in clear and the head arm in ZK, so the
+ratios are ZK over clear. Set `BENCH_ITEMS=PREFIX` to write each proof's wire items
+to `PREFIX.clear.tsv` and `PREFIX.zk.tsv`.
 
 In paired JSON, `sample_index` identifies the pair, `pair_position` is 1 or 2
 within the pair, and `order` is the launch sequence across the run. JSON also

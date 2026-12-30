@@ -190,6 +190,9 @@ impl<'a> Results<'a> {
             "--threads".into(),
             threads.to_string().into(),
         ];
+        if workload.zk && arm == Arm::Head {
+            child.push("--zk".into());
+        }
         if let Some(path) = phases {
             child.extend([OsString::from("--phases"), path.as_os_str().to_owned()]);
         }

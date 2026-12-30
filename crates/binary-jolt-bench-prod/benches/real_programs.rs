@@ -63,6 +63,9 @@ struct Options {
     /// Full commit SHA of the base executable (defaults to --commit).
     #[arg(long, requires = "against", value_parser = commit)]
     base_commit: Option<String>,
+    /// Prove and verify the head arm with the ZK crates (requires --features zk).
+    #[arg(long)]
+    zk: bool,
     #[arg(long, hide = true)]
     bench: bool,
     #[arg(long, hide = true)]
@@ -98,7 +101,14 @@ impl Options {
             )
             .into());
         }
-        Ok(self.profile.workload(self.log_t)?)
+        if self.zk && !cfg!(feature = "zk") {
+            return Err("--zk requires --features zk".into());
+        }
+        let workload = self.profile.workload(self.log_t)?;
+        Ok(Workload {
+            zk: self.zk,
+            ..workload
+        })
     }
 
     fn run_child(&self) -> BenchResult<()> {
