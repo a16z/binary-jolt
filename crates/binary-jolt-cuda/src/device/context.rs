@@ -25,7 +25,7 @@ use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIA
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
 use crate::device::telemetry;
 use crate::device::whir::WhirWorkspace;
-use crate::device::DeviceInner;
+use crate::device::{DeviceInner, ORACLE_UPLOAD_BYTES};
 
 pub(in crate::device) use upload::STAGE_CHUNK_BYTES;
 
@@ -985,7 +985,7 @@ impl ProofContext {
         }
         if !device.uploads[0].host.is_null()
             && !device.uploads[1].host.is_null()
-            && device.upload_slot_bytes() >= STAGE_CHUNK_BYTES
+            && device.upload_slot_bytes() >= ORACLE_UPLOAD_BYTES
         {
             let arena_offset = dest
                 .addr()

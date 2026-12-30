@@ -66,6 +66,21 @@ __device__ void port_product(const F128Mul& mul, F128 (&sums)[3], bool upper,
   sums[2] = add(sums[2], add(lo, hi));
 }
 
+__device__ void port_add(F128* out, F128 v) {
+  atomicXor(reinterpret_cast<unsigned long long*>(&out->lo), v.lo);
+  atomicXor(reinterpret_cast<unsigned long long*>(&out->hi), v.hi);
+}
+
+__device__ __forceinline__ void add_port_share(F128* out, F128 v, unsigned peers) {
+  auto sum = [&](uint64_t limb) {
+    return uint64_t(__reduce_xor_sync(peers, unsigned(limb))) |
+           (uint64_t(__reduce_xor_sync(peers, unsigned(limb >> 32))) << 32);
+  };
+  const F128 total{sum(v.lo), sum(v.hi)};
+  if ((threadIdx.x & 31u) == unsigned(__ffs(peers) - 1) && (total.lo | total.hi))
+    port_add(out, total);
+}
+
 __device__ void port_terms(const PortRound& a, const F128Mul& mul, F128 (&sums)[3]) {
   const bool terminal = a.round == a.log_t;
   const F128 prev_ch = a.round ? *a.challenge : F128{0, 0};
@@ -102,11 +117,10 @@ __device__ void port_terms(const PortRound& a, const F128Mul& mul, F128 (&sums)[
     if (terminal) {
       const unsigned slot = a.rules[8ull * d[3] + 1];
       if (slot >= a.families) __trap();
-      if (!a.value) {
-        const F128 g0 = g[0];
-        if (g0.lo | g0.hi) port_add(a.shares + slot, mul(g0, prefix));
-      }
-      if (w.lo | w.hi) port_add(a.shares + a.families + slot, w);
+      // The last warp and Value's writer-only subset can be partial.
+      const unsigned peers = __match_any_sync(__activemask(), slot);
+      if (!a.value) add_port_share(a.shares + slot, mul(g[0], prefix), peers);
+      add_port_share(a.shares + a.families + slot, w, peers);
       continue;
     }
     const bool upper = (cycle >> a.round) & 1;
@@ -213,6 +227,47 @@ __device__ void expand_eq(const F128Mul& mul, const F128* point, unsigned bits, 
     }
     __syncthreads();
   }
+}
+
+struct EqColumn {
+  const F128* point;
+  F128 *full, *suffix;
+  unsigned bits, low;
+  unsigned offsets[kMaxPointBits];
+};
+static_assert(sizeof(EqColumn) == 160);
+
+struct ReadEqualities {
+  EqColumn columns[3];
+};
+
+// Address scans also use the full split. All cycle and output rounds use
+// the suffix after the current bit, with the odd coordinate in the high half.
+__global__ void read_equalities(const __grid_constant__ ReadEqualities args, F128Mul mul) {
+  const EqColumn& c = args.columns[blockIdx.y];
+  const unsigned index = blockIdx.x >> 1;
+  if (index > c.bits || (!index && !c.full)) return;
+  const unsigned bits = c.bits - index;
+  const unsigned low = index ? bits / 2 : c.low;
+  F128* dest = index ? c.suffix + c.offsets[index - 1] : c.full;
+  const bool high = blockIdx.x & 1;
+  expand_eq(mul, c.point + index + (high ? low : 0), high ? bits - low : low,
+            dest + (high ? 1u << low : 0), nullptr);
+}
+
+extern "C" int bjg_read_equalities(const EqColumn* columns, void* stream) {
+  const unsigned rows = columns[2].bits ? 3 : 2;
+  unsigned bits = 0;
+  for (unsigned i = 0; i < rows; ++i) {
+    const auto& c = columns[i];
+    if (!c.bits || c.bits > kMaxPointBits || c.low > c.bits || !c.point || !c.suffix)
+      return cudaErrorInvalidValue;
+    if (c.bits > bits) bits = c.bits;
+  }
+  const ReadEqualities args{{columns[0], columns[1], columns[2]}};
+  read_equalities<<<dim3(2 * (bits + 1), rows), kBlockThreads, 0, cudaStream_t(stream)>>>(
+      args, multiplier());
+  return cudaGetLastError();
 }
 
 __global__ void ram_value_setup(const __grid_constant__ ValueSetupArgs a, F128Mul mul,

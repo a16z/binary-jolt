@@ -4,7 +4,8 @@ use binary_jolt_arith::Configuration;
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        capacity::CapacityProfile, AssembledChunk, ChunkBuilder, PlannedChunk, ScoutedExecution,
+        capacity::CapacityProfile, AssembledChunk, ChunkAssembler, ChunkBuilder, PlannedChunk,
+        ScoutedExecution,
     },
     prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
@@ -31,14 +32,13 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 #[cfg(feature = "cuda")]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc::Receiver,
     Arc,
 };
 use std::{
     cell::RefCell,
     error::Error,
     path::Path,
-    sync::mpsc::sync_channel,
+    sync::mpsc::{sync_channel, Receiver},
     thread,
     time::{Duration, Instant},
 };
@@ -191,7 +191,7 @@ pub struct AdmittedBlockProgram {
 
 #[cfg(feature = "cuda")]
 pub(super) struct PreStartedScout {
-    pub(super) receive: Option<Receiver<PlannedChunk>>,
+    pub(super) receive: Receiver<PlannedChunk>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
@@ -200,7 +200,6 @@ pub(super) struct PreStartedScout {
 impl Drop for PreStartedScout {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
-        drop(self.receive.take());
     }
 }
 
@@ -818,6 +817,21 @@ struct BlockSource<'a> {
     native_scout: ScoutSource<'a>,
 }
 
+fn receive_plans(
+    receive: &Receiver<PlannedChunk>,
+    mut assemble: impl FnMut(PlannedChunk) -> StreamResult<()>,
+) -> StreamResult<()> {
+    loop {
+        let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty).entered();
+        let Ok(cut) = receive.recv() else {
+            return Ok(());
+        };
+        let _ = wait.record("chunk", cut.index());
+        drop(wait);
+        assemble(cut)?;
+    }
+}
+
 impl BlockSource<'_> {
     fn tracer(&self) -> SourceTracerBackend {
         let bytecode = self.preprocessing.bytecode();
@@ -929,7 +943,6 @@ impl BlockSource<'_> {
         counters: Option<&BaseCounters>,
         publish: &mut dyn FnMut(PreparedChunk<P::Plan>) -> StreamResult<()>,
     ) -> StreamResult<()> {
-        let (cutter, mut assembler) = builder.into_scout_stages()?;
         let profiled = matches!(purpose, StreamPurpose::Profiled(_));
         let (execution, recursive) = match purpose {
             StreamPurpose::Flat(execution) => (execution, false),
@@ -937,7 +950,10 @@ impl BlockSource<'_> {
         };
         let (preprocessing, genesis) = (self.preprocessing, self.genesis);
         let assembly = tracing::info_span!("continuation.block.assemble");
-        let mut assemble = |cut: PlannedChunk, release: &mut dyn FnMut()| -> StreamResult<()> {
+        let mut assemble = |assembler: &mut ChunkAssembler<'_, WhirBits>,
+                            cut: PlannedChunk,
+                            release: &mut dyn FnMut()|
+         -> StreamResult<()> {
             let active = assembly.enter();
             let chunk = tracing::info_span!(
                 "continuation.block.assemble_chunk",
@@ -973,35 +989,19 @@ impl BlockSource<'_> {
             publish((witness, geometry, declared, plan))
         };
         #[cfg(feature = "cuda")]
-        if let Some(mut prestarted) = prestarted {
-            drop(cutter);
+        if let Some(prestarted) = prestarted {
+            // The running scout already owns the extent census and its copy of genesis RAM.
+            let (_, mut assembler) = builder.into_stages();
             drop(start);
-            let expanded = (|| -> StreamResult<()> {
-                let Some(receive) = prestarted.receive.as_ref() else {
-                    return Err("missing prestarted scout channel".into());
-                };
-                loop {
-                    let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty)
-                        .entered();
-                    let Ok(cut) = receive.recv() else {
-                        break;
-                    };
-                    let _ = wait.record("chunk", cut.index());
-                    drop(wait);
-                    assemble(cut, &mut || {})?;
-                }
-                Ok(())
-            })();
-            if expanded.is_err() {
-                prestarted.cancel.store(true, Ordering::Release);
-            }
-            drop(prestarted.receive.take());
-            expanded?;
+            receive_plans(&prestarted.receive, |cut| {
+                assemble(&mut assembler, cut, &mut || {})
+            })?;
             tracing::info_span!("continuation.block.trace_join")
                 .in_scope(|| prestarted.done.recv())
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
+        let (cutter, mut assembler) = builder.into_scout_stages()?;
         let cutter = if !profiled && expected.is_none() {
             cutter.with_chunk0_streaming()
         } else {
@@ -1061,23 +1061,15 @@ impl BlockSource<'_> {
                     })
                 })
             });
-            let expanded = (move || -> StreamResult<()> {
-                loop {
-                    let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty)
-                        .entered();
-                    let Ok(cut) = receive.recv() else {
-                        break;
-                    };
-                    let _ = wait.record("chunk", cut.index());
-                    drop(wait);
-                    assemble(cut, &mut || {
-                        if P::BUFFERED_CUTS == 0 {
-                            let _ = release_ram.send(());
-                        }
-                    })?;
-                }
-                Ok(())
-            })();
+            let expanded = receive_plans(&receive, |cut| {
+                assemble(&mut assembler, cut, &mut || {
+                    if P::BUFFERED_CUTS == 0 {
+                        let _ = release_ram.send(());
+                    }
+                })
+            });
+            // Unblock either scout rendezvous before joining on an assembly error.
+            drop((receive, release_ram));
             let traced =
                 tracing::info_span!("continuation.block.trace_join").in_scope(|| trace.join());
             expanded?;

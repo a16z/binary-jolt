@@ -397,7 +397,7 @@ fn build_fixture(words: &[u32], configuration: Configuration, log_t: u32) -> Fix
     }
 }
 
-fn run(discard: bool, case: Case) {
+fn run(discard: bool, case: Case, log_t: u32) {
     let mut configuration = Configuration::RV64I.with(Addon::Zicclsm);
     let mut words = match case {
         Case::ReservedEmptyStore => vec![
@@ -435,7 +435,7 @@ fn run(discard: bool, case: Case) {
         layout,
         witness,
         trace,
-    } = build_fixture(&words, configuration, 8);
+    } = build_fixture(&words, configuration, log_t);
     let meta = preprocessing.verifier().program().metadata();
     let witness = if matches!(case, Case::ReservedKeccak | Case::ReservedEmptyStore) {
         let mut counts = [0u32; RecordType::COUNT];
@@ -583,14 +583,16 @@ fn run(discard: bool, case: Case) {
 #[test]
 #[ignore = "requires a CUDA device"]
 fn mixed_ports_refuse_missing_and_short_deltas() {
-    run(true, Case::CallAndStraddles);
+    run(true, Case::CallAndStraddles, 8);
 }
 
 // keep: (d) occupied Read and Value must reproduce the CPU prover's complete verified transcript
 #[test]
 #[ignore = "requires a CUDA device"]
 fn native_straddle_read_value_transcript() {
-    run(true, Case::Mixed);
-    run(true, Case::ReservedKeccak);
-    run(false, Case::ReservedEmptyStore);
+    for log_t in [7, 8, 12, 15, 18] {
+        run(true, Case::Mixed, log_t);
+    }
+    run(true, Case::ReservedKeccak, 8);
+    run(false, Case::ReservedEmptyStore, 8);
 }

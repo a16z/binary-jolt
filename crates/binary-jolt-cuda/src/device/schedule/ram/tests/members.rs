@@ -6,7 +6,7 @@ use super::super::value::{value_member, value_params, ValueSetup};
 use super::*;
 use binary_jolt_kernels::ram_output::RamOutputCore;
 use binary_jolt_kernels::{ValEvaluationCore, ValEvaluationMember};
-use binary_jolt_verifier::points::{eq_index, lt};
+use binary_jolt_verifier::points::lt;
 use jolt_sumcheck::{GroupMemberInput, GroupedRounds};
 
 /// One member's table contents in its regions' order, its input claim, its
@@ -44,7 +44,7 @@ fn output_case(bits: usize, window: Range<u64>, seed: u64) -> Case<Output> {
     let tau: Vec<_> = (0..bits as u64).map(|k| field(seed << 16 | k)).collect();
     let claim = (window.clone())
         .map(|k| {
-            eq(&tau, k)
+            eq_index(&tau, k as usize).unwrap()
                 * lift(
                     &weights,
                     words[k as usize] ^ io[(k - window.start) as usize],
@@ -55,7 +55,8 @@ fn output_case(bits: usize, window: Range<u64>, seed: u64) -> Case<Output> {
     let range = window.start as usize..window.end as usize;
     let reference = RamOutputCore::new(Arc::new(words.clone()), range, &io, lifted, &tau).unwrap();
     let [a, b] = bank_fields(bits).unwrap();
-    let (equality, windows) = suffix_equality(&tau);
+    let windows = suffix_windows(tau.len());
+    let equality = vec![ZERO; suffix_fields(bits).unwrap()];
     let mut contents = vec![vec![ZERO; a], vec![ZERO; a], vec![ZERO; b], vec![ZERO; b]];
     contents.extend([tau, equality, dirty_scratch(), pack_words(&words)]);
     contents.extend([
@@ -116,7 +117,8 @@ fn cycle_case(fixture: &Fixture) -> Case<Cycle> {
             .evaluate(draws[round + 1]);
     }
     let [a, b] = bank_fields(log_t).unwrap();
-    let (equality, windows) = suffix_equality(&fixture.r_cycle);
+    let windows = suffix_windows(fixture.r_cycle.len());
+    let equality = vec![ZERO; suffix_fields(log_t).unwrap()];
     let mut contents = vec![vec![ZERO; a], vec![ZERO; a], vec![ZERO; b], vec![ZERO; b]];
     contents.extend([fixture.r_cycle.clone(), equality, dirty_scratch()]);
     contents.extend([fixture.trace_fields(), fixture.inc.clone()]);
