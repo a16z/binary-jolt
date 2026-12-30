@@ -294,8 +294,6 @@ pub(super) trait Driver: Send {
         None
     }
     fn alloc(&mut self, bytes: usize) -> Result<Address, KeccakGkrError>;
-    #[cfg(test)]
-    fn free(&mut self, address: Address) -> Result<(), KeccakGkrError>;
     fn upload(&mut self, dst: Address, bytes: &[u8]) -> Result<(), KeccakGkrError>;
     fn download(&mut self, src: Address, out: &mut [u8]) -> Result<(), KeccakGkrError>;
     fn zero(&mut self, dst: Address, bytes: usize) -> Result<(), KeccakGkrError>;
