@@ -997,7 +997,6 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
 // keep: (d) multi-provider M + Xbigint + Keccak prefix matches CPU bytes and verifies on CUDA in both suites.
 #[cfg(feature = "cuda")]
 #[test]
-#[ignore = "requires CUDA"]
 fn strict_release_multi_provider_prefix_matches_cpu() {
     for suite in HashSuite::ALL {
         check_binary_empty(occupied_from_elf(
@@ -1053,7 +1052,6 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
 // keep: (d) scalar-only and mixed strict cuts match CPU bytes on both suites across lease reuse.
 #[cfg(feature = "cuda")]
 #[test]
-#[ignore = "requires CUDA"]
 fn strict_release_straddle_ports_both_suites() {
     for suite in HashSuite::ALL {
         let mut words = vec![asm::auipc(10, 2), asm::addi(7, 0, 7)];

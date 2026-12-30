@@ -46,7 +46,7 @@ impl ExecSidecarArena {
         for family in descriptor.keccak_ports() {
             let shape = &family.shape;
             let partition = shape.partition();
-            let calls = witness.port_calls().ok_or(INVALID)?;
+            let calls = witness.device_call_headers().ok_or(INVALID)?;
             if calls.len() != self.count as usize || family.rects.len() != shape.exponents().len() {
                 return Err(INVALID);
             }
@@ -55,9 +55,13 @@ impl ExecSidecarArena {
             let indices = calls
                 .iter()
                 .enumerate()
-                .filter_map(|(i, call)| match call.call {
-                    PortCall::Keccak(k) if KeccakPartition::of(k) == partition => Some(i as u32),
-                    _ => None,
+                .filter_map(|(i, call)| {
+                    match PortCall::from_advice_code(u32::from(call.advice_code)) {
+                        Some(PortCall::Keccak(k)) if KeccakPartition::of(k) == partition => {
+                            Some(i as u32)
+                        }
+                        _ => None,
+                    }
                 })
                 .collect::<Vec<_>>();
             let capacity = shape.capacity();
