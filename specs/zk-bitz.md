@@ -950,7 +950,11 @@ from [S7, Epoch rule and decoding order, Commitment framing](zk-formats.md#epoch
   transition once inside that price, including its predecessor overflow.
   Never add a standalone commitment charge for a transition.
 
-Compare rational prices without rounding. Use the corresponding maximum
+Compare rational prices without rounding, except that each path of an
+auxiliary price rounds up to a multiple of `2^-128` bytes as
+[S3, Bytes, replay and grinding](zk-whir.md#bytes-replay-and-grinding)
+states. That rounding only overstates a price, and equal rounded prices
+break ties by the later fields of the key. Use the corresponding maximum
 closing size for admission. Extend
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Score` and
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::cost` as follows.

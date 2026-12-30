@@ -143,10 +143,9 @@ fn closing(log_capacity: u8, rate_log: u8) -> Result<ExpectedBytes, PlanError> {
 /// `AUX_SYMBOL_TARGET`, clamped to `[aux_rate_log_floor, AUX_RATE_LOG_MAX]`, keeping those
 /// whose symbols fit `AUX_SYMBOL_CAP`.
 pub fn aux_rates(log_capacity: u8, version: &BitzVersion) -> Result<Vec<(u8, u64)>, PlanError> {
-    let capacity = 1u128
-        .checked_shl(u32::from(log_capacity))
-        .ok_or(PlanError::Overflow)?;
-    let fill = ((u128::from(version.aux_symbol_target) * 8) >> log_capacity)
+    let fill = (u128::from(version.aux_symbol_target) * 8)
+        .checked_shr(u32::from(log_capacity))
+        .ok_or(PlanError::Overflow)?
         .checked_ilog2()
         .map_or(-1, |bits| bits as i64);
     let top = fill
@@ -154,8 +153,9 @@ pub fn aux_rates(log_capacity: u8, version: &BitzVersion) -> Result<Vec<(u8, u64
         .min(i64::from(version.aux_rate_log_max)) as u8;
     let mut rates = Vec::new();
     for rate_log in 1..=top {
+        let bits = 1u128.checked_shl(u32::from(log_capacity) + u32::from(rate_log));
         let symbol_bytes =
-            u64::try_from((capacity << rate_log) / 8).map_err(|_| PlanError::Overflow)?;
+            u64::try_from(bits.ok_or(PlanError::Overflow)? / 8).map_err(|_| PlanError::Overflow)?;
         if symbol_bytes <= version.aux_symbol_cap {
             rates.push((rate_log, symbol_bytes));
         }

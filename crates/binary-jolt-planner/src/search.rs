@@ -22,7 +22,7 @@ use crate::candidates::Candidates;
 use crate::cost::{Wire, MAX_BITS, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS};
 use crate::exact::{Bytes, Dyadic};
 use crate::geometry::{level0_layout, successors, Shape, LEAF_WIDTH_MAX};
-use crate::levels::{level_options, Body, Kinds};
+use crate::levels::{level_options, Body, Kinds, Level};
 use crate::phases::{
     entry_cost, entry_phases, fixed_part, Phase, Site, COMMIT_SAMPLE_ERROR_BITS,
     SAMPLED_SNAPSHOT_FROM,
@@ -34,8 +34,8 @@ use crate::row::{Role, Row, RowId};
 pub const AUXILIARY_FROM: u8 = 17;
 
 /// The least auxiliary capacity exponents with a schedule within the default grinding class at
-/// rates 1, 2 and 3. Higher rates have one from [`AUXILIARY_FROM`], and generation fails on a
-/// listed row without one.
+/// rates 1, 2 and 3. Higher rates have one from [`AUXILIARY_FROM`]. Generation fails on a
+/// listed row without one and on an unlisted row with one.
 const AUXILIARY_LEAST: [u8; 3] = [22, 19, 18];
 
 /// Snapshot exponents `s`.
@@ -260,7 +260,13 @@ impl Search {
             let outgoing = self.at_shape(shape, index, incoming, false);
             let (closing_g, _, bytes) = fixed_part(self.id.mu(), &[shape], self.wire());
             let ends = closing.as_ref().unwrap_or(&outgoing).values();
-            for p in ends.filter(|_| closing_g.iter().all(|&g| g <= self.cap)) {
+            let fits = |p: &&Prefix| match self.id {
+                RowId::PrivateAuxiliary { .. } => first_level(&p.path).is_some_and(|v| {
+                    v.initial_symbols(index == 0) <= BitzVersion::DEFAULT.aux_symbol_cap
+                }),
+                _ => true,
+            };
+            for p in ends.filter(|p| closing_g.iter().all(|&g| g <= self.cap) && fits(p)) {
                 let score = p
                     .score
                     .plus(bytes, closing_g.iter().copied().map(u64::from).sum());
@@ -286,6 +292,15 @@ impl Search {
         }
         best.map(|p| (p.score, p.path))
     }
+}
+
+/// A path's level 0.
+fn first_level(path: &Path) -> Option<&Level> {
+    let mut node = path.as_deref()?;
+    while let Some(previous) = node.previous.as_deref() {
+        node = previous;
+    }
+    Some(&node.body.level)
 }
 
 /// The numeric fields of a path's levels, from level 0.
@@ -420,24 +435,11 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
 /// with the Keccak pads of an Xkeccak configuration: one sheet
 /// at every `log T`, and up to [`PRICED_LOG_SHEETS`] where the one-sheet row's level 0
 /// cannot hold them ([`private_trace_sheets`]) and the rows stay within `LOG_T_MAX`; then
-/// one BitZ auxiliary row per P6 rate ([`aux_rates`]) of each capacity exponent from
-/// [`AUXILIARY_FROM`] while a rate fits, above [`AUXILIARY_LEAST`].
+/// the listed BitZ auxiliary rows ([`auxiliary_ids`]).
 pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
     if candidates.zk_set().is_some() {
         let (modes, sheets) = (CarryMode::ALL.into_iter(), 0..=PRICED_LOG_SHEETS);
         let pairs = sheets.flat_map(|sheets| modes.clone().map(move |mode| (sheets, mode)));
-        let auxiliary = (AUXILIARY_FROM..).map_while(|a| {
-            let rates = aux_rates(a, &BitzVersion::DEFAULT).ok()?;
-            let id = move |(rate, _): (u8, u64)| RowId::PrivateAuxiliary {
-                a: a.into(),
-                rate: rate.into(),
-            };
-            let least = move |&(rate, _): &(u8, u64)| {
-                let least = AUXILIARY_LEAST.get(usize::from(rate) - 1);
-                least.is_none_or(|&least| a >= least)
-            };
-            (!rates.is_empty()).then(|| rates.into_iter().filter(least).map(id))
-        });
         let keys = [false, true]
             .into_iter()
             .flat_map(|keccak| pairs.clone().map(move |pair| (pair, keccak)));
@@ -456,7 +458,7 @@ pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
                     (priced && private_trace_sheets(t, sheets) == Some(sheets)).then_some(id)
                 })
             })
-            .chain(auxiliary.flatten())
+            .chain(auxiliary_ids().filter_map(|(id, listed)| listed.then_some(id)))
             .collect();
     }
     let mut out = Vec::new();
@@ -473,6 +475,28 @@ pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
         (1..=22).flat_map(|t| (9..=10).map(move |rate| RowId::AuxiliaryPricing { t, rate })),
     );
     out
+}
+
+/// Each BitZ auxiliary candidate and whether [`jobs`] lists it: one per P6 rate
+/// ([`aux_rates`]) of each capacity exponent from [`AUXILIARY_FROM`] while a rate fits,
+/// listed from [`AUXILIARY_LEAST`].
+fn auxiliary_ids() -> impl Iterator<Item = (RowId, bool)> {
+    let rates = |a| {
+        aux_rates(a, &BitzVersion::DEFAULT)
+            .ok()
+            .filter(|r| !r.is_empty())
+    };
+    let ids = (AUXILIARY_FROM..).map_while(move |a: u8| {
+        Some(rates(a)?.into_iter().map(move |(rate, _)| {
+            let least = AUXILIARY_LEAST.get(usize::from(rate) - 1);
+            let id = RowId::PrivateAuxiliary {
+                a: a.into(),
+                rate: rate.into(),
+            };
+            (id, least.is_none_or(|&least| a >= least))
+        }))
+    });
+    ids.flatten()
 }
 
 #[derive(Debug, Error)]
@@ -516,6 +540,14 @@ pub fn generate(
         })
         .collect();
     let mut rows = rows?;
+    let unlisted: Vec<RowId> = auxiliary_ids().filter(|r| !r.1).map(|r| r.0).collect();
+    let found = unlisted
+        .into_par_iter()
+        .find_any(|&id| search_private(id, 0).is_some());
+    assert!(
+        found.is_none(),
+        "{found:?} has a schedule; lower AUXILIARY_LEAST"
+    );
     rows.sort_by_key(|r| r.0);
     Ok(rows.into_iter().map(|r| r.1).collect())
 }

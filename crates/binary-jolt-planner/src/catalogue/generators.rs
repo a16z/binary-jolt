@@ -198,7 +198,16 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
          const ZK_SCHEDULES: &[(ZkKey, &[ZkTraceRow], &[ZkSite])] = &[\n{table}];\n",
     )
     .map_err(|error| generator(owner, error))?;
-    let auxiliary = certified.auxiliary().into_iter().map(|(row, symbols)| {
+    // The selector compares the rows of one capacity by their prices, each path rounded up to
+    // a multiple of 2^-128 bytes, so no two of them may tie after that rounding.
+    let auxiliary = certified.auxiliary();
+    if (auxiliary.windows(2)).any(|w| w[0].0.mu() == w[1].0.mu() && w[0].0.bytes == w[1].0.bytes) {
+        return Err(generator(
+            owner,
+            "auxiliary rows of one capacity tie in rounded bytes",
+        ));
+    }
+    let auxiliary = auxiliary.into_iter().map(|(row, symbols)| {
         let RowId::PrivateAuxiliary { a, rate } = row.id else {
             unreachable!("an auxiliary row")
         };

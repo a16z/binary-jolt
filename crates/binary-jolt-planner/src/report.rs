@@ -268,16 +268,25 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
     let at = |mode| private_trace_carry(1, mode, false).ok_or_else(|| ReportError::new("carry"));
     let committed = at(CarryMode::Committed)? - at(CarryMode::Public)?;
     let mut auxiliary =
-        "| rank | a | rate | k | ZK bytes | symbol bytes |\n|--:|--:|--:|:--|--:|--:|\n".to_owned();
+        "| rank | a | rate | k | K | E | ZK bytes | symbol bytes |\n|--:|--:|--:|:--|:--|:--|--:|--:|\n"
+            .to_owned();
     for (rank, (row, symbols)) in zk.auxiliary().into_iter().enumerate() {
         let RowId::PrivateAuxiliary { a, rate } = row.id else {
             unreachable!("an auxiliary row")
         };
-        let ks: Vec<String> = row.levels.iter().map(|b| b.level.k.to_string()).collect();
-        let (ks, bytes) = (ks.join(","), show(&bytes(row.bytes)));
+        let each = |f: &dyn Fn(&Level) -> u64| {
+            let values: Vec<String> = row.levels.iter().map(|b| f(&b.level).to_string()).collect();
+            values.join(",")
+        };
+        let (ks, big_ks, es) = (
+            each(&|v| v.k.into()),
+            each(&Level::big_k),
+            each(&Level::extra),
+        );
+        let bytes = show(&bytes(row.bytes));
         let _ = writeln!(
             auxiliary,
-            "| {rank} | {a} | {rate} | {ks} | {bytes} | {symbols} |"
+            "| {rank} | {a} | {rate} | {ks} | {big_ks} | {es} | {bytes} | {symbols} |"
         );
     }
     Ok(format!(
@@ -303,7 +312,9 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \
          The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).\n\n\
          The BitZ auxiliary rows in rank order, each a source of 2^a bits on 2^(a-7) cells at \
-         rate 2^-rate with no carry, priced at the padding runs of a one-bit extent:\n\n{auxiliary}"
+         rate 2^-rate with no carry, priced at the padding runs of a one-bit extent. K and E are \
+         each level's main and extra lane coefficients, and the symbol bytes count level 0's \
+         lanes on its domain with the final mask lane of a one-level row:\n\n{auxiliary}"
     ))
 }
 

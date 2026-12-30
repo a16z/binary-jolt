@@ -593,8 +593,9 @@ For BitZ intersect the catalogue at each candidate capacity with
 [S5, Planner and admission](zk-bitz.md#planner-and-admission). Import
 its starting bit exponent, rate limits and initial symbol byte cap.
 Count any extra mask lane against that cap. Reject a missing rate or
-bound. Return the exact rational opening price, symbol bytes and unique
-rank to S5.
+bound. Return the opening price, symbol bytes and unique rank to S5,
+the price rounded as [Bytes, replay and grinding](#bytes-replay-and-grinding)
+states for auxiliary prices.
 S5 compares different arithmetic chains. S3 compares closings for a fixed
 candidate.
 
@@ -1676,7 +1677,12 @@ Compute the joint closing price as a rational before rounding. For each
 sampled root let `P(s)=(1−s/n)^Q`. Expected distinct leaves and sibling
 digests follow from `crates/binary-jolt-planner/src/cost.rs::query_bytes`
 (computed from source). Retain the fraction before that
-function's final ceiling for S5's ranking. To reproduce the recertification experiment's byte
+function's final ceiling for S5's ranking. For an auxiliary price, round
+each path up to a multiple of `2^-128` bytes, as
+`crates/binary-jolt-planner/src/cost.rs::Wire::path` does on the private wire. A difference
+below `2^-128` bytes carries no meaning in a byte count, and the rounding
+only overstates a price. Equal rounded prices break ties by the rank
+order below. To reproduce the recertification experiment's byte
 table only, round up the combined leaf and sibling cost per level
 before subtracting the clear price.
 

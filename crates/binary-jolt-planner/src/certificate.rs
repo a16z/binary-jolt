@@ -11,7 +11,7 @@ use num::One;
 use rayon::prelude::*;
 use thiserror::Error;
 
-use binary_jolt_verifier::bitz::plan::{aux_rates, BitzVersion};
+use binary_jolt_verifier::bitz::plan::BitzVersion;
 use binary_jolt_verifier::whir::params::LevelKind;
 
 use crate::bounds::{affine_mca_at, johnson};
@@ -310,6 +310,10 @@ fn certify_recorded(recorded: &RecordedRow) -> Result<(Row, PrivateBounds), Cert
     )?;
     check_rates(&check, recorded.id, levels)?;
     let row = verify_row(recorded)?;
+    check.ensure(
+        rows.is_some() || initial_symbols(&row) <= BitzVersion::DEFAULT.aux_symbol_cap,
+        || "initial auxiliary symbols above the cap".into(),
+    )?;
     // A row on more sheets composes as the clear row of its row exponent does.
     let floor = |rows| {
         let (holds, milli) = public_floor(&row, &public_front_ends(rows));
@@ -329,6 +333,15 @@ fn certify_recorded(recorded: &RecordedRow) -> Result<(Row, PrivateBounds), Cert
             hiding_bits,
         },
     ))
+}
+
+/// `Z` of a private row: its level 0's initial symbols, with the final mask lane on a
+/// one-level row.
+fn initial_symbols(row: &Row) -> u64 {
+    let single = row.levels.len() == 1;
+    row.levels
+        .first()
+        .map_or(0, |b| b.level.initial_symbols(single))
 }
 
 /// Certified rows of a manifest, in manifest order. Only [`check`] builds one, so it
@@ -390,20 +403,13 @@ impl CertifiedZk {
         &self.rows
     }
 
-    /// The least `floor(1000 kappa_avg)` of the public program over every row.
     /// The BitZ auxiliary rows with their initial symbol bytes `Z`, in S3's rank order
     /// (`specs/zk-whir.md`, "Search and replay"): by capacity, then expected bytes, then
     /// total positive grinding bits, then rate.
     pub fn auxiliary(&self) -> Vec<(&Row, u64)> {
         let mut rows: Vec<_> = (self.rows.iter())
-            .filter_map(|(row, _)| match row.id {
-                RowId::PrivateAuxiliary { a, rate } => {
-                    let rates = aux_rates(a.try_into().ok()?, &BitzVersion::DEFAULT).ok()?;
-                    let symbols = rates.into_iter().find(|&(r, _)| u32::from(r) == rate)?.1;
-                    Some((row, symbols))
-                }
-                _ => None,
-            })
+            .filter(|(row, _)| matches!(row.id, RowId::PrivateAuxiliary { .. }))
+            .map(|(row, _)| (row, initial_symbols(row)))
             .collect();
         rows.sort_by_cached_key(|(row, _)| {
             let bits: u64 = row
@@ -416,6 +422,7 @@ impl CertifiedZk {
         rows
     }
 
+    /// The least `floor(1000 kappa_avg)` of the public program over every row.
     pub fn public_kappa_milli(&self) -> u64 {
         self.rows
             .iter()
