@@ -70,7 +70,6 @@ pub(crate) enum StaticInput {
     RouterWords(usize),
     ReduceFamily,
     Bytecode,
-    CompactRows,
     RamInitial,
 }
 

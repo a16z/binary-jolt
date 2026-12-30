@@ -15,17 +15,15 @@ use jolt_field::F128;
 
 use super::super::ram::batch::{BoundMember, LocalStep};
 use super::super::{PreparedSchedule, Producer, ProducerStep, SchedulePlan, TailMode};
-use super::host_public::{CompactPublic, COMPACT_THRESHOLD};
+use super::host_public::CompactPublic;
 use super::{
     BytecodeCore, BytecodeInputs, BytecodePlan, BytecodeRegions, BytecodeSchedule, Cuda, Geometry,
     Scalars, ScheduleError, Tagged, Translation, INDEX_ROLE, OUTPUTS,
 };
 use crate::device::expand::TraceOrigin;
-use crate::device::{
-    DeviceTable, ExpandedTrace, ProofContext, Shape, StaticInput, StreamInputs, TableId,
-};
+use crate::device::{DeviceTable, ExpandedTrace, ProofContext, Shape, StreamInputs, TableId};
 
-const BANK_A_ROLE: usize = 2;
+const SCRATCH_ROLE: usize = 7;
 pub(super) const STATIC_ROWS_ROLE: usize = 6;
 
 /// Source of job identities; each job takes the next one.
@@ -58,7 +56,7 @@ impl BytecodeJob {
         cycles: &[u32],
     ) -> Result<Self, ScheduleError> {
         let schedule = BytecodeSchedule::new(batch, claims, challenges)?;
-        let inputs = BytecodeInputs::new(batch, challenges, bytecode, Some(cycles), false)?;
+        let inputs = BytecodeInputs::new(batch, challenges, bytecode, Some(cycles))?;
         let plan = BytecodePlan::new(&schedule.schedule, inputs.geometry.log_k())?;
         Self::assemble(plan, inputs, schedule.input_claim, None)
     }
@@ -72,15 +70,21 @@ impl BytecodeJob {
         cache: Option<(&StreamInputs, &TraceOrigin)>,
     ) -> Result<Self, ScheduleError> {
         let schedule = BytecodeSchedule::new(batch, claims, challenges)?;
+        if let Some((cache, origin)) = cache {
+            if origin.layout.configuration() != bytecode.configuration()
+                || &cache.origin(&origin.layout, bytecode.rows())? != origin
+            {
+                return Err(ScheduleError::at(0, Failure::TableShape));
+            }
+        }
         let compact = CompactPublic::build(
             bytecode,
             &batch.bytecode_read_address,
             &challenges.bytecode_read_address,
-            cache,
         )?;
-        let inputs = BytecodeInputs::new(batch, challenges, bytecode, None, compact.is_some())?;
+        let inputs = BytecodeInputs::new(batch, challenges, bytecode, None)?;
         let plan = BytecodePlan::new(&schedule.schedule, inputs.geometry.log_k())?;
-        Self::assemble(plan, inputs, schedule.input_claim, compact)
+        Self::assemble(plan, inputs, schedule.input_claim, Some(compact))
     }
 
     /// A job over host-built `inputs`, with a fresh identity.
@@ -93,14 +97,14 @@ impl BytecodeJob {
         let geometry = inputs.geometry;
         let valid = plan.log_k() == geometry.log_k()
             && inputs.scalars.final_index < geometry.rows()
-            && inputs.eq.len() == geometry.eq_fields()
             && match &compact {
-                Some(compact) => {
-                    inputs.indices.is_none()
-                        && inputs.public.is_empty()
-                        && compact.fits(geometry.rows(), geometry.fields()[BANK_A_ROLE])
+                Some(_) => {
+                    inputs.indices.is_none() && inputs.public.is_empty() && inputs.eq.is_empty()
                 }
-                None => inputs.public.len() == geometry.fields()[0],
+                None => {
+                    inputs.public.len() == geometry.fields()[0]
+                        && inputs.eq.len() == geometry.eq_fields()
+                }
             }
             && if inputs.indices.is_none() {
                 inputs.rows.is_empty()
@@ -187,7 +191,7 @@ impl BytecodeJob {
             None,
             None,
             inputs.indices.as_deref(),
-            Some(inputs.eq.as_slice()),
+            self.compact.is_none().then_some(inputs.eq.as_slice()),
             inputs.indices.as_ref().map(|_| inputs.rows.as_slice()),
             None,
         ];
@@ -212,7 +216,6 @@ pub struct BytecodeLayout {
     plan: BytecodePlan,
     geometry: Geometry,
     ids: [Option<TableId<F128>>; 8],
-    compact_rows: Option<TableId<F128>>,
     lowered: SchedulePlan,
 }
 
@@ -254,21 +257,15 @@ impl BytecodeLayout {
         if plan.log_k() != geometry.log_k() {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
-        let (ids, compact_rows, lowered) = shape.declare_or_withdraw(|shape| {
-            let compact_rows = (resident && geometry.rows() >= COMPACT_THRESHOLD)
-                .then(|| {
-                    shape.static_input(StaticInput::CompactRows, 2 * geometry.rows(), live.clone())
-                })
-                .transpose()?;
+        let (ids, lowered) = shape.declare_or_withdraw(|shape| {
             let ids = geometry.declare(shape, live, resident)?;
             let lowered = SchedulePlan::new(shape, plan.lowered().clone())?;
-            Ok::<_, ScheduleError>((ids, compact_rows, lowered))
+            Ok::<_, ScheduleError>((ids, lowered))
         })?;
         Ok(Self {
             plan: plan.clone(),
             geometry,
             ids,
-            compact_rows,
             lowered,
         })
     }
@@ -338,21 +335,6 @@ impl BytecodeLayout {
             .map(|(index, rows, trace)| (index, (rows, trace)))
             .unzip();
         let cache = statics.and_then(|(_, trace)| trace.rows()?.stream.as_deref());
-        let compact_rows = job
-            .compact_public()
-            .map(|compact| {
-                let id = self
-                    .compact_rows
-                    .ok_or(ScheduleError::at(0, Failure::TableShape))?;
-                let fields = &compact.rows.fields;
-                if let Some(cache) = cache {
-                    return Ok::<_, ScheduleError>(cache.fields(ctx, id, fields.len(), fields)?);
-                }
-                let table = ctx.reserve(id, fields.len())?;
-                ctx.stage_table(&table, fields)?;
-                Ok(table.into_read_only())
-            })
-            .transpose()?;
         let tables = job.stage(|role, len, values| match (self.ids[role], values) {
             (Some(id), Some(values)) => {
                 Ok(DeviceTable::from_host(ctx, id, values)?.into_read_only())
@@ -368,9 +350,9 @@ impl BytecodeLayout {
             }
             (Some(id), None) if role != INDEX_ROLE => {
                 let table = ctx.reserve(id, len)?;
-                if role == BANK_A_ROLE {
+                if role == SCRATCH_ROLE {
                     if let Some(compact) = job.compact_public() {
-                        // Round 0 reads the fresh LUTs before round 1 writes bank A.
+                        // The public kernel consumes the LUT before scatter resets the counter.
                         ctx.write_host(&table, &compact.lut)?;
                     }
                 }
@@ -385,7 +367,6 @@ impl BytecodeLayout {
         Ok(DeviceBytecode {
             job,
             tables,
-            compact_rows,
             prepared,
             compact_used: AtomicBool::new(false),
         })
@@ -396,7 +377,6 @@ impl BytecodeLayout {
 pub struct DeviceBytecode<'a> {
     job: &'a BytecodeJob,
     tables: BytecodeRegions<Tagged<DeviceTable<F128>>>,
-    compact_rows: Option<DeviceTable<F128>>,
     prepared: Option<PreparedSchedule<'a>>,
     compact_used: AtomicBool,
 }
@@ -408,12 +388,8 @@ impl DeviceBytecode<'_> {
             job: tagged.job,
             role: tagged.role,
         }));
-        let mut inputs = tables.into_array().map(|tagged| tagged.table).to_vec();
-        let mut core = BytecodeCore::new(self.job, tables, self.job.plan.lowered())?;
-        if let Some(rows) = &self.compact_rows {
-            inputs.push(rows);
-            core.compact_rows = Some(rows);
-        }
+        let inputs = tables.into_array().map(|tagged| tagged.table).to_vec();
+        let core = BytecodeCore::new(self.job, tables, self.job.plan.lowered())?;
         Ok(FoldedBytecode { core, inputs })
     }
 
@@ -436,7 +412,7 @@ impl DeviceBytecode<'_> {
         self.prepared.as_ref().ok_or(ScheduleError::ForeignSchedule)
     }
 
-    // The first bind overwrites the fresh LUTs in bank A.
+    // The reduction overwrites the LUT in scratch.
     fn claim_compact(&self) -> Result<(), Failure> {
         if self.job.compact.is_some() && self.compact_used.swap(true, Ordering::Relaxed) {
             return Err(Failure::TableShape);

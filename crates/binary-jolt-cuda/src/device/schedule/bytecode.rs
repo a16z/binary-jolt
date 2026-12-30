@@ -711,7 +711,6 @@ unsafe fn launch_all(kernels: &impl Kernels, stream: Handle, launches: &[Launch<
 struct BytecodeCore<'a, T> {
     job: &'a BytecodeJob,
     tables: BytecodeRegions<T>,
-    compact_rows: Option<T>,
 }
 
 impl<'a, T: Table> BytecodeCore<'a, T> {
@@ -730,14 +729,11 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
         let valid = own
             && job.scalars().final_index < job.geometry().rows()
             && tables.fit(&job.geometry())
-            && (job.compact_public().is_none() || !tables.public.region().read_only)
+            && (job.compact_public().is_none()
+                || (!tables.public.region().read_only && !tables.eq.region().read_only))
             && disjoint(tables.into_array().map(Table::region));
         valid
-            .then_some(Self {
-                job,
-                tables,
-                compact_rows: None,
-            })
+            .then_some(Self { job, tables })
             .ok_or(ScheduleError::at(0, Failure::TableShape))
     }
 
@@ -844,31 +840,35 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
                 lo_bits: geometry.lo_bits as u32,
                 chunk_bits: geometry.chunk_bits as u32,
             };
-            let clear = Launch::Clear {
-                at: weights,
-                fields: tables.weights.region().fields,
-            };
             let public = self
                 .job
                 .compact_public()
                 .map(|compact| {
-                    let packed = step.input(self.compact_rows.ok_or(Failure::TableShape)?)?;
-                    let lut = step.input(tables.a)?;
-                    let output = step.input(tables.public)?;
-                    Ok(compact.args(packed, lut, output, geometry.rows()))
+                    Ok::<_, Failure>(compact.args(
+                        step.input(tables.rows)?,
+                        scratch,
+                        step.input(tables.public)?,
+                        scatter.eq,
+                        weights,
+                        geometry,
+                    ))
                 })
                 .transpose()?;
-            let init = public.as_ref().map(Launch::Public);
-            let launches = [clear, Launch::Scatter(&scatter), Launch::Round(&args)];
+            let init = match &public {
+                Some(args) => Launch::Public(args),
+                None => Launch::Clear {
+                    at: weights,
+                    fields: tables.weights.region().fields,
+                },
+            };
             // SAFETY: every address is a leased input or this step's challenge
             // slot or destination, sized and disjoint as `new` checked.
             unsafe {
-                let status = launch_all(kernels, stream, init.as_slice());
-                if status == SUCCESS {
-                    launch_all(kernels, stream, &launches)
-                } else {
-                    status
-                }
+                launch_all(
+                    kernels,
+                    stream,
+                    &[init, Launch::Scatter(&scatter), Launch::Round(&args)],
+                )
             }
         } else {
             // SAFETY: as above.

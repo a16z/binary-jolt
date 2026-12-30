@@ -53,7 +53,6 @@ impl BytecodeInputs {
         challenges: &MemoryBytecodeBatchChallenges<F128>,
         bytecode: &Bytecode,
         cycles: Option<&[u32]>,
-        compact: bool,
     ) -> Result<Self, ScheduleError> {
         let shape = || ScheduleError::at(0, Failure::TableShape);
         let relation = &batch.bytecode_read_address;
@@ -91,7 +90,7 @@ impl BytecodeInputs {
             Vec::new()
         };
         let mut public = Vec::new();
-        if !compact {
+        if cycles.is_some() {
             let tables = bytecode_tables(bytecode, relation, challenges).map_err(|_| shape())?;
             public.reserve_exact(geometry.fields()[0]);
             for table in &tables {
@@ -116,11 +115,14 @@ impl BytecodeInputs {
                 })
                 .collect()
         });
-        let mut eq = Vec::with_capacity(geometry.eq_fields());
-        let halves =
-            [&points.r_3, &points.r_4, &points.r_5].map(|point| point.split_at(geometry.lo_bits()));
-        eq.extend(halves.iter().flat_map(|(lo, _)| equality(lo)));
-        eq.extend(halves.iter().flat_map(|(_, hi)| equality(hi)));
+        let mut eq = Vec::new();
+        if cycles.is_some() {
+            eq.reserve_exact(geometry.eq_fields());
+            let halves = [&points.r_3, &points.r_4, &points.r_5]
+                .map(|point| point.split_at(geometry.lo_bits()));
+            eq.extend(halves.iter().flat_map(|(lo, _)| equality(lo)));
+            eq.extend(halves.iter().flat_map(|(_, hi)| equality(hi)));
+        }
         Ok(Self {
             geometry,
             public,
