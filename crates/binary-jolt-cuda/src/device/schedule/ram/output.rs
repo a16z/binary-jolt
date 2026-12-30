@@ -92,7 +92,7 @@ pub struct OutputTables<'a> {
     pub b: [&'a DeviceTable<F128>; 2],
     /// `τ`, one field per address bit.
     pub tau: &'a DeviceTable<F128>,
-    /// The table of [`super::suffix_equality`] at `τ`.
+    /// The suffix tables in [`super::suffix_windows`] order at `τ`.
     pub eq: &'a DeviceTable<F128>,
     /// [`super::SCRATCH_FIELDS`] fields this run owns.
     pub scratch: &'a DeviceTable<F128>,
@@ -102,7 +102,7 @@ pub struct OutputTables<'a> {
     pub io: &'a DeviceTable<F128>,
     /// The 64 bit-lift weights.
     pub lift: &'a DeviceTable<F128>,
-    /// [`super::point_fields`] fields the terminal writes the bound point's table into.
+    /// [`super::point_fields`] fields for prior draws, then the terminal point table.
     pub table: &'a DeviceTable<F128>,
     /// The output window.
     pub window: Range<u64>,
@@ -149,7 +149,7 @@ impl<T: Table> OutputRegions<T> {
             words: step.input(self.words)?,
             extra: step.input(self.io)?,
             weights: step.input(self.lift)?,
-            chunks: std::ptr::null(),
+            chunks: step.input(self.table)?,
             entries: 1 << rounds,
             start,
             end,
