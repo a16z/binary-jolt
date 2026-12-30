@@ -97,9 +97,10 @@ struct Placement {
     rank_count: [u32; 2],
     crossing_words: [Handle; 2],
     crossing_calls: [Handle; 2],
+    expected: [u32; RecordType::STRADDLE_CLASSES],
 }
 
-const _: () = assert!(size_of::<Placement>() == 1096 && size_of::<Rule>() == 52);
+const _: () = assert!(size_of::<Placement>() == 1248 && size_of::<Rule>() == 52);
 
 fn narrow(value: u64) -> Result<u32, ExecError> {
     u32::try_from(value).map_err(|_| INVALID)
@@ -534,6 +535,7 @@ impl ExecSidecarArena {
             rule_count: narrow(rules.len() as u64)?,
             start,
             limit: plan.limit,
+            expected: self.crossing_counts,
             kind: plan.kind,
             m_mask: MOpcode::ALL.map(|op| op.width().mask()),
             crossing_calls: self

@@ -176,7 +176,7 @@ fn fold_tiles(point: &ValuePoint, records: &StraddleRows) -> ResultOf<(Vec<F128>
                     local_range,
                     F128::one(),
                     |rank, weight| {
-                        let read = records.read(base + rank);
+                        let read = records.read(base + rank).ok_or_else(shape)?;
                         // Each tile is a live prefix followed by neutral reservations.
                         if read.ordinal.is_some() != records.active(base + rank)
                             || read.ordinal.is_some_and(|ordinal| {
@@ -533,7 +533,7 @@ impl Run {
                             ranks: records.len(),
                         }
                     } else {
-                        StraddleMap::Host(records.port_records())
+                        StraddleMap::Host(records.port_records().ok_or_else(shape)?)
                     },
                 });
                 weights.push(
@@ -631,7 +631,7 @@ impl Run {
                                     scale,
                                     |local, weight| {
                                         let rank = range.start + local;
-                                        let cycle = records.cycle(rank);
+                                        let cycle = records.cycle(rank).ok_or_else(shape)?;
                                         if cycle >= trace
                                             || records
                                                 .ordinal(rank)

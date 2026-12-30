@@ -36,7 +36,8 @@ use binary_jolt_verifier::key::FamilyEntry;
 use crate::bitz::piop::BigintRows;
 use crate::prover::bigint::ResidentBigintBridge;
 use crate::stages::link::ports::straddle::{
-    device_straddle_records, straddle_counts, CrossingIndex, StraddleEvents,
+    device_straddle_records, resident_straddle_records, straddle_counts, CrossingIndex,
+    StraddleEvents,
 };
 use crate::stages::link::ports::{write_straddle_records, StraddleRows};
 use binary_jolt_pcs::advise_large_buffer;
@@ -186,13 +187,40 @@ impl DeviceMRecords {
     }
 }
 
+/// Crossings either have host rows or live in the executor arena bound to this cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeviceCrossings {
+    Retained(Vec<DeviceStraddle>),
+    Resident(Box<[u64; RecordType::STRADDLE_CLASSES]>),
+}
+
+impl Default for DeviceCrossings {
+    fn default() -> Self {
+        Self::Retained(Vec::new())
+    }
+}
+
+impl DeviceCrossings {
+    /// Only host-owned records participate in the host RAM event stream.
+    pub fn host_rows(&self) -> &[DeviceStraddle] {
+        match self {
+            Self::Retained(rows) => rows,
+            Self::Resident(_) => &[],
+        }
+    }
+
+    pub(crate) fn resident(&self) -> bool {
+        matches!(self, Self::Resident(_))
+    }
+}
+
 /// Compact executor sidecars for one chunk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceSidecars {
     pub m_ops: DeviceMRecords,
     pub port_calls: Vec<DevicePortCall>,
     pub port_pre_words: Arc<Vec<u64>>,
-    pub straddles: Vec<DeviceStraddle>,
+    pub straddles: DeviceCrossings,
     pub binary_ops: Vec<DeviceBinaryOp>,
     pub selector_counts: DeviceSelectorCounts,
 }
@@ -200,7 +228,7 @@ pub struct DeviceSidecars {
 pub(crate) struct DecodedDeviceSidecars {
     pub(crate) calls: TraceCalls,
     pub(crate) integer: Option<Arc<IntegerRecords>>,
-    pub(crate) straddles: StraddleEvents<CrossingIndex>,
+    pub(crate) straddles: Option<StraddleEvents<CrossingIndex>>,
     pub(crate) straddle_counts: [u64; RecordType::STRADDLE_CLASSES],
 }
 
@@ -225,7 +253,14 @@ pub(crate) fn decode_device_sidecars(
                         .map(|ops| IntegerRecords::from_device_m_ops(ops, cycles).map(Arc::new))
                         .transpose()
                 },
-                || StraddleEvents::from_device_sidecars(&sidecars.straddles, cycles),
+                || match &sidecars.straddles {
+                    DeviceCrossings::Retained(rows) => {
+                        let events = StraddleEvents::from_device_sidecars(rows, cycles)?;
+                        let counts = straddle_counts(&events);
+                        Ok::<_, BinaryJoltProverError>((Some(events), counts))
+                    }
+                    DeviceCrossings::Resident(counts) => Ok((None, **counts)),
+                },
             )
         },
         || -> Result<TraceCalls, BinaryJoltProverError> {
@@ -316,9 +351,8 @@ pub(crate) fn decode_device_sidecars(
         },
     );
     let integer = integer_res?;
-    let straddles = straddles_res?;
+    let (straddles, counts) = straddles_res?;
     let calls = calls_res?;
-    let counts = straddle_counts(&straddles);
     Ok(DecodedDeviceSidecars {
         calls,
         integer,
@@ -955,7 +989,7 @@ impl FamilyWitness {
     }
 
     pub(crate) fn has_placed_crossings(&self) -> bool {
-        self.device_exec_id.is_some()
+        self.straddles.iter().any(StraddleRows::placed)
     }
 
     pub(crate) fn device_binary_ops(&self) -> Option<&[DeviceBinaryOp]> {
@@ -1028,6 +1062,13 @@ impl FamilyWitness {
         device_exec_id: Option<DeviceExecId>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
         inputs.sidecars.m_ops.validate(descriptor)?;
+        if decoded.straddles.is_none()
+            && (device_exec_id.is_none()
+                || (!descriptor.has_live_records()
+                    && decoded.straddle_counts.iter().any(|&n| n != 0)))
+        {
+            return Err(failure("unbound resident crossings"));
+        }
         let bigint = descriptor.layout().configuration().xbigint();
         if !bigint && !descriptor.has_live_records() {
             return Ok(None);
@@ -1035,17 +1076,12 @@ impl FamilyWitness {
         let has_straddles = descriptor.straddle_records().iter().any(Option::is_some);
         let (family_res, straddle_res) = rayon::join(
             || Self::new(&decoded.calls, descriptor),
-            || {
-                has_straddles
-                    .then(|| {
-                        device_straddle_records(
-                            descriptor,
-                            decoded.straddles,
-                            &inputs,
-                            device_exec_id.is_some(),
-                        )
-                    })
-                    .transpose()
+            || match decoded.straddles {
+                Some(events) => has_straddles
+                    .then(|| device_straddle_records(descriptor, events, &inputs))
+                    .transpose(),
+                None => resident_straddle_records(descriptor, &decoded.straddle_counts)
+                    .map(|rows| has_straddles.then_some(rows)),
             },
         );
         let family = family_res?;

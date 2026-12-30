@@ -157,21 +157,16 @@ impl ReadLayout {
                 .flatten()
                 .ok_or_else(|| device_error(shape_error()))?;
             let [loads, stores] = history.crossings;
-            let groups = history.source.record_count();
-            let occurrences = history.source.word_count();
+            let groups = history.source.record_count() + loads + stores;
+            let call_words = history.source.word_count();
+            let occurrences = call_words + 2 * (loads + stores);
             let writers = history.deltas.as_ref().map_or(0, DeviceTable::len);
             let writer_families = ports.plan.writers().count();
-            if loads + stores + history.calls as usize != groups {
+            if history.calls as usize != history.source.record_count() {
                 return Err(device_error(shape_error()));
             }
-            let calls = CallCounts::from_history(
-                history.calls,
-                occurrences
-                    .checked_sub(2 * (loads + stores))
-                    .ok_or_else(|| device_error(shape_error()))?,
-                writers,
-            )
-            .map_err(device_error)?;
+            let calls = CallCounts::from_history(history.calls, call_words, writers)
+                .map_err(device_error)?;
             (
                 ResidentPorts {
                     events: history.events.into_read_only(),
@@ -237,7 +232,7 @@ impl MemoryLayouts {
         let (calls, crossings, words) = arena.history_sizes();
         let groups = calls as usize + crossings as usize;
         let source = witness.ram_port_events();
-        if groups != source.record_count() || words > u64::from(u32::MAX) {
+        if calls as usize != source.record_count() || words > u64::from(u32::MAX) {
             return Err(shape_error());
         }
         let Some(layout) = self.read.as_ref().and_then(|read| read.ingress.as_ref()) else {

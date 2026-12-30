@@ -5,8 +5,8 @@
 namespace bjc::exec {
 
 struct AdmissionWindow {
-  unsigned first[3];
-  unsigned count[3];
+  unsigned first[2];
+  unsigned count[2];
 };
 
 // Port cycles and post ranges already belong to the scout. Keep the original
@@ -32,22 +32,8 @@ __global__ void project_admission(const __grid_constant__ ExecArgs a, uint64_t* 
   dst += 3 * w.count[0];
   j -= w.count[0];
   if (j < w.count[1]) {
-    auto* row = dst + 7 * j;
-    const auto& s = a.sidecar_straddle[w.first[1] + j];
-    row[0] = s.cycle | (uint64_t(s.kind_code) << 32) | (uint64_t(s.offset) << 40);
-    row[1] = s.ram_index;
-    row[2] = s.rd_pre;
-    row[3] = s.pre[0];
-    row[4] = s.pre[1];
-    row[5] = s.kind_code <= 8 ? s.inc : s.delta[0];
-    row[6] = s.delta[1];
-    return;
-  }
-  dst += 7 * w.count[1];
-  j -= w.count[1];
-  if (j < w.count[2]) {
     auto* row = dst + 9 * j;
-    const auto& b = a.sidecar_binary[w.first[2] + j];
+    const auto& b = a.sidecar_binary[w.first[1] + j];
     row[0] = b.rs1;
     row[1] = b.rs2;
     row[2] = b.rd_pre;
@@ -68,13 +54,12 @@ extern "C" int bjg_exec_admission(const bjc::exec::ExecArgs* a, uint64_t* dst,
   using namespace bjc::exec;
   if (!a || !a->fault || !dst || !first || !count || a->cycles > (1u << 28) ||
       a->ram_address_limit > (8ull << 32)) return int(cudaErrorInvalidValue);
-  const unsigned limits[] = {a->sidecar_port_cap,
-                             a->sidecar_straddle_cap, a->sidecar_binary_cap};
-  const void* inputs[] = {a->sidecar_port, a->sidecar_straddle, a->sidecar_binary};
-  constexpr size_t widths[] = {3, 7, 9};
+  const unsigned limits[] = {a->sidecar_port_cap, a->sidecar_binary_cap};
+  const void* inputs[] = {a->sidecar_port, a->sidecar_binary};
+  constexpr size_t widths[] = {3, 9};
   AdmissionWindow w{};
   size_t rows = 0;
-  for (unsigned k = 0; k < 3; ++k) {
+  for (unsigned k = 0; k < 2; ++k) {
     if (first[k] > limits[k] || count[k] > limits[k] - first[k] ||
         (count[k] && !inputs[k]) || count[k] > capacity / widths[k]) {
       return int(cudaErrorInvalidValue);

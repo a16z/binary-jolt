@@ -1,9 +1,11 @@
-use binary_jolt_prover::family::DeviceMRecords;
+use std::time::Instant;
+
+use binary_jolt_prover::family::{DeviceCrossings, DeviceMRecords};
 use rayon::prelude::*;
 
 use super::{
-    finalize_selector_counts, unpack_port_sidecars, DeviceBinaryOp, DeviceSidecars, DeviceStraddle,
-    ExecArgs, ExecChunkInput, ExecError, ExecFault, ExecFaultCode, ExecSidecarPortRaw, ExecStats,
+    finalize_selector_counts, unpack_port_sidecars, DeviceBinaryOp, DeviceSidecars, ExecArgs,
+    ExecChunkInput, ExecError, ExecFault, ExecFaultCode, ExecSidecarPortRaw, ExecStats,
     ProofContext, SELECTOR_ROWS,
 };
 use crate::device::ffi::{bjg_exec_admission, MEMCPY_DEVICE_TO_HOST};
@@ -62,7 +64,7 @@ fn status(
     Ok(selectors)
 }
 
-const WIDTHS: [usize; 3] = [3, 7, 9];
+const WIDTHS: [usize; 2] = [3, 9];
 
 fn append<const N: usize, T: Send>(
     out: &mut Vec<T>,
@@ -90,9 +92,13 @@ pub(super) fn records<T>(
     let ctx = &scratch.ctx;
     let device = ctx.device();
     let sc = chunk.sidecar_counts;
-    let totals = [sc.port, sc.straddle, sc.binary];
+    let totals = [sc.port, sc.binary];
     let mut raw = Vec::with_capacity(sc.port as usize);
-    let mut straddles = Vec::with_capacity(sc.straddle as usize);
+    let counts = chunk.crossing_counts.map(u64::from);
+    if counts.iter().sum::<u64>() != u64::from(sc.straddle) {
+        return Err(ExecError::Geometry("ambiguous crossing class"));
+    }
+    let straddles = DeviceCrossings::Resident(Box::new(counts));
     let mut binary_ops = Vec::with_capacity(sc.binary as usize);
     let first = chunk
         .segments
@@ -100,7 +106,7 @@ pub(super) fn records<T>(
         .ok_or(ExecError::Geometry("empty partition"))?;
     let origin = chunk.checkpoints[first.entry_ckpt as usize].row;
     let lowest = args.lowest_address;
-    let mut at = [0_u32; 3];
+    let mut at = [0_u32; 2];
     let mut selectors = None;
     let capacity = device.upload_slot_bytes() / 8;
     if capacity < 9 {
@@ -113,13 +119,13 @@ pub(super) fn records<T>(
     }
     drop(slots);
     loop {
-        let mut windows = [([0_u32; 3], 0); 2];
+        let mut windows = [([0_u32; 2], 0); 2];
         for (window, slot) in windows.iter_mut().zip(&device.uploads) {
             if at == totals {
                 break;
             }
             let mut space = capacity;
-            let counts: [u32; 3] = std::array::from_fn(|i| {
+            let counts: [u32; 2] = std::array::from_fn(|i| {
                 let take = (totals[i] - at[i]).min((space / WIDTHS[i]) as u32);
                 space -= take as usize * WIDTHS[i];
                 take
@@ -149,6 +155,7 @@ pub(super) fn records<T>(
         }
         // The status transfer fences both mapped windows and rejects incomplete
         // replay before any projected record is read.
+        let start = Instant::now();
         let wait = tracing::info_span!(
             "cuda.exec.admission.wait",
             mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
@@ -164,8 +171,13 @@ pub(super) fn records<T>(
         } else {
             ctx.sync_whir_compute()?;
         }
+        tracing::info!(
+            elapsed_us = start.elapsed().as_micros() as u64,
+            mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
+            "executor admission fence"
+        );
         drop(wait);
-        for (([p, s, b], len), slot) in windows.into_iter().zip(&device.uploads) {
+        for (([p, b], len), slot) in windows.into_iter().zip(&device.uploads) {
             if len == 0 {
                 break;
             }
@@ -192,26 +204,6 @@ pub(super) fn records<T>(
                     _pad: 0,
                 }
             });
-            append(
-                &mut straddles,
-                &mut words,
-                s,
-                |_, [key, ram_index, rd_pre, lo, hi, a, b]| {
-                    let kind_code = (key >> 32) as u8;
-                    let load = kind_code <= 8;
-                    DeviceStraddle {
-                        ram_index,
-                        rd_pre,
-                        inc: if load { a } else { 0 },
-                        pre: [lo, hi],
-                        delta: [if load { 0 } else { a }, b],
-                        cycle: key as u32,
-                        kind_code,
-                        offset: (key >> 40) as u8,
-                        _pad: [0; 2],
-                    }
-                },
-            );
             append(
                 &mut binary_ops,
                 &mut words,

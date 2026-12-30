@@ -456,11 +456,45 @@ pub(crate) fn straddle_records(
     Ok(placed.map(|(rows, reads)| StraddleRows::host(Arc::new(rows), Arc::new(reads))))
 }
 
+pub(crate) fn resident_straddle_records(
+    descriptor: &FamilyDescriptor,
+    counts: &[u64; RecordType::STRADDLE_CLASSES],
+) -> Result<[StraddleRows; 2], BinaryJoltProverError> {
+    let mut remaining = *counts;
+    let mut rows = [StraddleRows::default(), StraddleRows::default()];
+    for family in Family::ALL {
+        let slot = family as usize;
+        if descriptor.straddle_records()[slot].is_none() {
+            continue;
+        }
+        let tiles = descriptor
+            .straddle_tiles(family)
+            .map_err(|error| BinaryJoltProverError::Verifier(error.into()))?;
+        let mut ranks = 0;
+        let mut live = 0;
+        for tile in tiles.scalar_tiles(family).map_err(port)? {
+            let class = tile.class_id.straddle_index().ok_or(RamPortError::Shape)?;
+            if tile.global_start != ranks {
+                return Err(RamPortError::Shape.into());
+            }
+            let size = 1_u64 << tile.log_size;
+            let used = remaining[class].min(size);
+            remaining[class] -= used;
+            live += used;
+            ranks += size;
+        }
+        rows[slot] = StraddleRows::resident(ranks as usize, live as usize);
+    }
+    if remaining.iter().any(|&n| n != 0) {
+        return Err(RamPortError::Capacity.into());
+    }
+    Ok(rows)
+}
+
 pub(crate) fn device_straddle_records(
     descriptor: &FamilyDescriptor,
     events: StraddleEvents<CrossingIndex>,
     inputs: &Arc<DeviceRecords>,
-    resident: bool,
 ) -> Result<[StraddleRows; 2], BinaryJoltProverError> {
     let placed = place_straddles(
         descriptor,
@@ -470,6 +504,7 @@ pub(crate) fn device_straddle_records(
             let s = inputs
                 .sidecars
                 .straddles
+                .host_rows()
                 .get(index.row as usize)
                 .ok_or(RamPortError::Shape)?;
             if (family == Family::StraddleStore) != (s.kind_code > 8) {
@@ -486,8 +521,8 @@ pub(crate) fn device_straddle_records(
     )?;
     let [(loads, _), (stores, _)] = placed;
     Ok([
-        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleLoad, loads, resident),
-        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleStore, stores, resident),
+        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleLoad, loads),
+        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleStore, stores),
     ])
 }
 
@@ -696,7 +731,11 @@ pub(crate) fn write_straddle_records<'a>(
             .iter()
             .position(|other| *other == kind)
             .ok_or_else(shape)?;
-        let family_records = records.get(slot).ok_or_else(shape)?.port_records();
+        let family_records = records
+            .get(slot)
+            .ok_or_else(shape)?
+            .port_records()
+            .ok_or_else(shape)?;
         let table = tables.get(slot).copied().flatten().ok_or_else(shape)?;
         if family_records.len() > table.ranks() as usize {
             return Err(RamPortError::Capacity.into());
@@ -1013,7 +1052,10 @@ mod placement_tests {
 
 #[cfg(all(test, feature = "test-utils"))]
 mod tests {
-    use super::{device_straddle_records, DeviceRecords, RecordType, StraddleEvents, WordSource};
+    use super::{
+        device_straddle_records, resident_straddle_records, straddle_counts, DeviceRecords,
+        RecordType, StraddleEvents, WordSource,
+    };
     use crate::prover::device_witness_tests::extract_device_sidecars;
     use crate::{
         backend::BinaryJoltBackend,
@@ -1068,9 +1110,21 @@ mod tests {
         ];
         let cycles = prepared.witness.cycle_count();
         let (sidecars, post) = extract_device_sidecars(&prepared.witness);
-        let events = StraddleEvents::from_device_sidecars(&sidecars.straddles, cycles)?;
+        let events = StraddleEvents::from_device_sidecars(sidecars.straddles.host_rows(), cycles)?;
+        let mut counts = straddle_counts(&events);
+        let resident = resident_straddle_records(checked.families(), &counts)?;
+        for (placed, dense) in resident.iter().zip(&family.straddles) {
+            assert_eq!(placed.len(), dense.len());
+            assert_eq!(placed.live(), dense.live());
+        }
+        let used = counts
+            .iter_mut()
+            .find(|n| **n != 0)
+            .ok_or("missing crossing")?;
+        *used = cycles as u64 + 1;
+        assert!(resident_straddle_records(checked.families(), &counts).is_err());
         let inputs = Arc::new(DeviceRecords::new(sidecars, post, cycles)?);
-        let indexed = device_straddle_records(checked.families(), events, &inputs, false)?;
+        let indexed = device_straddle_records(checked.families(), events, &inputs)?;
         let supports = family.straddle_counts()?;
         for ((rows, dense), support) in indexed.iter().zip(&family.straddles).zip(supports) {
             assert_eq!(rows.len(), dense.len());

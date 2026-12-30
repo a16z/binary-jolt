@@ -43,8 +43,9 @@ struct Placement {
   unsigned rank_count[2];
   uint64_t* crossing_words[2];
   unsigned* crossing_calls[2];
+  unsigned expected[kClasses - kM];
 };
-static_assert(sizeof(Placement) == 1096);
+static_assert(sizeof(Placement) == 1248);
 
 __device__ unsigned record_class(const Placement& p, unsigned i) {
   if (i < p.m) {
@@ -88,7 +89,8 @@ __global__ void class_prefix(const __grid_constant__ Placement p, unsigned tiles
     base += __shfl_sync(0xffffffffu, x, 31);
   }
   if (lane == 0 && c >= kM && c < p.store_class) atomicAdd(p.fault + 1, base);
-  if (lane == 0 && (base > p.limit[c] || (c < kM && base != p.limit[c])))
+  const unsigned expected = c < kM ? p.limit[c] : p.expected[c - kM];
+  if (lane == 0 && (base > p.limit[c] || base != expected))
     atomicExch(p.fault, 2u);
 }
 
@@ -185,7 +187,7 @@ __global__ void place_records(const __grid_constant__ Placement p) {
       words[3 * stride] = s.delta[0];
       words[4 * stride] = s.delta[1];
     }
-    p.history.crossing(i - p.m);
+    p.history.crossing(i - p.m, p.fault);
     atomicOr(mask + (s.cycle >> 6), 1ull << (s.cycle & 63));
   } else {
     const unsigned pointer = tile.ordinal + (rank - tile.first);

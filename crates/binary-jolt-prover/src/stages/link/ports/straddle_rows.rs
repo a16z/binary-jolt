@@ -24,7 +24,10 @@ enum Storage {
         family: Family,
         ranks: Vec<Option<Rank>>,
         live: usize,
-        placed: bool,
+    },
+    Placed {
+        ranks: usize,
+        live: usize,
     },
 }
 
@@ -47,7 +50,6 @@ impl StraddleRows {
         inputs: Arc<DeviceRecords>,
         family: Family,
         ranks: Vec<Option<Rank>>,
-        placed: bool,
     ) -> Self {
         let live = ranks.iter().flatten().count();
         Self(Arc::new(Storage::Indexed {
@@ -55,18 +57,22 @@ impl StraddleRows {
             family,
             ranks,
             live,
-            placed,
         }))
     }
 
+    pub(super) fn resident(ranks: usize, live: usize) -> Self {
+        Self(Arc::new(Storage::Placed { ranks, live }))
+    }
+
     pub(crate) fn placed(&self) -> bool {
-        matches!(&*self.0, Storage::Indexed { placed: true, .. })
+        matches!(&*self.0, Storage::Placed { .. })
     }
 
     pub fn len(&self) -> usize {
         match &*self.0 {
             Storage::Host(rows, _) => rows.len(),
             Storage::Indexed { ranks, .. } => ranks.len(),
+            Storage::Placed { ranks, .. } => *ranks,
         }
     }
 
@@ -78,7 +84,7 @@ impl StraddleRows {
     pub fn live(&self) -> usize {
         match &*self.0 {
             Storage::Host(_, reads) => live_reads(reads),
-            Storage::Indexed { live, .. } => *live,
+            Storage::Indexed { live, .. } | Storage::Placed { live, .. } => *live,
         }
     }
 
@@ -94,47 +100,53 @@ impl StraddleRows {
     pub(crate) fn host_slices(&self) -> Option<(&[PortRecord], &[StraddleRead])> {
         match &*self.0 {
             Storage::Host(rows, reads) => Some((rows, reads)),
-            Storage::Indexed { .. } => None,
+            Storage::Indexed { .. } | Storage::Placed { .. } => None,
         }
     }
 
     pub(crate) fn valid_lengths(&self) -> bool {
-        self.host_slices()
-            .is_none_or(|(rows, reads)| rows.len() == reads.len())
+        !self.placed()
+            && self
+                .host_slices()
+                .is_none_or(|(rows, reads)| rows.len() == reads.len())
     }
 
     pub(crate) fn active(&self, rank: usize) -> bool {
         match &*self.0 {
             Storage::Host(rows, _) => rows[rank].flavour.is_some(),
             Storage::Indexed { ranks, .. } => ranks[rank].is_some(),
+            Storage::Placed { .. } => false,
         }
     }
 
     pub(crate) fn active_count(&self) -> usize {
         match &*self.0 {
             Storage::Host(rows, _) => rows.iter().filter(|r| r.flavour.is_some()).count(),
-            Storage::Indexed { live, .. } => *live,
+            Storage::Indexed { live, .. } | Storage::Placed { live, .. } => *live,
         }
     }
 
     pub(crate) fn ordinal(&self, rank: usize) -> Option<usize> {
         match &*self.0 {
             Storage::Host(_, reads) => reads[rank].ordinal,
+            Storage::Placed { .. } => None,
             Storage::Indexed { ranks, .. } => ranks[rank].map(|r| r.index.ordinal as usize),
         }
     }
 
-    pub(crate) fn cycle(&self, rank: usize) -> usize {
-        match &*self.0 {
+    pub(crate) fn cycle(&self, rank: usize) -> Option<usize> {
+        Some(match &*self.0 {
+            Storage::Placed { .. } => return None,
             Storage::Host(rows, _) => rows[rank].cycle,
             Storage::Indexed { inputs, ranks, .. } => {
                 ranks[rank].map_or(0, |r| r.row(inputs).cycle as usize)
             }
-        }
+        })
     }
 
-    pub(crate) fn read(&self, rank: usize) -> StraddleRead {
-        match &*self.0 {
+    pub(crate) fn read(&self, rank: usize) -> Option<StraddleRead> {
+        Some(match &*self.0 {
+            Storage::Placed { .. } => return None,
             Storage::Host(_, reads) => reads[rank],
             Storage::Indexed {
                 inputs,
@@ -143,7 +155,7 @@ impl StraddleRows {
                 ..
             } => {
                 let Some(entry) = ranks[rank] else {
-                    return StraddleRead::default();
+                    return Some(StraddleRead::default());
                 };
                 let row = entry.row(inputs);
                 StraddleRead {
@@ -156,11 +168,12 @@ impl StraddleRows {
                     ordinal: Some(entry.index.ordinal as usize),
                 }
             }
-        }
+        })
     }
 
     pub(crate) fn delta(&self, rank: usize) -> Option<&[u64]> {
         match &*self.0 {
+            Storage::Placed { .. } => None,
             Storage::Host(rows, _) => {
                 let [(_, words)] = rows[rank].words.as_slice() else {
                     return None;
@@ -182,8 +195,9 @@ impl StraddleRows {
     }
 
     /// Only the host band writer and host port engine require owned lane vectors.
-    pub(crate) fn port_records(&self) -> Arc<Vec<PortRecord>> {
-        match &*self.0 {
+    pub(crate) fn port_records(&self) -> Option<Arc<Vec<PortRecord>>> {
+        Some(match &*self.0 {
+            Storage::Placed { .. } => return None,
             Storage::Host(rows, _) => Arc::clone(rows),
             Storage::Indexed {
                 inputs,
@@ -213,7 +227,7 @@ impl StraddleRows {
                         .collect(),
                 )
             }
-        }
+        })
     }
 
     pub(crate) fn indexed_counts(&self) -> Result<CycleSupport, KernelError<F128>> {
@@ -233,6 +247,7 @@ impl StraddleRows {
         let cycles: Vec<_> = inputs
             .sidecars
             .straddles
+            .host_rows()
             .iter()
             .filter(|s| (s.kind_code > 8) == store)
             .map(|s| s.cycle)
@@ -252,6 +267,6 @@ impl StraddleRows {
 
 impl Rank {
     fn row(self, inputs: &DeviceRecords) -> &DeviceStraddle {
-        &inputs.sidecars.straddles[self.index.row as usize]
+        &inputs.sidecars.straddles.host_rows()[self.index.row as usize]
     }
 }

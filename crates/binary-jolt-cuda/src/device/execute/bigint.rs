@@ -1,5 +1,6 @@
 use std::mem::size_of;
 
+use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_isa::PortCall;
 use binary_jolt_prover::prover::bigint::ports::class_flavour;
 use binary_jolt_verifier::bitz::bigint::BigintClassPlacement;
@@ -23,6 +24,7 @@ pub(crate) struct ExecSidecarArena {
     pub(super) straddles: usize,
     pub(super) m_count: u32,
     pub(super) straddle_count: u32,
+    pub(super) crossing_counts: [u32; RecordType::STRADDLE_CLASSES],
     pub(super) end: usize,
     pub(super) ports: usize,
     pub(super) decoded: usize,

@@ -283,7 +283,7 @@ fn family_records_inner<S: BitsCommitmentScheme>(
                     .zip(&witness.straddles)
                     .find_map(|(kind, records)| (kind == family).then_some(records))
                     .ok_or_else(shape)?;
-                FamilyPortRecords::Host(records.port_records())
+                FamilyPortRecords::Host(records.port_records().ok_or_else(shape)?)
             }
         };
         records.push(family_records);

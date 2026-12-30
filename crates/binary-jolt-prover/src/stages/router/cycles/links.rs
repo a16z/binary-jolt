@@ -121,7 +121,12 @@ impl RankedLink {
                 return Err(missing("invalid straddle rank"));
             }
             calls.push(RankedCall {
-                cycle: checked_cycle(rounds, records.cycle(rank))?,
+                cycle: checked_cycle(
+                    rounds,
+                    records
+                        .cycle(rank)
+                        .ok_or_else(|| missing("missing host crossing"))?,
+                )?,
                 rank: checked_cycle(draw.u.len(), rank)?,
                 flavour: 0,
             });
@@ -473,7 +478,12 @@ impl LinkGroup {
             }
             pushes.push(
                 0,
-                checked_cycle(rounds, records.cycle(g))?,
+                checked_cycle(
+                    rounds,
+                    records
+                        .cycle(g)
+                        .ok_or_else(|| missing("missing host crossing"))?,
+                )?,
                 eq.at(g).map_err(backend)?,
             );
             Ok::<_, SumcheckError<F128>>(())

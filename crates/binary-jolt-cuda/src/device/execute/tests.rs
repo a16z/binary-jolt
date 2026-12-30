@@ -695,7 +695,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_prover::{
         continuation::{scout_elf_chunks, RecordBudget},
-        family::DeviceMRecords,
+        family::{DeviceCrossings, DeviceMRecords},
         plane::{CycleReader, DigitWord, WitnessReader},
         prover::ProverPreprocessing,
         test_programs::asm,
@@ -1157,13 +1157,17 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         expected_m[usize::from(op.opcode)] += 1;
     }
     assert_eq!(admission.m_ops, DeviceMRecords::Resident(expected_m));
+    let resident = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
+    assert_eq!(resident.m_ops, exp_m);
+    assert_eq!(resident.straddles, exp_str);
+    let mut expected_crossings = [0_u64; RecordType::STRADDLE_CLASSES];
+    for s in &exec.straddles {
+        expected_crossings[RecordType::straddle_ordinal(s.pair).unwrap()] += 1;
+    }
     assert_eq!(
-        read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table())
-            .unwrap()
-            .m_ops,
-        exp_m
+        admission.straddles,
+        DeviceCrossings::Resident(Box::new(expected_crossings))
     );
-    assert_eq!(admission.straddles, exp_str);
     assert_eq!(admission.binary_ops, exp_bin);
     assert_eq!(admission.port_calls, calls);
     assert_eq!(*admission.port_pre_words, pre_words);
