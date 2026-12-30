@@ -29,7 +29,7 @@ use crate::device::whir::{
     },
     FoldedWhirError,
 };
-use crate::device::{fits, Device, DeviceTable, GpuError, ProofContext, Refusal, Shape};
+use crate::device::{fits, BudgetError, Device, DeviceTable, GpuError, ProofContext, Shape};
 
 /// Role of a live snapshot slot lease inside the three-slot continuation pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,20 +189,20 @@ pub(crate) fn finish_snapshot_contexts(contexts: Vec<ProofContext>) -> Result<()
 }
 
 impl StreamSlots {
-    fn rotating_budget(role: Role, slot_bytes: u64) -> Result<u64, Refusal> {
+    fn rotating_budget(role: Role, slot_bytes: u64) -> Result<u64, BudgetError> {
         match role {
             Role::First | Role::Middle | Role::Last => slot_bytes
                 .checked_mul(SNAPSHOT_SLOTS as u64)
-                .ok_or(Refusal::Overflow),
-            Role::Single => Err(Refusal::ContinuationSnapshotShape),
+                .ok_or(BudgetError::Overflow),
+            Role::Single => Err(BudgetError::ContinuationSnapshotShape),
         }
     }
 
-    fn budget(&self, role: Role) -> Result<u64, Refusal> {
+    fn budget(&self, role: Role) -> Result<u64, BudgetError> {
         match (self, role) {
             (Self::Single, Role::Single) => Ok(0),
             (Self::Rotating { slot_bytes, .. }, role) => Self::rotating_budget(role, *slot_bytes),
-            _ => Err(Refusal::ContinuationSnapshotShape),
+            _ => Err(BudgetError::ContinuationSnapshotShape),
         }
     }
 
@@ -279,7 +279,7 @@ impl SnapshotRegistry {
                 };
                 Ok((budget, Some(init)))
             }
-            Role::Middle | Role::Last => Err(Refusal::ContinuationSnapshotShape.into()),
+            Role::Middle | Role::Last => Err(BudgetError::ContinuationSnapshotShape.into()),
         }
     }
 

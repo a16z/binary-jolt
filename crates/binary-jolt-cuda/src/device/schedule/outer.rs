@@ -892,18 +892,3 @@ pub fn replay_outer(
         out,
     )
 }
-
-/// The host model of one folded cycle message, as `binary_jolt_outer_round_message`
-/// computes it: `[c0, c2, c3, c1]` of `coefficient * l(X) q(X)`.
-pub fn message(reply: [F128; 3], scalar: F128, tau: F128, coefficient: F128) -> [F128; 4] {
-    let [q0, leading, q1] = reply;
-    let b = q0 + q1 + leading;
-    let l0 = scalar * (F128::one() + tau);
-    [
-        l0 * q0,
-        l0 * leading + scalar * b,
-        scalar * leading,
-        l0 * b + scalar * q0,
-    ]
-    .map(|c| c * coefficient)
-}

@@ -1,11 +1,18 @@
 use std::{error::Error, sync::Arc};
 
 use binary_jolt_arith::ROW_WORDS;
+use binary_jolt_prover::prover::backend::{AdviceOp, AdviceReductionRequest, ClearSends};
+use binary_jolt_prover::prover::{CpuBackend, ProvingBackend};
+use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::advice::AdviceRegion;
+use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
+use binary_jolt_verifier::transcript::BinaryJoltTranscript;
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use common::jolt_device::{MemoryConfig, MemoryLayout};
+use jolt_field::F128;
 
 use crate::device::Shape;
-use crate::{CudaBackend, CudaSession};
+use crate::CudaBackend;
 
 // keep: (d) scalar advice folds stay resident and preserve CPU bytes for partial and full words.
 #[test]
@@ -49,7 +56,6 @@ fn check_advice(log_words: u8) -> Result<(), Box<dyn Error>> {
     };
     for &byte_length in lengths {
         let region = AdviceRegion::new(&layout, byte_length)?;
-        assert_eq!(region.log_words(), log_words);
         let mut rows = vec![[0; ROW_WORDS]; 1 << region.geometry().log_rows];
         for (index, word) in rows
             .as_flattened_mut()
@@ -61,21 +67,28 @@ fn check_advice(log_words: u8) -> Result<(), Box<dyn Error>> {
             *word = 0x2d7f_b8a4_ceb7_e3d1_u64.rotate_left(index as u32) >> (64 - 8 * bytes);
         }
         let rows = Arc::from(rows);
-        check_native(&session, region, &rows)?;
+        assert_eq!(
+            prove_advice(&CpuBackend, region, &rows)?,
+            prove_advice(&session, region, &rows)?
+        );
     }
     Ok(())
 }
 
-fn check_native(
-    session: &CudaSession<'_>,
+#[derive(Debug, PartialEq, Eq)]
+struct AdviceProof {
+    commitment: WhirCommitment,
+    evaluation: F128,
+    claim: ColumnsClaim,
+    reduction: Vec<u8>,
+    opening: Vec<u8>,
+}
+
+fn prove_advice(
+    backend: &impl ProvingBackend<Sink = ClearSends>,
     region: AdviceRegion,
     rows: &Arc<[[u64; ROW_WORDS]]>,
-) -> Result<(), Box<dyn Error>> {
-    use binary_jolt_prover::prover::backend::AdviceReductionRequest;
-    use binary_jolt_prover::prover::{CpuBackend, ProvingBackend};
-    use binary_jolt_verifier::transcript::BinaryJoltTranscript;
-    use jolt_field::F128;
-
+) -> Result<AdviceProof, Box<dyn Error>> {
     let address_bits = (region.start_word() + region.capacity_bytes() / 8 - 1).ilog2() + 1;
     let address: Vec<_> = (0..address_bits)
         .map(|i| F128::from_raw(u128::from(i + 2) * 0x729c_bf06_4499_a531))
@@ -83,22 +96,46 @@ fn check_native(
     let bit: Vec<_> = (0..6)
         .map(|i| F128::from_raw((i + 17) * 0x6717_f8b9_6f6a_77b1))
         .collect();
-    let request = || AdviceReductionRequest {
-        region,
-        rows,
-        address: &address,
-        bit: &bit,
-    };
-    let mut cpu: BinaryJoltTranscript = region.commit_session()?;
-    let mut gpu: BinaryJoltTranscript = region.commit_session()?;
-    let (host_commitment, host) = CpuBackend.commit_advice(region, rows, &mut cpu)?;
-    let (gpu_commitment, resident) = session.commit_advice(region, rows, &mut gpu)?;
-    assert_eq!(host_commitment, gpu_commitment);
-    let (host_reduction, host_claim) = CpuBackend.reduce_advice(&host, request(), &mut cpu)?;
-    let (gpu_reduction, gpu_claim) = session.reduce_advice(&resident, request(), &mut gpu)?;
-    assert_eq!(host_reduction, gpu_reduction);
-    let host_opening = CpuBackend.open_advice(host, &host_claim.opening(), &mut cpu)?;
-    let gpu_opening = session.open_advice(resident, &gpu_claim.opening(), &mut gpu)?;
-    assert_eq!(host_opening, gpu_opening);
-    Ok(())
+    let mut transcript: BinaryJoltTranscript = region.commit_session()?;
+    let (commitment, state) = backend
+        .advice(AdviceOp::Commit {
+            region,
+            rows,
+            transcript: &mut transcript,
+        })?
+        .into_committed()?;
+    let mut reduction = Output::default();
+    let (evaluation, claim) = backend
+        .advice(AdviceOp::Reduce {
+            state: &state,
+            expected_generation: None,
+            request: AdviceReductionRequest {
+                region,
+                rows,
+                address: &address,
+                bit: &bit,
+            },
+            transcript: &mut transcript,
+            wire: &mut reduction,
+            sends: &mut ClearSends,
+        })?
+        .into_reduced()?;
+    let mut opening = Output::default();
+    backend
+        .advice(AdviceOp::Open {
+            state,
+            expected_generation: None,
+            opening: &claim.opening(),
+            transcript: &mut transcript,
+            wire: &mut opening,
+            sends: &mut ClearSends,
+        })?
+        .into_opened()?;
+    Ok(AdviceProof {
+        commitment,
+        evaluation,
+        claim,
+        reduction: reduction.into_bytes(),
+        opening: opening.into_bytes(),
+    })
 }

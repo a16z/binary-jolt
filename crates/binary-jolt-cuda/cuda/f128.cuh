@@ -7,12 +7,8 @@
 
 #pragma once
 #include <cstdint>
-#ifdef __CUDACC__
 #include <cuda_runtime.h>
 #define BJC_F128_INLINE __host__ __device__ __forceinline__
-#else
-#define BJC_F128_INLINE inline
-#endif
 
 namespace bjc {
 
@@ -60,7 +56,7 @@ BJC_F128_INLINE uint64_t clmul_hi(uint64_t a, uint64_t b, uint64_t c) {
 // untouched. Device code cannot write it, but the host may, so neither compiler
 // can fold its load. Both multiplicands need the runtime XOR because a known
 // zero or one on either side can trigger simplification.
-#if defined(__CUDACC__) && defined(BJC_CLMAD_OPERAND_BARRIER)
+#ifdef BJC_CLMAD_OPERAND_BARRIER
 __constant__ uint64_t bitz_late_clmad_zero;
 #endif
 
@@ -172,7 +168,6 @@ using F128Accumulator = F128ProductSum<F128>;
 
 // One butterfly step of a full-warp XOR reduction: four 32-bit shuffles. Every lane
 // of the warp must call it.
-#ifdef __CUDACC__
 template <typename Field>
 __device__ __forceinline__ Field shuffle_xor(Field v, int offset) {
   unsigned a = __shfl_xor_sync(0xffffffffu, unsigned(v.lo), offset);
@@ -181,7 +176,6 @@ __device__ __forceinline__ Field shuffle_xor(Field v, int offset) {
   unsigned d = __shfl_xor_sync(0xffffffffu, unsigned(v.hi >> 32), offset);
   return {uint64_t(a) | (uint64_t(b) << 32), uint64_t(c) | (uint64_t(d) << 32)};
 }
-#endif
 
 }  // namespace bjc
 #undef BJC_F128_INLINE

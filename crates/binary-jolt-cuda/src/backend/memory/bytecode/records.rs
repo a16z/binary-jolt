@@ -41,7 +41,7 @@ use crate::device::schedule::ram::batch::Batch;
 use crate::device::schedule::record_check::{RecordLayout, RecordTables};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ExpandedTrace, Shape, TableId, MEMORY_BYTECODE};
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 #[derive(Debug)]
 pub(in crate::backend::memory) struct RecordBytecodeLayout {
@@ -320,7 +320,7 @@ impl RecordBytecodeLayout {
                         .map_err(device)?;
                     bound_ports_guard.0.push(Arc::clone(port_plan));
                 } else if !port_plan.has_bound_source_for_proof(proof) {
-                    return Err(device(CapabilityMiss::HostedPortReadLayout));
+                    return Err(device(CudaError::HostedPortReadLayout));
                 }
             }
         }
@@ -509,7 +509,7 @@ impl Shape {
                 .memory_layouts()
                 .covers_compact_port_read_descriptor(descriptor, ports)
         {
-            return Err(CapabilityMiss::HostedPortReadLayout.into());
+            return Err(CudaError::HostedPortReadLayout.into());
         }
         let mut bigint_record_plans = Vec::new();
         let mut bigint_port_plans = Vec::new();

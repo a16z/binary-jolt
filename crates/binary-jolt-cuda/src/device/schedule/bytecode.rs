@@ -628,7 +628,6 @@ impl Kernels for Cuda {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod kernels {
     use super::{RoundArgs, ScatterArgs, TerminalArgs};
     use crate::device::ffi::{Handle, Status};
@@ -669,26 +668,6 @@ mod kernels {
         telemetry::called("bjg_bytecode_terminal");
         // SAFETY: forwarded from the caller.
         unsafe { raw::bjg_bytecode_terminal(args, stream) }
-    }
-}
-
-/// Without feature `cuda` every launcher reports `cudaErrorNoDevice`, as the
-/// runtime calls in `ffi` do.
-#[cfg(not(feature = "cuda"))]
-mod kernels {
-    use super::{RoundArgs, ScatterArgs, TerminalArgs};
-    use crate::device::ffi::{Handle, Status, ERROR_NO_DEVICE};
-
-    pub(super) unsafe fn scatter(_: &ScatterArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn round(_: &RoundArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn terminal(_: &TerminalArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
     }
 }
 
@@ -1144,5 +1123,5 @@ pub(crate) fn receipt_values(
     Some((values, claims))
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;

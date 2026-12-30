@@ -12,8 +12,6 @@ use jolt_field::F128;
 
 use super::super::ScheduleError;
 use super::{Geometry, SCRATCH_FIELDS};
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
 
 const VARIANTS: usize = 64;
@@ -172,7 +170,6 @@ pub(crate) struct PublicArgs {
 
 const _: () = assert!(size_of::<PublicArgs>() == 152);
 
-#[cfg(feature = "cuda")]
 pub(super) unsafe fn launch_public(args: &PublicArgs, stream: Handle) -> Status {
     extern "C" {
         fn bjg_bytecode_public(args: *const PublicArgs, stream: Handle) -> Status;
@@ -180,9 +177,4 @@ pub(super) unsafe fn launch_public(args: &PublicArgs, stream: Handle) -> Status 
     crate::device::telemetry::called("bjg_bytecode_public");
     // SAFETY: the caller leases the input bank and public destination through the graph.
     unsafe { bjg_bytecode_public(args, stream) }
-}
-
-#[cfg(not(feature = "cuda"))]
-pub(super) unsafe fn launch_public(_: &PublicArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
 }

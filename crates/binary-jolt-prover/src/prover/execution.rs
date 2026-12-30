@@ -1,6 +1,6 @@
-use super::backend::BitzInput;
+use super::backend::{BitzInput, FrontOp};
 #[cfg(not(target_os = "zkvm"))]
-use super::backend::{ResidentRowHandle, SharedBitzAdapter, SharedBitzSource};
+use super::backend::{SharedBitzAdapter, SharedBitzSource};
 use super::*;
 use crate::bitz::bridge::committed::CoverageSlot;
 #[cfg(not(target_os = "zkvm"))]
@@ -24,7 +24,6 @@ pub(crate) mod bridged;
 enum JointRequest<'a> {
     Prepared(&'a IntegerSlot),
     Bigint(&'a BigintRecords),
-    Resident(&'a ResidentRowHandle),
 }
 
 /// One proof's finalization and the selection it was attached with: its source
@@ -64,14 +63,22 @@ impl ProofExecution {
                 prepared.plan(),
                 prepared.auxiliary(),
                 proving,
-                (transcript, Some((wire, sends))),
+                (transcript, wire, sends),
                 chains,
             )
         }
         #[cfg(target_os = "zkvm")]
         {
             let input = BitzInput::Prepared(slot);
-            let run = proving.prove_bitz_stream(checked, input, transcript, wire, sends)?;
+            let run = proving
+                .front::<_, T, u64>(FrontOp::ProveBitz {
+                    checked,
+                    input,
+                    transcript,
+                    wire,
+                    sends,
+                })?
+                .into_integer_run()?;
             run.validate_front(prepared.plan(), prepared.auxiliary())?;
             Ok(run)
         }
@@ -92,7 +99,7 @@ impl ProofExecution {
                 checked.bigint_plan(),
                 checked.bigint_auxiliary(),
                 proving,
-                (transcript, Some((wire, sends))),
+                (transcript, wire, sends),
                 chains,
             )
         }
@@ -102,42 +109,18 @@ impl ProofExecution {
                 rows: &records.rows,
                 witness: &records.witness,
             };
-            let run = proving.prove_bitz_stream(checked, input, transcript, wire, sends)?;
+            let run = proving
+                .front::<_, T, u64>(FrontOp::ProveBitz {
+                    checked,
+                    input,
+                    transcript,
+                    wire,
+                    sends,
+                })?
+                .into_integer_run()?;
             run.validate_front(checked.bigint_plan(), checked.bigint_auxiliary())?;
             Ok(run)
         }
-    }
-
-    /// Private strict resident front entry built on [`Self::prove_front`].
-    /// Routes a device-resident [`ResidentRowHandle`] through `proving.prove_bitz`,
-    /// refuses any host fallback, and enforces [`IntegerRun::validate_front`].
-    #[cfg(not(target_os = "zkvm"))]
-    pub(crate) fn prove_resident_front<
-        S: BitsCommitmentScheme,
-        T: PreparedTranscript,
-        B: ProvingBackend,
-    >(
-        checked: &CheckedInputs<'_, S>,
-        handle: &ResidentRowHandle,
-        plan: Option<&BitzPlan>,
-        auxiliary: Option<&AuxSource>,
-        proving: &B,
-        transcript: &mut T,
-        chains: ChainInput<'_, '_>,
-    ) -> Result<IntegerRun, BinaryJoltProverError> {
-        let run = Self::prove_front(
-            checked,
-            JointRequest::Resident(handle),
-            plan,
-            auxiliary,
-            proving,
-            (transcript, None::<(&mut Wire, &mut B::Sink)>),
-            chains,
-        )?;
-        if !run.is_resident() {
-            return Err(BinaryJoltVerifierError::from(ProofDecodeError::ProofShape).into());
-        }
-        Ok(run)
     }
 
     #[cfg(not(target_os = "zkvm"))]
@@ -152,10 +135,10 @@ impl ProofExecution {
         }
     }
 
-    /// Single joint-driver front dispatch shared by prepared integer, bigint,
-    /// and resident routes. Validates `checked.chains()` as the sole source of
-    /// shared ticks and routes every shared or resident request through
-    /// `proving.prove_bitz` with [`BitzInput::Shared`].
+    /// Single joint-driver front dispatch shared by prepared integer and bigint
+    /// routes. Validates `checked.chains()` as the sole source of shared ticks
+    /// and routes shared requests through [`FrontOp::ProveBitz`] with
+    /// [`BitzInput::Shared`].
     #[cfg(not(target_os = "zkvm"))]
     fn prove_front<S: BitsCommitmentScheme, T: PreparedTranscript, B: ProvingBackend>(
         checked: &CheckedInputs<'_, S>,
@@ -163,7 +146,7 @@ impl ProofExecution {
         plan: Option<&BitzPlan>,
         auxiliary: Option<&AuxSource>,
         proving: &B,
-        (transcript, wire): (&mut T, Option<(&mut Wire, &mut B::Sink)>),
+        (transcript, wire, sends): (&mut T, &mut Wire, &mut B::Sink),
         chains: ChainInput<'_, '_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         let admitted_shared = if plan.is_some() {
@@ -184,24 +167,23 @@ impl ProofExecution {
                 rows: &records.rows,
                 witness: &records.witness,
             },
-            JointRequest::Resident(handle) => SharedBitzSource::Resident(handle),
         };
         let input = match (source, chains.as_mut()) {
             (SharedBitzSource::Prepared(slot), None) => BitzInput::Prepared(slot),
             (SharedBitzSource::Bigint { rows, witness }, None) => {
                 BitzInput::Bigint { rows, witness }
             }
-            (SharedBitzSource::Resident(handle), None) => {
-                BitzInput::Shared(SharedBitzAdapter::resident(handle))
-            }
             (source, Some(chain)) => BitzInput::Shared(SharedBitzAdapter::new(source, Some(chain))),
         };
-        let run = match wire {
-            Some((wire, sends)) => {
-                proving.prove_bitz_stream(checked, input, transcript, wire, sends)?
-            }
-            None => proving.prove_bitz(checked, input, transcript)?,
-        };
+        let run = proving
+            .front::<S, T, u64>(FrontOp::ProveBitz {
+                checked,
+                input,
+                transcript,
+                wire,
+                sends,
+            })?
+            .into_integer_run()?;
         run.validate_front_with_chains(plan, auxiliary, admitted_shared)?;
         Ok(run)
     }
@@ -308,7 +290,6 @@ mod tests {
     mod front_tests {
         use super::super::ProofExecution;
         use crate::bitz::front::{FrontTicket, FrontTicketKey, FrontTicketMeta, IntegerRun};
-        use crate::prover::backend::{BitzInput, CpuBackend, ResidentRowHandle, SharedBitzAdapter};
         use binary_jolt_verifier::bitz::auxiliary::AuxSource;
         use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels};
 
@@ -375,14 +356,6 @@ mod tests {
             bad_key.generation = 0;
             let bad_run = IntegerRun::from_resident_ticket(FrontTicket::new(bad_key, meta, 8_u64));
             assert!(bad_run.validate_front(None, None).is_err());
-
-            // SharedBitzAdapter::resident exposes handle and has no shared ticks.
-            let handle = ResidentRowHandle::new(9_u64);
-            let adapter = SharedBitzAdapter::resident(&handle);
-            assert!(adapter.resident_handle().is_some());
-            assert!(!adapter.has_shared_ticks());
-            let _ = BitzInput::Shared(adapter);
-            let _ = CpuBackend;
         }
     }
 }

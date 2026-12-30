@@ -5,10 +5,7 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
-#[cfg(feature = "cuda")]
 use crate::device::telemetry;
 
 include!(concat!(env!("OUT_DIR"), "/port_limits.rs"));
@@ -527,7 +524,6 @@ const _: () = assert!(size_of::<CompactPushedPrebankArgs>() == 200);
 const _: () = assert!(size_of::<CompactPingPongBindArgs>() == 152);
 const _: () = assert!(size_of::<CompactSenderEndpointArgs>() == 96);
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{
         CompactDictFoldArgs, CompactFamilyRoundArgs, CompactMaterializeFold2Args,
@@ -567,27 +563,16 @@ mod raw {
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_dict_fold(args: &CompactDictFoldArgs, stream: Handle) -> Status {
     telemetry::called("bjg_compact_port_dict_fold");
     // SAFETY: forwarded from caller contract; launcher copies `args` by value.
     unsafe { raw::bjg_compact_port_dict_fold(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_dict_fold(_: &CompactDictFoldArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_family_round` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_family_round(
     args: &CompactFamilyRoundArgs,
     stream: Handle,
@@ -597,20 +582,10 @@ pub unsafe fn launch_compact_port_family_round(
     unsafe { raw::bjg_compact_port_family_round(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_family_round(_: &CompactFamilyRoundArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_materialize_fold2` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_materialize_fold2(
     args: &CompactMaterializeFold2Args,
     stream: Handle,
@@ -620,23 +595,10 @@ pub unsafe fn launch_compact_port_materialize_fold2(
     unsafe { raw::bjg_compact_port_materialize_fold2(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_materialize_fold2(
-    _: &CompactMaterializeFold2Args,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_pingpong_bind` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_pingpong_bind(
     args: &CompactPingPongBindArgs,
     stream: Handle,
@@ -646,20 +608,10 @@ pub unsafe fn launch_compact_port_pingpong_bind(
     unsafe { raw::bjg_compact_port_pingpong_bind(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_pingpong_bind(_: &CompactPingPongBindArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_sender_endpoint` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_sender_endpoint(
     args: &CompactSenderEndpointArgs,
     stream: Handle,
@@ -669,23 +621,10 @@ pub unsafe fn launch_compact_port_sender_endpoint(
     unsafe { raw::bjg_compact_port_sender_endpoint(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_sender_endpoint(
-    _: &CompactSenderEndpointArgs,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_pushed_prebank` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_pushed_prebank(
     args: &CompactPushedPrebankArgs,
     stream: Handle,
@@ -695,18 +634,6 @@ pub unsafe fn launch_compact_port_pushed_prebank(
     unsafe { raw::bjg_compact_port_pushed_prebank(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_pushed_prebank(
-    _: &CompactPushedPrebankArgs,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
-}
-
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 #[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
 pub(in crate::device::schedule::hosted_records) mod tests;

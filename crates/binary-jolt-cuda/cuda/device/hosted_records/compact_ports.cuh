@@ -14,13 +14,8 @@
 #include "../ram/prefix.cuh"
 #include "port_limits.cuh"
 
-#ifdef __CUDACC__
 #define BJC_CP_INLINE __host__ __device__ __forceinline__
 #define BJC_CP_UNROLL1 _Pragma("unroll 1")
-#else
-#define BJC_CP_INLINE inline
-#define BJC_CP_UNROLL1
-#endif
 
 namespace bjc {
 namespace compact_ports {

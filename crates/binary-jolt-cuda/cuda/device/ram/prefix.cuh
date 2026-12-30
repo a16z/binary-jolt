@@ -1,10 +1,6 @@
 #pragma once
 
-#ifdef __CUDACC__
 #define BJC_RAM_PREFIX_INLINE __host__ __device__ __forceinline__
-#else
-#define BJC_RAM_PREFIX_INLINE inline
-#endif
 
 struct NoPrefixWindows {
   template <typename Field>

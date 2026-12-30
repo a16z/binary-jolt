@@ -12,7 +12,7 @@ use binary_jolt_transcript::schedule::{
 };
 use binary_jolt_verifier::advice::reduction::{
     advice_columns_event, advice_evaluation_event, advice_round_event, aligned_variables, finish,
-    instance, validate_points, AdviceReductionError, AdviceReductionProof, DEGREE,
+    validate_points, AdviceReductionError, DEGREE,
 };
 use binary_jolt_verifier::advice::AdviceRegion;
 use binary_jolt_verifier::points::{eq_index, equality_table, PointsError, WordLift};
@@ -20,7 +20,7 @@ use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
 use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
 use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
-use jolt_sumcheck::{round_pow_bits, verify_single, SingleSumcheckProof};
+use jolt_sumcheck::round_pow_bits;
 use jolt_transcript::ClearDomain;
 use thiserror::Error;
 
@@ -30,7 +30,9 @@ use crate::device::plan::SCRATCH_PARTIALS;
 use crate::device::schedule::{Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
 use crate::device::whir::snapshot::{ContinuationSlots, FoldedContinuationOracle};
 use crate::device::whir::FoldedWhirError;
-use crate::device::{DeviceTable, GpuError, ProofContext, Refusal, Shape, TableId, MEMORY_VALUE};
+use crate::device::{
+    BudgetError, DeviceTable, GpuError, ProofContext, Shape, TableId, MEMORY_VALUE,
+};
 
 const BYTE_LIFT_FIELDS: usize = 8 * 256;
 const CLAIM: ValueRange = ValueRange { start: 0, len: 1 };
@@ -111,19 +113,19 @@ fn oracle_shape(region: AdviceRegion) -> Result<CheckedCommitShape, FoldedWhirEr
 }
 
 impl AdviceLayout {
-    pub(crate) fn declare(shape: &mut Shape, region: AdviceRegion) -> Result<Self, Refusal> {
-        let geometry =
-            ImageGeometry::new(usize::from(region.log_words())).ok_or(Refusal::AdviceWhirShape)?;
+    pub(crate) fn declare(shape: &mut Shape, region: AdviceRegion) -> Result<Self, BudgetError> {
+        let geometry = ImageGeometry::new(usize::from(region.log_words()))
+            .ok_or(BudgetError::AdviceWhirShape)?;
         let pow = round_pow_bits::<F128, BinaryJoltTranscript>(DEGREE)
-            .map_err(|_| Refusal::AdviceWhirShape)?;
-        let rounds =
-            schedule(u32::from(region.log_words()), pow).map_err(|_| Refusal::AdviceWhirShape)?;
-        let schedule = SchedulePlan::new(shape, rounds).map_err(|_| Refusal::Overflow)?;
+            .map_err(|_| BudgetError::AdviceWhirShape)?;
+        let rounds = schedule(u32::from(region.log_words()), pow)
+            .map_err(|_| BudgetError::AdviceWhirShape)?;
+        let schedule = SchedulePlan::new(shape, rounds).map_err(|_| BudgetError::Overflow)?;
         let lifetime = MEMORY_VALUE..=MEMORY_VALUE;
         let mut table = |words| {
             shape
                 .table(words, lifetime.clone())
-                .map_err(|_| Refusal::Overflow)
+                .map_err(|_| BudgetError::Overflow)
         };
         Ok(Self {
             geometry,
@@ -134,7 +136,7 @@ impl AdviceLayout {
             first: table(DEGREE + 1)?,
             slots: ContinuationSlots::declare(
                 shape,
-                &oracle_shape(region).map_err(|_| Refusal::AdviceWhirShape)?,
+                &oracle_shape(region).map_err(|_| BudgetError::AdviceWhirShape)?,
                 1,
             )?,
         })
@@ -163,8 +165,8 @@ impl AdviceLayout {
         oracle: &FoldedContinuationOracle,
         request: AdviceReductionRequest<'_>,
         transcript: &mut T,
-        output: Option<&mut Output>,
-    ) -> Result<(AdviceReductionProof, ColumnsClaim), AdviceDeviceError> {
+        output: &mut Output,
+    ) -> Result<(F128, ColumnsClaim), AdviceDeviceError> {
         let AdviceReductionRequest {
             region,
             address,
@@ -196,8 +198,8 @@ impl AdviceLayout {
         bit: &[F128],
         factors: DeviceTable<F128>,
         transcript: &mut T,
-        mut output: Option<&mut Output>,
-    ) -> Result<(AdviceReductionProof, ColumnsClaim), AdviceDeviceError> {
+        output: &mut Output,
+    ) -> Result<(F128, ColumnsClaim), AdviceDeviceError> {
         let rows = oracle.rows();
         if !ctx.same_context(&rows.ctx)
             || rows.len() != self.geometry.rows()
@@ -239,50 +241,30 @@ impl AdviceLayout {
         let [evaluation] = run.records.computed.as_slice() else {
             return Err(AdviceDeviceError::Replay);
         };
-        let replay = if let Some(out) = output.as_deref_mut() {
-            let event = advice_evaluation_event().1;
-            let sent: [F128; 1] = (*ClearSends.send(&event, &[*evaluation]))
-                .try_into()
-                .map_err(|_| AdviceDeviceError::Replay)?;
-            let coefficients = (run.records.rounds.iter().enumerate())
-                .flat_map(|(round, wire)| {
-                    let event = advice_round_event(round, wire.compressed.len()).1;
-                    ClearSends.send(&event, &wire.compressed).into_owned()
-                })
-                .collect::<Vec<_>>();
-            let plan = schedule(u32::from(region.log_words()), self.pow)
-                .map_err(|_| AdviceDeviceError::Binding)?;
-            let reduced = replay_stream(
-                &plan,
-                transcript.integer_prover_transcript(),
-                &mut schedule_values(self.geometry.log_words()),
-                &run,
-                &coefficients,
-                |_, _| Ok(sent[0]),
-                out,
-            )
-            .map_err(|_| AdviceDeviceError::Replay)?
-            .ok_or(AdviceDeviceError::Replay)?;
-            Some((reduced.point, reduced.value))
-        } else {
-            None
-        };
-        let wire = SingleSumcheckProof {
-            rounds: run
-                .records
-                .rounds
-                .into_iter()
-                .map(|wire| wire.compressed)
-                .collect(),
-            pow_nonces: run.records.nonces.into_iter().flatten().collect(),
-        };
-        let (challenges, terminal) = if let Some(result) = replay {
-            result
-        } else {
-            let reduction = verify_single(&instance(&region, *evaluation), &wire, transcript)
-                .map_err(AdviceReductionError::from)?;
-            (reduction.challenges, reduction.output_claim)
-        };
+        let event = advice_evaluation_event().1;
+        let sent: [F128; 1] = (*ClearSends.send(&event, &[*evaluation]))
+            .try_into()
+            .map_err(|_| AdviceDeviceError::Replay)?;
+        let coefficients = (run.records.rounds.iter().enumerate())
+            .flat_map(|(round, wire)| {
+                let event = advice_round_event(round, wire.compressed.len()).1;
+                ClearSends.send(&event, &wire.compressed).into_owned()
+            })
+            .collect::<Vec<_>>();
+        let plan = schedule(u32::from(region.log_words()), self.pow)
+            .map_err(|_| AdviceDeviceError::Binding)?;
+        let reduced = replay_stream(
+            &plan,
+            transcript.integer_prover_transcript(),
+            &mut schedule_values(self.geometry.log_words()),
+            &run,
+            &coefficients,
+            |_, _| Ok(sent[0]),
+            output,
+        )
+        .map_err(|_| AdviceDeviceError::Replay)?
+        .ok_or(AdviceDeviceError::Replay)?;
+        let (challenges, terminal) = (reduced.point, reduced.value);
         if challenges != run.records.squeezed || capture(transcript)? != run.end_state {
             return Err(AdviceDeviceError::Replay);
         }
@@ -291,9 +273,7 @@ impl AdviceLayout {
             .ok_or(AdviceDeviceError::Binding)?;
         let columns = oracle.evaluate_columns(row_point)?;
         let sent = ClearSends.send(&advice_columns_event().1, columns.as_ref());
-        if let Some(out) = output {
-            out.fields("advice.columns", &sent);
-        }
+        output.fields("advice.columns", &sent);
         let claim = finish(
             &region,
             address,
@@ -305,14 +285,7 @@ impl AdviceLayout {
             transcript,
             &mut ClearDomain,
         )?;
-        Ok((
-            AdviceReductionProof {
-                evaluation: *evaluation,
-                rounds: wire,
-                columns: *columns,
-            },
-            claim,
-        ))
+        Ok((*evaluation, claim))
     }
 }
 
