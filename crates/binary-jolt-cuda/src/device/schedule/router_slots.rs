@@ -18,9 +18,9 @@ use std::ffi::c_void;
 use std::ptr;
 
 use crate::device::StaticInput;
-pub use program::{route_weights, FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 use program::{shards, Addresses, RouteWeights, MAX_TRACE_WORDS};
 pub(crate) use program::{FoldArgs, SelectorProgram};
+pub use program::{FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 
 use binary_jolt_arith::straddle::Family;
 use binary_jolt_kernels::memory::ports::RamPortEvents;
@@ -437,7 +437,7 @@ pub(crate) struct RouterSlotsTables<'a> {
     pub(crate) fold: &'a DeviceTable<F128>,
     /// [`RouterSlotsPlan::half_fields`] fields.
     pub(crate) fold_half: &'a DeviceTable<F128>,
-    /// [`route_weights`], laid out as `fold`.
+    /// Route weights, laid out as `fold`.
     pub(crate) weight: &'a DeviceTable<F128>,
     /// [`RouterSlotsPlan::half_fields`] fields.
     pub(crate) weight_half: &'a DeviceTable<F128>,
@@ -1113,8 +1113,7 @@ impl Producer for RouterSlots<'_> {
     }
 }
 
-/// The tables of the fold besides the run's: the [`FoldProgram::fields`] and
-/// the [`FoldProgram::equality`] of `r_1`.
+/// Immutable program, split equality table of `r_1` and accumulation scratch.
 #[derive(Clone, Copy)]
 pub(crate) struct FoldInputs<'a> {
     pub(crate) program: &'a DeviceTable<F128>,

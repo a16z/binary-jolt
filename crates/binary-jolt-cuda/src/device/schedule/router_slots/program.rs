@@ -17,7 +17,6 @@ use binary_jolt_verifier::public::routes::VARIANT_COUNT_SOURCES;
 use jolt_field::F128;
 use thiserror::Error;
 
-use super::super::outer::equality;
 use super::SHAPES;
 use crate::device::expand::{bytecode_words, TraceOrigin};
 
@@ -35,7 +34,7 @@ const SOURCE_BITS: usize = 6;
 const FACTORS: usize = 3;
 /// Columns of one committed sheet, `kSheetColumns` in the CUDA file.
 const SHEET_COLUMNS: usize = 256;
-/// Threads per fold block and the fold grid's cap, as in the CUDA file.
+/// Base tile for shard sizing. Segmented blocks combine two such tiles.
 const FOLD_THREADS: usize = 256;
 const FOLD_BLOCKS: usize = 2048;
 const MAX_SHARDS: usize = 16;
@@ -55,7 +54,7 @@ const fn rule(kind: u32, payload: usize) -> u32 {
     kind << 24 | payload as u32
 }
 
-/// A layout or source the device fold does not read, so the CPU fold stays.
+/// A layout or source the device fold cannot read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[error("the device router fold does not support {0}")]
 pub struct Unsupported(pub &'static str);
@@ -335,24 +334,14 @@ impl FoldProgram {
         self.trace_words
     }
 
-    /// The fold's split equality table of `r_1`: `eq` of its low half of
-    /// coordinates, then of its high half, so cycle `j` weighs
-    /// `lo[j mod 2^lo] hi[j >> lo]`.
-    pub fn equality(r_1: &[F128]) -> Vec<F128> {
-        let (lo, hi) = r_1.split_at(r_1.len() / 2);
-        let mut table = equality(lo);
-        table.extend(equality(hi));
-        table
-    }
-
-    /// The length of [`Self::equality`] at `cycles` cycles.
+    /// Combined length of the low and high equality tables at `cycles` cycles.
     pub fn equality_len(cycles: usize) -> usize {
         let bits = cycles.max(1).ilog2();
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
     }
 
-    /// The two row tables use three fields per bytecode row in total. The extra
-    /// bucket represents all indices outside that table.
+    /// The two row tables use three fields per bytecode row in total.
+    /// The extra bucket represents all indices outside the table.
     pub(super) fn max_rows(program_fields: usize) -> usize {
         program_fields / (ROW_STRIDE / 2)
     }
@@ -451,26 +440,6 @@ impl SelectorProgram {
             origin: TraceOrigin::new(layout.layout(), bytecode),
         })
     }
-}
-
-/// Each shape's route weights, scattered over its fold entries as
-/// `RouterShortCore::with_output_weights` scatters them, in shape order.
-/// Returns `None` unless `output_weights` holds exactly `2^log_outputs`
-/// weights for every shape, as `RouterShortCore` requires.
-pub fn route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Option<Vec<F128>> {
-    let mut fields = Vec::new();
-    for shape in shapes {
-        if 1_usize.checked_shl(shape.log_outputs() as u32) != Some(output_weights.len()) {
-            return None;
-        }
-        let base = fields.len();
-        fields.resize(base.checked_add(shape.fold_len())?, F128::default());
-        for entry in shape.route() {
-            fields[base + shape.fold_index(entry.source, entry.selector)] +=
-                output_weights[entry.column];
-        }
-    }
-    Some(fields)
 }
 
 /// Each route uses one u32, with the output column below the global fold
