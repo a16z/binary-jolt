@@ -162,6 +162,46 @@ struct ResidentSessionState {
     poisoned: BTreeSet<u64>,
 }
 
+/// Execution identity and table dimensions for one device segment replay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceExecTarget {
+    program_digest: [u8; 32],
+    plan_token: u64,
+    cut_index: u32,
+    cycles: usize,
+    committed_rows: usize,
+}
+
+impl DeviceExecTarget {
+    /// Target for a single-chunk execution (such as a recursion node).
+    pub const fn single_chunk(
+        program_digest: [u8; 32],
+        plan_token: u64,
+        cycles: usize,
+        committed_rows: usize,
+    ) -> Self {
+        Self {
+            program_digest,
+            plan_token,
+            cut_index: 0,
+            cycles,
+            committed_rows,
+        }
+    }
+}
+
+impl From<&StagedDeviceChunk> for DeviceExecTarget {
+    fn from(staged: &StagedDeviceChunk) -> Self {
+        Self {
+            program_digest: staged.program_digest(),
+            plan_token: staged.plan_token(),
+            cut_index: staged.cut_index(),
+            cycles: staged.cycles(),
+            committed_rows: staged.committed_rows(),
+        }
+    }
+}
+
 /// One CUDA device with the single arena it allocated for its planned shape.
 ///
 /// [`CudaBackend::new`] refuses a device whose compute capability has no
@@ -918,21 +958,22 @@ impl CudaSession<'_> {
     pub fn execute_device_segments<S: BitsCommitmentProver>(
         &self,
         preprocessing: &ProverPreprocessing<S>,
-        staged: &StagedDeviceChunk,
+        target: impl Into<DeviceExecTarget>,
         program: &ExecProgram,
         chunk: ExecChunkInput,
     ) -> Result<DeviceChunkOutput, BinaryJoltProverError> {
+        let target = target.into();
         let program_digest = *preprocessing.program().binding_digest();
         if program.binding_digest() != Some(program_digest)
-            || staged.program_digest() != program_digest
+            || target.program_digest != program_digest
         {
             return Err(device(FoldedWhirError::Binding));
         }
         let cycles = chunk.cycles() as usize;
-        if cycles != staged.cycles() {
+        if cycles != target.cycles {
             return Err(device(FoldedWhirError::Geometry));
         }
-        let total_rows = staged.committed_rows();
+        let total_rows = target.committed_rows;
         let bytecode = preprocessing.bytecode();
         let Some(layout) = self.shape.expand_layout() else {
             return Err(self.fail_device_stage("trace.expand"));
@@ -954,8 +995,8 @@ impl CudaSession<'_> {
         let claimed =
             ClaimedRows::claim(self.context.whir_workspace(), total_rows).map_err(device)?;
         let exec_id = DeviceExecId {
-            plan_token: staged.plan_token(),
-            cut: staged.cut_index(),
+            plan_token: target.plan_token,
+            cut: target.cut_index,
             program: program_digest,
             arena_generation: claimed.generation(),
         };

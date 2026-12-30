@@ -31,7 +31,7 @@ pub use binary_jolt_prover::family::{
     DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceSidecars, DeviceStraddle,
 };
 use binary_jolt_prover::prover::ProverPreprocessing;
-use binary_jolt_tracer::segment::RecordDomains;
+use binary_jolt_tracer::segment::{RecordDomains, Segment, SegmentData};
 use jolt_field::F128;
 use thiserror::Error;
 
@@ -1558,6 +1558,123 @@ impl ExecChunkInput {
 
     pub fn into_post_words(self) -> Vec<u64> {
         self.post_words
+    }
+
+    /// Builds a validated [`ExecChunkInput`] directly from unsplit scout segments
+    /// and a single [`SegmentData`] slab, moving `tape` and `post_words` without copying.
+    pub fn from_segment_data(
+        program: &ExecProgram,
+        bytecode: &Bytecode,
+        segments: &[Segment],
+        data: SegmentData,
+        cycles: usize,
+        final_pc: u64,
+    ) -> Result<Self, ExecError> {
+        if segments.is_empty() {
+            return Err(ExecError::Geometry("segment list is empty"));
+        }
+        let cycles_u32 = u32::try_from(cycles).map_err(|_| ExecError::Overflow("cycles"))?;
+        let checkpoints: Vec<ExecCheckpoint> = data
+            .checkpoints
+            .iter()
+            .map(|ckpt| ExecCheckpoint {
+                registers: ckpt.registers,
+                pc: ckpt.pc,
+                row: ckpt.row,
+                tape_cursor: ckpt.tape_cursor,
+                word_zero: ckpt.word_zero,
+            })
+            .collect();
+        let ports: Vec<ExecPortRecord> = data
+            .ports
+            .iter()
+            .map(|port| ExecPortRecord {
+                cycle: port.cycle,
+                post_start: port.post_start,
+                post_count: port.post_count,
+            })
+            .collect();
+        let record_starts: Vec<u64> = segments.iter().map(|s| s.census.record_start).collect();
+        let packed = pack_expected_records(
+            &data.record_counts,
+            &record_starts,
+            program.domain_count as usize,
+        )?;
+
+        let mut exec_segments = Vec::with_capacity(segments.len());
+        let mut admitted_rows = 0_usize;
+        let mut max_segment_rows = 1_u32;
+        let mut last_exit = 0_usize;
+
+        for (seg, rec_span) in segments.iter().zip(packed.spans) {
+            let entry_idx = usize::try_from(seg.entry).map_err(|_| ExecError::Overflow("entry"))?;
+            let exit_idx = usize::try_from(seg.exit).map_err(|_| ExecError::Overflow("exit"))?;
+            let entry_ckpt = checkpoints.get(entry_idx).ok_or(ExecError::Geometry(
+                "segment entry checkpoint out of bounds",
+            ))?;
+            let exit_ckpt = checkpoints
+                .get(exit_idx)
+                .ok_or(ExecError::Geometry("segment exit checkpoint out of bounds"))?;
+            let rows64 = exit_ckpt
+                .row
+                .checked_sub(entry_ckpt.row)
+                .ok_or(ExecError::Geometry("segment row underflow"))?;
+            if rows64 != seg.census.rows {
+                return Err(ExecError::Geometry("segment census row mismatch"));
+            }
+            let rows32 = u32::try_from(rows64).map_err(|_| ExecError::Overflow("segment rows"))?;
+            max_segment_rows = max_segment_rows.max(rows32);
+            let rows_usize =
+                usize::try_from(rows64).map_err(|_| ExecError::Overflow("segment rows"))?;
+            admitted_rows = admitted_rows
+                .checked_add(rows_usize)
+                .ok_or(ExecError::Overflow("admitted_rows"))?;
+            last_exit = exit_idx;
+
+            let port_start =
+                u32::try_from(seg.port_start).map_err(|_| ExecError::Overflow("port_start"))?;
+            let port_end =
+                u32::try_from(seg.port_end).map_err(|_| ExecError::Overflow("port_end"))?;
+            exec_segments.push(ExecSegmentSpec {
+                entry_ckpt: u32::try_from(entry_idx)
+                    .map_err(|_| ExecError::Overflow("entry_ckpt"))?,
+                exit_ckpt: u32::try_from(exit_idx).map_err(|_| ExecError::Overflow("exit_ckpt"))?,
+                port_start,
+                port_end,
+                rec_span,
+            });
+        }
+
+        let planned_rows_u32 =
+            u32::try_from(admitted_rows).map_err(|_| ExecError::Overflow("admitted_rows"))?;
+        let end_word_zero = checkpoints
+            .get(last_exit)
+            .ok_or(ExecError::Geometry("missing final exit checkpoint"))?
+            .word_zero;
+        let padding = if admitted_rows < cycles {
+            let fact = CycleFacts::stall(bytecode, final_pc)
+                .ok_or(ExecError::Geometry("no stall instruction at final_pc"))?;
+            Some(program.build_padding(bytecode, &fact, end_word_zero)?)
+        } else {
+            None
+        };
+
+        Self::new(
+            program,
+            ExecChunkSpec {
+                checkpoints,
+                segments: exec_segments,
+                tape: data.tape,
+                tape_origin: data.tape_origin,
+                ports,
+                post_words: data.post_words,
+                expected_records: packed.entries,
+                planned_rows: planned_rows_u32,
+                cycles: cycles_u32,
+                max_segment_rows,
+                padding,
+            },
+        )
     }
 
     /// Builds a validated [`ExecChunkInput`] directly from a scouted [`DevicePlannedChunk`],

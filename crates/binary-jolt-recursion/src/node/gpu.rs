@@ -1,36 +1,52 @@
-use std::{
-    panic::resume_unwind,
-    thread::{Builder as ThreadBuilder, JoinHandle},
-};
+use std::{iter, mem, sync::Arc};
 
 use binary_jolt_arith::{
     family::capacity::{RecordEntries, RecordEntry, RecordType},
-    integer::MOpcode,
-    keccak::KeccakPartition,
-    Mode,
+    TraceExponent,
 };
-use binary_jolt_cuda::{device::ExpandCapacity, CudaBackend, GpuError, MemoryWork, Shape};
-use binary_jolt_isa::PortCall;
+use binary_jolt_cuda::{
+    device::{
+        execute::{ExecChunkInput, ExecProgram, ExecRecordDomains},
+        ExpandCapacity,
+    },
+    CudaBackend, DeviceExecTarget, GpuError, MemoryWork, Shape,
+};
+use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
-    continuation::capacity::CapacityPolicy, error::BinaryJoltProverError,
-    optimized::source::SourcePreparation, plane::BinaryJoltWitness,
-    prover::prove_with_untrusted_advice_in,
+    continuation::capacity::CapacityPolicy,
+    error::BinaryJoltProverError,
+    plane::{DeviceChunkInputs, DeviceChunkWitness},
+    prover::prove_device_with_untrusted_advice_in,
 };
-use binary_jolt_verifier::statement::FamilyDescriptor;
+use binary_jolt_tracer::segment::{Scout, Segment, SegmentData};
+use binary_jolt_verifier::{
+    admission::{
+        descriptor::{DomainContext, RegistrationDescriptor},
+        Dimensions,
+    },
+    advice::{check_context, AdviceRegion},
+    continuation::Role,
+    join::union::decode_output,
+    program::ProgramMode,
+    statement::{CheckedInputs, FamilyDescriptor, Statement},
+    whir::WhirBits,
+};
+use jolt_program::execution::TraceInputs;
 
 use super::{
-    AdviceRegion, BinaryJoltBackend, CheckedInputs, Error, Execution, GuestImage, HostNode,
-    LeafPreparation, NodeImage, NodeKind, NodeProof, NodeProver, NodeResult, PipelineResult,
-    PreparedNode, RegistrationDescriptor, SerializedNodeProof,
+    ends_with_success, node_rows, BinaryJoltBackend, Error, GuestImage, HostNode, LeafPreparation,
+    NodeImage, NodeKind, NodeProof, NodeProver, NodeResult, NodeRowsError, PipelineResult,
+    SerializedNodeProof, TRACE_CAP,
 };
 
-/// Proves recursion nodes on one CUDA device, allocating or replanning its arena on dispatch.
+/// Proves recursion nodes on one CUDA device from scouted segments, allocating
+/// or replanning its arena on dispatch.
 #[derive(Default)]
 pub struct GpuNodeProver {
     ordinal: usize,
     arena: Option<Arena>,
     idle: Option<CudaBackend>,
-    retiring: Option<JoinHandle<()>>,
+    next_plan_token: u64,
 }
 
 struct Arena {
@@ -38,6 +54,7 @@ struct Arena {
     advice_log_words: u8,
     expansion: ExpandCapacity,
     families: FamilyDescriptor,
+    exec_program: ExecProgram,
     shape: Shape,
     backend: CudaBackend,
 }
@@ -47,11 +64,22 @@ struct GpuNodePlan {
     advice_log_words: u8,
     expansion: ExpandCapacity,
     families: FamilyDescriptor,
+    committed_rows: usize,
     shape: Shape,
 }
 
 pub struct GpuNodeRequest {
-    prepared: PreparedNode,
+    statement: Statement,
+    advice: Vec<u8>,
+    segments: Vec<Segment>,
+    data: SegmentData,
+    cycles: usize,
+    expanded_rows: usize,
+    final_pc: u64,
+    initial_ram: Vec<(u64, u64)>,
+    final_ram: Arc<Vec<u64>>,
+    initial_registers: Vec<u64>,
+    final_registers: Vec<u64>,
     #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
     records: RecordEntries,
     plan: GpuNodePlan,
@@ -67,32 +95,11 @@ impl GpuNodeProver {
             ordinal,
             arena: None,
             idle: None,
-            retiring: None,
+            next_plan_token: 0,
         }
-    }
-
-    fn join_retiring(&mut self) {
-        if let Some(handle) = self.retiring.take() {
-            if let Err(payload) = handle.join() {
-                resume_unwind(payload);
-            }
-        }
-    }
-
-    fn retire_witness(&mut self, witness: BinaryJoltWitness, advice: Vec<u8>) {
-        // Keep at most one retired witness unmapping off the GPU thread at a time.
-        self.join_retiring();
-        self.retiring = ThreadBuilder::new()
-            .name("jolt-node-drop".to_owned())
-            .spawn(move || {
-                drop(witness);
-                drop(advice);
-            })
-            .ok();
     }
 
     fn finish_backends(&mut self) -> Result<(), GpuError> {
-        self.join_retiring();
         let mut first_error = None;
         if let Some(arena) = self.arena.take() {
             if let Err(error) = arena.backend.finish_idle() {
@@ -106,51 +113,6 @@ impl GpuNodeProver {
         }
         first_error.map_or(Ok(()), Err)
     }
-}
-
-impl Drop for GpuNodeProver {
-    fn drop(&mut self) {
-        if let Some(handle) = self.retiring.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-// Count only the captured events before replay consumes them. The witness retains
-// the per-opcode M buckets, but not a public census of the flag families.
-fn flag_counts(execution: &Execution) -> NodeResult<[usize; RecordType::COUNT]> {
-    let records = execution
-        .precompile_records
-        .as_ref()
-        .ok_or("missing node precompile records")?;
-    let mut counts = [0; RecordType::COUNT];
-    for record in &records.gf {
-        let ty = record
-            .class()
-            .and_then(|class| u8::try_from(class).ok())
-            .and_then(|class| RecordType::binary(Mode::Gf(class)))
-            .ok_or("invalid node GF record class")?;
-        counts[usize::from(ty.id())] += 1;
-    }
-    for record in &records.carryless {
-        let ty = record
-            .class()
-            .and_then(|class| u8::try_from(class).ok())
-            .and_then(|class| RecordType::binary(Mode::Cl(class)))
-            .ok_or("invalid node carryless record class")?;
-        counts[usize::from(ty.id())] += 1;
-    }
-    for port in &execution.ports {
-        let PortCall::Keccak(call) = port.call else {
-            return Err("recursion node trace contains a bigint instruction".into());
-        };
-        counts[usize::from(RecordType::Keccak(KeccakPartition::of(call)).id())] += 1;
-    }
-    for straddle in &execution.straddles {
-        let ty = RecordType::straddle(straddle.pair).ok_or("invalid node straddle pair")?;
-        counts[usize::from(ty.id())] += 1;
-    }
-    Ok(counts)
 }
 
 impl NodeProver for GpuNodeProver {
@@ -168,26 +130,125 @@ impl NodeProver for GpuNodeProver {
         // Release any arena from an earlier run before a new base stream allocates on the card.
         self.finish_backends()?;
         let loaded = HostNode::load(image, kind, row, key)?;
-        loaded.prepared.prewarm();
+        loaded.prepared.prewarm_segment();
         Ok(loaded)
     }
 
+    #[expect(non_snake_case, reason = "dimension names follow the cycle layout")]
     fn prepare(node: &HostNode, public: &[u8], advice: &[u8]) -> NodeResult<GpuNodeRequest> {
-        let (trace, mut counts) = node.prepare_with(
-            public,
-            advice,
-            #[cfg(feature = "scoped-eth")]
-            Default::default(),
-            |_, _| {},
-            flag_counts,
+        let public = node
+            .input_binding
+            .encode_checked(public, node.memory.max_input_size)?;
+        let _ = AdviceRegion::new(&node.layout, advice.len() as u64)?;
+        let pre = &node.preprocessing;
+        let bytecode = pre.bytecode();
+        let mut scout = Scout::for_program(
+            &node.program,
+            bytecode,
+            DecodeMode::DataHoles,
+            Some(node.protected.clone()),
+            TraceInputs::new(public.clone(), advice.to_vec(), Vec::new(), node.memory),
+            node.scout_domains.0.clone(),
+            &node.image,
         )?;
-        let prepared = trace.into_request();
-        let integer = prepared
-            .witness
-            .integer_records()
-            .ok_or("missing node integer records")?;
-        for opcode in MOpcode::ALL {
-            counts[usize::from(RecordType::M(opcode).id())] = integer.cycles(opcode).len();
+        let mut segments = Vec::new();
+        let mut expanded_rows = 0_usize;
+        let mut highest_word = 0_u64;
+        while let Some(seg) = scout.next_segment()? {
+            let seg_rows = usize::try_from(seg.census.rows)?;
+            expanded_rows = expanded_rows
+                .checked_add(seg_rows)
+                .ok_or(NodeRowsError::Overflow)?;
+            if expanded_rows > TRACE_CAP {
+                return Err(NodeRowsError::AboveCap {
+                    rows: expanded_rows,
+                    cap: TRACE_CAP,
+                }
+                .into());
+            }
+            highest_word = highest_word.max(seg.census.highest_word);
+            segments.push(seg);
+        }
+        if segments.is_empty() {
+            return Err("node execution produced zero segments".into());
+        }
+        let final_ckpt = scout.checkpoint();
+        let final_pc = final_ckpt.pc;
+        if !ends_with_success(bytecode, scout.device(), final_pc, &public, advice) {
+            return Err(
+                "node execution failed the SUCCESS halt, public input or advice checks".into(),
+            );
+        }
+        let mut device_io = scout.device().clone();
+        let region = AdviceRegion::new(&node.layout, device_io.untrusted_advice.len() as u64)?;
+        let receipt = decode_output(&device_io.outputs)?;
+        if receipt.kind != node.kind {
+            return Err("node receipt kind disagrees with the proof mode".into());
+        }
+        let verifier = pre.verifier();
+        let metadata = verifier.program().metadata();
+        let highest_address = node
+            .layout
+            .get_lowest_address()
+            .checked_add(highest_word.checked_mul(8).ok_or(NodeRowsError::Overflow)?)
+            .ok_or(NodeRowsError::Overflow)?;
+        let log_K_ram =
+            node_rows::ram_exponent(&node.layout, metadata, region, Some(highest_address))?;
+        let log_T = node_rows::node_exponent(expanded_rows, TRACE_CAP)?;
+        node.row.validate_context::<WhirBits>(&DomainContext {
+            dimensions: Dimensions {
+                trace_bits: log_T,
+                ram_bits: log_K_ram,
+                bytecode_bits: node.bytecode_bits,
+            },
+            mode: ProgramMode::Committed,
+            role: Role::Single,
+            parameter_set: node.row.fields().parameter_set,
+            metadata,
+        })?;
+        let advice_bytes = mem::take(&mut device_io.untrusted_advice);
+        let statement = Statement {
+            continuation: None,
+            device: device_io,
+        };
+        let log_trace = TraceExponent::try_from(u64::from(log_T))?;
+        verifier.admit_default_integer_route(&statement, log_trace)?;
+        check_context(verifier, &statement, log_trace)?;
+
+        let ram_words = 1_usize
+            .checked_shl(u32::from(log_K_ram))
+            .ok_or(NodeRowsError::Overflow)?;
+        let mut final_ram = vec![0_u64; ram_words];
+        scout.copy_final_ram_into_zeroed(&mut final_ram);
+        let data = scout.take_data();
+
+        let domain_count = node.scout_domains.0.count();
+        let domain_types = &node.scout_domains.1;
+        let mut counts = [0_u64; RecordType::COUNT];
+        for seg in &segments {
+            let start = usize::try_from(seg.census.record_start)?;
+            let end = start
+                .checked_add(domain_count)
+                .ok_or("node segment record count overflow")?;
+            let slice = data
+                .record_counts
+                .get(start..end)
+                .ok_or("node segment record counts out of bounds")?;
+            for (dom, &count) in slice.iter().enumerate() {
+                if count == 0 {
+                    continue;
+                }
+                let ty = domain_types
+                    .get(dom)
+                    .copied()
+                    .ok_or("node segment emitted unknown record domain")?;
+                if matches!(ty, RecordType::Bigint(_)) {
+                    return Err("recursion node trace contains a bigint instruction".into());
+                }
+                counts[usize::from(ty.id())] = counts[usize::from(ty.id())]
+                    .checked_add(count)
+                    .ok_or("node record count overflow")?;
+            }
         }
         let policy = CapacityPolicy::default();
         let mut entries = Vec::new();
@@ -205,31 +266,44 @@ impl NodeProver for GpuNodeProver {
         let records = RecordEntries::new(entries)?;
         #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
         let saved_records = records.clone();
-        let pre = &node.preprocessing;
         let checked = CheckedInputs::of_record_header(
-            pre,
-            &prepared.statement,
-            prepared.witness.trace_exponent()?,
-            u8::try_from(prepared.witness.layout().log_K_ram())?,
-            records,
-            prepared.witness.final_pc(),
-            true,
+            pre, &statement, log_trace, log_K_ram, records, final_pc, true,
         )?;
-        let region = AdviceRegion::new(
-            &prepared.statement.device.memory_layout,
-            prepared.advice.len() as u64,
-        )?;
-        let expansion = ExpandCapacity::of_witness(&prepared.witness).map_err(device)?;
+        let initial_ram = node.initial_ram(&checked, &advice_bytes)?;
+        let regs = checked.layout().configuration().register_count();
+        let initial_registers = vec![0_u64; regs];
+        let final_registers: Vec<u64> = iter::once(0)
+            .chain(final_ckpt.registers)
+            .take(regs)
+            .collect();
+        let cycles = 1_usize
+            .checked_shl(u32::from(log_T))
+            .ok_or(NodeRowsError::Overflow)?;
+        let committed_rows = cycles
+            .checked_shl(checked.families().placement().log_committed_sheets() as u32)
+            .ok_or(NodeRowsError::Overflow)?;
+        let expansion = ExpandCapacity::for_descriptor(checked.families(), bytecode.rows().len());
         let shape = Shape::strict_node(pre, &checked, region, expansion).map_err(device)?;
         let plan = GpuNodePlan {
             program: node.program_digest,
             advice_log_words: region.log_words(),
             expansion,
             families: checked.families().clone(),
+            committed_rows,
             shape,
         };
         Ok(GpuNodeRequest {
-            prepared,
+            statement,
+            advice: advice_bytes,
+            segments,
+            data,
+            cycles,
+            expanded_rows,
+            final_pc,
+            initial_ram,
+            final_ram: Arc::new(final_ram),
+            initial_registers,
+            final_registers,
             #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
             records: saved_records,
             plan,
@@ -242,13 +316,17 @@ impl NodeProver for GpuNodeProver {
         request: GpuNodeRequest,
     ) -> NodeResult<SerializedNodeProof> {
         let GpuNodeRequest {
-            prepared:
-                PreparedNode {
-                    statement,
-                    witness,
-                    advice,
-                    expanded_rows,
-                },
+            statement,
+            advice,
+            segments,
+            data,
+            cycles,
+            expanded_rows,
+            final_pc,
+            initial_ram,
+            final_ram,
+            initial_registers,
+            final_registers,
             #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
                 records: _,
             plan,
@@ -264,6 +342,13 @@ impl NodeProver for GpuNodeProver {
             if !cfg!(feature = "cuda") {
                 return Err(device("GpuNodeProver requires the cuda feature").into());
             }
+            let exec_program = ExecProgram::new(
+                pre.bytecode(),
+                plan.families.layout(),
+                &ExecRecordDomains::from_record_domains(&node.scout_domains.0),
+                Some(plan.program),
+            )
+            .map_err(device)?;
             // Sessions borrow their original shape. Replan the idle backend when one exists.
             let existing = self
                 .arena
@@ -278,11 +363,14 @@ impl NodeProver for GpuNodeProver {
                 program: plan.program,
                 advice_log_words: plan.advice_log_words,
                 expansion: plan.expansion,
-                families: plan.families,
+                families: plan.families.clone(),
+                exec_program,
                 shape: plan.shape,
                 backend,
             });
         }
+        self.next_plan_token = self.next_plan_token.wrapping_add(1).max(1);
+        let plan_token = self.next_plan_token;
         let wire = {
             let arena = self
                 .arena
@@ -292,14 +380,46 @@ impl NodeProver for GpuNodeProver {
             if !session.stage_image(pre) {
                 return Err(device("could not stage the node image").into());
             }
-            let wire = prove_with_untrusted_advice_in(
+            let exec_input = ExecChunkInput::from_segment_data(
+                &arena.exec_program,
+                pre.bytecode(),
+                &segments,
+                data,
+                cycles,
+                final_pc,
+            )
+            .map_err(device)?;
+            let target = DeviceExecTarget::single_chunk(
+                plan.program,
+                plan_token,
+                cycles,
+                plan.committed_rows,
+            );
+            let exec_out =
+                session.execute_device_segments(pre, target, &arena.exec_program, exec_input)?;
+            let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
+                layout: plan.families.layout().clone(),
+                bytecode: pre.shared_bytecode().clone(),
+                cycles,
+                constant_tail: (expanded_rows < cycles).then_some(expanded_rows),
+                initial_ram: Arc::new(initial_ram),
+                initial_registers,
+                final_registers,
+                final_ram,
+                final_pc,
+                capacity_policy: CapacityPolicy::default(),
+                post_words: exec_out.post_words,
+                io: statement.device.memory_layout,
+                sidecars: exec_out.sidecars,
+                exec_id: Some(exec_out.exec_id),
+            })?;
+            let wire = prove_device_with_untrusted_advice_in(
                 pre,
                 &statement,
                 &witness,
                 &BinaryJoltBackend::optimized(),
                 &session,
                 &advice,
-                SourcePreparation::Cpu,
             )?;
             if !session.strict_release_completions().published
                 || session.memory_fallbacks() != MemoryWork::default()
@@ -308,7 +428,6 @@ impl NodeProver for GpuNodeProver {
             }
             wire
         };
-        self.retire_witness(witness, advice);
         Ok(SerializedNodeProof {
             statement,
             wire,
@@ -325,7 +444,7 @@ impl NodeProver for GpuNodeProver {
     }
 
     fn expanded_rows(request: &GpuNodeRequest) -> Option<usize> {
-        Some(request.prepared.expanded_rows)
+        Some(request.expanded_rows)
     }
 
     fn proof_bytes(proof: &SerializedNodeProof) -> Option<usize> {

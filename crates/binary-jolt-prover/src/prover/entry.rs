@@ -185,6 +185,53 @@ pub fn prove_with_untrusted_advice_in<S: BitsCommitmentProver>(
     )
 }
 
+/// Proves a device-only committed-program Single execution with a
+/// prover-selected untrusted genesis advice stream.
+pub fn prove_device_with_untrusted_advice_in<S: BitsCommitmentProver>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &DeviceChunkWitness,
+    backend: &BinaryJoltBackend<F128>,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+    bytes: &[u8],
+) -> Result<Vec<u8>, BinaryJoltProverError> {
+    let _prove = tracing::info_span!("rv64i.prove").entered();
+    binary_jolt_verifier::advice::check_context(
+        preprocessing.verifier(),
+        statement,
+        witness.trace_exponent()?,
+    )?;
+    preprocessing
+        .verifier()
+        .admit_default_integer_route(statement, witness.trace_exponent()?)?;
+    let advice = CommittedAdvice::new_with_backend::<BinaryJoltTranscript>(
+        &statement.device.memory_layout,
+        bytes,
+        proving,
+    )?;
+    let replay = advice
+        .replay()
+        .ok_or(BinaryJoltProverError::Advice(AdviceError::Replay))?;
+    let (checked, mut admission) =
+        WitnessAdmission::new_device_with_advice(preprocessing, statement, witness, Some(&replay))?;
+    let parameters = preprocessing.registered_parameters()?;
+    let advice = advice.single(&checked, S::transcript_parameter_set(&parameters), 1)?;
+    let context = advice.context().clone();
+    admission.bind_genesis(&replay, &context)?;
+    prove_device_advised_in(
+        preprocessing,
+        statement,
+        witness,
+        &admission,
+        &context,
+        backend,
+        proving,
+        &parameters,
+        advice,
+        |_| {},
+    )
+}
+
 /// Proves an admitted device-only chunk witness through the shared proving
 /// pipeline without host `BitsRow` or `TraceView` allocations.
 #[expect(

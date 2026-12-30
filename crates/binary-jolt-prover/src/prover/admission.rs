@@ -578,6 +578,20 @@ impl WitnessAdmission {
         self.log_K_ram
     }
 
+    /// Admits a device-only witness with optional untrusted genesis advice replay.
+    pub(crate) fn new_device_with_advice<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        advice: Option<&AdviceReplay>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        let purpose = match advice {
+            Some(replay) => IntegerAdmission::Untrusted(replay),
+            None => IntegerAdmission::Full,
+        };
+        Self::admit_device_with_purpose(preprocessing, statement, witness, None, purpose, None)
+    }
+
     /// Admits a device-only chunk witness from compact sidecars without dense
     /// host `TraceView` scans or `prepare_base_rows`. Rejects zero-knowledge rows.
     pub fn admit_device_chunk<'a, S: BitsCommitmentDriver>(

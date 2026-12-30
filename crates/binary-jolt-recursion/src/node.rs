@@ -2,17 +2,24 @@ use std::{error::Error, ops::Range, sync::Arc, time::Instant};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use std::{sync::OnceLock, thread::Builder as ThreadBuilder};
 
+#[cfg(feature = "cuda-plan")]
+use binary_jolt_arith::family::capacity::RecordType;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_arith::Mode;
 use binary_jolt_arith::{Bytecode, TraceExponent};
 #[cfg(feature = "cuda-plan")]
 use binary_jolt_cuda::CudaBackend;
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+#[cfg(any(
+    feature = "cuda-plan",
+    all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 use binary_jolt_isa::DecodeMode;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_isa::PortCall;
 use binary_jolt_isa::SourceExecutionError;
 use binary_jolt_kernels::source::layout::TraceLayout;
+#[cfg(feature = "cuda-plan")]
+use binary_jolt_prover::continuation::RecordBudget;
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
     continuation::handoff,
@@ -20,8 +27,16 @@ use binary_jolt_prover::{
     prover::{prove_with_untrusted_advice, ProverPreprocessing},
 };
 use binary_jolt_trace::{adapt_with_keccak_records, Execution};
+#[cfg(feature = "cuda-plan")]
+use binary_jolt_tracer::segment::RecordDomains;
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_tracer::transpile::{NativeNodeProgram, TranspileError};
+#[cfg(all(
+    feature = "cuda-plan",
+    unix,
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
+use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram};
 use binary_jolt_tracer::{BinaryJoltProgram, KeccakTrace, SourceTracerBackend};
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_verifier::bitz::piop::{BigintCounts, RecordCounts};
@@ -42,7 +57,10 @@ use binary_jolt_verifier::{
     whir::WhirBits,
 };
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
-#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+#[cfg(any(
+    feature = "cuda-plan",
+    all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 use common::protected_words::ProtectedWords;
 use jolt_program::execution::{TraceError, TraceInputs, TraceOutput};
 #[cfg(feature = "scoped-eth")]
@@ -78,7 +96,10 @@ pub struct HostNode {
     is_node_guest: bool,
     kind: NodeKind,
     backend: SourceTracerBackend,
-    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+    #[cfg(any(
+        feature = "cuda-plan",
+        all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
+    ))]
     protected: ProtectedWords,
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
     native: Arc<OnceLock<Option<NativeNodeProgram>>>,
@@ -90,6 +111,8 @@ pub struct HostNode {
     entry_pc: u64,
     #[cfg(feature = "cuda-plan")]
     program_digest: [u8; 32],
+    #[cfg(feature = "cuda-plan")]
+    scout_domains: (RecordDomains, Arc<[RecordType]>),
     key: Vec<u8>,
 }
 
@@ -305,7 +328,10 @@ impl HostNode {
     ) -> PipelineResult<NodeImage<Self>> {
         let (guest, memory, protected) =
             Guest::load_node_with_protected(&image.elf, &image.traps, kind, &row, key)?;
-        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        #[cfg(not(any(
+            feature = "cuda-plan",
+            all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
+        )))]
         drop(protected);
         let is_node_guest = matches!(guest.node_release, Some(NodeRelease::Node));
         let preprocessing = guest.preprocessed;
@@ -317,6 +343,14 @@ impl HostNode {
         let entry_pc = metadata.entry_pc;
         #[cfg(feature = "cuda-plan")]
         let program_digest = *preprocessing.program().binding_digest();
+        #[cfg(feature = "cuda-plan")]
+        let scout_domains = {
+            let rows = preprocessing.bytecode().rows();
+            let budget = RecordBudget::unlimited(rows, row.fields().configuration.xbigint())?;
+            let domains = budget.scout_record_domains(rows)?;
+            let types: Arc<[RecordType]> = Arc::from(budget.domain_types());
+            (domains, types)
+        };
         let prepared = Self {
             key: key.clone(),
             program: Arc::new(BinaryJoltProgram::from_rv64_image_with_profile(
@@ -331,7 +365,10 @@ impl HostNode {
             is_node_guest,
             kind,
             backend: guest.backend,
-            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            #[cfg(any(
+                feature = "cuda-plan",
+                all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
+            ))]
             protected,
             #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
             native: Arc::default(),
@@ -342,6 +379,8 @@ impl HostNode {
             entry_pc,
             #[cfg(feature = "cuda-plan")]
             program_digest,
+            #[cfg(feature = "cuda-plan")]
+            scout_domains,
         };
         Ok(NodeImage {
             prepared,
@@ -360,6 +399,31 @@ impl HostNode {
                 .name("jolt-node-prewarm".to_owned())
                 .spawn(move || {
                     let _ = native.get_or_init(compile);
+                });
+        }
+    }
+
+    #[cfg(feature = "cuda-plan")]
+    pub(crate) fn prewarm_segment(&self) {
+        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+        {
+            let program = Arc::clone(&self.program);
+            let bytecode = self.preprocessing.shared_bytecode().clone();
+            let protected = self.protected.clone();
+            let domains = self.scout_domains.0.clone();
+            let _ = ThreadBuilder::new()
+                .name("jolt-node-seg-prewarm".to_owned())
+                .spawn(move || {
+                    if let Err(error) = NativeSegmentProgram::compile(
+                        &program,
+                        DecodeMode::DataHoles,
+                        bytecode.bytecode(),
+                        Some(protected),
+                        &domains,
+                        NativeSegmentOptions::default(),
+                    ) {
+                        tracing::warn!(%error, "native segment compilation unavailable; using portable scout");
+                    }
                 });
         }
     }
@@ -867,12 +931,11 @@ impl HostNode {
             .map(|(prepared, ())| prepared)
     }
 
-    fn witness_from_replay(
+    pub(super) fn initial_ram(
         &self,
         checked: &CheckedInputs<'_, WhirBits>,
         advice: &[u8],
-        execution: Execution,
-    ) -> NodeResult<BinaryJoltWitness> {
+    ) -> NodeResult<Vec<(u64, u64)>> {
         let region = AdviceRegion::new(&self.layout, advice.len() as u64)?;
         // Prover admission expects nonzero advice words, public inputs, then the image.
         let inputs = checked.input_words();
@@ -893,6 +956,16 @@ impl HostNode {
         }
         initial_ram.extend_from_slice(inputs);
         initial_ram.extend_from_slice(&self.image);
+        Ok(initial_ram)
+    }
+
+    fn witness_from_replay(
+        &self,
+        checked: &CheckedInputs<'_, WhirBits>,
+        advice: &[u8],
+        execution: Execution,
+    ) -> NodeResult<BinaryJoltWitness> {
+        let initial_ram = self.initial_ram(checked, advice)?;
         // Pair high words let replay summarize independent chunks in parallel.
         Ok(BinaryJoltWitness::from_captured_facts(
             checked.layout().clone(),
