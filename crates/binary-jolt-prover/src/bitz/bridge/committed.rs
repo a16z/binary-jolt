@@ -198,17 +198,6 @@ impl G2Run {
         arithmetic: Option<ArithmeticSources<'_>>,
         transcript: (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Self, BinaryJoltProverError> {
-        Self::register_with_prefix(records, placement, None, columns, arithmetic, transcript)
-    }
-
-    pub(crate) fn register_with_prefix<T: FieldTranscript<F128>>(
-        records: &IntegerRecords,
-        placement: &RecordPlacement,
-        prefix_columns: Option<Vec<SourceColumn>>,
-        columns: Vec<SourceColumn>,
-        arithmetic: Option<ArithmeticSources<'_>>,
-        transcript: (&mut T, &mut impl VectorChallenges<T>),
-    ) -> Result<Self, BinaryJoltProverError> {
         if records.counts().map(|count| count as u64) != *placement.counts() {
             return Err(error(failure(
                 "integer producer counts disagree with P7 placement",
@@ -225,14 +214,8 @@ impl G2Run {
             endpoints.map_or(&[][..], |(values, _)| values),
             transcript,
         )?;
-        let host = HostSources::new(
-            registered.gathers(),
-            pointers,
-            prefix_columns,
-            columns,
-            reads,
-        )
-        .map_err(error)?;
+        let host = HostSources::new(registered.gathers(), pointers, None, columns, reads)
+            .map_err(error)?;
         Ok(Self {
             integer: Some(IntegerCoverage {
                 placement: placement.clone(),
@@ -288,12 +271,17 @@ impl G2Run {
         }
         let mut integer = Vec::new();
         if let Some(m) = &self.integer {
-            integer = Self::gather_members(&m.host, m.registered.gathers())?;
+            integer =
+                Self::gather_members(&m.host, m.registered.gathers(), MemberGroup::IntegerPrefix)?;
         }
         let mut products = Vec::new();
         for product in &self.products {
             let gathers = product.registered.gathers();
-            products.extend(Self::gather_members(&product.host, gathers)?);
+            products.extend(Self::gather_members(
+                &product.host,
+                gathers,
+                MemberGroup::ProductPrefix,
+            )?);
         }
         for (group, members) in [
             (MemberGroup::IntegerPrefix, integer),
@@ -307,6 +295,7 @@ impl G2Run {
     fn gather_members(
         host: &HostSources,
         gathers: &[SourceGather],
+        group: MemberGroup,
     ) -> Result<Vec<Box<dyn HostedProver>>, BinaryJoltProverError> {
         let mut members: Vec<Box<dyn HostedProver>> = Vec::with_capacity(gathers.len());
         if !gathers.is_empty() {
@@ -351,11 +340,17 @@ impl G2Run {
                         .get(pos)
                         .is_some_and(|c| c.values.is_device_native())
                     {
-                        members.push(Box::new(DevicePrefixGather::new(
-                            gather.clone(),
-                            pointers.shared_cycles(),
-                            pointers.trace_len(),
-                        )));
+                        let cycles = pointers.shared_cycles();
+                        let member = if group == MemberGroup::IntegerPrefix {
+                            DevicePrefixGather::integer(
+                                gather.clone(),
+                                cycles.len(),
+                                pointers.trace_len(),
+                            )
+                        } else {
+                            DevicePrefixGather::new(gather.clone(), cycles, pointers.trace_len())
+                        };
+                        members.push(Box::new(member));
                     } else {
                         let tables = host_tables
                             .next()
@@ -871,7 +866,8 @@ pub(super) fn unified_pointers(
 #[cfg(test)]
 mod tests {
     use super::{
-        G2Run, HostSources, Pointers, SourceGather, SourceId, SourceIndex, VerifierError, F128,
+        G2Run, HostSources, MemberGroup, Pointers, SourceGather, SourceId, SourceIndex,
+        VerifierError, F128,
     };
     use binary_jolt_verifier::bitz::bridge::weights::Omega;
 
@@ -911,15 +907,18 @@ mod tests {
             columns: vec![],
             reads: Default::default(),
         };
-        assert!(G2Run::gather_members(&host, &[]).is_ok_and(|members| members.is_empty()));
+        assert!(
+            G2Run::gather_members(&host, &[], MemberGroup::IntegerPrefix)
+                .is_ok_and(|members| members.is_empty())
+        );
         let gathers = [SourceGather {
             source: SourceId::Rs1Value,
             omega: Omega::tensors(vec![])?,
             value: F128::from_raw(0),
         }];
-        assert!(G2Run::gather_members(&host, &gathers).is_err());
+        assert!(G2Run::gather_members(&host, &gathers, MemberGroup::IntegerPrefix).is_err());
         host.pointers = Some(Pointers::sparse(vec![0, 0], 1)?);
-        assert!(G2Run::gather_members(&host, &gathers).is_err());
+        assert!(G2Run::gather_members(&host, &gathers, MemberGroup::IntegerPrefix).is_err());
         assert!(G2Run::append_prefix(&mut Vec::new(), &gathers, vec![]).is_err());
         Ok(())
     }

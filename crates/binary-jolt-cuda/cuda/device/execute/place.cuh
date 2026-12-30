@@ -17,7 +17,14 @@ struct Rule {
 };
 static_assert(sizeof(Rule) == 52);
 
+struct RankTile {
+  unsigned first, end, ordinal, begin_rule, end_rule;
+};
+static_assert(sizeof(RankTile) == 20);
+
 struct Placement {
+  const RankTile* tiles;
+  unsigned* integer_cycles;
   History history;
   const DeviceMOp* mul;
   const DeviceStraddle* crossings;
@@ -32,7 +39,7 @@ struct Placement {
   unsigned limit[kClasses];
   unsigned kind[96];
 };
-static_assert(sizeof(Placement) == 920);
+static_assert(sizeof(Placement) == 936);
 
 __device__ unsigned record_class(const Placement& p, unsigned i) {
   if (i < p.m) {
@@ -116,8 +123,18 @@ __global__ void place_records(const __grid_constant__ Placement p) {
   if (c >= kClasses) return;
   unsigned rank = p.prefix[c * gridDim.x + blockIdx.x] + intra;
   for (unsigned k = 0; k < warp; ++k) rank += counts[k][c];
-  unsigned end = p.start[c+1];
-  if (rank >= p.limit[c] || end > p.rule_count) {
+  unsigned lo = p.start[c], hi = p.start[c + 1];
+  while (lo < hi) {
+    unsigned mid = (lo + hi) / 2;
+    if (rank >= p.tiles[mid].end) lo = mid + 1;
+    else hi = mid;
+  }
+  if (rank >= p.limit[c] || lo == p.start[c + 1]) {
+    atomicExch(p.fault, 4u);
+    return;
+  }
+  const auto& tile = p.tiles[lo];
+  if (rank < tile.first || tile.end_rule > p.rule_count) {
     atomicExch(p.fault, 4u);
     return;
   }
@@ -130,9 +147,16 @@ __global__ void place_records(const __grid_constant__ Placement p) {
     }
     p.history.crossing(i - p.m);
     atomicOr(mask + (s.cycle >> 6), 1ull << (s.cycle & 63));
+  } else {
+    const unsigned pointer = tile.ordinal + (rank - tile.first);
+    if (pointer >= p.m) {
+      atomicExch(p.fault, 7u);
+      return;
+    }
+    p.integer_cycles[pointer] = p.mul[i].cycle;
   }
   bool found = false;
-  for (unsigned k = p.start[c]; k < end; ++k) {
+  for (unsigned k = tile.begin_rule; k < tile.end_rule; ++k) {
     const Rule& r = p.rules[k];
     if (rank < r.first || rank >= r.end) continue;
     found = true;
@@ -169,7 +193,7 @@ __global__ void place_records(const __grid_constant__ Placement p) {
 extern "C" int bjg_exec_place(const bjc::exec::Placement* p, cudaStream_t stream) {
   using namespace bjc::exec;
   if (!p || !p->rules || !p->fault || !p->prefix || !p->rows || !p->height ||
-      (p->m && !p->mul) || (p->s && !p->crossings) ||
+      !p->tiles || (p->m && (!p->mul || !p->integer_cycles)) || (p->s && !p->crossings) ||
       !p->rule_count || uint64_t(p->m) + p->s > (1ull << 28) || !(p->m + p->s))
     return int(cudaErrorInvalidValue);
   unsigned tiles = (p->m + p->s + kThreads - 1) / kThreads;

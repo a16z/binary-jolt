@@ -5,7 +5,7 @@ use super::certificate::CertificateTables;
 use super::pair::PairRounds;
 use super::product::CertificateRounds;
 use crate::stages::hosted::device::{
-    BridgeGatherSpec, DevicePrefixGatherSpec, HostedDeviceSpec, RecordCheckSpec,
+    BridgeGatherSpec, DevicePrefixGatherSpec, HostedDeviceSpec, PrefixCycles, RecordCheckSpec,
     ResidentRecordCheckSpec,
 };
 use crate::stages::hosted::HostedProver;
@@ -325,7 +325,7 @@ impl HostedProver for RecordCheck {
 /// Fail-closed `router.slots` prefix gather for a `Storage::DeviceNative` source.
 pub(crate) struct DevicePrefixGather {
     gather: SourceGather,
-    record_cycles: Arc<Vec<usize>>,
+    record_cycles: PrefixCycles<Arc<Vec<usize>>>,
     trace_cycles: usize,
 }
 
@@ -337,7 +337,15 @@ impl DevicePrefixGather {
     ) -> Self {
         Self {
             gather,
-            record_cycles,
+            record_cycles: PrefixCycles::Product(record_cycles),
+            trace_cycles,
+        }
+    }
+
+    pub(crate) fn integer(gather: SourceGather, live: usize, trace_cycles: usize) -> Self {
+        Self {
+            gather,
+            record_cycles: PrefixCycles::Integer(live),
             trace_cycles,
         }
     }
@@ -377,7 +385,10 @@ impl HostedProver for DevicePrefixGather {
         Some(HostedDeviceSpec::DevicePrefixGather(
             DevicePrefixGatherSpec {
                 gather: &self.gather,
-                record_cycles: &self.record_cycles,
+                record_cycles: match &self.record_cycles {
+                    PrefixCycles::Integer(live) => PrefixCycles::Integer(*live),
+                    PrefixCycles::Product(cycles) => PrefixCycles::Product(cycles),
+                },
                 trace_cycles: self.trace_cycles,
             },
         ))

@@ -150,10 +150,17 @@ pub struct ResidentRecordCheckSpec<'a> {
     pub row_count: usize,
 }
 
-/// Device-resident M prefix gather whose native column lives only on device.
+/// The integer pointer table is written in placement order by segment replay.
+#[derive(Clone, Copy)]
+pub enum PrefixCycles<T> {
+    Integer(usize),
+    Product(T),
+}
+
+/// A prefix gather whose native column lives only on device.
 pub struct DevicePrefixGatherSpec<'a> {
     pub gather: &'a SourceGather,
-    pub record_cycles: &'a [usize],
+    pub record_cycles: PrefixCycles<&'a [usize]>,
     pub trace_cycles: usize,
 }
 

@@ -37,10 +37,10 @@ struct GatherPrefixBitSumsArgs {
   uint32_t param0;
   uint32_t param1;
   uint32_t param2;
-  uint32_t pad;
+  uint32_t stride, offset, low_log, split, scalar_offset;
 };
 
-static_assert(sizeof(GatherPrefixBitSumsArgs) == 120);
+static_assert(sizeof(GatherPrefixBitSumsArgs) == 136);
 static_assert(sizeof(unsigned long long) == sizeof(uint64_t));
 
 __device__ __forceinline__ void atomic_xor_f128(bjc::F128* dst, bjc::F128 v) {
@@ -111,6 +111,16 @@ __device__ __forceinline__ uint64_t load_source(const GatherPrefixBitSumsArgs& a
   }
 }
 
+__device__ __forceinline__ bjc::F128 weight(const GatherPrefixBitSumsArgs& a, unsigned i) {
+  const unsigned rel = a.offset + i;
+  const unsigned h = rel >> a.low_log;
+  const unsigned size = 1u << a.split;
+  const auto* f = a.record_weights;
+  auto w = bjc::f128_mul(f[h & (size - 1)], f[size + (h >> a.split)]);
+  if (a.low_log) w = bjc::f128_mul(w, f[a.scalar_offset + (rel & ((1u << a.low_log) - 1))]);
+  return w;
+}
+
 __global__ void __launch_bounds__(kThreads)
     bjg_gather_prefix_bit_sums_kernel(const __grid_constant__ GatherPrefixBitSumsArgs a) {
   __shared__ bjc::F128 warp_w[kWarps][32];
@@ -131,7 +141,7 @@ __global__ void __launch_bounds__(kThreads)
   if (a.is_scalar != 0u) {
     bjc::F128 acc{0, 0};
     for (uint64_t g = uint64_t(blockIdx.x) * blockDim.x + tid; g < a.count; g += step) {
-      const uint32_t c = a.record_cycles[g];
+      const uint32_t c = a.record_cycles[g * a.stride];
       if (c >= a.cycles) {
         atomicOr(a.fault, 1u);
         continue;
@@ -146,7 +156,7 @@ __global__ void __launch_bounds__(kThreads)
         }
         val = a.fetched_lut[idx];
       }
-      const bjc::F128 w = a.record_weights[g];
+      const bjc::F128 w = weight(a, g);
       if ((w.lo | w.hi) == 0ull) continue;
       if (a.kind != kKindFetched) val = load_source(a, c);
       if ((val & 1ull) != 0ull) acc = bjc::f128_add(acc, w);
@@ -175,7 +185,7 @@ __global__ void __launch_bounds__(kThreads)
     uint64_t word = 0ull;
     bjc::F128 w{0, 0};
     if (g < a.count) {
-      const uint32_t c = a.record_cycles[g];
+      const uint32_t c = a.record_cycles[g * a.stride];
       if (c >= a.cycles) {
         atomicOr(a.fault, 1u);
       } else if (a.kind == kKindFetched) {
@@ -184,11 +194,11 @@ __global__ void __launch_bounds__(kThreads)
             ((a.fetched_valid[idx >> 6] >> (idx & 63u)) & 1ull) == 0ull) {
           atomicOr(a.fault, 1u);
         } else {
-          w = a.record_weights[g];
+          w = weight(a, g);
           if ((w.lo | w.hi) != 0ull) word = a.fetched_lut[idx];
         }
       } else {
-        w = a.record_weights[g];
+        w = weight(a, g);
         if ((w.lo | w.hi) != 0ull) word = load_source(a, c);
       }
     }
@@ -233,6 +243,7 @@ extern "C" int bjg_gather_prefix_bit_sums(const GatherPrefixBitSumsArgs* args,
                                           cudaStream_t stream) {
   if (args == nullptr || args->record_cycles == nullptr || args->record_weights == nullptr ||
       args->out == nullptr || args->fault == nullptr || args->cycles == 0u ||
+      !args->stride || args->low_log > 12 || args->split > 14 ||
       args->kind > kKindFetched || args->is_scalar > 1u) {
     return int(cudaErrorInvalidValue);
   }

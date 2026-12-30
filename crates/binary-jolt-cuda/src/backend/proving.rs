@@ -673,11 +673,19 @@ impl ProvingBackend for CudaSession<'_> {
                     if has_bigint {
                         self.bind_exec_bigint(checked, proof, &pending.arena)?;
                     }
-                    let crossings = self
-                        .shape
-                        .router_layouts_for(checked.families())
-                        .crossings
-                        .as_ref();
+                    let routers = self.shape.router_layouts_for(checked.families());
+                    let crossings = routers.crossings.as_ref();
+                    if let Some(id) = routers.integer_cycles {
+                        let placement = checked
+                            .families()
+                            .integer_placement()
+                            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                        pending.arena.integer_cycles = Some(
+                            self.context
+                                .reserve(id, placement.live() as usize)
+                                .map_err(device)?,
+                        );
+                    }
                     let masks = crossings
                         .map(|layout| {
                             layout
@@ -704,6 +712,15 @@ impl ProvingBackend for CudaSession<'_> {
                             .unwrap_or_else(PoisonError::into_inner) =
                             Some(layout.placed(witness.ram_port_events(), masks, counts));
                     }
+                    *pending
+                        .expanded
+                        .integer_cycles
+                        .get_mut()
+                        .unwrap_or_else(PoisonError::into_inner) = pending
+                        .arena
+                        .integer_cycles
+                        .take()
+                        .map(DeviceTable::into_read_only);
                     if let Some(mut history) = pending.arena.history.take() {
                         history.crossings = counts;
                         *pending

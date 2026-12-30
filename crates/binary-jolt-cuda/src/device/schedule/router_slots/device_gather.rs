@@ -10,10 +10,12 @@ use std::ptr;
 
 use binary_jolt_arith::{Bytecode, Layout, Variant};
 use binary_jolt_kernels::source::layout::TraceLayout;
-use binary_jolt_prover::stages::hosted::device::DevicePrefixGatherSpec;
+use binary_jolt_prover::stages::hosted::device::{DevicePrefixGatherSpec, PrefixCycles};
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::claims::{SourceId, SourceShape};
-use binary_jolt_verifier::bitz::bridge::weights::{OmegaTensor, TableBits};
+use binary_jolt_verifier::bitz::bridge::weights::{
+    OmegaTensor, TableBits, COMPACT_TENSOR_LOG_LIMIT,
+};
 use binary_jolt_verifier::points::{eq_index, equality_table};
 use jolt_field::{One, Zero, F128};
 
@@ -24,6 +26,7 @@ use crate::device::{whir, DeviceTable, ExpandedTrace, ProofContext};
 pub(crate) const DEVICE_GATHER_TILE: usize = 1 << 15;
 const WORD_LEN: usize = u64::BITS as usize;
 const FAULT_WORDS: usize = 2;
+const FACTOR_FIELDS: usize = (1 << 15) + (1 << COMPACT_TENSOR_LOG_LIMIT);
 
 const KIND_WORD: u32 = 0;
 const KIND_BIT: u32 = 1;
@@ -53,16 +56,20 @@ struct GatherPrefixBitSumsArgs {
     param0: u32,
     param1: u32,
     param2: u32,
-    pad: u32,
+    stride: u32,
+    offset: u32,
+    low_log: u32,
+    split: u32,
+    scalar_offset: u32,
 }
 
-const _: () = assert!(size_of::<GatherPrefixBitSumsArgs>() == 120);
+const _: () = assert!(size_of::<GatherPrefixBitSumsArgs>() == 136);
 
 /// Number of `u64` scratch words needed for tiled device prefix bit-sum gathers.
 pub(crate) fn gather_scratch_words(bytecode_rows: usize) -> usize {
     let lut_words = bytecode_rows.max(1);
     let valid_words = bytecode_rows.div_ceil(WORD_LEN).max(1);
-    DEVICE_GATHER_TILE / 2 + DEVICE_GATHER_TILE * 2 + FAULT_WORDS + lut_words + valid_words
+    DEVICE_GATHER_TILE / 2 + FACTOR_FIELDS * 2 + FAULT_WORDS + lut_words + valid_words
 }
 
 /// Borrowed device trace and scratch buffers for accumulating native prefix
@@ -191,6 +198,60 @@ fn equality_prefix(point: &[F128], count: usize) -> Result<Vec<F128>, ScheduleEr
         }
     }
     Ok(weights)
+}
+
+struct Factors {
+    values: Vec<F128>,
+    split: u32,
+    scalar_offset: u32,
+    low_log: u32,
+}
+
+impl Factors {
+    fn for_job(job: &DeviceGatherJob<'_>, count: usize) -> Result<Self, ScheduleError> {
+        let refuse = || ScheduleError::at(0, Failure::TableShape);
+        let point = job.tensor.point();
+        let low = job.tensor.low_records();
+        let high = if job.is_scalar {
+            count.div_ceil(low)
+        } else {
+            count
+        };
+        if high == 0 || high > 1 << 28 || high > point_domain(point)? {
+            return Err(refuse());
+        }
+        let split = (high - 1).bit_width() / 2;
+        let (inner, outer) = point.split_at(split as usize);
+        let mut values = equality_table(inner).map_err(|_| refuse())?;
+        let scale = if job.is_scalar && low == 1 {
+            job.tensor.coefficient * *job.tensor.table().first().ok_or_else(refuse)?
+        } else {
+            job.tensor.coefficient
+        };
+        for v in &mut values {
+            *v *= scale;
+        }
+        values.extend(equality_prefix(outer, high.div_ceil(1 << split))?);
+        let scalar_offset = values.len() as u32;
+        let low_log = if job.is_scalar && low > 1 {
+            if job.tensor.table().len() != low {
+                return Err(refuse());
+            }
+            values.extend_from_slice(job.tensor.table());
+            job.tensor.low_log() as u32
+        } else {
+            0
+        };
+        if values.len() > FACTOR_FIELDS {
+            return Err(refuse());
+        }
+        Ok(Self {
+            values,
+            split,
+            scalar_offset,
+            low_log,
+        })
+    }
 }
 
 /// Plans pair left-halves and GPU accumulation jobs matching CPU `Projection`
@@ -339,7 +400,7 @@ pub(crate) fn launch_device_gathers<'a>(
     }
 
     let weights_byte_off = (DEVICE_GATHER_TILE / 2) * size_of::<u64>();
-    let fault_byte_off = weights_byte_off + (DEVICE_GATHER_TILE * 2) * size_of::<u64>();
+    let fault_byte_off = weights_byte_off + (FACTOR_FIELDS * 2) * size_of::<u64>();
     let lut_byte_off = fault_byte_off + FAULT_WORDS * size_of::<u64>();
     let valid_byte_off = lut_byte_off + bytecode_rows.len().max(1) * size_of::<u64>();
 
@@ -365,60 +426,31 @@ pub(crate) fn launch_device_gathers<'a>(
         .cast::<u64>()
         .cast_const();
 
-    let mut prefixes: Vec<(&[F128], usize)> = Vec::new();
-    let mut job_eq: Vec<Vec<(usize, usize)>> = Vec::with_capacity(members.len());
-    for (_, spec, planned) in members {
+    let integer = gather_ctx
+        .trace
+        .integer_cycles
+        .lock()
+        .map_err(|_| refuse())?
+        .take();
+    ctx.write_host_bytes_at(scratch, fault_byte_off, &[0_u8; 4])?;
+    let mut uploaded_valid = false;
+    let mut uploaded_lut: Option<FetchedField> = None;
+    let mut cycles_bytes = Vec::new();
+    let mut launched_any = false;
+    for (pair_base, spec, planned) in members {
         if spec.trace_cycles != cycles {
             return Err(refuse());
         }
-        let live = spec.record_cycles.len();
-        let mut eq_for_member = Vec::with_capacity(planned.jobs.len());
-        for job in &planned.jobs {
-            let domain = point_domain(job.tensor.point())?;
-            let count = if let Some(low_row) = job.low_row {
-                strided_high_count(live, job.tensor.start(), job.tensor.low_log(), low_row)
-                    .min(domain)
-            } else {
-                let end = domain
-                    .checked_mul(job.tensor.low_records())
-                    .and_then(|len| job.tensor.start().checked_add(len))
-                    .ok_or_else(refuse)?
-                    .min(live);
-                if end <= job.tensor.start() {
-                    0
-                } else {
-                    (((end - job.tensor.start() - 1) >> job.tensor.low_log()) + 1).min(domain)
-                }
-            };
-            let eq_idx = if let Some(idx) = prefixes
-                .iter()
-                .position(|(point, _)| *point == job.tensor.point())
-            {
-                prefixes[idx].1 = prefixes[idx].1.max(count);
-                idx
-            } else {
-                prefixes.push((job.tensor.point(), count));
-                prefixes.len() - 1
-            };
-            eq_for_member.push((eq_idx, count));
-        }
-        job_eq.push(eq_for_member);
-    }
-
-    let eq_cache = prefixes
-        .into_iter()
-        .map(|(point, count)| equality_prefix(point, count))
-        .collect::<Result<Vec<_>, _>>()?;
-
-    ctx.write_host_bytes_at(scratch, fault_byte_off, &[0_u8; 4])?;
-
-    let mut uploaded_valid = false;
-    let mut uploaded_lut: Option<FetchedField> = None;
-    let mut cycles_bytes: Vec<u8> = Vec::new();
-    let mut weights_bytes: Vec<u8> = Vec::new();
-    let mut launched_any = false;
-
-    for ((pair_base, spec, planned), eq_indices) in members.iter().zip(&job_eq) {
+        let (live, resident) = match spec.record_cycles {
+            PrefixCycles::Integer(n) => {
+                let table = integer
+                    .as_ref()
+                    .filter(|t| t.len() == n && t.is_read_only() && ctx.same_context(&t.ctx))
+                    .ok_or_else(refuse)?;
+                (n, Some(table))
+            }
+            PrefixCycles::Product(records) => (records.len(), None),
+        };
         let target = resolve_source_target(
             spec.gather.source,
             gather_ctx.trace,
@@ -455,12 +487,34 @@ pub(crate) fn launch_device_gathers<'a>(
             }
         }
 
-        let live = spec.record_cycles.len();
-        for (job, &(eq_idx, eq_count)) in planned.jobs.iter().zip(eq_indices) {
-            if eq_count == 0 {
+        for job in &planned.jobs {
+            let start = job.tensor.start();
+            let domain = point_domain(job.tensor.point())?;
+            let low = job.tensor.low_records();
+            let (first, stride, total) = if let Some(row) = job.low_row {
+                (
+                    start.checked_add(row).ok_or_else(refuse)?,
+                    low,
+                    strided_high_count(live, start, job.tensor.low_log(), row).min(domain),
+                )
+            } else {
+                (
+                    start,
+                    1,
+                    live.saturating_sub(start)
+                        .min(domain.checked_mul(low).ok_or_else(refuse)?),
+                )
+            };
+            if total == 0 {
                 continue;
             }
-            let eq = &eq_cache[eq_idx];
+            let factors = Factors::for_job(job, total)?;
+            let bytes: Vec<_> = factors
+                .values
+                .iter()
+                .flat_map(|v| v.to_raw().to_le_bytes())
+                .collect();
+            ctx.write_host_bytes_at(scratch, weights_byte_off, &bytes)?;
             let global_slot = pair_base.checked_add(job.local_slot).ok_or_else(refuse)?;
             let out_field_off = header_fields
                 .checked_add(global_slot.checked_mul(pair_stride).ok_or_else(refuse)?)
@@ -476,17 +530,34 @@ pub(crate) fn launch_device_gathers<'a>(
                 .device_mut()
                 .wrapping_byte_add(out_field_off * size_of::<F128>());
 
-            let mut launch_tile = |cycles_buf: &[u8],
-                                   weights_buf: &[u8],
-                                   count: usize|
-             -> Result<(), ScheduleError> {
-                if count == 0 {
-                    return Ok(());
-                }
-                ctx.write_host_bytes_at(scratch, 0, cycles_buf)?;
-                ctx.write_host_bytes_at(scratch, weights_byte_off, weights_buf)?;
+            let batch = if resident.is_some() {
+                total
+            } else {
+                DEVICE_GATHER_TILE
+            };
+            for offset in (0..total).step_by(batch) {
+                let count = (total - offset).min(batch);
+                let mut leases = vec![&scratch.lease, &fields_dev.lease];
+                let (record_cycles, step) = if let Some(table) = resident {
+                    leases.push(&table.lease);
+                    (table.device().cast::<u32>().wrapping_add(first), stride)
+                } else {
+                    let PrefixCycles::Product(records) = spec.record_cycles else {
+                        return Err(refuse());
+                    };
+                    cycles_bytes.clear();
+                    for i in offset..offset + count {
+                        let cycle = *records.get(first + i * stride).ok_or_else(refuse)?;
+                        if cycle >= cycles {
+                            return Err(refuse());
+                        }
+                        cycles_bytes.extend_from_slice(&(cycle as u32).to_le_bytes());
+                    }
+                    ctx.write_host_bytes_at(scratch, 0, &cycles_bytes)?;
+                    (record_cycles_dev, 1)
+                };
                 let mut args = GatherPrefixBitSumsArgs {
-                    record_cycles: record_cycles_dev,
+                    record_cycles,
                     record_weights: record_weights_dev,
                     words_a: ptr::null(),
                     words_b: ptr::null(),
@@ -505,58 +576,28 @@ pub(crate) fn launch_device_gathers<'a>(
                     param0: 0,
                     param1: 0,
                     param2: 0,
-                    pad: 0,
+                    stride: u32::try_from(step).map_err(|_| refuse())?,
+                    offset: u32::try_from(offset).map_err(|_| refuse())?,
+                    low_log: factors.low_log,
+                    split: factors.split,
+                    scalar_offset: factors.scalar_offset,
                 };
                 match target {
-                    SourceTarget::Word(table) => {
+                    SourceTarget::Word(t) => {
                         args.kind = KIND_WORD;
-                        args.words_a = table.device().cast::<u64>();
-                        ctx.launch_leases(
-                            "bjg_gather_prefix_bit_sums",
-                            [&scratch.lease, &fields_dev.lease, &table.lease].into_iter(),
-                            |stream| {
-                                // SAFETY: `scratch`, `fields_dev`, and `table` leases cover every device read/write.
-                                unsafe {
-                                    bjg_gather_prefix_bit_sums((&raw const args).cast(), stream)
-                                }
-                            },
-                        )?;
+                        args.words_a = t.device().cast();
+                        leases.push(&t.lease);
                     }
-                    SourceTarget::AffineWordXor(table_a, table_b) => {
+                    SourceTarget::AffineWordXor(a, b) => {
                         args.kind = KIND_AFFINE_WORD_XOR;
-                        args.words_a = table_a.device().cast::<u64>();
-                        args.words_b = table_b.device().cast::<u64>();
-                        ctx.launch_leases(
-                            "bjg_gather_prefix_bit_sums",
-                            [
-                                &scratch.lease,
-                                &fields_dev.lease,
-                                &table_a.lease,
-                                &table_b.lease,
-                            ]
-                            .into_iter(),
-                            |stream| {
-                                // SAFETY: `scratch`, `fields_dev`, `table_a`, and `table_b` leases cover every access.
-                                unsafe {
-                                    bjg_gather_prefix_bit_sums((&raw const args).cast(), stream)
-                                }
-                            },
-                        )?;
+                        args.words_a = a.device().cast();
+                        args.words_b = b.device().cast();
+                        leases.extend([&a.lease, &b.lease]);
                     }
                     SourceTarget::Bit { column } => {
                         args.kind = KIND_BIT;
-                        args.bits = bits_ptr;
                         args.param0 = column;
-                        ctx.launch_leases(
-                            "bjg_gather_prefix_bit_sums",
-                            [&scratch.lease, &fields_dev.lease].into_iter(),
-                            |stream| {
-                                // SAFETY: `scratch`, `fields_dev`, and caller's live rows claim cover every access.
-                                unsafe {
-                                    bjg_gather_prefix_bit_sums((&raw const args).cast(), stream)
-                                }
-                            },
-                        )?;
+                        args.bits = bits_ptr;
                     }
                     SourceTarget::Position {
                         start,
@@ -568,98 +609,24 @@ pub(crate) fn launch_device_gathers<'a>(
                         args.param0 = start;
                         args.param1 = bits;
                         args.param2 = one_hot;
-                        ctx.launch_leases(
-                            "bjg_gather_prefix_bit_sums",
-                            [&scratch.lease, &fields_dev.lease].into_iter(),
-                            |stream| {
-                                // SAFETY: `scratch`, `fields_dev`, and caller's live rows claim cover every access.
-                                unsafe {
-                                    bjg_gather_prefix_bit_sums((&raw const args).cast(), stream)
-                                }
-                            },
-                        )?;
                     }
-                    SourceTarget::Fetched(index_table, _) => {
+                    SourceTarget::Fetched(t, _) => {
                         args.kind = KIND_FETCHED;
-                        args.index = index_table.device().cast::<u32>();
+                        args.index = t.device().cast();
                         args.fetched_lut = fetched_lut_dev;
                         args.fetched_valid = fetched_valid_dev;
-                        ctx.launch_leases(
-                            "bjg_gather_prefix_bit_sums",
-                            [&scratch.lease, &fields_dev.lease, &index_table.lease].into_iter(),
-                            |stream| {
-                                // SAFETY: `scratch`, `fields_dev`, and `index_table` leases cover every access.
-                                unsafe {
-                                    bjg_gather_prefix_bit_sums((&raw const args).cast(), stream)
-                                }
-                            },
-                        )?;
+                        leases.push(&t.lease);
                     }
                 }
+                ctx.launch_leases("bjg_gather_prefix_bit_sums", leases.into_iter(), |stream| {
+                    // SAFETY: the bounded tensor window selects live records only. The leases
+                    // cover source, factors and output, and the trace holds the rows claim.
+                    unsafe { bjg_gather_prefix_bit_sums((&raw const args).cast(), stream) }
+                })?;
                 launched_any = true;
-                Ok(())
-            };
-
-            let start = job.tensor.start();
-            let low_log = job.tensor.low_log();
-            let coeff = job.tensor.coefficient;
-            if let Some(low_row) = job.low_row {
-                for h_start in (0..eq_count).step_by(DEVICE_GATHER_TILE) {
-                    let h_end = (h_start + DEVICE_GATHER_TILE).min(eq_count);
-                    let count = h_end - h_start;
-                    cycles_bytes.clear();
-                    weights_bytes.clear();
-                    cycles_bytes.reserve(count * size_of::<u32>());
-                    weights_bytes.reserve(count * size_of::<F128>());
-                    for (h, &eq_w) in (h_start..h_end).zip(&eq[h_start..h_end]) {
-                        let rec = start + (h << low_log) + low_row;
-                        let cycle = *spec.record_cycles.get(rec).ok_or_else(refuse)?;
-                        if cycle >= cycles {
-                            return Err(refuse());
-                        }
-                        let cycle_u32 = u32::try_from(cycle).map_err(|_| refuse())?;
-                        cycles_bytes.extend_from_slice(&cycle_u32.to_le_bytes());
-                        let w = coeff * eq_w;
-                        weights_bytes.extend_from_slice(&w.to_raw().to_le_bytes());
-                    }
-                    launch_tile(&cycles_bytes, &weights_bytes, count)?;
-                }
-            } else {
-                let low = job.tensor.low_records();
-                let domain = point_domain(job.tensor.point())?;
-                let end = domain
-                    .checked_mul(low)
-                    .and_then(|len| start.checked_add(len))
-                    .ok_or_else(refuse)?
-                    .min(live);
-                let low_table = job.tensor.table();
-                let low_mask = low - 1;
-                for rec_start in (start..end).step_by(DEVICE_GATHER_TILE) {
-                    let rec_end = (rec_start + DEVICE_GATHER_TILE).min(end);
-                    let count = rec_end - rec_start;
-                    cycles_bytes.clear();
-                    weights_bytes.clear();
-                    cycles_bytes.reserve(count * size_of::<u32>());
-                    weights_bytes.reserve(count * size_of::<F128>());
-                    for rec in rec_start..rec_end {
-                        let rel = rec - start;
-                        let h = rel >> low_log;
-                        let low_row = rel & low_mask;
-                        let cycle = *spec.record_cycles.get(rec).ok_or_else(refuse)?;
-                        if cycle >= cycles {
-                            return Err(refuse());
-                        }
-                        let cycle_u32 = u32::try_from(cycle).map_err(|_| refuse())?;
-                        cycles_bytes.extend_from_slice(&cycle_u32.to_le_bytes());
-                        let w = coeff * low_table[low_row] * eq[h];
-                        weights_bytes.extend_from_slice(&w.to_raw().to_le_bytes());
-                    }
-                    launch_tile(&cycles_bytes, &weights_bytes, count)?;
-                }
             }
         }
     }
-
     if launched_any {
         let mut fault_bytes = [0_u8; 4];
         ctx.read_host_bytes_at(scratch, fault_byte_off, &mut fault_bytes)?;
@@ -701,6 +668,43 @@ mod tests {
             .collect()
     }
 
+    // keep: (c) split equality factors reproduce scalar and strided word weights across a partial tile
+    #[test]
+    fn gather_factors_match_truncated_windows() {
+        let point: Vec<_> = (0..17).map(elem).collect();
+        for (bits, width) in [(TableBits::Scalar, 4), (TableBits::Word, 128)] {
+            let tensor = OmegaTensor::new(
+                0,
+                point.clone(),
+                bits,
+                (0..width).map(|i| elem(i + 17)).collect(),
+            )
+            .unwrap()
+            .scaled(elem(300));
+            let scalar = bits == TableBits::Scalar;
+            let job = DeviceGatherJob {
+                local_slot: 0,
+                is_scalar: scalar,
+                tensor: &tensor,
+                low_row: (!scalar).then_some(1),
+            };
+            let n = 65539;
+            let f = Factors::for_job(&job, n).unwrap();
+            for i in [0, 1, 3, 4, 255, 256, 32767, 32768, 65538] {
+                let h = i >> f.low_log;
+                let size = 1usize << f.split;
+                let mut actual = f.values[h & (size - 1)] * f.values[size + (h >> f.split)];
+                let mut expected =
+                    tensor.coefficient * eq_index(&point, if scalar { i / 4 } else { i }).unwrap();
+                if scalar {
+                    actual *= f.values[f.scalar_offset as usize + (i & 3)];
+                    expected *= tensor.table()[i & 3];
+                }
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+
     // keep: (c) host device-gather planner matches Omega defining sums and deduplicates shared bit-factor rows
     #[test]
     fn plan_device_gather_matches_cpu_projection_layout() {
@@ -732,12 +736,12 @@ mod tests {
         let record_cycles = [0_usize, 3, 2, 1, 5, 7, 4, 6];
         let word_spec = DevicePrefixGatherSpec {
             gather: &word_gather,
-            record_cycles: &record_cycles,
+            record_cycles: PrefixCycles::Product(&record_cycles),
             trace_cycles: 8,
         };
         let scalar_spec = DevicePrefixGatherSpec {
             gather: &scalar_gather,
-            record_cycles: &record_cycles,
+            record_cycles: PrefixCycles::Product(&record_cycles),
             trace_cycles: 8,
         };
 
@@ -929,10 +933,12 @@ mod tests {
             weights_bytes.extend_from_slice(&w.to_raw().to_le_bytes());
         }
         let weights_byte_off = (DEVICE_GATHER_TILE / 2) * size_of::<u64>();
-        let fault_byte_off = weights_byte_off + (DEVICE_GATHER_TILE * 2) * size_of::<u64>();
+        let fault_byte_off = weights_byte_off + (FACTOR_FIELDS * 2) * size_of::<u64>();
         let lut_byte_off = fault_byte_off + FAULT_WORDS * size_of::<u64>();
         let valid_byte_off = lut_byte_off + bytecode.rows().len().max(1) * size_of::<u64>();
 
+        weights_bytes.resize(16 * size_of::<F128>(), 0);
+        weights_bytes.extend_from_slice(&F128::one().to_raw().to_le_bytes());
         ctx.write_host_bytes_at(&scratch, 0, &cycles_bytes).unwrap();
         ctx.write_host_bytes_at(&scratch, weights_byte_off, &weights_bytes)
             .unwrap();
@@ -963,7 +969,11 @@ mod tests {
             param0: 0,
             param1: 0,
             param2: 0,
-            pad: 0,
+            stride: 1,
+            offset: 0,
+            low_log: 0,
+            split: 4,
+            scalar_offset: 17,
         };
         ctx.launch_leases(
             "bjg_gather_prefix_bit_sums",

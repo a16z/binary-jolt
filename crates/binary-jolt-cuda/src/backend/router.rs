@@ -28,7 +28,7 @@ use crate::device::schedule::router_slots::{
     CrossingUploadLayout, ResidentPrefixTables, TraceOrigin,
 };
 use crate::device::schedule::ScheduleError;
-use crate::device::ExpandedTrace;
+use crate::device::{ExpandedTrace, TableId};
 use crate::CudaSession;
 #[cfg(feature = "test-utils")]
 use crate::Shape;
@@ -42,6 +42,7 @@ const CYCLES: usize = 6;
 
 #[derive(Debug, Default)]
 pub(crate) struct RouterLayouts {
+    pub(crate) integer_cycles: Option<TableId<u32>>,
     pub(crate) slots: Option<SlotsLayout>,
     pub(crate) cycles: Option<CyclesLayout>,
     pub(crate) crossings: Option<CrossingUploadLayout>,

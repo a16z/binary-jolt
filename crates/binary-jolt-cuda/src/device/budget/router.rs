@@ -3,7 +3,7 @@ use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::slots::SlotsShape;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 
-use super::{Shape, StreamArtifacts};
+use super::{Shape, StreamArtifacts, EXPAND, ROUTER_SLOTS};
 use crate::backend::{CyclesLayout, RouterLayouts, SlotsLayout};
 use crate::device::schedule::router_cycles::bridge::{
     BridgeProjectionCapacity, BridgeProjectionLayout, CompactBridgeLayout,
@@ -96,6 +96,10 @@ impl Shape {
             families.has_straddle_load(),
             artifacts,
         )?;
+        if let Some(placement) = families.integer_placement().filter(|p| p.live() != 0) {
+            self.routers.integer_cycles =
+                Some(self.table(placement.live() as usize, EXPAND..=ROUTER_SLOTS)?);
+        }
         if (layout.configuration().zicclsm()
             || families.straddle_records().iter().any(Option::is_some))
             && self.routers.crossings.is_none()

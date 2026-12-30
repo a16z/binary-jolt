@@ -905,12 +905,6 @@ impl FamilyWitness {
         self.device_only
     }
 
-    pub(crate) fn device_m_ops(&self) -> Option<&[DeviceMOp]> {
-        self.device_records
-            .as_ref()
-            .map(|r| r.sidecars.m_ops.as_slice())
-    }
-
     pub(crate) fn device_binary_ops(&self) -> Option<&[DeviceBinaryOp]> {
         self.device_records
             .as_ref()

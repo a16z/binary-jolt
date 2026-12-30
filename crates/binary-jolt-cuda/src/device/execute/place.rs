@@ -59,7 +59,22 @@ struct Rule {
 unsafe impl Upload for Rule {}
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+struct RankTile {
+    first: u32,
+    end: u32,
+    ordinal: u32,
+    begin_rule: u32,
+    end_rule: u32,
+}
+
+// SAFETY: five initialized u32 fields without padding.
+unsafe impl Upload for RankTile {}
+
+#[repr(C)]
 struct Placement {
+    tiles: Handle,
+    integer_cycles: Handle,
     history: History,
     mul: Handle,
     crossings: Handle,
@@ -79,7 +94,7 @@ struct Placement {
     kind: [u32; 96],
 }
 
-const _: () = assert!(size_of::<Placement>() == 920 && size_of::<Rule>() == 52);
+const _: () = assert!(size_of::<Placement>() == 936 && size_of::<Rule>() == 52);
 
 fn narrow(value: u64) -> Result<u32, ExecError> {
     u32::try_from(value).map_err(|_| INVALID)
@@ -169,6 +184,7 @@ impl Tile<'_> {
 }
 
 struct Plan {
+    tiles: [Vec<RankTile>; CLASSES],
     classes: [Vec<Rule>; CLASSES],
     limit: [u32; CLASSES],
     kind: [u32; 96],
@@ -178,6 +194,7 @@ struct Plan {
 impl Plan {
     fn new(descriptor: &FamilyDescriptor, rows: usize, crossings: bool) -> Result<Self, ExecError> {
         let mut plan = Plan {
+            tiles: std::array::from_fn(|_| Vec::new()),
             classes: std::array::from_fn(|_| Vec::new()),
             limit: [0; CLASSES],
             kind: [CLASSES as u32; 96],
@@ -188,6 +205,25 @@ impl Plan {
         if crossings {
             plan.crossings(descriptor)
                 .map_err(|_| ExecError::Geometry("straddle placement"))?;
+        }
+        for (class, tiles) in plan.tiles.iter_mut().enumerate() {
+            tiles.sort_unstable_by_key(|t| t.first);
+            let mut next = 0;
+            for t in tiles {
+                if t.first != next
+                    || t.first >= t.end
+                    || t.begin_rule == t.end_rule
+                    || plan.classes[class][t.begin_rule as usize..t.end_rule as usize]
+                        .iter()
+                        .any(|r| r.first < t.first || r.end > t.end)
+                {
+                    return Err(INVALID);
+                }
+                next = t.end;
+            }
+            if next != plan.limit[class] {
+                return Err(INVALID);
+            }
         }
         Ok(plan)
     }
@@ -211,7 +247,10 @@ impl Plan {
         for (limit, &count) in self.limit.iter_mut().zip(placement.counts()) {
             *limit = narrow(count)?;
         }
+        let mut ordinal = 0;
         for tile in placement.tiles() {
+            let class = tile.class_id as usize;
+            let begin_rule = narrow(self.classes[class].len() as u64)?;
             let length = 1u64 << tile.log_size;
             let mut dest = Tile {
                 rules: &mut self.classes[tile.class_id as usize],
@@ -242,6 +281,17 @@ impl Plan {
                     dest.word(span, Field::Advice, 1 << layout.shared_log_stride())?;
                 }
             }
+            self.tiles[class].push(RankTile {
+                first: narrow(tile.local_start)?,
+                end: narrow(tile.local_start + length)?,
+                ordinal: narrow(ordinal)?,
+                begin_rule,
+                end_rule: narrow(self.classes[class].len() as u64)?,
+            });
+            ordinal += length;
+        }
+        if ordinal != placement.live() {
+            return Err(INVALID);
         }
         Ok(())
     }
@@ -271,6 +321,7 @@ impl Plan {
             for tile in tiles.scalar_tiles(kind).map_err(|_| INVALID)? {
                 let class = M + tile.class_id.straddle_index().ok_or(INVALID)?;
                 let length = 1u64 << tile.log_size;
+                let begin_rule = narrow(self.classes[class].len() as u64)?;
                 let local = u64::from(self.limit[class]);
                 self.limit[class] = narrow(local + length)?;
                 let mut dest = Tile {
@@ -328,6 +379,13 @@ impl Plan {
                         }
                     }
                 }
+                self.tiles[class].push(RankTile {
+                    first: narrow(local)?,
+                    end: self.limit[class],
+                    ordinal: narrow(tile.global_start)?,
+                    begin_rule,
+                    end_rule: narrow(self.classes[class].len() as u64)?,
+                });
             }
         }
         Ok(())
@@ -393,12 +451,22 @@ impl ExecSidecarArena {
         let plan = Plan::new(descriptor, rows, self.straddle_count > 0)?;
         let mut rules = Vec::new();
         let mut start = [0; CLASSES + 1];
-        for (i, class) in plan.classes.into_iter().enumerate() {
+        let mut tiles = Vec::new();
+        for (i, (class, group)) in plan.classes.into_iter().zip(plan.tiles).enumerate() {
+            let shift = narrow(rules.len() as u64)?;
             rules.extend(class);
-            start[i + 1] = narrow(rules.len() as u64)?;
+            for mut tile in group {
+                tile.begin_rule = tile.begin_rule.checked_add(shift).ok_or(INVALID)?;
+                tile.end_rule = tile.end_rule.checked_add(shift).ok_or(INVALID)?;
+                tiles.push(tile);
+            }
+            start[i + 1] = narrow(tiles.len() as u64)?;
         }
-        let rule_bytes = size_of_val(rules.as_slice());
-        let prefix = rule_bytes + 8;
+        if self.integer_cycles.as_ref().map_or(0, DeviceTable::len) != self.m_count as usize {
+            return Err(INVALID);
+        }
+        let tile_offset = 8 + size_of_val(rules.as_slice());
+        let prefix = tile_offset + size_of_val(tiles.as_slice());
         let bytes = prefix + count.div_ceil(256) as usize * CLASSES * 4;
         // Tape and checkpoints die after X history. Do not overwrite the two
         // resident source tables until scatter and its fault read have drained.
@@ -409,6 +477,7 @@ impl ExecSidecarArena {
         }
         ctx.zero_bytes_at(scratch, base, 8)?;
         ctx.write_host_bytes_at(scratch, base + 8, pod_bytes(&rules))?;
+        ctx.write_host_bytes_at(scratch, base + tile_offset, pod_bytes(&tiles))?;
         let ptr = scratch.device_mut();
         let words = (self.cycles as usize).div_ceil(64);
         if masks
@@ -419,6 +488,11 @@ impl ExecSidecarArena {
             return Err(INVALID);
         }
         let args = Placement {
+            tiles: ptr.wrapping_byte_add(base + tile_offset),
+            integer_cycles: self
+                .integer_cycles
+                .as_ref()
+                .map_or(ptr::null_mut(), DeviceTable::device_mut),
             history: self.history()?,
             masks: masks
                 .each_ref()
@@ -434,7 +508,7 @@ impl ExecSidecarArena {
             m: self.m_count,
             s: self.straddle_count,
             height: narrow(rows as u64)?,
-            rule_count: start[CLASSES],
+            rule_count: narrow(rules.len() as u64)?,
             start,
             limit: plan.limit,
             kind: plan.kind,
@@ -443,6 +517,7 @@ impl ExecSidecarArena {
             "bjg_exec_place",
             std::iter::once(&scratch.lease)
                 .chain(self.history_leases())
+                .chain(self.integer_cycles.iter().map(|t| &t.lease))
                 .chain(masks.iter().flatten().map(|m| &m.lease)),
             |stream| {
                 // SAFETY: validated rectangles lie inside the claimed rows and the
