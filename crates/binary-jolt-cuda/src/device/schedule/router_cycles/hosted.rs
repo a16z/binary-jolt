@@ -9,11 +9,11 @@ use binary_jolt_prover::stages::hosted::device::{
     NativeCyclesSpec,
 };
 use binary_jolt_transcript::schedule::Failure;
-use binary_jolt_verifier::bitz::bridge::claims::{SourceId, SourceShape};
+use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId, SourceShape};
 use binary_jolt_verifier::bitz::bridge::reads::Read;
 use jolt_field::{Zero, F128};
 
-use self::image::{Builder, Image, EMBED, LIFT};
+use self::image::{Builder, CycleMap, Image, EMBED, LIFT};
 use super::bridge::ProjectedCycleWeights;
 use super::{RouterCyclesResident, MAX_WORDS};
 use crate::device::ffi::{Handle, Status, SUCCESS};
@@ -163,9 +163,9 @@ fn weight_is_empty(weight: &SparseCycleColumn) -> bool {
     }
 }
 
-pub(crate) type CycleProjections<'a> = (
-    &'a [Option<CycleProjectionSpec<'a>>],
-    &'a [(usize, &'a SparseCycleColumn)],
+type CycleProjections<'list, 'a> = (
+    &'list [Option<CycleProjectionSpec<'a>>],
+    &'list [(usize, &'a SparseCycleColumn)],
 );
 
 impl<'a> HostedCyclesProgram<'a> {
@@ -175,7 +175,7 @@ impl<'a> HostedCyclesProgram<'a> {
         log_t: usize,
         bytecode: &'a [BytecodeRow],
         projected: Option<&ProjectedCycleWeights>,
-        projections: Option<CycleProjections<'a>>,
+        projections: Option<CycleProjections<'_, 'a>>,
     ) -> Result<Self, ScheduleError> {
         let _span = tracing::info_span!("cuda.router.cycles.hosted.prepare").entered();
         if terms.group_key != member.group_key
@@ -185,14 +185,25 @@ impl<'a> HostedCyclesProgram<'a> {
         {
             return Err(shape_error());
         }
+        let groups = std::iter::once(&member.first).chain(member.joined.iter().map(|(_, g)| g));
+        let has_straddles = groups.clone().any(|group| !group.straddles.is_empty());
+        let mut sparse = Vec::new();
         let compact = match projections {
             Some((regs, unprojected)) => {
                 if regs.len() != 1 + member.joined.len() {
                     return Err(shape_error());
                 }
-                regs.iter()
-                    .any(Option::is_some)
-                    .then_some((regs, unprojected))
+                (has_straddles || regs.iter().any(Option::is_some)).then_some((regs, unprojected))
+            }
+            None if has_straddles => {
+                sparse.extend(terms.weights.iter().enumerate());
+                sparse.extend(
+                    terms
+                        .extra_weights
+                        .iter()
+                        .map(|(slot, weight)| (*slot, weight)),
+                );
+                Some((&[][..], sparse.as_slice()))
             }
             None => None,
         };
@@ -299,7 +310,7 @@ impl<'a> HostedCyclesProgram<'a> {
         r_bit: &[F128],
         sources: Vec<(SourceId, CycleColumnSpec<'a>)>,
         reads: &[Option<F128>],
-        (regs, unprojected): CycleProjections<'a>,
+        (regs, unprojected): CycleProjections<'_, 'a>,
         bytecode: &'a [BytecodeRow],
     ) -> Result<Self, ScheduleError> {
         let log_t = image.cycles.trailing_zeros() as usize;
@@ -313,33 +324,50 @@ impl<'a> HostedCyclesProgram<'a> {
         let groups = std::iter::once(&member.first).chain(member.joined.iter().map(|(_, g)| g));
         // Compile all gather tables before pushing sparse sources or cycle maps so
         // every 26-bit folded/split-eq offset stays below `OFFSET26_LIMIT`.
-        let mut precompiled = Vec::with_capacity(regs.len());
-        for (group, reg_proj) in groups.clone().zip(regs.iter()) {
-            let Some(spec) = reg_proj else {
-                precompiled.push(None);
-                continue;
-            };
-            if spec.gathers.len() != spec.alphas.len()
-                || spec.gathers.len() != group.pushed_reads.len()
-            {
-                return Err(shape_error());
-            }
-            let live = spec.record_cycles.len();
-            let mut compiled_gathers = Vec::with_capacity(spec.gathers.len());
-            for (gather, &alpha) in spec.gathers.iter().zip(spec.alphas) {
+        let mut precompiled = Vec::with_capacity(1 + member.joined.len());
+        for (index, group) in groups.clone().enumerate() {
+            let mut compile = |gather: &SourceGather, alpha: F128, map: CycleMap<'a>| {
                 let col_idx = source_ids
                     .iter()
                     .position(|&id| id == gather.source)
                     .ok_or_else(shape_error)?;
                 let active_col = (!alpha.is_zero() && !empty_source[col_idx]).then_some(col_idx);
                 let compiled =
-                    image.compile_projected_gather(gather, alpha, r_bit, live, active_col)?;
+                    image.compile_projected_gather(gather, alpha, r_bit, map, active_col)?;
                 if let Some(col) = compiled.column() {
                     contributors[col] += 1;
                 }
-                compiled_gathers.push(compiled);
+                Ok::<_, ScheduleError>(compiled)
+            };
+            let mut maps = Vec::new();
+            if let Some(spec) = regs.get(index).copied().flatten() {
+                if spec.gathers.len() != spec.alphas.len()
+                    || spec.gathers.len() != group.pushed_reads.len()
+                    || !group.straddles.is_empty()
+                {
+                    return Err(shape_error());
+                }
+                let map = CycleMap::Shared(spec.record_cycles);
+                let compiled = spec
+                    .gathers
+                    .iter()
+                    .zip(spec.alphas)
+                    .map(|(gather, &alpha)| compile(gather, alpha, map))
+                    .collect::<Result<Vec<_>, _>>()?;
+                maps.push((map, compiled));
+            } else if !group.straddles.is_empty() {
+                if !group.pushed_reads.is_empty() {
+                    return Err(shape_error());
+                }
+                for projection in group.straddles {
+                    let map = CycleMap::Straddle(&projection.records);
+                    maps.push((
+                        map,
+                        vec![compile(&projection.gather, projection.alpha, map)?],
+                    ));
+                }
             }
-            precompiled.push(Some((spec.record_cycles, compiled_gathers)));
+            precompiled.push(maps);
         }
         let mut source_descs = Vec::with_capacity(columns);
         for (source_id, view) in sources {
@@ -371,16 +399,19 @@ impl<'a> HostedCyclesProgram<'a> {
         for ((group, end), compiled_reg) in groups.zip(ends).zip(precompiled) {
             let slice = reads.get(start..end).ok_or_else(shape_error)?;
             before_last = endpoints.len();
-            if let Some((record_cycles, compiled_gathers)) = compiled_reg {
-                let cycles_off =
-                    image.pushed_cycles(record_cycles, vec![(0, record_cycles.len())])?;
-                for compiled in compiled_gathers {
-                    let sole = compiled
-                        .column()
-                        .is_some_and(|col| contributors[col] == 1 && col_sparse[col].is_empty());
-                    endpoints.push(Some(
-                        image.finish_projected_gather(compiled, cycles_off, sole)?,
-                    ));
+            if compiled_reg.is_empty() {
+                cached.extend(image.endpoints(group, slice, &mut endpoints, columns)?);
+            } else {
+                for (map, compiled_gathers) in compiled_reg {
+                    let cycles_off = image.cycle_map(map)?;
+                    for compiled in compiled_gathers {
+                        let sole = compiled.column().is_some_and(|col| {
+                            contributors[col] == 1 && col_sparse[col].is_empty()
+                        });
+                        endpoints.push(Some(
+                            image.finish_projected_gather(compiled, cycles_off, sole)?,
+                        ));
+                    }
                 }
                 endpoints.extend_from_slice(slice);
                 for &slot in group.scalar_slots {
@@ -392,8 +423,6 @@ impl<'a> HostedCyclesProgram<'a> {
                 if let Some(cycles) = group.cached_coverage_cycles {
                     cached.push(image.unit_weights(cycles)?);
                 }
-            } else {
-                cached.extend(image.endpoints(group, slice, &mut endpoints, columns)?);
             }
             start = end;
         }
