@@ -471,6 +471,7 @@ impl RouterSlotsBatch {
             // Fresh output leases exclude aliases and record compute uses before scratch drops.
             unsafe { ops::bje_router_slots_fold(ptr::from_ref(&args).cast(), stream) }
         })?;
+        crate::device::telemetry::called("bje_router_slots_fold");
         *pending = Some(PendingFold {
             fields,
             program,
