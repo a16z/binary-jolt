@@ -1,15 +1,25 @@
 use std::ffi::c_void;
 use std::ops::Range;
 
-use binary_jolt_prover::stages::hosted::device::BridgeGatherSpec;
+use binary_jolt_prover::stages::hosted::device::{BridgeGatherSpec, DevicePrefixGatherSpec};
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::slots::GATHER_DEGREES;
-use jolt_field::F128;
+use jolt_field::{One, Zero, F128};
 
 use super::super::outer::Slots;
 use super::super::router_cycles::bridge::ResidentPrefixProvider;
+use super::device_gather::{
+    launch_device_gathers, plan_device_gather, DeviceGatherContext, PlannedDeviceGather,
+};
 use super::{ScheduleError, TableId, DEGREE, ROUTER_SLOTS};
 use crate::device::{DeviceTable, ProofContext, Shape};
+
+/// One member of a non-Xbigint `router.slots` prefix batch combining host
+/// gathers (e.g. Keccak) with device-native M prefix gathers.
+pub(crate) enum PrefixGatherMember<'a> {
+    Host(BridgeGatherSpec<'a>),
+    Device(DevicePrefixGatherSpec<'a>),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PrefixPlan {
@@ -459,6 +469,112 @@ impl GatherLayout {
             pairs: resident.total_pairs() as u32,
             plan,
         })
+    }
+
+    /// Stages a prefix batch containing device-native gathers (and optional host
+    /// gathers) directly into `self.fields`, accumulating device pair right-halves
+    /// on the GPU with zero per-record host download.
+    pub(super) fn stage_device_prefix(
+        &self,
+        ctx: &ProofContext,
+        plan: PrefixPlan,
+        members: &[PrefixGatherMember<'_>],
+        gather_ctx: &DeviceGatherContext<'_>,
+    ) -> Result<ResidentPrefixTables, ScheduleError> {
+        let refuse = || ScheduleError::at(0, Failure::TableShape);
+        if members.len() != plan.members {
+            return Err(refuse());
+        }
+        let width = plan.width();
+        let mut all_pairs: Vec<(usize, F128, [F128; 64], [F128; 64])> = Vec::new();
+        let mut member_ranges: Vec<(usize, usize)> = Vec::with_capacity(members.len());
+        let mut member_shares: Vec<Vec<(usize, usize)>> = Vec::with_capacity(members.len());
+        let mut device_plans: Vec<(usize, &DevicePrefixGatherSpec<'_>, PlannedDeviceGather<'_>)> =
+            Vec::new();
+        let mut max_shares = 0_usize;
+        for (member_idx, member) in members.iter().enumerate() {
+            let start = all_pairs.len();
+            match member {
+                PrefixGatherMember::Host(gather) => {
+                    validate_gather(gather, plan.rounds)?;
+                    if !gather.outputs.is_empty() || gather.exit_shares.len() > plan.shares {
+                        return Err(refuse());
+                    }
+                    max_shares = max_shares.max(gather.exit_shares.len());
+                    for (pair, &coeff) in gather.pairs.iter().zip(gather.coefficients) {
+                        let left: [F128; 64] =
+                            pair[0].as_slice().try_into().map_err(|_| refuse())?;
+                        let right: [F128; 64] =
+                            pair[1].as_slice().try_into().map_err(|_| refuse())?;
+                        all_pairs.push((member_idx, coeff, left, right));
+                    }
+                    let end = all_pairs.len();
+                    let shares = gather
+                        .exit_shares
+                        .iter()
+                        .map(|r| (start + r.start, start + r.end))
+                        .collect();
+                    member_ranges.push((start, end));
+                    member_shares.push(shares);
+                }
+                PrefixGatherMember::Device(spec) => {
+                    let planned = plan_device_gather(spec)?;
+                    for &left in &planned.pairs {
+                        all_pairs.push((member_idx, F128::one(), left, [F128::zero(); 64]));
+                    }
+                    let end = all_pairs.len();
+                    member_ranges.push((start, end));
+                    member_shares.push(Vec::new());
+                    device_plans.push((start, spec, planned));
+                }
+            }
+        }
+        if max_shares != plan.shares || all_pairs.len() > self.pairs as usize {
+            return Err(ScheduleError::Unsupported {
+                op_index: 0,
+                op: "device prefix gathers outside the declared prefix capacity",
+            });
+        }
+        if width != 64 {
+            return Err(refuse());
+        }
+        let total_fields = plan.fields(all_pairs.len())?;
+        let pairs_u32 = u32::try_from(all_pairs.len()).map_err(|_| refuse())?;
+        let encoded_range = |s: usize, e: usize| F128::from_raw((s as u128) | ((e as u128) << 64));
+        let mut fields = Vec::with_capacity(total_fields);
+        for (m, &(start, end)) in member_ranges.iter().enumerate() {
+            fields.push(encoded_range(start, end));
+            for share in 0..plan.shares {
+                let (s, e) = member_shares[m]
+                    .get(share)
+                    .copied()
+                    .unwrap_or((start, start));
+                fields.push(encoded_range(s, e));
+            }
+        }
+        for &(member_idx, coeff, left, right) in &all_pairs {
+            fields.push(coeff);
+            fields.push(F128::from_raw(member_idx as u128));
+            fields.extend_from_slice(&left);
+            fields.extend_from_slice(&right);
+        }
+        let fields_dev = ctx.reserve(self.fields, total_fields)?;
+        ctx.write_host(&fields_dev, &fields)?;
+        launch_device_gathers(
+            ctx,
+            gather_ctx,
+            &fields_dev,
+            plan.ranges(),
+            plan.pair_stride(),
+            &device_plans,
+        )?;
+        ResidentPrefixTables::new(
+            fields_dev,
+            pairs_u32,
+            plan.members,
+            plan.shares,
+            plan.rounds,
+        )
     }
 
     pub(super) fn prepare_resident(

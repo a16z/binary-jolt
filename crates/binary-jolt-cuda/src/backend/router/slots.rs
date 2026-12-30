@@ -1,19 +1,16 @@
 use crate::device::telemetry::Phase;
 use binary_jolt_transcript::schedule::Output as WireOutput;
-use std::ops::Range;
 use std::sync::Arc;
 
-use binary_jolt_arith::{Bytecode, Layout, Variant};
+use binary_jolt_arith::{Bytecode, Layout};
 use binary_jolt_kernels::source::layout::TraceLayout;
-use binary_jolt_prover::bitz::bridge::sources::gather_tables_from_values;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::routers::router_shapes;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::{ClearSends, CpuKernels};
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::stages::hosted::device::{
-    BridgeGatherSpec, DeviceCompletion, DeviceMemberTerminal, DevicePrefixExit,
-    DevicePrefixGatherSpec, HostedDeviceSpec,
+    BridgeGatherSpec, DeviceCompletion, DeviceMemberTerminal, DevicePrefixExit, HostedDeviceSpec,
 };
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::router::slots::check_queued;
@@ -22,7 +19,6 @@ use binary_jolt_transcript::event::{Action, Message};
 use binary_jolt_transcript::schedule::{
     extract, Channel, ClaimChannels, EndState, FieldSource, Op, Schedule, Values,
 };
-use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::bitz::bridge::slots::{self, SlotsShape, GATHER_DEGREES};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -43,47 +39,21 @@ use super::{
     device, finish_and_replay, mark_skipped, prover, seed, shape_error,
     straddle_dimensions_from_ports, values, SLOTS,
 };
-use crate::device::execute::{
-    gather_native_source_on_context, DeviceGatherKind, DEVICE_GATHER_SCRATCH_WORDS,
-};
 use crate::device::schedule::{
     bigint::MixedSlotMember,
     preparation_pool,
     router_slots::{
-        validate_gather, FoldProgram, PrefixInput, ResidentGatherPlan, ResidentPrefixTables,
-        RouterSlotsInputs, RouterSlotsProgram, SlotsStep, TraceOrigin,
+        device_gather::{gather_scratch_words, plan_device_gather},
+        validate_gather, DeviceGatherContext, FoldProgram, PrefixGatherMember, PrefixInput,
+        ResidentGatherPlan, ResidentPrefixTables, RouterSlotsInputs, RouterSlotsProgram, SlotsStep,
+        TraceOrigin,
     },
     ScheduleError, TailMode,
 };
-use crate::device::whir;
 use crate::device::{DeviceTable, StreamArtifacts, TableId, ROUTER_SLOTS};
 use crate::{CudaSession, Shape};
 
 const BATCH: &str = "router.slots";
-
-struct OwnedGather {
-    pairs: Vec<[Vec<F128>; 2]>,
-    coefficients: Vec<F128>,
-    exit_shares: Vec<Range<usize>>,
-}
-
-impl OwnedGather {
-    fn as_spec(&self) -> BridgeGatherSpec<'_> {
-        BridgeGatherSpec {
-            pairs: &self.pairs,
-            coefficients: &self.coefficients,
-            outputs: &[],
-            exit_shares: &self.exit_shares,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum FetchedField {
-    Branch,
-    Advice,
-    Imm,
-}
 
 fn admit_gather<'a>(
     gather: BridgeGatherSpec<'a>,
@@ -199,6 +169,10 @@ fn has_device_only_prefix(members: &[Box<dyn HostedProver>]) -> bool {
 enum SlotsAdmission<'a> {
     Native,
     HostGathers(Vec<BridgeGatherSpec<'a>>),
+    DeviceGathers {
+        members: Vec<PrefixGatherMember<'a>>,
+        exit_shares: usize,
+    },
     ResidentBigintPrefix {
         members: Vec<MixedSlotMember<'a>>,
         exit_shares: usize,
@@ -208,7 +182,6 @@ enum SlotsAdmission<'a> {
 
 fn admit_slots_members<'a>(
     members: &'a [Box<dyn HostedProver>],
-    resolved: &'a [Option<OwnedGather>],
     families: &FamilyDescriptor,
 ) -> Result<SlotsAdmission<'a>, ScheduleError> {
     if members.is_empty() {
@@ -220,7 +193,7 @@ fn admit_slots_members<'a>(
         let max_allowed = if ported == 0 { 0 } else { 1 + ported };
         let mut exit_shares = 0usize;
         let mut admitted = Vec::with_capacity(members.len());
-        for (idx, member) in members.iter().enumerate() {
+        for member in members {
             match member.device_spec() {
                 Some(HostedDeviceSpec::ResidentBigintPrefix(spec)) => {
                     if !member.exits()
@@ -245,21 +218,12 @@ fn admit_slots_members<'a>(
                     exit_shares = exit_shares.max(gather.exit_shares.len());
                     admitted.push(MixedSlotMember::HostGather(gather));
                 }
-                Some(HostedDeviceSpec::DevicePrefixGather(_)) => {
-                    let gather = resolved
-                        .get(idx)
-                        .and_then(Option::as_ref)
-                        .map(OwnedGather::as_spec)
-                        .ok_or_else(shape_error)?;
-                    validate_gather(&gather, GATHER_DEGREES.len())?;
-                    if !member.exits()
-                        || member.degrees() != GATHER_DEGREES
-                        || !gather.outputs.is_empty()
-                    {
+                Some(HostedDeviceSpec::DevicePrefixGather(spec)) => {
+                    if !member.exits() || member.degrees() != GATHER_DEGREES {
                         return Err(shape_error());
                     }
-                    exit_shares = exit_shares.max(gather.exit_shares.len());
-                    admitted.push(MixedSlotMember::HostGather(gather));
+                    let _ = plan_device_gather(&spec)?;
+                    admitted.push(MixedSlotMember::DeviceGather(spec));
                 }
                 _ => {
                     return Err(ScheduleError::Unsupported {
@@ -275,20 +239,43 @@ fn admit_slots_members<'a>(
             exit_shares,
         });
     }
+    let has_device_gather = members.iter().any(|member| {
+        matches!(
+            member.device_spec(),
+            Some(HostedDeviceSpec::DevicePrefixGather(_))
+        )
+    });
+    if has_device_gather {
+        let mut exit_shares = 0_usize;
+        let mut admitted = Vec::with_capacity(members.len());
+        for member in members {
+            match member.device_spec() {
+                Some(HostedDeviceSpec::BridgeGather(gather)) => {
+                    let Some(gather) = admit_gather(gather, member.degrees(), member.exits())?
+                    else {
+                        return Ok(SlotsAdmission::Unsupported);
+                    };
+                    exit_shares = exit_shares.max(gather.exit_shares.len());
+                    admitted.push(PrefixGatherMember::Host(gather));
+                }
+                Some(HostedDeviceSpec::DevicePrefixGather(spec)) => {
+                    if !member.exits() || member.degrees() != GATHER_DEGREES {
+                        return Ok(SlotsAdmission::Unsupported);
+                    }
+                    let _ = plan_device_gather(&spec)?;
+                    admitted.push(PrefixGatherMember::Device(spec));
+                }
+                _ => return Ok(SlotsAdmission::Unsupported),
+            }
+        }
+        return Ok(SlotsAdmission::DeviceGathers {
+            members: admitted,
+            exit_shares,
+        });
+    }
     let mut gathers = Vec::with_capacity(members.len());
-    for (idx, member) in members.iter().enumerate() {
-        let gather = match member.device_spec() {
-            Some(HostedDeviceSpec::BridgeGather(gather)) => Some(gather),
-            Some(HostedDeviceSpec::DevicePrefixGather(_)) => Some(
-                resolved
-                    .get(idx)
-                    .and_then(Option::as_ref)
-                    .map(OwnedGather::as_spec)
-                    .ok_or_else(shape_error)?,
-            ),
-            _ => None,
-        };
-        if let Some(gather) = gather {
+    for member in members {
+        if let Some(HostedDeviceSpec::BridgeGather(gather)) = member.device_spec() {
             gathers.extend(admit_gather(gather, member.degrees(), member.exits())?);
         }
     }
@@ -301,6 +288,7 @@ fn admit_slots_members<'a>(
 
 enum SelectedSlots<'a> {
     Host(&'a RouterSlotsProgram, Vec<BridgeGatherSpec<'a>>),
+    DeviceGathers(&'a RouterSlotsProgram, Vec<PrefixGatherMember<'a>>),
     Bound(
         &'a RouterSlotsProgram,
         DeviceTable<F128>,
@@ -389,8 +377,10 @@ impl SlotsLayout {
                 prefix_members,
                 prefix_pairs,
             )?;
-            let gather_scratch =
-                shape.table::<u64>(DEVICE_GATHER_SCRATCH_WORDS, ROUTER_SLOTS..=ROUTER_SLOTS)?;
+            let gather_scratch = shape.table::<u64>(
+                gather_scratch_words(bytecode.rows().len()),
+                ROUTER_SLOTS..=ROUTER_SLOTS,
+            )?;
             (Some(job), Some(gather_scratch))
         };
         Ok(Self {
@@ -457,216 +447,37 @@ fn schedule(batch: &RouterSlotsBatchSumchecks<F128>) -> Result<Schedule, Schedul
 }
 
 impl CudaSession<'_> {
-    fn resolve_device_prefix_gathers<S: BitsCommitmentScheme>(
+    fn stage_device_prefix_tables(
         &self,
         proof: ProofScope,
-        checked: &CheckedInputs<'_, S>,
         layout: &SlotsLayout,
-        witness: BinaryWitnessView<'_>,
-        members: &[Box<dyn HostedProver>],
-    ) -> Result<Vec<Option<OwnedGather>>, BinaryJoltProverError> {
-        let has_device_gather = members.iter().any(|member| {
-            matches!(
-                member.device_spec(),
-                Some(HostedDeviceSpec::DevicePrefixGather(_))
-            )
-        });
-        if !has_device_gather {
-            return Ok(Vec::new());
-        }
+        job: &RouterSlotsProgram,
+        trace_layout: &Layout,
+        bytecode: &Bytecode,
+        members: &[PrefixGatherMember<'_>],
+    ) -> Result<ResidentPrefixTables, BinaryJoltProverError> {
         if !cfg!(feature = "cuda") {
             return Err(self.fail_device_stage(BATCH));
         }
         let scratch_id = layout.gather_scratch.ok_or_else(|| device(shape_error()))?;
         let ctx = self.context();
-        let trace_layout = checked.layout();
-        let sheets = 1_u32
-            .checked_shl(
-                u32::try_from(trace_layout.log_sheets()).map_err(|_| device(shape_error()))?,
-            )
-            .ok_or_else(|| device(shape_error()))?;
+        let scratch_words = gather_scratch_words(bytecode.rows().len());
         self.with_proof_expansion(proof, |trace| {
             let trace = trace.ok_or_else(|| device(shape_error()))?;
-            let rows = trace
-                .rows()
-                .filter(|r| !r.claim.retired() && r.claim.belongs_to(ctx.whir_workspace()))
-                .ok_or_else(|| device(shape_error()))?;
-            let rows_offset = whir::rows_offset(&ctx.device().plan, rows.claim.rows())
-                .ok_or_else(|| device(shape_error()))?;
-            let cycles_usize = trace.index().len();
-            if rows.native < cycles_usize.saturating_mul(sheets as usize) {
-                return Err(device(shape_error()));
-            }
             let scratch = ctx
-                .reserve(scratch_id, DEVICE_GATHER_SCRATCH_WORDS)
+                .reserve(scratch_id, scratch_words)
                 .map_err(|err| device(err.into()))?;
-            let mut resolved = Vec::with_capacity(members.len());
-            for member in members {
-                let Some(HostedDeviceSpec::DevicePrefixGather(DevicePrefixGatherSpec {
-                    gather,
-                    record_cycles,
-                    trace_cycles,
-                })) = member.device_spec()
-                else {
-                    resolved.push(None);
-                    continue;
-                };
-                if trace_cycles != cycles_usize {
-                    return Err(device(shape_error()));
-                }
-                let word_table = |idx: usize| -> Result<&DeviceTable<u64>, BinaryJoltProverError> {
-                    trace
-                        .words()
-                        .get(idx)
-                        .filter(|table| table.len() == cycles_usize)
-                        .ok_or_else(|| device(shape_error()))
-                };
-                let (kind, fetched) = match gather.source {
-                    SourceId::Rs1Value => (
-                        DeviceGatherKind::Word(word_table(TraceLayout::rs1_value())?),
-                        None,
-                    ),
-                    SourceId::Rs2Value => (
-                        DeviceGatherKind::Word(word_table(TraceLayout::rs2_value())?),
-                        None,
-                    ),
-                    SourceId::RdPreValue => (
-                        DeviceGatherKind::Word(word_table(TraceLayout::rd_pre_value())?),
-                        None,
-                    ),
-                    SourceId::RamPre => (
-                        DeviceGatherKind::Word(word_table(TraceLayout::ram_read_value())?),
-                        None,
-                    ),
-                    SourceId::RdOut => (
-                        DeviceGatherKind::AffineWordXor(
-                            word_table(TraceLayout::rd_pre_value())?,
-                            word_table(TraceLayout::inc_word())?,
-                        ),
-                        None,
-                    ),
-                    SourceId::RamPost => (
-                        DeviceGatherKind::AffineWordXor(
-                            word_table(TraceLayout::ram_read_value())?,
-                            word_table(TraceLayout::inc_word())?,
-                        ),
-                        None,
-                    ),
-                    SourceId::ShouldBranch => (
-                        DeviceGatherKind::Bit {
-                            column: u32::try_from(trace_layout.should_branch())
-                                .map_err(|_| device(shape_error()))?,
-                        },
-                        None,
-                    ),
-                    SourceId::JalrLowBit => (
-                        DeviceGatherKind::Bit {
-                            column: u32::try_from(trace_layout.jalr_low_bit())
-                                .map_err(|_| device(shape_error()))?,
-                        },
-                        None,
-                    ),
-                    SourceId::KeysDiffer => (
-                        DeviceGatherKind::Bit {
-                            column: u32::try_from(trace_layout.keys_differ())
-                                .map_err(|_| device(shape_error()))?,
-                        },
-                        None,
-                    ),
-                    SourceId::Position(u) | SourceId::PositionOneHot(u) => {
-                        let chunk = trace_layout
-                            .pos_ra()
-                            .get(u.get())
-                            .copied()
-                            .ok_or_else(|| device(shape_error()))?;
-                        (
-                            DeviceGatherKind::Position {
-                                start: u32::from(chunk.start()),
-                                bits: u32::from(chunk.bits()),
-                                one_hot: u32::from(matches!(
-                                    gather.source,
-                                    SourceId::PositionOneHot(_)
-                                )),
-                            },
-                            None,
-                        )
-                    }
-                    SourceId::Branch => (
-                        DeviceGatherKind::Index(trace.index()),
-                        Some(FetchedField::Branch),
-                    ),
-                    SourceId::Advice => (
-                        DeviceGatherKind::Index(trace.index()),
-                        Some(FetchedField::Advice),
-                    ),
-                    SourceId::Imm => (
-                        DeviceGatherKind::Index(trace.index()),
-                        Some(FetchedField::Imm),
-                    ),
-                    SourceId::GlobalTag
-                    | SourceId::BigintLane
-                    | SourceId::Rs1Hi
-                    | SourceId::Rs2Hi
-                    | SourceId::RdPreHi => {
-                        return Err(device(ScheduleError::Unsupported {
-                            op_index: 0,
-                            op: "unsupported device prefix gather source",
-                        }));
-                    }
-                };
-                let mut values = gather_native_source_on_context(
-                    ctx,
-                    &scratch,
-                    rows_offset,
-                    cycles_usize,
-                    sheets,
-                    kind,
-                    record_cycles,
-                )
-                .map_err(|err| device(err.into()))?;
-                if let Some(field) = fetched {
-                    let bytecode = witness.bytecode().rows();
-                    for (value, &cycle) in values.iter_mut().zip(record_cycles) {
-                        let index_u64 = *value;
-                        let index = usize::try_from(index_u64).map_err(|_| {
-                            BinaryJoltProverError::InvalidBytecode {
-                                cycle,
-                                index: index_u64,
-                            }
-                        })?;
-                        let row = bytecode.get(index).filter(|r| r.variant.is_some()).ok_or(
-                            BinaryJoltProverError::InvalidBytecode {
-                                cycle,
-                                index: index_u64,
-                            },
-                        )?;
-                        *value = match field {
-                            FetchedField::Branch => {
-                                u64::from(row.variant.is_some_and(|v| v.branch().is_some()))
-                            }
-                            FetchedField::Advice => u64::from(row.variant == Some(Variant::ADVICE)),
-                            FetchedField::Imm => row.imm,
-                        };
-                    }
-                }
-                let mut tables =
-                    gather_tables_from_values(&[gather], &[values.as_slice()], record_cycles.len())
-                        .map_err(BinaryJoltVerifierError::from)?;
-                let pairs = tables.pop().ok_or_else(|| device(shape_error()))?;
-                let coefficients = vec![F128::one(); pairs.len()];
-                resolved.push(Some(OwnedGather {
-                    pairs,
-                    coefficients,
-                    exit_shares: Vec::new(),
-                }));
-            }
-            Ok(resolved)
+            let gather_ctx = DeviceGatherContext::new(ctx, &scratch, trace, trace_layout, bytecode)
+                .map_err(device)?;
+            job.stage_device_prefix_tables(ctx, members, &gather_ctx)
+                .map_err(device)
         })
     }
 
     pub(crate) fn resident_slot_tables(
         &self,
         proof: ProofScope,
+        device_gather: Option<(&SlotsLayout, &Layout, &Bytecode)>,
         families: &FamilyDescriptor,
         members: &[MixedSlotMember<'_>],
         exit_shares: usize,
@@ -678,9 +489,43 @@ impl CudaSession<'_> {
             self.resident_bigint_session(proof),
             self.shape.bigint_ports_for(families),
         ) {
-            bigint
-                .stage_slots_mixed(self, layout, members, exit_shares)
-                .map_err(crate::backend::device)?;
+            let has_device_gather = members
+                .iter()
+                .any(|m| matches!(m, MixedSlotMember::DeviceGather(_)));
+            if has_device_gather {
+                if !cfg!(feature = "cuda") {
+                    return Err(self.fail_device_stage(BATCH));
+                }
+                let (slots_layout, trace_layout, bytecode) =
+                    device_gather.ok_or_else(|| device(shape_error()))?;
+                let scratch_id = slots_layout
+                    .gather_scratch
+                    .ok_or_else(|| device(shape_error()))?;
+                let ctx = self.context();
+                let scratch_words = gather_scratch_words(bytecode.rows().len());
+                self.with_proof_expansion(proof, |trace| {
+                    let trace = trace.ok_or_else(|| device(shape_error()))?;
+                    let scratch = ctx
+                        .reserve(scratch_id, scratch_words)
+                        .map_err(|err| device(err.into()))?;
+                    let gather_ctx =
+                        DeviceGatherContext::new(ctx, &scratch, trace, trace_layout, bytecode)
+                            .map_err(device)?;
+                    bigint
+                        .stage_slots_mixed_with_device_gather(
+                            self,
+                            layout,
+                            members,
+                            exit_shares,
+                            Some(&gather_ctx),
+                        )
+                        .map_err(crate::backend::device)
+                })?;
+            } else {
+                bigint
+                    .stage_slots_mixed(self, layout, members, exit_shares)
+                    .map_err(crate::backend::device)?;
+            }
         }
         self.take_resident_slots_prefix(proof).ok_or_else(|| {
             device(ScheduleError::Unsupported {
@@ -762,22 +607,6 @@ impl CudaSession<'_> {
         } else {
             self.take_resident_prefix(proof)
         };
-        let resolved = if bound_prefix.is_none() {
-            match self.resolve_device_prefix_gathers(proof, checked, layout, witness, &members) {
-                Ok(resolved) => resolved,
-                Err(error) => {
-                    kernels
-                        .apply_state(&mut RestoreHosted {
-                            batch: Host::Slots,
-                            members,
-                        })
-                        .map_err(prover)?;
-                    return Err(error);
-                }
-            }
-        } else {
-            Vec::new()
-        };
         let selected = if let Some((fields, plan)) = bound_prefix {
             let all_exits = members
                 .iter()
@@ -793,7 +622,7 @@ impl CudaSession<'_> {
                 _ => Ok(None),
             }
         } else {
-            admit_slots_members(&members, &resolved, checked.families())
+            admit_slots_members(&members, checked.families())
                 .map_err(device)
                 .and_then(|admission| match admission {
                     SlotsAdmission::Native => {
@@ -803,6 +632,15 @@ impl CudaSession<'_> {
                         .select(&gathers)
                         .map_err(device)
                         .map(|job| job.map(|job| SelectedSlots::Host(job, gathers))),
+                    SlotsAdmission::DeviceGathers {
+                        members: prefix_members,
+                        exit_shares,
+                    } => {
+                        let job = layout
+                            .select_resident(prefix_members.len(), exit_shares)
+                            .map_err(device)?;
+                        Ok(Some(SelectedSlots::DeviceGathers(job, prefix_members)))
+                    }
                     SlotsAdmission::ResidentBigintPrefix {
                         members: mixed_members,
                         exit_shares,
@@ -884,10 +722,33 @@ impl CudaSession<'_> {
                     PreparedSlots::Host(job, gathers)
                 }
             }
+            SelectedSlots::DeviceGathers(job, prefix_members) => {
+                match self.stage_device_prefix_tables(
+                    proof,
+                    layout,
+                    job,
+                    checked.layout(),
+                    witness.bytecode(),
+                    &prefix_members,
+                ) {
+                    Ok(tables) => PreparedSlots::Resident(job, tables),
+                    Err(error) => {
+                        drop(prefix_members);
+                        kernels
+                            .apply_state(&mut RestoreHosted {
+                                batch: Host::Slots,
+                                members,
+                            })
+                            .map_err(prover)?;
+                        return Err(error);
+                    }
+                }
+            }
             SelectedSlots::Bound(job, fields, plan) => PreparedSlots::Bound(job, fields, plan),
             SelectedSlots::ResidentPending(job, mixed_members, exit_shares) => {
                 match self.resident_slot_tables(
                     proof,
+                    Some((layout, checked.layout(), witness.bytecode())),
                     checked.families(),
                     &mixed_members,
                     exit_shares,

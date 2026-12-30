@@ -36,14 +36,14 @@ use jolt_field::F128;
 use thiserror::Error;
 
 use crate::device::context::ProofContext;
-use crate::device::error::{GpuError, OpError};
+use crate::device::error::GpuError;
 use crate::device::expand::{ConstantSuffix, ExpandLayout, StreamInputs};
 use crate::device::ffi::{
-    bjg_execute_segments, bjg_gather_native_source, cuda_event_create_with_flags,
-    cuda_event_destroy, cuda_event_elapsed_time, cuda_event_record, cuda_event_synchronize,
-    cuda_free, cuda_malloc, cuda_memcpy, cuda_memset_async, cuda_set_device,
-    cuda_stream_create_with_flags, cuda_stream_destroy, cuda_stream_synchronize, Handle, Status,
-    MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, STREAM_NON_BLOCKING, SUCCESS,
+    bjg_execute_segments, cuda_event_create_with_flags, cuda_event_destroy,
+    cuda_event_elapsed_time, cuda_event_record, cuda_event_synchronize, cuda_free, cuda_malloc,
+    cuda_memcpy, cuda_memset_async, cuda_set_device, cuda_stream_create_with_flags,
+    cuda_stream_destroy, cuda_stream_synchronize, Handle, Status, MEMCPY_DEVICE_TO_HOST,
+    MEMCPY_HOST_TO_DEVICE, STREAM_NON_BLOCKING, SUCCESS,
 };
 use crate::device::plan::TableId;
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
@@ -62,32 +62,6 @@ const EXEC_THREADS: u32 = 64;
 const MAX_CYCLES: u32 = 1_u32 << LOG_T_MAX;
 const INST_FLAG_STORE: u8 = 1 << 0;
 const INST_FLAG_SELF_JUMP_CONTINUES: u8 = 1 << 2;
-
-const GATHER_KIND_WORD: u32 = 0;
-const GATHER_KIND_BIT: u32 = 1;
-const GATHER_KIND_AFFINE_WORD_XOR: u32 = 2;
-const GATHER_KIND_POSITION: u32 = 4;
-const GATHER_KIND_INDEX: u32 = 5;
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct GatherSourceArgs {
-    record_cycles: *const u32,
-    words_a: *const u64,
-    words_b: *const u64,
-    index: *const u32,
-    bits: *const u64,
-    out: *mut u64,
-    count: u32,
-    cycles: u32,
-    sheets: u32,
-    kind: u32,
-    param0: u32,
-    param1: u32,
-    param2: u32,
-    pad: u32,
-}
-const _: () = assert!(size_of::<GatherSourceArgs>() == 80);
 
 /// Dense device opcode table mirroring `bjc::exec::ExecOp` in `types.cuh`.
 #[repr(u8)]
@@ -2908,152 +2882,4 @@ pub(crate) fn execute_segments_on_context(
         },
         constant_suffix,
     })
-}
-
-pub(crate) const DEVICE_GATHER_TILE: usize = 1 << 16;
-pub(crate) const DEVICE_GATHER_SCRATCH_WORDS: usize = DEVICE_GATHER_TILE / 2 + DEVICE_GATHER_TILE;
-const DEVICE_GATHER_OUT_OFFSET: usize = DEVICE_GATHER_TILE * size_of::<u32>();
-
-pub(crate) enum DeviceGatherKind<'a> {
-    Word(&'a DeviceTable<u64>),
-    AffineWordXor(&'a DeviceTable<u64>, &'a DeviceTable<u64>),
-    Bit { column: u32 },
-    Position { start: u32, bits: u32, one_hot: u32 },
-    Index(&'a DeviceTable<u32>),
-}
-
-/// Gathers one device-resident native source column at `record_cycles` into host `Vec<u64>`.
-pub(crate) fn gather_native_source_on_context(
-    ctx: &ProofContext,
-    scratch: &DeviceTable<u64>,
-    rows_offset: u64,
-    cycles: usize,
-    sheets: u32,
-    kind: DeviceGatherKind<'_>,
-    record_cycles: &[usize],
-) -> Result<Vec<u64>, GpuError> {
-    if scratch.len() < DEVICE_GATHER_SCRATCH_WORDS {
-        return Err(OpError::Capacity {
-            needed: DEVICE_GATHER_SCRATCH_WORDS,
-            capacity: scratch.len(),
-        }
-        .into());
-    }
-    let cycles_u32 = u32::try_from(cycles).map_err(|_| OpError::Address)?;
-    let rows_off_usize = usize::try_from(rows_offset).map_err(|_| OpError::Address)?;
-    let bits_ptr = ctx
-        .device()
-        .arena
-        .wrapping_byte_add(rows_off_usize)
-        .cast::<u64>()
-        .cast_const();
-    let record_cycles_dev = scratch.device().cast::<u32>();
-    let out_dev = scratch
-        .device_mut()
-        .wrapping_byte_add(DEVICE_GATHER_OUT_OFFSET)
-        .cast::<u64>();
-    let mut cycles_tile: Vec<u32> = Vec::new();
-    let mut values = vec![0_u64; record_cycles.len()];
-    for (tile_idx, tile) in record_cycles.chunks(DEVICE_GATHER_TILE).enumerate() {
-        cycles_tile.clear();
-        cycles_tile.reserve(tile.len());
-        for &cycle in tile {
-            if cycle >= cycles {
-                return Err(OpError::Address.into());
-            }
-            cycles_tile.push(u32::try_from(cycle).map_err(|_| OpError::Address)?);
-        }
-        ctx.write_host_bytes_at(scratch, 0, pod_bytes(&cycles_tile))?;
-        let mut args = GatherSourceArgs {
-            record_cycles: record_cycles_dev,
-            words_a: ptr::null(),
-            words_b: ptr::null(),
-            index: ptr::null(),
-            bits: ptr::null(),
-            out: out_dev,
-            count: u32::try_from(tile.len()).map_err(|_| OpError::Address)?,
-            cycles: cycles_u32,
-            sheets,
-            kind: 0,
-            param0: 0,
-            param1: 0,
-            param2: 0,
-            pad: 0,
-        };
-        match kind {
-            DeviceGatherKind::Word(table) => {
-                args.kind = GATHER_KIND_WORD;
-                args.words_a = table.device().cast::<u64>();
-                ctx.launch_leases(
-                    "bjg_gather_native_source",
-                    [&scratch.lease, &table.lease].into_iter(),
-                    |stream| {
-                        // SAFETY: `scratch` and `table` leases span the kernel accesses.
-                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
-                    },
-                )?;
-            }
-            DeviceGatherKind::AffineWordXor(table_a, table_b) => {
-                args.kind = GATHER_KIND_AFFINE_WORD_XOR;
-                args.words_a = table_a.device().cast::<u64>();
-                args.words_b = table_b.device().cast::<u64>();
-                ctx.launch_leases(
-                    "bjg_gather_native_source",
-                    [&scratch.lease, &table_a.lease, &table_b.lease].into_iter(),
-                    |stream| {
-                        // SAFETY: `scratch`, `table_a`, and `table_b` leases span the accesses.
-                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
-                    },
-                )?;
-            }
-            DeviceGatherKind::Bit { column } => {
-                args.kind = GATHER_KIND_BIT;
-                args.bits = bits_ptr;
-                args.param0 = column;
-                ctx.launch_leases(
-                    "bjg_gather_native_source",
-                    iter::once(&scratch.lease),
-                    |stream| {
-                        // SAFETY: `scratch` lease and caller's live rows claim span the accesses.
-                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
-                    },
-                )?;
-            }
-            DeviceGatherKind::Position {
-                start,
-                bits,
-                one_hot,
-            } => {
-                args.kind = GATHER_KIND_POSITION;
-                args.bits = bits_ptr;
-                args.param0 = start;
-                args.param1 = bits;
-                args.param2 = one_hot;
-                ctx.launch_leases(
-                    "bjg_gather_native_source",
-                    iter::once(&scratch.lease),
-                    |stream| {
-                        // SAFETY: `scratch` lease and caller's live rows claim span the accesses.
-                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
-                    },
-                )?;
-            }
-            DeviceGatherKind::Index(index_table) => {
-                args.kind = GATHER_KIND_INDEX;
-                args.index = index_table.device().cast::<u32>();
-                ctx.launch_leases(
-                    "bjg_gather_native_source",
-                    [&scratch.lease, &index_table.lease].into_iter(),
-                    |stream| {
-                        // SAFETY: `scratch` and `index_table` leases span the kernel accesses.
-                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
-                    },
-                )?;
-            }
-        }
-        let dst_start = tile_idx * DEVICE_GATHER_TILE;
-        let dst = &mut values[dst_start..dst_start + tile.len()];
-        ctx.read_host_bytes_at(scratch, DEVICE_GATHER_OUT_OFFSET, pod_bytes_mut(dst))?;
-    }
-    Ok(values)
 }
