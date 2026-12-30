@@ -278,11 +278,11 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
             let levels = ctx.reserve(self.levels, actual.levels).map_err(to_err)?;
             let scratch = ctx.reserve(self.scratch, actual.scratch).map_err(to_err)?;
             Ok(Box::new(ResidentHostedRecordProjection {
+                check,
                 image,
                 inputs,
                 meta,
                 levels,
-                check,
                 scratch,
             }))
         };
