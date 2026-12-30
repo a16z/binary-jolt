@@ -2,7 +2,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::mem::size_of;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use binary_jolt_isa::{PortCall, PortWords, SourceTraceError};
 use common::constants::RAM_START_ADDRESS;
@@ -11,6 +11,8 @@ use rayon::prelude::{
     IndexedParallelIterator, IntoParallelIterator, IntoParallelRefIterator, ParallelIterator,
     ParallelSliceMut,
 };
+
+use rayon::{ThreadPool, ThreadPoolBuilder};
 
 use super::step::StepMemory;
 use super::{super::ram::SourceMemory, SegmentError};
@@ -668,7 +670,16 @@ impl RamVersion {
         }
         let mut reverse_stores = reverse_stores.into_iter().peekable();
         let has_rewinds = reverse_stores.peek().is_some();
-        let directory = rayon::scope(|_| {
+        // Publishing a cut must not wait behind full-column replay on the global pool.
+        static COPY_POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
+        let copy_pool = COPY_POOL.get_or_init(|| {
+            ThreadPoolBuilder::new()
+                .num_threads(rayon::current_num_threads().min(4))
+                .thread_name(|i| format!("scout-ram-{i}"))
+                .build()
+                .ok()
+        });
+        let materialize = || {
             let updates: Vec<_> = if has_rewinds {
                 let mut copies: Vec<_> = dirty
                     .par_iter()
@@ -704,7 +715,11 @@ impl RamVersion {
                     .collect()
             };
             self.apply_updates(updates)
-        });
+        };
+        let directory = match copy_pool {
+            Some(pool) => pool.install(materialize),
+            None => rayon::scope(|_| materialize()),
+        };
         let Some(directory) = directory else {
             return self.clone();
         };

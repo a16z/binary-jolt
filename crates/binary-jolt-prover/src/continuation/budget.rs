@@ -449,6 +449,10 @@ impl RecordBudget {
         Ok(budget.scout_record_domains(rows)?)
     }
 
+    pub(super) fn domain_count(&self) -> usize {
+        self.counts.len()
+    }
+
     /// Builds the scout's domain table from the bytecode used to create this budget.
     pub fn scout_record_domains(
         &self,
@@ -472,7 +476,7 @@ impl RecordBudget {
             starts,
             self.straddle_domains
                 .map(|domain| self.straddle_start_domain(domain) as u8),
-            self.counts.len(),
+            self.domain_count(),
         )
     }
 
