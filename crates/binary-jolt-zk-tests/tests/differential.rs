@@ -485,7 +485,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let opening = hidden_items.iter().find(|item| item.label == "opening");
         let opening = opening.unwrap().range.start;
         let mut stages = layout(hidden_items, "proof.front", residual);
-        let hidden_only = ["endpoint", "memory.lookup", "memory.stall"];
+        let hidden_only = ["endpoint", "open", "memory.lookup", "memory.stall"];
         let only = stages.iter().enumerate();
         let only = only.filter(|(_, (label, _))| hidden_only.contains(label));
         let only = only
@@ -559,6 +559,16 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert_eq!(format!("{refused:?}"), format!("{shape:?}"));
         let t = u32::from(header.log_T.get());
         let span = t as usize;
+        // The endpoint opens in lane order: bits 0 to 64 + n − 1 (n = 1), then p(r_3).
+        let recorded = front.rows(&plan, &hidden, &context).unwrap();
+        let block = vec![F128::from_raw(0); recorded.relation().num_witness];
+        let reads = recorded.resolve(&block).unwrap().obligations.into_iter();
+        let mut reads = reads
+            .map(|(.., read)| read)
+            .skip_while(|read| !matches!(read, TraceRead::Endpoint { .. }));
+        assert!((0..65).all(|bit| reads.next() == Some(TraceRead::Endpoint { bit })));
+        let stall = matches!(reads.next(), Some(TraceRead::Cycle { column: 0, point, shift: false }) if point.len() == span);
+        assert!(stall);
         let at = front.coordinates(0).unwrap();
         let zero = F128::from_raw(0);
         let (points, column) = (vec![zero; span + 1], [zero; 8]);
@@ -973,7 +983,7 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-        assert_eq!(front.plan().unwrap().obligations().len(), 6);
+        assert_eq!(front.plan().unwrap().obligations().len(), 71);
         let refused = verify(&proof, &context, verifier);
         let hidden = |e: &_| {
             let check = "auxiliary opening";
@@ -996,14 +1006,15 @@ fn trace(x: F128) -> F128 {
 /// sends: its private endpoint vector of 66 fields, the lookup round and its
 /// nonce, and the stall group's initial nonce, its round with its nonce and its
 /// exit.
-const HIDDEN_ONLY: [(usize, &str, usize); 7] = [
+const HIDDEN_ONLY: [(usize, &str, usize); 8] = [
     (103, "endpoint", 1056),
-    (365, "memory.lookup", 32),
-    (366, "memory.lookup", 8),
-    (367, "memory.stall", 8),
-    (368, "memory.stall", 48),
-    (369, "memory.stall", 8),
-    (370, "memory.stall", 48),
+    (365, "open", 8),
+    (366, "memory.lookup", 32),
+    (367, "memory.lookup", 8),
+    (368, "memory.stall", 8),
+    (369, "memory.stall", 48),
+    (370, "memory.stall", 8),
+    (371, "memory.stall", 48),
 ];
 
 /// A public verifier of a one-instruction program under `configuration` at

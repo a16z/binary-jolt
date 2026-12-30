@@ -218,13 +218,17 @@ fn opening(
         row.to_vec(),
         a.output_claims.try_into().map_err(|_| BitzError::Shape)?,
     );
-    let expected = auxiliary::open(committed.into_pending(claim.clone()), cpu)?;
+    let mut expected = Output::default();
+    auxiliary::open_stream(committed.into_pending(claim.clone()), cpu, &mut expected)?;
     let state = actual
         .state
         .downcast::<CudaAuxiliaryCommitted>()
         .map_err(|_| BitzError::Shape)?;
-    let bytes = auxiliary::open_with(resident, |t| state.oracle.open(&claim.opening(), t))?;
-    assert_eq!(expected, bytes);
+    let mut wire = Output::default();
+    state
+        .oracle
+        .open_stream(&claim.opening(), resident, &mut wire)?;
+    assert_eq!(expected.bytes(), wire.bytes());
     assert_eq!(checkpoint(cpu)?, checkpoint(resident)?);
     Ok(())
 }

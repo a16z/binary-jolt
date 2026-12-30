@@ -108,10 +108,10 @@ pub(super) fn prove_inner<'m>(
         replay_cuts,
         native_scout,
     } = request;
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     let prestarted;
     let (mut owned_program, borrowed_program, request_program) = if let Some(prepared) = prepared {
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         {
             prestarted = prepared.prestarted;
         }
@@ -127,7 +127,7 @@ pub(super) fn prove_inner<'m>(
             }
         }
     } else {
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         {
             prestarted = None;
         }
@@ -442,7 +442,7 @@ pub(super) fn prove_inner<'m>(
         };
         let prover = builder.into_prover_with_backend(&backend, proving)?;
         let (builder, mut sealer) = prover.into_overlapped_parts();
-        if proving.continuation_snapshots().is_some() {
+        if proving.hooks().snapshots.is_some() {
             dropper = Some(sealer.spawn_dropper()?);
         }
         let mut stream = OverlappedStream::new()?;
@@ -494,12 +494,12 @@ pub(super) fn prove_inner<'m>(
         let expected = replay_cuts.map(|(_, cuts)| cuts);
         // Host sealing and expansion share Rayon and each needs a full witness slab.
         // Keep only the compact scout plan ahead. Resident snapshots can overlap both.
-        let run = if proving.continuation_snapshots().is_none() {
+        let run = if proving.hooks().snapshots.is_none() {
             trace.assemble_stream(
                 builder,
                 start,
                 planner,
-                #[cfg(feature = "cuda-plan")]
+                #[cfg(feature = "cuda")]
                 prestarted,
                 purpose,
                 expected,
@@ -515,7 +515,7 @@ pub(super) fn prove_inner<'m>(
                             builder,
                             start,
                             planner,
-                            #[cfg(feature = "cuda-plan")]
+                            #[cfg(feature = "cuda")]
                             prestarted,
                             purpose,
                             expected,
