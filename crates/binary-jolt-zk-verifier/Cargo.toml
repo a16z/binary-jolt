@@ -19,6 +19,9 @@ binary-jolt-zk-common = { path = "../binary-jolt-zk-common" }
 bytemuck.workspace = true
 thiserror.workspace = true
 
+[target.'cfg(not(target_os = "zkvm"))'.dependencies]
+rayon.workspace = true
+
 [dev-dependencies]
 binary-jolt-verifier = { workspace = true, features = ["test-utils"] }
 common.workspace = true
