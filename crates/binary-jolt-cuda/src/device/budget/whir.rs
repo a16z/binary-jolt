@@ -7,7 +7,7 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::whir::merkle::Digest;
 use jolt_field::F128;
 
-use super::{Refusal, Shape, StreamArtifacts, EXPAND};
+use super::{BudgetError, Shape, StreamArtifacts, EXPAND};
 use crate::device::whir::{self, AuxiliaryWhir, OpeningPlan};
 
 /// The device and pinned host extents of one checked WHIR commit.
@@ -52,7 +52,7 @@ impl WhirExtents {
     pub(super) fn record(
         commit: &CheckedCommitShape,
         openings: &mut Vec<Arc<OpeningPlan>>,
-    ) -> Result<Self, Refusal> {
+    ) -> Result<Self, BudgetError> {
         Self::record_with_cache(commit, openings, None)
     }
 
@@ -60,12 +60,12 @@ impl WhirExtents {
         commit: &CheckedCommitShape,
         openings: &mut Vec<Arc<OpeningPlan>>,
         mut cache: Option<&mut StreamArtifacts>,
-    ) -> Result<Self, Refusal> {
+    ) -> Result<Self, BudgetError> {
         let bytes = |count: usize, width: usize| {
             count
                 .checked_mul(width)
                 .and_then(|bytes| u64::try_from(bytes).ok())
-                .ok_or(Refusal::Overflow)
+                .ok_or(BudgetError::Overflow)
         };
         let plan = commit.plan();
         let opening = if let Some(opening) = openings.iter().find(|opening| opening.matches(commit))
@@ -81,18 +81,18 @@ impl WhirExtents {
         };
         let statics = opening
             .static_shape(commit)
-            .map_err(|_| Refusal::Overflow)?
+            .map_err(|_| BudgetError::Overflow)?
             .map(|shape| {
                 let static_extents = Self::record_with_cache(&shape, openings, cache)?;
-                Ok::<_, Refusal>(StaticExtents {
+                Ok::<_, BudgetError>(StaticExtents {
                     rows: 32_u64
                         .checked_shl(
                             static_extents
                                 .log_rows
                                 .try_into()
-                                .map_err(|_| Refusal::Overflow)?,
+                                .map_err(|_| BudgetError::Overflow)?,
                         )
-                        .ok_or(Refusal::Overflow)?,
+                        .ok_or(BudgetError::Overflow)?,
                     tree: static_extents.tree,
                     codeword: static_extents.codeword,
                     open: static_extents.open_region,
@@ -107,9 +107,12 @@ impl WhirExtents {
             codeword: bytes(commit.codeword_len(), size_of::<F128>())?,
             tree: bytes(commit.node_count(), size_of::<Digest>())?,
             open: opening.groups(),
-            open_region: opening.open_bytes(commit).map_err(|_| Refusal::Overflow)?,
-            commit_samples: whir::commit_sample_bytes(commit).ok_or(Refusal::Overflow)?,
-            readback_bytes: usize::try_from(opening.replies()).map_err(|_| Refusal::Overflow)?,
+            open_region: opening
+                .open_bytes(commit)
+                .map_err(|_| BudgetError::Overflow)?,
+            commit_samples: whir::commit_sample_bytes(commit).ok_or(BudgetError::Overflow)?,
+            readback_bytes: usize::try_from(opening.replies())
+                .map_err(|_| BudgetError::Overflow)?,
         })
     }
 
@@ -137,7 +140,7 @@ impl Shape {
     /// tree and the opening lane groups) zero bytes. It still places the
     /// estimated `WHIR open` region of `79 * 2^log_t` bytes at OPEN. A
     /// declared commit replaces that estimate with its checked opening layout.
-    pub fn commit(&mut self, commit: &CheckedCommitShape) -> Result<(), Refusal> {
+    pub fn commit(&mut self, commit: &CheckedCommitShape) -> Result<(), BudgetError> {
         let extents = WhirExtents::record(commit, &mut self.whir_openings)?;
         self.declare_whir_schedule()?;
         self.whir = Some(extents);
@@ -147,7 +150,7 @@ impl Shape {
 
     /// Reserves shared WHIR regions for sequential trace commits in one stream.
     /// The shape's sheet count must match the largest committed row count.
-    pub fn commit_shapes(&mut self, commits: &[CheckedCommitShape]) -> Result<(), Refusal> {
+    pub fn commit_shapes(&mut self, commits: &[CheckedCommitShape]) -> Result<(), BudgetError> {
         self.commit_shapes_with_artifacts(commits, None)
     }
 
@@ -155,8 +158,8 @@ impl Shape {
         &mut self,
         commits: &[CheckedCommitShape],
         mut artifacts: Option<&mut StreamArtifacts>,
-    ) -> Result<(), Refusal> {
-        let (first, rest) = commits.split_first().ok_or(Refusal::CommitRows)?;
+    ) -> Result<(), BudgetError> {
+        let (first, rest) = commits.split_first().ok_or(BudgetError::CommitRows)?;
         let mut extents = WhirExtents::record_with_cache(
             first,
             &mut self.whir_openings,
@@ -175,7 +178,7 @@ impl Shape {
             extents = extents.max(other);
         }
         if log_rows.iter().any(|&rows| rows < self.log_t as usize) {
-            return Err(Refusal::CommitRows);
+            return Err(BudgetError::CommitRows);
         }
         self.declare_whir_schedule()?;
         self.whir = Some(extents);
@@ -183,10 +186,10 @@ impl Shape {
         Ok(())
     }
 
-    pub(crate) fn declare_whir_schedule(&mut self) -> Result<(), Refusal> {
+    pub(crate) fn declare_whir_schedule(&mut self) -> Result<(), BudgetError> {
         if self.tables.whir_schedule.is_none() {
             self.tables.whir_schedule =
-                Some(whir::declare_schedule(self).map_err(|_| Refusal::Overflow)?);
+                Some(whir::declare_schedule(self).map_err(|_| BudgetError::Overflow)?);
         }
         Ok(())
     }
@@ -194,27 +197,32 @@ impl Shape {
     pub(crate) fn declare_auxiliary_whir(
         &mut self,
         source: &AuxSource,
-    ) -> Result<AuxiliaryWhir, Refusal> {
+    ) -> Result<AuxiliaryWhir, BudgetError> {
         if let Some((capacity, rows)) = self.continuation_auxiliary {
             let commit = whir::auxiliary_shape(source)?;
             let extents = WhirExtents::record(&commit, &mut self.whir_openings)?;
             if capacity.max(extents) != capacity {
-                return Err(Refusal::AuxiliaryWhirShape);
+                return Err(BudgetError::AuxiliaryWhirShape);
             }
             return Ok(AuxiliaryWhir::new(source, commit, rows));
         }
         if self.auxiliary_whir.is_some() {
-            return Err(Refusal::AuxiliaryWhirDeclared);
+            return Err(BudgetError::AuxiliaryWhirDeclared);
         }
         let commit = whir::auxiliary_shape(source)?;
         let extents = WhirExtents::record(&commit, &mut self.whir_openings)?;
         self.declare_whir_schedule()?;
         let rows = 1_usize
-            .checked_shl(extents.log_rows.try_into().map_err(|_| Refusal::Overflow)?)
-            .ok_or(Refusal::Overflow)?;
+            .checked_shl(
+                extents
+                    .log_rows
+                    .try_into()
+                    .map_err(|_| BudgetError::Overflow)?,
+            )
+            .ok_or(BudgetError::Overflow)?;
         let rows = self
             .table(rows, EXPAND..=u32::MAX)
-            .map_err(|_| Refusal::Overflow)?;
+            .map_err(|_| BudgetError::Overflow)?;
         let auxiliary = AuxiliaryWhir::new(source, commit, rows);
         self.auxiliary_whir = Some((extents, vec![auxiliary.clone()]));
         Ok(auxiliary)

@@ -50,7 +50,7 @@ unsafe impl DeviceCopy for Command {}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Step {
-    Interpret(Option<u32>),
+    Interpret,
     Produce { op: Op, draws: usize },
     Grind(u32),
 }
@@ -84,8 +84,8 @@ impl SchedulePlan {
     /// Lowers like [`Self::new`], except that each positive grind first runs
     /// the interpreter ops since the previous launch boundary, such as the
     /// round wire it follows. Its one cooperative launch then replaces an
-    /// interpreter launch and a grind launch. A grind after a pending dense
-    /// challenge binding keeps the separate interpreter launch that carries it.
+    /// interpreter launch and a grind launch. Keep the interpreter boundary
+    /// after a round challenge draw.
     pub(super) fn with_fused_grinds(
         shape: &mut Shape,
         schedule: Schedule,
@@ -136,9 +136,10 @@ impl SchedulePlan {
             .and_then(|end| end.checked_add(1))
             .ok_or(ScheduleError::at(end, Failure::TableShape))?;
         let (mut commands, mut spans) = (Vec::new(), Vec::new());
-        let (mut rounds, mut required, mut written) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut required, mut written) = (Vec::new(), Vec::new());
         let mut begin = 0;
-        let (mut last_grind, mut last_computed, mut binding) = (None, None, None);
+        let (mut has_grind, mut has_producer, mut has_round) = (false, false, false);
+        let mut drew_challenge = false;
         let mut pending = false;
         let mut challenges = Vec::new();
         for (index, op) in schedule.ops().iter().copied().enumerate() {
@@ -179,6 +180,7 @@ impl SchedulePlan {
                         .ok_or(ScheduleError::at(index, Failure::TableShape))?;
                     command.a = slots.take(record_len, index)?;
                     command.b = width;
+                    has_round = true;
                     pending = true;
                     boundary = Some(Step::Produce {
                         op,
@@ -213,10 +215,7 @@ impl SchedulePlan {
                             .try_reserve(into.len as usize)
                             .map_err(|_| ScheduleError::at(index, Failure::TableShape))?;
                         challenges.extend(command.out..command.out + into.len);
-                        command.limit = u64::from(take(&mut pending));
-                        if command.limit != 0 {
-                            binding = Some(command.out);
-                        }
+                        drew_challenge |= take(&mut pending);
                         mark(&mut written, into.start..into.start + into.len);
                     }
                     Tag::Squeeze
@@ -248,22 +247,16 @@ impl SchedulePlan {
             let index = index as u32;
             if let Some(boundary) = boundary {
                 let grind = matches!(boundary, Step::Grind(_));
-                if begin < index && !(fuse_grinds && grind && binding.is_none()) {
+                if begin < index && !(fuse_grinds && grind && !drew_challenge) {
                     spans.push(Span {
                         ops: begin..index,
-                        step: Step::Interpret(binding.take()),
+                        step: Step::Interpret,
                     });
+                    drew_challenge = false;
                     begin = index;
                 }
-                match boundary {
-                    Step::Grind(_) => last_grind = Some(spans.len()),
-                    Step::Produce {
-                        op: Op::AbsorbRound { .. },
-                        ..
-                    } => rounds.push(spans.len()),
-                    Step::Produce { .. } => last_computed = Some(spans.len()),
-                    Step::Interpret(_) => {}
-                }
+                has_grind |= grind;
+                has_producer |= matches!(boundary, Step::Produce { .. });
                 let ops = begin..index + u32::from(grind);
                 begin = ops.end;
                 spans.push(Span {
@@ -276,9 +269,9 @@ impl SchedulePlan {
         }
         spans.push(Span {
             ops: begin..finish,
-            step: Step::Interpret(binding),
+            step: Step::Interpret,
         });
-        let staging = if rounds.is_empty() { 0 } else { ROUND_WORDS };
+        let staging = if has_round { ROUND_WORDS } else { 0 };
         let round_at = slots.take(staging, end)?;
         let end_at = slots.take(END_WORDS as u32, commands.len())?;
         // Finish writes this region only after every claim has been processed.
@@ -299,10 +292,9 @@ impl SchedulePlan {
             commands,
             spans,
             required,
-            rounds,
             digests,
-            last_grind,
-            last_computed,
+            has_grind,
+            has_producer,
             data_len: slots.0 as usize,
             digests_at,
             round_at,

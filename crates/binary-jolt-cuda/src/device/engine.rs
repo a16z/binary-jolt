@@ -9,9 +9,8 @@ mod decl;
 mod error;
 mod ffi;
 mod plan;
-#[cfg(feature = "cuda")]
 mod runner;
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;
 
 pub use decl::{
@@ -25,7 +24,6 @@ pub use plan::{
     CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule, PositiveGrind, RoundOpPlan, BLOCK_THREADS,
     ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
 };
-#[cfg(feature = "cuda")]
 pub use runner::{
     BatchSession, DirectRoundSpec, EqMode, EqProtection, EqSource, ExternalLaunch,
     ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, PolyInput, RoundSink,

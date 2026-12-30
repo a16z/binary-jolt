@@ -1,9 +1,5 @@
 //! Numerical kernels for projections and reductions over immutable auxiliary rows.
 
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "host planning uses the table declarations")
-)]
 mod folded;
 pub(crate) mod launch;
 mod plan;

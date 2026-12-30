@@ -10,10 +10,8 @@ use std::{
     thread::{Builder, JoinHandle},
 };
 
-#[cfg(feature = "cuda")]
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::Configuration;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandInput};
 use binary_jolt_prover::{continuation::AssembledChunk, prover::ProverPreprocessing};
 use binary_jolt_verifier::{
@@ -32,7 +30,6 @@ use binary_jolt_verifier::{
 };
 
 use super::{trace_commits, AdvisedCut};
-#[cfg(feature = "cuda")]
 use crate::device::{
     whir::{PendingIngress, ReduceGate, StagedIngressTarget},
     DeviceInner,
@@ -44,8 +41,8 @@ use crate::{
         device_free_bytes, whir, ArenaPlan, CudaFault, DeviceHandles, ExpandCapacity,
         StreamArtifacts, StreamInputs, ALIGN, DEVICE_BYTES,
     },
-    fits, virtual_operand_capability, CapabilityMiss, ContinuationPlanError, CudaBackend,
-    CudaSession, GpuError, Refusal, Shape,
+    fits, virtual_operand_capability, BudgetError, ContinuationPlanError, CudaBackend, CudaError,
+    CudaSession, GpuError, Shape,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -114,7 +111,6 @@ struct CutPlanKey {
 pub(crate) struct CompiledCut {
     pub(crate) shape: Shape,
     pub(crate) arena: ArenaPlan,
-    #[cfg(feature = "cuda")]
     rects: Vec<Rect>,
 }
 
@@ -173,7 +169,7 @@ fn validated_key(
         .verifier()
         .key()
         .map(Arc::as_ref)
-        .ok_or_else(|| CapabilityMiss::Continuation.into())
+        .ok_or_else(|| CudaError::Continuation.into())
 }
 
 fn check_program(preprocessing: &ProverPreprocessing<WhirBits>) -> Result<(), Box<dyn Error>> {
@@ -181,12 +177,12 @@ fn check_program(preprocessing: &ProverPreprocessing<WhirBits>) -> Result<(), Bo
     let configuration = preprocessing.bytecode().configuration();
     strict_release_configuration_capability(configuration)?;
     if *verifier.admission().policy() != DescriptorPolicy::release() {
-        return Err(CapabilityMiss::Configuration { configuration }.into());
+        return Err(CudaError::Configuration { configuration }.into());
     }
     if configuration == RELEASE_CONFIGURATION {
         let expected = rows::scoped_eth_block_for(RELEASE_CONFIGURATION, verifier.hash_suite())?;
         if verifier.registration()? != Some(&expected) {
-            return Err(CapabilityMiss::Configuration { configuration }.into());
+            return Err(CudaError::Configuration { configuration }.into());
         }
     }
     Ok(())
@@ -234,10 +230,10 @@ fn compile_working(
     let sheet_bits = cut
         .log_rows()
         .checked_sub(usize::from(log_t))
-        .ok_or(CapabilityMiss::Continuation)?;
+        .ok_or(CudaError::Continuation)?;
     let sheets = 1_u32
         .checked_shl(u32::try_from(sheet_bits)?)
-        .ok_or(CapabilityMiss::Continuation)?;
+        .ok_or(CudaError::Continuation)?;
     let mut shape = Shape::new(u32::from(log_t), sheets, Vec::new());
     shape.commit_shapes_with_artifacts(&commits, Some(artifacts))?;
     shape.external_oracles(oracle_bytes);
@@ -262,12 +258,11 @@ fn compile_working(
     shape.memory_image(key.metadata().geometry.log_image_words())?;
     let arena = fits(&shape)?;
     if commits.iter().any(|commit| !whir::admits(&arena, commit)) {
-        return Err(CapabilityMiss::Continuation.into());
+        return Err(CudaError::Continuation.into());
     }
     Ok(CompiledCut {
         shape,
         arena,
-        #[cfg(feature = "cuda")]
         rects: cut.families.placement().rects().to_vec(),
     })
 }
@@ -295,7 +290,7 @@ impl ReleaseOracles {
         })
     }
 
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     pub(crate) fn session(&self) -> Result<CudaSession<'_>, GpuError> {
         self.backend.session(&self.shape)
     }
@@ -305,7 +300,6 @@ impl ReleaseOracles {
             lifetime: WorkingLifetime::ThroughNodes,
             pending_release: BackgroundTask::default(),
             snapshot_init: BackgroundTask::default(),
-            #[cfg(feature = "cuda")]
             staging: IngressStagingSlot::default(),
             working: Mutex::new(WorkingArena::Handles(handles)),
             plans: Mutex::default(),
@@ -322,7 +316,6 @@ impl ReleaseOracles {
     }
 }
 
-#[cfg(feature = "cuda")]
 struct ActiveArena {
     chunk: usize,
     device: Arc<DeviceInner>,
@@ -332,18 +325,15 @@ struct ActiveArena {
     prior_expand: Option<Arc<ReduceGate>>,
 }
 
-#[cfg(feature = "cuda")]
 #[derive(Default)]
 struct StagingState {
     active: Option<ActiveArena>,
     pending: Option<PendingIngress>,
 }
 
-#[cfg(feature = "cuda")]
 #[derive(Default)]
 struct IngressStagingSlot(Mutex<StagingState>);
 
-#[cfg(feature = "cuda")]
 impl IngressStagingSlot {
     fn install_active(&self, active: ActiveArena) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -433,20 +423,17 @@ impl IngressStagingSlot {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl Drop for IngressStagingSlot {
     fn drop(&mut self) {
         drop(self.take_pending(true));
     }
 }
 
-#[cfg(feature = "cuda")]
 struct ActiveArenaGuard<'a> {
     slot: &'a IngressStagingSlot,
     ok: bool,
 }
 
-#[cfg(feature = "cuda")]
 impl<'a> ActiveArenaGuard<'a> {
     fn new(slot: &'a IngressStagingSlot, active: ActiveArena) -> Self {
         slot.install_active(active);
@@ -458,7 +445,6 @@ impl<'a> ActiveArenaGuard<'a> {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl Drop for ActiveArenaGuard<'_> {
     fn drop(&mut self) {
         drop(self.slot.finish_active(self.ok));
@@ -575,7 +561,6 @@ pub struct ReleaseStream<'a> {
     // `staging`, `working`, or `oracles`.
     pending_release: BackgroundTask,
     snapshot_init: BackgroundTask,
-    #[cfg(feature = "cuda")]
     staging: IngressStagingSlot,
     working: Mutex<WorkingArena>,
     plans: Mutex<CutPlanCache>,
@@ -666,7 +651,6 @@ impl ReleaseStream<'_> {
         if let Err(error) = self.snapshot_init.join("cudaSnapshotInit") {
             self.pending_release.record_error(error);
         }
-        #[cfg(feature = "cuda")]
         drop(self.staging.take_pending(true));
         let working_backend = if self.lifetime == WorkingLifetime::Chunks {
             let mut working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
@@ -724,13 +708,11 @@ impl ReleaseStream<'_> {
         let Self {
             pending_release,
             snapshot_init,
-            #[cfg(feature = "cuda")]
             staging,
             working,
             oracles,
             ..
         } = self;
-        #[cfg(feature = "cuda")]
         drop(staging);
         oracles.clear_early_prebuild();
         let mut first_error = snapshot_init.finish("cudaSnapshotInit").err();
@@ -775,7 +757,7 @@ impl ReleaseStream<'_> {
         }
         self.oracle_bytes
             .checked_add(snapshots)
-            .ok_or_else(|| Refusal::Overflow.into())
+            .ok_or_else(|| BudgetError::Overflow.into())
     }
 
     fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
@@ -829,7 +811,6 @@ impl ReleaseStream<'_> {
     /// preceding cut's working arena while that cut finishes on the device.
     pub fn prepare_ingress(&self, cut: &WorkingCut, chunk: &AssembledChunk) {
         let _ = (cut, chunk);
-        #[cfg(feature = "cuda")]
         {
             if cut.index == 0 {
                 return;
@@ -873,7 +854,6 @@ impl ReleaseStream<'_> {
                 .into());
             }
         };
-        #[cfg(feature = "cuda")]
         let (staged, prior_generation) = {
             let staged = match self.staging.take_pending(false) {
                 Some(pending) => match pending.join() {
@@ -900,7 +880,7 @@ impl ReleaseStream<'_> {
         };
         if cut.oracle_bytes != oracle_budget {
             working.close_live(live)?;
-            return Err(CapabilityMiss::Continuation.into());
+            return Err(CudaError::Continuation.into());
         }
         let backend = match live {
             LiveWorking::Parked(mut backend) => {
@@ -957,7 +937,6 @@ impl ReleaseStream<'_> {
             if !session.stage_image(preprocessing) {
                 return CutRun::StageImage;
             }
-            #[cfg(feature = "cuda")]
             let expand_gate = {
                 // Discard staging unless the parked arena kept the same allocation generation.
                 let staged = staged.filter(|_| {
@@ -968,7 +947,6 @@ impl ReleaseStream<'_> {
                 session.set_staged_ingress(staged, expand_gate.clone());
                 expand_gate
             };
-            #[cfg(feature = "cuda")]
             let active_guard = if cut.role.has_output() {
                 let gate = Arc::new(ReduceGate::new());
                 session.set_reduce_gate(Some(Arc::clone(&gate)));
@@ -1001,7 +979,6 @@ impl ReleaseStream<'_> {
             .entered();
             let result = seal(&session);
             drop(arenas);
-            #[cfg(feature = "cuda")]
             if let Some(mut guard) = active_guard {
                 if result.is_ok() {
                     guard.mark_ok();
@@ -1022,7 +999,6 @@ impl ReleaseStream<'_> {
                 Ok(result)
             }
             CutRun::Ran { result, finish } => {
-                #[cfg(feature = "cuda")]
                 drop(self.staging.take_pending(true));
                 let released = backend.finish_idle();
                 if let Err(error) = finish {
@@ -1036,20 +1012,18 @@ impl ReleaseStream<'_> {
                 Ok(result)
             }
             CutRun::SessionFault(error) => {
-                #[cfg(feature = "cuda")]
                 drop(self.staging.take_pending(true));
                 working.record_fault(&error);
                 let _ = backend.finish_idle();
                 Err(error.into())
             }
             CutRun::StageImage => {
-                #[cfg(feature = "cuda")]
                 drop(self.staging.take_pending(true));
                 if let Err(error) = backend.finish_idle() {
                     working.record_fault(&error);
                     return Err(error.into());
                 }
-                Err(CapabilityMiss::Stage {
+                Err(CudaError::Stage {
                     stage: "memory.image",
                 }
                 .into())

@@ -124,7 +124,6 @@ const _: () =
 // SAFETY: fixed-size u64/u32 arrays and scalars with zero implicit padding.
 unsafe impl DeviceCopy for TailMember {}
 
-#[cfg(feature = "cuda")]
 mod launch {
     use std::ffi::c_void;
     use std::mem::size_of;
@@ -287,9 +286,7 @@ mod launch {
     }
 }
 
-#[cfg(feature = "cuda")]
 pub use launch::RoundSink;
-#[cfg(feature = "cuda")]
 pub(crate) use launch::{
     ops, EqJob, FusedRoundArgs, ScheduleOpsArgs, TailArgs, ACTION_COPY_OUTPUT, ACTION_DIRECT_SINK,
     ACTION_OPS, ACTION_WRITE_CLAIM, FUSED_WRITE_OUT, FUSED_ZERO_HIGH, MEMBER_CLAIM_KNOWN,

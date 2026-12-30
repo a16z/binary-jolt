@@ -15,7 +15,6 @@ use jolt_transcript::MAX_POW_BITS;
 use super::decl::{BatchDecl, MAX_DEGREE, WIRE_SLOTS};
 use super::error::EngineError;
 use super::ffi::{BatchState, EngineCommand, MemberState, TailMember, ABSENT, MAX_TAIL_ROUNDS};
-#[cfg(feature = "cuda")]
 use super::ffi::{RawF128, MEMBER_CLAIM_KNOWN};
 use crate::device::{Shape, TableId};
 
@@ -810,7 +809,6 @@ impl LoweredSchedule {
     }
 
     /// Initializes the per-member device state vector and [`BatchState`] header.
-    #[cfg(feature = "cuda")]
     pub(crate) fn initial_state(
         &self,
         decl: &BatchDecl,
