@@ -16,7 +16,7 @@ use binary_jolt_verifier::{
     statement::Statement,
 };
 use common::jolt_device::JoltDevice;
-use std::env;
+use std::{env, fs};
 
 fn fixture(prover: &mut GpuNodeProver) -> (HostNode, Vec<u8>, Vec<u8>) {
     let image = prover
@@ -64,12 +64,7 @@ fn fixture(prover: &mut GpuNodeProver) -> (HostNode, Vec<u8>, Vec<u8>) {
     (node, input.public, input.advice)
 }
 
-// keep: (e) a supplied scout must match the node even after a successful cached load
-#[test]
-fn prebuilt_node_scout_binds_guest() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = env::var_os("BINARY_JOLT_TEST_NODE_SCOUT_OUT")
-        .map_or_else(|| tmp.path().to_owned(), PathBuf::from);
+fn build_fixture_scout(dir: &Path) {
     let guest = synthetic_image(4, true);
     let loaded =
         HostNode::load(guest.clone(), NodeKind::Upper, rows::node().unwrap(), None).unwrap();
@@ -78,10 +73,34 @@ fn prebuilt_node_scout_binds_guest() {
             image: guest,
             key: loaded.key,
         },
-        &dir,
+        dir,
     )
     .unwrap();
-    let mut prover = GpuNodeProver::default().with_prebuilt_scout(dir);
+}
+
+fn fixture_prover(temp: &Path) -> GpuNodeProver {
+    let dir = env::var_os("BINARY_JOLT_TEST_NODE_SCOUT").map_or_else(
+        || {
+            assert!(
+                env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none(),
+                "set BINARY_JOLT_TEST_NODE_SCOUT to the prebuilt fixture directory"
+            );
+            build_fixture_scout(temp);
+            temp.to_owned()
+        },
+        PathBuf::from,
+    );
+    GpuNodeProver::default().with_prebuilt_scout(dir)
+}
+
+// keep: (e) a supplied scout must match the node even after a successful cached load
+#[test]
+fn prebuilt_node_scout_binds_guest() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = env::var_os("BINARY_JOLT_TEST_NODE_SCOUT_OUT")
+        .map_or_else(|| tmp.path().to_owned(), PathBuf::from);
+    build_fixture_scout(&dir);
+    let mut prover = GpuNodeProver::default().with_prebuilt_scout(dir.clone());
     let (node, public, advice) = fixture(&mut prover);
     let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
     let cpu = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
@@ -95,13 +114,27 @@ fn prebuilt_node_scout_binds_guest() {
             None
         )
         .is_err());
+    let damaged = tempfile::tempdir().unwrap();
+    let _ = fs::copy(dir.join("manifest"), damaged.path().join("manifest")).unwrap();
+    fs::write(damaged.path().join("scout.so"), b"truncated").unwrap();
+    assert!(prover
+        .with_prebuilt_scout(damaged.path().to_owned())
+        .load(
+            synthetic_image(4, true),
+            NodeKind::Upper,
+            node.row.clone(),
+            Some(&node.key)
+        )
+        .is_err());
 }
 
 // keep: (e) the GPU route must reject a different ELF's key, changed context, bad proof and repeated interval
 #[test]
 fn gpu_node_authenticates_children() {
-    let (node, public, advice) = fixture(&mut GpuNodeProver::default());
-    assert!(GpuNodeProver::default()
+    let tmp = tempfile::tempdir().unwrap();
+    let mut prover = fixture_prover(tmp.path());
+    let (node, public, advice) = fixture(&mut prover);
+    assert!(prover
         .load(
             synthetic_image(5, true),
             NodeKind::Upper,
@@ -187,10 +220,8 @@ fn gpu_node_authenticates_children() {
 // keep: (d) two dispatches must reproduce the CPU proof and authenticated frame on one CUDA arena
 #[test]
 fn gpu_node_matches_cpu() {
-    let mut prover = GpuNodeProver::default();
-    if let Some(dir) = env::var_os("BINARY_JOLT_TEST_NODE_SCOUT") {
-        prover = prover.with_prebuilt_scout(dir.into());
-    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut prover = fixture_prover(tmp.path());
     let (node, public, advice) = fixture(&mut prover);
     let request = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
     let proof = CpuNodeProver.dispatch(&node, request).unwrap();

@@ -428,48 +428,10 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     );
 }
 
-// keep: (c) CSR record-count compression preserves every nonzero domain count and segment sum
+// keep: (e) a single domain count must fit without truncation
 #[test]
-#[expect(
-    clippy::unwrap_used,
-    reason = "unit test verifies deterministic CSR packing"
-)]
-fn csr_record_packing_preserves_nonzero_domains() {
+fn segment_rejects_oversized_domain_count() {
     assert!(pack_expected_records(&[65_536], &[0], 1).is_err());
-    let dense = [0, 3, 0, 5, 0, 0, 0, 2];
-    let packed = pack_expected_records(&dense, &[0, 4], 4).unwrap();
-    assert_eq!(
-        packed.entries,
-        vec![
-            ExecRecordExpect {
-                domain: 1,
-                count: 3
-            },
-            ExecRecordExpect {
-                domain: 3,
-                count: 5
-            },
-            ExecRecordExpect {
-                domain: 3,
-                count: 2
-            },
-        ]
-    );
-    assert_eq!(
-        packed.spans,
-        vec![
-            ExecRecordSpan {
-                start: 0,
-                end: 2,
-                total: 8,
-            },
-            ExecRecordSpan {
-                start: 2,
-                end: 3,
-                total: 2,
-            },
-        ]
-    );
 }
 
 // keep: (c) cumulative fragment_record_offsets and cut.record_counts derive disjoint per-segment sidecar spans

@@ -612,7 +612,7 @@ fn advice_bindings_send_what_the_verifier_reads() {
     let mut sends = Checked::new(offsets, &expected);
     let (mut prover, mut wire) = (recorded_fixture(b"advice"), Output::default());
     let sink = (&mut prover, &mut wire, &mut sends);
-    let reduced = prove_stream(&region, &rows, &address, &bit, sink);
+    let reduced = prove_stream((&region, false), &rows, &address, &bit, sink);
     let (offsets, bytes) = (sends.finish().unwrap(), wire.into_bytes());
     let channel = || ProofChannel {
         stream: Stream::new(&bytes, 72),
@@ -623,10 +623,17 @@ fn advice_bindings_send_what_the_verifier_reads() {
         ..Unpad::default()
     };
     let mut padded = channel();
-    let verified = verify_stream(&region, &address, &bit, &mut padded, &mut unpad);
+    let verified = verify_stream((&region, false), &address, &bit, &mut padded, &mut unpad);
     assert_eq!(verified.unwrap(), reduced.unwrap());
     assert_eq!(padded.transcript.events(), prover.events());
-    assert!(verify_stream(&region, &address, &bit, &mut channel(), &mut ClearDomain).is_err());
+    assert!(verify_stream(
+        (&region, false),
+        &address,
+        &bit,
+        &mut channel(),
+        &mut ClearDomain
+    )
+    .is_err());
     check_reads(&expected, &offsets, &unpad);
 }
 

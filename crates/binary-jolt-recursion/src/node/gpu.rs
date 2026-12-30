@@ -156,32 +156,18 @@ impl GpuNodeProver {
 }
 
 impl HostNode {
-    fn load_segment(&mut self, directory: Option<&Path>) -> PipelineResult<()> {
+    fn load_segment(&mut self, directory: &Path) -> PipelineResult<()> {
         #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
         {
-            let bytecode = self.preprocessing.bytecode();
-            let protected = Some(self.protected.clone());
-            let domains = &self.scout_domains.0;
-            let options = NativeSegmentOptions::default();
-            self.segment = Some(match directory {
-                Some(dir) => NativeSegmentProgram::load_prebuilt_dir(
-                    dir,
-                    &self.program,
-                    DecodeMode::DataHoles,
-                    bytecode,
-                    protected,
-                    domains,
-                    options,
-                )?,
-                None => NativeSegmentProgram::compile(
-                    &self.program,
-                    DecodeMode::DataHoles,
-                    bytecode,
-                    protected,
-                    domains,
-                    options,
-                )?,
-            });
+            self.segment = Some(NativeSegmentProgram::load_prebuilt_dir(
+                directory,
+                &self.program,
+                DecodeMode::DataHoles,
+                self.preprocessing.bytecode(),
+                Some(self.protected.clone()),
+                &self.scout_domains.0,
+                NativeSegmentOptions::default(),
+            )?);
             Ok(())
         }
         #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
@@ -208,7 +194,11 @@ impl NodeProver for GpuNodeProver {
         self.finish_backends()?;
         let mut loaded = HostNode::load(image, kind, row, key)?;
         let _load = tracing::info_span!("recursion.node.scout.load").entered();
-        loaded.prepared.load_segment(self.scout_dir.as_deref())?;
+        loaded.prepared.load_segment(
+            self.scout_dir
+                .as_deref()
+                .ok_or("missing prebuilt node scout directory")?,
+        )?;
         Ok(loaded)
     }
 
