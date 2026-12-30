@@ -38,8 +38,8 @@ const SHEET_COLUMNS: usize = 256;
 const FOLD_THREADS: usize = 256;
 #[cfg(feature = "cuda")]
 const FOLD_BLOCKS: usize = 2048;
-const MAX_FOLD_SHARDS: usize = 16;
-const MAX_ROW_SHARDS: usize = 8;
+const MAX_FOLD_SHARDS: usize = 4;
+const MAX_ROW_SHARDS: usize = 4;
 
 // Column rules and source kinds in the top byte; the CUDA file has the same.
 const ROW_DIGIT: u32 = 0;

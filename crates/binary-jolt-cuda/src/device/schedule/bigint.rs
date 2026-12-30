@@ -210,12 +210,17 @@ pub(crate) struct BigintPrefixBitSumsJob {
 pub(crate) struct BigintPrefixBitSumsArgs {
     pub old_words: *const u64,
     pub delta_words: *const u64,
-    pub record_weights: *const c_void,
     pub fault: *mut u32,
     pub out: *mut c_void,
+    pub scale: [u64; 2],
+    pub point: [[u64; 2]; MAX_RECORD_BITS],
     pub live: u32,
     pub old_stride: u32,
     pub delta_stride: u32,
+    pub base: u32,
+    pub low_log: u32,
+    pub count: u32,
+    pub point_bits: u32,
     pub job_count: u32,
     pub jobs: [BigintPrefixBitSumsJob; PREFIX_BIT_SUMS_MAX_BATCH],
 }
@@ -228,7 +233,7 @@ const _: () = assert!(size_of::<BigintProjectIndicatorArgs>() == 80);
 const _: () = assert!(size_of::<BigintProductTerm>() == 128);
 const _: () = assert!(size_of::<BigintPayloadCopyArgs>() == 24);
 const _: () = assert!(size_of::<BigintPrefixBitSumsJob>() == 8);
-const _: () = assert!(size_of::<BigintPrefixBitSumsArgs>() == 56 + PREFIX_BIT_SUMS_MAX_BATCH * 8);
+const _: () = assert!(size_of::<BigintPrefixBitSumsArgs>() == 496 + PREFIX_BIT_SUMS_MAX_BATCH * 8);
 const _: () = assert!(PREFIX_BIT_SUMS_LEN == 1 << GATHER_DEGREES.len());
 
 #[cfg(feature = "cuda")]

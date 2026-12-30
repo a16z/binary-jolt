@@ -513,14 +513,24 @@ __global__ void prefix_bit_sums_kernel(const __grid_constant__ ArgsPrefixBitSums
 
   __shared__ unsigned long long smem_lo[bjc::bigint_ports::kPrefixBitSumsLen];
   __shared__ unsigned long long smem_hi[bjc::bigint_ports::kPrefixBitSumsLen];
+  __shared__ bjc::F128 eq_lo[256];
+  __shared__ bjc::F128 eq_mid[256];
   __shared__ bjc::F128 warp_w[bjg::kWarps][32];
   __shared__ unsigned block_bad;
+
+  const uint32_t lo_bits = a.point_bits < 8u ? a.point_bits : 8u;
+  const uint32_t mid_bits =
+      a.point_bits > 8u ? ((a.point_bits - 8u) < 8u ? (a.point_bits - 8u) : 8u) : 0u;
+  const uint32_t hi_bits = a.point_bits > 16u ? (a.point_bits - 16u) : 0u;
 
   if (threadIdx.x == 0) {
     block_bad = 0u;
     if (device_faulted(a.fault)) {
       block_bad = 1u;
-    } else if (a.live != 0u && (!words || !a.record_weights || offset >= stride)) {
+    } else if (a.count != 0u &&
+               (!words || offset >= stride || a.point_bits > bjc::bigint_ports::kMaxRecordBits ||
+                a.low_log >= 32u ||
+                uint64_t(a.base) + (uint64_t(a.count - 1u) << a.low_log) >= uint64_t(a.live))) {
       device_latch(a.fault);
       block_bad = 1u;
     }
@@ -528,6 +538,19 @@ __global__ void prefix_bit_sums_kernel(const __grid_constant__ ArgsPrefixBitSums
   if (threadIdx.x < bjc::bigint_ports::kPrefixBitSumsLen) {
     smem_lo[threadIdx.x] = 0ull;
     smem_hi[threadIdx.x] = 0ull;
+  }
+  if (a.point_bits <= bjc::bigint_ports::kMaxRecordBits) {
+    const uint32_t lo_len = 1u << lo_bits;
+    if (threadIdx.x < lo_len) {
+      const bjc::F128 ev = bjc::bigint_ports::eq_eval(a.point, lo_bits, threadIdx.x, 0ull);
+      eq_lo[threadIdx.x] = bjc::f128_mul(a.scale, ev, 0ull);
+    }
+    if (mid_bits > 0u) {
+      const uint32_t mid_len = 1u << mid_bits;
+      if (threadIdx.x < mid_len) {
+        eq_mid[threadIdx.x] = bjc::bigint_ports::eq_eval(a.point + 8u, mid_bits, threadIdx.x, 0ull);
+      }
+    }
   }
   __syncthreads();
   if (block_bad != 0u) return;
@@ -537,17 +560,28 @@ __global__ void prefix_bit_sums_kernel(const __grid_constant__ ArgsPrefixBitSums
   bjc::F128 acc_lo{0, 0};
   bjc::F128 acc_hi{0, 0};
   const uint64_t step = uint64_t(gridDim.x) * blockDim.x;
-  for (uint64_t g_base = uint64_t(blockIdx.x) * blockDim.x + uint64_t(warp) * 32ull;
-       g_base < a.live; g_base += step) {
-    const uint64_t g = g_base + lane;
+  for (uint64_t h_base = uint64_t(blockIdx.x) * blockDim.x + uint64_t(warp) * 32ull;
+       h_base < a.count; h_base += step) {
+    const uint64_t high = h_base + lane;
     uint64_t word = 0ull;
-    bjc::F128 w{0, 0};
-    if (g < a.live) {
-      w = a.record_weights[g];
-      if ((w.lo | w.hi) != 0ull) word = words[g * stride + offset];
+    if (high < a.count) {
+      const uint64_t g = uint64_t(a.base) + (high << a.low_log);
+      word = words[g * stride + offset];
     }
     const uint32_t active = __ballot_sync(0xffffffffu, word != 0ull);
     if (active == 0u) continue;
+    bjc::F128 w{0, 0};
+    if (word != 0ull) {
+      w = eq_lo[high & 255u];
+      if (mid_bits > 0u) {
+        w = bjc::f128_mul(w, eq_mid[(high >> 8) & 255u], 0ull);
+      }
+      if (hi_bits > 0u) {
+        const bjc::F128 hi_ev =
+            bjc::bigint_ports::eq_eval(a.point + 16u, hi_bits, high >> 16, 0ull);
+        w = bjc::f128_mul(w, hi_ev, 0ull);
+      }
+    }
     warp_w[warp][lane] = w;
     __syncwarp();
     const uint32_t wlo = uint32_t(word);
@@ -686,12 +720,13 @@ extern "C" int bjg_bigint_scatter_payload(const bjc::bigint_ports::BigintPayload
 extern "C" int bjg_bigint_prefix_bit_sums(const bjc::bigint_ports::BigintPrefixBitSumsArgs* args,
                                           void* stream) {
   if (!args || !args->out) return int(cudaErrorInvalidValue);
-  if (args->job_count > bjc::bigint_ports::kPrefixBitSumsMaxBatch) {
+  if (args->job_count > bjc::bigint_ports::kPrefixBitSumsMaxBatch ||
+      args->point_bits > bjc::bigint_ports::kMaxRecordBits) {
     return int(cudaErrorInvalidValue);
   }
-  if (args->job_count == 0u || args->live == 0u) return int(cudaSuccess);
+  if (args->job_count == 0u || args->live == 0u || args->count == 0u) return int(cudaSuccess);
   const cudaStream_t s = static_cast<cudaStream_t>(stream);
-  uint32_t blocks = bjg::grid_for(args->live);
+  uint32_t blocks = bjg::grid_for(args->count);
   if (blocks > bjc::bigint_ports::kPrefixBitSumsMaxBlocks) {
     blocks = bjc::bigint_ports::kPrefixBitSumsMaxBlocks;
   }

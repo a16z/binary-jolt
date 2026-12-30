@@ -160,12 +160,17 @@ struct BigintPrefixBitSumsJob {
 struct BigintPrefixBitSumsArgs {
   const uint64_t* old_words;
   const uint64_t* delta_words;
-  const F128* record_weights;
   uint32_t* fault;
   F128* out;
+  F128 scale;
+  F128 point[kMaxRecordBits];
   uint32_t live;
   uint32_t old_stride;
   uint32_t delta_stride;
+  uint32_t base;
+  uint32_t low_log;
+  uint32_t count;
+  uint32_t point_bits;
   uint32_t job_count;
   BigintPrefixBitSumsJob jobs[kPrefixBitSumsMaxBatch];
 };
@@ -181,7 +186,7 @@ static_assert(sizeof(BigintSumcheckRoundArgs) == 88, "BigintSumcheckRoundArgs AB
 static_assert(sizeof(BigintSumcheckOutputsArgs) == 56, "BigintSumcheckOutputsArgs ABI size");
 static_assert(sizeof(BigintPayloadCopyArgs) == 24, "BigintPayloadCopyArgs ABI size");
 static_assert(sizeof(BigintPrefixBitSumsJob) == 8, "BigintPrefixBitSumsJob ABI size");
-static_assert(sizeof(BigintPrefixBitSumsArgs) == 56 + kPrefixBitSumsMaxBatch * 8,
+static_assert(sizeof(BigintPrefixBitSumsArgs) == 496 + kPrefixBitSumsMaxBatch * 8,
               "BigintPrefixBitSumsArgs ABI size");
 static_assert(kPrefixBitSumsLen == sizeof(BigintPrefixBitSumsArgs::old_words[0]) * CHAR_BIT,
               "kPrefixBitSumsLen ABI word width");

@@ -71,7 +71,7 @@ use super::view::ResidentBigintPortView;
 use super::{
     dispatch_kernel, launch_prefix_bit_sums, launch_prefix_sums, launch_ram_claims,
     BigintPrefixArgs, BigintPrefixBitSumsArgs, BigintPrefixBitSumsJob, BigintRamClaimsArgs,
-    BigintScheduleError, PREFIX_BIT_SUMS_DELTA_FLAG, PREFIX_BIT_SUMS_LEN,
+    BigintScheduleError, MAX_RECORD_BITS, PREFIX_BIT_SUMS_DELTA_FLAG, PREFIX_BIT_SUMS_LEN,
     PREFIX_BIT_SUMS_MAX_BATCH,
 };
 use crate::backend::{ResidentCycleAttachment, ResidentCycleKind};
@@ -843,7 +843,6 @@ impl ResidentBigintSession {
         }
         struct WeightGroup<'a> {
             key: WeightKey<'a>,
-            eq_idx: usize,
             jobs: Vec<PortBitSumJob>,
         }
         struct PendingDelta {
@@ -856,7 +855,6 @@ impl ResidentBigintSession {
         let mut member_ranges: Vec<(usize, usize)> = Vec::with_capacity(expected_members);
         let mut member_shares: Vec<Vec<(usize, usize)>> = Vec::with_capacity(expected_members);
         let mut weight_groups: Vec<WeightGroup<'_>> = Vec::new();
-        let mut prefixes: Vec<(&[F128], usize)> = Vec::new();
         let mut bound_views = vec![false; views.len()];
         let mut port_views = vec![false; views.len()];
         let check_view_ctx = |view: &ResidentBigintPortView| {
@@ -1003,7 +1001,6 @@ impl ResidentBigintSession {
                             })?;
                             port_views[view_idx] = true;
                         }
-                        let live = view.live();
                         for tensor in omega.table_tensors() {
                             for (low_row, bit_row) in tensor.word_rows().enumerate() {
                                 let old_slot = all_pairs.len();
@@ -1027,24 +1024,9 @@ impl ResidentBigintSession {
                                 {
                                     idx
                                 } else {
-                                    let count = strided_high_count(
-                                        live,
-                                        key.start,
-                                        key.low_log,
-                                        key.low_row,
-                                    );
-                                    let eq_idx = if let Some(idx) =
-                                        prefixes.iter().position(|(p, _)| *p == key.point)
-                                    {
-                                        prefixes[idx].1 = prefixes[idx].1.max(count);
-                                        idx
-                                    } else {
-                                        prefixes.push((key.point, count));
-                                        prefixes.len() - 1
-                                    };
+                                    let _ = point_domain(key.point)?;
                                     weight_groups.push(WeightGroup {
                                         key,
-                                        eq_idx,
                                         jobs: Vec::new(),
                                     });
                                     weight_groups.len() - 1
@@ -1188,15 +1170,16 @@ impl ResidentBigintSession {
             }
         }
         let fields_dev = ctx.reserve(layout.prefix_fields, total_fields)?;
-        let w_dev = ctx.reserve(layout.prefix_record_weights, layout.prefix_max_live)?;
+        let _w_dev = ctx.reserve(layout.prefix_record_weights, layout.prefix_max_live)?;
         let _bit_sums = ctx.reserve(layout.prefix_bit_sums, PREFIX_BIT_SUMS_LEN)?;
-        let eq_cache = prefixes
-            .into_iter()
-            .map(|(point, count)| equality_prefix(point, count))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut checked_faults: Vec<usize> = Vec::new();
         for (view_idx, bound) in bound_views.into_iter().enumerate() {
             if bound {
-                views[view_idx].check_fault()?;
+                let addr = views[view_idx].fault().device().addr();
+                if !checked_faults.contains(&addr) {
+                    views[view_idx].check_fault()?;
+                    checked_faults.push(addr);
+                }
             }
         }
         let encoded_range = |s: usize, e: usize| F128::from_raw((s as u128) | ((e as u128) << 64));
@@ -1220,8 +1203,7 @@ impl ResidentBigintSession {
         if fields.len() != fields_dev.len() {
             return Err(BigintScheduleError::Shape("prefix field count mismatch"));
         }
-        ctx.write_host(&fields_dev, &fields)?;
-        let mut weights: Vec<F128> = Vec::new();
+        ctx.stage_table(&fields_dev, &fields)?;
         let mut batch_jobs: Vec<BigintPrefixBitSumsJob> = Vec::new();
         for group in weight_groups {
             let view = &views[group.key.view_idx];
@@ -1229,17 +1211,18 @@ impl ResidentBigintSession {
             let old = view.old().ok_or(BigintScheduleError::Shape(
                 "prefix gather requires Z2 old words",
             ))?;
-            let buf_len = BigintPortLayout::prefix_record_weights_len(live);
-            weights.resize(buf_len, F128::zero());
-            fill_strided_weights(
-                &mut weights,
-                live,
-                group.key.start,
-                group.key.low_log,
-                group.key.low_row,
-                &eq_cache[group.eq_idx],
-            );
-            ctx.write_host(&w_dev, &weights)?;
+            let count =
+                strided_high_count(live, group.key.start, group.key.low_log, group.key.low_row)
+                    .min(point_domain(group.key.point)?);
+            if count == 0 {
+                continue;
+            }
+            let base = group
+                .key
+                .start
+                .checked_add(group.key.low_row)
+                .ok_or(BigintScheduleError::Shape("prefix base overflow"))?;
+            let low_log = if count <= 1 { 0 } else { group.key.low_log };
             let delta_stride = view.words();
             let old_stride = view.port_count() * delta_stride;
             batch_jobs.clear();
@@ -1264,22 +1247,20 @@ impl ResidentBigintSession {
                     ctx,
                     old,
                     view.deltas(),
-                    &w_dev,
                     view.fault(),
                     &fields_dev,
                     live,
                     old_stride,
                     delta_stride,
+                    group.key.point,
+                    base,
+                    low_log,
+                    count,
                     chunk,
                 )?;
             }
         }
-        drop(eq_cache);
-        for (view_idx, touched) in port_views.into_iter().enumerate() {
-            if touched {
-                views[view_idx].check_fault()?;
-            }
-        }
+        let _ = port_views;
         stage_resident_bigint_slots(
             session,
             self.proof,
@@ -1586,35 +1567,6 @@ fn point_domain(point: &[F128]) -> Result<usize, BigintScheduleError> {
         .ok_or(BigintScheduleError::Shape("eq_index"))
 }
 
-fn equality_prefix(point: &[F128], count: usize) -> Result<Vec<F128>, BigintScheduleError> {
-    if count == 0 {
-        return Ok(Vec::new());
-    }
-    if count >= point_domain(point)? {
-        return equality_table(point).map_err(|_| BigintScheduleError::Shape("eq_index"));
-    }
-    // All indices in the prefix have zeroes above the varying low bits.
-    let bits = (count - 1).bit_width() as usize;
-    let (low, high) = point.split_at(bits);
-    let scale = eq_index(high, 0).map_err(|_| BigintScheduleError::Shape("eq_index"))?;
-    let mut weights = Vec::new();
-    weights
-        .try_reserve_exact(count)
-        .map_err(|_| BigintScheduleError::Shape("prefix equality allocation"))?;
-    weights.push(scale);
-    for &coordinate in low {
-        let width = weights.len();
-        for i in 0..width {
-            let upper = weights[i] * coordinate;
-            weights[i] -= upper;
-            if weights.len() < count {
-                weights.push(upper);
-            }
-        }
-    }
-    Ok(weights)
-}
-
 fn strided_prefix_mass(
     point: &[F128],
     live: usize,
@@ -1628,23 +1580,6 @@ fn strided_prefix_mass(
     }
     let domain = point_domain(point)?;
     prefix_mass(point, count.min(domain)).map_err(|_| BigintScheduleError::Shape("eq_index"))
-}
-
-fn fill_strided_weights(
-    weights: &mut [F128],
-    live: usize,
-    start: usize,
-    low_log: usize,
-    low_row: usize,
-    eq_tbl: &[F128],
-) {
-    weights.fill(F128::zero());
-    let count = strided_high_count(live, start, low_log, low_row).min(eq_tbl.len());
-    for (high, &w) in eq_tbl.iter().enumerate().take(count) {
-        if let Some(slot) = weights.get_mut(start + (high << low_log) + low_row) {
-            *slot = w;
-        }
-    }
 }
 
 fn validate_prefix_bit_sums_dims(
@@ -1679,21 +1614,24 @@ fn validate_prefix_bit_sums_dims(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "device context, old/delta words, weights, fault latch, output table, dims, and batch"
+    reason = "device context, old/delta words, fault latch, output table, strided equality params, and batch"
 )]
 fn eval_prefix_bit_sums_batch(
     ctx: &ProofContext,
     old_words: &DeviceTable<u64>,
     delta_words: &DeviceTable<u64>,
-    record_weights: &DeviceTable<F128>,
     fault: &DeviceTable<u32>,
     out: &DeviceTable<F128>,
     live: usize,
     old_stride: usize,
     delta_stride: usize,
+    point: &[F128],
+    base: usize,
+    low_log: usize,
+    count: usize,
     jobs: &[BigintPrefixBitSumsJob],
 ) -> Result<(), BigintScheduleError> {
-    if jobs.is_empty() {
+    if jobs.is_empty() || count == 0 {
         return Ok(());
     }
     if jobs.len() > PREFIX_BIT_SUMS_MAX_BATCH {
@@ -1707,6 +1645,47 @@ fn eval_prefix_bit_sums_batch(
         .map_err(|_| BigintScheduleError::Shape("prefix bit sums stride overflow"))?;
     let delta_stride_u32 = u32::try_from(delta_stride)
         .map_err(|_| BigintScheduleError::Shape("prefix bit sums stride overflow"))?;
+    let base_u32 = u32::try_from(base)
+        .map_err(|_| BigintScheduleError::Shape("prefix bit sums base overflow"))?;
+    let low_log_u32 =
+        u32::try_from(low_log)
+            .ok()
+            .filter(|&v| v < 32)
+            .ok_or(BigintScheduleError::Shape(
+                "prefix bit sums low_log overflow",
+            ))?;
+    let count_u32 = u32::try_from(count)
+        .map_err(|_| BigintScheduleError::Shape("prefix bit sums count overflow"))?;
+    let last_g = (base as u64)
+        .checked_add(((count - 1) as u64) << low_log_u32)
+        .ok_or(BigintScheduleError::Shape(
+            "prefix bit sums stride span overflow",
+        ))?;
+    if last_g >= live as u64 {
+        return Err(BigintScheduleError::Shape(
+            "prefix bit sums strided record out of bounds",
+        ));
+    }
+    let point_bits = if count <= 1 {
+        0usize
+    } else {
+        (count - 1).bit_width() as usize
+    };
+    if point_bits > MAX_RECORD_BITS || point_bits > point.len() {
+        return Err(BigintScheduleError::Shape(
+            "prefix bit sums point bits exceed limit",
+        ));
+    }
+    let scale =
+        eq_index(&point[point_bits..], 0).map_err(|_| BigintScheduleError::Shape("eq_index"))?;
+    let raw_f128 = |v: F128| {
+        let bits = v.to_raw();
+        [bits as u64, (bits >> 64) as u64]
+    };
+    let mut point_raw = [[0u64; 2]; MAX_RECORD_BITS];
+    for (dst, &coord) in point_raw.iter_mut().zip(&point[..point_bits]) {
+        *dst = raw_f128(coord);
+    }
     let job_count = u32::try_from(jobs.len())
         .map_err(|_| BigintScheduleError::Shape("prefix bit sums batch exceeds limit"))?;
     let mut job_array = [BigintPrefixBitSumsJob::default(); PREFIX_BIT_SUMS_MAX_BATCH];
@@ -1718,7 +1697,7 @@ fn eval_prefix_bit_sums_batch(
         } else {
             (old_words.len(), old_stride)
         };
-        validate_prefix_bit_sums_dims(words_len, record_weights.len(), live, stride, offset)?;
+        validate_prefix_bit_sums_dims(words_len, live, live, stride, offset)?;
         let out_end = (job.out_offset as usize)
             .checked_add(PREFIX_BIT_SUMS_LEN)
             .ok_or(BigintScheduleError::Shape("prefix offset overflow"))?;
@@ -1732,19 +1711,23 @@ fn eval_prefix_bit_sums_batch(
     let args = BigintPrefixBitSumsArgs {
         old_words: old_words.device().cast(),
         delta_words: delta_words.device().cast(),
-        record_weights: record_weights.device().cast(),
         fault: fault.device().cast_mut().cast(),
         out: out.device_mut().cast(),
+        scale: raw_f128(scale),
+        point: point_raw,
         live: live_u32,
         old_stride: old_stride_u32,
         delta_stride: delta_stride_u32,
+        base: base_u32,
+        low_log: low_log_u32,
+        count: count_u32,
+        point_bits: point_bits as u32,
         job_count,
         jobs: job_array,
     };
     let tables = [
         old_words.ordered_fields(),
         delta_words.ordered_fields(),
-        record_weights.clone(),
         out.clone(),
         fault.ordered_fields(),
     ];
