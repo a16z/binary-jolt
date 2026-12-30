@@ -597,6 +597,8 @@ enum ScheduleOpsAction : uint32_t {
 
 constexpr uint32_t kChunkFaultSchedule = 1u << 0;
 constexpr uint32_t kChunkStoreWriteTrailer = 1u << 31;
+// A prior chunk fault stops this batch without adding a new schedule failure.
+constexpr uint64_t kInheritedChunkFault = 4ull;
 
 __global__ void __launch_bounds__(kBlockThreads, 1)
     bje_schedule_ops_kernel(ScheduleOpsArgs args) {
@@ -623,16 +625,14 @@ __global__ void __launch_bounds__(kBlockThreads, 1)
       if (threadIdx.x == 0u) {
         st.sponge.absorb_pos = ch.sponge.absorb_pos;
         st.sponge.squeeze_pos = ch.sponge.squeeze_pos;
-        st.sponge_initialized = 1u;
-        if (ch.fault != 0u && args.data[0].lo == 0ull) args.data[0] = {1ull, 4ull};
       }
     } else {
       init_sponge_from_data(st.sponge, args.data);
-      if (threadIdx.x == 0u) {
-        st.sponge_initialized = 1u;
-        ch.active = 1u;
-        if (ch.fault != 0u && args.data[0].lo == 0ull) args.data[0] = {1ull, 4ull};
-      }
+      if (threadIdx.x == 0u) ch.active = 1u;
+    }
+    if (threadIdx.x == 0u) {
+      st.sponge_initialized = 1u;
+      if (ch.fault != 0u && args.data[0].lo == 0ull) args.data[0] = {1ull, kInheritedChunkFault};
     }
     return;
   }
@@ -660,7 +660,9 @@ __global__ void __launch_bounds__(kBlockThreads, 1)
       ch.sponge.squeeze_pos = st.sponge.squeeze_pos;
       ch.active = 1u;
       ch.cursor = cursor + data_len + extra_len;
-      if (args.data[0].lo != 0ull) ch.fault |= kChunkFaultSchedule;
+      if (args.data[0].lo != 0ull && args.data[0].hi != kInheritedChunkFault) {
+        ch.fault |= kChunkFaultSchedule;
+      }
       if ((args.aux & kChunkStoreWriteTrailer) != 0u) {
         args.dst[cursor + data_len + extra_len] = {uint64_t(ch.fault), 0ull};
       }
