@@ -2,13 +2,15 @@
 
 use super::{
     append_prefix, area, balanced_widths, chunk_count_candidates, packed_cells,
-    pareto_pointer_frontier, preferred, Budget, Choice, Families, FamilySegments, Placement,
-    PlacementInput, Point, PrefixEntry, Segment, Site, UnifiedPlan, Upgrade, FIXED_COLUMNS,
-    SHEET_COLUMNS,
+    pareto_pointer_frontier, preferred, Budget, Choice, Families, FamilySegments, FreeRects,
+    Placement, PlacementInput, Point, PrefixCost, PrefixEntry, Rect, Segment, Site, UnifiedPlan,
+    Upgrade, FIXED_COLUMNS, SHEET_COLUMNS,
 };
 use crate::integer::placement::RecordPlacement;
-use crate::{Layout, TraceExponent};
+use crate::{Layout, TraceExponent, MAX_CHUNKS};
 use std::{cell::RefCell, ops::ControlFlow};
+
+const MAX_CACHES: usize = 8;
 
 thread_local! {
     static ACTIVE: RefCell<Option<Session>> = const { RefCell::new(None) };
@@ -16,7 +18,31 @@ thread_local! {
 
 #[derive(Default)]
 struct Session {
-    cache: Option<Box<Cache>>,
+    caches: Vec<Box<Cache>>,
+}
+
+impl Session {
+    fn select(&mut self, base: &Layout, log_t: TraceExponent) -> Option<&mut Cache> {
+        if let Some(pos) = self.caches.iter().position(|c| c.matches(base, log_t)) {
+            if pos != 0 {
+                let cache = self.caches.remove(pos);
+                self.caches.insert(0, cache);
+            }
+            return self.caches.first_mut().map(Box::as_mut);
+        }
+        let cache = Box::new(Cache::new(base, log_t)?);
+        if self.caches.len() >= MAX_CACHES {
+            let _ = self.caches.pop();
+        }
+        self.caches.insert(0, cache);
+        self.caches.first_mut().map(Box::as_mut)
+    }
+
+    fn drop_front(&mut self) {
+        if !self.caches.is_empty() {
+            let _ = self.caches.remove(0);
+        }
+    }
 }
 
 struct Restore(Option<Session>);
@@ -50,16 +76,11 @@ pub(super) fn select(
     ACTIVE
         .try_with(|slot| {
             let mut session = slot.try_borrow_mut().ok()?;
-            let state = &mut session.as_mut()?.cache;
-            if state
-                .as_ref()
-                .is_none_or(|cache| !cache.matches(base, log_t))
-            {
-                *state = Some(Box::new(Cache::new(base, log_t)?));
-            }
-            let plan = state.as_mut()?.evaluate(prefix, family, pointer.ranks);
+            let session = session.as_mut()?;
+            let cache = session.select(base, log_t)?;
+            let plan = cache.evaluate(prefix, family, pointer.ranks);
             if plan.is_none() {
-                *state = None;
+                session.drop_front();
             }
             plan
         })
@@ -79,15 +100,21 @@ pub(super) fn replacement(
         return None;
     };
     let _ = family.pointer?;
+    let prefix = families.prefix?;
     ACTIVE
         .try_with(|slot| {
             let mut session = slot.try_borrow_mut().ok()?;
-            let cache = session.as_mut()?.cache.as_mut()?;
-            if cache.log_t != log_t || families.prefix? != cache.prefix {
-                return None;
-            }
+            let cache = session
+                .as_mut()?
+                .caches
+                .iter_mut()
+                .find(|cache| {
+                    cache.matches(&plan.layout, log_t) && prefix == cache.prefix.as_slice()
+                })?
+                .as_mut();
             let candidate = cache.candidates.iter().find(|c| c.layout == plan.layout)?;
-            let group = cache.groups.get(candidate.group)?;
+            let group = cache.groups.get_mut(candidate.group)?;
+            group.sync_prefix(&cache.prefix, cache.prefix_gen)?;
             let point = *cache.frontier.iter().find(|p| p.0 == *chunks)?;
             let leading = Group::leading(&group.prefix);
             let choices = [&leading, family].map(|family| Choice {
@@ -95,7 +122,15 @@ pub(super) fn replacement(
                 point,
                 wider: &[],
             });
-            plan.replace_on(log_t, &candidate.site, &choices, &mut cache.replacement)
+            plan.replace_on_with(
+                log_t,
+                &candidate.site,
+                &choices,
+                &mut cache.replacement,
+                &mut cache.free,
+                &mut cache.scratch_rects,
+                &mut cache.alt_rects,
+            )
         })
         .ok()
         .flatten()
@@ -109,17 +144,23 @@ struct Cache {
     candidates: Vec<Candidate>,
     groups: Vec<Group>,
     prefix: Vec<PrefixEntry>,
+    prefix_gen: u64,
     fixed: Vec<Segment>,
     fixed_area: u64,
     ranks: Option<u64>,
     variable: Vec<u64>,
     replacement: PlacementInput,
+    free: FreeRects,
+    scratch_rects: Vec<Rect>,
+    alt_rects: Vec<Rect>,
+    best_rects: Vec<Rect>,
 }
 
-struct Winner<'a> {
+struct Winner {
     cost: (u64, usize, bool),
-    layout: &'a Layout,
-    placement: Placement,
+    candidate_idx: usize,
+    log_committed_sheets: usize,
+    log_rows: usize,
     chunks: u8,
 }
 
@@ -154,6 +195,8 @@ struct Group {
     blocks: Option<Vec<u32>>,
     min_used: usize,
     prefix: Vec<Segment>,
+    prefix_gen: u64,
+    synced_prefix_len: usize,
     area: u64,
     baseline: usize,
     orders: Vec<(Option<Point>, PlacementInput)>,
@@ -168,7 +211,11 @@ impl Group {
         }
     }
 
-    fn update(&mut self, shared: &[PrefixEntry], suffix: &[PrefixEntry]) -> Option<()> {
+    fn sync_prefix(&mut self, prefix: &[PrefixEntry], gen: u64) -> Option<()> {
+        if self.prefix_gen == gen {
+            return Some(());
+        }
+        let (shared, suffix) = prefix.split_at_checked(self.synced_prefix_len)?;
         let kept = shared
             .iter()
             .map(|entry| match entry {
@@ -179,16 +226,10 @@ impl Group {
                 PrefixEntry::RamBlock { .. } | PrefixEntry::Segment(_) => 1,
             })
             .sum();
-        self.area = self
-            .area
-            .checked_sub(area(self.prefix.get(kept..)?.iter().copied()))?;
         self.prefix.truncate(kept);
         append_prefix(&mut self.prefix, suffix, &self.ram, &mut self.blocks)?;
-        let tail = self.prefix.get(kept..)?;
-        self.area = self.area.checked_add(area(tail.iter().copied()))?;
-        if self.area == u64::MAX {
-            return None;
-        }
+        self.synced_prefix_len = prefix.len();
+        self.prefix_gen = gen;
         Some(())
     }
 }
@@ -228,6 +269,8 @@ impl Cache {
                     blocks: None,
                     min_used: used,
                     prefix: Vec::new(),
+                    prefix_gen: 0,
+                    synced_prefix_len: 0,
                     area: 0,
                     baseline: 0,
                     orders: Vec::new(),
@@ -253,24 +296,35 @@ impl Cache {
             groups,
             frontier: pareto_pointer_frontier(log_t).ok()?,
             prefix: Vec::new(),
+            prefix_gen: 0,
             fixed: Vec::new(),
             fixed_area: 0,
             ranks: None,
             variable: Vec::new(),
             replacement: PlacementInput::default(),
+            free: FreeRects::empty(),
+            scratch_rects: Vec::new(),
+            alt_rects: Vec::new(),
+            best_rects: Vec::new(),
         })
     }
 
     fn update(&mut self, prefix: &[PrefixEntry], fixed: &[Segment], ranks: u64) -> Option<usize> {
         if prefix != self.prefix {
+            let cost = PrefixCost::checked_from(prefix, self.base.log_K_ram())?;
             let common = prefix
                 .iter()
                 .zip(&self.prefix)
                 .take_while(|(a, b)| a == b)
                 .count();
-            let (shared, suffix) = prefix.split_at(common);
-            for group in &mut self.groups {
-                group.update(shared, suffix)?;
+            let mut next_areas = [0u64; MAX_CHUNKS + 1];
+            for (slot, group) in next_areas.iter_mut().zip(&self.groups) {
+                *slot = cost.checked_area(&group.ram)?;
+            }
+            self.prefix_gen = self.prefix_gen.wrapping_add(1);
+            for (group, &next_area) in self.groups.iter_mut().zip(&next_areas) {
+                group.synced_prefix_len = group.synced_prefix_len.min(common);
+                group.area = next_area;
             }
             self.prefix.clear();
             self.prefix.extend_from_slice(prefix);
@@ -322,10 +376,10 @@ impl Cache {
         ranks: u64,
     ) -> Option<UnifiedPlan> {
         let least = self.update(prefix, family.fixed, ranks)?;
-        let mut best: Option<Winner<'_>> = None;
+        let mut best: Option<Winner> = None;
         let log_t = self.log_t;
         let records = family.pointer?.log_records();
-        for candidate in &mut self.candidates {
+        for (candidate_idx, candidate) in self.candidates.iter_mut().enumerate() {
             let used = candidate.layout.used_columns();
             let aligned = best.as_ref().is_some_and(|prior| !prior.cost.2);
             // A packed pointer in a single sheet must mix if the final
@@ -370,23 +424,35 @@ impl Cache {
             if index == group.orders.len() {
                 group.orders.push((None, PlacementInput::default()));
             }
-            let (key, input) = group.orders.get_mut(index)?;
-            if key.is_none() {
+            let needs_init = group.orders.get(index)?.0.is_none();
+            if needs_init {
+                group.sync_prefix(&self.prefix, self.prefix_gen)?;
                 let leading = Group::leading(&group.prefix);
                 let choices = [&leading, family].map(|family| Choice {
                     family,
                     point,
                     wider: &[],
                 });
+                let (key, input) = group.orders.get_mut(index)?;
                 input.reset(choices.iter().copied());
                 *key = Some(point);
             }
-            let placement = if aligned && input.word_checks.is_empty() {
+            let (_, input) = group.orders.get_mut(index)?;
+            let (log_committed_sheets, log_rows) = if aligned && input.word_checks.is_empty() {
                 if candidate.mixed.as_ref().is_some_and(|m| m.matches(input)) {
                     continue;
                 }
-                match input.place_unmixed(&candidate.site, used, log_t).ok()? {
-                    ControlFlow::Continue(p) => p,
+                match input
+                    .place_unmixed_into(
+                        &candidate.site,
+                        used,
+                        log_t,
+                        &mut self.free,
+                        &mut self.scratch_rects,
+                    )
+                    .ok()?
+                {
+                    ControlFlow::Continue(dims) => dims,
                     ControlFlow::Break(through) => {
                         let mixed = candidate.mixed.get_or_insert_with(|| Mixed {
                             through,
@@ -405,22 +471,29 @@ impl Cache {
                     }
                 }
             } else {
-                input.place(&candidate.site)?
+                input.place_into(
+                    &candidate.site,
+                    &mut self.free,
+                    &mut self.scratch_rects,
+                    &mut self.alt_rects,
+                )?
             };
-            if placement.log_committed_sheets() != least {
+            if log_committed_sheets != least {
                 return None;
             }
             let cost = (
-                placement.committed_sheets(),
-                input.mixed_words(&candidate.layout, &placement, log_t),
-                !input.aligned(&placement),
+                1u64 << log_committed_sheets,
+                input.mixed_words_rects(&candidate.layout, &self.scratch_rects, log_t),
+                !input.aligned_rects(&self.scratch_rects),
             );
             // Candidates are sorted by the complete native key.
             if best.as_ref().is_none_or(|prior| cost < prior.cost) {
+                std::mem::swap(&mut self.scratch_rects, &mut self.best_rects);
                 best = Some(Winner {
                     cost,
-                    layout: &candidate.layout,
-                    placement,
+                    candidate_idx,
+                    log_committed_sheets,
+                    log_rows,
                     chunks: point.0,
                 });
                 if cost.1 == 0 && !cost.2 {
@@ -430,12 +503,16 @@ impl Cache {
         }
         let Winner {
             cost: (_, mixed_words, misaligned),
-            layout,
-            placement,
+            candidate_idx,
+            log_committed_sheets,
+            log_rows,
             chunks,
         } = best?;
+        let layout = self.candidates.get(candidate_idx)?.layout.clone();
+        let placement =
+            Placement::from_parts(log_committed_sheets, log_rows, self.best_rects.clone());
         Some(UnifiedPlan {
-            layout: layout.clone(),
+            layout,
             placement,
             pointer_chunks: vec![None, Some(chunks)],
             mixed_words,

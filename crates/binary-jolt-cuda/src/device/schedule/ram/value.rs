@@ -16,7 +16,7 @@ use std::ffi::c_void;
 use std::ptr;
 
 use binary_jolt_transcript::schedule::Failure;
-use jolt_field::{One, F128};
+use jolt_field::F128;
 
 use super::ports::Projected;
 use super::{
@@ -24,10 +24,8 @@ use super::{
     Kernels, Kind, Launch, Member, Mode, RamPlan, RamStep, RamTrace, TerminalArgs, ValueArgs,
     MAX_POINT_BITS, SCRATCH_FIELDS,
 };
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
-use crate::device::schedule::outer::{equality, Slots, Table};
+use crate::device::schedule::outer::{Slots, Table};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ProofContext};
 
@@ -44,38 +42,7 @@ pub fn value_member(log_t: usize) -> Member {
     }
 }
 
-/// `lt(y, point)` for every `y`, coordinate `k` paired with bit `k` of `y` and
-/// the highest bit most significant.
-pub fn less_than(point: &[F128]) -> Vec<F128> {
-    let one = F128::one();
-    let mut table = vec![F128::from_raw(0)];
-    for &r in point {
-        let low: Vec<_> = table.iter().map(|&lt| r + (one + r) * lt).collect();
-        let high: Vec<_> = table.iter().map(|&lt| r * lt).collect();
-        table = low;
-        table.extend(high);
-    }
-    table
-}
-
-/// Each round's suffix tables at `r`, concatenated: for round `m` the suffix
-/// `r_{>m}` splits into a low half of `la` and a high half of `lb` coordinates,
-/// and the table holds `eq` then `lt` over each half. Returns the table and each
-/// round's `(ea, la, eb, lb)`, which are [`value_windows`].
-pub fn value_suffix(r: &[F128]) -> (Vec<F128>, Vec<[usize; 4]>) {
-    let mut table = Vec::new();
-    for round in 0..r.len() {
-        let suffix = &r[round + 1..];
-        let (low, high) = suffix.split_at(suffix.len() / 2);
-        for half in [low, high] {
-            table.extend(equality(half));
-            table.extend(less_than(half));
-        }
-    }
-    (table, value_windows(r.len()))
-}
-
-/// The value-independent windows of [`value_suffix`] for `rounds` rounds.
+/// Offsets and widths of the two suffix halves at each round.
 pub fn value_windows(rounds: usize) -> Vec<[usize; 4]> {
     super::suffix_windows(rounds)
         .into_iter()
@@ -190,14 +157,8 @@ impl ValueSetup<'_> {
     }
 }
 
-#[cfg(feature = "cuda")]
 extern "C" {
     fn bjg_ram_value_setup(args: *const SetupArgs, stream: Handle) -> Status;
-}
-
-#[cfg(not(feature = "cuda"))]
-unsafe fn bjg_ram_value_setup(_: *const SetupArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
 }
 
 /// The relation's constants as [`ValueTables::params`] holds them.
@@ -214,7 +175,7 @@ pub struct ValueTables<'a> {
     pub b: [&'a DeviceTable<F128>; 3],
     /// `r_cycle`, one field per cycle bit.
     pub r_cycle: &'a DeviceTable<F128>,
-    /// The table of [`value_suffix`] at `r_cycle`.
+    /// Equality and less-than suffix tables for the cycle point.
     pub suffix: &'a DeviceTable<F128>,
     /// The three fields of [`value_params`].
     pub params: &'a DeviceTable<F128>,
@@ -598,46 +559,3 @@ impl<'a> FoldedValue<'a> {
 }
 
 producer!(FoldedValue);
-
-#[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "the oracle uses valid fixed-size field points"
-)]
-mod tests {
-    use super::*;
-    use binary_jolt_verifier::points::{eq, eq_index, lt};
-
-    fn lookup(table: &[F128], [a, l, b, h]: [usize; 4], key: usize) -> (F128, F128) {
-        let lo = a + (key & ((1 << l) - 1));
-        let hi = b + (key >> l);
-        (
-            table[lo] * table[hi],
-            table[hi + (1 << h)] + table[hi] * table[lo + (1 << l)],
-        )
-    }
-
-    // keep: (c) Check every T26 suffix split against verifier equality and ordering.
-    #[test]
-    fn value_suffix_matches_verifier_at_all_rounds() {
-        let r: Vec<_> = (0..26).map(|i| F128::from_raw(13 + 71 * i)).collect();
-        let (table, windows) = value_suffix(&r);
-        assert_eq!(suffix_fields(r.len()).unwrap(), table.len());
-        assert_eq!(windows.len(), r.len());
-        for (m, window) in windows.into_iter().enumerate() {
-            let suffix = &r[m + 1..];
-            for cycle in [0_usize, 1, 7, 8, 8191, 8192, 8193, (1 << 26) - 1] {
-                let key = cycle >> (m + 1);
-                let point: Vec<_> = (0..suffix.len())
-                    .map(|i| F128::from_raw(((key >> i) & 1) as u128))
-                    .collect();
-                let expected = eq_index(suffix, key).unwrap();
-                assert_eq!(eq(&point, suffix).unwrap(), expected);
-                assert_eq!(
-                    lookup(&table, window, key),
-                    (expected, lt(&point, suffix).unwrap())
-                );
-            }
-        }
-    }
-}

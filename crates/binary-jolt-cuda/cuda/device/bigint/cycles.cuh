@@ -7,11 +7,7 @@
 #include "../../f128.cuh"
 #include "ports.cuh"
 
-#ifdef __CUDACC__
 #define BJC_BC_INLINE __host__ __device__ __forceinline__
-#else
-#define BJC_BC_INLINE inline
-#endif
 
 namespace bjc {
 namespace bigint_cycles {

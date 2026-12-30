@@ -26,7 +26,6 @@ use crate::device::{whir, DeviceTable, ExpandedTrace, ProofContext, Shape};
 pub(crate) use hosted::{validate_gather, PrefixPlan};
 pub use hosted::{validate_resident_gather_fields, ResidentGatherPlan, ResidentPrefixTables};
 pub(crate) use program::SelectorProgram;
-#[cfg(feature = "cuda")]
 pub(crate) use program::{Addresses, MAX_TRACE_WORDS};
 pub use program::{FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 
@@ -389,14 +388,12 @@ impl CrossingMaps {
 /// The resident inputs of a fold: the expanded trace words and bytecode index,
 /// and what the expansion read them from.
 pub(crate) struct Resident<'a> {
-    #[cfg(feature = "cuda")]
     words: &'a [DeviceTable<u64>],
     index: &'a DeviceTable<u32>,
     rows: &'a TraceRows,
 }
 
 /// The device addresses of a [`Resident`] that one fold reads.
-#[cfg(feature = "cuda")]
 pub(crate) struct ResidentAddresses {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
     pub(crate) index: *const c_void,
@@ -407,24 +404,20 @@ impl<'a> Resident<'a> {
     /// The inputs of a trace lent by [`crate::CudaSession::with_expanded_trace`].
     pub(crate) fn of(trace: &'a ExpandedTrace) -> Option<Self> {
         Some(Self {
-            #[cfg(feature = "cuda")]
             words: trace.words(),
             index: trace.index(),
             rows: trace.rows()?,
         })
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn words(&self) -> &'a [DeviceTable<u64>] {
         self.words
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn index(&self) -> &'a DeviceTable<u32> {
         self.index
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn rows(&self) -> &'a TraceRows {
         self.rows
     }
@@ -433,7 +426,6 @@ impl<'a> Resident<'a> {
     /// Refuses a trace whose tables belong to another proof context, a trace
     /// of another length, layout or bytecode table, and committed rows that
     /// miss a sheet the program reads or lack a matching claim in `ctx`.
-    #[cfg(feature = "cuda")]
     pub(crate) fn addresses(
         &self,
         ctx: &ProofContext,

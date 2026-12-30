@@ -5,7 +5,6 @@ use std::ops::RangeInclusive;
 
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceCopy, PlanError, Shape, TableId};
-#[cfg(feature = "cuda")]
 use crate::device::{DeviceTable, ProofContext};
 
 /// Checked byte size for `count` tables of `len` elements of type `T`.
@@ -32,7 +31,6 @@ pub fn declare_array<T: DeviceCopy, const N: usize>(
 }
 
 /// Reserves `N` equal-length live device tables from `ids`.
-#[cfg(feature = "cuda")]
 pub fn reserve_array<T: DeviceCopy, const N: usize>(
     ctx: &ProofContext,
     ids: [TableId<T>; N],
@@ -46,7 +44,7 @@ pub fn reserve_array<T: DeviceCopy, const N: usize>(
         .map_err(|_| ScheduleError::Plan(PlanError::Overflow))
 }
 
-/// Declares paired `<Shape>`, `#[cfg(feature = "cuda")] <Live>`, and `<Lens>` structs with
+/// Declares paired `<Shape>`, `<Live>`, and `<Lens>` structs with
 /// automatic checked `bytes()` accounting and `reserve(&self, ctx, adjust)`.
 ///
 /// Entries: optional leading `core: CoreStorage,`, `name: T`, `name: [T; N]`,
@@ -157,12 +155,10 @@ macro_rules! define_tables {
             }
         }
 
-        #[cfg(feature = "cuda")]
         $vis struct $live {
             $($vis $lf: $crate::device::engine::define_tables!(@lv ($lk $lf, $($lr)*)),)*
         }
 
-        #[cfg(feature = "cuda")]
         impl $shape {
             $vis fn reserve(
                 &self,

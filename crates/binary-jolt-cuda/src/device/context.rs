@@ -1,12 +1,10 @@
 //! Proof-scoped region leases and CUDA submission ordering.
 
-#[cfg(feature = "cuda")]
 mod ingress;
 mod transfer;
 mod upload;
 
 use std::any::TypeId;
-#[cfg(feature = "cuda")]
 use std::cmp::Reverse;
 use std::ffi::c_void;
 use std::mem::{size_of, MaybeUninit};
@@ -18,20 +16,16 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use jolt_field::F128;
 
 use crate::device::error::{CudaFault, GpuError, OpError};
-#[cfg(feature = "cuda")]
-use crate::device::ffi::{
-    cuda_event_create_with_flags, cuda_event_elapsed_time, MEMCPY_DEVICE_TO_DEVICE,
-};
+use crate::device::ffi::{cuda_event_create_with_flags, cuda_event_elapsed_time};
 use crate::device::ffi::{
     cuda_event_record, cuda_event_synchronize, cuda_graph_exec_destroy, cuda_graph_launch,
     cuda_memcpy, cuda_memcpy_async, cuda_memset_async, cuda_set_device, cuda_stream_synchronize,
-    cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_HOST,
-    MEMCPY_HOST_TO_DEVICE, SUCCESS,
+    cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_DEVICE,
+    MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, SUCCESS,
 };
 use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIALS};
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
 use crate::device::telemetry;
-#[cfg(feature = "cuda")]
 use crate::device::telemetry::DeviceTelemetry;
 use crate::device::whir::WhirWorkspace;
 use crate::device::{AuthenticatedStaticTable, DeviceInner, ORACLE_UPLOAD_BYTES};
@@ -48,11 +42,9 @@ struct ContextInner {
     device: Arc<DeviceInner>,
     state: Arc<Mutex<Submission>>,
     whir: Arc<WhirWorkspace>,
-    #[cfg(feature = "cuda")]
     timeline: Mutex<Vec<TimelineEntry>>,
 }
 
-#[cfg(feature = "cuda")]
 #[derive(Clone, Copy, Debug)]
 struct TimelineEntry {
     call: &'static str,
@@ -72,9 +64,8 @@ const MAX_CACHED_GRAPHS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CachedStep {
-    Interpret(Option<u32>),
+    Interpret,
     Grind(u32),
-    DenseRound,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +75,6 @@ pub(crate) struct GraphCacheKey {
     pub(crate) round_at: u32,
     pub(crate) multiprocessors: u32,
     pub(crate) spans: Vec<(u32, u32, CachedStep)>,
-    pub(crate) dense: Option<(u64, [usize; 7])>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +85,6 @@ struct DeviceOwner {
     compute_addr: usize,
     copy_addr: usize,
     before_copy_addr: usize,
-    #[cfg(feature = "cuda")]
     arena_generation: u64,
 }
 
@@ -108,7 +97,6 @@ impl DeviceOwner {
             compute_addr: device.compute.addr(),
             copy_addr: device.copy.addr(),
             before_copy_addr: device.before_copy.addr(),
-            #[cfg(feature = "cuda")]
             arena_generation: device.arena_generation(),
         }
     }
@@ -491,7 +479,6 @@ impl Submission {
     /// `base..base + total_bytes` must lie inside the device arena, its first
     /// `seed_bytes` must already be queued on `device.copy`, and the caller must
     /// hold `device.upload_next`.
-    #[cfg(feature = "cuda")]
     unsafe fn enqueue_copy_d2d_repeat(
         &mut self,
         device: &DeviceInner,
@@ -607,7 +594,6 @@ impl Submission {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl<T: DeviceCopy> DeviceTable<T> {
     pub(crate) fn read_prefix(&self, len: usize) -> Result<Vec<T>, GpuError> {
         if len > self.len() {
@@ -628,14 +614,12 @@ impl ProofContext {
         self.device().arena_capacity as u64
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn device_inner(&self) -> Arc<DeviceInner> {
         Arc::clone(&self.inner.device)
     }
 
     /// Records the post-reduce event on `device.compute` so an asynchronous
     /// cross-chunk ingress copy may enter the arena tail once `REDUCE_CYCLES` finishes.
-    #[cfg(feature = "cuda")]
     pub(crate) fn record_after_reduce(&self) -> Result<(), GpuError> {
         self.selected(|device, state| {
             if device.staging.after_reduce.is_null() {
@@ -666,7 +650,6 @@ impl ProofContext {
             inner: Arc::new(ContextInner {
                 state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
                 whir: Arc::default(),
-                #[cfg(feature = "cuda")]
                 timeline: Mutex::new(Vec::new()),
                 device,
             }),
@@ -707,7 +690,6 @@ impl ProofContext {
         Ok(DeviceTable::new(self.clone(), lease, len))
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn table_capacity<T>(&self, id: TableId<T>) -> Result<usize, GpuError> {
         let plan = &self.device().plan;
         if id.plan != plan.id {
@@ -910,7 +892,7 @@ impl ProofContext {
         let exec: Handle = ptr::with_exposed_provenance_mut(entry.exec);
         let captured_launches = entry.captured_launches;
         bucket.entries.push(entry);
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         super::ffi::vram::mark("reuse", stream.addr(), exec.addr(), 0);
         // SAFETY: holding `cache` keeps `exec` alive in this device's bucket
         // through `cudaGraphLaunch`; caller holds exclusive stream submission.
@@ -1030,15 +1012,12 @@ impl ProofContext {
     }
 
     pub(crate) fn time_on_compute<R>(&self, call: &'static str, body: impl FnOnce() -> R) -> R {
-        let _ = (self.device(), call);
-        #[cfg(feature = "cuda")]
         if telemetry::gpu_timeline_enabled() && !telemetry::is_capturing() {
             return self.time_on_compute_cuda(call, body);
         }
         body()
     }
 
-    #[cfg(feature = "cuda")]
     fn time_on_compute_cuda<R>(&self, call: &'static str, body: impl FnOnce() -> R) -> R {
         let device = self.device();
         let start = Self::alloc_timeline_event(device);
@@ -1077,7 +1056,6 @@ impl ProofContext {
         result
     }
 
-    #[cfg(feature = "cuda")]
     fn alloc_timeline_event(device: &DeviceInner) -> Option<Handle> {
         if let Some(addr) = lock(&device.timeline_events).pop() {
             return Some(ptr::with_exposed_provenance_mut(addr));
@@ -1170,7 +1148,6 @@ impl ProofContext {
         self.write_host_at(table, 0, values)
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn fence_compute_after_copy<T>(
         &self,
         table: &DeviceTable<T>,
@@ -1441,7 +1418,6 @@ impl ProofContext {
 }
 
 impl ContextInner {
-    #[cfg(feature = "cuda")]
     fn emit_gpu_timeline(&self, healthy: bool) {
         use std::collections::BTreeMap;
 
@@ -1616,7 +1592,6 @@ impl Drop for ContextInner {
     fn drop(&mut self) {
         let mut state = lock(&self.state);
         let fenced = self.drain_locked(&mut state);
-        #[cfg(feature = "cuda")]
         self.emit_gpu_timeline(fenced && state.fault.is_none());
         self.flush_graphs_locked(&mut state, !fenced);
         if fenced && state.fault.is_some() {

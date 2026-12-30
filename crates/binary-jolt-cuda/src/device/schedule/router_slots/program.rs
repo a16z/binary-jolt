@@ -3,7 +3,6 @@
 //! source words; and each shape's fold index, split into a source-word part and
 //! a selector part whose sum is `RouterShape::fold_index`.
 
-#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
@@ -36,7 +35,6 @@ const FACTORS: usize = 3;
 const SHEET_COLUMNS: usize = 256;
 /// Threads per fold block and the fold grid's cap, as in the CUDA file.
 const FOLD_THREADS: usize = 256;
-#[cfg(feature = "cuda")]
 const FOLD_BLOCKS: usize = 2048;
 const MAX_FOLD_SHARDS: usize = 4;
 const MAX_ROW_SHARDS: usize = 4;
@@ -84,7 +82,6 @@ pub(crate) struct Pass {
 /// `RouterFoldArgs` in `cuda/engine/router_slots.cu`. The program holds the row
 /// table at word 0, the bit tables at word `luts`, the `u32` fold indices at
 /// word `indices`, and the packed route-weight scatter runs at word `routes`.
-#[cfg(feature = "cuda")]
 #[repr(C)]
 pub(crate) struct FoldArgs {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
@@ -116,12 +113,10 @@ pub(crate) struct FoldArgs {
 }
 
 const _: () = assert!(size_of::<Pass>() == 28 * 4);
-#[cfg(feature = "cuda")]
 const _: () =
     assert!(size_of::<FoldArgs>() == 17 * 8 + 69 * 8 + 10 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
 
 /// The device addresses of one fold.
-#[cfg(feature = "cuda")]
 pub(crate) struct Addresses<'a> {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
     pub(crate) index: *const c_void,
@@ -308,7 +303,6 @@ impl FoldProgram {
         self.sheets
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn route_runs(&self) -> (u64, u32) {
         (self.routes as u64, self.route_runs)
     }
@@ -318,12 +312,10 @@ impl FoldProgram {
         self.fields.clone()
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn packed_fields(&self) -> &[F128] {
         &self.fields
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn digest(&self) -> [u8; 32] {
         self.digest
     }
@@ -363,7 +355,6 @@ impl FoldProgram {
 
     /// The fold's arguments, or `None` for a cycle count that is not a power
     /// of two or does not fit the kernel.
-    #[cfg(feature = "cuda")]
     pub(crate) fn args(&self, at: Addresses<'_>) -> Option<FoldArgs> {
         if !at.cycles.is_power_of_two()
             || u32::try_from(at.cycles).is_err()

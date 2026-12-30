@@ -3,44 +3,37 @@
 
 use binary_jolt_keccak::Shape;
 
-use super::{Groups, KeccakGkrBackend, KeccakGkrError};
+use super::launch::{Address, Extent};
+use super::{u32_of, Buffers, Geometry, Groups, KeccakGkrBackend, KeccakGkrError};
 
-#[cfg(feature = "cuda")]
-mod device {
-    use binary_jolt_keccak::Shape;
+impl Geometry {
+    pub(in crate::keccak_gkr) fn new(
+        shape: Shape,
+        counts: [usize; 2],
+    ) -> Result<Self, KeccakGkrError> {
+        let groups = Groups::for_counts(shape.n(), counts).ok_or(KeccakGkrError::InputLength(
+            counts[0].saturating_add(counts[1]),
+        ))?;
+        Ok(Self {
+            shape,
+            extent: Extent {
+                words: 0,
+                groups,
+                depth: u32_of(shape.depth())?,
+                segments: u32_of(shape.segments())?,
+            },
+            y_vars: shape.y_vars(),
+        })
+    }
 
-    use super::super::launch::{Address, Extent};
-    use super::super::{u32_of, Buffers, Geometry, Groups, KeccakGkrError};
-
-    impl Geometry {
-        pub(in crate::keccak_gkr) fn new(
-            shape: Shape,
-            counts: [usize; 2],
-        ) -> Result<Self, KeccakGkrError> {
-            let groups = Groups::for_counts(shape.n(), counts).ok_or(
-                KeccakGkrError::InputLength(counts[0].saturating_add(counts[1])),
-            )?;
-            Ok(Self {
-                shape,
-                extent: Extent {
-                    words: 0,
-                    groups,
-                    depth: u32_of(shape.depth())?,
-                    segments: u32_of(shape.segments())?,
-                },
-                y_vars: shape.y_vars(),
-            })
-        }
-
-        pub(in crate::keccak_gkr) fn layout(
-            &self,
-            base: Address,
-        ) -> Result<(Buffers, usize), KeccakGkrError> {
-            self.extent
-                .groups
-                .layout(base, self.shape.n_log(), self.segments(), self.y_vars)
-                .map_err(KeccakGkrError::Size)
-        }
+    pub(in crate::keccak_gkr) fn layout(
+        &self,
+        base: Address,
+    ) -> Result<(Buffers, usize), KeccakGkrError> {
+        self.extent
+            .groups
+            .layout(base, self.shape.n_log(), self.segments(), self.y_vars)
+            .map_err(KeccakGkrError::Size)
     }
 }
 

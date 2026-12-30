@@ -21,7 +21,7 @@ pub mod bridge;
 pub(crate) mod hosted;
 pub use hosted::{HostedCyclesCapacity, HostedCyclesProgram};
 mod image;
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;
 
 use std::ffi::c_void;
@@ -36,14 +36,15 @@ use binary_jolt_transcript::schedule::{
 use binary_jolt_verifier::public::routes::{Factor, SourceWord};
 use jolt_field::{Field, F128};
 
-use self::hosted::HostedCycles;
+use self::hosted::{HostedCycles, HostedRounds};
+use self::image::BYTE_ENTRIES;
 pub use self::image::{
     digit_words, ImageError, ImageShape, RouterCyclesImage, FACTORS, MAX_DIGITS, MAX_WORDS, SHAPES,
 };
 pub(crate) use self::image::{ImageArgs, ProgramBytecode, ResidentProgram};
 use self::state::FIELDS;
 use super::compile::{Step, FIELDS as SCHEDULE_FIELDS};
-use super::outer::{equality, Region, Slots, Table};
+use super::outer::{Region, Slots, Table};
 use super::router_slots::{CrossingMaps, Resident, SelectorProgram};
 use super::{PreparedSchedule, Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
 pub(crate) use crate::device::budget::ROUTER_CYCLES;
@@ -299,27 +300,35 @@ impl RouterCyclesPlan {
         self.claim
     }
 
-    /// The fields of the public table: `r_cycle`, the member claims, then
-    /// [`Self::cycle_equality`].
-    fn public_fields(&self) -> usize {
-        let equality: usize = (0..self.log_t)
-            .map(|round| {
-                let bits = self.log_t - round - 1;
-                (1 << (bits / 2)) + (1 << (bits - bits / 2))
-            })
-            .sum();
-        self.log_t + SHAPES + equality
+    // Round k only needs r_cycle[k+1..]. Each half stores suffixes of
+    // width w at indices 2^w..2^(w+1), including the empty suffix.
+    fn split(&self) -> usize {
+        (self.log_t - 1) / 2
     }
 
-    /// Kernel launches the producer enqueues over the batch: a configure
-    /// launch, a native and a finish launch per round, and one launch per
-    /// terminal absorb.
+    fn public_fields(&self) -> usize {
+        self.log_t + SHAPES + (2 << self.split()) + (1 << (self.log_t - self.split()))
+    }
+
+    fn native_terminal(&self, first: usize, len: usize) -> bool {
+        self.openings.as_ref().is_none_or(|openings| {
+            openings[first..first + len]
+                .iter()
+                .any(|opening| *opening != RouterCyclesOpening::Hosted)
+        })
+    }
+
+    /// Native launches, excluding absorbs written entirely by hosted members.
     pub fn producer_launches(&self) -> usize {
         (self.steps.iter())
             .map(|&(_, step)| match step {
-                RouterCyclesStep::Round { round, .. } => 2 + usize::from(round == 0),
-                RouterCyclesStep::Terminal { first, .. } => {
-                    1 + 3 * usize::from(first == 0 && self.openings.is_some())
+                RouterCyclesStep::Round { round, .. } => {
+                    let quad_factors = round == 2 && round == self.first_write();
+                    2 + usize::from(round == 0) + usize::from(quad_factors)
+                }
+                RouterCyclesStep::Terminal { first, len, .. } => {
+                    usize::from(self.native_terminal(first, len))
+                        + 3 * usize::from(first == 0 && self.openings.is_some())
                 }
             })
             .sum()
@@ -384,30 +393,14 @@ impl RouterCyclesPlan {
         (round - self.first_write()).is_multiple_of(2)
     }
 
-    /// The low and high suffix-equality halves of each round, concatenated:
-    /// round `k` weights pair `i` by `eq(r_cycle[k + 1..], i)`.
-    pub fn cycle_equality(&self, r_cycle: &[F128]) -> Option<Vec<F128>> {
-        (r_cycle.len() == self.log_t).then_some(())?;
-        let mut table = Vec::new();
-        for round in 0..self.log_t {
-            let suffix = &r_cycle[round + 1..];
-            let (lo, hi) = suffix.split_at(suffix.len() / 2);
-            table.extend(equality(lo));
-            table.extend(equality(hi));
-        }
-        Some(table)
-    }
-
-    /// Each round's `(lo_offset, lo_bits, hi_offset)` in [`Self::cycle_equality`].
+    /// Each round's (low offset, low bits, high offset) in the device equality table.
     pub fn cycle_windows(&self) -> Vec<[usize; 3]> {
-        let mut offset = 0;
+        let split = self.split();
         (0..self.log_t)
             .map(|round| {
-                let bits = self.log_t - round - 1;
-                let (lo_bits, hi_bits) = (bits / 2, bits - bits / 2);
-                let window = [offset, lo_bits, offset + (1 << lo_bits)];
-                offset += (1 << lo_bits) + (1 << hi_bits);
-                window
+                let lo = split.saturating_sub(round);
+                let hi = self.log_t - round - 1 - lo;
+                [1 << lo, lo, (2 << split) + (1 << hi)]
             })
             .collect()
     }
@@ -504,6 +497,9 @@ pub(crate) struct RoundArgs {
     pub hi_offset: u64,
     pub crossings: [u64; 2],
     pub history_fault: u64,
+    pub scaled: u64,
+    pub variant: u64,
+    pub prefix: u64,
     pub lo_bits: u32,
     pub bound: u32,
     pub decoded: u32,
@@ -511,7 +507,7 @@ pub(crate) struct RoundArgs {
     pub layout: ImageArgs,
 }
 
-const _: () = assert!(size_of::<RoundArgs>() == 32 * 8 + 4 * 4 + size_of::<ImageArgs>());
+const _: () = assert!(size_of::<RoundArgs>() == 35 * 8 + 4 * 4 + size_of::<ImageArgs>());
 
 /// `RcConfigureArgs` in `cuda/device/router_cycles.cu`.
 #[repr(C)]
@@ -521,6 +517,9 @@ pub(crate) struct ConfigureArgs {
     pub claims: u64,
     pub image: u64,
     pub r_cycle: u64,
+    pub scaled: u64,
+    pub word_coefficients: u64,
+    pub byte_map: u64,
     pub coefficients: [u64; SHAPES],
     pub factor_tables: [u64; FACTORS],
     pub factor_lens: [u32; FACTORS],
@@ -528,6 +527,8 @@ pub(crate) struct ConfigureArgs {
     pub sources: [u32; SHAPES],
     pub additive_role: u32,
     pub log_t: u32,
+    pub split: u32,
+    pub words: u32,
     pub pad: u32,
 }
 
@@ -567,6 +568,7 @@ pub(crate) struct EndpointArgs {
     pub history_fault: u64,
     pub hist: u64,
     pub hist_cap: u64,
+    pub folded: u64,
     pub words_len: u32,
     pub blocks: u32,
     pub log_t: u32,
@@ -592,22 +594,18 @@ pub(crate) struct TerminalArgs {
 }
 
 const _: () =
-    assert!(size_of::<ConfigureArgs>() == (4 + SHAPES + FACTORS) * 8 + (16 + FACTORS) * 4);
+    assert!(size_of::<ConfigureArgs>() == (7 + SHAPES + FACTORS) * 8 + (18 + FACTORS) * 4);
 const _: () = assert!(size_of::<FinishArgs>() == 6 * 8 + 2 * 4 + 6 * 8);
 const _: () = assert!(
     size_of::<TerminalArgs>() == 7 * 8 + (2 + OPENINGS_PER_OP) * 4 + size_of::<ImageArgs>()
 );
 const _: () = assert!(
     size_of::<EndpointArgs>()
-        == (MAX_WORDS + 10 + LOG_T_MAX as usize) * 8 + 4 * 4 + size_of::<ImageArgs>()
+        == (MAX_WORDS + 11 + LOG_T_MAX as usize) * 8 + 4 * 4 + size_of::<ImageArgs>()
 );
 
 /// One kernel launch of a folded step.
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "read by the CUDA launch")
-)]
 pub(crate) enum Launch<'a> {
     Configure(&'a ConfigureArgs),
     Round(&'a RoundArgs),
@@ -637,7 +635,6 @@ impl Kernels for Cuda {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{c_void, EndpointArgs, ImageArgs, TerminalArgs};
     use super::{ConfigureArgs, FinishArgs, Handle, Launch, RoundArgs, Status};
@@ -696,27 +693,6 @@ mod raw {
     }
 }
 
-#[cfg(not(feature = "cuda"))]
-mod raw {
-    use super::{c_void, Handle, ImageArgs, Launch, Status};
-    use crate::device::ffi::ERROR_NO_DEVICE;
-
-    pub(super) unsafe fn build_image(
-        _: &ImageArgs,
-        _: *const c_void,
-        _: *mut c_void,
-        _: Handle,
-    ) -> Status {
-        crate::device::ffi::unlinked()
-    }
-
-    /// # Safety
-    /// Never touches memory; a featureless build has no device.
-    pub(super) unsafe fn launch(_: Launch<'_>, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-}
-
 /// Enqueues `launches` in order and returns the first failing status.
 ///
 /// # Safety
@@ -762,6 +738,7 @@ pub(crate) struct RouterCyclesCore<'a, T> {
     plan: &'a RouterCyclesPlan,
     image: &'a RouterCyclesImage,
     tables: Regions<T>,
+    folded: Option<T>,
     windows: Vec<[usize; 3]>,
 }
 
@@ -777,9 +754,14 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         let cycles = 1_usize << plan.log_t;
         let [a, b] = plan.bank_fields();
         let layout = image.layout();
-        let writable = [tables.banks[0], tables.banks[1], tables.state]
-            .into_iter()
-            .all(|t| !t.region().read_only);
+        let writable = [
+            tables.banks[0],
+            tables.banks[1],
+            tables.state,
+            tables.public,
+        ]
+        .into_iter()
+        .all(|t| !t.region().read_only);
         let resident = tables.resident.is_some();
         let digits_ok = match (layout.digits, tables.digits) {
             (0, _) => true,
@@ -829,6 +811,7 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                 plan,
                 image,
                 tables,
+                folded: None,
                 windows,
             })
             .ok_or(ScheduleError::at(0, Failure::TableShape))
@@ -875,6 +858,7 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         let public = Self::address(step, tables.public)?;
         let (out, stream) = step.destination();
         let mut launches = Vec::with_capacity(3);
+        let native = self.native_args(step, round, public, state)?;
         let configure;
         if round == 0 {
             let image = self.image.args();
@@ -883,13 +867,17 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                 claims: public + (plan.log_t * size_of::<F128>()) as u64,
                 image: Self::address(step, tables.image)?,
                 r_cycle: public,
+                scaled: native.scaled,
+                word_coefficients: image.coefficients,
+                byte_map: image.bytes,
+                words: image.words,
                 factor_tables: image.factor_tables,
                 factor_lens: image.factor_lens,
                 kind: self.image.kinds(),
                 sources: image.sources,
                 additive_role: u32::from(plan.additive) * 4 + u32::from(!plan.additive) * 255,
                 log_t: plan.log_t as u32,
-                pad: 0,
+                split: plan.split() as u32,
                 ..ConfigureArgs::default()
             };
             for (slot, &member) in args.coefficients.iter_mut().zip(&plan.members) {
@@ -900,7 +888,6 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
             configure = args;
             launches.push(Launch::Configure(&configure));
         }
-        let native = self.native_args(step, round, public, state)?;
         launches.push(Launch::Round(&native));
         let [inv_a, inv_a1, a4] = node_constants().ok_or(Failure::Sink)?;
         let finish = FinishArgs {
@@ -996,7 +983,32 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         } else {
             draws[0] = step.draw(plan.start + round - 1)?.addr() as u64;
         }
+        // B is dead until the round after materialization. Its prefix holds the
+        // byte maps for the two native trace passes, including the fused reply.
+        let scaled = if round <= 2
+            && first_write >= 2
+            && b_fields * COLUMNS >= SHAPES * MAX_WORDS * BYTE_ENTRIES
+        {
+            bank(false)?.0
+        } else {
+            0
+        };
+        // Keep the variant lift and the eight factor digits behind the byte
+        // maps. R2 consumes them before R3 reuses B as a dense bank.
+        let map_fields = SHAPES * MAX_WORDS * BYTE_ENTRIES;
+        let variant = if scaled != 0
+            && tables.resident.is_some()
+            && first_write == 2
+            && b_fields * COLUMNS >= map_fields + (3 << (plan.log_t - 1))
+        {
+            scaled + (map_fields * size_of::<F128>()) as u64
+        } else {
+            0
+        };
         Ok(RoundArgs {
+            scaled,
+            variant,
+            prefix,
             words,
             index: tables.index.address as u64,
             digits: tables.digits.map_or(0, |d| d.address as u64),
@@ -1037,6 +1049,10 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
     ) -> Result<(i32, u8), Failure> {
         let _span = tracing::info_span!("cuda.router_cycles.terminal", first, len).entered();
         let plan = self.plan;
+        let native = plan.native_terminal(first, len);
+        if !native && first != 0 {
+            return Ok((SUCCESS, 0));
+        }
         let a = plan.writes_a(plan.log_t - 1);
         let table = self.tables.banks[usize::from(!a)];
         let stride = plan.bank_fields()[usize::from(!a)];
@@ -1088,6 +1104,11 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                     history_fault: resident.history_fault,
                     hist: Self::address(step, dead_bank)?,
                     hist_cap: dead_fields as u64,
+                    folded: self
+                        .folded
+                        .map(|table| Self::address(step, table))
+                        .transpose()?
+                        .unwrap_or(0),
                     words_len: resident.word_count as u32,
                     log_t: log_t as u32,
                     blocks: (resident.prefix + usize::from(resident.prefix < resident.cycles))
@@ -1099,7 +1120,9 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                 launches.push(Launch::Endpoint(&endpoint_args));
             }
         }
-        launches.push(Launch::Terminal(&args));
+        if native {
+            launches.push(Launch::Terminal(&args));
+        }
         // SAFETY: the bank holds two fields per column; the leased endpoint
         // scratch holds its reduced fields and every block partial.
         let status = unsafe { launch_all(kernels, stream, &launches) };
@@ -1136,7 +1159,7 @@ fn graph_nodes(lowered: &SchedulePlan, plan: &RouterCyclesPlan) -> GraphNodes {
     let spans = &lowered.spans;
     let count = |f: fn(&Step) -> bool| spans.iter().filter(|s| f(&s.step)).count();
     GraphNodes {
-        interpreters: count(|s| matches!(s, Step::Interpret(_))),
+        interpreters: count(|s| matches!(s, Step::Interpret)),
         producer: plan.producer_launches(),
         grinds: count(|s| matches!(s, Step::Grind(_))),
         spans: spans.len(),
@@ -1163,6 +1186,7 @@ pub struct RouterCyclesResident {
     pub(crate) image_endpoints: u64,
     pub(crate) row_count: u64,
     pub(crate) endpoint: u64,
+    pub(crate) position_cache: u64,
 }
 
 impl RouterCyclesResident {
@@ -1214,6 +1238,7 @@ impl RouterCyclesResident {
             image_endpoints: 0,
             row_count: 0,
             endpoint: 0,
+            position_cache: 0,
         })
     }
 }
@@ -1371,12 +1396,9 @@ impl DeviceImage {
         let prefix =
             DeviceTable::<F128>::new(ctx.clone(), table.lease.clone(), image.values().len());
         ctx.stage_table(&prefix, image.values())?;
-        let input = match image
-            .resident
-            .as_ref()
-            .and_then(|p| p.input.map(|id| (p, id)))
-        {
-            Some((program, id)) => {
+        let input = match &image.resident {
+            Some(program) => {
+                let id = program.input;
                 let (fields, digest) = program.packed();
                 let input = if let Some(cache) = cache {
                     cache.fields_with_digest(ctx, id, fields.len(), fields, digest)?
@@ -1527,12 +1549,10 @@ impl RouterCyclesLayout {
             .transpose()?;
         let mut public = inputs.r_cycle.to_vec();
         public.extend(plan.members.iter().map(|&member| inputs.claims[member]));
-        public.extend(plan.cycle_equality(inputs.r_cycle).ok_or_else(refuse)?);
-        let upload = |id, values: &[F128]| {
-            let table = ctx.reserve(id, values.len())?;
-            ctx.stage_table(&table, values)?;
-            Ok::<_, GpuError>(table.into_read_only())
-        };
+        let public_table = ctx.reserve(ids.public, plan.public_fields())?;
+        let prefix =
+            DeviceTable::<F128>::new(ctx.clone(), public_table.lease.clone(), public.len());
+        ctx.stage_table(&prefix, &public)?;
         let raw = |id: Option<(TableId<u64>, usize)>, values: &[u64]| {
             id.map(|(id, _)| {
                 DeviceTable::from_host(ctx, id, values).map(DeviceTable::into_read_only)
@@ -1571,7 +1591,7 @@ impl RouterCyclesLayout {
             resident,
             crossings,
             endpoint,
-            public: upload(ids.public, &public)?,
+            public: public_table,
             banks: [
                 ctx.reserve(ids.banks[0], a * COLUMNS)?,
                 ctx.reserve(ids.banks[1], b * COLUMNS)?,
@@ -1607,6 +1627,14 @@ pub struct RouterCycles<'p, 't> {
 }
 
 pub(crate) trait CycleAttachmentProducer {
+    fn claim_member(&self) -> Option<&HostedCycles> {
+        None
+    }
+
+    fn folded_sources(&self, _round: usize) -> Option<&DeviceTable<F128>> {
+        None
+    }
+
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>);
 
     fn enqueue_round(
@@ -1616,7 +1644,7 @@ pub(crate) trait CycleAttachmentProducer {
         round: usize,
         first_round_draw: usize,
         coefficient_draw: usize,
-        degree: u8,
+        batch: &mut HostedRounds,
     ) -> Result<Status, Failure>;
 
     fn enqueue_terminal(
@@ -1631,6 +1659,10 @@ pub(crate) trait CycleAttachmentProducer {
 }
 
 impl CycleAttachmentProducer for HostedCycles {
+    fn claim_member(&self) -> Option<&HostedCycles> {
+        self.has_device_claim().then_some(self)
+    }
+
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
         inputs.extend(self.inputs());
     }
@@ -1642,7 +1674,7 @@ impl CycleAttachmentProducer for HostedCycles {
         round: usize,
         first_round_draw: usize,
         coefficient_draw: usize,
-        degree: u8,
+        batch: &mut HostedRounds,
     ) -> Result<Status, Failure> {
         self.enqueue_round(
             step,
@@ -1650,7 +1682,7 @@ impl CycleAttachmentProducer for HostedCycles {
             round,
             first_round_draw,
             coefficient_draw,
-            degree,
+            batch,
         )
     }
 
@@ -1697,9 +1729,7 @@ impl RouterCycles<'_, '_> {
             return Err(ScheduleError::at(0, Failure::ClaimShape));
         }
         let producer = self.producer()?;
-        let pending = self
-            .schedule
-            .submit_router_cycles(start, values, &producer, mode)?;
+        let pending = self.schedule.submit_async(start, values, &producer, mode)?;
         pending.finish()
     }
 
@@ -1709,13 +1739,25 @@ impl RouterCycles<'_, '_> {
         values: &Values,
         mode: TailMode,
         hosted: &[HostedCycleMember<'_>],
-    ) -> Result<Run, ScheduleError> {
+    ) -> Result<(Run, Vec<F128>), ScheduleError> {
         let _span =
             tracing::info_span!("cuda.router_cycles.run", log_t = self.layout.plan.log_t).entered();
         self.check_values(values)?;
         let refuse = || ScheduleError::at(0, Failure::ClaimShape);
         let plan = &self.layout.plan;
-        let resident = self.resident.ok_or_else(refuse)?;
+        let mut resident = self.resident.ok_or_else(refuse)?;
+        // From R5 onward the last column of A uses at most the first
+        // quarter of its R2 extent. The PC histogram needs at most N/4
+        // fields and starts at the opposite end of the bank.
+        if plan.first_write() == 2 && plan.log_t >= 10 {
+            let stride = plan.bank_fields()[0];
+            let start = COLUMNS * stride - stride / 2;
+            if self.banks[0].len() < COLUMNS * stride {
+                return Err(refuse());
+            }
+            resident.position_cache =
+                self.banks[0].device().addr() as u64 + (start * size_of::<F128>()) as u64;
+        }
         let openings = plan.openings.as_deref().ok_or_else(refuse)?;
         if plan.claim.inputs.len as usize != SHAPES + hosted.len()
             || hosted.iter().enumerate().any(|(i, member)| {
@@ -1742,18 +1784,36 @@ impl RouterCycles<'_, '_> {
             return Err(refuse());
         }
         let mut native = self.producer()?;
+        native.core.folded = hosted
+            .iter()
+            .find_map(|member| member.producer.folded_sources(plan.log_t - 1));
+        if native.core.folded.is_some_and(|bank| bank.len() < 12) {
+            return Err(refuse());
+        }
+        let mut initial = HostedRounds::new(2, 0);
         for member in hosted {
             member.producer.collect_inputs(&mut native.inputs);
+            if let Some(link) = member.producer.claim_member() {
+                let slot = plan.claim.inputs.start as usize + member.index;
+                link.stage_claim(resident, slot, &mut initial)
+                    .map_err(|kind| ScheduleError::at(0, kind))?;
+            }
         }
         let producer = CompositeCyclesProducer {
             native,
             hosted,
             resident,
         };
-        let pending = self
-            .schedule
-            .submit_router_cycles(start, values, &producer, mode)?;
-        pending.finish()
+        let pending = self.schedule.submit_router_cycles(
+            start,
+            values,
+            &producer,
+            mode,
+            &mut |base, stream| initial.submit_claims(base, stream),
+        )?;
+        let mut inputs = vec![F128::default(); plan.claim.inputs.len as usize];
+        let run = pending.finish_with_inputs(plan.claim.inputs, &mut inputs)?;
+        Ok((run, inputs))
     }
 
     fn check_values(&self, values: &Values) -> Result<(), ScheduleError> {
@@ -1830,6 +1890,23 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
         let plan = self.native.core.plan;
         let planned = plan.step_for(step.index(), step.op())?;
         let (mut status, degree) = self.native.core.enqueue(&step, &Cuda)?;
+        // The resident launches precede batch submission on the same stream.
+        let folded = if let RouterCyclesStep::Round { round, .. } = planned {
+            self.hosted
+                .iter()
+                .find_map(|member| member.producer.folded_sources(round))
+                .map(|bank| {
+                    if bank.len() < 6 << (plan.log_t - round) {
+                        return Err(Failure::TableShape);
+                    }
+                    Ok(step.input(bank)?.addr() as u64)
+                })
+                .transpose()?
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let mut batch = HostedRounds::new(degree, folded);
         for member in self.hosted {
             if status != SUCCESS {
                 break;
@@ -1845,7 +1922,7 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
                         round,
                         plan.first_round_draw(),
                         draw,
-                        degree,
+                        &mut batch,
                     )?
                 }
                 RouterCyclesStep::Terminal { first, len, .. } => {
@@ -1864,6 +1941,9 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
                     )?
                 }
             };
+        }
+        if status == SUCCESS {
+            status = batch.submit(step.destination().1);
         }
         Ok((status, degree))
     }

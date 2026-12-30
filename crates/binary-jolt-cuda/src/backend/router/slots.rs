@@ -48,7 +48,6 @@ use crate::device::schedule::{
     },
     ScheduleError,
 };
-#[cfg(feature = "cuda")]
 use crate::device::ExpandedTrace;
 use crate::device::{DeviceTable, StreamArtifacts};
 use crate::{CudaSession, Shape};
@@ -419,7 +418,6 @@ impl CudaSession<'_> {
         })
     }
 
-    #[cfg(feature = "cuda")]
     pub(in crate::backend) fn start_router_slots<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,

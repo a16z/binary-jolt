@@ -38,7 +38,6 @@ use crate::device::engine::{
     outer_member_spec, replay_run, row_fields, ChunkStorage, CoreStorage, LoweredSchedule,
     OuterTables, RowPatches, OUTER_ROW_VARS, ROW_PATCH_FIELDS,
 };
-#[cfg(feature = "cuda")]
 use crate::device::engine::{
     BatchSession, ChunkTranscript, OuterRunTables, OuterStepper, StandaloneOuterHooks,
     CHUNK_FAULT_OUTER_STATUS,
@@ -124,9 +123,6 @@ impl ResidentOuter<'_> {
         [flag_id, patch_id]: [TableId<F128>; 2],
         (flag_fields, patch_capacity): (usize, usize),
     ) -> Result<Option<(RowPatches, usize)>, OuterError> {
-        if !cfg!(feature = "cuda") {
-            return Ok(None);
-        }
         let _span = tracing::info_span!("cuda.outer.resident").entered();
         let plan = &ctx.device().plan;
         let Some(rows) = self
@@ -477,35 +473,29 @@ impl OuterLayout {
         if layout.lowered.member_count() == 0 {
             return Err(OuterError::Relation);
         }
-        let _ = (layout, ctx, words, patches, active, tau, start, values);
-        #[cfg(feature = "cuda")]
-        if cfg!(feature = "cuda") {
-            let run_tables =
-                OuterRunTables::prepare(ctx, &layout.tables, layout.log_t, tau, active)?;
-            let stepper = OuterStepper::new(&run_tables, words, patches, 0)?;
-            let chunk_storage = ctx
-                .device()
-                .plan
-                .chunk_storage()
-                .ok_or(OuterError::Relation)?;
-            let mut chunk = ChunkTranscript::begin(ctx, chunk_storage)?;
-            if let Some(status) = patches.status() {
-                chunk.check_u128_bound(
-                    status,
-                    0,
-                    patches.patch_limit() as u64,
-                    CHUNK_FAULT_OUTER_STATUS,
-                )?;
-            }
-            let session = BatchSession::start(ctx, layout.core, &layout.lowered, start, values)?;
-            let mut hooks = StandaloneOuterHooks { stepper };
-            chunk.execute_batch(session, &mut hooks, None, true)?;
-            let mut receipt = chunk
-                .flush_with_faults()?
-                .map_err(|_| OuterError::Relation)?;
-            return receipt.runs.pop().ok_or(OuterError::Relation);
+        let run_tables = OuterRunTables::prepare(ctx, &layout.tables, layout.log_t, tau, active)?;
+        let stepper = OuterStepper::new(&run_tables, words, patches, 0)?;
+        let chunk_storage = ctx
+            .device()
+            .plan
+            .chunk_storage()
+            .ok_or(OuterError::Relation)?;
+        let mut chunk = ChunkTranscript::begin(ctx, chunk_storage)?;
+        if let Some(status) = patches.status() {
+            chunk.check_u128_bound(
+                status,
+                0,
+                patches.patch_limit() as u64,
+                CHUNK_FAULT_OUTER_STATUS,
+            )?;
         }
-        Err(OuterError::Relation)
+        let session = BatchSession::start(ctx, layout.core, &layout.lowered, start, values)?;
+        let mut hooks = StandaloneOuterHooks { stepper };
+        chunk.execute_batch(session, &mut hooks, None, true)?;
+        let mut receipt = chunk
+            .flush_with_faults()?
+            .map_err(|_| OuterError::Relation)?;
+        receipt.runs.pop().ok_or(OuterError::Relation)
     }
 
     #[expect(

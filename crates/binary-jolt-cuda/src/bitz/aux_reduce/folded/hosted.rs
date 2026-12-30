@@ -1,6 +1,5 @@
 //! A hosted auxiliary member over the immutable WHIR row lease.
 
-#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 
 use binary_jolt_prover::stages::hosted::{device::HostedDeviceSpec, HostedProver};
@@ -13,7 +12,6 @@ use jolt_field::F128;
 use jolt_poly::{CompressedPoly, UnivariatePoly};
 use jolt_sumcheck::{ProveRounds, SumcheckError};
 
-#[cfg(feature = "cuda")]
 use super::weights::window;
 use super::{
     FoldedReduction, FoldedReductionError, Plan, ProjectionTables, Weights, FIELD_WORDS, SYMBOL_LOG,
@@ -22,17 +20,12 @@ use crate::bitz::aux_reduce::{
     launch::{AuxArgs, AuxOp},
     Reduction,
 };
-#[cfg(feature = "cuda")]
 use crate::device::schedule::outer::Slots;
-#[cfg(feature = "cuda")]
 use crate::device::schedule::ram::batch::LocalStep;
-#[cfg(feature = "cuda")]
 use crate::device::schedule::SchedulePlan;
 use crate::device::DeviceTable;
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::Failure;
 
-#[cfg(feature = "cuda")]
 #[expect(
     unsafe_code,
     reason = "same launch ABI as the auxiliary projection backend"
@@ -204,17 +197,6 @@ impl Reduction for Member {
 }
 
 impl Member {
-    #[cfg(not(feature = "cuda"))]
-    fn submit(
-        _: &[DeviceTable<F128>; 7],
-        _: AuxArgs,
-        _: bool,
-        _: Option<&DeviceTable<F128>>,
-    ) -> Result<(), FoldedReductionError> {
-        Err(FoldedReductionError::Geometry)
-    }
-
-    #[cfg(feature = "cuda")]
     #[expect(unsafe_code, reason = "the projection plan bounds every table range")]
     fn submit(
         inputs: &[DeviceTable<F128>; 7],
@@ -300,12 +282,10 @@ impl HostedProver for Member {
 }
 
 impl Member {
-    #[cfg(feature = "cuda")]
     pub(crate) fn tables(&self) -> &[DeviceTable<F128>; 7] {
         &self.tables
     }
 
-    #[cfg(feature = "cuda")]
     #[expect(
         unsafe_code,
         reason = "the composite producer holds each projection and draw slot"

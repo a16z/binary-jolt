@@ -1,9 +1,7 @@
 //! Engine-driven `router.slots` batch over `cuda/engine/router_slots.cu` and
 //! `cuda/engine/round.cu` (`bje_round_multi_plain_quad` / `bje_multi_plain_quad_terminal`).
 
-#[cfg(feature = "cuda")]
 use std::mem::size_of;
-#[cfg(feature = "cuda")]
 use std::ptr;
 
 use binary_jolt_kernels::router::shape::RouterShape;
@@ -23,25 +21,18 @@ use crate::device::schedule::router_slots::{
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ExpandedTrace, PlanError, ProofContext, Shape};
 
-#[cfg(feature = "cuda")]
 use super::ffi::{ops, RouterSlotsGatherExitArgs, RouterSlotsGatherRoundArgs};
-#[cfg(feature = "cuda")]
 use super::{
     BatchSession, ChunkTranscript, ExitOpPlan, ExternalSinkMode, ExternalSinkSpec, MemberHooks,
     MultiPlainQuadRoundSpec, MultiPlainQuadShapeSpec, MultiPlainQuadTerminalShape, RoundStep,
     TableAccess,
 };
-#[cfg(feature = "cuda")]
 use crate::device::context::lock;
-#[cfg(feature = "cuda")]
 use crate::device::schedule::router_slots::{Addresses, Resident};
 
-#[cfg(feature = "cuda")]
 const ROUND_THREADS: usize = 256;
-#[cfg(feature = "cuda")]
 const SHAPE_BLOCKS: usize = 256;
 const SHAPE_STATE_FIELDS: usize = SHAPES * 5;
-#[cfg(feature = "cuda")]
 const MISSING_EXPANSION: ScheduleError = ScheduleError::Unsupported {
     op_index: 0,
     op: "a proof session without an expanded trace",
@@ -86,7 +77,6 @@ pub enum RouterSlotsPrefix<'a> {
     Bound(DeviceTable<F128>, &'a ResidentGatherPlan),
 }
 
-#[cfg(feature = "cuda")]
 #[derive(Clone, Copy, Debug)]
 struct ShapeAt {
     len: usize,
@@ -95,7 +85,6 @@ struct ShapeAt {
     active: bool,
 }
 
-#[cfg(feature = "cuda")]
 fn shape_at_occupied(occupied: &[usize], round: usize) -> ShapeAt {
     let bind = round > 0 && occupied.binary_search(&(round - 1)).is_ok();
     let bound = occupied.partition_point(|&slot| slot < round) - usize::from(bind);
@@ -107,7 +96,6 @@ fn shape_at_occupied(occupied: &[usize], round: usize) -> ShapeAt {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn round_items(at: ShapeAt, round: usize) -> usize {
     let pairs = at.len / 2;
     match (at.bind, at.active) {
@@ -125,7 +113,6 @@ struct PrefixLayout {
     pairs: u32,
 }
 
-#[cfg(feature = "cuda")]
 struct PreparedPrefix {
     fields: DeviceTable<F128>,
     receipt: DeviceTable<F128>,
@@ -133,7 +120,6 @@ struct PreparedPrefix {
     plan: PrefixPlan,
 }
 
-#[cfg(feature = "cuda")]
 #[derive(Debug)]
 pub(crate) struct PendingFold {
     fields: DeviceTable<F128>,
@@ -147,18 +133,14 @@ pub(crate) struct PendingFold {
 #[derive(Debug)]
 pub struct RouterSlotsBatch {
     schedule: Schedule,
-    #[cfg(feature = "cuda")]
     lowered: LoweredSchedule,
     tables: SlotsTables,
     prefix: Option<PrefixLayout>,
     shapes: Vec<RouterShape>,
-    #[cfg(feature = "cuda")]
     occupied: [Vec<usize>; SHAPES],
     offsets: [usize; SHAPES + 1],
     program_fields: usize,
-    #[cfg(feature = "cuda")]
     output_weights_len: usize,
-    #[cfg(feature = "cuda")]
     log_t: usize,
 }
 
@@ -327,21 +309,16 @@ impl RouterSlotsBatch {
             Ok::<_, ScheduleError>((tables, prefix))
         })?;
 
-        let _ = (&lowered, &occupied, output_weights_len, log_t);
         Ok(Self {
             schedule,
-            #[cfg(feature = "cuda")]
             lowered,
             tables,
             prefix,
             shapes: shapes.to_vec(),
-            #[cfg(feature = "cuda")]
             occupied,
             offsets,
             program_fields,
-            #[cfg(feature = "cuda")]
             output_weights_len,
-            #[cfg(feature = "cuda")]
             log_t,
         })
     }
@@ -354,7 +331,6 @@ impl RouterSlotsBatch {
         self.offsets[SHAPES]
     }
 
-    #[cfg(feature = "cuda")]
     pub fn half_fields(&self) -> usize {
         (self.fold_fields() / 2).max(1)
     }
@@ -394,7 +370,6 @@ impl RouterSlotsBatch {
     }
 
     /// Only the cycle point is needed for F. The column weights and prefix claims arrive later.
-    #[cfg(feature = "cuda")]
     pub(crate) fn enqueue_fold(
         &self,
         ctx: &ProofContext,
@@ -497,49 +472,6 @@ impl RouterSlotsBatch {
         crossings: Option<(&CrossingMaps, u64)>,
         prepare: impl FnOnce(),
     ) -> Result<(Run, Vec<F128>), ScheduleError> {
-        let _ = (
-            self,
-            &ctx,
-            &trace,
-            &fold_program,
-            &call,
-            &prefix,
-            &crossings,
-            &prepare,
-        );
-        #[cfg(feature = "cuda")]
-        if cfg!(feature = "cuda") {
-            return self.run_resident_cuda(
-                ctx,
-                trace,
-                fold_program,
-                call,
-                prefix,
-                crossings,
-                prepare,
-            );
-        }
-        Err(ScheduleError::Unsupported {
-            op_index: 0,
-            op: "router.slots engine requires the cuda feature",
-        })
-    }
-
-    #[cfg(feature = "cuda")]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "explicit resident inputs and overlap hook"
-    )]
-    fn run_resident_cuda(
-        &self,
-        ctx: &ProofContext,
-        trace: &ExpandedTrace,
-        fold_program: &FoldProgram,
-        call: RouterSlotsRunInputs<'_>,
-        prefix: RouterSlotsPrefix<'_>,
-        crossings: Option<(&CrossingMaps, u64)>,
-        prepare: impl FnOnce(),
-    ) -> Result<(Run, Vec<F128>), ScheduleError> {
         let _span = tracing::info_span!("cuda.router.slots").entered();
         let refuse = || ScheduleError::at(0, Failure::TableShape);
         let fold = lock(&trace.slot_fold).take().ok_or_else(refuse)?;
@@ -620,7 +552,6 @@ impl RouterSlotsBatch {
     }
 }
 
-#[cfg(feature = "cuda")]
 struct SlotsHooks<'a, F: FnOnce()> {
     batch: &'a RouterSlotsBatch,
     live: &'a LiveSlotsTables,
@@ -630,7 +561,6 @@ struct SlotsHooks<'a, F: FnOnce()> {
     prepare: Option<F>,
 }
 
-#[cfg(feature = "cuda")]
 impl<'a, F: FnOnce()> SlotsHooks<'a, F> {
     fn bank(
         &self,
@@ -646,7 +576,6 @@ impl<'a, F: FnOnce()> SlotsHooks<'a, F> {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl<F: FnOnce()> MemberHooks for SlotsHooks<'_, F> {
     type Error = ScheduleError;
 
@@ -857,7 +786,6 @@ impl PrefixLayout {
         }))
     }
 
-    #[cfg(feature = "cuda")]
     fn stage_gathers(
         &self,
         ctx: &ProofContext,
@@ -916,7 +844,6 @@ impl PrefixLayout {
         })
     }
 
-    #[cfg(feature = "cuda")]
     fn prepare_resident(
         &self,
         ctx: &ProofContext,
@@ -941,7 +868,6 @@ impl PrefixLayout {
         })
     }
 
-    #[cfg(feature = "cuda")]
     fn prepare_bound(
         &self,
         ctx: &ProofContext,
@@ -985,7 +911,6 @@ impl PrefixLayout {
 mod tests {
     use std::sync::Arc;
 
-    #[cfg(feature = "cuda")]
     use binary_jolt_arith::bytecode::BytecodeRow;
     use binary_jolt_arith::{Configuration, CycleFacts, Layout};
     use binary_jolt_kernels::source::layout::TraceLayout;
@@ -1026,11 +951,9 @@ mod tests {
         shapes: Arc<[RouterShape]>,
         schedule: Schedule,
         program: FoldProgram,
-        #[cfg(feature = "cuda")]
         device: DeviceCase,
     }
 
-    #[cfg(feature = "cuda")]
     struct DeviceCase {
         folds: Vec<Vec<F128>>,
         weights: Vec<F128>,
@@ -1094,7 +1017,6 @@ mod tests {
             layout,
         )
         .unwrap();
-        #[cfg(feature = "cuda")]
         let device = {
             use crate::device::schedule::router_slots::MAX_TRACE_WORDS;
 
@@ -1174,7 +1096,6 @@ mod tests {
             shapes,
             schedule,
             program,
-            #[cfg(feature = "cuda")]
             device,
         }
     }
@@ -1201,7 +1122,6 @@ mod tests {
     }
 
     // keep: (c) GPU router.slots engine batch matches the CPU prover across RV64I and AP with PAD rows
-    #[cfg(feature = "cuda")]
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
     fn router_slots_engine_matches_cpu_prover() {

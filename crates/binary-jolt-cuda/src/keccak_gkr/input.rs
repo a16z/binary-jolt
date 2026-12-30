@@ -1,8 +1,14 @@
 //! Map a joint domain to two block-aligned prefixes without materializing the gap.
 
 use binary_jolt_keccak::Shape;
+use jolt_field::F128;
 
-use super::{Groups, KeccakGkrError, BLOCK};
+use super::cuda::CudaDriver;
+use super::launch::Address;
+use super::{Groups, KeccakGkrBackend, KeccakGkrError, BLOCK, LANES};
+use crate::device::DeviceTable;
+
+type State = [u64; LANES];
 
 pub(super) fn partition_counts(
     shape: Shape,
@@ -16,107 +22,87 @@ pub(super) fn partition_counts(
     }
 }
 
-#[cfg(feature = "cuda")]
-pub(super) use device::Lanes;
+pub(super) struct Lanes<'a> {
+    pub shape: Shape,
+    pub counts: [usize; 2],
+    parts: [&'a [State]; 2],
+}
 
-#[cfg(feature = "cuda")]
-mod device {
-    use binary_jolt_keccak::Shape;
-    use jolt_field::F128;
-
-    use super::super::launch::Address;
-    use super::super::{CudaDriver, KeccakGkrBackend, KeccakGkrError, BLOCK, LANES};
-    use super::partition_counts;
-    use crate::device::DeviceTable;
-
-    type State = [u64; LANES];
-
-    pub(in super::super) struct Lanes<'a> {
-        pub shape: Shape,
-        pub counts: [usize; 2],
-        parts: [&'a [State]; 2],
+impl<'a> Lanes<'a> {
+    fn single(shape: Shape, inputs: &'a [State]) -> Result<Self, KeccakGkrError> {
+        let counts = partition_counts(shape, Some(inputs.len()), None)?;
+        let (a, b) = inputs.split_at(counts[0]);
+        Ok(Self {
+            shape,
+            counts,
+            parts: [a, b],
+        })
     }
 
-    impl<'a> Lanes<'a> {
-        fn single(shape: Shape, inputs: &'a [State]) -> Result<Self, KeccakGkrError> {
-            let counts = partition_counts(shape, Some(inputs.len()), None)?;
-            let (a, b) = inputs.split_at(counts[0]);
-            Ok(Self {
-                shape,
-                counts,
-                parts: [a, b],
-            })
-        }
-
-        fn pair(
-            shape: Shape,
-            short: &'a [State],
-            sponge: &'a [State],
-        ) -> Result<Self, KeccakGkrError> {
-            Ok(Self {
-                shape,
-                counts: partition_counts(shape, Some(short.len()), Some(sponge.len()))?,
-                parts: [short, sponge],
-            })
-        }
-
-        pub(in super::super) fn upload(
-            &self,
-            driver: &mut CudaDriver,
-            mut dst: Address,
-        ) -> Result<(), KeccakGkrError> {
-            for (half, count) in self.counts.into_iter().enumerate() {
-                let states = &self.parts[half][..count];
-                #[cfg(target_endian = "little")]
-                let bytes = crate::device::bytes_of(states.as_flattened());
-                #[cfg(target_endian = "big")]
-                let bytes = &states
-                    .iter()
-                    .flatten()
-                    .flat_map(|w| w.to_le_bytes())
-                    .collect::<Vec<_>>();
-                if !bytes.is_empty() {
-                    driver.upload_lanes(dst, bytes)?;
-                }
-                dst += (count.div_ceil(BLOCK) * BLOCK * size_of::<State>()) as u64;
-            }
-            Ok(())
-        }
+    fn pair(shape: Shape, short: &'a [State], sponge: &'a [State]) -> Result<Self, KeccakGkrError> {
+        Ok(Self {
+            shape,
+            counts: partition_counts(shape, Some(short.len()), Some(sponge.len()))?,
+            parts: [short, sponge],
+        })
     }
 
-    impl KeccakGkrBackend {
-        /// Seed the joint table and open the final permutation lanes at the low routing point.
-        pub(crate) fn shared(
-            shape: Shape,
-            inputs: &[&[State]],
-            point: &[F128],
-            arena: DeviceTable<u8>,
-        ) -> Result<(Self, Vec<[F128; LANES]>), KeccakGkrError> {
-            if !(1..=2).contains(&inputs.len())
-                || point.len() != shape.n_log() - (inputs.len() - 1)
-                || inputs.iter().any(|part| part.len() > 1 << point.len())
-            {
-                return Err(KeccakGkrError::Partitions);
+    pub(super) fn upload(
+        &self,
+        driver: &mut CudaDriver,
+        mut dst: Address,
+    ) -> Result<(), KeccakGkrError> {
+        for (half, count) in self.counts.into_iter().enumerate() {
+            let states = &self.parts[half][..count];
+            #[cfg(target_endian = "little")]
+            let bytes = crate::device::bytes_of(states.as_flattened());
+            #[cfg(target_endian = "big")]
+            let bytes = &states
+                .iter()
+                .flatten()
+                .flat_map(|w| w.to_le_bytes())
+                .collect::<Vec<_>>();
+            if !bytes.is_empty() {
+                driver.upload_lanes(dst, bytes)?;
             }
-            let mut packed;
-            let lanes = match inputs {
-                [single] => Lanes::single(shape, single)?,
-                [short, sponge] if shape.n() == BLOCK => {
-                    // Both 256-row corners share one transpose block.
-                    packed = short.to_vec();
-                    packed.resize(BLOCK / 2, [0; LANES]);
-                    packed.extend_from_slice(sponge);
-                    Lanes::single(shape, &packed)?
-                }
-                [short, sponge] => Lanes::pair(shape, short, sponge)?,
-                _ => return Err(KeccakGkrError::Partitions),
-            };
-            let mut backend = Self::seed(CudaDriver::in_arena(arena), lanes, point)?;
-            let outputs = backend.download_field(
-                backend.buffers.opening + size_of::<[F128; LANES]>() as u64,
-                LANES * inputs.len(),
-            )?;
-            Ok((backend, outputs.as_chunks::<LANES>().0.to_vec()))
+            dst += (count.div_ceil(BLOCK) * BLOCK * size_of::<State>()) as u64;
         }
+        Ok(())
+    }
+}
+
+impl KeccakGkrBackend {
+    /// Seed the joint table and open the final permutation lanes at the low routing point.
+    pub(crate) fn shared(
+        shape: Shape,
+        inputs: &[&[State]],
+        point: &[F128],
+        arena: DeviceTable<u8>,
+    ) -> Result<(Self, Vec<[F128; LANES]>), KeccakGkrError> {
+        if !(1..=2).contains(&inputs.len())
+            || point.len() != shape.n_log() - (inputs.len() - 1)
+            || inputs.iter().any(|part| part.len() > 1 << point.len())
+        {
+            return Err(KeccakGkrError::Partitions);
+        }
+        let mut packed;
+        let lanes = match inputs {
+            [single] => Lanes::single(shape, single)?,
+            [short, sponge] if shape.n() == BLOCK => {
+                // Both 256-row corners share one transpose block.
+                packed = short.to_vec();
+                packed.resize(BLOCK / 2, [0; LANES]);
+                packed.extend_from_slice(sponge);
+                Lanes::single(shape, &packed)?
+            }
+            [short, sponge] => Lanes::pair(shape, short, sponge)?,
+            _ => return Err(KeccakGkrError::Partitions),
+        };
+        let mut backend = Self::seed(CudaDriver::in_arena(arena), lanes, point)?;
+        let outputs = backend.download_field(
+            backend.buffers.opening + size_of::<[F128; LANES]>() as u64,
+            LANES * inputs.len(),
+        )?;
+        Ok((backend, outputs.as_chunks::<LANES>().0.to_vec()))
     }
 }

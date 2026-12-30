@@ -37,7 +37,7 @@ use jolt_transcript::ClearDomain;
 use crate::device::schedule::{
     ram::ports::Prefix,
     reduce_family::{FamilyCapacity, FamilyProgram},
-    router_cycles::{bridge::BridgeProjectionCapacity, HostedCyclesCapacity},
+    router_cycles::HostedCyclesCapacity,
 };
 
 /// Schedule-derived hosted member counts per native sumcheck host batch.
@@ -65,7 +65,6 @@ impl HostedMembers {
 pub(crate) struct IntegerBridgeCapacity {
     pub(crate) prefix_members: usize,
     pub(crate) prefix_pairs: usize,
-    pub(crate) projection: Option<BridgeProjectionCapacity>,
     pub(crate) ram_weight_fields: usize,
     pub(crate) hosted_cycles: Vec<HostedCyclesCapacity>,
     pub(crate) reduce_family: Option<FamilyCapacity>,
@@ -161,7 +160,6 @@ impl IntegerBridgeCapacity {
             .sum::<usize>();
         let live = placement.live() as usize;
         let cycles = 1_usize << placement.log_t();
-        capacity.projection = Some(BridgeProjectionCapacity::for_gathers(gathers, live)?);
         let sparse_image_fields = gathers
             .iter()
             .map(|gather| support_rows(gather, live))
@@ -337,7 +335,6 @@ impl IntegerBridgeCapacity {
     }
 
     fn extend_gather(&mut self, columns: usize, fields: usize, wire: usize) {
-        self.projection = None;
         if let Some(existing) = self.hosted_cycles.first_mut() {
             existing.columns += columns;
             existing.input_fields += fields;

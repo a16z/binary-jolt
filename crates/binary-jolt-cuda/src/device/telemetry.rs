@@ -15,10 +15,8 @@
 use binary_jolt_prover::state::ProofScope;
 use std::cell::{Cell, RefCell};
 use std::fmt::Debug;
-#[cfg(any(test, feature = "test-utils", feature = "cuda"))]
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(any(test, feature = "test-utils", feature = "cuda"))]
 use std::sync::OnceLock;
 #[cfg(any(test, feature = "test-utils"))]
 use std::time::Instant;
@@ -39,7 +37,6 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 static NEXT_THREAD: AtomicU64 = AtomicU64::new(1);
 #[cfg(any(test, feature = "test-utils"))]
 static CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
-#[cfg(feature = "cuda")]
 static GPU_TIMELINE_ENABLED: OnceLock<bool> = OnceLock::new();
 
 macro_rules! bump {
@@ -86,11 +83,8 @@ struct ProofWindow {
 thread_local! {
     static LOCAL: Cell<DeviceTelemetry> = Cell::default();
     static WAITS: Cell<u64> = const { Cell::new(0) };
-    #[cfg(feature = "cuda")]
     static SUBMISSION_SEQ: Cell<u64> = const { Cell::new(0) };
-    #[cfg(feature = "cuda")]
     static STAGE_RANGES: RefCell<Vec<(Stage, Range<u64>)>> = const { RefCell::new(Vec::new()) };
-    #[cfg(feature = "cuda")]
     static LAST_KERNEL: Cell<Option<&'static str>> = const { Cell::new(None) };
     static ATTEMPT: RefCell<Attempt> = RefCell::default();
     static OBSERVATION_DEPTH: Cell<usize> = const { Cell::new(0) };
@@ -256,10 +250,6 @@ impl DeviceTelemetry {
 /// Counts one call of the runtime or launcher `symbol`: `cudaGraphLaunch` is a
 /// launch, and every `bjg_*`, `bje_*`, and `binary_jolt_launch_*` launcher is a launch,
 /// or a captured launcher call when this thread is [`capturing`].
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "only cuda launches record calls")
-)]
 pub(crate) fn called(symbol: &'static str) {
     if matches!(
         symbol,
@@ -281,7 +271,6 @@ pub(crate) fn called(symbol: &'static str) {
         || symbol.starts_with("bje_")
         || symbol.starts_with("binary_jolt_launch_")
     {
-        #[cfg(feature = "cuda")]
         LAST_KERNEL.set(Some(symbol));
         (false, CAPTURING.get())
     } else {
@@ -334,7 +323,6 @@ pub(crate) fn copied(kind: i32, bytes: usize) {
 /// Attributes H2D bytes already counted in process-wide `H2D_BYTES` on a
 /// background staging thread to the current thread's local observation without
 /// double-counting the process counter.
-#[cfg(feature = "cuda")]
 pub(crate) fn attribute_local_h2d(bytes: u64) {
     if bytes != 0 {
         DeviceTelemetry {
@@ -345,34 +333,28 @@ pub(crate) fn attribute_local_h2d(bytes: u64) {
     }
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) fn gpu_timeline_enabled() -> bool {
     *GPU_TIMELINE_ENABLED.get_or_init(|| std::env::var_os("BINARY_JOLT_GPU_TIMELINE").is_some())
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) fn is_capturing() -> bool {
     CAPTURING.get()
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) fn clear_last_kernel() {
     LAST_KERNEL.set(None);
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) fn take_last_kernel() -> Option<&'static str> {
     LAST_KERNEL.replace(None)
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) fn next_submission_seq() -> u64 {
     let seq = SUBMISSION_SEQ.get();
     SUBMISSION_SEQ.set(seq.wrapping_add(1));
     seq
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) fn stage_for_submission(seq: u64) -> &'static str {
     STAGE_RANGES.with_borrow(|ranges| {
         ranges
@@ -715,7 +697,6 @@ pub(crate) struct Observation {
     parent: Attempt,
     before: DeviceTelemetry,
     waits: u64,
-    #[cfg(feature = "cuda")]
     start_seq: u64,
     top_level: bool,
     isolated: bool,
@@ -790,7 +771,6 @@ impl Observation {
             parent: ATTEMPT.take(),
             before,
             waits: DeviceTelemetry::local_waits(),
-            #[cfg(feature = "cuda")]
             start_seq: SUBMISSION_SEQ.get(),
             top_level,
             isolated,
@@ -860,7 +840,6 @@ impl Observation {
         let traffic = after.since(self.before).since(nested);
         let waits = DeviceTelemetry::local_waits() - self.waits - nested_waits;
         if self.top_level {
-            #[cfg(feature = "cuda")]
             {
                 if stage == Stage::Ingress {
                     STAGE_RANGES.with_borrow_mut(Vec::clear);

@@ -12,7 +12,6 @@ mod ffi;
 pub mod outer;
 mod plan;
 pub mod router_slots;
-#[cfg(feature = "cuda")]
 mod runner;
 mod tables;
 #[cfg(test)]
@@ -20,7 +19,6 @@ mod tests;
 
 pub use crate::define_tables;
 pub use chunk::ChunkStorage;
-#[cfg(feature = "cuda")]
 pub use chunk::{ChunkReceipt, ChunkTranscript};
 pub use decl::{MemberSpec, SummandKind};
 pub use ffi::{
@@ -31,7 +29,6 @@ pub use outer::{
     bank_fields, outer_member_spec, row_fields, OuterLens, OuterTables, RowPatches, LANE_ROWS,
     OUTER_OUTPUTS, OUTER_ROW_VARS, ROW_PATCH_FIELDS,
 };
-#[cfg(feature = "cuda")]
 pub use outer::{OuterLive, OuterRunTables, OuterStepper, StandaloneOuterHooks};
 pub use plan::{
     compute_tail_start, grid_blocks, replay_run, replay_run_filtered, split_point_layout,
@@ -39,13 +36,11 @@ pub use plan::{
     PositiveGrind, RoundOpPlan, BLOCK_THREADS, ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
 };
 pub use router_slots::{RouterSlotsBatch, RouterSlotsPrefix, RouterSlotsRunInputs};
-#[cfg(feature = "cuda")]
 pub use runner::{
     BatchSession, DirectRoundSpec, EqMode, EqProtection, EqSource, ExternalLaunch,
     ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, MemberHooks,
     MultiPlainQuadRoundSpec, MultiPlainQuadShapeSpec, MultiPlainQuadTerminalShape, PolyInput,
     RoundSink, RoundStep, TableAccess, TailGruenSpec, TailMemberSpec, TailTerminalSpec,
 };
-#[cfg(feature = "cuda")]
 pub use tables::reserve_array;
 pub use tables::{declare_array, table_bytes};

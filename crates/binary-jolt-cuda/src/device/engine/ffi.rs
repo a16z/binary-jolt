@@ -20,7 +20,6 @@ pub const CHUNK_FAULT_OUTER_STATUS: u32 = 1 << 1;
 /// Sticky fault bit reserved for stage-level device fault checks.
 pub const CHUNK_FAULT_STAGE: u32 = 1 << 2;
 
-#[cfg(feature = "cuda")]
 mod constants {
     use std::ptr;
 
@@ -89,9 +88,7 @@ mod constants {
     }
 }
 
-#[cfg(feature = "cuda")]
 pub use launch::RoundSink;
-#[cfg(feature = "cuda")]
 pub(crate) use {
     constants::{
         ACTION_CHECK_U128_BOUND, ACTION_CHUNK_FINALIZE, ACTION_CHUNK_LOAD, ACTION_CHUNK_STORE,

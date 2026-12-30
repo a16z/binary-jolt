@@ -1,5 +1,4 @@
 use binary_jolt_arith::Layout;
-use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::MemoryValueInputs;
@@ -609,7 +608,7 @@ pub(super) fn prove_value<S, T, D>(
     _sends: &mut ClearSends,
 ) -> Result<Output, BinaryJoltProverError>
 where
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: PreparedTranscript,
     D: DigitWord,
 {

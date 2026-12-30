@@ -52,7 +52,6 @@ use crate::device::schedule::ram::batch::Member as ScheduledMember;
 use crate::device::schedule::{ScheduleError, SchedulePlan};
 use crate::device::{DeviceTable, PlanError, ProofContext, Shape, TableId, OUTER};
 
-#[cfg(feature = "cuda")]
 use {
     super::{MemberShape, Program},
     binary_jolt_prover::bitz::front::{IntegerRun, PlacedGeometry},
@@ -315,7 +314,6 @@ pub(super) struct Decoder {
     values: [F128; 2],
 }
 
-#[cfg(feature = "cuda")]
 impl Decoder {
     pub(super) fn new(member: &MemberShape, pieces: &[BoundPiece]) -> Result<Self, BitzError> {
         use binary_jolt_verifier::bitz::{
@@ -364,7 +362,6 @@ impl Debug for JointOuter {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl JointOuter {
     pub(in crate::backend) fn bind(
         &self,
@@ -1066,15 +1063,7 @@ pub(in crate::backend::outer) fn run_outer_engine_batch(
     transcript: &BinaryJoltTranscript,
     values: &Values,
 ) -> Result<(Run, Vec<F128>, Vec<F128>), OuterError> {
-    if let Some((w, _)) = writer {
-        for producer in &w.producers {
-            let _ = (producer.first, producer.pointers);
-        }
-    }
-    for product in products {
-        let _ = (&product.image, &product.buffers);
-    }
-    let _ = (
+    runtime::run_outer_engine_batch_cuda(
         ctx,
         core,
         lowered,
@@ -1087,40 +1076,15 @@ pub(in crate::backend::outer) fn run_outer_engine_batch(
         patches,
         active_cycles,
         tau,
-        &writer,
+        writer,
         placed_aux,
-        &hosted,
+        hosted,
         products,
         transcript,
         values,
-    );
-    #[cfg(feature = "cuda")]
-    if cfg!(feature = "cuda") {
-        return runtime::run_outer_engine_batch_cuda(
-            ctx,
-            core,
-            lowered,
-            schedule,
-            outer_tables,
-            log_t,
-            unit_id,
-            reply_id,
-            words,
-            patches,
-            active_cycles,
-            tau,
-            writer,
-            placed_aux,
-            hosted,
-            products,
-            transcript,
-            values,
-        );
-    }
-    Err(OuterError::Relation)
+    )
 }
 
-#[cfg(feature = "cuda")]
 mod runtime {
     use std::ffi::c_void;
     use std::mem::size_of;

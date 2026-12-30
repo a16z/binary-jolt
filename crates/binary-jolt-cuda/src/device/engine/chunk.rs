@@ -25,7 +25,6 @@ impl ChunkStorage {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod runtime {
     use std::mem::size_of;
     use std::ops::Range;
@@ -353,5 +352,4 @@ mod runtime {
     }
 }
 
-#[cfg(feature = "cuda")]
 pub use runtime::{ChunkReceipt, ChunkTranscript};

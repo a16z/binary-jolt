@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use binary_jolt_arith::SHEET_COLUMNS;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_pcs::commit::BackendProverState;
-use binary_jolt_pcs::open::{open_backend_oracle, open_backend_oracle_stream};
+use binary_jolt_pcs::open::open_backend_oracle_stream;
 use binary_jolt_pcs::snapshot::{BackendSnapshot, SnapshotExecutionError};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::commitment::{BitsGeometry, BitsOpening};
@@ -12,7 +12,7 @@ use binary_jolt_verifier::snapshot::{
     SnapshotCertificate, SnapshotContext, SnapshotIdentity, SnapshotRequest,
 };
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
@@ -23,7 +23,7 @@ use super::{
     WhirArena, WhirRegions, DIGEST_BYTES, LANES,
 };
 use crate::device::plan::align_up;
-use crate::device::{DeviceTable, GpuError, OpError, ProofContext, Refusal, Shape, TableId};
+use crate::device::{BudgetError, DeviceTable, GpuError, OpError, ProofContext, Shape, TableId};
 
 /// Independent leases for the current boundary, adjacent boundary and certificate
 /// worker. Advice declares a separate slot whose rows last through its opening.
@@ -70,8 +70,8 @@ impl ContinuationSlots {
         shape: &mut Shape,
         maximum: &CheckedCommitShape,
         count: usize,
-    ) -> Result<Self, Refusal> {
-        let largest = Self::placement(maximum).map_err(|_| Refusal::Overflow)?;
+    ) -> Result<Self, BudgetError> {
+        let largest = Self::placement(maximum).map_err(|_| BudgetError::Overflow)?;
         let rows = largest.regions.rows.bytes as usize / 32;
         let mut words = largest.words;
         let mut layouts = vec![largest];
@@ -80,8 +80,8 @@ impl ContinuationSlots {
         if maximum.plan().trace_parameter_set().is_none() {
             for log_rows in 3..maximum.plan().geometry().log_rows {
                 let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows })
-                    .map_err(|_| Refusal::ContinuationSnapshotShape)?;
-                let layout = Self::placement(&commit).map_err(|_| Refusal::Overflow)?;
+                    .map_err(|_| BudgetError::ContinuationSnapshotShape)?;
+                let layout = Self::placement(&commit).map_err(|_| BudgetError::Overflow)?;
                 words = words.max(layout.words);
                 layouts.push(layout);
             }
@@ -92,8 +92,8 @@ impl ContinuationSlots {
                 let packed = shape.table(rows, 0..=u32::MAX);
                 let workspace = shape.table(words, 0..=u32::MAX);
                 slots.push((
-                    packed.map_err(|_| Refusal::Overflow)?,
-                    workspace.map_err(|_| Refusal::Overflow)?,
+                    packed.map_err(|_| BudgetError::Overflow)?,
+                    workspace.map_err(|_| BudgetError::Overflow)?,
                 ));
             }
             shape.declare_whir_schedule()?;
@@ -310,17 +310,6 @@ impl FoldedContinuationOracle {
         point: &[F128],
     ) -> Result<Box<[F128; SHEET_COLUMNS]>, FoldedWhirError> {
         self.rows.evaluate_columns(point)
-    }
-
-    pub(crate) fn open<T: PreparedTranscript>(
-        self,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<WhirOpeningProof, Failure> {
-        let Self { state, rows } = self;
-        let proof = open_backend_oracle(state, opening, transcript);
-        drop(rows);
-        proof
     }
 
     pub(crate) fn open_stream<T: PreparedTranscript>(

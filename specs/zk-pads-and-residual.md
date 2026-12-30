@@ -209,7 +209,8 @@ the main trace and flag every change in the number of sheets.
 ### Architecture
 
 The admission row selects the proof mode. The existing crates expose the same
-operations to both modes. No existing crate depends on a ZK crate.
+operations to both modes. No existing crate depends on a ZK crate, except the benchmark
+edge that [S1, Crates and dependencies](zk-overview.md#crates-and-dependencies) allows.
 
 ```text
 admitted shape -> counting pass -> pad layout -> trace commitment
@@ -572,7 +573,12 @@ and [Prime-field events](zk-bitz.md#prime-field-events), including all
 cover exclusions.
 
 Keep existing binary phase and round grind sites, including shared rounds
-once. For the new S2 events put a difficulty entry before `ρ`, before a
+once. Add one binary stage site before the sheet fold and trace column point
+of a non-deferred opening, because the private opening reads all their
+coordinates in one claim: loss `8 + log_sheets`, so 3 or 4 bits
+(`crates/binary-jolt-verifier/src/grinding.rs::private_column_loss`). The
+static face and advice column draws get the same site in a follow-up.
+For the new S2 events put a difficulty entry before `ρ`, before a
 nonempty `τ` vector, before `ε` and before each residual round draw, after
 binding the corresponding inputs. No other S2 event adds a site. The
 difficulty at every site is a law of the residual's counted sizes under the

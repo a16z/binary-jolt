@@ -72,18 +72,25 @@ pub(crate) fn balanced_partition(bits: usize, count: usize) -> Option<(usize, us
     if count == 0 || count > bits {
         return None;
     }
-    let mut remainder = bits;
-    let mut quotient = 0;
-    // Align the top bits so the trial divisor fits even at usize::MAX.
-    let top = count.leading_zeros() - bits.leading_zeros();
-    for shift in (0..=top).rev() {
-        let trial = count << shift;
-        if let Some(rest) = remainder.checked_sub(trial) {
-            remainder = rest;
-            quotient |= 1 << shift;
-        }
+    #[cfg(not(target_os = "zkvm"))]
+    {
+        Some((bits / count, bits % count))
     }
-    Some((quotient, remainder))
+    #[cfg(target_os = "zkvm")]
+    {
+        let mut remainder = bits;
+        let mut quotient = 0;
+        // Align the top bits so the trial divisor fits even at usize::MAX.
+        let top = count.leading_zeros() - bits.leading_zeros();
+        for shift in (0..=top).rev() {
+            let trial = count << shift;
+            if let Some(rest) = remainder.checked_sub(trial) {
+                remainder = rest;
+                quotient |= 1 << shift;
+            }
+        }
+        Some((quotient, remainder))
+    }
 }
 
 /// Stored indicator columns of a chunk list, `sum (2^k - 1)`.
@@ -91,11 +98,75 @@ pub fn width_columns(widths: &[u8]) -> usize {
     widths.iter().map(|&bits| (1_usize << bits) - 1).sum()
 }
 
+const CHUNK_COUNT_TABLE_MAX: usize = MAX_LOG_K_RAM;
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "indices are bounded by CHUNK_COUNT_TABLE_MAX during constant table evaluation"
+)]
+const CHUNK_COUNTS_TABLE: [[(u8, u8); CHUNK_COUNT_TABLE_MAX + 1]; CHUNK_COUNT_TABLE_MAX + 1] = {
+    let mut table = [[(0, 0); CHUNK_COUNT_TABLE_MAX + 1]; CHUNK_COUNT_TABLE_MAX + 1];
+    let mut bc = 1;
+    while bc <= CHUNK_COUNT_TABLE_MAX {
+        let mut ram = 1;
+        while ram <= CHUNK_COUNT_TABLE_MAX {
+            let mut best_key = (usize::MAX, usize::MAX, usize::MAX, usize::MAX);
+            let mut best = (0_u8, 0_u8);
+            let mut d_bc = 1;
+            while d_bc <= MAX_CHUNKS && d_bc <= bc {
+                if bc <= d_bc * MAX_CHUNK_BITS {
+                    let q_bc = bc / d_bc;
+                    let r_bc = bc % d_bc;
+                    let digit_bc = 1_usize << q_bc;
+                    let u_bc = d_bc * (digit_bc - 1) + r_bc * digit_bc;
+                    let mut d_ram = 1;
+                    while d_ram <= MAX_CHUNKS && d_ram <= ram {
+                        if ram <= d_ram * MAX_CHUNK_BITS {
+                            let q_ram = ram / d_ram;
+                            let r_ram = ram % d_ram;
+                            let digit_ram = 1_usize << q_ram;
+                            let u_ram = d_ram * (digit_ram - 1) + r_ram * digit_ram;
+                            let used = u_bc + u_ram;
+                            if FIXED_COLUMNS + used <= SHEET_COLUMNS {
+                                let max_d = if d_bc > d_ram { d_bc } else { d_ram };
+                                let key = (d_bc + d_ram, max_d, used, d_ram);
+                                let better = key.0 < best_key.0
+                                    || (key.0 == best_key.0
+                                        && (key.1 < best_key.1
+                                            || (key.1 == best_key.1
+                                                && (key.2 < best_key.2
+                                                    || (key.2 == best_key.2
+                                                        && key.3 < best_key.3)))));
+                                if better {
+                                    best_key = key;
+                                    best = (d_bc as u8, d_ram as u8);
+                                }
+                            }
+                        }
+                        d_ram += 1;
+                    }
+                }
+                d_bc += 1;
+            }
+            table[bc][ram] = best;
+            ram += 1;
+        }
+        bc += 1;
+    }
+    table
+};
+
 /// The read-address chunk counts `(d_bytecode, d_ram)`: the least key
 /// `(d_bytecode + d_ram, max(d_bytecode, d_ram), columns, d_ram)` over balanced widths
 /// of at most [`MAX_CHUNK_BITS`] bits, at most [`MAX_CHUNKS`] chunks per index, and a
 /// placement within one sheet. `None` when no pair is admissible.
 pub fn chunk_counts(log_K_bytecode: usize, log_K_ram: usize) -> Option<(usize, usize)> {
+    if let Some(&(bc, ram)) = CHUNK_COUNTS_TABLE
+        .get(log_K_bytecode)
+        .and_then(|row| row.get(log_K_ram))
+    {
+        return (bc != 0).then_some((usize::from(bc), usize::from(ram)));
+    }
     chunk_count_candidates(log_K_bytecode, log_K_ram)
         .min()
         .map(|(_, counts)| counts)

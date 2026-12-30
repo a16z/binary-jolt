@@ -150,7 +150,7 @@ impl RowPatches {
     /// # Safety
     /// `flags` must cover `cycles` bytes and `patches` must contain `count` sorted patches
     /// matching every `IRREGULAR` flag byte and no others.
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     #[expect(unsafe_code, reason = "admits device-produced flags and patches")]
     pub(crate) unsafe fn on_device(
         flags: DeviceTable<F128>,
@@ -195,7 +195,6 @@ impl RowPatches {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod runtime {
     use std::ptr;
 
@@ -733,5 +732,4 @@ mod runtime {
     }
 }
 
-#[cfg(feature = "cuda")]
 pub use runtime::{OuterRunTables, OuterStepper, StandaloneOuterHooks};

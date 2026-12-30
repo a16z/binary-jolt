@@ -99,7 +99,7 @@ fn drained_ports_and_crossing_stores_use_absolute_cursors() -> Result<(), Box<dy
     let mut cursor = start;
     assert_eq!(cuts.len(), 2);
     for (cut, point) in cuts {
-        let reference = versions.publish(&point, &slab.data.tape)?;
+        let reference = versions.publish(&point, &slab.data)?;
         let _ = image.publish(code, &cut)?;
         cursor = slab.interior(cursor, code, &cut, 0, &image)?;
         assert_eq!(cursor, point.cursor());

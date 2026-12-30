@@ -212,7 +212,7 @@ impl Shape {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-pub enum Refusal {
+pub enum BudgetError {
     #[error("a proof commits at least one sheet")]
     NoSheets,
     #[error("the shape's byte counts overflow the address space")]

@@ -364,7 +364,6 @@ fn outer_receipt_preserves_wire_framing() {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod device_tests {
     use std::sync::Arc;
 

@@ -1,10 +1,7 @@
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
 use super::GpuError;
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
 use std::error::Error;
 
 // keep: (a) a real CUDA error becomes the proof's sticky sync error
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_fault_is_sticky() -> Result<(), Box<dyn Error>> {
@@ -22,7 +19,7 @@ fn cuda_fault_is_sticky() -> Result<(), Box<dyn Error>> {
 }
 
 // keep: (b) concurrent consumers binding a deduplicated static_input TableId share one read-only claim
-#[cfg(all(feature = "test-utils", not(feature = "cuda")))]
+#[cfg(feature = "test-utils")]
 #[test]
 fn bind_static_table_shares_live_deduplicated_claim() -> Result<(), Box<dyn Error>> {
     use super::{Arc, ContextInner, DeviceInner, Mutex, OpError, ProofContext, Submission};
@@ -45,6 +42,7 @@ fn bind_static_table_shares_live_deduplicated_claim() -> Result<(), Box<dyn Erro
         inner: Arc::new(ContextInner {
             state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
             whir: Arc::default(),
+            timeline: Mutex::default(),
             device,
         }),
     };

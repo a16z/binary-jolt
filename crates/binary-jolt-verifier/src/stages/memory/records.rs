@@ -87,8 +87,21 @@ pub fn classes<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<
 }
 
 /// Whether the records host checks the activity and order of class `ty`.
-pub(crate) fn hosted(ty: RecordType) -> bool {
+pub fn hosted(ty: RecordType) -> bool {
     ty.straddle_index().is_some() || matches!(ty, RecordType::Bigint(_) | RecordType::Keccak(_))
+}
+
+/// Each hosted class of `classes` with the host rank of its first record: the
+/// capacities of the hosted classes before it, in increasing ID order.
+pub(crate) fn first_ranks<'c>(
+    classes: impl IntoIterator<Item = &'c Reservation>,
+) -> impl Iterator<Item = (&'c Reservation, u64)> {
+    let hosted = classes.into_iter().filter(|class| hosted(class.ty()));
+    hosted.scan(0, |first, class| {
+        let start = *first;
+        *first += u64::from(class.capacity());
+        Some((class, start))
+    })
 }
 
 /// The most bytes that the host sends at `log_T` when `classes` is not empty:
@@ -169,13 +182,8 @@ fn reads<'r>(
     cells: &'r Arc<PointerCells>,
     rho: &'r [F128],
 ) -> impl Iterator<Item = TraceRead> + 'r {
-    let mut starts: Vec<u64> = (classes.iter())
-        .scan(0, |end, class| {
-            *end += u64::from(class.capacity());
-            Some(*end)
-        })
-        .collect();
-    let len = starts.pop().unwrap_or(0);
+    let starts: Vec<u64> = first_ranks(classes).map(|(_, first)| first).skip(1).collect();
+    let len = classes.iter().map(|class| u64::from(class.capacity())).sum();
     let run = move |column: u64, shift, breaks| TraceRead::Classes {
         start: column << rho.len(),
         len,

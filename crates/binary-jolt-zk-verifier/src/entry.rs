@@ -39,7 +39,7 @@ use binary_jolt_verifier::{
         read_ram_exponent, read_trace_exponent, shape_header, stream::Stream,
         Header as ClearHeader,
     },
-    stages::memory::{bytecode::lookup::wire_allowance, prefix},
+    stages::memory::{bytecode::lookup::wire_allowance, prefix, records::hosted},
     statement::CheckedInputs,
     statement::Statement,
     transcript::{
@@ -497,13 +497,12 @@ pub struct Front<'s> {
 impl<'s> Front<'s> {
     /// The front that `preprocessing` admits at `shape` with `reservations`.
     /// The integer classes run the BitZ front under the row's ZK schedule
-    /// (`specs/zk-bitz.md`, "Planner and admission"). Only the Keccak, crossing and
-    /// Xbigint classes have a records host, and more of their records than the
-    /// Classes allowance are refused (`specs/zk-whir.md`, "Ordinary layout").
-    /// Xgf128 and Zbc classes are checked by their family stages over
-    /// capacity tiles; a placement
-    /// on more sheets than the private trace schedules price is refused
-    /// (`specs/zk-whir.md`, "Committed sheets").
+    /// (`specs/zk-bitz.md`, "Planner and admission"). More records of the
+    /// records host's Keccak, crossing and Xbigint classes than the Classes
+    /// allowance are refused (`specs/zk-whir.md`, "Ordinary layout"). Xgf128
+    /// and Zbc classes are checked by their family stages over capacity tiles;
+    /// a placement on more sheets than the private trace schedules price is
+    /// refused (`specs/zk-whir.md`, "Committed sheets").
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
         statement: &'s Statement,
@@ -517,18 +516,19 @@ impl<'s> Front<'s> {
         };
         for reservation in &reservations {
             let capacity = u64::from(reservation.capacity());
+            if hosted(reservation.ty()) {
+                records += capacity;
+            }
             match reservation.ty() {
                 RecordType::M(_) | RecordType::Bigint(_) => {
                     let class = integer_class(reservation.ty()).ok_or_else(length)?;
                     *integer.counts.get_mut(class).ok_or_else(length)? = capacity;
-                    if matches!(reservation.ty(), RecordType::Bigint(_)) {
-                        records += capacity;
-                    }
                 }
                 RecordType::StraddleLoad(_)
                 | RecordType::StraddleStore(_)
-                | RecordType::Keccak(_) => records += capacity,
-                RecordType::GfMultiply(_) | RecordType::CarrylessMultiply(_) => {}
+                | RecordType::Keccak(_)
+                | RecordType::GfMultiply(_)
+                | RecordType::CarrylessMultiply(_) => {}
             }
         }
         let allowance = classes_allowance(shape.0.get().into()).ok_or_else(length)?;
@@ -561,9 +561,11 @@ impl<'s> Front<'s> {
             return Err(DomainError::Context("advice join").into());
         }
         let clear = usize::try_from(header.byte_bound()).ok();
+        // The prefix host of an advised row and the nonce before the sheet fold.
         let hidden = advice
             .as_ref()
-            .map_or(0, |(region, _)| prefix::wire_allowance(*region));
+            .map_or(0, |(region, _)| prefix::wire_allowance(*region))
+            + 8;
         let allowance = wire_allowance(&checked)?
             .zip(clear)
             .and_then(|(zk, clear)| zk.checked_add(clear)?.checked_add(hidden));

@@ -17,7 +17,6 @@ pub(crate) struct PrefixPlan {
 }
 
 impl PrefixPlan {
-    #[cfg(feature = "cuda")]
     pub(crate) fn width(self) -> usize {
         1 << self.rounds
     }
@@ -133,7 +132,6 @@ impl ResidentPrefixTables {
         self.pairs
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn fields_table(&self) -> &DeviceTable<F128> {
         &self.fields
     }
@@ -207,14 +205,12 @@ impl ResidentGatherPlan {
         self.shares
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn member_pairs(&self) -> &[usize] {
         &self.member_pairs
     }
 
     /// Encodes the validated range header (`plan.ranges()` fields) for staging
     /// at the front of the resident gather buffer.
-    #[cfg(feature = "cuda")]
     pub(crate) fn encoded_ranges(&self, plan: PrefixPlan) -> Result<Vec<F128>, ScheduleError> {
         let refuse = || ScheduleError::at(0, Failure::TableShape);
         if self.member_pairs.len() != plan.members || self.shares != plan.shares {
