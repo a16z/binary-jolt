@@ -11,7 +11,12 @@ struct EqualityCarry {
 };
 static_assert(sizeof(EqualityCarry) == 2 * sizeof(F128));
 
+__device__ __forceinline__ unsigned group_bits(const Args& a) {
+  return a.lo_bits < 3 ? a.lo_bits : 3;
+}
+
 __device__ __forceinline__ unsigned equality_low_bits(const Args& a) {
+  if (a.round < group_bits(a)) return group_bits(a) - a.round - 1;
   return a.round + 1 < a.lo_bits ? a.lo_bits - (a.round + 1) : 0;
 }
 
@@ -88,6 +93,7 @@ __device__ __forceinline__ void prepare_equality(const Args& a, F128Mul mul) {
         out->previous = mul(previous[1], equality_tail(point, bound + 1, bound + 1 + low_bits,
                                                        width - 1, mul));
         out->entry = mul(entry, scaled[kScaledFolds + 3]);
+        a.scratch[kColumns + 33] = entry;
       }
     } else if (q == 1) {
       equality_scale(coefficients.bytecode4, bytecode, coordinate, mul);
@@ -123,6 +129,12 @@ __device__ __forceinline__ void prepare_equality(const Args& a, F128Mul mul) {
       out.bytecode3[0] = f128_add(out.bytecode3[0], mul(q3_previous, previous[1]));
     }
   }
+  if (bound == 0 && group_bits(a)) {
+    const unsigned n = 1u << (a.lo_bits - group_bits(a));
+    for (unsigned i = global_thread(); i < 3 * n; i += grid_stride())
+      a.scratch[kPoint + i] = equality_tail(points + (i / n) * a.log_t, group_bits(a),
+                                            a.lo_bits, i % n, mul);
+  }
   if (bound >= a.lo_bits) {
     const unsigned high_width = 1u << (a.log_t - bound - 1);
     for (unsigned i = global_thread(); i < 3 * high_width; i += grid_stride()) {
@@ -138,23 +150,32 @@ __device__ __forceinline__ F128 equality_high_at(const Args& a, unsigned q, uint
   return equality_high(a)[(q << (a.log_t - a.round - 1)) + index];
 }
 
+__device__ __forceinline__ F128 group_high(const Args& a, unsigned q, unsigned g, F128Mul mul) {
+  if (!group_bits(a)) return F128{1, 0};
+  const unsigned bits = a.lo_bits - group_bits(a);
+  return mul(a.scratch[kPoint + (q << bits) + (g & ((1u << bits) - 1))],
+             equality_high_at(a, q, g >> bits));
+}
+
 __device__ __forceinline__ void equality_pair(const Args& a, unsigned f, uint64_t i, F128Mul mul,
-                                               F128& v0, F128& v1) {
+                                               F128& v0, F128& v1, const F128* group = nullptr) {
   const unsigned bits = equality_low_bits(a);
   const unsigned low = i & ((1u << bits) - 1);
   const uint64_t high = i >> bits;
   const EqualityLow& eq = equality_low(a)[low];
   if (f == 0 || f == 2) {
     const unsigned q = f == 0 ? 0 : 2;
-    const F128 upper = equality_high_at(a, q, high);
+    const F128 upper = group ? group[q] : a.round < group_bits(a)
+        ? group_high(a, q, unsigned(high), mul) : equality_high_at(a, q, high);
     const F128* const lower = f == 0 ? eq.bits3 : eq.bits5;
     v0 = mul(lower[0], upper);
     v1 = mul(lower[1], upper);
   } else {
-    const F128 q4 = equality_high_at(a, 1, high), q5 = equality_high_at(a, 2, high);
+    const F128 q4 = group ? group[1] : equality_high_at(a, 1, high);
+    const F128 q5 = group ? group[2] : equality_high_at(a, 2, high);
     const F128* const lower4 = f == 4 ? eq.bytecode4 : eq.ram4;
     const F128* const lower5 = f == 4 ? eq.bytecode5 : eq.ram5;
-    const F128 q3 = f == 4 ? equality_high_at(a, 0, high) : zero();
+    const F128 q3 = f == 4 ? (group ? group[0] : equality_high_at(a, 0, high)) : zero();
     F128Accumulator s0;
     s0.add(lower4[0], q4, mul.zero);
     s0.add(lower5[0], q5, mul.zero);
@@ -167,7 +188,7 @@ __device__ __forceinline__ void equality_pair(const Args& a, unsigned f, uint64_
     v1 = s1.reduce();
     if (f == 4 && low == 0) {
       const auto* const carry = reinterpret_cast<const EqualityCarry*>(equality_scratch(a));
-      const F128 shifted =
+      const F128 shifted = group ? mul(group[3], a.scratch[kColumns + 33]) :
           high == 0 ? carry->entry : mul(carry->previous, equality_high_at(a, 0, high - 1));
       v0 = f128_add(v0, shifted);
     }
