@@ -260,18 +260,23 @@ Each private trace row's carry is that count at the largest public shape the row
 the largest bytecode, image and RAM, every record class its mode admits at the largest
 capacities the trace admits, the largest sheet count, and on an advised row the 4 KiB
 advice cap. The record capacities have no single largest point, since all records together
-must fit the trace, so the generator climbs them: from no records, it raises each class in
-turn while the row admits the front and its count does not fall, and takes the count where
-every raise is refused. A test checks on a sampled grid of bytecodes, RAM sizes and
-reservations that no admitted front counts more than its row's carry. The count reads only
+must fit the trace, so the generator searches them and takes the largest count it finds.
+It raises the classes of each record family together, from no records, from one record in
+every class and from each family alone, and then raises single classes into what the
+Classes allowance leaves; up to `log_T = 20` it also raises single classes from the first
+two starts, since a family's raise overshoots a small allowance. It searches at the
+largest bytecode and at the smallest, where Xbigint records fit that a large bytecode
+refuses. A search finds a lower bound on the largest count, so the runtime refusal below
+stays. A test checks on a sampled grid of bytecodes, RAM sizes and reservations that no
+admitted front counts more than its row's carry. The count reads only
 public capacities, and the schedule the carry selects does not change it, since the
 counting pass runs the stages over zero values and reads no WHIR parameter; regenerating
 the carries from the regenerated schedule reproduces them. The carry has no closed formula:
 it changes whenever a stage adds a send. Each carry mode has its own row per `log_T`, and
 admission refuses a zero-knowledge advised row whose `advice_bytes_max` exceeds the cap
 and selects the row from the statement's program kind and advice route.
-The 4,830 full-profile pads are the scaled `log_T = 26` census count plus
-that allowance (4,760 + 70), reused as a proxy at every size. The census
+The experiment's 4,830 full-profile pads were the scaled `log_T = 26` census count
+plus a residual allowance of 70 (4,760 + 70), reused as a proxy at every size. The census
 inputs are in [S2, Send inventory](zk-pads-and-residual.md#send-inventory).
 The experiment computed the same first seed offset through 7,166 carried fields at
 entry. These examples exclude the complete S4 and S5 recount, packing,
