@@ -121,7 +121,7 @@ struct SlabCounts {
     record_counts: usize,
 }
 
-const SCOUT_BATCH_SIZE: usize = 32;
+pub const SCOUT_BATCH_SIZE: usize = 32;
 // Worst-case per-batch reservation headroom (matching NativeSegmentSession::run_batch).
 const BATCH_TAPE_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 50;
 const BATCH_PORTS_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1);

@@ -20,12 +20,12 @@ use binary_jolt_cuda::{
     CudaBackend, DeviceExecTarget, GpuError, MemoryWork, Shape,
 };
 use binary_jolt_prover::{
-    continuation::{capacity::CapacityPolicy, reserve_scout_chunk},
+    continuation::{capacity::CapacityPolicy, reserve_scout_chunk, SCOUT_BATCH_SIZE},
     error::BinaryJoltProverError,
     plane::{DeviceChunkInputs, DeviceChunkWitness},
     prover::prove_device_with_untrusted_advice_in,
 };
-use binary_jolt_tracer::segment::SEGMENT_ROWS;
+use binary_jolt_tracer::segment::{Segment, SEGMENT_ROWS};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::{
@@ -219,7 +219,12 @@ impl NodeProver for GpuNodeProver {
         let _ = AdviceRegion::new(&node.layout, advice.len() as u64)?;
         let pre = &node.preprocessing;
         let bytecode = pre.bytecode();
-        let scouting = tracing::info_span!("recursion.node.scout").entered();
+        let scouting = tracing::info_span!(
+            "recursion.node.scout",
+            batches = tracing::field::Empty,
+            segments = tracing::field::Empty,
+        )
+        .entered();
         let mut scout = node.start_segment(TraceInputs::new(
             public.clone(),
             advice.to_vec(),
@@ -232,51 +237,64 @@ impl NodeProver for GpuNodeProver {
         let mut segments = Vec::new();
         let mut expanded_rows = 0_usize;
         let mut highest_word = 0_u64;
-        while let Some(seg) = scout.next_segment()? {
-            let seg_rows = usize::try_from(seg.census.rows)?;
-            expanded_rows = expanded_rows
-                .checked_add(seg_rows)
-                .ok_or(NodeRowsError::Overflow)?;
-            if expanded_rows > TRACE_CAP {
-                return Err(NodeRowsError::AboveCap {
-                    rows: expanded_rows,
-                    cap: TRACE_CAP,
-                }
-                .into());
+        let mut batch = vec![Segment::default(); SCOUT_BATCH_SIZE];
+        let mut batches = 0_usize;
+        loop {
+            let remaining = (TRACE_CAP - expanded_rows) / SEGMENT_ROWS;
+            let limit = remaining.clamp(1, SCOUT_BATCH_SIZE);
+            let (produced, _) = scout.next_segments_into(&mut batch[..limit])?;
+            if produced == 0 {
+                break;
             }
-            highest_word = highest_word.max(seg.census.highest_word);
-            // Small guests need no full-chunk allocation. Grow the slab once for production nodes.
-            if segments.len() == (1 << 22) / SEGMENT_ROWS {
-                reserve_scout_chunk(&mut scout, TRACE_CAP, domain_count);
-                let _ =
-                    segments.try_reserve((TRACE_CAP / SEGMENT_ROWS).saturating_sub(segments.len()));
-            }
-            let start = usize::try_from(seg.census.record_start)?;
-            let end = start
-                .checked_add(domain_count)
-                .ok_or("node segment record count overflow")?;
-            let slice = scout
-                .data()
-                .record_counts
-                .get(start..end)
-                .ok_or("node segment record counts out of bounds")?;
-            for (dom, &count) in slice.iter().enumerate() {
-                if count == 0 {
-                    continue;
+            batches += 1;
+            for &seg in &batch[..produced] {
+                let seg_rows = usize::try_from(seg.census.rows)?;
+                expanded_rows = expanded_rows
+                    .checked_add(seg_rows)
+                    .ok_or(NodeRowsError::Overflow)?;
+                if expanded_rows > TRACE_CAP {
+                    return Err(NodeRowsError::AboveCap {
+                        rows: expanded_rows,
+                        cap: TRACE_CAP,
+                    }
+                    .into());
                 }
-                let ty = domain_types
-                    .get(dom)
-                    .copied()
-                    .ok_or("node segment emitted unknown record domain")?;
-                if matches!(ty, RecordType::Bigint(_)) {
-                    return Err("recursion node trace contains a bigint instruction".into());
+                highest_word = highest_word.max(seg.census.highest_word);
+                // Small guests need no full-chunk allocation. Grow the slab once for production nodes.
+                if segments.len() == (1 << 22) / SEGMENT_ROWS {
+                    reserve_scout_chunk(&mut scout, TRACE_CAP, domain_count);
+                    let _ = segments
+                        .try_reserve((TRACE_CAP / SEGMENT_ROWS).saturating_sub(segments.len()));
                 }
-                counts[usize::from(ty.id())] = counts[usize::from(ty.id())]
-                    .checked_add(count)
-                    .ok_or("node record count overflow")?;
+                let start = usize::try_from(seg.census.record_start)?;
+                let end = start
+                    .checked_add(domain_count)
+                    .ok_or("node segment record count overflow")?;
+                let slice = scout
+                    .data()
+                    .record_counts
+                    .get(start..end)
+                    .ok_or("node segment record counts out of bounds")?;
+                for (dom, &count) in slice.iter().enumerate() {
+                    if count == 0 {
+                        continue;
+                    }
+                    let ty = domain_types
+                        .get(dom)
+                        .copied()
+                        .ok_or("node segment emitted unknown record domain")?;
+                    if matches!(ty, RecordType::Bigint(_)) {
+                        return Err("recursion node trace contains a bigint instruction".into());
+                    }
+                    counts[usize::from(ty.id())] = counts[usize::from(ty.id())]
+                        .checked_add(count)
+                        .ok_or("node record count overflow")?;
+                }
+                segments.push(seg);
             }
-            segments.push(seg);
         }
+        scouting.record("batches", batches);
+        scouting.record("segments", segments.len());
         if segments.is_empty() {
             return Err("node execution produced zero segments".into());
         }
