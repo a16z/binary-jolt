@@ -3,7 +3,7 @@ use super::identity::FetchCounts;
 use super::{BinaryJoltWitness, PrecompileCycles, SharedWords, WitnessBits, WitnessId};
 use crate::continuation::capacity::CapacityPolicy;
 use crate::error::BinaryJoltProverError;
-use crate::family::{DeviceRecords, DeviceSidecars};
+use crate::family::{DeviceCrossings, DeviceRecords, DeviceSidecars};
 use crate::key::StaticBytecode;
 use binary_jolt_arith::keccak::KeccakPartition;
 #[cfg(feature = "test-utils")]
@@ -276,7 +276,7 @@ impl RamPortSource for DevicePorts {
                 return runs;
             }
         }
-        let crossings = &self.records.sidecars.straddles;
+        let crossings = self.records.sidecars.straddles.host_rows();
         if let Ok(i) = crossings.binary_search_by_key(&cycle, |s| s.cycle as usize) {
             let ranks = self.crossing_ranks.get_or_init(|| {
                 let mut counts = [0u32; 2];
@@ -315,7 +315,13 @@ impl RamPortSource for DevicePorts {
     }
 
     fn visit(&self, emit: &mut dyn FnMut(usize, usize)) {
-        let mut crossings = self.records.sidecars.straddles.iter().peekable();
+        let mut crossings = self
+            .records
+            .sidecars
+            .straddles
+            .host_rows()
+            .iter()
+            .peekable();
         for call in &self.records.sidecars.port_calls {
             while let Some(s) = crossings.next_if(|s| s.cycle < call.cycle) {
                 emit(s.cycle as usize, 2);
@@ -353,7 +359,7 @@ fn checked_range(
     Ok((address, end))
 }
 
-#[tracing::instrument(skip_all, name = "cuda.admission.ram_events", fields(calls=records.calls.len(), crossings=records.sidecars.straddles.len()))]
+#[tracing::instrument(skip_all, name = "cuda.admission.ram_events", fields(calls=records.calls.len(), crossings=records.sidecars.straddles.host_rows().len()))]
 pub(crate) fn build_device_ram_ports(
     cycles: usize,
     ram_words: usize,
@@ -361,7 +367,7 @@ pub(crate) fn build_device_ram_ports(
     records: &Arc<DeviceRecords>,
 ) -> Result<RamPortEvents, BinaryJoltProverError> {
     let calls = &records.calls;
-    let crossings = &records.sidecars.straddles;
+    let crossings = records.sidecars.straddles.host_rows();
     crossings.par_iter().enumerate().try_for_each(|(i, s)| {
         let cycle = s.cycle as usize;
         if cycle >= cycles || (i > 0 && crossings[i - 1].cycle >= s.cycle) {
@@ -454,6 +460,13 @@ impl DeviceChunkWitness {
     /// Builds a device-only chunk witness from metadata and compact executor sidecars.
     pub fn from_device_sidecars(inputs: DeviceChunkInputs) -> Result<Self, BinaryJoltProverError> {
         let cycles = inputs.cycles;
+        if inputs.sidecars.straddles.resident()
+            && (inputs.exec_id.is_none()
+                || (!inputs.layout.configuration().zicclsm()
+                    && matches!(&inputs.sidecars.straddles, DeviceCrossings::Resident(counts) if counts.iter().any(|&n| n != 0))))
+        {
+            return Err(BinaryJoltProverError::OutputLayoutMismatch);
+        }
         if !cycles.is_power_of_two() || cycles > 1_usize << LOG_T_MAX {
             return Err(BinaryJoltProverError::RowCount {
                 expected: cycles.next_power_of_two(),

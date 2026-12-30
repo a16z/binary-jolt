@@ -1,8 +1,9 @@
-use std::{collections::BTreeMap, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, time::Instant};
 
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
+    commitment::driver::BitsCommitmentDriver,
     plane::BinaryJoltWitness,
     prover::{prove, ProverPreprocessing},
 };
@@ -10,6 +11,7 @@ use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
 use binary_jolt_verifier::admission::{descriptor::rows, DescriptorPolicy};
 use binary_jolt_verifier::{
     admission::{descriptor::RegistrationDescriptor, Admission},
+    commitment::BitsCommitmentScheme,
     program::{MachineConfig, ProgramMode},
     proof::inspect,
     statement::{CheckedInputs, Statement},
@@ -19,6 +21,12 @@ use binary_jolt_verifier::{
 use common::{constants::RAM_START_ADDRESS, jolt_device::MemoryConfig};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(feature = "zk")]
+use {
+    binary_jolt_verifier::advice::AdvicePolicy,
+    binary_jolt_zk_prover::{prove as prove_zk, Seed, ZkDriver},
+    binary_jolt_zk_verifier::Context,
+};
 
 use super::{
     workload::{Profile, Workload},
@@ -50,6 +58,9 @@ pub(super) struct Metrics {
     pub configuration_mask: u16,
     pub program_mode: String,
     pub descriptor: Option<String>,
+    /// The parameter set of the row the arm's verifier admits; pairs may differ in it.
+    #[serde(default)]
+    pub parameter_set: u16,
     pub iterations: u32,
     pub trace_cycles: usize,
     pub log_t: u8,
@@ -74,7 +85,10 @@ impl Profile {
         if !cfg!(feature = "test-utils")
             && matches!(
                 self,
-                Self::Rv64im | Self::AllFeaturesFixture | Self::AllOnBenchmark
+                Self::Rv64im
+                    | Self::Rv64iCommitted
+                    | Self::AllFeaturesFixture
+                    | Self::AllOnBenchmark
             )
         {
             return Err(format!("--profile {self} requires --features test-utils").into());
@@ -84,7 +98,9 @@ impl Profile {
 
     fn admission(self) -> AdmissionTier {
         match self {
-            Self::InputLoop | Self::Rv64iPublic => AdmissionTier::Unregistered,
+            Self::InputLoop | Self::Rv64iPublic | Self::Rv64iCommitted => {
+                AdmissionTier::Unregistered
+            }
             Self::AllFeaturesProduction => AdmissionTier::Production,
             Self::Rv64im | Self::AllOnBenchmark | Self::AllFeaturesFixture => {
                 AdmissionTier::Fixture
@@ -102,7 +118,10 @@ impl Workload {
                 Profile::Rv64im | Profile::AllOnBenchmark | Profile::AllFeaturesFixture => {
                     rows::fixture(configuration, 2)?
                 }
-                Profile::InputLoop | Profile::Rv64iPublic | Profile::AllFeaturesProduction => {
+                Profile::InputLoop
+                | Profile::Rv64iPublic
+                | Profile::Rv64iCommitted
+                | Profile::AllFeaturesProduction => {
                     return Ok(None);
                 }
             };
@@ -128,7 +147,17 @@ impl Workload {
     }
 
     pub(super) fn measure(self) -> BenchResult<Measurement> {
-        let row = self.caller_row()?;
+        #[cfg(feature = "zk")]
+        if self.zk {
+            return self.measure_with::<ZkDriver>(None);
+        }
+        self.measure_with::<WhirBits>(self.caller_row()?)
+    }
+
+    fn measure_with<S: Driver>(
+        self,
+        row: Option<(RegistrationDescriptor, Admission)>,
+    ) -> BenchResult<Measurement> {
         let guest = self.guest()?;
         let configuration = self.configuration();
         let mode = self.mode();
@@ -143,7 +172,7 @@ impl Workload {
             preprocess_with_configuration(&guest.elf, guest.memory, decode, configuration)?;
         let descriptor = row.as_ref().map(|(row, _)| row.digest());
         let preprocessing = match row {
-            Some((row, admission)) => ProverPreprocessing::<WhirBits>::new_descriptor(
+            Some((row, admission)) => ProverPreprocessing::<S>::new_descriptor(
                 program.bytecode,
                 program.image.clone(),
                 machine,
@@ -155,7 +184,7 @@ impl Workload {
             #[cfg(not(feature = "test-utils"))]
             None => return Err("a release benchmark requires a registered descriptor".into()),
             #[cfg(feature = "test-utils")]
-            None => ProverPreprocessing::<WhirBits>::new(
+            None => ProverPreprocessing::<S>::new(
                 program.bytecode,
                 program.image.clone(),
                 machine,
@@ -253,29 +282,14 @@ impl Workload {
         let witness_ns = started.elapsed().as_nanos();
         drop(execution);
 
-        let backend = BinaryJoltBackend::optimized();
-        let started = Instant::now();
-        let bytes = prove(&preprocessing, &statement, &witness, &backend)?;
-        let prove_ns = started.elapsed().as_nanos();
-        let verifier = preprocessing.verifier();
         let admission = if configuration.m() && !configuration.xbigint() {
             ByteAdmission::Integer
         } else {
             ByteAdmission::Execution
         };
-        let started = Instant::now();
-        verify(VerifyRequest::bytes(
-            verifier,
-            &statement,
-            &bytes,
-            admission,
-            Single::default(),
-        ))?;
-        let verify_ns = started.elapsed().as_nanos();
-
-        let started = Instant::now();
-        let _ = std::hint::black_box(inspect(&bytes, verifier, &statement)?);
-        let decode_ns = started.elapsed().as_nanos();
+        let (bytes, [prove_ns, verify_ns, decode_ns]) =
+            S::prove_verify(&preprocessing, &statement, &witness, admission)?;
+        let row = preprocessing.verifier().admission().selected_row();
 
         Ok(Measurement {
             guest_elf_sha256: sha256(&guest.elf),
@@ -287,6 +301,7 @@ impl Workload {
                 configuration_mask: configuration.mask(),
                 program_mode: format!("{mode:?}"),
                 descriptor: descriptor.map(|digest| format!("{digest:?}")),
+                parameter_set: row.fields().parameter_set,
                 iterations: self.iterations,
                 trace_cycles,
                 log_t: self.exponent.get(),
@@ -311,4 +326,99 @@ impl Workload {
 
 fn sha256(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
+}
+
+pub(super) trait Driver:
+    BitsCommitmentDriver<ProverSetup = (), Scheme: BitsCommitmentScheme<VerifierSetup = ()>>
+{
+    /// The proof and its prove, verify and header-decode times in nanoseconds.
+    fn prove_verify(
+        preprocessing: &ProverPreprocessing<Self>,
+        statement: &Statement,
+        witness: &BinaryJoltWitness,
+        admission: ByteAdmission,
+    ) -> BenchResult<(Vec<u8>, [u128; 3])>;
+}
+
+impl Driver for WhirBits {
+    fn prove_verify(
+        preprocessing: &ProverPreprocessing<Self>,
+        statement: &Statement,
+        witness: &BinaryJoltWitness,
+        admission: ByteAdmission,
+    ) -> BenchResult<(Vec<u8>, [u128; 3])> {
+        let backend = BinaryJoltBackend::optimized();
+        let prove = || Ok(prove(preprocessing, statement, witness, &backend)?);
+        let (bytes, prove_ns) = timed_prove("clear", prove)?;
+        let verifier = preprocessing.verifier();
+        let ((), verify_ns) = timed(|| {
+            let request =
+                VerifyRequest::bytes(verifier, statement, &bytes, admission, Single::default());
+            Ok(verify(request)?)
+        })?;
+        let (_, decode_ns) = timed(|| Ok(inspect(&bytes, verifier, statement)?))?;
+        Ok((bytes, [prove_ns, verify_ns, decode_ns]))
+    }
+}
+
+#[cfg(feature = "zk")]
+impl Driver for ZkDriver {
+    fn prove_verify(
+        preprocessing: &ProverPreprocessing<Self>,
+        statement: &Statement,
+        witness: &BinaryJoltWitness,
+        _: ByteAdmission,
+    ) -> BenchResult<(Vec<u8>, [u128; 3])> {
+        let backend = BinaryJoltBackend::optimized();
+        let seed = Seed::new([7; 32]);
+        let prove = || Ok(prove_zk(preprocessing, statement, witness, &backend, seed)?);
+        let (bytes, prove_ns) = timed_prove("zk", prove)?;
+        let verifier = preprocessing.verifier();
+        let digest = verifier.admission().selected_row().digest();
+        let (context, verify_ns) = timed(|| {
+            let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0)?;
+            binary_jolt_zk_verifier::verify(&bytes, &context, verifier)?;
+            Ok(context)
+        })?;
+        let (_, decode_ns) = timed(|| Ok(binary_jolt_zk_verifier::inspect(&bytes, &context)?))?;
+        Ok((bytes, [prove_ns, verify_ns, decode_ns]))
+    }
+}
+
+/// `run()` and its time; `black_box` keeps the result from being optimised away.
+fn timed<R>(run: impl FnOnce() -> BenchResult<R>) -> BenchResult<(R, u128)> {
+    let started = Instant::now();
+    let value = std::hint::black_box(run()?);
+    Ok((value, started.elapsed().as_nanos()))
+}
+
+/// Where a `test-utils` build writes the wire items of the `arm` proof when `BENCH_ITEMS` is set.
+pub(super) fn items_path(arm: &str) -> Option<PathBuf> {
+    let mut path = std::env::var_os("BENCH_ITEMS").filter(|_| cfg!(feature = "test-utils"))?;
+    path.push(format!(".{arm}.tsv"));
+    Some(path.into())
+}
+
+/// Times `prove`, then writes the proof's wire items to `items_path(arm)` if it is set.
+#[cfg_attr(
+    not(feature = "test-utils"),
+    expect(unused_variables, reason = "only test-utils builds log wire items")
+)]
+fn timed_prove(
+    arm: &str,
+    prove: impl FnOnce() -> BenchResult<Vec<u8>>,
+) -> BenchResult<(Vec<u8>, u128)> {
+    #[cfg(feature = "test-utils")]
+    if let Some(path) = items_path(arm) {
+        let capture = || Ok(binary_jolt_prover::prover::wire_log::capture(prove));
+        let ((bytes, mut proofs), prove_ns) = timed(capture)?;
+        let bytes = bytes?;
+        let lines = proofs.pop().unwrap_or_default().into_iter().map(|item| {
+            let (start, len) = (item.range.start, item.range.len());
+            format!("{}\t{}\t{start}\t{len}\n", item.label, item.kind)
+        });
+        std::fs::write(path, lines.collect::<String>())?;
+        return Ok((bytes, prove_ns));
+    }
+    timed(prove)
 }

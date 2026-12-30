@@ -39,7 +39,7 @@ use records::{
 pub(super) use table::ExpandTableCache;
 use table::{ExpandCacheSlot, ExpandPortEvent, ExpandTable};
 
-const SEGMENTS_PER_TASK: usize = 64;
+pub(super) const SEGMENTS_PER_TASK: usize = 64;
 type ExpandedChunk<D> = (
     Witness<D>,
     Arc<[BitsRow]>,
@@ -277,7 +277,8 @@ impl PlannedChunk {
             ExpandTable::get_or_build(&self.expand_cache, layout, code, fields, &self.expander)?;
         let first = usize::try_from(self.start.row).map_err(|_| ChunkingError::Dimension)?;
         let stride = self.cut.record_counts.len();
-        if self.fragment_record_offsets.len() != self.fragments.len().saturating_mul(stride) {
+        let task_count = self.fragments.len().div_ceil(SEGMENTS_PER_TASK);
+        if self.fragment_record_offsets.len() != task_count.saturating_mul(stride) {
             return Err(ChunkingError::Dimension);
         }
         let totals = self.classes.offsets(&self.cut.record_counts)?;
@@ -288,6 +289,7 @@ impl PlannedChunk {
         let mut offsets = RecordOffsets::default();
         let fragment_count = self.fragments.len();
         let mut group_start = 0;
+        let mut task_idx = 0;
         while group_start < fragment_count {
             let group_end = (group_start + SEGMENTS_PER_TASK).min(fragment_count);
             let items = &self.fragments[group_start..group_end];
@@ -296,8 +298,9 @@ impl PlannedChunk {
                 .get(group_end)
                 .map_or(self.admitted_rows(), |item| item.output_offset);
             let end_offsets = if group_end < fragment_count {
+                let next_task = task_idx + 1;
                 self.classes.offsets(
-                    &self.fragment_record_offsets[group_end * stride..(group_end + 1) * stride],
+                    &self.fragment_record_offsets[next_task * stride..(next_task + 1) * stride],
                 )?
             } else {
                 totals
@@ -310,19 +313,18 @@ impl PlannedChunk {
             tasks.push((
                 count,
                 (
-                    group_start,
                     items,
                     record_destination.take(&offsets, &end_offsets)?,
                     offsets,
                     end_offsets,
                     next,
-                    count,
                     ports,
                 ),
             ));
             next = end;
             offsets = end_offsets;
             group_start = group_end;
+            task_idx += 1;
         }
         record_destination.finish()?;
         if next != self.admitted_rows() {
@@ -351,9 +353,7 @@ impl PlannedChunk {
         } else {
             None
         };
-        let fragment_offsets = self.fragment_record_offsets.as_slice();
         let bulk_data = &self.data;
-        let classes = self.classes;
         let ((words, digits, bits), results) = self.expander.init_columns_reusing(
             cycles,
             1 << layout.log_sheets(),
@@ -361,16 +361,7 @@ impl PlannedChunk {
             tasks,
             padding,
             |expander,
-             (
-                group_start,
-                items,
-                mut record_destination,
-                mut offsets,
-                end_offsets,
-                start,
-                _count,
-                ports,
-            ),
+             (items, mut record_destination, offsets, end_offsets, start, ports),
              destination| {
                 let mut records = Records {
                     starts: Vec::with_capacity(ports),
@@ -381,29 +372,12 @@ impl PlannedChunk {
                     .then(|| preallocate_task_records(&offsets, &end_offsets))
                     .transpose()?;
                 let mut replay_state = expander.replay_state();
+                let mut port_offsets = offsets;
                 let mut cycle = start;
-                for (local_idx, item) in items.iter().enumerate() {
+                for item in items {
                     if item.output_offset != cycle {
                         return Err(ChunkingError::Dimension);
                     }
-                    let next_idx = group_start + local_idx + 1;
-                    let after = if local_idx + 1 < items.len() {
-                        classes.offsets(
-                            &fragment_offsets[next_idx * stride..(next_idx + 1) * stride],
-                        )?
-                    } else {
-                        end_offsets
-                    };
-                    let mut fragment_records = record_destination.take(&offsets, &after)?;
-                    let mut port_offsets = offsets;
-                    let before_records = task_records.as_ref().map_or([0; 4], |r| {
-                        [
-                            r.bigint.len(),
-                            r.keccak.len(),
-                            r.gf.len(),
-                            r.carryless.len(),
-                        ]
-                    });
                     let fragment = item.fragment(bulk_data)?;
                     expander.visit_expand(
                         &mut replay_state,
@@ -420,7 +394,7 @@ impl PlannedChunk {
                                 &mut records.positions,
                             )?;
                             if let Some((opcode, word)) = advice {
-                                fragment_records.advice(cycle, opcode, word)?;
+                                record_destination.advice(cycle, opcode, word)?;
                             }
                             if let Some(port_event) = port_event {
                                 records.starts.push((cycle, records.words.len()));
@@ -457,17 +431,15 @@ impl PlannedChunk {
                             Ok::<_, ChunkingError>(())
                         },
                     )?;
-                    if let Some(task_records) = &mut task_records {
-                        check_and_rebase_fragment(
-                            task_records,
-                            before_records,
-                            &offsets,
-                            &after,
-                            first,
-                        )?;
-                    }
-                    fragment_records.finish()?;
-                    offsets = after;
+                }
+                if port_offsets.keccak_by_partition != end_offsets.keccak_by_partition
+                    || port_offsets.bigint_by_flavour != end_offsets.bigint_by_flavour
+                    || port_offsets.straddles != end_offsets.straddles
+                {
+                    return Err(ChunkingError::Dimension);
+                }
+                if let Some(task_records) = &mut task_records {
+                    check_and_rebase_fragment(task_records, [0; 4], &offsets, &end_offsets, first)?;
                 }
                 record_destination.finish()?;
                 records.precompiles = task_records;

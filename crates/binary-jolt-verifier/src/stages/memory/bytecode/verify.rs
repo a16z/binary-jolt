@@ -439,8 +439,9 @@ pub(crate) fn receive_endpoint<'a, S: BitsCommitmentScheme, D: StageDomain>(
 /// Exchanges a zero-knowledge row's endpoint vector before the `memory.bytecode` inputs.
 /// `exchange` returns the lanes that `domain` reads and the wire fields, which the transcript
 /// binds as `Tag(shape)` then `New(stage-send, V)`; the prover passes its clear lanes, the
-/// verifier the wire fields. Checks `v(v + 1) = 0` on each lane in order but the last,
-/// `p(r_3)`, which it obliges to the stall column at the router cycle point `r_3`.
+/// verifier the wire fields. In lane order, obliges each lane but the last to its bit of the
+/// shape stream's Endpoint range and checks `v(v + 1) = 0` on it, then obliges the last,
+/// `p(r_3)`, to the stall column at the router cycle point `r_3`.
 pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     r_3: &[F128],
@@ -462,14 +463,9 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     domain.receive(&event);
     let mut f = domain.private_vector(lanes)?.values;
     let p = f.pop().ok_or(ProofDecodeError::ProofShape)?;
-    let read = TraceRead::Cycle {
-        column: 0,
-        point: r_3.to_vec(),
-        shift: false,
-    };
-    domain.oblige_trace(|_| (p.clone(), read));
     let (zero, one) = (domain.constant(F128::zero()), domain.constant(F128::one()));
-    for lane in &f {
+    for (bit, lane) in (0..).zip(&f) {
+        domain.oblige_trace(|_| (lane.clone(), TraceRead::Endpoint { bit }));
         let flipped = domain.add(lane, &one);
         domain
             .product_into(lane.clone(), flipped, zero.clone())
@@ -483,6 +479,12 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
                 })
             })?;
     }
+    let read = TraceRead::Cycle {
+        column: 0,
+        point: r_3.to_vec(),
+        shift: false,
+    };
+    domain.oblige_trace(|_| (p.clone(), read));
     let h = f.split_off(64);
     let f = f.try_into().map_err(|_| ProofDecodeError::ProofShape)?;
     Ok(Some(HaltEndpoint { f, h, p }))

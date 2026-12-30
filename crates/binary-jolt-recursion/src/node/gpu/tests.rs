@@ -184,24 +184,7 @@ fn gpu_node_authenticates_children() {
     assert!(matches!(join.push(child()), Err(JoinError::Shape)));
 }
 
-// keep: (a) planning a supported node without CUDA must fail before proving
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn gpu_node_requires_cuda() {
-    let (node, public, advice) = fixture(&mut GpuNodeProver::default());
-    let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
-    let error = GpuNodeProver::new(0)
-        .dispatch(&node, request)
-        .err()
-        .unwrap();
-    assert!(
-        matches!(error.downcast_ref(), Some(BinaryJoltProverError::Device(reason)) if reason.to_string().contains("cuda feature")),
-        "{error}"
-    );
-}
-
 // keep: (d) two dispatches must reproduce the CPU proof and authenticated frame on one CUDA arena
-#[cfg(feature = "cuda")]
 #[test]
 fn gpu_node_matches_cpu() {
     let mut prover = GpuNodeProver::default();

@@ -20,7 +20,7 @@ use binary_jolt_cuda::{
     CudaBackend, DeviceExecTarget, GpuError, MemoryWork, Shape,
 };
 use binary_jolt_prover::{
-    continuation::capacity::CapacityPolicy,
+    continuation::{capacity::CapacityPolicy, reserve_scout_chunk},
     error::BinaryJoltProverError,
     plane::{DeviceChunkInputs, DeviceChunkWitness},
     prover::prove_device_with_untrusted_advice_in,
@@ -247,7 +247,7 @@ impl NodeProver for GpuNodeProver {
             highest_word = highest_word.max(seg.census.highest_word);
             // Small guests need no full-chunk allocation. Grow the slab once for production nodes.
             if segments.len() == (1 << 22) / SEGMENT_ROWS {
-                scout.reserve_chunk(TRACE_CAP);
+                reserve_scout_chunk(&mut scout, TRACE_CAP, domain_count);
                 let _ =
                     segments.try_reserve((TRACE_CAP / SEGMENT_ROWS).saturating_sub(segments.len()));
             }
@@ -448,9 +448,6 @@ impl NodeProver for GpuNodeProver {
         });
         let binding = tracing::info_span!("recursion.node.bind", matches_arena).entered();
         if !matches_arena {
-            if !cfg!(feature = "cuda") {
-                return Err(device("GpuNodeProver requires the cuda feature").into());
-            }
             // Sessions borrow their original shape. Replan the idle backend when one exists.
             let existing = self
                 .arena

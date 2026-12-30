@@ -39,8 +39,13 @@ struct Placement {
   unsigned limit[kClasses];
   unsigned kind[96];
   uint64_t m_mask[kM];
+  unsigned* crossing_cycles[2];
+  unsigned rank_count[2];
+  uint64_t* crossing_words[2];
+  unsigned* crossing_calls[2];
+  unsigned expected[kClasses - kM];
 };
-static_assert(sizeof(Placement) == 1040);
+static_assert(sizeof(Placement) == 1248);
 
 __device__ unsigned record_class(const Placement& p, unsigned i) {
   if (i < p.m) {
@@ -84,7 +89,8 @@ __global__ void class_prefix(const __grid_constant__ Placement p, unsigned tiles
     base += __shfl_sync(0xffffffffu, x, 31);
   }
   if (lane == 0 && c >= kM && c < p.store_class) atomicAdd(p.fault + 1, base);
-  if (lane == 0 && (base > p.limit[c] || (c < kM && base != p.limit[c])))
+  const unsigned expected = c < kM ? p.limit[c] : p.expected[c - kM];
+  if (lane == 0 && (base > p.limit[c] || base != expected))
     atomicExch(p.fault, 2u);
 }
 
@@ -117,6 +123,19 @@ __global__ void place_records(const __grid_constant__ Placement p) {
   for (unsigned k = lane; k < kClasses; k += 32) counts[warp][k] = 0;
   __syncthreads();
   unsigned c = record_class(p, i);
+  // Class prefixes also give the number of loads before this block.
+  // In the mixed M/crossing block the ballot excludes the entire M prefix.
+  __shared__ unsigned loads[kThreads / 32];
+  __shared__ unsigned before;
+  unsigned load_mask = __ballot_sync(0xffffffffu, c >= kM && c < p.store_class);
+  if (!lane) loads[warp] = __popc(load_mask);
+  if (!warp && (blockIdx.x + 1) * kThreads > p.m) {
+    unsigned n = 0;
+    for (unsigned k = kM + lane; k < p.store_class; k += 32)
+      n += p.prefix[k * gridDim.x + blockIdx.x];
+    for (unsigned d = 16; d; d >>= 1) n += __shfl_down_sync(0xffffffffu, n, d);
+    if (!lane) before = n;
+  }
   unsigned peers = __match_any_sync(0xffffffffu, c);
   unsigned intra = __popc(peers & ((1u << lane) - 1u));
   if (c < kClasses && !intra) counts[warp][c] = __popc(peers);
@@ -141,12 +160,34 @@ __global__ void place_records(const __grid_constant__ Placement p) {
   }
   if (i >= p.m) {
     const auto& s = p.crossings[i - p.m];
-    auto* mask = p.masks[c >= p.store_class];
-    if (!mask || s.cycle >= p.cycles) {
+    const unsigned slot = c >= p.store_class;
+    const unsigned pointer = tile.ordinal + (rank - tile.first);
+    auto* mask = p.masks[slot];
+    unsigned prior_loads = before + __popc(load_mask & ((1u << lane) - 1u));
+    for (unsigned k = 0; k < warp; ++k) prior_loads += loads[k];
+    const unsigned ordinal = slot ? (i - p.m) - prior_loads : prior_loads;
+    if (!mask || s.cycle >= p.cycles || !p.crossing_cycles[slot] ||
+        (i > p.m && p.crossings[i - p.m - 1].cycle >= s.cycle) ||
+        !p.crossing_words[slot] || !p.crossing_calls[slot] ||
+        pointer >= p.rank_count[slot] || ordinal >= p.rank_count[slot]) {
       atomicExch(p.fault, 6u);
       return;
     }
-    p.history.crossing(i - p.m);
+    // The gather skips UINT32_MAX reservations. The factored link reads
+    // only the live prefix, ordered by cycle with ranks in a second plane.
+    p.crossing_cycles[slot][pointer] = s.cycle;
+    p.crossing_calls[slot][ordinal] = s.cycle;
+    p.crossing_calls[slot][((p.rank_count[slot] + 3u) & ~3u) + ordinal] = pointer;
+    const uint64_t stride = p.rank_count[slot];
+    auto* words = p.crossing_words[slot] + pointer;
+    words[0] = slot ? s.rd_pre : s.rd_pre ^ s.inc;
+    words[stride] = s.pre[0];
+    words[2 * stride] = s.pre[1];
+    if (slot) {
+      words[3 * stride] = s.delta[0];
+      words[4 * stride] = s.delta[1];
+    }
+    p.history.crossing(i - p.m, p.fault);
     atomicOr(mask + (s.cycle >> 6), 1ull << (s.cycle & 63));
   } else {
     const unsigned pointer = tile.ordinal + (rank - tile.first);

@@ -132,7 +132,7 @@ pub(in crate::transpile) fn scout_cuts<const N: usize>(
         .unwrap()
         .unwrap();
     let (data, mut versions) = scout.take_boundary_data();
-    let cuts = std::array::from_fn(|i| versions.publish(&points[i], &data.tape).unwrap());
+    let cuts = std::array::from_fn(|i| versions.publish(&points[i], &data).unwrap());
     assert!(scout.next_segment().unwrap().is_none());
     (initial, cuts, scout)
 }

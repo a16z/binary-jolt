@@ -47,7 +47,14 @@ impl SegmentCodegen {
     #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
     pub(super) fn preamble(&self, out: &mut String) {
         writeln!(out, "#define JOLT_SEGMENT\n#define NO_DOMAIN {NO_DOMAIN}").unwrap();
-        out.push_str("static const uint16_t straddle_domains[][8] = {\n");
+        out.push_str(
+            "#ifdef JOLT_X86_SINGLE_TU\n\
+             __attribute__((visibility(\"hidden\"))) const uint16_t jolt_x86_straddle_domains[][8] = {\n\
+             #define straddle_domains jolt_x86_straddle_domains\n\
+             #else\n\
+             static const uint16_t straddle_domains[][8] = {\n\
+             #endif\n",
+        );
         for kind in AccessKind::ALL {
             write!(out, "[{}]={{", kind.index()).unwrap();
             for offset in 0..8 {

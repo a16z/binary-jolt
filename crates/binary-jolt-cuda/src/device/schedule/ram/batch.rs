@@ -291,10 +291,6 @@ impl Producer for Composite<'_, '_> {
         Ok(())
     }
 
-    fn auto_stream_rounds(&self, rounds: usize) -> Option<usize> {
-        Some(rounds)
-    }
-
     fn enqueue(&self, step: ProducerStep<'_>) -> Result<(Status, u8), Failure> {
         let batch = self.batch;
         let planned = batch

@@ -7,35 +7,24 @@ use std::sync::{Arc, PoisonError};
 
 use binary_jolt_arith::BitsRow;
 use binary_jolt_pcs::backend::CheckedCommitShape;
-use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
+use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryWitnessView;
-use binary_jolt_prover::prover::backend::ResidentRowHandle;
-use binary_jolt_prover::prover::{TraceCommit, TraceOpeningRequest, TraceRows};
+use binary_jolt_prover::prover::{TraceCommit, TraceOpeningRequest};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::BitsWire;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::F128;
 
-use super::{device, CudaOracle, CudaResidentRows, CudaResidentToken, CudaSession, DeviceOracle};
+use super::{device, CudaOracle, CudaResidentRows, CudaSession, DeviceOracle};
 use crate::device::telemetry::Stage;
-#[cfg(feature = "cuda")]
 use crate::device::whir::PopulatedAuxiliaryRows;
 use crate::device::whir::{
     self, FoldedAuxiliaryOracle, FoldedWhirError, RecordRows, RecordRowsLease, RowsClaim,
     WhirWorkspace,
 };
 use crate::device::{DeviceTable, OpError};
-
-impl CudaResidentRows {
-    pub(super) fn matches(&self, workspace: &Arc<WhirWorkspace>, host: &Arc<[BitsRow]>) -> bool {
-        self.claimed.belongs_to(workspace)
-            && self.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, host))
-            && host.len() == self.claimed.rows()
-    }
-}
 
 /// Committed rows that a [`CudaSession`] keeps for its trace expansion. They
 /// share the claim under which ingress staged them, so no other ingress can
@@ -99,21 +88,13 @@ pub(super) struct CudaAuxiliaryCommitted {
     pub(super) oracle: FoldedAuxiliaryOracle,
 }
 
-#[cfg(feature = "cuda")]
 impl CudaAuxiliaryCommitted {
     pub(super) fn commit<T: PreparedTranscript>(
         source: &AuxSource,
         rows: PopulatedAuxiliaryRows,
         transcript: &mut T,
-        wire: Option<&mut WireOutput>,
     ) -> Result<(Vec<u8>, Self), BinaryJoltProverError> {
         let (root, oracle) = rows.commit(transcript).map_err(device)?;
-        if let Some(out) = wire {
-            out.append("bitz.auxiliary", "digest", &root.root);
-            if !root.samples.is_empty() {
-                out.fields("bitz.auxiliary.samples", &root.samples);
-            }
-        }
         let mut commitment = Vec::new();
         BitsWire::write(&root, &mut commitment);
         Ok((
@@ -161,33 +142,11 @@ impl CudaSession<'_> {
         Ok(Some(table))
     }
 
-    pub(crate) fn stage_ingress<'a>(
+    #[cfg(test)]
+    pub(crate) fn stage_test_rows(
         &self,
-        rows: TraceRows<'a, CudaResidentRows>,
-    ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
-        let workspace = self.context.whir_workspace();
-        let host = match rows {
-            TraceRows::Host(host) => host,
-            TraceRows::Resident { host, resident } => {
-                if !resident.matches(workspace, host) {
-                    return Err(device(FoldedWhirError::Binding));
-                }
-                return Ok(TraceRows::Resident { host, resident });
-            }
-        };
-        // A second proof may not displace rows that a live proof has yet to
-        // expand. A running expansion has taken its rows out of the session,
-        // and their claim refuses the upload below.
-        {
-            let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-            drop(staged.rows.take_if(|rows| rows.can_replace()));
-            if staged.rows.is_some()
-                || staged.pending_device_exec.is_some()
-                || staged.resident_commit.is_some()
-            {
-                return Err(device(FoldedWhirError::Claimed));
-            }
-        }
+        host: &Arc<[BitsRow]>,
+    ) -> Result<CudaResidentRows, BinaryJoltProverError> {
         let Some(offset) = whir::rows_offset(&self.context.device().plan, host.len()) else {
             return Err(self.fail_device_stage("ingress"));
         };
@@ -197,59 +156,20 @@ impl CudaSession<'_> {
         let claimed = whir::stage_rows(&self.context, offset, host.len(), host.as_flattened())
             .map_err(device)?;
         self.record(0);
-        Ok(TraceRows::Resident {
-            host,
-            resident: CudaResidentRows {
-                proof: None,
-                claimed,
-                host: Some(Arc::clone(host)),
-                row_count: host.len(),
-            },
+        Ok(CudaResidentRows {
+            proof: None,
+            claimed,
+            host: Some(Arc::clone(host)),
+            row_count: host.len(),
         })
-    }
-
-    pub(super) fn commit_trace_with<S: BitsCommitmentProver, T: PreparedTranscript>(
-        &self,
-        commit: TraceCommit<'_, S>,
-        rows: TraceRows<'_, CudaResidentRows>,
-        transcript: &mut T,
-        execution: CommitExecution,
-        after_encode: Option<&mut dyn FnMut()>,
-    ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
-        let binding = self
-            .proofs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .commit(&rows)?;
-        let proof = binding.as_ref().map(|binding| binding.proof);
-        let mut committed = self.track_for(proof, Stage::Commit, || {
-            self.measure(1, || {
-                self.commit_rows(commit, rows, transcript, execution, after_encode)
-            })
-        })?;
-        *committed.1.binding() = binding;
-        self.check_strict_bigint_commit_shape(committed.1.device_shape())
-            .map_err(scheme)?;
-        Ok(committed)
     }
 
     pub(super) fn commit_resident_trace_impl<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         commit: TraceCommit<'_, S>,
-        rows: ResidentRowHandle,
+        resident: CudaResidentRows,
         transcript: &mut T,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
-        let token = rows
-            .downcast::<CudaResidentToken>()
-            .map_err(|_| PcsDispatchError::MissingResidentLease)?;
-        let resident = {
-            let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-            staged
-                .resident_commit
-                .take_if(|(expected, _)| *expected == token.token)
-                .map(|(_, resident)| resident)
-        }
-        .ok_or(PcsDispatchError::MissingResidentLease)?;
         if resident.host.is_some() || !resident.claimed.belongs_to(self.context.whir_workspace()) {
             return Err(scheme(FoldedWhirError::Binding));
         }
@@ -273,7 +193,7 @@ impl CudaSession<'_> {
                         .rows = Some(staged);
                     owner
                 });
-                self.commit_claimed_rows(commit, resident, None, transcript, None)
+                self.commit_claimed_rows(commit, resident, transcript)
                     .inspect_err(|_| self.release_staged(owner.as_ref()))
             })
         })?;
@@ -283,47 +203,13 @@ impl CudaSession<'_> {
         Ok(committed)
     }
 
-    pub(super) fn commit_rows<S: BitsCommitmentProver, T: PreparedTranscript>(
-        &self,
-        commit: TraceCommit<'_, S>,
-        rows: TraceRows<'_, CudaResidentRows>,
-        transcript: &mut T,
-        execution: CommitExecution,
-        after_encode: Option<&mut dyn FnMut()>,
-    ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
-        let _ = execution;
-        let (host, resident) = match rows {
-            TraceRows::Host(_) => {
-                return Err(scheme(self.fail_device_stage("whir.commit")));
-            }
-            TraceRows::Resident { host, resident } => (host, resident),
-        };
-        if !resident.matches(self.context.whir_workspace(), host) {
-            return Err(scheme(FoldedWhirError::Binding));
-        }
-        // Later stages borrow the staged rows under the commit's claim.
-        let owner = self.keep_rows_after_commit().then(|| {
-            let staged = StagedRows::new(&resident);
-            let owner = Arc::clone(&staged.owner);
-            self.staged
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .rows = Some(staged);
-            owner
-        });
-        self.commit_claimed_rows(commit, resident, Some(host), transcript, after_encode)
-            .inspect_err(|_| self.release_staged(owner.as_ref()))
-    }
-
     /// Commits ingress's rows on the device, failing closed when the plan does
     /// not admit the commit shape.
     fn commit_claimed_rows<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         commit: TraceCommit<'_, S>,
         resident: CudaResidentRows,
-        host: Option<&Arc<[BitsRow]>>,
         transcript: &mut T,
-        after_encode: Option<&mut dyn FnMut()>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let device = S::whir().and_then(|types| {
             let parameters = (types.parameters)(commit.parameters);
@@ -334,10 +220,7 @@ impl CudaSession<'_> {
                 .map(|shape| (types, shape))
         });
         let record_rows = self.shape.holds_record_rows().then(|| {
-            let lease = match host {
-                Some(host) => RecordRowsLease::new(&resident.claimed, Arc::clone(host)),
-                None => RecordRowsLease::new_device(&resident.claimed),
-            };
+            let lease = RecordRowsLease::new_device(&resident.claimed);
             *self
                 .record_rows
                 .lock()
@@ -350,24 +233,18 @@ impl CudaSession<'_> {
         let committed_shape = shape.clone();
         let (commitment, oracle) = {
             let _span = tracing::info_span!("cuda.whir.commit").entered();
-            whir::commit_claimed_with(
-                &self.context,
-                resident.claimed,
-                shape,
-                transcript,
-                after_encode,
-            )
-            .map_err(scheme)?
+            whir::commit_claimed_with(&self.context, resident.claimed, shape, transcript, None)
+                .map_err(scheme)?
         };
         self.record(1);
         self.note_whir_commit_completion();
         Ok((
             (types.commitment)(commitment),
-            CudaOracle::Device(Box::new(DeviceOracle {
+            CudaOracle::new(DeviceOracle {
                 binding: None,
                 shape: committed_shape,
                 oracle: oracle.retain_record_rows(record_rows),
-            })),
+            }),
         ))
     }
 
@@ -379,18 +256,7 @@ impl CudaSession<'_> {
         transcript: &mut T,
         wire: &mut WireOutput,
     ) -> Result<(), PcsDispatchError> {
-        let oracle = match oracle {
-            CudaOracle::Host {
-                expansion_owner,
-                record_rows,
-                ..
-            } => {
-                self.release_staged(expansion_owner.as_ref());
-                drop(record_rows);
-                return Err(scheme(self.fail_device_stage("whir.open")));
-            }
-            CudaOracle::Device(device) => device.oracle,
-        };
+        let oracle = oracle.device.oracle;
         if !oracle.belongs_to(self.context.whir_workspace()) {
             return Err(scheme(FoldedWhirError::Binding));
         }

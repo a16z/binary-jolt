@@ -6,7 +6,7 @@ use crate::{
     backend::BinaryJoltBackend,
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
-    prover::{CpuBackend, ProvingBackend},
+    prover::{BackendQuery, CpuBackend, ProvingBackend},
 };
 use binary_jolt_arith::{straddle::StraddleCycle, CycleFacts};
 use binary_jolt_isa::PortCycle;
@@ -24,8 +24,12 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         &mut self,
         backend: &'a impl ProvingBackend<Sink = ClearSends>,
     ) -> Result<(), ChunkingError> {
-        backend.check_program(self.preprocessing.bytecode())?;
-        self.snapshots = backend.continuation_snapshots();
+        backend
+            .query::<S>(BackendQuery::CheckConfiguration(
+                self.preprocessing.bytecode().configuration(),
+            ))?
+            .into_unit()?;
+        self.snapshots = backend.hooks().snapshots;
         Ok(())
     }
 }
@@ -433,20 +437,26 @@ impl Drop for OverlappedStream {
 )]
 mod overlap_tests {
     use super::*;
+    use crate::commitment::PcsDispatchError;
     use crate::continuation::{ContinuationSnapshots, ResidentSnapshot, SnapshotSlotSide};
-    use crate::prover::{ProverPreprocessing, TraceRows};
+    use crate::plane::DigitWord;
+    use crate::prover::{
+        commit_cpu_trace, open_cpu_trace, BackendHooks, LinearTraceRequest, ProverPreprocessing,
+        TraceCommitInput,
+    };
     use crate::witness_fixtures::asm;
     use binary_jolt_arith::{Addon, Configuration, TraceExponent, SHEET_COLUMNS};
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_pcs::snapshot::Snapshot;
     use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
     use binary_jolt_tracer::{BinaryJoltProgram, SourceTracerBackend};
+    use binary_jolt_transcript::schedule::Output as WireOutput;
+    use binary_jolt_verifier::transcript::PreparedTranscript;
     use binary_jolt_verifier::{
         admission::{descriptor::rows, Admission, DescriptorPolicy},
-        commitment::BitsCommitmentScheme,
         program::{MachineConfig, ProgramMode},
         snapshot::{SnapshotContext, SnapshotIdentity, SnapshotRequest},
-        statement::{CheckedInputs, Statement},
+        statement::Statement,
         whir::WhirBits,
     };
     use common::jolt_device::{JoltDevice, MemoryConfig};
@@ -544,30 +554,22 @@ mod overlap_tests {
     impl ProvingBackend for OverlapBackend {
         type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-        type Resident = ();
 
-        fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-            state
+        fn hooks(&self) -> BackendHooks<'_> {
+            BackendHooks {
+                snapshots: Some(&self.snapshots),
+                integer_mask: None,
+            }
         }
 
-        fn host_state<S: BitsCommitmentProver>(
-            state: S::DispatchState,
-        ) -> Result<S::DispatchState, S::DispatchState> {
-            Ok(state)
-        }
-
-        fn continuation_snapshots(&self) -> Option<&dyn ContinuationSnapshots> {
-            Some(&self.snapshots)
-        }
-
-        fn ingress<'a, S: BitsCommitmentScheme>(
+        fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
             &self,
-            checked: &CheckedInputs<'_, S>,
-            rows: TraceRows<'a>,
-        ) -> Result<TraceRows<'a>, BinaryJoltProverError> {
+            input: TraceCommitInput<'_, '_, S, D>,
+            transcript: &mut T,
+        ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
             let _ = self.snapshots.ingress_runs.fetch_add(1, Ordering::AcqRel);
             // Cut 2 enters sealing while cut 1's seam (from cut 0's snapshot) is opening on the worker.
-            let index = checked.continuation().map_or(0, Continuation::index);
+            let index = input.checked.continuation().map_or(0, Continuation::index);
             if index == 2 {
                 if let Some(barrier) = &self.snapshots.overlap_barrier {
                     let _ = barrier.wait();
@@ -576,7 +578,20 @@ mod overlap_tests {
                         .store(true, Ordering::Release);
                 }
             }
-            Ok(rows)
+            let rows = input.host_rows()?;
+            commit_cpu_trace(input.commit, rows, transcript, input.defer)
+        }
+
+        fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+            &self,
+            setup: &S::ProverSetup,
+            oracle: S::DispatchState,
+            request: LinearTraceRequest<'_, '_, S>,
+            transcript: &mut T,
+            wire: &mut WireOutput,
+            _: &mut Self::Sink,
+        ) -> Result<(), PcsDispatchError> {
+            open_cpu_trace(setup, oracle, request, transcript, wire)
         }
     }
 
@@ -789,20 +804,33 @@ mod overlap_tests {
     impl ProvingBackend for FaultBackend {
         type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-        type Resident = ();
 
-        fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-            state
+        fn hooks(&self) -> BackendHooks<'_> {
+            BackendHooks {
+                snapshots: Some(&self.snapshots),
+                integer_mask: None,
+            }
         }
 
-        fn host_state<S: BitsCommitmentProver>(
-            state: S::DispatchState,
-        ) -> Result<S::DispatchState, S::DispatchState> {
-            Ok(state)
+        fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+            &self,
+            input: TraceCommitInput<'_, '_, S, D>,
+            transcript: &mut T,
+        ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+            let rows = input.host_rows()?;
+            commit_cpu_trace(input.commit, rows, transcript, input.defer)
         }
 
-        fn continuation_snapshots(&self) -> Option<&dyn ContinuationSnapshots> {
-            Some(&self.snapshots)
+        fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+            &self,
+            setup: &S::ProverSetup,
+            oracle: S::DispatchState,
+            request: LinearTraceRequest<'_, '_, S>,
+            transcript: &mut T,
+            wire: &mut WireOutput,
+            _: &mut Self::Sink,
+        ) -> Result<(), PcsDispatchError> {
+            open_cpu_trace(setup, oracle, request, transcript, wire)
         }
     }
 
@@ -1224,22 +1252,33 @@ mod overlap_tests {
         impl ProvingBackend for RecordingBackend {
             type Sink = ClearSends;
             type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-            type Resident = ();
 
-            fn from_host_state<S: BitsCommitmentProver>(
-                state: S::DispatchState,
-            ) -> S::DispatchState {
-                state
+            fn hooks(&self) -> BackendHooks<'_> {
+                BackendHooks {
+                    snapshots: Some(&self.snapshots),
+                    integer_mask: None,
+                }
             }
 
-            fn host_state<S: BitsCommitmentProver>(
-                state: S::DispatchState,
-            ) -> Result<S::DispatchState, S::DispatchState> {
-                Ok(state)
+            fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+                &self,
+                input: TraceCommitInput<'_, '_, S, D>,
+                transcript: &mut T,
+            ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+                let rows = input.host_rows()?;
+                commit_cpu_trace(input.commit, rows, transcript, input.defer)
             }
 
-            fn continuation_snapshots(&self) -> Option<&dyn ContinuationSnapshots> {
-                Some(&self.snapshots)
+            fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+                &self,
+                setup: &S::ProverSetup,
+                oracle: S::DispatchState,
+                request: LinearTraceRequest<'_, '_, S>,
+                transcript: &mut T,
+                wire: &mut WireOutput,
+                _: &mut Self::Sink,
+            ) -> Result<(), PcsDispatchError> {
+                open_cpu_trace(setup, oracle, request, transcript, wire)
             }
         }
         let (prep, stmt, source, mem_cfg) = two_chunk_scout_fixture();

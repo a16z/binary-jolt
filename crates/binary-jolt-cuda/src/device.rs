@@ -17,13 +17,9 @@ mod plan;
 pub mod schedule;
 mod table;
 pub mod telemetry;
-#[cfg(not(feature = "cuda"))]
-pub(crate) use ffi::unlinked as resident_unlinked;
-#[cfg(all(feature = "test-utils", feature = "cuda"))]
-pub(crate) use ffi::vram;
-#[cfg(feature = "cuda")]
+#[cfg(feature = "test-utils")]
+pub(crate) use ffi::vram::mark as mark_vram;
 pub(crate) use telemetry::called as count_launch;
-#[cfg(feature = "cuda")]
 pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
@@ -32,7 +28,7 @@ pub(crate) use budget::{
     family_prefix_shares, StreamArtifacts, BITZ_FRONT, EXPAND, ORACLE_UPLOAD_BYTES,
 };
 pub use budget::{
-    fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
+    fits, BudgetError, ContinuationPlanError, ExpandRefusal, Rv64iPlanError, Shape,
     StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
     RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
 };
@@ -43,11 +39,11 @@ pub use context::ProofContext;
 pub(crate) use context::RegionLease;
 pub use error::{CudaFault, GpuError, OpError};
 pub(crate) use expand::{
-    ConstantSuffix, HostScratch, RamDigest, ReadPortScratch, StreamInputs, TraceOrigin, TraceRows,
+    ConstantSuffix, HostScratch, RamDigest, RankMaps, ReadPortScratch, StreamInputs, TraceOrigin,
+    TraceRows,
 };
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;
-#[cfg(feature = "cuda")]
 pub(crate) use ffi::{
     binary_jolt_m_records_launch, binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch,
 };
@@ -66,11 +62,11 @@ pub use upload::{PinnedUpload, StagedUpload};
 /// Running device memory peaks captured when the isolated VRAM audit is active.
 #[cfg(any(test, feature = "test-utils"))]
 pub fn vram_summary() -> Option<VramSummary> {
-    #[cfg(all(feature = "cuda", feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     {
         ffi::vram::summary()
     }
-    #[cfg(not(all(feature = "cuda", feature = "test-utils")))]
+    #[cfg(not(feature = "test-utils"))]
     {
         None
     }
@@ -127,11 +123,7 @@ impl DeviceHandles {
     /// pre-allocates streams, events, and zeroed pinned upload slabs sized for
     /// a `2^log_t`-cycle trace.
     pub fn for_log_t(ordinal: usize, _log_t: u8) -> Result<Self, GpuError> {
-        let ordinal = if cfg!(feature = "cuda") {
-            c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?
-        } else {
-            0
-        };
+        let ordinal = c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?;
         let module_loading = ffi::module_loading_mode();
         let context = tracing::info_span!(
             "continuation.block.pre.context",
@@ -281,7 +273,6 @@ pub(crate) struct DeviceInner {
     pub plan: ArenaPlan,
     pub arena: Handle,
     arena_capacity: usize,
-    #[cfg(feature = "cuda")]
     arena_generation: u64,
     pub compute: Handle,
     pub copy: Handle,
@@ -432,10 +423,7 @@ impl Device {
         let needed_uploads = upload_slab_bytes(&device.plan, device.whir_transfer_bytes)?;
         // SAFETY: `device.arena` is writable on `ordinal`.
         device.arena_capacity = unsafe { allocate_arena(&mut device.arena, bytes, min_capacity)? };
-        #[cfg(feature = "cuda")]
-        {
-            device.arena_generation = 1;
-        }
+        device.arena_generation = 1;
 
         device.compute = mem::replace(&mut handles.compute, ptr::null_mut());
         device.copy = mem::replace(&mut handles.copy, ptr::null_mut());
@@ -470,11 +458,7 @@ impl Device {
         ordinal: usize,
         plan: impl FnOnce() -> Result<ArenaPlan, GpuError>,
     ) -> Result<Self, GpuError> {
-        let ordinal = if cfg!(feature = "cuda") {
-            c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?
-        } else {
-            0
-        };
+        let ordinal = c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?;
         let module_loading = ffi::module_loading_mode();
         let context = tracing::info_span!(
             "continuation.block.pre.context",
@@ -495,10 +479,7 @@ impl Device {
         // every successful allocation, including on partial setup failure.
         unsafe {
             device.arena_capacity = allocate_arena(&mut device.arena, bytes, 0)?;
-            #[cfg(feature = "cuda")]
-            {
-                device.arena_generation = 1;
-            }
+            device.arena_generation = 1;
             let _span = tracing::info_span!("continuation.block.pre.streams").entered();
             let (_, greatest_priority) = stream_priorities()?;
             setup(
@@ -607,10 +588,7 @@ impl Device {
                 cuda_malloc(&raw mut inner.arena, needed_arena)
             })?;
             inner.arena_capacity = needed_arena;
-            #[cfg(feature = "cuda")]
-            {
-                inner.arena_generation = inner.arena_generation.wrapping_add(1);
-            }
+            inner.arena_generation = inner.arena_generation.wrapping_add(1);
         }
         for (index, (slot, needed)) in inner.uploads.iter_mut().zip(needed_uploads).enumerate() {
             if needed > inner.upload_capacities[index] {
@@ -647,7 +625,7 @@ impl Device {
         self.inner.arena_capacity() as u64
     }
 
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     pub(crate) fn arena_generation(&self) -> u64 {
         self.inner.arena_generation()
     }
@@ -667,7 +645,7 @@ pub(crate) fn select_in_place_plan(
     if plan.bytes() <= limit {
         return Ok(plan);
     }
-    Err(Refusal::Exceeds {
+    Err(BudgetError::Exceeds {
         peak: plan.bytes(),
         capacity: limit,
     }
@@ -715,7 +693,6 @@ impl DeviceInner {
             plan,
             arena: ptr::null_mut(),
             arena_capacity: 0,
-            #[cfg(feature = "cuda")]
             arena_generation: 0,
             compute: ptr::null_mut(),
             copy: ptr::null_mut(),
@@ -761,7 +738,6 @@ impl DeviceInner {
         self.arena_capacity
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn arena_generation(&self) -> u64 {
         self.arena_generation
     }
@@ -999,8 +975,8 @@ mod capability_tests {
 #[cfg(test)]
 mod arena_tests {
     use super::{
-        fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, Device, DeviceInner,
-        GpuError, Refusal, Shape, ORACLE_UPLOAD_BYTES, ORACLE_WHIR_TRANSFER_BYTES,
+        fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, BudgetError, Device,
+        DeviceInner, GpuError, Shape, ORACLE_UPLOAD_BYTES, ORACLE_WHIR_TRANSFER_BYTES,
         PREALLOC_UPLOAD_SLAB_BYTES,
     };
     use std::sync::Arc;
@@ -1062,7 +1038,7 @@ mod arena_tests {
         let before = state(&device);
         assert!(matches!(
             device.replan_in_place(&large, large_plan.clone(), small_plan.bytes()),
-            Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
+            Err(GpuError::Budget(BudgetError::Exceeds { peak, capacity }))
                 if peak == large_plan.bytes() && capacity == small_plan.bytes()
         ));
         assert_eq!(state(&device), before);

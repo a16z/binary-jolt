@@ -93,9 +93,14 @@ struct Placement {
     limit: [u32; CLASSES],
     kind: [u32; 96],
     m_mask: [u64; M],
+    crossing_cycles: [Handle; 2],
+    rank_count: [u32; 2],
+    crossing_words: [Handle; 2],
+    crossing_calls: [Handle; 2],
+    expected: [u32; RecordType::STRADDLE_CLASSES],
 }
 
-const _: () = assert!(size_of::<Placement>() == 1040 && size_of::<Rule>() == 52);
+const _: () = assert!(size_of::<Placement>() == 1248 && size_of::<Rule>() == 52);
 
 fn narrow(value: u64) -> Result<u32, ExecError> {
     u32::try_from(value).map_err(|_| INVALID)
@@ -488,6 +493,24 @@ impl ExecSidecarArena {
         {
             return Err(INVALID);
         }
+        for (slot, (ranks, words)) in self
+            .crossing_cycles
+            .iter()
+            .zip(&self.crossing_words)
+            .enumerate()
+        {
+            if ranks.as_ref().map(|t| t.len() * (3 + 2 * slot))
+                != words.as_ref().map(DeviceTable::len)
+                || words.as_ref().is_some_and(DeviceTable::is_read_only)
+                || ranks.as_ref().map(|t| 2 * t.len().next_multiple_of(4))
+                    != self.crossing_calls[slot].as_ref().map(DeviceTable::len)
+                || self.crossing_calls[slot]
+                    .as_ref()
+                    .is_some_and(DeviceTable::is_read_only)
+            {
+                return Err(INVALID);
+            }
+        }
         let args = Placement {
             tiles: ptr.wrapping_byte_add(base + tile_offset),
             integer_cycles: self
@@ -512,14 +535,34 @@ impl ExecSidecarArena {
             rule_count: narrow(rules.len() as u64)?,
             start,
             limit: plan.limit,
+            expected: self.crossing_counts,
             kind: plan.kind,
             m_mask: MOpcode::ALL.map(|op| op.width().mask()),
+            crossing_calls: self
+                .crossing_calls
+                .each_ref()
+                .map(|t| t.as_ref().map_or(ptr::null_mut(), DeviceTable::device_mut)),
+            crossing_words: self
+                .crossing_words
+                .each_ref()
+                .map(|t| t.as_ref().map_or(ptr::null_mut(), DeviceTable::device_mut)),
+            crossing_cycles: self
+                .crossing_cycles
+                .each_ref()
+                .map(|t| t.as_ref().map_or(ptr::null_mut(), DeviceTable::device_mut)),
+            rank_count: self
+                .crossing_cycles
+                .each_ref()
+                .map(|t| t.as_ref().map_or(0, |t| t.len() as u32)),
         };
         ctx.launch_leases(
             "bjg_exec_place",
             std::iter::once(&scratch.lease)
                 .chain(self.history_leases())
                 .chain(self.integer_cycles.iter().map(|t| &t.lease))
+                .chain(self.crossing_calls.iter().flatten().map(|t| &t.lease))
+                .chain(self.crossing_words.iter().flatten().map(|t| &t.lease))
+                .chain(self.crossing_cycles.iter().flatten().map(|t| &t.lease))
                 .chain(masks.iter().flatten().map(|m| &m.lease)),
             |stream| {
                 // SAFETY: validated rectangles lie inside the claimed rows and the

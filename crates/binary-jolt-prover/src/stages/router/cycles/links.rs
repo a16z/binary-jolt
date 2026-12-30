@@ -34,6 +34,118 @@ pub struct PortLinkRecord {
     pub cycle: usize,
 }
 
+/// Live records are ordered by cycle. The equality point indexes the original
+/// record, including gaps and the non-monotone ranks of straddle tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RankedCall {
+    pub cycle: u32,
+    pub rank: u32,
+    pub flavour: u8,
+}
+
+pub struct RankedLink {
+    pub calls: Vec<RankedCall>,
+    pub placed: Option<(usize, usize)>,
+    pub point: Vec<F128>,
+    pub flavours: usize,
+    pub terms: Vec<LinkTerm>,
+    pub outputs: Vec<LinkOutput>,
+    pub straddle: Option<Family>,
+}
+
+impl RankedLink {
+    pub(crate) fn flag(
+        link: &FlagLink,
+        draw: &FlagLinkDraw,
+        (r_bit, rounds): (&[F128], usize),
+        records: &[PortLinkRecord],
+    ) -> Result<Self, SumcheckError<F128>> {
+        let mut calls = Vec::new();
+        for (rank, record) in records.iter().enumerate() {
+            let cycle = checked_cycle(rounds, record.cycle)?;
+            let Some(flavour) = record.flavour else {
+                continue;
+            };
+            if flavour >= link.flavours.len()
+                || calls
+                    .last()
+                    .is_some_and(|prev: &RankedCall| prev.cycle >= cycle)
+            {
+                return Err(missing("invalid flag flavour or cycle order"));
+            }
+            calls.push(RankedCall {
+                cycle,
+                rank: checked_cycle(draw.r_link.len(), rank)?,
+                flavour: u8::try_from(flavour).map_err(|_| missing("flag flavour overflow"))?,
+            });
+        }
+        let codes = link.codes(r_bit).map_err(backend)?;
+        Ok(Self {
+            calls,
+            placed: None,
+            point: draw.r_link.clone(),
+            flavours: link.flavours.len(),
+            terms: link.terms(draw, &codes).map_err(SumcheckError::backend)?,
+            outputs: link.output_slots(),
+            straddle: None,
+        })
+    }
+
+    pub(crate) fn straddle(
+        family: Family,
+        draw: &LinkDraws,
+        rounds: usize,
+        records: &StraddleRows,
+        ranks: &[usize],
+        first: bool,
+    ) -> Result<Self, SumcheckError<F128>> {
+        let placed = if records.placed() {
+            if !ranks.is_empty()
+                || records.len()
+                    > (1usize
+                        .checked_shl(draw.u.len() as u32)
+                        .ok_or_else(|| missing("straddle dimension"))?)
+            {
+                return Err(missing("placed straddle dimensions"));
+            }
+            Some((records.len(), records.live()))
+        } else {
+            if !records.valid_lengths() || ranks.len() != records.active_count() {
+                return Err(missing("straddle rank count disagrees with replay"));
+            }
+            None
+        };
+        let mut calls = Vec::with_capacity(ranks.len());
+        for (ordinal, &rank) in ranks.iter().enumerate() {
+            if rank >= records.len() || records.ordinal(rank) != Some(ordinal) {
+                return Err(missing("invalid straddle rank"));
+            }
+            calls.push(RankedCall {
+                cycle: checked_cycle(
+                    rounds,
+                    records
+                        .cycle(rank)
+                        .ok_or_else(|| missing("missing host crossing"))?,
+                )?,
+                rank: checked_cycle(draw.u.len(), rank)?,
+                flavour: 0,
+            });
+        }
+        if !calls.is_sorted_by_key(|call| call.cycle) {
+            calls.sort_unstable_by_key(|call| call.cycle);
+        }
+        Ok(Self {
+            calls,
+            placed,
+            point: draw.u.clone(),
+            flavours: 1,
+            terms: draw.terms(),
+            outputs: LinkDraws::output_slots(first),
+            straddle: Some(family),
+        })
+    }
+}
+
 /// One link member's sum and the endpoints it reports, the slots of the
 /// verifier's member.
 pub struct LinkGroup {
@@ -70,12 +182,12 @@ pub(crate) struct LinkCells {
 }
 
 impl LinkCells {
-    /// Builds host-backed link cells when `witness.bits` and `host_replay_trace`
+    /// Builds host-backed link cells when the caller supplies state and both witness tables
     /// reside on the host, or a device-resident link handle retaining `(r_bit, rounds)`
     /// so attached link groups still register for GPU execution.
     pub(crate) fn new_or_device<S: BitsCommitmentScheme, D: DigitWord>(
         checked: &CheckedInputs<'_, S>,
-        (state, witness): (&BinaryProofState<D>, BinaryWitnessView<'_>),
+        (state, witness): (Option<&BinaryProofState<D>>, BinaryWitnessView<'_>),
         r_bit: &[F128],
     ) -> Result<Self, BinaryJoltProverError> {
         let prover = |error: SumcheckError<F128>| BinaryJoltProverError::Prover(error.into());
@@ -88,7 +200,9 @@ impl LinkCells {
         if r_bit.len() != 6 {
             return Err(dimension(6, r_bit.len()));
         }
-        let host = if let (Ok(bits), Ok(trace)) = (witness.bits.host(), state.host_replay_trace()) {
+        let host = if let Some((bits, trace)) = state
+            .and_then(|state| Some((witness.bits.host().ok()?, state.host_replay_trace().ok()?)))
+        {
             let bits = Arc::clone(bits);
             if bits.len() < cycles {
                 return Err(dimension(cycles, bits.len()));
@@ -364,7 +478,12 @@ impl LinkGroup {
             }
             pushes.push(
                 0,
-                checked_cycle(rounds, records.cycle(g))?,
+                checked_cycle(
+                    rounds,
+                    records
+                        .cycle(g)
+                        .ok_or_else(|| missing("missing host crossing"))?,
+                )?,
                 eq.at(g).map_err(backend)?,
             );
             Ok::<_, SumcheckError<F128>>(())

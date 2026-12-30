@@ -11,8 +11,6 @@ use super::fold::{DeviceFold, ScalarFold};
 use super::launch::{AffineRecordTarget, ScalarPass};
 use super::{backend, refuse, ArenaLaunch, Failure, FoldedWhirError, WhirArena, LANES};
 use crate::device::context::lock;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::schedule::{
     Producer, ProducerStep, ScheduleError, SchedulePlan, ScheduleStorage,
@@ -293,10 +291,7 @@ impl Batches<'_> {
         if a.is_null() || a.wrapping_byte_add(size_of::<F128>()) != b {
             return 1;
         }
-        #[cfg(feature = "cuda")]
-        return super::kernels::enqueue_bind(self.base, &pass, stream, a.addr() as u64);
-        #[cfg(not(feature = "cuda"))]
-        launch(self.base, &pass, stream)
+        super::kernels::enqueue_bind(self.base, &pass, stream, a.addr() as u64)
     }
 }
 
@@ -326,14 +321,8 @@ impl Producer for Batches<'_> {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn prefix(base: u64, setup: &[ArenaLaunch], coefficients: &ArenaLaunch, stream: Handle) -> Status {
     super::kernels::enqueue_prefix(base, setup, coefficients, stream)
-}
-
-#[cfg(not(feature = "cuda"))]
-fn prefix(_: u64, _: &[ArenaLaunch], _: &ArenaLaunch, _: Handle) -> Status {
-    ERROR_NO_DEVICE
 }
 
 fn record_pass(mut pass: ArenaLaunch, out: Handle) -> Result<ArenaLaunch, ScheduleFailure> {
@@ -351,12 +340,6 @@ fn record_pass(mut pass: ArenaLaunch, out: Handle) -> Result<ArenaLaunch, Schedu
     Ok(pass)
 }
 
-#[cfg(feature = "cuda")]
 fn launch(base: u64, launch: &ArenaLaunch, stream: Handle) -> Status {
     super::kernels::enqueue(base, launch, stream)
-}
-
-#[cfg(not(feature = "cuda"))]
-fn launch(_: u64, _: &ArenaLaunch, _: Handle) -> Status {
-    ERROR_NO_DEVICE
 }

@@ -36,10 +36,6 @@ use binary_jolt_prover::{
     profiling::{Profile, SpanProfiler},
     prover::{ClearSends, CpuBackend, ProvingBackend},
 };
-#[cfg(feature = "cuda-plan")]
-use binary_jolt_recursion::GpuNodeProver;
-#[cfg(feature = "cuda")]
-use binary_jolt_recursion::ScoutedBlock;
 use binary_jolt_recursion::{
     ethblock_memory::{expected_output_bytes, RESULT_BYTES},
     guest::CensusGuestBuilder,
@@ -47,6 +43,8 @@ use binary_jolt_recursion::{
     ChunkBackend, ChunkSource, CpuNodeProver, CutRefusal, NodeProver, PipelineResult,
     PrebuiltGuest, ProgramRequest, ProofEvent, ETHEREUM_BLOCK_MEMORY,
 };
+#[cfg(feature = "cuda")]
+use binary_jolt_recursion::{GpuNodeProver, ScoutedBlock};
 use binary_jolt_verifier::{
     admission::{
         descriptor::rows::{self, RV64IM_ALL_XBIGINT, RV64IM_ZICCLSM_XKECCAK},
@@ -81,7 +79,7 @@ fn main() -> PipelineResult<()> {
         return Ok(());
     }
     #[cfg(all(
-        feature = "cuda-plan",
+        feature = "cuda",
         unix,
         any(target_arch = "aarch64", target_arch = "x86_64")
     ))]

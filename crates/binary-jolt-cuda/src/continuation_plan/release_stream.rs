@@ -35,8 +35,7 @@ use crate::{
         device_free_bytes, whir, ArenaPlan, CudaFault, DeviceHandles, ExpandCapacity,
         StreamArtifacts, StreamInputs, ALIGN, DEVICE_BYTES,
     },
-    fits, CapabilityMiss, ContinuationPlanError, CudaBackend, CudaSession, GpuError, Refusal,
-    Shape,
+    fits, BudgetError, ContinuationPlanError, CudaBackend, CudaError, CudaSession, GpuError, Shape,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -173,7 +172,7 @@ fn validated_key(
         .verifier()
         .key()
         .map(Arc::as_ref)
-        .ok_or_else(|| CapabilityMiss::Continuation.into())
+        .ok_or_else(|| CudaError::Continuation.into())
 }
 
 fn check_program(preprocessing: &ProverPreprocessing<WhirBits>) -> Result<(), Box<dyn Error>> {
@@ -181,12 +180,12 @@ fn check_program(preprocessing: &ProverPreprocessing<WhirBits>) -> Result<(), Bo
     let configuration = preprocessing.bytecode().configuration();
     strict_release_configuration_capability(configuration)?;
     if *verifier.admission().policy() != DescriptorPolicy::release() {
-        return Err(CapabilityMiss::Configuration { configuration }.into());
+        return Err(CudaError::Configuration { configuration }.into());
     }
     if configuration == RELEASE_CONFIGURATION {
         let expected = rows::scoped_eth_block_for(RELEASE_CONFIGURATION, verifier.hash_suite())?;
         if verifier.registration()? != Some(&expected) {
-            return Err(CapabilityMiss::Configuration { configuration }.into());
+            return Err(CudaError::Configuration { configuration }.into());
         }
     }
     Ok(())
@@ -234,10 +233,10 @@ fn compile_working(
     let sheet_bits = cut
         .log_rows()
         .checked_sub(usize::from(log_t))
-        .ok_or(CapabilityMiss::Continuation)?;
+        .ok_or(CudaError::Continuation)?;
     let sheets = 1_u32
         .checked_shl(u32::try_from(sheet_bits)?)
-        .ok_or(CapabilityMiss::Continuation)?;
+        .ok_or(CudaError::Continuation)?;
     let mut shape = Shape::new(u32::from(log_t), sheets, Vec::new());
     shape.commit_shapes_with_artifacts(&commits, Some(artifacts))?;
     shape.external_oracles(oracle_bytes);
@@ -262,7 +261,7 @@ fn compile_working(
     shape.memory_image(key.metadata().geometry.log_image_words())?;
     let arena = fits(&shape)?;
     if commits.iter().any(|commit| !whir::admits(&arena, commit)) {
-        return Err(CapabilityMiss::Continuation.into());
+        return Err(CudaError::Continuation.into());
     }
     Ok(CompiledCut { shape, arena })
 }
@@ -290,7 +289,7 @@ impl ReleaseOracles {
         })
     }
 
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     pub(crate) fn session(&self) -> Result<CudaSession<'_>, GpuError> {
         self.backend.session(&self.shape)
     }
@@ -600,7 +599,7 @@ impl ReleaseStream<'_> {
         }
         self.oracle_bytes
             .checked_add(snapshots)
-            .ok_or_else(|| Refusal::Overflow.into())
+            .ok_or_else(|| BudgetError::Overflow.into())
     }
 
     fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
@@ -686,7 +685,7 @@ impl ReleaseStream<'_> {
         };
         if cut.oracle_bytes != oracle_budget {
             working.close_live(live)?;
-            return Err(CapabilityMiss::Continuation.into());
+            return Err(CudaError::Continuation.into());
         }
         let backend = match live {
             LiveWorking::Parked(mut backend) => {
@@ -794,7 +793,7 @@ impl ReleaseStream<'_> {
                     working.record_fault(&error);
                     return Err(error.into());
                 }
-                Err(CapabilityMiss::Stage {
+                Err(CudaError::Stage {
                     stage: "memory.image",
                 }
                 .into())

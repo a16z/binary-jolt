@@ -24,9 +24,14 @@ struct History {
   const DeviceStraddle* crossings;
   unsigned calls, straddles;
 
-  __device__ void crossing(unsigned i) const {
+  __device__ void crossing(unsigned i, unsigned* fault) const {
     const auto& s = crossings[i];
-    auto* out = events + 6ull * (i + preceding(ports, calls, s.cycle));
+    const unsigned before = preceding(ports, calls, s.cycle);
+    if (before < calls && ports[before].cycle == s.cycle) {
+      atomicExch(fault, unsigned(kFaultPortOutput));
+      return;
+    }
+    auto* out = events + 6ull * (i + before);
     out[0] = s.cycle | (uint64_t(s.kind_code) << 32) | (uint64_t(s.offset) << 40);
     out[1] = s.ram_index;
     out[2] = s.pre[0];

@@ -8,7 +8,6 @@ const MIN_CONSTANT_TAIL_BYTES: usize = 16 << 20;
 pub(in crate::device) const STAGE_CHUNK_BYTES: usize = 16 << 20;
 /// Bytes one host thread copies into a pinned slot at a time (16 tasks per 16 MiB slice).
 const STAGE_FILL_BYTES: usize = 1 << 20;
-#[cfg(feature = "cuda")]
 const CONSTANT_TAIL_SEED_BYTES: usize = 1 << 20;
 /// Retain a small H2D prefix on all-zero regions so ingress telemetry records H2D work.
 const MIN_ZERO_PREFIX_BYTES: usize = 4096;
@@ -79,50 +78,42 @@ impl ProofContext {
                 Ok(())
             });
         }
-        #[cfg(feature = "cuda")]
-        {
-            let tail_total = total - tail_start_bytes;
-            let seed_bytes = CONSTANT_TAIL_SEED_BYTES.min(tail_total);
-            let prefix_and_seed = tail_start_bytes + seed_bytes;
-            self.stage_bytes(
-                None,
-                offset,
-                prefix_and_seed,
-                prefix_and_seed,
-                1,
-                copy_from(&bytes[..prefix_and_seed]),
-            )?;
-            if seed_bytes == tail_total {
-                return Ok(());
-            }
-            let slot = device.upload_next.lock()?;
-            self.selected(|device, state| {
-                // SAFETY: `tail_start_bytes..total` lies inside the validated arena,
-                // its first `seed_bytes` are already queued on `device.copy`, and
-                // `slot` excludes concurrent copy-stream slot recorders.
-                let transfer = unsafe {
-                    state.enqueue_copy_d2d_repeat(
-                        device,
-                        device.arena.wrapping_byte_add(start + tail_start_bytes),
-                        seed_bytes,
-                        tail_total,
-                        *slot,
-                    )?
-                };
-                // SAFETY: `upload_next` is held, so `done` names `transfer` on `device.copy`.
-                let status = unsafe {
-                    cuda_stream_wait_event(device.compute, device.uploads[transfer.slot].done, 0)
-                };
-                state.check("cudaStreamWaitEvent", status)?;
-                state.compute_waited_copy = state.compute_waited_copy.max(transfer.serial);
-                Ok(())
-            })
+        let tail_total = total - tail_start_bytes;
+        let seed_bytes = CONSTANT_TAIL_SEED_BYTES.min(tail_total);
+        let prefix_and_seed = tail_start_bytes + seed_bytes;
+        self.stage_bytes(
+            None,
+            offset,
+            prefix_and_seed,
+            prefix_and_seed,
+            1,
+            copy_from(&bytes[..prefix_and_seed]),
+        )?;
+        if seed_bytes == tail_total {
+            return Ok(());
         }
-        #[cfg(not(feature = "cuda"))]
-        {
-            let _ = (start, tail_start_bytes);
-            self.stage_bytes(None, offset, bytes.len(), bytes.len(), 1, copy_from(bytes))
-        }
+        let slot = device.upload_next.lock()?;
+        self.selected(|device, state| {
+            // SAFETY: `tail_start_bytes..total` lies inside the validated arena,
+            // its first `seed_bytes` are already queued on `device.copy`, and
+            // `slot` excludes concurrent copy-stream slot recorders.
+            let transfer = unsafe {
+                state.enqueue_copy_d2d_repeat(
+                    device,
+                    device.arena.wrapping_byte_add(start + tail_start_bytes),
+                    seed_bytes,
+                    tail_total,
+                    *slot,
+                )?
+            };
+            // SAFETY: `upload_next` is held, so `done` names `transfer` on `device.copy`.
+            let status = unsafe {
+                cuda_stream_wait_event(device.compute, device.uploads[transfer.slot].done, 0)
+            };
+            state.check("cudaStreamWaitEvent", status)?;
+            state.compute_waited_copy = state.compute_waited_copy.max(transfer.serial);
+            Ok(())
+        })
     }
 
     /// Copies the bytes of `source` into the start of `table` through the
@@ -216,25 +207,31 @@ impl ProofContext {
     pub(crate) fn stage_with_indices<E: From<GpuError>>(
         &self,
         table: &DeviceTable<F128>,
-        start: usize,
-        indices: &DeviceTable<u32>,
+        maps: &[(usize, &DeviceTable<u32>)],
         mut fill: impl FnMut(usize, &mut [F128]) -> Result<(), E>,
     ) -> Result<(), E> {
         let size = size_of::<F128>();
-        let bytes = byte_len::<u32>(indices.len()).map_err(GpuError::from)?;
         let total = byte_len::<F128>(table.len()).map_err(GpuError::from)?;
         let (index, offset, _) = self.staged_extent(table, total)?;
-        let end = start
-            .checked_add(bytes.div_ceil(size))
-            .ok_or(GpuError::from(OpError::Address))?;
-        if end > table.len()
-            || indices.is_empty()
-            || !indices.is_read_only()
-            || !self.same_context(&indices.ctx)
-        {
-            return Err(GpuError::from(OpError::Address).into());
+        let mut cursor = 0;
+        let mut spans = Vec::with_capacity(maps.len() + 1);
+        for &(start, indices) in maps {
+            let end = start
+                .checked_add(indices.len().div_ceil(4))
+                .ok_or(GpuError::from(OpError::Address))?;
+            if start < cursor
+                || end > table.len()
+                || indices.is_empty()
+                || !indices.is_read_only()
+                || !self.same_context(&indices.ctx)
+            {
+                return Err(GpuError::from(OpError::Address).into());
+            }
+            spans.push(cursor..start);
+            cursor = end;
         }
-        for range in [0..start, end..table.len()] {
+        spans.push(cursor..table.len());
+        for range in spans {
             let n = range.len() * size;
             let base = offset
                 .checked_add((range.start * size) as u64)
@@ -253,30 +250,34 @@ impl ProofContext {
                 fill(range.start + at / size, out)
             })?;
         }
-        let dst = table.device_mut().wrapping_byte_add(start * size);
-        let pad = (end - start) * size - bytes;
-        if pad > 0 {
-            self.launch_leases("cudaMemsetAsync", std::iter::once(&table.lease), |stream| {
-                // SAFETY: the last partial field ends at the checked end offset.
-                unsafe { cuda_memset_async(dst.wrapping_byte_add(bytes), 0, pad, stream) }
-            })?;
+        for &(start, indices) in maps {
+            let bytes = byte_len::<u32>(indices.len()).map_err(GpuError::from)?;
+            let end = start + bytes.div_ceil(size);
+            let dst = table.device_mut().wrapping_byte_add(start * size);
+            let pad = (end - start) * size - bytes;
+            if pad > 0 {
+                self.launch_leases("cudaMemsetAsync", std::iter::once(&table.lease), |stream| {
+                    // SAFETY: the last partial field ends at the checked end offset.
+                    unsafe { cuda_memset_async(dst.wrapping_byte_add(bytes), 0, pad, stream) }
+                })?;
+            }
+            self.launch_leases(
+                "cudaMemcpyAsync",
+                [&table.lease, &indices.lease].into_iter(),
+                |stream| {
+                    // SAFETY: distinct live leases in this context, with the full destination range checked above.
+                    unsafe {
+                        cuda_memcpy_async(
+                            dst,
+                            indices.device(),
+                            bytes,
+                            MEMCPY_DEVICE_TO_DEVICE,
+                            stream,
+                        )
+                    }
+                },
+            )?;
         }
-        self.launch_leases(
-            "cudaMemcpyAsync",
-            [&table.lease, &indices.lease].into_iter(),
-            |stream| {
-                // SAFETY: distinct live leases in this context, with the full destination range checked above.
-                unsafe {
-                    cuda_memcpy_async(
-                        dst,
-                        indices.device(),
-                        bytes,
-                        MEMCPY_DEVICE_TO_DEVICE,
-                        stream,
-                    )
-                }
-            },
-        )?;
         Ok(())
     }
 

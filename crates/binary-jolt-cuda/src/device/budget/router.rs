@@ -1,13 +1,11 @@
+use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{Bytecode, Layout};
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::slots::SlotsShape;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 
-use super::{Shape, StreamArtifacts, EXPAND, ROUTER_CYCLES};
-use crate::backend::{CyclesLayout, RouterLayouts, SlotsLayout};
-use crate::device::schedule::router_cycles::bridge::{
-    BridgeProjectionCapacity, BridgeProjectionLayout, CompactBridgeLayout,
-};
+use super::{Shape, StreamArtifacts, EXPAND, OUTER, ROUTER_CYCLES, ROUTER_SLOTS};
+use crate::backend::{CrossingPrefix, CyclesLayout, RouterLayouts, SlotsLayout};
 use crate::device::schedule::router_cycles::HostedCyclesCapacity;
 use crate::device::schedule::router_slots::CrossingUploadLayout;
 use crate::device::schedule::ScheduleError;
@@ -100,6 +98,36 @@ impl Shape {
             self.routers.integer_cycles =
                 Some(self.table(placement.live() as usize, EXPAND..=ROUTER_CYCLES)?);
         }
+        for kind in Family::ALL {
+            let slot = kind as usize;
+            if families.straddle_records()[slot].is_none() {
+                continue;
+            }
+            let invalid = |_| ScheduleError::at(0, Failure::TableShape);
+            let tiles = families.straddle_tiles(kind).map_err(invalid)?;
+            let entries = tiles
+                .scalar_tiles(kind)
+                .map_err(|_| ScheduleError::at(0, Failure::TableShape))?;
+            let count = entries.iter().map(|t| 1usize << t.log_size).sum::<usize>();
+            if count != 0 {
+                let banks = 3 + 2 * slot;
+                let factors = entries
+                    .iter()
+                    .map(|t| {
+                        let split = t.log_size / 2;
+                        (1usize << split) + (1usize << (t.log_size - split))
+                    })
+                    .sum();
+                self.routers.crossing_prefix[slot] = Some(CrossingPrefix {
+                    calls: self.table(2 * count.next_multiple_of(4), EXPAND..=ROUTER_CYCLES)?,
+                    words: self.table(count * banks, EXPAND..=ROUTER_SLOTS)?,
+                    factors: self.table(factors, OUTER..=ROUTER_SLOTS)?,
+                    sums: self.table(entries.len() * banks * 64, OUTER..=ROUTER_SLOTS)?,
+                });
+                let id = self.table(count, EXPAND..=ROUTER_CYCLES)?;
+                self.routers.crossing_cycles[slot] = Some((id, count));
+            }
+        }
         if (layout.configuration().zicclsm()
             || families.straddle_records().iter().any(Option::is_some))
             && self.routers.crossings.is_none()
@@ -178,72 +206,6 @@ impl Shape {
         self.routers.cycles = Some(self.declaring(|shape| {
             CyclesLayout::declare(shape, layout, bytecode, families, hosted, artifacts)
         })?);
-        Ok(())
-    }
-
-    /// Declares device tables for the L2 mapped gather projection kernel
-    /// (`MappedGatherDirectory::launch_project_device`).
-    #[expect(clippy::too_many_arguments, reason = "explicit arena capacities")]
-    pub fn router_bridge_projection(
-        &mut self,
-        gather_count: usize,
-        source_count: usize,
-        term_count: usize,
-        table_len: usize,
-        points_len: usize,
-        live_records: usize,
-        cycles: usize,
-    ) -> Result<(), ScheduleError> {
-        if self.routers.bridge_projection.is_some() {
-            return Err(ScheduleError::Declared("router.bridge.projection"));
-        }
-        self.routers.bridge_projection = Some(self.declaring(|shape| {
-            BridgeProjectionLayout::declare(
-                shape,
-                gather_count,
-                source_count,
-                term_count,
-                table_len,
-                points_len,
-                live_records,
-                cycles,
-            )
-        })?);
-        Ok(())
-    }
-
-    /// Declares device tables for the L2 52-byte compact R0 -> R1 -> R2 bridge
-    /// (`launch_compact_r1_device` / `launch_compact_r2_device`).
-    pub fn router_bridge_compact(
-        &mut self,
-        cycles: usize,
-        factor_len: usize,
-    ) -> Result<(), ScheduleError> {
-        if self.routers.bridge_compact.is_some() {
-            return Err(ScheduleError::Declared("router.bridge.compact"));
-        }
-        self.routers.bridge_compact =
-            Some(self.declaring(|shape| CompactBridgeLayout::declare(shape, cycles, factor_len))?);
-        Ok(())
-    }
-
-    /// Declares the fixed-size compact L2 bridge tables. The hosted cycle image
-    /// (including M, GF, carryless, and joined or standalone straddles) is
-    /// reserved directly in `HostedCyclesLayout::input` by [`Self::router_cycles`]
-    /// and bounded against `DEVICE_BYTES` by `fits(&shape)`.
-    pub(super) fn declare_router_bridge_if_fits(
-        &mut self,
-        prefix_members: usize,
-        _projection: Option<BridgeProjectionCapacity>,
-    ) -> Result<(), ScheduleError> {
-        if prefix_members == 0 {
-            return Ok(());
-        }
-        let cycles = 1_usize
-            .checked_shl(self.log_t())
-            .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
-        let tile_cycles = cycles.clamp(4, 512);
-        self.router_bridge_compact(tile_cycles, 256)?;
         Ok(())
     }
 }

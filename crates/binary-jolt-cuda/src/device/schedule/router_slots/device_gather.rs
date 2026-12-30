@@ -19,6 +19,7 @@ use binary_jolt_verifier::bitz::bridge::weights::{
 use binary_jolt_verifier::points::{eq_index, equality_table};
 use jolt_field::{One, Zero, F128};
 
+use crate::backend::CrossingPrefix;
 use crate::device::ffi::bjg_gather_prefix_bit_sums;
 use crate::device::schedule::ScheduleError;
 use crate::device::{whir, DeviceTable, ExpandedTrace, ProofContext};
@@ -33,6 +34,7 @@ const KIND_BIT: u32 = 1;
 const KIND_AFFINE_WORD_XOR: u32 = 2;
 const KIND_POSITION: u32 = 4;
 const KIND_FETCHED: u32 = 5;
+const KIND_RANK: u32 = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -70,6 +72,102 @@ struct FactorShape {
 }
 
 const _: () = assert!(size_of::<GatherPrefixBitSumsArgs>() == 136);
+
+/// Each tile starts at local rank zero. The CPU applies the tensor
+/// coefficients after reduction, including the store delta coefficient.
+pub(crate) fn crossing_bit_sums(
+    ctx: &ProofContext,
+    trace: &ExpandedTrace,
+    slot: usize,
+    tiles: &[OmegaTensor],
+    layout: CrossingPrefix,
+) -> Result<Vec<F128>, ScheduleError> {
+    let refuse = || ScheduleError::at(0, Failure::TableShape);
+    let words = trace
+        .rank_maps
+        .lock()
+        .map_err(|_| refuse())?
+        .crossing_words
+        .get_mut(slot)
+        .and_then(Option::take)
+        .ok_or_else(refuse)?;
+    let banks = 3 + 2 * slot;
+    let ranks = words.len() / banks;
+    if tiles.is_empty()
+        || ranks == 0
+        || ranks > 1 << 28
+        || words.len() != ranks * banks
+        || !ctx.same_context(&words.ctx)
+    {
+        return Err(refuse());
+    }
+    let mut factors = Vec::new();
+    let mut jobs = Vec::new();
+    let mut start = 0;
+    for tensor in tiles {
+        let point = tensor.point();
+        let count = point_domain(point)?;
+        if tensor.start() != start || count > ranks - start || point.len() > 28 {
+            return Err(refuse());
+        }
+        let split = point.len() / 2;
+        jobs.push((start, count, factors.len(), split));
+        for part in [&point[..split], &point[split..]] {
+            factors.extend(equality_table(part).map_err(|_| refuse())?);
+        }
+        start += count;
+    }
+    if start != ranks {
+        return Err(refuse());
+    }
+    let factors = DeviceTable::from_host(ctx, layout.factors, &factors)?;
+    let out = ctx.reserve(layout.sums, banks * WORD_LEN * tiles.len())?;
+    ctx.zero_table(&out)?;
+    for (tile, (start, count, offset, split)) in jobs.into_iter().enumerate() {
+        let args = GatherPrefixBitSumsArgs {
+            record_cycles: ptr::null(),
+            record_weights: factors
+                .device()
+                .wrapping_byte_add(offset * size_of::<F128>()),
+            words_a: words.device().cast::<u64>().wrapping_add(start),
+            words_b: ptr::null(),
+            index: ptr::null(),
+            bits: ptr::null(),
+            fetched_lut: ptr::null(),
+            fetched_valid: ptr::null(),
+            out: out
+                .device_mut()
+                .wrapping_byte_add(tile * banks * WORD_LEN * size_of::<F128>()),
+            fault: ptr::null_mut(),
+            count: count as u32,
+            cycles: 0,
+            sheets: 0,
+            bytecode_len: 0,
+            kind: KIND_RANK,
+            is_scalar: 0,
+            param0: banks as u32,
+            param1: 0,
+            param2: 0,
+            stride: ranks as u32,
+            offset: 0,
+            shape: FactorShape {
+                low_log: 0,
+                split: split as u32,
+                scalar_offset: 0,
+            },
+        };
+        ctx.launch_leases(
+            "bjg_gather_prefix_bit_sums",
+            [&words.lease, &factors.lease, &out.lease].into_iter(),
+            |stream| {
+                // SAFETY: each bank holds all ranks. Each job spans one complete tile,
+                // both exact equality factors and one disjoint bank of 64 sums per word.
+                unsafe { bjg_gather_prefix_bit_sums((&raw const args).cast(), stream) }
+            },
+        )?;
+    }
+    Ok(out.to_host()?)
+}
 
 /// Number of `u64` scratch words needed for tiled device prefix bit-sum gathers.
 pub(crate) fn gather_scratch_words(bytecode_rows: usize) -> usize {
@@ -445,11 +543,7 @@ pub(crate) fn launch_device_gathers<'a>(
         .cast::<u64>()
         .cast_const();
 
-    let integer = gather_ctx
-        .trace
-        .integer_cycles
-        .lock()
-        .map_err(|_| refuse())?;
+    let integer = gather_ctx.trace.rank_maps.lock().map_err(|_| refuse())?;
     ctx.write_host_bytes_at(scratch, fault_byte_off, &[0_u8; 4])?;
     let mut uploaded_valid = false;
     let mut uploaded_lut: Option<FetchedField> = None;
@@ -462,6 +556,7 @@ pub(crate) fn launch_device_gathers<'a>(
         let (live, resident) = match spec.record_cycles {
             PrefixCycles::Integer(n) => {
                 let table = integer
+                    .integer
                     .as_ref()
                     .filter(|t| t.len() == n && t.is_read_only() && ctx.same_context(&t.ctx))
                     .ok_or_else(refuse)?;
@@ -879,7 +974,6 @@ mod tests {
     }
 
     // keep: (c) GPU bjg_gather_prefix_bit_sums matches CPU bit sums across AffineWordXor and Fetched sources and latches fault on invalid bytecode
-    #[cfg(feature = "cuda")]
     #[test]
     fn device_prefix_bit_sums_matches_cpu_all_kinds_and_faults_invalid_bytecode() {
         use std::env;

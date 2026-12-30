@@ -2,22 +2,22 @@ use std::{error::Error, ops::Range, sync::Arc, time::Instant};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use std::{sync::OnceLock, thread::Builder as ThreadBuilder};
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::family::capacity::RecordType;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_arith::Mode;
 use binary_jolt_arith::{Bytecode, TraceExponent};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use binary_jolt_cuda::CudaBackend;
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 use binary_jolt_isa::DecodeMode;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_isa::PortCall;
 use binary_jolt_kernels::source::layout::TraceLayout;
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::RecordBudget;
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
@@ -26,12 +26,12 @@ use binary_jolt_prover::{
     prover::{prove_with_untrusted_advice, ProverPreprocessing},
 };
 use binary_jolt_trace::{adapt_with_keccak_records, Execution};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use binary_jolt_tracer::segment::{RecordDomains, Scout};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_tracer::transpile::{NativeNodeProgram, TranspileError};
 #[cfg(all(
-    feature = "cuda-plan",
+    feature = "cuda",
     unix,
     any(target_arch = "aarch64", target_arch = "x86_64")
 ))]
@@ -63,7 +63,7 @@ use binary_jolt_verifier::{
 };
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 use common::protected_words::ProtectedWords;
@@ -81,7 +81,7 @@ use scoped::Observation;
 #[cfg(feature = "scoped-eth")]
 pub(crate) use scoped::ScopedNodeGeometry;
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use crate::block_stream::cuda::ExecProgramCache;
 #[cfg(feature = "scoped-eth")]
 use crate::guest::fixture::ObservedCounts;
@@ -93,7 +93,7 @@ use crate::{
     PipelineResult,
 };
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 pub(crate) mod gpu;
 
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
@@ -112,7 +112,7 @@ pub struct HostNode {
     ))]
     backend: SourceTracerBackend,
     #[cfg(any(
-        feature = "cuda-plan",
+        feature = "cuda",
         all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
     ))]
     protected: ProtectedWords,
@@ -124,17 +124,17 @@ pub struct HostNode {
     input_binding: InputBinding,
     bytecode_bits: u8,
     entry_pc: u64,
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     program_digest: [u8; 32],
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     scout_domains: (RecordDomains, Arc<[RecordType]>),
     #[cfg(all(
-        feature = "cuda-plan",
+        feature = "cuda",
         unix,
         any(target_arch = "aarch64", target_arch = "x86_64")
     ))]
     segment: Option<NativeSegmentProgram>,
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     exec_programs: ExecProgramCache,
     key: Vec<u8>,
 }
@@ -192,7 +192,7 @@ pub trait NodeProver {
         "cpu"
     }
 
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     fn reuse_cuda_backend(&mut self, _ordinal: usize, _backend: CudaBackend) {}
 
     /// Releases any owned device backend and surfaces late drain or teardown faults.
@@ -352,7 +352,7 @@ impl HostNode {
         let (guest, memory, protected) =
             Guest::load_node_with_protected(&image.elf, &image.traps, kind, &row, key)?;
         #[cfg(not(any(
-            feature = "cuda-plan",
+            feature = "cuda",
             all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
         )))]
         drop(protected);
@@ -364,9 +364,9 @@ impl HostNode {
         let metadata = preprocessing.verifier().program().metadata();
         let bytecode_bits = u8::try_from(metadata.geometry.log_K_bytecode())?;
         let entry_pc = metadata.entry_pc;
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         let program_digest = *preprocessing.program().binding_digest();
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         let scout_domains = {
             let rows = preprocessing.bytecode().rows();
             let budget = RecordBudget::unlimited(rows, row.fields().configuration.xbigint())?;
@@ -394,7 +394,7 @@ impl HostNode {
             ))]
             backend: guest.backend,
             #[cfg(any(
-                feature = "cuda-plan",
+                feature = "cuda",
                 all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
             ))]
             protected,
@@ -405,17 +405,17 @@ impl HostNode {
             input_binding: guest.input_binding,
             bytecode_bits,
             entry_pc,
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             program_digest,
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             scout_domains,
             #[cfg(all(
-                feature = "cuda-plan",
+                feature = "cuda",
                 unix,
                 any(target_arch = "aarch64", target_arch = "x86_64")
             ))]
             segment: None,
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             exec_programs: Default::default(),
         };
         Ok(NodeImage {
@@ -439,7 +439,7 @@ impl HostNode {
         }
     }
 
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     fn start_segment(&self, inputs: TraceInputs) -> NodeResult<Scout> {
         #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
         {

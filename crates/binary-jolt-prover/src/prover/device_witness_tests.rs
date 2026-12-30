@@ -21,7 +21,7 @@ use crate::continuation::{
 };
 use crate::error::BinaryJoltProverError;
 use crate::family::{
-    DeviceBigintClaim, DeviceBinaryOp, DeviceMOp, DeviceMRecords, DevicePortCall,
+    DeviceBigintClaim, DeviceBinaryOp, DeviceCrossings, DeviceMOp, DeviceMRecords, DevicePortCall,
     DeviceSelectorCounts, DeviceSidecars, DeviceStraddle, FamilyWitness,
 };
 use crate::plane::{
@@ -293,7 +293,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
             m_ops: DeviceMRecords::Retained(m_ops),
             port_calls,
             port_pre_words: port_pre_words.into(),
-            straddles,
+            straddles: DeviceCrossings::Retained(straddles),
             binary_ops,
             selector_counts: DeviceSelectorCounts {
                 counts: dense.variant_cycles,
@@ -1422,7 +1422,8 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
 
     let indexed = |calls: &[PortCycle], crossings: &[DeviceStraddle]| {
         let mut records = compact(calls);
-        Arc::make_mut(&mut records.sidecars).straddles = crossings.to_vec();
+        Arc::make_mut(&mut records.sidecars).straddles =
+            DeviceCrossings::Retained(crossings.to_vec());
         build_device_ram_ports(cycles, ram_words, &io, &Arc::new(records))
     };
     let par_ports = indexed(&port_calls, &straddles).unwrap();

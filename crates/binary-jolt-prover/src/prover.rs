@@ -11,12 +11,11 @@ pub(crate) mod advice;
 use advice::ProverAdvice;
 pub use advice::{advice_identity, HiddenAdvice};
 pub mod backend;
-#[cfg(not(target_os = "zkvm"))]
-use crate::stages::link::keccak::framework::KeccakChain;
 pub use backend::{
-    ClearSends, CpuBackend, CpuKernels, FrontTicket, FrontTicketKey, FrontTicketMeta,
-    LinearTraceRequest, ProvingBackend, ResidentRowHandle, SinkBackend, StageSink, TraceCommit,
-    TraceOpeningRequest, TraceRows,
+    commit_cpu_trace, open_cpu_trace, AdviceOp, AdviceOut, BackendHooks, BackendQuery, BatchOp,
+    BatchOut, ClearSends, CpuBackend, CpuKernels, FrontOp, FrontOut, FrontTicket, FrontTicketKey,
+    FrontTicketMeta, LinearTraceRequest, ProvingBackend, QueryOut, SinkBackend, StageSink,
+    TraceCommit, TraceCommitInput, TraceOpeningRequest,
 };
 #[cfg(not(target_os = "zkvm"))]
 pub use backend::{IntegerRun, SharedBitzAdapter, SharedBitzSource};
@@ -71,10 +70,10 @@ use binary_jolt_verifier::{
     statement::{CheckedInputs, Statement},
     transcript::{BinaryJoltTranscript, PreparedTranscript},
     verifier::SheetFold,
+    whir::WhirBits,
 };
 use jolt_field::F128;
 use jolt_kernels::{KernelContext, KernelError};
-use std::io::{Error as IoError, ErrorKind};
 use std::ops::Deref;
 use std::sync::Arc;
 use tracing::Span;
@@ -292,64 +291,6 @@ pub(crate) use genesis::{
     prove_admitted_imported_owned, prove_admitted_with_advice, prove_admitted_with_advice_owned,
 };
 
-/// Commits device-resident rows owned by [`ResidentRowHandle`] through the
-/// backend's private commitment entry without constructing host `BitsRow`
-/// buffers, `SourcePreparation::Cpu`, or `TraceRows::Host`.
-pub fn commit_resident_cut<S: BitsCommitmentProver, T: PreparedTranscript, B: ProvingBackend>(
-    preprocessing: &ProverPreprocessing<S>,
-    checked: &CheckedInputs<'_, S>,
-    parameters: &S::TraceParameters,
-    rows: ResidentRowHandle,
-    proving: &B,
-    transcript: &mut T,
-) -> Result<(S::Commitment, B::Oracle<S>), BinaryJoltProverError> {
-    if checked.preprocessing().program().binding_digest()
-        != preprocessing.verifier().program().binding_digest()
-    {
-        return Err(BinaryJoltProverError::Device(Box::new(IoError::new(
-            ErrorKind::InvalidInput,
-            "resident commit preprocessing disagrees with checked inputs",
-        ))));
-    }
-    let geometry = BitsGeometry {
-        log_rows: checked.families().placement().log_rows(),
-    };
-    let commit = TraceCommit::<S> {
-        setup: &preprocessing.scheme,
-        suite: preprocessing.hash_suite(),
-        parameters,
-        geometry,
-        trace_opening: checked.trace_opening(),
-    };
-    proving
-        .commit_resident_trace(commit, rows, transcript)
-        .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))
-}
-
-/// Routes a device-resident [`ResidentRowHandle`] through the strict front
-/// adapter, enforcing admitted chain ticks, non-host residency, and
-/// [`IntegerRun::validate_front`].
-#[cfg(not(target_os = "zkvm"))]
-pub fn prove_resident_front<S: BitsCommitmentScheme, T: PreparedTranscript>(
-    checked: &CheckedInputs<'_, S>,
-    handle: &ResidentRowHandle,
-    proving: &impl ProvingBackend,
-    transcript: &mut T,
-    chains: Option<(&mut KeccakChain<'_>, &mut VectorProver)>,
-) -> Result<IntegerRun, BinaryJoltProverError> {
-    let (plan, auxiliary) = if checked.bigint_plan().is_some() {
-        (checked.bigint_plan(), checked.bigint_auxiliary())
-    } else if checked.families().integer_placement().is_some() {
-        let prepared = checked.prepared_integer()?;
-        (prepared.plan(), prepared.auxiliary())
-    } else {
-        (None, None)
-    };
-    ProofExecution::prove_resident_front(
-        checked, handle, plan, auxiliary, proving, transcript, chains,
-    )
-}
-
 fn proof_preamble<S: BitsCommitmentDriver, T: PreparedTranscript>(
     checked: &CheckedInputs<'_, S::Scheme>,
     parameters: &S::TraceParameters,
@@ -443,7 +384,9 @@ struct ResidentBigintGuard<'a, B: ProvingBackend> {
 
 impl<B: ProvingBackend> Drop for ResidentBigintGuard<'_, B> {
     fn drop(&mut self) {
-        self.backend.release_bigint_resident(self.proof);
+        let _ = self
+            .backend
+            .query::<WhirBits>(BackendQuery::ReleaseBigintResident(self.proof));
     }
 }
 
@@ -478,7 +421,11 @@ fn prove_in_execution_with<
     mut observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
     let proving = dispatch.backend();
-    proving.check_configuration(checked.layout().configuration())?;
+    proving
+        .query::<S::Scheme>(BackendQuery::CheckConfiguration(
+            checked.layout().configuration(),
+        ))?
+        .into_unit()?;
     if !checked.role().has_output()
         && !HaltSuccessor::ends_at(
             preprocessing.bytecode(),
@@ -556,7 +503,8 @@ fn prove_in_execution_with<
     let setup = tracing::info_span!("rv64i.proof_state").entered();
     let mut straddle_res = Ok(None);
     let mut proof_state = rayon::in_place_scope(|scope| {
-        if let Some(family) = family {
+        // Execution-bound proofs bind the two placement bitmaps to outer and both routers.
+        if let Some(family) = family.filter(|_| witness.device_exec_id().is_none()) {
             scope.spawn(|_| straddle_res = family.straddle_counts().map(|c| Some(Arc::new(c))));
         }
         let (_, shapes) = preprocessing.statics.route_shapes(
@@ -595,15 +543,13 @@ fn prove_in_execution_with<
                 .host()
                 .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
             let ((bytes, classes), state) = front(rows, &mut transcript)?;
+            let state = if checked.continuation().is_some() {
+                dispatch.defer(state)
+            } else {
+                state
+            };
             return Ok((Start::Written(bytes, classes), state));
         }
-        let replay = proving.prepare_batch_replay(
-            &checked,
-            scope,
-            witness,
-            family,
-            witness.bits.host().ok(),
-        )?;
         let trace_commit = TraceCommit::<S> {
             setup: &preprocessing.scheme,
             suite: preprocessing.hash_suite(),
@@ -617,8 +563,10 @@ fn prove_in_execution_with<
                     &checked,
                     trace_commit,
                     TraceSource {
-                        rows: witness.bits,
-                        replay,
+                        trace,
+                        proof: scope,
+                        family,
+                        defer: checked.continuation().is_some(),
                     },
                     &mut transcript,
                 )
@@ -626,11 +574,6 @@ fn prove_in_execution_with<
             .map(|(bits, state)| (Start::Clear(bits), state))
             .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))
     })?;
-    let state = if checked.continuation().is_some() {
-        dispatch.defer(state)
-    } else {
-        state
-    };
     let setup = tracing::info_span!("rv64i.setup").entered();
     let mut kernels = KernelContext::<_, _, BinaryJoltPlane, _>::with_plane(
         backend,

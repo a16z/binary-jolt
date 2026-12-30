@@ -7,15 +7,14 @@ use crate::device::schedule::TailMode;
 use crate::device::Device;
 use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_prover::backend::BinaryJoltBackend;
-use binary_jolt_prover::commitment::BitsCommitmentProver;
+use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::source::SourcePreparation;
 use binary_jolt_prover::plane::{BinaryJoltWitness, DigitWord};
-use binary_jolt_prover::prover::backend::{
-    BatchProof, BitsColumns, ReduceCyclesBatchOutput, ReduceCyclesInputs, TensorClaim,
-};
+use binary_jolt_prover::prover::backend::{BatchProof, BitsColumns, ReduceCyclesBatchOutput};
 use binary_jolt_prover::prover::{
-    prove_admitted_in, ClearSends, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
+    commit_cpu_trace, open_cpu_trace, prove_admitted_in, BatchOp, BatchOut, ClearSends, CpuBackend,
+    LinearTraceRequest, ProverPreprocessing, ProvingBackend, TraceCommitInput,
 };
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
@@ -33,7 +32,7 @@ use binary_jolt_verifier::stages::reduce::cycles::verify::from_upstream;
 use binary_jolt_verifier::stages::reduce::cycles::{
     ReduceCyclesBatchChallenges, ReduceCyclesBatchInputClaims, ReduceCyclesBatchSumchecks,
 };
-use binary_jolt_verifier::statement::{CheckedInputs, Statement};
+use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::verifier::{
     verify as verify_proof, ByteAdmission, Single, VerifyRequest,
@@ -88,10 +87,8 @@ fn schedule(batch: &Batch, challenges: &Challenges, claims: &Claims) -> Schedule
 fn values(schedule: &Schedule, claims: [F128; MEMBERS]) -> Values {
     let mut fields = vec![None; schedule.slot_counts().0 as usize];
     let inputs = schedule.batch_claim().unwrap().inputs;
-    assert_eq!(inputs.len as usize, MEMBERS);
-    for (k, claim) in claims.into_iter().enumerate() {
-        fields[inputs.start as usize + k] = Some(claim);
-    }
+    let start = inputs.start as usize;
+    fields[start..start + inputs.len as usize].copy_from_slice(&claims.map(Some));
     let mut values = Values::new(fields, Vec::new());
     values.mark_derived(inputs).unwrap();
     values
@@ -199,59 +196,76 @@ struct Tap(Runner, Cell<usize>);
 impl ProvingBackend for Tap {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn reduce_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        (transcript, wire): (&mut T, &mut Wire),
-        inputs: ReduceCyclesInputs<'_>,
-        families: impl FnOnce(&mut T) -> Result<Vec<TensorClaim>, BinaryJoltProverError>,
-        host: impl FnOnce(
-            Vec<TensorClaim>,
-            &mut T,
-            &mut CpuKernels<'_, D>,
-        ) -> Result<(), BinaryJoltProverError>,
-        _sends: &mut Self::Sink,
-    ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
-        let upstream = from_upstream(
-            checked,
-            inputs.router_slots,
-            inputs.router_cycles,
-            inputs.memory_read,
-            inputs.memory_value,
-            inputs.memory_bytecode,
-        )?
-        .with_bridge(inputs.bridge);
-        let family_claims = families(transcript)?;
-        let challenges =
-            (upstream.batch.draw_challenges(transcript)).map_err(BinaryJoltVerifierError::from)?;
-        host(family_claims, transcript, kernels)?;
-        let claims = upstream.claims.concrete();
-        let relations = (&upstream.batch, &claims, &challenges);
-        let rows = inputs.witness.bits().unwrap();
-        let native = transcript.integer_prover_transcript();
-        let (proof, point) = (self.0)(
-            checked.log_T(),
-            checked.layout(),
-            relations,
-            rows,
-            native,
-            wire,
-        );
-        self.1.set(self.1.get() + 1);
-        Ok((proof.values, ReduceCyclesBatchOutput { point }))
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
+    }
+
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut Wire,
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
+    }
+
+    fn prove_batch<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+        &self,
+        op: BatchOp<'_, '_, '_, S, T, D, Self::Sink>,
+    ) -> Result<BatchOut, BinaryJoltProverError> {
+        match op {
+            BatchOp::ReduceCycles {
+                checked,
+                kernels,
+                transcript,
+                wire,
+                inputs,
+                families,
+                host,
+                sends: _,
+            } => {
+                let upstream = from_upstream(
+                    checked,
+                    inputs.router_slots,
+                    inputs.router_cycles,
+                    inputs.memory_read,
+                    inputs.memory_value,
+                    inputs.memory_bytecode,
+                )?
+                .with_bridge(inputs.bridge);
+                let family_claims = families(transcript)?;
+                let challenges = (upstream.batch.draw_challenges(transcript))
+                    .map_err(BinaryJoltVerifierError::from)?;
+                host(family_claims, transcript, kernels)?;
+                let claims = upstream.claims.concrete();
+                let relations = (&upstream.batch, &claims, &challenges);
+                let rows = inputs.witness.bits().unwrap();
+                let native = transcript.integer_prover_transcript();
+                let (proof, point) = (self.0)(
+                    checked.log_T(),
+                    checked.layout(),
+                    relations,
+                    rows,
+                    native,
+                    wire,
+                );
+                self.1.set(self.1.get() + 1);
+                Ok(BatchOut::ReduceCycles(Box::new((
+                    proof.values,
+                    ReduceCyclesBatchOutput { point },
+                ))))
+            }
+            other => CpuBackend.prove_batch(other),
+        }
     }
 }
 

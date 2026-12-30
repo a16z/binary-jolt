@@ -130,7 +130,7 @@ impl CycleProjectionData {
                 deferred.materialize(&rows).map_err(KernelError::backend)
             }
             CycleMap::Integer(_) => Err(KernelError::InvariantViolation {
-                reason: "resident integer cycles require device projection",
+                reason: "resident rank maps require device projection",
             }),
         }
     }
@@ -218,17 +218,6 @@ impl<D: DigitWord> BinaryProofState<D> {
             read_columns: &terms.reads.columns,
             read_order: &terms.reads.order,
         })
-    }
-
-    /// The bridge's mapped-gather projection inputs before the router core takes them.
-    pub fn device_cycle_projection(&self) -> Option<CycleProjectionSpec<'_>> {
-        let CycleState::Registered(terms) = &self.cycle else {
-            return None;
-        };
-        match terms.projection.as_ref()?.registrations.as_slice() {
-            [Some(proj)] => Some(proj.as_spec()),
-            _ => None,
-        }
     }
 
     /// The bridge's mapped-gather projections across all joined registrations,

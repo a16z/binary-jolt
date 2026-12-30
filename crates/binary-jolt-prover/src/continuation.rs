@@ -78,8 +78,8 @@ pub use profile::{
 };
 pub use prove::{ChunkProver, OverlappedStream, ProvenChunk, StreamChunk};
 pub use scout::{
-    DeviceChunkOutput, DevicePlannedChunk, DeviceSegmentFragment, PlannedChunk, ScoutCutter,
-    ScoutTimings, ScoutedExecution, SkippedChunk, StagedDeviceChunk,
+    reserve_scout_chunk, DeviceChunkOutput, DevicePlannedChunk, DeviceSegmentFragment,
+    PlannedChunk, ScoutCutter, ScoutTimings, ScoutedExecution, SkippedChunk, StagedDeviceChunk,
 };
 pub use seal::{
     ChunkSealer, ContinuationSnapshots, ResidentSnapshot, RetirementDropper, SnapshotSlotSide,

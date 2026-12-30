@@ -16,6 +16,7 @@ use binary_jolt_transcript::schedule::{
     RoundForm, RoundMessage, Schedule, ValueRange, Values,
 };
 use binary_jolt_transcript::LaneKeccak;
+use binary_jolt_verifier::points::eq_index;
 use jolt_field::{One, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::ProveRounds;
@@ -170,19 +171,6 @@ impl<R: Reference> OpSink for Cpu<R> {
         }
         self.outputs.pop().ok_or(Failure::Sink)
     }
-}
-
-/// `eq(point, index)`, coordinate `k` paired with bit `k`.
-fn eq(point: &[F128], index: u64) -> F128 {
-    (point.iter().enumerate())
-        .map(|(k, &r)| {
-            if index >> k & 1 == 1 {
-                r
-            } else {
-                F128::one() + r
-            }
-        })
-        .product()
 }
 
 fn lift(weights: &[F128; 64], word: u64) -> F128 {
@@ -390,7 +378,7 @@ impl Fixture {
             {
                 value += self.gamma * self.inc[j];
             }
-            claim += eq(&self.r_cycle, j as u64) * value;
+            claim += eq_index(&self.r_cycle, j).unwrap() * value;
             if store {
                 cells[address] += self.inc[j];
             }

@@ -5,11 +5,12 @@
 namespace bjg {
 
 constexpr uint32_t kHostedEndpointBlocks = 128;
-constexpr uint32_t kHostedMaxRounds = 31;
 constexpr uint32_t kHostedDecoded = 5;
+constexpr uint32_t kLinkColumns = 9;
 constexpr uint32_t kHostedLift = 1 << 8;
 constexpr uint32_t kHostedEmbed = 1 << 9;
 constexpr uint32_t kHostedBucketed = 1 << 10;
+constexpr uint32_t kSharedRank = 1 << 11;
 constexpr uint32_t kHostedBucketLog = 8;
 
 enum class HostedProjection : uint32_t {
@@ -33,6 +34,7 @@ enum class HostedProjection : uint32_t {
   ConstOne = 18,
   Projected = 20,
   ProjectedGather = 21,
+  SoleGather = 22,
 };
 
 enum class HostedRelation : uint32_t {
@@ -40,27 +42,30 @@ enum class HostedRelation : uint32_t {
   // Degree-2 quadratic straddle and port links sharing factored split-eq weights.
   Straddle = 1,
   PortLink = 2,
-  Carryless = 3,
   Projected = 4,
 };
 
 struct RcHostedTrace {
   uint64_t words[kMaxWords];
-  uint64_t index, rows, cycles, prefix, fetched;
+  uint64_t index, rows, cycles, prefix, fetched, position_cache;
 };
+
+enum class RcRoundMode : uint32_t { Dense, Decode, Claim, Cached };
 
 struct RcHostedRound {
   RcHostedTrace trace;
-  uint64_t input, work, read, write, read_stride, write_stride, out, coefficient;
-  uint64_t draws[kHostedDecoded], pairs;
-  uint32_t columns, decoded, bound, blocks, degree;
+  uint64_t input, work, read, write, read_stride, write_stride, out, coefficient, folded;
+  uint64_t rank_weights, rank_fields;
+  uint64_t sources[kLinkColumns], draws[kHostedDecoded], pairs;
+  uint32_t columns;
+  RcRoundMode mode;
+  uint32_t bound, blocks, degree;
   HostedRelation relation;
 };
 
 struct RcHostedEndpoint {
   RcHostedTrace trace;
-  uint64_t input, work, cache, equality, bank, stride;
-  uint64_t draws[kHostedMaxRounds];
+  uint64_t input, work, cache, native, bank, stride, bind;
   uint32_t log_t, wire_fields, cached;
   HostedRelation relation;
 };
@@ -70,8 +75,8 @@ struct RcHostedCopy {
   uint32_t count, first, offset, total;
 };
 
-static_assert(sizeof(RcHostedRound) == sizeof(RcHostedTrace) + (9 + kHostedDecoded) * 8 + 6 * 4);
-static_assert(sizeof(RcHostedEndpoint) == sizeof(RcHostedTrace) + (6 + kHostedMaxRounds) * 8 + 4 * 4);
+static_assert(sizeof(RcHostedRound) == sizeof(RcHostedTrace) + (12 + kLinkColumns + kHostedDecoded) * 8 + 6 * 4);
+static_assert(sizeof(RcHostedEndpoint) == sizeof(RcHostedTrace) + 7 * 8 + 4 * 4);
 static_assert(sizeof(RcHostedCopy) == 2 * 8 + 4 * 4);
 
 __device__ __forceinline__ uint64_t rc_hosted_word(const RcHostedTrace& trace, uint32_t word, uint64_t cycle) {
@@ -100,22 +105,21 @@ __device__ __forceinline__ uint32_t rc_hosted_index(uint64_t image, F128 descrip
   return reinterpret_cast<const uint32_t*>(image)[4ull * uint32_t(descriptor.hi) + at];
 }
 
-template <bool Carryless> __device__ __forceinline__
+template <bool Factored> __device__ __forceinline__
 F128 rc_hosted_weight(uint64_t image, F128 descriptor, uint32_t at, F128Mul mul) {
-  if constexpr (!Carryless) return load(image, uint32_t(descriptor.hi >> 32) + at);
+  if constexpr (!Factored) return load(image, uint32_t(descriptor.hi >> 32) + at);
   const uint64_t base = descriptor.hi >> 32;
-  // Both the packed flavour and the equality factors use the compact record rank.
+  // The bucket order follows cycles. Equality follows the original, possibly tiled rank.
   const F128 meta = load(image, base);
   const uint32_t bits = uint32_t(meta.lo);
   const uint64_t split = uint64_t(1) << bits;
-  const F128 packed = load(image, (meta.lo >> 32) + (at >> 6));
-  const uint64_t half = (at & 32) ? packed.hi : packed.lo;
-  const uint32_t flavour = (half >> (2 * (at & 31))) & 3;
-  const F128 coefficient = load(image, base + 1 + flavour);
-  if (is_zero(coefficient)) return coefficient;
-  const F128 eq = mul(load(image, meta.hi + (at & (split - 1))),
-                      load(image, meta.hi + split + (at >> bits)));
-  return mul(coefficient, eq);
+  const uint32_t encoded = reinterpret_cast<const uint32_t*>(image)[4 * (meta.lo >> 32) + at];
+  const uint32_t flavour = encoded >> 30;
+  const uint32_t rank = encoded & 0x3fffffffu;
+  const F128 eq = mul(load(image, meta.hi + (rank & (split - 1))),
+                      load(image, meta.hi + split + (rank >> bits)));
+  if (descriptor.lo & kSharedRank) return eq;
+  return mul(load(image, base + 1 + flavour), eq);
 }
 
 template <bool Weighted> __device__ __forceinline__
@@ -183,6 +187,19 @@ __device__ __forceinline__ F128 rc_hosted_embed(uint64_t image, F128 descriptor,
   return out;
 }
 
+__device__ __forceinline__ uint64_t rc_position_word(HostedProjection kind, uint64_t stored) {
+  uint64_t word = 0;
+  if (kind == HostedProjection::OneHot) {
+    word = (stored << 1) | (1 ^ (__popcll(stored) & 1));
+  } else {
+    while (stored) {
+      word ^= uint64_t(__ffsll(stored));
+      stored &= stored - 1;
+    }
+  }
+  return word;
+}
+
 __device__ __forceinline__ F128 rc_hosted_project_slow_impl(uint64_t trace_index,
                                                             uint64_t trace_rows,
                                                             uint64_t trace_cycles, uint64_t image,
@@ -194,14 +211,7 @@ __device__ __forceinline__ F128 rc_hosted_project_slow_impl(uint64_t trace_index
     case HostedProjection::Position:
     case HostedProjection::OneHot: {
       uint64_t stored = rc_hosted_stored_raw(trace_rows, trace_cycles, param, uint32_t(descriptor.hi), cycle);
-      if (static_cast<HostedProjection>(descriptor.lo & 255) == HostedProjection::OneHot) {
-        word = (stored << 1) | (1 ^ (__popcll(stored) & 1));
-      } else {
-        while (stored) {
-          word ^= uint64_t(__ffsll(stored));
-          stored &= stored - 1;
-        }
-      }
+      word = rc_position_word(static_cast<HostedProjection>(descriptor.lo & 255), stored);
       break;
     }
     case HostedProjection::SparseWord: {
@@ -304,6 +314,7 @@ __device__ __forceinline__ F128 rc_hosted_project(const RcHostedTrace& trace, ui
     case HostedProjection::WeightEndpoint:
     case HostedProjection::DenseWeight:
     case HostedProjection::Projected:
+    case HostedProjection::SoleGather:
     case HostedProjection::ProjectedGather:
     case HostedProjection::UnitWeights:
     case HostedProjection::Zero:
@@ -319,7 +330,7 @@ __device__ __forceinline__ F128 rc_hosted_project(const RcHostedTrace& trace, ui
   return rc_hosted_embed(image, descriptor, word, s_nibble);
 }
 
-template <bool Weighted, bool Carryless = false> __device__ __forceinline__
+template <bool Weighted, bool Factored = false> __device__ __forceinline__
 void rc_hosted_sparse_pair(uint64_t image, F128 desc, RcHostedRange range,
                            uint64_t first, uint64_t width, const F128* equality,
                            F128& lo, F128& hi, F128Mul mul, const F128* s_nibble = nullptr) {
@@ -327,7 +338,7 @@ void rc_hosted_sparse_pair(uint64_t image, F128 desc, RcHostedRange range,
     const F128 record = Weighted ? F128{rc_hosted_index(image, desc, i), 0} : load(image, desc.hi + i);
     const uint64_t offset = record.lo - first;
     if (offset >= 2 * width) break;
-    const F128 value = Weighted ? rc_hosted_weight<Carryless>(image, desc, i, mul)
+    const F128 value = Weighted ? rc_hosted_weight<Factored>(image, desc, i, mul)
                                 : rc_hosted_embed(image, desc, record.hi, s_nibble);
     F128& half = offset < width ? lo : hi;
     const F128 term = width == 1 ? value : mul(equality[offset & (width - 1)], value);
@@ -335,7 +346,7 @@ void rc_hosted_sparse_pair(uint64_t image, F128 desc, RcHostedRange range,
   }
 }
 
-template <bool Carryless> __device__ __forceinline__
+template <bool Factored> __device__ __forceinline__
 void rc_hosted_project_pair(const RcHostedRound& a, F128 desc,
                             uint64_t first, uint64_t width, const F128* equality,
                             F128& lo, F128& hi, F128Mul mul,
@@ -349,7 +360,7 @@ void rc_hosted_project_pair(const RcHostedRound& a, F128 desc,
   }
   if (kind == HostedProjection::Weighted) {
     const RcHostedRange range = rc_hosted_range<true>(a.input, desc, first);
-    rc_hosted_sparse_pair<true, Carryless>(a.input, desc, range, first, width, equality, lo, hi, mul);
+    rc_hosted_sparse_pair<true, Factored>(a.input, desc, range, first, width, equality, lo, hi, mul);
     return;
   }
   if (kind == HostedProjection::SparseWord) {
@@ -393,7 +404,7 @@ __device__ __forceinline__ void rc_hosted_subwarp_reduce(F128& lo, F128& hi, uin
 
 // Warp-coalesced pair projection: `width` consecutive lanes own one pair (`first .. first + 2*width`),
 // so each warp reads a contiguous 64-cycle tile for any `width` in {1, 2, 4, 8, 16, 32}.
-template <bool Carryless, bool AllowWidth32 = true> __device__ __forceinline__
+template <bool Factored, bool AllowWidth32 = true> __device__ __forceinline__
 void rc_hosted_project_pair_warp(const RcHostedRound& a, F128 desc,
                                  uint64_t first, uint32_t width, const F128* equality,
                                  F128 eq_k, bool need, F128& lo, F128& hi, F128Mul mul,
@@ -432,7 +443,7 @@ void rc_hosted_project_pair_warp(const RcHostedRound& a, F128 desc,
                                      : load(a.input, desc.hi + idx);
         const uint64_t offset = record.lo - first;
         if (offset >= 2 * uint64_t(width)) break;
-        const F128 value = weighted ? rc_hosted_weight<Carryless>(a.input, desc, idx, mul)
+        const F128 value = weighted ? rc_hosted_weight<Factored>(a.input, desc, idx, mul)
                                     : rc_hosted_embed(a.input, desc, record.hi, s_nibble);
         if (!is_zero(value)) {
           const F128 term = width == 1 ? value : mul(equality[offset & (width - 1u)], value);
@@ -511,20 +522,37 @@ __device__ __forceinline__ void rc_hosted_bank_write(const RcHostedRound& a, uin
   store(a.write, base + rc_bank_index(2 * pair + 1, a.write_stride), hi);
 }
 
-template <bool Decoded, bool Carryless = false> __device__ __forceinline__
-void rc_hosted_round_pair(const RcHostedRound& a, uint64_t descriptors,
-                          uint64_t p, uint32_t slot, uint32_t width,
-                          const F128* equality, F128 r, F128& lo, F128& hi, F128Mul mul,
-                          const F128* s_nibble, const uint64_t* s_trace) {
-  if constexpr (Decoded) {
-    const F128 desc = load(a.input, descriptors + slot);
-    rc_hosted_project_pair<Carryless>(a, desc, 2 * p * width, width, equality, lo, hi, mul, s_nibble, s_trace);
-  } else {
-    auto at = [&](uint64_t entry) { return rc_hosted_bank_load(a.read, a.read_stride, slot, 4 * p + entry); };
-    lo = rc_bind(at(0), at(1), r, mul);
-    hi = rc_bind(at(2), at(3), r, mul);
+// Before materialization, the source and weight slots hold the even and odd
+// weights of the preceding round. Each new pair consumes exactly the four
+// cells it overwrites, even when the final bank is shorter than one stripe.
+__device__ __forceinline__ void rc_projected_pair(const RcHostedRound& a, uint32_t col,
+                                                  uint64_t p, F128& lo, F128& hi, F128Mul mul) {
+  const uint32_t slot = 2 * col;
+  if (!a.write) {
+    if (a.read) {
+      lo = rc_hosted_bank_load(a.read, a.read_stride, slot, p);
+      hi = rc_hosted_bank_load(a.read, a.read_stride, slot + 1, p);
+    }
+    return;
   }
-  if (a.write != 0) rc_hosted_bank_write(a, p, slot, lo, hi);
+  auto at = [&](uint64_t i) {
+    const F128 odd = rc_hosted_bank_load(a.write, a.write_stride, slot + 1, i);
+    if (a.bound == 0) return odd;
+    const F128 even = rc_hosted_bank_load(a.write, a.write_stride, slot, i);
+    return rc_bind(even, odd, load(a.draws[a.bound - 1], 0), mul);
+  };
+  lo = at(2 * p);
+  hi = at(2 * p + 1);
+  rc_hosted_bank_write(a, p, slot + 1, lo, hi);
+}
+
+__device__ __forceinline__ void rc_hosted_bind_pair(const RcHostedRound& a, uint64_t p,
+                                                     uint32_t slot, F128 r, F128& lo, F128& hi,
+                                                     F128Mul mul) {
+  auto at = [&](uint64_t entry) { return rc_hosted_bank_load(a.read, a.read_stride, slot, 4 * p + entry); };
+  lo = rc_bind(at(0), at(1), r, mul);
+  hi = rc_bind(at(2), at(3), r, mul);
+  rc_hosted_bank_write(a, p, slot, lo, hi);
 }
 
 __device__ __forceinline__ void rc_hosted_round_equality_fill(const RcHostedRound& a, uint32_t width,
@@ -548,20 +576,35 @@ void rc_hosted_accumulate(F128 (&sums)[3], F128 source_lo, F128 source_hi,
   sums[2] = f128_add(sums[2], mul(slope0, slope1));
 }
 
+constexpr uint32_t kHostedBatch = 8;
+struct RcHostedBatch {
+  RcHostedRound members[kHostedBatch];
+  uint32_t count;
+};
+static_assert(sizeof(RcHostedBatch) + sizeof(F128Mul) < 4096);
+
+__device__ __forceinline__ void rc_hosted_publish(const RcHostedRound& a, F128 (&sums)[3], F128Mul mul) {
+  const F128 coefficient = load(a.coefficient, 0);
+  store(a.out, 0, f128_add(load(a.out, 0), mul(coefficient, sums[0])));
+  store(a.out, a.degree, f128_add(load(a.out, a.degree), mul(coefficient, sums[1])));
+  store(a.out, 1, f128_add(load(a.out, 1), mul(coefficient, sums[2])));
+}
+
 template <bool InlineSingle = false>
-__device__ void rc_hosted_round_finish(const RcHostedRound& a, F128 (&sums)[3], F128Mul mul) {
+__device__ void rc_hosted_round_finish(const RcHostedRound& a, F128 (&sums)[3], F128Mul mul,
+                                       F128 weight = {}) {
   rc_block_reduce<3>(sums);
   if (threadIdx.x == 0) {
+    // A support block owns one source. Factor its scalar out of the rank sum.
+    if (weight.lo & kSharedRank) {
+      const F128 c = load(a.input, (weight.hi >> 32) + 1);
+      for (int t = 0; t < 3; ++t) sums[t] = mul(sums[t], c);
+    }
     // q(0) + q(1) + leading is the linear coefficient in characteristic two.
     sums[1] = f128_add(sums[1], f128_add(sums[0], sums[2]));
     for (uint32_t t = 0; t < 3; ++t) store(a.work, 3 * blockIdx.x + t, sums[t]);
     if constexpr (InlineSingle) {
-      if (a.blocks == 1) {
-        const F128 coefficient = load(a.coefficient, 0);
-        store(a.out, 0, f128_add(load(a.out, 0), mul(coefficient, sums[0])));
-        store(a.out, a.degree, f128_add(load(a.out, a.degree), mul(coefficient, sums[1])));
-        store(a.out, 1, f128_add(load(a.out, 1), mul(coefficient, sums[2])));
-      }
+      if (a.blocks == 1) rc_hosted_publish(a, sums, mul);
     }
   }
 }
@@ -577,7 +620,7 @@ struct RcHostedRoundSmem {
   F128 sums[kRcThreads][3];
 };
 
-template <bool Carryless> __device__ __noinline__
+template <bool Factored> __device__ __noinline__
 void rc_hosted_round_col_decoded(RcHostedRoundSmem* smem, uint64_t p, uint32_t column, F128Mul mul) {
   const RcHostedRound& a = smem->args;
   const uint64_t descriptors = smem->descriptors;
@@ -586,16 +629,9 @@ void rc_hosted_round_col_decoded(RcHostedRoundSmem* smem, uint64_t p, uint32_t c
   F128 weight_lo = {0, 0}, weight_hi = {0, 0};
   const uint32_t wt_slot = 2 * column + 1;
   const F128 wt_desc = load(a.input, descriptors + wt_slot);
-  if constexpr (!Carryless) {
+  if constexpr (!Factored) {
     if ((wt_desc.lo & 255) == uint32_t(HostedProjection::Projected)) {
-      if (a.write != 0) {
-        weight_lo = rc_hosted_bank_load(a.write, a.write_stride, wt_slot, 2 * p);
-        weight_hi = rc_hosted_bank_load(a.write, a.write_stride, wt_slot, 2 * p + 1);
-      } else if (a.read != 0) {
-        const uint64_t rbase = uint64_t(column) * a.read_stride;
-        weight_lo = load(a.read, rbase + 2 * p);
-        weight_hi = load(a.read, rbase + 2 * p + 1);
-      }
+      rc_projected_pair(a, column, p, weight_lo, weight_hi, mul);
     } else {
       rc_hosted_project_pair<false>(a, wt_desc, 2 * p * width, width, smem->equality, weight_lo,
                                     weight_hi, mul, nibble, smem->trace);
@@ -604,7 +640,13 @@ void rc_hosted_round_col_decoded(RcHostedRoundSmem* smem, uint64_t p, uint32_t c
   } else {
     rc_hosted_project_pair<true>(a, wt_desc, 2 * p * width, width, smem->equality, weight_lo,
                                  weight_hi, mul, nibble, smem->trace);
-    if (a.write != 0) rc_hosted_bank_write(a, p, wt_slot, weight_lo, weight_hi);
+    const bool shared = wt_desc.lo & kSharedRank;
+    if (a.write && (!shared || column == 0)) rc_hosted_bank_write(a, p, wt_slot, weight_lo, weight_hi);
+    if (shared) {
+      const F128 c = load(a.input, (wt_desc.hi >> 32) + 1);
+      weight_lo = mul(weight_lo, c);
+      weight_hi = mul(weight_hi, c);
+    }
   }
   const bool empty = is_zero(weight_lo) && is_zero(weight_hi);
   // A later bind can pair this source with a nonzero weight in another pair.
@@ -612,7 +654,7 @@ void rc_hosted_round_col_decoded(RcHostedRoundSmem* smem, uint64_t p, uint32_t c
   const uint32_t src_slot = 2 * column;
   const F128 src_desc = load(a.input, descriptors + src_slot);
   F128 source_lo = {0, 0}, source_hi = {0, 0};
-  rc_hosted_project_pair<Carryless>(a, src_desc, 2 * p * width, width, smem->equality, source_lo,
+  rc_hosted_project_pair<Factored>(a, src_desc, 2 * p * width, width, smem->equality, source_lo,
                                     source_hi, mul, nibble, smem->trace);
   if (a.write != 0) rc_hosted_bank_write(a, p, src_slot, source_lo, source_hi);
   if (empty) return;
@@ -627,64 +669,170 @@ void rc_hosted_round_col_decoded(RcHostedRoundSmem* smem, uint64_t p, uint32_t c
   smem->sums[threadIdx.x][2] = local_sums[2];
 }
 
-template <bool Decoded, bool Carryless = false> __global__ void __launch_bounds__(kRcThreads)
+template <bool Factored> __global__ void __launch_bounds__(kRcThreads)
 rc_hosted_round_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul) {
-  if constexpr (Decoded) {
-    __shared__ RcHostedRoundSmem smem;
-    const uint32_t width = 1u << a.bound;
-    const uint64_t descriptors = load(a.input, 0).lo;
-    rc_hosted_round_equality_fill(a, width, smem.equality, mul);
-    const bool has_nibble = descriptors >= 3 + 2048;
-    if (has_nibble) rc_stage_nibble(smem.nibble, a.input, 3);
-    if (threadIdx.x == 0) {
-      smem.trace[0] = a.trace.index;
-      smem.trace[1] = a.trace.rows;
-      smem.trace[2] = a.trace.cycles;
-      smem.args = a;
-      smem.descriptors = descriptors;
-      smem.width = width;
-      smem.has_nibble = has_nibble ? 1u : 0u;
+  __shared__ RcHostedRoundSmem smem;
+  const uint32_t width = 1u << a.bound;
+  const uint64_t descriptors = load(a.input, 0).lo;
+  rc_hosted_round_equality_fill(a, width, smem.equality, mul);
+  const bool has_nibble = descriptors >= 3 + 2048;
+  if (has_nibble) rc_stage_nibble(smem.nibble, a.input, 3);
+  if (threadIdx.x == 0) {
+    smem.trace[0] = a.trace.index;
+    smem.trace[1] = a.trace.rows;
+    smem.trace[2] = a.trace.cycles;
+    smem.args = a;
+    smem.descriptors = descriptors;
+    smem.width = width;
+    smem.has_nibble = has_nibble ? 1u : 0u;
+  }
+  for (uint32_t t = 0; t < 3; ++t) smem.sums[threadIdx.x][t] = {0, 0};
+  __syncthreads();
+  for (uint64_t p = uint64_t(blockIdx.x) * kRcThreads + threadIdx.x; p < a.pairs;
+       p += uint64_t(gridDim.x) * kRcThreads) {
+    for (uint32_t column = 0; column < a.columns; ++column) {
+      rc_hosted_round_col_decoded<Factored>(&smem, p, column, mul);
     }
-    for (uint32_t t = 0; t < 3; ++t) smem.sums[threadIdx.x][t] = {0, 0};
-    __syncthreads();
-    for (uint64_t p = uint64_t(blockIdx.x) * kRcThreads + threadIdx.x; p < a.pairs;
-         p += uint64_t(gridDim.x) * kRcThreads) {
-      for (uint32_t column = 0; column < a.columns; ++column) {
-        rc_hosted_round_col_decoded<Carryless>(&smem, p, column, mul);
-      }
-    }
-    F128 sums[3] = {
-        smem.sums[threadIdx.x][0],
-        smem.sums[threadIdx.x][1],
-        smem.sums[threadIdx.x][2],
-    };
-    rc_hosted_round_finish<false>(a, sums, mul);
-    return;
-  } else {
-    const uint32_t width = 1u << a.bound;
-    const uint64_t descriptors = load(a.input, 0).lo;
+  }
+  F128 sums[3] = {
+      smem.sums[threadIdx.x][0],
+      smem.sums[threadIdx.x][1],
+      smem.sums[threadIdx.x][2],
+  };
+  rc_hosted_round_finish(a, sums, mul);
+}
+
+// Bigint publishes six primitive columns in logical cycle order on this stream.
+// Affine register updates use the same bit map, which commutes with XOR and bind.
+__device__ __forceinline__ int rc_folded_column(F128 source) {
+  const auto kind = static_cast<HostedProjection>(source.lo & 255);
+  const uint32_t word = uint32_t(source.lo >> 32);
+  if (kind == HostedProjection::Fetched && word == 2 && (source.lo & kHostedEmbed)) return 4;
+  if (!(source.lo & kHostedLift)) return -1;
+  if (kind == HostedProjection::Fetched && word == 0) return 5;
+  if (kind == HostedProjection::Word && word == 5) return 0;
+  if (word < 3 && (kind == HostedProjection::Word ||
+                   (kind == HostedProjection::Affine && source.hi == 10))) return int(word + 1);
+  return -1;
+}
+
+__device__ __forceinline__ void rc_folded_pair(const RcHostedRound& a, F128 source, int col,
+                                               uint64_t p, uint32_t slot, F128& lo, F128& hi) {
+  const uint64_t at = 2 * (uint64_t(col) * a.pairs + p);
+  lo = load(a.folded, at);
+  hi = load(a.folded, at + 1);
+  if ((source.lo & 255) == uint32_t(HostedProjection::Affine)) {
+    lo = f128_add(lo, load(a.folded, 2 * p));
+    hi = f128_add(hi, load(a.folded, 2 * p + 1));
+  }
+  if (a.write && a.pairs == 1) rc_hosted_bank_write(a, p, slot, lo, hi);
+}
+
+__global__ void __launch_bounds__(kRcThreads)
+rc_hosted_dense_kernel(const __grid_constant__ RcHostedBatch batch, F128Mul mul) {
+  // A pair stays with the same thread for the whole batch. Later members
+  // can consume the first writer's bind without a cross-CTA dependency.
+  for (uint32_t m = 0; m < batch.count; ++m) {
+    const RcHostedRound& a = batch.members[m];
     const F128 r = load(a.draws[0], 0);
     F128 sums[3] = {};
     for (uint64_t p = uint64_t(blockIdx.x) * kRcThreads + threadIdx.x; p < a.pairs;
          p += uint64_t(gridDim.x) * kRcThreads) {
+      const uint64_t table = load(a.input, 0).lo;
+      const bool ranked = a.columns && (load(a.input, table + 1).lo & kSharedRank);
+      F128 weight_lo = {}, weight_hi = {}, mix_lo = {}, mix_hi = {};
       for (uint32_t column = 0; column < a.columns; ++column) {
-        F128 weight_lo, weight_hi;
-        rc_hosted_round_pair<false, false>(a, descriptors, p, 2 * column + 1, width, nullptr, r,
-                                           weight_lo, weight_hi, mul, nullptr, nullptr);
-        const bool empty = is_zero(weight_lo) && is_zero(weight_hi);
-        if (empty && a.write == 0) continue;
         F128 source_lo, source_hi;
-        rc_hosted_round_pair<false, false>(a, descriptors, p, 2 * column, width, nullptr, r,
-                                           source_lo, source_hi, mul, nullptr, nullptr);
-        if (empty) continue;
-        rc_hosted_accumulate(sums, source_lo, source_hi, weight_lo, weight_hi, mul);
+        if (!ranked || column == 0) {
+          rc_hosted_bind_pair(a, p, 2 * column + 1, r, weight_lo, weight_hi, mul);
+        }
+        const F128 source = load(a.input, table + 2 * column);
+        const int folded = a.folded ? rc_folded_column(source) : -1;
+        const uint64_t shared = column < kLinkColumns ? a.sources[column] : 0;
+        if (folded >= 0) {
+          rc_folded_pair(a, source, folded, p, 2 * column, source_lo, source_hi);
+        } else if (shared || (source.lo & 255) == uint32_t(HostedProjection::ConstOne)) {
+          source_lo = shared ? rc_hosted_bank_load(shared, a.write_stride, 0, 2 * p) : F128{1, 0};
+          source_hi = shared ? rc_hosted_bank_load(shared, a.write_stride, 0, 2 * p + 1) : F128{1, 0};
+          if (a.pairs == 1) rc_hosted_bank_write(a, p, 2 * column, source_lo, source_hi);
+        } else {
+          rc_hosted_bind_pair(a, p, 2 * column, r, source_lo, source_hi, mul);
+        }
+        if (is_zero(weight_lo) && is_zero(weight_hi)) continue;
+        if (ranked) {
+          const F128 wt = load(a.input, table + 2 * column + 1);
+          const F128 c = load(a.input, (wt.hi >> 32) + 1);
+          mix_lo = f128_add(mix_lo, mul(c, source_lo));
+          mix_hi = f128_add(mix_hi, mul(c, source_hi));
+        } else {
+          rc_hosted_accumulate(sums, source_lo, source_hi, weight_lo, weight_hi, mul);
+        }
       }
+      if (ranked) rc_hosted_accumulate(sums, mix_lo, mix_hi, weight_lo, weight_hi, mul);
     }
     rc_hosted_round_finish<true>(a, sums, mul);
   }
 }
 
-template <bool Write, bool Carryless> __global__ void __launch_bounds__(kRcThreads, 4)
+// Position and one-hot projections read the same two seven-bit digits.
+// Retain columns 65..80 (JalrLowBit, both digits and KeysDiffer) for the
+// terminal bit openings, whose equality is unknown at materialization.
+__device__ __forceinline__ uint64_t rc_position_columns(uint64_t input) {
+  const F128 table = load(input, 0);
+  uint64_t mask = 0;
+  for (uint32_t c = 0; c < 64 && 2 * c < table.hi; ++c) {
+    const F128 src = load(input, table.lo + 2 * c);
+    const auto kind = static_cast<HostedProjection>(src.lo & 255);
+    if (kind != HostedProjection::Position && kind != HostedProjection::OneHot) continue;
+    const uint32_t col = uint32_t(src.lo >> 32);
+    if ((col != 66 && col != 73) || src.hi != 7) continue;
+    const auto wt = static_cast<HostedProjection>(load(input, table.lo + 2 * c + 1).lo & 255);
+    if (wt == HostedProjection::Projected || wt == HostedProjection::Zero) mask |= 1ull << c;
+  }
+  return mask;
+}
+
+__device__ __noinline__ void rc_position_round(const RcHostedRound& a, uint64_t columns,
+                                               uint64_t warp, uint64_t warps, F128 eq,
+                                               const F128* nibble, F128Mul mul) {
+  const uint32_t lane = threadIdx.x & 31u;
+  const uint64_t table = load(a.input, 0).lo;
+  F128 sums[3] = {};
+  for (uint64_t p = warp; p < a.pairs; p += warps) {
+    auto bits = [&](uint64_t cycle) {
+      const uint64_t row = cycle < a.trace.prefix ? cycle : a.trace.prefix;
+      const auto value = uint16_t(rc_hosted_row_raw(a.trace.rows, a.trace.cycles, 65, row)[1] >> 1);
+      if (cycle < a.trace.prefix) reinterpret_cast<uint16_t*>(a.trace.position_cache)[cycle] = value;
+      return value;
+    };
+    const uint16_t low = bits(64 * p + lane);
+    const uint16_t high = bits(64 * p + lane + 32);
+    for (uint64_t mask = columns; mask; mask &= mask - 1) {
+      const uint32_t col = __ffsll(mask) - 1;
+      const F128 desc = load(a.input, table + 2 * col);
+      auto project = [&](uint16_t packed) {
+        const uint32_t digit = (packed >> (uint32_t(desc.lo >> 32) - 65)) & 127;
+        const uint64_t word = rc_position_word(static_cast<HostedProjection>(desc.lo & 255), digit);
+        const F128 v = rc_hosted_embed(a.input, desc, word, nibble);
+        return bjc::warp_reduce_xor(is_zero(v) ? F128{} : mul(eq, v));
+      };
+      const F128 sl = project(low), sh = project(high);
+      if (lane == 0) {
+        F128 wl = {}, wh = {};
+        if ((load(a.input, table + 2 * col + 1).lo & 255) == uint32_t(HostedProjection::Projected)) {
+          rc_projected_pair(a, col, p, wl, wh, mul);
+        } else {
+          rc_hosted_bank_write(a, p, 2 * col + 1, wl, wh);
+        }
+        rc_hosted_bank_write(a, p, 2 * col, sl, sh);
+        rc_hosted_accumulate(sums, sl, sh, wl, wh, mul);
+      }
+    }
+  }
+  rc_hosted_round_finish(a, sums, mul);
+}
+
+template <bool Write, bool Factored> __global__ void __launch_bounds__(kRcThreads, Write ? 3 : 4)
 rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
   __shared__ F128 equality[1 << kHostedDecoded];
   __shared__ F128 s_nibble[256];
@@ -706,6 +854,7 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
       return;
     }
   }
+  const bool owns_weight = !(weight.lo & kSharedRank) || column == 0;
   const uint32_t count = uint32_t(weight.lo >> 32);
   const bool sparse = !Write && wt_kind == HostedProjection::Weighted && count < a.pairs;
   const uint64_t col_block = blockIdx.x / a.columns;
@@ -718,6 +867,31 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
     return;
   }
   rc_hosted_round_equality_fill(a, width, equality, mul);
+  const int folded = a.folded ? rc_folded_column(source) : -1;
+  if (folded >= 0 && !sparse && (wt_kind == HostedProjection::Projected ||
+      wt_kind == HostedProjection::Weighted || wt_kind == HostedProjection::Zero)) {
+    __syncthreads();
+    F128 sums[3] = {};
+    for (uint64_t p = col_block * kRcThreads + threadIdx.x; p < a.pairs;
+         p += uint64_t(blocks) * kRcThreads) {
+      F128 wl = {}, wh = {}, sl, sh;
+      if (wt_kind == HostedProjection::Projected) {
+        rc_projected_pair(a, column, p, wl, wh, mul);
+      } else {
+        if (wt_kind == HostedProjection::Weighted) {
+          const uint64_t first = p << (a.bound + 1);
+          const auto range = rc_hosted_range<true>(a.input, weight, first);
+          rc_hosted_sparse_pair<true, Factored>(a.input, weight, range, first, width, equality, wl, wh, mul);
+        }
+        if (Write && owns_weight) rc_hosted_bank_write(a, p, 2 * column + 1, wl, wh);
+      }
+      if (a.pairs != 1 && is_zero(wl) && is_zero(wh)) continue;
+      rc_folded_pair(a, source, folded, p, 2 * column, sl, sh);
+      rc_hosted_accumulate(sums, sl, sh, wl, wh, mul);
+    }
+    rc_hosted_round_finish(a, sums, mul, weight);
+    return;
+  }
   const F128* nibble = nullptr;
   if ((source.lo & kHostedLift) != 0 && descriptors >= 3 + 2048) {
     rc_stage_nibble(s_nibble, a.input, 3);
@@ -749,18 +923,22 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
         if (i != 0 && (rc_hosted_index(a.input, weight, uint32_t(i - 1)) >> pair_log) == pair) continue;
         const uint64_t first = pair << pair_log;
         F128 weight_lo = {0, 0}, weight_hi = {0, 0};
-        rc_hosted_sparse_pair<true, Carryless>(a.input, weight, {uint32_t(i), count}, first, width, equality,
+        rc_hosted_sparse_pair<true, Factored>(a.input, weight, {uint32_t(i), count}, first, width, equality,
                                                weight_lo, weight_hi, mul);
         if (is_zero(weight_lo) && is_zero(weight_hi)) continue;
         F128 source_lo, source_hi;
         if (src_has_suffix && first >= a.trace.prefix) {
           source_lo = source_hi = s_src_suffix;
         } else {
-          rc_hosted_project_pair<Carryless>(a, source, first, width, equality, source_lo, source_hi, mul, nibble, s_trace);
+          if (folded >= 0) {
+            rc_folded_pair(a, source, folded, pair, 2 * column, source_lo, source_hi);
+          } else {
+            rc_hosted_project_pair<Factored>(a, source, first, width, equality, source_lo, source_hi, mul, nibble, s_trace);
+          }
         }
         rc_hosted_accumulate(sums, source_lo, source_hi, weight_lo, weight_hi, mul);
       }
-      rc_hosted_round_finish(a, sums, mul);
+      rc_hosted_round_finish(a, sums, mul, weight);
       return;
     }
   }
@@ -769,14 +947,34 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
   const uint64_t warp_id = col_block * kRcWarps + (threadIdx.x >> 5);
   const uint64_t total_warps = uint64_t(blocks) * kRcWarps;
   const F128 eq_k = equality[k];
-  if constexpr (Write && !Carryless) {
+  if constexpr (Write) {
     if (width == 32) {
+      if (!Factored && a.trace.position_cache && column < 64 &&
+          (src_kind == HostedProjection::Position || src_kind == HostedProjection::OneHot)) {
+        const uint64_t columns = rc_position_columns(a.input);
+        if (columns & (1ull << column)) {
+          if (column == uint32_t(__ffsll(columns) - 1)) {
+            rc_position_round(a, columns, warp_id, total_warps, eq_k, nibble, mul);
+          } else if (threadIdx.x == 0) {
+            for (int t = 0; t < 3; ++t) store(a.work, 3 * blockIdx.x + t, F128{});
+          }
+          return;
+        }
+      }
       for (uint64_t base = warp_id * 32; base < a.pairs; base += total_warps * 32) {
         const uint64_t pair = base + lane;
         F128 sl = {}, sh = {};
         // Sparse pairs belong to individual lanes. Dense halves need the whole
         // warp, with lane j retaining the broadcast for pair j.
-        if (src_kind == HostedProjection::SparseWord) {
+        const uint64_t shared = column < kLinkColumns ? a.sources[column] : 0;
+        if (shared) {
+          if (pair < a.pairs) {
+            sl = rc_hosted_bank_load(shared, a.write_stride, 0, 2 * pair);
+            sh = rc_hosted_bank_load(shared, a.write_stride, 0, 2 * pair + 1);
+          }
+        } else if (src_kind == HostedProjection::ConstOne) {
+          sl = sh = F128{1, 0};
+        } else if (src_kind == HostedProjection::SparseWord) {
           if (pair < a.pairs) {
             const auto range = rc_hosted_range<false>(a.input, source, pair << 6);
             rc_hosted_sparse_pair<false>(a.input, source, range, pair << 6, 32, equality,
@@ -799,17 +997,13 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
             }
           }
         }
-        if (pair < a.pairs) rc_hosted_bank_write(a, pair, 2 * column, sl, sh);
         F128 wl = {}, wh = {};
         if (wt_kind == HostedProjection::Projected) {
-          if (pair < a.pairs) {
-            wl = rc_hosted_bank_load(a.write, a.write_stride, 2 * column + 1, 2 * pair);
-            wh = rc_hosted_bank_load(a.write, a.write_stride, 2 * column + 1, 2 * pair + 1);
-          }
+          if (pair < a.pairs) rc_projected_pair(a, column, pair, wl, wh, mul);
         } else if (wt_kind == HostedProjection::Weighted) {
           if (pair < a.pairs) {
             const auto range = rc_hosted_range<true>(a.input, weight, pair << 6);
-            rc_hosted_sparse_pair<true>(a.input, weight, range, pair << 6, 32, equality,
+            rc_hosted_sparse_pair<true, Factored>(a.input, weight, range, pair << 6, 32, equality,
                                         wl, wh, mul);
           }
         } else if (wt_kind == HostedProjection::Zero) {
@@ -831,13 +1025,16 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
           }
         }
         if (pair < a.pairs) {
-          if (wt_kind != HostedProjection::Projected) {
+          if (a.pairs == 1 || (!shared && src_kind != HostedProjection::ConstOne)) {
+            rc_hosted_bank_write(a, pair, 2 * column, sl, sh);
+          }
+          if (owns_weight && wt_kind != HostedProjection::Projected) {
             rc_hosted_bank_write(a, pair, 2 * column + 1, wl, wh);
           }
           if (!is_zero(wl) || !is_zero(wh)) rc_hosted_accumulate(sums, sl, sh, wl, wh, mul);
         }
       }
-      rc_hosted_round_finish(a, sums, mul);
+      rc_hosted_round_finish(a, sums, mul, weight);
       return;
     }
   }
@@ -848,18 +1045,9 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
     const uint64_t first = p << pair_log;
     F128 weight_lo = {}, weight_hi = {};
     if (wt_kind == HostedProjection::Projected) {
-      if (active) {
-        if constexpr (Write) {
-          weight_lo = rc_hosted_bank_load(a.write, a.write_stride, 2 * column + 1, 2 * p);
-          weight_hi = rc_hosted_bank_load(a.write, a.write_stride, 2 * column + 1, 2 * p + 1);
-        } else if (a.read != 0) {
-          const uint64_t rbase = uint64_t(column) * a.read_stride;
-          weight_lo = load(a.read, rbase + 2 * p);
-          weight_hi = load(a.read, rbase + 2 * p + 1);
-        }
-      }
+      if (active && (!Write || k == 0)) rc_projected_pair(a, column, p, weight_lo, weight_hi, mul);
     } else {
-      rc_hosted_project_pair_warp<Carryless>(a, weight, first, width, equality, eq_k, active,
+      rc_hosted_project_pair_warp<Factored>(a, weight, first, width, equality, eq_k, active,
                                              weight_lo, weight_hi, mul, nullptr, s_trace);
     }
     const bool empty = !active || (is_zero(weight_lo) && is_zero(weight_hi));
@@ -871,20 +1059,20 @@ rc_hosted_support_round(const __grid_constant__ RcHostedRound a, F128Mul mul) {
     if (src_has_suffix && __all_sync(0xffffffffu, !need_source || first >= a.trace.prefix)) {
       source_lo = source_hi = need_source ? s_src_suffix : F128{0, 0};
     } else {
-      rc_hosted_project_pair_warp<Carryless>(a, source, first, width, equality, eq_k, need_source,
+      rc_hosted_project_pair_warp<Factored>(a, source, first, width, equality, eq_k, need_source,
                                              source_lo, source_hi, mul, nibble, s_trace);
     }
     if (active && k == 0) {
       if constexpr (Write) {
         rc_hosted_bank_write(a, p, 2 * column, source_lo, source_hi);
-        if (wt_kind != HostedProjection::Projected) {
+        if (owns_weight && wt_kind != HostedProjection::Projected) {
           rc_hosted_bank_write(a, p, 2 * column + 1, weight_lo, weight_hi);
         }
       }
       if (!empty) rc_hosted_accumulate(sums, source_lo, source_hi, weight_lo, weight_hi, mul);
     }
   }
-  rc_hosted_round_finish(a, sums, mul);
+  rc_hosted_round_finish(a, sums, mul, weight);
 }
 
 constexpr uint32_t kProjTermTile = 64;
@@ -945,43 +1133,109 @@ __device__ __forceinline__ void rc_projected_scatter_cell(const RcHostedRound& a
   const F128 eq_w = width == 1 ? w : mul(equality[cycle & (width - 1u)], w);
   if (is_zero(eq_w)) return;
   const uint64_t entry = uint64_t(cycle) >> a.bound;
-  F128* dst = a.write != 0
-      ? reinterpret_cast<F128*>(a.write) + (2ull * col + 1) * a.write_stride +
-            rc_bank_index(entry, a.write_stride)
-      : reinterpret_cast<F128*>(a.read) + uint64_t(col) * a.read_stride + entry;
+  const uint64_t stride = a.write ? a.write_stride : a.read_stride;
+  const uint64_t slot = 2ull * col + (a.write ? 1 : entry & 1);
+  const uint64_t index = rc_bank_index(a.write ? entry : entry >> 1, stride);
+  F128* dst = reinterpret_cast<F128*>(a.write ? a.write : a.read) + slot * stride + index;
   rc_atomic_xor_f128(dst, eq_w);
 }
 
-__device__ __forceinline__ void rc_projected_accum_record(
-    const RcHostedRound& a, F128 src_desc, bool src_has_suffix, const F128* s_src_suffix,
-    uint32_t width, uint32_t pair_log, const F128* equality, F128 eq_k, uint32_t k,
-    uint32_t sub_leader, bool active, F128 w, uint32_t cycle, F128 (&sums)[3], F128Mul mul,
-    const F128* nibble, const uint64_t* s_trace) {
-  const bool need = __shfl_sync(0xffffffffu, active && !is_zero(w), int(sub_leader));
-  if (__all_sync(0xffffffffu, !need)) return;
-  cycle = __shfl_sync(0xffffffffu, cycle, int(sub_leader));
-  const uint64_t first_cycle = (uint64_t(cycle) >> pair_log) << pair_log;
-  F128 sl, sh;
-  if (src_has_suffix && __all_sync(0xffffffffu, !need || first_cycle >= a.trace.prefix)) {
-    sl = sh = need ? *s_src_suffix : F128{0, 0};
-  } else {
-    rc_hosted_project_pair_warp<false, false>(a, src_desc, first_cycle, width, equality, eq_k, need,
-                                              sl, sh, mul, nibble, s_trace);
-  }
-  if (need && k == 0) {
-    const F128 eq_w = width == 1 ? w : mul(equality[cycle & (width - 1u)], w);
-    const bool hi_half = ((cycle >> a.bound) & 1u) != 0;
-    const F128 slope = f128_add(sl, sh);
-    if (hi_half) {
-      sums[1] = f128_add(sums[1], mul(sh, eq_w));
-    } else {
-      sums[0] = f128_add(sums[0], mul(sl, eq_w));
+// Contract records in the same aligned quad before fetching its sources.
+// Each peer mask may be discontiguous when the records follow different tiles.
+__device__ __forceinline__ F128 rc_peer_sum(uint32_t peers, F128 v) {
+  const uint64_t lo = uint64_t(__reduce_xor_sync(peers, uint32_t(v.lo))) |
+                      (uint64_t(__reduce_xor_sync(peers, uint32_t(v.lo >> 32))) << 32);
+  const uint64_t hi = uint64_t(__reduce_xor_sync(peers, uint32_t(v.hi))) |
+                      (uint64_t(__reduce_xor_sync(peers, uint32_t(v.hi >> 32))) << 32);
+  return {lo, hi};
+}
+
+// Each row holds q(0,y), q(1,y) and [x^2]q(x,y) for y = 0, 1, infinity.
+// The current round uses the sum of the first two rows. The next round
+// evaluates all three at the first draw, including when that draw is 0 or 1.
+constexpr uint32_t kProjectedBlocks = 512;
+constexpr uint32_t kGridOffset = 3 * 2048;
+
+struct RcProjectedGrid {
+  F128 rows[3][3];
+
+  __device__ __forceinline__ void finish(const RcHostedRound& a, bool add) {
+    const uint32_t start = kGridOffset + 9 * blockIdx.x;
+#pragma unroll
+    for (int y = 0; y < 3; ++y) {
+      rc_block_reduce<3>(rows[y]);
+      if (threadIdx.x == 0) {
+        rows[y][1] = f128_add(rows[y][1], f128_add(rows[y][0], rows[y][2]));
+#pragma unroll
+        for (int x = 0; x < 3; ++x) {
+          const uint32_t index = start + 3 * y + x;
+          F128 v = rows[y][x];
+          if (add) v = f128_add(v, load(a.work, index));
+          store(a.work, index, v);
+        }
+      }
     }
-    sums[2] = f128_add(sums[2], mul(slope, eq_w));
+    if (threadIdx.x == 0) {
+#pragma unroll
+      for (int x = 0; x < 3; ++x) {
+        const uint32_t index = 3 * blockIdx.x + x;
+        store(a.work, index, f128_add(load(a.work, index), f128_add(rows[0][x], rows[1][x])));
+      }
+    }
+  }
+};
+
+__device__ __forceinline__ void rc_projected_accum_warp(
+    const RcHostedRound& a, F128 src_desc, bool src_has_suffix, const F128* s_src_suffix,
+    uint32_t width, const F128* equality, F128 weight, uint32_t record_cycle,
+    RcProjectedGrid& grid, F128Mul mul, const F128* nibble, const uint64_t* s_trace) {
+  const uint32_t lane = threadIdx.x & 31u;
+  const uint32_t k = lane & (width - 1u);
+  const uint32_t quad_log = a.bound + 2;
+  const F128 eq_k = equality[k];
+  __shared__ uint32_t owners[kRcThreads];
+  const uint32_t base = threadIdx.x & ~31u;
+  const uint32_t quad = record_cycle >> quad_log;
+  const uint32_t peers = __match_any_sync(0xffffffffu, quad);
+  const F128 term = width == 1 ? weight : mul(equality[record_cycle & (width - 1)], weight);
+  const uint32_t cell = (record_cycle >> a.bound) & 3;
+  F128 weights[4];
+#pragma unroll
+  for (int i = 0; i < 4; ++i) weights[i] = rc_peer_sum(peers, cell == i ? term : F128{});
+  const bool leader = lane == uint32_t(__ffs(peers) - 1) &&
+      !(is_zero(weights[0]) && is_zero(weights[1]) && is_zero(weights[2]) && is_zero(weights[3]));
+  const uint32_t active = __ballot_sync(0xffffffffu, leader);
+  const uint32_t count = __popc(active);
+  __syncwarp();
+  if (leader) owners[base + __popc(active & ((1u << lane) - 1))] = lane;
+  __syncwarp();
+  for (uint32_t start = 0; start < count; start += 32u >> a.bound) {
+    const uint32_t idx = start + (lane >> a.bound);
+    const bool need = idx < count;
+    const int owner = need ? int(owners[base + idx]) : 0;
+    const uint64_t first = uint64_t(__shfl_sync(0xffffffffu, quad, owner)) << quad_log;
+    F128 sl[2], sh[2], wl[2], wh[2];
+#pragma unroll
+    for (int y = 0; y < 2; ++y) {
+      wl[y] = rc_shfl_f128(weights[2 * y], owner);
+      wh[y] = rc_shfl_f128(weights[2 * y + 1], owner);
+      const uint64_t cycle = first + 2 * width * y;
+      if (src_has_suffix && __all_sync(0xffffffffu, !need || cycle >= a.trace.prefix)) {
+        sl[y] = sh[y] = need ? *s_src_suffix : F128{0, 0};
+      } else {
+        rc_hosted_project_pair_warp<false, false>(a, src_desc, cycle, width, equality, eq_k, need,
+                                                  sl[y], sh[y], mul, nibble, s_trace);
+      }
+      if (need && k == 0) rc_hosted_accumulate(grid.rows[y], sl[y], sh[y], wl[y], wh[y], mul);
+    }
+    if (need && k == 0) {
+      rc_hosted_accumulate(grid.rows[2], f128_add(sl[0], sl[1]), f128_add(sh[0], sh[1]),
+                           f128_add(wl[0], wl[1]), f128_add(wh[0], wh[1]), mul);
+    }
   }
 }
 
-__global__ void __launch_bounds__(kRcThreads, 4)
+__global__ void __launch_bounds__(kRcThreads, 2)
 rc_hosted_projected_sparse_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul) {
   const uint64_t descriptors = load(a.input, 0).lo;
   bool any = false;
@@ -1015,13 +1269,9 @@ rc_hosted_projected_sparse_kernel(const __grid_constant__ RcHostedRound a, F128M
   __syncthreads();
 
   const uint32_t lane = threadIdx.x & 31u;
-  const uint32_t k = lane & (width - 1u);
-  const uint32_t sub_leader = lane & ~(width - 1u);
-  const uint32_t recs_per_warp = 32u >> bound;
   const uint64_t warp_id = uint64_t(blockIdx.x) * kRcWarps + (threadIdx.x >> 5);
   const uint64_t total_warps = uint64_t(gridDim.x) * kRcWarps;
-  const F128 eq_k = equality[k];
-  F128 sums[3] = {};
+  RcProjectedGrid grid = {};
 
   for (uint32_t col = 0; col < a.columns; ++col) {
     const F128 wt_desc = load(a.input, descriptors + 2 * col + 1);
@@ -1046,37 +1296,50 @@ rc_hosted_projected_sparse_kernel(const __grid_constant__ RcHostedRound a, F128M
       const bool weighted = s_kind == HostedProjection::Weighted;
       if (!weighted && s_kind != HostedProjection::DenseWeight) continue;
       const uint64_t limit = weighted ? uint64_t(uint32_t(s_desc.lo >> 32)) : a.trace.cycles;
-      for (uint64_t i_base = warp_id * recs_per_warp; i_base < limit;
-           i_base += total_warps * recs_per_warp) {
-        const uint64_t i = i_base + (lane >> bound);
+      for (uint64_t i_base = warp_id * 32u; i_base < limit;
+           i_base += total_warps * 32u) {
+        const uint64_t i = i_base + lane;
         const bool active = i < limit;
         F128 w = {0, 0};
         uint32_t cycle = 0;
-        if (active && k == 0) {
+        if (active) {
           w = weighted ? rc_hosted_weight<false>(a.input, s_desc, uint32_t(i), mul)
                        : load(a.input, s_desc.hi + i);
           if (!is_zero(w)) {
             cycle = weighted ? rc_hosted_index(a.input, s_desc, uint32_t(i)) : uint32_t(i);
           }
         }
-        rc_projected_accum_record(a, src_desc, src_has_suffix, &s_src_suffix, width, bound + 1,
-                                  equality, eq_k, k, sub_leader, active, w, cycle, sums, mul,
-                                  nibble, s_trace);
+        rc_projected_accum_warp(a, src_desc, src_has_suffix, &s_src_suffix, width, equality,
+                                w, cycle, grid, mul, nibble, s_trace);
       }
     }
     if (src_has_suffix) __syncthreads();
   }
 
-  rc_block_reduce<3>(sums);
-  if (threadIdx.x == 0) {
-    sums[1] = f128_add(sums[1], f128_add(sums[0], sums[2]));
-    for (uint32_t t = 0; t < 3; ++t) {
-      store(a.work, 3 * blockIdx.x + t, f128_add(load(a.work, 3 * blockIdx.x + t), sums[t]));
-    }
-  }
+  grid.finish(a, true);
 }
 
-template <bool Scatter> __global__ void __launch_bounds__(kRcThreads, 4)
+// Both consumers traverse tiles in descriptor order. Cache the contracted
+// rank prefix, including zeroes and holes, independently of the worker grid.
+__device__ __forceinline__ F128 rc_rank_weight(const RcHostedRound& a, uint64_t index,
+                                               uint32_t rank, F128 alpha, uint32_t count,
+                                               const uint32_t* start, const uint32_t* end,
+                                               const uint32_t* folded, const uint32_t* eq,
+                                               const F128* coeff, F128Mul mul) {
+  if (a.bound && index < a.rank_fields) return load(a.rank_weights, index);
+  F128 w = {};
+  for (uint32_t t = 0; t < count; ++t) {
+    if (rank >= start[t] && rank < end[t]) {
+      w = f128_add(w, rc_projected_term_weight(a.input, folded[t], eq[t], coeff[t],
+                                               rank - start[t], mul));
+    }
+  }
+  if (!is_zero(w)) w = mul(w, alpha);
+  if (index < a.rank_fields) store(a.rank_weights, index, w);
+  return w;
+}
+
+template <bool Scatter> __global__ void __launch_bounds__(kRcThreads, Scatter ? 4 : 2)
 rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul) {
   __shared__ uint32_t s_start[kProjTermTile];
   __shared__ uint32_t s_end[kProjTermTile];
@@ -1088,16 +1351,18 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
   const uint32_t width = 1u << a.bound;
   const uint64_t descriptors = load(a.input, 0).lo;
   const uint64_t ep_base = load(a.input, 1).lo;
-  const uint32_t wire_fields = uint32_t(load(a.input, 2).lo);
+  const uint32_t projection_fields = uint32_t(load(a.input, 2).lo);
 
+  uint64_t next_rank = 0;
   if constexpr (Scatter) {
     __shared__ F128 equality[1 << kHostedDecoded];
     rc_hosted_round_equality_fill(a, width, equality, mul);
     __syncthreads();
 
-    for (uint32_t ep = 0; ep < wire_fields; ++ep) {
+    for (uint32_t ep = 0; ep < projection_fields; ++ep) {
       const F128 desc = load(a.input, ep_base + ep);
-      if ((desc.lo & 255) != uint32_t(HostedProjection::ProjectedGather)) continue;
+      const auto kind = static_cast<HostedProjection>(desc.lo & 255);
+      if (kind != HostedProjection::ProjectedGather && kind != HostedProjection::SoleGather) continue;
       const uint32_t col = uint32_t(desc.hi >> 32);
       if (col == 0xffffffffu) continue;
       const uint32_t terms_count = uint32_t((desc.lo >> 8) & 0xffffffu);
@@ -1113,17 +1378,15 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
                                s_coeff, s_range);
         const uint32_t min_start = s_range[0];
         const uint32_t max_end = s_range[1];
+        const uint64_t first_rank = next_rank;
+        next_rank += max_end - min_start;
         for (uint64_t r = uint64_t(min_start) + uint64_t(blockIdx.x) * kRcThreads + threadIdx.x;
              r < max_end; r += uint64_t(gridDim.x) * kRcThreads) {
-          F128 w = {0, 0};
-          for (uint32_t t = 0; t < tile_n; ++t) {
-            if (r >= s_start[t] && r < s_end[t]) {
-              w = f128_add(w, rc_projected_term_weight(a.input, s_folded[t], s_eq[t], s_coeff[t],
-                                                       uint32_t(r) - s_start[t], mul));
-            }
-          }
-          if (is_zero(w)) continue;
-          rc_projected_scatter_cell(a, col, cycles_ptr[r], mul(w, alpha), equality, width, mul);
+          const F128 w = rc_rank_weight(a, first_rank + (r - min_start), uint32_t(r), alpha,
+                                        tile_n, s_start, s_end, s_folded, s_eq, s_coeff, mul);
+          const uint32_t cycle = cycles_ptr[r];
+          if (!is_zero(w) && cycle != UINT32_MAX)
+            rc_projected_scatter_cell(a, col, cycle, w, equality, width, mul);
         }
         __syncthreads();
       }
@@ -1163,7 +1426,6 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
     __shared__ F128 s_nibble[256];
     __shared__ uint64_t s_trace[3];
     __shared__ F128 s_src_suffix;
-    const uint32_t pair_log = a.bound + 1;
     rc_hosted_round_equality_fill(a, width, equality, mul);
     const F128* nibble = nullptr;
     if (descriptors >= 3 + 2048) {
@@ -1178,17 +1440,14 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
     __syncthreads();
 
     const uint32_t lane = threadIdx.x & 31u;
-    const uint32_t k = lane & (width - 1u);
-    const uint32_t sub_leader = lane & ~(width - 1u);
-    const uint32_t recs_per_warp = 32u >> a.bound;
     const uint64_t warp_id = uint64_t(blockIdx.x) * kRcWarps + (threadIdx.x >> 5);
     const uint64_t total_warps = uint64_t(gridDim.x) * kRcWarps;
-    const F128 eq_k = equality[k];
-    F128 sums[3] = {};
+    RcProjectedGrid grid = {};
 
-    for (uint32_t ep = 0; ep < wire_fields; ++ep) {
+    for (uint32_t ep = 0; ep < projection_fields; ++ep) {
       const F128 desc = load(a.input, ep_base + ep);
-      if ((desc.lo & 255) != uint32_t(HostedProjection::ProjectedGather)) continue;
+      const auto kind = static_cast<HostedProjection>(desc.lo & 255);
+      if (kind != HostedProjection::ProjectedGather && kind != HostedProjection::SoleGather) continue;
       const uint32_t col = uint32_t(desc.hi >> 32);
       if (col == 0xffffffffu) continue;
       const uint32_t terms_count = uint32_t((desc.lo >> 8) & 0xffffffu);
@@ -1215,105 +1474,186 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
                                s_coeff, s_range);
         const uint32_t min_start = s_range[0];
         const uint32_t max_end = s_range[1];
-        for (uint64_t r_base = uint64_t(min_start) + warp_id * recs_per_warp; r_base < max_end;
-             r_base += total_warps * recs_per_warp) {
-          const uint64_t r = r_base + (lane >> a.bound);
-          const bool active = r < max_end;
-          F128 w = {0, 0};
-          uint32_t cycle = 0;
-          if (active && k == 0) {
-            for (uint32_t t = 0; t < tile_n; ++t) {
-              if (r >= s_start[t] && r < s_end[t]) {
-                w = f128_add(w, rc_projected_term_weight(a.input, s_folded[t], s_eq[t], s_coeff[t],
-                                                         uint32_t(r) - s_start[t], mul));
-              }
-            }
-            if (!is_zero(w)) {
-              w = mul(w, alpha);
-              cycle = cycles_ptr[r];
-            }
-          }
-          rc_projected_accum_record(a, src_desc, src_has_suffix, &s_src_suffix, width, pair_log,
-                                    equality, eq_k, k, sub_leader, active, w, cycle, sums, mul,
-                                    nibble, s_trace);
+        const uint64_t first_rank = next_rank;
+        next_rank += max_end - min_start;
+        for (uint64_t r_base = uint64_t(min_start) + warp_id * 32u; r_base < max_end;
+             r_base += total_warps * 32u) {
+          const uint64_t r = r_base + lane;
+          const F128 w = r < max_end
+              ? rc_rank_weight(a, first_rank + (r - min_start), uint32_t(r), alpha,
+                               tile_n, s_start, s_end, s_folded, s_eq, s_coeff, mul)
+              : F128{};
+          const uint32_t cycle = is_zero(w) ? 0 : cycles_ptr[r];
+          const bool active = cycle != UINT32_MAX;
+          rc_projected_accum_warp(a, src_desc, src_has_suffix, &s_src_suffix, width, equality,
+                                  active ? w : F128{}, active ? cycle : 0, grid, mul, nibble, s_trace);
         }
         __syncthreads();
       }
     }
 
+    grid.finish(a, false);
+  }
+}
+
+__global__ void rc_hosted_combine_kernel(const __grid_constant__ RcHostedBatch batch, F128Mul mul) {
+  for (uint32_t m = 0; m < batch.count; ++m) {
+    const RcHostedRound& a = batch.members[m];
+    F128 sums[3] = {};
+    for (uint32_t block = threadIdx.x; block < a.blocks; block += kRcThreads) {
+      for (uint32_t t = 0; t < 3; ++t) sums[t] = f128_add(sums[t], load(a.work, 3 * block + t));
+    }
+    if (a.relation == HostedRelation::Projected && a.mode == RcRoundMode::Decode &&
+        !a.read && !a.write && (a.bound & 1u)) {
+      const F128 r = load(a.draws[a.bound - 1], 0);
+      const uint64_t tiles = (2 * a.pairs + kRcThreads - 1) / kRcThreads;
+      for (uint32_t b = threadIdx.x; b < tiles && b < kProjectedBlocks; b += kRcThreads) {
+        F128 q[3];
+#pragma unroll
+        for (int y = 0; y < 3; ++y) {
+          const uint32_t at = kGridOffset + 9 * b + 3 * y;
+          const F128 slope = f128_add(load(a.work, at + 1), mul(r, load(a.work, at + 2)));
+          q[y] = f128_add(load(a.work, at), mul(r, slope));
+        }
+        q[1] = f128_add(q[1], f128_add(q[0], q[2]));
+#pragma unroll
+        for (int y = 0; y < 3; ++y) sums[y] = f128_add(sums[y], q[y]);
+      }
+    }
     rc_block_reduce<3>(sums);
     if (threadIdx.x == 0) {
-      sums[1] = f128_add(sums[1], f128_add(sums[0], sums[2]));
-      for (uint32_t t = 0; t < 3; ++t) {
-        store(a.work, 3 * blockIdx.x + t, f128_add(load(a.work, 3 * blockIdx.x + t), sums[t]));
+      // Keep the unweighted message for this member's terminal claim.
+      for (uint32_t t = 0; t < 3; ++t) store(a.work, t, sums[t]);
+      if (a.mode == RcRoundMode::Claim) {
+        // q(0) + q(1) is the sum of the two nonconstant coefficients.
+        store(a.out, 0, f128_add(sums[1], sums[2]));
+      } else {
+        rc_hosted_publish(a, sums, mul);
       }
     }
   }
 }
 
-__global__ void rc_hosted_combine_kernel(RcHostedRound a, F128Mul mul) {
-  const uint32_t term = threadIdx.x;
-  F128 sums[3] = {};
-  for (uint32_t block = term; block < a.blocks; block += kRcThreads) {
-    for (uint32_t t = 0; t < 3; ++t) sums[t] = f128_add(sums[t], load(a.work, 3 * block + t));
+__device__ __forceinline__ F128 rc_hosted_tail_mass(uint64_t prefix, uint64_t equality,
+                                                     uint32_t lo, F128Mul mul) {
+  const uint64_t split = uint64_t(1) << lo;
+  F128 mass = {1, 0};
+  if (prefix < split) {
+    F128 partial = {};
+    for (uint64_t i = 0; i < prefix; ++i) partial = f128_add(partial, load(equality, i));
+    mass = f128_add(mass, mul(partial, load(equality, split)));
+  } else {
+    for (uint64_t i = 0; i < (prefix >> lo); ++i) {
+      mass = f128_add(mass, load(equality, split + i));
+    }
   }
-  rc_block_reduce<3>(sums);
-  if (term == 0) {
-    // Keep the unweighted message for this member's terminal claim.
-    for (uint32_t t = 0; t < 3; ++t) store(a.work, t, sums[t]);
-    const F128 coefficient = load(a.coefficient, 0);
-    store(a.out, 0, f128_add(load(a.out, 0), mul(coefficient, sums[0])));
-    store(a.out, a.degree, f128_add(load(a.out, a.degree), mul(coefficient, sums[1])));
-    store(a.out, 1, f128_add(load(a.out, 1), mul(coefficient, sums[2])));
+  return mass;
+}
+
+// The first endpoint in each group owns the partials for up to four reads
+// of the same packed word. Their proof slots need not be consecutive.
+__device__ void rc_hosted_bit_endpoints(const RcHostedEndpoint& a, uint32_t endpoint,
+                                        uint32_t col, uint64_t equality, uint64_t work,
+                                        F128Mul mul) {
+  const uint64_t descriptors = load(a.input, 1).lo;
+  uint32_t rank = 0, count = 0, shifts = 0;
+  bool packed = a.trace.position_cache && rc_position_columns(a.input);
+  uint64_t slots = 0;
+  for (uint32_t i = 0; i < a.wire_fields + a.cached && count < 4; ++i) {
+    const F128 other = load(a.input, descriptors + i);
+    const uint32_t bit = uint32_t(other.lo >> 32);
+    if (uint32_t(other.lo) != (uint32_t(HostedProjection::Bit) | kHostedEmbed) ||
+        bit / 64 != col / 64) continue;
+    if (i < endpoint) {
+      ++rank;
+    } else {
+      if (rank % 4) return;
+      packed = packed && bit >= 65 && bit <= 80;
+      shifts |= (bit % 64) << (8 * count);
+      slots |= uint64_t(i) << (16 * count);
+      ++count;
+    }
+  }
+  const uint32_t lo = a.log_t / 2;
+  const uint64_t split = uint64_t(1) << lo;
+  const uint64_t prefix = a.trace.prefix;
+  F128 sums[4] = {};
+  for (uint64_t base = uint64_t(blockIdx.x) << lo; base < prefix; base += gridDim.x * split) {
+    F128 slices[4] = {};
+    for (uint64_t j = threadIdx.x; j < split && base + j < prefix; j += kRcThreads) {
+      const uint64_t bits = packed
+          ? uint64_t(reinterpret_cast<const uint16_t*>(a.trace.position_cache)[base + j]) << 1
+          : rc_hosted_row_raw(a.trace.rows, a.trace.cycles, col, base + j)[(col / 64) % 4];
+      const F128 weight = load(equality, j);
+#pragma unroll
+      for (uint32_t k = 0; k < 4; ++k) {
+        if (k < count && ((bits >> ((shifts >> (8 * k)) & 63)) & 1)) slices[k] = f128_add(slices[k], weight);
+      }
+    }
+    const F128 high = load(equality, split + (base >> lo));
+#pragma unroll
+    for (uint32_t k = 0; k < 4; ++k) {
+      if (!is_zero(slices[k])) sums[k] = f128_add(sums[k], mul(slices[k], high));
+    }
+  }
+  rc_block_reduce<4>(sums);
+  if (threadIdx.x == 0) {
+    const bool tail = blockIdx.x == 0 && prefix < a.trace.cycles;
+    const F128 mass = tail ? rc_hosted_tail_mass(prefix, equality, lo, mul) : F128{};
+#pragma unroll
+    for (uint32_t k = 0; k < 4; ++k) {
+      if (k >= count) break;
+      const uint32_t slot = uint32_t(slots >> (16 * k)) & 0xffff;
+      const uint32_t bit = (col & ~63u) | ((shifts >> (8 * k)) & 63);
+      if (tail && rc_hosted_bit(a.trace, bit, prefix)) sums[k] = f128_add(sums[k], mass);
+      store(work, kHostedEndpointBlocks * slot + blockIdx.x, sums[k]);
+    }
   }
 }
 
-__device__ __forceinline__ F128 rc_hosted_equality_half(const RcHostedEndpoint& a, uint32_t start,
-                                                        uint32_t width, uint32_t at, F128Mul mul) {
-  F128 value = {1, 0};
-  for (uint32_t bit = 0; bit < width; ++bit) {
-    const F128 r = load(a.draws[start + bit], 0);
-    value = mul(value, (at & (1u << bit)) ? r : f128_add(r, F128{1, 0}));
-  }
-  return value;
-}
-
-__global__ void rc_hosted_equality_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mul) {
-  const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i == 0) {
-    const F128 r = load(a.draws[a.log_t - 1], 0);
-    const F128 high = load(a.work, 2);
-    const F128 claim = f128_add(load(a.work, 0), mul(r, f128_add(load(a.work, 1), mul(r, high))));
-    store(a.cache, 0, claim);
-  }
-  const uint32_t first = a.log_t / 2, second = a.log_t - first;
-  if (i < (1u << first)) store(a.equality, i, rc_hosted_equality_half(a, 0, first, i, mul));
-  if (i < (1u << second)) store(a.equality, (1u << first) + i, rc_hosted_equality_half(a, first, second, i, mul));
-}
-
-template <bool Carryless>
+template <bool Factored>
 __global__ void __launch_bounds__(kRcThreads)
 rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mul) {
   __shared__ F128 s_nibble[256];
   const uint32_t endpoint = blockIdx.y;
+  const uint64_t equality = a.native + kScannedFields * sizeof(F128);
+  // Keep the last message intact while other blocks write their endpoint partials.
+  const uint64_t work = a.work + 3 * sizeof(F128);
+  if (endpoint == 0 && blockIdx.x == 0 && threadIdx.x == 0) {
+    const F128 r = load(a.bind, 0);
+    const F128 linear = f128_add(load(a.work, 1), mul(r, load(a.work, 2)));
+    store(a.cache, 0, f128_add(load(a.work, 0), mul(r, linear)));
+  }
   const F128 desc = load(a.input, load(a.input, 1).lo + endpoint);
   const auto kind = static_cast<HostedProjection>(desc.lo & 255);
   const uint32_t param = uint32_t(desc.lo >> 32);
-  if (kind == HostedProjection::SourceEndpoint || kind == HostedProjection::WeightEndpoint ||
-      kind == HostedProjection::ConstOne || kind == HostedProjection::Zero) {
+  if (uint32_t(desc.lo) == (uint32_t(HostedProjection::Bit) | kHostedEmbed)) {
+    rc_hosted_bit_endpoints(a, endpoint, param, equality, work, mul);
+    return;
+  }
+  const bool native_word = !Factored && kind == HostedProjection::Word && (desc.lo & kHostedLift);
+  const bool sole = !Factored && kind == HostedProjection::SoleGather;
+  const bool bank = sole || kind == HostedProjection::SourceEndpoint ||
+                    kind == HostedProjection::WeightEndpoint;
+  if (native_word || bank || kind == HostedProjection::ConstOne || kind == HostedProjection::Zero) {
     if (threadIdx.x == 0) {
       F128 sum = {0, 0};
       if (blockIdx.x == 0) {
-        if (kind == HostedProjection::SourceEndpoint || kind == HostedProjection::WeightEndpoint) {
-          const F128 lo = rc_hosted_bank_load(a.bank, a.stride, param, 0);
-          const F128 hi = rc_hosted_bank_load(a.bank, a.stride, param, 1);
-          sum = rc_bind(lo, hi, load(a.draws[a.log_t - 1], 0), mul);
+        if (bank) {
+          // A sole gather owns its whole weight column, including the factor alpha.
+          const uint32_t slot = sole ? 2 * uint32_t(desc.hi >> 32) + 1 : param;
+          const F128 lo = rc_hosted_bank_load(a.bank, a.stride, slot, 0);
+          const F128 hi = rc_hosted_bank_load(a.bank, a.stride, slot, 1);
+          sum = rc_bind(lo, hi, load(a.bind, 0), mul);
+          if (sole) sum = mul(sum, rc_inverse(load(a.input, uint32_t(desc.hi) - 1), mul));
           if (kind == HostedProjection::WeightEndpoint) sum = mul(sum, load(a.input, desc.hi));
+        } else if (native_word) {
+          sum = load(a.native, param);
         } else if (kind == HostedProjection::ConstOne) {
           sum = rc_hosted_embed(a.input, desc, 1);
         }
       }
-      store(a.work, kHostedEndpointBlocks * endpoint + blockIdx.x, sum);
+      store(work, kHostedEndpointBlocks * endpoint + blockIdx.x, sum);
     }
     return;
   }
@@ -1325,7 +1665,7 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
   const uint32_t lo = a.log_t / 2;
   const uint64_t split = uint64_t(1) << lo;
   F128 sum = {0, 0};
-  if constexpr (!Carryless) {
+  if constexpr (!Factored) {
     if (kind == HostedProjection::ProjectedGather) {
       const uint32_t terms_count = uint32_t((desc.lo >> 8) & 0xffffffu);
       const uint32_t terms_off = uint32_t(desc.hi);
@@ -1342,22 +1682,23 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
           const F128 w = rc_projected_term_weight(a.input, folded_packed, eq_packed, coeff,
                                                   uint32_t(local), mul);
           if (is_zero(w)) continue;
-          const uint64_t cycle = cycles_ptr[start + local];
+          const uint32_t cycle = cycles_ptr[start + local];
+          if (cycle == UINT32_MAX) continue;
           const F128 eq_c =
-              mul(load(a.equality, cycle & (split - 1)), load(a.equality, split + (cycle >> lo)));
+              mul(load(equality, cycle & (split - 1)), load(equality, split + (cycle >> lo)));
           sum = f128_add(sum, mul(w, eq_c));
         }
       }
       F128 sums[1] = {sum};
       rc_block_reduce<1>(sums);
-      if (threadIdx.x == 0) store(a.work, kHostedEndpointBlocks * endpoint + blockIdx.x, sums[0]);
+      if (threadIdx.x == 0) store(work, kHostedEndpointBlocks * endpoint + blockIdx.x, sums[0]);
       return;
     }
   }
   if (indexed || sparse) {
     const uint64_t limit = param;
     if (uint64_t(blockIdx.x) * kRcThreads >= limit) {
-      if (threadIdx.x == 0) store(a.work, kHostedEndpointBlocks * endpoint + blockIdx.x, F128{0, 0});
+      if (threadIdx.x == 0) store(work, kHostedEndpointBlocks * endpoint + blockIdx.x, F128{0, 0});
       return;
     }
     const F128* nibble = nullptr;
@@ -1371,10 +1712,10 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
       const F128 record = sparse ? load(a.input, desc.hi + i) : F128{0, 0};
       const uint64_t cycle = indexed ? rc_hosted_index(a.input, desc, uint32_t(i)) : record.lo;
       const F128 x = unit ? F128{1, 0}
-          : (indexed ? rc_hosted_weight<Carryless>(a.input, desc, uint32_t(i), mul)
+          : (indexed ? rc_hosted_weight<Factored>(a.input, desc, uint32_t(i), mul)
                      : rc_hosted_embed(a.input, desc, record.hi, nibble));
       if (is_zero(x)) continue;
-      const F128 weight = mul(load(a.equality, cycle & (split - 1)), load(a.equality, split + (cycle >> lo)));
+      const F128 weight = mul(load(equality, cycle & (split - 1)), load(equality, split + (cycle >> lo)));
       sum = f128_add(sum, direct_weight ? weight : mul(x, weight));
     }
   } else {
@@ -1383,7 +1724,7 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
     const uint64_t limit = compress_suffix ? a.trace.prefix : a.trace.cycles;
     const uint64_t hi_count = (limit + split - 1) >> lo;
     if (blockIdx.x >= hi_count) {
-      if (threadIdx.x == 0) store(a.work, kHostedEndpointBlocks * endpoint + blockIdx.x, F128{0, 0});
+      if (threadIdx.x == 0) store(work, kHostedEndpointBlocks * endpoint + blockIdx.x, F128{0, 0});
       return;
     }
     const F128* nibble = nullptr;
@@ -1403,38 +1744,37 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
             ? load(a.input, desc.hi + cycle)
             : rc_hosted_project<true>(a.trace, a.input, desc, cycle, mul, nibble);
         if (is_zero(x)) continue;
-        const F128 eq_lo = load(a.equality, j);
+        const F128 eq_lo = load(equality, j);
         slice_sum = f128_add(slice_sum, direct_weight ? eq_lo : mul(x, eq_lo));
       }
       if (!is_zero(slice_sum)) {
-        sum = f128_add(sum, mul(slice_sum, load(a.equality, split + hi)));
+        sum = f128_add(sum, mul(slice_sum, load(equality, split + hi)));
       }
     }
     if (compress_suffix && blockIdx.x == 0 && threadIdx.x == 0) {
       const F128 tail = rc_hosted_project<true>(a.trace, a.input, desc, a.trace.prefix, mul, nibble);
       if (!is_zero(tail)) {
-        const uint32_t low_bits = uint32_t(__ffsll(static_cast<long long>(a.trace.prefix)) - 1);
-        const F128 mass = rc_suffix_mass(
-            a.log_t, low_bits, [&](uint32_t bit) { return load(a.draws[bit], 0); }, mul);
+        const F128 mass = rc_hosted_tail_mass(a.trace.prefix, equality, lo, mul);
         sum = f128_add(sum, direct_weight ? mass : mul(tail, mass));
       }
     }
   }
   F128 sums[1] = {sum};
   rc_block_reduce<1>(sums);
-  if (threadIdx.x == 0) store(a.work, kHostedEndpointBlocks * endpoint + blockIdx.x, sums[0]);
+  if (threadIdx.x == 0) store(work, kHostedEndpointBlocks * endpoint + blockIdx.x, sums[0]);
 }
 
 __global__ void rc_hosted_endpoint_finish_kernel(RcHostedEndpoint a) {
   const uint32_t endpoint = blockIdx.x;
+  const uint64_t work = a.work + 3 * sizeof(F128);
   F128 sums[1] = {};
   for (uint32_t b = threadIdx.x; b < kHostedEndpointBlocks; b += kRcThreads) {
-    sums[0] = f128_add(sums[0], load(a.work, kHostedEndpointBlocks * endpoint + b));
+    sums[0] = f128_add(sums[0], load(work, kHostedEndpointBlocks * endpoint + b));
   }
   rc_block_reduce<1>(sums);
   if (threadIdx.x != 0) return;
   if (endpoint < a.wire_fields) {
-    store(a.work, kHostedEndpointBlocks * (a.wire_fields + a.cached) + endpoint, sums[0]);
+    store(work, kHostedEndpointBlocks * (a.wire_fields + a.cached) + endpoint, sums[0]);
   } else {
     store(a.cache, endpoint - a.wire_fields + 1, sums[0]);
   }
@@ -1445,38 +1785,31 @@ __global__ void rc_hosted_copy_kernel(RcHostedCopy a) {
   if (lane < a.count) store(a.out, a.offset + lane, load(a.work, kHostedEndpointBlocks * a.total + a.first + lane));
 }
 
-template <bool Carryless>
+template <bool Factored>
 static void rc_hosted_decoded(const RcHostedRound* args, cudaStream_t cuda_stream, F128Mul mul) {
   if (args->columns != 0 && args->columns <= args->blocks) {
     if (args->write) {
-      rc_hosted_support_round<true, Carryless><<<args->blocks, kRcThreads, 0, cuda_stream>>>(*args, mul);
+      rc_hosted_support_round<true, Factored><<<args->blocks, kRcThreads, 0, cuda_stream>>>(*args, mul);
     } else {
-      rc_hosted_support_round<false, Carryless><<<args->blocks, kRcThreads, 0, cuda_stream>>>(*args, mul);
+      rc_hosted_support_round<false, Factored><<<args->blocks, kRcThreads, 0, cuda_stream>>>(*args, mul);
     }
   } else {
-    rc_hosted_round_kernel<true, Carryless><<<args->blocks, kRcThreads, 0, cuda_stream>>>(*args, mul);
+    rc_hosted_round_kernel<Factored><<<args->blocks, kRcThreads, 0, cuda_stream>>>(*args, mul);
   }
 }
 
 static inline bool rc_hosted_uses_factored_weights(HostedRelation relation) {
   return relation == HostedRelation::Straddle ||
-         relation == HostedRelation::PortLink ||
-         relation == HostedRelation::Carryless;
+         relation == HostedRelation::PortLink;
 }
 
-}  // namespace bjg
-
-extern "C" int bjg_router_cycles_hosted_round(const bjg::RcHostedRound* args, void* stream) {
-  using namespace bjg;
-  const auto cuda_stream = cudaStream_t(stream);
-  const auto mul = multiplier();
-  if (!args->decoded) {
-    rc_hosted_round_kernel<false><<<args->blocks, kRcThreads, 0, cuda_stream>>>(*args, mul);
-  } else if (args->relation == HostedRelation::Projected) {
-    if (args->write != 0 || args->read != 0) {
-      const uint64_t zero_fields = args->write != 0
-          ? uint64_t(2) * args->columns * args->write_stride
-          : uint64_t(args->columns) * args->read_stride;
+static int rc_hosted_decode_member(const RcHostedRound* args, cudaStream_t cuda_stream, F128Mul mul) {
+  if (args->relation == HostedRelation::Projected) {
+    if (args->write && args->bound) {
+      rc_hosted_decoded<false>(args, cuda_stream, mul);
+    } else if (args->write || args->read) {
+      const uint64_t zero_fields = 2ull * args->columns *
+          (args->write ? args->write_stride : args->read_stride);
       if (zero_fields != 0) {
         const auto zero_status = cudaMemsetAsync(
             reinterpret_cast<void*>(args->write != 0 ? args->write : args->read),
@@ -1492,7 +1825,8 @@ extern "C" int bjg_router_cycles_hosted_round(const bjg::RcHostedRound* args, vo
       rc_hosted_decoded<false>(args, cuda_stream, mul);
       const auto dec_status = cudaGetLastError();
       if (dec_status != cudaSuccess) return dec_status;
-      const uint32_t proj_blocks = args->blocks < 512u ? args->blocks : 512u;
+      if (args->bound & 1u) return cudaSuccess;
+      const uint32_t proj_blocks = args->blocks < kProjectedBlocks ? args->blocks : kProjectedBlocks;
       rc_hosted_projected_kernel<false><<<proj_blocks, kRcThreads, 0, cuda_stream>>>(*args, mul);
       const auto proj_status = cudaGetLastError();
       if (proj_status != cudaSuccess) return proj_status;
@@ -1503,22 +1837,47 @@ extern "C" int bjg_router_cycles_hosted_round(const bjg::RcHostedRound* args, vo
   } else {
     rc_hosted_decoded<false>(args, cuda_stream, mul);
   }
-  const auto status = cudaGetLastError();
-  if (status != cudaSuccess) return status;
-  if (args->blocks > 1 || args->decoded) {
-    rc_hosted_combine_kernel<<<1, kRcThreads, 0, cuda_stream>>>(*args, mul);
-  }
   return cudaGetLastError();
+}
+
+}  // namespace bjg
+
+extern "C" int bjg_router_cycles_hosted_round(const bjg::RcHostedRound* args, size_t count, void* stream) {
+  using namespace bjg;
+  const auto cuda_stream = cudaStream_t(stream);
+  const auto mul = multiplier();
+  while (count != 0) {
+    RcHostedBatch batch{};
+    const bool dense = args->mode == RcRoundMode::Dense;
+    while (batch.count < count && batch.count < kHostedBatch) {
+      const auto& member = args[batch.count];
+      if ((member.mode == RcRoundMode::Dense) != dense || (dense && member.blocks != args->blocks)) break;
+      if (!dense && member.mode != RcRoundMode::Cached) {
+        const auto status = rc_hosted_decode_member(&member, cuda_stream, mul);
+        if (status != cudaSuccess) return status;
+      }
+      batch.members[batch.count++] = member;
+    }
+    if (dense) {
+      rc_hosted_dense_kernel<<<args->blocks, kRcThreads, 0, cuda_stream>>>(batch, mul);
+      const auto status = cudaGetLastError();
+      if (status != cudaSuccess) return status;
+    }
+    if (args->blocks > 1 || !dense) {
+      rc_hosted_combine_kernel<<<1, kRcThreads, 0, cuda_stream>>>(batch, mul);
+      const auto status = cudaGetLastError();
+      if (status != cudaSuccess) return status;
+    }
+    args += batch.count;
+    count -= batch.count;
+  }
+  return cudaSuccess;
 }
 
 extern "C" int bjg_router_cycles_hosted_endpoints(const bjg::RcHostedEndpoint* args, void* stream) {
   using namespace bjg;
   const auto cuda_stream = cudaStream_t(stream);
   const auto mul = multiplier();
-  const uint32_t table = 1u << ((args->log_t + 1) / 2);
-  rc_hosted_equality_kernel<<<(table + kRcThreads - 1) / kRcThreads, kRcThreads, 0, cuda_stream>>>(*args, mul);
-  auto status = cudaGetLastError();
-  if (status != cudaSuccess) return status;
   const uint32_t fields = args->wire_fields + args->cached;
   if (fields == 0) return cudaSuccess;
   const dim3 grid(kHostedEndpointBlocks, fields);
@@ -1527,7 +1886,7 @@ extern "C" int bjg_router_cycles_hosted_endpoints(const bjg::RcHostedEndpoint* a
   } else {
     rc_hosted_endpoint_kernel<false><<<grid, kRcThreads, 0, cuda_stream>>>(*args, mul);
   }
-  status = cudaGetLastError();
+  const auto status = cudaGetLastError();
   if (status != cudaSuccess) return status;
   rc_hosted_endpoint_finish_kernel<<<fields, kRcThreads, 0, cuda_stream>>>(*args);
   return cudaGetLastError();

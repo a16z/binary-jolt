@@ -157,21 +157,16 @@ impl ReadLayout {
                 .flatten()
                 .ok_or_else(|| device_error(shape_error()))?;
             let [loads, stores] = history.crossings;
-            let groups = history.source.record_count();
-            let occurrences = history.source.word_count();
+            let groups = history.source.record_count() + loads + stores;
+            let call_words = history.source.word_count();
+            let occurrences = call_words + 2 * (loads + stores);
             let writers = history.deltas.as_ref().map_or(0, DeviceTable::len);
             let writer_families = ports.plan.writers().count();
-            if loads + stores + history.calls as usize != groups {
+            if history.calls as usize != history.source.record_count() {
                 return Err(device_error(shape_error()));
             }
-            let calls = CallCounts::from_history(
-                history.calls,
-                occurrences
-                    .checked_sub(2 * (loads + stores))
-                    .ok_or_else(|| device_error(shape_error()))?,
-                writers,
-            )
-            .map_err(device_error)?;
+            let calls = CallCounts::from_history(history.calls, call_words, writers)
+                .map_err(device_error)?;
             (
                 ResidentPorts {
                     events: history.events.into_read_only(),
@@ -237,7 +232,7 @@ impl MemoryLayouts {
         let (calls, crossings, words) = arena.history_sizes();
         let groups = calls as usize + crossings as usize;
         let source = witness.ram_port_events();
-        if groups != source.record_count() || words > u64::from(u32::MAX) {
+        if calls as usize != source.record_count() || words > u64::from(u32::MAX) {
             return Err(shape_error());
         }
         let Some(layout) = self.read.as_ref().and_then(|read| read.ingress.as_ref()) else {
@@ -292,7 +287,7 @@ impl MemoryLayouts {
     }
 }
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 mod tests {
     use std::cell::{Cell, OnceCell};
     use std::sync::Arc;
@@ -303,20 +298,21 @@ mod tests {
     use binary_jolt_arith::{Addon, BitsRow, Configuration, CycleFacts, TraceExponent};
     use binary_jolt_isa::{DecodeMode, KeccakCall};
     use binary_jolt_prover::backend::BinaryJoltBackend;
-    use binary_jolt_prover::commitment::BitsCommitmentProver;
+    use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
     use binary_jolt_prover::continuation::capacity::{CapacityPolicy, CapacityProfile};
     use binary_jolt_prover::optimized::source::SourcePreparation;
     use binary_jolt_prover::plane::BinaryJoltWitness;
     use binary_jolt_prover::prover::{
-        prove_admitted_in, ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend, TraceRows,
+        commit_cpu_trace, open_cpu_trace, prove_admitted_in, BatchOp, BatchOut, ClearSends,
+        CpuBackend, LinearTraceRequest, ProverPreprocessing, ProvingBackend, TraceCommitInput,
     };
     use binary_jolt_prover::test_programs::asm;
     use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
     use binary_jolt_transcript::schedule::Output as WireOutput;
     use binary_jolt_verifier::commitment::BitsCommitmentScheme;
-    use binary_jolt_verifier::grinding::VectorProver;
+
     use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
-    use binary_jolt_verifier::stages::memory::read::verify::Output;
+
     use binary_jolt_verifier::statement::{CheckedInputs, Statement};
     use binary_jolt_verifier::transcript::PreparedTranscript;
     use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
@@ -342,7 +338,7 @@ mod tests {
     }
 
     #[expect(clippy::unwrap_used, reason = "fixed valid RV64I test programs")]
-    fn check_session_ingress<S: BitsCommitmentProver, D: DigitWord>(
+    fn check_session_ingress<S: BitsCommitmentScheme, D: DigitWord>(
         probe: &CompactProbe<'_>,
         checked: &CheckedInputs<'_, S>,
         kernels: &CpuKernels<'_, D>,
@@ -374,17 +370,12 @@ mod tests {
         let scope = kernels.session().proof_scope();
 
         let proof = {
-            let rows = session
+            let resident = session
                 .track_ingress(checked, || {
-                    session.stage_ingress(TraceRows::Host(probe.committed.get().unwrap()))
+                    session.stage_test_rows(probe.committed.get().unwrap())
                 })
                 .unwrap();
-            let proof = session.proofs.lock().unwrap().commit(&rows).unwrap();
-            let resident = match rows {
-                TraceRows::Resident { resident, .. } => Some(resident),
-                TraceRows::Host(_) => None,
-            }
-            .unwrap();
+            let proof = session.proofs.lock().unwrap().commit(&resident).unwrap();
             let reader = kernels.session().cycle_reader(inputs.witness).unwrap();
             let expand_layout = session.shape.expand_layout().unwrap();
             use crate::device::{ExpandedTrace, TraceOrigin, TraceRows as DeviceTraceRows};
@@ -476,39 +467,45 @@ mod tests {
     impl ProvingBackend for CompactProbe<'_> {
         type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-        type Resident = ();
-
-        fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-            state
-        }
-
-        fn host_state<S: BitsCommitmentProver>(
-            state: S::DispatchState,
-        ) -> Result<S::DispatchState, S::DispatchState> {
-            Ok(state)
-        }
-
-        fn ingress<'a, S: BitsCommitmentScheme>(
+        fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
             &self,
-            _checked: &CheckedInputs<'_, S>,
-            rows: TraceRows<'a>,
-        ) -> Result<TraceRows<'a>, BinaryJoltProverError> {
-            self.committed.set(Arc::clone(rows.host())).unwrap();
-            Ok(rows)
+            input: TraceCommitInput<'_, '_, S, D>,
+            transcript: &mut T,
+        ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+            // Admission may recode the address indicators before the CPU commits the rows.
+            self.committed.set(Arc::clone(input.host_rows()?)).unwrap();
+            let rows = input.host_rows()?;
+            commit_cpu_trace(input.commit, rows, transcript, input.defer)
         }
 
-        fn memory_read_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+        fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
             &self,
-            checked: &CheckedInputs<'_, S>,
-            kernels: &mut CpuKernels<'_, D>,
-            channels: (&mut T, &mut VectorProver, &mut WireOutput),
-            inputs: MemoryReadInputs<'_>,
-            sends: &mut Self::Sink,
-        ) -> Result<Output, BinaryJoltProverError> {
-            let (plan, _links, ports) = checked.families().staged_ports().unwrap();
-            check_session_ingress(self, checked, kernels, &inputs, (&plan, &ports));
-            self.checked.set(true);
-            CpuBackend.memory_read_stream(checked, kernels, channels, inputs, sends)
+            setup: &S::ProverSetup,
+            oracle: S::DispatchState,
+            request: LinearTraceRequest<'_, '_, S>,
+            transcript: &mut T,
+            wire: &mut WireOutput,
+            _: &mut Self::Sink,
+        ) -> Result<(), PcsDispatchError> {
+            open_cpu_trace(setup, oracle, request, transcript, wire)
+        }
+
+        fn prove_batch<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+            &self,
+            op: BatchOp<'_, '_, '_, S, T, D, Self::Sink>,
+        ) -> Result<BatchOut, BinaryJoltProverError> {
+            if let BatchOp::MemoryRead {
+                checked,
+                kernels,
+                inputs,
+                ..
+            } = &op
+            {
+                let (plan, _links, ports) = checked.families().staged_ports().unwrap();
+                check_session_ingress(self, checked, kernels, inputs, (&plan, &ports));
+                self.checked.set(true);
+            }
+            CpuBackend.prove_batch(op)
         }
     }
 

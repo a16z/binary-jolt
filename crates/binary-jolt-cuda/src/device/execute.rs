@@ -488,7 +488,7 @@ enum DomainKind {
     Unassigned,
     M(u8),
     Port,
-    Straddle,
+    Straddle(Option<u8>),
     Binary,
     Ambiguous,
 }
@@ -501,6 +501,9 @@ fn assign_domain_kind(kinds: &mut [DomainKind], domain: u8, kind: DomainKind) {
         *slot = match *slot {
             DomainKind::Unassigned => kind,
             existing if existing == kind => existing,
+            DomainKind::Straddle(_) if matches!(kind, DomainKind::Straddle(_)) => {
+                DomainKind::Straddle(None)
+            }
             _ => DomainKind::Ambiguous,
         };
     }
@@ -606,7 +609,11 @@ impl ExecProgram {
                     return Err(ExecError::Geometry("straddle domain out of bounds"));
                 }
                 if config.zicclsm() {
-                    assign_domain_kind(&mut domain_kinds, dom, DomainKind::Straddle);
+                    assign_domain_kind(
+                        &mut domain_kinds,
+                        dom,
+                        DomainKind::Straddle(Some(ordinal as u8)),
+                    );
                 }
                 let row = straddle_domains
                     .get_mut(usize::from(kind_code))
@@ -1145,9 +1152,16 @@ pub fn pack_expected_records_from_offsets(
             Ok::<_, ExecError>(out)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    join_record_batches(batches, rows.len())
+}
+
+fn join_record_batches(
+    batches: Vec<PackedRecords>,
+    segments: usize,
+) -> Result<PackedRecords, ExecError> {
     let mut out = PackedRecords {
         entries: Vec::with_capacity(batches.iter().map(|p| p.entries.len()).sum()),
-        spans: Vec::with_capacity(rows.len()),
+        spans: Vec::with_capacity(segments),
     };
     for batch in batches {
         let base =
@@ -1224,12 +1238,14 @@ pub struct ExecChunkInput {
     padding_selector: u8,
     sidecar_counts: ExecSidecarCounts,
     m_counts: [u64; MOpcode::ALL.len()],
+    crossing_counts: [u32; RecordType::STRADDLE_CLASSES],
 }
 
 struct Partition {
     segments: Vec<ExecSegment>,
     sidecar_counts: ExecSidecarCounts,
     m_counts: [u64; MOpcode::ALL.len()],
+    crossing_counts: [u32; RecordType::STRADDLE_CLASSES],
 }
 
 /// Exact byte breakdown of the per-chunk H2D upload.
@@ -1266,6 +1282,14 @@ impl ExecChunkInput {
     /// final length, and padding for every short chunk. Output row offsets are
     /// derived here and kept private.
     pub fn new(program: &ExecProgram, spec: ExecChunkSpec) -> Result<Self, ExecError> {
+        Self::from_partition(program, spec, None)
+    }
+
+    fn from_partition(
+        program: &ExecProgram,
+        spec: ExecChunkSpec,
+        planned: Option<&[u64]>,
+    ) -> Result<Self, ExecError> {
         if spec.segments.is_empty() {
             return Err(ExecError::Geometry("segment list is empty"));
         }
@@ -1307,13 +1331,14 @@ impl ExecChunkInput {
         };
 
         let (partition, packed_tape) = rayon::join(
-            || Self::validate_partition(program, &spec),
+            || Self::validate_partition(program, &spec, planned),
             || tape::pack(&program.tape_pool, &spec.tape),
         );
         let Partition {
             segments,
             sidecar_counts,
             m_counts,
+            crossing_counts,
         } = partition?;
         Ok(Self {
             program_id: program.program_id,
@@ -1338,13 +1363,16 @@ impl ExecChunkInput {
             padding_selector,
             sidecar_counts,
             m_counts,
+            crossing_counts,
         })
     }
 
     fn validate_partition(
         program: &ExecProgram,
         spec: &ExecChunkSpec,
+        planned: Option<&[u64]>,
     ) -> Result<Partition, ExecError> {
+        let mut by_domain = vec![0_u64; program.domain_kinds.len()];
         let tape_len = spec.tape.len() as u64;
         let post_words_len = spec.post_words.len() as u64;
 
@@ -1353,6 +1381,7 @@ impl ExecChunkInput {
         let mut prev_exit: Option<&ExecCheckpoint> = None;
         let mut expected_port_start = 0_u32;
         let mut totals = ExecSidecarCounts::default();
+        let mut crossing_counts = [0_u32; RecordType::STRADDLE_CLASSES];
         let mut m_counts = [0_u64; MOpcode::ALL.len()];
 
         for seg in &spec.segments {
@@ -1444,13 +1473,22 @@ impl ExecChunkInput {
                     .ok_or(ExecError::Geometry("expected record domain out of bounds"))?;
                 if entry_rec.count != 0 {
                     let count = u32::from(entry_rec.count);
+                    by_domain[usize::from(entry_rec.domain)] += u64::from(count);
                     let dst = match kind {
                         DomainKind::M(op) => {
                             m_counts[usize::from(op)] += u64::from(count);
                             &mut seg_sc.m
                         }
                         DomainKind::Port => &mut seg_sc.port,
-                        DomainKind::Straddle => &mut seg_sc.straddle,
+                        DomainKind::Straddle(class) => {
+                            if let Some(class) = class {
+                                let total = &mut crossing_counts[usize::from(class)];
+                                *total = total
+                                    .checked_add(count)
+                                    .ok_or(ExecError::Overflow("crossing class"))?;
+                            }
+                            &mut seg_sc.straddle
+                        }
                         DomainKind::Binary => &mut seg_sc.binary,
                         DomainKind::Unassigned | DomainKind::Ambiguous => {
                             return Err(ExecError::Geometry("nonzero count in non-sidecar domain"));
@@ -1510,11 +1548,17 @@ impl ExecChunkInput {
             ));
         }
 
+        if planned.is_some_and(|expected| expected != by_domain) {
+            return Err(ExecError::Geometry(
+                "fragment counts disagree with planned cut",
+            ));
+        }
         totals.port = expected_port_start;
         Ok(Partition {
             segments,
             sidecar_counts: totals,
             m_counts,
+            crossing_counts,
         })
     }
 
@@ -1730,6 +1774,7 @@ impl ExecChunkInput {
         let fragments = tracing::info_span!("cuda.exec.pack.fragments", frag_count).entered();
         let mut checkpoints = Vec::with_capacity(frag_count + 1);
         let mut segments = Vec::with_capacity(frag_count);
+        let mut record_slices = Vec::with_capacity(frag_count);
         let mut tape_slices = Vec::with_capacity(frag_count);
         let mut ports = Vec::with_capacity(planned.bulk_data().ports.len());
         let mut post_slices = Vec::with_capacity(planned.bulk_data().ports.len());
@@ -1741,6 +1786,7 @@ impl ExecChunkInput {
             let item = planned
                 .fragment(idx)
                 .map_err(|_| ExecError::Geometry("invalid planned fragment"))?;
+            record_slices.push(item.record_counts);
             let frag = item.fragment;
             let entry = ExecCheckpoint {
                 registers: frag.entry.registers,
@@ -1818,11 +1864,8 @@ impl ExecChunkInput {
         }
         drop(fragments);
 
-        let offsets = planned.fragment_record_offsets();
         let totals = planned.record_counts();
-        if totals.len() != program.domain_count as usize
-            || frag_count.checked_mul(totals.len()) != Some(offsets.len())
-        {
+        if totals.len() != program.domain_count as usize {
             return Err(ExecError::Geometry("fragment record domain count mismatch"));
         }
         let tape_len = usize::try_from(checkpoints[frag_count].tape_cursor - tape_origin)
@@ -1831,7 +1874,7 @@ impl ExecChunkInput {
             "cuda.exec.pack.gather",
             tape_len,
             post_len,
-            offsets = offsets.len()
+            domains = totals.len()
         )
         .entered();
         let (tape, (post_words, records)) = rayon::join(
@@ -1839,7 +1882,19 @@ impl ExecChunkInput {
             || {
                 rayon::join(
                     || tape::gather(&post_slices, post_len),
-                    || pack_expected_records_from_offsets(offsets, totals),
+                    || {
+                        let batches = record_slices
+                            .par_chunks(256)
+                            .map(|group| {
+                                let mut out = PackedRecords::default();
+                                for counts in group {
+                                    out.push_counts(counts.iter().copied().map(Ok))?;
+                                }
+                                Ok::<_, ExecError>(out)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        join_record_batches(batches, frag_count)
+                    },
                 )
             },
         );
@@ -1861,7 +1916,7 @@ impl ExecChunkInput {
         };
 
         let _encode = tracing::info_span!("cuda.exec.pack.encode").entered();
-        Self::new(
+        Self::from_partition(
             program,
             ExecChunkSpec {
                 checkpoints,
@@ -1876,6 +1931,7 @@ impl ExecChunkInput {
                 max_segment_rows,
                 padding,
             },
+            Some(totals),
         )
     }
 }
@@ -2506,6 +2562,9 @@ pub(crate) fn execute_planned_segments(
     let sidecars = tracing::info_span!("cuda.exec.admission")
         .in_scope(|| admission::records(&scratch, &args, chunk))?;
     let arena = ExecSidecarArena {
+        crossing_calls: Default::default(),
+        crossing_words: Default::default(),
+        crossing_cycles: Default::default(),
         integer_cycles: None,
         history: None,
         scratch,
@@ -2513,6 +2572,7 @@ pub(crate) fn execute_planned_segments(
         straddles: straddle_off,
         m_count: sc.m,
         straddle_count: sc.straddle,
+        crossing_counts: chunk.crossing_counts,
         end: bump.cursor.next_multiple_of(256),
         ports: port_off,
         decoded: decoded_off,

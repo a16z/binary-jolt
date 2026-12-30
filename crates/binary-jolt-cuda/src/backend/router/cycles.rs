@@ -8,7 +8,6 @@ use std::ffi::c_int;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::sync::{Arc, OnceLock};
 
-use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{Bytecode, BytecodeRow, Layout};
 use binary_jolt_kernels::router::{
     cycle::{RouterRoundPlan, SparseCycleColumn},
@@ -45,7 +44,7 @@ use binary_jolt_verifier::public::routes::{
 };
 use binary_jolt_verifier::stages::router::{
     cycles::ports::{IncOwner, PortLinks},
-    cycles::{output_claims, verify, CycleMember, CyclesShape, Output, RouterCyclesBatchSumchecks},
+    cycles::{output_claims, verify, CyclesShape, Output, RouterCyclesBatchSumchecks},
     slots::Output as Slots,
 };
 use binary_jolt_verifier::stages::spartan::lane::Output as Outer;
@@ -59,8 +58,10 @@ use super::schedule::{error, hosted_schedule, HostedWindow};
 use super::{device, finish_and_replay, mark_skipped, prover, seed, shape_error, values, CYCLES};
 use crate::device::schedule::{
     router_cycles::{
-        bridge::{BridgeError, ProjectedCycleWeights},
-        hosted::{HostedCycles, HostedCyclesCapacity, HostedCyclesLayout, HostedCyclesProgram},
+        hosted::{
+            HostedCycles, HostedCyclesCapacity, HostedCyclesLayout, HostedCyclesProgram,
+            HostedRounds,
+        },
         CycleAttachmentProducer, HostedCycleMember, ResidentProgram, RouterCyclesImage,
         RouterCyclesInputs, RouterCyclesLayout, RouterCyclesOpening, RouterCyclesResident, DEGREE,
         ROUTER_CYCLES,
@@ -68,7 +69,7 @@ use crate::device::schedule::{
     router_slots::TraceOrigin,
     ProducerStep, ScheduleError, TailMode,
 };
-use crate::device::{DeviceTable, StreamArtifacts};
+use crate::device::{DeviceTable, RankMaps, StreamArtifacts};
 use crate::{CudaSession, Shape};
 
 use terminals::NativeTerminals;
@@ -93,6 +94,12 @@ pub enum ResidentCycleKind {
 /// Device-resident producer for a `ResidentBigintCycle` or `ResidentPortLink`
 /// hosted member in `router.cycles`.
 pub trait ResidentCycleProducer: Send + Sync {
+    /// Contiguous Inc, Rs1, Rs2, RdPre, Advice and Imm columns at the common
+    /// bit and cycle point. Once published, each round through the last supplies them.
+    fn folded_sources(&self, _round: usize) -> Option<&DeviceTable<F128>> {
+        None
+    }
+
     fn wire_fields(&self) -> usize;
 
     fn bind_coefficient_draw(&self, _draw_slot: usize) -> Result<(), Failure> {
@@ -169,13 +176,6 @@ impl CycleProducer {
         }
     }
 
-    fn is_straddle_load(&self) -> bool {
-        match self {
-            Self::Hosted(hosted) | Self::Joined { hosted, .. } => hosted.is_straddle_load(),
-            Self::Resident(_) => false,
-        }
-    }
-
     fn bind_coefficient_draw(&self, draw_slot: usize) -> Result<(), Failure> {
         match self {
             Self::Hosted(_) => Ok(()),
@@ -231,6 +231,22 @@ impl CycleProducer {
 }
 
 impl CycleAttachmentProducer for CycleProducer {
+    fn claim_member(&self) -> Option<&HostedCycles> {
+        match self {
+            Self::Hosted(link) if link.has_device_claim() => Some(link),
+            _ => None,
+        }
+    }
+
+    fn folded_sources(&self, round: usize) -> Option<&DeviceTable<F128>> {
+        match self {
+            Self::Hosted(_) => None,
+            Self::Resident(producer) | Self::Joined { producer, .. } => {
+                producer.folded_sources(round)
+            }
+        }
+    }
+
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
         match self {
             Self::Hosted(hosted) => hosted.collect_inputs(inputs),
@@ -251,8 +267,9 @@ impl CycleAttachmentProducer for CycleProducer {
         round: usize,
         first_round_draw: usize,
         coefficient_draw: usize,
-        degree: u8,
+        batch: &mut HostedRounds,
     ) -> Result<c_int, Failure> {
+        let degree = batch.degree;
         match self {
             Self::Hosted(hosted) => hosted.enqueue_round(
                 step,
@@ -260,7 +277,7 @@ impl CycleAttachmentProducer for CycleProducer {
                 round,
                 first_round_draw,
                 coefficient_draw,
-                degree,
+                batch,
             ),
             Self::Resident(producer) => producer.enqueue_round(
                 step,
@@ -279,7 +296,7 @@ impl CycleAttachmentProducer for CycleProducer {
                     round,
                     first_round_draw,
                     coefficient_draw,
-                    degree,
+                    batch,
                 )?;
                 if status != 0 {
                     return Ok(status);
@@ -588,22 +605,18 @@ fn cells(steps: &[Step], message: Message) -> Vec<Action> {
 }
 
 /// The device route's translation of the `router.cycles` plan, fixed before
-/// the link draws: each schedule slot's action, the plan's events, and each
-/// hosted member's device fields with whether its last field is the
-/// device-only Inc copy of a straddle load.
+/// the link draws, with one width per hosted member.
 pub(super) struct Translation {
     slots: Vec<Action>,
     events: Vec<Step>,
-    members: Vec<(usize, bool)>,
+    members: Vec<usize>,
 }
 
 impl Translation {
     /// Translates `plan` onto `schedule`, whose hosted members compute
     /// `device` fields each. The schedule's inputs are exactly the plan's.
     /// The computed terminals are the plan's outputs without the native
-    /// aliases, which the device does not compute. A straddle load may
-    /// compute one more field, its Inc copy, which is skipped and which the
-    /// caller checks against Memory's Inc.
+    /// aliases, which the device does not compute.
     pub(super) fn new(
         schedule: &Schedule,
         (shape, plan): (&CyclesShape<'_>, &Plan),
@@ -622,24 +635,12 @@ impl Translation {
         let native = shape.native();
         let outputs = cells(&events, Message::Output).into_iter().enumerate();
         let outputs = outputs.filter(|&(at, _)| native.get(at) != Some(&Action::Skip));
-        let mut outputs: Vec<_> = outputs.map(|(_, action)| action).collect();
-        let mut hosted = outputs.split_off(shape.native_sent()).into_iter();
-        let widths: Vec<usize> = shape.widths().collect();
-        if device.len() != widths.len() || hosted.len() != widths.iter().sum::<usize>() {
+        let outputs: Vec<_> = outputs.map(|(_, action)| action).collect();
+        let members: Vec<_> = shape.widths().collect();
+        if members != device
+            || outputs.len().checked_sub(shape.native_sent()) != Some(members.iter().sum())
+        {
             return Err(shape_error());
-        }
-        let mut members = Vec::with_capacity(device.len());
-        for ((member, width), &fields) in shape.members().zip(widths).zip(device) {
-            outputs.extend(hosted.by_ref().take(width));
-            let inc = match (fields.checked_sub(width), member) {
-                (Some(0), _) => false,
-                (Some(1), CycleMember::Straddle(Family::StraddleLoad)) => true,
-                _ => return Err(shape_error()),
-            };
-            if inc {
-                outputs.push(Action::Skip);
-            }
-            members.push((fields, inc));
         }
         let mut terminals = outputs.into_iter();
         for slot in schedule.computed_slots() {
@@ -656,8 +657,8 @@ impl Translation {
         })
     }
 
-    /// Each hosted member's device fields, and whether the last is its Inc copy.
-    pub(super) fn members(&self) -> &[(usize, bool)] {
+    /// Number of output fields for each hosted member.
+    pub(super) fn members(&self) -> &[usize] {
         &self.members
     }
 
@@ -781,17 +782,9 @@ fn admit_hosted_program_with_projections<'a>(
     log_t: usize,
     rows: &'a [BytecodeRow],
     target: Option<&(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
-    projected: Option<&ProjectedCycleWeights>,
 ) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
     let terms = terms.ok_or_else(shape_error)?;
-    let program = match HostedCyclesProgram::compile_with_projected(
-        spec,
-        terms,
-        log_t,
-        rows,
-        projected,
-        projections,
-    ) {
+    let program = match HostedCyclesProgram::compile(spec, terms, log_t, rows, projections) {
         Ok(program) => program,
         Err(ScheduleError::Unsupported { .. }) => return Ok(None),
         Err(error) => return Err(error),
@@ -815,12 +808,9 @@ fn admit_attached_link<'a>(
     codes: Option<&'a [F128]>,
 ) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
     let links = links.ok_or_else(shape_error)?;
-    let (_, group) = links
-        .groups()
-        .find(|&(key, _)| key == spec.group_key)
-        .ok_or_else(shape_error)?;
+    let group = links.ranked(spec.group_key).ok_or_else(shape_error)?;
     let program =
-        HostedCyclesProgram::from_link_group(log_t, (layout, rows), links.r_bit(), group, codes)?;
+        HostedCyclesProgram::from_ranked_link(log_t, (layout, rows), links.r_bit(), group, codes)?;
     Ok(target
         .is_some_and(|(capacity, arena)| {
             capacity.resident_wire_fields == 0
@@ -872,7 +862,7 @@ impl CyclesLayout {
     fn prepare_hosted(
         session: &CudaSession<'_>,
         programs: &[AdmittedCycleMember<'_>],
-        mut integer: Option<DeviceTable<u32>>,
+        maps: RankMaps,
         resident: Option<Vec<ResidentCycleAttachment>>,
     ) -> Result<Vec<CycleProducer>, ScheduleError> {
         let stream = session.stream.as_deref();
@@ -896,7 +886,7 @@ impl CyclesLayout {
         for member in programs {
             match member {
                 AdmittedCycleMember::Native(program, arena) => {
-                    let hosted = arena.prepare(session.context(), program, stream, &mut integer)?;
+                    let hosted = arena.prepare(session.context(), program, stream, &maps)?;
                     out.push(CycleProducer::Hosted(Box::new(hosted)));
                 }
                 AdmittedCycleMember::Resident(expected_kind, expected_fields) => {
@@ -918,7 +908,7 @@ impl CyclesLayout {
                     expected_fields,
                     hosted_before,
                 ) => {
-                    let hosted = arena.prepare(session.context(), program, stream, &mut integer)?;
+                    let hosted = arena.prepare(session.context(), program, stream, &maps)?;
                     let attachment = staged.next().ok_or(ScheduleError::Unsupported {
                         op_index: 0,
                         op: "missing staged resident router.cycles producer",
@@ -947,7 +937,7 @@ impl CyclesLayout {
     /// descriptors never select CPU fallback.
     #[expect(
         clippy::too_many_arguments,
-        reason = "validates hosted cycle specs against family descriptors, port links, and projected weights"
+        reason = "validates hosted cycle specs against family descriptors and port links"
     )]
     fn hosted_programs_with_projections<'a>(
         &'a self,
@@ -956,7 +946,6 @@ impl CyclesLayout {
         projections: Option<CycleProjections<'a>>,
         links: Option<&'a CycleLinkSpec<'a>>,
         log_t: usize,
-        projected: Option<&ProjectedCycleWeights>,
         families: &FamilyDescriptor,
         port_links: &PortLinks,
     ) -> Result<Option<Vec<AdmittedCycleMember<'a>>>, ScheduleError> {
@@ -1024,12 +1013,11 @@ impl CyclesLayout {
                     }
                     let native_terms = terms.ok_or_else(shape_error)?;
                     let has_joined = !native_spec.joined.is_empty();
-                    let program = HostedCyclesProgram::compile_with_projected(
+                    let program = HostedCyclesProgram::compile(
                         native_spec,
                         native_terms,
                         log_t,
                         self.program.rows(),
-                        projected,
                         projections,
                     )?;
                     let hosted_before = match position {
@@ -1105,7 +1093,6 @@ impl CyclesLayout {
                         log_t,
                         self.program.rows(),
                         target,
-                        projected,
                     )? {
                         Some(program) => admitted.push(AdmittedCycleMember::Native(program, arena)),
                         None if has_resident => {
