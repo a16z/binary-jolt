@@ -90,6 +90,15 @@ pub fn shape_cells(log_T: u32, n_bc: usize, A: u64, integer: u64) -> Option<usiz
     usize::try_from(bits.div_ceil(BITS as u64)).ok()
 }
 
+/// The fields that level 0 of a Single at `(log_T, n_bc, A, integer)` (as in
+/// [`shape_cells`]) carries with `private` pads and residual cells: its shape
+/// cells, those and the bridge. A row's carry is the most that an admitted
+/// shape of the row needs.
+pub fn needed((log_T, n_bc, A, integer): (u32, usize, u64, u64), private: usize) -> Option<usize> {
+    let shape = shape_cells(log_T, n_bc, A, integer)?;
+    shape.checked_add(private)?.checked_add(BRIDGE_CELLS)
+}
+
 /// Where level 0 of a private trace holds what the opening weighs: `main`
 /// cells, of which the clear trace of `2^t` cycles on each of its `2^sheets`
 /// sheets fills the first `2^(t + sheets + 1)`, then the carried fields, which
@@ -131,9 +140,7 @@ impl Coordinates {
         let bits = |n: u32| 1usize.checked_shl(n);
         let main = lanes.main();
         let shape = shape_cells(log_T, n_bc, A, integer).ok_or(OpeningError::Layout)?;
-        let needed = (shape.checked_add(private))
-            .and_then(|cells| cells.checked_add(BRIDGE_CELLS))
-            .ok_or(OpeningError::Layout)?;
+        let needed = needed((log_T, n_bc, A, integer), private).ok_or(OpeningError::Layout)?;
         let carry = lanes.carry();
         if needed > carry {
             return Err(OpeningError::Carry { needed, carry });

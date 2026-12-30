@@ -5,13 +5,8 @@ use super::code::Domain;
 use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
-use crate::bitz::piop::{IntegerPads, RESIDUAL_SLOTS};
-use crate::bitz::plan::{BitzVersion, IntegerClass, NONTERMINAL_R_MIN};
-use crate::commitment::StaticGeometry;
 use crate::grinding::GrindBits;
-use crate::stages::memory::records;
 use binary_jolt_arith::family::capacity::RecordType;
-use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
 /// What each level's lanes hold besides their messages, and on which domain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -490,33 +485,6 @@ pub fn private_trace_sheets(log_T: u32, log_sheets: u32) -> Option<u32> {
     }
 }
 
-/// The pads and intermediate slots `G + I` of the public RV64I front's plan at `log_T`
-/// and the given bytecode and RAM exponents, or `None` when no chunk layout admits the
-/// pair (`specs/zk-whir.md`, "Ordinary layout").
-pub fn front_pads(log_T: u32, log_K_bytecode: usize, log_K_ram: usize) -> Option<u64> {
-    let (d_bytecode, d_ram) = chunk_counts(log_K_bytecode, log_K_ram)?;
-    let wide = |x: usize| u64::try_from(x).ok();
-    let (b, a) = (wide(log_K_bytecode)?, wide(log_K_ram)?);
-    let (d_b, d_a) = (wide(d_bytecode)?, wide(d_ram)?);
-    let degree = 3.max(d_b + 1).max(d_a + 1);
-    let pads = (18 + degree) * u64::from(log_T) + 3 * a + 5 * b + 414;
-    let chains = b.saturating_sub(2) + 5 * d_b.saturating_sub(2) + 2 * d_a.saturating_sub(2);
-    Some(pads + 17 + chains + b.saturating_sub(1) + u64::from(d_b >= 2))
-}
-
-/// The pads that a committed program's front adds to [`front_pads`] with `2^m` image words
-/// and `d_bc` bytecode chunks (`specs/zk-whir.md`, "Ordinary layout"): the bytecode face's
-/// 256 columns; the image batch's input claim, 256 columns and `2m` round fields; the
-/// lookup's private `H(r)` with the product it adds to the `E(h, r)` chain; and, when
-/// `d_bc ≥ 2`, a product of the chunk product of `reduce.cycles` with each of the four
-/// bytecode folds that only a committed program keeps private. It is an upper bound, exact
-/// when the bytecode has `n_bc ≥ 2` variables: below that the lookup adds no product, and
-/// the row prices at the maximum.
-pub fn committed_pads(m: usize, d_bc: usize) -> Option<u64> {
-    let m = u64::try_from(m).ok()?;
-    Some(515 + 2 * m + 4 * u64::from(d_bc >= 2))
-}
-
 /// `A_t`, the crossing records that a private trace row at `log_T` prices:
 /// `2^(log_T − 4)`, and at least the least power of two that admits one record
 /// per crossing class (`specs/zk-whir.md`, "Ordinary layout").
@@ -525,26 +493,6 @@ pub fn classes_allowance(log_T: u32) -> Option<u64> {
     let allowance = 1u64.checked_shl(log_T.saturating_sub(4))?;
     Some(allowance.max(floor.checked_next_power_of_two()?))
 }
-
-/// The most pads that the reserved crossing classes of a private front at `log_T` add:
-/// the [`records::pads`] of the records host over the [`classes_allowance`] `A`, and the growth of the family
-/// stages with both straddle kinds present. The straddle pointer has `d_c = ceil(log_T / 4)`
-/// cycle digits and `d_b = ceil(log_K_ram / 4)` base digits, and its table takes at most
-/// `r = log₂ A + 1` rounds, in which the bytecode batch rises from degree 2 to
-/// `d_c + d_b + 2`, and two more fields for each of those rounds beyond the bytecode's
-/// `log_K_bytecode ≥ 1` rounds, and [`ACTIVITY_PADS`] (`specs/zk-whir.md`, "Ordinary layout").
-pub fn crossing_pads(log_T: u32) -> Option<u64> {
-    let t = u64::from(log_T);
-    let host = u64::try_from(records::pads(usize::try_from(log_T).ok()?)?).ok()?;
-    let r = u64::from(classes_allowance(log_T)?.ilog2()) + 1;
-    let digits = t.div_ceil(4) + u64::try_from(MAX_LOG_K_RAM.div_ceil(4)).ok()?;
-    let stages = 13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1);
-    Some(host + stages + ACTIVITY_PADS)
-}
-
-/// The pads that the straddle family hosts add when they read the records host's private
-/// activity in place of their public tiles, with both straddle kinds present.
-pub const ACTIVITY_PADS: u64 = 11;
 
 /// The first bit of the Classes range in the shape stream of a public Single:
 /// after the endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p`
@@ -555,41 +503,20 @@ pub fn classes_start(log_T: u32, n_bc: usize) -> Option<u64> {
         .checked_add(u64::try_from(n_bc).ok()?)
 }
 
-/// The cells priced for an advised genesis of capacity `capacity` bytes, `2^a`, at level 0
-/// (`specs/zk-hidden-shape.md`, "Private halt and advice"), `A/128 + 6a + 251`. The genesis
-/// uses the `A / 128` cells of the prefix `z`, the advice host's `a` rounds of 3 fields and
-/// its 3 exit lanes, and the advice reduction's claim, 256 columns and `max(5, a − 3)`
-/// rounds of 2 fields: 346 of the 355 cells at the 4 KiB cap.
-pub fn advice_cells(capacity: u64) -> Option<u64> {
-    let a = u64::from(capacity.checked_ilog2()?);
-    Some(capacity / 128 + 6 * a + 251)
-}
-
 /// `W`, the shape bits of a public Single without advice: the Classes range
 /// of `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`].
 /// The reserved crossing classes fill a prefix of each column. A BitZ front's
-/// integer pad bits `J_bits` follow these bits separately and are not counted here;
-/// the BitZ rows price them with [`bitz_pad_bits`].
+/// integer pad bits `J_bits` follow these bits separately and are not counted here.
 pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
     let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;
     classes_start(log_T, n_bc)?.checked_add(classes)
 }
 
-/// The public fields a version-1 private single of a public program carries at level 0:
-/// the shape cells of its `shape_bits` shape bits, the [`front_pads`] at the largest
-/// bytecode and RAM exponents that descriptor validation admits, the [`crossing_pads`], an
-/// assumed allowance of 70 residual cells and the 129 bridge fields (`specs/zk-whir.md`,
-/// "Ordinary layout"). A smaller program or front zero-fills the pads it does not use.
-pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
-    let pads = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)? + crossing_pads(log_T)?;
-    shape_bits.div_ceil(128).checked_add(pads + 70 + 129)
-}
-
-/// The private trace rows a carry prices: those of a public program; those of a committed
-/// program, which also carry the [`committed_pads`] at the largest admitted image; the
-/// advised rows of a committed single with advice, which carry the [`advice_cells`] at
-/// [`PRICED_ADVICE_BYTES`] as well; or the rows of either program kind under an M or
-/// Xbigint configuration, whose BitZ front also stores [`bitz_pad_bits`] in its shape stream.
+/// The private trace rows a carry covers: those of a public program, of a committed
+/// program, of a committed single with advice, and of either program kind under an M or
+/// Xbigint configuration, whose BitZ front also stores integer pad bits in its shape stream.
+/// Each row's carry is the counting pass's count at the largest shape it admits
+/// (`specs/zk-whir.md`, "Carry").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum CarryMode {
     Public,
@@ -616,40 +543,6 @@ impl CarryMode {
             CarryMode::BitzPublic => "bitz_public",
             CarryMode::BitzCommitted => "bitz_committed",
         }
-    }
-}
-
-/// The pricing allowance for the integer pad bits `J_bits = L(b + 136)` that a BitZ front at
-/// `log_T` stores after its shape bits (`specs/zk-bitz.md`, "Integer pads"): the pads of
-/// `2^(log_T + 5)` records, [`RESIDUAL_SLOTS`] equations and the largest `log_N` at the least
-/// split row exponent. It is not attained: admission caps the records of all classes at
-/// `2^log_T`, a class has at most four equations and no selected pad chain has `r_max < 9`,
-/// so an admitted front has `J_bits <= (2 log_T + 95) 255`.
-pub fn bitz_pad_bits(log_T: u32) -> Option<u64> {
-    let classes = IntegerClass::COUNT
-        .checked_next_power_of_two()?
-        .trailing_zeros();
-    let records = usize::try_from(log_T.checked_add(classes)?).ok()?;
-    let log_N = usize::from(BitzVersion::DEFAULT.log_n_max);
-    let pads = IntegerPads::new(records, RESIDUAL_SLOTS, log_N, NONTERMINAL_R_MIN);
-    pads.ok().map(|pads| pads.bits())
-}
-
-/// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
-/// exponent [`PRICED_BYTECODE_EXPONENT`], and on a BitZ row the [`bitz_pad_bits`] after
-/// them, plus the committed and advice cells of `mode`.
-pub fn private_trace_carry(log_T: u32, mode: CarryMode) -> Option<u64> {
-    let mut shape_bits = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
-    if matches!(mode, CarryMode::BitzPublic | CarryMode::BitzCommitted) {
-        shape_bits = shape_bits.checked_add(bitz_pad_bits(log_T)?)?;
-    }
-    let carry = private_carry(log_T, shape_bits)?;
-    let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
-    let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
-    match mode {
-        CarryMode::Public | CarryMode::BitzPublic => Some(carry),
-        CarryMode::Committed | CarryMode::BitzCommitted => carry.checked_add(committed),
-        CarryMode::Advised => carry.checked_add(committed + advice_cells(PRICED_ADVICE_BYTES)?),
     }
 }
 

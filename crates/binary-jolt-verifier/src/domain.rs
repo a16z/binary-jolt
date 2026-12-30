@@ -106,6 +106,11 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     /// Bigint read, which weights each mirror by its digit. Any other opens S4's split reads.
     const PUBLIC_DIGIT: Option<fn(&Self::Value) -> F128> = None;
 
+    /// Whether the stages evaluate the public bytecode tables at their points. A domain
+    /// that only counts sends reads no value, so it takes zeros of the same shape and
+    /// skips the work linear in the bytecode.
+    const PUBLIC_TABLES: bool = true;
+
     fn private(&mut self, wire: F128) -> Read<Self::Value>;
 
     /// Preserve the stage's mismatch error for clear comparisons.

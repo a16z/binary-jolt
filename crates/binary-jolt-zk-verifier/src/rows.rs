@@ -253,6 +253,8 @@ impl ClaimDomain<F128> for Counting {
 }
 
 impl StageDomain for Counting {
+    const PUBLIC_TABLES: bool = false;
+
     fn private(&mut self, _: F128) -> Read<()> {
         match self.sending().map(|event| event.width) {
             Some(width) if self.reads < width => self.reads += 1,

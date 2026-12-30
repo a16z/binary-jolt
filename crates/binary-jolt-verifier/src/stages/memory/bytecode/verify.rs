@@ -38,7 +38,7 @@ use crate::statement::{check_final_pc, CheckedInputs, FamilyDescriptor};
 use crate::transcript::{absorb_send, absorb_tag, static_columns};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::{Grid, SHEET_COLUMNS};
+use binary_jolt_arith::{BitsRow, Grid, SHEET_COLUMNS};
 use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
 use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::BatchPrelude;
@@ -488,9 +488,22 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     Ok(Some(HaltEndpoint { f, h, p }))
 }
 
+/// The bytecode sheet's columns at `point`, or zeros of the same shape under a domain
+/// that reads no public table ([`StageDomain::PUBLIC_TABLES`]).
+fn columns_at<D: StageDomain>(
+    rows: &[BitsRow],
+    point: &[F128],
+    view: BytecodeView<'_>,
+) -> Result<Vec<F128>, VerifierError> {
+    if !D::PUBLIC_TABLES {
+        return Ok(vec![F128::zero(); SHEET_COLUMNS]);
+    }
+    packed_bytecode_columns(rows, point, view.configuration()).map_err(term_error)
+}
+
 /// Computes the public folds after an accepted address batch. The verifier and
 /// the prover's batch `memory.bytecode` both call it, under every prover registry.
-pub fn finish<S: BitsCommitmentScheme, D: ClaimDomain<F128, Value: 'static>>(
+pub fn finish<S: BitsCommitmentScheme, D: StageDomain>(
     domain: &D,
     checked: &CheckedInputs<'_, S>,
     batch: &MemoryBytecodeBatchSumchecks<F128>,
@@ -509,8 +522,7 @@ pub fn finish<S: BitsCommitmentScheme, D: ClaimDomain<F128, Value: 'static>>(
         let columns = if let Ok(columns) = clear_ref::<_, Vec<F128>>(&claims.columns, "") {
                 Cow::Borrowed(columns.as_slice())
             } else {
-                let columns = packed_bytecode_columns(rows, point, view.configuration());
-                Cow::Owned(columns.map_err(term_error)?)
+                Cow::Owned(columns_at::<D>(rows, point, view)?)
             };
         let folds = weights.fold_columns_in(&ClearDomain, &columns, view.codec(), point);
         BytecodeFolds::Public {
@@ -1032,8 +1044,7 @@ impl<D: StageDomain> Batch<D> for Bytecode<'_, D> {
         let [address] = wire.decode_array()?;
         let point = &points.bytecode_read_address.address_claim;
         let columns = match self.view.rows() {
-            Some(rows) => packed_bytecode_columns(rows, point, self.view.configuration())
-                .map_err(term_error)?,
+            Some(rows) => columns_at::<D>(rows, point, self.view)?,
             None if self.columns() > 0 => wire.read(self.columns())?.to_vec(),
             None => Vec::new(),
         };

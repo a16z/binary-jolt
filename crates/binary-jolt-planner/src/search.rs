@@ -6,9 +6,7 @@ use std::sync::Arc;
 
 use binary_jolt_arith::LOG_T_MAX;
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
-use binary_jolt_verifier::whir::lanes::{
-    private_trace_carry, private_trace_sheets, CarryMode, PRICED_LOG_SHEETS,
-};
+use binary_jolt_verifier::whir::lanes::{private_trace_sheets, CarryMode, PRICED_LOG_SHEETS};
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::{ParameterSet, MAX_DOMAIN_VARIABLES};
 use num::bigint::BigUint;
@@ -18,6 +16,7 @@ use std::ops::RangeInclusive;
 use thiserror::Error;
 
 use crate::candidates::Candidates;
+use crate::carries::private_trace_carry;
 use crate::cost::{Wire, MAX_BITS, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS};
 use crate::exact::{Bytes, Dyadic};
 use crate::geometry::{level0_layout, successors, Shape, LEAF_WIDTH_MAX};

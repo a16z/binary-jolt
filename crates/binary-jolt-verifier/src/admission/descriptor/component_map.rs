@@ -11,8 +11,8 @@ use thiserror::Error;
 use super::{contains, RegistrationDescriptor, Route, ZkProfile, ZK_BACKEND, ZK_SETS};
 use crate::whir::error::WhirError;
 use crate::whir::lanes::{
-    priced_padding_runs, private_trace_carry, private_trace_mu, private_trace_sheets, CarryMode,
-    FinalizerSites, LaneDimensions, LaneRows,
+    priced_padding_runs, private_trace_mu, private_trace_sheets, CarryMode, FinalizerSites,
+    LaneDimensions, LaneRows,
 };
 use crate::whir::params::{
     schedule_grind_bits, Level, LevelKind, LevelParameters, Queries, Schedule,
@@ -164,6 +164,15 @@ fn schedule(mode: CarryMode, sheets: u32) -> (&'static [ZkTraceRow], &'static [Z
             ZK_BITZ_COMMITTED_SHEETED_SITES,
         ),
     }
+}
+
+/// The carry of `mode`'s rows at `log_T`, which its rows on every sheet count share: the
+/// counting pass's count at the largest shape that they admit (`specs/zk-whir.md`, "Carry").
+fn carry(mode: CarryMode, log_T: u32) -> Option<u64> {
+    let (rows, _) = schedule(mode, 0);
+    rows.iter()
+        .find(|row| row.log_T == log_T)
+        .map(|row| row.carry)
 }
 
 /// The carry mode of a single on `route` with program modes `program_modes`: a single
@@ -390,7 +399,7 @@ fn follows(
                     && d.checked_sub(c) == Some(rate)
                     && k + c == row.mu
                     && Some(row.mu) == row.log_T.checked_add(sheets).map(private_trace_mu)
-                    && private_trace_carry(row.log_T, mode) == Some(row.carry)
+                    && carry(mode, row.log_T) == Some(row.carry)
             }
             Some(p) => {
                 record.entry == ZkEntry::Shrink(shrink) && p.d.checked_sub(d) == Some(shrink)

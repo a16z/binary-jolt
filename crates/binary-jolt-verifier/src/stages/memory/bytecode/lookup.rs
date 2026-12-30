@@ -75,12 +75,16 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     let Some(HaltEndpoint { f, h, .. }) = endpoint else {
         return Ok(());
     };
-    let (tables, _) = tables(checked, None)?;
     let coefficients = draw(&mut channel.transcript)?;
     let target = endpoint_target(domain, &f, coefficients);
     let schedule = DegreeSchedule::binary_uniform(h.len(), DEGREE);
     let (r, claim) = channel.reduce_framed_in(STAGE, Some(0), &schedule, target, domain)?;
-    let (public, halt) = tables.at(&r).map_err(failure)?;
+    let (public, halt) = if D::PUBLIC_TABLES {
+        tables(checked, None)?.0.at(&r).map_err(failure)?
+    } else {
+        let rows = checked.bytecode_view()?.rows();
+        ([F128::zero(); 2], rows.map(|_| F128::zero()))
+    };
     let halt = if let Some(halt) = halt {
         Factor::Public(halt)
     } else {

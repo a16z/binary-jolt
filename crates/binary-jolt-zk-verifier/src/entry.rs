@@ -8,7 +8,7 @@
     reason = "protocol dimensions retain their mathematical names"
 )]
 
-use crate::opening::{self, Coordinates, OpeningError};
+use crate::opening::{self, needed, Coordinates, OpeningError};
 use crate::residual::{self, Grinds, ResidualError, ResidualProof};
 use crate::rows::{Counting, Plan, Recorded, Recording};
 use crate::scheme::{bind_trace, join_tags, ZkBits};
@@ -630,6 +630,27 @@ impl<'s> Front<'s> {
     /// with zero root and answers, refused when level 0 cannot carry the shape
     /// cells, its pads and residual cells and the bridge.
     pub fn plan(&self) -> Result<Plan, EntryError> {
+        let plan = self.count()?;
+        let _ = self.coordinates(plan.private().map_err(ResidualError::from)?)?;
+        Ok(plan)
+    }
+
+    /// The fields that this front's level 0 carries ([`needed`]), whether or
+    /// not the scheduled carry holds them.
+    pub fn cells(&self) -> Result<usize, EntryError> {
+        let private = self.count()?.private().map_err(ResidualError::from)?;
+        let checked = &self.checked;
+        let t = checked.trace_exponent().get().into();
+        let shape = (
+            t,
+            checked.log_K_bytecode(),
+            self.capacity(),
+            self.integer_bits(),
+        );
+        Ok(needed(shape, private).ok_or(OpeningError::Layout)?)
+    }
+
+    fn count(&self) -> Result<Plan, EntryError> {
         let samples = self.schedule.commit_samples();
         let commitment = ([0; 32], vec![F128::default(); samples]);
         let transcript = ShapeReplayTranscript::new();
@@ -639,9 +660,7 @@ impl<'s> Front<'s> {
         // round nonces and its end is not the end of the stages.
         let nonce = [0; NONCE_BYTES];
         let _ = self.read(&nonce, commitment, zeros, transcript, &mut counting)?;
-        let plan = counting.finish().map_err(ResidualError::from)?;
-        let _ = self.coordinates(plan.private().map_err(ResidualError::from)?)?;
-        Ok(plan)
+        Ok(counting.finish().map_err(ResidualError::from)?)
     }
 
     /// Where level 0 of this front's private trace holds the fields that the

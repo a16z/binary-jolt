@@ -60,12 +60,6 @@ pub fn rounds(log_T: usize) -> Option<usize> {
     usize::try_from(allowance.ilog2()).ok()
 }
 
-/// The private fields that the host adds at `log_T` without a Keccak class: its exit
-/// lanes and the `DEGREE` fields of each round.
-pub fn pads(log_T: usize) -> Option<usize> {
-    rounds(log_T)?.checked_mul(DEGREE)?.checked_add(lanes(log_T, 0))
-}
-
 /// The loss of the initial group: `τ` of `variables` coordinates and the
 /// linear coefficients.
 pub const fn loss(variables: usize) -> usize {

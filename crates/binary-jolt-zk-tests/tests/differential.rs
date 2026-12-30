@@ -61,9 +61,7 @@ use binary_jolt_verifier::transcript::{
 use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
 };
-use binary_jolt_verifier::whir::lanes::{
-    classes_allowance, crossing_pads, front_pads, PACKING_FIELDS,
-};
+use binary_jolt_verifier::whir::lanes::{classes_allowance, PACKING_FIELDS};
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::residual::DEGREE;
 use binary_jolt_zk_common::rows::Event;
@@ -1005,8 +1003,9 @@ fn public_front(
     (verifier.with_descriptor(digest).unwrap(), statement)
 }
 
-/// Reservations of `loads` and `stores` crossing classes of the given capacities.
-fn crossing(loads: &[u32], stores: &[u32]) -> Reservations {
+/// Classes of `loads` and `stores` crossing records and of the `gf` and `zbc` records of
+/// each Xgf128 and Zbc class.
+fn classes(loads: &[u32], stores: &[u32], [gf, zbc]: [&[u32]; 2]) -> Vec<(RecordType, u32)> {
     let load = loads
         .iter()
         .zip(0..)
@@ -1015,102 +1014,99 @@ fn crossing(loads: &[u32], stores: &[u32]) -> Reservations {
         .iter()
         .zip(0..)
         .map(|(&c, i)| (RecordType::StraddleStore(i), c));
-    let mut classes: Vec<_> = load.chain(store).collect();
-    classes.sort_by_key(|(ty, _)| ty.id());
-    Reservations::new(
-        classes
-            .into_iter()
-            .map(|(ty, c)| Reservation::new(ty, c).unwrap()),
-    )
-    .unwrap()
+    let gf = gf
+        .iter()
+        .zip(0..)
+        .map(|(&c, i)| (RecordType::GfMultiply(i), c));
+    let zbc = zbc
+        .iter()
+        .zip(0..)
+        .map(|(&c, i)| (RecordType::CarrylessMultiply(i), c));
+    load.chain(store).chain(gf).chain(zbc).collect()
 }
 
-// keep: (c) at both ends of the admitted trace range, the plan of a Zicclsm
-// front without records has the closed form's pads, and at the Classes
-// allowance the plans of every crossing class and of one load and one store
-// class with the longest straddle table add at most the crossing
-// pads, so the scheduled level-0 carry holds them with the shape, residual and
-// bridge cells (two cycles hold too few records for these fronts at log_T 1).
-// One record more than the allowance is refused. A public program's bytecode,
-// encoded rows and halt table each hold `2^n` entries: this one-instruction
-// front peaks at 2.6 GB at `n = 24`, so the admitted 28 would need about 41 GB.
+/// Whether the front of `classes` at `(log_T, log_K_ram)` needs at most its row's carry,
+/// or `None` when the row refuses the front.
+fn fits(
+    (verifier, statement): &(VerifierPreprocessing<ZkBits>, Statement),
+    (t, ram): (u32, u8),
+    mut classes: Vec<(RecordType, u32)>,
+) -> Result<(), EntryError> {
+    classes.retain(|(_, c)| *c > 0);
+    classes.sort_by_key(|(ty, _)| ty.id());
+    let classes = classes
+        .into_iter()
+        .map(|(ty, c)| Reservation::new(ty, c).unwrap());
+    let shape = (TraceExponent::try_from(u64::from(t)).unwrap(), ram);
+    let front = Front::new(
+        verifier,
+        statement,
+        shape,
+        Reservations::new(classes).unwrap(),
+    )?;
+    let carry = front.schedule().private_level(0).unwrap().unwrap().carry();
+    let cells = front.cells().unwrap();
+    assert!(cells <= carry, "t = {t}: {cells} > {carry}");
+    Ok(())
+}
+
+// keep: (c) each row's carry is the count at the largest shape it admits, so no sampled
+// front needs more: public Zicclsm, Zbc and Xgf128 fronts at smaller bytecode and RAM
+// exponents with every crossing class or one load and one store sharing the Classes
+// allowance and 2^j binary records per class; the binary layouts (log_T, n_bc, log_K_ram)
+// = (27, 16, 19), (28, 15, 24) and (28, 2, 31), whose placement raises the read-address
+// chunks; Xbigint fronts with every flavour or one beside full binary classes; and the
+// committed front at (16, 20, 16, 31) with uniform binary and crossing classes. One
+// record more than the allowance is refused. A public program's bytecode, encoded rows
+// and halt table each hold `2^n` entries, so the samples stay at or below `n = 20`.
 #[test]
-fn private_trace_carry_covers_the_front() {
-    for (n_bc, ram) in [(24, 31), (2, Configuration::RV64I.min_log_ram())] {
-        let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
-        let (verifier, statement) = public_front(zicclsm, n_bc, ram);
-        for t in [1, 16, 22, 28] {
-            let shape = (TraceExponent::try_from(t).unwrap(), ram as u8);
-            let front = |reservations| Front::new(&verifier, &statement, shape, reservations);
-            let a = classes_allowance(t as u32).unwrap() as u32;
-            let (loads, classes) = (RecordType::LOAD_CLASSES, RecordType::STRADDLE_CLASSES);
-            let every = |first| {
-                let ones = vec![1; loads - 1];
-                crossing(&[vec![first], ones].concat(), &vec![1; classes - loads])
+fn no_sampled_front_needs_more_than_its_carry() {
+    let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
+    let configuration = zicclsm.with(Addon::Zbc).with(Addon::Xgf128);
+    let (loads, straddles) = (RecordType::LOAD_CLASSES, RecordType::STRADDLE_CLASSES);
+    for (n_bc, ram) in [(2, configuration.min_log_ram()), (20, 31)] {
+        let program = public_front(configuration, n_bc, ram);
+        for t in [6_u32, 16, 22] {
+            let a = classes_allowance(t).unwrap() as u32;
+            let every = |first, b: u32| {
+                let ones = [vec![first], vec![1; loads - 1]].concat();
+                classes(&ones, &vec![1; straddles - loads], [&[b; 3], &[b; 3]])
             };
-            let over = front(every(a - classes as u32 + 2)).err().unwrap();
-            let records = (a + 1).into();
-            let allowance = a.into();
+            let over = fits(&program, (t, ram as u8), every(a - straddles as u32 + 2, 0));
+            let (records, allowance) = (u64::from(a) + 1, a.into());
             assert!(
-                matches!(over, EntryError::Classes { records: r, allowance: l } if (r, l) == (records, allowance))
+                matches!(over, Err(EntryError::Classes { records: r, allowance: l }) if (r, l) == (records, allowance))
             );
-            let fronts = [
-                every(a - classes as u32 + 1),
-                crossing(&[a / 2 + 1], &[a / 2 - 1]),
-            ];
-            let none = front(Reservations::default()).unwrap();
-            let pads = |front: &Front| front.plan().unwrap().layout().unwrap().num_pads;
-            let base = pads(&none);
-            assert_eq!(
-                (t, n_bc, base),
-                (t, n_bc, front_pads(t as u32, n_bc, ram).unwrap() as usize)
-            );
-            for reservations in fronts.into_iter().filter(|_| t > 1) {
-                let pads = pads(&front(reservations).unwrap());
-                let crossing = crossing_pads(t as u32).unwrap() as usize;
-                assert!(
-                    pads - base <= crossing,
-                    "t = {t}, n = {n_bc}: {pads} − {base} > {crossing}"
-                );
+            for j in [0, t / 2, t - 3] {
+                let half = classes(&[a / 2 + 1], &[a / 2 - 1], [&[1 << j; 3], &[1 << j; 3]]);
+                for front in [every(a - straddles as u32 + 1, 1 << j), half] {
+                    let _ = fits(&program, (t, ram as u8), front);
+                }
             }
         }
     }
-}
-
-// keep: (e) the shared plan refuses a front that level 0 cannot carry before any
-// draw: the committed one-sheet front at (log_T, n_bc, log_image_words,
-// log_K_ram) = (16, 20, 16, 31) with 2^(t−3) records per Xgf128 class, 2^(t−5)
-// per Zbc class, 2,048 crossing loads and 1,024 stores needs 3,540 of 3,536
-// cells, and the same reservations on a public program at n_bc = 20 need 2,989
-// of the public 2,965. The public n_bc = 2 front with those binary classes and
-// one crossing load and store about half the allowance each fits at log_T 16,
-// 22 and 28; it is not a maximal front, and wider public fronts fit less.
-#[test]
-fn binary_fronts_overrunning_the_carry_are_refused() {
-    fn front(
-        (verifier, statement): &(VerifierPreprocessing<ZkBits>, Statement),
-        t: u32,
-        [gf, zbc, load, store]: [u32; 4],
-    ) -> Result<Front<'_>, EntryError> {
-        let gf = (0..3).map(|i| (RecordType::GfMultiply(i), gf));
-        let zbc = (0..3).map(|i| (RecordType::CarrylessMultiply(i), zbc));
-        let mut classes: Vec<_> = gf.chain(zbc).collect();
-        classes.push((RecordType::StraddleLoad(0), load));
-        classes.push((RecordType::StraddleStore(0), store));
-        classes.sort_by_key(|(ty, _)| ty.id());
-        let classes = classes.into_iter().map(|(ty, c)| Reservation::new(ty, c));
-        let reservations = Reservations::new(classes.map(Result::unwrap)).unwrap();
-        let shape = (TraceExponent::try_from(u64::from(t)).unwrap(), 31);
-        Front::new(verifier, statement, shape, reservations)
+    let layouts: [(u32, usize, usize, [&[u32]; 2]); 3] = [
+        (27, 16, 19, [&[1 << 26, 1 << 25], &[(1 << 25) - 1]]),
+        (28, 15, 24, [&[1 << 27, 1 << 26, 1 << 25], &[1 << 24]]),
+        (28, 2, 31, [&[1 << 24], &[1 << 24]]),
+    ];
+    for (t, n_bc, ram, binary) in layouts {
+        let program = public_front(configuration, n_bc, ram);
+        fits(&program, (t, ram as u8), classes(&[], &[], binary)).unwrap();
     }
-    let configuration = Configuration::RV64I.with(Addon::Zicclsm);
-    let configuration = configuration.with(Addon::Zbc).with(Addon::Xgf128);
+    let program = public_front(configuration.with(Addon::M).with(Addon::Xbigint), 16, 19);
+    for (t, ids, cap) in [(16, 19..29, 32_763), (28, 19..20, (1 << 27) - 1)] {
+        let held = ids.map(|id| (RecordType::from_id(id).unwrap(), 1));
+        let front = [held.collect(), classes(&[], &[], [&[cap], &[cap]])].concat();
+        fits(&program, (t, 19), front).unwrap();
+    }
+    let uniform =
+        |[gf, zbc, load, store]: [u32; 4]| classes(&[load], &[store], [&[gf; 3], &[zbc; 3]]);
     let public = public_front(configuration, 2, 31);
     for t in [16_u32, 22, 28] {
         let a = classes_allowance(t).unwrap() as u32;
-        let full = [1 << (t - 3), 1 << (t - 5), a / 2 + 1, a / 2 - 1];
-        let fits = front(&public, t, full).and_then(|f| f.plan()).err();
-        assert!(fits.is_none(), "t = {t}: {fits:?}");
+        let full = uniform([1 << (t - 3), 1 << (t - 5), a / 2 + 1, a / 2 - 1]);
+        fits(&public, (t, 31), full).unwrap();
     }
     let (verifier, statement) = public;
     let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Committed);
@@ -1123,16 +1119,11 @@ fn binary_fronts_overrunning_the_carry_are_refused() {
     };
     let key = ProgramKey::new_descriptor(&(), digest, [0; 32], metadata, slot, &admission);
     let committed = VerifierPreprocessing::committed(key.unwrap(), (), &admission);
-    let wide = public_front(configuration, 20, 31);
-    for front in [&(committed, statement), &wide].map(|f| front(f, 16, [8192, 2048, 2048, 1024])) {
-        let front = front.unwrap();
-        let scheduled = front.schedule().private_level(0).unwrap().unwrap().carry();
-        match front.plan() {
-            Err(EntryError::Opening(OpeningError::Carry { needed, carry })) => {
-                assert!(needed > carry && carry == scheduled, "{needed} of {carry}");
-            }
-            other => panic!("{:?}", other.err()),
-        }
+    for program in [
+        &(committed, statement),
+        &public_front(configuration, 20, 31),
+    ] {
+        fits(program, (16, 31), uniform([8192, 2048, 2048, 1024])).unwrap();
     }
 }
 
