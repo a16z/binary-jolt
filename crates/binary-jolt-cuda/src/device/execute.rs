@@ -2,9 +2,12 @@
 //! from checkpoints, an immutable validated program table, the RAM tape, and
 //! port records, checking replay invariants with a sticky device fault.
 
+mod bigint;
 #[cfg(test)]
 mod context;
 mod tape;
+
+pub(crate) use bigint::ExecSidecarArena;
 #[cfg(test)]
 mod tests;
 
@@ -2145,6 +2148,7 @@ pub(crate) struct ArenaExecOutput {
     pub index: DeviceTable<u32>,
     pub ram_trace: Option<RamTrace>,
     pub sidecars: DeviceSidecars,
+    pub arena: ExecSidecarArena,
     pub constant_suffix: Option<ConstantSuffix>,
 }
 
@@ -2490,7 +2494,18 @@ pub(crate) fn execute_planned_segments(
         (m_ops, raw_ports, straddles, binary_ops, raw_selectors)
     };
 
-    drop(scratch);
+    let arena = ExecSidecarArena {
+        scratch,
+        ports: port_off,
+        decoded: decoded_off,
+        post: post_off,
+        count: sc.port,
+        tape_words: args.tape_len,
+        post_words: args.post_words_len,
+        cycles: args.cycles,
+        lowest: args.lowest_address,
+        ram_words: args.ram_address_limit / WORD_BYTES,
+    };
     drop(prog_tbl);
 
     let (port_calls, port_pre_words) =
@@ -2518,6 +2533,7 @@ pub(crate) fn execute_planned_segments(
         ram_trace_tbl.map(|tbl| RamTrace::from_expansion(tbl, ram_bits, cycles.ilog2() as usize));
 
     Ok(ArenaExecOutput {
+        arena,
         words,
         index,
         ram_trace,

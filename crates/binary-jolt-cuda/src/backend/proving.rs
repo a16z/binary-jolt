@@ -644,9 +644,6 @@ impl ProvingBackend for CudaSession<'_> {
                 {
                     return Err(device(FoldedWhirError::Binding));
                 }
-                let Some(layout) = self.shape.expand_layout_for(checked.families()) else {
-                    return Err(self.fail_device_stage("ingress"));
-                };
                 self.measure(0, || {
                     let _span = tracing::info_span!("cuda.ingress.overlay").entered();
                     #[cfg(all(feature = "test-utils", feature = "cuda"))]
@@ -667,19 +664,15 @@ impl ProvingBackend for CudaSession<'_> {
                         )
                         .map_err(device)?;
                     }
-                    let scratch = self
-                        .context
-                        .reserve(layout.exec_scratch(), layout.exec_scratch_words())
-                        .map_err(device)?;
+                    if has_bigint {
+                        self.bind_exec_bigint(checked, proof, &pending.arena)?;
+                    }
+                    let scratch = pending.arena.into_scratch();
                     let bigint_claim = if has_bigint {
-                        let fam = family.ok_or_else(|| device(FoldedWhirError::Binding))?;
                         let placement = checked
                             .families()
                             .bigint_placement()
                             .ok_or_else(|| device(FoldedWhirError::Binding))?;
-                        if self.resident_bigint_session(proof).is_none() {
-                            let _ = self.stage_host_bigint_views(checked, proof, fam)?;
-                        }
                         let resident = self
                             .resident_bigint_session(proof)
                             .ok_or_else(|| device(FoldedWhirError::Binding))?;

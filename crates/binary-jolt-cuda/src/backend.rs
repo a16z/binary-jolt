@@ -91,7 +91,9 @@ use self::continuation::SnapshotRegistry;
 use self::memory::{MemoryState, ReadPorts};
 use self::pcs::{scheme, CudaAuxiliaryCommitted, StagedRows};
 use crate::capability::{strict_release_configuration_capability, virtual_operand_capability};
-use crate::device::execute::{execute_planned_segments, ExecChunkInput, ExecProgram};
+use crate::device::execute::{
+    execute_planned_segments, ExecChunkInput, ExecProgram, ExecSidecarArena,
+};
 use crate::device::schedule::bigint::{
     BigintScheduleError, ResidentArithmetic, ResidentBigintPortView, ResidentBigintSession,
     ResidentBridge,
@@ -133,6 +135,7 @@ pub(super) struct PendingDeviceExec {
     pub(super) exec_id: DeviceExecId,
     pub(super) claimed: ClaimedRows,
     pub(super) expanded: ExpandedTrace,
+    pub(super) arena: ExecSidecarArena,
     pub(super) cycles: usize,
     pub(super) native_rows: usize,
     pub(super) total_rows: usize,
@@ -958,6 +961,7 @@ impl CudaSession<'_> {
             return Err(device(FoldedWhirError::Claimed));
         }
         staged.pending_device_exec = Some(PendingDeviceExec {
+            arena: output.arena,
             exec_id,
             claimed,
             expanded,

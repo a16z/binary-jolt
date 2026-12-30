@@ -551,7 +551,7 @@ impl ClassLinkScratchLayout {
 
 /// Declared device arena slots for staging one ported Xbigint class's
 /// `FamilyHistory::Bigint` (`headers`, `old`, `deltas`, `fault`) into a
-/// [`ResidentBigintPortView`] when promoting a host witness onto a strict session.
+/// [`ResidentBigintPortView`] from the executor’s resident port records.
 #[derive(Clone, Copy, Debug)]
 pub struct StagedBigintViewSlots {
     pub ordinal: usize,

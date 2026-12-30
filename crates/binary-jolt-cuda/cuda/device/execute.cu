@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 
 #include "execute/step.cuh"
+#include "execute/bigint.cuh"
 
 namespace {
 
