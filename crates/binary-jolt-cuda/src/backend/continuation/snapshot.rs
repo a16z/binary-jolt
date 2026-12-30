@@ -29,7 +29,7 @@ use crate::device::whir::{
     },
     FoldedWhirError,
 };
-use crate::device::{fits, Device, DeviceTable, GpuError, ProofContext, Refusal, Shape};
+use crate::device::{fits, BudgetError, Device, DeviceTable, GpuError, ProofContext, Shape};
 
 /// Role of a live snapshot slot lease inside the three-slot continuation pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,15 +120,15 @@ impl StreamSlots {
         })
     }
 
-    fn budget(&self, role: Role) -> Result<u64, Refusal> {
+    fn budget(&self, role: Role) -> Result<u64, BudgetError> {
         match (self, role) {
             (Self::Single, Role::Single) => Ok(0),
             (Self::Rotating { slot_bytes, .. }, Role::First | Role::Middle | Role::Last) => {
                 slot_bytes
                     .checked_mul(SNAPSHOT_SLOTS as u64)
-                    .ok_or(Refusal::Overflow)
+                    .ok_or(BudgetError::Overflow)
             }
-            _ => Err(Refusal::ContinuationSnapshotShape),
+            _ => Err(BudgetError::ContinuationSnapshotShape),
         }
     }
 

@@ -584,7 +584,7 @@ fn cuda_chunks_refuse_invalid_sources_and_uncertified_rows() {
     use crate::{
         prove_program_with_backends, ChunkBackend, ChunkSource, CudaChunkError, GpuNodeProver,
     };
-    use binary_jolt_cuda::CapabilityMiss;
+    use binary_jolt_cuda::CudaError;
     use binary_jolt_verifier::admission::{descriptor::RegistrationDescriptor, AdmissionError};
 
     const LOG_CUDA_T: u8 = 8;
@@ -621,8 +621,8 @@ fn cuda_chunks_refuse_invalid_sources_and_uncertified_rows() {
             ChunkSource::Stream(BlockGuest::new().request(MIXED, LOG_CUDA_T, &advice)),
             &admission,
         )
-        .downcast_ref::<CapabilityMiss>(),
-        Some(&CapabilityMiss::Configuration {
+        .downcast_ref::<CudaError>(),
+        Some(&CudaError::Configuration {
             configuration: MIXED,
         })
     );

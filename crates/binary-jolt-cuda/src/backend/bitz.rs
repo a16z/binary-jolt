@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 
 use super::CudaSession;
 
-use crate::device::{schedule::ScheduleError, GpuError, PlanError, Refusal};
+use crate::device::{schedule::ScheduleError, BudgetError, GpuError, PlanError};
 use binary_jolt_verifier::bitz::exponent::BitzError as ExponentError;
 use std::error::Error;
 
@@ -43,7 +43,7 @@ pub enum BitzError {
     #[error(transparent)]
     Plan(#[from] PlanError),
     #[error(transparent)]
-    Capacity(#[from] Refusal),
+    Capacity(#[from] BudgetError),
     #[error(transparent)]
     Schedule(#[from] ScheduleError),
     #[error(transparent)]

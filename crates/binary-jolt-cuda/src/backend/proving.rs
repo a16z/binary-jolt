@@ -154,12 +154,9 @@ impl ProvingBackend for CudaSession<'_> {
         match op {
             BackendQuery::CheckConfiguration(configuration) => {
                 if self.shape.strict_release_configuration() != Some(configuration) {
-                    return Err(device(CudaError::Capability(
-                        CapabilityMiss::Configuration { configuration },
-                    )));
+                    return Err(device(CudaError::Configuration { configuration }));
                 }
-                strict_release_configuration_capability(configuration)
-                    .map_err(|miss| device(CudaError::Capability(miss)))?;
+                strict_release_configuration_capability(configuration).map_err(device)?;
                 Ok(QueryOut::Unit)
             }
             BackendQuery::HasResidentPorts { checked, proof } => {
@@ -315,7 +312,7 @@ impl ProvingBackend for CudaSession<'_> {
                         let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
                         drop(slot.take());
                         let missing = || {
-                            device(CapabilityMiss::Stage {
+                            device(CudaError::Stage {
                                 stage: "trace.expand",
                             })
                         };
@@ -659,7 +656,7 @@ impl ProvingBackend for CudaSession<'_> {
                 sends,
             } => {
                 if checked.is_zero_knowledge() {
-                    return Err(device(CapabilityMiss::ZeroKnowledge));
+                    return Err(device(CudaError::ZeroKnowledge));
                 }
                 let output = self.for_proof(checked)?.prove_memory_bytecode(
                     checked,
@@ -772,7 +769,7 @@ impl CudaSession<'_> {
                     .covers_binary(checked.layout(), !checked.families().binary().is_empty())
             {
                 telemetry::decline("ingress.capability", true);
-                return Err(device(CapabilityMiss::Configuration { configuration }));
+                return Err(device(CudaError::Configuration { configuration }));
             }
             if self
                 .proofs
@@ -782,7 +779,7 @@ impl CudaSession<'_> {
                 .is_some_and(|prior| prior != digest)
             {
                 telemetry::decline("ingress.program", true);
-                return Err(device(CapabilityMiss::Continuation));
+                return Err(device(CudaError::Continuation));
             }
             if self.shape.requires_device() {
                 self.bind_whir_program(checked)?;

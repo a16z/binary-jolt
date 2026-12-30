@@ -365,7 +365,7 @@ fn strict_release_mask63_resident_prefix() {
 // keep: (a) strict streams must bind each occupied or empty cut independently
 #[test]
 fn strict_release_multicut_differing_descriptors_both_suites() {
-    use crate::CapabilityMiss;
+    use crate::CudaError;
     use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
     use binary_jolt_verifier::hosting::Hosting;
     use std::ops::Range;
@@ -426,7 +426,7 @@ fn strict_release_multicut_differing_descriptors_both_suites() {
             assert_eq!(plan.shape.check_strict_release_binding(checked), Ok(()));
             assert_eq!(
                 plan.shape.check_strict_release_binding(&undeclared),
-                Err(CapabilityMiss::Continuation)
+                Err(CudaError::Continuation)
             );
         }
         let e0 = p0
@@ -758,7 +758,7 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
         let oracles = ReleaseOracles::new(&pre, advice, 5).unwrap();
         let oracle_session = oracles.session().unwrap();
         let backend = if suite == HashSuite::Sha3_256 {
-            use crate::device::{DeviceHandles, GpuError, Refusal};
+            use crate::device::{BudgetError, DeviceHandles, GpuError};
 
             let small = Shape::new(8, 2, Vec::new());
             let handles = DeviceHandles::for_log_t(0, 8).unwrap();
@@ -770,7 +770,7 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             let initial_gen = grown.arena_generation();
             assert!(matches!(
                 grown.replan_in_place(&compiled.shape, target.clone(), initial_cap),
-                Err(GpuError::Refused(Refusal::Exceeds { .. }))
+                Err(GpuError::Budget(BudgetError::Exceeds { .. }))
             ));
             assert_eq!(grown.arena_generation(), initial_gen);
             grown
@@ -880,7 +880,7 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
         check_binary_empty(case);
     }
     // keep: (b) host-row auxiliary commits fail closed before the transcript changes
-    use crate::{CapabilityMiss, CudaBackend};
+    use crate::{CudaBackend, CudaError};
     use binary_jolt_prover::{
         error::BinaryJoltProverError,
         prover::{FrontOp, ProvingBackend},
@@ -901,7 +901,7 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
         transcript: &mut tx,
     });
     let stage = "bitz.auxiliary.host_rows";
-    let miss = CapabilityMiss::Stage { stage };
+    let miss = CudaError::Stage { stage };
     assert!(matches!(r, Err(BinaryJoltProverError::Device(e)) if e.downcast_ref() == Some(&miss)));
     assert_eq!(tx.events(), recorded_fixture(b"host-aux").events());
 }
@@ -1171,7 +1171,7 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
 #[test]
 fn working_envelope_covers_block_growth_within_device_headroom() {
     use crate::continuation_plan::{working_envelope_bytes, working_growth_cap_bytes};
-    use crate::device::{fits, GpuError, Refusal, DEVICE_BYTES};
+    use crate::device::{fits, BudgetError, GpuError, DEVICE_BYTES};
     use crate::Device;
 
     let (oracle_bytes, device_free) = (4_624_301_568_u64, Some(28_465_152_512_u64));
@@ -1231,7 +1231,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     let before = device.arena_state_for_test();
     assert!(matches!(
         device.replan_in_place(&large, large_plan.clone(), small_plan.bytes()),
-        Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
+        Err(GpuError::Budget(BudgetError::Exceeds { peak, capacity }))
             if peak == large_plan.bytes() && capacity == small_plan.bytes()
     ));
     assert_eq!(device.arena_state_for_test(), before);

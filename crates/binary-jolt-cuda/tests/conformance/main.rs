@@ -8,7 +8,7 @@ mod support;
 
 use binary_jolt_cuda::ops::{add, bind, bind_round, eq, mul, round, split_eq, sum};
 use binary_jolt_cuda::{
-    fits, Device, DeviceTable, GpuError, OpError, PinnedUpload, ProofContext, Refusal, Scalar,
+    fits, BudgetError, Device, DeviceTable, GpuError, OpError, PinnedUpload, ProofContext, Scalar,
     Shape, DEVICE_BYTES,
 };
 use binary_jolt_cuda_test_probes::fold;
@@ -290,7 +290,7 @@ fn arena_reuse_orders_pinned_uploads_and_compute() {
     let foreign = oversized
         .table::<F128>(DEVICE_BYTES as usize / size_of::<F128>(), 0..=0)
         .unwrap();
-    assert!(matches!(fits(&oversized), Err(Refusal::Exceeds { .. })));
+    assert!(matches!(fits(&oversized), Err(BudgetError::Exceeds { .. })));
     let device = Device::new(0, &shape).unwrap();
     let ctx = device.begin().unwrap();
     assert!(matches!(device.begin(), Err(GpuError::Busy { .. })));

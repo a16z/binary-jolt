@@ -27,10 +27,10 @@ pub use capability::{
 };
 pub use device::{
     add, bind, bind_round, eq, fits, mul, ops, prefer_eager_module_loading, round, schedule,
-    split_eq, sum, ArenaPlan, ContinuationPlanError, CudaFault, Device, DeviceCopy, DeviceHandles,
-    DeviceTable, DeviceTelemetry, GpuError, OpError, PinnedUpload, PlanError, ProofContext,
-    Refusal, Region, Rv64iPlanError, Scalar, Shape, StagedUpload, StrictReleaseCapacities, TableId,
-    DEVICE_BYTES,
+    split_eq, sum, ArenaPlan, BudgetError, ContinuationPlanError, CudaFault, Device, DeviceCopy,
+    DeviceHandles, DeviceTable, DeviceTelemetry, GpuError, OpError, PinnedUpload, PlanError,
+    ProofContext, Region, Rv64iPlanError, Scalar, Shape, StagedUpload, StrictReleaseCapacities,
+    TableId, DEVICE_BYTES,
 };
-pub use error::{CapabilityMiss, CudaError};
+pub use error::CudaError;
 pub use keccak_gkr::{KeccakGkrBackend, KeccakGkrError};

@@ -11,7 +11,7 @@ use super::bitz::shared::Completed;
 use super::bitz::{AbsenceReceipt, BridgeExit, RegistrationReceipt};
 use super::{device, CudaSession};
 use crate::device::whir::FoldedWhirError;
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 /// Positive device completion counters recorded for one strict release generation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -175,9 +175,7 @@ impl CudaSession<'_> {
     /// WHIR commit, main WHIR open, and auxiliary WHIR open (when planned).
     /// Marks the generation published on success or poisons the active generation
     /// on any missing stage.
-    pub fn verify_strict_release_completions(
-        &self,
-    ) -> Result<StrictReleaseCompletions, CapabilityMiss> {
+    pub fn verify_strict_release_completions(&self) -> Result<StrictReleaseCompletions, CudaError> {
         let generation = self.resident_session_binding().active_generation;
         let check = {
             let mut tracker = self
@@ -188,7 +186,7 @@ impl CudaSession<'_> {
             let expect = self
                 .shape
                 .strict_release_expectations_for(active_cut.as_ref())
-                .ok_or(CapabilityMiss::Stage {
+                .ok_or(CudaError::Stage {
                     stage: "release.close",
                 })?;
             let snap = tracker.snapshot();
@@ -219,7 +217,7 @@ impl CudaSession<'_> {
                 || snap.whir_open == 0
                 || (expect.has_whir_auxiliary && snap.whir_aux_open == 0)
             {
-                Err(CapabilityMiss::Stage {
+                Err(CudaError::Stage {
                     stage: "release.completions",
                 })
             } else {
@@ -239,13 +237,13 @@ impl CudaSession<'_> {
     /// Cuts without a planned auxiliary WHIR opening close and publish immediately;
     /// cuts with an auxiliary WHIR opening enforce all pre-auxiliary stages now and
     /// defer auxiliary completion + publication until `open_bitz_auxiliary`.
-    pub(super) fn verify_strict_release_after_main_open(&self) -> Result<(), CapabilityMiss> {
+    pub(super) fn verify_strict_release_after_main_open(&self) -> Result<(), CudaError> {
         let generation = self.resident_session_binding().active_generation;
         let active_cut = self.active_strict_release_cut();
         let expect = self
             .shape
             .strict_release_expectations_for(active_cut.as_ref())
-            .ok_or(CapabilityMiss::Stage {
+            .ok_or(CudaError::Stage {
                 stage: "release.close",
             })?;
         if !expect.has_whir_auxiliary {
@@ -283,7 +281,7 @@ impl CudaSession<'_> {
                 || snap.whir_commit == 0
                 || snap.whir_open == 0
             {
-                Err(CapabilityMiss::Stage {
+                Err(CudaError::Stage {
                     stage: "release.completions",
                 })
             } else {

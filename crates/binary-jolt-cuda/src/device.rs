@@ -23,7 +23,7 @@ pub mod whir;
 
 pub(crate) use budget::{family_prefix_shares, StreamArtifacts, BITZ_FRONT};
 pub use budget::{
-    fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
+    fits, BudgetError, ContinuationPlanError, ExpandRefusal, Rv64iPlanError, Shape,
     StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
     RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
 };
@@ -820,7 +820,7 @@ pub(crate) fn select_in_place_plan(
     if plan.bytes() <= limit {
         return Ok(plan);
     }
-    Err(Refusal::Exceeds {
+    Err(BudgetError::Exceeds {
         peak: plan.bytes(),
         capacity: limit,
     }

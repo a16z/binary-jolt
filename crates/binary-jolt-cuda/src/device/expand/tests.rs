@@ -44,7 +44,7 @@ use super::pack::{decode, Declined, MAX_CHUNKS};
 use super::*;
 use crate::device::{fits, whir, ArenaPlan, ExpandRefusal, Shape, DEVICE_BYTES};
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
-use crate::error::CapabilityMiss;
+use crate::error::CudaError;
 
 fn fixture(program: Program, configuration: Configuration, log_t: u8) -> BinaryJoltWitness {
     let mode = ProgramMode::Committed;
@@ -1846,8 +1846,8 @@ fn strict_release_ingress_rejects_missing_compact_inputs() {
         matches!(
             err,
             BinaryJoltProverError::Device(ref inner)
-                if inner.downcast_ref::<CapabilityMiss>()
-                    == Some(&CapabilityMiss::Stage { stage: "ingress" })
+                if inner.downcast_ref::<CudaError>()
+                    == Some(&CudaError::Stage { stage: "ingress" })
         ),
         "unexpected error: {err}"
     );

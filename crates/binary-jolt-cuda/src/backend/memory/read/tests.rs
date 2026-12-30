@@ -42,7 +42,7 @@ use crate::backend::{ProofBinding, StagedRows};
 use crate::device::schedule::ram::ports::host_compact::cpu_word_weights;
 use crate::device::schedule::ram::ports::{CallCounts, PortBinding, Prefix};
 use crate::device::{DeviceTelemetry, ExpandCapacity, MEMORY_BYTECODE};
-use crate::{CapabilityMiss, CudaBackend, MemoryWork};
+use crate::{CudaBackend, CudaError, MemoryWork};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Missing {
@@ -776,10 +776,10 @@ fn run_with_ram_bits(discard: bool, case: Case, min_log_k_ram: u8) {
         let error =
             tracing::subscriber::with_default(subscriber, || prove_result(&device)).unwrap_err();
         let cause = std::iter::successors(Some(&error as &dyn StdError), |&e| e.source())
-            .find_map(|e| e.downcast_ref::<CapabilityMiss>());
+            .find_map(|e| e.downcast_ref::<CudaError>());
         assert_eq!(
             cause,
-            Some(&CapabilityMiss::Stage {
+            Some(&CudaError::Stage {
                 stage: "memory.read",
             }),
             "{error:?}"

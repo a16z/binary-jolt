@@ -43,7 +43,6 @@ use super::outer::{disjoint, Region, Slots, Table};
 use super::{PreparedSchedule, Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::{DeviceTable, GpuError, PinnedUpload, PlanError, ProofContext, Shape, TableId};
-use crate::error::CapabilityMiss;
 
 /// Block partials a round writes, [`MAX_WIDTH`] fields each.
 pub const MAX_BLOCKS: usize = 1024;
@@ -56,8 +55,6 @@ const GROUP: usize = 8;
 /// Why a hosted member has no device image.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum HostedRecordError {
-    #[error(transparent)]
-    Capability(#[from] CapabilityMiss),
     #[error("the hosted member is not a record member")]
     Unsupported,
     #[error("hosted record shape: {0}")]

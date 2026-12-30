@@ -15,9 +15,9 @@ use crate::device::plan::TableId;
 use crate::device::schedule::router_cycles::ResidentProgram;
 use crate::device::schedule::ScheduleError;
 use crate::device::whir::snapshot::ContinuationSlots;
-use crate::CapabilityMiss;
+use crate::CudaError;
 
-use super::{ExpandRefusal, PlanError, Refusal, Shape, Storage};
+use super::{BudgetError, ExpandRefusal, PlanError, Shape, Storage};
 
 /// Continuation budget caps and transfer bounds.
 pub const RAM25_SNAPSHOT_SLOT_BYTES: u64 = 1_428_959_232;
@@ -27,7 +27,7 @@ pub const MAX_CHECKPOINTS_PER_CUT: usize = 65_539;
 #[derive(Debug, Error)]
 pub enum ContinuationPlanError {
     #[error(transparent)]
-    Capability(#[from] CapabilityMiss),
+    Capability(#[from] CudaError),
     #[error("continuation cut {index} disagrees with the stream or commitment geometry")]
     CutGeometry { index: usize },
     #[error("cannot plan live cut {index}: {reason}")]
@@ -37,7 +37,7 @@ pub enum ContinuationPlanError {
     )]
     AmbiguousCut { first: usize, second: usize },
     #[error(transparent)]
-    Capacity(#[from] Refusal),
+    Capacity(#[from] BudgetError),
     #[error(transparent)]
     Expand(#[from] ExpandRefusal),
     #[error(transparent)]
@@ -136,9 +136,9 @@ impl Shape {
     }
 
     /// Declares one resident genesis advice oracle and its reduction scratch.
-    pub fn continuation_advice(&mut self, region: AdviceRegion) -> Result<(), Refusal> {
+    pub fn continuation_advice(&mut self, region: AdviceRegion) -> Result<(), BudgetError> {
         if self.continuation_advice.is_some() {
-            return Err(Refusal::AdviceWhirDeclared);
+            return Err(BudgetError::AdviceWhirDeclared);
         }
         self.continuation_advice =
             Some(self.declaring(|shape| AdviceLayout::declare(shape, region))?);
@@ -156,14 +156,14 @@ impl Shape {
         &mut self,
         max_log_words: u8,
         slots: usize,
-    ) -> Result<(), Refusal> {
+    ) -> Result<(), BudgetError> {
         if !(3..=MAX_CHUNKS).contains(&slots) {
-            return Err(Refusal::ContinuationSnapshotShape);
+            return Err(BudgetError::ContinuationSnapshotShape);
         }
         self.declare_snapshots(max_log_words, slots)
     }
 
-    pub(crate) fn release_snapshot_slot(max_log_words: u8) -> Result<Self, Refusal> {
+    pub(crate) fn release_snapshot_slot(max_log_words: u8) -> Result<Self, BudgetError> {
         let mut shape = Self::new(0, 1, Vec::new());
         shape.storage = Storage::Oracles;
         shape.declare_snapshots(max_log_words, 1)?;
@@ -174,17 +174,17 @@ impl Shape {
         &mut self,
         max_log_words: u8,
         slots: usize,
-    ) -> Result<(), Refusal> {
+    ) -> Result<(), BudgetError> {
         if self.continuation_snapshots.is_some() {
-            return Err(Refusal::ContinuationSnapshotsDeclared);
+            return Err(BudgetError::ContinuationSnapshotsDeclared);
         }
         if !(5..=31).contains(&max_log_words) || !(1..=MAX_CHUNKS).contains(&slots) {
-            return Err(Refusal::ContinuationSnapshotShape);
+            return Err(BudgetError::ContinuationSnapshotShape);
         }
         let shape = CheckedCommitShape::snapshot(BitsGeometry {
             log_rows: usize::from(max_log_words) - LOG_ROW_WORDS,
         })
-        .map_err(|_| Refusal::ContinuationSnapshotShape)?;
+        .map_err(|_| BudgetError::ContinuationSnapshotShape)?;
         self.continuation_snapshots = Some(ContinuationSlots::declare(self, &shape, slots)?);
         Ok(())
     }

@@ -91,7 +91,7 @@ use crate::device::{
     fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
     GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
 };
-use crate::{CapabilityMiss, CudaError};
+use crate::CudaError;
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
 
 #[cfg(test)]
@@ -277,7 +277,7 @@ fn admit(
 /// and the [`ProvingBackend`] that places the session's batches.
 ///
 /// Native and continuation plans require device execution from ingress through opening.
-/// A missing resource or an unsupported batch returns a [`CapabilityMiss`].
+/// A missing resource or an unsupported batch returns a [`CudaError`].
 /// Partial shapes built with [`Shape::new`] permit individual CPU batches.
 ///
 /// Ingress stages the committed rows into the arena when the shape declared
@@ -1230,7 +1230,7 @@ impl CudaSession<'_> {
         if generation != 0 {
             self.poison_resident_generation(generation);
         }
-        device(CapabilityMiss::Stage { stage })
+        device(CudaError::Stage { stage })
     }
 
     #[expect(

@@ -7,7 +7,7 @@ use crate::device::telemetry::{
     self, Execution, Observation, Outcome, Producer, ProofExecution, Stage,
 };
 use crate::device::whir::FoldedWhirError;
-use crate::{CapabilityMiss, DeviceTelemetry};
+use crate::{CudaError, DeviceTelemetry};
 use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::TraceOpeningRequest;
@@ -332,7 +332,7 @@ impl CudaSession<'_> {
 #[error("{source}: {detail}")]
 struct ProofExecutionMiss {
     #[source]
-    source: CapabilityMiss,
+    source: CudaError,
     detail: String,
 }
 
@@ -363,7 +363,7 @@ pub(super) fn finish_proof_execution(
         );
         invalidate_strict_bigint_slot(strict_bigint);
         return Err(scheme(ProofExecutionMiss {
-            source: CapabilityMiss::Stage {
+            source: CudaError::Stage {
                 stage: "proof.execution",
             },
             detail,
@@ -388,7 +388,7 @@ mod tests {
     use crate::device::telemetry::{
         Execution, Outcome, Phase, Producer, ProofExecution, Route, Stage,
     };
-    use crate::{CapabilityMiss, DeviceTelemetry};
+    use crate::{CudaError, DeviceTelemetry};
     use binary_jolt_prover::commitment::PcsDispatchError;
     use binary_jolt_prover::error::BinaryJoltProverError;
     use binary_jolt_prover::state::ProofScope;
@@ -396,7 +396,7 @@ mod tests {
     use std::iter::successors;
     use std::sync::Mutex;
 
-    // keep: (b) strict proof.execution failure reports the failing WitnessPayload event and keeps its Scheme/CapabilityMiss chain
+    // keep: (b) strict proof.execution failure reports the failing WitnessPayload event and keeps its Scheme/CudaError chain
     #[test]
     #[expect(clippy::unwrap_used, reason = "test fixtures and error assertions")]
     fn strict_proof_execution_failure_names_witness_payload_d2h() {
@@ -447,7 +447,7 @@ mod tests {
             "{debug}"
         );
         let cause = successors(Some(&prover_error as &dyn StdError), |&e| e.source())
-            .find_map(|e| e.downcast_ref::<CapabilityMiss>())
+            .find_map(|e| e.downcast_ref::<CudaError>())
             .map(ToString::to_string);
         assert_eq!(
             cause.as_deref(),

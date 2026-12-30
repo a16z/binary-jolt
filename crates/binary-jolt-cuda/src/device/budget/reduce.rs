@@ -33,7 +33,7 @@ use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::ClearDomain;
 
-use super::{Refusal, Rv64iPlanError, Shape, REDUCE_CYCLES};
+use super::{BudgetError, Rv64iPlanError, Shape, REDUCE_CYCLES};
 use crate::backend::ReduceLayouts;
 use crate::continuation_plan::bridge::arithmetic_endpoints_with;
 use crate::device::schedule::reduce_family::{FamilyCapacity, FamilyProgram};
@@ -351,7 +351,7 @@ pub(crate) fn placed_reduce_program(
             let log_records = BigintRecordReduction::planned_degrees(class)
                 .map_err(BinaryJoltVerifierError::from)?
                 .len();
-            let live = u32::try_from(class.live()).map_err(|_| Refusal::Overflow)?;
+            let live = u32::try_from(class.live()).map_err(|_| BudgetError::Overflow)?;
             let draws = MirrorCoefficients::affine_draws(placed.pointer().widths());
             let cert = PointerCertificate::bigint(
                 placed.pointer(),

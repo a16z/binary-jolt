@@ -55,7 +55,7 @@ use crate::device::{
     family_prefix_shares, telemetry::Stage, DeviceTelemetry, Shape, BITZ_FRONT, MEMORY_BYTECODE,
     ROUTER_CYCLES, ROUTER_SLOTS,
 };
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 pub(super) fn replay_verifier(transcript: &BinaryJoltTranscript) -> BinaryJoltTranscript {
     bytecode::replay_verifier(transcript)
@@ -131,7 +131,7 @@ impl MemoryLayouts {
     pub(crate) fn check_hosted_port_capability<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
-    ) -> Result<bool, CapabilityMiss> {
+    ) -> Result<bool, CudaError> {
         let bytecode_ports = self
             .record_bytecode
             .as_ref()
@@ -140,7 +140,7 @@ impl MemoryLayouts {
             return Ok(false);
         }
         if !self.covers_compact_port_read(checked) {
-            return Err(CapabilityMiss::HostedPortReadLayout);
+            return Err(CudaError::HostedPortReadLayout);
         }
         Ok(true)
     }

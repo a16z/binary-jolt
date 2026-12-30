@@ -464,7 +464,7 @@ fn t26_hosted_projection_plan_fit_and_joined_admission() {
     use crate::continuation_plan::SNAPSHOT_SLOTS;
     use crate::device::budget::{fits, StreamArtifacts, ARENA_RESERVE_BYTES, DEVICE_BYTES, OPEN};
     use crate::device::whir::CODEWORD;
-    use crate::device::{ExpandCapacity, Refusal, Shape};
+    use crate::device::{BudgetError, ExpandCapacity, Shape};
     use binary_jolt_arith::{Addon, Bytecode, Configuration, FamilyKind, Layout};
     use binary_jolt_pcs::backend::CheckedCommitShape;
     use binary_jolt_prover::stages::hosted::device::{
@@ -593,7 +593,7 @@ fn t26_hosted_projection_plan_fit_and_joined_admission() {
     // stays resident, and fits on an integrated cut; 2^23 M + 2^24 loads + 2^14 Keccak fits.
     assert!(matches!(
         plan_case(26, 0, 0, 1, true),
-        Err(Refusal::Exceeds { .. })
+        Err(BudgetError::Exceeds { .. })
     ));
     let m1_sl25 = plan_case(26, 0, 0, 1, false).unwrap();
     assert!(m1_sl25
@@ -610,11 +610,11 @@ fn t26_hosted_projection_plan_fit_and_joined_admission() {
     // 2^24 loads + 2^24 stores exceeds the resident ceiling on both working and integrated cuts.
     assert!(matches!(
         plan_case(25, 25, 0, 1, true),
-        Err(Refusal::Exceeds { .. })
+        Err(BudgetError::Exceeds { .. })
     ));
     assert!(matches!(
         plan_case(25, 25, 0, 1, false),
-        Err(Refusal::Exceeds { .. })
+        Err(BudgetError::Exceeds { .. })
     ));
 
     // Joined compile_compact admits an image exceeding 256 MiB (16,777,216 fields)

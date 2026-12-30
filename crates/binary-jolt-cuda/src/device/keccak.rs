@@ -3,7 +3,7 @@
 use binary_jolt_verifier::chains::Chains;
 use binary_jolt_verifier::statement::{FamilyDescriptor, KeccakPortFamily};
 
-use super::Refusal;
+use super::BudgetError;
 
 pub(crate) const LANES: usize = 25;
 pub(crate) const BLOCK: usize = 512;
@@ -181,14 +181,14 @@ impl Groups {
 pub(super) fn capacity(
     chains: Chains<'_>,
     families: &FamilyDescriptor,
-) -> Result<Option<usize>, Refusal> {
+) -> Result<Option<usize>, BudgetError> {
     let Some(shape) = chains.keccak_shape() else {
         return Ok(None);
     };
     // Execution trims each partition to its live prefix. The declared capacity
     // bounds that prefix even when the next dispatch has more live records.
     let count = |port: &KeccakPortFamily| {
-        usize::try_from(port.shape.capacity()).map_err(|_| Refusal::Overflow)
+        usize::try_from(port.shape.capacity()).map_err(|_| BudgetError::Overflow)
     };
     let n = shape.n();
     let counts = match families.keccak_ports() {
@@ -196,11 +196,11 @@ pub(super) fn capacity(
         // The two 256-row corners share one transpose block.
         [_, _] if n == BLOCK => [BLOCK, 0],
         [a, b] => [count(a)?, count(b)?],
-        _ => return Err(Refusal::Overflow),
+        _ => return Err(BudgetError::Overflow),
     };
-    let groups = Groups::for_counts(n, counts).ok_or(Refusal::Overflow)?;
+    let groups = Groups::for_counts(n, counts).ok_or(BudgetError::Overflow)?;
     let bytes = groups
         .layout_bytes(shape.n_log(), shape.segments(), shape.y_vars())
-        .map_err(|_| Refusal::Overflow)?;
+        .map_err(|_| BudgetError::Overflow)?;
     Ok(Some(bytes))
 }

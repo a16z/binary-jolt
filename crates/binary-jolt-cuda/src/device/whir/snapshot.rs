@@ -23,7 +23,7 @@ use super::{
     WhirArena, WhirRegions, DIGEST_BYTES, LANES,
 };
 use crate::device::plan::align_up;
-use crate::device::{DeviceTable, GpuError, OpError, ProofContext, Refusal, Shape, TableId};
+use crate::device::{BudgetError, DeviceTable, GpuError, OpError, ProofContext, Shape, TableId};
 
 /// Independent leases for the current boundary, adjacent boundary and certificate
 /// worker. Advice declares a separate slot whose rows last through its opening.
@@ -70,8 +70,8 @@ impl ContinuationSlots {
         shape: &mut Shape,
         maximum: &CheckedCommitShape,
         count: usize,
-    ) -> Result<Self, Refusal> {
-        let largest = Self::placement(maximum).map_err(|_| Refusal::Overflow)?;
+    ) -> Result<Self, BudgetError> {
+        let largest = Self::placement(maximum).map_err(|_| BudgetError::Overflow)?;
         let rows = largest.regions.rows.bytes as usize / 32;
         let mut words = largest.words;
         let mut layouts = vec![largest];
@@ -80,8 +80,8 @@ impl ContinuationSlots {
         if maximum.plan().trace_parameter_set().is_none() {
             for log_rows in 3..maximum.plan().geometry().log_rows {
                 let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows })
-                    .map_err(|_| Refusal::ContinuationSnapshotShape)?;
-                let layout = Self::placement(&commit).map_err(|_| Refusal::Overflow)?;
+                    .map_err(|_| BudgetError::ContinuationSnapshotShape)?;
+                let layout = Self::placement(&commit).map_err(|_| BudgetError::Overflow)?;
                 words = words.max(layout.words);
                 layouts.push(layout);
             }
@@ -92,8 +92,8 @@ impl ContinuationSlots {
                 let packed = shape.table(rows, 0..=u32::MAX);
                 let workspace = shape.table(words, 0..=u32::MAX);
                 slots.push((
-                    packed.map_err(|_| Refusal::Overflow)?,
-                    workspace.map_err(|_| Refusal::Overflow)?,
+                    packed.map_err(|_| BudgetError::Overflow)?,
+                    workspace.map_err(|_| BudgetError::Overflow)?,
                 ));
             }
             shape.declare_whir_schedule()?;

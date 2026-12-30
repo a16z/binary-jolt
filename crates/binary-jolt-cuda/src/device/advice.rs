@@ -30,7 +30,9 @@ use crate::device::plan::SCRATCH_PARTIALS;
 use crate::device::schedule::{Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
 use crate::device::whir::snapshot::{ContinuationSlots, FoldedContinuationOracle};
 use crate::device::whir::FoldedWhirError;
-use crate::device::{DeviceTable, GpuError, ProofContext, Refusal, Shape, TableId, MEMORY_VALUE};
+use crate::device::{
+    BudgetError, DeviceTable, GpuError, ProofContext, Shape, TableId, MEMORY_VALUE,
+};
 
 const BYTE_LIFT_FIELDS: usize = 8 * 256;
 const CLAIM: ValueRange = ValueRange { start: 0, len: 1 };
@@ -111,19 +113,19 @@ fn oracle_shape(region: AdviceRegion) -> Result<CheckedCommitShape, FoldedWhirEr
 }
 
 impl AdviceLayout {
-    pub(crate) fn declare(shape: &mut Shape, region: AdviceRegion) -> Result<Self, Refusal> {
-        let geometry =
-            ImageGeometry::new(usize::from(region.log_words())).ok_or(Refusal::AdviceWhirShape)?;
+    pub(crate) fn declare(shape: &mut Shape, region: AdviceRegion) -> Result<Self, BudgetError> {
+        let geometry = ImageGeometry::new(usize::from(region.log_words()))
+            .ok_or(BudgetError::AdviceWhirShape)?;
         let pow = round_pow_bits::<F128, BinaryJoltTranscript>(DEGREE)
-            .map_err(|_| Refusal::AdviceWhirShape)?;
-        let rounds =
-            schedule(u32::from(region.log_words()), pow).map_err(|_| Refusal::AdviceWhirShape)?;
-        let schedule = SchedulePlan::new(shape, rounds).map_err(|_| Refusal::Overflow)?;
+            .map_err(|_| BudgetError::AdviceWhirShape)?;
+        let rounds = schedule(u32::from(region.log_words()), pow)
+            .map_err(|_| BudgetError::AdviceWhirShape)?;
+        let schedule = SchedulePlan::new(shape, rounds).map_err(|_| BudgetError::Overflow)?;
         let lifetime = MEMORY_VALUE..=MEMORY_VALUE;
         let mut table = |words| {
             shape
                 .table(words, lifetime.clone())
-                .map_err(|_| Refusal::Overflow)
+                .map_err(|_| BudgetError::Overflow)
         };
         Ok(Self {
             geometry,
@@ -134,7 +136,7 @@ impl AdviceLayout {
             first: table(DEGREE + 1)?,
             slots: ContinuationSlots::declare(
                 shape,
-                &oracle_shape(region).map_err(|_| Refusal::AdviceWhirShape)?,
+                &oracle_shape(region).map_err(|_| BudgetError::AdviceWhirShape)?,
                 1,
             )?,
         })

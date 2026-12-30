@@ -37,7 +37,7 @@ pub use self::submit::{Producer, ProducerStep};
 pub(crate) use crate::device::ffi::{cuda_memcpy_async, MEMCPY_DEVICE_TO_DEVICE, SUCCESS};
 use crate::device::table::DeviceCopy;
 use crate::device::{DeviceTable, GpuError, PlanError, ProofContext, TableId};
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 const ZERO: F128 = F128::from_raw(0);
 
@@ -99,7 +99,7 @@ pub enum ScheduleError {
     #[error(transparent)]
     Gpu(#[from] GpuError),
     #[error(transparent)]
-    Capability(#[from] CapabilityMiss),
+    Capability(#[from] CudaError),
     #[error("the shape already declared spartan.outer")]
     OuterDeclared,
     #[error("the producer was planned for another schedule")]

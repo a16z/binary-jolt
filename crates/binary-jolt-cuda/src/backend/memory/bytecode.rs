@@ -33,7 +33,7 @@ use crate::device::schedule::bytecode::{
 };
 use crate::device::telemetry::{self, Phase};
 use crate::device::ExpandedTrace;
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 const BATCH: &str = "memory.bytecode";
 
@@ -115,7 +115,7 @@ where
     let bytecode = inputs.witness.bytecode();
     let hosting = checked.hosting().map_err(BinaryJoltVerifierError::from)?;
     let hosted = hosting.members(RoundBatch::Bytecode).next().is_some();
-    let missing = || device(CapabilityMiss::Stage { stage: BATCH });
+    let missing = || device(CudaError::Stage { stage: BATCH });
     let layout = {
         let _span = tracing::info_span!("cuda.memory.bytecode.match").entered();
         match layout.filter(|layout| layout.holds_geometry(checked.log_T(), bytecode.rows().len()))

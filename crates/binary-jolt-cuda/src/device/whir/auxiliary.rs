@@ -15,17 +15,17 @@ use jolt_transcript::FieldTranscript;
 use super::{
     bytes, commit_state, FoldedWhirError, ResidentLevelZero, Span, Stream, WhirArena, LANES,
 };
-use crate::device::{DeviceTable, ProofContext, Refusal, TableId};
+use crate::device::{BudgetError, DeviceTable, ProofContext, TableId};
 
 pub(in crate::device) fn auxiliary_shape(
     source: &AuxSource,
-) -> Result<CheckedCommitShape, Refusal> {
+) -> Result<CheckedCommitShape, BudgetError> {
     let shape =
         CheckedCommitShape::trace(source.geometry(), source.parameters(), AuxSource::OPENING)
-            .map_err(|_| Refusal::AuxiliaryWhirShape)?
+            .map_err(|_| BudgetError::AuxiliaryWhirShape)?
             .with_hash_suite(SUB_PROTOCOL_SUITE);
     if shape.plan().lanes() > LANES {
-        return Err(Refusal::AuxiliaryWhirShape);
+        return Err(BudgetError::AuxiliaryWhirShape);
     }
     Ok(shape)
 }

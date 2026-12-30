@@ -15,7 +15,7 @@ use super::super::levels::KeptLevels;
 use super::super::WhirArena;
 use super::Case;
 use crate::device::plan::WhirReadbackOracle;
-use crate::device::{fits, ArenaPlan, Refusal, Shape};
+use crate::device::{fits, ArenaPlan, BudgetError, Shape};
 
 fn check_replies(
     plan: &ArenaPlan,
@@ -47,7 +47,7 @@ fn check_placement(
     geometry: BitsGeometry,
     statics: StaticGeometry,
     parameters: ParameterSet,
-) -> Result<u64, Refusal> {
+) -> Result<u64, BudgetError> {
     let commit =
         CheckedCommitShape::trace(geometry, parameters, TraceOpening::Committed { statics })
             .unwrap();
@@ -110,7 +110,7 @@ fn admitted_trace_static_pairs_keep_the_selected_chain() {
             let statics = StaticGeometry::new(1, static_log + 1).unwrap();
             let placed = check_placement(geometry, statics, ParameterSet::default());
             assert!(
-                matches!(placed, Ok(_) | Err(Refusal::Exceeds { .. })),
+                matches!(placed, Ok(_) | Err(BudgetError::Exceeds { .. })),
                 "trace {log_rows}, static {static_log}: {placed:?}"
             );
         }

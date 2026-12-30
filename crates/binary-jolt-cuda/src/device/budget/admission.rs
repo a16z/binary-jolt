@@ -1,5 +1,5 @@
 use super::{
-    Refusal, Shape, Storage, BITZ_FRONT, COMMIT, EXPAND, MEMORY_BYTECODE, MEMORY_READ,
+    BudgetError, Shape, Storage, BITZ_FRONT, COMMIT, EXPAND, MEMORY_BYTECODE, MEMORY_READ,
     MEMORY_VALUE, OPEN, OUTER, REDUCE_CYCLES, ROUTER_CYCLES, ROUTER_SLOTS,
 };
 use crate::device::expand::ExpandLayout;
@@ -15,9 +15,9 @@ pub const DEVICE_BYTES: u64 = 31 << 30;
 /// Headroom the device fit check reserves outside the packed arena and paired external overhead.
 pub const ARENA_RESERVE_BYTES: u64 = 256 << 20;
 
-fn arena_budget(overhead: u64) -> Result<u64, Refusal> {
+fn arena_budget(overhead: u64) -> Result<u64, BudgetError> {
     let ceiling = DEVICE_BYTES - ARENA_RESERVE_BYTES;
-    ceiling.checked_sub(overhead).ok_or(Refusal::Exceeds {
+    ceiling.checked_sub(overhead).ok_or(BudgetError::Exceeds {
         peak: overhead,
         capacity: ceiling,
     })
@@ -36,29 +36,35 @@ const EXPANDED_BYTES_PER_CYCLE: u64 = 8 * 8 + 4;
 
 /// Places the shape's live regions and admits the exact size that the device
 /// will allocate. The census and batch lanes refine each estimated region.
-pub fn fits(shape: &Shape) -> Result<ArenaPlan, Refusal> {
+pub fn fits(shape: &Shape) -> Result<ArenaPlan, BudgetError> {
     if matches!(shape.storage, Storage::Oracles) {
         let plan = shape
             .tables
             .finish(Vec::new(), 16 * 1024 * 1024, [0; 3])
-            .map_err(|_| Refusal::Overflow)?;
+            .map_err(|_| BudgetError::Overflow)?;
         return check_size(plan, shape);
     }
     if shape.committed_sheets == 0 {
-        return Err(Refusal::NoSheets);
+        return Err(BudgetError::NoSheets);
     }
     let sheets = u64::from(shape.committed_sheets);
-    let trace = 1_u64.checked_shl(shape.log_t).ok_or(Refusal::Overflow)?;
-    let scaled = |bytes: u64| trace.checked_mul(bytes).ok_or(Refusal::Overflow);
+    let trace = 1_u64
+        .checked_shl(shape.log_t)
+        .ok_or(BudgetError::Overflow)?;
+    let scaled = |bytes: u64| trace.checked_mul(bytes).ok_or(BudgetError::Overflow);
     let estimate = |declared, bytes| if declared { Ok(0) } else { scaled(bytes) };
-    let all_sheets = |bytes: u64| scaled(bytes)?.checked_mul(sheets).ok_or(Refusal::Overflow);
+    let all_sheets = |bytes: u64| {
+        scaled(bytes)?
+            .checked_mul(sheets)
+            .ok_or(BudgetError::Overflow)
+    };
     let rows = all_sheets(32)?;
     let whir = shape.whir.map_or(Ok([0; 4]), |whir| {
         let committed = u32::try_from(whir.log_rows)
             .ok()
             .and_then(|log_rows| 1_u64.checked_shl(log_rows));
-        if committed != Some(trace.checked_mul(sheets).ok_or(Refusal::Overflow)?) {
-            return Err(Refusal::CommitRows);
+        if committed != Some(trace.checked_mul(sheets).ok_or(BudgetError::Overflow)?) {
+            return Err(BudgetError::CommitRows);
         }
         Ok([whir.codeword, whir.tree, whir.open, whir.open_region])
     })?;
@@ -84,15 +90,15 @@ pub fn fits(shape: &Shape) -> Result<ArenaPlan, Refusal> {
                 .and_then(|domain| domain.checked_mul(RECORD_BYTES))
                 .and_then(|bytes| sum.checked_add(bytes))
         })
-        .ok_or(Refusal::Overflow)?;
+        .ok_or(BudgetError::Overflow)?;
     let compact = align_up(
         scaled(CHECKPOINT_TAPE_BYTES_PER_EIGHT_CYCLES)?
             .div_ceil(8)
             .max(ALIGN),
     )
-    .ok_or(Refusal::Overflow)?;
+    .ok_or(BudgetError::Overflow)?;
     let upload_bytes = usize::try_from(compact)
-        .map_err(|_| Refusal::Overflow)?
+        .map_err(|_| BudgetError::Overflow)?
         .max(shape.expand.as_ref().map_or(0, ExpandLayout::upload_bytes));
     let expanded = shape.expand.is_some();
     let memory_trace = shape.memory_trace.is_some();
@@ -271,18 +277,18 @@ pub fn fits(shape: &Shape) -> Result<ArenaPlan, Refusal> {
     let mut plan = shape
         .tables
         .finish(reservations, upload_bytes, whir_readback_bytes)
-        .map_err(|_| Refusal::Overflow)?;
+        .map_err(|_| BudgetError::Overflow)?;
     plan.whir_openings.clone_from(&shape.whir_openings);
     plan.trace_log_rows.clone_from(&shape.trace_log_rows);
     plan.variable_trace_rows = shape.variable_trace_rows;
     if shape.holds_record_rows() {
         plan.expose_committed_rows("committed rows")
-            .map_err(|_| Refusal::Overflow)?;
+            .map_err(|_| BudgetError::Overflow)?;
     }
     check_size(plan, shape)
 }
 
-fn check_size(plan: ArenaPlan, shape: &Shape) -> Result<ArenaPlan, Refusal> {
+fn check_size(plan: ArenaPlan, shape: &Shape) -> Result<ArenaPlan, BudgetError> {
     let peak = plan.bytes();
     let capacity = match shape.storage {
         Storage::Integrated => DEVICE_BYTES,
@@ -290,7 +296,7 @@ fn check_size(plan: ArenaPlan, shape: &Shape) -> Result<ArenaPlan, Refusal> {
         Storage::Working { oracle_bytes } => arena_budget(oracle_bytes)?,
     };
     if peak > capacity || peak == DEVICE_BYTES {
-        return Err(Refusal::Exceeds { peak, capacity });
+        return Err(BudgetError::Exceeds { peak, capacity });
     }
     Ok(plan)
 }
