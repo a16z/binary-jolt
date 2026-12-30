@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 #[cfg(feature = "zk")]
 use {
     binary_jolt_verifier::advice::AdvicePolicy,
-    binary_jolt_zk_prover::{Seed, ZkDriver},
+    binary_jolt_zk_prover::{prove as prove_zk, Seed, ZkDriver},
     binary_jolt_zk_verifier::Context,
 };
 
@@ -371,15 +371,7 @@ impl Driver for ZkDriver {
     ) -> BenchResult<(Vec<u8>, [u128; 3])> {
         let backend = BinaryJoltBackend::optimized();
         let seed = Seed::new([7; 32]);
-        let prove = || {
-            Ok(binary_jolt_zk_prover::prove(
-                preprocessing,
-                statement,
-                witness,
-                &backend,
-                seed,
-            )?)
-        };
+        let prove = || Ok(prove_zk(preprocessing, statement, witness, &backend, seed)?);
         let (bytes, prove_ns) = timed_prove("zk", prove)?;
         let verifier = preprocessing.verifier();
         let digest = verifier.admission().selected_row().digest();
