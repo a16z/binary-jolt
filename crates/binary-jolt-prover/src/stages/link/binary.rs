@@ -67,6 +67,10 @@ impl BinaryRecordGroup {
         self.rows == 0
     }
 
+    pub(crate) fn bits_mut(&mut self) -> &mut Vec<u64> {
+        &mut self.bits
+    }
+
     fn index(&self, record: usize, column: usize) -> Result<usize, VerifierError> {
         if record >= self.rows || column >= self.width {
             return Err(invalid("binary cell outside group"));
