@@ -72,25 +72,7 @@ fn rows(log_rows: usize) -> Arc<[[u64; 4]]> {
 /// Column `k` at `point`: the eq-weighted sum of bit `k` of every row.
 #[cfg(feature = "cuda")]
 fn columns(rows: &[[u64; 4]], point: &[F128]) -> Vec<F128> {
-    let mut columns = vec![F128::from_raw(0); 256];
-    for (r, row) in rows.iter().enumerate() {
-        let eq = point
-            .iter()
-            .enumerate()
-            .fold(F128::from_raw(1), |eq, (i, &p)| {
-                eq * if r >> i & 1 == 1 {
-                    p
-                } else {
-                    p + F128::from_raw(1)
-                }
-            });
-        for (bit, column) in columns.iter_mut().enumerate() {
-            if row[bit / 64] >> (bit % 64) & 1 == 1 {
-                *column += eq;
-            }
-        }
-    }
-    columns
+    binary_jolt_kernels::column_pass::column_pass(rows, point).unwrap()
 }
 
 /// One opening of fixed rows, with the CPU prover's commitment and proof bytes.

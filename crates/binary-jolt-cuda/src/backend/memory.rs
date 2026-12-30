@@ -73,18 +73,6 @@ pub(crate) struct MemoryLayouts {
 }
 
 impl MemoryLayouts {
-    #[cfg(test)]
-    pub(crate) fn has_pair_reads(&self) -> bool {
-        self.read.as_ref().is_some_and(ReadLayout::has_pair_reads)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_pair_writes(&self) -> bool {
-        self.value
-            .as_ref()
-            .is_some_and(ValueLayout::has_pair_writes)
-    }
-
     pub(crate) fn declared_read(&self) -> bool {
         self.read.is_some()
     }
