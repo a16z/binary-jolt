@@ -22,7 +22,7 @@ struct AddressArgs {
   uint64_t cap_inc;
 };
 
-static_assert(sizeof(AddressArgs) == 1848 + 6 * 8);
+static_assert(sizeof(AddressArgs) == 1864 + 6 * 8);
 
 enum : uint32_t {
   kFlagWeightsMat = 1u << 0,
@@ -254,60 +254,54 @@ __device__ __forceinline__ F128 bind_cells_16(const F128* cells, const F128* b, 
 
 __device__ __forceinline__ F128 protected_mask_16(const RamArgs& a, uint64_t key) {
   const F128* controls = f16(a, 10) + a.x[19];
-  F128 sum = {0, 0};
-  for (unsigned b = 0; b < a.x[20]; ++b) {
-    const uint64_t high = controls[1 + 2 * b].lo;
-    if (key < high) sum = add(sum, controls[0]);
-    else if (key == high) sum = add(sum, controls[2 + 2 * b]);
-  }
-  return sum;
+  return protection_at(controls, a.x[20], key);
 }
 
-__device__ void protected_port_writes_16(const RamArgs& a, const F128Mul& mul, F128 (&pw)[4]) {
-  if (!a.ports.q || !a.x[20]) return;
+// Within a pack every suffix without an interval endpoint has a constant mask.
+// The other suffixes are keyed by their first endpoint, including coincident bounds.
+__device__ void project_writers(const RamArgs& a, F128Mul mul, unsigned bits, F128* local) {
+  if (!a.ports.q) return;
+  F128* ctrl = f16(a, 10) + a.x[19];
+  const unsigned tid = threadIdx.x;
+  if (tid < kPortCorners) local[tid] = {};
+  __syncthreads();
   const auto* occurrences = reinterpret_cast<const uint32_t*>(a.ports.occurrences);
   const auto* writers = reinterpret_cast<const uint32_t*>(a.ports.writers);
   const auto* deltas = reinterpret_cast<const F128*>(a.ports.deltas);
-  const auto* q = reinterpret_cast<const F128*>(a.ports.q);
   const unsigned bound = a.x[2];
-  const F128 q_low = add(F128{1, 0}, q[bound]);
-  const uint32_t suffix_lo = (a.x[24] - bound - 1) / 2;
+  const unsigned suffix_lo = (a.x[24] - bound - bits) / 2;
   for (uint64_t w = global_thread(); w < a.ports.writer_count; w += grid_stride()) {
-    const uint64_t occurrence = 2ull * writers[w];
-    const uint32_t cycle = occurrences[occurrence], address = occurrences[occurrence + 1];
-    const F128 q_suffix = eq16(a, 10, suffix_lo, address >> (bound + 1), mul);
-    const F128 weight = mul(eq16(a, 9, a.x[5], cycle, mul), global16(a, address, mul));
-    const F128 scale = mul(deltas[w], mul(weight, q_suffix));
-    const uint32_t suffix = address >> bound, base = suffix & ~1u;
-    const F128 mask_low = protected_mask_16(a, base);
-    const F128 mask_diff = add(mask_low, protected_mask_16(a, base + 1));
-    const F128 coeffs[3] = {mul(q_low, mask_low), add(mask_low, mul(q_low, mask_diff)), mask_diff};
-#pragma unroll
-    for (unsigned i = 0; i < 3; ++i) {
-      const F128 term = mul(scale, coeffs[i]);
-      if (!(suffix & 1)) pw[i] = add(pw[i], term);
-      pw[1 + i] = add(pw[1 + i], term);
+    const uint64_t offset = 2ull * writers[w];
+    const unsigned address = occurrences[offset + 1];
+    const unsigned key = address >> (bound + bits);
+    unsigned group = kMaskBounds, parity = 0;
+    for (unsigned b = 0; b < a.x[20]; ++b) {
+      const unsigned high = unsigned(ctrl[1 + 2 * b].lo >> bits);
+      if (key == high && group == kMaskBounds) group = b;
+      parity ^= unsigned(key < high);
     }
+    if (group == kMaskBounds && !parity) continue;
+    const unsigned corner = (address >> bound) & ((1u << bits) - 1);
+    const F128 weight = eq16(a, 9, a.x[5], occurrences[offset], mul);
+    const F128 prefix = global16(a, address, mul);
+    const F128 suffix = eq16(a, 10, suffix_lo, key, mul);
+    xor_f128(local + group * 16 + corner, mul(mul(weight, deltas[w]), mul(prefix, suffix)));
   }
+  __syncthreads();
+  if (tid < kPortCorners) xor_f128(ctrl + kMaskFields + tid, local[tid]);
+  __syncthreads();
 }
 
-template <unsigned Slots, unsigned Stride>
-__device__ __forceinline__ void finish_scan_moments(const RamArgs& a, const F128Mul& mul,
-                                                    const F128* all_sums, F128* out) {
+template <unsigned Slots>
+__device__ __forceinline__ void finish_scan_moments(const AddressArgs& ext, const F128* all_sums) {
   const unsigned tid = threadIdx.x;
-  for (unsigned s = tid; s < Slots; s += blockDim.x) {
-    F128 total = {0, 0};
+  if (tid >= Slots) return;
+  F128 total = {};
 #pragma unroll
-    for (unsigned w = 0; w < kWarps; ++w) total = add(total, all_sums[w * Stride + s]);
-    out[s] = total;
-  }
-  F128 pw[4] = {};
-  protected_port_writes_16(a, mul, pw);
-  block_reduce<4>(pw);
-  if (tid == 0) {
-#pragma unroll
-    for (unsigned i = 0; i < 4; ++i) out[Slots + i] = pw[i];
-  }
+  for (unsigned w = 0; w < kWarps; ++w) total = add(total, all_sums[w * Slots + tid]);
+  const auto& controls = ext.stage.controls;
+  const unsigned stride = Slots == 81 ? 96 : 32;
+  xor_f128(controls.partials + (blockIdx.x % controls.shards) * stride + tid, total);
 }
 
 __device__ __forceinline__ unsigned slot2(unsigned own, unsigned d) {
@@ -1636,7 +1630,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[26] = add(warp_sums[26], cross_v);
   __syncthreads();
-  finish_scan_moments<27, 27>(a, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<27>(ext, all_sums);
 }
 
 // 3-bit warp-striped scan (`projected in {8, 16, 32, 64, 128}`).
@@ -1816,7 +1810,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[26] = add(warp_sums[26], cross_v);
   __syncthreads();
-  finish_scan_moments<27, 27>(a, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<27>(ext, all_sums);
 }
 
 // 4-bit warp-striped scan (`projected == 16`, 81 quadrilinear moments at stride 96 in Partials).
@@ -1972,7 +1966,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[80] = add(warp_sums[80], cross_v);
   __syncthreads();
-  finish_scan_moments<81, 81>(a, mul, &s_sums[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 96);
+  finish_scan_moments<81>(ext, &s_sums[0][0]);
 }
 
 // 2-bit warp-striped scan (`projected <= 64`, 9 bilinear moments).
@@ -2146,7 +2140,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   for (unsigned offset = 16; offset; offset >>= 1) opp_v = add(opp_v, shuffle_xor(opp_v, offset));
   if (lane == 0) s_sums2[warp][7] = add(s_sums2[warp][7], opp_v);
   __syncthreads();
-  finish_scan_moments<9, 9>(a, mul, &s_sums2[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<9>(ext, &s_sums2[0][0]);
 }
 
 __device__ __forceinline__ F128 shfl_down_f128(F128 v, unsigned offset) {
@@ -2290,7 +2284,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     s_sums1[warp][2] = ex;
   }
   __syncthreads();
-  finish_scan_moments<3, 3>(a, mul, &s_sums1[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<3>(ext, &s_sums1[0][0]);
 }
 
 __device__ __forceinline__ void add_prot_slot(F128* s_sums, unsigned pack_bits, unsigned own,
@@ -2313,10 +2307,11 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
   const bool i_mat = (flags & kFlagIncMat) != 0;
   const bool p_tab = (flags & kFlagProtTable) != 0;
   const uint64_t groups = 1ull << (a.x[24] - a.x[0] - a.x[1]);
-  if (p_tab && blockIdx.x >= groups) return;
 
   __shared__ F128 s_sums[81];
   __shared__ F128 s_buf[1024];
+  project_writers(a, mul, pack_bits, s_buf);
+  if (pack_bits == 1 || (p_tab && blockIdx.x >= groups)) return;
   const unsigned tid = threadIdx.x;
   const unsigned slots = pack_bits == 4u ? 81u : pack_bits == 3u ? 27u : 9u;
   const unsigned corners = 1u << pack_bits;
@@ -2416,19 +2411,6 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
   }
 }
 
-__global__ void port_writes_only_fast(const __grid_constant__ RamArgs a,
-                                      const __grid_constant__ RawHistory raw, F128Mul mul) {
-  if (__syncthreads_or(history_failed(raw))) return;
-  F128 pw[4] = {};
-  protected_port_writes_16(a, mul, pw);
-  block_reduce<4>(pw);
-  if (threadIdx.x == 0) {
-    F128* out = f16(a, 14) + uint64_t(blockIdx.x) * 32;
-#pragma unroll
-    for (unsigned i = 0; i < 4; ++i) out[i] = pw[i];
-  }
-}
-
 static int run_pass2(const RamArgs& a, unsigned grid, uint32_t top_buckets, cudaStream_t stream) {
   msd_pass2_counts<<<grid, kBlockThreads, 0, stream>>>(a, top_buckets);
   if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
@@ -2455,7 +2437,9 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
       width < 1 || (width == 1 && (phase == 0 || phase + 1 != bits)) || width > 10 ||
       width > bits - phase ||
       bound < phase || bound >= phase + width || a.x[9] == 0 || a.x[9] > kMaxBlocks ||
-      a.x[9] > a.n[6] / 32 || a.x[7] > 3 || a.x[7] > bound - phase ||
+      !controls.shards || controls.shards > 32 || controls.pack_bits != a.x[3] + 1 ||
+      controls.shards > a.n[6] / (controls.pack_bits == 4 ? 96 : 32) ||
+      reinterpret_cast<uint64_t>(controls.partials) != a.p[14] || a.x[7] > 3 || a.x[7] > bound - phase ||
       controls.address_bits != bits || controls.phase != phase || controls.round != bound ||
       controls.recent != a.x[7] || reinterpret_cast<uint64_t>(controls.q) != a.ports.q)
     return int(cudaErrorInvalidValue);
@@ -2510,9 +2494,7 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
       if (projected != 2u || bit != 0 || phase == 0 || phase + 1 != bits || a.x[7] != 0)
         return int(cudaErrorInvalidValue);
       scan_stripes1_fast<<<grid, kBlockThreads, 0, stream>>>(ext, m);
-      return int(cudaGetLastError());
-    }
-    if (pack_bits == 4u) {
+    } else if (pack_bits == 4u) {
       if (projected != 16u || bit > 6u || grid < 3u) return int(cudaErrorInvalidValue);
       const unsigned grid4 = (32u * grid) / 96u;
       scan_stripes4_fast<<<grid4, kBlockThreads, 0, stream>>>(ext, m);
@@ -2534,19 +2516,13 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
     }
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
 
-    if (a.x[20] != 0) {
+    if (a.x[20] != 0 && (pack_bits != 1 || a.ports.q)) {
       const size_t prot_smem = (size_t(1) << bit) * sizeof(F128);
       protected_stores_fast<<<grid, kBlockThreads, prot_smem, stream>>>(ext, m, projected,
                                                                         pack_bits);
       return int(cudaGetLastError());
     }
     return int(cudaSuccess);
-  }
-
-  if (kind == 3) {
-    if (!occ || a.x[3] != 0 || a.x[7] != 0) return int(cudaErrorInvalidValue);
-    port_writes_only_fast<<<grid, kBlockThreads, 0, stream>>>(a, raw, m);
-    return int(cudaGetLastError());
   }
 
   return int(cudaErrorInvalidValue);

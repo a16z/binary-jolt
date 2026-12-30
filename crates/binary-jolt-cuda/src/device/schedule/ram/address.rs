@@ -8,9 +8,7 @@ use binary_jolt_transcript::schedule::Failure;
 use jolt_field::F128;
 
 pub(crate) use super::allocation::PROTECTED_RANGES as MAX_RANGES;
-use super::allocation::{
-    equality_entries, RamAllocationPlan, RamArgs, RamPortArgs, RamPortCounts, CHECKPOINT_BINDS,
-};
+use super::allocation::{equality_entries, RamAllocationPlan, RamArgs, RamPortArgs, RamPortCounts};
 use super::batch::Projection;
 use super::ports::{AddressPorts, RawHistory};
 use super::{disjoint, RamInitial, RamRanges, RamTrace, MAX_BLOCKS, MAX_POINT_BITS};
@@ -22,6 +20,7 @@ use crate::device::{DeviceTable, ExpandedTrace, ProofContext, Shape, TableId};
 use crate::CudaError;
 
 pub(super) const PARTIAL_STRIDE: usize = 32;
+pub(super) const SHARDS: usize = 32;
 // Slot 0 holds q_prefix, slots 1..82 hold up to 81 packed moments, and slots
 // 82..85 hold the degree-2 claim state when ports are absent.
 const MESSAGE_FIELDS: usize = 1 + 81 + 3;
@@ -184,7 +183,7 @@ pub(crate) fn address_tables(
         (Work::Controls, plan.control_entries()),
         (
             Work::Partials,
-            PARTIAL_STRIDE * plan.blocks().min(MAX_BLOCKS),
+            PARTIAL_STRIDE * plan.blocks().min(3 * SHARDS),
         ),
         (Work::Message, MESSAGE_FIELDS),
         (Work::CycleEq, equality_entries(cycles)),
@@ -384,30 +383,6 @@ impl<'a> AddressPorts<'a> {
         }
         Ok(args)
     }
-
-    fn cached_writes(
-        &self,
-        step: &impl Slots<&'a DeviceTable<F128>>,
-        masked: bool,
-        blocks: usize,
-    ) -> Result<(*const c_void, u32), Failure> {
-        // A declared writer family can have a point but no writer leases.
-        if self.counts.writers == 0 {
-            return Ok((ptr::null(), 0));
-        }
-        let Some(q) = self.q else {
-            return Ok((ptr::null(), 0));
-        };
-        let grid = if masked {
-            self.counts
-                .writers
-                .div_ceil(256)
-                .min(blocks.min(MAX_BLOCKS))
-        } else {
-            0
-        };
-        Ok((step.input(q)?, grid as u32))
-    }
 }
 
 /// Read inputs shared with the RAM cycle rounds.
@@ -430,7 +405,7 @@ pub(crate) struct AddressTables<'a> {
 }
 
 /// Native and port scans pack adjacent bits within a phase. Cached rounds
-/// only rescan protected port writes.
+/// contract both the native moments and the protected write columns.
 pub(crate) struct FoldedAddress<'a> {
     plan: RamAllocationPlan,
     tables: AddressTables<'a>,
@@ -495,6 +470,14 @@ impl FoldedAddress<'_> {
         let work = |i: Work| step.input(&self.work[i as usize]);
         let coefficient = step.draw(0)?;
         let status = step.status();
+        let q = self
+            .tables
+            .ports
+            .filter(|ports| ports.counts.writers != 0)
+            .and_then(|ports| ports.q)
+            .map(|q| step.input(q))
+            .transpose()?
+            .unwrap_or(ptr::null());
         let mut message = MessageArgs {
             partials: work(Work::Partials)?,
             state: work(Work::Message)?.cast_mut(),
@@ -506,11 +489,14 @@ impl FoldedAddress<'_> {
                 (input_claim.to_raw() >> 64) as u64,
             ],
             status,
-            grid: self.plan.blocks().min(MAX_BLOCKS) as u32,
+            grid: 0,
             mode: 0,
-            q: ptr::null(),
+            q,
             round: round as u32,
-            pad: 0,
+            bounds: (2 * self.tables.ranges.table().len()) as u32,
+            protection: work(Work::Controls)?
+                .wrapping_byte_add(16 * self.plan.protection_offset())
+                .cast_mut(),
         };
         let result = match kind {
             DeviceRound::Scan {
@@ -522,9 +508,6 @@ impl FoldedAddress<'_> {
                 mode,
             } => {
                 message.mode = mode;
-                if pack_bits == 4 {
-                    message.grid = (32 * message.grid) / 96;
-                }
                 let address_scan = self.address_scan(
                     step,
                     draws,
@@ -535,7 +518,7 @@ impl FoldedAddress<'_> {
                     recent,
                     status,
                 )?;
-                message.q = ptr::without_provenance(address_scan.scan.args.ports.q as usize);
+                message.grid = address_scan.scan.controls.shards;
                 // SAFETY: the layout bounds the work and scratch tables and the
                 // batch lends the leased source tables and bound draws.
                 let status = unsafe { address_scan.enqueue(stream) };
@@ -547,50 +530,6 @@ impl FoldedAddress<'_> {
             }
             DeviceRound::Cached { mode } if !previous.is_null() => {
                 message.mode = mode;
-                if let Some(ports) = &self.tables.ports {
-                    (message.q, message.grid) = ports.cached_writes(
-                        step,
-                        !self.tables.ranges.table().is_empty(),
-                        self.plan.blocks(),
-                    )?;
-                    if message.grid != 0 {
-                        let RamRound::Address {
-                            phase_start,
-                            phase_width,
-                            bit,
-                            ..
-                        } = RamRound::with_ports(round, address_bits, log_t)
-                            .ok_or(Failure::TableShape)?
-                        else {
-                            return Err(Failure::TableShape);
-                        };
-                        let mut address_scan = self.address_scan(
-                            step,
-                            draws,
-                            phase_start,
-                            phase_width,
-                            bit,
-                            0,
-                            0,
-                            status,
-                        )?;
-                        address_scan.scan.args.x[9] = message.grid;
-                        // SAFETY: controls and port writers borrow the same stream-ordered leases.
-                        let status = unsafe { build_controls(&address_scan.scan.controls, stream) };
-                        if status != SUCCESS {
-                            return Ok((status, degree));
-                        }
-                        // SAFETY: cached_writes bounds the grid by the leased partials.
-                        let status = unsafe {
-                            address_launch(&address_scan, AddressKernel::PortWrites, stream)
-                        };
-                        if status != SUCCESS {
-                            return Ok((status, degree));
-                        }
-                    }
-                } else {
-                    message.grid = 0;
-                }
                 // SAFETY: the preceding packed scan owns the cached sums in this workspace.
                 unsafe { emit(&message, stream) }
             }
@@ -656,12 +595,11 @@ impl FoldedAddress<'_> {
         let address_bits = self.plan.address_bits();
         let log_t = self.tables.trace.log_t();
         let round = phase_start + bit;
-        let new_phase = bit == 0;
         let controls = work(Work::Controls)?;
         let field = |offset: usize| controls.wrapping_byte_add(16 * offset);
         let eq_capacity = self.plan.address_eq_entries();
         let checkpoint_bind = field(2 * eq_capacity);
-        let protected_offset = 2 * eq_capacity + CHECKPOINT_BINDS;
+        let protected_offset = self.plan.protection_offset();
         let mut raw = RawHistory::default();
         if let Some([old, inc]) = &self.native {
             raw.native_old = step.input(old)?.addr() as u64;
@@ -721,6 +659,9 @@ impl FoldedAddress<'_> {
         x[21] = u32::try_from(step.index()).map_err(|_| Failure::TableShape)?;
         x[22] = u32::from(compact_ports);
         x[24] = address_bits as u32;
+        let grid = x[9];
+        let shards = if pack_mode == 3 { grid / 3 } else { grid }.min(SHARDS as u32);
+        let partials = work(Work::Partials)?.cast_mut();
         let args = RamArgs {
             p,
             n,
@@ -751,8 +692,11 @@ impl FoldedAddress<'_> {
                 round: round as u32,
                 recent: recent as u32,
                 ranges_count: ranges.len() as u32,
-                new_phase: u32::from(new_phase),
+                pack_bits: pack_mode + 1,
                 address_bits: address_bits as u32,
+                partials,
+                shards,
+                pad: 0,
             },
         })
     }
@@ -772,8 +716,11 @@ struct ControlArgs {
     round: u32,
     recent: u32,
     ranges_count: u32,
-    new_phase: u32,
+    pack_bits: u32,
     address_bits: u32,
+    partials: Handle,
+    shards: u32,
+    pad: u32,
 }
 
 #[repr(C)]
@@ -789,7 +736,8 @@ struct MessageArgs {
     mode: u32,
     q: *const c_void,
     round: u32,
-    pad: u32,
+    bounds: u32,
+    protection: Handle,
 }
 
 #[repr(C)]
@@ -811,7 +759,7 @@ struct AddressScan {
 }
 
 const _: () = assert!(
-    size_of::<Scan>() == 1848 && size_of::<AddressScan>() == 1896 && size_of::<MessageArgs>() == 88
+    size_of::<Scan>() == 1864 && size_of::<AddressScan>() == 1912 && size_of::<MessageArgs>() == 96
 );
 
 impl AddressScan {
@@ -826,7 +774,7 @@ impl AddressScan {
                     return status;
                 }
             }
-            if self.scan.controls.new_phase != 0 {
+            if self.scan.controls.round == self.scan.controls.phase {
                 let status = address_launch(&self, AddressKernel::PreparePhase, stream);
                 if status != SUCCESS {
                     return status;
@@ -847,7 +795,6 @@ enum AddressKernel {
     EntriesSort = 0,
     PreparePhase = 1,
     Scan = 2,
-    PortWrites = 3,
 }
 
 #[cfg(feature = "cuda")]

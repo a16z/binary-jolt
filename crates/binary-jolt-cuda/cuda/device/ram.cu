@@ -1601,6 +1601,8 @@ extern "C" int bjg_ram_value(const RamValueArgs* args, void* stream) {
   return cudaGetLastError();
 }
 
+#include "../ram/scan.cuh"
+
 namespace bjg {
 
 struct RamAddressMessageArgs {
@@ -1613,10 +1615,75 @@ struct RamAddressMessageArgs {
   const F128* status;
   uint32_t grid, mode;
   const F128* q;
-  uint32_t round, pad;
+  uint32_t round, bounds;
+  F128* protection;
 };
 
-static_assert(sizeof(RamAddressMessageArgs) == 11 * 8);
+static_assert(sizeof(RamAddressMessageArgs) == 12 * 8);
+
+__device__ __forceinline__ F128 protection_at(const F128* controls, unsigned bounds, uint64_t key) {
+  F128 sum = {0, 0};
+  for (unsigned b = 0; b < bounds; ++b) {
+    const uint64_t high = controls[1 + 2 * b].lo;
+    if (key < high) sum = add(sum, controls[0]);
+    else if (key == high) sum = add(sum, controls[2 + 2 * b]);
+  }
+  return sum;
+}
+
+// The pack fixes all higher bits. Only the endpoint groups need a nonconstant
+// mask. Fold each group's write and mask independently before multiplying.
+__device__ void writer_polynomial(const RamAddressMessageArgs& a, F128Mul mul, unsigned sub,
+                                  F128 (&terms)[3]) {
+  if (!a.q || !a.bounds) return;
+  const bool cached = sub >= 4;
+  const unsigned bits = cached ? sub - 3 : sub + 1;
+  const unsigned group = threadIdx.x / 8, pair = threadIdx.x % 8;
+  const unsigned base = 16 * group, offset = 2 * pair;
+  const bool active = (group < a.bounds || group == kMaskBounds) && offset < (1u << bits);
+  F128* writes = a.protection + kMaskFields;
+  F128* masks = writes + kPortCorners;
+  F128 w0{}, w1{}, m0{}, m1{};
+  if (active) {
+    if (cached) {
+      const F128 r = *a.previous;
+      const unsigned i = base + 2 * offset;
+      w0 = bind(mul, writes[i], writes[i + 1], r);
+      w1 = bind(mul, writes[i + 2], writes[i + 3], r);
+      m0 = bind(mul, masks[i], masks[i + 1], r);
+      m1 = bind(mul, masks[i + 2], masks[i + 3], r);
+    } else {
+      w0 = writes[base + offset];
+      w1 = writes[base + offset + 1];
+      const F128 gamma = a.protection[0];
+      if (group == kMaskBounds) {
+        m0 = m1 = gamma;
+      } else {
+        const uint64_t key = ((a.protection[1 + 2 * group].lo >> bits) << bits) + offset;
+        m0 = protection_at(a.protection, a.bounds, key);
+        m1 = protection_at(a.protection, a.bounds, key + 1);
+      }
+    }
+  }
+  __syncthreads();
+  if (active) {
+    if (bits > 1) {
+      if (cached) {
+        writes[base + offset] = w0;
+        writes[base + offset + 1] = w1;
+      }
+      masks[base + offset] = m0;
+      masks[base + offset + 1] = m1;
+    }
+    F128 suffix{1, 0};
+    for (unsigned bit = 1; bit < bits; ++bit) {
+      const F128 q = a.q[a.round + bit];
+      suffix = mul(suffix, (offset >> bit) & 1 ? q : add(q, F128{1, 0}));
+    }
+    quadratic(mul, w0, w1, mul(m0, suffix), mul(m1, suffix), terms);
+  }
+  block_reduce<3>(terms);
+}
 
 // RamEngine::port_address_message in ascending monomial order. The scan
 // includes the suffix of eq(q, address). The draws supply its prefix.
@@ -1626,9 +1693,7 @@ __device__ void port_address_wire(const F128Mul& mul, F128* m, F128 prefix, F128
   wire::stage(out, message, 3);
 }
 
-// Mode encoding: bit 3 = occupied (degree 3 + port writes), low 3 bits `sub`:
-//   0..3: 1/2/3/4-bit scan (3/9/27/81 moments + 4 port-write slots if occupied)
-//   4..6: cached contraction from 9 / 27 / 81 moments (+ 4 port-write slots if occupied).
+// Low mode bits 0..3 start a pack, 4..6 contract a cached pack.
 __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul mul) {
   const bool occupied = (args.mode & 8u) != 0;
   const unsigned sub = args.mode & 7u;
@@ -1636,53 +1701,20 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
     if (threadIdx.x < (occupied ? 4u : 3u)) args.out[threadIdx.x] = {};
     return;
   }
-  __shared__ F128 warp_sums[kWarps][32];
-  __shared__ F128 s_moments[96];
+  __shared__ F128 s_moments[81];
   __shared__ F128 s_contract[27];
   const unsigned tid = threadIdx.x;
-  const unsigned slot = tid & 31;
-  const unsigned warp = tid >> 5;
-  const unsigned nwarps = blockDim.x >> 5;
   const unsigned base_slots = sub == 3 ? 81u : sub == 2 ? 27u : sub == 1 ? 9u : sub == 0 ? 3u : 0u;
-  const unsigned width = base_slots + (occupied ? 4u : 0u);
-  if (width != 0) {
-    if (args.grid == 0) {
-      for (unsigned s = tid; s < width; s += blockDim.x) s_moments[s] = {};
-      __syncthreads();
-    } else if (sub == 3) {
-      for (unsigned base = 0; base < width; base += 32) {
-        const unsigned s = base + slot;
-        F128 sum = {};
-        if (s < width) {
-          for (unsigned i = warp; i < args.grid; i += nwarps)
-            sum = add(sum, args.partials[96 * uint64_t(i) + s]);
-        }
-        warp_sums[warp][slot] = sum;
-        __syncthreads();
-        if (tid < 32 && base + tid < width) {
-          F128 total = {};
-          for (unsigned w = 0; w < nwarps; ++w) total = add(total, warp_sums[w][tid]);
-          s_moments[base + tid] = total;
-        }
-        __syncthreads();
-      }
-    } else {
-      F128 sum = {};
-      if (slot < width) {
-        for (unsigned i = warp; i < args.grid; i += nwarps)
-          sum = add(sum, args.partials[32 * uint64_t(i) + slot]);
-      }
-      warp_sums[warp][slot] = sum;
-      __syncthreads();
-      if (tid < width) {
-        F128 total = {};
-        for (unsigned w = 0; w < nwarps; ++w) total = add(total, warp_sums[w][tid]);
-        s_moments[tid] = total;
-      }
-      __syncthreads();
-    }
-    if (sub >= 1 && sub <= 3 && tid < base_slots) args.state[1 + tid] = s_moments[tid];
+  if (tid < base_slots) {
+    F128 total{};
+    const unsigned stride = sub == 3 ? 96 : 32;
+    for (unsigned i = 0; i < args.grid; ++i) total = add(total, args.partials[stride * i + tid]);
+    s_moments[tid] = total;
+    if (sub) args.state[1 + tid] = total;
   }
+  __syncthreads();
+  F128 terms[3] = {};
+  if (occupied) writer_polynomial(args, mul, sub, terms);
   if (sub == 6) {
     const F128 r = *args.previous;
     const F128 sq = mul(r, r);
@@ -1715,7 +1747,14 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
 
   const F128 coefficient = *args.coefficient;
   if (occupied) {
-    for (unsigned i = 0; i < 4; ++i) m[3 + i] = s_moments[base_slots + i];
+    if (args.q && args.bounds) {
+      const F128 low = add(F128{1, 0}, args.q[args.round]);
+#pragma unroll
+      for (unsigned i = 0; i < 3; ++i) {
+        m[3 + i] = add(m[3 + i], mul(low, terms[i]));
+        m[4 + i] = terms[i];
+      }
+    }
     F128 prefix{1, 0};
     if (args.q && args.round != 0) {
       const F128 factor = add(F128{1, 0}, add(args.q[args.round - 1], *args.previous));
@@ -1742,11 +1781,11 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
 
 extern "C" int bjg_ram_address_message(const RamAddressMessageArgs* args, void* stream) {
   const unsigned sub = args->mode & 7u;
-  if (sub > 6u) return int(cudaErrorInvalidValue);
-  const unsigned threads = (sub >= 4u && args->grid == 0) ? 32 : kBlockThreads;
+  if (sub > 6u || args->bounds > kMaskBounds || args->grid > 32)
+    return int(cudaErrorInvalidValue);
+  const unsigned threads = sub >= 4u && !(args->q && args->bounds) ? 32 : kBlockThreads;
   ram_address_message_kernel<<<1, threads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return cudaGetLastError();
 }
 
-#include "../ram/scan.cuh"
 #include "ram/address.cuh"

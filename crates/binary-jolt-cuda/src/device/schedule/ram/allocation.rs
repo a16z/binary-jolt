@@ -1,8 +1,8 @@
 //! Bounded device storage for chronological, grouped RAM scans.
-use super::{address::PARTIAL_STRIDE, MAX_BLOCKS};
+use super::address::{PARTIAL_STRIDE, SHARDS};
 use crate::error::{CudaError, GeometryError, RamRequestError};
 
-const PARTIAL_ENTRIES: usize = PARTIAL_STRIDE * MAX_BLOCKS;
+const PARTIAL_ENTRIES: usize = PARTIAL_STRIDE * 3 * SHARDS;
 
 /// Entries of one split-equality pair over the variables of `cycles` cycles, a
 /// power of two: both halves.
@@ -236,8 +236,17 @@ impl RamAllocationPlan {
     pub(crate) fn address_eq_entries(&self) -> usize {
         2 << self.address_bits.div_ceil(2)
     }
+    pub(super) fn protection_offset(&self) -> usize {
+        2 * self.address_eq_entries() + CHECKPOINT_BINDS
+    }
     pub(super) fn control_entries(&self) -> usize {
-        2 * self.address_eq_entries() + CHECKPOINT_BINDS + PROTECTION_FIELDS
+        // Write and mask at up to 16 corners for each endpoint and the constant interior.
+        let columns = if self.ports.protected {
+            2 * 16 * (2 * PROTECTED_RANGES + 1)
+        } else {
+            0
+        };
+        self.protection_offset() + PROTECTION_FIELDS + columns
     }
 }
 
