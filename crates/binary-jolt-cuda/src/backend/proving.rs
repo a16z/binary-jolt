@@ -157,7 +157,9 @@ impl ProvingBackend for CudaSession<'_> {
             .crossings
             .as_ref()
             .filter(|_| {
-                layout.configuration().zicclsm() && self.crossing_maps_for(proof).is_none()
+                witness.device_exec_id().is_none()
+                    && layout.configuration().zicclsm()
+                    && self.crossing_maps_for(proof).is_none()
             });
         let mut crossings = None;
         let run = pool.in_place_scope(|tasks| {
@@ -601,7 +603,7 @@ impl ProvingBackend for CudaSession<'_> {
         if rows.is_some() {
             return Ok(None);
         }
-        let pending = self
+        let mut pending = self
             .staged
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -664,18 +666,69 @@ impl ProvingBackend for CudaSession<'_> {
                         )
                         .map_err(device)?;
                     }
+                    self.shape
+                        .memory_layouts_for(checked.families())
+                        .reserve_exec_history(&self.context, &mut pending.arena, witness)
+                        .map_err(device)?;
                     if has_bigint {
                         self.bind_exec_bigint(checked, proof, &pending.arena)?;
                     }
-                    pending
+                    let routers = self.shape.router_layouts_for(checked.families());
+                    let crossings = routers.crossings.as_ref();
+                    if let Some(id) = routers.integer_cycles {
+                        let placement = checked
+                            .families()
+                            .integer_placement()
+                            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                        pending.arena.integer_cycles = Some(
+                            self.context
+                                .reserve(id, placement.live() as usize)
+                                .map_err(device)?,
+                        );
+                    }
+                    let masks = crossings
+                        .map(|layout| {
+                            layout
+                                .reserve_masks(&self.context, checked.families().straddle_records())
+                        })
+                        .transpose()
+                        .map_err(device)?
+                        .unwrap_or_default();
+                    let counts = pending
                         .arena
                         .place_records(
                             checked.families(),
                             family,
                             pending.rows_offset,
                             pending.total_rows,
+                            &masks,
                         )
                         .map_err(device)?;
+                    if let Some(layout) = crossings {
+                        *pending
+                            .expanded
+                            .crossing_input
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner) =
+                            Some(layout.placed(witness.ram_port_events(), masks, counts));
+                    }
+                    *pending
+                        .expanded
+                        .integer_cycles
+                        .get_mut()
+                        .unwrap_or_else(PoisonError::into_inner) = pending
+                        .arena
+                        .integer_cycles
+                        .take()
+                        .map(DeviceTable::into_read_only);
+                    if let Some(mut history) = pending.arena.history.take() {
+                        history.crossings = counts;
+                        *pending
+                            .expanded
+                            .exec_history
+                            .get_mut()
+                            .unwrap_or_else(PoisonError::into_inner) = Some(history);
+                    }
                     let scratch = pending.arena.into_scratch();
                     let bigint_claim = if has_bigint {
                         let placement = checked

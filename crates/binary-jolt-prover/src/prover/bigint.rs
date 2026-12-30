@@ -685,10 +685,12 @@ pub(super) fn prove_checked_in<
     advice: impl ProverAdvice,
     observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
-    let integer = family.and_then(|(family, _)| family.integer_records());
-    execution.coverage = integer.map(|records| CoverageSlot {
-        records: Some(Arc::clone(records)),
-        integer: None,
+    execution.coverage = family.and_then(|(family, _)| {
+        let records = family.integer_records().cloned();
+        (records.is_some() || family.resident_integer().is_some()).then_some(CoverageSlot {
+            records,
+            integer: None,
+        })
     });
     execution.run(|execution| {
         prove_in_execution_with::<S, T, D, _, _>(

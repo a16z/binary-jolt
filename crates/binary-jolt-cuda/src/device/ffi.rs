@@ -27,7 +27,6 @@ pub(crate) const EVENT_DISABLE_TIMING: c_uint = 0x02;
 pub(crate) const HOST_ALLOC_DEFAULT: c_uint = 0x00;
 pub(crate) const MEMCPY_HOST_TO_DEVICE: c_int = 1;
 pub(crate) const MEMCPY_DEVICE_TO_HOST: c_int = 2;
-#[cfg(feature = "cuda")]
 pub(crate) const MEMCPY_DEVICE_TO_DEVICE: c_int = 3;
 pub(crate) const DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT: c_int = 16;
 pub(crate) const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR: c_int = 75;

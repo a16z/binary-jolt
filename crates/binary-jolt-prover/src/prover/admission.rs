@@ -734,10 +734,18 @@ impl WitnessAdmission {
         };
         let arithmetic = BigintHeader {
             counts: decoded.calls.bigint_counts,
-            integer_counts: decoded
-                .integer
-                .as_deref()
-                .map_or_else(Default::default, |r| r.counts().map(|c| c as u64)),
+            integer_counts: witness
+                .records
+                .sidecars
+                .m_ops
+                .resident_counts()
+                .copied()
+                .unwrap_or_else(|| {
+                    decoded
+                        .integer
+                        .as_deref()
+                        .map_or_else(Default::default, |r| r.counts().map(|c| c as u64))
+                }),
         };
         let declared = calls
             .declare(
@@ -1377,11 +1385,10 @@ impl<'w> FamilyInputs<'w> {
             (false, Some(integer)) => family.map(|f| f.with_integer_records(Arc::clone(integer))),
             (false, None) => family,
         };
-        if let Some((straddle_rows, straddle_reads)) = placed_straddles {
+        if let Some(straddle_rows) = placed_straddles {
             let family = family.as_mut().ok_or_else(shape)?;
             family.straddle_witness = Some(Arc::new(self.witness.clone()));
             family.straddles = straddle_rows;
-            family.straddle_reads = straddle_reads;
         }
         Ok(family)
     }

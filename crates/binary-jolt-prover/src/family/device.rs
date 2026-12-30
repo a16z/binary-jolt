@@ -1,5 +1,5 @@
 //! Checked compact port ranges shared by admission and the memory members.
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use binary_jolt_isa::{PortCall, PortCycle, PortWords};
 use rayon::prelude::*;
@@ -16,9 +16,9 @@ pub(crate) struct PortEntry {
 
 #[derive(Debug)]
 pub(crate) struct DeviceRecords {
-    pub sidecars: DeviceSidecars,
+    pub sidecars: Arc<DeviceSidecars>,
     pub calls: Vec<PortEntry>,
-    post: Vec<u64>,
+    pub(crate) post: Arc<Vec<u64>>,
     decoded: OnceLock<Vec<PortCycle>>,
 }
 
@@ -81,9 +81,9 @@ impl DeviceRecords {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            sidecars,
+            sidecars: Arc::new(sidecars),
             calls,
-            post,
+            post: Arc::new(post),
             decoded: OnceLock::new(),
         })
     }

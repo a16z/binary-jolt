@@ -36,9 +36,9 @@ use binary_jolt_verifier::key::FamilyEntry;
 use crate::bitz::piop::BigintRows;
 use crate::prover::bigint::ResidentBigintBridge;
 use crate::stages::link::ports::straddle::{
-    straddle_counts, straddle_records, StraddleEvents, StraddleRead,
+    device_straddle_records, straddle_counts, CrossingIndex, StraddleEvents,
 };
-use crate::stages::link::ports::{write_straddle_records, PortRecord};
+use crate::stages::link::ports::{write_straddle_records, StraddleRows};
 use binary_jolt_pcs::advise_large_buffer;
 use binary_jolt_tracer::segment::copy_zeroed_bits;
 use binary_jolt_verifier::bitz::piop::{BigintCounts, BIGINT_CLASSES};
@@ -147,12 +147,51 @@ const _: () = {
     assert!(size_of::<DeviceSelectorCounts>() == 512 && align_of::<DeviceSelectorCounts>() == 8);
 };
 
-/// Compact sidecars read back from the device executor for one chunk.
+/// Integer opcodes are counted by scout domain. The device keeps the actual
+/// records and validates the counts again while scattering the placement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeviceMRecords {
+    Retained(Vec<DeviceMOp>),
+    Resident([u64; MOpcode::ALL.len()]),
+}
+
+impl Default for DeviceMRecords {
+    fn default() -> Self {
+        Self::Retained(Vec::new())
+    }
+}
+
+impl DeviceMRecords {
+    pub fn retained(&self) -> Option<&[DeviceMOp]> {
+        match self {
+            Self::Retained(ops) => Some(ops),
+            Self::Resident(_) => None,
+        }
+    }
+
+    pub(crate) fn resident_counts(&self) -> Option<&[u64; MOpcode::ALL.len()]> {
+        match self {
+            Self::Retained(_) => None,
+            Self::Resident(counts) => Some(counts),
+        }
+    }
+
+    fn validate(&self, descriptor: &FamilyDescriptor) -> Result<(), BinaryJoltProverError> {
+        if let Some(counts) = self.resident_counts() {
+            if descriptor.integer_placement().map(RecordPlacement::counts) != Some(counts) {
+                return Err(failure("resident integer placement count mismatch"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Compact executor sidecars for one chunk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceSidecars {
-    pub m_ops: Vec<DeviceMOp>,
+    pub m_ops: DeviceMRecords,
     pub port_calls: Vec<DevicePortCall>,
-    pub port_pre_words: Vec<u64>,
+    pub port_pre_words: Arc<Vec<u64>>,
     pub straddles: Vec<DeviceStraddle>,
     pub binary_ops: Vec<DeviceBinaryOp>,
     pub selector_counts: DeviceSelectorCounts,
@@ -161,7 +200,7 @@ pub struct DeviceSidecars {
 pub(crate) struct DecodedDeviceSidecars {
     pub(crate) calls: TraceCalls,
     pub(crate) integer: Option<Arc<IntegerRecords>>,
-    pub(crate) straddles: StraddleEvents,
+    pub(crate) straddles: StraddleEvents<CrossingIndex>,
     pub(crate) straddle_counts: [u64; RecordType::STRADDLE_CLASSES],
 }
 
@@ -172,17 +211,18 @@ pub(crate) fn decode_device_sidecars(
 ) -> Result<DecodedDeviceSidecars, BinaryJoltProverError> {
     let sidecars = &inputs.sidecars;
     let port_calls = &inputs.calls;
-    if !has_m && !sidecars.m_ops.is_empty() {
+    if !has_m && sidecars.m_ops.retained().is_none_or(|ops| !ops.is_empty()) {
         return Err(failure("device M op on non-M configuration"));
     }
     let ((integer_res, straddles_res), calls_res) = rayon::join(
         || {
             rayon::join(
                 || {
-                    has_m
-                        .then(|| {
-                            IntegerRecords::from_device_m_ops(&sidecars.m_ops, cycles).map(Arc::new)
-                        })
+                    sidecars
+                        .m_ops
+                        .retained()
+                        .filter(|_| has_m)
+                        .map(|ops| IntegerRecords::from_device_m_ops(ops, cycles).map(Arc::new))
                         .transpose()
                 },
                 || StraddleEvents::from_device_sidecars(&sidecars.straddles, cycles),
@@ -779,8 +819,7 @@ pub struct FamilyWitness {
     binary: Vec<BinaryRecordTable>,
     /// The `2^{m_K}` Keccak port records of a port key, padded.
     keccak_port: [Option<Arc<[KeccakPortRecord]>>; 2],
-    pub(crate) straddles: [Arc<Vec<PortRecord>>; 2],
-    pub(crate) straddle_reads: [Arc<Vec<StraddleRead>>; 2],
+    pub(crate) straddles: [StraddleRows; 2],
     pub(crate) straddle_witness: Option<Arc<BinaryJoltWitness>>,
     integer: Option<Arc<IntegerRecords>>,
     bigint: Option<BigintRecordSource>,
@@ -796,7 +835,6 @@ impl PartialEq for FamilyWitness {
         self.binary == other.binary
             && self.keccak_port == other.keccak_port
             && self.straddles == other.straddles
-            && self.straddle_reads == other.straddle_reads
             && self.integer == other.integer
             && self.bigint == other.bigint
             && self.device_only == other.device_only
@@ -905,8 +943,7 @@ pub struct HostBigintView<'a> {
 pub(crate) struct DetachedFamilyDrop {
     pub(crate) binary: Vec<BinaryRecordTable>,
     pub(crate) keccak_port: [Option<Arc<[KeccakPortRecord]>>; 2],
-    pub(crate) straddles: [Arc<Vec<PortRecord>>; 2],
-    pub(crate) straddle_reads: [Arc<Vec<StraddleRead>>; 2],
+    pub(crate) straddles: [StraddleRows; 2],
     pub(crate) integer: Option<Arc<IntegerRecords>>,
     pub(crate) bigint_rows: Option<[BigintRows; BIGINT_CLASSES]>,
     pub(crate) bigint_pointers: Option<[Vec<usize>; BIGINT_CLASSES]>,
@@ -915,12 +952,6 @@ pub(crate) struct DetachedFamilyDrop {
 impl FamilyWitness {
     pub fn is_device_only(&self) -> bool {
         self.device_only
-    }
-
-    pub(crate) fn device_m_ops(&self) -> Option<&[DeviceMOp]> {
-        self.device_records
-            .as_ref()
-            .map(|r| r.sidecars.m_ops.as_slice())
     }
 
     pub(crate) fn device_binary_ops(&self) -> Option<&[DeviceBinaryOp]> {
@@ -933,11 +964,15 @@ impl FamilyWitness {
         self.device_precompile_cycles.as_ref()
     }
 
-    /// Port headers in the executor's original order.
-    pub fn device_call_headers(&self) -> Option<&[DevicePortCall]> {
-        self.device_records
-            .as_ref()
-            .map(|r| r.sidecars.port_calls.as_slice())
+    /// Live prefix of the checked, tail-padded partition for this port stream.
+    pub fn device_keccak_live(&self, partition: KeccakPartition, calls: usize) -> Option<usize> {
+        if self.device_records.as_ref()?.sidecars.port_calls.len() != calls {
+            return None;
+        }
+        Some(
+            self.keccak_port_records(partition)?
+                .partition_point(|record| record.flags != [false; 2]),
+        )
     }
 
     /// Owned port data for callers that require the ISA representation.
@@ -966,7 +1001,10 @@ impl FamilyWitness {
         )?);
         let decoded =
             decode_device_sidecars(cycles, descriptor.layout().configuration().m(), &inputs)?;
-        let precompile_cycles = Arc::new(PrecompileCycles::from_device_sidecars(cycles, sidecars)?);
+        let precompile_cycles = Arc::new(PrecompileCycles::from_device_sidecars(
+            cycles,
+            &inputs.sidecars,
+        )?);
         Self::from_decoded_device_sidecars(
             descriptor,
             decoded,
@@ -985,6 +1023,7 @@ impl FamilyWitness {
         inputs: Arc<DeviceRecords>,
         device_exec_id: Option<DeviceExecId>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
+        inputs.sidecars.m_ops.validate(descriptor)?;
         let bigint = descriptor.layout().configuration().xbigint();
         if !bigint && !descriptor.has_live_records() {
             return Ok(None);
@@ -994,7 +1033,7 @@ impl FamilyWitness {
             || Self::new(&decoded.calls, descriptor),
             || {
                 has_straddles
-                    .then(|| straddle_records(descriptor, decoded.straddles))
+                    .then(|| device_straddle_records(descriptor, decoded.straddles, &inputs))
                     .transpose()
             },
         );
@@ -1012,15 +1051,14 @@ impl FamilyWitness {
                 .map(|f| f.with_integer_records(integer)),
             (false, None) => family,
         };
-        if family.is_none() && (descriptor.has_bigint_records() || has_straddles) {
+        if family.is_none() && (live || has_straddles) {
             family = Some(Self::default());
         }
-        if let Some((straddle_rows, straddle_reads)) = placed_straddles {
+        if let Some(straddle_rows) = placed_straddles {
             let family = family
                 .as_mut()
                 .ok_or_else(|| failure("missing straddle family"))?;
             family.straddles = straddle_rows;
-            family.straddle_reads = straddle_reads;
         }
         if let Some(family) = family.as_mut() {
             family.device_only = true;
@@ -1065,7 +1103,9 @@ impl FamilyWitness {
             return Err(failure("sparse placement belongs to a different execution"));
         }
         self.validate_bigint_claim(descriptor, bigint_claim)?;
-        if let Some((placement, records)) = self.integer_placement_and_records(descriptor)? {
+        if let Some(resident) = self.resident_integer() {
+            resident.validate(descriptor)?;
+        } else if let Some((placement, records)) = self.integer_placement_and_records(descriptor)? {
             crate::bitz::placement::validate_retained(
                 committed_row_count(descriptor),
                 placement,
@@ -1130,7 +1170,6 @@ impl FamilyWitness {
             binary: std::mem::take(&mut self.binary),
             keccak_port: std::mem::take(&mut self.keccak_port),
             straddles: std::mem::take(&mut self.straddles),
-            straddle_reads: std::mem::take(&mut self.straddle_reads),
             integer: self.integer.take(),
             bigint_rows,
             bigint_pointers,
@@ -1255,6 +1294,11 @@ impl FamilyWitness {
             retained.trace = witness.trace.clone();
             retained.id = witness.id.clone();
         }
+    }
+
+    pub(crate) fn resident_integer(&self) -> Option<&DeviceMRecords> {
+        let ops = &self.device_records.as_ref()?.sidecars.m_ops;
+        ops.resident_counts().map(|_| ops)
     }
 
     pub(crate) fn integer_records(&self) -> Option<&Arc<IntegerRecords>> {
@@ -1653,7 +1697,6 @@ mod tests {
             binary: Vec::new(),
             keccak_port: [None, None],
             straddles: Default::default(),
-            straddle_reads: Default::default(),
             straddle_witness: Some(Arc::new(witness.clone())),
             integer: None,
             bigint: None,

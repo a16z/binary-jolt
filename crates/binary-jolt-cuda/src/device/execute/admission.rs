@@ -1,9 +1,10 @@
+use binary_jolt_prover::family::DeviceMRecords;
 use rayon::prelude::*;
 
 use super::{
-    finalize_selector_counts, unpack_port_sidecars, DeviceBinaryOp, DeviceMOp, DeviceSidecars,
-    DeviceStraddle, ExecArgs, ExecChunkInput, ExecError, ExecFault, ExecFaultCode,
-    ExecSidecarPortRaw, ExecStats, ProofContext, SELECTOR_ROWS,
+    finalize_selector_counts, unpack_port_sidecars, DeviceBinaryOp, DeviceSidecars, DeviceStraddle,
+    ExecArgs, ExecChunkInput, ExecError, ExecFault, ExecFaultCode, ExecSidecarPortRaw, ExecStats,
+    ProofContext, SELECTOR_ROWS,
 };
 use crate::device::ffi::{bjg_exec_admission, MEMCPY_DEVICE_TO_HOST};
 use crate::device::{telemetry, DeviceTable};
@@ -61,7 +62,7 @@ fn status(
     Ok(selectors)
 }
 
-const WIDTHS: [usize; 4] = [2, 3, 7, 9];
+const WIDTHS: [usize; 3] = [3, 7, 9];
 
 fn append<const N: usize, T: Send>(
     out: &mut Vec<T>,
@@ -89,8 +90,7 @@ pub(super) fn records<T>(
     let ctx = &scratch.ctx;
     let device = ctx.device();
     let sc = chunk.sidecar_counts;
-    let totals = [sc.m, sc.port, sc.straddle, sc.binary];
-    let mut m_ops = Vec::with_capacity(sc.m as usize);
+    let totals = [sc.port, sc.straddle, sc.binary];
     let mut raw = Vec::with_capacity(sc.port as usize);
     let mut straddles = Vec::with_capacity(sc.straddle as usize);
     let mut binary_ops = Vec::with_capacity(sc.binary as usize);
@@ -100,24 +100,26 @@ pub(super) fn records<T>(
         .ok_or(ExecError::Geometry("empty partition"))?;
     let origin = chunk.checkpoints[first.entry_ckpt as usize].row;
     let lowest = args.lowest_address;
-    let mut at = [0_u32; 4];
+    let mut at = [0_u32; 3];
     let mut selectors = None;
     let capacity = device.upload_slot_bytes() / 8;
     if capacity < 9 {
         return Err(ExecError::Geometry("missing admission window"));
     }
+    let slots = tracing::info_span!("cuda.exec.admission.slots").entered();
     let guard = device.upload_next.lock()?;
     for slot in 0..device.uploads.len() {
         ctx.wait_for_slot(slot)?;
     }
+    drop(slots);
     loop {
-        let mut windows = [([0_u32; 4], 0); 2];
+        let mut windows = [([0_u32; 3], 0); 2];
         for (window, slot) in windows.iter_mut().zip(&device.uploads) {
             if at == totals {
                 break;
             }
             let mut space = capacity;
-            let counts: [u32; 4] = std::array::from_fn(|i| {
+            let counts: [u32; 3] = std::array::from_fn(|i| {
                 let take = (totals[i] - at[i]).min((space / WIDTHS[i]) as u32);
                 space -= take as usize * WIDTHS[i];
                 take
@@ -147,25 +149,29 @@ pub(super) fn records<T>(
         }
         // The status transfer fences both mapped windows and rejects incomplete
         // replay before any projected record is read.
+        let wait = tracing::info_span!(
+            "cuda.exec.admission.wait",
+            mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
+            status_bytes = if selectors.is_none() {
+                (SELECTOR_ROWS + 5) * 8
+            } else {
+                0
+            },
+        )
+        .entered();
         if selectors.is_none() {
             selectors = Some(status(ctx, args, chunk)?);
         } else {
             ctx.sync_whir_compute()?;
         }
-        for (([m, p, s, b], len), slot) in windows.into_iter().zip(&device.uploads) {
+        drop(wait);
+        for (([p, s, b], len), slot) in windows.into_iter().zip(&device.uploads) {
             if len == 0 {
                 break;
             }
             telemetry::copied(MEMCPY_DEVICE_TO_HOST, len * 8);
             // SAFETY: the completed projection initialized these aligned words.
             let mut words = unsafe { std::slice::from_raw_parts(slot.host.cast::<u64>(), len) };
-            append(&mut m_ops, &mut words, m, |_, [advice, key]| DeviceMOp {
-                advice,
-                cycle: key as u32 & 0x0fff_ffff,
-                bc_idx: (key >> 32) as u32,
-                opcode: (key >> 28) as u8 & 15,
-                _pad: [0; 7],
-            });
             append(&mut raw, &mut words, p, |i, [xy, z, tape_off]| {
                 let port = chunk.ports[i];
                 let port_count = (z >> 56) as u8;
@@ -241,9 +247,13 @@ pub(super) fn records<T>(
         chunk.padding_selector,
     )?;
     Ok(DeviceSidecars {
-        m_ops,
+        m_ops: if sc.m == 0 {
+            DeviceMRecords::default()
+        } else {
+            DeviceMRecords::Resident(chunk.m_counts)
+        },
         port_calls,
-        port_pre_words,
+        port_pre_words: port_pre_words.into(),
         straddles,
         binary_ops,
         selector_counts,

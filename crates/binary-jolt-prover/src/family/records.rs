@@ -51,7 +51,6 @@ impl FamilyWitness {
             binary,
             keccak_port,
             straddles: Default::default(),
-            straddle_reads: Default::default(),
             straddle_witness: None,
             ..Self::default()
         }))

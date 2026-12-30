@@ -38,7 +38,7 @@ use super::bigint::MixedSlotMember;
 use super::outer::{disjoint, Region, Slots, Table};
 use super::ram::ports::history::HistoryIdentity;
 use super::{Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
-use crate::device::budget::{OUTER, ROUTER_CYCLES, ROUTER_SLOTS};
+use crate::device::budget::{EXPAND, ROUTER_CYCLES, ROUTER_SLOTS};
 use crate::device::context::lock;
 use crate::device::context::LeaseToken;
 pub(crate) use crate::device::expand::TraceOrigin;
@@ -713,7 +713,7 @@ impl<'a, T: Table> SlotsCore<'a, T> {
     }
 }
 
-/// Planned arena tables for staging Z3 crossing bitmaps from `RamPortEvents`.
+/// Router masks written at placement and retained through the cycle endpoints.
 #[derive(Clone, Debug)]
 pub(crate) struct CrossingUploadLayout {
     maps: [TableId<u64>; 2],
@@ -726,11 +726,47 @@ pub(crate) struct CrossingUploadLayout {
 pub(crate) struct CrossingInput {
     source: RamPortEvents,
     log_t: u32,
-    bitmaps: [Vec<u64>; 2],
+    bitmaps: CrossingMasks,
     counts: [usize; 2],
 }
 
+#[derive(Debug)]
+enum CrossingMasks {
+    Host([Vec<u64>; 2]),
+    Resident([Option<DeviceTable<u64>>; 2]),
+}
+
 impl CrossingUploadLayout {
+    pub(crate) fn reserve_masks(
+        &self,
+        ctx: &ProofContext,
+        declared: [Option<usize>; 2],
+    ) -> Result<[Option<DeviceTable<u64>>; 2], ScheduleError> {
+        let mut maps = [None, None];
+        for (i, map) in maps.iter_mut().enumerate() {
+            if declared[i].is_some() {
+                let table = ctx.reserve(self.maps[i], self.words)?;
+                ctx.zero_table(&table)?;
+                *map = Some(table);
+            }
+        }
+        Ok(maps)
+    }
+
+    pub(crate) fn placed(
+        &self,
+        source: &RamPortEvents,
+        masks: [Option<DeviceTable<u64>>; 2],
+        counts: [usize; 2],
+    ) -> CrossingInput {
+        CrossingInput {
+            source: source.clone(),
+            log_t: self.log_t,
+            bitmaps: CrossingMasks::Resident(masks),
+            counts,
+        }
+    }
+
     pub(crate) fn prepare_input(
         &self,
         ram_ports: &RamPortEvents,
@@ -741,18 +777,15 @@ impl CrossingUploadLayout {
         let mut counts = [0_usize; 2];
         let load_id = Family::StraddleLoad.ram_port_id();
         let store_id = Family::StraddleStore.ram_port_id();
-        for (cycle, words) in ram_ports.records() {
+        for (cycle, group) in ram_ports.groups() {
             if cycle >= cycles {
                 return Err(refuse());
             }
-            for word in words {
-                if word.id.lane != 0 {
-                    continue;
-                }
-                if word.id.family == load_id {
+            for id in group.port_ids() {
+                if id.family == load_id {
                     bitmaps[0][cycle >> 6] |= 1_u64 << (cycle & 63);
                     counts[0] += 1;
-                } else if word.id.family == store_id {
+                } else if id.family == store_id {
                     bitmaps[1][cycle >> 6] |= 1_u64 << (cycle & 63);
                     counts[1] += 1;
                 }
@@ -761,7 +794,7 @@ impl CrossingUploadLayout {
         Ok(CrossingInput {
             source: ram_ports.clone(),
             log_t: self.log_t,
-            bitmaps,
+            bitmaps: CrossingMasks::Host(bitmaps),
             counts,
         })
     }
@@ -772,7 +805,7 @@ impl CrossingUploadLayout {
             .checked_shl(log_t)
             .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
         let words = cycles.div_ceil(64);
-        let live = OUTER..=ROUTER_CYCLES;
+        let live = EXPAND..=ROUTER_CYCLES;
         Ok(Self {
             maps: [
                 shape.table::<u64>(words, live.clone())?,
@@ -784,8 +817,7 @@ impl CrossingUploadLayout {
         })
     }
 
-    /// Uploads load/store straddle bitmaps from `ram_ports` into the planned
-    /// read-only device tables under the caller's pre-scatter `invocation`.
+    /// Bind the masks to this history source and pre-scatter invocation.
     pub(crate) fn upload_from_ports(
         &self,
         ctx: &ProofContext,
@@ -805,17 +837,24 @@ impl CrossingUploadLayout {
             Some(input) if input.log_t == self.log_t && input.source.shares_source(ram_ports) => {
                 input
             }
-            _ => self.prepare_input(ram_ports)?,
+            Some(_) => return Err(refuse()),
+            None => self.prepare_input(ram_ports)?,
         };
         let records = [0, 1].map(|i| declared[i].map(|exp| (exp, input.counts[i])));
         let fault = DeviceTable::from_host(ctx, self.fault, &[0_u32])?.into_read_only();
-        let mut masks: [Option<DeviceTable<u64>>; 2] = [None, None];
-        for i in 0..2 {
-            if records[i].is_some() {
-                let map = DeviceTable::from_host(ctx, self.maps[i], &input.bitmaps[i])?;
-                masks[i] = Some(map.into_read_only());
+        let masks = match input.bitmaps {
+            CrossingMasks::Resident(maps) => maps,
+            CrossingMasks::Host(bitmaps) => {
+                let mut maps = [None, None];
+                for i in 0..2 {
+                    if records[i].is_some() {
+                        maps[i] = Some(DeviceTable::from_host(ctx, self.maps[i], &bitmaps[i])?);
+                    }
+                }
+                maps
             }
         }
+        .map(|map| map.map(DeviceTable::into_read_only));
         let mut maps = CrossingMaps::from_validated_bitmaps(
             ctx,
             identity,

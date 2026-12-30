@@ -369,21 +369,24 @@ fn release_retired_witness(mut retired: RetiredWitness) {
             binary,
             keccak_port,
             straddles,
-            straddle_reads,
             integer,
             bigint_rows,
             bigint_pointers,
-        }) => (
-            binary,
-            keccak_port,
-            straddles.map(|v| Arc::try_unwrap(v).ok()),
-            straddle_reads.map(|v| Arc::try_unwrap(v).ok()),
-            integer
-                .and_then(|i| Arc::try_unwrap(i).ok())
-                .map(IntegerRecords::into_vecs),
-            bigint_rows,
-            bigint_pointers,
-        ),
+        }) => {
+            let [(loads, load_reads), (stores, store_reads)] =
+                straddles.map(|s| s.into_host_buffers());
+            (
+                binary,
+                keccak_port,
+                [loads, stores],
+                [load_reads, store_reads],
+                integer
+                    .and_then(|i| Arc::try_unwrap(i).ok())
+                    .map(IntegerRecords::into_vecs),
+                bigint_rows,
+                bigint_pointers,
+            )
+        }
         None => (
             Vec::new(),
             [None, None],

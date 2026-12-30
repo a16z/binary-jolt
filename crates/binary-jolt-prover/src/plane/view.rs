@@ -3,7 +3,7 @@ use super::identity::FetchCounts;
 use super::{BinaryJoltWitness, PrecompileCycles, SharedWords, WitnessBits, WitnessId};
 use crate::continuation::capacity::CapacityPolicy;
 use crate::error::BinaryJoltProverError;
-use crate::family::{DevicePortCall, DeviceRecords, DeviceSidecars, DeviceStraddle};
+use crate::family::{DeviceRecords, DeviceSidecars};
 use crate::key::StaticBytecode;
 use binary_jolt_arith::keccak::KeccakPartition;
 #[cfg(feature = "test-utils")]
@@ -11,7 +11,9 @@ use binary_jolt_arith::records::ExecutionRecords;
 use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{BitsRow, Bytecode, Layout, TraceExponent, Variant, WORD_BYTES};
 use binary_jolt_isa::{PortCall, PortCycle};
-use binary_jolt_kernels::memory::ports::{RamPortAccess, RamPortError, RamPortId, RamPortWord};
+use binary_jolt_kernels::memory::ports::{
+    RamPortError, RamPortId, RamPortRun, RamPortSource, RunValues,
+};
 use binary_jolt_kernels::memory::RamPortEvents;
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_kernels::source::trace::{BytecodeView, TraceShape};
@@ -24,9 +26,12 @@ use binary_jolt_verifier::statement::LOG_T_MAX;
 use common::jolt_device::MemoryLayout;
 use jolt_field::F128;
 use jolt_kernels::KernelError;
-use jolt_utils::par_concat;
 use rayon::prelude::*;
-use std::{iter::Chain, slice::Iter, sync::Arc};
+use std::{
+    iter::Chain,
+    slice::Iter,
+    sync::{Arc, OnceLock},
+};
 
 /// Borrowed initial memory; device trace shares the immutable image and checked input
 /// words instead of cloning them into a per-proof sparse mirror.
@@ -119,7 +124,6 @@ pub struct BinaryWitnessView<'a> {
     pub(crate) initial_registers: &'a [u64],
     pub(crate) final_ram: &'a Arc<Vec<u64>>,
     pub(crate) final_pc: u64,
-    pub(crate) device_straddles: Option<&'a [DeviceStraddle]>,
     pub(crate) device_port_calls: Option<&'a DeviceRecords>,
     pub(crate) device_exec_id: Option<&'a DeviceExecId>,
 }
@@ -169,20 +173,9 @@ impl<'a> BinaryWitnessView<'a> {
         self.final_pc
     }
 
-    /// Compact straddle sidecars when this view comes from a [`DeviceChunkWitness`].
-    pub fn device_straddles(self) -> Option<&'a [DeviceStraddle]> {
-        self.device_straddles
-    }
-
     /// Decoded port calls when this view comes from a [`DeviceChunkWitness`].
     pub fn device_port_calls(self) -> Option<&'a [PortCycle]> {
         self.device_port_calls.map(DeviceRecords::decoded)
-    }
-
-    /// Call identities without materializing per-port word vectors.
-    pub fn device_call_headers(self) -> Option<&'a [DevicePortCall]> {
-        self.device_port_calls
-            .map(|r| r.sidecars.port_calls.as_slice())
     }
 
     /// One-use execution identity when this view comes from a device-executed chunk.
@@ -235,358 +228,225 @@ pub struct DeviceChunkWitness {
     pub(crate) final_pc: u64,
 }
 
-#[derive(Clone, Copy, Default)]
-struct PortFamilyOffsets {
-    keccak: [usize; 2],
-    bigint: [usize; BIGINT_CLASSES],
-    straddles: [usize; 2],
+#[derive(Debug)]
+struct DevicePorts {
+    records: Arc<DeviceRecords>,
+    addresses: Vec<[u32; 3]>,
+    shared_cycles: bool,
+    call_ranks: OnceLock<Vec<u32>>,
+    crossing_ranks: OnceLock<Vec<u32>>,
 }
 
-impl PortFamilyOffsets {
-    fn checked_add_assign(&mut self, other: &Self) -> Result<(), RamPortError> {
-        for (dst, &src) in self.keccak.iter_mut().zip(&other.keccak) {
-            *dst = dst.checked_add(src).ok_or(RamPortError::Capacity)?;
+impl RamPortSource for DevicePorts {
+    fn group(&self, cycle: usize) -> [Option<RamPortRun<'_>>; 4] {
+        let mut runs = [None; 4];
+        let calls = &self.records.calls;
+        if let Ok(i) = calls.binary_search_by_key(&cycle, |call| call.cycle) {
+            let ranks = self.call_ranks.get_or_init(|| {
+                let mut hashes = [0u32; 2];
+                let mut integers = [0u32; BIGINT_CLASSES];
+                calls
+                    .iter()
+                    .map(|entry| {
+                        let next = match entry.call {
+                            PortCall::Keccak(k) => &mut hashes[KeccakPartition::of(k).index()],
+                            PortCall::Bigint(x) => &mut integers[usize::from(x.index())],
+                        };
+                        let rank = *next;
+                        *next += 1;
+                        rank
+                    })
+                    .collect()
+            });
+            let call = &calls[i];
+            let family = RamPortPlan::family(call.call);
+            for (port, (_, pre, post)) in self.records.ports(call).enumerate() {
+                runs[port + 1] = Some(RamPortRun {
+                    id: RamPortId {
+                        family,
+                        record: ranks[i] as usize,
+                        port,
+                        lane: 0,
+                    },
+                    address: self.addresses[i][port] as usize,
+                    values: RunValues::Call { pre, post },
+                });
+            }
+            if !self.shared_cycles {
+                return runs;
+            }
         }
-        for (dst, &src) in self.bigint.iter_mut().zip(&other.bigint) {
-            *dst = dst.checked_add(src).ok_or(RamPortError::Capacity)?;
-        }
-        for (dst, &src) in self.straddles.iter_mut().zip(&other.straddles) {
-            *dst = dst.checked_add(src).ok_or(RamPortError::Capacity)?;
-        }
-        Ok(())
-    }
-
-    fn next_call(&mut self, call: PortCall) -> Result<usize, RamPortError> {
-        let slot = match call {
-            PortCall::Keccak(flavour) => &mut self.keccak[KeccakPartition::of(flavour).index()],
-            PortCall::Bigint(class) => &mut self.bigint[usize::from(class.index())],
-        };
-        let record = *slot;
-        *slot = record.checked_add(1).ok_or(RamPortError::Capacity)?;
-        Ok(record)
-    }
-
-    fn next_straddle(&mut self, is_store: bool) -> Result<usize, RamPortError> {
-        let slot = &mut self.straddles[usize::from(is_store)];
-        let record = *slot;
-        *slot = record.checked_add(1).ok_or(RamPortError::Capacity)?;
-        Ok(record)
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Change<'a> {
-    Delta(&'a [u64]),
-    Post(&'a [u64]),
-}
-
-impl<'a> Change<'a> {
-    fn words(&self) -> &'a [u64] {
-        match self {
-            Self::Delta(words) | Self::Post(words) => words,
-        }
-    }
-}
-
-struct PortRun<'a> {
-    first: usize,
-    id: RamPortId,
-    address: usize,
-    old: &'a [u64],
-    delta: Option<Change<'a>>,
-}
-
-impl PortRun<'_> {
-    fn word(&self, index: usize) -> RamPortWord {
-        let lane = index - self.first;
-        let old = Some(self.old[lane]);
-        let access = match &self.delta {
-            Some(change) => RamPortAccess::Write {
-                old,
-                delta: match change {
-                    Change::Delta(d) => d[lane],
-                    Change::Post(p) => self.old[lane] ^ p[lane],
+        let crossings = &self.records.sidecars.straddles;
+        if let Ok(i) = crossings.binary_search_by_key(&cycle, |s| s.cycle as usize) {
+            let ranks = self.crossing_ranks.get_or_init(|| {
+                let mut counts = [0u32; 2];
+                crossings
+                    .iter()
+                    .map(|s| {
+                        let next = &mut counts[usize::from(s.kind_code > 8)];
+                        let rank = *next;
+                        *next += 1;
+                        rank
+                    })
+                    .collect()
+            });
+            let s = &crossings[i];
+            let store = s.kind_code > 8;
+            let family = if store {
+                Family::StraddleStore
+            } else {
+                Family::StraddleLoad
+            };
+            runs[0] = Some(RamPortRun {
+                id: RamPortId {
+                    family: family.ram_port_id(),
+                    record: ranks[i] as usize,
+                    port: 0,
+                    lane: 0,
                 },
-            },
-            None => RamPortAccess::Read { old },
-        };
-        RamPortWord {
-            id: RamPortId { lane, ..self.id },
-            address: self.address + lane,
-            access,
+                address: s.ram_index as usize,
+                values: RunValues::Crossing {
+                    old: s.pre,
+                    delta: store.then_some(s.delta),
+                },
+            });
+        }
+        runs
+    }
+
+    fn visit(&self, emit: &mut dyn FnMut(usize, usize)) {
+        let mut crossings = self.records.sidecars.straddles.iter().peekable();
+        for call in &self.records.sidecars.port_calls {
+            while let Some(s) = crossings.next_if(|s| s.cycle < call.cycle) {
+                emit(s.cycle as usize, 2);
+            }
+            let same = crossings.next_if(|s| s.cycle == call.cycle).is_some();
+            emit(
+                call.cycle as usize,
+                usize::from(call.pre_len) + 2 * usize::from(same),
+            );
+        }
+        for s in crossings {
+            emit(s.cycle as usize, 2);
         }
     }
 }
 
-#[tracing::instrument(skip_all, name = "cuda.admission.ram_events", fields(calls=records.calls.len(), crossings=straddles.len()))]
-pub(crate) fn build_device_ram_ports<'a>(
+fn checked_range(
+    address: usize,
+    len: usize,
+    ram_words: usize,
+) -> Result<(usize, usize), RamPortError> {
+    let end = address.checked_add(len).ok_or(RamPortError::Capacity)?;
+    if len == 0 {
+        return Err(RamPortError::Shape);
+    }
+    if end > ram_words {
+        return Err(RamPortError::Address {
+            address: end - 1,
+            words: ram_words,
+        });
+    }
+    if end - 1 > u32::MAX as usize {
+        return Err(RamPortError::Capacity);
+    }
+    Ok((address, end))
+}
+
+#[tracing::instrument(skip_all, name = "cuda.admission.ram_events", fields(calls=records.calls.len(), crossings=records.sidecars.straddles.len()))]
+pub(crate) fn build_device_ram_ports(
     cycles: usize,
     ram_words: usize,
     io: &MemoryLayout,
-    records: &'a DeviceRecords,
-    straddles: &'a [DeviceStraddle],
+    records: &Arc<DeviceRecords>,
 ) -> Result<RamPortEvents, BinaryJoltProverError> {
-    let port_calls = &records.calls;
-    const PARTITION_CHUNK: usize = 4_096;
-    if port_calls.is_empty() && straddles.is_empty() {
-        return Ok(RamPortEvents::EMPTY);
-    }
-    if let Some(bad) = port_calls
-        .par_windows(2)
-        .find_first(|w| w[0].cycle >= w[1].cycle)
-    {
-        return Err(RamPortError::Cycle {
-            cycle: bad[1].cycle,
-            cycles,
+    let calls = &records.calls;
+    let crossings = &records.sidecars.straddles;
+    crossings.par_iter().enumerate().try_for_each(|(i, s)| {
+        let cycle = s.cycle as usize;
+        if cycle >= cycles || (i > 0 && crossings[i - 1].cycle >= s.cycle) {
+            return Err(RamPortError::Cycle { cycle, cycles });
         }
-        .into());
-    }
-    if let Some(last) = port_calls.last().filter(|call| call.cycle >= cycles) {
-        return Err(RamPortError::Cycle {
-            cycle: last.cycle,
-            cycles,
+        if !matches!(s.kind_code, 1..=11) || (s.kind_code <= 8 && s.delta != [0, 0]) {
+            return Err(RamPortError::Shape);
         }
-        .into());
-    }
-    if let Some(bad) = straddles
-        .par_windows(2)
-        .find_first(|w| w[0].cycle >= w[1].cycle)
-    {
-        return Err(RamPortError::Cycle {
-            cycle: bad[1].cycle as usize,
-            cycles,
-        }
-        .into());
-    }
-    if let Some(last) = straddles
-        .last()
-        .filter(|entry| entry.cycle as usize >= cycles)
-    {
-        return Err(RamPortError::Cycle {
-            cycle: last.cycle as usize,
-            cycles,
-        }
-        .into());
-    }
-
-    // Partition on strictly increasing split cycles so no cycle crosses a partition.
-    let total = port_calls.len() + straddles.len();
-    let ranges = if total <= PARTITION_CHUNK {
-        vec![(0..port_calls.len(), 0..straddles.len())]
-    } else {
-        let mut ranges = Vec::with_capacity(total.div_ceil(PARTITION_CHUNK));
-        let (mut c0, mut s0) = (0_usize, 0_usize);
-        if port_calls.len() >= straddles.len() {
-            while c0 < port_calls.len() {
-                let c1 = (c0 + PARTITION_CHUNK).min(port_calls.len());
-                let s1 = if c1 == port_calls.len() {
-                    straddles.len()
-                } else {
-                    let split = port_calls[c1].cycle;
-                    s0 + straddles[s0..].partition_point(|st| (st.cycle as usize) < split)
-                };
-                ranges.push((c0..c1, s0..s1));
-                c0 = c1;
-                s0 = s1;
-            }
-        } else {
-            while s0 < straddles.len() {
-                let s1 = (s0 + PARTITION_CHUNK).min(straddles.len());
-                let c1 = if s1 == straddles.len() {
-                    port_calls.len()
-                } else {
-                    let split = straddles[s1].cycle as usize;
-                    c0 + port_calls[c0..].partition_point(|call| call.cycle < split)
-                };
-                ranges.push((c0..c1, s0..s1));
-                c0 = c1;
-                s0 = s1;
-            }
-        }
-        ranges
-    };
-
-    let part_counts = ranges
-        .par_iter()
-        .map(
-            |(c_range, s_range)| -> Result<(PortFamilyOffsets, usize), BinaryJoltProverError> {
-                let mut offsets = PortFamilyOffsets::default();
-                let mut word_count = 0_usize;
-                for call in &port_calls[c_range.clone()] {
-                    let _ = offsets.next_call(call.call)?;
-                    word_count = word_count
-                        .checked_add(usize::from(records.sidecars.port_calls[call.index].pre_len))
-                        .ok_or(RamPortError::Capacity)?;
+        let _ = checked_range(
+            usize::try_from(s.ram_index).map_err(|_| RamPortError::Capacity)?,
+            2,
+            ram_words,
+        )?;
+        Ok(())
+    })?;
+    const CHUNK: usize = 4096;
+    let mut addresses = vec![[0u32; 3]; calls.len()];
+    let (overlap, words) = calls
+        .par_chunks(CHUNK)
+        .zip(addresses.par_chunks_mut(CHUNK))
+        .map(|(chunk, bases)| -> Result<_, BinaryJoltProverError> {
+            let start = crossings.partition_point(|s| (s.cycle as usize) < chunk[0].cycle);
+            let mut remaining = crossings[start..].iter().peekable();
+            let mut overlap = 0usize;
+            let mut words = 0usize;
+            let mut writers = Vec::with_capacity(4);
+            for (call, bases) in chunk.iter().zip(bases) {
+                writers.clear();
+                while remaining
+                    .next_if(|s| (s.cycle as usize) < call.cycle)
+                    .is_some()
+                {}
+                if let Some(s) = remaining.next_if(|s| s.cycle as usize == call.cycle) {
+                    overlap += 1;
+                    if s.kind_code > 8 {
+                        let address = s.ram_index as usize;
+                        writers.push((address, address + 2));
+                    }
                 }
-                for entry in &straddles[s_range.clone()] {
-                    let is_store = match entry.kind_code {
-                        1..=8 => false,
-                        9..=11 => true,
-                        _ => return Err(RamPortError::Shape.into()),
-                    };
-                    if !is_store && entry.delta != [0, 0] {
+                let header = &records.sidecars.port_calls[call.index];
+                words += usize::from(header.pre_len);
+                for (port, abi) in call.call.ports().enumerate() {
+                    let first = header.first_addr[port];
+                    let last = abi
+                        .words
+                        .checked_sub(1)
+                        .and_then(|lane| u64::try_from(lane).ok())
+                        .and_then(|lane| lane.checked_mul(WORD_BYTES))
+                        .and_then(|offset| first.checked_add(offset));
+                    if !first.is_multiple_of(WORD_BYTES) || last.is_none() {
                         return Err(RamPortError::Shape.into());
                     }
-                    let _ = offsets.next_straddle(is_store)?;
-                    word_count = word_count.checked_add(2).ok_or(RamPortError::Capacity)?;
-                }
-                Ok((offsets, word_count))
-            },
-        )
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut bases = Vec::with_capacity(part_counts.len());
-    let mut running = PortFamilyOffsets::default();
-    let mut word_count = 0usize;
-    for (counts, words) in &part_counts {
-        bases.push((running, word_count));
-        running.checked_add_assign(counts)?;
-        word_count = word_count
-            .checked_add(*words)
-            .ok_or(RamPortError::Capacity)?;
-    }
-    if word_count > u32::MAX as usize {
-        return Err(RamPortError::Capacity.into());
-    }
-    let parts = ranges
-        .into_par_iter()
-        .zip(bases)
-        .map(
-            |((c_range, s_range), (mut ordinals, mut first))| -> Result<_, BinaryJoltProverError> {
-                let mut starts = Vec::with_capacity(c_range.len() + s_range.len());
-                let mut runs = Vec::with_capacity(3 * c_range.len() + s_range.len());
-                let mut calls = port_calls[c_range].iter().peekable();
-                let mut crossings = straddles[s_range].iter().peekable();
-                let mut writers = Vec::new();
-                let mut push = |cycle,
-                                family,
-                                record,
-                                port,
-                                address: usize,
-                                old: &'a [u64],
-                                delta: Option<Change<'a>>| {
-                    let end = address
-                        .checked_add(old.len())
-                        .ok_or(RamPortError::Capacity)?;
-                    if old.is_empty()
-                        || delta.as_ref().is_some_and(|d| d.words().len() != old.len())
-                    {
-                        return Err(RamPortError::Shape);
-                    }
-                    if starts.last().is_none_or(|&(previous, _)| previous != cycle) {
-                        starts.push((cycle, first));
-                        writers.clear();
-                    }
-                    if delta.is_some() {
-                        for &(lo, hi) in &writers {
-                            if address < hi && lo < end {
+                    let base = usize::try_from(io.remapped_word_address(first)?)
+                        .map_err(|_| RamPortError::Capacity)?;
+                    let (lo, hi) = checked_range(base, abi.words, ram_words)?;
+                    bases[port] = lo as u32;
+                    if abi.access.writes() {
+                        for &(start, end) in &writers {
+                            if lo < end && start < hi {
                                 return Err(RamPortError::Writers {
-                                    cycle,
-                                    address: address.max(lo),
-                                });
+                                    cycle: call.cycle,
+                                    address: lo.max(start),
+                                }
+                                .into());
                             }
                         }
-                        writers.push((address, end));
-                    }
-                    runs.push(PortRun {
-                        first,
-                        id: RamPortId {
-                            family,
-                            record,
-                            port,
-                            lane: 0,
-                        },
-                        address,
-                        old,
-                        delta,
-                    });
-                    first += old.len();
-                    Ok(())
-                };
-                while calls.peek().is_some() || crossings.peek().is_some() {
-                    if let Some(entry) = crossings
-                        .next_if(|s| calls.peek().is_none_or(|c| c.cycle >= s.cycle as usize))
-                    {
-                        let store = entry.kind_code > 8;
-                        let family = if store {
-                            Family::StraddleStore
-                        } else {
-                            Family::StraddleLoad
-                        };
-                        let address =
-                            usize::try_from(entry.ram_index).map_err(|_| RamPortError::Capacity)?;
-                        push(
-                            entry.cycle as usize,
-                            family.ram_port_id(),
-                            ordinals.next_straddle(store)?,
-                            0,
-                            address,
-                            &entry.pre,
-                            store.then_some(Change::Delta(&entry.delta)),
-                        )?;
-                    } else if let Some(call) = calls.next() {
-                        let family = RamPortPlan::family(call.call);
-                        let record = ordinals.next_call(call.call)?;
-                        for (port, (address, old, post)) in records.ports(call).enumerate() {
-                            let last = old
-                                .len()
-                                .checked_sub(1)
-                                .and_then(|lane| u64::try_from(lane).ok())
-                                .and_then(|lane| lane.checked_mul(WORD_BYTES))
-                                .and_then(|offset| address.checked_add(offset));
-                            if !address.is_multiple_of(WORD_BYTES) || last.is_none() {
-                                return Err(RamPortError::Shape.into());
-                            }
-                            let address = usize::try_from(io.remapped_word_address(address)?)
-                                .map_err(|_| RamPortError::Capacity)?;
-                            push(
-                                call.cycle,
-                                family,
-                                record,
-                                port,
-                                address,
-                                old,
-                                post.map(Change::Post),
-                            )?;
-                        }
+                        writers.push((lo, hi));
                     }
                 }
-                Ok((starts, runs))
-            },
-        )
-        .collect::<Result<Vec<_>, _>>()?;
-    let (starts, runs): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
-    let (starts, words) = rayon::join(
-        || par_concat(&starts),
-        || {
-            // Each worker finds its starting run once. Indexed collection writes
-            // the final word array directly, with no partition-sized word copies.
-            (0..word_count)
-                .into_par_iter()
-                .with_min_len(4096)
-                .map_init(
-                    || None,
-                    |cursor, index| {
-                        let (partition, run) = cursor.get_or_insert_with(|| {
-                            let p = runs.partition_point(|part| part[0].first <= index) - 1;
-                            (p, runs[p].partition_point(|span| span.first <= index) - 1)
-                        });
-                        if index >= runs[*partition][*run].first + runs[*partition][*run].old.len()
-                        {
-                            *run += 1;
-                            if *run == runs[*partition].len() {
-                                *partition += 1;
-                                *run = 0;
-                            }
-                        }
-                        runs[*partition][*run].word(index)
-                    },
-                )
-                .collect()
+            }
+            Ok((overlap, words))
+        })
+        .try_reduce(|| (0, 0), |(a, b), (c, d)| Ok((a + c, b + d)))?;
+    Ok(RamPortEvents::from_source(
+        cycles,
+        ram_words,
+        calls.len() + crossings.len() - overlap,
+        words + 2 * crossings.len(),
+        DevicePorts {
+            records: Arc::clone(records),
+            addresses,
+            shared_cycles: overlap != 0,
+            call_ranks: OnceLock::new(),
+            crossing_ranks: OnceLock::new(),
         },
-    );
-    Ok(RamPortEvents::from_expansion(
-        cycles, ram_words, starts, words,
     )?)
 }
 
@@ -655,15 +515,7 @@ impl DeviceChunkWitness {
                 .in_scope(|| DeviceRecords::new(inputs.sidecars, inputs.post_words, cycles))?,
         );
         let (ram_ports, precompile_cycles) = rayon::join(
-            || {
-                build_device_ram_ports(
-                    cycles,
-                    ram_words,
-                    &inputs.io,
-                    &records,
-                    &records.sidecars.straddles,
-                )
-            },
+            || build_device_ram_ports(cycles, ram_words, &inputs.io, &records),
             || PrecompileCycles::from_device_sidecars(cycles, &records.sidecars),
         );
         let precompile_cycles = Arc::new(precompile_cycles?);
@@ -714,7 +566,6 @@ impl DeviceChunkWitness {
             initial_registers: &self.initial_registers,
             final_ram: &self.final_ram,
             final_pc: self.final_pc,
-            device_straddles: Some(&self.records.sidecars.straddles),
             device_port_calls: Some(&self.records),
             device_exec_id: self.exec_id.as_ref(),
         }

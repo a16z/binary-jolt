@@ -6,6 +6,8 @@ mod admission;
 mod bigint;
 #[cfg(test)]
 mod context;
+mod history;
+pub(crate) use history::ExecHistory;
 mod place;
 #[cfg(test)]
 pub(crate) use place::check_placement_rules;
@@ -484,7 +486,7 @@ impl ExecRecordDomains {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DomainKind {
     Unassigned,
-    M,
+    M(u8),
     Port,
     Straddle,
     Binary,
@@ -635,7 +637,7 @@ impl ExecProgram {
             let domain = pc_domains.get(slot).copied().unwrap_or(NO_RECORD_DOMAIN);
             let inst = lower_exec_inst(row, config, domain)?;
             let kind = match inst.op {
-                op if op == ExecOp::MulM as u8 => DomainKind::M,
+                op if op == ExecOp::MulM as u8 => DomainKind::M(inst.aux),
                 op if op == ExecOp::PortCall as u8 => DomainKind::Port,
                 op if op == ExecOp::Clmul as u8 || op == ExecOp::Gf128 as u8 => DomainKind::Binary,
                 _ => DomainKind::Ambiguous,
@@ -1221,6 +1223,13 @@ pub struct ExecChunkInput {
     padding: ExecPadding,
     padding_selector: u8,
     sidecar_counts: ExecSidecarCounts,
+    m_counts: [u64; MOpcode::ALL.len()],
+}
+
+struct Partition {
+    segments: Vec<ExecSegment>,
+    sidecar_counts: ExecSidecarCounts,
+    m_counts: [u64; MOpcode::ALL.len()],
 }
 
 /// Exact byte breakdown of the per-chunk H2D upload.
@@ -1301,7 +1310,11 @@ impl ExecChunkInput {
             || Self::validate_partition(program, &spec),
             || tape::pack(&program.tape_pool, &spec.tape),
         );
-        let (segments, sidecar_counts) = partition?;
+        let Partition {
+            segments,
+            sidecar_counts,
+            m_counts,
+        } = partition?;
         Ok(Self {
             program_id: program.program_id,
             binding_digest: program.binding_digest,
@@ -1324,13 +1337,14 @@ impl ExecChunkInput {
             padding,
             padding_selector,
             sidecar_counts,
+            m_counts,
         })
     }
 
     fn validate_partition(
         program: &ExecProgram,
         spec: &ExecChunkSpec,
-    ) -> Result<(Vec<ExecSegment>, ExecSidecarCounts), ExecError> {
+    ) -> Result<Partition, ExecError> {
         let tape_len = spec.tape.len() as u64;
         let post_words_len = spec.post_words.len() as u64;
 
@@ -1339,6 +1353,7 @@ impl ExecChunkInput {
         let mut prev_exit: Option<&ExecCheckpoint> = None;
         let mut expected_port_start = 0_u32;
         let mut totals = ExecSidecarCounts::default();
+        let mut m_counts = [0_u64; MOpcode::ALL.len()];
 
         for seg in &spec.segments {
             let entry = spec
@@ -1430,7 +1445,10 @@ impl ExecChunkInput {
                 if entry_rec.count != 0 {
                     let count = u32::from(entry_rec.count);
                     let dst = match kind {
-                        DomainKind::M => &mut seg_sc.m,
+                        DomainKind::M(op) => {
+                            m_counts[usize::from(op)] += u64::from(count);
+                            &mut seg_sc.m
+                        }
                         DomainKind::Port => &mut seg_sc.port,
                         DomainKind::Straddle => &mut seg_sc.straddle,
                         DomainKind::Binary => &mut seg_sc.binary,
@@ -1493,7 +1511,11 @@ impl ExecChunkInput {
         }
 
         totals.port = expected_port_start;
-        Ok((segments, totals))
+        Ok(Partition {
+            segments,
+            sidecar_counts: totals,
+            m_counts,
+        })
     }
 
     fn matches_program(&self, program: &ExecProgram) -> bool {
@@ -2484,6 +2506,8 @@ pub(crate) fn execute_planned_segments(
     let sidecars = tracing::info_span!("cuda.exec.admission")
         .in_scope(|| admission::records(&scratch, &args, chunk))?;
     let arena = ExecSidecarArena {
+        integer_cycles: None,
+        history: None,
         scratch,
         mul: m_off,
         straddles: straddle_off,

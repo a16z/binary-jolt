@@ -150,10 +150,17 @@ pub struct ResidentRecordCheckSpec<'a> {
     pub row_count: usize,
 }
 
-/// Device-resident M prefix gather whose native column lives only on device.
+/// The integer pointer table is written in placement order by segment replay.
+#[derive(Clone, Copy)]
+pub enum PrefixCycles<T> {
+    Integer(usize),
+    Product(T),
+}
+
+/// A prefix gather whose native column lives only on device.
 pub struct DevicePrefixGatherSpec<'a> {
     pub gather: &'a SourceGather,
-    pub record_cycles: &'a [usize],
+    pub record_cycles: PrefixCycles<&'a [usize]>,
     pub trace_cycles: usize,
 }
 
@@ -608,12 +615,19 @@ pub struct CycleTermsSpec<'a> {
     pub read_order: &'a [usize],
 }
 
+/// Cycle addresses for a projected family, in its committed rank order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectionCycles<'a> {
+    Host(&'a [usize]),
+    Integer(usize),
+}
+
 /// Borrowed mapped-gather inputs for device-side L2 cycle-weight projection.
 #[derive(Clone, Copy, Debug)]
 pub struct CycleProjectionSpec<'a> {
     pub gathers: &'a [SourceGather],
     pub alphas: &'a [F128],
-    pub record_cycles: &'a [usize],
+    pub record_cycles: ProjectionCycles<'a>,
 }
 
 pub struct PortLinkSpec<'a> {

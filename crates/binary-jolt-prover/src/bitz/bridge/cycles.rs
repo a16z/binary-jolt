@@ -432,8 +432,11 @@ impl HostedProver for NativeCycles {
 
 impl CycleOutput {
     fn wire_len(&self, ordered_reads: usize) -> usize {
-        let PushedEndpoints::Host { reads, .. } = &self.pushed;
-        reads.len() + ordered_reads + self.scalars.len() + self.coverage.len()
+        let PushedEndpoints::Host { reads, batch } = &self.pushed;
+        batch.as_ref().map_or(reads.len(), |b| b.reads())
+            + ordered_reads
+            + self.scalars.len()
+            + self.coverage.len()
     }
 
     fn device_cache<'a>(
@@ -443,7 +446,7 @@ impl CycleOutput {
     ) -> Result<Option<DeviceCycleCache<'a>>, SumcheckError<F128>> {
         let PushedEndpoints::Host { reads, batch } = &self.pushed;
         let pushed = wire
-            .get(..reads.len())
+            .get(..batch.as_ref().map_or(reads.len(), |b| b.reads()))
             .ok_or_else(|| missing_completion("pushed cycle reads"))?;
         match (batch, batch.as_ref().and_then(|_| coverage.next())) {
             (None, None) => Ok(None),
@@ -461,7 +464,7 @@ impl CycleOutput {
             weight_openings: &[],
             scalar_slots: &self.scalars,
             coverage: &self.coverage,
-            cached_coverage_cycles: batch.as_ref().map(|batch| batch.cycles()),
+            cached_coverage_cycles: batch.as_ref().and_then(|batch| batch.cycles()),
         }
     }
 
@@ -584,6 +587,26 @@ mod device_tests {
             return Err("expected a native cycle outcome".into());
         };
         assert_eq!(outcome.output_claims, expected.reads);
+        let resident = Arc::new(EndpointBatch::resident(1));
+        let member = NativeCycles::new(
+            Arc::default(),
+            point.len(),
+            F128::one(),
+            Vec::new(),
+            Some(Arc::clone(&resident)),
+            Vec::new(),
+        );
+        let done = || DeviceCompletion::NativeCycles {
+            coverage: vec![coverage],
+        };
+        assert!(member.complete_groups(&[], done(), false).is_err());
+        member.complete_groups(&[evaluation], done(), false)?;
+        let actual = resident
+            .completed()
+            .ok_or("missing resident endpoint cache")?
+            .map_err(|e| failure(e.to_string()))?;
+        assert_eq!(actual.reads, expected.reads);
+        assert_eq!(actual.coverage, expected.coverage);
         Ok(())
     }
 

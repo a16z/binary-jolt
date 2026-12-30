@@ -9,14 +9,16 @@ use binary_jolt_verifier::stages::link::keccak_port::KeccakSegment;
 use binary_jolt_verifier::statement::{FamilyDescriptor, KeccakPortFamily};
 
 use super::{narrow, pod_bytes, ExecError, ExecSidecarArena, Field, Handle, Rule, Tile, INVALID};
+use crate::device::execute::history::History;
 use crate::device::ffi::bjg_exec_keccak;
 
 #[repr(C)]
 struct Keccak {
+    history: History,
     ports: Handle,
     tape: Handle,
     post: Handle,
-    indices: Handle,
+    offsets: Handle,
     rules: Handle,
     rows: Handle,
     fault: Handle,
@@ -32,7 +34,7 @@ struct Keccak {
     codes: [u32; 2],
 }
 
-const _: () = assert!(size_of::<Keccak>() == 112);
+const _: () = assert!(size_of::<Keccak>() == 152);
 
 pub(super) fn rules(family: &KeccakPortFamily, rows: usize) -> Result<Vec<Rule>, ExecError> {
     let shape = &family.shape;
@@ -113,36 +115,23 @@ impl ExecSidecarArena {
         witness: &FamilyWitness,
         offset: u64,
         rows: usize,
-    ) -> Result<(), ExecError> {
+    ) -> Result<(u64, u64), ExecError> {
+        let mut calls = 0;
+        let mut writes = 0;
         let ctx = &self.scratch.ctx;
         for family in descriptor.keccak_ports() {
             let shape = &family.shape;
             let partition = shape.partition();
-            let calls = witness.device_call_headers().ok_or(INVALID)?;
-            if calls.len() != self.count as usize || family.rects.len() != shape.exponents().len() {
-                return Err(INVALID);
-            }
-            // The router's partition order is the stable subsequence of the
-            // executor's port stream. Only the ordinals cross the bus.
-            let indices = calls
-                .iter()
-                .enumerate()
-                .filter_map(|(i, call)| {
-                    match PortCall::from_advice_code(u32::from(call.advice_code)) {
-                        Some(PortCall::Keccak(k)) if KeccakPartition::of(k) == partition => {
-                            Some(i as u32)
-                        }
-                        _ => None,
-                    }
-                })
-                .collect::<Vec<_>>();
+            let live = witness
+                .device_keccak_live(partition, self.count as usize)
+                .ok_or(INVALID)?;
             let capacity = shape.capacity();
-            if indices.len() as u64 > capacity {
+            if live as u64 > capacity || family.rects.len() != shape.exponents().len() {
                 return Err(INVALID);
             }
             let rules = rules(family, rows)?;
             let map = 8 + size_of_val(rules.as_slice());
-            let bytes = map + size_of_val(indices.as_slice());
+            let bytes = map + self.count.div_ceil(256) as usize * size_of::<u32>();
             let base = if bytes <= self.post.min(self.decoded).min(self.mul) {
                 0
             } else {
@@ -153,13 +142,13 @@ impl ExecSidecarArena {
             }
             ctx.zero_bytes_at(&self.scratch, base, 8)?;
             ctx.write_host_bytes_at(&self.scratch, base + 8, pod_bytes(&rules))?;
-            ctx.write_host_bytes_at(&self.scratch, base + map, pod_bytes(&indices))?;
             let ptr = self.scratch.device_mut();
             let args = Keccak {
+                history: self.history()?,
                 ports: ptr.wrapping_byte_add(self.ports),
                 tape: ptr.wrapping_byte_add(self.decoded),
                 post: ptr.wrapping_byte_add(self.post),
-                indices: ptr.wrapping_byte_add(base + map),
+                offsets: ptr.wrapping_byte_add(base + map),
                 rules: ptr.wrapping_byte_add(base + 8),
                 rows: ctx.device().arena.wrapping_byte_add(offset as usize),
                 fault: ptr.wrapping_byte_add(base),
@@ -167,7 +156,7 @@ impl ExecSidecarArena {
                 post_words: self.post_words,
                 lowest: self.lowest,
                 port_count: self.count,
-                live: narrow(indices.len() as u64)?,
+                live: narrow(live as u64)?,
                 capacity: narrow(capacity)?,
                 rule_count: narrow(rules.len() as u64)?,
                 height: narrow(rows as u64)?,
@@ -178,7 +167,7 @@ impl ExecSidecarArena {
             };
             ctx.launch_leases(
                 "bjg_exec_keccak",
-                std::iter::once(&self.scratch.lease),
+                std::iter::once(&self.scratch.lease).chain(self.history_leases()),
                 |stream| {
                     // SAFETY: the lease covers the checked input ranges and rule table.
                     // Each partition writes only its admitted rectangles in the claim.
@@ -186,7 +175,9 @@ impl ExecSidecarArena {
                 },
             )?;
             self.check_placement(args.fault)?;
+            calls += live as u64;
+            writes += live as u64 * partition.writer().ok_or(INVALID)?.1.words as u64;
         }
-        Ok(())
+        Ok((calls, writes))
     }
 }

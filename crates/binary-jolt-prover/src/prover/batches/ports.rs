@@ -7,7 +7,7 @@ use crate::bitz::bridge::bigint::port_weight_tables;
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use crate::family::{BigintRecordSource, FamilyWitness};
-use crate::plane::BinaryWitnessView;
+use crate::plane::{BinaryWitnessView, WitnessBits};
 use crate::prover::bigint::ports::port_classes;
 use crate::stages::hosted::device::PortReplaySpec;
 use crate::stages::link::keccak::port_record::port_records;
@@ -283,7 +283,7 @@ fn family_records_inner<S: BitsCommitmentScheme>(
                     .zip(&witness.straddles)
                     .find_map(|(kind, records)| (kind == family).then_some(records))
                     .ok_or_else(shape)?;
-                FamilyPortRecords::Host(Arc::clone(records))
+                FamilyPortRecords::Host(records.port_records())
             }
         };
         records.push(family_records);
@@ -351,7 +351,9 @@ pub(in crate::prover) fn link_records<'a, S: BitsCommitmentScheme>(
             }
         }
     }
-    let advice = if links.flags.is_empty() {
+    // Device flag groups read the native Fetched::Advice column.
+    let advice = if links.flags.is_empty() || matches!(witness.bits, WitnessBits::DeviceOnly { .. })
+    {
         &[]
     } else {
         witness.precompile_cycles().ok_or_else(shape)?.advice()

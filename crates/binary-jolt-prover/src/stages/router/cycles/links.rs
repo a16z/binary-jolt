@@ -5,7 +5,7 @@
 use super::straddle::StraddleCodes;
 use crate::error::BinaryJoltProverError;
 use crate::plane::{BinaryWitnessView, DigitWord};
-use crate::stages::link::ports::PortRecord;
+use crate::stages::link::ports::StraddleRows;
 use crate::stages::link::words::{LinkNativeSource, LinkNativeTrace};
 use crate::state::BinaryProofState;
 use binary_jolt_arith::straddle::Family;
@@ -349,22 +349,22 @@ impl LinkGroup {
         family: Family,
         draw: &LinkDraws,
         rounds: usize,
-        records: &[PortRecord],
+        records: &StraddleRows,
         ranks: &[usize],
         first: bool,
     ) -> Result<Self, SumcheckError<F128>> {
         let eq = EqHalves::new(&draw.u);
-        if ranks.len() != records.iter().filter(|record| record.flavour.is_some()).count() {
+        if !records.valid_lengths() || ranks.len() != records.active_count() {
             return Err(missing("straddle rank count disagrees with replay"));
         }
         let mut weights = CycleSupport::gather(ranks.len(), 1, |ordinal, pushes| {
             let g = ranks[ordinal];
-            let record = records
-                .get(g)
-                .ok_or_else(|| missing("invalid straddle rank"))?;
+            if g >= records.len() || records.ordinal(g) != Some(ordinal) {
+                return Err(missing("invalid straddle rank"));
+            }
             pushes.push(
                 0,
-                checked_cycle(rounds, record.cycle)?,
+                checked_cycle(rounds, records.cycle(g))?,
                 eq.at(g).map_err(backend)?,
             );
             Ok::<_, SumcheckError<F128>>(())
