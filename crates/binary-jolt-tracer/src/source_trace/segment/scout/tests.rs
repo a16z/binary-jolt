@@ -315,8 +315,8 @@ fn boundary_replay_leaves_live_ram_io_gap_output_and_latch_at_segment_end() {
     let output_word = (output - lowest) / 8;
     let (data, mut versions) = scout.take_boundary_data();
     let [first, second] = cuts.try_into().ok().unwrap();
-    let first = versions.publish(&first, &data.tape).unwrap();
-    let second = versions.publish(&second, &data.tape).unwrap();
+    let first = versions.publish(&first, &data).unwrap();
+    let second = versions.publish(&second, &data).unwrap();
     assert_eq!(first.checkpoint.row, 1);
     assert_eq!(first.checkpoint.registers[4], high);
     assert_eq!(cut_word(&first, high_word), None);
@@ -375,8 +375,8 @@ fn boundary_replay_tracks_port_writes_to_output() {
         .unwrap();
     let (data, mut versions) = scout.take_boundary_data();
     let [before, after] = cuts.try_into().ok().unwrap();
-    let before = versions.publish(&before, &data.tape).unwrap();
-    let after = versions.publish(&after, &data.tape).unwrap();
+    let before = versions.publish(&before, &data).unwrap();
+    let after = versions.publish(&after, &data).unwrap();
     assert_eq!(before.output_len, 0);
     assert_eq!(cut_word(&before, output_word), None);
     assert_eq!(after.output_len, expected.len());
@@ -438,21 +438,41 @@ fn boundary_versions_keep_later_stores_dirty() {
     assert!(scout.panicked());
     let (data, mut versions) = scout.take_boundary_data();
     let [first, second, third] = cuts.try_into().ok().unwrap();
-    let tape = &data.tape[prefix_words..];
-    for len in 0..tape.len() {
+    let suffix = SegmentData {
+        checkpoints: Vec::new(),
+        tape: data.tape[prefix_words..].to_vec(),
+        tape_origin: data.tape_origin + prefix_words as u64,
+        ports: data.ports.clone(),
+        post_words: data.post_words.clone(),
+        record_counts: Vec::new(),
+    };
+    for len in 0..suffix.tape.len() {
+        let truncated = SegmentData {
+            tape: suffix.tape[..len].to_vec(),
+            tape_origin: suffix.tape_origin,
+            ports: suffix.ports.clone(),
+            post_words: suffix.post_words.clone(),
+            ..SegmentData::default()
+        };
         assert!(matches!(
-            versions.publish(&first, &tape[..len]),
+            versions.publish(&first, &truncated),
             Err(SegmentError::Geometry)
         ));
     }
-    let oversized = vec![0; data.tape.len() + 1];
+    let oversized = SegmentData {
+        tape: vec![0; data.tape.len() + 1],
+        tape_origin: data.tape_origin,
+        ports: data.ports.clone(),
+        post_words: data.post_words.clone(),
+        ..SegmentData::default()
+    };
     assert!(matches!(
         versions.publish(&first, &oversized),
         Err(SegmentError::Geometry)
     ));
-    let first = versions.publish(&first, tape).unwrap();
-    let second = versions.publish(&second, tape).unwrap();
-    let third = versions.publish(&third, tape).unwrap();
+    let first = versions.publish(&first, &suffix).unwrap();
+    let second = versions.publish(&second, &suffix).unwrap();
+    let third = versions.publish(&third, &suffix).unwrap();
     assert_eq!(initial.ram.nonzero_extent(), first.ram.nonzero_extent());
     assert_eq!(second.ram.nonzero_extent(), high_word + 1);
     assert_eq!(third.ram.nonzero_extent(), high_word);

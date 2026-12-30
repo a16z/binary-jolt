@@ -55,15 +55,13 @@ pub struct StepPrefix<'a> {
     pub port_extent: u64,
 }
 
-/// RAM publication state shared by both segment producers. Only writes since
-/// the last segment entry need undo records. Dirty marks span unpublished segments.
+/// RAM publication state shared by both segment producers. Dirty marks span
+/// unpublished segments; interior cut rewinds replay the cut-to-live suffix.
 pub struct ScoutState {
     port_origin: u64,
     post_origin: u64,
     terminal: Option<(TerminalEffect, bool)>,
     dirty: DirtyPages,
-    undo: Vec<SegmentUndo>,
-    retain_undo: bool,
     start: Option<SegmentStart>,
     ram_version: Option<(u64, RamVersion)>,
     footprint: Weak<Mutex<Footprint>>,
@@ -137,7 +135,7 @@ trait Capture {
     fn change(&mut self, _bucket: usize, _net: i64) {}
     fn single(&mut self) {}
     fn start(&mut self, entry: u64, device: &JoltDevice);
-    fn store(&mut self, word: u64, tape_index: usize);
+    fn store(&mut self, word: u64);
     fn terminal(&mut self, _effect: TerminalEffect, _panicked: bool) {}
 }
 
@@ -152,16 +150,10 @@ impl Capture for ScoutState {
             output_len: device.outputs.len(),
             panicked: device.panic,
         });
-        if !self.retain_undo {
-            self.undo.clear();
-        }
     }
 
     #[inline]
-    fn store(&mut self, word: u64, tape_index: usize) {
-        #[cfg(any(test, feature = "test-utils"))]
-        VersionCounts::record(|c| c.undo += 1);
-        self.undo.push(SegmentUndo { word, tape_index });
+    fn store(&mut self, word: u64) {
         self.dirty.mark(word);
     }
 }
@@ -206,7 +198,7 @@ impl Capture for CheckpointOnly {
     }
 
     fn start(&mut self, _: u64, _: &JoltDevice) {}
-    fn store(&mut self, _: u64, _: usize) {}
+    fn store(&mut self, _: u64) {}
 
     fn terminal(&mut self, effect: TerminalEffect, panicked: bool) {
         self.terminal = Some((effect, panicked));
@@ -230,21 +222,13 @@ pub struct Scout<C = ScoutState> {
     domain_count: usize,
     capture: C,
     lowest_address: u64,
-    word_zero_observable: bool,
+    word_zero_fixed: Option<u64>,
     halt_pcs: Box<[(u64, TerminalEffect)]>,
     longest_unaligned_run: usize,
     halted: bool,
     refusal: Option<SourceTraceError>,
     call_counts: CallCounts,
     scratch: [PortWords; 3],
-}
-
-/// One write, indexed from the beginning of the current tape slab.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(C)]
-pub struct SegmentUndo {
-    pub word: u64,
-    pub tape_index: usize,
 }
 
 /// Index of the entry checkpoint and device state before the first row.
@@ -382,7 +366,21 @@ impl<C> Scout<C> {
             .heap_end
             .checked_sub(lowest_address)
             .ok_or(SegmentError::Geometry)?;
+        let device = &execution.cpu.ram.jolt_device;
         let word_zero_observable = execution.cpu.ram.is_observable(lowest_address, false);
+        let word_zero_fixed = if !word_zero_observable {
+            Some(0)
+        } else if lowest_address < RAM_START_ADDRESS
+            && !device.is_output(lowest_address)
+            && !device.is_io_gap(lowest_address)
+            && (device.is_input(lowest_address)
+                || device.is_trusted_advice(lowest_address)
+                || device.is_untrusted_advice(lowest_address))
+        {
+            Some(execution.cpu.ram.peek_doubleword_raw(lowest_address))
+        } else {
+            None
+        };
         let mut halt_pcs: Vec<(u64, TerminalEffect)> = execution
             .program
             .instructions
@@ -399,7 +397,7 @@ impl<C> Scout<C> {
             domain_count,
             capture: capture(layout_bytes)?,
             lowest_address,
-            word_zero_observable,
+            word_zero_fixed,
             halt_pcs: halt_pcs.into_boxed_slice(),
             longest_unaligned_run: 0,
             halted: false,
@@ -451,15 +449,13 @@ impl ScoutFootprint {
 
 impl ScoutState {
     fn new(bytes: u64) -> Result<Self, SegmentError> {
-        let bitmap_len = usize::try_from(bytes.div_ceil(8 * PAGE_WORDS * u64::BITS as u64))
-            .map_err(|_| SegmentError::Geometry)?;
+        let page_count =
+            usize::try_from(bytes.div_ceil(8 * PAGE_WORDS)).map_err(|_| SegmentError::Geometry)?;
         Ok(ScoutState {
             port_origin: 0,
             post_origin: 0,
             terminal: None,
-            dirty: DirtyPages::new(bitmap_len),
-            undo: Vec::new(),
-            retain_undo: false,
+            dirty: DirtyPages::new(page_count),
             start: None,
             ram_version: None,
             footprint: Weak::new(),
@@ -537,28 +533,18 @@ impl Scout {
             #[cfg(feature = "transpile-experimental")]
             Engine::Native(native) => size_of_val(native.as_ref()) + size_of::<TranspiledProgram>(),
         };
-        let dirty = &self.capture.dirty;
-        let undo = self
-            .capture
-            .undo
-            .capacity()
-            .saturating_mul(size_of::<SegmentUndo>());
+        let dirty = self.capture.dirty.marks.capacity();
         let scratch = self.scratch.iter().fold(0_usize, |sum, port| {
             let deltas = port.xor_deltas.as_ref().map_or(0, Vec::capacity);
             sum.saturating_add(port.pre_words.capacity())
                 .saturating_add(deltas)
         });
-        let words = dirty
-            .bits
-            .capacity()
-            .saturating_add(dirty.pages.capacity())
-            .saturating_add(scratch);
         size_of::<Scout>()
             .saturating_add(self.execution.cpu.ram.heap_bytes())
             .saturating_add(self.data.heap_bytes())
             .saturating_add(engine)
-            .saturating_add(undo)
-            .saturating_add(words.saturating_mul(size_of::<u64>()))
+            .saturating_add(dirty)
+            .saturating_add(scratch.saturating_mul(size_of::<u64>()))
     }
 
     pub fn producer(&self) -> ScoutProducer {
@@ -569,21 +555,6 @@ impl Scout {
         }
     }
 
-    pub fn undo(&self) -> &[SegmentUndo] {
-        &self.capture.undo
-    }
-
-    /// Retains undo records across multiple segments when `retain` is true so
-    /// a deferred cut check can rewind live RAM to an earlier segment in the slab.
-    pub const fn set_retain_undo(&mut self, retain: bool) {
-        self.capture.retain_undo = retain;
-    }
-
-    /// Clears retained undo records after all pending segments have been verified.
-    pub fn clear_undo(&mut self) {
-        self.capture.undo.clear();
-    }
-
     pub const fn port_origin(&self) -> u64 {
         self.capture.port_origin
     }
@@ -592,8 +563,8 @@ impl Scout {
         self.capture.post_origin
     }
 
-    pub fn dirty_pages(&self) -> &[u64] {
-        &self.capture.dirty.pages
+    pub fn dirty_pages(&self) -> Vec<u64> {
+        self.capture.dirty.collect()
     }
 
     pub const fn segment_start(&self) -> Option<SegmentStart> {
@@ -696,7 +667,6 @@ impl Scout {
     /// the next accumulation buffer when supplied.
     pub fn take_segment_slab_reusing(&mut self, spare: Option<SegmentData>) -> SegmentData {
         self.advance_origins();
-        self.capture.undo.clear();
         self.capture.start = None;
         self.replace_slab_with(spare)
     }
@@ -704,7 +674,6 @@ impl Scout {
     /// Clears the current slab and reuses its storage.
     pub fn clear_data(&mut self) {
         self.advance_origins();
-        self.capture.undo.clear();
         self.capture.start = None;
         self.data.tape_origin += self.data.tape.len() as u64;
         self.data.tape.clear();
@@ -742,7 +711,6 @@ impl Scout {
                 match session.run(
                     &mut scout.execution,
                     &mut scout.data,
-                    &mut scout.capture.undo,
                     &mut scout.capture.dirty,
                     &mut segment.census,
                     &mut scout.scratch,
@@ -757,6 +725,113 @@ impl Scout {
             });
         }
         self.advance_mode::<false, _, _>(segment, |_, _| false, |_| {})
+    }
+
+    /// Runs up to `segments.len()` consecutive segments in one native batch call
+    /// when the native backend supports batching and word zero is fixed, falling
+    /// back to one segment otherwise. Returns `(produced, base_start)` where
+    /// segment `i` has `entry = base_start.entry + i` and shares `output_len`
+    /// and `panicked` because the batch stops right after any Rust device callback.
+    pub fn next_segments_into(
+        &mut self,
+        segments: &mut [Segment],
+    ) -> Result<(usize, Option<SegmentStart>), SegmentError> {
+        if segments.is_empty() {
+            return Ok((0, None));
+        }
+        #[cfg(feature = "transpile-experimental")]
+        if segments.len() > 1 {
+            if let (Some(word_zero), Engine::Native(session)) =
+                (self.word_zero_fixed, &mut self.engine)
+            {
+                if session.supports_batch() {
+                    if let Some(error) = self.refusal {
+                        return Err(error.into());
+                    }
+                    if self.halted {
+                        return Ok((0, None));
+                    }
+                    let count = segments.len();
+                    let per_seg_rows = SEGMENT_ROWS + self.longest_unaligned_run.max(1);
+                    let entry_tape_cursor = match self.data.checkpoints.last() {
+                        Some(last) => last.tape_cursor,
+                        None => self.data.tape_origin + self.data.tape.len() as u64,
+                    };
+                    let batch_fits = count.checked_mul(per_seg_rows).is_some_and(|max_rows| {
+                        self.execution
+                            .dimensions
+                            .trace_length
+                            .checked_add(max_rows)
+                            .is_some()
+                            && entry_tape_cursor
+                                .checked_add((max_rows as u64).saturating_mul(42))
+                                .is_some()
+                            && self
+                                .capture
+                                .post_origin
+                                .checked_add(self.data.post_words.len() as u64)
+                                .and_then(|n| n.checked_add((max_rows as u64).saturating_mul(25)))
+                                .is_some()
+                    });
+                    if batch_fits {
+                        if self.data.checkpoints.is_empty() {
+                            Checkpoint::push_captured(
+                                &mut self.data.checkpoints,
+                                &self.execution.cpu,
+                                entry_tape_cursor,
+                                word_zero,
+                            );
+                        }
+                        if self.check_halt_at_pc() {
+                            self.halted = true;
+                            return Ok((0, None));
+                        }
+                        let entry = (self.data.checkpoints.len() - 1) as u64;
+                        let device = &self.execution.cpu.ram.jolt_device;
+                        let base_start = SegmentStart {
+                            entry,
+                            output_len: device.outputs.len(),
+                            panicked: device.panic,
+                        };
+                        let Engine::Native(session) = &mut self.engine else {
+                            return Err(SegmentError::Geometry);
+                        };
+                        let (produced, outcome) = session.run_batch(
+                            &mut self.execution,
+                            &mut self.data,
+                            &mut self.capture.dirty,
+                            segments,
+                            word_zero,
+                            &mut self.scratch,
+                            &mut self.call_counts,
+                            &mut self.capture.terminal,
+                            SEGMENT_ROWS,
+                        )?;
+                        match outcome {
+                            NativeOutcome::Finished => self.halted = true,
+                            NativeOutcome::Budget => {}
+                            NativeOutcome::Error(error) => self.refusal = Some(error),
+                        }
+                        if produced == 0 {
+                            if let NativeOutcome::Error(error) = outcome {
+                                return Err(error.into());
+                            }
+                            return Ok((0, None));
+                        }
+                        self.capture.start = Some(SegmentStart {
+                            entry: entry + (produced as u64 - 1),
+                            ..base_start
+                        });
+                        return Ok((produced, Some(base_start)));
+                    }
+                }
+            }
+        }
+        if self.next_segment_into(&mut segments[0])? {
+            Ok((1, self.capture.start))
+        } else {
+            Ok((0, None))
+        }
     }
 }
 
@@ -1001,6 +1076,14 @@ impl<C> Scout<C> {
         self.call_counts.bigint
     }
 
+    /// Recover the ordered (word, pre-value) pairs used for a boundary rewind.
+    #[cfg(feature = "transpile-experimental")]
+    pub fn replay_stores(&self, segment: &Segment) -> Result<Vec<(u64, u64)>, SegmentError> {
+        let fragment = Fragment::from_segment(segment, &self.data)?;
+        self.expander()
+            .collect_stores(fragment, self.lowest_address)
+    }
+
     pub fn expander(&self) -> FragmentExpander {
         FragmentExpander {
             program: Arc::clone(&self.execution.program),
@@ -1066,14 +1149,12 @@ impl<C> Scout<C> {
 
     #[inline]
     fn word_zero(&self) -> u64 {
-        if self.word_zero_observable {
+        self.word_zero_fixed.unwrap_or_else(|| {
             self.execution
                 .cpu
                 .ram
                 .peek_doubleword_raw(self.lowest_address)
-        } else {
-            0
-        }
+        })
     }
 
     pub fn checkpoint(&self) -> Checkpoint {

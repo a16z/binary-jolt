@@ -176,6 +176,7 @@ impl RamIndexLut {
     }
 }
 
+#[derive(Clone, Copy)]
 enum RegSource {
     Zero,
     Rs1,

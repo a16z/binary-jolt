@@ -23,10 +23,49 @@ pub(in crate::bitz::bridge) struct CertificateRounds {
     default_residual: F128,
     rounds: usize,
     equality: GruenSplitEqPolynomial<F128>,
-    live: usize,
-    live_boundary: F128,
+    live: Prefix,
+    /// The origin weight `eq(r,0)` and the real live prefix `a(u)` of the activity correction.
+    activity: Option<(F128, Prefix)>,
     digits: usize,
     degree: usize,
+}
+
+/// A rank prefix's multilinear extension under low-to-high binding.
+struct Prefix {
+    len: usize,
+    boundary: F128,
+}
+
+impl Prefix {
+    fn new(len: usize) -> Self {
+        Self {
+            len,
+            boundary: F128::zero(),
+        }
+    }
+
+    fn at(&self, index: usize) -> F128 {
+        match index.cmp(&self.len) {
+            Ordering::Less => F128::one(),
+            Ordering::Equal => self.boundary,
+            Ordering::Greater => F128::zero(),
+        }
+    }
+
+    fn linear(&self, pair: usize) -> [F128; 2] {
+        recipe::linear(&BinaryField, [self.at(2 * pair), self.at(2 * pair + 1)])
+    }
+
+    fn bind(&mut self, challenge: F128) {
+        // Binding the low bit leaves a prefix of full rows and at most one
+        // partially live row, whose two inputs depend on the prefix parity.
+        self.boundary = if self.len.is_multiple_of(2) {
+            bind_pair(self.boundary, F128::zero(), challenge)
+        } else {
+            bind_pair(F128::one(), self.boundary, challenge)
+        };
+        self.len /= 2;
+    }
 }
 
 struct MirrorProduct {
@@ -129,19 +168,30 @@ impl CertificateRounds {
                 &PointRef::low_to_high(tau),
                 BindingOrder::LowToHigh,
             ),
-            live,
-            live_boundary: F128::zero(),
+            live: Prefix::new(live),
+            activity: None,
             digits,
             degree: relation.masked_degree(),
             tables,
         })
     }
 
+    /// Add `eq(r,0)·w(u)·(1 − a(u))` for a capacity prefix whose first `live` ranks are active.
+    pub(in crate::bitz::bridge) fn with_activity(mut self, origin: F128, live: usize) -> Self {
+        self.activity = Some((origin, Prefix::new(live)));
+        self
+    }
+
+    /// The device rounds have no activity correction.
+    pub(in crate::bitz::bridge) fn activated(&self) -> bool {
+        self.activity.is_some()
+    }
+
     pub(in crate::bitz::bridge) fn device_spec(&self) -> BridgeCertificateSpec<'_> {
         BridgeCertificateSpec {
             tables: &self.tables,
             tau: &self.tau,
-            live: self.live,
+            live: self.live.len,
             digits: self.digits,
             mirror_constant: self.mirror.constant,
             mirror_linear: &self.mirror.linear,
@@ -156,11 +206,21 @@ impl CertificateRounds {
             .collect()
     }
 
+    /// The sent fields: under activity the split reads and then `a(u)`, otherwise D then J.
+    pub(in crate::bitz::bridge) fn bigint_sent(&self) -> Vec<F128> {
+        let Some((_, activity)) = &self.activity else {
+            return self.bigint_values();
+        };
+        let mut values = self.read_values();
+        values.push(activity.at(0));
+        values
+    }
+
     /// J is the nonconstant part of the same mirror polynomial used in the rounds.
     pub(in crate::bitz::bridge) fn bigint_values(&self) -> Vec<F128> {
         let value = |factor: usize| {
             if factor == self.tables.len() {
-                self.live_at(0)
+                self.live.at(0)
             } else {
                 self.tables[factor - 1].values[0]
             }
@@ -178,23 +238,11 @@ impl CertificateRounds {
         outputs
     }
 
-    fn live_at(&self, index: usize) -> F128 {
-        match index.cmp(&self.live) {
-            Ordering::Less => F128::one(),
-            Ordering::Equal => self.live_boundary,
-            Ordering::Greater => F128::zero(),
-        }
-    }
-
     fn bind(&mut self, challenge: F128) -> Result<(), SumcheckError<F128>> {
-        // Binding the low bit leaves a prefix of full rows and at most one
-        // partially live row, whose two inputs depend on the prefix parity.
-        self.live_boundary = if self.live.is_multiple_of(2) {
-            bind_pair(self.live_boundary, F128::zero(), challenge)
-        } else {
-            bind_pair(F128::one(), self.live_boundary, challenge)
-        };
-        self.live /= 2;
+        self.live.bind(challenge);
+        if let Some((_, activity)) = &mut self.activity {
+            activity.bind(challenge);
+        }
         bind_eq(&mut self.equality, challenge)?;
         bind_columns(&mut self.tables, challenge);
         Ok(())
@@ -212,10 +260,7 @@ impl CertificateRounds {
                 if !equality.is_zero() {
                     let residual = self.mirror.coefficients(|factor| {
                         if factor == live_factor {
-                            recipe::linear(
-                                &BinaryField,
-                                [self.live_at(2 * pair), self.live_at(2 * pair + 1)],
-                            )
+                            self.live.linear(pair)
                         } else {
                             self.tables[factor - 1].linear(pair)
                         }
@@ -228,6 +273,13 @@ impl CertificateRounds {
                 let weight = weight.linear(pair);
                 if weight.iter().all(Zero::is_zero) {
                     return;
+                }
+                if let Some((origin, activity)) = &self.activity {
+                    let [constant, slope] = activity.linear(pair);
+                    let dead = quadratic(weight, [F128::one() + constant, slope]);
+                    for (slot, value) in sum.iter_mut().zip(dead) {
+                        *slot += *origin * value;
+                    }
                 }
                 add_weighted_product(sum, weight, &self.tables[..self.digits], pair);
             },

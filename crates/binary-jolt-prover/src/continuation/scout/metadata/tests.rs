@@ -302,7 +302,7 @@ impl Guest {
                 let n = point.port_cursor() as usize;
                 let post = data.ports[..n].iter().map(|p| p.post_count).sum::<u64>();
                 states.push((
-                    versions.publish(&point, &data.tape)?,
+                    versions.publish(&point, &data)?,
                     cursor.port_cursor + n as u64,
                     cursor.post_cursor + post,
                 ));

@@ -11,7 +11,7 @@ mod tests;
 
 use crate::family::planner::{compile, Mode, Plan, PlannerError, Shape};
 use crate::layout::{Layout, LOG_SHEET_COLUMNS, SHEET_COLUMNS};
-use free_rects::FreeRects;
+pub(crate) use free_rects::FreeRects;
 use std::{convert::Infallible, ops::ControlFlow};
 use thiserror::Error;
 
@@ -168,41 +168,73 @@ pub(crate) struct SegmentOrder {
     present: [u64; 2],
 }
 
+impl Default for SegmentOrder {
+    fn default() -> Self {
+        Self {
+            indices: Vec::new(),
+            ends: [0; 2 * ORDER_KEYS],
+            present: [0; 2],
+        }
+    }
+}
+
 impl SegmentOrder {
     pub(crate) fn new(exponents: &[u32]) -> Self {
         Self::from_exponents(exponents.len(), exponents.iter().copied())
     }
 
     pub(crate) fn from_exponents(len: usize, exponents: impl Iterator<Item = u32> + Clone) -> Self {
-        Self::count(len, exponents.zip(std::iter::repeat(0)))
+        let mut order = Self::default();
+        order.reset_from_exponents(len, exponents);
+        order
     }
 
+    #[cfg(test)]
     pub(crate) fn with_leading(
         len: usize,
         exponents: impl Iterator<Item = u32> + Clone,
         words: &[(usize, u32)],
     ) -> Self {
+        let mut order = Self::default();
+        order.reset_with_leading(len, exponents, words);
+        order
+    }
+
+    pub(crate) fn reset_from_exponents(
+        &mut self,
+        len: usize,
+        exponents: impl Iterator<Item = u32> + Clone,
+    ) {
+        self.count(len, exponents.zip(std::iter::repeat(0)));
+    }
+
+    pub(crate) fn reset_with_leading(
+        &mut self,
+        len: usize,
+        exponents: impl Iterator<Item = u32> + Clone,
+        words: &[(usize, u32)],
+    ) {
         let mut words = words.iter().peekable();
         let groups =
             (0..len).map(move |j| usize::from(words.next_if(|&&(index, _)| index == j).is_none()));
-        Self::count(len, exponents.zip(groups))
+        self.count(len, exponents.zip(groups));
     }
 
     #[expect(
         clippy::indexing_slicing,
         reason = "group and key are bounded by construction, and each run owns its slice of indices"
     )]
-    fn count(len: usize, keys: impl Iterator<Item = (u32, usize)> + Clone) -> Self {
+    fn count(&mut self, len: usize, keys: impl Iterator<Item = (u32, usize)> + Clone) {
         let key = |s: u32| (MAX_SIZE + 1).saturating_sub(s as usize);
-        let mut ends = [0; 2 * ORDER_KEYS];
-        let mut present = [0; 2];
+        self.ends.fill(0);
+        self.present = [0; 2];
         for (s, g) in keys.clone() {
-            ends[g * ORDER_KEYS + key(s)] += 1;
+            self.ends[g * ORDER_KEYS + key(s)] += 1;
         }
 
         let mut start = 0;
-        let (counts_by_group, _) = ends.as_chunks_mut::<ORDER_KEYS>();
-        for (group, counts) in present.iter_mut().zip(counts_by_group) {
+        let (counts_by_group, _) = self.ends.as_chunks_mut::<ORDER_KEYS>();
+        for (group, counts) in self.present.iter_mut().zip(counts_by_group) {
             for (k, end) in counts.iter_mut().enumerate() {
                 let count = *end;
                 *end = start;
@@ -210,16 +242,12 @@ impl SegmentOrder {
                 *group |= u64::from(count != 0) << k;
             }
         }
-        let mut indices = vec![0; len];
+        self.indices.clear();
+        self.indices.resize(len, 0);
         for (j, (s, g)) in keys.enumerate() {
-            let end = &mut ends[g * ORDER_KEYS + key(s)];
-            indices[*end] = j;
+            let end = &mut self.ends[g * ORDER_KEYS + key(s)];
+            self.indices[*end] = j;
             *end += 1;
-        }
-        Self {
-            indices,
-            ends,
-            present,
         }
     }
 }
@@ -322,6 +350,26 @@ impl Site {
         Placement::allocate(self.log_sheets, self.log_t, order, &self.spare)
     }
 
+    pub(crate) fn place_in_order_into(
+        &self,
+        order: &SegmentOrder,
+        free: &mut FreeRects,
+        rects: &mut Vec<Rect>,
+    ) -> Result<(usize, usize), SegmentError> {
+        match Placement::allocate_into(
+            self.log_sheets,
+            self.log_t,
+            order,
+            &self.spare,
+            free,
+            rects,
+            |_, _| ControlFlow::<Infallible>::Continue(()),
+        )? {
+            ControlFlow::Continue(dims) => Ok(dims),
+            ControlFlow::Break(never) => match never {},
+        }
+    }
+
     pub(crate) fn place_until<B>(
         &self,
         order: &SegmentOrder,
@@ -329,9 +377,38 @@ impl Site {
     ) -> Result<ControlFlow<B, Placement>, SegmentError> {
         Placement::allocate_until(self.log_sheets, self.log_t, order, &self.spare, visit)
     }
+
+    pub(crate) fn place_until_into<B>(
+        &self,
+        order: &SegmentOrder,
+        free: &mut FreeRects,
+        rects: &mut Vec<Rect>,
+        visit: impl FnMut(Rect, &[usize]) -> ControlFlow<B>,
+    ) -> Result<ControlFlow<B, (usize, usize)>, SegmentError> {
+        Placement::allocate_into(
+            self.log_sheets,
+            self.log_t,
+            order,
+            &self.spare,
+            free,
+            rects,
+            visit,
+        )
+    }
 }
 
 impl Placement {
+    pub(crate) fn from_parts(
+        log_committed_sheets: usize,
+        log_rows: usize,
+        rects: Vec<Rect>,
+    ) -> Self {
+        Self {
+            log_committed_sheets,
+            log_rows,
+            rects,
+        }
+    }
     pub(crate) fn from_admitted_rects(
         log_t: usize,
         log_committed_sheets: usize,
@@ -370,34 +447,60 @@ impl Placement {
         }
     }
 
+    fn allocate_until<B>(
+        log_sheets: usize,
+        log_t: usize,
+        order: &SegmentOrder,
+        spare: &[Rect],
+        visit: impl FnMut(Rect, &[usize]) -> ControlFlow<B>,
+    ) -> Result<ControlFlow<B, Self>, SegmentError> {
+        let mut free = FreeRects::empty();
+        let mut rects = Vec::new();
+        match Self::allocate_into(
+            log_sheets, log_t, order, spare, &mut free, &mut rects, visit,
+        )? {
+            ControlFlow::Continue((log_committed_sheets, log_rows)) => {
+                Ok(ControlFlow::Continue(Self {
+                    log_committed_sheets,
+                    log_rows,
+                    rects,
+                }))
+            }
+            ControlFlow::Break(reason) => Ok(ControlFlow::Break(reason)),
+        }
+    }
+
     #[expect(
         clippy::indexing_slicing,
         reason = "keys come from counting order and delimit consecutive runs in the index array"
     )]
-    fn allocate_until<B>(
+    fn allocate_into<B>(
         mut log_sheets: usize,
         log_t: usize,
         order: &SegmentOrder,
         spare: &[Rect],
+        free: &mut FreeRects,
+        rects: &mut Vec<Rect>,
         mut visit: impl FnMut(Rect, &[usize]) -> ControlFlow<B>,
-    ) -> Result<ControlFlow<B, Self>, SegmentError> {
+    ) -> Result<ControlFlow<B, (usize, usize)>, SegmentError> {
         let too_large = |log_sheets: usize| SegmentError::RowExponentTooLarge {
             log_rows: log_t + log_sheets,
         };
         if log_t + log_sheets > MAX_LOG_ROWS {
             return Err(too_large(log_sheets));
         }
-        let mut rects = vec![
-            Rect {
-                column: 0,
-                row: 0,
-                log_columns: 0,
-                log_rows: 0,
-            };
-            order.indices.len()
-        ];
-        if !rects.is_empty() {
-            let mut free = FreeRects::new(spare);
+        rects.clear();
+        if !order.indices.is_empty() {
+            rects.resize(
+                order.indices.len(),
+                Rect {
+                    column: 0,
+                    row: 0,
+                    log_columns: 0,
+                    log_rows: 0,
+                },
+            );
+            free.reset(spare);
             let mut start = 0;
             for (group, mut present) in order.present.into_iter().enumerate() {
                 let last_group = group == 1 || order.present[1] == 0;
@@ -430,7 +533,7 @@ impl Placement {
                             }
                         };
                         let remaining = last_group.then_some(order.indices.len() - end + run.len());
-                        match free.carve(rect, size, run, remaining, &mut rects, &mut visit) {
+                        match free.carve(rect, size, run, remaining, rects, &mut visit) {
                             ControlFlow::Continue(count) => run = &run[count..],
                             ControlFlow::Break(reason) => return Ok(ControlFlow::Break(reason)),
                         }
@@ -439,11 +542,7 @@ impl Placement {
                 }
             }
         }
-        Ok(ControlFlow::Continue(Self {
-            log_committed_sheets: log_sheets,
-            log_rows: log_t + log_sheets,
-            rects,
-        }))
+        Ok(ControlFlow::Continue((log_sheets, log_t + log_sheets)))
     }
 
     /// Canonically compiles selected digits and places their tiles in one validated path.

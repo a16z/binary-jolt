@@ -1145,9 +1145,16 @@ pub fn pack_expected_records_from_offsets(
             Ok::<_, ExecError>(out)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    join_record_batches(batches, rows.len())
+}
+
+fn join_record_batches(
+    batches: Vec<PackedRecords>,
+    segments: usize,
+) -> Result<PackedRecords, ExecError> {
     let mut out = PackedRecords {
         entries: Vec::with_capacity(batches.iter().map(|p| p.entries.len()).sum()),
-        spans: Vec::with_capacity(rows.len()),
+        spans: Vec::with_capacity(segments),
     };
     for batch in batches {
         let base =
@@ -1730,6 +1737,7 @@ impl ExecChunkInput {
         let fragments = tracing::info_span!("cuda.exec.pack.fragments", frag_count).entered();
         let mut checkpoints = Vec::with_capacity(frag_count + 1);
         let mut segments = Vec::with_capacity(frag_count);
+        let mut record_slices = Vec::with_capacity(frag_count);
         let mut tape_slices = Vec::with_capacity(frag_count);
         let mut ports = Vec::with_capacity(planned.bulk_data().ports.len());
         let mut post_slices = Vec::with_capacity(planned.bulk_data().ports.len());
@@ -1741,6 +1749,7 @@ impl ExecChunkInput {
             let item = planned
                 .fragment(idx)
                 .map_err(|_| ExecError::Geometry("invalid planned fragment"))?;
+            record_slices.push(item.record_counts);
             let frag = item.fragment;
             let entry = ExecCheckpoint {
                 registers: frag.entry.registers,
@@ -1818,11 +1827,8 @@ impl ExecChunkInput {
         }
         drop(fragments);
 
-        let offsets = planned.fragment_record_offsets();
         let totals = planned.record_counts();
-        if totals.len() != program.domain_count as usize
-            || frag_count.checked_mul(totals.len()) != Some(offsets.len())
-        {
+        if totals.len() != program.domain_count as usize {
             return Err(ExecError::Geometry("fragment record domain count mismatch"));
         }
         let tape_len = usize::try_from(checkpoints[frag_count].tape_cursor - tape_origin)
@@ -1831,7 +1837,7 @@ impl ExecChunkInput {
             "cuda.exec.pack.gather",
             tape_len,
             post_len,
-            offsets = offsets.len()
+            domains = totals.len()
         )
         .entered();
         let (tape, (post_words, records)) = rayon::join(
@@ -1839,7 +1845,19 @@ impl ExecChunkInput {
             || {
                 rayon::join(
                     || tape::gather(&post_slices, post_len),
-                    || pack_expected_records_from_offsets(offsets, totals),
+                    || {
+                        let batches = record_slices
+                            .par_chunks(256)
+                            .map(|group| {
+                                let mut out = PackedRecords::default();
+                                for counts in group {
+                                    out.push_counts(counts.iter().copied().map(Ok))?;
+                                }
+                                Ok::<_, ExecError>(out)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        join_record_batches(batches, frag_count)
+                    },
                 )
             },
         );
