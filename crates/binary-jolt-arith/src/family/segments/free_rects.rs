@@ -22,7 +22,7 @@ enum Slot {
 
 /// Each width has a bit for each nonempty height bucket. A bucket holds
 /// positions in a compressed binary radix tree, with the least at its left edge.
-pub(super) struct FreeRects {
+pub(crate) struct FreeRects {
     populated: [u64; LOG_SHEET_COLUMNS + 1],
     buckets: [[Option<Entry>; MAX_LOG_ROWS + 1]; LOG_SHEET_COLUMNS + 1],
     branches: Vec<Slot>,
@@ -30,17 +30,34 @@ pub(super) struct FreeRects {
 }
 
 impl FreeRects {
-    pub(super) fn new(spare: &[Rect]) -> Self {
-        let mut free = Self {
+    pub(crate) fn empty() -> Self {
+        Self {
             populated: [0; LOG_SHEET_COLUMNS + 1],
             buckets: [[None; MAX_LOG_ROWS + 1]; LOG_SHEET_COLUMNS + 1],
             branches: Vec::new(),
             vacant: None,
-        };
-        for &rect in spare {
-            free.insert(rect);
         }
-        free
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "populated height bits index directly into the bucket table"
+    )]
+    pub(super) fn reset(&mut self, spare: &[Rect]) {
+        for (w, heights) in self.populated.iter_mut().enumerate() {
+            let mut mask = *heights;
+            while mask != 0 {
+                let h = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                self.buckets[w][h] = None;
+            }
+            *heights = 0;
+        }
+        self.branches.clear();
+        self.vacant = None;
+        for &rect in spare {
+            self.insert(rect);
+        }
     }
 
     #[expect(

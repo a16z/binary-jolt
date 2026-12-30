@@ -3,6 +3,9 @@
 
 The check fails when
   (a) a workspace crate outside the ZK crates depends on a ZK crate on a normal, build or dev edge,
+      except an optional normal dependency of a crate in OPTIONAL_ZK on one of its named ZK crates
+      that the named feature enables and no other feature, default included, enables or reaches,
+      checked under each declaration's dependency key; a weak `key?/feature` reference enables nothing,
   (b) a ZK crate depends directly on a project crate outside its allowed list, where project crates
       are the jolt crates and every path package under the workspace root, members or not, or
   (c) the normal and build graph of binary-jolt-zk-verifier reaches a prover-side crate,
@@ -32,6 +35,31 @@ ALLOWED = {
 }
 VERIFIER = "binary-jolt-zk-verifier"
 PROVER_SIDE = {"binary-jolt-prover", "binary-jolt-pcs", "binary-jolt-cuda", "binary-jolt-kernels"}
+# The benchmark pairs ZK proofs with their clear runs in one executable behind its `zk` feature.
+OPTIONAL_ZK = {"binary-jolt-bench-prod": ("zk", {"binary-jolt-zk-prover", "binary-jolt-zk-verifier"})}
+
+
+def optional_zk(package: dict, target: str) -> bool:
+    """Whether `target` is an OPTIONAL_ZK target of `package` on optional normal edges that only its feature enables."""
+    feature, targets = OPTIONAL_ZK.get(package["name"], (None, set()))
+    if target not in targets:
+        return False
+    features = package["features"]
+
+    def enables(name: str, key: str) -> bool:
+        seen, pending = set(), [name]
+        while pending:
+            if (item := pending.pop()) not in seen:
+                seen.add(item)
+                pending.extend(features.get(item, []))
+        return any(i in (key, f"dep:{key}") or i.startswith(f"{key}/") for i in seen)
+
+    # Features name a dependency by its key, so each declaration is checked under its own key.
+    declared = [dep for dep in package["dependencies"] if dep["name"] == target]
+    return bool(declared) and all(
+        dep["optional"] and dep["kind"] is None
+        and {name for name in features if enables(name, dep.get("rename") or dep["name"])} == {feature}
+        for dep in declared)
 
 
 def edge_kinds(dep: dict) -> set[str]:
@@ -40,6 +68,7 @@ def edge_kinds(dep: dict) -> set[str]:
 
 def violations(meta: dict) -> list[str]:
     names = {package["id"]: package["name"] for package in meta["packages"]}
+    packages = {package["id"]: package for package in meta["packages"]}
     members = set(meta["workspace_members"])
     root = Path(meta["workspace_root"])
     project = {
@@ -54,7 +83,7 @@ def violations(meta: dict) -> list[str]:
         for dep in nodes[package]:
             target = names[dep["pkg"]]
             kinds = ", ".join(sorted(edge_kinds(dep)))
-            if name not in ALLOWED and target in ALLOWED:
+            if name not in ALLOWED and target in ALLOWED and not optional_zk(packages[package], target):
                 found.append(f"(a) {name} -> {target} [{kinds}]: no existing crate may depend on a ZK crate")
             if name in ALLOWED and dep["pkg"] in project and target not in ALLOWED[name]:
                 found.append(f"(b) {name} -> {target} [{kinds}]: not an allowed direct dependency of {name}")
@@ -88,7 +117,7 @@ def main() -> int:
         print(line, file=sys.stderr)
     if found:
         return 1
-    print("OK: no workspace crate depends on a ZK crate, ZK crates keep their allowed dependencies, "
+    print("OK: no workspace crate depends on a ZK crate outside OPTIONAL_ZK, ZK crates keep their allowed dependencies, "
           f"and {VERIFIER} reaches no prover-side crate")
     return 0
 

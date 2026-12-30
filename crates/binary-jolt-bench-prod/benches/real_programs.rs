@@ -63,6 +63,9 @@ struct Options {
     /// Full commit SHA of the base executable (defaults to --commit).
     #[arg(long, requires = "against", value_parser = commit)]
     base_commit: Option<String>,
+    /// Prove and verify the head arm with the ZK crates (requires --features zk).
+    #[arg(long)]
+    zk: bool,
     #[arg(long, hide = true)]
     bench: bool,
     #[arg(long, hide = true)]
@@ -98,7 +101,14 @@ impl Options {
             )
             .into());
         }
-        Ok(self.profile.workload(self.log_t)?)
+        if self.zk && !cfg!(feature = "zk") {
+            return Err("--zk requires --features zk".into());
+        }
+        let workload = self.profile.workload(self.log_t)?;
+        Ok(Workload {
+            zk: self.zk,
+            ..workload
+        })
     }
 
     fn run_child(&self) -> BenchResult<()> {
@@ -143,7 +153,13 @@ impl Options {
             .get()
             .checked_mul(cases.len())
             .ok_or("--samples count overflows paired sample order")?;
-        let (json, phases) = open_outputs(self.json.as_deref(), self.phases.as_deref(), count)?;
+        let arms = cases
+            .iter()
+            .map(|&(arm, ..)| ["clear", "zk"][usize::from(self.zk && arm == Arm::Head)]);
+        let mut items = arms.filter_map(prove::items_path).collect::<Vec<_>>();
+        items.dedup();
+        let (json, phases) =
+            open_outputs(self.json.as_deref(), self.phases.as_deref(), &items, count)?;
         let mut phases = phases.iter().map(PathBuf::as_path);
         let mut sampling_error = None;
         'samples: for sample_index in 1..=self.samples.get() {
@@ -183,6 +199,7 @@ impl Options {
 fn open_outputs(
     json: Option<&Path>,
     phases: Option<&Path>,
+    items: &[PathBuf],
     count: usize,
 ) -> BenchResult<(Option<File>, Vec<PathBuf>)> {
     let mut identities = HashMap::new();
@@ -208,6 +225,9 @@ fn open_outputs(
     };
 
     let json = json.map(&mut open).transpose()?;
+    for path in items {
+        drop(open(path)?);
+    }
     let mut traces = Vec::new();
     if let Some(prefix) = phases {
         traces.try_reserve_exact(count)?;

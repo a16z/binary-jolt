@@ -16,9 +16,11 @@ use binary_jolt_arith::Bytecode;
 
 use crate::segment::RecordDomains;
 
+#[cfg(target_arch = "x86_64")]
+use super::generate::X86Source;
 use super::{
-    generate::Source, streaming::TraceLogFn, MemoryFn, NativeBasePlan, Optimization, RunFn,
-    TranspileError, NATIVE_CC,
+    generate::Source, streaming::TraceLogFn, BatchRunFn, MemoryFn, NativeBasePlan, Optimization,
+    RunFn, TranspileError, NATIVE_CC,
 };
 
 const REGIONS_PER_UNIT: usize = 64;
@@ -28,6 +30,8 @@ pub(super) const SEGMENT_COMPILER: &str = "clang";
 const RTLD_NOW: c_int = 2;
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const MADV_WILLNEED: c_int = 3;
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+const MADV_HUGEPAGE: c_int = 14;
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const MADV_POPULATE_READ: c_int = 22;
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
@@ -89,6 +93,7 @@ pub(super) struct Library {
     handle: *mut c_void,
     pub(super) directory: Option<TemporaryDirectory>,
     pub(super) execute: RunFn,
+    pub(super) execute_batch: Option<BatchRunFn>,
     pub(super) emit: Option<RunFn>,
     pub(super) trace_log: Option<TraceLogFn>,
     pub(super) memory: MemoryFn,
@@ -209,6 +214,7 @@ fn prefault_loaded_object(symbol: *mut c_void) {
         // `[aligned_start, aligned_start + aligned_len)` lies inside a readable
         // file-backed PT_LOAD segment of that exact loaded shared object.
         unsafe {
+            let _ = madvise(ptr, aligned_len, MADV_HUGEPAGE);
             if madvise(ptr, aligned_len, MADV_POPULATE_READ) != 0 {
                 let _ = madvise(ptr, aligned_len, MADV_WILLNEED);
             }
@@ -227,7 +233,7 @@ impl Library {
             .map_err(|error| TranspileError::Load(error.to_string()))?;
         // SAFETY: compiled locally or supplied under the authenticated
         // release contract. generate.rs defines the symbol signatures and ABI.
-        let (handle, execute_ptr, execute, emit, trace_log) = unsafe {
+        let (handle, execute_ptr, execute, execute_batch, emit, trace_log) = unsafe {
             let handle = dlopen(filename.as_ptr(), RTLD_NOW);
             if handle.is_null() {
                 return Err(TranspileError::Load(loader_error()));
@@ -237,8 +243,11 @@ impl Library {
                 let _ = dlclose(handle);
                 return Err(TranspileError::Load(loader_error()));
             }
-            let (emit, trace_log) = if execution_only {
-                (None, None)
+            let (execute_batch, emit, trace_log) = if execution_only {
+                let batch_ptr = dlsym(handle, c"jolt_execute_batch".as_ptr());
+                let execute_batch = (!batch_ptr.is_null())
+                    .then(|| std::mem::transmute::<*mut c_void, BatchRunFn>(batch_ptr));
+                (execute_batch, None, None)
             } else {
                 let emit = dlsym(handle, c"jolt_emit".as_ptr());
                 let trace_log = dlsym(handle, c"jolt_trace_log".as_ptr());
@@ -247,6 +256,7 @@ impl Library {
                     return Err(TranspileError::Load(loader_error()));
                 }
                 (
+                    None,
                     Some(std::mem::transmute::<*mut c_void, RunFn>(emit)),
                     Some(std::mem::transmute::<*mut c_void, TraceLogFn>(trace_log)),
                 )
@@ -255,6 +265,7 @@ impl Library {
                 handle,
                 execute_ptr,
                 std::mem::transmute::<*mut c_void, RunFn>(execute_ptr),
+                execute_batch,
                 emit,
                 trace_log,
             )
@@ -263,6 +274,7 @@ impl Library {
             handle,
             directory,
             execute,
+            execute_batch,
             emit,
             trace_log,
             memory,
@@ -436,6 +448,10 @@ impl Source {
         segment: bool,
     ) -> Result<(), TranspileError> {
         let library = path::absolute(library)?;
+        #[cfg(target_arch = "x86_64")]
+        if let Some(x86) = self.x86 {
+            return compile_x86(x86, &library, optimization, native_tuning);
+        }
         let compiler = if segment { SEGMENT_COMPILER } else { NATIVE_CC };
         let mut sources = Vec::new();
         self.for_each_unit(optimization, hot_regions, segment, |name, level, code| {
@@ -479,6 +495,70 @@ impl Source {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+fn compile_x86(
+    x86: X86Source,
+    library: &Path,
+    optimization: Optimization,
+    native_tuning: bool,
+) -> Result<(), TranspileError> {
+    enum UnitKind {
+        C,
+        Asm,
+    }
+    let mut units = Vec::with_capacity(x86.shard_asms.len() + 2);
+    let runtime_path = library.with_file_name("runtime.c");
+    fs::write(&runtime_path, x86.runtime_c)?;
+    units.push((runtime_path, UnitKind::C));
+
+    let dispatch_path = library.with_file_name("dispatch.s");
+    fs::write(&dispatch_path, x86.dispatch_asm)?;
+    units.push((dispatch_path, UnitKind::Asm));
+
+    for (index, asm) in x86.shard_asms.into_iter().enumerate() {
+        let path = library.with_file_name(format!("shard-{index}.s"));
+        fs::write(&path, asm)?;
+        units.push((path, UnitKind::Asm));
+    }
+
+    let objects: Vec<_> = units
+        .into_par_iter()
+        .map(|(source, kind)| {
+            let object = source.with_extension("o");
+            let mut cmd = match kind {
+                UnitKind::C => {
+                    let _ = optimization;
+                    let mut cmd = object_command(
+                        SEGMENT_COMPILER,
+                        Optimization::O3,
+                        native_tuning,
+                        &source,
+                        &object,
+                    );
+                    let _ = cmd.args(["-fno-asynchronous-unwind-tables", "-fno-unwind-tables"]);
+                    cmd
+                }
+                UnitKind::Asm => {
+                    let mut cmd = compiler_command(SEGMENT_COMPILER);
+                    let _ = cmd
+                        .args(["-c", "-x", "assembler"])
+                        .arg(&source)
+                        .arg("-o")
+                        .arg(&object);
+                    cmd
+                }
+            };
+            invoke(&mut cmd)?;
+            Ok(object)
+        })
+        .collect::<Result<_, TranspileError>>()?;
+
+    let mut link = link_command(SEGMENT_COMPILER, &objects, library);
+    #[cfg(target_os = "linux")]
+    let _ = link.arg("-Wl,-s");
+    invoke(&mut link)
+}
+
 pub(super) fn compiler_command(compiler: &str) -> Command {
     let mut command = Command::new(compiler);
     let _ = command.current_dir(COMPILER_WORKING_DIR);
@@ -486,7 +566,7 @@ pub(super) fn compiler_command(compiler: &str) -> Command {
 }
 
 #[cfg(target_arch = "x86_64")]
-const PORTABLE_ARCH_FLAGS: &[&str] = &["-march=x86-64-v3", "-mpclmul"];
+const PORTABLE_ARCH_FLAGS: &[&str] = &["-march=x86-64-v3", "-mpclmul", "-madx"];
 #[cfg(not(target_arch = "x86_64"))]
 const PORTABLE_ARCH_FLAGS: &[&str] = &[];
 

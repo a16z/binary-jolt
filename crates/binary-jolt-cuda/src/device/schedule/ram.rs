@@ -91,21 +91,7 @@ fn writes_a(round: usize) -> bool {
     round < 2 || round % 2 == 1
 }
 
-/// Low and high suffix-equality halves of each round, concatenated: round `k`
-/// weights pair `i` by `eq(point[k + 1..], i)`. Returns the table and each
-/// round's `(lo_offset, lo_bits, hi_offset, hi_bits)`, which are [`suffix_windows`].
-pub fn suffix_equality(point: &[F128]) -> (Vec<F128>, Vec<[usize; 4]>) {
-    let mut table = Vec::new();
-    for round in 0..point.len() {
-        let suffix = &point[round + 1..];
-        let (lo, hi) = suffix.split_at(suffix.len() / 2);
-        table.extend(equality(lo));
-        table.extend(equality(hi));
-    }
-    (table, suffix_windows(point.len()))
-}
-
-/// The value-independent windows of [`suffix_equality`] for `rounds` rounds.
+/// Offsets and bit counts of the low and high equality tables for each round's suffix.
 pub fn suffix_windows(rounds: usize) -> Vec<[usize; 4]> {
     let mut offset = 0;
     (0..rounds)
@@ -225,7 +211,7 @@ pub struct SourceArgs {
     extra: *const c_void,
     /// Output: the 64 bit-lift weights; cycle: the address point table.
     weights: *const c_void,
-    /// Cycle: each chunk's starting value.
+    /// Output: the prior draws in the terminal point buffer. Cycle: each chunk's starting value.
     chunks: *const c_void,
     ports: History,
     entries: u64,
@@ -320,6 +306,7 @@ pub struct WordsArgs {
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkArgs {
     source: SourceArgs,
+    tiles: *mut c_void,
     scratch: *const c_void,
     chunks: u64,
     scan: u32,
@@ -372,7 +359,7 @@ const _: () = assert!(size_of::<PairArgs>() == 10 * 8 + size_of::<SourceArgs>() 
 const _: () = assert!(size_of::<TerminalArgs>() == 6 * 8 + 2 * 4);
 const _: () = assert!(size_of::<PointArgs>() == (MAX_POINT_BITS + 4) * 8 + 4 * 4);
 const _: () = assert!(size_of::<WordsArgs>() == 7 * 8 + 4 * 4);
-const _: () = assert!(size_of::<ChunkArgs>() == size_of::<SourceArgs>() + 2 * 8 + 2 * 4);
+const _: () = assert!(size_of::<ChunkArgs>() == size_of::<SourceArgs>() + 3 * 8 + 2 * 4);
 const _: () = assert!(size_of::<ValueArgs>() == 19 * 8 + 4 * 8 + 8 * 4);
 const _: () = assert!(size_of::<ResetArgs>() == 8);
 
@@ -478,7 +465,7 @@ pub(crate) struct PairRegions<T> {
     pub(crate) b: [T; 2],
     /// The equality point, one field per round.
     pub(crate) point: T,
-    /// The table of [`suffix_equality`] at `point`.
+    /// The suffix tables in [`suffix_windows`] order at `point`.
     pub(crate) eq: T,
     pub(crate) scratch: T,
 }
@@ -646,7 +633,13 @@ impl<'a, T: Table> PairCore<'a, T> {
             PairSource::Cycle(source) => {
                 let decode = source.decode(step, rounds)?;
                 if round == 0 {
-                    launches.extend(source.prepare(step, scratch, decode, self.plan.point())?);
+                    launches.extend(source.prepare(
+                        step,
+                        scratch,
+                        decode,
+                        self.plan.point(),
+                        to[0],
+                    )?);
                 }
                 decode
             }
