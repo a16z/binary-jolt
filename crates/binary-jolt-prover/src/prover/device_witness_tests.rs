@@ -21,8 +21,8 @@ use crate::continuation::{
 };
 use crate::error::BinaryJoltProverError;
 use crate::family::{
-    DeviceBigintClaim, DeviceBinaryOp, DeviceMOp, DevicePortCall, DeviceSelectorCounts,
-    DeviceSidecars, DeviceStraddle, FamilyWitness,
+    DeviceBigintClaim, DeviceBinaryOp, DeviceMOp, DeviceMRecords, DevicePortCall,
+    DeviceSelectorCounts, DeviceSidecars, DeviceStraddle, FamilyWitness,
 };
 use crate::plane::{
     BinaryJoltWitness, CycleReader, DeviceChunkInputs, DeviceChunkWitness, DigitWord, ReplayInput,
@@ -290,7 +290,7 @@ fn extract_device_sidecars_typed<D: DigitWord>(
 
     (
         DeviceSidecars {
-            m_ops,
+            m_ops: DeviceMRecords::Retained(m_ops),
             port_calls,
             port_pre_words: port_pre_words.into(),
             straddles,
@@ -545,6 +545,8 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
                 let _ = device_plan.fragment(0)?;
                 let (dense_stmt, expected_rows, (sidecars, post_words)) =
                     dense_iter.next().unwrap();
+                let mut resident = sidecars.clone();
+                let post = post_words.clone();
                 let staged = assembler.prepare_device_planned(device_plan, || {})?;
                 assert_eq!(staged.committed_rows(), expected_rows.len());
                 let exec_id = DeviceExecId {
@@ -569,6 +571,37 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
                     .unwrap()
                     .checked_device(&prep, assembled.statement(), assembled.witness(), false)
                     .unwrap();
+                if let Some(placement) = checked
+                    .families()
+                    .integer_placement()
+                    .filter(|p| p.live() > 0)
+                {
+                    let mut counts = [0_u64; MOpcode::ALL.len()];
+                    for op in resident.m_ops.retained().unwrap() {
+                        counts[usize::from(op.opcode)] += 1;
+                    }
+                    assert_eq!(&counts, placement.counts());
+                    resident.m_ops = DeviceMRecords::Resident(counts);
+                    let family = FamilyWitness::from_device_sidecars(
+                        checked.families(),
+                        &resident,
+                        &post,
+                        None,
+                    )
+                    .unwrap()
+                    .unwrap();
+                    assert!(family.host_integer_records().is_none());
+                    assert_eq!(family.resident_integer(), Some(&resident.m_ops));
+                    counts[0] += 1;
+                    resident.m_ops = DeviceMRecords::Resident(counts);
+                    assert!(FamilyWitness::from_device_sidecars(
+                        checked.families(),
+                        &resident,
+                        &post,
+                        None
+                    )
+                    .is_err());
+                }
                 let _ = render_and_verify_band_jobs(
                     &expected_rows,
                     assembled.family_witness().unwrap(),
@@ -652,7 +685,7 @@ fn device_only_mask63_zero_m_with_live_keccak_builds_band_jobs() {
             |assembler, plan| {
                 let assembled = assembler.assemble_planned(plan, || {})?;
                 let sidecars = extract_device_sidecars(assembled.witness());
-                assert_eq!(sidecars.0.m_ops.len(), 0);
+                assert_eq!(sidecars.0.m_ops.retained().unwrap().len(), 0);
                 assert_eq!(sidecars.0.port_calls.len(), 1);
                 dense_chunk = Some((
                     assembled.statement().clone(),
@@ -1570,7 +1603,7 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         })
         .collect();
     let mut sidecars = Arc::new(DeviceSidecars {
-        m_ops: m_ops[..10].to_vec(),
+        m_ops: DeviceMRecords::Retained(m_ops[..10].to_vec()),
         port_calls: dev_ports,
         binary_ops,
         ..Default::default()
@@ -1578,6 +1611,8 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     let precompiles = PrecompileCycles::from_device_sidecars(cycles, &sidecars).unwrap();
     let mut expected_advice: Vec<usize> = sidecars
         .m_ops
+        .retained()
+        .unwrap()
         .iter()
         .map(|op| op.cycle as usize)
         .chain(sidecars.binary_ops.iter().map(|op| op.cycle as usize))
@@ -1600,7 +1635,9 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         PrecompileCycles::from_device_sidecars(cycles, &overlap),
         Err(PrecompileReplayError::Order { .. })
     ));
-    Arc::make_mut(&mut sidecars).m_ops.swap(8, 9);
+    let mut unordered = m_ops[..10].to_vec();
+    unordered.swap(8, 9);
+    Arc::make_mut(&mut sidecars).m_ops = DeviceMRecords::Retained(unordered);
     assert!(matches!(
         PrecompileCycles::from_device_sidecars(cycles, &sidecars),
         Err(PrecompileReplayError::Order { .. })

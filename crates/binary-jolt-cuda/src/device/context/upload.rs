@@ -213,7 +213,6 @@ impl ProofContext {
 
     /// Fill the host spans around an already resident sequence of u32 indices.
     /// The copy and both fills are ordered by the same table lease.
-    #[cfg(feature = "cuda")]
     pub(crate) fn stage_with_indices<E: From<GpuError>>(
         &self,
         table: &DeviceTable<F128>,

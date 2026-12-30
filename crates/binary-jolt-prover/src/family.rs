@@ -147,10 +147,49 @@ const _: () = {
     assert!(size_of::<DeviceSelectorCounts>() == 512 && align_of::<DeviceSelectorCounts>() == 8);
 };
 
-/// Compact sidecars read back from the device executor for one chunk.
+/// Integer opcodes are counted by scout domain. The device keeps the actual
+/// records and validates the counts again while scattering the placement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeviceMRecords {
+    Retained(Vec<DeviceMOp>),
+    Resident([u64; MOpcode::ALL.len()]),
+}
+
+impl Default for DeviceMRecords {
+    fn default() -> Self {
+        Self::Retained(Vec::new())
+    }
+}
+
+impl DeviceMRecords {
+    pub fn retained(&self) -> Option<&[DeviceMOp]> {
+        match self {
+            Self::Retained(ops) => Some(ops),
+            Self::Resident(_) => None,
+        }
+    }
+
+    pub(crate) fn resident_counts(&self) -> Option<&[u64; MOpcode::ALL.len()]> {
+        match self {
+            Self::Retained(_) => None,
+            Self::Resident(counts) => Some(counts),
+        }
+    }
+
+    fn validate(&self, descriptor: &FamilyDescriptor) -> Result<(), BinaryJoltProverError> {
+        if let Some(counts) = self.resident_counts() {
+            if descriptor.integer_placement().map(RecordPlacement::counts) != Some(counts) {
+                return Err(failure("resident integer placement count mismatch"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Compact executor sidecars for one chunk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceSidecars {
-    pub m_ops: Vec<DeviceMOp>,
+    pub m_ops: DeviceMRecords,
     pub port_calls: Vec<DevicePortCall>,
     pub port_pre_words: Arc<Vec<u64>>,
     pub straddles: Vec<DeviceStraddle>,
@@ -172,17 +211,18 @@ pub(crate) fn decode_device_sidecars(
 ) -> Result<DecodedDeviceSidecars, BinaryJoltProverError> {
     let sidecars = &inputs.sidecars;
     let port_calls = &inputs.calls;
-    if !has_m && !sidecars.m_ops.is_empty() {
+    if !has_m && sidecars.m_ops.retained().is_none_or(|ops| !ops.is_empty()) {
         return Err(failure("device M op on non-M configuration"));
     }
     let ((integer_res, straddles_res), calls_res) = rayon::join(
         || {
             rayon::join(
                 || {
-                    has_m
-                        .then(|| {
-                            IntegerRecords::from_device_m_ops(&sidecars.m_ops, cycles).map(Arc::new)
-                        })
+                    sidecars
+                        .m_ops
+                        .retained()
+                        .filter(|_| has_m)
+                        .map(|ops| IntegerRecords::from_device_m_ops(ops, cycles).map(Arc::new))
                         .transpose()
                 },
                 || StraddleEvents::from_device_sidecars(&sidecars.straddles, cycles),
@@ -983,6 +1023,7 @@ impl FamilyWitness {
         inputs: Arc<DeviceRecords>,
         device_exec_id: Option<DeviceExecId>,
     ) -> Result<Option<Self>, BinaryJoltProverError> {
+        inputs.sidecars.m_ops.validate(descriptor)?;
         let bigint = descriptor.layout().configuration().xbigint();
         if !bigint && !descriptor.has_live_records() {
             return Ok(None);
@@ -1010,7 +1051,7 @@ impl FamilyWitness {
                 .map(|f| f.with_integer_records(integer)),
             (false, None) => family,
         };
-        if family.is_none() && (descriptor.has_bigint_records() || has_straddles) {
+        if family.is_none() && (live || has_straddles) {
             family = Some(Self::default());
         }
         if let Some(straddle_rows) = placed_straddles {
@@ -1062,7 +1103,9 @@ impl FamilyWitness {
             return Err(failure("sparse placement belongs to a different execution"));
         }
         self.validate_bigint_claim(descriptor, bigint_claim)?;
-        if let Some((placement, records)) = self.integer_placement_and_records(descriptor)? {
+        if let Some(resident) = self.resident_integer() {
+            resident.validate(descriptor)?;
+        } else if let Some((placement, records)) = self.integer_placement_and_records(descriptor)? {
             crate::bitz::placement::validate_retained(
                 committed_row_count(descriptor),
                 placement,
@@ -1251,6 +1294,11 @@ impl FamilyWitness {
             retained.trace = witness.trace.clone();
             retained.id = witness.id.clone();
         }
+    }
+
+    pub(crate) fn resident_integer(&self) -> Option<&DeviceMRecords> {
+        let ops = &self.device_records.as_ref()?.sidecars.m_ops;
+        ops.resident_counts().map(|_| ops)
     }
 
     pub(crate) fn integer_records(&self) -> Option<&Arc<IntegerRecords>> {

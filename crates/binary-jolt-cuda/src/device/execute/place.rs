@@ -92,9 +92,10 @@ struct Placement {
     start: [u32; CLASSES + 1],
     limit: [u32; CLASSES],
     kind: [u32; 96],
+    m_mask: [u64; M],
 }
 
-const _: () = assert!(size_of::<Placement>() == 936 && size_of::<Rule>() == 52);
+const _: () = assert!(size_of::<Placement>() == 1040 && size_of::<Rule>() == 52);
 
 fn narrow(value: u64) -> Result<u32, ExecError> {
     u32::try_from(value).map_err(|_| INVALID)
@@ -512,6 +513,7 @@ impl ExecSidecarArena {
             start,
             limit: plan.limit,
             kind: plan.kind,
+            m_mask: MOpcode::ALL.map(|op| op.width().mask()),
         };
         ctx.launch_leases(
             "bjg_exec_place",

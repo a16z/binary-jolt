@@ -587,6 +587,26 @@ mod device_tests {
             return Err("expected a native cycle outcome".into());
         };
         assert_eq!(outcome.output_claims, expected.reads);
+        let resident = Arc::new(EndpointBatch::resident(1));
+        let member = NativeCycles::new(
+            Arc::default(),
+            point.len(),
+            F128::one(),
+            Vec::new(),
+            Some(Arc::clone(&resident)),
+            Vec::new(),
+        );
+        let done = || DeviceCompletion::NativeCycles {
+            coverage: vec![coverage],
+        };
+        assert!(member.complete_groups(&[], done(), false).is_err());
+        member.complete_groups(&[evaluation], done(), false)?;
+        let actual = resident
+            .completed()
+            .ok_or("missing resident endpoint cache")?
+            .map_err(|e| failure(e.to_string()))?;
+        assert_eq!(actual.reads, expected.reads);
+        assert_eq!(actual.coverage, expected.coverage);
         Ok(())
     }
 

@@ -38,8 +38,9 @@ struct Placement {
   unsigned start[kClasses + 1];
   unsigned limit[kClasses];
   unsigned kind[96];
+  uint64_t m_mask[kM];
 };
-static_assert(sizeof(Placement) == 936);
+static_assert(sizeof(Placement) == 1040);
 
 __device__ unsigned record_class(const Placement& p, unsigned i) {
   if (i < p.m) {
@@ -149,7 +150,9 @@ __global__ void place_records(const __grid_constant__ Placement p) {
     atomicOr(mask + (s.cycle >> 6), 1ull << (s.cycle & 63));
   } else {
     const unsigned pointer = tile.ordinal + (rank - tile.first);
-    if (pointer >= p.m) {
+    if (pointer >= p.m || p.mul[i].cycle >= p.cycles ||
+        (i && p.mul[i - 1].cycle >= p.mul[i].cycle) ||
+        (p.mul[i].advice & ~p.m_mask[c])) {
       atomicExch(p.fault, 7u);
       return;
     }

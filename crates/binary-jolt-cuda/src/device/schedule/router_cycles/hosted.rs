@@ -575,22 +575,7 @@ impl HostedCyclesLayout {
         };
         let bank = |id, stride: usize| ctx.reserve(id, (geometry.projections() * stride).max(1));
         let input = ctx.reserve(self.input, image.len())?;
-        let fill = |first, fields: &mut [F128]| image.fill(first, fields);
-        if let Some((start, live)) = image.integer {
-            let cycles = integer
-                .take()
-                .filter(|t| t.len() == live)
-                .ok_or_else(shape_error)?;
-            #[cfg(feature = "cuda")]
-            ctx.stage_with_indices(&input, start, &cycles, fill)?;
-            #[cfg(not(feature = "cuda"))]
-            {
-                let _ = (start, cycles);
-                return Err(shape_error());
-            }
-        } else {
-            ctx.stage_with(&input, image.len(), fill)?;
-        }
+        image.upload(ctx, &input, integer)?;
         let [a, b] = bank_fields(self.log_t);
         let banks = [bank(self.banks[0], a)?, bank(self.banks[1], b)?];
         let work = ctx.reserve(self.work, work_fields(geometry.wire_fields)?)?;

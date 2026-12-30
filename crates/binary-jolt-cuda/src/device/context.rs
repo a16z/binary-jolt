@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use jolt_field::F128;
 
 use crate::device::error::{CudaFault, GpuError, OpError};
-#[cfg(feature = "cuda")]
 use crate::device::ffi::MEMCPY_DEVICE_TO_DEVICE;
 use crate::device::ffi::{
     cuda_event_record, cuda_event_synchronize, cuda_graph_exec_destroy, cuda_graph_launch,

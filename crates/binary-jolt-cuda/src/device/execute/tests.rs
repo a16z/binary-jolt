@@ -580,6 +580,9 @@ fn sidecar_offset_computation_from_fragment_record_offsets() {
         binary: 4,
     };
     assert_eq!(chunk.sidecar_counts(), exp);
+    let mut expected_m = [0_u64; MOpcode::ALL.len()];
+    expected_m[MOpcode::MUL as usize] = 6;
+    assert_eq!(chunk.m_counts, expected_m);
     assert_eq!(
         chunk.segment_sidecar_spans(0),
         Some([0..3, 0..1, 0..2, 0..1])
@@ -692,6 +695,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_prover::{
         continuation::{scout_elf_chunks, RecordBudget},
+        family::DeviceMRecords,
         plane::{CycleReader, DigitWord, WitnessReader},
         prover::ProverPreprocessing,
         test_programs::asm,
@@ -1148,7 +1152,17 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         .collect();
     assert_eq!(got_ports, exec.ports);
     let admission = super::context::projected_records(&arena, &prog, &prepared, &uploaded).unwrap();
-    assert_eq!(admission.m_ops, exp_m);
+    let mut expected_m = [0_u64; MOpcode::ALL.len()];
+    for op in &exp_m {
+        expected_m[usize::from(op.opcode)] += 1;
+    }
+    assert_eq!(admission.m_ops, DeviceMRecords::Resident(expected_m));
+    assert_eq!(
+        read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table())
+            .unwrap()
+            .m_ops,
+        exp_m
+    );
     assert_eq!(admission.straddles, exp_str);
     assert_eq!(admission.binary_ops, exp_bin);
     assert_eq!(admission.port_calls, calls);

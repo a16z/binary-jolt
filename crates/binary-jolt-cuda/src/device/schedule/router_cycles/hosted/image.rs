@@ -21,6 +21,7 @@ use rayon::prelude::*;
 
 use super::{equality, packed, shape_error, MAX_WORDS};
 use crate::device::schedule::ScheduleError;
+use crate::device::{DeviceTable, ProofContext};
 
 // Descriptors are consumed by router_cycles/hosted.cuh.
 pub(super) const LIFT: u32 = 1 << 8;
@@ -881,6 +882,23 @@ impl Image<'_> {
         self.len
     }
 
+    pub(super) fn upload(
+        &self,
+        ctx: &ProofContext,
+        input: &DeviceTable<F128>,
+        integer: &mut Option<DeviceTable<u32>>,
+    ) -> Result<(), ScheduleError> {
+        let fill = |first, fields: &mut [F128]| self.fill(first, fields);
+        let Some((start, live)) = self.integer else {
+            return ctx.stage_with(input, self.len(), fill);
+        };
+        let cycles = integer
+            .take()
+            .filter(|t| t.len() == live)
+            .ok_or_else(shape_error)?;
+        ctx.stage_with_indices(input, start, &cycles, fill)
+    }
+
     /// Writes fields `first..first + out.len()` on the host's threads.
     pub(super) fn fill(&self, first: usize, out: &mut [F128]) -> Result<(), ScheduleError> {
         if first
@@ -912,5 +930,48 @@ impl Image<'_> {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // keep: (d) The resident rank map must occupy the same fields as the packed CPU image.
+    #[test]
+    fn resident_integer_interval_matches_host_cycle_image() -> Result<(), ScheduleError> {
+        let cycles = [7, 1, 11, 4, 8];
+        let mut host = Builder::new(16, vec![F128::one()], 0);
+        let expected = host.unit_weights(&cycles)?;
+        let reference = host.finish(vec![F128::one()], vec![expected], 1);
+        let mut fields = vec![F128::zero(); reference.len()];
+        reference.fill(0, &mut fields)?;
+
+        let mut device = Builder::new(16, vec![F128::one()], 0);
+        assert!(device.integer_cycles(0).is_err());
+        assert!(device.integer_cycles(17).is_err());
+        let at = device.integer_cycles(cycles.len())?;
+        assert!(device.integer_cycles(cycles.len()).is_err());
+        let unit = Builder::integer_coverage(at, cycles.len())?;
+        assert_eq!(unit, expected);
+        let image = device.finish(vec![F128::one()], vec![unit], 1);
+        assert_eq!(image.len(), reference.len());
+        let start = at as usize;
+        assert_eq!(image.integer, Some((start, cycles.len())));
+        let mut actual = vec![F128::zero(); image.len()];
+        assert!(image.fill(0, &mut actual).is_err());
+        let (head, rest) = actual.split_at_mut(start);
+        let (map, tail) = rest.split_at_mut(cycles.len().div_ceil(LANES));
+        image.fill(0, head)?;
+        image.fill(start + map.len(), tail)?;
+        for (field, chunk) in map.iter_mut().zip(cycles.chunks(LANES)) {
+            let mut bytes = [0_u8; 16];
+            for (lane, &cycle) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(chunk) {
+                lane.copy_from_slice(&(cycle as u32).to_le_bytes());
+            }
+            *field = F128::from_raw(u128::from_le_bytes(bytes));
+        }
+        assert_eq!(actual, fields);
+        Ok(())
     }
 }

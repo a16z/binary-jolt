@@ -919,8 +919,8 @@ pub(super) fn unified_pointers(
 #[cfg(test)]
 mod tests {
     use super::{
-        G2Run, HostSources, MemberGroup, Pointers, SourceGather, SourceId, SourceIndex,
-        VerifierError, F128,
+        G2Run, HostSources, MemberGroup, Pointers, RecordPointers, SourceGather, SourceId,
+        SourceIndex, VerifierError, F128,
     };
     use binary_jolt_verifier::bitz::bridge::weights::Omega;
 
@@ -970,10 +970,7 @@ mod tests {
             value: F128::from_raw(0),
         }];
         assert!(G2Run::gather_members(&host, &gathers, MemberGroup::IntegerPrefix).is_err());
-        host.pointers = Some(super::RecordPointers::Host(Pointers::sparse(
-            vec![0, 0],
-            1,
-        )?));
+        host.pointers = Some(RecordPointers::Host(Pointers::sparse(vec![0, 0], 1)?));
         assert!(G2Run::gather_members(&host, &gathers, MemberGroup::IntegerPrefix).is_err());
         assert!(G2Run::append_prefix(&mut Vec::new(), &gathers, vec![]).is_err());
         Ok(())

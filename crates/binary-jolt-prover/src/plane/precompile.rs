@@ -32,6 +32,7 @@ struct ReplayCounts {
 #[derive(Clone, Debug)]
 enum Advice {
     Host(Vec<usize>),
+    Resident,
     Device(Arc<DeviceSidecars>, OnceLock<Vec<usize>>),
 }
 
@@ -53,10 +54,13 @@ impl Advice {
     fn positions(&self) -> &[usize] {
         match self {
             Self::Host(rows) => rows,
+            Self::Resident => &[],
             Self::Device(input, cache) => cache.get_or_init(|| {
                 let mut rows: Vec<_> = input
                     .m_ops
-                    .iter()
+                    .retained()
+                    .into_iter()
+                    .flatten()
                     .map(|op| op.cycle as usize)
                     .chain(input.binary_ops.iter().map(|op| op.cycle as usize))
                     .chain(input.port_calls.iter().map(|call| call.cycle as usize))
@@ -70,6 +74,7 @@ impl Advice {
     fn extend(&mut self, cycles: impl IntoIterator<Item = usize>) {
         match self {
             Self::Host(rows) => rows.extend(cycles),
+            Self::Resident => {}
             Self::Device(..) => {
                 let mut rows = self.positions().to_vec();
                 rows.extend(cycles);
@@ -151,7 +156,23 @@ impl PrecompileCycles {
         sidecars: &Arc<DeviceSidecars>,
     ) -> Result<Self, PrecompileReplayError> {
         let mut out = Self::default();
-        let (m, binary, ports) = (&sidecars.m_ops, &sidecars.binary_ops, &sidecars.port_calls);
+        let (m, binary, ports) = (
+            sidecars.m_ops.retained().unwrap_or_default(),
+            &sidecars.binary_ops,
+            &sidecars.port_calls,
+        );
+        let resident = sidecars.m_ops.resident_counts();
+        let advice = resident
+            .into_iter()
+            .flatten()
+            .try_fold(m.len() + binary.len() + ports.len(), |n, &count| {
+                n.checked_add(usize::try_from(count).ok()?)
+            })
+            .filter(|&n| n <= cycles)
+            .ok_or(PrecompileReplayError::Row {
+                stream: PrecompileStream::Advice,
+                cycle: cycles,
+            })?;
         ordered(m, |op| op.cycle)?;
         ordered(binary, |op| op.cycle)?;
         ordered(ports, |call| call.cycle)?;
@@ -216,7 +237,7 @@ impl PrecompileCycles {
         disjoint(binary, m, |op| op.cycle, |op| op.cycle)?;
         disjoint(binary, ports, |op| op.cycle, |call| call.cycle)?;
         out.counts = ReplayCounts {
-            advice: m.len() + binary.len() + ports.len(),
+            advice,
             gf: out.gf.len(),
             carryless: out.carryless.len(),
             keccak_calls: out.keccak_calls.len(),
@@ -224,7 +245,11 @@ impl PrecompileCycles {
             bigint_calls: out.bigint_calls.len(),
             bigint_lanes: 0,
         };
-        out.advice = Advice::Device(Arc::clone(sidecars), OnceLock::new());
+        out.advice = if resident.is_some() {
+            Advice::Resident
+        } else {
+            Advice::Device(Arc::clone(sidecars), OnceLock::new())
+        };
         Ok(out)
     }
 
