@@ -1102,9 +1102,8 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                         SourcePreparation::Cpu,
                         common,
                         |stage| {
-                            // The terminal handoff ends recycling. Defer its page
-                            // discard past setup and the family router.
-                            if snapshot_out.is_none() && stage == "memory.read" {
+                            // Keep spare-page discard out of the terminal RAM read.
+                            if snapshot_out.is_none() && stage == "memory.value" {
                                 drop(self.last_spare.take());
                             }
                         },
