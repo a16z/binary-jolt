@@ -41,6 +41,7 @@ use binary_jolt_verifier::{
     whir::WhirBits,
 };
 use jolt_program::execution::TraceInputs;
+use tracing::field::Empty;
 
 use super::{
     ends_with_success, node_rows, BinaryJoltBackend, Error, GuestImage, HostNode, LeafPreparation,
@@ -219,12 +220,9 @@ impl NodeProver for GpuNodeProver {
         let _ = AdviceRegion::new(&node.layout, advice.len() as u64)?;
         let pre = &node.preprocessing;
         let bytecode = pre.bytecode();
-        let scouting = tracing::info_span!(
-            "recursion.node.scout",
-            batches = tracing::field::Empty,
-            segments = tracing::field::Empty,
-        )
-        .entered();
+        let scouting =
+            tracing::info_span!("recursion.node.scout", batches = Empty, segments = Empty)
+                .entered();
         let mut scout = node.start_segment(TraceInputs::new(
             public.clone(),
             advice.to_vec(),
