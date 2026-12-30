@@ -643,6 +643,7 @@ struct TraceArgs {
     cycles: u64,
     prefix: u64,
     fetched: u64,
+    position_cache: u64,
 }
 
 #[repr(u32)]
@@ -790,6 +791,16 @@ impl HostedCycles {
             cycles: resident.cycles as u64,
             prefix: resident.prefix as u64,
             fetched: self.fetched.device().addr() as u64,
+            position_cache: if self.geometry.relation == Relation::Projected
+                && self.geometry.columns
+                    <= (resident.cycles >> (DECODED_ROUNDS + 1))
+                        .div_ceil(THREADS)
+                        .min(ROUND_BLOCKS)
+            {
+                resident.position_cache
+            } else {
+                0
+            },
         })
     }
 
@@ -898,9 +909,9 @@ impl HostedCycles {
         }
         let (out, _) = step.destination();
         let mut sources = [0; LINK_COLUMNS];
-        if self.geometry.wire_completion && round == DECODED_ROUNDS {
-            // Attached links share the trace, r_bit and all cycle draws. The stream
-            // completes each decoder before the next one reads its folded sources.
+        if self.geometry.wire_completion && round >= DECODED_ROUNDS {
+            // Attached links share the bit point and draws. Decoders run in
+            // stream order and dense rounds keep each pair on one thread.
             for &(source, slot) in &self.link_sources {
                 let Some(source) = source else { continue };
                 if let Some(&(_, address)) = batch.sources.iter().find(|(key, _)| *key == source) {

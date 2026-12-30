@@ -1193,6 +1193,7 @@ pub struct RouterCyclesResident {
     pub(crate) image_endpoints: u64,
     pub(crate) row_count: u64,
     pub(crate) endpoint: u64,
+    pub(crate) position_cache: u64,
 }
 
 impl RouterCyclesResident {
@@ -1244,6 +1245,7 @@ impl RouterCyclesResident {
             image_endpoints: 0,
             row_count: 0,
             endpoint: 0,
+            position_cache: 0,
         })
     }
 }
@@ -1753,7 +1755,19 @@ impl RouterCycles<'_, '_> {
         self.check_values(values)?;
         let refuse = || ScheduleError::at(0, Failure::ClaimShape);
         let plan = &self.layout.plan;
-        let resident = self.resident.ok_or_else(refuse)?;
+        let mut resident = self.resident.ok_or_else(refuse)?;
+        // From R5 onward the last column of A uses at most the first
+        // quarter of its R2 extent. The PC histogram needs at most N/4
+        // fields and starts at the opposite end of the bank.
+        if plan.first_write() == 2 && plan.log_t >= 10 {
+            let stride = plan.bank_fields()[0];
+            let start = COLUMNS * stride - stride / 2;
+            if self.banks[0].len() < COLUMNS * stride {
+                return Err(refuse());
+            }
+            resident.position_cache =
+                self.banks[0].device().addr() as u64 + (start * size_of::<F128>()) as u64;
+        }
         let openings = plan.openings.as_deref().ok_or_else(refuse)?;
         if plan.claim.inputs.len as usize != SHAPES + hosted.len()
             || hosted.iter().enumerate().any(|(i, member)| {
