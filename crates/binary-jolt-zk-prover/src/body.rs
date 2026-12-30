@@ -44,7 +44,7 @@ use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{ClearSends, Object, Profile, Role, Sends, CATALOGUE, F128};
-use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError};
+use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError, Weight};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
     advice_session, execution_digest, session, write_header, Context, EntryError, Front,
@@ -231,7 +231,7 @@ impl TraceState {
         let a = at.response(&values, packing.delta());
         bytes.extend(a.to_raw().to_le_bytes());
         let packed = packing.bind(a, transcript);
-        let claim = |eta| Ok(packed.claim(eta).1);
+        let claim = |eta| Ok(packed.claim(eta).1.iter().map(Weight::dense).collect());
         let mut later = self.later.into_iter();
         if let Some(join) = &self.join {
             let entrance = later.next().ok_or(BodyError::Layout)?;

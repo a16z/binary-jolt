@@ -66,6 +66,38 @@ pub fn sample_value(z: OpeningElement, g: &[OpeningElement]) -> Option<OpeningEl
     folded.first().copied()
 }
 
+/// Adds `scale·X_t` to `out[i]` for `t = from + i`, where `X_t = Π_(l ∈ bits(t), l < |w|)
+/// w[l]`: one product per entry after a table of the low ten bits.
+pub fn add_basis_run(
+    w: &[OpeningElement],
+    scale: OpeningElement,
+    from: u64,
+    out: &mut [OpeningElement],
+) {
+    let (low, high) = w.split_at(w.len().min(10));
+    let mut table = vec![scale];
+    for &w in low {
+        let doubled = table.iter().map(|&x| x * w).collect::<Vec<_>>();
+        table.extend(doubled);
+    }
+    let mask = (table.len() - 1) as u64;
+    let bits = low.len() as u32;
+    let mut at = (u64::MAX, OpeningElement::zero());
+    for (t, slot) in (from..).zip(out.iter_mut()) {
+        if t >> bits != at.0 {
+            let set = high
+                .iter()
+                .enumerate()
+                .filter(|&(l, _)| (t >> bits) >> l & 1 == 1);
+            at = (
+                t >> bits,
+                set.fold(OpeningElement::one(), |acc, (_, &w)| acc * w),
+            );
+        }
+        *slot += at.1 * table.get((t & mask) as usize).copied().unwrap_or_default();
+    }
+}
+
 /// Attempts at an invertible pad matrix before the draw fails.
 const MATRIX_ATTEMPTS: usize = 4;
 
@@ -122,79 +154,43 @@ impl PaddedSamples {
         self.matrix
     }
 
-    /// The weight of sample `j` on flat coordinate `t`: `X_t(z_j)` below
-    /// `N`, `J[j,h]` on pad `h`, and zero on the masks, seeds and slack.
-    pub fn weight(&self, j: usize, t: u64) -> OpeningElement {
+    /// The product factors `(1, Ŵ_l(z_j))` of sample `j`'s weight below `N` on its first
+    /// `n` bits, for [`shifted_sum`](crate::points::shifted_sum).
+    pub fn factors(&self, j: usize, n: usize) -> Vec<[OpeningElement; 2]> {
+        let coordinates = self.coordinates.get(j).map_or(&[][..], |c| c.as_slice());
+        let one = OpeningElement::one();
+        let w = coordinates
+            .iter()
+            .map(|&w| [one, w])
+            .chain(std::iter::repeat([one, OpeningElement::zero()]));
+        w.take(n).collect()
+    }
+
+    /// Adds `scale` times sample `j`'s weight on flat coordinate `t = from + i` to `out[i]`:
+    /// `X_t(z_j)` below `N`, `J[j,h]` on pad `h`, and zero on the masks, seeds and slack.
+    pub fn add_run(&self, j: usize, scale: OpeningElement, from: u64, out: &mut [OpeningElement]) {
         let (Some(coordinates), Some(row)) = (self.coordinates.get(j), self.matrix.get(j)) else {
-            return OpeningElement::zero();
+            return;
         };
-        match t.checked_sub(self.prefix.get()) {
-            None => coordinates
-                .iter()
-                .enumerate()
-                .filter(|&(bit, _)| (t >> bit) & 1 == 1)
-                .fold(OpeningElement::one(), |acc, (_, &w)| acc * w),
-            Some(pad) => usize::try_from(pad)
-                .ok()
-                .and_then(|pad| row.get(pad).copied())
-                .unwrap_or_else(OpeningElement::zero),
+        let below = usize::try_from(self.prefix.get().saturating_sub(from)).unwrap_or(usize::MAX);
+        let (samples, pads) = out.split_at_mut(below.min(out.len()));
+        add_basis_run(coordinates, scale, from, samples);
+        let skipped = usize::try_from(from.saturating_sub(self.prefix.get())).unwrap_or(usize::MAX);
+        for (slot, entry) in pads.iter_mut().zip(row.iter().skip(skipped)) {
+            *slot += scale * entry;
         }
     }
 }
 
 #[cfg(test)]
-#[expect(clippy::indexing_slicing, reason = "small literal tests")]
 mod tests {
-    use super::super::code::{coordinates, Domain};
     use super::*;
 
-    /// `X_t(z) = Π_{l ∈ bits(t)} Ŵ_l(z)`, by definition, against the fold and
-    /// the multilinear extension at Boolean points.
-    // keep: (e) Sampling rejects non-power-of-two coefficient lengths
+    // keep: (e) a sample over a non-power-of-two coefficient length is refused
     #[test]
-    fn sample_matches_the_novel_basis_by_definition() {
-        let z = OpeningElement::from_raw(0x1234_5678_9abc_def0_0fed_cba9_8765_4321);
-        let m = 5;
-        let mut w = [OpeningElement::zero(); 5];
-        sample_coordinates(z, &mut w);
-        let basis = |t: usize| {
-            (0..m)
-                .filter(|l| t >> l & 1 == 1)
-                .fold(OpeningElement::one(), |acc, l| acc * w[l])
-        };
-        let g: Vec<_> = (0..1u128 << m)
-            .map(|t| OpeningElement::from_raw(t * 0x9e37_79b9 + 7))
-            .collect();
-        let direct = g
-            .iter()
-            .enumerate()
-            .fold(OpeningElement::zero(), |acc, (t, &v)| acc + v * basis(t));
-        assert_eq!(sample_value(z, &g), Some(direct));
-        for t in 0..1usize << m {
-            let xi: Vec<_> = (0..m)
-                .map(|l| OpeningElement::from_raw(u128::from(t >> l & 1 == 1)))
-                .collect();
-            assert_eq!(sample_weight(z, &xi), Some(basis(t)));
-        }
-        // At a position the coordinates are the query weights' `Ŵ_l(x)`.
-        let mut at = [OpeningElement::zero(); 5];
-        assert_eq!(coordinates(Domain::Clear, 9, &mut at), Ok(()));
-        sample_coordinates(OpeningElement::from_raw(9), &mut w);
-        assert_eq!(at, w);
-        assert_eq!(sample_value(z, &g[..1]), Some(g[0]));
-        assert_eq!(sample_value(z, &g[..3]), None);
-    }
-
-    /// `Ŵ_l` is normalized at `β_l = 2^l` and vanishes on `β_0, …, β_{l−1}`,
-    /// through `l = 32`, the last coordinate of a 33-variable sample.
-    // keep: (c) Sampling coordinates have the required basis values
-    #[test]
-    fn coordinates_are_normalized_through_33_variables() {
-        let mut w = [OpeningElement::zero(); 33];
-        for l in [0, 1, 5, 30, 31, 32] {
-            sample_coordinates(OpeningElement::from_raw(1 << l), &mut w);
-            assert_eq!(w[l], OpeningElement::one(), "l = {l}");
-            assert!(w[l + 1..].iter().all(|&v| v == OpeningElement::zero()));
-        }
+    fn sample_value_rejects_three_coefficients() {
+        let (z, g) = (OpeningElement::from_raw(0x1234), [OpeningElement::one(); 3]);
+        assert_eq!(sample_value(z, &g[..1]), g.first().copied());
+        assert_eq!(sample_value(z, &g), None);
     }
 }

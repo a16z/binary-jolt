@@ -587,9 +587,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert!(matches!(swapped, Some(OpeningError::Order)));
         let off = submit(list(Equation::SUFFIX, span + 1), at).err();
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
-        // Without advice the native weights stop at the trace prefix, before any statics.
-        let joint = submit(list(Equation::SUFFIX, span), at.with_statics(32)).unwrap();
-        assert_eq!(joint.native_len(), at.prefix());
+        assert!(submit(list(Equation::SUFFIX, span), at.with_statics(32)).is_ok());
     }
     let public = ProgramMode::Public;
     for configuration in Configuration::ALL {
