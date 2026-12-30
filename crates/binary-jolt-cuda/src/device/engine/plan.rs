@@ -784,6 +784,16 @@ impl LoweredSchedule {
         start: &EndState,
         values: &Values,
     ) -> Result<(Vec<F128>, Vec<F128>), ScheduleError> {
+        self.encode_input_opt(Some(start), values)
+    }
+
+    /// Encodes host-provided values and an optional initial transcript state (omitted when
+    /// chained on device from [`ChunkTranscript`](super::ChunkTranscript)).
+    pub(crate) fn encode_input_opt(
+        &self,
+        start: Option<&EndState>,
+        values: &Values,
+    ) -> Result<(Vec<F128>, Vec<F128>), ScheduleError> {
         let fields = self.digests_at - HEADER_FIELDS;
         let bad_shape = ScheduleError::at(0, Failure::TableShape);
         if values.digest_count() != self.digests as usize
@@ -823,7 +833,9 @@ impl LoweredSchedule {
         {
             *slot = from_limbs(encode(&pair[0]), pair.get(1).map_or(0, encode));
         }
-        data[START_SLOT..START_SLOT + END_WORDS].copy_from_slice(&encode_end_state(start)?);
+        if let Some(seed) = start {
+            data[START_SLOT..START_SLOT + END_WORDS].copy_from_slice(&encode_end_state(seed)?);
+        }
         for (index, cmd) in self.commands.iter().enumerate() {
             if cmd.tag != OpTag::Digest as u32 {
                 continue;

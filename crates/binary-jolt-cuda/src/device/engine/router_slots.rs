@@ -13,7 +13,7 @@ use binary_jolt_verifier::bitz::bridge::slots::GATHER_DEGREES;
 use binary_jolt_verifier::public::routes::SHORT_VARIABLES;
 use jolt_field::F128;
 
-use super::{define_tables, LoweredSchedule};
+use super::{define_tables, ChunkStorage, LoweredSchedule};
 use crate::device::budget::ROUTER_SLOTS;
 use crate::device::plan::StaticInput;
 use crate::device::schedule::router_slots::{
@@ -27,7 +27,7 @@ use crate::device::{DeviceTable, ExpandedTrace, PlanError, ProofContext, Shape};
 use super::ffi::{ops, RouterSlotsGatherExitArgs, RouterSlotsGatherRoundArgs};
 #[cfg(feature = "cuda")]
 use super::{
-    BatchSession, ExitOpPlan, ExternalSinkMode, ExternalSinkSpec, MemberHooks,
+    BatchSession, ChunkTranscript, ExitOpPlan, ExternalSinkMode, ExternalSinkSpec, MemberHooks,
     MultiPlainQuadRoundSpec, MultiPlainQuadShapeSpec, MultiPlainQuadTerminalShape, RoundStep,
     TableAccess,
 };
@@ -305,6 +305,12 @@ impl RouterSlotsBatch {
                 }
                 None => None,
             };
+            let receipt_fields = lowered
+                .data_len()
+                .checked_add(prefix.as_ref().map_or(0, |p| p.plan.members))
+                .and_then(|n| n.checked_add(1))
+                .ok_or(PlanError::Overflow)?;
+            let _ = ChunkStorage::declare(shape, receipt_fields)?;
             Ok::<_, ScheduleError>((tables, prefix))
         })?;
 
@@ -459,7 +465,8 @@ impl RouterSlotsBatch {
             FoldProgram::partial_fields(cycles, self.fold_fields(), fold_program.bytecode_rows())
                 .ok_or_else(refuse)?;
 
-        let (live, program, live_prefix, session) = {
+        let chunk_storage = ctx.device().plan.chunk_storage().ok_or_else(refuse)?;
+        let (live, program, live_prefix, chunk, session) = {
             let _upload = tracing::info_span!("cuda.router.slots.upload").entered();
             let live_prefix = match (&self.prefix, prefix) {
                 (Some(layout), RouterSlotsPrefix::Host(gathers)) => {
@@ -491,6 +498,7 @@ impl RouterSlotsBatch {
                 lens.fold_partials = partial_fields;
             })?;
             ctx.write_host(&live.output_weights, call.output_weights)?;
+            let chunk = ChunkTranscript::begin(ctx, chunk_storage)?;
             let session = BatchSession::start(
                 ctx,
                 self.tables.core,
@@ -498,7 +506,7 @@ impl RouterSlotsBatch {
                 call.start,
                 call.values,
             )?;
-            (live, program, live_prefix, session)
+            (live, program, live_prefix, chunk, session)
         };
 
         let fold_args = fold_program
@@ -533,11 +541,14 @@ impl RouterSlotsBatch {
                 maps,
                 prepare: Some(prepare),
             };
-            let run = session.execute(&mut hooks)?;
-            let finals = match &live_prefix {
-                Some(gather) => gather.receipt.to_host_prefix(gather.plan.members)?,
-                None => Vec::new(),
-            };
+            let mut chunk = chunk;
+            let extra = live_prefix
+                .as_ref()
+                .map(|gather| (&gather.receipt, gather.plan.members));
+            chunk.execute_batch(session, &mut hooks, extra, true)?;
+            let mut receipt = chunk.flush()?;
+            let run = receipt.runs.pop().ok_or_else(refuse)?;
+            let finals = receipt.extras.pop().unwrap_or_default();
             Ok((run, finals))
         })
     }

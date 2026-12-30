@@ -35,6 +35,7 @@ use self::whir::WhirExtents;
 use crate::backend::bitz::BitzLayouts;
 use crate::backend::{JointBatch, MemoryLayouts, OuterLayout, ReduceLayouts, RouterLayouts};
 use crate::device::advice::AdviceLayout;
+use crate::device::engine::ChunkStorage;
 use crate::device::expand::ExpandLayout;
 use crate::device::plan::{ArenaPlan, PlanBuilder, PlanError, StaticInput, TableId};
 use crate::device::table::DeviceCopy;
@@ -130,9 +131,11 @@ impl Shape {
     ) -> Result<R, E> {
         let checkpoint = self.tables.len();
         let memory_trace = self.memory_trace;
+        let chunk_storage = self.tables.chunk_storage_snapshot();
         let declared = declare(self);
         if declared.is_err() {
             self.tables.truncate(checkpoint);
+            self.tables.restore_chunk_storage(chunk_storage);
             self.memory_trace = memory_trace;
         }
         declared
@@ -187,6 +190,14 @@ impl Shape {
         live: RangeInclusive<u32>,
     ) -> Result<TableId<T>, PlanError> {
         self.tables.table(len, live)
+    }
+
+    /// Ensures the shared chunk transcript state and receipt buffer are declared in this shape.
+    pub(crate) fn ensure_chunk_storage(
+        &mut self,
+        min_receipt_fields: usize,
+    ) -> Result<ChunkStorage, PlanError> {
+        self.tables.ensure_chunk_storage(min_receipt_fields)
     }
 
     /// Declares a typed destination for a mixed-mode host table entering the proof.

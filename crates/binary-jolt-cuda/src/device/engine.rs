@@ -6,6 +6,7 @@
 //! lifecycle runner ([`BatchSession::execute`], [`MemberHooks`]) over
 //! `cuda/engine/{common.cuh,eq.cu,round.cu}`.
 
+mod chunk;
 mod decl;
 mod ffi;
 mod plan;
@@ -17,8 +18,14 @@ mod tables;
 mod tests;
 
 pub use crate::define_tables;
+pub use chunk::ChunkStorage;
+#[cfg(feature = "cuda")]
+pub use chunk::{ChunkReceipt, ChunkTranscript};
 pub use decl::{MemberSpec, SummandKind};
-pub use ffi::{MAX_DEGREE, MAX_MULTI_SHAPES, MAX_POINT_BITS, MAX_TAIL_ROUNDS, WIRE_SLOTS};
+pub use ffi::{
+    CHUNK_FAULT_OUTER_STATUS, CHUNK_FAULT_SCHEDULE, CHUNK_FAULT_STAGE, MAX_DEGREE,
+    MAX_MULTI_SHAPES, MAX_POINT_BITS, MAX_TAIL_ROUNDS, WIRE_SLOTS,
+};
 pub use plan::{
     compute_tail_start, grid_blocks, replay_run, replay_run_filtered, split_point_layout,
     suffix_fields, suffix_windows, CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule,

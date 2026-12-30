@@ -326,6 +326,12 @@ const ABI_STRUCTS: &[(&str, &str, u8, &str)] = &[
       batch_round: u32, sponge_initialized: u32, arrival_counter: u32, reserved: u64",
     ),
     (
+        "ChunkState",
+        "ChunkState",
+        FLAG_COPY,
+        "sponge: sponge, fault: u32, cursor: u32, active: u32, reserved: u32",
+    ),
+    (
         "TailMember",
         "TailMember",
         FLAG_COPY,
@@ -397,7 +403,8 @@ const ABI_STRUCTS: &[(&str, &str, u8, &str)] = &[
         "ScheduleOpsArgs",
         FLAG_CUDA,
         "ops: *c:const Command*, data: *m:F128*, state: *mut BatchState:BatchState*, \
-      src: *c:const F128*, direct_sink: sink, op_begin: u32, op_end: u32, native_width: u32, \
+      src: *c:const F128*, dst: *m:F128*, chunk: *mut ChunkState:ChunkState*, \
+      direct_sink: sink, limit: u64, op_begin: u32, op_end: u32, native_width: u32, \
       action: u32, aux: u32, reserved: u32",
     ),
     (
@@ -634,7 +641,7 @@ fn abi_rust() -> Result<String, Box<dyn Error>> {
              use std::ffi::c_void;\n\
              use std::mem::{align_of, offset_of, size_of};\n\
              use super::{\n\
-                 BatchState, EngineCommand, TailMember, MAX_MULTI_SHAPES, MAX_POINT_BITS, MAX_TAIL_ROUNDS,\n\
+                 BatchState, ChunkState, EngineCommand, TailMember, MAX_MULTI_SHAPES, MAX_POINT_BITS, MAX_TAIL_ROUNDS,\n\
              };\n\n\
              const _: () = assert!(size_of::<*const c_void>() == 8);\n\n",
     );

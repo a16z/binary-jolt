@@ -9,11 +9,11 @@ use jolt_field::{Zero, F128};
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 use super::{
-    define_tables, replay_run, replay_run_filtered, CoreStorage, LoweredSchedule, MemberSpec,
-    SummandKind,
+    define_tables, replay_run, replay_run_filtered, ChunkStorage, CoreStorage, LoweredSchedule,
+    MemberSpec, SummandKind,
 };
 use crate::device::schedule::ScheduleError;
-use crate::device::{Shape, StaticInput};
+use crate::device::{fits, Shape, StaticInput};
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"p2 engine core parity");
 const DEGREE: usize = 3;
@@ -184,6 +184,15 @@ fn ic3_ic4_tables_lowering_and_replay_contract() {
     let no_core =
         SampleNoCore::declare(&mut shape, 0..=0, SampleNoCoreLens { x: 5, y: 7 }).unwrap();
     assert_eq!(no_core.bytes(), 5 * 16 + 7 * 8);
+    let c1 = ChunkStorage::declare(&mut shape, 16).unwrap();
+    let c2 = ChunkStorage::declare(&mut shape, 64).unwrap();
+    assert_eq!(c1, c2);
+    let _ = shape.declaring(|s| -> Result<(), ()> {
+        let _ = ChunkStorage::declare(s, 128).unwrap();
+        Err(())
+    });
+    let plan = fits(&shape).unwrap();
+    assert_eq!(plan.chunk_storage(), Some(c1));
 
     let gruen = [MemberSpec::gruen(0, 4, SummandKind::PairQuad, true).with_gruen_start(1)];
     assert!(LoweredSchedule::lower(&single, &gruen).is_ok());
@@ -285,11 +294,12 @@ mod device_tests {
     };
     use crate::device::engine::{
         compute_tail_start, define_tables, replay_run, split_point_layout, suffix_fields,
-        suffix_windows, BatchSession, CoreStorage, DirectRoundSpec, EqMode, EqSource, EqWindow,
-        ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, LoweredSchedule,
-        MemberHooks, MemberSpec, MultiPlainQuadRoundSpec, MultiPlainQuadShapeSpec,
-        MultiPlainQuadTerminalShape, PolyInput, RoundStep, SummandKind, TableAccess, TailGruenSpec,
-        TailMemberSpec, TailTerminalSpec, MAX_BLOCKS, MAX_DEGREE,
+        suffix_windows, BatchSession, ChunkStorage, ChunkTranscript, CoreStorage, DirectRoundSpec,
+        EqMode, EqSource, EqWindow, ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec,
+        FusedRoundSpec, LoweredSchedule, MemberHooks, MemberSpec, MultiPlainQuadRoundSpec,
+        MultiPlainQuadShapeSpec, MultiPlainQuadTerminalShape, PolyInput, RoundStep, SummandKind,
+        TableAccess, TailGruenSpec, TailMemberSpec, TailTerminalSpec, CHUNK_FAULT_OUTER_STATUS,
+        MAX_BLOCKS, MAX_DEGREE,
     };
     use crate::device::schedule::ScheduleError;
     use crate::device::{Device, DeviceTable, Shape, SUCCESS};
@@ -929,6 +939,162 @@ mod device_tests {
         assert!(sess.write_member_claim(0, 0, 3).is_err() && sess.run_post().is_err());
     }
 
+    #[expect(clippy::unwrap_used, reason = "chunk parity assertion fails the test")]
+    fn assert_chunk_transcript_chaining_and_fault_latch() {
+        const ROUNDS: usize = 1;
+        let sched = build_schedule(1, ROUNDS, 2, false, false, None, 1);
+        let specs = [MemberSpec::plain(0, ROUNDS)];
+        let lowered = LoweredSchedule::lower(&sched, &specs).unwrap();
+        let p0 = [field(11), field(12), field(13)];
+        let claim = p0[1] + p0[2];
+        let values = values_with_inputs(&sched, &[claim]);
+
+        struct ConstCpu {
+            poly: [F128; 3],
+            alpha: F128,
+        }
+        impl OpSink for ConstCpu {
+            fn round_message(
+                &mut self,
+                r: u32,
+                inp: ProducerInputs<'_>,
+            ) -> Result<RoundMessage, Failure> {
+                if r == 0 {
+                    self.alpha = inp.recorded.squeezed[0];
+                }
+                let scaled: Vec<F128> = self.poly.iter().map(|&c| self.alpha * c).collect();
+                Ok(compress_poly(&scaled, 2))
+            }
+            fn computed_field(&mut self, _: u32, _: ProducerInputs<'_>) -> Result<F128, Failure> {
+                Ok(field(99))
+            }
+        }
+        let mut cpu_tape = tape();
+        let cpu1 = run_host(
+            &sched,
+            &mut cpu_tape,
+            &mut values.clone(),
+            &mut ConstCpu {
+                poly: p0,
+                alpha: F128::zero(),
+            },
+        )
+        .unwrap();
+        let cpu2 = run_host(
+            &sched,
+            &mut cpu_tape,
+            &mut values.clone(),
+            &mut ConstCpu {
+                poly: p0,
+                alpha: F128::zero(),
+            },
+        )
+        .unwrap();
+
+        define_tables! {
+            struct ChainTables / ChainLive / ChainLens {
+                core1: CoreStorage,
+                polys: F128,
+                out_val: F128,
+                extra: F128,
+                status_ok: F128,
+                status_bad: F128,
+            }
+        }
+        let mut shape = Shape::new(ROUNDS as u32, 1, Vec::new());
+        let tables = ChainTables::declare(
+            &mut shape,
+            &lowered,
+            0..=0,
+            ChainLens {
+                polys: 3,
+                out_val: 1,
+                extra: 3,
+                status_ok: 1,
+                status_bad: 1,
+            },
+        )
+        .unwrap();
+        let core2 = CoreStorage::declare(&mut shape, &lowered, 0..=0).unwrap();
+        let chunk_storage = ChunkStorage::declare(&mut shape, 2 * lowered.data_len() + 4).unwrap();
+        let ctx = Device::new(0, &shape).unwrap().begin().unwrap();
+        let live = tables.reserve(&ctx, |_| {}).unwrap();
+        let extra_vals = [field(101), field(102), field(103)];
+        ctx.write_host(&live.polys, &p0).unwrap();
+        ctx.write_host(&live.out_val, &[field(99)]).unwrap();
+        ctx.write_host(&live.extra, &extra_vals).unwrap();
+        ctx.write_host(&live.status_ok, &[F128::from_raw(5)])
+            .unwrap();
+        ctx.write_host(&live.status_bad, &[F128::from_raw(6)])
+            .unwrap();
+
+        struct DirectHooks<'a> {
+            live: &'a ChainLive,
+        }
+        impl MemberHooks for DirectHooks<'_> {
+            type Error = ScheduleError;
+            fn run_round(
+                &mut self,
+                s: &mut BatchSession<'_>,
+                step: RoundStep,
+            ) -> Result<(), ScheduleError> {
+                s.run_direct_round(&DirectRoundSpec {
+                    member_idx: 0,
+                    batch_round: step.batch_round,
+                    poly: PolyInput::Monomials {
+                        coeffs: &self.live.polys,
+                        offset: 0,
+                        degree: 2,
+                    },
+                    preweighted: false,
+                    reset_wire: step.reset_wire,
+                    finish_round: step.finish_round,
+                })
+            }
+            fn on_terminal(&mut self, s: &mut BatchSession<'_>) -> Result<(), ScheduleError> {
+                s.write_output_from_table(0, &self.live.out_val, 0, 1)
+            }
+        }
+
+        let start = EndState::capture(&tape()).unwrap();
+        let mut chunk = ChunkTranscript::begin(&ctx, chunk_storage).unwrap();
+        chunk
+            .check_u128_bound(&live.status_ok, 0, 5, CHUNK_FAULT_OUTER_STATUS)
+            .unwrap();
+        let s1 = BatchSession::start(&ctx, tables.core1, &lowered, &start, &values).unwrap();
+        chunk
+            .execute_batch(
+                s1,
+                &mut DirectHooks { live: &live },
+                Some((&live.extra, 3)),
+                false,
+            )
+            .unwrap();
+        let s2 = BatchSession::start_for_chunk(&ctx, core2, &lowered, None, &values).unwrap();
+        chunk
+            .execute_batch(s2, &mut DirectHooks { live: &live }, None, true)
+            .unwrap();
+        let receipt = chunk.flush().unwrap();
+        assert_eq!(receipt.runs.len(), 2);
+        assert_eq!(receipt.runs[0], cpu1);
+        assert_eq!(receipt.runs[1], cpu2);
+        assert_eq!(receipt.extras[0], extra_vals);
+        assert!(receipt.extras[1].is_empty());
+
+        let mut fault_chunk = ChunkTranscript::begin(&ctx, chunk_storage).unwrap();
+        fault_chunk
+            .check_u128_bound(&live.status_bad, 0, 5, CHUNK_FAULT_OUTER_STATUS)
+            .unwrap();
+        let s3 = BatchSession::start(&ctx, tables.core1, &lowered, &start, &values).unwrap();
+        fault_chunk
+            .execute_batch(s3, &mut DirectHooks { live: &live }, None, true)
+            .unwrap();
+        assert_eq!(
+            fault_chunk.flush_with_faults().unwrap().unwrap_err(),
+            CHUNK_FAULT_OUTER_STATUS
+        );
+    }
+
     // keep: (c) engine core parity via BatchSession::execute (PairQuad Gruen + IC2 sink modes & multi-shape PlainQuad vs CPU prover, fault and launch/span guards)
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
@@ -997,6 +1163,7 @@ mod device_tests {
             })
         ));
         assert_ic2_modes_and_multi_plain_quad_match_cpu();
+        assert_chunk_transcript_chaining_and_fault_latch();
         assert_launch_and_span_guards();
     }
 }

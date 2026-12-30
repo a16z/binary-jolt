@@ -12,6 +12,7 @@ use jolt_field::F128;
 use thiserror::Error;
 
 use crate::device::budget::{DEVICE_BYTES, OPEN};
+use crate::device::engine::ChunkStorage;
 use crate::device::schedule::ScheduleStorage;
 use crate::device::table::DeviceCopy;
 use crate::device::whir::{
@@ -141,6 +142,7 @@ pub(crate) struct PlanBuilder {
     plan: u64,
     requests: Vec<Request>,
     pub(super) whir_schedule: Option<ScheduleStorage>,
+    pub(super) chunk_storage: Option<ChunkStorage>,
     variant: Option<usize>,
 }
 
@@ -171,6 +173,7 @@ pub struct ArenaPlan {
     pub(crate) id: u64,
     pub(crate) tables: Vec<Placement>,
     pub(crate) whir_schedule: Option<ScheduleStorage>,
+    pub(crate) chunk_storage: Option<ChunkStorage>,
     pub(super) whir_openings: Vec<Arc<OpeningPlan>>,
     pub(super) trace_log_rows: Vec<usize>,
     bytes: u64,
@@ -188,8 +191,66 @@ impl PlanBuilder {
             plan: NEXT_PLAN.fetch_add(1, Ordering::Relaxed),
             requests: Vec::new(),
             whir_schedule: None,
+            chunk_storage: None,
             variant: None,
         }
+    }
+
+    pub(crate) fn chunk_storage_snapshot(&self) -> (Option<ChunkStorage>, Option<(usize, u64)>) {
+        let len_bytes = self.chunk_storage.map(|s| {
+            (
+                self.requests[s.receipt.index].len,
+                self.requests[s.receipt.index].bytes,
+            )
+        });
+        (self.chunk_storage, len_bytes)
+    }
+
+    pub(crate) fn restore_chunk_storage(
+        &mut self,
+        snapshot: (Option<ChunkStorage>, Option<(usize, u64)>),
+    ) {
+        self.chunk_storage = snapshot.0;
+        if let (Some(storage), Some((len, bytes))) = snapshot {
+            if let Some(req) = self.requests.get_mut(storage.receipt.index) {
+                req.len = len;
+                req.bytes = bytes;
+            }
+        }
+    }
+
+    pub(crate) fn ensure_chunk_storage(
+        &mut self,
+        min_receipt_fields: usize,
+    ) -> Result<ChunkStorage, PlanError> {
+        let needed = min_receipt_fields.max(1);
+        let element = size_of::<F128>();
+        let bytes = u64::try_from(needed)
+            .ok()
+            .and_then(|len| len.checked_mul(element as u64))
+            .ok_or(PlanError::Bytes {
+                len: needed,
+                element,
+            })?;
+        if let Some(storage) = self.chunk_storage {
+            let req = &mut self.requests[storage.receipt.index];
+            if needed > req.len {
+                req.len = needed;
+                req.bytes = bytes;
+            }
+            return Ok(storage);
+        }
+        let saved_variant = self.variant;
+        self.variant = None;
+        let declared = (|| {
+            let state = self.table(1, 0..=u32::MAX)?;
+            let receipt = self.table(needed, 0..=u32::MAX)?;
+            Ok(ChunkStorage { state, receipt })
+        })();
+        self.variant = saved_variant;
+        let storage = declared?;
+        self.chunk_storage = Some(storage);
+        Ok(storage)
     }
 
     pub(super) fn set_variant(&mut self, variant: Option<usize>) {
@@ -468,6 +529,7 @@ impl PlanBuilder {
             id: self.plan,
             tables,
             whir_schedule: self.whir_schedule,
+            chunk_storage: self.chunk_storage,
             whir_openings: Vec::new(),
             trace_log_rows: Vec::new(),
             bytes,
@@ -574,6 +636,11 @@ impl ArenaPlan {
             element: PhantomData,
         })
     }
+    /// Shared device-resident chunk transcript storage, when declared by the shape.
+    pub fn chunk_storage(&self) -> Option<ChunkStorage> {
+        self.chunk_storage
+    }
+
     /// Arena bytes the plan needs, including the reduction scratch.
     pub fn bytes(&self) -> u64 {
         self.bytes

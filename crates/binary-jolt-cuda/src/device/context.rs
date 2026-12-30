@@ -706,6 +706,18 @@ impl ProofContext {
         Ok(DeviceTable::new(self.clone(), lease, len))
     }
 
+    #[cfg(feature = "cuda")]
+    pub(crate) fn table_capacity<T>(&self, id: TableId<T>) -> Result<usize, GpuError> {
+        let plan = &self.device().plan;
+        if id.plan != plan.id {
+            return Err(OpError::ForeignTable.into());
+        }
+        plan.tables
+            .get(id.index)
+            .map(|placement| placement.len)
+            .ok_or_else(|| OpError::ForeignTable.into())
+    }
+
     pub(crate) fn reserve<T: DeviceCopy>(
         &self,
         id: TableId<T>,

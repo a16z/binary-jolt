@@ -733,6 +733,7 @@ pub struct BatchSession<'a> {
     next_exit: usize,
     post_absorbed: bool,
     tail_ran: bool,
+    has_host_seed: bool,
     tail_terminals: Vec<(usize, usize)>,
 }
 
@@ -745,7 +746,19 @@ impl<'a> BatchSession<'a> {
         start: &EndState,
         values: &Values,
     ) -> Result<Self, ScheduleError> {
-        let (host_data, initial_claims) = lowered.encode_input(start, values)?;
+        Self::start_for_chunk(ctx, storage, lowered, Some(start), values)
+    }
+
+    /// Starts a batch session with an optional host `EndState`; pass `None` to inherit the
+    /// live device sponge from [`ChunkTranscript`](super::ChunkTranscript) without a host sync.
+    pub fn start_for_chunk(
+        ctx: &'a ProofContext,
+        storage: CoreStorage,
+        lowered: &'a LoweredSchedule,
+        start: Option<&EndState>,
+        values: &Values,
+    ) -> Result<Self, ScheduleError> {
+        let (host_data, initial_claims) = lowered.encode_input_opt(start, values)?;
         let member_count = lowered.member_count();
         let members = ctx.reserve(storage.members, member_count)?;
         let (host_members, initial_state) =
@@ -768,8 +781,17 @@ impl<'a> BatchSession<'a> {
             next_exit: 0,
             post_absorbed: false,
             tail_ran: false,
+            has_host_seed: start.is_some(),
             tail_terminals: Vec::new(),
         })
+    }
+
+    pub(crate) fn ctx(&self) -> &'a ProofContext {
+        self.ctx
+    }
+
+    pub(crate) fn has_host_seed(&self) -> bool {
+        self.has_host_seed
     }
 
     fn pending_output_range(&self) -> Range<usize> {
@@ -802,7 +824,7 @@ impl<'a> BatchSession<'a> {
         Ok(self.finish()?)
     }
 
-    fn execute_body<H: MemberHooks>(&mut self, hooks: &mut H) -> Result<(), H::Error> {
+    pub(crate) fn execute_body<H: MemberHooks>(&mut self, hooks: &mut H) -> Result<(), H::Error> {
         self.run_prefix()?;
         hooks.prepare(self)?;
         let total = self.lowered.total_rounds();
@@ -997,13 +1019,16 @@ impl<'a> BatchSession<'a> {
         ))
     }
 
-    fn ops_args(&self, action: u32) -> ScheduleOpsArgs {
+    pub(crate) fn ops_args(&self, action: u32) -> ScheduleOpsArgs {
         ScheduleOpsArgs {
             ops: self.ops_ptr(),
             data: self.data_ptr(),
             state: self.state_ptr(),
             src: ptr::null(),
+            dst: ptr::null_mut(),
+            chunk: ptr::null_mut(),
             direct_sink: self.empty_sink(),
+            limit: 0,
             op_begin: 0,
             op_end: 0,
             native_width: 0,

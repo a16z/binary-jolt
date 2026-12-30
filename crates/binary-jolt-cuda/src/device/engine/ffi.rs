@@ -10,6 +10,13 @@ use crate::device::DeviceCopy;
 
 include!(concat!(env!("OUT_DIR"), "/engine_abi.rs"));
 
+/// Sticky fault bit set in [`ChunkState::fault`] when a batch schedule faults.
+pub const CHUNK_FAULT_SCHEDULE: u32 = 1 << 0;
+/// Sticky fault bit set when `bj_outer_resident`'s status exceeds the patch limit or signals malformed rows.
+pub const CHUNK_FAULT_OUTER_STATUS: u32 = 1 << 1;
+/// Sticky fault bit reserved for stage-level device fault checks.
+pub const CHUNK_FAULT_STAGE: u32 = 1 << 2;
+
 #[cfg(feature = "cuda")]
 mod constants {
     use std::ptr;
@@ -45,6 +52,11 @@ mod constants {
     pub(crate) const ACTION_DIRECT_SINK: u32 = 1;
     pub(crate) const ACTION_WRITE_CLAIM: u32 = 2;
     pub(crate) const ACTION_COPY_OUTPUT: u32 = 3;
+    pub(crate) const ACTION_CHUNK_LOAD: u32 = 4;
+    pub(crate) const ACTION_CHUNK_STORE: u32 = 5;
+    pub(crate) const ACTION_CHECK_U128_BOUND: u32 = 6;
+    pub(crate) const ACTION_CHUNK_FINALIZE: u32 = 7;
+    pub(crate) const CHUNK_STORE_WRITE_TRAILER: u32 = 1 << 31;
 
     impl TailMember {
         /// Returns an inactive member descriptor with zeroed device addresses and [`ABSENT`] slots.
@@ -79,11 +91,13 @@ pub use launch::RoundSink;
 #[cfg(feature = "cuda")]
 pub(crate) use {
     constants::{
-        ACTION_COPY_OUTPUT, ACTION_DIRECT_SINK, ACTION_OPS, ACTION_WRITE_CLAIM, FUSED_WRITE_OUT,
-        FUSED_ZERO_HIGH, MEMBER_CLAIM_KNOWN, MULTI_SHAPE_ACTIVE, MULTI_SHAPE_BIND,
-        MULTI_SHAPE_TOTAL, SINK_AT_ONE, SINK_CLAIM_KNOWN, SINK_DEG2_DIRECT, SINK_DIRECT_POLY,
-        SINK_FINISH_ROUND, SINK_GRUEN_CUBIC, SINK_GRUEN_FIRST, SINK_OMITTED_LINEAR,
-        SINK_PREWEIGHTED, SINK_RESET_WIRE, SINK_SAMPLE_EVAL, TAIL_PRESENT, TAIL_STARTS_GRUEN,
+        ACTION_CHECK_U128_BOUND, ACTION_CHUNK_FINALIZE, ACTION_CHUNK_LOAD, ACTION_CHUNK_STORE,
+        ACTION_COPY_OUTPUT, ACTION_DIRECT_SINK, ACTION_OPS, ACTION_WRITE_CLAIM,
+        CHUNK_STORE_WRITE_TRAILER, FUSED_WRITE_OUT, FUSED_ZERO_HIGH, MEMBER_CLAIM_KNOWN,
+        MULTI_SHAPE_ACTIVE, MULTI_SHAPE_BIND, MULTI_SHAPE_TOTAL, SINK_AT_ONE, SINK_CLAIM_KNOWN,
+        SINK_DEG2_DIRECT, SINK_DIRECT_POLY, SINK_FINISH_ROUND, SINK_GRUEN_CUBIC, SINK_GRUEN_FIRST,
+        SINK_OMITTED_LINEAR, SINK_PREWEIGHTED, SINK_RESET_WIRE, SINK_SAMPLE_EVAL, TAIL_PRESENT,
+        TAIL_STARTS_GRUEN,
     },
     launch::{
         ops, EqJob, FusedRoundArgs, MultiPlainQuadArgs, MultiPlainQuadShape,

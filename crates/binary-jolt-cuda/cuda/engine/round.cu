@@ -582,16 +582,91 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
 }
 
 // Schedule op helper actions: prefix/exit/postfix ops, direct polynomial sink,
-// device-side member claim evaluation, and receipt output copy.
+// device-side member claim evaluation, receipt output copy, and chunk-transcript
+// sponge chaining / fault latching / single-readback receipt packing.
 enum ScheduleOpsAction : uint32_t {
   kActionOps = 0,
   kActionDirectSink = 1,
   kActionWriteClaim = 2,
   kActionCopyOutput = 3,
+  kActionChunkLoad = 4,
+  kActionChunkStore = 5,
+  kActionCheckU128Bound = 6,
+  kActionChunkFinalize = 7,
 };
+
+constexpr uint32_t kChunkFaultSchedule = 1u << 0;
+constexpr uint32_t kChunkStoreWriteTrailer = 1u << 31;
 
 __global__ void __launch_bounds__(kBlockThreads, 1)
     bje_schedule_ops_kernel(ScheduleOpsArgs args) {
+  if (args.action == kActionCheckU128Bound) {
+    if (threadIdx.x == 0u) {
+      const F128 v = *args.src;
+      if (v.hi != 0ull || v.lo > args.limit) {
+        atomicOr(&args.chunk->fault, args.aux);
+      }
+    }
+    return;
+  }
+  if (args.action == kActionChunkFinalize) {
+    if (threadIdx.x == 0u) {
+      args.dst[args.op_begin] = {uint64_t(args.chunk->fault), 0ull};
+    }
+    return;
+  }
+  if (args.action == kActionChunkLoad) {
+    BatchState& st = *args.state;
+    ChunkState& ch = *args.chunk;
+    if (args.aux != 0u && ch.active != 0u) {
+      if (threadIdx.x < 25u) st.sponge.lanes[threadIdx.x] = ch.sponge.lanes[threadIdx.x];
+      if (threadIdx.x == 0u) {
+        st.sponge.absorb_pos = ch.sponge.absorb_pos;
+        st.sponge.squeeze_pos = ch.sponge.squeeze_pos;
+        st.sponge_initialized = 1u;
+        if (ch.fault != 0u && args.data[0].lo == 0ull) args.data[0] = {1ull, 4ull};
+      }
+    } else {
+      init_sponge_from_data(st.sponge, args.data);
+      if (threadIdx.x == 0u) {
+        st.sponge_initialized = 1u;
+        ch.active = 1u;
+        if (ch.fault != 0u && args.data[0].lo == 0ull) args.data[0] = {1ull, 4ull};
+      }
+    }
+    return;
+  }
+  if (args.action == kActionChunkStore) {
+    BatchState& st = *args.state;
+    ChunkState& ch = *args.chunk;
+    const uint32_t cursor = args.native_width;
+    const uint32_t data_len = args.op_begin;
+    const uint32_t extra_len = args.op_end;
+    if (!st.sponge_initialized) {
+      init_sponge_from_data(st.sponge, args.data);
+      if (threadIdx.x == 0u) st.sponge_initialized = 1u;
+      __syncthreads();
+    }
+    for (uint32_t i = threadIdx.x; i < data_len; i += kBlockThreads) {
+      args.dst[cursor + i] = args.data[i];
+    }
+    for (uint32_t i = threadIdx.x; i < extra_len; i += kBlockThreads) {
+      args.dst[cursor + data_len + i] = args.src[i];
+    }
+    if (threadIdx.x < 25u) ch.sponge.lanes[threadIdx.x] = st.sponge.lanes[threadIdx.x];
+    __syncthreads();
+    if (threadIdx.x == 0u) {
+      ch.sponge.absorb_pos = st.sponge.absorb_pos;
+      ch.sponge.squeeze_pos = st.sponge.squeeze_pos;
+      ch.active = 1u;
+      ch.cursor = cursor + data_len + extra_len;
+      if (args.data[0].lo != 0ull) ch.fault |= kChunkFaultSchedule;
+      if ((args.aux & kChunkStoreWriteTrailer) != 0u) {
+        args.dst[cursor + data_len + extra_len] = {uint64_t(ch.fault), 0ull};
+      }
+    }
+    return;
+  }
   BatchState& st = *args.state;
   if (!st.sponge_initialized) {
     init_sponge_from_data(st.sponge, args.data);
@@ -798,7 +873,27 @@ extern "C" int bje_tail_run(const bje::TailArgs* args, void* stream) {
 }
 
 extern "C" int bje_schedule_ops(const bje::ScheduleOpsArgs* args, void* stream) {
-  if (!args || !args->state || !args->data) return int(cudaErrorInvalidValue);
+  if (!args) return int(cudaErrorInvalidValue);
+  switch (args->action) {
+    case bje::kActionCheckU128Bound:
+      if (!args->src || !args->chunk) return int(cudaErrorInvalidValue);
+      break;
+    case bje::kActionChunkFinalize:
+      if (!args->dst || !args->chunk) return int(cudaErrorInvalidValue);
+      break;
+    case bje::kActionChunkLoad:
+      if (!args->state || !args->data || !args->chunk) return int(cudaErrorInvalidValue);
+      break;
+    case bje::kActionChunkStore:
+      if (!args->state || !args->data || !args->dst || !args->chunk ||
+          (args->op_end != 0u && !args->src)) {
+        return int(cudaErrorInvalidValue);
+      }
+      break;
+    default:
+      if (!args->state || !args->data) return int(cudaErrorInvalidValue);
+      break;
+  }
   bje::bje_schedule_ops_kernel<<<1, bje::kBlockThreads, 0, cudaStream_t(stream)>>>(*args);
   return int(cudaGetLastError());
 }

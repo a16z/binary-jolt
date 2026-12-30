@@ -1,11 +1,13 @@
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
 use super::GpuError;
+#[cfg(any(feature = "cuda", feature = "test-utils"))]
+use std::error::Error;
 
 // keep: (a) a real CUDA error becomes the proof's sticky sync error
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-fn cuda_fault_is_sticky() -> Result<(), GpuError> {
+fn cuda_fault_is_sticky() -> Result<(), Box<dyn Error>> {
     use crate::device::ffi::cuda_set_device;
     use crate::device::{Device, Shape};
     let device = Device::new(0, &Shape::new(0, 1, Vec::new()))?;
@@ -22,7 +24,7 @@ fn cuda_fault_is_sticky() -> Result<(), GpuError> {
 // keep: (b) concurrent consumers binding a deduplicated static_input TableId share one read-only claim
 #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
 #[test]
-fn bind_static_table_shares_live_deduplicated_claim() -> Result<(), GpuError> {
+fn bind_static_table_shares_live_deduplicated_claim() -> Result<(), Box<dyn Error>> {
     use super::{OpError, ProofContext};
     use crate::device::plan::{PlanBuilder, StaticInput};
     use crate::device::Shape;
