@@ -302,7 +302,7 @@ extern "C" int binary_jolt_bitz_forest_init(cudaStream_t stream, void* workspace
   return int(cudaGetLastError());
 }
 
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 forest_project(ForestWriter* w, unsigned* fault, uint64_t pieces) {
   auto& n = w->node;
   auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(w->args.tape);
@@ -349,7 +349,7 @@ static __device__ __noinline__ void forest_publish_roots(ForestWriter* w, unsign
 }
 
 template<ResidentOp Op>
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 forest_worker_op(ForestWriter* w, unsigned* fault, uint64_t index) {
   if (!forest_rank() && !*fault) forest_prepare_op<Op>(w, fault, index);
   forest_sync();

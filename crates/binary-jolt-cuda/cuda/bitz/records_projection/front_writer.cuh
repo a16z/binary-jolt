@@ -857,7 +857,7 @@ __device__ __noinline__ void run_coop_grind(cooperative_groups::grid_group grid,
   grid.sync();
 }
 
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 setup_front_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault,
                  const __grid_constant__ bjc_bitz::PrimePlan prime,
                  const __grid_constant__ FrontPlan plan) {
@@ -939,7 +939,7 @@ static int launch_cooperative_front(cudaStream_t stream, const void* kernel, voi
   return int(cudaLaunchCooperativeKernel(kernel,blocks,bjc::REDUCE_THREADS,args,0,stream));
 }
 
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 front_outer_rounds_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault) {
   auto grid = cooperative_groups::this_grid();
   // Rank zero writes the fault latch and grind flag only before a grid barrier,
@@ -984,7 +984,7 @@ front_outer_rounds_coop(ResidentNode* node, FrontStorage* storage, unsigned* fau
   }
 }
 
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 front_query_columns_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault) {
   auto grid = cooperative_groups::this_grid();
   if (!blockIdx.x && !threadIdx.x) storage->query_columns_phase1(*node,fault);
@@ -1011,7 +1011,7 @@ front_query_columns_coop(ResidentNode* node, FrontStorage* storage, unsigned* fa
     bjc_records::latch(fault,unsigned(status));
 }
 
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 front_inner_rounds_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault) {
   auto grid = cooperative_groups::this_grid();
   if (!blockIdx.x && !threadIdx.x) storage->inner_begin(*node,fault);
@@ -1057,7 +1057,7 @@ front_inner_rounds_coop(ResidentNode* node, FrontStorage* storage, unsigned* fau
   }
 }
 
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 front_columns_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault) {
   auto grid = cooperative_groups::this_grid();
   if (!blockIdx.x && !threadIdx.x) {
