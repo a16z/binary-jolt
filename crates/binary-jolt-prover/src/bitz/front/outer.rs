@@ -350,7 +350,7 @@ impl IntegerRun {
         let mut wire = Output::default();
         self.open_stream(proving, transcript, &mut wire, &mut ClearSends)?;
         let opening = wire.into_bytes();
-        WhirOpeningProof::read_for(
+        let _ = WhirOpeningProof::read_for(
             &opening,
             source.geometry(),
             source.parameters(),
