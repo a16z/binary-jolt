@@ -306,13 +306,7 @@ impl KeccakGkrBackend {
         }))
     }
 
-    fn prepare(
-        &mut self,
-        step: usize,
-        value: F128,
-        kappa: F128,
-        mu: [F128; 16],
-    ) -> Result<(), KeccakGkrError> {
+    fn prepare(&mut self, step: usize, kappa: F128, mu: [F128; 16]) -> Result<(), KeccakGkrError> {
         let layer = self
             .layer
             .as_ref()
@@ -320,26 +314,24 @@ impl KeccakGkrBackend {
         if layer.step != step || !matches!(layer.stage, Stage::Products) {
             return Err(KeccakGkrError::Order("prepare_layer"));
         }
-        let launch = Launch::Skip(SkipLaunch {
+        let launch = SkipLaunch {
             extent: self.geometry.extent,
-            embed: self.buffers.embed,
             weights: self.buffers.weights,
-            powers: self.buffers.powers,
             constants: self.buffers.constants,
-            value: limbs(value),
-            kappa: limbs(kappa),
+            // The nibble table is first written after the four pack rounds.
+            lookup: self.buffers.nibbles,
             eq_group: self.buffers.eq,
             out: self.buffers.out,
-            ones: self.ones,
-            pad: 0,
-        });
+            kappa: limbs(kappa),
+            mu: mu.map(limbs),
+        };
         // From here a failure drops the layer, whose device tables it may have overwritten.
         let mut layer = self
             .layer
             .take()
             .ok_or(KeccakGkrError::Order("prepare_layer"))?;
         self.walk(self.geometry.extent.depth - u32_of(step)?)?;
-        self.driver.launch(&launch)?;
+        self.driver.launch(&Launch::Skip(&launch))?;
         if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
             if self.geometry.y_vars <= SKIP || self.geometry.y_vars > SHARED_MAX_Y_VARS {
                 return Err(KeccakGkrError::Order("prepare_layer"));
@@ -637,12 +629,7 @@ impl ProverBackend for KeccakGkrBackend {
 
     fn prepare_layer(&mut self, step: usize, challenge: LayerChallenge) -> Result<(), Self::Error> {
         let _span = tracing::info_span!("cuda.keccak.prepare_layer").entered();
-        self.prepare(
-            step,
-            challenge.value(),
-            challenge.kappa(),
-            *challenge.instance_weights(),
-        )
+        self.prepare(step, challenge.kappa(), *challenge.instance_weights())
     }
 
     fn round(&mut self, later: &[F128]) -> Result<RoundEvaluations, Self::Error> {

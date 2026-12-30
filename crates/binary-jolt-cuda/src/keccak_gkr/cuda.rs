@@ -109,7 +109,7 @@ impl CudaDriver {
         })
     }
 
-    pub(super) fn launch(&mut self, launch: &Launch) -> Result<(), KeccakGkrError> {
+    pub(super) fn launch(&mut self, launch: &Launch<'_>) -> Result<(), KeccakGkrError> {
         self.bind()?;
         let stream = self.stream();
         // SAFETY: every address in `launch` lies in this driver's live arena lease, and the
@@ -121,7 +121,7 @@ impl CudaDriver {
                 Launch::Eq(l) => bjk_cuda_eq(stream, l),
                 Launch::Middle(l) => bjk_cuda_middle(stream, l),
                 Launch::Products(l) => bjk_cuda_products(stream, l),
-                Launch::Skip(l) => bjk_cuda_skip(stream, l),
+                Launch::Skip(l) => bjk_cuda_skip(stream, *l),
                 Launch::Build(l) => bjk_cuda_build(stream, l),
                 Launch::Fold(l) => bjk_cuda_fold(stream, l),
                 Launch::Inputs(l) => bjk_cuda_inputs(stream, l),

@@ -52,7 +52,7 @@ constexpr uint32_t POINTS = 81;
 constexpr uint32_t PRODUCT_BITS = 47;
 constexpr uint32_t ROUND_SUMS = 3;
 constexpr uint32_t EMBED_TABLE = 512;
-constexpr uint32_t POWER_TABLE = 6 * 256;
+constexpr uint32_t SKIP_LOOKUP = 2 * 256;
 constexpr uint32_t NIBBLE_TABLE = 64 * 16;
 
 struct Groups {
@@ -109,16 +109,10 @@ struct ProductsLaunch {
 
 struct SkipLaunch {
   Extent extent;
-  uint64_t embed;
-  uint64_t weights;
-  uint64_t powers;
-  uint64_t constants;
-  F128 value, kappa;
-  uint64_t eq_group;
-  uint64_t out;
-  uint32_t ones;
-  uint32_t pad;
+  uint64_t weights, constants, lookup, eq_group, out;
+  F128 kappa, mu[16];
 };
+static_assert(sizeof(SkipLaunch) == 344);
 
 struct BuildLaunch {
   Extent extent;

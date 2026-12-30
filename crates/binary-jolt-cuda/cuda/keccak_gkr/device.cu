@@ -41,14 +41,27 @@ __device__ __forceinline__ F128 block_xor(F128 v, F128* scratch) {
   return out;
 }
 
+// Exchange one bit of the lane index with the corresponding bit of the bit index.
+__device__ __forceinline__ uint32_t transpose_word(uint32_t v) {
+#pragma unroll
+  for (unsigned n = 1; n < 32; n *= 2) {
+    const uint32_t mask = FULL / ((1u << n) + 1);
+    const uint32_t peer = __shfl_xor_sync(FULL, v, n);
+    v = (threadIdx.x & n) ? (v & ~mask) | ((peer >> n) & mask)
+                          : (v & mask) | ((peer & mask) << n);
+  }
+  return v;
+}
+
 __device__ __forceinline__ void transpose_lane(uint64_t* out, uint32_t* tile, uint64_t value) {
   const unsigned t = threadIdx.x;
-  for (unsigned z = 0; z < 64; ++z) {
-    const uint32_t bits = __ballot_sync(FULL, (value >> z) & 1);
-    if (t % 32 == 0) tile[z * 16 + t / 32] = bits;
-  }
+  const unsigned z = t % 32;
+  // Swizzle the warp column so consecutive bit rows hit different shared banks.
+  tile[(z * 16 + t / 32) ^ (z >> 1)] = transpose_word(uint32_t(value));
+  tile[((z + 32) * 16 + t / 32) ^ (z >> 1)] = transpose_word(uint32_t(value >> 32));
   __syncthreads();
-  out[t] = tile[2*t] | (uint64_t(tile[2*t+1]) << 32);
+  out[t] = tile[(2 * t) ^ ((t >> 4) & 15)] |
+           (uint64_t(tile[(2 * t + 1) ^ ((t >> 4) & 15)]) << 32);
   __syncthreads();
 }
 
@@ -126,17 +139,7 @@ __global__ void __launch_bounds__(64) middle_kernel(MiddleLaunch l, const unsign
 
 constexpr uint32_t PRODUCT_WARPS = 8;
 
-// Resident equality tables combine each omitted interval at its representative.
-// The standalone backend still passes dense weights.
-template <bool Prepared>
-__device__ __forceinline__ F128 row_weight(const Groups& g, uint32_t row, uint64_t address) {
-  const F128* eq = at<const F128>(address);
-  if constexpr (Prepared) return eq[logical(g, row)];
-  return group_weight(g, row, eq);
-}
-
-template <bool Prepared, bool SplitRow = false>
-__device__ __forceinline__ void product_tile(ProductsLaunch l) {
+__global__ void __launch_bounds__(32 * PRODUCT_WARPS) products_kernel(ProductsLaunch l) {
   __shared__ F128 weight;
   __shared__ uint32_t table[EMBED_TABLE];
   __shared__ F128 lookup[4 * 256];
@@ -146,7 +149,7 @@ __device__ __forceinline__ void product_tile(ProductsLaunch l) {
   for (uint32_t e = t; e < EMBED_TABLE; e += blockDim.x) table[e] = at<const uint32_t>(l.embed)[e];
   if (t < 32) low[t] = eq_entry(at<const F128>(l.point), 0, 5, t);
   if (t < PRODUCT_BITS) sums[t] = zero();
-  if (t == 0) weight = row_weight<Prepared>(l.extent.groups, blockIdx.x, l.eq_high);
+  if (t == 0) weight = group_weight(l.extent.groups, blockIdx.x, at<const F128>(l.eq_high));
   __syncthreads();
   for (uint32_t e = t; e < 4 * 256; e += blockDim.x) lookup[e] = byte_subset(low, e);
   __syncthreads();
@@ -156,9 +159,8 @@ __device__ __forceinline__ void product_tile(ProductsLaunch l) {
   F128Accumulator low_acc, high_acc;
   // Eight lanes load a complete slice. The warp reuses each of the five
   // embeddings in all three chi terms.
-  const uint32_t limit = SplitRow ? 64u : ROW;
-  for (uint32_t i = warp; i < limit; i += PRODUCT_WARPS) {
-    const uint32_t first = SplitRow ? blockIdx.y * ROW + i : (i / 64) * ROW + i % 64;
+  for (uint32_t i = warp; i < 64; i += PRODUCT_WARPS) {
+    const uint32_t first = blockIdx.y * ROW + i;
     uint32_t e[5];
 #pragma unroll
     for (uint32_t x = 0; x < 5; ++x) {
@@ -171,17 +173,8 @@ __device__ __forceinline__ void product_tile(ProductsLaunch l) {
     for (uint32_t x = 0; x < 5; ++x) {
       const auto c = e[(x + 2) % 5];
       const uint64_t product = clmul24(l.ones, e[x] ^ c) ^ clmul24(e[(x + 1) % 5], c);
-      uint32_t mine_low = 0, mine_high = 0;
-#pragma unroll
-      for (uint32_t k = 0; k < 32; ++k) {
-        const uint32_t mask = __ballot_sync(FULL, (product >> k) & 1);
-        if (lane == k) mine_low = mask;
-      }
-#pragma unroll
-      for (uint32_t k = 32; k < PRODUCT_BITS; ++k) {
-        const uint32_t mask = __ballot_sync(FULL, (product >> k) & 1);
-        if (lane == k - 32) mine_high = mask;
-      }
+      const uint32_t mine_low = transpose_word(uint32_t(product));
+      const uint32_t mine_high = transpose_word(uint32_t(product >> 32));
       const F128 w = weights[first + 64 * x];
       low_acc.add(w, lookup_bytes(lookup, mine_low, 4));
       if (lane + 32 < PRODUCT_BITS) high_acc.add(w, lookup_bytes(lookup, mine_high, 4));
@@ -199,168 +192,138 @@ __device__ __forceinline__ void product_tile(ProductsLaunch l) {
   if (t < PRODUCT_BITS) xor_atomic(at<F128>(l.out) + t, bjc::f128_mul(sums[t], weight));
 }
 
-__global__ void __launch_bounds__(32 * PRODUCT_WARPS) products_kernel(ProductsLaunch l) {
-  product_tile<false, true>(l);
+constexpr unsigned SKIP_WARPS = 4;
+constexpr unsigned SKIP_THREADS = 32 * SKIP_WARPS;
+
+__global__ void skip_tables(const __grid_constant__ SkipLaunch l) {
+  const unsigned j = blockIdx.x * blockDim.x + threadIdx.x;
+  if (j < POINTS) at<F128>(l.out)[j] = zero();
+  if (j < SKIP_LOOKUP) at<F128>(l.lookup)[j] = byte_subset(l.mu, j);
+  if (j < BITS) {
+    const auto* w = at<const F128>(l.weights);
+    at<F128>(l.constants)[j] = f128_mul_guarded(l.kappa, bjc::f128_add(w[j], w[along(j, 2)]));
+  }
 }
 
-constexpr uint32_t SKIP_THREADS = 192;
-constexpr uint32_t SKIP_GROUP = 96;
-constexpr uint32_t SKIP_ZTILE = 4;
+__device__ __forceinline__ F128 skip_lane(F128 v, unsigned lane) {
+  return {__shfl_sync(FULL, static_cast<unsigned long long>(v.lo), lane),
+          __shfl_sync(FULL, static_cast<unsigned long long>(v.hi), lane)};
+}
 
-// Order the ternary points by the number of packs they combine. The binary
-// points stay in pack order so those threads can use a single direct load.
-struct SkipPoints {
-  uint32_t entries[POINTS]{};
-  constexpr SkipPoints() {
-    unsigned next = 0;
-    for (unsigned degree = 0; degree <= 4; ++degree) {
-      for (unsigned p = 0; p < POINTS; ++p) {
-        unsigned digits = p, count = 0, set = 1;
-        for (unsigned k = 0; k < 4; ++k, digits /= 3) {
-          const unsigned shifted = set << (1u << k);
-          if (digits % 3 == 1) set = shifted;
-          if (digits % 3 == 2) { set |= shifted; ++count; }
-        }
-        if (count == degree) entries[next++] = p << 16 | set;
-      }
+// Lanes 0..26 are the low three ternary digits. An infinity digit starts
+// at zero and adds the lane at one, after extending all earlier digits.
+struct SkipPoint {
+  unsigned pack, peer[3];
+
+  __device__ __forceinline__ explicit SkipPoint(unsigned lane) : pack(0) {
+#pragma unroll
+    for (unsigned k = 0, step = 1; k < 3; ++k, step *= 3) {
+      const unsigned digit = (lane / step) % 3;
+      if (digit == 1) pack |= 1u << k;
+      peer[k] = digit == 2 ? lane - step : 31;
+    }
+  }
+
+  __device__ __forceinline__ F128 extend(F128 v, unsigned first) const {
+    F128 x = skip_lane(v, first + pack);
+    if (threadIdx.x % 32 >= 27) x = zero();
+#pragma unroll
+    for (unsigned k = 0; k < 3; ++k) x = bjc::f128_add(x, skip_lane(x, peer[k]));
+    return x;
+  }
+
+  __device__ __forceinline__ void contract(F128 a, F128 b, F128Accumulator (&sums)[3]) const {
+#pragma unroll
+    for (unsigned first = 0; first < 32; first += 16) {
+      const F128 a0 = extend(a, first), a1 = extend(a, first + 8);
+      const F128 b0 = extend(b, first), b1 = extend(b, first + 8);
+      sums[0].add(a0, b0);
+      sums[1].add(a1, b1);
+      sums[2].add(bjc::f128_add(a0, a1), bjc::f128_add(b0, b1));
     }
   }
 };
-__constant__ SkipPoints skip_points{};
 
-__global__ void skip_tables(SkipLaunch l) {
-  const unsigned t = threadIdx.x, j = blockIdx.x * blockDim.x + t;
-  if (j < POINTS) at<F128>(l.out)[j] = zero();
-  if (j < BITS) {
-    const auto* w = at<const F128>(l.weights);
-    const unsigned along = j / ROW * ROW + (j % ROW + 128) % ROW;
-    at<F128>(l.constants)[j] = f128_mul_guarded(l.kappa, bjc::f128_add(w[j], w[along]));
-  }
-  if (blockIdx.x >= POWER_TABLE / 256) return;
-  __shared__ F128 powers[8];
-  if (t < 8) {
-    F128 v = guarded_one(), base = l.value;
-    const unsigned exponent = 8 * blockIdx.x + t;
-    for (unsigned k = 0; k < 6; ++k) {
-      if ((exponent >> k) & 1) v = f128_mul_guarded(v, base);
-      base = f128_mul_guarded(base, base);
-    }
-    powers[t] = v;
-  }
-  __syncthreads();
-  at<F128>(l.powers)[j] = byte_subset(powers, t);
+__device__ __forceinline__ F128 cofactor(F128 wa, F128 a, F128 wb, F128 b, F128 c) {
+  F128Accumulator sum;
+  sum.add(wa, a);
+  sum.add(wb, b);
+  return bjc::f128_add(sum.reduce(), c);
 }
 
-__global__ void __launch_bounds__(SKIP_THREADS) skip_kernel(SkipLaunch l) {
-  __shared__ F128 powers[POWER_TABLE];
-  __shared__ uint32_t table[EMBED_TABLE];
-  __shared__ uint32_t pe[2][SKIP_ZTILE][5][16];
-  __shared__ F128 w_tile[2][SKIP_ZTILE][5];
-  __shared__ F128 partial[POINTS];
-
-  const uint32_t t = threadIdx.x;
-  for (uint32_t e = t; e < POWER_TABLE; e += blockDim.x) powers[e] = at<const F128>(l.powers)[e];
-  for (uint32_t e = t; e < EMBED_TABLE; e += blockDim.x) table[e] = at<const uint32_t>(l.embed)[e];
+__global__ void __launch_bounds__(SKIP_THREADS) skip_kernel(const __grid_constant__ SkipLaunch l) {
+  __shared__ F128 lookup[SKIP_LOOKUP];
+  __shared__ F128 partial[SKIP_WARPS][POINTS];
+  const unsigned t = threadIdx.x, lane = t % 32, warp = t / 32;
+  for (unsigned i = t; i < SKIP_LOOKUP; i += SKIP_THREADS) lookup[i] = at<const F128>(l.lookup)[i];
   __syncthreads();
 
-  const uint32_t row = blockIdx.x, half = blockIdx.y, r = blockIdx.z;
-  const uint64_t* block = slice(l.extent, row) + r * ROW * WORDS;
+  const unsigned row = blockIdx.x, half = blockIdx.y, r = blockIdx.z;
+  const uint64_t* block = slice(l.extent, row) + r * ROW * WORDS + 4 * half;
   const auto* weights = at<const F128>(l.weights) + r * ROW;
-
-  const uint32_t zh = t / SKIP_GROUP;
-  const uint32_t local_t = t % SKIP_GROUP;
-  const bool active = local_t < POINTS;
-  const bool binary = local_t < 16;
-  const unsigned entry = active ? skip_points.entries[local_t] : 0;
-  const unsigned point = entry >> 16, pack_set = entry & 0xffffu;
-
-  F128Accumulator acc;
-  for (uint32_t zt = 0; zt < 32 / SKIP_ZTILE; ++zt) {
-    if (t < 2 * SKIP_ZTILE * 5 * 4) {
-      const uint32_t wi = t & 3u;
-      const uint32_t pos = t >> 2;
-      const uint32_t x = pos % 5u;
-      const uint32_t dz = (pos / 5u) & (SKIP_ZTILE - 1u);
-      const uint32_t load_zh = pos / (5u * SKIP_ZTILE);
-      const uint32_t z = 32u * load_zh + SKIP_ZTILE * zt + dz;
-      const uint64_t word = block[(64u * x + z) * WORDS + 4u * half + wi];
+  const auto* constants = at<const F128>(l.constants) + r * ROW;
+  const SkipPoint point(lane);
+  F128Accumulator sums[3], linear;
+#pragma unroll 1
+  for (unsigned z = 2 * warp + lane / 16; z < 64; z += 2 * SKIP_WARPS) {
+    F128 a[5];
 #pragma unroll
-      for (uint32_t k = 0; k < 4; ++k)
-        pe[load_zh][dz][x][4u * wi + k] = embed(table, uint32_t(word >> (16u * k)) & 0xffffu);
+    for (unsigned x = 0; x < 5; ++x) {
+      const uint64_t word = block[(64 * x + z) * WORDS + (lane % 16) / 4];
+      a[x] = lookup_bytes(lookup, word >> (16 * (lane % 4)), 2);
     }
-    if (t < 2 * SKIP_ZTILE * 5) {
-      const uint32_t x = t % 5u;
-      const uint32_t dz = (t / 5u) & (SKIP_ZTILE - 1u);
-      const uint32_t load_zh = t / (5u * SKIP_ZTILE);
-      const uint32_t z = 32u * load_zh + SKIP_ZTILE * zt + dz;
-      w_tile[load_zh][dz][x] = weights[64u * x + z];
-    }
-    __syncthreads();
-
-    if (active) {
-      for (uint32_t dz = 0; dz < SKIP_ZTILE; ++dz) {
-        uint32_t e[5];
-        if (binary) {
-#pragma unroll
-          for (uint32_t x = 0; x < 5; ++x) e[x] = pe[zh][dz][x][local_t];
-        } else {
-#pragma unroll
-          for (uint32_t x = 0; x < 5; ++x) e[x] = 0;
-          uint32_t mask = pack_set;
-          while (mask) {
-            const uint32_t q = uint32_t(__ffs(int(mask)) - 1);
-            mask &= mask - 1u;
-#pragma unroll
-            for (uint32_t x = 0; x < 5; ++x) e[x] ^= pe[zh][dz][x][q];
-          }
-        }
-#pragma unroll
-        for (uint32_t x = 0; x < 5; ++x) {
-          const uint32_t ec = e[(x + 2) % 5];
-          uint64_t product = clmul24(e[(x + 1) % 5], ec);
-          if (binary) product ^= clmul24(l.ones, e[x] ^ ec);
-          acc.add(w_tile[zh][dz][x], lookup_bytes(powers, product, 6));
-        }
-      }
-    }
-    __syncthreads();
+    // The two half warps hold adjacent slices. Constant terms in the
+    // cofactors cancel at infinity. The other two linear terms are binary only.
+    const auto* w = weights + z;
+    const auto* c = constants + z;
+    linear.add(c[4 * 64], a[1]);
+    linear.add(c[64], a[3]);
+    point.contract(a[2], cofactor(w[0], a[1], w[64], a[3], c[0]), sums);
+    point.contract(a[4], cofactor(w[2 * 64], a[3], w[3 * 64], a[0], c[2 * 64]), sums);
+    point.contract(a[0], bjc::f128_add(bjc::f128_mul(w[4 * 64], a[1]), c[3 * 64]), sums);
   }
-
-  if (active && zh == 0) partial[local_t] = acc.reduce();
+  if (lane < 27) {
+#pragma unroll
+    for (unsigned k = 0; k < 3; ++k) partial[warp][lane + 27 * k] = sums[k].reduce();
+  }
+  const F128 extra = linear.reduce();
+  const F128 both = bjc::f128_add(extra, bjc::shuffle_xor(extra, 16));
+  __syncwarp();
+  if (lane < 16) {
+    const unsigned p = (lane & 1) + 3 * ((lane >> 1) & 1) + 9 * ((lane >> 2) & 1) + 27 * (lane >> 3);
+    partial[warp][p] = bjc::f128_add(partial[warp][p], both);
+  }
   __syncthreads();
-  if (active && zh == 1) {
-    const F128 total = bjc::f128_add(acc.reduce(), partial[local_t]);
+  if (t < POINTS) {
+    F128 total{};
+#pragma unroll
+    for (unsigned i = 0; i < SKIP_WARPS; ++i) total = bjc::f128_add(total, partial[i][t]);
     const F128 weight = group_weight(l.extent.groups, row, at<const F128>(l.eq_group), 2, half);
-    xor_atomic(at<F128>(l.out) + point, bjc::f128_mul(total, weight));
+    xor_atomic(at<F128>(l.out) + t, bjc::f128_mul(total, weight));
   }
 }
 
-__device__ __forceinline__ void finish_round(RoundTerms& terms, F128 weight, F128* sums,
-                                             bool strip = false) {
+__device__ __forceinline__ void finish_round(RoundTerms& terms, const Groups& groups,
+                                             uint32_t pair, uint64_t eq, F128* sums) {
   F128 values[ROUND_SUMS] = {terms.zero.reduce(), terms.infinity.reduce(), terms.one.reduce()};
-  if (strip) {
 #pragma unroll
-    for (unsigned k = 0; k < ROUND_SUMS; ++k) values[k] = local::warp_sum(values[k]);
-  } else {
-    local::sum_many(values);
-  }
-  if (strip ? threadIdx.x % 32 == 0 : threadIdx.x == 0) {
+  for (unsigned k = 0; k < ROUND_SUMS; ++k) values[k] = local::warp_sum(values[k]);
+  if (threadIdx.x % 32 == 0) {
+    const F128 weight = group_weight(groups, pair, at<const F128>(eq));
 #pragma unroll
     for (unsigned k = 0; k < ROUND_SUMS; ++k)
       xor_atomic(sums + k, bjc::f128_mul(values[k], weight));
   }
 }
 
-template <bool Prepared, bool SplitRow = false>
-__device__ __forceinline__ void build_tile(BuildLaunch l) {
+__global__ void __launch_bounds__(64) build_kernel(BuildLaunch l) {
   __shared__ F128 nibbles[NIBBLE_TABLE];
   const uint32_t t = threadIdx.x;
   for (uint32_t e = t; e < NIBBLE_TABLE; e += blockDim.x) nibbles[e] = at<const F128>(l.nibbles)[e];
   __syncthreads();
   const uint32_t pair = blockIdx.x;
   const uint64_t* block = slice(l.extent, pair);
-  const uint32_t r = SplitRow ? blockIdx.y : t / 64;
-  const uint32_t z = SplitRow ? t : t % 64;
+  const uint32_t r = blockIdx.y, z = t;
   auto* rows = at<F128>(l.rows);
   F128 a[5], b[5];
 #pragma unroll
@@ -373,22 +336,11 @@ __device__ __forceinline__ void build_tile(BuildLaunch l) {
   }
   RoundTerms terms;
   round_terms(a, b, at<const F128>(l.weights), at<const F128>(l.constants), r, z, terms);
-  const bool leader = SplitRow ? t % 32 == 0 : t == 0;
-  const F128 weight = leader ? row_weight<Prepared>(l.extent.groups, pair, l.eq_high) : zero();
-  finish_round(terms, weight, at<F128>(l.sums), SplitRow);
+  finish_round(terms, l.extent.groups, pair, l.eq_high, at<F128>(l.sums));
 }
 
-__global__ void __launch_bounds__(64) build_kernel(BuildLaunch l) {
-  build_tile<false, true>(l);
-}
-
-template <bool Prepared>
-__device__ __forceinline__ void fold_tile(FoldLaunch l, uint32_t pair, unsigned strips = 1,
-                                          const F128* rho_dev = nullptr) {
-  const uint32_t t = threadIdx.x, z = t % 64;
-  const bool strip = strips > 1;
-  if (strip && t >= 64) return;
-  const uint32_t r = strip ? blockIdx.x % strips : t / 64;
+__global__ void __launch_bounds__(64) fold_kernel(FoldLaunch l, const F128* rho_dev = nullptr) {
+  const uint32_t pair = blockIdx.x / 5, r = blockIdx.x % 5, z = threadIdx.x;
   const uint32_t dst_rows = (l.src_rows + 1) / 2;
   const uint32_t base = 4 * logical(l.target, pair);
   const uint32_t left = 2 * compact(l.source, base / 2);
@@ -414,13 +366,7 @@ __device__ __forceinline__ void fold_tile(FoldLaunch l, uint32_t pair, unsigned 
   if (!l.with_round) return;
   RoundTerms terms;
   round_terms(a, b, at<const F128>(l.weights), at<const F128>(l.constants), r, z, terms);
-  const bool leader = strip ? t % 32 == 0 : t == 0;
-  const F128 weight = leader ? row_weight<Prepared>(l.target, pair, l.eq) : zero();
-  finish_round(terms, weight, at<F128>(l.sums), strip);
-}
-
-__global__ void __launch_bounds__(64) fold_kernel(FoldLaunch l, const F128* rho_dev = nullptr) {
-  fold_tile<false>(l, blockIdx.x / 5, 5, rho_dev);
+  finish_round(terms, l.target, pair, l.eq, at<F128>(l.sums));
 }
 
 __global__ void __launch_bounds__(256) inputs_kernel(InputsLaunch l) {
@@ -954,7 +900,7 @@ extern "C" int bjk_cuda_products(uint64_t stream, const ProductsLaunch* l) {
 }
 
 extern "C" int bjk_cuda_skip(uint64_t stream, const SkipLaunch* l) {
-  static_assert(POWER_TABLE <= BITS && POWER_TABLE % 256 == 0);
+  static_assert(SKIP_LOOKUP <= BITS && SKIP_LOOKUP <= NIBBLE_TABLE);
   skip_tables<<<(BITS + 255) / 256, 256, 0, stream_of(stream)>>>(*l);
   if (const int err = status()) return err;
   const dim3 blocks(l->extent.groups.stored * l->extent.segments, 2, 5);

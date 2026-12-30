@@ -73,17 +73,16 @@ pub(super) struct ProductsLaunch {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SkipLaunch {
     pub extent: Extent,
-    pub embed: Address,
     pub weights: Address,
-    pub powers: Address,
     pub constants: Address,
-    pub value: [u64; 2],
-    pub kappa: [u64; 2],
+    pub lookup: Address,
     pub eq_group: Address,
     pub out: Address,
-    pub ones: u32,
-    pub pad: u32,
+    pub kappa: [u64; 2],
+    pub mu: [[u64; 2]; 16],
 }
+
+const _: () = assert!(size_of::<SkipLaunch>() == 344);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -261,13 +260,13 @@ impl SharedTickReceipt {
 
 /// One kernel launch. Every address lies in an allocation of the driver that runs it.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Launch {
+pub(super) enum Launch<'a> {
     Witness(WitnessLaunch),
     Walk(WalkLaunch),
     Eq(EqLaunch),
     Middle(MiddleLaunch),
     Products(ProductsLaunch),
-    Skip(SkipLaunch),
+    Skip(&'a SkipLaunch),
     Build(BuildLaunch),
     Fold(FoldLaunch),
     Inputs(InputsLaunch),
