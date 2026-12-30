@@ -26,7 +26,7 @@ use binary_jolt_verifier::{
 };
 use common::jolt_device::MemoryLayout;
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 pub use block_stream::cuda::CudaChunkError;
 #[cfg(feature = "test-utils")]
 pub use block_stream::BlockChunksRequest;
@@ -34,12 +34,12 @@ pub use block_stream::{
     AdmittedBlockProgram, BlockChunkTiming, BlockChunkWire, BlockGuestLayoutError, ChunkCut,
     ChunkProfile, CutRefusal, ProgramRequest, RamPlan,
 };
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub use block_stream::{ReleaseStreamError, ScoutedBlock};
 pub use ethblock_memory::ETHEREUM_BLOCK_MEMORY;
 use guest::ChunkRequest;
 pub use guest::{NodeGuestManifest, PrebuiltGuest};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 pub use node::gpu::GpuNodeProver;
 pub use node::{
     CpuNodeProver, HostNode, NodeImage, NodeProof, NodeProver, NodeResult, PreparedNode,
@@ -56,12 +56,12 @@ pub type PipelineResult<T> = Result<T, Box<dyn Error>>;
 pub enum ChunkBackend {
     #[default]
     Cpu,
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     Cuda { ordinal: usize },
 }
 
 impl ChunkBackend {
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     pub fn cuda(ordinal: usize) -> Self {
         Self::Cuda { ordinal }
     }
@@ -69,7 +69,7 @@ impl ChunkBackend {
     pub fn route(self) -> &'static str {
         match self {
             Self::Cpu => "cpu_stream",
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             Self::Cuda { .. } => "strict_release_cuda",
         }
     }

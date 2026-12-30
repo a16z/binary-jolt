@@ -10,8 +10,6 @@ use jolt_field::F128;
 
 use super::{backend, ArenaLaunch, Failure};
 use crate::device::context::WhirReadback;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{
     cuda_event_create_with_flags, cuda_event_destroy, cuda_event_record, cuda_free_host,
     cuda_host_alloc, cuda_memcpy_async, cuda_set_device, cuda_stream_create_with_flags,
@@ -110,7 +108,6 @@ impl Stream {
         }
     }
 
-    #[cfg(feature = "cuda")]
     pub(super) fn launch_all(&self, launches: &[ArenaLaunch]) -> Result<(), GpuError> {
         match self {
             Self::Arena(ctx) => {
@@ -120,21 +117,6 @@ impl Stream {
                 })
             }
             Self::Worker(worker) => worker.launch_all(launches),
-        }
-    }
-
-    /// The featureless build has no kernels, as the runtime reports without a GPU.
-    #[cfg(not(feature = "cuda"))]
-    pub(super) fn launch_all(&self, launches: &[ArenaLaunch]) -> Result<(), GpuError> {
-        let Some(first) = launches.first() else {
-            return Ok(());
-        };
-        match self {
-            Self::Arena(_) => Err(GpuError::from_status(first.name(), ERROR_NO_DEVICE)),
-            Self::Worker(worker) => {
-                worker.check_active()?;
-                worker.check(first.name(), ERROR_NO_DEVICE)
-            }
         }
     }
 }
@@ -154,7 +136,6 @@ impl QueryReads {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn submit_batch(
     base: u64,
     launches: &[ArenaLaunch],
@@ -577,7 +558,6 @@ impl WorkerStream {
         )
     }
 
-    #[cfg(feature = "cuda")]
     fn launch_all(&self, launches: &[ArenaLaunch]) -> Result<(), GpuError> {
         self.check_active()?;
         let base = self.ctx.device().arena.addr() as u64;

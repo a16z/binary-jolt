@@ -1,6 +1,5 @@
 //! Compact M histogram and scatter from resident expanded trace columns.
 
-#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 use std::mem::size_of;
 
@@ -11,7 +10,6 @@ use jolt_field::F128;
 
 use super::{check_disjoint_device_ranges, PackError};
 use crate::bitz::compact::PayloadLayout;
-#[cfg(feature = "cuda")]
 use crate::device::{binary_jolt_m_records_launch, SUCCESS};
 use crate::device::{DeviceTable, ProofContext};
 
@@ -335,7 +333,6 @@ impl MScatterPlan {
             MRecordsLaunch { phase: 1, ..base },
             MRecordsLaunch { phase: 2, ..base },
         ];
-        #[cfg(feature = "cuda")]
         {
             let tables = [
                 class_table.ordered_fields(),
@@ -375,11 +372,6 @@ impl MScatterPlan {
                 });
             }
             Ok(())
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            let _ = phases;
-            Err(PackError::LaunchGeometry)
         }
     }
 }

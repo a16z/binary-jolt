@@ -1,45 +1,32 @@
 //! On-card expansion of native `BitsRow`s and sparse family-rectangle overlays
 //! during trace ingress, using the last native tile as zero-extra-VRAM scratch.
 
-#![cfg(feature = "cuda")]
-
 use std::cell::Cell;
 use std::mem::{size_of, size_of_val};
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(feature = "cuda")]
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
-#[cfg(feature = "cuda")]
 use std::thread::{self, Builder, JoinHandle};
-#[cfg(feature = "cuda")]
 use std::time::{Duration, Instant};
 
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::{BitsRow, Chunk, MAX_CHUNKS, SHEET_COLUMNS};
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandInput};
 use binary_jolt_prover::plane::CompactIngressInputs;
 use rayon::prelude::*;
-#[cfg(feature = "cuda")]
 use rayon::{ThreadPool, ThreadPoolBuilder};
-#[cfg(feature = "cuda")]
 use tracing::field::Empty;
 
 use super::tile_rows_for;
-#[cfg(feature = "cuda")]
 use super::{rows_offset, ClaimedRows, FoldedWhirError};
-#[cfg(all(feature = "test-utils", feature = "cuda"))]
+#[cfg(feature = "test-utils")]
 use crate::device::ffi::vram;
-#[cfg(feature = "cuda")]
 use crate::device::ffi::{
     cuda_event_record, cuda_event_synchronize, cuda_memcpy_async, cuda_set_device,
     cuda_stream_synchronize, cuda_stream_wait_event, Handle, Status, MEMCPY_DEVICE_TO_DEVICE,
     MEMCPY_HOST_TO_DEVICE, SUCCESS,
 };
-#[cfg(feature = "cuda")]
 use crate::device::plan::ALIGN;
-#[cfg(feature = "cuda")]
 use crate::device::telemetry;
-#[cfg(feature = "cuda")]
 use crate::device::{DeviceInner, DeviceTable, GpuError, ProofContext, TableId};
 
 const MAX_INGRESS_CHUNKS: usize = MAX_CHUNKS * 2;
@@ -49,13 +36,10 @@ const HOST_COPY_CHUNK: usize = 1 << 20;
 const PACK_BLOCK_ROWS: usize = 256;
 const PACK_BLOCKS_PER_TASK: usize = 64;
 const STAGED_PAYLOAD_ALIGN: usize = 256;
-#[cfg(feature = "cuda")]
 const _: () = assert!(STAGED_PAYLOAD_ALIGN as u64 == ALIGN);
-#[cfg(feature = "cuda")]
 const STAGING_PACK_THREADS: usize = 4;
 /// Chunk cap for paced staged H2D transfers while the preceding proof runs so
 /// `staging.stream` yields the copy engine without starving small H2D copies.
-#[cfg(feature = "cuda")]
 const STAGING_STREAM_CHUNK_BYTES: usize = 8 << 20;
 
 #[repr(C)]
@@ -68,7 +52,6 @@ struct IngressChunk {
 
 const _: () = assert!(size_of::<IngressChunk>() == 4);
 
-#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct IngressExpandArgs {
@@ -86,10 +69,8 @@ struct IngressExpandArgs {
     pad: u16,
 }
 
-#[cfg(feature = "cuda")]
 const _: () = assert!(size_of::<IngressExpandArgs>() == 136);
 
-#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct IngressFillArgs {
@@ -98,10 +79,8 @@ struct IngressFillArgs {
     row: [u64; 4],
 }
 
-#[cfg(feature = "cuda")]
 const _: () = assert!(size_of::<IngressFillArgs>() == 48);
 
-#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct IngressOverlayArgs {
@@ -112,10 +91,8 @@ struct IngressOverlayArgs {
     width: u32,
 }
 
-#[cfg(feature = "cuda")]
 const _: () = assert!(size_of::<IngressOverlayArgs>() == 32);
 
-#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct IngressExpandPackedArgs {
@@ -133,10 +110,8 @@ struct IngressExpandPackedArgs {
     ram_bits: u8,
 }
 
-#[cfg(feature = "cuda")]
 const _: () = assert!(size_of::<IngressExpandPackedArgs>() == 128);
 
-#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct IngressOverlaySparseArgs {
@@ -147,7 +122,6 @@ struct IngressOverlaySparseArgs {
     word_mask: u32,
 }
 
-#[cfg(feature = "cuda")]
 const _: () = assert!(size_of::<IngressOverlaySparseArgs>() == 32);
 
 /// Per-sheet native `BitsRow` expansion parameters derived from a layout and
@@ -954,7 +928,6 @@ fn reserve_top_down(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StageAbort {
     Cancelled,
-    #[cfg(feature = "cuda")]
     Cuda,
     Failed(&'static str),
 }
@@ -1278,7 +1251,6 @@ fn pack_compact_ingress_into<S: IngressPayloadSink>(
 
 /// Gate coordinating post-`REDUCE_CYCLES` entry into the arena tail and
 /// uncontended full-rate completion for cross-chunk ingress staging.
-#[cfg(feature = "cuda")]
 #[derive(Debug, Default)]
 pub(crate) struct ReduceGate {
     state: Mutex<ReduceGateState>,
@@ -1288,7 +1260,6 @@ pub(crate) struct ReduceGate {
     uncontended: AtomicBool,
 }
 
-#[cfg(feature = "cuda")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ReduceGateState {
     #[default]
@@ -1297,7 +1268,6 @@ enum ReduceGateState {
     Cancelled,
 }
 
-#[cfg(feature = "cuda")]
 impl ReduceGate {
     pub(crate) fn new() -> Self {
         Self::default()
@@ -1368,7 +1338,6 @@ impl ReduceGate {
 
 /// Precomputed `ExpandInput` slices staged in the arena tail alongside compact
 /// ingress, ready for async D2D copy into `ExpandLayout::inputs[1..5]`.
-#[cfg(feature = "cuda")]
 #[derive(Debug)]
 struct StagedExpandTail {
     pre: Weak<PrecomputedExpandInput>,
@@ -1378,7 +1347,6 @@ struct StagedExpandTail {
 
 /// Compact ingress (and optional `ExpandInput`) payload already staged in the
 /// dead tail of the working arena for the next chunk cut.
-#[cfg(feature = "cuda")]
 #[derive(Debug)]
 pub(crate) struct StagedIngress {
     arena_addr: usize,
@@ -1397,19 +1365,16 @@ pub(crate) struct StagedIngress {
 }
 
 /// Outcome of staged or on-demand compact ingress.
-#[cfg(feature = "cuda")]
 pub(crate) struct StagedIngressResult {
     pub claimed: ClaimedRows,
     pub expand_tables: Option<[DeviceTable<u64>; 4]>,
 }
 
-#[cfg(feature = "cuda")]
 const STAGED_INGRESS_PANIC: &str = "staged ingress worker panicked";
 
 /// In-flight background staging worker for the next chunk's compact ingress.
 /// Joining or dropping always waits for the worker to exit so neither the
 /// witness nor the device handle outlives the request.
-#[cfg(feature = "cuda")]
 #[derive(Debug)]
 pub(crate) struct PendingIngress {
     gate: Arc<ReduceGate>,
@@ -1417,7 +1382,6 @@ pub(crate) struct PendingIngress {
     worker: Option<JoinHandle<Option<StagedIngress>>>,
 }
 
-#[cfg(feature = "cuda")]
 impl PendingIngress {
     pub(crate) fn join(mut self) -> Result<Option<StagedIngress>, &'static str> {
         let Some(handle) = self.worker.take() else {
@@ -1427,7 +1391,6 @@ impl PendingIngress {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl Drop for PendingIngress {
     fn drop(&mut self) {
         if let Some(handle) = self.worker.take() {
@@ -1440,7 +1403,6 @@ impl Drop for PendingIngress {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn check_staging_cuda_status(device: &DeviceInner, op: &'static str, status: Status) -> bool {
     if status == SUCCESS {
         return true;
@@ -1449,14 +1411,12 @@ fn check_staging_cuda_status(device: &DeviceInner, op: &'static str, status: Sta
     false
 }
 
-#[cfg(feature = "cuda")]
 fn drain_staging_abort(device: &DeviceInner) {
     // SAFETY: drain partial staging transfers before dropping `device`.
     let status = unsafe { cuda_stream_synchronize(device.staging.stream) };
     let _ = check_staging_cuda_status(device, "cudaStreamSynchronize", status);
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) struct StagedIngressTarget {
     pub chunk: usize,
     pub device: Arc<DeviceInner>,
@@ -1466,10 +1426,8 @@ pub(crate) struct StagedIngressTarget {
     pub prior_expand: Option<Arc<ReduceGate>>,
 }
 
-#[cfg(feature = "cuda")]
 static STAGING_PACK_POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
 
-#[cfg(feature = "cuda")]
 fn build_pack_pool(threads: usize, prefix: &'static str) -> Option<ThreadPool> {
     let max_threads = rayon::current_num_threads().max(1);
     let count = threads.clamp(1, max_threads);
@@ -1480,13 +1438,11 @@ fn build_pack_pool(threads: usize, prefix: &'static str) -> Option<ThreadPool> {
         .ok()
 }
 
-#[cfg(feature = "cuda")]
 fn staging_pack_pool() -> Option<&'static ThreadPool> {
     let init = || build_pack_pool(STAGING_PACK_THREADS, "bj-ingress-pack");
     STAGING_PACK_POOL.get_or_init(init).as_ref()
 }
 
-#[cfg(feature = "cuda")]
 fn run_pack<R: Send>(pool: &ThreadPool, gate: &ReduceGate, work: impl FnOnce() -> R + Send) -> R {
     if gate.is_uncontended() || gate.is_host_quiet() {
         work()
@@ -1495,7 +1451,6 @@ fn run_pack<R: Send>(pool: &ThreadPool, gate: &ReduceGate, work: impl FnOnce() -
     }
 }
 
-#[cfg(feature = "cuda")]
 struct StagingStreamEngine<'a> {
     device: &'a DeviceInner,
     gate: &'a ReduceGate,
@@ -1507,7 +1462,6 @@ struct StagingStreamEngine<'a> {
     h2d_bytes_uncontended: u64,
 }
 
-#[cfg(feature = "cuda")]
 impl<'a> StagingStreamEngine<'a> {
     fn new(
         device: &'a DeviceInner,
@@ -1682,13 +1636,11 @@ impl<'a> StagingStreamEngine<'a> {
     }
 }
 
-#[cfg(feature = "cuda")]
 struct StagingUnwindDrain<'a> {
     device: &'a DeviceInner,
     armed: Cell<bool>,
 }
 
-#[cfg(feature = "cuda")]
 impl Drop for StagingUnwindDrain<'_> {
     fn drop(&mut self) {
         if self.armed.get() && thread::panicking() {
@@ -1697,7 +1649,6 @@ impl Drop for StagingUnwindDrain<'_> {
     }
 }
 
-#[cfg(feature = "cuda")]
 struct TailCursor<'a> {
     device: &'a DeviceInner,
     gate: &'a ReduceGate,
@@ -1711,7 +1662,6 @@ struct TailCursor<'a> {
     gate_wait_time: Duration,
 }
 
-#[cfg(feature = "cuda")]
 impl TailCursor<'_> {
     fn bind_cuda(&mut self) -> Result<(), StageAbort> {
         if self.cuda_bound {
@@ -1800,13 +1750,11 @@ impl TailCursor<'_> {
 /// Unified top-down arena-tail sink: streams directly into `[plan_end .. capacity)`
 /// on `device.staging.stream` and seamlessly crosses into `[open_end .. plan_end)`
 /// after `after_reduce` if a payload exceeds `tail_above_plan`.
-#[cfg(feature = "cuda")]
 struct ArenaTailSink<'a> {
     engine: StagingStreamEngine<'a>,
     cursor: TailCursor<'a>,
 }
 
-#[cfg(feature = "cuda")]
 impl<'a> ArenaTailSink<'a> {
     fn new(
         device: &'a DeviceInner,
@@ -1881,7 +1829,6 @@ impl<'a> ArenaTailSink<'a> {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl IngressPayloadSink for ArenaTailSink<'_> {
     fn max_chunk_bytes(&self) -> usize {
         self.engine.device.staging.slot_bytes
@@ -1912,7 +1859,6 @@ impl IngressPayloadSink for ArenaTailSink<'_> {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn expand_tail_bytes(pre: &PrecomputedExpandInput) -> Option<usize> {
     let mut total = 0_usize;
     for words in [
@@ -1931,7 +1877,6 @@ fn expand_tail_bytes(pre: &PrecomputedExpandInput) -> Option<usize> {
 /// Spawns a background worker to pack and DMA `source`'s compact ingress (and
 /// optional precomputed `ExpandInput`) into the dead tail of `target.device`'s
 /// arena.
-#[cfg(feature = "cuda")]
 pub(crate) fn spawn_staged_ingress(
     target: StagedIngressTarget,
     source: CompactIngressSource,
@@ -2142,7 +2087,6 @@ pub(crate) fn spawn_staged_ingress(
 /// matches this cut's arena and inputs (and async-D2D-copies any staged
 /// `ExpandInput` into `layout.inputs[1..5]`), otherwise falls back to on-demand
 /// [`stage_rows_compact`].
-#[cfg(feature = "cuda")]
 pub(crate) fn stage_rows_compact_or_staged(
     ctx: &ProofContext,
     offset: u64,
@@ -2170,7 +2114,6 @@ pub(crate) fn stage_rows_compact_or_staged(
     )
 }
 
-#[cfg(feature = "cuda")]
 fn try_expand_staged_ingress(
     ctx: &ProofContext,
     offset: u64,
@@ -2437,7 +2380,6 @@ fn try_expand_staged_ingress(
 /// `(inc, digit)` tiles plus non-zero family-rectangle strips and expanding
 /// `BitsRow`s on the device using the last native tile as scratch (zero extra
 /// VRAM). Returns `Ok(None)` before claiming if compact ingress does not apply.
-#[cfg(feature = "cuda")]
 fn stage_rows_compact(
     ctx: &ProofContext,
     offset: u64,
@@ -2755,7 +2697,6 @@ fn stage_rows_compact(
     Ok(Some(claimed))
 }
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{
         Handle, IngressExpandArgs, IngressExpandPackedArgs, IngressFillArgs, IngressOverlayArgs,
@@ -2788,14 +2729,12 @@ mod raw {
     }
 }
 
-#[cfg(feature = "cuda")]
 unsafe fn bjg_ingress_expand_tile(args: *const IngressExpandArgs, stream: Handle) -> Status {
     crate::device::telemetry::called("bjg_ingress_expand_tile");
     // SAFETY: forwarded from the caller.
     unsafe { raw::bjg_ingress_expand_tile(args, stream) }
 }
 
-#[cfg(feature = "cuda")]
 unsafe fn bjg_ingress_expand_tile_packed(
     args: *const IngressExpandPackedArgs,
     stream: Handle,
@@ -2805,21 +2744,18 @@ unsafe fn bjg_ingress_expand_tile_packed(
     unsafe { raw::bjg_ingress_expand_tile_packed(args, stream) }
 }
 
-#[cfg(feature = "cuda")]
 unsafe fn bjg_ingress_fill_row(args: *const IngressFillArgs, stream: Handle) -> Status {
     crate::device::telemetry::called("bjg_ingress_fill_row");
     // SAFETY: forwarded from the caller.
     unsafe { raw::bjg_ingress_fill_row(args, stream) }
 }
 
-#[cfg(feature = "cuda")]
 unsafe fn bjg_ingress_overlay_rect(args: *const IngressOverlayArgs, stream: Handle) -> Status {
     crate::device::telemetry::called("bjg_ingress_overlay_rect");
     // SAFETY: forwarded from the caller.
     unsafe { raw::bjg_ingress_overlay_rect(args, stream) }
 }
 
-#[cfg(feature = "cuda")]
 unsafe fn bjg_ingress_overlay_sparse(
     args: *const IngressOverlaySparseArgs,
     stream: Handle,

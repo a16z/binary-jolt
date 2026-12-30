@@ -33,6 +33,7 @@ use binary_jolt_verifier::commitment::{StaticGeometry, StaticWire};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
+use binary_jolt_verifier::stages::memory::bytecode::verify::endpoint_bits;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{
     BinaryJoltTranscript, PreparedTranscript, SessionTranscript,
@@ -43,7 +44,9 @@ use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
 use binary_jolt_zk_common::rows::ObligationId;
-use binary_jolt_zk_common::{ClearSends, Object, Profile, Role, Sends, CATALOGUE, F128};
+use binary_jolt_zk_common::{
+    ClearSends, Encoding, EventId, Message, Object, Profile, Role, Sends, CATALOGUE, F128,
+};
 use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
@@ -298,7 +301,8 @@ pub fn prove_advised(
 }
 
 /// [`prove`], or [`prove_advised`] with `advice`, under `changes`: the sink
-/// changes each padded send, and under `test-utils` the function changes the
+/// changes each padded send and, as the send `shape`, the endpoint bits that
+/// the shape stream commits, and under `test-utils` the function changes the
 /// packing messages, before the proof writes and binds them. Rejection tests
 /// send a wrong field this way and finish the proof honestly, with every later
 /// grind and opening on the changed transcript.
@@ -308,7 +312,7 @@ pub fn prove_changed<S: Sends<F128>>(
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend,
     secret: (Seed, Option<&[u8]>),
-    changes: (S, fn(&mut [F128])),
+    mut changes: (S, fn(&mut [F128])),
 ) -> Result<Vec<u8>, BodyError> {
     let (seed, advice) = secret;
     let verifier = preprocessing.verifier();
@@ -385,6 +389,18 @@ pub fn prove_changed<S: Sends<F128>>(
     let code = (witness.layout(), witness.bytecode().as_ref());
     let classes = crossing_records(&checked, code, witness.bits())?;
     let layout = (shape.0.get().into(), n_bc, front.integer_bits());
+    let endpoint = endpoint_bits(&checked)?;
+    let event = EventId {
+        stage: "shape",
+        message: Message::Input,
+        member: 0,
+        occurrence: 0,
+        encoding: Encoding::Vector,
+        width: endpoint.len(),
+    };
+    let endpoint = changes.0.send(&event, &endpoint);
+    let head = endpoint.iter().map(|&bit| bit == F128::from_raw(1));
+    let head = head.chain(stall_column(&checked, witness.layout(), witness.bits())?);
     let Secrets {
         pads,
         cells,
@@ -394,7 +410,7 @@ pub fn prove_changed<S: Sends<F128>>(
     } = secrets(
         layout,
         (
-            &stall_column(&checked, witness.layout(), witness.bits())?,
+            head,
             &classes,
             hidden.as_ref().map(|h| (h.capacity(), h.length())),
         ),
@@ -465,15 +481,18 @@ struct Secrets<'s> {
 }
 
 /// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` and
-/// `integer` pad bits from its session `stream`. The shape stream holds the
-/// `stall` column after the endpoint bits `f, h`, which stay zero because no
-/// check opens them, then the Classes range of the crossing records, and on an
-/// advised genesis of `A` bytes with `length` of them the prefix column
-/// `z_x = [x < length]`. The bits of the integer pads of `shape` follow, bit
-/// `j` of pad `i` at `i (b+136) + j`.
+/// `integer` pad bits from its session `stream`. The shape stream holds
+/// `head`, the endpoint bits `f, h` and the stall column, then the Classes
+/// range of the crossing records, and on an advised genesis of `A` bytes with
+/// `length` of them the prefix column `z_x = [x < length]`. The bits of the
+/// integer pads of `shape` follow, bit `j` of pad `i` at `i (b+136) + j`.
 fn secrets<'s>(
     (log_T, n_bc, integer): (u32, usize, u64),
-    (stall, classes, prefix): (&[bool], &CrossingRecords, Option<(u64, u64)>),
+    (head, classes, prefix): (
+        impl Iterator<Item = bool>,
+        &CrossingRecords,
+        Option<(u64, u64)>,
+    ),
     (plan, shape): (&Plan, Option<&IntegerPads>),
     stream: &mut Session<'s>,
 ) -> Result<Secrets<'s>, BodyError> {
@@ -487,8 +506,8 @@ fn secrets<'s>(
     let z = single_shape_bits(log_T, n_bc).and_then(|z| usize::try_from(z).ok());
     let z = z.ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
-    let bits = stall.iter().chain(&classes.block).copied().enumerate();
-    let on = bits.filter(|&(_, on)| on).map(|(i, _)| 64 + n_bc + i);
+    let bits = head.chain(classes.block.iter().copied()).enumerate();
+    let on = bits.filter(|&(_, on)| on).map(|(i, _)| i);
     let masked = shape.zip(masks.as_deref()).map(|(s, p)| s.set_bits(p));
     let at = |[bit, _]: [usize; 2]| z + A as usize + bit;
     let integer = masked.into_iter().flatten().map(at);

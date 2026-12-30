@@ -9,11 +9,7 @@ constexpr uint8_t LANE_ZERO = 8;
 constexpr uint8_t LANE_CONSTANT_A = 16;
 constexpr uint8_t LANE_CONSTANT_B = 32;
 
-#ifdef __CUDACC__
 #define BJC_RESIDENT_FN __host__ __device__ __forceinline__
-#else
-#define BJC_RESIDENT_FN inline
-#endif
 
 // Call after checking C = A & B and cancelling the two theta corrections.
 BJC_RESIDENT_FN uint8_t resident_flags(uint64_t a, uint64_t b, bool right_key, bool less_than) {

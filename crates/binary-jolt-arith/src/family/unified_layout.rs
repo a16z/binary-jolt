@@ -6,8 +6,10 @@ mod incremental;
 use super::capacity::{piece_exponents, spans, RecordTable};
 use super::pointer::packed::pareto_pointer_frontier;
 use super::pointer::{Pointer, PointerError};
+#[cfg(not(target_os = "zkvm"))]
+use super::segments::FreeRects;
 use super::segments::{
-    segment_area, FreeRects, Placement, Rect, SegmentError, SegmentOrder, Site, MAX_LOG_ROWS,
+    segment_area, Placement, Rect, SegmentError, SegmentOrder, Site, MAX_LOG_ROWS,
 };
 #[cfg(target_os = "zkvm")]
 use crate::integer::placement::RecordPlacement;
@@ -148,6 +150,7 @@ struct PrefixCost {
 }
 
 impl PrefixCost {
+    #[cfg(not(target_os = "zkvm"))]
     fn checked_from(prefix: &[PrefixEntry], ram_bits: usize) -> Option<Self> {
         let mut cost = Self::default();
         for entry in prefix {
@@ -176,6 +179,7 @@ impl PrefixCost {
         Some(cost)
     }
 
+    #[cfg(not(target_os = "zkvm"))]
     fn checked_area(&self, widths: &[u8]) -> Option<u64> {
         let cells = packed_cells(widths)?;
         let mut total = self.fixed.checked_add(self.ranks.checked_mul(cells)?)?;
@@ -423,6 +427,7 @@ impl PlacementInput {
             .or(Some(largest))
     }
 
+    #[cfg(not(target_os = "zkvm"))]
     fn place_into(
         &mut self,
         site: &Site,
@@ -470,6 +475,7 @@ impl PlacementInput {
         })
     }
 
+    #[cfg(not(target_os = "zkvm"))]
     #[expect(
         clippy::indexing_slicing,
         reason = "the allocator returns original indices into the input's segment flags"

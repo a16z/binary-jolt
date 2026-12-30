@@ -11,14 +11,12 @@ use binary_jolt_verifier::bitz::bridge::weights::MAX_TERMS;
 use binary_jolt_verifier::bitz::leaves::{rectangle_low_log, PieceClass};
 use binary_jolt_verifier::bitz::piop::IntegerLayout;
 use binary_jolt_verifier::bitz::plan::BitzPlan;
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::sparse::{DecoderSource, DecoderWeights};
 use binary_jolt_verifier::bitz::sparse::{EndpointValues, MemberShape};
 pub(crate) use joint::JointBatch;
 use joint::Layout as JointLayout;
 pub(in crate::backend) use joint::{JointOuter, SparseWriter};
 use jolt_field::F128;
-#[cfg(feature = "cuda")]
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::SumcheckError;
 use program::{pack, raw_record, Program};
@@ -577,7 +575,6 @@ pub(in crate::backend) fn lower<'a>(
     Ok(None)
 }
 
-#[cfg(feature = "cuda")]
 fn run_step<E>(
     descriptor: [u64; 7],
     degree: Option<usize>,
@@ -608,7 +605,6 @@ fn run_step<E>(
     Ok(degree + 1)
 }
 
-#[cfg(feature = "cuda")]
 fn interpolate(values: &[F128]) -> UnivariatePoly<F128> {
     let samples = values
         .iter()

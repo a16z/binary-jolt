@@ -437,11 +437,15 @@ fn terminal_batch_release_preserves_predecessor_receipt_for_successor() {
 #[test]
 fn block_stream_uses_injected_proving_backend() {
     use binary_jolt_prover::{
-        commitment::BitsCommitmentProver,
-        error::BinaryJoltProverError,
-        prover::{ClearSends, ProvingBackend, TraceRows},
+        commitment::{BitsCommitmentProver, PcsDispatchError},
+        plane::DigitWord,
+        prover::{
+            commit_cpu_trace, open_cpu_trace, ClearSends, LinearTraceRequest, ProvingBackend,
+            TraceCommitInput,
+        },
     };
-    use binary_jolt_verifier::{commitment::BitsCommitmentScheme, statement::CheckedInputs};
+    use binary_jolt_transcript::schedule::Output as WireOutput;
+    use binary_jolt_verifier::transcript::PreparedTranscript;
     use std::cell::Cell;
 
     struct Backend(Cell<usize>);
@@ -449,25 +453,26 @@ fn block_stream_uses_injected_proving_backend() {
     impl ProvingBackend for Backend {
         type Sink = ClearSends;
         type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-        type Resident = ();
 
-        fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-            state
-        }
-
-        fn host_state<S: BitsCommitmentProver>(
-            state: S::DispatchState,
-        ) -> Result<S::DispatchState, S::DispatchState> {
-            Ok(state)
-        }
-
-        fn ingress<'a, S: BitsCommitmentScheme>(
+        fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
             &self,
-            _: &CheckedInputs<'_, S>,
-            rows: TraceRows<'a>,
-        ) -> Result<TraceRows<'a>, BinaryJoltProverError> {
+            input: TraceCommitInput<'_, '_, S, D>,
+            transcript: &mut T,
+        ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
             self.0.update(|count| count + 1);
-            Ok(rows)
+            commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        }
+
+        fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+            &self,
+            setup: &S::ProverSetup,
+            oracle: S::DispatchState,
+            request: LinearTraceRequest<'_, '_, S>,
+            transcript: &mut T,
+            wire: &mut WireOutput,
+            _: &mut Self::Sink,
+        ) -> Result<(), PcsDispatchError> {
+            open_cpu_trace(setup, oracle, request, transcript, wire)
         }
     }
 
@@ -487,21 +492,21 @@ fn block_stream_uses_injected_proving_backend() {
 // keep: (a) chunk and node backend selections report their expected execution routes
 #[test]
 fn chunk_and_node_backend_routes_match_selection() {
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     use crate::GpuNodeProver;
     use crate::{ChunkBackend, CpuNodeProver, NodeProver};
 
     assert_eq!(ChunkBackend::default(), ChunkBackend::Cpu);
     assert_eq!(ChunkBackend::Cpu.route(), "cpu_stream");
     assert_eq!(CpuNodeProver.route(), "cpu");
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     {
         assert_eq!(ChunkBackend::cuda(0).route(), "strict_release_cuda");
         assert_eq!(GpuNodeProver::default().route(), "strict_node_cuda");
     }
 }
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 fn cuda_two_chunk_request(advice: &[u8]) -> ProgramRequest<'_> {
     const LOG_CUDA_T: u8 = 14;
     let mut guest = BlockGuest::new();
@@ -518,7 +523,7 @@ fn cuda_two_chunk_request(advice: &[u8]) -> ProgramRequest<'_> {
 }
 
 // keep: (e) refuse a bad horizon or missing recursive opt-in before building the guest
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 #[test]
 fn cuda_chunks_refuse_horizon_mismatch_and_missing_recursive_opt_in() {
     use crate::{prove_program_with_backends, ChunkBackend, ChunkSource, GpuNodeProver};
@@ -572,15 +577,14 @@ fn cuda_chunks_refuse_horizon_mismatch_and_missing_recursive_opt_in() {
     );
 }
 
-// keep: (e) strict CUDA refuses invalid sources, rows, chunk counts and missing devices
-#[cfg(all(feature = "cuda-plan", not(feature = "cuda")))]
+// keep: (e) strict CUDA refuses invalid sources and uncertified rows before opening a device
+#[cfg(feature = "cuda")]
 #[test]
-fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
+fn cuda_chunks_refuse_invalid_sources_and_uncertified_rows() {
     use crate::{
-        block_stream::cuda::run_strict_release_stream_with_counters, prove_program_with_backends,
-        ChunkBackend, ChunkSource, CudaChunkError, GpuNodeProver,
+        prove_program_with_backends, ChunkBackend, ChunkSource, CudaChunkError, GpuNodeProver,
     };
-    use binary_jolt_cuda::{CapabilityMiss, GpuError};
+    use binary_jolt_cuda::CudaError;
     use binary_jolt_verifier::admission::{descriptor::RegistrationDescriptor, AdmissionError};
 
     const LOG_CUDA_T: u8 = 8;
@@ -617,8 +621,8 @@ fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
             ChunkSource::Stream(BlockGuest::new().request(MIXED, LOG_CUDA_T, &advice)),
             &admission,
         )
-        .downcast_ref::<CapabilityMiss>(),
-        Some(&CapabilityMiss::Configuration {
+        .downcast_ref::<CudaError>(),
+        Some(&CudaError::Configuration {
             configuration: MIXED,
         })
     );
@@ -664,62 +668,6 @@ fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
             Some(&CudaChunkError::UnsupportedSource("profiled streams"))
         );
     }
-
-    // Setup failure cancels the prestarted scout immediately instead of waiting
-    // on cut 0 and masking the device error.
-    let single_error = run_strict_release_stream_with_counters(
-        0,
-        BlockGuest::new().request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, &advice),
-        &admission,
-        StreamPurpose::Recursive,
-        None,
-        |_| panic!("must not publish a single chunk"),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        single_error.downcast_ref::<GpuError>(),
-        Some(GpuError::NoDevice(_))
-    ));
-
-    let missing_device = run_strict_release_stream_with_counters(
-        0,
-        cuda_two_chunk_request(&advice),
-        &admission,
-        StreamPurpose::Recursive,
-        None,
-        |_| panic!("must not fall back to CPU chunk proving"),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        missing_device.downcast_ref::<GpuError>(),
-        Some(GpuError::NoDevice(_))
-    ));
-
-    // Straddle and binary families pass strict release planning and reach device setup.
-    let mut mixed = BlockGuest::new();
-    let mixed_layout = MemoryLayout::try_new(&mixed.memory).unwrap();
-    mixed.address(10, mixed_layout.untrusted_advice_start);
-    mixed.address(18, DATA + 512);
-    mixed.words.extend([
-        asm::ld(6, 10, 0),
-        asm::sd(18, 6, 7),
-        asm::sll(7, 6, 6) | (0b101 << 25),
-    ]);
-    mixed.pad_to((1 << LOG_CUDA_T) + 2);
-    mixed.observe_register(7, 21);
-    let mixed_missing = run_strict_release_stream_with_counters(
-        0,
-        mixed.request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, &advice),
-        &admission,
-        StreamPurpose::Recursive,
-        None,
-        |_| panic!("must not fall back to CPU chunk proving"),
-    )
-    .unwrap_err();
-    assert!(matches!(
-        mixed_missing.downcast_ref::<GpuError>(),
-        Some(GpuError::NoDevice(_))
-    ));
 }
 
 // keep: (a) strict CUDA chunks and nodes run in order and match the CPU root

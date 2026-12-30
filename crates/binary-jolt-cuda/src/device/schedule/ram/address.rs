@@ -237,7 +237,11 @@ impl EqColumn {
 }
 
 impl ReadPoints<'_> {
-    fn expand(&self, ctx: &ProofContext, full: &DeviceTable<F128>) -> Result<(), ScheduleError> {
+    pub(super) fn expand(
+        &self,
+        ctx: &ProofContext,
+        full: &DeviceTable<F128>,
+    ) -> Result<(), ScheduleError> {
         let bits = self.cycle.len();
         let inputs = [
             self.cycle,
@@ -869,7 +873,6 @@ enum AddressKernel {
     Scan = 2,
 }
 
-#[cfg(feature = "cuda")]
 mod launches {
     use super::{AddressKernel, AddressScan, ControlArgs, EqColumn, Handle, MessageArgs, Status};
     use crate::device::telemetry;
@@ -921,29 +924,6 @@ mod launches {
         telemetry::called("bjg_ram_address_message");
         // SAFETY: the caller holds the stream-ordered leases.
         unsafe { raw::bjg_ram_address_message(args, stream) }
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-mod launches {
-    use super::{AddressKernel, AddressScan, ControlArgs, EqColumn, Handle, MessageArgs, Status};
-    use crate::device::ffi::ERROR_NO_DEVICE;
-
-    pub(super) unsafe fn expand(_: *const EqColumn, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn build_controls(_: &ControlArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn address_launch(_: &AddressScan, kind: AddressKernel, _: Handle) -> Status {
-        let _ = kind as u32;
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn emit(_: &MessageArgs, _: Handle) -> Status {
-        ERROR_NO_DEVICE
     }
 }
 

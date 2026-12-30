@@ -2,20 +2,11 @@
 
 pub(super) mod native;
 mod partials;
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "host planning uses the table declarations")
-)]
 mod piop;
 pub(super) use piop::resident_fault;
 pub use piop::ResidentFault;
-#[cfg(feature = "cuda")]
 pub(super) mod shared;
 mod strict;
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "host planning uses the table declarations")
-)]
 pub(crate) mod tree;
 
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -23,7 +14,7 @@ use std::sync::atomic::Ordering;
 
 use super::CudaSession;
 
-use crate::device::{schedule::ScheduleError, GpuError, PlanError, Refusal};
+use crate::device::{schedule::ScheduleError, BudgetError, GpuError, PlanError};
 use binary_jolt_verifier::bitz::exponent::BitzError as ExponentError;
 use std::error::Error;
 
@@ -52,7 +43,7 @@ pub enum BitzError {
     #[error(transparent)]
     Plan(#[from] PlanError),
     #[error(transparent)]
-    Capacity(#[from] Refusal),
+    Capacity(#[from] BudgetError),
     #[error(transparent)]
     Schedule(#[from] ScheduleError),
     #[error(transparent)]
