@@ -177,7 +177,6 @@ pub(super) fn prove_inner<'m>(
         _ => (ram, None),
     };
     let parameters = preprocessing.registered_parameters()?;
-    planner.on_stream_start(chunk_cap);
     let builder = ram.builder(preprocessing, genesis, log_T, &parameters)?;
     let backend = BinaryJoltBackend::optimized();
     let verifier = preprocessing.verifier();

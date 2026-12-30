@@ -129,10 +129,7 @@ impl SnapshotSlotInit {
         })();
         let result = match allocated {
             Ok(()) => Ok(contexts),
-            Err(error) => {
-                let _ = finish_snapshot_contexts(contexts);
-                Err(error)
-            }
+            Err(error) => finish_snapshot_contexts(contexts).and(Err(error)),
         };
         let leftover = {
             let mut state = lock(&self.registry.state);
@@ -192,34 +189,6 @@ pub(crate) fn finish_snapshot_contexts(contexts: Vec<ProofContext>) -> Result<()
 }
 
 impl StreamSlots {
-    fn new(
-        role: Role,
-        words: u8,
-        mut allocate: impl FnMut(&Shape) -> Result<Device, GpuError>,
-    ) -> Result<Self, GpuError> {
-        if role == Role::Single {
-            return Ok(Self::Single);
-        }
-        let shape = Box::new(Shape::release_snapshot_slot(words)?);
-        let slot_bytes = fits(&shape)?.bytes();
-        let mut contexts = Vec::with_capacity(SNAPSHOT_SLOTS);
-        for slot in 0..SNAPSHOT_SLOTS {
-            let _span = tracing::info_span!("continuation.snapshot.allocate", slot).entered();
-            match allocate(&shape).and_then(|device| device.begin()) {
-                Ok(context) => contexts.push(context),
-                Err(error) => {
-                    let _ = finish_snapshot_contexts(contexts);
-                    return Err(error);
-                }
-            }
-        }
-        Ok(Self::Rotating {
-            shape,
-            slot_bytes,
-            contexts,
-        })
-    }
-
     fn rotating_budget(role: Role, slot_bytes: u64) -> Result<u64, Refusal> {
         match role {
             Role::First | Role::Middle | Role::Last => slot_bytes
@@ -276,6 +245,44 @@ impl Debug for SnapshotRegistry {
 }
 
 impl SnapshotRegistry {
+    /// Only the first nonterminal cut needs to start a rotation. Planning
+    /// may use its budget immediately, but snapshot writers wait for Ready.
+    pub(crate) fn begin_stream_slots(
+        self: &Arc<Self>,
+        role: Role,
+        words: u8,
+    ) -> Result<(u64, Option<SnapshotSlotInit>), GpuError> {
+        let mut state = lock(&self.state);
+        match &state.stream {
+            StreamSlotState::Ready(stream) => return Ok((stream.budget(role)?, None)),
+            StreamSlotState::Allocating { slot_bytes } => {
+                return Ok((StreamSlots::rotating_budget(role, *slot_bytes)?, None));
+            }
+            StreamSlotState::Failed(error) => return Err(error.clone()),
+            StreamSlotState::Unset => {}
+        }
+        match role {
+            Role::Single => {
+                state.stream = StreamSlotState::Ready(StreamSlots::Single);
+                Ok((0, None))
+            }
+            Role::First => {
+                let shape = Box::new(Shape::release_snapshot_slot(words)?);
+                let slot_bytes = fits(&shape)?.bytes();
+                let budget = StreamSlots::rotating_budget(role, slot_bytes)?;
+                state.stream = StreamSlotState::Allocating { slot_bytes };
+                let init = SnapshotSlotInit {
+                    registry: Arc::clone(self),
+                    shape: Some(shape),
+                    slot_bytes,
+                    completed: false,
+                };
+                Ok((budget, Some(init)))
+            }
+            Role::Middle | Role::Last => Err(Refusal::ContinuationSnapshotShape.into()),
+        }
+    }
+
     pub(crate) fn take_rotating_contexts(&self) -> Vec<ProofContext> {
         let mut state = lock(&self.state);
         if matches!(
@@ -579,82 +586,6 @@ impl ResidentSnapshot for CudaSnapshot {
 }
 
 impl CudaSession<'_> {
-    /// Reserves the stream's snapshot slot budget and returns a deferred GPU
-    /// allocation task on the first multi-chunk cut (or prefetched stream start)
-    /// so callers can allocate the three rotating snapshot devices off the cut-0
-    /// critical path. If rotating slots were prefetched for a block that turned
-    /// out to be a single chunk, releases them and installs `StreamSlots::Single`.
-    pub(crate) fn begin_stream_slots(
-        &self,
-        role: Role,
-        words: u8,
-    ) -> Result<Option<SnapshotSlotInit>, GpuError> {
-        let mut registry = lock(&self.snapshots.state);
-        loop {
-            match &registry.stream {
-                StreamSlotState::Ready(StreamSlots::Rotating { .. })
-                    if role == Role::Single && registry.live.is_empty() =>
-                {
-                    let contexts = match std::mem::replace(
-                        &mut registry.stream,
-                        StreamSlotState::Ready(StreamSlots::Single),
-                    ) {
-                        StreamSlotState::Ready(StreamSlots::Rotating { contexts, .. }) => contexts,
-                        _ => Vec::new(),
-                    };
-                    drop(registry);
-                    finish_snapshot_contexts(contexts)?;
-                    return Ok(None);
-                }
-                StreamSlotState::Ready(stream) => {
-                    let _ = stream.budget(role)?;
-                    return Ok(None);
-                }
-                StreamSlotState::Failed(error) => return Err(error.clone()),
-                StreamSlotState::Allocating { .. } => {
-                    registry = self
-                        .snapshots
-                        .released
-                        .wait(registry)
-                        .unwrap_or_else(PoisonError::into_inner);
-                }
-                StreamSlotState::Unset => {
-                    if role == Role::Single {
-                        registry.stream = StreamSlotState::Ready(StreamSlots::Single);
-                        return Ok(None);
-                    }
-                    let shape = Box::new(Shape::release_snapshot_slot(words)?);
-                    let slot_bytes = fits(&shape)?.bytes();
-                    let _ = StreamSlots::rotating_budget(role, slot_bytes)?;
-                    registry.stream = StreamSlotState::Allocating { slot_bytes };
-                    return Ok(Some(SnapshotSlotInit {
-                        registry: Arc::clone(&self.snapshots),
-                        shape: Some(shape),
-                        slot_bytes,
-                        completed: false,
-                    }));
-                }
-            }
-        }
-    }
-
-    // Allocate the full rotation when the stream installs so no later cut allocates mid-block.
-    pub(crate) fn stream_snapshot_budget(&self, role: Role, words: u8) -> Result<u64, GpuError> {
-        let mut registry = lock(&self.snapshots.state);
-        match &registry.stream {
-            StreamSlotState::Ready(stream) => return stream.budget(role).map_err(Into::into),
-            StreamSlotState::Allocating { slot_bytes } => {
-                return StreamSlots::rotating_budget(role, *slot_bytes).map_err(Into::into);
-            }
-            StreamSlotState::Failed(error) => return Err(error.clone()),
-            StreamSlotState::Unset => {}
-        }
-        let stream = StreamSlots::new(role, words, |slot| Device::new(0, slot))?;
-        let bytes = stream.budget(role)?;
-        registry.stream = StreamSlotState::Ready(stream);
-        Ok(bytes)
-    }
-
     /// Reserves one physical snapshot slot, waiting outside any device work
     /// while initial slot allocation or a retiring certificate worker finishes.
     fn reserve_snapshot_slot(
@@ -864,26 +795,44 @@ fn device(error: impl Error + Send + Sync + 'static) -> BinaryJoltProverError {
 
 #[cfg(test)]
 mod tests {
-    use super::{lock, SnapshotRegistry, SnapshotSlotInit, StreamSlotState};
+    use super::{lock, SnapshotRegistry, StreamSlotState, StreamSlots};
     use crate::GpuError;
+    use binary_jolt_verifier::continuation::Role;
     use std::{
         sync::{Arc, PoisonError},
         thread,
     };
 
+    // keep: (b) a single cut needs no snapshot device regardless of the stream horizon
+    #[test]
+    fn single_cut_never_starts_snapshot_allocation() {
+        let registry = Arc::new(SnapshotRegistry::default());
+        assert!(matches!(
+            registry.begin_stream_slots(Role::Single, 25),
+            Ok((0, None))
+        ));
+        assert!(matches!(
+            lock(&registry.state).stream,
+            StreamSlotState::Ready(StreamSlots::Single)
+        ));
+        assert!(registry.finish_checked().is_ok());
+    }
+
     // keep: (b) dropping an unrun SnapshotSlotInit transitions Allocating to Failed and wakes waiters
     #[test]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the first cut starts the T26 snapshot rotation"
+    )]
     fn dropped_snapshot_slot_init_wakes_waiters_as_failed() {
         let registry = Arc::new(SnapshotRegistry::default());
-        lock(&registry.state).stream = StreamSlotState::Allocating {
-            slot_bytes: 1 << 20,
-        };
-        let init = SnapshotSlotInit {
-            registry: Arc::clone(&registry),
-            shape: None,
-            slot_bytes: 1 << 20,
-            completed: false,
-        };
+        let (budget, init) = registry.begin_stream_slots(Role::First, 25).unwrap();
+        let init = init.unwrap();
+        assert_eq!(budget, 4_287_496_704);
+        assert!(matches!(
+            registry.begin_stream_slots(Role::First, 25),
+            Ok((bytes, None)) if bytes == budget
+        ));
         let waiter_registry = Arc::clone(&registry);
         let waiter = thread::spawn(move || {
             let mut state = lock(&waiter_registry.state);

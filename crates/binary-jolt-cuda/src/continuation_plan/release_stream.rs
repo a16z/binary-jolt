@@ -48,8 +48,16 @@ use crate::{
     CudaSession, GpuError, Refusal, Shape,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkingLifetime {
+    Chunks,
+    ThroughNodes,
+}
+
 // Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~701 MiB on 5090).
-const STREAM_WORKING_HEADROOM: u64 = 832 << 20;
+const STREAM_WORKING_HEADROOM: u64 = 1536 << 20;
+// Former headroom ceiling for mid-block growth so no streamed block that fit on main is refused.
+const STREAM_GROWTH_HEADROOM: u64 = 1 << 30;
 // Free VRAM kept below live cudaMemGetInfo after snapshot pre-allocation.
 const STREAM_FREE_RESERVE: u64 = 512 << 20;
 
@@ -60,31 +68,18 @@ fn aligned_cap(budget_cap: u64, device_free: Option<u64>) -> u64 {
     cap - (cap % ALIGN)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WorkingLifetime {
-    Chunks,
-    ThroughNodes,
-}
-
 pub(crate) fn working_envelope_bytes(
     plan_bytes: u64,
     oracle_bytes: u64,
     has_output: bool,
-    lifetime: WorkingLifetime,
     device_free: Option<u64>,
 ) -> u64 {
     if !has_output {
         return plan_bytes;
     }
-    // A parked arena keeps every speculative byte through the last node.
-    // Only a chunk-local arena reserves extra room to stage across a growing cut.
-    let (headroom, divisor, max_extra) = match lifetime {
-        WorkingLifetime::Chunks => (STREAM_WORKING_HEADROOM, 6, 4 << 30),
-        WorkingLifetime::ThroughNodes => (1536 << 20, 10, 2 << 30),
-    };
-    let budget_cap = (DEVICE_BYTES - headroom).saturating_sub(oracle_bytes);
+    let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
     let cap_aligned = aligned_cap(budget_cap, device_free);
-    let target = plan_bytes.saturating_add((plan_bytes / divisor).clamp(1536 << 20, max_extra));
+    let target = plan_bytes.saturating_add((plan_bytes / 10).clamp(1536 << 20, 2 << 30));
     let target_aligned = target
         .checked_next_multiple_of(ALIGN)
         .unwrap_or(cap_aligned);
@@ -96,7 +91,7 @@ pub(crate) fn working_growth_cap_bytes(
     current_capacity: u64,
     device_free: Option<u64>,
 ) -> u64 {
-    let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
+    let budget_cap = (DEVICE_BYTES - STREAM_GROWTH_HEADROOM).saturating_sub(oracle_bytes);
     let available_free = device_free.map(|free| free.saturating_add(current_capacity));
     aligned_cap(budget_cap, available_free)
 }
@@ -652,7 +647,7 @@ impl WorkingCut {
 }
 
 impl ReleaseStream<'_> {
-    /// Size the working arena for chunk staging and release it when the stream closes.
+    /// Release the working arena when no node prover needs it after the stream.
     #[must_use]
     pub fn release_after_chunks(mut self) -> Self {
         self.lifetime = WorkingLifetime::Chunks;
@@ -661,22 +656,6 @@ impl ReleaseStream<'_> {
 
     pub fn oracles(&self) -> &CudaSession<'_> {
         &self.oracles
-    }
-
-    /// Pre-allocates the three rotating continuation snapshot arenas on a
-    /// background thread while the stream waits for the scout's first cut.
-    pub fn prefetch_snapshot_slots(&self) {
-        match self
-            .oracles
-            .begin_stream_slots(Role::First, self.max_log_words)
-        {
-            Ok(Some(init)) => {
-                self.snapshot_init
-                    .spawn("cuda-snapshot-init", "cudaSnapshotInit", move || init.run());
-            }
-            Ok(None) => {}
-            Err(error) => self.snapshot_init.record_error(error),
-        }
     }
 
     /// Releases the rotating snapshot arenas (and the parked working arena on
@@ -786,15 +765,20 @@ impl ReleaseStream<'_> {
     }
 
     fn oracle_budget(&self, role: Role) -> Result<u64, GpuError> {
-        let snapshots = self
+        let (snapshots, init) = self
             .oracles
-            .stream_snapshot_budget(role, self.max_log_words)?;
+            .snapshots()
+            .begin_stream_slots(role, self.max_log_words)?;
+        if let Some(init) = init {
+            self.snapshot_init
+                .spawn("cuda-snapshot-init", "cudaSnapshotInit", move || init.run());
+        }
         self.oracle_bytes
             .checked_add(snapshots)
             .ok_or_else(|| Refusal::Overflow.into())
     }
 
-    fn validate_cut_limits(&self, cut: &AdvisedCut) -> Result<(), Box<dyn Error>> {
+    fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
         virtual_operand_capability(&cut.families)?;
         if let Some(words) = cut.snapshot.filter(|&n| n > self.max_log_words) {
             return Err(format!(
@@ -803,27 +787,16 @@ impl ReleaseStream<'_> {
             )
             .into());
         }
-        Ok(())
-    }
-
-    fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
-        self.validate_cut_limits(cut)?;
         self.oracle_budget(role).map_err(Into::into)
     }
 
-    /// Validates the cut's streaming limits and ensures the stream's rotating
-    /// snapshot arenas are installed (joining any prefetched allocation or
-    /// releasing unused rotating slots for a single-chunk execution).
+    /// Start allocation for the first seam before cut planning and assembly diverge.
     pub fn prepare_snapshot_slots(
         &self,
         role: Role,
         cut: &AdvisedCut,
     ) -> Result<(), Box<dyn Error>> {
-        self.snapshot_init.join("cudaSnapshotInit")?;
-        self.validate_cut_limits(cut)?;
-        if let Some(init) = self.oracles.begin_stream_slots(role, self.max_log_words)? {
-            init.run()?;
-        }
+        let _ = self.checked_oracle_budget(role, cut)?;
         Ok(())
     }
 
@@ -880,6 +853,7 @@ impl ReleaseStream<'_> {
         seal: impl FnOnce(&CudaSession<'_>) -> Result<T, E>,
     ) -> Result<Result<T, E>, Box<dyn Error + Send + Sync>> {
         let setup = tracing::info_span!("continuation.cut.setup", chunk = cut.index).entered();
+        self.snapshot_init.join("cudaSnapshotInit")?;
         let mut working = self
             .working
             .try_lock()
@@ -949,7 +923,6 @@ impl ReleaseStream<'_> {
                     cut.compiled.arena.bytes(),
                     cut.oracle_bytes,
                     cut.role.has_output(),
-                    self.lifetime,
                     device_free_bytes(0),
                 );
                 CudaBackend::from_handles_with_plan(

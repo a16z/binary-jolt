@@ -310,7 +310,7 @@ mod tests {
 
     use super::*;
     use crate::continuation_plan::{
-        working_envelope_bytes, working_growth_cap_bytes, WorkingLifetime, SNAPSHOT_SLOTS,
+        working_envelope_bytes, working_growth_cap_bytes, SNAPSHOT_SLOTS,
     };
     use crate::device::whir::{admits, CODEWORD};
     use crate::device::{ExpandCapacity, StreamArtifacts};
@@ -379,7 +379,7 @@ mod tests {
         );
         let empty_cut = descriptor([0; 10], [0; 13]);
 
-        // Match `ReleaseOracles::new` + `StreamSlots::new(Role::Middle, 25)` oracle charge.
+        // Charge the advice and all three rotating snapshot slots.
         let memory = MemoryLayout::new(&MemoryConfig {
             max_input_size: 0,
             max_trusted_advice_size: 0,
@@ -494,101 +494,77 @@ mod tests {
             [at(STATIC_CODEWORD), at(STATIC_ROWS), at(STATIC_TREE)]
         };
         assert_eq!(static_offsets(&plan), static_offsets(&empty_plan));
-        let env = working_envelope_bytes(
-            23_569_280_512,
-            4_624_301_568,
-            true,
-            WorkingLifetime::ThroughNodes,
-            Some(28_465_152_512),
-        );
+        let env = working_envelope_bytes(23_569_280_512, 4_624_301_568, true, Some(28_465_152_512));
         assert!(env >= 24_715_589_376 && env + 4_624_301_568 <= DEVICE_BYTES - ARENA_RESERVE_BYTES);
         assert!(working_growth_cap_bytes(4_624_301_568, env, Some(500 << 20)) < env);
     }
 
-    // keep: (b) flat staging space must not inflate the arena retained for recursive nodes
+    // keep: (b) flat and recursive streams must fit the measured cuts without speculative growth
     #[test]
     fn working_envelope_covers_block_growth_within_device_headroom() {
         let (oracle_bytes, device_free) = (4_624_298_496_u64, Some(28_465_152_512_u64));
-        let chunk_capacity = |plan, oracles, has_output, free| {
-            working_envelope_bytes(plan, oracles, has_output, WorkingLifetime::Chunks, free)
-        };
-        let budget_cap = (DEVICE_BYTES - (832 << 20)) - oracle_bytes;
-        let measured_rows = [
-            // (cut 0 plan bytes, expected working capacity, largest later cut, required tail above cut)
+        let budget_cap = DEVICE_BYTES - (1536 << 20) - oracle_bytes;
+        let growth_cap = DEVICE_BYTES - (1 << 30) - oracle_bytes;
+        for (first, later, staged, peak) in [
             (
-                23_326_087_424_u64,
-                27_213_768_704_u64,
-                23_405_421_568_u64,
-                1_021_312_512_u64,
+                23_326_087_424,
+                23_405_421_568,
+                1_021_312_512,
+                25_473_571_072,
             ),
             (
-                23_820_683_520_u64,
-                budget_cap,
-                26_783_593_984_u64,
-                971_565_056_u64,
+                23_820_683_520,
+                26_783_593_984,
+                1_078_583_040,
+                26_783_593_984,
             ),
-            (
-                24_740_230_400_u64,
-                budget_cap,
-                23_427_607_552_u64,
-                971_565_056_u64,
-            ),
-        ];
-        for (plan_bytes, expected_capacity, max_later_cut, staged_tail) in measured_rows {
+            (24_740_230_400, 23_427_607_552, 971_565_056, 26_887_714_048),
+        ] {
             assert_eq!(
-                chunk_capacity(plan_bytes, oracle_bytes, false, device_free),
-                plan_bytes
+                working_envelope_bytes(first, oracle_bytes, false, device_free),
+                first
             );
-            let envelope = chunk_capacity(plan_bytes, oracle_bytes, true, device_free);
-            assert_eq!(envelope, expected_capacity);
-            assert!(envelope <= budget_cap);
-            assert!(envelope >= max_later_cut + staged_tail);
-            assert!(oracle_bytes + envelope + 735_313_920 < DEVICE_BYTES);
+            let capacity = working_envelope_bytes(first, oracle_bytes, true, device_free);
+            assert_eq!(capacity, first + (2 << 30));
+            assert!(capacity <= budget_cap);
+            assert_eq!(capacity.max(later), peak);
+            if later > capacity {
+                // Cut 2 must wait for reduction instead of enlarging cut 1 for staging.
+                assert!(later + 971_565_056 > peak);
+            } else {
+                assert!((first + staged).max(later) <= capacity);
+            }
+            assert!(later <= working_growth_cap_bytes(oracle_bytes, capacity, None));
+            assert!(oracle_bytes + peak + 735_313_920 < DEVICE_BYTES);
         }
+
         assert_eq!(
-            chunk_capacity(140 << 20, 50 << 20, true, Some(30 << 30)),
+            working_envelope_bytes(140 << 20, 50 << 20, true, Some(30 << 30)),
             (140 << 20) + (1536 << 20)
         );
         assert_eq!(
-            chunk_capacity(18 << 30, oracle_bytes, true, device_free),
-            21_u64 << 30
+            working_envelope_bytes(18 << 30, oracle_bytes, true, device_free),
+            21_260_088_320
         );
         assert_eq!(
-            chunk_capacity(25_500_000_000, oracle_bytes, true, device_free),
+            working_envelope_bytes(25_500_000_000, oracle_bytes, true, device_free),
             budget_cap
         );
         assert_eq!(
-            chunk_capacity(24_740_230_400, oracle_bytes, true, Some(25_000_000_000)),
+            working_envelope_bytes(24_740_230_400, oracle_bytes, true, Some(25_000_000_000)),
             24_740_230_400
         );
         assert_eq!(
             working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(2_635_142_144)),
-            budget_cap
+            growth_cap
         );
         assert_eq!(
             working_growth_cap_bytes(oracle_bytes, 25_716_764_160, None),
-            budget_cap
+            growth_cap
         );
         assert!(
             working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(500 << 20))
                 < 25_716_764_160
         );
-
-        // A retained arena grows to the exact plan when a later cut exceeds its capacity.
-        for (first, later, peak) in [
-            (23_326_087_424, 23_405_421_568, 25_473_571_072),
-            (23_820_683_520, 26_783_593_984, 26_783_593_984),
-        ] {
-            let capacity = working_envelope_bytes(
-                first,
-                oracle_bytes,
-                true,
-                WorkingLifetime::ThroughNodes,
-                device_free,
-            );
-            assert_eq!(capacity, first + (2 << 30));
-            assert_eq!(capacity.max(later), peak);
-            assert!(later <= working_growth_cap_bytes(oracle_bytes, capacity, None));
-        }
     }
 }

@@ -188,12 +188,6 @@ impl CutPlanner for Streaming<'_> {
         }
     }
 
-    fn on_stream_start(&self, chunk_cap: u32) {
-        if chunk_cap > 1 {
-            self.session.prefetch_snapshot_slots();
-        }
-    }
-
     fn on_stream_closed(&self) {
         self.session.begin_async_release();
     }
