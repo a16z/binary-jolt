@@ -354,7 +354,6 @@ dependencies = [
  "binary-jolt-integer",
  "binary-jolt-isa",
  "binary-jolt-keccak",
- "binary-jolt-keccak-gkr",
  "binary-jolt-kernels",
  "binary-jolt-pcs",
  "binary-jolt-prover",
