@@ -178,13 +178,8 @@ fn reads<'r>(
     cells: &'r Arc<PointerCells>,
     rho: &'r [F128],
 ) -> impl Iterator<Item = TraceRead> + 'r {
-    let mut starts: Vec<u64> = (classes.iter())
-        .scan(0, |end, class| {
-            *end += u64::from(class.capacity());
-            Some(*end)
-        })
-        .collect();
-    let len = starts.pop().unwrap_or(0);
+    let starts: Vec<u64> = first_ranks(classes).map(|(_, first)| first).skip(1).collect();
+    let len = classes.iter().map(|class| u64::from(class.capacity())).sum();
     let run = move |column: u64, shift, breaks| TraceRead::Classes {
         start: column << rho.len(),
         len,

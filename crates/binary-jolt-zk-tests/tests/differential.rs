@@ -836,6 +836,7 @@ fn records_host(
             Some(*end)
         })
         .collect();
+    let total = ends.last().copied().unwrap_or(0);
     let keccak = records::keccak_ranks(&records.classes);
     let flagged = records::flags(&records.classes);
     let allowance = records.block.len() / (1 + t);
@@ -848,7 +849,7 @@ fn records_host(
             let a = |i: usize| field(block.get(i) == Some(&true));
             let x = |i: usize, h| field(cycles.get(i).is_some_and(|c| c >> h & 1 == 1));
             let s = (0..flagged).map(|f| field(flags.get(j).is_some_and(|s| s >> f & 1 == 1)));
-            let next = if ends.contains(&(j + 1)) {
+            let next = if j + 1 >= total || ends.contains(&(j + 1)) {
                 field(false)
             } else {
                 a(j + 1)
@@ -903,15 +904,14 @@ fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
         let (live, dead) = (&cycles[bigint..bigint + 3], cycles[bigint + 3]);
         assert!(live.is_sorted() && live[0] > 0 && dead == 0);
         let allowance = records.block.len() / (1 + t);
-        // Column h of the block is the borrow b_h of each pointer minus the next one.
+        // Column h of the block is the borrow b_h: whether the low h bits of each pointer are
+        // below those of the next one.
         let borrows = |block: &mut [bool], cycles: &[u64]| {
             for j in 0..cycles.len() {
                 let (x, y) = (cycles[j], cycles.get(j + 1).copied().unwrap_or(0));
-                let mut borrow = false;
-                for h in 0..t {
-                    let (x, y) = (x >> h & 1 == 1, y >> h & 1 == 1);
-                    borrow = (!x && y) || (x == y && borrow);
-                    block[(h + 1) * allowance + j] = borrow;
+                for h in 1..=t {
+                    let low = (1_u64 << h) - 1;
+                    block[h * allowance + j] = x & low < y & low;
                 }
             }
         };

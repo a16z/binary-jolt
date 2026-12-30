@@ -6,7 +6,7 @@ use super::super::weights::{weighted_prefix_mass, Omega};
 use super::{failure, prefix_mass, Activity, PointerCertificate, PointerRelation};
 use crate::domain::{ActivityRuns, StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
-use crate::points::{eq, eq_index};
+use crate::points::{dyadic_span, eq, eq_index};
 use crate::stages::link::binary::gf::term_sum;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_arith::family::pointer::packed::RecordRects;
@@ -75,10 +75,8 @@ impl PointerCertificate {
             return Ok(None);
         };
         let runs = self.rects.rank_spans().map(|(first, log)| {
-            let (low, high) = (point.split_at_checked(log as usize))
-                .ok_or_else(|| failure("bigint span exceeds the record point"))?;
-            let scale =
-                eq_index(high, (first >> log) as usize).map_err(|e| failure(e.to_string()))?;
+            let (low, scale) =
+                dyadic_span(point, log, first).map_err(|e| failure(e.to_string()))?;
             Ok((host + first, low.to_vec(), scale))
         });
         runs.collect::<Result<_, VerifierError>>().map(Some)
@@ -282,7 +280,16 @@ mod tests {
                 .map(|i| F128::from_raw(seed + i as u128))
                 .collect::<Vec<_>>()
         };
-        for (capacity, live) in [(1, 1), (4, 4), (13, 9), (12, 3), (4, 0), (18, 17)] {
+        for (capacity, live) in [
+            (1, 1),
+            (1, 0),
+            (4, 4),
+            (13, 9),
+            (13, 0),
+            (12, 3),
+            (4, 0),
+            (18, 17),
+        ] {
             let shape = BigintRecordReduction::shape_for(capacity, live, &pointer).unwrap();
             assert_eq!(shape.relation().masked_degree(), 9);
             let mut rects = Vec::new();
@@ -414,6 +421,51 @@ mod tests {
                 sum.close(&mut ClearDomain, &F128::zero()).unwrap(),
                 expected
             );
+            // Activated at host offset 1 after one active rank, the class opens `a(u)` from its
+            // own host ranks, sends the 17 split reads and then `a(u)`, and weights every live
+            // count by the capacity.
+            let cycle = fields(25, 71);
+            let mut active = certificate.clone();
+            active.activate(1, &cycle).unwrap();
+            let active_at = |host: u64| host == 0 || host <= u64::from(live);
+            let a = (0..live as usize)
+                .map(|i| eq_index(&rho, i).unwrap())
+                .sum::<F128>();
+            let runs = active.activity_runs(&rho).unwrap().unwrap();
+            let run = |(start, low, scale): &(u64, Vec<F128>, F128)| {
+                let ranks = (0..1_u64 << low.len()).filter(|&j| active_at(start + j));
+                *scale
+                    * ranks
+                        .map(|j| eq_index(low, j as usize).unwrap())
+                        .sum::<F128>()
+            };
+            assert_eq!(runs.iter().map(run).sum::<F128>(), a);
+            let capacity_weight = (0..capacity as usize)
+                .map(|i| {
+                    eq_index(&rho, i).unwrap()
+                        * (bit_factor * eq_index(&tau, i).unwrap() + coverage)
+                })
+                .sum::<F128>();
+            let origin = eq_index(&cycle, 0).unwrap();
+            let activated = values[..8]
+                .iter()
+                .fold(capacity_weight, |product, &d| product * d)
+                + active.terminal(&rho, &reads).unwrap()
+                + origin * capacity_weight * (F128::one() + a);
+            let mut sent = reads.clone();
+            sent.push(a);
+            let sum = active.bigint_terminal(&rho, &sent, weight, &mut Counted::default());
+            let sum = sum.unwrap().close(&mut ClearDomain, &F128::zero());
+            assert_eq!((sent.len(), sum.unwrap()), (18, activated));
+            assert!(active
+                .bigint_terminal(&rho, &reads, weight, &mut Counted::default())
+                .is_err());
+            let split = active.bigint_claims_with(&Counted::default(), &rho, &sent, false);
+            let split = split.unwrap();
+            assert_eq!(split.len(), 17);
+            for claim in &split {
+                assert_eq!(opened(claim), claim.value);
+            }
             for rank in live..capacity {
                 let vertex = (0..rho.len())
                     .map(|bit| F128::from_raw(u128::from((rank >> bit) & 1)))
@@ -433,9 +485,6 @@ mod tests {
                 assert_eq!(certificate.bigint_outputs(&rho, &reads).unwrap(), values);
             }
             // Under the capacity prefix, the activity correction leaves only the live calls.
-            let cycle = fields(25, 71);
-            let mut active = certificate.clone();
-            active.activate(0, &cycle).unwrap();
             let cube = |dead_active: bool| {
                 (0..1usize << rho.len())
                     .map(|rank| {

@@ -4,7 +4,7 @@ use super::direction::{FamilyLowering, WordForm, WordSource};
 use super::endpoint::{EndpointPlan, SegmentWeights};
 use super::straddle::{StraddlePoints, StraddleRead};
 use crate::bitz::bridge::weights::weighted_tile_mass;
-use crate::points::{eq_index, PointsError};
+use crate::points::{dyadic_span, eq_index, PointsError};
 use crate::stages::link::pointer::{AuxRead, PointerError, PointerLayout};
 use crate::stages::link::record::RecordCheckError;
 use crate::stages::memory::records::first_ranks;
@@ -142,9 +142,7 @@ impl TileTable {
             return Ok(None);
         };
         let runs = tiles.map(|(tile, host)| {
-            let (low, high) = (record.split_at_checked(tile.log_size as usize))
-                .ok_or(PortError::Geometry("a tile outside its cube"))?;
-            let scale = eq_index(high, (tile.global_start >> tile.log_size) as usize)?;
+            let (low, scale) = dyadic_span(record, tile.log_size, tile.global_start)?;
             Ok((host, low.to_vec(), scale))
         });
         runs.collect::<Result<_, PortError>>().map(Some)

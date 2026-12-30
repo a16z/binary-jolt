@@ -1,4 +1,5 @@
-//! The Bigint call pointer shares the masked P7 relation and opens only its digits and J.
+//! The Bigint call pointer shares the masked P7 relation. It opens only its digits and J, or,
+//! for an activated class, its split reads and the activity `a(u)`.
 
 use super::certificate::CertificateTables;
 use super::failure;

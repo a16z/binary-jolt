@@ -292,7 +292,8 @@ impl<V: Clone> BigintRecordReduction<V> {
         self.terminal_outputs(point, &folded)
     }
 
-    /// `weight·Π_u D_u + eq(τ, point)·OneHot_P` over the sent reads.
+    /// `weight·Π_u D_u + eq(τ, point)·OneHot_P` over the sent reads, plus
+    /// `eq(r,0)·weight·(1 − a)` for the trailing `a(u)` of an activated class.
     pub fn terminal<D: StageDomain<Value = V>>(
         &self,
         values: &[V],
