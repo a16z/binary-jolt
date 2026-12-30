@@ -317,7 +317,7 @@
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/production.rs","sha256":"79412b7588d6295caac4d6d880cdd2732e5b9079bee3d1dcebf9ae336f4d40b9"},
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/rows.rs","sha256":"6c72d8a9695d8b1e5f08168cb1287b23075bb7e412441527c8b6fdb6fec7e665"},
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/versions.rs","sha256":"a3475560e1b9c329fceffb35bd313599ac6601e951decc0c1433a680f61b8965"},
-    {"owner":"generators","path":"crates/binary-jolt-planner/src/certificate.rs","sha256":"77dce2c526e863b38936f375bd2baf4ef904380de0f5bd544f91b856f7c211e2"},
+    {"owner":"generators","path":"crates/binary-jolt-planner/src/certificate.rs","sha256":"21814eee6bb7cc69f03aea56f7c41b64d1d0a5a259a622a5b15c269069220b41"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/emit.rs","sha256":"17a0f07bb9309d64daac5d1d91cd1ef1aa00291a77a2d48c8a304d56539198e4"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/rust_table.rs","sha256":"e8c04ad2e3c8c51fb8358cd7808a8747cb7c372e57fe68cd3815ee3150354581"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/search.rs","sha256":"0db47030fd2fd557926515487fa66d93c01e0b968ef3f93e645b0bd485d65214"},

@@ -23,7 +23,6 @@ use jolt_field::F128;
 use jolt_sumcheck::SumcheckError;
 use jolt_transcript::{protocol_tag, ProverState};
 
-use crate::device::schedule::router_cycles::bridge::{BridgeProjectionLayout, CompactBridgeLayout};
 use crate::device::schedule::router_slots::{
     CrossingUploadLayout, ResidentPrefixTables, TraceOrigin,
 };
@@ -45,8 +44,6 @@ pub(crate) struct RouterLayouts {
     pub(crate) slots: Option<SlotsLayout>,
     pub(crate) cycles: Option<CyclesLayout>,
     pub(crate) crossings: Option<CrossingUploadLayout>,
-    pub(crate) bridge_projection: Option<BridgeProjectionLayout>,
-    pub(crate) bridge_compact: Option<CompactBridgeLayout>,
 }
 
 #[cfg(feature = "test-utils")]
