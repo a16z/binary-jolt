@@ -68,7 +68,10 @@ fn link(
         }),
     };
     let pairs = link_pairs(&ClearDomain, &group.terms, weights, read).map_err(|_| shape_error())?;
-    Ok(pairs.into_iter().map(|(weight, value)| weight * value).sum())
+    Ok(pairs
+        .into_iter()
+        .map(|(weight, value)| weight * value)
+        .sum())
 }
 
 fn gather<D: DigitWord>(
