@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Ports.Defs.Records
+import BinaryJoltQed.Piop.PortRam.Records
 
 /-!
 # The memory identities of port records
