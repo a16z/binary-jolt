@@ -51,7 +51,7 @@ use binary_jolt_verifier::{
         error::WhirError,
         lanes::{classes_allowance, PrivateJoin},
         params::{Schedule, OOD_SAMPLES},
-        verify::{JointClaim, PrivateTrace},
+        verify::{JointClaim, PrivateTrace, SourceWeight},
         WhirStaticState,
     },
 };
@@ -736,6 +736,10 @@ impl<'s> Front<'s> {
             let packed = packing.bind(a, &mut transcript);
             let claim = |eta| {
                 let (sigma, weights) = packed.claim(eta);
+                let weights = weights
+                    .into_iter()
+                    .map(|w| Box::new(w) as Box<dyn SourceWeight>);
+                let weights = weights.collect();
                 JointClaim { sigma, weights }
             };
             let tail = self

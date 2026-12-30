@@ -350,6 +350,7 @@ impl Site {
         Placement::allocate(self.log_sheets, self.log_t, order, &self.spare)
     }
 
+    #[cfg(not(target_os = "zkvm"))]
     pub(crate) fn place_in_order_into(
         &self,
         order: &SegmentOrder,
@@ -378,6 +379,7 @@ impl Site {
         Placement::allocate_until(self.log_sheets, self.log_t, order, &self.spare, visit)
     }
 
+    #[cfg(not(target_os = "zkvm"))]
     pub(crate) fn place_until_into<B>(
         &self,
         order: &SegmentOrder,
@@ -398,6 +400,7 @@ impl Site {
 }
 
 impl Placement {
+    #[cfg(not(target_os = "zkvm"))]
     pub(crate) fn from_parts(
         log_committed_sheets: usize,
         log_rows: usize,
