@@ -42,19 +42,19 @@ use super::super::super::ram::ports::{
 };
 use super::super::HostedRecordError;
 use super::compact::{
-    compact_eval_width, compact_partials_fields, launch_compact_port_dict_fold,
-    launch_compact_port_family_round, launch_compact_port_materialize_fold2,
-    launch_compact_port_pingpong_bind, launch_compact_port_pushed_prebank,
-    launch_compact_port_sender_endpoint, meta_words, CompactBankLayout, CompactColDesc,
-    CompactDictFoldArgs, CompactEndpointField, CompactFamilyRoundArgs, CompactFoldJob,
-    CompactMaterializeFold2Args, CompactMemberProg, CompactMultiChunk, CompactPingPongBindArgs,
-    CompactPushedPrebankArgs, CompactSenderEndpointArgs, CompactSplitEqDesc, PortHeaderKind,
-    PortSourceDesc, COMPACT_ACTIVE_COLS_MASK, COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_MAX_CHUNKS,
-    COMPACT_MAX_CHUNK_RADIX, COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS,
-    COMPACT_MAX_RECORD_BITS, COMPACT_NONE, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_WORD_LUT_FIELDS,
+    compact_partials_fields, launch_compact_port_dict_fold, launch_compact_port_family_round,
+    launch_compact_port_materialize_fold2, launch_compact_port_pingpong_bind,
+    launch_compact_port_pushed_prebank, launch_compact_port_sender_endpoint, meta_words,
+    CompactBankLayout, CompactColDesc, CompactDictFoldArgs, CompactEndpointField,
+    CompactFamilyRoundArgs, CompactFoldJob, CompactMaterializeFold2Args, CompactMemberProg,
+    CompactMultiChunk, CompactPingPongBindArgs, CompactPushedPrebankArgs,
+    CompactSenderEndpointArgs, CompactSplitEqDesc, PortHeaderKind, PortSourceDesc,
+    COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
+    COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS,
+    COMPACT_NONE, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_WORD_LUT_FIELDS,
 };
 use super::launch::{launch_port_reply, round_blocks, PortReplyArgs};
-use super::lower::{CompactPortFamilyImage, CompactPortMemberImage, RankLayout, REMAP_WORDS};
+use super::lower::{CompactPortFamilyImage, RankLayout};
 use super::{check_family_degrees, COMPACT_PORT_MAX_BLOCKS, PORT_MAX_DEGREE, PORT_STRIDE};
 use crate::device::ffi::SUCCESS;
 use crate::device::schedule::ScheduleError;
@@ -424,6 +424,10 @@ impl PortProjectionCapacities {
                 image.num_fields,
                 meta_words::<CompactEndpointField>(),
             )
+            || image.members.iter().any(|member| {
+                !fits(member.columns_at, member.columns, 1)
+                    || !fits(member.schedule.ops_at, member.schedule.num_ops, 2)
+            })
             || image.round_members.iter().any(|round| {
                 !fits(
                     round.members_at,
@@ -900,6 +904,7 @@ impl ProjectionPlan for PortProjectionPlan {
             pushed_cols = image.num_pushed_cols,
             slots = image.peak_slots,
             products = image.total_products,
+            member_products = ?image.members.iter().map(|m| m.schedule.product_count).collect::<Vec<_>>(),
             programs = ?image.members.iter().map(|m| (m.schedule.num_ops, &m.round_widths)).collect::<Vec<_>>(),
         );
         if image.num_pushed_cols > 0
@@ -1022,102 +1027,6 @@ struct DriverBuffers {
     fault: *mut u32,
 }
 
-// Widths above 16 require a full-warp output row. Keep contiguous programs
-// together so both the metadata and the per-member partial rows stay in order,
-// and narrow each split's active columns, slot budget, and word-LUT flag.
-fn launch_record_groups(
-    args: &CompactFamilyRoundArgs,
-    active_slot: &[Option<(usize, u32)>],
-    members: &[CompactPortMemberImage],
-    mut launch: impl FnMut(&CompactFamilyRoundArgs) -> i32,
-) -> Result<i32, Failure> {
-    if active_slot.len() != members.len() {
-        return Err(Failure::TableShape);
-    }
-    let skip_one = (args.max_active_cols & COMPACT_FLAG_SKIP_SAMPLE_ONE) != 0;
-    let eval_max = compact_eval_width(args.max_width, skip_one);
-    let boundary = if eval_max > 16 { 16 } else { 8 };
-
-    let mut entries = [(0u32, 0usize); COMPACT_MAX_FUSED_MEMBERS];
-    let active = entries
-        .get_mut(..args.num_members as usize)
-        .ok_or(Failure::TableShape)?;
-    let mut count = 0;
-    for (member_idx, entry) in active_slot.iter().enumerate() {
-        let Some(&(slot, width)) = entry.as_ref() else {
-            continue;
-        };
-        if slot != count || width == 0 || width > args.max_width {
-            return Err(Failure::TableShape);
-        }
-        *active.get_mut(slot).ok_or(Failure::TableShape)? = (width, member_idx);
-        count += 1;
-    }
-    if count != active.len() || count == 0 {
-        return Err(Failure::TableShape);
-    }
-
-    let same_tile = |a: &(u32, usize), b: &(u32, usize)| {
-        (compact_eval_width(a.0, skip_one) > boundary)
-            == (compact_eval_width(b.0, skip_one) > boundary)
-    };
-    // Avoid repeatedly decoding the same records on heavily interleaved shapes.
-    if active.chunk_by(same_tile).count() > 3 {
-        return Ok(launch(args));
-    }
-    let mut first = 0;
-    for group in active.chunk_by(same_tile) {
-        let mut max_width = 0u32;
-        let mut max_slots = 0usize;
-        let mut group_bits = [0u64; REMAP_WORDS];
-        let mut uses_word_lut = false;
-        for &(width, member_idx) in group {
-            let m_img = members.get(member_idx).ok_or(Failure::TableShape)?;
-            max_width = max_width.max(width);
-            max_slots = max_slots.max(m_img.schedule.peak_slots);
-            for (dst, &src) in group_bits.iter_mut().zip(&m_img.col_bits) {
-                *dst |= src;
-            }
-            uses_word_lut |= m_img.uses_word_lut;
-        }
-        let active_cols: u32 = group_bits.iter().map(|bits| bits.count_ones()).sum();
-        let packed_cols = active_cols.clamp(1, COMPACT_ACTIVE_COLS_MASK);
-        let max_active_cols = if skip_one {
-            packed_cols | COMPACT_FLAG_SKIP_SAMPLE_ONE
-        } else {
-            packed_cols
-        };
-        let group_slots = u32::try_from(max_slots)
-            .map_err(|_| Failure::TableShape)?
-            .clamp(1, args.max_slots.max(1));
-        let offset = compact_partials_fields(first, args.blocks as usize) * size_of::<F128>();
-        let words = first * meta_words::<CompactMemberProg>();
-        let batch = CompactFamilyRoundArgs {
-            partials: args.partials.wrapping_byte_add(offset),
-            members_at: args
-                .members_at
-                .checked_add(words as u32)
-                .ok_or(Failure::TableShape)?,
-            num_members: group.len() as u32,
-            max_width,
-            word_lut_offset: if uses_word_lut {
-                args.word_lut_offset
-            } else {
-                COMPACT_NONE
-            },
-            max_slots: group_slots,
-            max_active_cols,
-            ..*args
-        };
-        let status = launch(&batch);
-        if status != SUCCESS {
-            return Ok(status);
-        }
-        first += group.len();
-    }
-    Ok(SUCCESS)
-}
-
 struct CompactPortDriver {
     image: CompactPortFamilyImage,
     caps: PortProjectionCapacities,
@@ -1141,11 +1050,6 @@ fn compute_pushed_start_r(
     }
     let nu = image.lane_bits;
     let total_bits = nu + image.record_bits;
-    // Keep tiny cubes on the direct path to avoid additional graph nodes while
-    // ensuring real Straddle/Keccak/Bigint cubes prebank pushed columns before r = nu.
-    if total_bits < 10 {
-        return None;
-    }
     for sr in 0..=nu {
         let rows_a = 1usize.checked_shl((total_bits - sr) as u32)?;
         let rows_b = 1usize.checked_shl((total_bits - sr - 1) as u32)?;
@@ -1476,18 +1380,7 @@ impl CompactPortDriver {
                         max_slots: round_info.max_slots,
                         max_active_cols: round_info.max_active_cols,
                     };
-                    let skip_one = (round_info.max_active_cols & COMPACT_FLAG_SKIP_SAMPLE_ONE) != 0;
-                    let eval_max_width = compact_eval_width(round_info.max_width, skip_one);
-                    let status = if fam_round >= nu && pairs >= 8192 && eval_max_width > 8 {
-                        launch_record_groups(
-                            &round_args,
-                            &round_info.active_slot,
-                            &self.image.members,
-                            |batch| exec.family_round(batch),
-                        )?
-                    } else {
-                        exec.family_round(&round_args)
-                    };
+                    let status = exec.family_round(&round_args);
                     if status != SUCCESS {
                         return Ok(status);
                     }

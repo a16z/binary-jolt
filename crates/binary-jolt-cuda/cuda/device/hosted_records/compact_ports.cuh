@@ -23,9 +23,6 @@ constexpr uint32_t kCompactMaxPorts = 3;
 constexpr uint32_t kCompactMaxChunks = 12;
 constexpr uint32_t kCompactNone = 0xffffffffu;
 
-constexpr uint32_t kCompactActiveColsMask = 0x1ffu;
-constexpr uint32_t kCompactVaryColsShift = 9u;
-constexpr uint32_t kCompactLaneDepColsShift = 18u;
 constexpr uint32_t kCompactFlagSkipSampleOne = 1u << 31;
 
 BJC_CP_INLINE bool compact_skip_sample_one(uint32_t max_active_cols) {
@@ -38,11 +35,6 @@ BJC_CP_INLINE uint32_t compact_eval_width(uint32_t width, bool skip_one) {
 
 BJC_CP_INLINE uint32_t compact_eval_x(uint32_t sample, bool skip_one) {
   return (skip_one && sample != 0u) ? (sample + 1u) : sample;
-}
-
-BJC_CP_INLINE uint32_t compact_slot_limit(uint32_t slots) {
-  if (slots == 0u || slots > kCompactMaxSlots) return kCompactMaxSlots;
-  return slots < kCompactHotSlots ? kCompactHotSlots : slots;
 }
 
 constexpr uint32_t kStateEqLaneOffset = 0;
@@ -149,6 +141,9 @@ struct CompactMemberProg {
   uint32_t num_ops;
   uint32_t result_slot;
   uint32_t width;
+  uint32_t columns_at;
+  uint32_t columns;
+  uint32_t zero_tail;
 };
 
 struct CompactEndpointField {
@@ -295,7 +290,7 @@ static_assert(sizeof(CompactMultiChunk) == 8, "CompactMultiChunk ABI size");
 static_assert(sizeof(CompactFoldJob) == 16, "CompactFoldJob ABI size");
 static_assert(sizeof(CompactSplitEqDesc) == 8, "CompactSplitEqDesc ABI size");
 static_assert(sizeof(CompactOp) == 8, "CompactOp ABI size");
-static_assert(sizeof(CompactMemberProg) == 16, "CompactMemberProg ABI size");
+static_assert(sizeof(CompactMemberProg) == 28, "CompactMemberProg ABI size");
 static_assert(sizeof(CompactEndpointField) == 8, "CompactEndpointField ABI size");
 static_assert(sizeof(CompactDictFoldArgs) == 72, "CompactDictFoldArgs ABI size");
 static_assert(sizeof(CompactFamilyRoundArgs) == 224, "CompactFamilyRoundArgs ABI size");
@@ -344,8 +339,9 @@ BJC_CP_INLINE CompactColDesc load_col_desc(const uint32_t* meta, uint32_t cols_a
 
 BJC_CP_INLINE CompactMemberProg load_member_prog(const uint32_t* meta, uint32_t members_at,
                                                  uint32_t mi) {
-  const uint32_t* w = meta + members_at + uint64_t(mi) * 4ull;
-  return {cp_ldg32(w), cp_ldg32(w + 1), cp_ldg32(w + 2), cp_ldg32(w + 3)};
+  const uint32_t* w = meta + members_at + uint64_t(mi) * 7ull;
+  return {cp_ldg32(w), cp_ldg32(w + 1), cp_ldg32(w + 2), cp_ldg32(w + 3),
+          cp_ldg32(w + 4), cp_ldg32(w + 5), cp_ldg32(w + 6)};
 }
 
 // Active witness row count ceil(live / 2^bound_record_rounds) (0 when live == 0).
@@ -1280,156 +1276,12 @@ BJC_CP_INLINE uint64_t live_pair_limit(const PortSourceDesc& s, uint32_t round) 
   return active_live_rows(s.live, round - s.lane_bits + 1u);
 }
 
-BJC_CP_INLINE bool col_is_dead_zero(const CompactFamilyRoundArgs& a, const CompactColDesc& col) {
-  if (col.kind == kFactorTile) {
-    const uint32_t k = a.round < a.source.lane_bits ? 0u : a.round - a.source.lane_bits;
-    return a.fold_state[kStateTileMetaOffset].lo <= active_live_rows(a.source.live, k);
-  }
-  // Rank windows are restricted before folding. Pushed values and digit-zero
-  // dictionaries can still contribute outside the live witness prefix.
-  return col.kind == kFactorFlag || col.kind == kFactorWord || col.kind == kFactorRankWeight;
-}
-
-BJC_CP_INLINE bool col_may_vary_lane(const CompactFamilyRoundArgs& a, const CompactColDesc& col) {
-  const uint32_t r = a.round;
-  if (r >= a.source.lane_bits) return true;
-  const uint32_t ls = col.lane_window & 0xffu;
-  const uint32_t le = (col.lane_window >> 8) & 0xffu;
-  switch (col.kind) {
-    case kFactorConstOne:
-    case kFactorTile:
-    case kFactorFlag:
-    case kFactorRankWeight:
-      return false;
-    case kFactorSplitEq: {
-      if (col.aux3 == kCompactNone || col.aux3 >= a.num_cols) return false;
-      const CompactColDesc mcol = load_col_desc(a.meta, a.cols_at, col.aux3);
-      const uint32_t mls = mcol.lane_window & 0xffu;
-      const uint32_t mle = (mcol.lane_window >> 8) & 0xffu;
-      return r >= mls && r < mle;
-    }
-    default:
-      return r >= ls && r < le;
-  }
-}
-
-// True iff `col` depends only on record index `g` (independent of both `lane_hi` and `x_r`)
-// on a lane round `a.round < a.source.lane_bits`.
-BJC_CP_INLINE bool col_is_lane_record_const(const CompactFamilyRoundArgs& a,
-                                            const CompactColDesc& col) {
-  const uint32_t r = a.round;
-  const uint32_t ls = col.lane_window & 0xffu;
-  const uint32_t le = (col.lane_window >> 8) & 0xffu;
-  switch (col.kind) {
-    case kFactorConstOne:
-    case kFactorTile:
-    case kFactorFlag:
-    case kFactorRankWeight:
-      return true;
-    case kFactorSplitEq: {
-      if (col.aux3 == kCompactNone || col.aux3 >= a.num_cols) return true;
-      const CompactColDesc mcol = load_col_desc(a.meta, a.cols_at, col.aux3);
-      const uint32_t mls = mcol.lane_window & 0xffu;
-      const uint32_t mle = (mcol.lane_window >> 8) & 0xffu;
-      return (mle <= mls) || (r >= mle);
-    }
-    case kFactorPushed:
-      if (a.active_bank != nullptr && a.bank_pushed_stride != 0ull) return false;
-      return (le <= ls) || (r >= le);
-    default:
-      return (le <= ls) || (r >= le);
-  }
-}
-
-// Exact sum_{pair = live_limit}^{2^n - 1} eq(v[0..n-1], pair) in O(n) multiplications.
-BJC_CP_INLINE F128 eq_tail_sum(const F128* v, uint32_t n, uint64_t live_limit, uint64_t zero = 0) {
-  if (live_limit == 0ull) return {1, 0};
-  if (n >= 64u || live_limit >= (1ull << n)) return {0, 0};
-  F128 acc{0, 0};
-  F128 prefix{1, 0};
-  for (uint32_t step = n; step > 0u; --step) {
-    const uint32_t b = step - 1u;
-    const F128 vb = v[b];
-    if (((live_limit >> b) & 1ull) == 0ull) {
-      acc = f128_add(acc, f128_mul(prefix, vb, zero));
-      prefix = f128_mul(prefix, f128_add(F128{1, 0}, vb), zero);
-    } else {
-      prefix = f128_mul(prefix, vb, zero);
-    }
-  }
-  return f128_add(acc, prefix);
-}
-
-BJC_CP_INLINE bool eval_split_eq_dead_tail(const CompactFamilyRoundArgs& a,
-                                           const CompactColDesc& col, uint64_t live_limit,
-                                           F128* lo_sum, F128* hi_sum, uint64_t zero = 0) {
-  const PortSourceDesc& s = a.source;
-  if (col.kind != kFactorSplitEq || col.data_offset == 0u || a.pub_tables == nullptr ||
-      a.round < s.lane_bits || a.round >= s.lane_bits + s.record_bits) {
-    return false;
-  }
-  const uint32_t split_id = (col.lane_window >> 16) & 0xffu;
-  const uint32_t mask_col_idx = col.aux3;
-  F128 common = a.fold_state[kStateSplitEqOffset + split_id];
-  if (mask_col_idx != kCompactNone) {
-    if (mask_col_idx >= a.num_cols) return false;
-    const CompactColDesc mcol = load_col_desc(a.meta, a.cols_at, mask_col_idx);
-    common = f128_mul(common, a.fold_state[mcol.data_offset], zero);
-  }
-  const uint32_t k = a.round - s.lane_bits;
-  const uint32_t n_rem = s.record_bits - 1u - k;
-  const F128* u = a.pub_tables + (col.data_offset - 1u);
-  const F128 tail = eq_tail_sum(u + k + 1u, n_rem, live_limit, zero);
-  const F128 base = f128_mul(common, tail, zero);
-  const F128 uk = u[k];
-  *lo_sum = f128_mul(base, f128_add(F128{1, 0}, uk), zero);
-  *hi_sum = f128_mul(base, uk, zero);
-  return true;
-}
-
-BJC_CP_INLINE F128 eval_col_dead_const(const CompactFamilyRoundArgs& a, const CompactColDesc& col,
-                                       bool* bad) {
-  switch (col.kind) {
-    case kFactorConstOne:
-      return {1, 0};
-    case kFactorConstLane:
-      return a.fold_state[col.data_offset];
-    case kFactorDictPtr:
-    case kFactorMultiPtr:
-      return witness_tail(col, a.pub_tables, a.meta, a.fold_state);
-    case kFactorFlag:
-    case kFactorWord:
-    case kFactorRankWeight:
-      return {0, 0};
-    case kFactorTile:
-      if (col_is_dead_zero(a, col)) return {0, 0};
-      *bad = true;
-      return {0, 0};
-    default:
-      *bad = true;
-      return {0, 0};
-  }
-}
-
-struct DeadColSampler {
-  const CompactFamilyRoundArgs& args;
-  uint32_t eq_col;
-  bool* bad;
-
-  BJC_CP_INLINE F128 eval(uint32_t col_idx, uint32_t) const {
-    if (col_idx == eq_col) return {1, 0};
-    return eval_col_dead_const(args, load_col_desc(args.meta, args.cols_at, col_idx), bad);
-  }
-};
-
-// scan_member_programs checks all operands before either a cached or a direct sample.
-template <bool FuseColumns = true, typename SlotFile, typename ColSampler>
+template <typename SlotFile, typename ColSampler>
 BJC_CP_INLINE F128 eval_member_program(const uint32_t* meta, const F128* pub_tables,
                                               const CompactMemberProg& prog, uint32_t sample,
                                               SlotFile& slots, const ColSampler& col_sampler,
                                               uint64_t zero, const uint32_t* words) {
   if (prog.num_ops == 0u) return {0, 0};
-  // A staged instruction may live in shared memory. Group payloads stay in meta.
   BJC_CP_UNROLL1
   for (uint32_t pc = 0u; pc < prog.num_ops; ++pc) {
     const uint32_t w0 = words[2u * pc];
@@ -1449,10 +1301,8 @@ BJC_CP_INLINE F128 eval_member_program(const uint32_t* meta, const F128* pub_tab
     if (op == kOpLoadCol || op == kOpAddCol || op == kOpMulCol) {
       // mark_column_runs encodes the operation in the top two bits and the
       // number of repeats in the low six. Only column immediates vary in a run.
-      // Warp-striped slots consume one operand at a time to avoid keeping
-      // several decoded records live across a direct column read.
-      const uint32_t count = FuseColumns ? src_b & 63u : 0u;
-      const uint32_t kind = FuseColumns ? src_b >> 6 : 0u;
+      const uint32_t count = src_b & 63u;
+      const uint32_t kind = src_b >> 6;
       if (kind == 3u) {
         const uint32_t rhs = words[2u * pc + 2u] >> 16;
         const uint32_t tmp = (words[2u * pc + 2u] >> 8) & 255u;

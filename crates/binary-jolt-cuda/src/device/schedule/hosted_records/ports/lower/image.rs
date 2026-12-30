@@ -18,14 +18,13 @@ use jolt_field::{One, Zero, F128};
 
 use super::super::super::lower::check_span;
 use super::super::compact::{
-    compact_eval_width, meta_words, CompactColDesc, CompactEndpointField, CompactFactorClass,
-    CompactFoldJob, CompactMultiChunk, CompactOpcode, CompactSplitEqDesc, CompactWordKind,
-    COMPACT_ACTIVE_COLS_MASK, COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_LANE_DEP_COLS_SHIFT,
-    COMPACT_LANE_MEMBERS, COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
+    meta_words, CompactColDesc, CompactEndpointField, CompactFactorClass, CompactFoldJob,
+    CompactMemberProg, CompactMultiChunk, CompactOpcode, CompactSplitEqDesc, CompactWordKind,
+    COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
     COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS,
-    COMPACT_NIBBLE_PATTERNS, COMPACT_NONE, COMPACT_REMAP_COLS, COMPACT_STATE_EQ_LANE_OFFSET,
+    COMPACT_NIBBLE_PATTERNS, COMPACT_NONE, COMPACT_STATE_EQ_LANE_OFFSET,
     COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET,
-    COMPACT_VARY_COLS_SHIFT, COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
+    COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
 };
 use super::super::{HostedRecordError, PORT_MAX_DEGREE, PORT_STRIDE};
 use super::schedule::{schedule_member_dag, ScheduledMemberDag};
@@ -33,8 +32,6 @@ use super::{lane_point, offset, Meta};
 use crate::device::schedule::bytecode::projection::Group;
 
 const ZERO: F128 = F128::from_raw(0);
-pub(crate) const REMAP_WORDS: usize = COMPACT_REMAP_COLS.div_ceil(u64::BITS as usize);
-
 /// One restricted equality and one disjoint trace gather per scalar family.
 /// Each directory entry indexes a contracted coefficient followed by its point.
 #[derive(Default)]
@@ -198,7 +195,9 @@ pub struct CompactPortMemberImage {
     pub degrees: Vec<usize>,
     pub round_widths: Vec<u32>,
     pub schedule: ScheduledMemberDag,
-    pub col_bits: [u64; REMAP_WORDS],
+    pub columns_at: u32,
+    pub columns: u32,
+    pub zero_tail: bool,
     pub uses_word_lut: bool,
 }
 
@@ -301,6 +300,86 @@ fn table_varies_mask(table: &SymbolicPortTable, nu: usize, m: usize) -> u64 {
         }
     }
     mask
+}
+
+// Terms are topologically ordered and checked before compiling this support mask.
+// Only factors with a zero extension can annihilate a padded product.
+fn vanishes_on_padding(
+    nodes: &[RecordProductNode],
+    terms: &[(F128, usize)],
+    cols: &[CompactColDesc],
+) -> bool {
+    let mut zero = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        let empty = match node {
+            RecordProductNode::Column(c) => {
+                let kind = cols[*c].kind;
+                kind == CompactFactorClass::Word as u32
+                    || kind == CompactFactorClass::Flag as u32
+                    || kind == CompactFactorClass::RankWeight as u32
+                    || kind == CompactFactorClass::Tile as u32
+            }
+            RecordProductNode::Sum(ids) => ids.iter().all(|&i| zero[i]),
+            RecordProductNode::Product(ids) => ids.iter().any(|&i| zero[i]),
+            RecordProductNode::Product2(i, j) => zero[*i] || zero[*j],
+        };
+        zero.push(empty);
+    }
+    terms.iter().all(|&(coeff, i)| coeff.is_zero() || zero[i])
+}
+
+// Rewrite each member once. Lanes in a warp fetch consecutive pairs of the same
+// column, so grouping like factors also keeps the decoder branches uniform.
+fn pack_operands(
+    meta: &mut Meta,
+    cols: &[CompactColDesc],
+    program: ScheduledMemberDag,
+) -> Result<(u32, u32, bool), HostedRecordError> {
+    let mut indices = Vec::with_capacity(program.num_ops as usize);
+    let base = program.ops_at as usize;
+    for pc in 0..program.num_ops as usize {
+        let at = base + 2 * pc;
+        let code = meta.words[at];
+        let op = code & 255;
+        if op == CompactOpcode::LoadCol as u32
+            || op == CompactOpcode::AddCol as u32
+            || op == CompactOpcode::MulCol as u32
+            || op == CompactOpcode::SkipIfColZero as u32
+        {
+            indices.push(at + 1);
+        } else if op == CompactOpcode::GroupFlagsPrefix as u32 {
+            let start = meta.words[at + 1] as usize;
+            if meta.words[start] != COMPACT_NONE {
+                indices.push(start);
+            }
+            indices.extend(start + 2..start + 2 + (code >> 24) as usize);
+        }
+    }
+    let mut ids = Vec::with_capacity(indices.len());
+    for &at in &indices {
+        let id = meta.words[at];
+        let col = cols
+            .get(id as usize)
+            .ok_or(HostedRecordError::Shape("invalid member column"))?;
+        ids.push((col.kind, id));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    let mut local = vec![0u32; cols.len()];
+    for (slot, &(_, id)) in ids.iter().enumerate() {
+        local[id as usize] = offset(slot)?;
+    }
+    for at in indices {
+        meta.words[at] = local[meta.words[at] as usize];
+    }
+    let start = meta.at()?;
+    meta.extend(ids.iter().map(|&(_, id)| id));
+    Ok((
+        start,
+        offset(ids.len())?,
+        ids.iter()
+            .any(|&(k, _)| k == CompactFactorClass::Word as u32),
+    ))
 }
 
 /// Computes exact per-round evaluation widths (`needed_deg + 1`, bounded by `deg + 1`)
@@ -1221,50 +1300,8 @@ impl CompactPortFamilyImage {
                 check_symbolic_dag_degrees(sym.nodes, sym.terms, &col_varies, sym.offset, deg)?;
             let schedule =
                 schedule_member_dag(sym.nodes, sym.terms, sym.tables, &mut meta, &mut pub_tables)?;
-            let mut col_bits = [0u64; REMAP_WORDS];
-            let mut uses_word_lut = false;
-            let mut touch = |col: u32| {
-                if (col as usize) < COMPACT_REMAP_COLS {
-                    col_bits[(col >> 6) as usize] |= 1u64 << (col & 0x3f);
-                }
-                if cols
-                    .get(col as usize)
-                    .is_some_and(|c| c.kind == CompactFactorClass::Word as u32)
-                {
-                    uses_word_lut = true;
-                }
-            };
-            let base = schedule.ops_at as usize;
-            for pc in 0..schedule.num_ops as usize {
-                let w0 = meta.words[base + 2 * pc];
-                let imm = meta.words[base + 2 * pc + 1];
-                let op = w0 & 0xff;
-                if op == CompactOpcode::LoadCol as u32
-                    || op == CompactOpcode::AddCol as u32
-                    || op == CompactOpcode::MulCol as u32
-                    || op == CompactOpcode::SkipIfColZero as u32
-                {
-                    touch(imm);
-                } else if op == CompactOpcode::GroupFlagsPrefix as u32 {
-                    let count = (w0 >> 24) & 0xff;
-                    let pay = imm as usize;
-                    let eq_col = meta.words[pay];
-                    if eq_col != COMPACT_NONE {
-                        touch(eq_col);
-                    }
-                    for i in 0..count as usize {
-                        touch(meta.words[pay + 2 + i]);
-                    }
-                }
-            }
-            if std::env::var_os("PORT_TRACE").is_some() {
-                let stream: Vec<_> = (0..schedule.num_ops as usize).map(|pc| {
-                    let code = meta.words[base+2*pc];
-                    let arg = meta.words[base+2*pc+1];
-                    (code, arg, cols.get(arg as usize).map(|x| x.kind))
-                }).collect();
-                eprintln!("PORT_TRACE {} {} {} {} {} {} {:?} {:?}", m, nu, live, members.len(), schedule.product_count, schedule.peak_slots, round_widths, stream);
-            }
+            let (columns_at, columns, uses_word_lut) = pack_operands(&mut meta, &cols, schedule)?;
+            let zero_tail = vanishes_on_padding(sym.nodes, sym.terms, &cols);
             peak_slots = peak_slots.max(schedule.peak_slots);
             total_products = total_products.saturating_add(schedule.product_count);
             members.push(CompactPortMemberImage {
@@ -1273,7 +1310,9 @@ impl CompactPortFamilyImage {
                 degrees: deg.clone(),
                 round_widths,
                 schedule,
-                col_bits,
+                columns_at,
+                columns,
+                zero_tail,
                 uses_word_lut,
             });
         }
@@ -1352,33 +1391,6 @@ impl CompactPortFamilyImage {
         }
 
         // 7. Emit per-family-round active `CompactMemberProg` arrays.
-        let col_is_lane_dep = |col_idx: usize, r: usize| -> bool {
-            let Some(col) = cols.get(col_idx) else {
-                return true;
-            };
-            let kind = col.kind;
-            if kind == CompactFactorClass::ConstOne as u32
-                || kind == CompactFactorClass::Tile as u32
-                || kind == CompactFactorClass::Flag as u32
-                || kind == CompactFactorClass::RankWeight as u32
-            {
-                return false;
-            }
-            if kind == CompactFactorClass::SplitEq as u32 {
-                if col.aux3 == COMPACT_NONE {
-                    return false;
-                }
-                let Some(mcol) = cols.get(col.aux3 as usize) else {
-                    return false;
-                };
-                let mls = mcol.lane_window & 0xff;
-                let mle = (mcol.lane_window >> 8) & 0xff;
-                return mle > mls && (r as u32) < mle;
-            }
-            let ls = col.lane_window & 0xff;
-            let le = (col.lane_window >> 8) & 0xff;
-            le > ls && (r as u32) < le
-        };
         // Reconstructing p(1) = claim ^ p(0) relies on the caller's initial claims; evaluate
         // x = 1 directly when all initial claims are zero.
         let use_skip_one = initial_claims.iter().any(|c| !c.is_zero());
@@ -1389,7 +1401,7 @@ impl CompactPortFamilyImage {
             let mut active_mi = 0usize;
             let mut max_width = 0u32;
             let mut max_slots = 0usize;
-            let mut round_bits = [0u64; REMAP_WORDS];
+            let mut max_columns = 0;
             let mut uses_word_lut = false;
             for (member_idx, m_img) in members.iter().enumerate() {
                 let Some(local) = r.checked_sub(m_img.offset) else {
@@ -1401,11 +1413,20 @@ impl CompactPortFamilyImage {
                 let width = m_img.round_widths[local];
                 max_width = max_width.max(width);
                 max_slots = max_slots.max(m_img.schedule.peak_slots);
-                for (dst, &src) in round_bits.iter_mut().zip(&m_img.col_bits) {
-                    *dst |= src;
-                }
+                max_columns = max_columns.max(m_img.columns);
                 uses_word_lut |= m_img.uses_word_lut;
-                meta.extend(m_img.schedule.program(width).to_words());
+                meta.extend(
+                    CompactMemberProg {
+                        ops_at: m_img.schedule.ops_at,
+                        num_ops: m_img.schedule.num_ops,
+                        result_slot: u32::from(m_img.schedule.result_slot),
+                        width,
+                        columns_at: m_img.columns_at,
+                        columns: m_img.columns,
+                        zero_tail: u32::from(m_img.zero_tail),
+                    }
+                    .to_words(),
+                );
                 active_slot[member_idx] = Some((active_mi, width));
                 active_mi += 1;
             }
@@ -1414,44 +1435,12 @@ impl CompactPortFamilyImage {
                     "port family round has no active members",
                 ));
             }
-            let eval_max_width = compact_eval_width(max_width, use_skip_one);
-            let is_lane_tile = r < nu
-                && active_mi <= COMPACT_LANE_MEMBERS
-                && eval_max_width as usize <= COMPACT_LANE_SAMPLES;
-            let active_cols: u32 = round_bits.iter().map(|bits| bits.count_ones()).sum();
-            let packed_cols = if is_lane_tile && active_cols <= COMPACT_ACTIVE_COLS_MASK {
-                let mut vary_cols = 0u32;
-                let mut lane_dep_cols = 0u32;
-                for (word_idx, &word) in round_bits.iter().enumerate() {
-                    let mut mask = word;
-                    while mask != 0 {
-                        let bit = mask.trailing_zeros() as usize;
-                        mask &= mask - 1;
-                        let col_idx = (word_idx << 6) + bit;
-                        if col_is_lane_dep(col_idx, r) {
-                            lane_dep_cols += 1;
-                            if col_varies
-                                .get(col_idx)
-                                .is_some_and(|&v| ((v >> r) & 1) != 0)
-                            {
-                                vary_cols += 1;
-                            }
-                        }
-                    }
-                }
-                let vary_enc = (vary_cols + 1).min(COMPACT_ACTIVE_COLS_MASK);
-                let lane_dep_enc = (lane_dep_cols + 1).min(COMPACT_ACTIVE_COLS_MASK);
-                active_cols
-                    | (vary_enc << COMPACT_VARY_COLS_SHIFT)
-                    | (lane_dep_enc << COMPACT_LANE_DEP_COLS_SHIFT)
-            } else {
-                active_cols.min(COMPACT_ACTIVE_COLS_MASK)
-            };
-            let max_active_cols = if use_skip_one {
-                packed_cols | COMPACT_FLAG_SKIP_SAMPLE_ONE
-            } else {
-                packed_cols
-            };
+            let max_active_cols = max_columns
+                | if use_skip_one {
+                    COMPACT_FLAG_SKIP_SAMPLE_ONE
+                } else {
+                    0
+                };
             round_members.push(CompactRoundMembers {
                 members_at,
                 num_members: offset(active_mi)?,

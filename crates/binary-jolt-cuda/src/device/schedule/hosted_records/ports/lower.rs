@@ -4,8 +4,8 @@
 mod image;
 pub mod schedule;
 
+pub(super) use image::RankLayout;
 pub use image::{CompactPortFamilyImage, CompactPortMemberImage, CompactRoundMembers};
-pub(super) use image::{RankLayout, REMAP_WORDS};
 pub use schedule::{schedule_member_dag, ScheduledMemberDag};
 
 use jolt_field::F128;

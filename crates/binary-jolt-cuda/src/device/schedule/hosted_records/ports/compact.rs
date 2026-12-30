@@ -25,23 +25,8 @@ pub const COMPACT_MAX_PORTS: usize = 3;
 pub const COMPACT_MAX_CHUNKS: usize = 12;
 /// Sentinel for absent optional offset or column index.
 pub const COMPACT_NONE: u32 = u32::MAX;
-/// Low 9-bit mask for active column count in `CompactFamilyRoundArgs::max_active_cols`.
-pub const COMPACT_ACTIVE_COLS_MASK: u32 = 0x1ff;
-/// Bit shift for encoded varying column count (`vary + 1`) in `max_active_cols`.
-pub const COMPACT_VARY_COLS_SHIFT: u32 = 9;
-/// Bit shift for encoded lane-dependent column count (`lane_dep + 1`) in `max_active_cols`.
-pub const COMPACT_LANE_DEP_COLS_SHIFT: u32 = 18;
 /// High-bit flag in `max_active_cols` enabling `s = 1` sample elimination (`p(1) = claim ^ p(0)`).
 pub const COMPACT_FLAG_SKIP_SAMPLE_ONE: u32 = 1u32 << 31;
-
-/// Number of evaluated sample points for `width` when `skip_one` omits `x = 1`.
-pub const fn compact_eval_width(width: u32, skip_one: bool) -> u32 {
-    if skip_one && width >= 2 {
-        width - 1
-    } else {
-        width
-    }
-}
 
 /// `fold_state` F128 offset of `eq_lane[32]`.
 pub const COMPACT_STATE_EQ_LANE_OFFSET: u32 = 0;
@@ -327,11 +312,22 @@ pub struct CompactMemberProg {
     pub num_ops: u32,
     pub result_slot: u32,
     pub width: u32,
+    pub columns_at: u32,
+    pub columns: u32,
+    pub zero_tail: u32,
 }
 
 impl CompactMemberProg {
-    pub const fn to_words(self) -> [u32; 4] {
-        [self.ops_at, self.num_ops, self.result_slot, self.width]
+    pub const fn to_words(self) -> [u32; 7] {
+        [
+            self.ops_at,
+            self.num_ops,
+            self.result_slot,
+            self.width,
+            self.columns_at,
+            self.columns,
+            self.zero_tail,
+        ]
     }
 }
 
@@ -506,7 +502,7 @@ const _: () = assert!(size_of::<CompactMultiChunk>() == 8);
 const _: () = assert!(size_of::<CompactFoldJob>() == 16);
 const _: () = assert!(size_of::<CompactSplitEqDesc>() == 8);
 const _: () = assert!(size_of::<CompactOp>() == 8);
-const _: () = assert!(size_of::<CompactMemberProg>() == 16);
+const _: () = assert!(size_of::<CompactMemberProg>() == 28);
 const _: () = assert!(size_of::<CompactEndpointField>() == 8);
 const _: () = assert!(size_of::<CompactDictFoldArgs>() == 72);
 const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 224);

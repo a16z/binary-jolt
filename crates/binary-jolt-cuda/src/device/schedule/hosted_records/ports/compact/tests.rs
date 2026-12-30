@@ -136,9 +136,11 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
     for i in [127, 128, 123] {
         meta.extend(CompactOp::encode(CompactOpcode::MulCol, 8, 8, 0, i).to_words());
     }
+    let columns_at = meta.len() as u32;
+    meta.extend(0..129);
     let members_at = meta.len();
     let mut shape = Shape::new(16, 1, Vec::new());
-    let md = shape.table(members_at + 5 * 4, 0..=0).expect("programs");
+    let md = shape.table(members_at + 5 * 7, 0..=0).expect("programs");
     let hd = shape.table(ROWS * 4, 0..=0).expect("headers");
     let sd = shape
         .table(BANK_START + 48 + 24, 0..=0)
@@ -167,6 +169,9 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                 ops_at,
                 num_ops,
                 result_slot: 8,
+                columns_at,
+                columns: 129,
+                zero_tail: 0,
                 width,
             };
             meta.extend(prog.to_words());
@@ -234,7 +239,7 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                 blocks: 3,
                 word_lut_offset: COMPACT_NONE,
                 max_slots: 0,
-                max_active_cols: 0,
+                max_active_cols: 129,
             };
             let leases = [
                 &records.lease,

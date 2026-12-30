@@ -14,8 +14,8 @@ use binary_jolt_verifier::stages::reduce::ports::{Functional, Pointer, PortColum
 use jolt_field::{Field, One, Zero, F128};
 
 use super::super::compact::{
-    CompactMemberProg, CompactOp, CompactOpcode, COMPACT_HOT_SLOTS, COMPACT_MAX_GROUP_FLAGS,
-    COMPACT_MAX_SLOTS, COMPACT_NONE,
+    CompactOp, CompactOpcode, COMPACT_HOT_SLOTS, COMPACT_MAX_GROUP_FLAGS, COMPACT_MAX_SLOTS,
+    COMPACT_NONE,
 };
 use super::{offset, HostedRecordError, Meta};
 
@@ -33,17 +33,6 @@ pub struct ScheduledMemberDag {
     pub result_slot: u8,
     pub peak_slots: usize,
     pub product_count: usize,
-}
-
-impl ScheduledMemberDag {
-    pub(in super::super) fn program(self, width: u32) -> CompactMemberProg {
-        CompactMemberProg {
-            ops_at: self.ops_at,
-            num_ops: self.num_ops,
-            result_slot: u32::from(self.result_slot),
-            width,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
