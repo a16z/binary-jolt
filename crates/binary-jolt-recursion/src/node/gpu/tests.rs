@@ -163,7 +163,14 @@ fn gpu_node_authenticates_children() {
         request.final_registers,
         cpu_request.witness.final_registers()
     );
-    assert_eq!(request.exec_input.segment_output_offset(0), Some(0));
+    assert_eq!(
+        request.exec_input.admitted_rows() as usize,
+        cpu_request.expanded_rows
+    );
+    assert_eq!(
+        request.exec_input.cycles() as usize,
+        cpu_request.witness.cycle_count()
+    );
     let proof = CpuNodeProver.dispatch(&node, cpu_request).unwrap();
     let header = inspect(&proof.wire, node.preprocessing.verifier(), &proof.statement).unwrap();
     assert_eq!(header.records(), &request.records);
