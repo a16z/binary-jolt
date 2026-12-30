@@ -922,7 +922,7 @@ impl CudaSession<'_> {
                         &self.context,
                         layout,
                         self.shape.memory_trace(),
-                        rows_offset,
+                        &claimed,
                         total_rows,
                         program,
                         &chunk,

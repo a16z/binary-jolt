@@ -51,6 +51,10 @@ struct Rule {
     local: u32,
 }
 
+// SAFETY: Rule consists of thirteen 32-bit fields, including the repr(u32) tag.
+// Only host-to-device byte reads are permitted.
+unsafe impl super::Upload for Rule {}
+
 #[repr(C)]
 struct Placement {
     mul: Handle,

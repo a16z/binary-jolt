@@ -706,7 +706,7 @@ impl<D: DigitWord> ExpandTable<'_, D> {
             } => {
                 straddle_kind = kind;
                 let relative_address = rs2_value.wrapping_add(entry.imm);
-                if u128::from(relative_address) >= data.ram_address_limit {
+                if u128::from(relative_address) + u128::from(width) > data.ram_address_limit {
                     return Err(BinaryJoltProverError::from(CycleError {
                         cycle,
                         error: WitnessError::AddressOutsideRam { relative_address },
