@@ -74,6 +74,15 @@ impl StraddleRows {
         }
     }
 
+    pub(crate) fn into_host_buffers(self) -> (Option<Vec<PortRecord>>, Option<Vec<StraddleRead>>) {
+        match Arc::try_unwrap(self.0) {
+            Ok(Storage::Host(rows, reads)) => {
+                (Arc::try_unwrap(rows).ok(), Arc::try_unwrap(reads).ok())
+            }
+            _ => (None, None),
+        }
+    }
+
     pub(crate) fn host_slices(&self) -> Option<(&[PortRecord], &[StraddleRead])> {
         match &*self.0 {
             Storage::Host(rows, reads) => Some((rows, reads)),

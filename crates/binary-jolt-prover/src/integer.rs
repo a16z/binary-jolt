@@ -197,6 +197,10 @@ impl IntegerRecords {
         }
     }
 
+    pub(crate) fn into_vecs(self) -> (Vec<u32>, Vec<u64>) {
+        (self.cycles, self.advice)
+    }
+
     /// Live records of every class.
     pub fn len(&self) -> usize {
         self.cycles.len()

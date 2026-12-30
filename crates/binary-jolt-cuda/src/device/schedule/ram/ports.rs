@@ -1491,22 +1491,17 @@ impl Built {
 
 #[repr(C)]
 struct Weight {
-    events: *const c_void,
     cycles: *const c_void,
     records: *const c_void,
     rules: *const c_void,
-    lift: *const c_void,
-    point: *const c_void,
     prefix: *const c_void,
     reads: Handle,
-    target: Handle,
     scale: [u64; 2],
-    count: u32,
-    family: u32,
-    bits: u32,
-    compare: u32,
+    count: u64,
     prefix_len: u64,
 }
+
+const _: () = assert!(size_of::<Weight>() == 72);
 
 impl Built {
     pub(crate) fn lift(&self) -> &DeviceTable<F128> {
@@ -1516,36 +1511,19 @@ impl Built {
     fn weight(&self, ctx: &ProofContext, scale: F128) -> Result<(), ScheduleError> {
         let prefix = self.prefix.as_ref().ok_or_else(invalid)?;
         let args = Weight {
-            events: self.source.events.device(),
             cycles: self.cycles.device(),
             records: self.records.device(),
             rules: self.rules.device(),
-            lift: self.lift.device(),
-            point: ptr::null(),
             prefix: prefix.device(),
             reads: self.reads.device_mut(),
-            target: ptr::null_mut(),
             scale: [scale.to_raw() as u64, (scale.to_raw() >> 64) as u64],
-            count: self.counts.groups as u32,
-            family: 0,
-            bits: 0,
-            compare: 0,
+            count: self.counts.groups as u64,
             prefix_len: prefix.len() as u64,
         };
         let records = self.records.ordered_fields();
-        let events = self.source.events.ordered_fields();
         ctx.launch(
             "bjg_ram_ports_weight",
-            [
-                &self.cycles,
-                &self.rules,
-                &self.lift,
-                &self.reads,
-                &records,
-                &events,
-                prefix,
-            ]
-            .into_iter(),
+            [&self.cycles, &self.rules, &self.reads, &records, prefix].into_iter(),
             |stream| {
                 #[cfg(feature = "cuda")]
                 crate::device::telemetry::called("bjg_ram_ports_weight");
