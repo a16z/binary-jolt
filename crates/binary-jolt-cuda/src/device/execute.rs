@@ -2,13 +2,13 @@
 //! from checkpoints, an immutable validated program table, the RAM tape, and
 //! port records, checking replay invariants with a sticky device fault.
 
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(test)]
 mod context;
 mod tape;
 #[cfg(test)]
 mod tests;
 
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(test)]
 pub use context::{
     execute_segments_on_context, poison_exec_outputs, read_committed_sheet, read_exec_raw_sidecars,
     read_exec_status, upload_exec_chunk, ExecArena, ExecContextOutputs, ExecPreparedChunk,

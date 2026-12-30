@@ -261,7 +261,6 @@ impl CudaSession<'_> {
                 #[cfg(any(test, feature = "test-utils"))]
                 diagnostic: diag,
                 thread: thread::current().id(),
-                program: *checked.preprocessing().program().binding_digest(),
                 history: Arc::downgrade(&self.proofs),
             });
         }

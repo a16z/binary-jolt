@@ -187,15 +187,17 @@ impl ProvingBackend for Probe<'_> {
             let TraceRows::Resident { resident, .. } = rows else {
                 return Err(device_error(shape_error()));
             };
-            let expanded = session
-                .expand_trace(
-                    kernels,
-                    witness,
-                    witness.bits().unwrap(),
-                    StagedRows::new(&resident),
-                    None,
-                )?
-                .ok_or_else(|| device_error(shape_error()))?;
+            let reader = kernels.session().cycle_reader(witness).unwrap();
+            let expand_layout = session.shape.expand_layout().unwrap();
+            use crate::device::{ExpandedTrace, TraceOrigin, TraceRows as DeviceTraceRows};
+            let rows_info = DeviceTraceRows {
+                stream: None,
+                native: witness.bits().unwrap().len(),
+                origin: TraceOrigin::new(witness.layout(), witness.bytecode().rows()),
+                claim: StagedRows::new(&resident).claim,
+            };
+            let expanded =
+                ExpandedTrace::from_host_reader(ctx, expand_layout, &reader, rows_info).unwrap();
             *session.expanded.lock().unwrap() = Some(expanded.bind_proof(scope));
             let mut source = ResidentPorts {
                 events: DeviceTable::from_host(ctx, id, self.events.as_flattened()).unwrap(),
@@ -239,17 +241,12 @@ impl ProvingBackend for Probe<'_> {
             let log_t = witness.cycle_count().ilog2();
             let sheets = 1 << checked.families().placement().log_committed_sheets();
             let mut shape = Shape::new(log_t, sheets, Vec::new());
-            let used = ExpandCapacity::of_witness(self.witness).unwrap();
-            let default = ExpandCapacity::for_trace(log_t, used.zicclsm, used.bytecode_rows);
-            if self.events.len() == 258 {
-                assert!(used.tape > default.tape);
-            }
             shape
-                .expand(ExpandCapacity {
-                    tape: default.tape.max(used.tape),
-                    patches: default.patches.max(used.patches),
-                    ..default
-                })
+                .expand(ExpandCapacity::for_trace(
+                    log_t,
+                    self.witness.layout().configuration().zicclsm(),
+                    self.witness.bytecode().rows().len(),
+                ))
                 .unwrap();
             let groups = self.events.len();
             let calls = usize::from(call);

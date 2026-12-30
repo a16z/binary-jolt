@@ -2,12 +2,10 @@
 //! existing oracle type and its overrides for schemes that implement the prover.
 use super::*;
 use crate::commitment::driver::Commitment;
-use crate::plane::{TraceRef, WitnessBits};
+use crate::plane::WitnessBits;
 
-pub(crate) struct TraceSource<'a, D: DigitWord> {
+pub(crate) struct TraceSource<'a> {
     pub rows: WitnessBits<'a>,
-    pub trace: TraceRef<'a, D>,
-    pub rects: &'a [Rect],
     pub replay: Option<ResidentRowHandle>,
 }
 
@@ -21,11 +19,11 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver, E: StageSink = ClearSend
     fn backend(&self) -> &Self::Backend;
     fn defer(&self, oracle: Self::Oracle) -> Self::Oracle;
 
-    fn commit<D: DigitWord, T: PreparedTranscript>(
+    fn commit<T: PreparedTranscript>(
         &self,
         checked: &CheckedInputs<'_, S::Scheme>,
         commit: TraceCommit<'_, S>,
-        source: TraceSource<'_, D>,
+        source: TraceSource<'_>,
         transcript: &mut T,
     ) -> Result<(Commitment<S>, Self::Oracle), PcsDispatchError>;
 
@@ -72,11 +70,11 @@ impl<S: BitsCommitmentDriver, E: StageSink> DriverBackend<S, E> for SinkBackend<
         self
     }
 
-    fn commit<D: DigitWord, T: PreparedTranscript>(
+    fn commit<T: PreparedTranscript>(
         &self,
         _checked: &CheckedInputs<'_, S::Scheme>,
         commit: TraceCommit<'_, S>,
-        source: TraceSource<'_, D>,
+        source: TraceSource<'_>,
         transcript: &mut T,
     ) -> Result<(Commitment<S>, Self::Oracle), PcsDispatchError> {
         if source.replay.is_some() {
@@ -113,11 +111,11 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
         self
     }
 
-    fn commit<D: DigitWord, T: PreparedTranscript>(
+    fn commit<T: PreparedTranscript>(
         &self,
         checked: &CheckedInputs<'_, S>,
         commit: TraceCommit<'_, S>,
-        source: TraceSource<'_, D>,
+        source: TraceSource<'_>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, Self::Oracle), PcsDispatchError> {
         if let Some(handle) = source.replay {
@@ -126,16 +124,10 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
             let rows = source.rows.host().map_err(|error| {
                 PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into())))
             })?;
-            self.ingress_and_commit_compact(
-                checked,
-                commit,
-                rows,
-                source.trace.compact_ingress_inputs(rows),
-                source.rects,
-                source.trace.try_reader(),
-                transcript,
-                CommitExecution::Cpu,
-            )
+            let staged = self
+                .ingress(checked, TraceRows::Host(rows))
+                .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
+            self.commit_trace(commit, staged, transcript, CommitExecution::Cpu)
         }
     }
 

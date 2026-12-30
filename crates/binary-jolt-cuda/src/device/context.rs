@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use std::mem::{size_of, MaybeUninit};
 use std::ops::Range;
 use std::ptr;
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(test)]
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
@@ -210,7 +210,7 @@ pub(crate) struct RegionLease(Arc<Claim>);
 
 #[derive(Debug)]
 struct Claim {
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(test)]
     uploaded: AtomicBool,
     state: Arc<Mutex<Submission>>,
     index: usize,
@@ -228,11 +228,11 @@ impl LeaseToken {
     }
 }
 
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(test)]
 #[derive(Debug)]
 pub(crate) struct UploadGuard(Arc<Claim>);
 
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(test)]
 impl Drop for UploadGuard {
     fn drop(&mut self) {
         self.0.uploaded.store(false, Ordering::Release);
@@ -240,7 +240,7 @@ impl Drop for UploadGuard {
 }
 
 impl RegionLease {
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(test)]
     pub(crate) fn claim_upload(&self) -> Option<UploadGuard> {
         (!self.0.uploaded.swap(true, Ordering::Acquire)).then(|| UploadGuard(Arc::clone(&self.0)))
     }
@@ -263,7 +263,7 @@ impl RegionLease {
         locked.available(index, placement)?;
         locked.uses[index].leased = true;
         Ok(Self(Arc::new(Claim {
-            #[cfg(any(test, feature = "test-utils"))]
+            #[cfg(test)]
             uploaded: AtomicBool::new(false),
             state: Arc::clone(state),
             index,
@@ -1155,7 +1155,7 @@ impl ProofContext {
         )
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(test)]
     pub(crate) fn read_slice_at<T: Copy>(
         &self,
         table: &DeviceTable<T>,
@@ -1188,7 +1188,7 @@ impl ProofContext {
         Ok(out)
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(test)]
     pub(crate) fn read_bytes_at(
         &self,
         table: &DeviceTable<u8>,
@@ -1216,7 +1216,7 @@ impl ProofContext {
         )
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(test)]
     pub(crate) fn fill_byte_at(
         &self,
         table: &DeviceTable<u8>,
@@ -1246,7 +1246,7 @@ impl ProofContext {
         })
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(test)]
     pub(crate) fn fill_table_byte<T>(
         &self,
         table: &DeviceTable<T>,

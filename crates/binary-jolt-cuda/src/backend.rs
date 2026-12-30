@@ -80,11 +80,10 @@ use jolt_program::preprocess::PublicIoMemory;
 use std::collections::BTreeSet;
 use std::error::Error as StdError;
 use std::ops::Deref;
-use std::ptr;
 #[cfg(any(test, feature = "test-utils"))]
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::ThreadId;
 
 use self::bitz::{AdmittedArithmetic, BitzError, StrictBigintState, StrictDispatch};
@@ -114,8 +113,8 @@ use crate::device::whir::{
 };
 use crate::device::DeviceTable;
 use crate::device::{
-    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
-    GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
+    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, ExpandedTrace, GpuError, HostScratch,
+    OpError, ProofContext, Shape, StreamInputs,
 };
 use crate::device::{TraceOrigin, TraceRows as ExpandedTraceRows};
 use crate::{CapabilityMiss, CudaError};
@@ -318,14 +317,12 @@ impl CudaBackend {
                 resident_prefix: Mutex::default(),
                 projected_weights: Mutex::default(),
                 snapshots: Arc::default(),
-                program_statics: OnceLock::new(),
                 host_scratch: stream
                     .as_ref()
                     .map(|s| s.shared_scratch())
                     .or_else(|| oracles.map(|o| Arc::clone(&o.host_scratch)))
                     .unwrap_or_default(),
                 stream,
-                early_prebuild: Arc::default(),
                 resident_state: Mutex::new(resident_state),
                 release_completions: Mutex::default(),
             }),
@@ -447,10 +444,8 @@ pub struct SessionResources<'a> {
     /// Device-resident projected cycle weights for the active proof's `router.cycles`.
     projected_weights: Mutex<Option<(ProofScope, ProjectedCycleWeights)>>,
     snapshots: Arc<SnapshotRegistry>,
-    program_statics: OnceLock<ProgramStatics>,
     host_scratch: Arc<HostScratch>,
     stream: Option<Arc<StreamInputs>>,
-    early_prebuild: Arc<Mutex<Option<EarlyPrebuildSlot>>>,
     resident_state: Mutex<ResidentSessionState>,
     release_completions: Mutex<StrictReleaseTracker>,
 }
@@ -469,22 +464,14 @@ impl SessionResources<'_> {
         }
     }
 
-    pub(crate) fn clear_early_prebuild(&self) {
-        EarlyPrebuildSlot::clear(&self.early_prebuild);
+    #[cfg(all(test, feature = "cuda"))]
+    pub(crate) fn install_test_expanded(&self, expanded: ExpandedTrace) {
+        *self.expanded.lock().unwrap_or_else(PoisonError::into_inner) = Some(expanded);
     }
 }
 
 impl Drop for SessionResources<'_> {
     fn drop(&mut self) {
-        if let Some(slot) = Arc::get_mut(&mut self.early_prebuild) {
-            drop(
-                slot.get_mut()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take(),
-            );
-        } else {
-            self.clear_early_prebuild();
-        }
         self.clear_all_compact_ports();
     }
 }
@@ -510,7 +497,6 @@ pub struct ProofBinding {
     rows: Option<Weak<[BitsRow]>>,
     device_only: bool,
     thread: ThreadId,
-    program: [u8; 32],
     history: Weak<Mutex<History>>,
 }
 
@@ -529,14 +515,9 @@ impl CudaSession<'_> {
         Arc::clone(&self.snapshots)
     }
 
-    pub(crate) fn early_prebuild_slot(&self) -> Weak<Mutex<Option<EarlyPrebuildSlot>>> {
-        Arc::downgrade(&self.early_prebuild)
-    }
-
     pub(crate) fn working_inputs(&self, shape: &Shape) -> Option<Arc<StreamInputs>> {
         let mut inputs = shape.stream_inputs()?;
         inputs.set_single_cut();
-        inputs.share_statics(&self.program_statics);
         inputs.share_scratch(&self.host_scratch);
         Some(Arc::new(inputs))
     }

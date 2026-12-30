@@ -1,13 +1,10 @@
 //! Dispatch each proof stage through its bound CUDA session.
 
-use super::pcs::CompactCommitInput;
 use super::*;
 use crate::bitz::pack::x_ingress::scatter_bigint_bands_on_device;
 use crate::device::schedule::preparation_pool;
 use crate::device::whir::FoldedAuxiliaryOracle;
-use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_prover::family::DeviceBigintClaim;
-use binary_jolt_prover::plane::{CompactIngressInputs, CycleReader};
 use binary_jolt_prover::prover::backend::{
     KeccakNativeProof, KeccakProverError, PortPartition, RoutedClaims,
 };
@@ -94,44 +91,17 @@ impl ProvingBackend for CudaSession<'_> {
         kernels: &CpuKernels<'_, D>,
         witness: BinaryWitnessView<'_>,
     ) -> Result<(), BinaryJoltProverError> {
+        let _ = witness;
         if self.is_strict() && self.shape.has_bitz_layouts() {
             let scope = kernels.session().proof_scope();
+            let slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
+            if slot
+                .as_ref()
+                .is_some_and(|trace| trace.belongs_to_proof(scope))
             {
-                let slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-                if slot
-                    .as_ref()
-                    .is_some_and(|trace| trace.belongs_to_proof(scope))
-                {
-                    return Ok(());
-                }
+                return Ok(());
             }
-            let native = witness.bits().map_err(device)?;
-            let proof = self.scoped(|binding| {
-                binding
-                    .rows
-                    .as_ref()
-                    .and_then(Weak::upgrade)
-                    .is_some_and(|rows| ptr::eq(rows.as_ptr(), native.as_ptr()))
-            })?;
-            return proof.track(Stage::Expand, || {
-                proof.bind_scope(scope)?;
-                let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-                drop(slot.take());
-                let missing = || {
-                    device(CapabilityMiss::Stage {
-                        stage: "trace.expand",
-                    })
-                };
-                let staged = self.rows_for_expansion(native).ok_or_else(missing)?;
-                let expanded = self
-                    .measure(4, || {
-                        proof.expand_trace(kernels, witness, native, staged, None)
-                    })?
-                    .ok_or_else(missing)?;
-                *slot = Some(expanded);
-                self.record(4);
-                Ok(())
-            });
+            return Err(self.fail_device_stage("trace.expand"));
         }
         Ok(())
     }
@@ -617,42 +587,7 @@ impl ProvingBackend for CudaSession<'_> {
         checked: &CheckedInputs<'_, S>,
         rows: TraceRows<'a, CudaResidentRows>,
     ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
-        self.ingress_compact(checked, rows, None, &[])
-    }
-
-    fn ingress_compact<'a, S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        rows: TraceRows<'a, CudaResidentRows>,
-        compact: Option<CompactIngressInputs<'_>>,
-        rects: &[Rect],
-    ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
-        self.checked_ingress(checked, || self.stage_ingress_compact(rows, compact, rects))
-    }
-
-    fn ingress_and_commit_compact<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        commit: TraceCommit<'_, S>,
-        rows: &Arc<[BitsRow]>,
-        compact: Option<CompactIngressInputs<'_>>,
-        rects: &[Rect],
-        reader: Option<CycleReader<'_, D>>,
-        transcript: &mut T,
-        execution: CommitExecution,
-    ) -> Result<(S::Commitment, Self::Oracle<S>), PcsDispatchError> {
-        self.ingress_and_commit_compact_stream(
-            checked,
-            commit,
-            CompactCommitInput {
-                rows,
-                compact,
-                rects,
-                reader,
-            },
-            transcript,
-            execution,
-        )
+        self.checked_ingress(checked, || self.stage_ingress(rows))
     }
 
     fn prepare_batch_replay<S: BitsCommitmentScheme>(
@@ -822,7 +757,6 @@ impl ProvingBackend for CudaSession<'_> {
             #[cfg(any(test, feature = "test-utils"))]
             diagnostic: diag,
             thread: std::thread::current().id(),
-            program: digest,
             history: Arc::downgrade(&self.proofs),
         });
         drop(history);
@@ -910,41 +844,12 @@ impl ProvingBackend for CudaSession<'_> {
         let proof = self.for_proof(checked)?;
         let scope = kernels.session().proof_scope();
         proof.bind_scope(scope)?;
-        let early = self.is_strict()
-            && checked.families().has_integer_records()
-            && self.shape.bitz_layouts_for(checked.families()).is_some();
-        let pre_expanded = slot.take_if(|trace| trace.belongs_to_proof(scope));
-        let already_expanded = pre_expanded.is_some();
-        let expanded = if let Some(trace) = pre_expanded {
-            Some(trace)
-        } else if early {
-            None
-        } else {
-            drop(slot.take());
-            let native = witness.bits().ok();
-            let staged = native.and_then(|native| self.rows_for_expansion(native));
-            proof.track(Stage::Expand, || {
-                let expanded = self.measure(4, || match (native, staged) {
-                    (Some(native), Some(staged)) => proof.expand_trace(
-                        kernels,
-                        witness,
-                        native,
-                        staged,
-                        Some(checked.families()),
-                    ),
-                    _ => Ok(None),
-                })?;
-                if expanded.is_none() {
-                    return Err(self.fail_device_stage("trace.expand"));
-                }
-                Ok::<_, BinaryJoltProverError>(expanded)
-            })?
-        };
+        let expanded = slot.take_if(|trace| trace.belongs_to_proof(scope));
+        if expanded.is_none() {
+            return Err(self.fail_device_stage("trace.expand"));
+        }
         let proved = proof.track(Stage::Outer, || {
             self.measure(3, || {
-                if early && expanded.is_none() {
-                    return Err(self.fail_device_stage("trace.expand"));
-                }
                 proof.prove_outer(
                     checked,
                     kernels,
@@ -957,9 +862,6 @@ impl ProvingBackend for CudaSession<'_> {
                 )
             })
         })?;
-        if expanded.is_some() && !already_expanded {
-            self.record(4);
-        }
         *slot = expanded;
         Ok(proved)
     }

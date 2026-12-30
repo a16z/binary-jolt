@@ -5,21 +5,17 @@ use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::ptr;
 use std::sync::{Arc, PoisonError};
 
-use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
 use binary_jolt_prover::error::BinaryJoltProverError;
-use binary_jolt_prover::plane::{BinaryWitnessView, CompactIngressInputs, CycleReader, DigitWord};
+use binary_jolt_prover::plane::BinaryWitnessView;
 use binary_jolt_prover::prover::backend::ResidentRowHandle;
-use binary_jolt_prover::prover::{
-    CpuKernels, ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
-};
+use binary_jolt_prover::prover::{TraceCommit, TraceOpeningRequest, TraceRows};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::BitsWire;
-use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::F128;
 
@@ -31,9 +27,7 @@ use crate::device::whir::{
     self, FoldedAuxiliaryOracle, FoldedWhirError, RecordRows, RecordRowsLease, RowsClaim,
     WhirWorkspace,
 };
-#[cfg(all(test, feature = "cuda"))]
-use crate::device::CpuWords;
-use crate::device::{expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError};
+use crate::device::{DeviceTable, OpError};
 
 impl CudaResidentRows {
     pub(super) fn matches(&self, workspace: &Arc<WhirWorkspace>, host: &Arc<[BitsRow]>) -> bool {
@@ -63,15 +57,6 @@ impl StagedRows {
             claim: resident.claimed.share(),
             owner: Arc::new(()),
         }
-    }
-
-    /// Whether the region still holds these rows under `workspace`'s claim
-    /// and they begin with the witness's `native` rows.
-    pub(super) fn holds(&self, workspace: &Arc<WhirWorkspace>, native: &[BitsRow]) -> bool {
-        self.claim.belongs_to(workspace)
-            && self.host.as_ref().is_some_and(|host| {
-                ptr::eq(host.as_ptr(), native.as_ptr()) && native.len() <= host.len()
-            })
     }
 
     /// Whether the region still holds `witness`'s rows under `workspace`'s claim.
@@ -141,13 +126,6 @@ impl CudaAuxiliaryCommitted {
     }
 }
 
-pub(super) struct CompactCommitInput<'a, D: DigitWord> {
-    pub(super) rows: &'a Arc<[BitsRow]>,
-    pub(super) compact: Option<CompactIngressInputs<'a>>,
-    pub(super) rects: &'a [Rect],
-    pub(super) reader: Option<CycleReader<'a, D>>,
-}
-
 impl CudaSession<'_> {
     pub(super) fn record_rows_lease(&self) -> Option<Arc<RecordRows>> {
         self.record_rows
@@ -183,21 +161,10 @@ impl CudaSession<'_> {
         Ok(Some(table))
     }
 
-    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-    pub(super) fn stage_ingress<'a>(
+    pub(crate) fn stage_ingress<'a>(
         &self,
         rows: TraceRows<'a, CudaResidentRows>,
     ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
-        self.stage_ingress_compact(rows, None, &[])
-    }
-
-    pub(crate) fn stage_ingress_compact<'a>(
-        &self,
-        rows: TraceRows<'a, CudaResidentRows>,
-        compact: Option<CompactIngressInputs<'_>>,
-        rects: &[Rect],
-    ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
-        let _ = (compact, rects);
         let workspace = self.context.whir_workspace();
         let host = match rows {
             TraceRows::Host(host) => host,
@@ -239,82 +206,6 @@ impl CudaSession<'_> {
                 row_count: host.len(),
             },
         })
-    }
-
-    pub(super) fn ingress_and_commit_compact_stream<
-        S: BitsCommitmentProver,
-        T: PreparedTranscript,
-        D: DigitWord,
-    >(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        commit: TraceCommit<'_, S>,
-        input: CompactCommitInput<'_, D>,
-        transcript: &mut T,
-        execution: CommitExecution,
-    ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
-        let CompactCommitInput {
-            rows,
-            compact,
-            rects,
-            mut reader,
-        } = input;
-        let Some(stream) = self.stream.as_ref() else {
-            let staged = self
-                .ingress_compact(checked, TraceRows::Host(rows), compact, rects)
-                .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
-            return self.commit_trace_with(commit, staged, transcript, execution, None);
-        };
-        let mut prepared = stream
-            .take_prepared(rows)
-            .map_err(|error| scheme(device(error)))?;
-        let upload_bytes = self.context.device().plan.upload_bytes();
-        let stage_layout = self
-            .shape
-            .expand_layout_for(checked.families())
-            .filter(|layout| {
-                layout.can_stage_at_commit()
-                    && (!self.shape.has_bitz_layouts()
-                        || (self.is_strict() && checked.families().has_integer_records()))
-            });
-        let staged = self
-            .checked_ingress(checked, || {
-                self.stage_ingress_compact(TraceRows::Host(rows), compact, rects)
-            })
-            .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
-        let mut built = None;
-        let mut collect = || {
-            prepared.take().or_else(|| {
-                if upload_bytes == 0 {
-                    return None;
-                }
-                let (layout, reader) = self.shape.expand_layout().zip(reader.take())?;
-                stream.build_input(layout, upload_bytes, rows, &reader)
-            })
-        };
-        let committed = if let Some(layout) = stage_layout {
-            let mut stage_during_commit = || {
-                if let Some(mut prebuilt) = collect() {
-                    prebuilt.stage_on(&self.context, layout, stream);
-                    built = Some(prebuilt);
-                }
-            };
-            self.commit_trace_with(
-                commit,
-                staged,
-                transcript,
-                execution,
-                Some(&mut stage_during_commit),
-            )
-        } else {
-            self.commit_trace_with(commit, staged, transcript, execution, None)
-        };
-        let built = built.or_else(collect);
-        let mut committed = committed?;
-        if let (CudaOracle::Device(device), Some(input)) = (&mut committed.1, built) {
-            device.oracle.prebuilt = Some(stream.bind_prebuilt(input));
-        }
-        Ok(committed)
     }
 
     pub(super) fn commit_trace_with<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -554,83 +445,5 @@ impl CudaSession<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .rows
             .take()
-    }
-
-    /// Expands the trace words into the shape's expansion tables when the
-    /// shape declared them and ingress staged this witness's rows: committed
-    /// rows that begin with the witness's native rows, which family growth
-    /// sheets may follow. Leaves the CPU's words as the only copy otherwise.
-    pub(super) fn expand_trace<D: DigitWord>(
-        &self,
-        kernels: &CpuKernels<'_, D>,
-        witness: BinaryWitnessView<'_>,
-        native: &[BitsRow],
-        staged: StagedRows,
-        late: Option<&FamilyDescriptor>,
-    ) -> Result<Option<ExpandedTrace>, BinaryJoltProverError> {
-        let Some(layout) = late.map_or_else(
-            || self.shape.expand_layout(),
-            |families| self.shape.expand_layout_for(families),
-        ) else {
-            return Ok(None);
-        };
-        let Ok(reader) = kernels.session().cycle_reader(witness) else {
-            return Ok(None);
-        };
-        let suffix = ConstantSuffix::of_reader(&reader, witness.cycle_count());
-        let source = ExpandSource {
-            layout: witness.layout(),
-            bytecode: witness.bytecode().rows(),
-            rows: native,
-            claim: staged.claim,
-            cycles: witness.cycle_count(),
-            ram_trace: self.shape.memory_trace(),
-            truth: &reader,
-            suffix,
-        };
-        let scope = kernels.session().proof_scope();
-        let expanded = expand(&self.context, layout, source, self.stream.as_ref())
-            .map_err(device)?
-            .map(|trace| trace.bind_proof(scope));
-        if expanded.is_some() {
-            let existing = self.reserved_replay_invocation(scope);
-            self.clear_proof_router_state();
-            // Preserve an invocation reservation already saved before scatter;
-            // otherwise draw from the monotonic port invocation counter before
-            // any outer/router stage runs.
-            let invocation = match existing {
-                Some(invocation) => invocation,
-                None => crate::device::schedule::ram::ports::next_invocation().map_err(device)?,
-            };
-            self.reserve_replay_invocation(scope, invocation);
-        }
-        if expanded.is_some() && self.stream.is_some() {
-            // Expansion checked the witness against the planned bytecode before staging.
-            let mut history = self.proofs.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(binding) = &self.binding {
-                history.program = Some(binding.program);
-            }
-        }
-        Ok(expanded)
-    }
-
-    /// Expands and publishes the trace under the lock shared with its readers
-    /// and openings.
-    #[cfg(all(test, feature = "cuda"))]
-    pub(crate) fn publish_expansion<T: CpuWords>(
-        &self,
-        source: ExpandSource<'_, T>,
-    ) -> Result<(), BinaryJoltProverError> {
-        let Some(layout) = self.shape.expand_layout() else {
-            return Ok(());
-        };
-        let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-        let expanded =
-            expand(&self.context, layout, source, self.stream.as_ref()).map_err(device)?;
-        if expanded.is_some() {
-            self.record(4);
-        }
-        *slot = expanded;
-        Ok(())
     }
 }

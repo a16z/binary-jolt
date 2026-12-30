@@ -79,22 +79,6 @@ impl CudaSession<'_> {
         self.shape.expand_layout().is_some() || self.shape.has_reduce_cycles()
     }
 
-    pub(super) fn rows_for_expansion(&self, native: &[BitsRow]) -> Option<StagedRows> {
-        let _ = self.shape.expand_layout()?;
-        let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-        let holds = |rows: &StagedRows| rows.holds(self.context.whir_workspace(), native);
-        if self.shape.has_reduce_cycles() {
-            let rows = staged.rows.as_ref().filter(|&rows| holds(rows))?;
-            return Some(StagedRows {
-                host: rows.host.clone(),
-                row_count: rows.row_count,
-                claim: rows.claim.share(),
-                owner: Arc::clone(&rows.owner),
-            });
-        }
-        staged.rows.take_if(|rows| holds(rows))
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "the device reduction binds transcript, wire, and hosted callbacks"

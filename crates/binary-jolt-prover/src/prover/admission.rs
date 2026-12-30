@@ -910,10 +910,6 @@ impl WitnessAdmission {
         self.relaid.is_some() || self.family.is_some()
     }
 
-    pub(crate) fn has_relaid(&self) -> bool {
-        self.relaid.is_some()
-    }
-
     pub(crate) fn family_rows(&self) -> Option<&Arc<[BitsRow]>> {
         self.family.as_ref().and_then(|(_, rows)| rows.as_ref())
     }

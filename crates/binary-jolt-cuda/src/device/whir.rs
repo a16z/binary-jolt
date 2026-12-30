@@ -67,7 +67,6 @@ use self::resident::ResidentLevelZero;
 use self::stream::{run, Stream};
 use crate::device::context::lock;
 use crate::device::encoding::limbs;
-use crate::device::expand::Prebuilt;
 #[cfg(all(feature = "test-utils", feature = "cuda"))]
 use crate::device::ffi::vram::{self, ENABLED as VRAM_ENABLED};
 #[cfg(all(feature = "test-utils", any(feature = "cuda", test)))]
@@ -479,7 +478,6 @@ pub struct FoldedWhirOracle {
     /// Released when the opening ends or the oracle drops, unless a
     /// [`RowsClaim`] share still holds it.
     claim: OracleClaim,
-    pub(crate) prebuilt: Option<Arc<Mutex<Option<Prebuilt>>>>,
     record_rows: Option<RecordRowsLease>,
 }
 
@@ -519,7 +517,6 @@ pub(crate) fn commit_claimed_with<T: FieldTranscript<F128>>(
         FoldedWhirOracle {
             state,
             claim: OracleClaim(rows.claim),
-            prebuilt: None,
             record_rows: None,
         },
     ))
@@ -592,10 +589,8 @@ impl FoldedWhirOracle {
         let Self {
             state,
             claim,
-            prebuilt,
             record_rows,
         } = self;
-        drop(prebuilt);
         let result = claim.0.workspace.overwriting_expansion(|| open(state));
         drop(claim);
         drop(record_rows);

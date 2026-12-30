@@ -7,22 +7,38 @@ use crate::capability::{
 use crate::continuation_plan::{AdvisedCut, CutPlanCache};
 #[cfg(feature = "cuda")]
 use crate::continuation_plan::{CompiledCut, ReleaseOracles};
+#[cfg(feature = "cuda")]
+use crate::device::execute::{ExecChunkInput, ExecProgram, ExecRecordDomains};
 use crate::device::schedule::router_slots::ResidentPrefixTables;
 use crate::device::{fits, ExpandCapacity, Rv64iPlanError, Shape, StrictReleaseCapacities};
-use binary_jolt_arith::{
-    integer::MOpcode, Addon, Configuration, CycleFacts, FamilyKind, TraceExponent,
-};
+#[cfg(feature = "cuda")]
+use crate::{CudaSession, DeviceExecTarget};
+#[cfg(feature = "cuda")]
+use binary_jolt_arith::CycleFacts;
+use binary_jolt_arith::{integer::MOpcode, Addon, Configuration, FamilyKind, TraceExponent};
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_pcs::backend::CheckedCommitShape;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::backend::BinaryJoltBackend;
+#[cfg(feature = "cuda")]
+use binary_jolt_prover::continuation::{capacity::CapacityPolicy, RecordBudget};
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::optimized::source::SourcePreparation;
-use binary_jolt_prover::plane::BinaryJoltWitness;
+#[cfg(feature = "cuda")]
+use binary_jolt_prover::plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness};
 use binary_jolt_prover::prover::{
-    admit_resident_statement, prove_with_untrusted_advice_in, CpuBackend, ProverPreprocessing,
-    ResidentAdmissionSpec,
+    admit_resident_statement, ProverPreprocessing, ResidentAdmissionSpec,
+};
+#[cfg(feature = "cuda")]
+use binary_jolt_prover::prover::{
+    prove_device_with_untrusted_advice_in, prove_with_untrusted_advice_in, CpuBackend,
 };
 use binary_jolt_prover::test_programs::asm;
 use binary_jolt_trace::trace_adapt;
+#[cfg(feature = "cuda")]
+use binary_jolt_tracer::segment::{Scout, Segment, SegmentData};
+#[cfg(feature = "cuda")]
+use binary_jolt_tracer::BinaryJoltProgram;
 use binary_jolt_verifier::admission::bounds::MAX_FRONTEND_MEMBERS;
 use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
@@ -31,7 +47,9 @@ use binary_jolt_verifier::bitz::bigint::BigintHeader;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::continuation::Role;
 use binary_jolt_verifier::grinding::RoundBatch;
-use binary_jolt_verifier::proof::{self, LinkPresence};
+use binary_jolt_verifier::proof;
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::proof::LinkPresence;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
@@ -39,6 +57,8 @@ use binary_jolt_verifier::whir::params::ParameterSet;
 use binary_jolt_verifier::whir::WhirBits;
 use binary_jolt_verifier::HashSuite;
 use common::jolt_device::MemoryConfig;
+#[cfg(feature = "cuda")]
+use jolt_program::execution::TraceInputs;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 fn release_mask63_fixture(
@@ -478,6 +498,7 @@ fn strict_release_multicut_differing_descriptors_both_suites() {
     }
 }
 
+#[cfg(feature = "cuda")]
 fn build_mask63_elf(include_gf: bool, read_gf_hi: bool, include_sponge: bool) -> Vec<u8> {
     use binary_jolt_isa::{BigintFlavour, KeccakCall};
 
@@ -520,10 +541,12 @@ fn build_mask63_elf(include_gf: bool, read_gf_hi: bool, include_sponge: bool) ->
     build_elf64(&words, &[], StrtabOrder::GnuLd)
 }
 
+#[cfg(feature = "cuda")]
 fn build_mask63_occupied_elf_words(include_sponge: bool) -> Vec<u8> {
     build_mask63_elf(true, false, include_sponge)
 }
 
+#[cfg(feature = "cuda")]
 fn build_mask63_occupied_elf() -> Vec<u8> {
     build_mask63_occupied_elf_words(false)
 }
@@ -569,47 +592,51 @@ fn build_mask63_multi_provider_elf(with_crossings: bool, mul_blocks: i32) -> Vec
     build_elf64(&words, &[], StrtabOrder::GnuLd)
 }
 
-mod audit;
-
+#[cfg(feature = "cuda")]
 struct Occupied {
     pre: ProverPreprocessing<WhirBits>,
     statement: Statement,
-    witness: BinaryJoltWitness,
     cpu_proof: Vec<u8>,
-    #[cfg(feature = "cuda")]
     advice: AdviceRegion,
-    #[cfg(feature = "cuda")]
     compiled: Arc<CompiledCut>,
-    #[cfg(feature = "cuda")]
     families: FamilyDescriptor,
+    exec_program: Arc<ExecProgram>,
+    segments: Vec<Segment>,
+    data: SegmentData,
+    cycles: usize,
+    expanded_rows: usize,
+    final_pc: u64,
+    initial_ram: Arc<Vec<(u64, u64)>>,
+    initial_registers: Vec<u64>,
+    final_registers: Vec<u64>,
+    final_ram: Arc<Vec<u64>>,
+    committed_rows: usize,
 }
 
+#[cfg(feature = "cuda")]
 enum Occupancy {
     Binary,
-    #[cfg(feature = "cuda")]
     Providers,
-    #[cfg(feature = "cuda")]
     Crossings,
-    #[cfg(feature = "cuda")]
     Mixed,
 }
 
+#[cfg(feature = "cuda")]
 fn occupied(suite: HashSuite) -> Occupied {
     occupied_with_elf(suite, build_mask63_occupied_elf())
 }
 
+#[cfg(feature = "cuda")]
 fn occupied_with_elf(suite: HashSuite, elf: Vec<u8>) -> Occupied {
     occupied_from_elf(elf, suite, Occupancy::Binary)
 }
 
+#[cfg(feature = "cuda")]
 fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Occupied {
     let (binary, straddles, providers) = match occupancy {
         Occupancy::Binary => (true, true, true),
-        #[cfg(feature = "cuda")]
         Occupancy::Providers => (false, false, true),
-        #[cfg(feature = "cuda")]
         Occupancy::Crossings => (false, true, false),
-        #[cfg(feature = "cuda")]
         Occupancy::Mixed => (false, true, true),
     };
     let advice_bytes = [0u8; 8];
@@ -677,11 +704,12 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
         out.trace.final_pc(),
     )
     .unwrap();
+    let initial_ram = pre.initial_ram(&base_checked);
     let witness = BinaryJoltWitness::from_captured_facts(
         base_checked.layout().clone(),
         pre.statics().bytecode.clone(),
         &out.trace.facts,
-        pre.initial_ram(&base_checked),
+        initial_ram.clone(),
         &statement.device.memory_layout,
         &out.trace.ports,
         &out.trace.straddles,
@@ -734,24 +762,143 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
             oracle_bytes_for(&pre, advice),
         )
         .unwrap();
-    let memory = compiled.shape.memory_layouts_for(checked.families());
-    assert_eq!(memory.has_pair_reads(), binary);
-    assert_eq!(memory.has_pair_writes(), binary);
-    assert!(memory.covers_hosted_ports(&checked));
-    #[cfg(feature = "cuda")]
+    let memory_layouts = compiled.shape.memory_layouts_for(checked.families());
+    assert_eq!(memory_layouts.has_pair_reads(), binary);
+    assert_eq!(memory_layouts.has_pair_writes(), binary);
+    assert!(memory_layouts.covers_hosted_ports(&checked));
     let families = checked.families().clone();
+
+    let scout_domains = RecordBudget::scout_domains_for(&pre, log_t).unwrap();
+    let exec_program = Arc::new(
+        ExecProgram::build_bound(
+            &pre,
+            families.layout(),
+            &ExecRecordDomains::from_record_domains(&scout_domains),
+        )
+        .unwrap(),
+    );
+    let program =
+        BinaryJoltProgram::from_elf_bytes_with_profile(elf, RELEASE_CONFIGURATION.source_profile());
+    let mut scout = Scout::for_program(
+        &program,
+        pre.bytecode(),
+        DecodeMode::Strict,
+        None,
+        TraceInputs::new(
+            Vec::new(),
+            advice_bytes.to_vec(),
+            Vec::new(),
+            admitted.memory_config(),
+        ),
+        scout_domains,
+        &pre.image(),
+    )
+    .unwrap();
+    let mut segments = Vec::new();
+    let mut expanded_rows = 0_usize;
+    while let Some(seg) = scout.next_segment().unwrap() {
+        expanded_rows += usize::try_from(seg.census.rows).unwrap();
+        segments.push(seg);
+    }
+    let final_ckpt = scout.checkpoint();
+    let final_pc = final_ckpt.pc;
+    let ram_words = 1_usize << out.trace.log_K_ram;
+    let mut final_ram = vec![0_u64; ram_words];
+    scout.copy_final_ram_into_zeroed(&mut final_ram);
+    let data = scout.take_data();
+    let regs = families.layout().configuration().register_count();
+    let initial_registers = vec![0_u64; regs];
+    let final_registers: Vec<u64> = std::iter::once(0)
+        .chain(final_ckpt.registers)
+        .take(regs)
+        .collect();
+    let cycles = 1_usize << log_t;
+    let committed_rows = cycles << families.placement().log_committed_sheets();
+
     Occupied {
         pre,
         statement,
-        witness,
         cpu_proof,
-        #[cfg(feature = "cuda")]
         advice,
-        #[cfg(feature = "cuda")]
         compiled,
-        #[cfg(feature = "cuda")]
         families,
+        exec_program,
+        segments,
+        data,
+        cycles,
+        expanded_rows,
+        final_pc,
+        initial_ram: Arc::new(initial_ram),
+        initial_registers,
+        final_registers,
+        final_ram: Arc::new(final_ram),
+        committed_rows,
     }
+}
+
+#[cfg(feature = "cuda")]
+fn clone_segment_data(data: &SegmentData) -> SegmentData {
+    SegmentData {
+        checkpoints: data.checkpoints.clone(),
+        tape: data.tape.clone(),
+        tape_origin: data.tape_origin,
+        ports: data.ports.clone(),
+        post_words: data.post_words.clone(),
+        record_counts: data.record_counts.clone(),
+    }
+}
+
+#[cfg(feature = "cuda")]
+fn prove_occupied_cut(
+    case: &Occupied,
+    session: &CudaSession<'_>,
+    cut_index: u64,
+    advice_bytes: &[u8],
+) -> Vec<u8> {
+    let exec_input = ExecChunkInput::from_segment_data(
+        &case.exec_program,
+        case.pre.bytecode(),
+        &case.segments,
+        clone_segment_data(&case.data),
+        case.cycles,
+        case.final_pc,
+    )
+    .unwrap();
+    let target = DeviceExecTarget::single_chunk(
+        *case.pre.program().binding_digest(),
+        cut_index,
+        case.cycles,
+        case.committed_rows,
+    );
+    let exec_out = session
+        .execute_device_segments(&case.pre, target, &case.exec_program, exec_input)
+        .unwrap();
+    let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
+        layout: case.families.layout().clone(),
+        bytecode: case.pre.shared_bytecode().clone(),
+        cycles: case.cycles,
+        constant_tail: (case.expanded_rows < case.cycles).then_some(case.expanded_rows),
+        initial_ram: Arc::clone(&case.initial_ram),
+        initial_registers: case.initial_registers.clone(),
+        final_registers: case.final_registers.clone(),
+        final_ram: Arc::clone(&case.final_ram),
+        final_pc: case.final_pc,
+        capacity_policy: CapacityPolicy::default(),
+        post_words: exec_out.post_words,
+        io: case.statement.device.memory_layout.clone(),
+        sidecars: exec_out.sidecars,
+        exec_id: Some(exec_out.exec_id),
+    })
+    .unwrap();
+    prove_device_with_untrusted_advice_in(
+        &case.pre,
+        &case.statement,
+        &witness,
+        &BinaryJoltBackend::optimized(),
+        session,
+        advice_bytes,
+    )
+    .unwrap()
 }
 
 // keep: (d) native CUDA mask-63 strict release matches CPU proof bytes across both Sha3_256 and Keccak256
@@ -765,16 +912,8 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
 
     let advice_bytes = [0u8; 8];
     for suite in HashSuite::ALL {
-        let Occupied {
-            pre,
-            statement,
-            witness,
-            cpu_proof,
-            advice,
-            compiled,
-            ..
-        } = occupied(suite);
-        let oracles = ReleaseOracles::new(&pre, advice, 5).unwrap();
+        let case = occupied(suite);
+        let oracles = ReleaseOracles::new(&case.pre, case.advice, 5).unwrap();
         let oracle_session = oracles.session().unwrap();
         let backend = if suite == HashSuite::Sha3_256 {
             use crate::device::{DeviceHandles, GpuError, Refusal};
@@ -784,49 +923,40 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             let mut grown =
                 CudaBackend::from_handles_with_plan(handles, &small, fits(&small).unwrap(), 0)
                     .unwrap();
-            let target = &compiled.arena;
+            let target = &case.compiled.arena;
             let initial_cap = grown.arena_capacity();
             let initial_gen = grown.arena_generation();
             assert!(matches!(
-                grown.replan_in_place(&compiled.shape, target.clone(), initial_cap),
+                grown.replan_in_place(&case.compiled.shape, target.clone(), initial_cap),
                 Err(GpuError::Refused(Refusal::Exceeds { .. }))
             ));
             assert_eq!(grown.arena_generation(), initial_gen);
             grown
-                .replan_in_place(&compiled.shape, target.clone(), target.bytes())
+                .replan_in_place(&case.compiled.shape, target.clone(), target.bytes())
                 .unwrap();
             let grown_gen = grown.arena_generation();
             assert_ne!(grown_gen, initial_gen);
             grown
-                .replan_in_place(&compiled.shape, target.clone(), grown.arena_capacity())
+                .replan_in_place(&case.compiled.shape, target.clone(), grown.arena_capacity())
                 .unwrap();
             assert_eq!(grown.arena_generation(), grown_gen);
             grown
         } else {
-            CudaBackend::new(0, &compiled.shape).unwrap()
+            CudaBackend::new(0, &case.compiled.shape).unwrap()
         };
         let session = backend
             .session_with_oracles(
-                &compiled.shape,
-                Some(&compiled.arena),
+                &case.compiled.shape,
+                Some(&case.compiled.arena),
                 Some(&oracle_session),
-                oracle_session.working_inputs(&compiled.shape),
+                oracle_session.working_inputs(&case.compiled.shape),
             )
             .unwrap();
-        assert!(session.stage_image(&pre));
+        assert!(session.stage_image(&case.pre));
 
         // Reuse the session to exercise port-view leases across cuts.
         for cuts in 1..=2 {
-            let gpu_proof = prove_with_untrusted_advice_in(
-                &pre,
-                &statement,
-                &witness,
-                &BinaryJoltBackend::optimized(),
-                &session,
-                &advice_bytes,
-                SourcePreparation::Cpu,
-            )
-            .unwrap();
+            let gpu_proof = prove_occupied_cut(&case, &session, cuts as u64, &advice_bytes);
             let snap = session.strict_release_completions();
             assert_eq!(snap.keccak_layers, 12);
             assert!(
@@ -849,10 +979,10 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
                     bytecode: cuts,
                 }
             );
-            assert_eq!(gpu_proof, cpu_proof);
+            assert_eq!(gpu_proof, case.cpu_proof);
             let _ = verify(VerifyRequest::required_bytes(
-                pre.verifier(),
-                &statement,
+                case.pre.verifier(),
+                &case.statement,
                 &gpu_proof,
             ))
             .unwrap();
@@ -948,38 +1078,20 @@ fn check_binary_empty(case: Occupied) {
     use crate::CudaBackend;
     use binary_jolt_verifier::verifier::{verify, VerifyRequest};
 
-    let Occupied {
-        pre,
-        statement,
-        witness,
-        cpu_proof,
-        advice,
-        compiled,
-        ..
-    } = case;
-    let oracles = ReleaseOracles::new(&pre, advice, 5).unwrap();
+    let oracles = ReleaseOracles::new(&case.pre, case.advice, 5).unwrap();
     let oracle_session = oracles.session().unwrap();
-    let backend = CudaBackend::new(0, &compiled.shape).unwrap();
+    let backend = CudaBackend::new(0, &case.compiled.shape).unwrap();
     let session = backend
         .session_with_oracles(
-            &compiled.shape,
-            Some(&compiled.arena),
+            &case.compiled.shape,
+            Some(&case.compiled.arena),
             Some(&oracle_session),
-            oracle_session.working_inputs(&compiled.shape),
+            oracle_session.working_inputs(&case.compiled.shape),
         )
         .unwrap();
-    assert!(session.stage_image(&pre));
+    assert!(session.stage_image(&case.pre));
     for cuts in 1..=2 {
-        let gpu_proof = prove_with_untrusted_advice_in(
-            &pre,
-            &statement,
-            &witness,
-            &BinaryJoltBackend::optimized(),
-            &session,
-            &[0u8; 8],
-            SourcePreparation::Cpu,
-        )
-        .unwrap();
+        let gpu_proof = prove_occupied_cut(&case, &session, cuts as u64, &[0u8; 8]);
         assert_eq!(session.router_slots_work(), cuts);
         assert_eq!(session.router_cycles_work(), cuts);
         assert_eq!(session.memory_fallbacks(), MemoryWork::default());
@@ -992,10 +1104,10 @@ fn check_binary_empty(case: Occupied) {
                 bytecode: cuts,
             }
         );
-        assert_eq!(gpu_proof, cpu_proof);
+        assert_eq!(gpu_proof, case.cpu_proof);
         let _ = verify(VerifyRequest::required_bytes(
-            pre.verifier(),
-            &statement,
+            case.pre.verifier(),
+            &case.statement,
             &gpu_proof,
         ))
         .unwrap();

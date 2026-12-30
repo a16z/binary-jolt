@@ -33,8 +33,8 @@ use crate::{
         device_free_bytes, whir, ArenaPlan, DeviceHandles, ExpandCapacity, StreamArtifacts,
         StreamInputs, ALIGN, DEVICE_BYTES,
     },
-    fits, virtual_operand_capability, CapabilityMiss, ContinuationPlanError, CudaBackend,
-    CudaSession, GpuError, Refusal, Shape,
+    fits, CapabilityMiss, ContinuationPlanError, CudaBackend, CudaSession, GpuError, Refusal,
+    Shape,
 };
 
 // Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~701 MiB on 5090).
@@ -370,7 +370,6 @@ impl ReleaseStream<'_> {
         let Self {
             oracles, working, ..
         } = self;
-        oracles.clear_early_prebuild();
         let (mut parked, mut first_error) =
             match working.into_inner().unwrap_or_else(PoisonError::into_inner) {
                 WorkingArena::Handles(handles) => {
@@ -405,7 +404,6 @@ impl ReleaseStream<'_> {
     }
 
     fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
-        virtual_operand_capability(&cut.families)?;
         if let Some(words) = cut.snapshot.filter(|&n| n > self.max_log_words) {
             return Err(format!(
                 "snapshot exponent {words} exceeds the streaming limit {}",
@@ -442,7 +440,6 @@ impl ReleaseStream<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .plan_working(preprocessing, log_t, index, role, cut, oracle_bytes)?;
         let inputs = self.oracles.working_inputs(&compiled.shape);
-        let _ = self.oracles.early_prebuild_slot();
         Ok(WorkingCut {
             index,
             role,

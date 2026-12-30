@@ -40,11 +40,8 @@ pub(crate) use budget::{
 pub use context::ProofContext;
 pub(crate) use context::RegionLease;
 pub use error::{CudaFault, GpuError, OpError};
-#[cfg(all(test, feature = "cuda"))]
-pub(crate) use expand::CpuWords;
 pub(crate) use expand::{
-    expand, ConstantSuffix, EarlyPrebuildSlot, ExpandSource, HostScratch, ProgramStatics,
-    RamDigest, ReadPortScratch, StreamInputs, TraceOrigin, TraceRows,
+    ConstantSuffix, HostScratch, RamDigest, ReadPortScratch, StreamInputs, TraceOrigin, TraceRows,
 };
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;

@@ -618,12 +618,6 @@ fn prove_in_execution_with<
                     trace_commit,
                     TraceSource {
                         rows: witness.bits,
-                        trace,
-                        rects: if family.is_some() {
-                            checked.families().placement().rects()
-                        } else {
-                            &[]
-                        },
                         replay,
                     },
                     &mut transcript,
