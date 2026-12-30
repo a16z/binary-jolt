@@ -28,7 +28,7 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io::Write,
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -41,7 +41,6 @@ use binary_jolt_tracer::{
     transpile::{NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram},
     BinaryJoltProgram, SourceTracerBackend,
 };
-use binary_jolt_verifier::HashSuite;
 use common::jolt_device::{MemoryConfig, MemoryLayout};
 use jolt_program::execution::{JoltProgram, TraceInputs};
 use serde::Serialize;
@@ -52,8 +51,6 @@ use tracing_subscriber::{filter::Targets, layer::SubscriberExt, Layer, Registry}
 
 #[path = "segment_scout/digest.rs"]
 mod digest;
-#[path = "segment_scout/full.rs"]
-mod full;
 #[path = "segment_scout/lock.rs"]
 mod lock;
 
@@ -63,38 +60,10 @@ use lock::BenchLock;
 use binary_jolt_recursion::ethblock_memory;
 use ethblock_memory::ETHEREUM_BLOCK_MEMORY;
 
-const USAGE: &str =
-    "segment_scout ELF --log-t N [--mode bare|full] [--producer interpreter|native] \
-    [--native-scout DIR] [--row production|benchmark] [--suite sha3_256|keccak256] [--repeats N] \
+const USAGE: &str = "segment_scout ELF --log-t N [--producer interpreter|native] \
     [--profile-mask MASK] [--input FILE | --jeth JEF] [--trace PATH] [--digest] \
     [--public-memory INPUT,OUTPUT,STACK,HEAP] [--optimization O1|O2|O3] \
     [--native-tuning true|false] [--hot-pcs PATH] [--lock-command PATH]";
-
-pub(crate) struct LockHandle {
-    _guard: Option<BenchLock>,
-}
-
-impl LockHandle {
-    pub(crate) fn acquire(path: Option<&Path>) -> Result<Self, Box<dyn Error>> {
-        Ok(Self {
-            _guard: path.map(BenchLock::acquire).transpose()?,
-        })
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-enum Mode {
-    #[default]
-    Bare,
-    Full,
-}
-
-#[derive(Clone, Copy, Default)]
-enum RowKind {
-    #[default]
-    Production,
-    Benchmark,
-}
 
 #[derive(Debug, Error)]
 enum MeasurementError {
@@ -125,18 +94,12 @@ enum Producer {
 
 struct Options {
     elf: PathBuf,
-    log_t: u32,
     target_rows: u64,
     configuration: Configuration,
     input: Option<Input>,
     public_memory: Option<MemoryConfig>,
     trace: Option<PathBuf>,
-    mode: Mode,
-    row: RowKind,
-    suite: HashSuite,
-    repeats: usize,
     producer: Producer,
-    native_scout: Option<PathBuf>,
     digest: bool,
     native: NativeSegmentOptions<'static>,
     hot_pcs: Option<PathBuf>,
@@ -151,12 +114,7 @@ impl Options {
         let mut input = None;
         let mut public_memory = None;
         let mut trace = None;
-        let mut mode = Mode::default();
-        let mut row = RowKind::default();
-        let mut suite = HashSuite::Sha3_256;
-        let mut repeats = 1_usize;
         let mut producer = Producer::default();
-        let mut native_scout = None;
         let mut digest = false;
         let mut native = NativeSegmentOptions::default();
         let mut hot_pcs = None;
@@ -171,34 +129,6 @@ impl Options {
                 Some("--log-t") => {
                     log_t = Some(value.to_str().ok_or(MeasurementError::Usage)?.parse()?);
                 }
-                Some("--mode") => {
-                    mode = match value.to_str() {
-                        Some("bare") => Mode::Bare,
-                        Some("full") => Mode::Full,
-                        _ => return Err(MeasurementError::Usage.into()),
-                    };
-                }
-                Some("--row") => {
-                    row = match value.to_str() {
-                        Some("production") => RowKind::Production,
-                        Some("benchmark") => RowKind::Benchmark,
-                        _ => return Err(MeasurementError::Usage.into()),
-                    };
-                }
-                Some("--suite") => {
-                    suite = match value.to_str() {
-                        Some("sha3_256") => HashSuite::Sha3_256,
-                        Some("keccak256") => HashSuite::Keccak256,
-                        _ => return Err(MeasurementError::Usage.into()),
-                    };
-                }
-                Some("--repeats") => {
-                    repeats = value.to_str().ok_or(MeasurementError::Usage)?.parse()?;
-                    if repeats == 0 {
-                        return Err(MeasurementError::Usage.into());
-                    }
-                }
-                Some("--native-scout") => native_scout = Some(value.into()),
                 Some("--profile-mask") => {
                     let mask = value.to_str().ok_or(MeasurementError::Usage)?.parse()?;
                     configuration =
@@ -262,18 +192,12 @@ impl Options {
             .ok_or(MeasurementError::LogT(log_t))?;
         Ok(Self {
             elf,
-            log_t,
             target_rows,
             configuration,
             input,
             public_memory,
             trace,
-            mode,
-            row,
-            suite,
-            repeats,
             producer,
-            native_scout,
             digest,
             native,
             hot_pcs,
@@ -382,7 +306,7 @@ impl Measurement {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let options = Options::parse(std::env::args_os().skip(1))?;
-    let _guard = if let Some(ref path) = options.trace {
+    let _guard = if let Some(path) = options.trace {
         let (chrome, guard) = ChromeLayerBuilder::new()
             .writer(File::create(path)?)
             .build();
@@ -395,11 +319,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         None
     };
 
-    if matches!(options.mode, Mode::Full) {
-        return full::run_full(&options);
-    }
-
-    let (input, advice, memory, decode) = match &options.input {
+    let (input, advice, memory, decode) = match options.input {
         Some(Input::Jeth(path)) => (
             Vec::new(),
             postcard::to_stdvec(&fs::read(path)?)?,
@@ -419,84 +339,69 @@ fn main() -> Result<(), Box<dyn Error>> {
             DecodeMode::Strict,
         ),
     };
-    let elf = fs::read(&options.elf)?;
+    let elf = fs::read(options.elf)?;
+    let program = preprocess_with_configuration(&elf, memory, decode, options.configuration)?;
+    let memory = program.memory_config;
+    let protected_words = (!advice.is_empty())
+        .then(|| program.admit_advice_elf(&elf))
+        .transpose()?;
+    let rows = program.bytecode.rows();
+    let domains = RecordBudget::unlimited(rows, options.configuration.xbigint())?
+        .scout_record_domains(rows)?;
+    let inputs = TraceInputs::new(input, advice, Vec::new(), memory);
+    let profile = options.configuration.source_profile();
     let native_source;
     let native_program;
-    let (scout, compile_timings) = if let Some(dir) = options.native_scout.as_deref() {
-        let (program, memory, load_seconds) =
-            full::load_prebuilt_bare(dir, elf, memory, decode, &options)?;
-        native_program = program;
-        let inputs = TraceInputs::new(input, advice, Vec::new(), memory);
-        let scout = native_program.start(inputs)?;
-        (
-            scout,
-            Some(serde_json::json!({
-                "prebuilt": dir.display().to_string(),
-                "load_seconds": load_seconds,
-            })),
-        )
-    } else {
-        let program = preprocess_with_configuration(&elf, memory, decode, options.configuration)?;
-        let memory = program.memory_config;
-        let protected_words = (!advice.is_empty())
-            .then(|| program.admit_advice_elf(&elf))
-            .transpose()?;
-        let rows = program.bytecode.rows();
-        let domains = RecordBudget::unlimited(rows, options.configuration.xbigint())?
-            .scout_record_domains(rows)?;
-        let inputs = TraceInputs::new(input, advice, Vec::new(), memory);
-        let profile = options.configuration.source_profile();
-        match options.producer {
-            Producer::Interpreter => {
-                let source = JoltProgram::from_elf_bytes_with_profile(elf, profile.base_isa());
-                let mut backend = SourceTracerBackend::for_bytecode(&program.bytecode, decode)
-                    .with_program_end_limit(MemoryLayout::try_new(&memory)?.stack_end);
-                if let Some(words) = protected_words {
-                    backend = backend.with_protected_words(words);
-                }
-                let scout = backend.start_scout(&source, inputs, domains)?;
-                (scout, None)
+    let (scout, compile_timings) = match options.producer {
+        Producer::Interpreter => {
+            let source = JoltProgram::from_elf_bytes_with_profile(elf, profile.base_isa());
+            let mut backend = SourceTracerBackend::for_bytecode(&program.bytecode, decode)
+                .with_program_end_limit(MemoryLayout::try_new(&memory)?.stack_end);
+            if let Some(words) = protected_words {
+                backend = backend.with_protected_words(words);
             }
-            Producer::Native => {
-                native_source = BinaryJoltProgram::from_elf_bytes_with_profile(elf, profile);
-                let optimization = match options.native.optimization {
-                    NativeSegmentOptimization::O1 => "O1",
-                    NativeSegmentOptimization::O2 => "O2",
-                    NativeSegmentOptimization::O3 => "O3",
-                };
-                let native_tuning = options.native.native_tuning;
-                let hot_pcs = options
-                    .hot_pcs
-                    .map(fs::read_to_string)
-                    .transpose()?
-                    .as_deref()
-                    .unwrap_or_default()
-                    .split_whitespace()
-                    .map(str::parse::<u64>)
-                    .collect::<Result<Vec<_>, _>>()?;
-                native_program = NativeSegmentProgram::compile(
-                    &native_source,
-                    decode,
-                    &program.bytecode,
-                    protected_words,
-                    &domains,
-                    NativeSegmentOptions {
-                        hot_pcs: &hot_pcs,
-                        ..options.native
-                    },
-                )?;
-                let timings = native_program.timings();
-                let scout = native_program.start(inputs)?;
-                let compile_timings = serde_json::json!({
-                    "optimization": optimization,
-                    "native_tuning": native_tuning,
-                    "hot_pcs": hot_pcs.len(),
-                    "generate_seconds": timings.generate.as_secs_f64(),
-                    "clang_seconds": timings.compile.as_secs_f64(),
-                    "load_seconds": timings.load.as_secs_f64(),
-                });
-                (scout, Some(compile_timings))
-            }
+            let scout = backend.start_scout(&source, inputs, domains)?;
+            (scout, None)
+        }
+        Producer::Native => {
+            native_source = BinaryJoltProgram::from_elf_bytes_with_profile(elf, profile);
+            let optimization = match options.native.optimization {
+                NativeSegmentOptimization::O1 => "O1",
+                NativeSegmentOptimization::O2 => "O2",
+                NativeSegmentOptimization::O3 => "O3",
+            };
+            let native_tuning = options.native.native_tuning;
+            let hot_pcs = options
+                .hot_pcs
+                .map(fs::read_to_string)
+                .transpose()?
+                .as_deref()
+                .unwrap_or_default()
+                .split_whitespace()
+                .map(str::parse::<u64>)
+                .collect::<Result<Vec<_>, _>>()?;
+            native_program = NativeSegmentProgram::compile(
+                &native_source,
+                decode,
+                &program.bytecode,
+                protected_words,
+                &domains,
+                NativeSegmentOptions {
+                    hot_pcs: &hot_pcs,
+                    ..options.native
+                },
+            )?;
+            let timings = native_program.timings();
+            let scout = native_program.start(inputs)?;
+            let compile_timings = serde_json::json!({
+                "optimization": optimization,
+                "native_tuning": native_tuning,
+                "hot_pcs": hot_pcs.len(),
+                "generate_seconds": timings.generate.as_secs_f64(),
+                "clang_seconds": timings.compile.as_secs_f64(),
+                "load_seconds": timings.load.as_secs_f64(),
+            });
+            (scout, Some(compile_timings))
         }
     };
     let Measurement {
@@ -538,11 +443,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     serde_json::to_writer_pretty(
         &mut stdout,
         &serde_json::json!({
-            "producer": if options.native_scout.is_some() {
-                serde_json::json!("prebuilt")
-            } else {
-                serde_json::json!(options.producer)
-            },
+            "producer": options.producer,
             "compile": compile_timings,
             "segment_sha256": raw.map(ScoutDigest::finish),
             "sorted_pages_sha256": sorted.map(ScoutDigest::finish),
