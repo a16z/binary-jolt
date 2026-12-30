@@ -705,6 +705,7 @@ pub struct ChunkSealer<
     proving: &'a B,
     state: SealState,
     retirement: Weak<RetirementSlot>,
+    last_spare: Option<Arc<RetirementSlot>>,
     dropper: Option<Sender<Box<RetiredWitness>>>,
     pub(super) advice: Option<ChunkAdvice>,
 }
@@ -725,6 +726,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
             proving,
             state: SealState::First,
             retirement: Weak::new(),
+            last_spare: None,
             dropper: None,
             advice: None,
         }
@@ -759,6 +761,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
             .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))?;
         if let Some(slot) = self.retirement.upgrade() {
             slot.set_dropper(tx.clone());
+            self.last_spare = Some(slot);
         }
         self.dropper = Some(tx.clone());
         Ok(RetirementDropper {
@@ -800,11 +803,13 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
             proving,
             state: std::mem::replace(&mut self.state, SealState::Closed),
             retirement: self.retirement.clone(),
+            last_spare: self.last_spare.take(),
             dropper: self.dropper.clone(),
             advice: self.advice.take(),
         };
         let result = seal(&mut cut);
         self.state = cut.state;
+        self.last_spare = cut.last_spare;
         self.advice = cut.advice;
         result
     }
@@ -1096,6 +1101,13 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                         self.parameters,
                         SourcePreparation::Cpu,
                         common,
+                        |stage| {
+                            // The terminal handoff ends recycling. Defer its page
+                            // discard past setup and the family router.
+                            if snapshot_out.is_none() && stage == "memory.read" {
+                                drop(self.last_spare.take());
+                            }
+                        },
                         retire,
                     )
                 }
