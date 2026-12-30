@@ -981,9 +981,13 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     }
                     attempt.route = Some(prover.route());
                     let prove_start = Instant::now();
-                    let proof = prover
-                        .dispatch(shared.image, request)
-                        .map_err(|e| ("prove", e as Box<dyn Error>))?;
+                    let proof = tracing::info_span!(
+                        "recursion.node.dispatch",
+                        start = iv.start,
+                        end = iv.end
+                    )
+                    .in_scope(|| prover.dispatch(shared.image, request))
+                    .map_err(|e| ("prove", e as Box<dyn Error>))?;
                     attempt.prove_seconds = Some(prove_start.elapsed().as_secs_f64());
                     attempt.proof_bytes = P::proof_bytes(&proof);
                     let verify_start = Instant::now();

@@ -12,6 +12,7 @@ use binary_jolt_arith::family::dyadic_tiles::DyadicTiledTable;
 use binary_jolt_arith::BitLinearMap;
 use binary_jolt_kernels::link::{FusedRecordKernel, ProductTerm, RecordColumn};
 use binary_jolt_verifier::stages::link::binary::gf::RecordReduction;
+use binary_jolt_verifier::stages::link::binary::BinaryRead;
 use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member as Hosted};
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
@@ -258,6 +259,65 @@ impl HostedProver for Member {
     }
 }
 
+// Only an exact suffix of encoded zero pointers can be implicit. In full
+// mode these rows have one set bit per digit, even outside the live tiles.
+pub(super) fn pointer_end(group: &BinaryRecordGroup, live: usize, zero: &[usize]) -> usize {
+    let mut pattern = vec![0u64; group.width.div_ceil(64)];
+    for &column in zero {
+        pattern[column / 64] |= 1 << (column % 64);
+    }
+    (live..group.rows)
+        .rfind(|&rank| {
+            pattern.iter().enumerate().any(|(word, &expected)| {
+                let start = word * 64;
+                let len = 64.min(group.width - start);
+                group.packed_word(rank, start, len) & (u64::MAX >> (64 - len)) != expected
+            })
+        })
+        .map_or(live, |last| last + 1)
+}
+
+pub(super) fn pointer_column(
+    group: &BinaryRecordGroup,
+    read: &BinaryRead,
+    end: usize,
+    zero: &[usize],
+) -> Result<RecordColumn, VerifierError> {
+    let tail = zero.iter().fold(read.constant, |v, &i| v + read.weights[i]);
+    // Most reads touch only one packed word. Keep every selected bit,
+    // including multiple indicators in a malformed digit.
+    let masks = read
+        .weights
+        .chunks(64)
+        .enumerate()
+        .filter_map(|(word, weights)| {
+            let mut mask = 0u64;
+            for (bit, weight) in weights.iter().enumerate() {
+                if !weight.is_zero() {
+                    mask |= 1 << bit;
+                }
+            }
+            (mask != 0).then_some((word * 64, mask))
+        })
+        .collect::<Vec<_>>();
+    let values = (0..end)
+        .into_par_iter()
+        .with_min_len(4096)
+        .map(|rank| {
+            let mut value = read.constant;
+            for &(start, mask) in &masks {
+                let mut bits = group.packed_word(rank, start, 64.min(group.width - start)) & mask;
+                while bits != 0 {
+                    value += read.weights[start + bits.trailing_zeros() as usize];
+                    bits &= bits - 1;
+                }
+            }
+            value
+        })
+        .collect();
+    RecordColumn::from_prefix(values, group.rows, tail).map_err(|e| invalid(e.to_string()))
+}
+
 pub fn member(
     reduction: &RecordReduction,
     table: &BinaryRecordTable,
@@ -266,6 +326,15 @@ pub fn member(
     table.check(shape).map_err(|e| invalid(e.to_string()))?;
     let rows = 1usize << shape.records();
     let live = reduction.live();
+    let preparing = tracing::info_span!(
+        "rv64i.gf.record_columns",
+        live,
+        rows,
+        reads = reduction.read_count(),
+        pointer_bits = shape.pointer().aux_columns(),
+        terms = reduction.terms().len(),
+    )
+    .entered();
     let (omega, r_bit, coverage) = reduction.weights();
     let mut weights = vec![F128::zero(); live];
     Weights::new(&[omega], shape.records(), r_bit)?.fill(0, &mut weights)?;
@@ -289,92 +358,38 @@ pub fn member(
         .encoded_columns(0)
         .map_err(|e| invalid(e.to_string()))?
         .collect::<Vec<_>>();
-    let mut tails = vec![F128::zero(); reduction.read_count()];
-    let mut current = tails.clone();
-    let mut values = reduction
+    let [high, pointers] = table.groups.as_slice() else {
+        return Err(invalid("binary record groups"));
+    };
+    let end = pointer_end(pointers, live, &zero_columns);
+    let reads = reduction
         .reads()
-        .iter()
-        .map(|_| Vec::with_capacity(live))
-        .collect::<Vec<_>>();
-    // Evaluate all reads of a group together, including every hot bit in
-    // a malformed record. A zero pointer is encoded explicitly in full mode.
-    for (index, group) in table.groups.iter().enumerate() {
-        if index == 0 {
-            if shape.is_gf() {
-                for (i, read) in reduction
-                    .reads()
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, r)| r.group == 0)
-                {
-                    let weights = read
-                        .weights
-                        .as_slice()
-                        .try_into()
-                        .map_err(|_| invalid("binary high word weights"))?;
-                    let map = BitLinearMap::new(weights);
-                    tails[i] = read.constant;
-                    // The committed tail may be nonzero even outside the live tiles.
-                    let end = group.bits[live..]
-                        .iter()
-                        .rposition(|&word| word != 0)
-                        .map_or(live, |last| live + last + 1);
-                    group.bits[..end]
-                        .par_iter()
-                        .with_min_len(4096)
-                        .map(|&word| read.constant + map.evaluate(word))
-                        .collect_into_vec(&mut values[i]);
-                }
+        .par_iter()
+        .map(|read| {
+            if read.group == 1 {
+                return pointer_column(pointers, read, end, &zero_columns);
             }
-            continue;
-        }
-        let mut support = vec![Vec::new(); group.width];
-        let mut defaults = Vec::new();
-        for (i, read) in reduction
-            .reads()
-            .iter()
-            .enumerate()
-            .filter(|(_, read)| read.group == index)
-        {
-            tails[i] = read.constant;
-            if index == 1 {
-                for &column in &zero_columns {
-                    tails[i] += read.weights[column];
-                }
-            }
-            defaults.push((i, read.constant));
-            for (column, &weight) in read.weights.iter().enumerate() {
-                if !weight.is_zero() {
-                    support[column].push((i, weight));
-                }
-            }
-        }
-        for rank in 0..rows {
-            for &(i, default) in &defaults {
-                current[i] = default;
-            }
-            for column in (0..group.width).step_by(64) {
-                let len = 64.min(group.width - column);
-                let mut bits = group.packed_word(rank, column, len) & (u64::MAX >> (64 - len));
-                while bits != 0 {
-                    let bit = bits.trailing_zeros() as usize;
-                    for &(i, weight) in &support[column + bit] {
-                        current[i] += weight;
-                    }
-                    bits &= bits - 1;
-                }
-            }
-            for &(i, _) in &defaults {
-                if rank < live || current[i] != tails[i] {
-                    values[i].resize(rank, tails[i]);
-                    values[i].push(current[i]);
-                }
-            }
-        }
-    }
-    for (stored, tail) in values.into_iter().zip(tails) {
-        columns.push(prefix(stored, tail)?);
-    }
+            let weights = read
+                .weights
+                .as_slice()
+                .try_into()
+                .map_err(|_| invalid("binary high word weights"))?;
+            let map = BitLinearMap::new(weights);
+            let end = high.bits[live..]
+                .iter()
+                .rposition(|&word| word != 0)
+                .map_or(live, |last| live + last + 1);
+            let values = high.bits[..end]
+                .par_iter()
+                .with_min_len(4096)
+                .map(|&word| read.constant + map.evaluate(word))
+                .collect();
+            prefix(values, read.constant)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    columns.extend(reads);
+    drop(preparing);
+    let _initial = tracing::info_span!("rv64i.gf.initial_sum").entered();
     let terms = reduction
         .terms()
         .iter()

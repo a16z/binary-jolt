@@ -446,6 +446,7 @@ impl NodeProver for GpuNodeProver {
                 && arena.expansion.holds(plan.expansion)
                 && arena.families == plan.families
         });
+        let binding = tracing::info_span!("recursion.node.bind", matches_arena).entered();
         if !matches_arena {
             if !cfg!(feature = "cuda") {
                 return Err(device("GpuNodeProver requires the cuda feature").into());
@@ -488,6 +489,7 @@ impl NodeProver for GpuNodeProver {
                 cycles,
                 plan.committed_rows,
             );
+            drop(binding);
             let exec_out = tracing::info_span!(
                 "recursion.node.replay",
                 segments = exec_input.segment_count(),
