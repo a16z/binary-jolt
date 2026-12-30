@@ -1,9 +1,7 @@
 // The family reduction rounds (`mext.reduce_cycles`) as a job program. The host
 // lowers the member's banks once into job records (`reduce_family/program.rs`);
 // each round runs at most four launches over a range of them: bind, rows,
-// tables and finish. `reduce_family/model.rs` is the host model of every job
-// kind. Field addition is XOR, so block reductions and atomic XORs give the
-// model's values in any order.
+// tables and finish.
 
 #include "launch.cuh"
 
@@ -48,7 +46,7 @@ constexpr uint64_t kOdd = 1ull << 12;
 constexpr uint64_t kInit = 1ull << 13;
 constexpr uint64_t kContractAdd = 1ull << 14;
 
-constexpr unsigned kJobWords = 16;
+constexpr unsigned kJobWords = 12;
 constexpr unsigned kRowWords = 4;
 constexpr uint64_t kChunk = 1024;
 constexpr unsigned kItems = kChunk / kBlockThreads;
