@@ -817,31 +817,6 @@ __global__ void copy_kernel(Args a) {
     a.out[k] = a.scratch[kColumns + a.first + k];
 }
 
-__global__ void add_round_kernel(F128* out, const F128* source, unsigned degree,
-                                 unsigned source_degree) {
-  const unsigned k = threadIdx.x;
-  if (k <= source_degree) wire::accumulate(out, degree, source, source_degree, k);
-}
-
-struct ScaleRound {
-  const F128* coefficient;
-  const F128* challenge;
-  F128* weight;
-  F128* out;
-  uint64_t claim[2];
-};
-
-__global__ void scale_round_kernel(ScaleRound a, F128Mul mul) {
-  F128 weight = *a.coefficient;
-  if (a.challenge) weight = wire::pad(mul, weight, *a.challenge);
-  *a.weight = weight;
-  if (a.out) {
-    const F128 idle = mul(weight, F128{a.claim[0], a.claim[1]});
-    a.out[0] = idle;
-    a.out[1] = idle;
-  }
-}
-
 }  // namespace natives
 }  // namespace bjg
 
@@ -924,17 +899,5 @@ extern "C" int bjg_natives_columns(const Args* args, void* stream) {
 
 extern "C" int bjg_natives_copy(const Args* args, void* stream) {
   natives::copy_kernel<<<1, kBlockThreads, 0, cudaStream_t(stream)>>>(*args);
-  return cudaGetLastError();
-}
-
-extern "C" int bjg_reduce_add_round(F128* out, const F128* source, uint32_t degree,
-                                    uint32_t source_degree, void* stream) {
-  natives::add_round_kernel<<<1, kBlockThreads, 0, cudaStream_t(stream)>>>(
-      out, source, degree, source_degree);
-  return cudaGetLastError();
-}
-
-extern "C" int bjg_reduce_scale_round(const natives::ScaleRound* args, void* stream) {
-  natives::scale_round_kernel<<<1, 1, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return cudaGetLastError();
 }

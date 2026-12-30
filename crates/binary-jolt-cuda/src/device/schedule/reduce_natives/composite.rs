@@ -1,6 +1,9 @@
+#[cfg(feature = "cuda")]
 use std::ffi::c_void;
+#[cfg(feature = "cuda")]
 use std::mem::size_of;
 use std::ops::RangeInclusive;
+#[cfg(feature = "cuda")]
 use std::ptr;
 #[cfg(feature = "cuda")]
 use std::sync::Mutex;
@@ -8,50 +11,54 @@ use std::sync::Mutex;
 use binary_jolt_arith::{Layout, SHEET_COLUMNS};
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::{
-    run_host_segment, OpSink, ProducerInputs, Reduction, RoundMessage, RunRecords,
+    run_host_segment, Op, OpSink, ProducerInputs, Reduction, RoundMessage, RunRecords,
 };
-use binary_jolt_transcript::schedule::{
-    EndState, Failure, FieldSource, Op, RoundEncoding, RoundForm, Run, Schedule, Values,
-};
+use binary_jolt_transcript::schedule::{EndState, Failure, Run, Schedule, Values};
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::LaneKeccak;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
-use jolt_field::F128;
+use jolt_field::{One, F128};
 #[cfg(feature = "cuda")]
 use jolt_transcript::{protocol_tag, ProverState};
 
+#[cfg(feature = "cuda")]
+use super::super::hosted_records::{Cuda as HostedCuda, RecordStep};
 use super::super::hosted_records::{
-    Cuda as HostedCuda, Kernels as HostedKernels, RecordBuffers, RecordCore, RecordIds,
-    RecordImage, RecordRegions, RecordStep,
+    RecordBuffers, RecordCore, RecordIds, RecordImage, RecordRegions,
 };
-use super::super::outer::{Region, Slots, Table};
-use super::super::reduce_family::{
-    Cuda as FamilyCuda, FamilyCore, Kernels as FamilyKernels, PreparedFamily,
-    DEGREE as FAMILY_DEGREE,
-};
-use super::super::{
-    coalesce_outputs, PreparedSchedule, Producer, ProducerStep, ScheduleError, SchedulePlan,
-    TailMode,
-};
+#[cfg(feature = "cuda")]
+use super::super::outer::Slots;
+use super::super::outer::{Region, Table};
+#[cfg(feature = "cuda")]
+use super::super::reduce_family::Cuda as FamilyCuda;
+use super::super::reduce_family::{FamilyCore, PreparedFamily, DEGREE as FAMILY_DEGREE};
+use super::super::{coalesce_outputs, ScheduleError};
+#[cfg(feature = "cuda")]
+use super::SCRATCH_COLUMNS;
 use super::{
-    constants, Cuda, Kernels, NativesBufferIds, NativesBuffers, NativesCore, NativesInputs,
-    NativesLayout, NativesPlan, NativesRegions, NativesStep, COEFFICIENTS, MEMBERS,
-    SCRATCH_COLUMNS,
+    constants, NativesBufferIds, NativesBuffers, NativesCore, NativesInputs, NativesLayout,
+    NativesPlan, NativesRegions, COEFFICIENTS, MEMBERS,
 };
+#[cfg(feature = "cuda")]
+use super::{Cuda, NativesStep};
 use crate::device::budget::REDUCE_CYCLES;
 #[cfg(feature = "cuda")]
 use crate::device::context::lock;
-#[cfg(not(feature = "cuda"))]
+#[cfg(feature = "cuda")]
+use crate::device::engine::{
+    BatchSession, ChunkTranscript, DirectRoundSpec, ExternalLaunch, MemberHooks, PolyInput,
+    RoundStep, TableAccess,
+};
+use crate::device::engine::{ChunkStorage, CoreStorage, LoweredSchedule, MemberSpec};
 use crate::device::ffi::ERROR_NO_DEVICE;
 #[cfg(feature = "cuda")]
-use crate::device::ffi::{cuda_memcpy_async, MEMCPY_DEVICE_TO_DEVICE};
-use crate::device::ffi::{Handle, Status, SUCCESS};
+use crate::device::ffi::{Handle, SUCCESS};
 use crate::device::whir::ResidentTraceRows;
-use crate::device::{DeviceTable, PlanError, ProofContext, Shape, TableId};
+use crate::device::{DeviceTable, GpuError, PlanError, ProofContext, Shape, TableId};
 
-// Pre-launched native round 0 reuses `scratch[SCRATCH_COLUMNS..]` for the four
-// batching coefficients and its staged round-0 polynomial before `point_kernel`.
+// Native round polynomials reuse `scratch[SCRATCH_COLUMNS..]` for the four
+// prelaunch batching coefficients and staged round polynomial before `point_kernel`.
 const _: () = assert!(MEMBERS + COEFFICIENTS <= SHEET_COLUMNS);
 
 /// Member indices relative to the input and coefficient ranges of the batch
@@ -76,14 +83,11 @@ pub struct CompositeFamily {
 struct CompositePlan {
     schedule: Schedule,
     members: Vec<Member>,
-    native_draws: [usize; MEMBERS],
-    coefficients: Vec<usize>,
-    input_start: u32,
-    challenges: Vec<usize>,
-    steps: Vec<Option<CompositeStep>>,
+    native_members: [usize; MEMBERS],
+    last_native: usize,
     native_degree: usize,
-    round_fields: usize,
-    scale_fields: usize,
+    round_out_fields: usize,
+    has_delayed_extra: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -99,29 +103,6 @@ struct Member {
     offset: usize,
     degrees: Vec<usize>,
     outputs: usize,
-    scale: Option<usize>,
-}
-
-impl Member {
-    fn degree(&self, round: usize) -> usize {
-        round
-            .checked_sub(self.offset)
-            .map_or(1, |local| self.degrees[local])
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum CompositeStep {
-    Round {
-        round: usize,
-        degree: usize,
-        primary: usize,
-    },
-    Terminal {
-        first: usize,
-        len: usize,
-        slot: u32,
-    },
 }
 
 impl CompositePlan {
@@ -130,7 +111,7 @@ impl CompositePlan {
         layout: &NativesLayout,
         members: CompositeMembers,
         hosted: &[RecordImage],
-    ) -> Result<Self, ScheduleError> {
+    ) -> Result<(Self, LoweredSchedule), ScheduleError> {
         let shape = |index| ScheduleError::at(index, Failure::TableShape);
         let log_t = layout.log_t();
         if members.hosted.len() != hosted.len()
@@ -153,602 +134,115 @@ impl CompositePlan {
             .chain(members.hosted.iter().copied())
             .collect();
         indices.sort_unstable();
-        if indices.len() != claim.inputs.len as usize
-            || indices.into_iter().ne(0..claim.inputs.len as usize)
-        {
+        let member_count = claim.inputs.len as usize;
+        if indices.len() != member_count || indices.into_iter().ne(0..member_count) {
             return Err(ScheduleError::at(0, Failure::ClaimShape));
         }
 
         let schedule = coalesce_outputs(schedule)?;
-        let mut coefficients = vec![None; claim.coefficients.len as usize];
-        let mut challenges = Vec::with_capacity(log_t);
-        let mut steps = vec![None; schedule.ops().len()];
         let native_degree = layout.degree();
-        let mut scale_fields = 0;
-        let mut member = |relation, index: usize, degrees: Vec<usize>, outputs| {
-            let offset = log_t - degrees.len();
-            let scale = (offset != 0).then(|| {
-                let field = scale_fields;
-                scale_fields += 1;
-                field
-            });
-            Member {
-                relation,
-                claim: index,
-                offset,
-                degrees,
-                outputs,
-                scale,
-            }
-        };
+        let native_degree_u8 = u8::try_from(native_degree).map_err(|_| shape(0))?;
+        let mut specs: Vec<Option<MemberSpec>> = vec![None; member_count];
+        for &index in &members.natives {
+            specs[index] =
+                Some(MemberSpec::plain(0, log_t).with_degrees(vec![native_degree_u8; log_t]));
+        }
+
         let mut extra = Vec::new();
         if let Some(family) = members.family {
-            extra.push(member(
-                Relation::Family,
-                family.claim,
-                vec![FAMILY_DEGREE; family.rounds],
-                0,
-            ));
+            let offset = log_t - family.rounds;
+            let family_degree_u8 = u8::try_from(FAMILY_DEGREE).map_err(|_| shape(0))?;
+            specs[family.claim] = Some(
+                MemberSpec::plain(offset, family.rounds)
+                    .with_degrees(vec![family_degree_u8; family.rounds]),
+            );
+            extra.push(Member {
+                relation: Relation::Family,
+                claim: family.claim,
+                offset,
+                degrees: vec![FAMILY_DEGREE; family.rounds],
+                outputs: 0,
+            });
         }
         for (i, (&index, image)) in members.hosted.iter().zip(hosted).enumerate() {
-            extra.push(member(
-                Relation::Record(i),
-                index,
-                image.degrees().to_vec(),
-                image.outputs().len(),
-            ));
+            let offset = log_t - image.rounds();
+            let spec = if image.rounds() == 0 {
+                MemberSpec::plain(log_t, 0)
+            } else {
+                let degrees = image
+                    .degrees()
+                    .iter()
+                    .map(|&d| u8::try_from(d).map_err(|_| shape(0)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                MemberSpec::plain(offset, image.rounds()).with_degrees(degrees)
+            };
+            specs[index] = Some(spec);
+            extra.push(Member {
+                relation: Relation::Record(i),
+                claim: index,
+                offset,
+                degrees: image.degrees().to_vec(),
+                outputs: image.outputs().len(),
+            });
         }
-        let output_count = SHEET_COLUMNS + extra.iter().map(|member| member.outputs).sum::<usize>();
-        let (mut draws, mut rounds, mut outputs, mut absorbed) = (0, 0, 0, 0);
-        let mut round_fields = 0;
-        for (index, &op) in schedule.ops().iter().enumerate() {
-            match op {
-                Op::Absorb {
-                    values,
-                    source: FieldSource::Slots,
-                    ..
-                } if rounds == 0 => {
-                    if values.start != claim.inputs.start + absorbed
-                        || values.len > claim.inputs.len - absorbed
-                        || coefficients.iter().any(Option::is_some)
-                    {
-                        return Err(ScheduleError::at(index, Failure::ClaimShape));
-                    }
-                    absorbed += values.len;
-                }
-                Op::Squeeze { into } => {
-                    for slot in into.start..into.start + into.len {
-                        if (claim.inputs.start..claim.inputs.start + claim.inputs.len)
-                            .contains(&slot)
-                        {
-                            return Err(ScheduleError::at(index, Failure::ClaimShape));
-                        }
-                        if let Some(coefficient) = slot
-                            .checked_sub(claim.coefficients.start)
-                            .and_then(|offset| coefficients.get_mut(offset as usize))
-                        {
-                            if absorbed != claim.inputs.len
-                                || rounds != 0
-                                || coefficient.replace(draws).is_some()
-                            {
-                                return Err(ScheduleError::at(index, Failure::ClaimShape));
-                            }
-                        }
-                        if challenges.len() < rounds {
-                            challenges.push(draws);
-                        }
-                        draws += 1;
-                    }
-                }
-                Op::AbsorbRound {
-                    round,
-                    form: RoundForm::Plain { degree },
-                    encoding: RoundEncoding::Private,
-                } => {
-                    if round as usize != rounds
-                        || rounds >= log_t
-                        || challenges.len() != rounds
-                        || coefficients.iter().any(Option::is_none)
-                    {
-                        return Err(shape(index));
-                    }
-                    let (mut primary, mut widest) = (0, native_degree);
-                    for (i, member) in extra.iter().enumerate() {
-                        let width = member.degree(rounds);
-                        round_fields = round_fields.max(widest.min(width) + 1);
-                        if width > widest {
-                            (primary, widest) = (i + 1, width);
-                        }
-                    }
-                    if degree != widest {
-                        return Err(shape(index));
-                    }
-                    steps[index] = Some(CompositeStep::Round {
-                        round: rounds,
-                        degree,
-                        primary,
-                    });
-                    rounds += 1;
-                }
-                Op::Absorb {
-                    values,
-                    source: FieldSource::Computed,
-                    ..
-                } if values.len != 0 => {
-                    let len = values.len as usize;
-                    if challenges.len() != log_t || len > output_count - outputs {
-                        return Err(shape(index));
-                    }
-                    steps[index] = Some(CompositeStep::Terminal {
-                        first: outputs,
-                        len,
-                        slot: values.start,
-                    });
-                    outputs += len;
-                }
-                Op::Label(_) | Op::AbsorbDigest { .. } | Op::Grind { .. } => {}
-                _ => return Err(shape(index)),
-            }
-        }
-        let end = schedule.ops().len();
-        if rounds != log_t || challenges.len() != rounds || outputs != output_count {
-            return Err(shape(end));
-        }
-        let coefficients = coefficients
+        let specs = specs
             .into_iter()
             .collect::<Option<Vec<_>>>()
-            .ok_or(ScheduleError::at(end, Failure::ClaimShape))?;
-        Ok(Self {
-            schedule,
-            members: extra,
-            native_draws: members.natives.map(|index| coefficients[index]),
-            coefficients,
-            input_start: claim.inputs.start,
-            challenges,
-            steps,
-            native_degree,
-            round_fields,
-            scale_fields,
-        })
+            .ok_or(ScheduleError::at(0, Failure::ClaimShape))?;
+
+        let lowered = LoweredSchedule::lower(&schedule, &specs)?;
+        let output_count = SHEET_COLUMNS + extra.iter().map(|member| member.outputs).sum::<usize>();
+        if lowered.total_rounds() != log_t
+            || !lowered.exits().is_empty()
+            || lowered.output_count() != output_count
+            || lowered
+                .rounds()
+                .iter()
+                .any(|round| round.scheduled_width != u32::from(round.native_degree))
+        {
+            return Err(shape(0));
+        }
+        let _ = lowered.contiguous_output_slot(0, SHEET_COLUMNS)?;
+        let mut output_start = SHEET_COLUMNS;
+        for member in &extra {
+            if member.outputs != 0 {
+                let _ = lowered.contiguous_output_slot(output_start, member.outputs)?;
+                output_start += member.outputs;
+            }
+        }
+
+        let max_extra_degree = extra
+            .iter()
+            .flat_map(|member| member.degrees.iter().copied())
+            .max()
+            .unwrap_or(0);
+        let round_out_fields = if max_extra_degree == 0 {
+            0
+        } else {
+            max_extra_degree + 2
+        };
+        let has_delayed_extra = extra
+            .iter()
+            .any(|member| member.offset > 0 && !member.degrees.is_empty());
+        let last_native = members.natives.into_iter().max().unwrap_or(0);
+        Ok((
+            Self {
+                schedule,
+                members: extra,
+                native_members: members.natives,
+                last_native,
+                native_degree,
+                round_out_fields,
+                has_delayed_extra,
+            },
+            lowered,
+        ))
     }
 
     fn family(&self) -> Option<&Member> {
         self.members
             .first()
             .filter(|member| matches!(member.relation, Relation::Family))
-    }
-
-    fn temporary_fields(&self) -> usize {
-        self.round_fields + self.scale_fields
-    }
-}
-
-/// A member's projection of a shared producer step. Logical draws begin with
-/// its own coefficients and continue with the batch point.
-struct MemberSlots<'a, S> {
-    step: &'a S,
-    coefficients: &'a [usize],
-    challenges: &'a [usize],
-    out: *mut c_void,
-    scaled: Option<*const c_void>,
-}
-
-impl<T, S: Slots<T>> Slots<T> for MemberSlots<'_, S> {
-    fn index(&self) -> usize {
-        self.step.index()
-    }
-
-    fn op(&self) -> Op {
-        self.step.op()
-    }
-
-    fn draw(&self, index: usize) -> Result<*const c_void, Failure> {
-        if let (0, Some(scaled)) = (index, self.scaled) {
-            return Ok(scaled);
-        }
-        let global = self
-            .coefficients
-            .get(index)
-            .or_else(|| self.challenges.get(index - self.coefficients.len()))
-            .ok_or(Failure::UnsetValue)?;
-        self.step.draw(*global)
-    }
-
-    fn input(&self, table: T) -> Result<*const c_void, Failure> {
-        self.step.input(table)
-    }
-
-    fn destination(&self) -> (*mut c_void, Handle) {
-        (self.out, self.step.destination().1)
-    }
-}
-
-struct AddRound {
-    out: *mut c_void,
-    source: *const c_void,
-    degree: usize,
-    source_degree: usize,
-}
-
-#[repr(C)]
-struct ScaleRound {
-    coefficient: *const c_void,
-    challenge: *const c_void,
-    weight: *mut c_void,
-    out: *mut c_void,
-    claim: [u64; 2],
-}
-
-trait RoundKernels {
-    fn add(&self, args: AddRound, stream: Handle) -> Status;
-    fn scale(&self, args: ScaleRound, stream: Handle) -> Status;
-    fn copy(
-        &self,
-        out: *mut c_void,
-        source: *const c_void,
-        fields: usize,
-        stream: Handle,
-    ) -> Status;
-}
-
-impl RoundKernels for Cuda {
-    fn add(&self, args: AddRound, stream: Handle) -> Status {
-        add_round(args, stream)
-    }
-
-    fn scale(&self, args: ScaleRound, stream: Handle) -> Status {
-        scale_round(args, stream)
-    }
-
-    fn copy(
-        &self,
-        out: *mut c_void,
-        source: *const c_void,
-        fields: usize,
-        stream: Handle,
-    ) -> Status {
-        copy_round(out, source, fields, stream)
-    }
-}
-
-#[cfg(feature = "cuda")]
-fn add_round(args: AddRound, stream: Handle) -> Status {
-    extern "C" {
-        fn bjg_reduce_add_round(
-            out: *mut c_void,
-            source: *const c_void,
-            degree: u32,
-            source_degree: u32,
-            stream: Handle,
-        ) -> Status;
-    }
-    crate::device::telemetry::called("bjg_reduce_add_round");
-    // SAFETY: enqueue validates the round widths. Each pointer refers to
-    // leased staging of the corresponding width plus its linear coefficient.
-    unsafe {
-        bjg_reduce_add_round(
-            args.out,
-            args.source,
-            args.degree as u32,
-            args.source_degree as u32,
-            stream,
-        )
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-fn add_round(args: AddRound, _: Handle) -> Status {
-    let _ = (args.out, args.source, args.degree, args.source_degree);
-    ERROR_NO_DEVICE
-}
-
-#[cfg(feature = "cuda")]
-fn scale_round(args: ScaleRound, stream: Handle) -> Status {
-    extern "C" {
-        fn bjg_reduce_scale_round(args: *const ScaleRound, stream: Handle) -> Status;
-    }
-    crate::device::telemetry::called("bjg_reduce_scale_round");
-    // SAFETY: the pointers name checked draw slots, a leased weight, and
-    // either two writable round fields or a null output at activation.
-    unsafe { bjg_reduce_scale_round(&raw const args, stream) }
-}
-
-#[cfg(not(feature = "cuda"))]
-fn scale_round(_: ScaleRound, _: Handle) -> Status {
-    ERROR_NO_DEVICE
-}
-
-#[cfg(feature = "cuda")]
-fn copy_round(out: *mut c_void, source: *const c_void, fields: usize, stream: Handle) -> Status {
-    // SAFETY: `source` holds `fields` staged round-0 coefficients in leased
-    // native scratch written on `stream` before this graph launched, and `out`
-    // is this step's writable round-staging destination on the same stream.
-    unsafe {
-        cuda_memcpy_async(
-            out,
-            source,
-            fields * size_of::<F128>(),
-            MEMCPY_DEVICE_TO_DEVICE,
-            stream,
-        )
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-fn copy_round(_: *mut c_void, _: *const c_void, _: usize, _: Handle) -> Status {
-    ERROR_NO_DEVICE
-}
-
-struct Emitters<'a, N, F, H, R> {
-    natives: &'a N,
-    family: &'a F,
-    hosted: &'a H,
-    round: &'a R,
-}
-
-struct CompositeCore<'a, T> {
-    plan: &'a CompositePlan,
-    natives: NativesCore<'a, T>,
-    family: Option<&'a FamilyCore<'a, T>>,
-    hosted: Vec<RecordCore<'a, T>>,
-    temporary: Option<T>,
-    values: Option<&'a Values>,
-    prelaunched_round0: bool,
-}
-
-impl<T: Table> CompositeCore<'_, T> {
-    fn enqueue(
-        &self,
-        step: &impl Slots<T>,
-        emitters: &Emitters<
-            '_,
-            impl Kernels,
-            impl FamilyKernels,
-            impl HostedKernels,
-            impl RoundKernels,
-        >,
-    ) -> Result<(Status, u8), Failure> {
-        let plan = self.plan;
-        let planned = plan
-            .steps
-            .get(step.index())
-            .copied()
-            .flatten()
-            .filter(|_| plan.schedule.ops().get(step.index()) == Some(&step.op()))
-            .ok_or(Failure::TableShape)?;
-        let (out, stream) = step.destination();
-        let native_slots = |out| MemberSlots {
-            step,
-            coefficients: &plan.native_draws,
-            challenges: &plan.challenges,
-            out,
-            scaled: None,
-        };
-        match planned {
-            CompositeStep::Round {
-                round,
-                degree,
-                primary,
-            } => {
-                let temporary = self.temporary.map(|table| step.input(table)).transpose()?;
-                let order = std::iter::once(primary)
-                    .chain((0..=plan.members.len()).filter(|&i| i != primary));
-                for i in order {
-                    if i == 0 && round == 0 && self.prelaunched_round0 {
-                        let source = step
-                            .input(self.natives.scratch())?
-                            .wrapping_byte_add((SCRATCH_COLUMNS + MEMBERS) * size_of::<F128>());
-                        let status = if i == primary {
-                            emitters
-                                .round
-                                .copy(out, source, plan.native_degree + 1, stream)
-                        } else {
-                            emitters.round.add(
-                                AddRound {
-                                    out,
-                                    source,
-                                    degree,
-                                    source_degree: plan.native_degree,
-                                },
-                                stream,
-                            )
-                        };
-                        if status != SUCCESS {
-                            return Ok((status, degree as u8));
-                        }
-                        continue;
-                    }
-                    let destination = if i == primary {
-                        out
-                    } else {
-                        temporary.ok_or(Failure::TableShape)?.cast_mut()
-                    };
-                    let (status, width) = if let Some(index) = i.checked_sub(1) {
-                        self.emit_member(
-                            step,
-                            emitters,
-                            &plan.members[index],
-                            round,
-                            destination,
-                            temporary,
-                        )?
-                    } else {
-                        self.natives.emit(
-                            &native_slots(destination),
-                            emitters.natives,
-                            NativesStep::Round {
-                                round,
-                                degree: plan.native_degree,
-                            },
-                        )?
-                    };
-                    if status != SUCCESS {
-                        return Ok((status, degree as u8));
-                    }
-                    if i != primary {
-                        let status = emitters.round.add(
-                            AddRound {
-                                out,
-                                source: destination.cast_const(),
-                                degree,
-                                source_degree: usize::from(width),
-                            },
-                            stream,
-                        );
-                        if status != SUCCESS {
-                            return Ok((status, degree as u8));
-                        }
-                    }
-                }
-                Ok((SUCCESS, degree as u8))
-            }
-            CompositeStep::Terminal { first, len, slot } => {
-                let columns = SHEET_COLUMNS.saturating_sub(first).min(len);
-                if columns != 0 {
-                    let (status, _) = self.natives.emit(
-                        &native_slots(out),
-                        emitters.natives,
-                        NativesStep::Terminal {
-                            first,
-                            len: columns,
-                            slot,
-                        },
-                    )?;
-                    if status != SUCCESS {
-                        return Ok((status, 0));
-                    }
-                }
-                let mut start = SHEET_COLUMNS;
-                for member in &plan.members {
-                    let Relation::Record(index) = member.relation else {
-                        continue;
-                    };
-                    let end = start + member.outputs;
-                    let lo = first.max(start);
-                    let hi = (first + len).min(end);
-                    if lo < hi {
-                        let slots = MemberSlots {
-                            step,
-                            coefficients: &[plan.coefficients[member.claim]],
-                            challenges: &plan.challenges[member.offset..],
-                            out: out.wrapping_byte_add((lo - first) * size_of::<F128>()),
-                            scaled: None,
-                        };
-                        let (status, _) = self.hosted[index].emit(
-                            &slots,
-                            emitters.hosted,
-                            RecordStep::Terminal {
-                                first: lo - start,
-                                len: hi - lo,
-                            },
-                        )?;
-                        if status != SUCCESS {
-                            return Ok((status, 0));
-                        }
-                    }
-                    start = end;
-                }
-                Ok((SUCCESS, 0))
-            }
-        }
-    }
-
-    fn emit_member(
-        &self,
-        step: &impl Slots<T>,
-        emitters: &Emitters<
-            '_,
-            impl Kernels,
-            impl FamilyKernels,
-            impl HostedKernels,
-            impl RoundKernels,
-        >,
-        member: &Member,
-        round: usize,
-        out: *mut c_void,
-        temporary: Option<*const c_void>,
-    ) -> Result<(Status, u8), Failure> {
-        let plan = self.plan;
-        let degree = member.degree(round);
-        let scaled = member
-            .scale
-            .map(|scale| {
-                let scratch = temporary.ok_or(Failure::TableShape)?;
-                Ok(scratch.wrapping_byte_add((plan.round_fields + scale) * size_of::<F128>()))
-            })
-            .transpose()?;
-        // The last idle challenge updates the weight before the first active round.
-        if let Some(weight) = scaled.filter(|_| round <= member.offset) {
-            let status =
-                self.scale_member(step, emitters.round, member, round, weight.cast_mut(), out)?;
-            if status != SUCCESS || round < member.offset {
-                return Ok((status, degree as u8));
-            }
-        }
-        let local = round - member.offset;
-        let slots = MemberSlots {
-            step,
-            coefficients: &[plan.coefficients[member.claim]],
-            challenges: &plan.challenges[member.offset..],
-            out,
-            scaled,
-        };
-        match member.relation {
-            Relation::Family => {
-                self.family
-                    .ok_or(Failure::TableShape)?
-                    .emit(&slots, emitters.family, local)
-            }
-            Relation::Record(index) => self.hosted[index].emit(
-                &slots,
-                emitters.hosted,
-                RecordStep::Round {
-                    round: local,
-                    degree,
-                },
-            ),
-        }
-    }
-
-    fn scale_member(
-        &self,
-        step: &impl Slots<T>,
-        kernels: &impl RoundKernels,
-        member: &Member,
-        round: usize,
-        weight: *mut c_void,
-        out: *mut c_void,
-    ) -> Result<Status, Failure> {
-        let (coefficient, challenge) = if let Some(previous) = round.checked_sub(1) {
-            (
-                weight.cast_const(),
-                step.draw(self.plan.challenges[previous])?,
-            )
-        } else {
-            (
-                step.draw(self.plan.coefficients[member.claim])?,
-                ptr::null(),
-            )
-        };
-        let (out, claim) = if round < member.offset {
-            let claim = self
-                .values
-                .ok_or(Failure::UnsetValue)?
-                .read_field(self.plan.input_start + member.claim as u32)?;
-            (out, claim.to_raw())
-        } else {
-            (ptr::null_mut(), 0)
-        };
-        Ok(kernels.scale(
-            ScaleRound {
-                coefficient,
-                challenge,
-                weight,
-                out,
-                claim: [claim as u64, (claim >> 64) as u64],
-            },
-            step.destination().1,
-        ))
     }
 }
 
@@ -757,11 +251,13 @@ impl<T: Table> CompositeCore<'_, T> {
 #[derive(Debug)]
 pub struct CompositeDeclaration {
     plan: CompositePlan,
-    schedule: SchedulePlan,
+    lowered: LoweredSchedule,
+    core: CoreStorage,
+    chunk: ChunkStorage,
     natives: NativesPlan,
     native_ids: NativesBufferIds,
     hosted: Vec<(RecordImage, RecordIds)>,
-    temporary: Option<TableId<F128>>,
+    round_out: Option<TableId<F128>>,
     live_at_reduce: bool,
 }
 
@@ -785,8 +281,9 @@ impl CompositeDeclaration {
             .into());
         }
         let layout = NativesLayout::for_arena(layout, shape.log_t() as usize)?;
-        let plan = CompositePlan::new(schedule, &layout, members, &hosted)?;
-        let schedule = SchedulePlan::with_fused_grinds(shape, plan.schedule.clone())?;
+        let (plan, lowered) = CompositePlan::new(schedule, &layout, members, &hosted)?;
+        let core = CoreStorage::declare(shape, &lowered, live.clone())?;
+        let chunk = ChunkStorage::declare(shape, lowered.data_len() + 1)?;
         let native_ids = NativesBufferIds::declare(shape, &layout, live.clone())?;
         let natives = NativesPlan::for_layout(layout)?;
         let hosted = hosted
@@ -797,16 +294,18 @@ impl CompositeDeclaration {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let live_at_reduce = live.contains(&REDUCE_CYCLES);
-        let temporary = (plan.temporary_fields() != 0)
-            .then(|| shape.table(plan.temporary_fields(), live))
+        let round_out = (plan.round_out_fields != 0)
+            .then(|| shape.table(plan.round_out_fields, live))
             .transpose()?;
         Ok(Self {
             plan,
-            schedule,
+            lowered,
+            core,
+            chunk,
             natives,
             native_ids,
             hosted,
-            temporary,
+            round_out,
             live_at_reduce,
         })
     }
@@ -819,13 +318,19 @@ impl CompositeDeclaration {
         schedule: Schedule,
         members: CompositeMembers,
     ) -> Result<Self, ScheduleError> {
-        let plan = CompositePlan::new(schedule, self.natives.layout(), members, &[])?;
-        let schedule = SchedulePlan::with_fused_grinds(shape, plan.schedule.clone())?;
-        let temporary = shape.table(plan.temporary_fields(), REDUCE_CYCLES..=REDUCE_CYCLES)?;
+        let (plan, lowered) = CompositePlan::new(schedule, self.natives.layout(), members, &[])?;
+        let live = REDUCE_CYCLES..=REDUCE_CYCLES;
+        let core = CoreStorage::declare(shape, &lowered, live.clone())?;
+        let chunk = ChunkStorage::declare(shape, lowered.data_len() + 1)?;
+        let round_out = (plan.round_out_fields != 0)
+            .then(|| shape.table(plan.round_out_fields, live))
+            .transpose()?;
         let native_ids = &self.native_ids;
         Ok(Self {
             plan,
-            schedule,
+            lowered,
+            core,
+            chunk,
             natives: self.natives.clone(),
             native_ids: NativesBufferIds {
                 consts: native_ids.consts,
@@ -834,7 +339,7 @@ impl CompositeDeclaration {
                 scratch: native_ids.scratch,
             },
             hosted: Vec::new(),
-            temporary: Some(temporary),
+            round_out,
             live_at_reduce: self.live_at_reduce,
         })
     }
@@ -1046,10 +551,10 @@ impl CompositeDeclaration {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
         let round0_op = self
-            .plan
-            .steps
-            .iter()
-            .position(|step| matches!(step, Some(CompositeStep::Round { round: 0, .. })))
+            .lowered
+            .rounds()
+            .first()
+            .map(|round| round.op_begin as usize)
             .ok_or(ScheduleError::at(0, Failure::TableShape))?;
         if self.plan.schedule.ops()[..round0_op]
             .iter()
@@ -1057,6 +562,11 @@ impl CompositeDeclaration {
         {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
+        let claim = self
+            .plan
+            .schedule
+            .batch_claim()
+            .ok_or(ScheduleError::at(0, Failure::ClaimShape))?;
         let start = EndState::capture(transcript).map_err(|kind| ScheduleError::at(0, kind))?;
         let mut trial = ProverState::<LaneKeccak>::new_with_seed(
             &protocol_tag(b"reduce.cycles prelaunch").into(),
@@ -1078,11 +588,10 @@ impl CompositeDeclaration {
         )
         .map_err(|error| ScheduleError::at(error.op_index, error.kind))?;
         let mut betas = [F128::from_raw(0); MEMBERS];
-        for (beta, &draw) in betas.iter_mut().zip(&self.plan.native_draws) {
-            *beta = *records
-                .squeezed
-                .get(draw)
-                .ok_or(ScheduleError::at(0, Failure::UnsetValue))?;
+        for (beta, &member) in betas.iter_mut().zip(&self.plan.native_members) {
+            *beta = trial_values
+                .read_field(claim.coefficients.start + member as u32)
+                .map_err(|kind| ScheduleError::at(0, kind))?;
         }
         let buffers = self
             .native_ids
@@ -1236,50 +745,65 @@ impl CompositeDeclaration {
             .iter()
             .map(|(image, ids)| RecordBuffers::upload(ctx, image, ids))
             .collect::<Result<Vec<_>, _>>()?;
-        let temporary = self
-            .temporary
-            .map(|id| ctx.reserve(id, self.plan.temporary_fields()))
+        let round_out = self
+            .round_out
+            .map(|id| {
+                let table = ctx.reserve(id, self.plan.round_out_fields)?;
+                if self.plan.has_delayed_extra {
+                    ctx.write_host_at(&table, 0, &[F128::one()])?;
+                }
+                Ok::<_, ScheduleError>(table)
+            })
             .transpose()?;
-        let schedule = self.schedule.prepare(ctx)?;
         #[cfg(feature = "cuda")]
-        let (natives, prelaunched) = match source {
-            NativesSource::Upload(inputs) => (
+        let mut prelaunched = None;
+        let natives = match source {
+            NativesSource::Upload(inputs) => {
                 self.native_ids
-                    .upload_constants(ctx, layout, &constants(layout, inputs)?)?,
-                None,
-            ),
+                    .upload_constants(ctx, layout, &constants(layout, inputs)?)?
+            }
+            #[cfg(feature = "cuda")]
             NativesSource::Prelaunched(mut pre) => {
                 let buffers = pre
                     .buffers
                     .take()
                     .ok_or(ScheduleError::at(0, Failure::TableShape))?;
-                let matched = PrelaunchedMatch {
+                prelaunched = Some(PrelaunchedMatch {
                     start: pre.start.clone(),
                     values: pre.values.clone(),
                     rows_address: pre.rows_address,
-                };
-                (buffers, Some(matched))
+                });
+                buffers
             }
         };
-        #[cfg(not(feature = "cuda"))]
-        let natives = {
-            let NativesSource::Upload(inputs) = source;
-            self.native_ids
-                .upload_constants(ctx, layout, &constants(layout, inputs)?)?
+        let native_tables = NativesRegions {
+            rows,
+            consts: CompositeTable::Arena(&natives.consts),
+            a: CompositeTable::Arena(&natives.a),
+            b: CompositeTable::Arena(&natives.b),
+            scratch: CompositeTable::Arena(&natives.scratch),
         };
-        let prepared = PreparedComposite {
+        let _ = NativesCore::new(&self.natives, native_tables)?;
+        for ((image, _), buffers) in self.hosted.iter().zip(&hosted) {
+            let regions = buffers.regions();
+            let tables = RecordRegions {
+                inputs: CompositeTable::Arena(regions.inputs),
+                meta: CompositeTable::Arena(regions.meta),
+                levels: CompositeTable::Arena(regions.levels),
+                scratch: CompositeTable::Arena(regions.scratch),
+            };
+            let _ = RecordCore::for_batch(image, tables)?;
+        }
+        Ok(PreparedComposite {
             declaration: self,
-            schedule,
             rows,
             natives,
             family,
             hosted,
-            temporary,
+            round_out,
             #[cfg(feature = "cuda")]
             prelaunched: Mutex::new(prelaunched),
-        };
-        let _ = prepared.producer(None, false)?;
-        Ok(prepared)
+        })
     }
 }
 
@@ -1289,18 +813,11 @@ enum CompositeTable<'a> {
     Resident(&'a ResidentTraceRows<'a>),
 }
 
-impl<'a> CompositeTable<'a> {
+impl CompositeTable<'_> {
     fn belongs_to(self, ctx: &ProofContext) -> bool {
         match self {
             Self::Arena(table) => ctx.same_context(&table.ctx),
             Self::Resident(rows) => rows.belongs_to(ctx),
-        }
-    }
-
-    fn arena(self) -> Option<&'a DeviceTable<F128>> {
-        match self {
-            Self::Arena(table) => Some(table),
-            Self::Resident(_) => None,
         }
     }
 
@@ -1309,6 +826,16 @@ impl<'a> CompositeTable<'a> {
         match self {
             Self::Arena(table) => table.device(),
             Self::Resident(rows) => rows.device(),
+        }
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl<'a> CompositeTable<'a> {
+    fn arena(self) -> Option<&'a DeviceTable<F128>> {
+        match self {
+            Self::Arena(table) => Some(table),
+            Self::Resident(_) => None,
         }
     }
 }
@@ -1326,40 +853,14 @@ impl Table for CompositeTable<'_> {
     }
 }
 
-impl Slots<CompositeTable<'_>> for ProducerStep<'_> {
-    fn index(&self) -> usize {
-        ProducerStep::index(self)
-    }
-
-    fn op(&self) -> Op {
-        ProducerStep::op(self)
-    }
-
-    fn draw(&self, draw: usize) -> Result<*const c_void, Failure> {
-        Slots::<&DeviceTable<F128>>::draw(self, draw)
-    }
-
-    fn input(&self, table: CompositeTable<'_>) -> Result<*const c_void, Failure> {
-        match table {
-            CompositeTable::Arena(table) => ProducerStep::input(self, table),
-            CompositeTable::Resident(rows) => Ok(rows.device()),
-        }
-    }
-
-    fn destination(&self) -> (*mut c_void, Handle) {
-        ProducerStep::destination(self)
-    }
-}
-
-/// The shared commands and the leases for a prepared composite reduction.
+/// The device leases for a prepared composite reduction.
 pub struct PreparedComposite<'a> {
     declaration: &'a CompositeDeclaration,
-    schedule: PreparedSchedule<'a>,
     rows: CompositeTable<'a>,
     natives: NativesBuffers,
     family: Option<FamilyCore<'a, CompositeTable<'a>>>,
     hosted: Vec<RecordBuffers>,
-    temporary: Option<DeviceTable<F128>>,
+    round_out: Option<DeviceTable<F128>>,
     #[cfg(feature = "cuda")]
     prelaunched: Mutex<Option<PrelaunchedMatch>>,
 }
@@ -1374,11 +875,57 @@ impl Drop for PreparedComposite<'_> {
 }
 
 impl PreparedComposite<'_> {
-    fn producer<'a>(
-        &'a self,
-        values: Option<&'a Values>,
-        prelaunched_round0: bool,
-    ) -> Result<ReduceComposite<'a>, ScheduleError> {
+    /// Runs the composite reduction on the device engine, reading back once at batch end.
+    pub fn run(&self, start: &EndState, values: &Values) -> Result<Run, ScheduleError> {
+        let _span = tracing::info_span!("cuda.reduce_cycles.composite").entered();
+        #[cfg(feature = "cuda")]
+        if cfg!(feature = "cuda") {
+            return self.run_cuda(start, values);
+        }
+        let _ = (
+            start,
+            values,
+            self.declaration.core,
+            self.declaration.chunk,
+            self.declaration.lowered.member_count(),
+            self.declaration.plan.native_members,
+            self.declaration.plan.last_native,
+            self.declaration.plan.native_degree,
+            self.declaration.plan.members.iter().map(|m| {
+                let rec = match m.relation {
+                    Relation::Family => 0,
+                    Relation::Record(idx) => idx,
+                };
+                (rec, m.claim, m.offset, m.outputs)
+            }),
+            self.rows.region(),
+            &self.natives,
+            &self.family,
+            &self.hosted,
+            &self.round_out,
+        );
+        Err(GpuError::from_status("cuda_reduce_composite", ERROR_NO_DEVICE).into())
+    }
+
+    #[cfg(feature = "cuda")]
+    fn run_cuda(&self, start: &EndState, values: &Values) -> Result<Run, ScheduleError> {
+        let prelaunched = lock(&self.prelaunched).take();
+        let mut guard = SyncOnDrop(&self.natives.scratch.ctx, prelaunched.is_some());
+        let use_prelaunched = match prelaunched {
+            Some(pre)
+                if pre.start == *start
+                    && pre.values == *values
+                    && pre.rows_address == self.rows.region().address =>
+            {
+                true
+            }
+            Some(_) => {
+                self.natives.scratch.ctx.sync()?;
+                guard.1 = false;
+                false
+            }
+            None => false,
+        };
         let declaration = self.declaration;
         let native_tables = NativesRegions {
             rows: self.rows,
@@ -1387,123 +934,415 @@ impl PreparedComposite<'_> {
             b: CompositeTable::Arena(&self.natives.b),
             scratch: CompositeTable::Arena(&self.natives.scratch),
         };
-        let natives = NativesCore::new(&declaration.natives, native_tables)?;
-        let mut inputs = native_tables
-            .all()
-            .into_iter()
-            .filter_map(CompositeTable::arena)
-            .collect::<Vec<_>>();
-        inputs.extend(
-            self.family
-                .iter()
-                .flat_map(FamilyCore::inputs)
-                .filter_map(CompositeTable::arena),
-        );
-        let hosted = declaration
+        let natives_core = NativesCore::new(&declaration.natives, native_tables)?;
+        let hosted_cores = declaration
             .hosted
             .iter()
             .zip(&self.hosted)
             .map(|((image, _), buffers)| {
-                let tables = buffers.regions();
-                inputs.extend(tables.all());
+                let regions = buffers.regions();
                 let tables = RecordRegions {
-                    inputs: CompositeTable::Arena(tables.inputs),
-                    meta: CompositeTable::Arena(tables.meta),
-                    levels: CompositeTable::Arena(tables.levels),
-                    scratch: CompositeTable::Arena(tables.scratch),
+                    inputs: CompositeTable::Arena(regions.inputs),
+                    meta: CompositeTable::Arena(regions.meta),
+                    levels: CompositeTable::Arena(regions.levels),
+                    scratch: CompositeTable::Arena(regions.scratch),
                 };
                 RecordCore::for_batch(image, tables)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        inputs.extend(self.temporary.as_ref());
-        Ok(ReduceComposite {
-            core: CompositeCore {
-                plan: &declaration.plan,
-                natives,
-                family: self.family.as_ref(),
-                hosted,
-                temporary: self.temporary.as_ref().map(CompositeTable::Arena),
-                values,
-                prelaunched_round0,
+        let ctx = &self.natives.scratch.ctx;
+        let mut chunk = ChunkTranscript::begin(ctx, declaration.chunk)?;
+        let session =
+            BatchSession::start(ctx, declaration.core, &declaration.lowered, start, values)?;
+        let mut hooks = ReduceHooks {
+            plan: &declaration.plan,
+            rows: self.rows,
+            natives: &self.natives,
+            natives_core,
+            family: self.family.as_ref(),
+            hosted: hosted_cores,
+            hosted_buffers: &self.hosted,
+            round_out: self.round_out.as_ref(),
+            prelaunched_round0: use_prelaunched,
+            pending_reset: false,
+        };
+        chunk.execute_batch(session, &mut hooks, None, true)?;
+        let mut receipt = chunk.flush()?;
+        guard.1 = false;
+        receipt
+            .runs
+            .pop()
+            .ok_or_else(|| ScheduleError::at(0, Failure::Sink))
+    }
+}
+
+#[cfg(feature = "cuda")]
+struct NativeSlots<'a> {
+    ext: &'a ExternalLaunch<'a>,
+    native_members: [usize; MEMBERS],
+    out: *mut c_void,
+}
+
+#[cfg(feature = "cuda")]
+impl Slots<CompositeTable<'_>> for NativeSlots<'_> {
+    fn index(&self) -> usize {
+        0
+    }
+
+    fn op(&self) -> Op {
+        Op::Label(&[0; 32])
+    }
+
+    fn draw(&self, index: usize) -> Result<*const c_void, Failure> {
+        if index < MEMBERS {
+            self.ext
+                .coeff_ptr(self.native_members[index])
+                .map_err(|_| Failure::UnsetValue)
+        } else {
+            self.ext
+                .challenge_ptr(index - MEMBERS)
+                .map_err(|_| Failure::UnsetValue)
+        }
+    }
+
+    fn input(&self, table: CompositeTable<'_>) -> Result<*const c_void, Failure> {
+        match table {
+            CompositeTable::Arena(tbl) => self.ext.input(tbl).map_err(|_| Failure::TableShape),
+            CompositeTable::Resident(rows) => Ok(rows.device()),
+        }
+    }
+
+    fn destination(&self) -> (*mut c_void, Handle) {
+        (self.out, self.ext.stream())
+    }
+}
+
+#[cfg(feature = "cuda")]
+struct ExtraSlots<'a> {
+    ext: &'a ExternalLaunch<'a>,
+    claim: usize,
+    offset: usize,
+    unit: *const c_void,
+    out: *mut c_void,
+}
+
+#[cfg(feature = "cuda")]
+impl Slots<CompositeTable<'_>> for ExtraSlots<'_> {
+    fn index(&self) -> usize {
+        0
+    }
+
+    fn op(&self) -> Op {
+        Op::Label(&[0; 32])
+    }
+
+    fn draw(&self, index: usize) -> Result<*const c_void, Failure> {
+        if index == 0 {
+            if self.offset == 0 {
+                self.ext
+                    .coeff_ptr(self.claim)
+                    .map_err(|_| Failure::UnsetValue)
+            } else {
+                Ok(self.unit)
+            }
+        } else {
+            self.ext
+                .challenge_ptr(self.offset + index - 1)
+                .map_err(|_| Failure::UnsetValue)
+        }
+    }
+
+    fn input(&self, table: CompositeTable<'_>) -> Result<*const c_void, Failure> {
+        match table {
+            CompositeTable::Arena(tbl) => self.ext.input(tbl).map_err(|_| Failure::TableShape),
+            CompositeTable::Resident(rows) => Ok(rows.device()),
+        }
+    }
+
+    fn destination(&self) -> (*mut c_void, Handle) {
+        (self.out, self.ext.stream())
+    }
+}
+
+#[cfg(feature = "cuda")]
+struct ReduceHooks<'a> {
+    plan: &'a CompositePlan,
+    rows: CompositeTable<'a>,
+    natives: &'a NativesBuffers,
+    natives_core: NativesCore<'a, CompositeTable<'a>>,
+    family: Option<&'a FamilyCore<'a, CompositeTable<'a>>>,
+    hosted: Vec<RecordCore<'a, CompositeTable<'a>>>,
+    hosted_buffers: &'a [RecordBuffers],
+    round_out: Option<&'a DeviceTable<F128>>,
+    prelaunched_round0: bool,
+    pending_reset: bool,
+}
+
+#[cfg(feature = "cuda")]
+impl MemberHooks for ReduceHooks<'_> {
+    type Error = ScheduleError;
+
+    fn run_round(
+        &mut self,
+        session: &mut BatchSession<'_>,
+        step: RoundStep,
+    ) -> Result<(), ScheduleError> {
+        if self.plan.native_members.contains(&step.member_idx) {
+            if step.member_idx != self.plan.last_native {
+                if step.reset_wire {
+                    self.pending_reset = true;
+                }
+                return Ok(());
+            }
+            let reset_wire = step.reset_wire || std::mem::take(&mut self.pending_reset);
+            if !(step.batch_round == 0 && self.prelaunched_round0) {
+                let mut accesses = Vec::with_capacity(5);
+                if let Some(rows) = self.rows.arena() {
+                    accesses.push(TableAccess::read(rows));
+                }
+                accesses.extend([
+                    TableAccess::read(&self.natives.consts),
+                    TableAccess::write(&self.natives.a),
+                    TableAccess::write(&self.natives.b),
+                    TableAccess::write(&self.natives.scratch),
+                ]);
+                // SAFETY: all native tables are registered in `accesses` (or verified resident
+                // rows disjoint from the arena), and `NativesCore` writes `degree + 1` fields
+                // into `scratch[SCRATCH_COLUMNS + MEMBERS..]`.
+                unsafe {
+                    session.launch_external("reduce_natives_round", None, &accesses, |ext| {
+                        let out = ext
+                            .output(&self.natives.scratch)?
+                            .wrapping_byte_add((SCRATCH_COLUMNS + MEMBERS) * size_of::<F128>());
+                        let slots = NativeSlots {
+                            ext,
+                            native_members: self.plan.native_members,
+                            out,
+                        };
+                        let (status, _) = self
+                            .natives_core
+                            .emit(
+                                &slots,
+                                &Cuda,
+                                NativesStep::Round {
+                                    round: step.batch_round,
+                                    degree: self.plan.native_degree,
+                                },
+                            )
+                            .map_err(|kind| ScheduleError::at(0, kind))?;
+                        Ok(status)
+                    })?;
+                }
+            }
+            return session.run_direct_round(&DirectRoundSpec {
+                member_idx: step.member_idx,
+                batch_round: step.batch_round,
+                poly: PolyInput::OmittedLinear {
+                    coeffs: &self.natives.scratch,
+                    offset: SCRATCH_COLUMNS + MEMBERS,
+                    degree: self.plan.native_degree as u8,
+                },
+                preweighted: true,
+                reset_wire,
+                finish_round: step.finish_round,
+            });
+        }
+
+        let reset_wire = step.reset_wire || std::mem::take(&mut self.pending_reset);
+        let member = self
+            .plan
+            .members
+            .iter()
+            .find(|member| member.claim == step.member_idx)
+            .ok_or(ScheduleError::at(0, Failure::TableShape))?;
+        let round_out = self
+            .round_out
+            .ok_or(ScheduleError::at(0, Failure::TableShape))?;
+        let degree = *member
+            .degrees
+            .get(step.local_round)
+            .ok_or(ScheduleError::at(0, Failure::TableShape))?;
+
+        match member.relation {
+            Relation::Family => {
+                let family = self
+                    .family
+                    .ok_or(ScheduleError::at(0, Failure::TableShape))?;
+                let [rows, jobs, consts, work] = family.inputs();
+                let mut accesses = Vec::with_capacity(5);
+                if let Some(tbl) = rows.arena() {
+                    accesses.push(TableAccess::read(tbl));
+                }
+                if let Some(tbl) = jobs.arena() {
+                    accesses.push(TableAccess::read(tbl));
+                }
+                if let Some(tbl) = consts.arena() {
+                    accesses.push(TableAccess::read(tbl));
+                }
+                if let Some(tbl) = work.arena() {
+                    accesses.push(TableAccess::write(tbl));
+                }
+                accesses.push(TableAccess::write(round_out));
+                // SAFETY: family tables and `round_out` are verified and registered; `round_out[0]`
+                // holds `1` for delayed members and `FamilyCore::emit` writes `round_out[1..1+degree+1]`.
+                unsafe {
+                    session.launch_external("reduce_family_round", None, &accesses, |ext| {
+                        let base = ext.output(round_out)?;
+                        let out = base.wrapping_byte_add(size_of::<F128>());
+                        let slots = ExtraSlots {
+                            ext,
+                            claim: member.claim,
+                            offset: member.offset,
+                            unit: base.cast_const(),
+                            out,
+                        };
+                        let (status, _) = family
+                            .emit(&slots, &FamilyCuda, step.local_round)
+                            .map_err(|kind| ScheduleError::at(0, kind))?;
+                        Ok(status)
+                    })?;
+                }
+            }
+            Relation::Record(rec_idx) => {
+                let record = self
+                    .hosted
+                    .get(rec_idx)
+                    .ok_or(ScheduleError::at(0, Failure::TableShape))?;
+                let regions = self
+                    .hosted_buffers
+                    .get(rec_idx)
+                    .ok_or(ScheduleError::at(0, Failure::TableShape))?
+                    .regions();
+                let accesses = [
+                    TableAccess::read(regions.inputs),
+                    TableAccess::read(regions.meta),
+                    TableAccess::write(regions.levels),
+                    TableAccess::write(regions.scratch),
+                    TableAccess::write(round_out),
+                ];
+                // SAFETY: hosted record tables and `round_out` are verified and registered;
+                // `RecordCore::emit` writes `degree + 1` fields into `round_out[1..]`.
+                unsafe {
+                    session.launch_external("reduce_hosted_round", None, &accesses, |ext| {
+                        let base = ext.output(round_out)?;
+                        let out = base.wrapping_byte_add(size_of::<F128>());
+                        let slots = ExtraSlots {
+                            ext,
+                            claim: member.claim,
+                            offset: member.offset,
+                            unit: base.cast_const(),
+                            out,
+                        };
+                        let (status, _) = record
+                            .emit(
+                                &slots,
+                                &HostedCuda,
+                                RecordStep::Round {
+                                    round: step.local_round,
+                                    degree,
+                                },
+                            )
+                            .map_err(|kind| ScheduleError::at(0, kind))?;
+                        Ok(status)
+                    })?;
+                }
+            }
+        }
+
+        session.run_direct_round(&DirectRoundSpec {
+            member_idx: step.member_idx,
+            batch_round: step.batch_round,
+            poly: PolyInput::OmittedLinear {
+                coeffs: round_out,
+                offset: 1,
+                degree: degree as u8,
             },
-            inputs,
+            preweighted: member.offset == 0,
+            reset_wire,
+            finish_round: step.finish_round,
         })
     }
 
-    pub fn launches(&self) -> Result<usize, ScheduleError> {
-        self.schedule
-            .launches(&self.producer(None, false)?, TailMode::Graph)
-    }
-
-    /// Runs one graph. The schedule executor reads back at the batch boundary.
-    pub fn run(&self, start: &EndState, values: &Values) -> Result<Run, ScheduleError> {
-        let _span = tracing::info_span!("cuda.reduce_cycles.composite").entered();
-        #[cfg(feature = "cuda")]
-        {
-            let prelaunched = lock(&self.prelaunched).take();
-            let mut guard = SyncOnDrop(&self.natives.scratch.ctx, prelaunched.is_some());
-            let use_prelaunched = match prelaunched {
-                Some(pre)
-                    if pre.start == *start
-                        && pre.values == *values
-                        && pre.rows_address == self.rows.region().address =>
-                {
-                    true
-                }
-                Some(_) => {
-                    self.natives.scratch.ctx.sync()?;
-                    guard.1 = false;
-                    false
-                }
-                None => false,
-            };
-            let run = self.schedule.run(
-                start,
-                values,
-                &self.producer(Some(values), use_prelaunched)?,
-                TailMode::Graph,
-            )?;
-            guard.1 = false;
-            Ok(run)
+    fn on_terminal(&mut self, session: &mut BatchSession<'_>) -> Result<(), ScheduleError> {
+        let mut accesses = Vec::with_capacity(3);
+        if let Some(rows) = self.rows.arena() {
+            accesses.push(TableAccess::read(rows));
         }
-        #[cfg(not(feature = "cuda"))]
-        self.schedule.run(
-            start,
-            values,
-            &self.producer(Some(values), false)?,
-            TailMode::Graph,
-        )
-    }
-}
+        accesses.extend([
+            TableAccess::read(&self.natives.consts),
+            TableAccess::write(&self.natives.scratch),
+        ]);
+        // SAFETY: native terminal reads `rows`/`consts`, uses `scratch`, and writes
+        // `SHEET_COLUMNS` fields into the checked computed output slots starting at 0.
+        unsafe {
+            session.launch_external("reduce_natives_terminal", None, &accesses, |ext| {
+                let out = ext.output_slot_ptr(0, SHEET_COLUMNS)?;
+                let slots = NativeSlots {
+                    ext,
+                    native_members: self.plan.native_members,
+                    out,
+                };
+                let (status, _) = self
+                    .natives_core
+                    .emit(
+                        &slots,
+                        &Cuda,
+                        NativesStep::Terminal {
+                            first: 0,
+                            len: SHEET_COLUMNS,
+                            slot: 0,
+                        },
+                    )
+                    .map_err(|kind| ScheduleError::at(0, kind))?;
+                Ok(status)
+            })?;
+        }
 
-/// The producer for the shared reduction graph, over the prepared batch's
-/// fixed leases.
-pub struct ReduceComposite<'a> {
-    core: CompositeCore<'a, CompositeTable<'a>>,
-    inputs: Vec<&'a DeviceTable<F128>>,
-}
-
-impl Producer for ReduceComposite<'_> {
-    fn inputs(&self) -> &[&DeviceTable<F128>] {
-        &self.inputs
-    }
-
-    fn check_schedule(&self, schedule: &Schedule) -> Result<(), ScheduleError> {
-        (schedule == &self.core.plan.schedule)
-            .then_some(())
-            .ok_or(ScheduleError::ForeignSchedule)
-    }
-
-    fn enqueue(&self, step: ProducerStep<'_>) -> Result<(i32, u8), Failure> {
-        self.core.enqueue(
-            &step,
-            &Emitters {
-                natives: &Cuda,
-                family: &FamilyCuda,
-                hosted: &HostedCuda,
-                round: &Cuda,
-            },
-        )
+        let mut start = SHEET_COLUMNS;
+        for member in &self.plan.members {
+            let Relation::Record(rec_idx) = member.relation else {
+                continue;
+            };
+            if member.outputs == 0 {
+                continue;
+            }
+            let record = self
+                .hosted
+                .get(rec_idx)
+                .ok_or(ScheduleError::at(0, Failure::TableShape))?;
+            let regions = self
+                .hosted_buffers
+                .get(rec_idx)
+                .ok_or(ScheduleError::at(0, Failure::TableShape))?
+                .regions();
+            let accesses = [
+                TableAccess::read(regions.inputs),
+                TableAccess::read(regions.meta),
+                TableAccess::write(regions.levels),
+                TableAccess::write(regions.scratch),
+            ];
+            let len = member.outputs;
+            // SAFETY: hosted record tables are registered and `output_slot_ptr` validates
+            // the contiguous `len`-field computed output slice starting at `start`.
+            unsafe {
+                session.launch_external("reduce_hosted_terminal", None, &accesses, |ext| {
+                    let out = ext.output_slot_ptr(start, len)?;
+                    let slots = ExtraSlots {
+                        ext,
+                        claim: member.claim,
+                        offset: member.offset,
+                        unit: ptr::null(),
+                        out,
+                    };
+                    let (status, _) = record
+                        .emit(&slots, &HostedCuda, RecordStep::Terminal { first: 0, len })
+                        .map_err(|kind| ScheduleError::at(0, kind))?;
+                    Ok(status)
+                })?;
+            }
+            start += len;
+        }
+        Ok(())
     }
 }
 

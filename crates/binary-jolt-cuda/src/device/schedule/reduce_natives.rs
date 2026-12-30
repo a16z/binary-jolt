@@ -43,9 +43,7 @@ mod inputs;
 mod launch;
 #[cfg(feature = "cuda")]
 pub(crate) use composite::PrelaunchedRound0;
-pub use composite::{
-    CompositeDeclaration, CompositeFamily, CompositeMembers, PreparedComposite, ReduceComposite,
-};
+pub use composite::{CompositeDeclaration, CompositeFamily, CompositeMembers, PreparedComposite};
 pub(crate) use inputs::constants;
 pub use inputs::NativesInputs;
 pub(crate) use launch::{Cuda, NativesCore, NativesRegions};

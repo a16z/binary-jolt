@@ -185,10 +185,6 @@ impl<'a, T: Table> NativesCore<'a, T> {
             .ok_or(ScheduleError::at(0, Failure::TableShape))
     }
 
-    pub(crate) fn scratch(&self) -> T {
-        self.tables.scratch
-    }
-
     /// Matches the step's op against the plan and enqueues its launches.
     pub(crate) fn enqueue(
         &self,
