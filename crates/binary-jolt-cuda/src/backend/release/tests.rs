@@ -586,6 +586,19 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
     strict_release_straddle_ports_both_suites();
 }
 
+// keep: (b) the MUL-only auxiliary proof must fit the working arena without live aliases
+#[test]
+fn mul_only_auxiliary_placement() {
+    for suite in HashSuite::ALL {
+        let case = occupied(suite, Population::MulOnly);
+        let arena = &case.compiled.arena;
+        assert!(
+            !arena.tables[293].shares.contains(&99),
+            "early outer allocation overlaps a live MUL-only table"
+        );
+    }
+}
+
 // keep: (b) placed M with no sparse members and an auxiliary oracle proves byte-equal on CUDA and refuses host-row auxiliary commits
 #[test]
 #[ignore = "requires CUDA"]
