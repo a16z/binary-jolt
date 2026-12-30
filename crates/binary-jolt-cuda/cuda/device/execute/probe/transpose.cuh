@@ -345,6 +345,7 @@ __global__ void __launch_bounds__(kAuxThreads)
   const bool two_sheets = a.two_sheets != 0;
   const bool has_w6 = a.words[6] != nullptr;
   const bool has_w7 = a.words[7] != nullptr;
+#pragma unroll 1
   for (uint64_t row = first; row < a.cycles; row += stride) {
 #pragma unroll
     for (unsigned w = 0; w < 6u; ++w) {
