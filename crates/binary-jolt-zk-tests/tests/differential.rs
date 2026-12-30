@@ -485,7 +485,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let opening = hidden_items.iter().find(|item| item.label == "opening");
         let opening = opening.unwrap().range.start;
         let mut stages = layout(hidden_items, "proof.front", residual);
-        let hidden_only = ["endpoint", "memory.lookup", "memory.stall"];
+        let hidden_only = ["endpoint", "open", "memory.lookup", "memory.stall"];
         let only = stages.iter().enumerate();
         let only = only.filter(|(_, (label, _))| hidden_only.contains(label));
         let only = only
@@ -1006,14 +1006,15 @@ fn trace(x: F128) -> F128 {
 /// sends: its private endpoint vector of 66 fields, the lookup round and its
 /// nonce, and the stall group's initial nonce, its round with its nonce and its
 /// exit.
-const HIDDEN_ONLY: [(usize, &str, usize); 7] = [
+const HIDDEN_ONLY: [(usize, &str, usize); 8] = [
     (103, "endpoint", 1056),
-    (365, "memory.lookup", 32),
-    (366, "memory.lookup", 8),
-    (367, "memory.stall", 8),
-    (368, "memory.stall", 48),
-    (369, "memory.stall", 8),
-    (370, "memory.stall", 48),
+    (365, "open", 8),
+    (366, "memory.lookup", 32),
+    (367, "memory.lookup", 8),
+    (368, "memory.stall", 8),
+    (369, "memory.stall", 48),
+    (370, "memory.stall", 8),
+    (371, "memory.stall", 48),
 ];
 
 /// A public verifier of a one-instruction program under `configuration` at

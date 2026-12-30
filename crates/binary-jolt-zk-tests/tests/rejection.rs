@@ -160,13 +160,14 @@ fn wire_classes(byte: u8) -> bool {
     let sites = [
         item("spartan.f2", "nonce"),
         item("memory.value", "nonce"),
+        item("open", "nonce"),
         rho..rho + 8,
         cells.clone(),
     ];
     if sites.into_iter().any(|at| nonce(at) == 0) {
         return false;
     }
-    // The four nonce cases below clear a set bit of the winning nonce. The
+    // The five nonce cases below clear a set bit of the winning nonce. The
     // prover took the least passing nonce, so the smaller candidate fails.
     let lower = |nonce: u64| {
         assert_ne!(nonce, 0, "a zero winning nonce has no smaller candidate");
@@ -185,7 +186,7 @@ fn wire_classes(byte: u8) -> bool {
     };
     let stage = item("spartan.outer", "fields").start;
     let (residual_start, end) = (residual.start, hidden.len());
-    let bytes: [(&str, Vec<u8>, Expect); 10] = [
+    let bytes: [(&str, Vec<u8>, Expect); 11] = [
         (
             "a truncated stage vector",
             hidden[..stage + 8].to_vec(),
@@ -216,6 +217,13 @@ fn wire_classes(byte: u8) -> bool {
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "memory.value", source })
                     if matches!(&**source, Error::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason })
                         if stage == "memory.value" && reason == "round 0: proof of work rejected"))
+            })),
+        ),
+        (
+            "the nonce before the sheet fold",
+            clear(item("open", "nonce")),
+            Expect::Zk(Box::new(|e| {
+                matches!(e, EntryError::Verifier(Error::NativeTranscript(_)))
             })),
         ),
         (

@@ -15,7 +15,9 @@ use binary_jolt_verifier::whir::params::LevelKind;
 
 use crate::bounds::{affine_mca_at, johnson};
 use crate::candidates::Candidates;
-use crate::compose::{execution_rows, leaf_hiding, public_floor, public_front_ends};
+use crate::compose::{
+    execution_rows, leaf_hiding, private_front_ends, public_floor, public_front_ends,
+};
 use crate::emit::{Manifest, ManifestError, RecordedRow};
 use crate::exact::Dyadic;
 use crate::geometry::{level0_layout, LEAF_WIDTH_MAX};
@@ -268,7 +270,7 @@ pub fn verify_row(recorded: &RecordedRow) -> Result<Row, CertificateError> {
 
 /// The soundness and hiding account of a certified private row.
 pub struct PrivateBounds {
-    /// `floor(1000 kappa_avg)` composed with every public front end at `v = 2^21`.
+    /// `floor(1000 kappa_avg)` composed with every private front end at `v = 2^21`.
     pub kappa_milli: u64,
     /// `-log2` of the unopened-leaf hiding term, rounded down.
     pub hiding_bits: u64,
@@ -276,7 +278,7 @@ pub struct PrivateBounds {
 
 /// Certifies a recorded private row: its identity, its level-0 carry, rate and shrink
 /// `(1, 2)`, its decisions replayed through [`verify_row`], its composition with every
-/// clear public front end to the book's floor, and its unopened-leaf term at
+/// private public-program front end to the book's floor, and its unopened-leaf term at
 /// `t_S = 2^128` Merkle queries within `2^-128`. That term belongs to the per-query
 /// hiding account `Adv(Q) <= Q / 2^128`, and this ceiling is stricter than the per-query
 /// target needs. The root and duplex terms join it when the full account is certified
@@ -302,8 +304,7 @@ fn certify_recorded(recorded: &RecordedRow) -> Result<(Row, PrivateBounds), Cert
     )?;
     check_rates(&check, recorded.id, levels)?;
     let row = verify_row(recorded)?;
-    // A row on more sheets composes as the clear row of its row exponent does.
-    let (holds, kappa_milli) = public_floor(&row, &public_front_ends(t + sheets));
+    let (holds, kappa_milli) = public_floor(&row, &private_front_ends(t, sheets));
     check.ensure(holds, || {
         format!("public kappa_avg {kappa_milli} / 1000 below the floor")
     })?;
