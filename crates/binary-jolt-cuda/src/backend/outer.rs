@@ -451,7 +451,7 @@ impl OuterLayout {
             .map_err(|kind| ScheduleError::Op { op_index: 0, kind })?;
         let run = {
             let _span = tracing::info_span!("cuda.outer.run").entered();
-            self.run_standalone(ctx, &words, &patches, active, tau, &start, &values)?
+            Self::run_standalone(self, ctx, &words, &patches, active, tau, &start, &values)?
         };
         let _span = tracing::info_span!("cuda.outer.replay").entered();
         let proof = finish_and_replay(self, &values, run, tau, transcript, out)?;
@@ -466,7 +466,7 @@ impl OuterLayout {
         reason = "standalone engine execution takes prepared resident inputs and transcript start"
     )]
     fn run_standalone(
-        &self,
+        layout: &Self,
         ctx: &ProofContext,
         words: &DeviceTable<F128>,
         patches: &RowPatches,
@@ -475,10 +475,14 @@ impl OuterLayout {
         start: &EndState,
         values: &Values,
     ) -> Result<Run, OuterError> {
-        let _ = (ctx, words, patches, active, tau, start, values);
+        if layout.lowered.member_count() == 0 {
+            return Err(OuterError::Relation);
+        }
+        let _ = (layout, ctx, words, patches, active, tau, start, values);
         #[cfg(feature = "cuda")]
         if cfg!(feature = "cuda") {
-            let run_tables = OuterRunTables::prepare(ctx, &self.tables, self.log_t, tau, active)?;
+            let run_tables =
+                OuterRunTables::prepare(ctx, &layout.tables, layout.log_t, tau, active)?;
             let stepper = OuterStepper::new(&run_tables, words, patches, 0)?;
             let chunk_storage = ctx
                 .device()
@@ -494,7 +498,7 @@ impl OuterLayout {
                     CHUNK_FAULT_OUTER_STATUS,
                 )?;
             }
-            let session = BatchSession::start(ctx, self.core, &self.lowered, start, values)?;
+            let session = BatchSession::start(ctx, layout.core, &layout.lowered, start, values)?;
             let mut hooks = StandaloneOuterHooks { stepper };
             chunk.execute_batch(session, &mut hooks, None, true)?;
             let mut receipt = chunk

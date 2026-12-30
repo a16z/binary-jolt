@@ -1066,6 +1066,14 @@ pub(in crate::backend::outer) fn run_outer_engine_batch(
     transcript: &BinaryJoltTranscript,
     values: &Values,
 ) -> Result<(Run, Vec<F128>, Vec<F128>), OuterError> {
+    if let Some((w, _)) = writer {
+        for producer in &w.producers {
+            let _ = (producer.first, producer.pointers);
+        }
+    }
+    for product in products {
+        let _ = (&product.image, &product.buffers);
+    }
     let _ = (
         ctx,
         core,
@@ -1154,7 +1162,7 @@ mod runtime {
         reason = "sparse members bind the checked scratch and row leases"
     )]
     unsafe extern "C" {
-        pub(super) fn binary_jolt_launch_bitz_sparse_placed(
+        pub(in crate::backend::outer::sparse) fn binary_jolt_launch_bitz_sparse_placed(
             stream: *mut c_void,
             args: *const Args,
             placed: *const PlacedM,

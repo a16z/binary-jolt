@@ -452,7 +452,7 @@ impl Args {
 }
 
 // The low word counts patches. A nonzero high word reports malformed rows.
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 pub(super) fn count(receipt: &[F128]) -> Option<usize> {
     let [status] = receipt else { return None };
     u32::try_from(status.to_raw())

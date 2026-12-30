@@ -607,6 +607,7 @@ impl Submission {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl<T: DeviceCopy> DeviceTable<T> {
     pub(crate) fn read_prefix(&self, len: usize) -> Result<Vec<T>, GpuError> {
         if len > self.len() {

@@ -3,6 +3,8 @@
 
 use std::ops::RangeInclusive;
 
+#[cfg(all(test, feature = "cuda"))]
+use binary_jolt_kernels::outer::lane_rows::{IrregularRows, IRREGULAR};
 use jolt_field::F128;
 
 use super::decl::{shape_error, MemberSpec, SummandKind};
@@ -182,10 +184,8 @@ impl RowPatches {
         ctx: &ProofContext,
         [flag_id, patch_id]: [TableId<F128>; 2],
         flags: &[u8],
-        irregular: &[binary_jolt_kernels::outer::lane_rows::IrregularRows],
+        irregular: &[IrregularRows],
     ) -> Result<Self, ScheduleError> {
-        use binary_jolt_kernels::outer::lane_rows::IRREGULAR;
-
         let flagged = flags.iter().filter(|&&f| f & IRREGULAR != 0).count();
         let valid = flagged == irregular.len()
             && irregular.is_sorted_by(|(a, _), (b, _)| a < b)

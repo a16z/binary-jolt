@@ -361,6 +361,7 @@ impl PlacedRows {
         Ok(this)
     }
 
+    #[cfg(feature = "cuda")]
     pub(crate) fn leases(&self) -> impl Iterator<Item = &DeviceTable<F128>> + Clone {
         [&self.slab, &self.fault].into_iter().chain(&self.inputs)
     }
