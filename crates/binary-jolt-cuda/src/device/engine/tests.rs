@@ -993,7 +993,7 @@ mod device_tests {
 
         define_tables! {
             struct ChainTables / ChainLive / ChainLens {
-                core1: CoreStorage,
+                core: CoreStorage,
                 polys: F128,
                 out_val: F128,
                 extra: F128,
@@ -1061,7 +1061,7 @@ mod device_tests {
         chunk
             .check_u128_bound(&live.status_ok, 0, 5, CHUNK_FAULT_OUTER_STATUS)
             .unwrap();
-        let s1 = BatchSession::start(&ctx, tables.core1, &lowered, &start, &values).unwrap();
+        let s1 = BatchSession::start(&ctx, tables.core, &lowered, &start, &values).unwrap();
         chunk
             .execute_batch(
                 s1,
@@ -1085,7 +1085,7 @@ mod device_tests {
         fault_chunk
             .check_u128_bound(&live.status_bad, 0, 5, CHUNK_FAULT_OUTER_STATUS)
             .unwrap();
-        let s3 = BatchSession::start(&ctx, tables.core1, &lowered, &start, &values).unwrap();
+        let s3 = BatchSession::start(&ctx, tables.core, &lowered, &start, &values).unwrap();
         fault_chunk
             .execute_batch(s3, &mut DirectHooks { live: &live }, None, true)
             .unwrap();
