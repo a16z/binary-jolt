@@ -451,28 +451,6 @@ impl ProofExecution {
         self.chunk_totals().graph_launches
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn matches_session(&self, session: u64, proof: usize) -> bool {
-        self.session == session && self.proof == proof
-    }
-
-    /// True when two runs executed the same stage/producer/outcome sequence,
-    /// independent of diagnostic timestamps or session/generation identifiers.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn same_proof_structure(&self, other: &Self) -> bool {
-        self.integer == other.integer
-            && self.image == other.image
-            && self.cut == other.cut
-            && self.events.len() == other.events.len()
-            && self.events.iter().zip(&other.events).all(|(a, b)| {
-                a.stage == b.stage
-                    && a.producer == b.producer
-                    && a.attempted == b.attempted
-                    && a.outcome == b.outcome
-                    && a.error == b.error
-            })
-    }
-
     fn valid_work(&self) -> bool {
         let stages = [
             Stage::Ingress,
