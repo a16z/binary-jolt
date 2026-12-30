@@ -16,7 +16,7 @@ use std::{
         mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError},
         Arc, Condvar, Mutex, PoisonError,
     },
-    thread::{self, available_parallelism, Builder, JoinHandle},
+    thread::{self, available_parallelism, Builder, JoinHandle, Scope},
     time::Instant,
 };
 
@@ -72,7 +72,7 @@ pub(in crate::continuation) use expand::{
     ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
     MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
 };
-use expand::{ExpandTableCache, Expansion, SEGMENTS_PER_TASK};
+use expand::{ExpandTableCache, Expansion, PendingReplay, SEGMENTS_PER_TASK};
 
 mod expand;
 mod forward;
@@ -321,7 +321,7 @@ pub struct PlannedChunk {
 
 enum Replay {
     Segments(Box<ReplayData>),
-    Started(expand::PendingReplay),
+    Started(PendingReplay),
 }
 
 struct ReplayData {
@@ -581,7 +581,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
 
     fn plan_execution_cached<'scope, E>(
         mut self,
-        scope: &'scope thread::Scope<'scope, '_>,
+        scope: &'scope Scope<'scope, '_>,
         start: impl FnOnce(RecordDomains, &[(u64, u64)]) -> Result<Scout, E>,
         check_halt: impl FnOnce(&Scout) -> Result<(), E>,
         mut consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
