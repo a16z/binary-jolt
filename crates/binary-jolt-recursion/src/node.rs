@@ -33,7 +33,7 @@ use binary_jolt_prover::{
 };
 use binary_jolt_trace::{adapt_with_keccak_records, Execution};
 #[cfg(feature = "cuda")]
-use binary_jolt_tracer::segment::RecordDomains;
+use binary_jolt_tracer::segment::{RecordDomains, Scout};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_tracer::transpile::{NativeNodeProgram, TranspileError};
 #[cfg(all(
@@ -135,6 +135,12 @@ pub struct HostNode {
     program_digest: [u8; 32],
     #[cfg(feature = "cuda")]
     scout_domains: (RecordDomains, Arc<[RecordType]>),
+    #[cfg(all(
+        feature = "cuda",
+        unix,
+        any(target_arch = "aarch64", target_arch = "x86_64")
+    ))]
+    segment: Option<NativeSegmentProgram>,
     key: Vec<u8>,
 }
 
@@ -408,6 +414,12 @@ impl HostNode {
             program_digest,
             #[cfg(feature = "cuda")]
             scout_domains,
+            #[cfg(all(
+                feature = "cuda",
+                unix,
+                any(target_arch = "aarch64", target_arch = "x86_64")
+            ))]
+            segment: None,
         };
         Ok(NodeImage {
             prepared,
@@ -431,27 +443,16 @@ impl HostNode {
     }
 
     #[cfg(feature = "cuda")]
-    pub(crate) fn prewarm_segment(&self) {
+    fn start_segment(&self, inputs: TraceInputs) -> NodeResult<Scout> {
         #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
         {
-            let program = Arc::clone(&self.program);
-            let bytecode = self.preprocessing.shared_bytecode().clone();
-            let protected = self.protected.clone();
-            let domains = self.scout_domains.0.clone();
-            let _ = ThreadBuilder::new()
-                .name("jolt-node-seg-prewarm".to_owned())
-                .spawn(move || {
-                    if let Err(error) = NativeSegmentProgram::compile(
-                        &program,
-                        DecodeMode::DataHoles,
-                        bytecode.bytecode().as_ref(),
-                        Some(protected),
-                        &domains,
-                        NativeSegmentOptions::default(),
-                    ) {
-                        tracing::warn!(%error, "native segment compilation unavailable; using portable scout");
-                    }
-                });
+            let program = self.segment.as_ref().ok_or("node scout was not loaded")?;
+            Ok(program.start_with_ram(inputs, Some(&self.image))?)
+        }
+        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        {
+            let _ = inputs;
+            Err("GPU nodes require a native segment scout".into())
         }
     }
 

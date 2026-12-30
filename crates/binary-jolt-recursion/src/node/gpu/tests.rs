@@ -16,11 +16,10 @@ use binary_jolt_verifier::{
     statement::Statement,
 };
 use common::jolt_device::JoltDevice;
-#[cfg(feature = "cuda")]
-use std::env;
+use std::{env, fs};
 
-fn fixture() -> (HostNode, Vec<u8>, Vec<u8>) {
-    let image = GpuNodeProver::default()
+fn fixture(prover: &mut GpuNodeProver) -> (HostNode, Vec<u8>, Vec<u8>) {
+    let image = prover
         .load(
             synthetic_image(4, true),
             NodeKind::Upper,
@@ -65,18 +64,79 @@ fn fixture() -> (HostNode, Vec<u8>, Vec<u8>) {
     (node, input.public, input.advice)
 }
 
-// keep: (e) the GPU route must reject a different ELF's key, changed context, bad proof and repeated interval
+fn build_fixture_scout(dir: &Path) {
+    let guest = synthetic_image(4, true);
+    let loaded =
+        HostNode::load(guest.clone(), NodeKind::Upper, rows::node().unwrap(), None).unwrap();
+    GpuNodeProver::build_node_scout(
+        PrebuiltGuest {
+            image: guest,
+            key: loaded.key,
+        },
+        dir,
+    )
+    .unwrap();
+}
+
+fn prepared_fixture() -> (HostNode, Vec<u8>, Vec<u8>) {
+    if let Some(dir) = env::var_os("BINARY_JOLT_TEST_NODE_SCOUT") {
+        return fixture(&mut GpuNodeProver::default().with_prebuilt_scout(dir.into()));
+    }
+    assert!(
+        env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none(),
+        "set BINARY_JOLT_TEST_NODE_SCOUT to the prebuilt fixture directory"
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    build_fixture_scout(tmp.path());
+    fixture(&mut GpuNodeProver::default().with_prebuilt_scout(tmp.path().to_owned()))
+}
+
+// keep: (e) a supplied scout must match the node even after a successful cached load
 #[test]
-fn gpu_node_authenticates_children() {
-    let (node, public, advice) = fixture();
-    assert!(GpuNodeProver::default()
+fn prebuilt_node_scout_binds_guest() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = env::var_os("BINARY_JOLT_TEST_NODE_SCOUT_OUT")
+        .map_or_else(|| tmp.path().to_owned(), PathBuf::from);
+    build_fixture_scout(&dir);
+    let mut prover = GpuNodeProver::default().with_prebuilt_scout(dir.clone());
+    let (node, public, advice) = fixture(&mut prover);
+    let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
+    let cpu = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
+    assert_eq!(request.statement, cpu.statement);
+    assert_eq!(request.expanded_rows, cpu.expanded_rows);
+    assert!(prover
         .load(
             synthetic_image(5, true),
+            NodeKind::Upper,
+            node.row.clone(),
+            None
+        )
+        .is_err());
+    let damaged = tempfile::tempdir().unwrap();
+    fs::copy(dir.join("manifest"), damaged.path().join("manifest")).unwrap();
+    fs::write(damaged.path().join("scout.so"), b"truncated").unwrap();
+    assert!(prover
+        .with_prebuilt_scout(damaged.path().to_owned())
+        .load(
+            synthetic_image(4, true),
             NodeKind::Upper,
             node.row.clone(),
             Some(&node.key)
         )
         .is_err());
+}
+
+// keep: (e) the GPU route must reject a different ELF's key, changed context, bad proof and repeated interval
+#[test]
+fn gpu_node_authenticates_children() {
+    let (node, public, advice) = prepared_fixture();
+    assert!(HostNode::load(
+        synthetic_image(5, true),
+        NodeKind::Upper,
+        node.row.clone(),
+        Some(&node.key)
+    )
+    .is_err());
     let cpu_request = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
     let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
     assert_eq!(request.cycles, 1 << 14);
@@ -155,13 +215,13 @@ fn gpu_node_authenticates_children() {
 // keep: (d) two dispatches must reproduce the CPU proof and authenticated frame on one CUDA arena
 #[test]
 fn gpu_node_matches_cpu() {
-    let (node, public, advice) = fixture();
+    let mut prover = GpuNodeProver::default();
+    let (node, public, advice) = prepared_fixture();
     let request = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
     let proof = CpuNodeProver.dispatch(&node, request).unwrap();
     let wire = proof.wire.clone();
     let cpu = CpuNodeProver::verify(&node, proof).unwrap();
     assert_eq!(cpu.expanded_rows.next_power_of_two(), 1 << 14);
-    let mut prover = GpuNodeProver::default();
     for _ in 0..2 {
         let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
         let proof = match prover.dispatch(&node, request) {

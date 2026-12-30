@@ -1,5 +1,13 @@
-use std::{iter, mem, sync::Arc};
+use std::{
+    iter, mem,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+use super::{DecodeMode, NativeSegmentOptions, NativeSegmentProgram};
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+use crate::PrebuiltGuest;
 use binary_jolt_arith::{
     family::capacity::{RecordEntries, RecordEntry, RecordType},
     TraceExponent,
@@ -11,14 +19,15 @@ use binary_jolt_cuda::{
     },
     CudaBackend, DeviceExecTarget, GpuError, MemoryWork, Shape,
 };
-use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::capacity::CapacityPolicy,
     error::BinaryJoltProverError,
     plane::{DeviceChunkInputs, DeviceChunkWitness},
     prover::prove_device_with_untrusted_advice_in,
 };
-use binary_jolt_tracer::segment::{Scout, Segment, SegmentData};
+use binary_jolt_tracer::segment::{Segment, SegmentData};
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::{
     admission::{
         descriptor::{DomainContext, RegistrationDescriptor},
@@ -44,6 +53,7 @@ use super::{
 #[derive(Default)]
 pub struct GpuNodeProver {
     ordinal: usize,
+    scout_dir: Option<PathBuf>,
     arena: Option<Arena>,
     idle: Option<CudaBackend>,
     next_plan_token: u64,
@@ -93,10 +103,40 @@ impl GpuNodeProver {
     pub fn new(ordinal: usize) -> Self {
         Self {
             ordinal,
+            scout_dir: None,
             arena: None,
             idle: None,
             next_plan_token: 0,
         }
+    }
+
+    /// Bind every loaded node to the authenticated scout in this directory.
+    #[must_use]
+    pub fn with_prebuilt_scout(mut self, directory: PathBuf) -> Self {
+        self.scout_dir = Some(directory);
+        self
+    }
+
+    /// Build the segment object on the builder from the same admitted guest and key.
+    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+    pub fn build_node_scout(guest: PrebuiltGuest, directory: &Path) -> PipelineResult<()> {
+        let image = HostNode::load(
+            guest.image,
+            NodeKind::Upper,
+            rows::node()?,
+            Some(&guest.key),
+        )?;
+        let node = image.prepared;
+        let _ = NativeSegmentProgram::build_prebuilt_dir(
+            directory,
+            &node.program,
+            DecodeMode::DataHoles,
+            node.preprocessing.bytecode(),
+            Some(node.protected),
+            &node.scout_domains.0,
+            NativeSegmentOptions::default(),
+        )?;
+        Ok(())
     }
 
     fn finish_backends(&mut self) -> Result<(), GpuError> {
@@ -115,6 +155,29 @@ impl GpuNodeProver {
     }
 }
 
+impl HostNode {
+    fn load_segment(&mut self, directory: &Path) -> PipelineResult<()> {
+        #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+        {
+            self.segment = Some(NativeSegmentProgram::load_prebuilt_dir(
+                directory,
+                &self.program,
+                DecodeMode::DataHoles,
+                self.preprocessing.bytecode(),
+                Some(self.protected.clone()),
+                &self.scout_domains.0,
+                NativeSegmentOptions::default(),
+            )?);
+            Ok(())
+        }
+        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        {
+            let _ = directory;
+            Err("GPU nodes require a native segment scout".into())
+        }
+    }
+}
+
 impl NodeProver for GpuNodeProver {
     type Image = HostNode;
     type Request = GpuNodeRequest;
@@ -129,8 +192,13 @@ impl NodeProver for GpuNodeProver {
     ) -> PipelineResult<NodeImage<HostNode>> {
         // Release any arena from an earlier run before a new base stream allocates on the card.
         self.finish_backends()?;
-        let loaded = HostNode::load(image, kind, row, key)?;
-        loaded.prepared.prewarm_segment();
+        let mut loaded = HostNode::load(image, kind, row, key)?;
+        let _load = tracing::info_span!("recursion.node.scout.load").entered();
+        loaded.prepared.load_segment(
+            self.scout_dir
+                .as_deref()
+                .ok_or("missing prebuilt node scout directory")?,
+        )?;
         Ok(loaded)
     }
 
@@ -142,15 +210,12 @@ impl NodeProver for GpuNodeProver {
         let _ = AdviceRegion::new(&node.layout, advice.len() as u64)?;
         let pre = &node.preprocessing;
         let bytecode = pre.bytecode();
-        let mut scout = Scout::for_program(
-            &node.program,
-            bytecode,
-            DecodeMode::DataHoles,
-            Some(node.protected.clone()),
-            TraceInputs::new(public.clone(), advice.to_vec(), Vec::new(), node.memory),
-            node.scout_domains.0.clone(),
-            &node.image,
-        )?;
+        let mut scout = node.start_segment(TraceInputs::new(
+            public.clone(),
+            advice.to_vec(),
+            Vec::new(),
+            node.memory,
+        ))?;
         let mut segments = Vec::new();
         let mut expanded_rows = 0_usize;
         let mut highest_word = 0_u64;
