@@ -162,65 +162,71 @@ pub(crate) fn decode_port_calls(
     post_words: &[u64],
     cycles: usize,
 ) -> Result<Vec<PortCycle>, BinaryJoltProverError> {
-    let mut out = Vec::with_capacity(calls.len());
-    let mut previous = None;
-    for entry in calls {
-        let cycle = entry.cycle as usize;
-        if cycle >= cycles || previous.is_some_and(|last| last >= cycle) {
-            return Err(failure("device port call cycle out of order or range"));
-        }
-        previous = Some(cycle);
-        let call = PortCall::from_advice_code(u32::from(entry.advice_code))
-            .ok_or_else(|| failure("unknown device port advice_code"))?;
-        let pre_start = entry.pre_off as usize;
-        let pre_end = pre_start
-            .checked_add(usize::from(entry.pre_len))
-            .ok_or_else(|| failure("device port pre_words slice overflow"))?;
-        let pre_slice = pre_words
-            .get(pre_start..pre_end)
-            .ok_or_else(|| failure("device port pre_words out of bounds"))?;
-        let post_start = entry.post_start as usize;
-        let post_end = post_start
-            .checked_add(usize::from(entry.post_len))
-            .ok_or_else(|| failure("device port post_words slice overflow"))?;
-        let post_slice = post_words
-            .get(post_start..post_end)
-            .ok_or_else(|| failure("device port post_words out of bounds"))?;
-        let mut ports = Vec::with_capacity(usize::from(entry.port_count));
-        let mut pre_cursor = 0;
-        let mut post_cursor = 0;
-        for (idx, abi) in call.ports().enumerate() {
-            let pre = pre_slice
-                .get(pre_cursor..pre_cursor + abi.words)
-                .ok_or_else(|| failure("device port pre_words length mismatch"))?;
-            pre_cursor += abi.words;
-            let xor_deltas = if abi.access.writes() {
-                let post = post_slice
-                    .get(post_cursor..post_cursor + abi.words)
-                    .ok_or_else(|| failure("device port post_words length mismatch"))?;
-                post_cursor += abi.words;
-                Some(pre.iter().zip(post).map(|(&a, &b)| a ^ b).collect())
-            } else {
-                None
-            };
-            ports.push(PortWords {
-                first_address: *entry
-                    .first_addr
-                    .get(idx)
-                    .ok_or_else(|| failure("device port index out of bounds"))?,
-                pre_words: pre.to_vec(),
-                xor_deltas,
-            });
-        }
-        if ports.len() != usize::from(entry.port_count)
-            || pre_cursor != pre_slice.len()
-            || post_cursor != post_slice.len()
-        {
-            return Err(failure("device port counts or word lengths disagree"));
-        }
-        out.push(PortCycle { cycle, call, ports });
+    if calls.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(out)
+    if calls
+        .last()
+        .is_some_and(|entry| entry.cycle as usize >= cycles)
+        || calls.par_windows(2).any(|w| w[0].cycle >= w[1].cycle)
+    {
+        return Err(failure("device port call cycle out of order or range"));
+    }
+    calls
+        .par_iter()
+        .map(|entry| {
+            let cycle = entry.cycle as usize;
+            let call = PortCall::from_advice_code(u32::from(entry.advice_code))
+                .ok_or_else(|| failure("unknown device port advice_code"))?;
+            let pre_start = entry.pre_off as usize;
+            let pre_end = pre_start
+                .checked_add(usize::from(entry.pre_len))
+                .ok_or_else(|| failure("device port pre_words slice overflow"))?;
+            let pre_slice = pre_words
+                .get(pre_start..pre_end)
+                .ok_or_else(|| failure("device port pre_words out of bounds"))?;
+            let post_start = entry.post_start as usize;
+            let post_end = post_start
+                .checked_add(usize::from(entry.post_len))
+                .ok_or_else(|| failure("device port post_words slice overflow"))?;
+            let post_slice = post_words
+                .get(post_start..post_end)
+                .ok_or_else(|| failure("device port post_words out of bounds"))?;
+            let mut ports = Vec::with_capacity(usize::from(entry.port_count));
+            let mut pre_cursor = 0;
+            let mut post_cursor = 0;
+            for (idx, abi) in call.ports().enumerate() {
+                let pre = pre_slice
+                    .get(pre_cursor..pre_cursor + abi.words)
+                    .ok_or_else(|| failure("device port pre_words length mismatch"))?;
+                pre_cursor += abi.words;
+                let xor_deltas = if abi.access.writes() {
+                    let post = post_slice
+                        .get(post_cursor..post_cursor + abi.words)
+                        .ok_or_else(|| failure("device port post_words length mismatch"))?;
+                    post_cursor += abi.words;
+                    Some(pre.iter().zip(post).map(|(&a, &b)| a ^ b).collect())
+                } else {
+                    None
+                };
+                ports.push(PortWords {
+                    first_address: *entry
+                        .first_addr
+                        .get(idx)
+                        .ok_or_else(|| failure("device port index out of bounds"))?,
+                    pre_words: pre.to_vec(),
+                    xor_deltas,
+                });
+            }
+            if ports.len() != usize::from(entry.port_count)
+                || pre_cursor != pre_slice.len()
+                || post_cursor != post_slice.len()
+            {
+                return Err(failure("device port counts or word lengths disagree"));
+            }
+            Ok(PortCycle { cycle, call, ports })
+        })
+        .collect()
 }
 
 pub(crate) struct DecodedDeviceSidecars {
@@ -239,78 +245,103 @@ pub(crate) fn decode_device_sidecars(
     if !has_m && !sidecars.m_ops.is_empty() {
         return Err(failure("device M op on non-M configuration"));
     }
-    let mut produced = Vec::with_capacity(sidecars.m_ops.len());
-    for op in &sidecars.m_ops {
-        let cycle = op.cycle as usize;
-        if cycle >= cycles {
-            return Err(failure("device M op cycle out of range"));
-        }
-        let opcode = *MOpcode::ALL
-            .get(usize::from(op.opcode))
-            .ok_or_else(|| failure("unknown device M opcode"))?;
-        produced.push((u64::from(op.cycle), opcode, op.advice));
-    }
-    let integer = has_m
-        .then(|| IntegerRecords::new(&produced).map(Arc::new))
-        .transpose()
-        .map_err(|error| failure(error.to_string()))?;
-
-    let mut records = ExecutionRecords::default();
-    let mut calls = TraceCalls::empty();
-    let mut prev_bin = None;
-    for op in &sidecars.binary_ops {
-        let cycle = op.cycle as usize;
-        if cycle >= cycles || prev_bin.is_some_and(|last| last >= cycle) {
-            return Err(failure("device binary op cycle out of order or range"));
-        }
-        prev_bin = Some(cycle);
-        let flavour = usize::from(op.flavour);
-        match op.kind {
-            0 => {
-                records.carryless.push(CarrylessRecord::new(
-                    u64::from(op.cycle),
-                    op.flavour,
-                    op.rs1,
-                    op.rs2,
-                )?);
-                *calls
-                    .carryless
-                    .get_mut(flavour)
-                    .ok_or_else(|| failure("carryless flavour out of range"))? += 1;
+    let ((integer_res, straddles_res), calls_res) = rayon::join(
+        || {
+            rayon::join(
+                || {
+                    has_m
+                        .then(|| {
+                            IntegerRecords::from_device_m_ops(&sidecars.m_ops, cycles).map(Arc::new)
+                        })
+                        .transpose()
+                },
+                || StraddleEvents::from_device_sidecars(&sidecars.straddles, cycles),
+            )
+        },
+        || -> Result<TraceCalls, BinaryJoltProverError> {
+            let mut records = ExecutionRecords::default();
+            let mut calls = TraceCalls::empty();
+            let mut prev_bin = None;
+            for op in &sidecars.binary_ops {
+                let cycle = op.cycle as usize;
+                if cycle >= cycles || prev_bin.is_some_and(|last| last >= cycle) {
+                    return Err(failure("device binary op cycle out of order or range"));
+                }
+                prev_bin = Some(cycle);
+                let flavour = usize::from(op.flavour);
+                match op.kind {
+                    0 => {
+                        records.carryless.push(CarrylessRecord::new(
+                            u64::from(op.cycle),
+                            op.flavour,
+                            op.rs1,
+                            op.rs2,
+                        )?);
+                        *calls
+                            .carryless
+                            .get_mut(flavour)
+                            .ok_or_else(|| failure("carryless flavour out of range"))? += 1;
+                    }
+                    1 => {
+                        let pair = GfPairWords {
+                            cycle: u64::from(op.cycle),
+                            rs1_hi: op.rs1_hi,
+                            rs2_hi: op.rs2_hi,
+                            rd_hi_pre: op.rd_hi_pre,
+                            rd_hi_post: op.rd_hi_post,
+                        };
+                        records.gf.push(GfRecord::from_pair(op.flavour, &pair)?);
+                        *calls
+                            .gf
+                            .get_mut(flavour)
+                            .ok_or_else(|| failure("GF flavour out of range"))? += 1;
+                    }
+                    _ => return Err(failure("unknown device binary op kind")),
+                }
             }
-            1 => {
-                let pair = GfPairWords {
-                    cycle: u64::from(op.cycle),
-                    rs1_hi: op.rs1_hi,
-                    rs2_hi: op.rs2_hi,
-                    rd_hi_pre: op.rd_hi_pre,
-                    rd_hi_post: op.rd_hi_post,
-                };
-                records.gf.push(GfRecord::from_pair(op.flavour, &pair)?);
-                *calls
-                    .gf
-                    .get_mut(flavour)
-                    .ok_or_else(|| failure("GF flavour out of range"))? += 1;
+            if !port_calls.is_empty() {
+                let port_chunks = port_calls
+                    .par_chunks(SCAN_CHUNK)
+                    .map(|chunk| -> Result<_, BinaryJoltProverError> {
+                        let mut keccak_records = Vec::new();
+                        let mut keccak_calls = Vec::new();
+                        let mut bigint_calls = 0_usize;
+                        let mut bigint_counts = [0_u64; BIGINT_CLASSES];
+                        for port in chunk {
+                            match port.call {
+                                PortCall::Keccak(flavour) => {
+                                    keccak_records
+                                        .push(KeccakRecord::from_cycle(port).map_err(failure)?);
+                                    keccak_calls.push((port.cycle, flavour));
+                                }
+                                PortCall::Bigint(flavour) => {
+                                    bigint_calls += 1;
+                                    bigint_counts[usize::from(flavour.index())] += 1;
+                                }
+                            }
+                        }
+                        Ok((keccak_records, keccak_calls, bigint_calls, bigint_counts))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let total_keccak: usize = port_chunks.iter().map(|(k, _, _, _)| k.len()).sum();
+                records.keccak.reserve_exact(total_keccak);
+                calls.keccak_calls.reserve_exact(total_keccak);
+                for (keccak_records, keccak_calls, bigint_calls, bigint_counts) in port_chunks {
+                    records.keccak.extend(keccak_records);
+                    calls.keccak_calls.extend(keccak_calls);
+                    calls.bigint_calls += bigint_calls;
+                    for (dst, src) in calls.bigint_counts.iter_mut().zip(bigint_counts) {
+                        *dst += src;
+                    }
+                }
             }
-            _ => return Err(failure("unknown device binary op kind")),
-        }
-    }
-    for port in port_calls {
-        match port.call {
-            PortCall::Keccak(flavour) => {
-                records
-                    .keccak
-                    .push(KeccakRecord::from_cycle(port).map_err(failure)?);
-                calls.keccak_calls.push((port.cycle, flavour));
-            }
-            PortCall::Bigint(flavour) => {
-                calls.bigint_calls += 1;
-                calls.bigint_counts[usize::from(flavour.index())] += 1;
-            }
-        }
-    }
-    calls.records = Arc::new(records);
-    let straddles = StraddleEvents::from_device_sidecars(&sidecars.straddles, cycles)?;
+            calls.records = Arc::new(records);
+            Ok(calls)
+        },
+    );
+    let integer = integer_res?;
+    let straddles = straddles_res?;
+    let calls = calls_res?;
     let counts = straddle_counts(&straddles);
     Ok(DecodedDeviceSidecars {
         calls,
@@ -1160,6 +1191,14 @@ impl FamilyWitness {
 
     pub(crate) fn bigint_source(&self) -> Option<&BigintRecordSource> {
         self.bigint.as_ref()
+    }
+
+    /// Drops any device-resident bigint lease synchronously before offloading
+    /// pure host witness buffers to a background retirement thread.
+    pub(crate) fn detach_resident_bigint(&mut self) {
+        if matches!(self.bigint, Some(BigintRecordSource::Resident(_))) {
+            self.bigint = None;
+        }
     }
 
     fn retained_witnesses_mut(&mut self) -> impl Iterator<Item = &mut BinaryJoltWitness> {

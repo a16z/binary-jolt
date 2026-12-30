@@ -61,6 +61,8 @@ pub use trace_words::TraceWords;
 mod synthetic;
 mod trace_ref;
 mod view;
+#[cfg(test)]
+pub(crate) use view::build_device_ram_ports;
 pub use view::{
     BinaryWitnessView, DeviceChunkInputs, DeviceChunkWitness, DeviceExecId, InitialRam,
 };

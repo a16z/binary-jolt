@@ -17,7 +17,7 @@ pub use context::{
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::iter;
-use std::mem::{align_of, size_of};
+use std::mem::{align_of, size_of, MaybeUninit};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
@@ -41,6 +41,7 @@ pub use binary_jolt_prover::family::{
 use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_tracer::segment::{RecordDomains, Segment, SegmentData};
 use jolt_field::F128;
+use rayon::prelude::*;
 use tape::{PackedTape, TapePool};
 use thiserror::Error;
 
@@ -1847,31 +1848,72 @@ fn unpack_port_sidecars(
     tape: &[u64],
     post_words: &[u64],
 ) -> Result<(Vec<DevicePortCall>, Vec<u64>), ExecError> {
-    let total_pre = raw.iter().try_fold(0_usize, |a, e| {
-        a.checked_add(usize::from(e.pre_len))
-            .ok_or(ExecError::Overflow("port_pre_words"))
-    })?;
-    let (mut calls, mut pre) = (Vec::with_capacity(raw.len()), Vec::with_capacity(total_pre));
+    if raw.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let mut pre_offs = Vec::with_capacity(raw.len());
+    let mut total_pre = 0_usize;
     for e in raw {
         if e._pad != 0 {
             return Err(ExecError::Geometry("nonzero port sidecar padding"));
         }
-        let call = DevicePortCall {
-            first_addr: e.first_addr,
-            cycle: e.cycle,
-            pre_off: u32::try_from(pre.len()).map_err(|_| ExecError::Overflow("port pre_off"))?,
-            post_start: e.post_start,
-            advice_code: e.advice_code,
-            pre_len: e.pre_len,
-            post_len: e.post_len,
-            port_count: e.port_count,
-            pad: [0; 5],
-        };
-        let _ = validate_port_header(&call)?;
-        let _ = slice_u64(post_words, u64::from(e.post_start), e.post_len)?;
-        pre.extend_from_slice(slice_u64(tape, e.tape_off, e.pre_len)?);
-        calls.push(call);
+        pre_offs.push(u32::try_from(total_pre).map_err(|_| ExecError::Overflow("port pre_off"))?);
+        total_pre = total_pre
+            .checked_add(usize::from(e.pre_len))
+            .ok_or(ExecError::Overflow("port_pre_words"))?;
     }
+
+    const UNPACK_CHUNK: usize = 4_096;
+    let mut calls = vec![DevicePortCall::default(); raw.len()];
+    let mut pre = vec![0_u64; total_pre];
+
+    let num_chunks = raw.len().div_ceil(UNPACK_CHUNK);
+    let mut pre_slices = Vec::with_capacity(num_chunks);
+    let mut rest = pre.as_mut_slice();
+    for chunk_idx in 0..num_chunks {
+        let first = chunk_idx * UNPACK_CHUNK;
+        let next = ((chunk_idx + 1) * UNPACK_CHUNK).min(raw.len());
+        let start = pre_offs[first] as usize;
+        let end = if next < raw.len() {
+            pre_offs[next] as usize
+        } else {
+            total_pre
+        };
+        let (head, tail) = rest.split_at_mut(end - start);
+        pre_slices.push((start, head));
+        rest = tail;
+    }
+
+    raw.par_chunks(UNPACK_CHUNK)
+        .zip(pre_offs.par_chunks(UNPACK_CHUNK))
+        .zip(calls.par_chunks_mut(UNPACK_CHUNK))
+        .zip(pre_slices.into_par_iter())
+        .try_for_each(
+            |(((raw_chunk, off_chunk), call_chunk), (base_pre, pre_out))| {
+                for ((e, &pre_off), dst_call) in
+                    raw_chunk.iter().zip(off_chunk).zip(call_chunk.iter_mut())
+                {
+                    let call = DevicePortCall {
+                        first_addr: e.first_addr,
+                        cycle: e.cycle,
+                        pre_off,
+                        post_start: e.post_start,
+                        advice_code: e.advice_code,
+                        pre_len: e.pre_len,
+                        post_len: e.post_len,
+                        port_count: e.port_count,
+                        pad: [0; 5],
+                    };
+                    let _ = validate_port_header(&call)?;
+                    let _ = slice_u64(post_words, u64::from(e.post_start), e.post_len)?;
+                    let src = slice_u64(tape, e.tape_off, e.pre_len)?;
+                    let local_start = (pre_off as usize) - base_pre;
+                    pre_out[local_start..local_start + src.len()].copy_from_slice(src);
+                    *dst_call = call;
+                }
+                Ok::<(), ExecError>(())
+            },
+        )?;
     Ok((calls, pre))
 }
 
@@ -2159,6 +2201,34 @@ fn pod_bytes_mut<T>(slice: &mut [T]) -> &mut [u8] {
     }
 }
 
+/// Allocates `count` uninitialized `T` elements and populates them directly
+/// from `scratch` at `byte_offset`, avoiding a serial host zero-fill before D2H copy.
+///
+/// # Safety
+/// `T` must be a `#[repr(C)]` POD type for which every bit pattern is valid.
+unsafe fn read_pod_vec<T>(
+    ctx: &ProofContext,
+    scratch: &DeviceTable<u64>,
+    byte_offset: usize,
+    count: usize,
+) -> Result<Vec<T>, ExecError> {
+    let mut out = Vec::with_capacity(count);
+    let bytes = count
+        .checked_mul(size_of::<T>())
+        .ok_or(ExecError::Overflow("sidecar read"))?;
+    if bytes != 0 {
+        let raw = out.spare_capacity_mut();
+        // SAFETY: `raw` has length at least `count`, so `bytes` spans `out`'s spare bytes.
+        let byte_slice = unsafe {
+            std::slice::from_raw_parts_mut(raw.as_mut_ptr().cast::<MaybeUninit<u8>>(), bytes)
+        };
+        ctx.read_host_uninit_bytes_at(scratch, byte_offset, byte_slice)?;
+        // SAFETY: `read_host_uninit_bytes_at` populated all `bytes` and `T` accepts any bit pattern.
+        unsafe { out.set_len(count) };
+    }
+    Ok(out)
+}
+
 /// Executes `chunk` directly into the proof arena's `committed rows`, `words`,
 /// `index`, and `ram_trace` tables, using `layout.exec_scratch()` as temporary
 /// staging and returning the decoded host sidecars.
@@ -2422,22 +2492,17 @@ pub(crate) fn execute_planned_segments(
             });
         }
 
-        let mut m_ops = vec![DeviceMOp::default(); sc.m as usize];
-        if m_bytes != 0 {
-            ctx.read_host_bytes_at(&scratch, m_off, pod_bytes_mut(&mut m_ops))?;
-        }
-        let mut raw_ports = vec![ExecSidecarPortRaw::default(); sc.port as usize];
-        if port_bytes != 0 {
-            ctx.read_host_bytes_at(&scratch, port_off, pod_bytes_mut(&mut raw_ports))?;
-        }
-        let mut straddles = vec![DeviceStraddle::default(); sc.straddle as usize];
-        if straddle_bytes != 0 {
-            ctx.read_host_bytes_at(&scratch, straddle_off, pod_bytes_mut(&mut straddles))?;
-        }
-        let mut binary_ops = vec![DeviceBinaryOp::default(); sc.binary as usize];
-        if bin_bytes != 0 {
-            ctx.read_host_bytes_at(&scratch, bin_off, pod_bytes_mut(&mut binary_ops))?;
-        }
+        // SAFETY: all four sidecar structs are `#[repr(C)]` POD types accepting any bit pattern.
+        let m_ops: Vec<DeviceMOp> = unsafe { read_pod_vec(ctx, &scratch, m_off, sc.m as usize)? };
+        // SAFETY: `ExecSidecarPortRaw` is a `#[repr(C)]` POD type accepting any bit pattern.
+        let raw_ports: Vec<ExecSidecarPortRaw> =
+            unsafe { read_pod_vec(ctx, &scratch, port_off, sc.port as usize)? };
+        // SAFETY: `DeviceStraddle` is a `#[repr(C)]` POD type accepting any bit pattern.
+        let straddles: Vec<DeviceStraddle> =
+            unsafe { read_pod_vec(ctx, &scratch, straddle_off, sc.straddle as usize)? };
+        // SAFETY: `DeviceBinaryOp` is a `#[repr(C)]` POD type accepting any bit pattern.
+        let binary_ops: Vec<DeviceBinaryOp> =
+            unsafe { read_pod_vec(ctx, &scratch, bin_off, sc.binary as usize)? };
         let mut raw_selectors = [0_u64; SELECTOR_ROWS];
         ctx.read_host_bytes_at(&scratch, sel_off, pod_bytes_mut(&mut raw_selectors))?;
         (m_ops, raw_ports, straddles, binary_ops, raw_selectors)

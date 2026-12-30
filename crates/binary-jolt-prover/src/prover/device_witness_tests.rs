@@ -1274,3 +1274,241 @@ fn device_only_cpu_arms_return_errors() {
     };
     assert!(replay.host().is_err());
 }
+
+// keep: (c) parallel device sidecar builders match serial references across partition boundaries and reject collisions/misordering
+#[test]
+fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
+    use crate::continuation::port_events::port_word_events;
+    use crate::error::PrecompileReplayError;
+    use crate::integer::IntegerRecords;
+    use crate::plane::{build_device_ram_ports, PrecompileCycles};
+    use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
+    use binary_jolt_isa::{PortCall, PortCycle, PortWords};
+    use binary_jolt_kernels::memory::ports::{RamPortError, RamPortId, RamPortWord};
+    use binary_jolt_kernels::memory::RamPortEvents;
+    use binary_jolt_verifier::stages::memory::read::RamPortPlan;
+    use common::jolt_device::MemoryLayout;
+    use std::collections::BTreeMap;
+
+    let io = MemoryLayout::new(&MemoryConfig {
+        max_input_size: 0,
+        max_output_size: 8,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 256,
+        heap_size: 0x4000,
+        program_size: Some(0x1000),
+    });
+    let cycles = 1_usize << 15;
+    let ram_words = 1_usize << 14;
+    let heap_base = RAM_START_ADDRESS + 0x1000;
+    let bigint_call = PortCall::Bigint(BigintFlavour::from_slot(0, false).unwrap());
+    let keccak_call = PortCall::Keccak(KeccakCall::Sha3_256_64);
+
+    let make_port_cycle = |cycle: usize, call: PortCall, base: u64| -> PortCycle {
+        let mut addr = base;
+        let ports = call
+            .ports()
+            .map(|abi| {
+                let first_address = addr;
+                addr += (abi.words as u64) * 8;
+                PortWords {
+                    first_address,
+                    pre_words: vec![cycle as u64; abi.words],
+                    xor_deltas: abi.access.writes().then(|| vec![0x55; abi.words]),
+                }
+            })
+            .collect();
+        PortCycle { cycle, call, ports }
+    };
+
+    // 4,500 calls + 4,500 straddles cross both PARTITION_CHUNK and SCAN_CHUNK (4,096).
+    let n = 4_500_usize;
+    let port_calls: Vec<PortCycle> = (0..n)
+        .map(|i| {
+            let call = if i % 2 == 0 { bigint_call } else { keccak_call };
+            make_port_cycle(4 * i + 1, call, heap_base)
+        })
+        .collect();
+    let straddles: Vec<DeviceStraddle> = (0..n)
+        .map(|i| {
+            let is_store = i % 2 == 1;
+            DeviceStraddle {
+                ram_index: 64,
+                rd_pre: i as u64,
+                inc: 1,
+                pre: [10, 20],
+                delta: if is_store { [3, 5] } else { [0, 0] },
+                cycle: (4 * i + 2) as u32,
+                kind_code: if is_store { 9 } else { 1 },
+                offset: 7,
+                _pad: [0; 2],
+            }
+        })
+        .collect();
+
+    let par_ports =
+        build_device_ram_ports(cycles, ram_words, &io, &port_calls, &straddles).unwrap();
+    let mut ordinals = BTreeMap::<usize, usize>::new();
+    let mut serial_events = Vec::new();
+    for i in 0..n {
+        let call = &port_calls[i];
+        let family = RamPortPlan::family(call.call);
+        let rec = *ordinals.entry(family).or_default();
+        *ordinals.get_mut(&family).unwrap() = rec + 1;
+        for (port, words) in call.ports.iter().enumerate() {
+            let base = io.remapped_word_address(words.first_address).unwrap() as usize;
+            serial_events
+                .extend(port_word_events(family, rec, port, base, words).map(|w| (call.cycle, w)));
+        }
+        let st = &straddles[i];
+        let is_store = st.kind_code >= 9;
+        let family = if is_store {
+            StraddleFamily::StraddleStore.ram_port_id()
+        } else {
+            StraddleFamily::StraddleLoad.ram_port_id()
+        };
+        let rec = *ordinals.entry(family).or_default();
+        *ordinals.get_mut(&family).unwrap() = rec + 1;
+        for lane in 0..2 {
+            let access = if is_store {
+                RamPortAccess::Write {
+                    old: Some(st.pre[lane]),
+                    delta: st.delta[lane],
+                }
+            } else {
+                RamPortAccess::Read {
+                    old: Some(st.pre[lane]),
+                }
+            };
+            serial_events.push((
+                st.cycle as usize,
+                RamPortWord {
+                    id: RamPortId {
+                        family,
+                        record: rec,
+                        port: 0,
+                        lane,
+                    },
+                    address: st.ram_index as usize + lane,
+                    access,
+                },
+            ));
+        }
+    }
+    let ser_ports = RamPortEvents::new(cycles, ram_words, serial_events).unwrap();
+    assert_eq!(par_ports.record_count(), ser_ports.record_count());
+    assert_eq!(par_ports.word_count(), ser_ports.word_count());
+    for (a, b) in par_ports.records().zip(ser_ports.records()) {
+        assert_eq!(a, b);
+    }
+
+    // Same-cycle colliding straddle store and port write must be rejected with Writers.
+    let colliding_call = make_port_cycle(10, bigint_call, heap_base);
+    let write_addr = colliding_call
+        .ports
+        .iter()
+        .find(|p| p.xor_deltas.is_some())
+        .unwrap()
+        .first_address;
+    let write_ram_idx = io.remapped_word_address(write_addr).unwrap();
+    let colliding_straddle = DeviceStraddle {
+        ram_index: write_ram_idx,
+        rd_pre: 0,
+        inc: 0,
+        pre: [1, 2],
+        delta: [7, 8],
+        cycle: 10,
+        kind_code: 9,
+        offset: 7,
+        _pad: [0; 2],
+    };
+    let collision_err = build_device_ram_ports(
+        cycles,
+        ram_words,
+        &io,
+        &[colliding_call],
+        &[colliding_straddle],
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            collision_err,
+            BinaryJoltProverError::RamPort(RamPortError::Writers { cycle: 10, .. })
+        ),
+        "expected RamPortError::Writers on same-cycle collision, got {collision_err:?}"
+    );
+
+    // Parallel StraddleEvents across > 4,096 records preserves exact counts and rejects bad load delta.
+    let par_straddles = StraddleEvents::from_device_sidecars(&straddles, cycles).unwrap();
+    let counts = straddle_counts(&par_straddles);
+    assert_eq!(counts.iter().sum::<u64>(), n as u64);
+    let mut bad_straddle = straddles[0];
+    bad_straddle.delta = [1, 0];
+    assert!(StraddleEvents::from_device_sidecars(&[bad_straddle], cycles).is_err());
+
+    // Parallel IntegerRecords::from_device_m_ops across > 1,024 records matches IntegerRecords::new.
+    let m_ops: Vec<DeviceMOp> = (0..2_500_usize)
+        .map(|i| DeviceMOp {
+            advice: (i as u64).wrapping_mul(13),
+            cycle: (4 * i) as u32,
+            bc_idx: 0,
+            opcode: (i % MOpcode::ALL.len()) as u8,
+            _pad: [0; 7],
+        })
+        .collect();
+    let tuples: Vec<_> = m_ops
+        .iter()
+        .map(|op| {
+            (
+                u64::from(op.cycle),
+                MOpcode::ALL[usize::from(op.opcode)],
+                op.advice,
+            )
+        })
+        .collect();
+    assert_eq!(
+        IntegerRecords::from_device_m_ops(&m_ops, cycles).unwrap(),
+        IntegerRecords::new(&tuples).unwrap()
+    );
+    let mut bad_m = m_ops[..2].to_vec();
+    bad_m[1].cycle = bad_m[0].cycle;
+    assert!(IntegerRecords::from_device_m_ops(&bad_m, cycles).is_err());
+
+    // 3-way merge in PrecompileCycles::from_device_sidecars merges sorted streams and rejects duplicates.
+    let binary_ops = vec![DeviceBinaryOp {
+        cycle: 3,
+        kind: 0,
+        flavour: 0,
+        ..Default::default()
+    }];
+    let dev_ports: Vec<DevicePortCall> = (0..10_u32)
+        .map(|i| DevicePortCall {
+            cycle: 4 * i + 1,
+            advice_code: bigint_call.advice_code() as u16,
+            ..Default::default()
+        })
+        .collect();
+    let mut sidecars = DeviceSidecars {
+        m_ops: m_ops[..10].to_vec(),
+        port_calls: dev_ports,
+        binary_ops,
+        ..Default::default()
+    };
+    let precompiles = PrecompileCycles::from_device_sidecars(cycles, &sidecars).unwrap();
+    let mut expected_advice: Vec<usize> = sidecars
+        .m_ops
+        .iter()
+        .map(|op| op.cycle as usize)
+        .chain(sidecars.binary_ops.iter().map(|op| op.cycle as usize))
+        .chain(sidecars.port_calls.iter().map(|c| c.cycle as usize))
+        .collect();
+    expected_advice.sort_unstable();
+    assert_eq!(precompiles.advice(), expected_advice.as_slice());
+
+    sidecars.binary_ops[0].cycle = sidecars.port_calls[0].cycle;
+    assert!(matches!(
+        PrecompileCycles::from_device_sidecars(cycles, &sidecars),
+        Err(PrecompileReplayError::Order { .. })
+    ));
+}

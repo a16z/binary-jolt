@@ -47,9 +47,6 @@ impl PrecompileCycles {
         sidecars: &DeviceSidecars,
     ) -> Result<Self, PrecompileReplayError> {
         let mut out = Self::default();
-        let mut advice = Vec::with_capacity(
-            sidecars.m_ops.len() + sidecars.binary_ops.len() + sidecars.port_calls.len(),
-        );
         for op in &sidecars.m_ops {
             let cycle = op.cycle as usize;
             if cycle >= cycles {
@@ -58,7 +55,6 @@ impl PrecompileCycles {
                     cycle,
                 });
             }
-            advice.push(cycle);
         }
         for op in &sidecars.binary_ops {
             let cycle = op.cycle as usize;
@@ -72,7 +68,6 @@ impl PrecompileCycles {
                     cycle,
                 });
             }
-            advice.push(cycle);
             match op.kind {
                 0 => out.carryless.push((cycle, op.flavour)),
                 1 => {
@@ -107,19 +102,51 @@ impl PrecompileCycles {
                     cycle,
                 });
             }
-            advice.push(cycle);
             match decoded {
                 PortCall::Keccak(_) => out.keccak_calls.push(cycle),
                 PortCall::Bigint(_) => out.bigint_calls.push(cycle),
             }
         }
-        advice.sort_unstable();
-        if let Some(pair) = advice.windows(2).find(|w| w[0] >= w[1]) {
-            return Err(PrecompileReplayError::Order {
-                stream: PrecompileStream::Advice,
-                previous: pair[0],
-                cycle: pair[1],
-            });
+        let mut advice = Vec::with_capacity(
+            sidecars.m_ops.len() + sidecars.binary_ops.len() + sidecars.port_calls.len(),
+        );
+        let (mut mi, mut bi, mut pi) = (0_usize, 0_usize, 0_usize);
+        let mut prev: Option<usize> = None;
+        while mi < sidecars.m_ops.len()
+            || bi < sidecars.binary_ops.len()
+            || pi < sidecars.port_calls.len()
+        {
+            let m = sidecars
+                .m_ops
+                .get(mi)
+                .map_or(usize::MAX, |op| op.cycle as usize);
+            let b = sidecars
+                .binary_ops
+                .get(bi)
+                .map_or(usize::MAX, |op| op.cycle as usize);
+            let p = sidecars
+                .port_calls
+                .get(pi)
+                .map_or(usize::MAX, |call| call.cycle as usize);
+            let next = if m <= b && m <= p {
+                mi += 1;
+                m
+            } else if b <= p {
+                bi += 1;
+                b
+            } else {
+                pi += 1;
+                p
+            };
+            if let Some(previous) = prev.filter(|&previous| previous >= next) {
+                return Err(PrecompileReplayError::Order {
+                    stream: PrecompileStream::Advice,
+                    previous,
+                    cycle: next,
+                });
+            }
+            prev = Some(next);
+            advice.push(next);
         }
         out.counts = ReplayCounts {
             advice: advice.len(),

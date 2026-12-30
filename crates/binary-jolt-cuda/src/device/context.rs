@@ -1110,17 +1110,18 @@ impl ProofContext {
         )
     }
 
-    pub(crate) fn read_host_bytes_at(
+    fn read_host_raw_at(
         &self,
         table: &DeviceTable<u64>,
         byte_offset: usize,
-        dst: &mut [u8],
+        dst: Handle,
+        bytes: usize,
     ) -> Result<(), GpuError> {
         if !self.same_context(&table.ctx) {
             return Err(OpError::ForeignTable.into());
         }
         let table_bytes = byte_len::<u64>(table.len())?;
-        let end = byte_offset.checked_add(dst.len()).ok_or(OpError::Address)?;
+        let end = byte_offset.checked_add(bytes).ok_or(OpError::Address)?;
         if end > table_bytes {
             return Err(OpError::Capacity {
                 needed: end,
@@ -1128,17 +1129,29 @@ impl ProofContext {
             }
             .into());
         }
-        if dst.is_empty() {
+        if bytes == 0 {
             return lock(&self.inner.state).healthy();
         }
         let src = table.device().wrapping_byte_add(byte_offset);
-        self.host_copy(
-            table.lease.index(),
-            dst.as_mut_ptr().cast(),
-            src,
-            dst.len(),
-            MEMCPY_DEVICE_TO_HOST,
-        )
+        self.host_copy(table.lease.index(), dst, src, bytes, MEMCPY_DEVICE_TO_HOST)
+    }
+
+    pub(crate) fn read_host_bytes_at(
+        &self,
+        table: &DeviceTable<u64>,
+        byte_offset: usize,
+        dst: &mut [u8],
+    ) -> Result<(), GpuError> {
+        self.read_host_raw_at(table, byte_offset, dst.as_mut_ptr().cast(), dst.len())
+    }
+
+    pub(crate) fn read_host_uninit_bytes_at(
+        &self,
+        table: &DeviceTable<u64>,
+        byte_offset: usize,
+        dst: &mut [MaybeUninit<u8>],
+    ) -> Result<(), GpuError> {
+        self.read_host_raw_at(table, byte_offset, dst.as_mut_ptr().cast(), dst.len())
     }
 
     pub(crate) fn read_host<T>(

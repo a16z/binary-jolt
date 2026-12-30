@@ -588,7 +588,7 @@ impl CudaSession<'_> {
             Ok(out)
         };
 
-        const CHUNK_CALLS: usize = 16_384;
+        const CHUNK_CALLS: usize = 4_096;
         let packed_chunks: Vec<Vec<ClassChunk>> = if calls.len() < 2 * CHUNK_CALLS {
             vec![pack_chunk(calls).map_err(device)?]
         } else {

@@ -214,6 +214,33 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
     out.fault_code = kFaultGeometry;
     return out;
   }
+  if (seg_idx == 0) {
+    if (seg.output_offset != 0) {
+      out.fault_code = kFaultGeometry;
+      return out;
+    }
+  } else {
+    const ExecSegment prev = a.segments[seg_idx - 1u];
+    if (prev.entry_ckpt >= a.checkpoint_count || prev.exit_ckpt >= a.checkpoint_count) {
+      out.fault_code = kFaultGeometry;
+      return out;
+    }
+    const ExecCheckpoint& prev_en = a.checkpoints[prev.entry_ckpt];
+    const ExecCheckpoint& prev_ex = a.checkpoints[prev.exit_ckpt];
+    if (prev_ex.row < prev_en.row ||
+        static_cast<uint64_t>(prev.output_offset) + (prev_ex.row - prev_en.row) !=
+            static_cast<uint64_t>(seg.output_offset) ||
+        prev.port_end > seg.port_start || prev.m_end > seg.m_start ||
+        prev.straddle_end > seg.straddle_start || prev.binary_end > seg.binary_start) {
+      out.fault_code = kFaultGeometry;
+      return out;
+    }
+  }
+  if (seg_idx + 1u == a.segment_count &&
+      static_cast<uint64_t>(seg.output_offset) + rows64 != static_cast<uint64_t>(a.admitted_rows)) {
+    out.fault_code = kFaultGeometry;
+    return out;
+  }
   if (entry.registers[31] != 0 || exit_ck.registers[31] != 0) {
     out.fault_code = kFaultExitMismatch;
     out.fault_row = entry.row;

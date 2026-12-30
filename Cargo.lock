@@ -366,7 +366,6 @@ dependencies = [
  "jolt-field",
  "jolt-poly",
  "jolt-program",
- "jolt-riscv",
  "jolt-sumcheck",
  "jolt-transcript",
  "keccak",

@@ -283,7 +283,7 @@ impl CutPlanner for Streaming<'_> {
             move || {
                 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
                 let _release_plan = release_plan;
-                let staged =
+                let mut staged =
                     assembler.prepare_device_planned(cut.into_device_segments(), release)?;
                 let program = self.exec_program(preprocessing, staged.layout())?;
                 let _pack = tracing::info_span!("cuda.exec.pack", chunk = index).entered();
@@ -293,6 +293,7 @@ impl CutPlanner for Streaming<'_> {
                     staged.plan()?,
                     staged.cycles(),
                 )?;
+                staged.release_plan();
                 Ok(PreparedCut {
                     staged,
                     program,

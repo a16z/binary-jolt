@@ -257,19 +257,34 @@ pub(crate) fn overlay_band_jobs(
         let width = 1_usize << rect.log_columns;
         let rpr = job.rows_per_record();
         let cap = overlay_strip_capacity(width, slot_bytes);
-        let target = cap.min(rpr.max(16_384));
+        let target = cap.min(rpr.max(262_144));
         let strip_rows = (target / rpr) * rpr;
         if strip_rows == 0 {
             return Err(FoldedWhirError::Geometry);
         }
+        // `rpr` is a power of two, so `rpr.max(16_384)` is always a multiple of `rpr`.
+        let sub_chunk = rpr.max(16_384);
         let mut local_row = 0;
         while local_row < live_rows {
             let count = strip_rows.min(live_rows - local_row);
-            strip_buf.resize(count, [0; 4]);
+            if strip_buf.len() < count {
+                strip_buf.resize(count, [0; 4]);
+            }
             let slice = &mut strip_buf[..count];
-            slice.fill([0; 4]);
-            job.render_strip(slice, local_row)
-                .map_err(|_| FoldedWhirError::Geometry)?;
+            if count <= sub_chunk {
+                slice.fill([0; 4]);
+                job.render_strip(slice, local_row)
+                    .map_err(|_| FoldedWhirError::Geometry)?;
+            } else {
+                slice
+                    .par_chunks_mut(sub_chunk)
+                    .enumerate()
+                    .try_for_each(|(chunk_idx, sub)| {
+                        sub.fill([0; 4]);
+                        job.render_strip(sub, local_row + chunk_idx * sub_chunk)
+                            .map_err(|_| FoldedWhirError::Geometry)
+                    })?;
+            }
             let base_dst = pipe.row_addr(job.rect_start() + local_row)?;
             let bytes = overlay_packed_bytes(width, count);
             if width <= 16 {

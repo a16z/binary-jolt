@@ -9,7 +9,7 @@ use crate::{
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
     optimized::source::SourcePreparation,
-    plane::{BinaryJoltWitness, WitnessTrace},
+    plane::{BinaryJoltWitness, DeviceChunkWitness, WitnessTrace},
     prover::{
         advice::ImportedAdvice, prove_admitted_imported_owned, prove_admitted_with_advice_owned,
         prove_cpu_owned, prove_device_admitted_in, prove_device_genesis_in,
@@ -270,58 +270,79 @@ pub(super) struct RecycledChunkBuffers {
     pub(super) precompile_records: Option<ExecutionRecords>,
 }
 
+enum RetiredPayload {
+    Host(Box<(WitnessAdmission, BinaryJoltWitness)>),
+    Device(Box<(WitnessAdmission, DeviceChunkWitness)>),
+}
+
 struct RetiredWitness {
     chunk: usize,
-    buffers: Option<(WitnessAdmission, BinaryJoltWitness)>,
+    payload: Option<RetiredPayload>,
 }
 
 impl Drop for RetiredWitness {
     fn drop(&mut self) {
-        let buffers = self.buffers.take();
-        if buffers.is_some() {
+        let payload = self.payload.take();
+        if payload.is_some() {
             tracing::info_span!("rv64i.witness_drop", chunk = self.chunk)
-                .in_scope(|| drop(buffers));
+                .in_scope(|| drop(payload));
         }
     }
 }
 
-fn release_retired_witness(mut retired: Box<RetiredWitness>) {
+fn release_retired_witness(mut retired: RetiredWitness) {
     let _span = tracing::info_span!("rv64i.witness_drop", chunk = retired.chunk).entered();
-    let Some((admission, witness)) = retired.buffers.take() else {
+    let Some(payload) = retired.payload.take() else {
         return;
     };
-    let columns = match &witness.trace {
-        WitnessTrace::Narrow(packed) => packed.trace.column_identity().upgrade(),
-        WitnessTrace::Wide(_) => None,
-    };
-    let mut bits = Arc::clone(witness.bits());
-    let mut final_ram = Arc::clone(&witness.final_ram);
-    drop(admission);
-    drop(witness);
-    let mut cols = columns.and_then(|c| Arc::try_unwrap(c).ok());
-    let mut u64_slabs: Vec<&mut [u64]> = Vec::with_capacity(8);
-    if let Some(cols) = &mut cols {
-        for word in &mut cols.words {
-            u64_slabs.push(word.as_mut_slice());
+    match payload {
+        RetiredPayload::Host(pair) => {
+            let (admission, witness) = *pair;
+            let columns = match &witness.trace {
+                WitnessTrace::Narrow(packed) => packed.trace.column_identity().upgrade(),
+                WitnessTrace::Wide(_) => None,
+            };
+            let mut bits = Arc::clone(witness.bits());
+            let mut final_ram = Arc::clone(&witness.final_ram);
+            drop(admission);
+            drop(witness);
+            let mut cols = columns.and_then(|c| Arc::try_unwrap(c).ok());
+            let mut u64_slabs: Vec<&mut [u64]> = Vec::with_capacity(8);
+            if let Some(cols) = &mut cols {
+                for word in &mut cols.words {
+                    u64_slabs.push(word.as_mut_slice());
+                }
+                u64_slabs.push(cols.digits.as_mut_slice());
+            }
+            if let Some(ram) = Arc::get_mut(&mut final_ram) {
+                u64_slabs.push(ram.as_mut_slice());
+            }
+            let mut row_slabs: Vec<&mut [BitsRow]> = Vec::with_capacity(1);
+            if let Some(rows) = Arc::get_mut(&mut bits) {
+                row_slabs.push(rows);
+            }
+            release_large_slabs(&mut u64_slabs, &mut row_slabs);
+            drop((u64_slabs, row_slabs));
+            drop((cols, bits, final_ram));
         }
-        u64_slabs.push(cols.digits.as_mut_slice());
+        RetiredPayload::Device(pair) => {
+            let (admission, witness) = *pair;
+            let mut final_ram = Arc::clone(&witness.final_ram);
+            drop(admission);
+            drop(witness);
+            if let Some(ram) = Arc::get_mut(&mut final_ram) {
+                let mut u64_slabs = [ram.as_mut_slice()];
+                release_large_slabs(&mut u64_slabs, &mut []);
+            }
+            drop(final_ram);
+        }
     }
-    if let Some(ram) = Arc::get_mut(&mut final_ram) {
-        u64_slabs.push(ram.as_mut_slice());
-    }
-    let mut row_slabs: Vec<&mut [BitsRow]> = Vec::with_capacity(1);
-    if let Some(rows) = Arc::get_mut(&mut bits) {
-        row_slabs.push(rows);
-    }
-    release_large_slabs(&mut u64_slabs, &mut row_slabs);
-    drop((u64_slabs, row_slabs));
-    drop((cols, bits, final_ram));
 }
 
 /// Request-scoped background worker that releases unrecycled terminal/abandoned
 /// witness slabs off the seal thread and joins before the block request returns.
 pub struct RetirementDropper {
-    sender: Option<Sender<Box<RetiredWitness>>>,
+    sender: Option<Sender<RetiredWitness>>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -336,8 +357,8 @@ impl Drop for RetirementDropper {
 
 pub(super) struct RetirementSlot {
     capacity: usize,
-    pending: Mutex<VecDeque<Box<RetiredWitness>>>,
-    dropper: Mutex<Option<Sender<Box<RetiredWitness>>>>,
+    pending: Mutex<VecDeque<RetiredWitness>>,
+    dropper: Mutex<Option<Sender<RetiredWitness>>>,
 }
 
 impl Default for RetirementSlot {
@@ -383,27 +404,30 @@ impl RetirementSlot {
     fn push(&self, retired: RetiredWitness) -> Option<RetiredWitness> {
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         if pending.len() < self.capacity {
-            pending.push_back(Box::new(retired));
+            pending.push_back(retired);
             None
         } else {
             Some(retired)
         }
     }
 
-    fn take(&self) -> Option<Box<RetiredWitness>> {
+    fn take(&self) -> Option<RetiredWitness> {
         self.pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pop_back()
     }
 
-    fn set_dropper(&self, tx: Sender<Box<RetiredWitness>>) {
+    fn set_dropper(&self, tx: Sender<RetiredWitness>) {
         *self.dropper.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
     }
 
     pub(super) fn recycle(&self) -> Option<RecycledChunkBuffers> {
         let retired = self.take()?;
-        let (_, witness) = retired.buffers.as_ref()?;
+        let Some(RetiredPayload::Host(pair)) = retired.payload.as_ref() else {
+            return None;
+        };
+        let (_, witness) = pair.as_ref();
         let WitnessTrace::Narrow(packed) = &witness.trace else {
             return None;
         };
@@ -478,14 +502,14 @@ fn retirement_slot() -> (Weak<RetirementSlot>, impl Fn() + Send + 'static) {
 impl RetiredWitness {
     fn release(
         slot: Option<&Weak<RetirementSlot>>,
-        dropper: Option<&Sender<Box<RetiredWitness>>>,
+        dropper: Option<&Sender<RetiredWitness>>,
         chunk: usize,
         admission: WitnessAdmission,
         witness: BinaryJoltWitness,
     ) {
         let mut retired = Self {
             chunk,
-            buffers: Some((admission, witness)),
+            payload: Some(RetiredPayload::Host(Box::new((admission, witness)))),
         };
         if let Some(slot) = slot.and_then(Weak::upgrade) {
             let Some(overflow) = slot.push(retired) else {
@@ -494,7 +518,7 @@ impl RetiredWitness {
             retired = overflow;
         }
         if let Some(tx) = dropper {
-            let _ = tx.send(Box::new(retired));
+            let _ = tx.send(retired);
         }
     }
 }
@@ -541,7 +565,7 @@ pub struct ChunkSealer<
     proving: &'a B,
     state: SealState,
     retirement: Weak<RetirementSlot>,
-    dropper: Option<Sender<Box<RetiredWitness>>>,
+    dropper: Option<Sender<RetiredWitness>>,
     pub(super) advice: Option<ChunkAdvice>,
 }
 
@@ -581,7 +605,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                 worker: None,
             });
         }
-        let (tx, rx) = channel::<Box<RetiredWitness>>();
+        let (tx, rx) = channel::<RetiredWitness>();
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let handle = Builder::new()
             .name("witness-drop".into())
@@ -982,7 +1006,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         let preprocessing = self.preprocessing;
         let backend = self.backend;
         let proving = self.proving;
-        let proof = if let Some(advice) = &mut self.advice {
+        let (proof, mut admission) = if let Some(advice) = &mut self.advice {
             let common = Arc::clone(advice.execution.context());
             if index >= common.n_max() as usize
                 || (snapshot_out.is_some() && index + 1 >= common.n_max() as usize)
@@ -1025,7 +1049,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                         }
                     },
                 };
-                prove_device_genesis_in(
+                let proof = prove_device_genesis_in(
                     preprocessing,
                     &statement,
                     &witness,
@@ -1036,7 +1060,8 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                     self.parameters,
                     genesis,
                     |_| {},
-                )
+                )?;
+                (proof, admission)
             } else {
                 if advice.source.is_some() || advice.replay.is_some() {
                     return Err(ChunkingError::UnsupportedExecution);
@@ -1056,7 +1081,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                     }
                 };
                 let imported = ImportedAdvice::new(Arc::clone(&common));
-                prove_device_imported_in(
+                let proof = prove_device_imported_in(
                     preprocessing,
                     &statement,
                     &witness,
@@ -1067,7 +1092,8 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                     self.parameters,
                     imported,
                     |_| {},
-                )
+                )?;
+                (proof, admission)
             }
         } else {
             let admission = match admission {
@@ -1077,7 +1103,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                         .1
                 }
             };
-            prove_device_admitted_in(
+            let proof = prove_device_admitted_in(
                 preprocessing,
                 &statement,
                 &witness,
@@ -1086,8 +1112,16 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                 proving,
                 self.parameters,
                 |_| {},
-            )
-        }?;
+            )?;
+            (proof, admission)
+        };
+        admission.detach_resident_bigint();
+        if let Some(tx) = self.dropper.as_ref() {
+            let _ = tx.send(RetiredWitness {
+                chunk: index,
+                payload: Some(RetiredPayload::Device(Box::new((admission, witness)))),
+            });
+        }
         Ok((ChunkProof { statement, proof }, snapshot_out))
     }
 
@@ -1128,7 +1162,7 @@ mod tests {
     fn retirement_slot_capacity_retains_two_spares_and_bounds_overflow() {
         let empty = |chunk| RetiredWitness {
             chunk,
-            buffers: None,
+            payload: None,
         };
         let default_slot = RetirementSlot::default();
         assert!(default_slot.push(empty(0)).is_none());

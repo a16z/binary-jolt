@@ -913,6 +913,14 @@ impl WitnessAdmission {
     pub(crate) fn family_rows(&self) -> Option<&Arc<[BitsRow]>> {
         self.family.as_ref().and_then(|(_, rows)| rows.as_ref())
     }
+
+    /// Drops any device-resident bigint lease synchronously before offloading
+    /// pure host admission buffers to a background retirement thread.
+    pub(crate) fn detach_resident_bigint(&mut self) {
+        if let Some((family, _)) = &mut self.family {
+            family.detach_resident_bigint();
+        }
+    }
 }
 
 /// A present family's records and the committed table holding them.

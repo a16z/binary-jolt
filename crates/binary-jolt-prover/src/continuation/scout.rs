@@ -565,6 +565,12 @@ impl StagedDeviceChunk {
         self.plan.as_ref().ok_or(ChunkingError::Dimension)
     }
 
+    /// Drops and recycles the chunk's planned `SegmentData` buffer once the
+    /// caller has packed it into a device executor input.
+    pub fn release_plan(&mut self) {
+        drop(self.plan.take());
+    }
+
     pub fn layout(&self) -> &Layout {
         &self.layout
     }

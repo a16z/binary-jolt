@@ -8,7 +8,8 @@ use super::*;
 use crate::device::{fits, ArenaPlan, ExpandRefusal, Shape, DEVICE_BYTES};
 
 fn committed(log_t: u32, records: Option<u32>) -> Shape {
-    let log_rows = log_t + records.map_or(0, |extra| extra.ilog2());
+    let sheets = records.unwrap_or(1);
+    let log_rows = log_t + sheets.ilog2();
     let commit = CheckedCommitShape::trace(
         BitsGeometry {
             log_rows: log_rows as usize,
@@ -17,7 +18,7 @@ fn committed(log_t: u32, records: Option<u32>) -> Shape {
         TraceOpening::Public,
     )
     .unwrap();
-    let mut shape = Shape::new(log_t, 1, records.into_iter().map(|_| 22).collect());
+    let mut shape = Shape::new(log_t, sheets, records.into_iter().map(|_| 22).collect());
     shape.commit(&commit).unwrap();
     shape
 }
