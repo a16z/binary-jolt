@@ -347,17 +347,20 @@ fn prove_from_outer<
                 records: port_records.take().unwrap_or_default(),
                 advice: advice_cycles,
                 straddles,
-                straddle_order: family.as_ref().map_or_else(Default::default, |input| {
-                    input.witness.straddles.each_ref().map(|rows| {
-                        let mut ranks = vec![0; rows.live()];
-                        for rank in 0..rows.len() {
-                            if let Some(ordinal) = rows.ordinal(rank) {
-                                ranks[ordinal] = rank;
+                straddle_order: family
+                    .as_ref()
+                    .filter(|input| !input.witness.has_placed_crossings())
+                    .map_or_else(Default::default, |input| {
+                        input.witness.straddles.each_ref().map(|rows| {
+                            let mut ranks = vec![0; rows.live()];
+                            for rank in 0..rows.len() {
+                                if let Some(ordinal) = rows.ordinal(rank) {
+                                    ranks[ordinal] = rank;
+                                }
                             }
-                        }
-                        ranks
-                    })
-                }),
+                            ranks
+                        })
+                    }),
             };
             let stage = proving.router_cycles_stream(
                 checked,

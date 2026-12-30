@@ -460,6 +460,7 @@ pub(crate) fn device_straddle_records(
     descriptor: &FamilyDescriptor,
     events: StraddleEvents<CrossingIndex>,
     inputs: &Arc<DeviceRecords>,
+    resident: bool,
 ) -> Result<[StraddleRows; 2], BinaryJoltProverError> {
     let placed = place_straddles(
         descriptor,
@@ -485,8 +486,8 @@ pub(crate) fn device_straddle_records(
     )?;
     let [(loads, _), (stores, _)] = placed;
     Ok([
-        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleLoad, loads),
-        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleStore, stores),
+        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleLoad, loads, resident),
+        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleStore, stores, resident),
     ])
 }
 
@@ -1069,7 +1070,7 @@ mod tests {
         let (sidecars, post) = extract_device_sidecars(&prepared.witness);
         let events = StraddleEvents::from_device_sidecars(&sidecars.straddles, cycles)?;
         let inputs = Arc::new(DeviceRecords::new(sidecars, post, cycles)?);
-        let indexed = device_straddle_records(checked.families(), events, &inputs)?;
+        let indexed = device_straddle_records(checked.families(), events, &inputs, false)?;
         let supports = family.straddle_counts()?;
         for ((rows, dense), support) in indexed.iter().zip(&family.straddles).zip(supports) {
             assert_eq!(rows.len(), dense.len());

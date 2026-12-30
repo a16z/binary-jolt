@@ -686,6 +686,18 @@ impl ProvingBackend for CudaSession<'_> {
                                 .map_err(device)?,
                         );
                     }
+                    for (out, entry) in pending
+                        .arena
+                        .crossing_cycles
+                        .iter_mut()
+                        .zip(routers.crossing_cycles)
+                    {
+                        if let Some((id, n)) = entry {
+                            let table = self.context.reserve(id, n).map_err(device)?;
+                            self.context.zero_table(&table).map_err(device)?;
+                            *out = Some(table);
+                        }
+                    }
                     let masks = crossings
                         .map(|layout| {
                             layout
@@ -712,15 +724,18 @@ impl ProvingBackend for CudaSession<'_> {
                             .unwrap_or_else(PoisonError::into_inner) =
                             Some(layout.placed(witness.ram_port_events(), masks, counts));
                     }
-                    *pending
+                    let maps = pending
                         .expanded
-                        .integer_cycles
+                        .rank_maps
                         .get_mut()
-                        .unwrap_or_else(PoisonError::into_inner) = pending
+                        .unwrap_or_else(PoisonError::into_inner);
+                    maps.integer = pending
                         .arena
                         .integer_cycles
                         .take()
                         .map(DeviceTable::into_read_only);
+                    maps.crossings = std::mem::take(&mut pending.arena.crossing_cycles)
+                        .map(|t| t.map(DeviceTable::into_read_only));
                     if let Some(mut history) = pending.arena.history.take() {
                         history.crossings = counts;
                         *pending

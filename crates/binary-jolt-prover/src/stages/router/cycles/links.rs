@@ -42,6 +42,7 @@ pub struct LinkGroup {
     pub outputs: Vec<LinkOutput>,
     /// The straddle family for device scheduling.
     pub straddle: Option<Family>,
+    pub placed: Option<(usize, Vec<F128>)>,
 }
 
 pub(crate) fn backend(error: PointsError) -> SumcheckError<F128> {
@@ -321,6 +322,7 @@ impl LinkGroup {
             terms,
             outputs: link.output_slots(),
             straddle: None,
+            placed: None,
         })
     }
 
@@ -338,6 +340,7 @@ impl LinkGroup {
             terms: link.terms(draw).map_err(SumcheckError::backend)?,
             outputs: link.output_slots(),
             straddle: None,
+            placed: None,
         })
     }
 
@@ -353,6 +356,23 @@ impl LinkGroup {
         ranks: &[usize],
         first: bool,
     ) -> Result<Self, SumcheckError<F128>> {
+        if records.placed() {
+            if !ranks.is_empty()
+                || records.len()
+                    > 1usize
+                        .checked_shl(draw.u.len() as u32)
+                        .ok_or_else(|| missing("straddle dimension"))?
+            {
+                return Err(missing("placed straddle dimensions"));
+            }
+            return Ok(Self {
+                weights: Vec::new(),
+                terms: draw.terms(),
+                outputs: LinkDraws::output_slots(first),
+                straddle: Some(family),
+                placed: Some((records.len(), draw.u.clone())),
+            });
+        }
         let eq = EqHalves::new(&draw.u);
         if !records.valid_lengths() || ranks.len() != records.active_count() {
             return Err(missing("straddle rank count disagrees with replay"));
@@ -374,6 +394,7 @@ impl LinkGroup {
             terms: draw.terms(),
             outputs: LinkDraws::output_slots(first),
             straddle: Some(family),
+            placed: None,
         })
     }
 }

@@ -9,7 +9,9 @@ use super::sources::{GatherTables, PushedRead};
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use crate::family::FamilyWitness;
-use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
+use crate::optimized::routers::attached::{
+    CycleCompletion, CycleMap, CycleProjectionData, JoinedProjections, RegisterCycleTerms,
+};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::HostedProver;
 #[cfg(test)]
@@ -449,6 +451,51 @@ impl Run {
             }
             None => return Err(shape()),
         };
+        if family.has_placed_crossings() {
+            let mut maps = Vec::with_capacity(sources.len());
+            let mut weights = Vec::with_capacity(sources.len());
+            let mut residual = F128::zero();
+            for (registration, [source, ram]) in
+                self.registrations.0.iter().zip(outcomes.as_chunks::<2>().0)
+            {
+                let rows = &family.straddles[registration.slot];
+                if !rows.placed() {
+                    return Err(shape());
+                }
+                let _ = tile_layout(
+                    &registration.trace.omega,
+                    rows.len(),
+                    Some(registration.geometry.records),
+                )?;
+                maps.push((registration.slot, rows.len()));
+                residual += source.residual();
+                self.ram_residual += ram.residual();
+                weights.push(
+                    SparseCycleColumn::from_support(log_t, CycleSupport::default())
+                        .map_err(SumcheckError::backend)
+                        .map_err(ProverError::from)?,
+                );
+            }
+            let completion = Arc::new(CycleCompletion::default());
+            let terms = RegisterCycleTerms {
+                columns: native.sources,
+                weights,
+                reads: native.reads,
+                completion: Arc::clone(&completion),
+                r_bit: r_bit.to_vec(),
+                projection: Some(JoinedProjections::single(CycleProjectionData {
+                    gathers: self.registrations.traces(),
+                    alphas: vec![self.alpha; maps.len()],
+                    cycles: CycleMap::Crossings(maps),
+                })),
+                extra_weights: None,
+            };
+            return Ok(Some(CycleRegistration::new(
+                terms,
+                NativeCycles::placed(completion, log_t, residual, sources.len()),
+                GatherReads::scalar(&self.registrations),
+            )));
+        }
         let trace = 1usize << log_t;
         let alpha = self.alpha;
         let built = self

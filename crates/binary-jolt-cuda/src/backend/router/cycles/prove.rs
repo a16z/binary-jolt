@@ -88,7 +88,7 @@ impl CudaSession<'_> {
         let has_crossings = straddle_records.iter().any(Option::is_some);
         let crossings = if has_crossings {
             let expected_records =
-                [0, 1].map(|i| straddle_records[i].map(|exp| (exp, witness.straddles[i].len())));
+                [0, 1].map(|i| straddle_records[i].map(|exp| (exp, witness.straddles[i].live())));
             let ensured = self.with_router_trace(proof, |trace| {
                 self.ensure_crossing_maps(proof, checked, trace, witness.witness.ram_port_events())
             })?;
@@ -138,7 +138,7 @@ impl CudaSession<'_> {
                     .device_cycle_projection()
                     .and_then(|proj| match proj.record_cycles {
                         ProjectionCycles::Host(rows) => Some((proj, rows)),
-                        ProjectionCycles::Integer(_) => None,
+                        ProjectionCycles::Integer(_) | ProjectionCycles::Crossings(_) => None,
                     }),
             ) {
                 match self.project_resident_gathers_for(
@@ -222,14 +222,11 @@ impl CudaSession<'_> {
                         }
                         self.take_resident_cycles(proof)
                     };
-                    let integer = self.with_router_trace(proof, |trace| {
-                        Ok(trace
-                            .integer_cycles
-                            .lock()
-                            .map_err(|_| shape_error())?
-                            .take())
+                    let maps = self.with_router_trace(proof, |trace| {
+                        let mut maps = trace.rank_maps.lock().map_err(|_| shape_error())?;
+                        Ok(std::mem::take(&mut *maps))
                     })?;
-                    CyclesLayout::prepare_hosted(self, &programs, integer, resident).map_err(device)
+                    CyclesLayout::prepare_hosted(self, &programs, maps, resident).map_err(device)
                 })
                 .transpose()
         });

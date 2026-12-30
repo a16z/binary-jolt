@@ -216,25 +216,31 @@ impl ProofContext {
     pub(crate) fn stage_with_indices<E: From<GpuError>>(
         &self,
         table: &DeviceTable<F128>,
-        start: usize,
-        indices: &DeviceTable<u32>,
+        maps: &[(usize, &DeviceTable<u32>)],
         mut fill: impl FnMut(usize, &mut [F128]) -> Result<(), E>,
     ) -> Result<(), E> {
         let size = size_of::<F128>();
-        let bytes = byte_len::<u32>(indices.len()).map_err(GpuError::from)?;
         let total = byte_len::<F128>(table.len()).map_err(GpuError::from)?;
         let (index, offset, _) = self.staged_extent(table, total)?;
-        let end = start
-            .checked_add(bytes.div_ceil(size))
-            .ok_or(GpuError::from(OpError::Address))?;
-        if end > table.len()
-            || indices.is_empty()
-            || !indices.is_read_only()
-            || !self.same_context(&indices.ctx)
-        {
-            return Err(GpuError::from(OpError::Address).into());
+        let mut cursor = 0;
+        let mut spans = Vec::with_capacity(maps.len() + 1);
+        for &(start, indices) in maps {
+            let end = start
+                .checked_add(indices.len().div_ceil(4))
+                .ok_or(GpuError::from(OpError::Address))?;
+            if start < cursor
+                || end > table.len()
+                || indices.is_empty()
+                || !indices.is_read_only()
+                || !self.same_context(&indices.ctx)
+            {
+                return Err(GpuError::from(OpError::Address).into());
+            }
+            spans.push(cursor..start);
+            cursor = end;
         }
-        for range in [0..start, end..table.len()] {
+        spans.push(cursor..table.len());
+        for range in spans {
             let n = range.len() * size;
             let base = offset
                 .checked_add((range.start * size) as u64)
@@ -253,30 +259,34 @@ impl ProofContext {
                 fill(range.start + at / size, out)
             })?;
         }
-        let dst = table.device_mut().wrapping_byte_add(start * size);
-        let pad = (end - start) * size - bytes;
-        if pad > 0 {
-            self.launch_leases("cudaMemsetAsync", std::iter::once(&table.lease), |stream| {
-                // SAFETY: the last partial field ends at the checked end offset.
-                unsafe { cuda_memset_async(dst.wrapping_byte_add(bytes), 0, pad, stream) }
-            })?;
+        for &(start, indices) in maps {
+            let bytes = byte_len::<u32>(indices.len()).map_err(GpuError::from)?;
+            let end = start + bytes.div_ceil(size);
+            let dst = table.device_mut().wrapping_byte_add(start * size);
+            let pad = (end - start) * size - bytes;
+            if pad > 0 {
+                self.launch_leases("cudaMemsetAsync", std::iter::once(&table.lease), |stream| {
+                    // SAFETY: the last partial field ends at the checked end offset.
+                    unsafe { cuda_memset_async(dst.wrapping_byte_add(bytes), 0, pad, stream) }
+                })?;
+            }
+            self.launch_leases(
+                "cudaMemcpyAsync",
+                [&table.lease, &indices.lease].into_iter(),
+                |stream| {
+                    // SAFETY: distinct live leases in this context, with the full destination range checked above.
+                    unsafe {
+                        cuda_memcpy_async(
+                            dst,
+                            indices.device(),
+                            bytes,
+                            MEMCPY_DEVICE_TO_DEVICE,
+                            stream,
+                        )
+                    }
+                },
+            )?;
         }
-        self.launch_leases(
-            "cudaMemcpyAsync",
-            [&table.lease, &indices.lease].into_iter(),
-            |stream| {
-                // SAFETY: distinct live leases in this context, with the full destination range checked above.
-                unsafe {
-                    cuda_memcpy_async(
-                        dst,
-                        indices.device(),
-                        bytes,
-                        MEMCPY_DEVICE_TO_DEVICE,
-                        stream,
-                    )
-                }
-            },
-        )?;
         Ok(())
     }
 

@@ -556,7 +556,8 @@ fn prove_in_execution_with<
     let setup = tracing::info_span!("rv64i.proof_state").entered();
     let mut straddle_res = Ok(None);
     let mut proof_state = rayon::in_place_scope(|scope| {
-        if let Some(family) = family {
+        // Execution-bound proofs bind the two placement bitmaps to outer and both routers.
+        if let Some(family) = family.filter(|_| witness.device_exec_id().is_none()) {
             scope.spawn(|_| straddle_res = family.straddle_counts().map(|c| Some(Arc::new(c))));
         }
         let (_, shapes) = preprocessing.statics.route_shapes(

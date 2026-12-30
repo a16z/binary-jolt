@@ -620,6 +620,8 @@ pub struct CycleTermsSpec<'a> {
 pub enum ProjectionCycles<'a> {
     Host(&'a [usize]),
     Integer(usize),
+    /// One (family slot, reserved rank count) per scalar gather.
+    Crossings(&'a [(usize, usize)]),
 }
 
 /// Borrowed mapped-gather inputs for device-side L2 cycle-weight projection.

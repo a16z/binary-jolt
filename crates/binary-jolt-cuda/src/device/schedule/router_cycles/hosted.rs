@@ -13,14 +13,15 @@ use binary_jolt_verifier::bitz::bridge::claims::{SourceId, SourceShape};
 use binary_jolt_verifier::bitz::bridge::reads::Read;
 use jolt_field::{Zero, F128};
 
-use self::image::{Builder, Image, EMBED, LIFT};
+use self::image::{Builder, Image, RankSource, EMBED, LIFT};
 use super::bridge::ProjectedCycleWeights;
 use super::{RouterCyclesResident, MAX_WORDS};
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::schedule::outer::equality;
 use crate::device::schedule::{ProducerStep, ScheduleError};
 use crate::device::{
-    whir, DeviceTable, ExpandedTrace, ProofContext, Shape, StaticInput, StreamInputs, TableId,
+    whir, DeviceTable, ExpandedTrace, ProofContext, RankMaps, Shape, StaticInput, StreamInputs,
+    TableId,
 };
 
 const THREADS: usize = 128;
@@ -302,19 +303,23 @@ impl<'a> HostedCyclesProgram<'a> {
             if spec.gathers.len() != spec.alphas.len() {
                 return Err(shape_error());
             }
-            let live = match spec.record_cycles {
-                ProjectionCycles::Integer(n)
-                    if group.pushed_reads.is_empty() && group.cached_coverage_cycles.is_none() =>
-                {
-                    n
-                }
-                ProjectionCycles::Host(rows) if spec.gathers.len() == group.pushed_reads.len() => {
-                    rows.len()
-                }
-                _ => return Err(shape_error()),
-            };
+            let placed = group.pushed_reads.is_empty() && group.cached_coverage_cycles.is_none();
             let mut compiled_gathers = Vec::with_capacity(spec.gathers.len());
-            for (gather, &alpha) in spec.gathers.iter().zip(spec.alphas) {
+            for (i, (gather, &alpha)) in spec.gathers.iter().zip(spec.alphas).enumerate() {
+                let live = match spec.record_cycles {
+                    ProjectionCycles::Integer(n) if placed => n,
+                    ProjectionCycles::Crossings(maps)
+                        if placed && maps.len() == spec.gathers.len() =>
+                    {
+                        maps[i].1
+                    }
+                    ProjectionCycles::Host(rows)
+                        if spec.gathers.len() == group.pushed_reads.len() =>
+                    {
+                        rows.len()
+                    }
+                    _ => return Err(shape_error()),
+                };
                 let col_idx = source_ids
                     .iter()
                     .position(|&id| id == gather.source)
@@ -351,18 +356,31 @@ impl<'a> HostedCyclesProgram<'a> {
             let slice = reads.get(start..end).ok_or_else(shape_error)?;
             before_last = endpoints.len();
             if let Some((record_cycles, compiled_gathers)) = compiled_reg {
-                let cycles_off = match record_cycles {
-                    ProjectionCycles::Host(rows) => {
-                        image.pushed_cycles(rows, vec![(0, rows.len())])?
+                match record_cycles {
+                    ProjectionCycles::Crossings(maps) => {
+                        for (&(slot, n), compiled) in maps.iter().zip(compiled_gathers) {
+                            let at = image.reserve_map(RankSource::Crossing(slot), n)?;
+                            endpoints
+                                .push(Some(image.finish_projected_gather(compiled, at, true)?));
+                        }
                     }
-                    ProjectionCycles::Integer(n) => {
-                        let at = image.integer_cycles(n)?;
-                        cached.push(Builder::integer_coverage(at, n)?);
-                        at
+                    other => {
+                        let at = match other {
+                            ProjectionCycles::Host(rows) => {
+                                image.pushed_cycles(rows, vec![(0, rows.len())])?
+                            }
+                            ProjectionCycles::Integer(n) => {
+                                let at = image.integer_cycles(n)?;
+                                cached.push(Builder::integer_coverage(at, n)?);
+                                at
+                            }
+                            ProjectionCycles::Crossings(_) => return Err(shape_error()),
+                        };
+                        for compiled in compiled_gathers {
+                            endpoints
+                                .push(Some(image.finish_projected_gather(compiled, at, false)?));
+                        }
                     }
-                };
-                for compiled in compiled_gathers {
-                    endpoints.push(Some(image.finish_projected_gather(compiled, cycles_off)?));
                 }
                 endpoints.extend_from_slice(slice);
                 for &slot in group.scalar_slots {
@@ -550,7 +568,7 @@ impl HostedCyclesLayout {
         ctx: &ProofContext,
         program: &HostedCyclesProgram<'_>,
         stream: Option<&StreamInputs>,
-        integer: &mut Option<DeviceTable<u32>>,
+        maps: &RankMaps,
     ) -> Result<HostedCycles, ScheduleError> {
         let _span = tracing::info_span!("cuda.router_cycles.hosted_upload").entered();
         if !self.accepts(program) {
@@ -575,7 +593,7 @@ impl HostedCyclesLayout {
         };
         let bank = |id, stride: usize| ctx.reserve(id, (geometry.projections() * stride).max(1));
         let input = ctx.reserve(self.input, image.len())?;
-        image.upload(ctx, &input, integer)?;
+        image.upload(ctx, &input, maps)?;
         let [a, b] = bank_fields(self.log_t);
         let banks = [bank(self.banks[0], a)?, bank(self.banks[1], b)?];
         let work = ctx.reserve(self.work, work_fields(geometry.wire_fields)?)?;

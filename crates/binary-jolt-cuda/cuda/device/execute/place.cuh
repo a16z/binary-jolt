@@ -39,8 +39,10 @@ struct Placement {
   unsigned limit[kClasses];
   unsigned kind[96];
   uint64_t m_mask[kM];
+  unsigned* crossing_cycles[2];
+  unsigned rank_count[2];
 };
-static_assert(sizeof(Placement) == 1040);
+static_assert(sizeof(Placement) == 1064);
 
 __device__ unsigned record_class(const Placement& p, unsigned i) {
   if (i < p.m) {
@@ -141,11 +143,16 @@ __global__ void place_records(const __grid_constant__ Placement p) {
   }
   if (i >= p.m) {
     const auto& s = p.crossings[i - p.m];
-    auto* mask = p.masks[c >= p.store_class];
-    if (!mask || s.cycle >= p.cycles) {
+    const unsigned slot = c >= p.store_class;
+    const unsigned pointer = tile.ordinal + (rank - tile.first);
+    auto* mask = p.masks[slot];
+    if (!mask || s.cycle >= p.cycles || !p.crossing_cycles[slot] ||
+        pointer >= p.rank_count[slot]) {
       atomicExch(p.fault, 6u);
       return;
     }
+    // The occupancy bit distinguishes cycle zero from an unfilled reserved rank.
+    p.crossing_cycles[slot][pointer] = (1u << 31) | s.cycle;
     p.history.crossing(i - p.m);
     atomicOr(mask + (s.cycle >> 6), 1ull << (s.cycle & 63));
   } else {

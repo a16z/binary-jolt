@@ -1,3 +1,4 @@
+use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{Bytecode, Layout};
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::slots::SlotsShape;
@@ -99,6 +100,22 @@ impl Shape {
         if let Some(placement) = families.integer_placement().filter(|p| p.live() != 0) {
             self.routers.integer_cycles =
                 Some(self.table(placement.live() as usize, EXPAND..=ROUTER_CYCLES)?);
+        }
+        for kind in Family::ALL {
+            let slot = kind as usize;
+            if families.straddle_records()[slot].is_none() {
+                continue;
+            }
+            let invalid = |_| ScheduleError::at(0, Failure::TableShape);
+            let tiles = families.straddle_tiles(kind).map_err(invalid)?;
+            let entries = tiles
+                .scalar_tiles(kind)
+                .map_err(|_| ScheduleError::at(0, Failure::TableShape))?;
+            let count = entries.iter().map(|t| 1usize << t.log_size).sum::<usize>();
+            if count != 0 {
+                let id = self.table(count, EXPAND..=ROUTER_CYCLES)?;
+                self.routers.crossing_cycles[slot] = Some((id, count));
+            }
         }
         if (layout.configuration().zicclsm()
             || families.straddle_records().iter().any(Option::is_some))

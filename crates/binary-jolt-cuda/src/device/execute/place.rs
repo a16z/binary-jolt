@@ -93,9 +93,11 @@ struct Placement {
     limit: [u32; CLASSES],
     kind: [u32; 96],
     m_mask: [u64; M],
+    crossing_cycles: [Handle; 2],
+    rank_count: [u32; 2],
 }
 
-const _: () = assert!(size_of::<Placement>() == 1040 && size_of::<Rule>() == 52);
+const _: () = assert!(size_of::<Placement>() == 1064 && size_of::<Rule>() == 52);
 
 fn narrow(value: u64) -> Result<u32, ExecError> {
     u32::try_from(value).map_err(|_| INVALID)
@@ -514,12 +516,21 @@ impl ExecSidecarArena {
             limit: plan.limit,
             kind: plan.kind,
             m_mask: MOpcode::ALL.map(|op| op.width().mask()),
+            crossing_cycles: self
+                .crossing_cycles
+                .each_ref()
+                .map(|t| t.as_ref().map_or(ptr::null_mut(), DeviceTable::device_mut)),
+            rank_count: self
+                .crossing_cycles
+                .each_ref()
+                .map(|t| t.as_ref().map_or(0, |t| t.len() as u32)),
         };
         ctx.launch_leases(
             "bjg_exec_place",
             std::iter::once(&scratch.lease)
                 .chain(self.history_leases())
                 .chain(self.integer_cycles.iter().map(|t| &t.lease))
+                .chain(self.crossing_cycles.iter().flatten().map(|t| &t.lease))
                 .chain(masks.iter().flatten().map(|m| &m.lease)),
             |stream| {
                 // SAFETY: validated rectangles lie inside the claimed rows and the

@@ -104,6 +104,7 @@ impl CycleCompletion {
 pub(crate) enum CycleMap {
     Host(Arc<Vec<usize>>, DeferredCycleWeights),
     Integer(usize),
+    Crossings(Vec<(usize, usize)>),
 }
 
 pub(crate) struct CycleProjectionData {
@@ -120,6 +121,7 @@ impl CycleProjectionData {
             record_cycles: match &self.cycles {
                 CycleMap::Host(rows, _) => ProjectionCycles::Host(rows),
                 CycleMap::Integer(live) => ProjectionCycles::Integer(*live),
+                CycleMap::Crossings(maps) => ProjectionCycles::Crossings(maps),
             },
         }
     }
@@ -129,8 +131,8 @@ impl CycleProjectionData {
             CycleMap::Host(rows, deferred) => {
                 deferred.materialize(&rows).map_err(KernelError::backend)
             }
-            CycleMap::Integer(_) => Err(KernelError::InvariantViolation {
-                reason: "resident integer cycles require device projection",
+            CycleMap::Integer(_) | CycleMap::Crossings(_) => Err(KernelError::InvariantViolation {
+                reason: "resident rank maps require device projection",
             }),
         }
     }

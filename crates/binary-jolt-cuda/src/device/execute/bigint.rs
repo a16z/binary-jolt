@@ -13,6 +13,7 @@ use crate::device::DeviceTable;
 
 #[derive(Debug)]
 pub(crate) struct ExecSidecarArena {
+    pub(crate) crossing_cycles: [Option<DeviceTable<u32>>; 2],
     pub(crate) integer_cycles: Option<DeviceTable<u32>>,
     pub(crate) history: Option<ExecHistory>,
     pub(super) scratch: DeviceTable<u64>,

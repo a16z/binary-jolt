@@ -954,6 +954,10 @@ impl FamilyWitness {
         self.device_only
     }
 
+    pub(crate) fn has_placed_crossings(&self) -> bool {
+        self.device_exec_id.is_some()
+    }
+
     pub(crate) fn device_binary_ops(&self) -> Option<&[DeviceBinaryOp]> {
         self.device_records
             .as_ref()
@@ -1033,7 +1037,14 @@ impl FamilyWitness {
             || Self::new(&decoded.calls, descriptor),
             || {
                 has_straddles
-                    .then(|| device_straddle_records(descriptor, decoded.straddles, &inputs))
+                    .then(|| {
+                        device_straddle_records(
+                            descriptor,
+                            decoded.straddles,
+                            &inputs,
+                            device_exec_id.is_some(),
+                        )
+                    })
                     .transpose()
             },
         );

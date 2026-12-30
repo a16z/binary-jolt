@@ -42,6 +42,7 @@ const CYCLES: usize = 6;
 
 #[derive(Debug, Default)]
 pub(crate) struct RouterLayouts {
+    pub(crate) crossing_cycles: [Option<(TableId<u32>, usize)>; 2],
     pub(crate) integer_cycles: Option<TableId<u32>>,
     pub(crate) slots: Option<SlotsLayout>,
     pub(crate) cycles: Option<CyclesLayout>,

@@ -239,6 +239,7 @@ impl HostedProver for JoinedResidentCycles {
 }
 
 enum PushedEndpoints {
+    Placed(usize),
     Host {
         reads: Vec<PushedRead>,
         batch: Option<Arc<EndpointBatch>>,
@@ -263,6 +264,21 @@ impl NativeCycles {
                 batch,
             },
             scalars,
+        )
+    }
+
+    pub(super) fn placed(
+        completion: Arc<CycleCompletion>,
+        rounds: usize,
+        input: F128,
+        count: usize,
+    ) -> Self {
+        Self::new_inner(
+            completion,
+            rounds,
+            input,
+            PushedEndpoints::Placed(count),
+            Vec::new(),
         )
     }
 
@@ -432,11 +448,13 @@ impl HostedProver for NativeCycles {
 
 impl CycleOutput {
     fn wire_len(&self, ordered_reads: usize) -> usize {
-        let PushedEndpoints::Host { reads, batch } = &self.pushed;
-        batch.as_ref().map_or(reads.len(), |b| b.reads())
-            + ordered_reads
-            + self.scalars.len()
-            + self.coverage.len()
+        let count = match &self.pushed {
+            PushedEndpoints::Host { reads, batch } => {
+                batch.as_ref().map_or(reads.len(), |b| b.reads())
+            }
+            PushedEndpoints::Placed(n) => *n,
+        };
+        count + ordered_reads + self.scalars.len() + self.coverage.len()
     }
 
     fn device_cache<'a>(
@@ -444,7 +462,9 @@ impl CycleOutput {
         wire: &'a [F128],
         coverage: &mut impl Iterator<Item = F128>,
     ) -> Result<Option<DeviceCycleCache<'a>>, SumcheckError<F128>> {
-        let PushedEndpoints::Host { reads, batch } = &self.pushed;
+        let PushedEndpoints::Host { reads, batch } = &self.pushed else {
+            return Ok(None);
+        };
         let pushed = wire
             .get(..batch.as_ref().map_or(reads.len(), |b| b.reads()))
             .ok_or_else(|| missing_completion("pushed cycle reads"))?;
@@ -458,13 +478,19 @@ impl CycleOutput {
     }
 
     fn device_spec(&self) -> CycleOutputSpec<'_> {
-        let PushedEndpoints::Host { reads, batch } = &self.pushed;
+        let (reads, cached) = match &self.pushed {
+            PushedEndpoints::Host { reads, batch } => (
+                reads.as_slice(),
+                batch.as_ref().and_then(|batch| batch.cycles()),
+            ),
+            PushedEndpoints::Placed(_) => (&[][..], None),
+        };
         CycleOutputSpec {
             pushed_reads: reads,
             weight_openings: &[],
             scalar_slots: &self.scalars,
             coverage: &self.coverage,
-            cached_coverage_cycles: batch.as_ref().and_then(|batch| batch.cycles()),
+            cached_coverage_cycles: cached,
         }
     }
 
@@ -475,6 +501,9 @@ impl CycleOutput {
     ) -> Result<Vec<F128>, SumcheckError<F128>> {
         let claims = completion.claims()?;
         let mut outputs = match &self.pushed {
+            PushedEndpoints::Placed(_) => {
+                return Err(missing_completion("resident crossing endpoints"))
+            }
             PushedEndpoints::Host {
                 reads,
                 batch: Some(batch),
@@ -587,6 +616,34 @@ mod device_tests {
             return Err("expected a native cycle outcome".into());
         };
         assert_eq!(outcome.output_claims, expected.reads);
+        let placed = NativeCycles::placed(Arc::default(), point.len(), F128::one(), 2);
+        let completion = || DeviceCompletion::NativeCycles {
+            coverage: Vec::new(),
+        };
+        assert!(placed
+            .complete_groups(&[evaluation], completion(), false)
+            .is_err());
+        assert!(placed
+            .complete_groups(
+                &[evaluation, coverage],
+                DeviceCompletion::NativeCycles {
+                    coverage: vec![coverage]
+                },
+                false
+            )
+            .is_err());
+        let placed_outcomes = device_outcomes(
+            vec![Box::new(placed)],
+            &point,
+            vec![DeviceMemberTerminal {
+                coefficient: F128::one(),
+                final_claim: F128::one(),
+                output_claims: vec![evaluation, coverage],
+                completion: completion(),
+            }],
+            None,
+        )?;
+        assert_eq!(placed_outcomes[0].output_claims, [evaluation, coverage]);
         let resident = Arc::new(EndpointBatch::resident(1));
         let member = NativeCycles::new(
             Arc::default(),

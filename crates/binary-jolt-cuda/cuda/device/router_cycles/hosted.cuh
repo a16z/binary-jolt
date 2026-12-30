@@ -33,6 +33,7 @@ enum class HostedProjection : uint32_t {
   ConstOne = 18,
   Projected = 20,
   ProjectedGather = 21,
+  CrossingGather = 22,
 };
 
 enum class HostedRelation : uint32_t {
@@ -305,6 +306,7 @@ __device__ __forceinline__ F128 rc_hosted_project(const RcHostedTrace& trace, ui
     case HostedProjection::DenseWeight:
     case HostedProjection::Projected:
     case HostedProjection::ProjectedGather:
+    case HostedProjection::CrossingGather:
     case HostedProjection::UnitWeights:
     case HostedProjection::Zero:
       return F128{0, 0};
@@ -1088,16 +1090,17 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
   const uint32_t width = 1u << a.bound;
   const uint64_t descriptors = load(a.input, 0).lo;
   const uint64_t ep_base = load(a.input, 1).lo;
-  const uint32_t wire_fields = uint32_t(load(a.input, 2).lo);
+  const uint32_t projection_fields = uint32_t(load(a.input, 2).lo);
 
   if constexpr (Scatter) {
     __shared__ F128 equality[1 << kHostedDecoded];
     rc_hosted_round_equality_fill(a, width, equality, mul);
     __syncthreads();
 
-    for (uint32_t ep = 0; ep < wire_fields; ++ep) {
+    for (uint32_t ep = 0; ep < projection_fields; ++ep) {
       const F128 desc = load(a.input, ep_base + ep);
-      if ((desc.lo & 255) != uint32_t(HostedProjection::ProjectedGather)) continue;
+      const bool crossing = (desc.lo & 255) == uint32_t(HostedProjection::CrossingGather);
+      if (!crossing && (desc.lo & 255) != uint32_t(HostedProjection::ProjectedGather)) continue;
       const uint32_t col = uint32_t(desc.hi >> 32);
       if (col == 0xffffffffu) continue;
       const uint32_t terms_count = uint32_t((desc.lo >> 8) & 0xffffffu);
@@ -1123,7 +1126,9 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
             }
           }
           if (is_zero(w)) continue;
-          rc_projected_scatter_cell(a, col, cycles_ptr[r], mul(w, alpha), equality, width, mul);
+          const uint32_t entry = cycles_ptr[r];
+          if (crossing && !(entry >> 31)) continue;
+          rc_projected_scatter_cell(a, col, entry & 0x7fffffffu, mul(w, alpha), equality, width, mul);
         }
         __syncthreads();
       }
@@ -1186,9 +1191,10 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
     const F128 eq_k = equality[k];
     F128 sums[3] = {};
 
-    for (uint32_t ep = 0; ep < wire_fields; ++ep) {
+    for (uint32_t ep = 0; ep < projection_fields; ++ep) {
       const F128 desc = load(a.input, ep_base + ep);
-      if ((desc.lo & 255) != uint32_t(HostedProjection::ProjectedGather)) continue;
+      const bool crossing = (desc.lo & 255) == uint32_t(HostedProjection::CrossingGather);
+      if (!crossing && (desc.lo & 255) != uint32_t(HostedProjection::ProjectedGather)) continue;
       const uint32_t col = uint32_t(desc.hi >> 32);
       if (col == 0xffffffffu) continue;
       const uint32_t terms_count = uint32_t((desc.lo >> 8) & 0xffffffu);
@@ -1230,7 +1236,9 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
             }
             if (!is_zero(w)) {
               w = mul(w, alpha);
-              cycle = cycles_ptr[r];
+              const uint32_t entry = cycles_ptr[r];
+              if (crossing && !(entry >> 31)) w = F128{0, 0};
+              cycle = entry & 0x7fffffffu;
             }
           }
           rc_projected_accum_record(a, src_desc, src_has_suffix, &s_src_suffix, width, pair_log,
@@ -1326,7 +1334,7 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
   const uint64_t split = uint64_t(1) << lo;
   F128 sum = {0, 0};
   if constexpr (!Carryless) {
-    if (kind == HostedProjection::ProjectedGather) {
+    if (kind == HostedProjection::ProjectedGather || kind == HostedProjection::CrossingGather) {
       const uint32_t terms_count = uint32_t((desc.lo >> 8) & 0xffffffu);
       const uint32_t terms_off = uint32_t(desc.hi);
       const auto* cycles_ptr = reinterpret_cast<const uint32_t*>(a.input) + 4ull * param;
@@ -1342,7 +1350,9 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
           const F128 w = rc_projected_term_weight(a.input, folded_packed, eq_packed, coeff,
                                                   uint32_t(local), mul);
           if (is_zero(w)) continue;
-          const uint64_t cycle = cycles_ptr[start + local];
+          const uint32_t entry = cycles_ptr[start + local];
+          if (kind == HostedProjection::CrossingGather && !(entry >> 31)) continue;
+          const uint64_t cycle = entry & 0x7fffffffu;
           const F128 eq_c =
               mul(load(a.equality, cycle & (split - 1)), load(a.equality, split + (cycle >> lo)));
           sum = f128_add(sum, mul(w, eq_c));

@@ -21,7 +21,7 @@ use rayon::prelude::*;
 
 use super::{equality, packed, shape_error, MAX_WORDS};
 use crate::device::schedule::ScheduleError;
-use crate::device::{DeviceTable, ProofContext};
+use crate::device::{DeviceTable, ProofContext, RankMaps};
 
 // Descriptors are consumed by router_cycles/hosted.cuh.
 pub(super) const LIFT: u32 = 1 << 8;
@@ -46,6 +46,7 @@ const STRADDLE_ADDRESS: u32 = 17;
 const CONST_ONE: u32 = 18;
 const PROJECTED: u32 = 20;
 const PROJECTED_GATHER: u32 = 21;
+const CROSSING_GATHER: u32 = 22;
 
 const OFFSET26_LIMIT: usize = 1 << 26;
 
@@ -351,11 +352,17 @@ fn tail_factor(point: &[F128], eff_bits: usize) -> Result<F128, ScheduleError> {
         .fold(F128::one(), |acc, &r| acc * (F128::one() + r)))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RankSource {
+    Integer,
+    Crossing(usize),
+}
+
 /// An image under construction; [`Self::finish`] writes its first fields.
 pub(super) struct Builder<'a> {
     runs: Vec<Run<'a>>,
     shared: Vec<SharedCycles<'a>>,
-    integer: Option<(usize, usize)>,
+    maps: Vec<(RankSource, usize, usize)>,
     bit_folds: Vec<BitFoldEntry>,
     stored_folds: Vec<StoredBitFold>,
     stored_eqs: Vec<StoredSplitEq>,
@@ -371,7 +378,7 @@ impl<'a> Builder<'a> {
         let mut image = Self {
             runs: Vec::new(),
             shared: Vec::new(),
-            integer: None,
+            maps: Vec::new(),
             bit_folds: Vec::new(),
             stored_folds: Vec::new(),
             stored_eqs: Vec::new(),
@@ -575,11 +582,19 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn integer_cycles(&mut self, live: usize) -> Result<u32, ScheduleError> {
-        if self.integer.is_some() || live == 0 || live > self.cycles {
+        self.reserve_map(RankSource::Integer, live)
+    }
+
+    pub(super) fn reserve_map(
+        &mut self,
+        source: RankSource,
+        live: usize,
+    ) -> Result<u32, ScheduleError> {
+        if self.maps.iter().any(|&(kind, _, _)| kind == source) || live == 0 || live > self.cycles {
             return Err(shape_error());
         }
         let at = self.len;
-        self.integer = Some((at, live));
+        self.maps.push((source, at, live));
         self.len = at
             .checked_add(live.div_ceil(LANES))
             .ok_or_else(shape_error)?;
@@ -761,6 +776,7 @@ impl<'a> Builder<'a> {
         &mut self,
         compiled: CompiledGather,
         cycles_off: u32,
+        crossing: bool,
     ) -> Result<F128, ScheduleError> {
         if compiled.drafts.is_empty() {
             return Ok(zero_descriptor());
@@ -784,8 +800,11 @@ impl<'a> Builder<'a> {
             Some(c) if !compiled.alpha.is_zero() => narrow(c)?,
             _ => u32::MAX,
         };
-        let lo = u64::from(PROJECTED_GATHER)
-            | ((terms_count as u64) << 8)
+        let lo = u64::from(if crossing {
+            CROSSING_GATHER
+        } else {
+            PROJECTED_GATHER
+        }) | ((terms_count as u64) << 8)
             | (u64::from(cycles_off) << 32);
         let hi = u64::from(terms_off) | (u64::from(col) << 32);
         Ok(packed(lo, hi))
@@ -842,7 +861,7 @@ impl<'a> Builder<'a> {
         mut self,
         projections: Vec<F128>,
         endpoints: Vec<F128>,
-        wire_fields: usize,
+        projection_limit: usize,
     ) -> Image<'a> {
         let mut table = |fields: Vec<F128>| {
             let count = fields.len() as u64;
@@ -851,7 +870,7 @@ impl<'a> Builder<'a> {
         let meta = vec![
             table(projections),
             table(endpoints),
-            packed(wire_fields as u64, self.bytecode_rows as u64),
+            packed(projection_limit as u64, self.bytecode_rows as u64),
         ];
         self.runs.insert(
             0,
@@ -862,7 +881,7 @@ impl<'a> Builder<'a> {
         );
         Image {
             runs: self.runs,
-            integer: self.integer,
+            maps: self.maps,
             len: self.len,
         }
     }
@@ -872,7 +891,7 @@ impl<'a> Builder<'a> {
 #[derive(Debug)]
 pub(super) struct Image<'a> {
     /// Host runs cover the image except the resident cycle interval.
-    pub(super) integer: Option<(usize, usize)>,
+    maps: Vec<(RankSource, usize, usize)>,
     runs: Vec<Run<'a>>,
     len: usize,
 }
@@ -886,17 +905,23 @@ impl Image<'_> {
         &self,
         ctx: &ProofContext,
         input: &DeviceTable<F128>,
-        integer: &mut Option<DeviceTable<u32>>,
+        maps: &RankMaps,
     ) -> Result<(), ScheduleError> {
         let fill = |first, fields: &mut [F128]| self.fill(first, fields);
-        let Some((start, live)) = self.integer else {
+        if self.maps.is_empty() {
             return ctx.stage_with(input, self.len(), fill);
-        };
-        let cycles = integer
-            .take()
+        }
+        let mut spans = Vec::with_capacity(self.maps.len());
+        for &(source, start, live) in &self.maps {
+            let cycles = match source {
+                RankSource::Integer => maps.integer.as_ref(),
+                RankSource::Crossing(slot) => maps.crossings.get(slot).and_then(Option::as_ref),
+            }
             .filter(|t| t.len() == live)
             .ok_or_else(shape_error)?;
-        ctx.stage_with_indices(input, start, &cycles, fill)
+            spans.push((start, cycles));
+        }
+        ctx.stage_with_indices(input, &spans, fill)
     }
 
     /// Writes fields `first..first + out.len()` on the host's threads.
@@ -908,8 +933,9 @@ impl Image<'_> {
             return Err(shape_error());
         }
         if self
-            .integer
-            .is_some_and(|(at, live)| first < at + live.div_ceil(LANES) && first + out.len() > at)
+            .maps
+            .iter()
+            .any(|&(_, at, live)| first < at + live.div_ceil(LANES) && first + out.len() > at)
         {
             return Err(shape_error());
         }
@@ -957,7 +983,7 @@ mod tests {
         let image = device.finish(vec![F128::one()], vec![unit], 1);
         assert_eq!(image.len(), reference.len());
         let start = at as usize;
-        assert_eq!(image.integer, Some((start, cycles.len())));
+        assert_eq!(image.maps, [(RankSource::Integer, start, cycles.len())]);
         let mut actual = vec![F128::zero(); image.len()];
         assert!(image.fill(0, &mut actual).is_err());
         let (head, rest) = actual.split_at_mut(start);
@@ -972,6 +998,38 @@ mod tests {
             *field = F128::from_raw(u128::from_le_bytes(bytes));
         }
         assert_eq!(actual, fields);
+        Ok(())
+    }
+
+    // keep: (d) Host descriptors between independently placed rank maps retain their offsets.
+    #[test]
+    fn interleaved_rank_maps_leave_only_host_runs_writable() -> Result<(), ScheduleError> {
+        let mut host = Builder::new(16, vec![F128::one()], 0);
+        let mut device = Builder::new(16, vec![F128::one()], 0);
+        let rows = [&[2, 5, 6, 7, 8][..], &[0, 1, 3][..], &[4, 9][..]];
+        let mut gaps = Vec::new();
+        for (slot, cycles) in rows.into_iter().enumerate() {
+            let source = if slot < 2 {
+                RankSource::Crossing(slot)
+            } else {
+                RankSource::Integer
+            };
+            let start = host.pushed_cycles(cycles, vec![(0, cycles.len())])?;
+            assert_eq!(device.reserve_map(source, cycles.len())?, start);
+            assert!(device.reserve_map(source, cycles.len()).is_err());
+            let value = F128::from_raw(19 + slot as u128);
+            let gap = device.push(Source::Fields(vec![value].into()));
+            assert_eq!(gap, host.push(Source::Fields(vec![value].into())));
+            gaps.push((gap, value));
+        }
+        let image = device.finish(vec![], vec![], 0);
+        assert_eq!(image.len(), host.finish(vec![], vec![], 0).len());
+        for (gap, value) in gaps {
+            let mut field = [F128::zero()];
+            assert!(image.fill(gap - 1, &mut field).is_err());
+            image.fill(gap, &mut field)?;
+            assert_eq!(field, [value]);
+        }
         Ok(())
     }
 }

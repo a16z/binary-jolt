@@ -24,6 +24,7 @@ enum Storage {
         family: Family,
         ranks: Vec<Option<Rank>>,
         live: usize,
+        placed: bool,
     },
 }
 
@@ -46,6 +47,7 @@ impl StraddleRows {
         inputs: Arc<DeviceRecords>,
         family: Family,
         ranks: Vec<Option<Rank>>,
+        placed: bool,
     ) -> Self {
         let live = ranks.iter().flatten().count();
         Self(Arc::new(Storage::Indexed {
@@ -53,7 +55,12 @@ impl StraddleRows {
             family,
             ranks,
             live,
+            placed,
         }))
+    }
+
+    pub(crate) fn placed(&self) -> bool {
+        matches!(&*self.0, Storage::Indexed { placed: true, .. })
     }
 
     pub fn len(&self) -> usize {
@@ -67,7 +74,8 @@ impl StraddleRows {
         self.len() == 0
     }
 
-    pub(crate) fn live(&self) -> usize {
+    /// Number of occupied ranks, excluding reserved rows.
+    pub fn live(&self) -> usize {
         match &*self.0 {
             Storage::Host(_, reads) => live_reads(reads),
             Storage::Indexed { live, .. } => *live,

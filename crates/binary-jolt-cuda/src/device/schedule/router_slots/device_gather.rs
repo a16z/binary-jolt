@@ -445,11 +445,7 @@ pub(crate) fn launch_device_gathers<'a>(
         .cast::<u64>()
         .cast_const();
 
-    let integer = gather_ctx
-        .trace
-        .integer_cycles
-        .lock()
-        .map_err(|_| refuse())?;
+    let integer = gather_ctx.trace.rank_maps.lock().map_err(|_| refuse())?;
     ctx.write_host_bytes_at(scratch, fault_byte_off, &[0_u8; 4])?;
     let mut uploaded_valid = false;
     let mut uploaded_lut: Option<FetchedField> = None;
@@ -462,6 +458,7 @@ pub(crate) fn launch_device_gathers<'a>(
         let (live, resident) = match spec.record_cycles {
             PrefixCycles::Integer(n) => {
                 let table = integer
+                    .integer
                     .as_ref()
                     .filter(|t| t.len() == n && t.is_read_only() && ctx.same_context(&t.ctx))
                     .ok_or_else(refuse)?;

@@ -292,6 +292,12 @@ impl ExpandLayout {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct RankMaps {
+    pub(crate) integer: Option<DeviceTable<u32>>,
+    pub(crate) crossings: [Option<DeviceTable<u32>>; 2],
+}
+
 /// The expanded trace, resident in the arena until an opening or a later proof
 /// may reuse its memory.
 ///
@@ -310,7 +316,7 @@ pub struct ExpandedTrace {
     /// The committed rows and bytecode table the expansion read.
     rows: Option<TraceRows>,
     proof: Option<ProofScope>,
-    pub(crate) integer_cycles: Mutex<Option<DeviceTable<u32>>>,
+    pub(crate) rank_maps: Mutex<RankMaps>,
     pub(crate) exec_history: Mutex<Option<ExecHistory>>,
     pub(crate) crossing_input: Mutex<Option<CrossingInput>>,
     constant_suffix: Option<ConstantSuffix>,
@@ -386,7 +392,7 @@ impl ExpandedTrace {
             ram_trace,
             rows: Some(rows),
             proof: None,
-            integer_cycles: Mutex::default(),
+            rank_maps: Mutex::default(),
             exec_history: Mutex::default(),
             crossing_input: Mutex::default(),
             constant_suffix,
@@ -449,7 +455,7 @@ impl ExpandedTrace {
             ram_trace: None,
             rows: None,
             proof: None,
-            integer_cycles: Mutex::default(),
+            rank_maps: Mutex::default(),
             exec_history: Mutex::default(),
             crossing_input: Mutex::default(),
             constant_suffix: None,
@@ -484,7 +490,7 @@ impl ExpandedTrace {
             ram_trace: None,
             rows: Some(rows),
             proof: None,
-            integer_cycles: Mutex::default(),
+            rank_maps: Mutex::default(),
             exec_history: Mutex::default(),
             crossing_input: Mutex::default(),
             constant_suffix,

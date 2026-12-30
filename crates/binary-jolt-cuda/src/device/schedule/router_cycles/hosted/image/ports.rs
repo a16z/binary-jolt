@@ -23,9 +23,9 @@ use super::super::{
     HostedCyclesProgram, Relation,
 };
 use super::{
-    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, CycleList, Source, BUCKETED,
-    CONST_ONE, EMBED, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE,
-    UNIT_WEIGHTS,
+    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, CompiledGather, CycleList,
+    RankSource, Source, TermDraft, BUCKETED, CONST_ONE, EMBED, LANES, LIFT, META_FIELDS,
+    SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE, UNIT_WEIGHTS,
 };
 use crate::device::schedule::ScheduleError;
 
@@ -538,6 +538,45 @@ impl<'a> HostedCyclesProgram<'a> {
             None
         };
 
+        if let Some((ranks, point)) = &group.placed {
+            let family = group.straddle.ok_or_else(shape_error)?;
+            if !group.weights.is_empty() || point.len() > log_t || *ranks > 1usize << point.len() {
+                return Err(shape_error());
+            }
+            let [kind, address] = group.terms.as_slice() else {
+                return Err(shape_error());
+            };
+            let draw = LinkDraws {
+                alpha: [kind.coefficient, address.coefficient],
+                u: point.clone(),
+            };
+            if kind.source != Some(LinkSource::Code)
+                || address.source != Some(LinkSource::Address)
+                || kind.weight != 0
+                || address.weight != 0
+                || !matches!(
+                    group.outputs.as_slice(),
+                    [LinkOutput::Weight(0)]
+                        | [
+                            LinkOutput::Source(LinkSource::Code),
+                            LinkOutput::Source(LinkSource::Address),
+                            LinkOutput::Weight(0)
+                        ]
+                )
+            {
+                return Err(shape_error());
+            }
+            return placed_link(
+                image,
+                bytecode,
+                family,
+                *ranks,
+                &draw,
+                &group.outputs,
+                straddle_cells.ok_or_else(shape_error)?,
+            );
+        }
+
         let push_support = |image: &mut Builder<'a>,
                             support_idx: usize,
                             scale: F128|
@@ -694,6 +733,75 @@ impl<'a> HostedCyclesProgram<'a> {
             geometry,
         })
     }
+}
+
+/// Both source columns share the same rank equality. Its unscaled endpoint
+/// appears once on the wire. The second descriptor only drives projection.
+fn placed_link<'a>(
+    mut image: Builder<'a>,
+    bytecode: &'a [BytecodeRow],
+    family: Family,
+    ranks: usize,
+    draw: &LinkDraws,
+    outputs: &[LinkOutput],
+    (code, address): (F128, F128),
+) -> Result<HostedCyclesProgram<'a>, ScheduleError> {
+    let eq_packed = if draw.u.is_empty() {
+        0
+    } else {
+        let (offset, bits) = image.intern_split_eq(&draw.u)?;
+        offset | (bits << 26) | (1 << 31)
+    };
+    let at = image.reserve_map(RankSource::Crossing(family as usize), ranks)?;
+    let mut endpoints = Vec::new();
+    for output in outputs {
+        match output {
+            LinkOutput::Source(LinkSource::Code) => {
+                endpoints.push(descriptor(SOURCE_ENDPOINT, 0, 0));
+            }
+            LinkOutput::Source(LinkSource::Address) => {
+                endpoints.push(descriptor(SOURCE_ENDPOINT, 2, 0));
+            }
+            LinkOutput::Weight(0) => {}
+            _ => return Err(shape_error()),
+        }
+    }
+    let mut projections = Vec::new();
+    for (slot, source) in [code, address].into_iter().enumerate() {
+        projections.push(source);
+        projections.push(image.projected_weight(Vec::new())?);
+        let compiled = CompiledGather {
+            alpha: draw.alpha[slot],
+            col_idx: Some(slot),
+            drafts: vec![TermDraft {
+                start: 0,
+                len: narrow(ranks)?,
+                folded_packed: 0,
+                eq_packed,
+                coeff: F128::one(),
+            }],
+        };
+        endpoints.push(image.finish_projected_gather(compiled, at, true)?);
+    }
+    let geometry = Geometry {
+        log_t: image.cycles.trailing_zeros() as usize,
+        columns: 2,
+        before_last: outputs.len(),
+        wire_fields: outputs.len(),
+        coverage: 0,
+        words: image.words,
+        sheets: image.sheets,
+        relation: Relation::Projected,
+        wire_completion: true,
+        straddle_load: false,
+    };
+    let projected = endpoints.len();
+    let image = image.finish(projections, endpoints, projected);
+    Ok(HostedCyclesProgram {
+        image,
+        bytecode,
+        geometry,
+    })
 }
 
 fn merge_support(

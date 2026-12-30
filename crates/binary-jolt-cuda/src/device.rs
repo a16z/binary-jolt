@@ -43,7 +43,8 @@ pub use context::ProofContext;
 pub(crate) use context::RegionLease;
 pub use error::{CudaFault, GpuError, OpError};
 pub(crate) use expand::{
-    ConstantSuffix, HostScratch, RamDigest, ReadPortScratch, StreamInputs, TraceOrigin, TraceRows,
+    ConstantSuffix, HostScratch, RamDigest, RankMaps, ReadPortScratch, StreamInputs, TraceOrigin,
+    TraceRows,
 };
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;
