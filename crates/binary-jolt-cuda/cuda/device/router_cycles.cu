@@ -2777,4 +2777,3 @@ extern "C" int bjg_router_cycles_terminal(const RcTerminalArgs* args, void* stre
 }
 
 #include "router_cycles/hosted.cuh"
-#include "router_cycles/bridge.cuh"

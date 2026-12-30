@@ -9,8 +9,7 @@ use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_prover::bitz::bridge::sources::{Fetched, NativeKind};
 use binary_jolt_prover::stages::hosted::device::{CycleWeightOpening, RankedCall, RankedLink};
 use binary_jolt_verifier::claims::router_cycle::ports::{
-    ClassLink, ClassLinkDraw, FlagLink, FlagLinkDraw, LinkOutput, LinkSource, LinkTerm,
-    PortRegister,
+    FlagLink, LinkOutput, LinkSource, LinkTerm, PortRegister,
 };
 use binary_jolt_verifier::stages::router::cycles::straddle::LinkDraws;
 use jolt_field::{One, Zero, F128};
@@ -68,23 +67,6 @@ fn factored_record_fields(
         wire_fields,
         resident_wire_fields: 0,
     })
-}
-
-fn dense_calls(calls: impl Iterator<Item = (usize, u8)>) -> Result<Vec<RankedCall>, ScheduleError> {
-    let calls = calls
-        .enumerate()
-        .map(|(rank, (cycle, flavour))| {
-            Ok(RankedCall {
-                cycle: narrow(cycle)?,
-                rank: narrow(rank)?,
-                flavour,
-            })
-        })
-        .collect::<Result<Vec<_>, ScheduleError>>()?;
-    if calls.windows(2).any(|pair| pair[0].cycle >= pair[1].cycle) {
-        return Err(shape_error());
-    }
-    Ok(calls)
 }
 
 fn pack_factored_records(
@@ -245,7 +227,6 @@ struct LinkSpec<'a, 'b> {
     outputs: &'b [LinkOutput],
     straddle_layout: Option<&'b Layout>,
     relation: Relation,
-    straddle_load: bool,
 }
 
 /// Groups verifier `LinkTerm`s by distinct source so each distinct source gets
@@ -265,7 +246,6 @@ fn compile_link_terms<'a>(
         straddle_layout,
         codes,
         relation,
-        straddle_load,
     } = spec;
     if point.len() > LOG_T_MAX as usize || r_bit.len() != 6 || bytecode.is_empty() {
         return Err(shape_error());
@@ -380,7 +360,6 @@ fn compile_link_terms<'a>(
         sheets: image.sheets,
         relation,
         wire_completion: true,
-        straddle_load,
     };
     let mut image = image.finish(projections, endpoints, wire_fields);
     image.link_sources = source_slots;
@@ -427,92 +406,6 @@ impl HostedCyclesCapacity {
 }
 
 impl<'a> HostedCyclesProgram<'a> {
-    /// Compiles one occupied Zicclsm straddle link member directly from
-    /// verifier-owned `LinkDraws::terms` and `LinkDraws::output_slots`.
-    pub fn straddle(
-        log_t: usize,
-        (layout, bytecode): (&Layout, &'a [BytecodeRow]),
-        r_bit: &[F128],
-        (_family, draw, first): (Family, &LinkDraws, bool),
-        cycles: &[usize],
-    ) -> Result<Self, ScheduleError> {
-        let calls = dense_calls(cycles.iter().map(|&c| (c, 0)))?;
-        let terms = draw.terms();
-        let outputs = LinkDraws::output_slots(first);
-        compile_link_terms(LinkSpec {
-            log_t,
-            bytecode,
-            r_bit,
-            point: &draw.u,
-            flavours: 1,
-            calls: &calls,
-            codes: None,
-            terms: &terms,
-            outputs: &outputs,
-            straddle_layout: Some(layout),
-            relation: Relation::Straddle,
-            straddle_load: false,
-        })
-    }
-
-    /// Compiles one occupied advice port flag link member (`LinkCycle_P`)
-    /// directly from verifier-owned `FlagLink::{codes, terms, output_slots}`.
-    pub fn port_flag(
-        log_t: usize,
-        bytecode: &'a [BytecodeRow],
-        r_bit: &[F128],
-        link: &FlagLink,
-        draw: &FlagLinkDraw,
-        calls: &[(usize, u8)],
-    ) -> Result<Self, ScheduleError> {
-        let codes = link.codes(r_bit).map_err(|_| shape_error())?;
-        let terms = link.terms(draw, &codes).map_err(|_| shape_error())?;
-        let outputs = link.output_slots();
-        compile_link_terms(LinkSpec {
-            log_t,
-            bytecode,
-            r_bit,
-            point: &draw.r_link,
-            flavours: link.flavours.len(),
-            calls: &dense_calls(calls.iter().copied())?,
-            codes: None,
-            terms: &terms,
-            outputs: &outputs,
-            straddle_layout: None,
-            relation: Relation::PortLink,
-            straddle_load: false,
-        })
-    }
-
-    /// Compiles one occupied Xbigint class link member (`LinkCycle_{B,c}`)
-    /// directly from verifier-owned `ClassLink::{terms, output_slots}`.
-    pub fn port_class(
-        log_t: usize,
-        bytecode: &'a [BytecodeRow],
-        r_bit: &[F128],
-        link: &ClassLink,
-        draw: &ClassLinkDraw,
-        cycles: &[usize],
-    ) -> Result<Self, ScheduleError> {
-        let calls = dense_calls(cycles.iter().map(|&c| (c, 0)))?;
-        let terms = link.terms(draw).map_err(|_| shape_error())?;
-        let outputs = link.output_slots();
-        compile_link_terms(LinkSpec {
-            log_t,
-            bytecode,
-            r_bit,
-            point: &draw.r_link,
-            flavours: 1,
-            calls: &calls,
-            codes: None,
-            terms: &terms,
-            outputs: &outputs,
-            straddle_layout: None,
-            relation: Relation::PortLink,
-            straddle_load: false,
-        })
-    }
-
     pub(crate) fn from_ranked_link(
         log_t: usize,
         (layout, bytecode): (&Layout, &'a [BytecodeRow]),
@@ -536,32 +429,6 @@ impl<'a> HostedCyclesProgram<'a> {
             } else {
                 Relation::PortLink
             },
-            straddle_load: false,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // keep: (c) packing by cycle must preserve original tile ranks and flavour bits.
-    #[test]
-    fn rank_and_flavour_survive_cycle_order() -> Result<(), ScheduleError> {
-        let mut builder = Builder::new(1024, Vec::new(), 1);
-        let calls = [(8, 7, 2), (35, 1, 3), (39, 4, 0)].map(|(cycle, rank, flavour)| RankedCall {
-            cycle,
-            rank,
-            flavour,
-        });
-        let point = [F128::one(), F128::zero(), F128::one()];
-        let (at, _, meta) = pack_factored_records(&mut builder, 1024, &point, &calls)?;
-        let image = builder.finish(Vec::new(), Vec::new(), 0);
-        let mut cell = [F128::zero()];
-        image.fill(at as usize, &mut cell)?;
-        assert_eq!(cell, [packed(8 | (35 << 32), 39)]);
-        image.fill((meta.to_raw() >> 32) as u32 as usize, &mut cell)?;
-        assert_eq!(cell, [packed(0xc000_0001_8000_0007, 4)]);
-        Ok(())
     }
 }

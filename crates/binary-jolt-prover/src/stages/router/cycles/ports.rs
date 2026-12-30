@@ -148,9 +148,8 @@ pub(super) fn host<D: DigitWord>(
     let classes = links.classes.iter().zip(&draws.classes).zip(class_records);
     for (index, ((link, draw), rows)) in classes.enumerate() {
         let member: Box<dyn HostedProver> = match rows {
-            PortLinkRecords::Host(rows) if attached.is_device() => {
-                let group = RankedLink::class(link, draw, rounds, rows).map_err(prover)?;
-                Box::new(attached.register_ranked(group))
+            PortLinkRecords::Host(_) if attached.is_device() => {
+                return Err(shape("device class link requires resident records"));
             }
             PortLinkRecords::Host(rows) => {
                 let group = LinkGroup::class(link, draw, rounds, rows).map_err(prover)?;

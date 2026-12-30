@@ -185,7 +185,7 @@ impl ProgramBytecode {
 /// declaration serves every proof.
 pub(crate) struct ResidentProgram {
     pub(super) bytecode: Arc<ProgramBytecode>,
-    pub(super) input: Option<TableId<F128>>,
+    pub(super) input: TableId<F128>,
 }
 
 impl Debug for ResidentProgram {
@@ -221,11 +221,11 @@ impl ResidentProgram {
             None => Arc::new(ProgramBytecode::new(lift, plan, layout, rows).map_err(|_| refuse())?),
         };
         let slot = shape.router_programs().count();
-        let input = Some(shape.static_input(
+        let input = shape.static_input(
             StaticInput::RouterWords(slot),
             rows.len().checked_mul(3).ok_or_else(refuse)?,
             ROUTER_CYCLES..=ROUTER_CYCLES,
-        )?);
+        )?;
         Ok(Arc::new(Self { bytecode, input }))
     }
 
@@ -305,10 +305,7 @@ impl RouterCyclesImage {
             additive,
             layout.trace_words(),
             bytecode.len(),
-            program
-                .input
-                .is_none()
-                .then_some(|word: usize, row: usize| bytecode_words(&bytecode[row])[word]),
+            None::<fn(usize, usize) -> u64>,
         )?;
         if image.digit_columns != *digit_columns {
             return Err(ImageError::Selector(
@@ -322,41 +319,18 @@ impl RouterCyclesImage {
             image.args.count_weights = image.values.len() as u64;
             image.values.extend(weights);
         }
-        if program.input.is_some() {
-            image.args.row_sources = 1;
-            // The device fills the two K-row sections and the variant terminal recipe.
-            for shape in lift.shapes() {
-                image.values.push(shape.constant);
-                let mut coefficients = [ZERO; TraceLayout::BYTECODE_WORDS];
-                for (&word, &value) in lift.bytecode_words().iter().zip(&shape.bytecode) {
-                    coefficients[word] += value;
-                }
-                image.values.extend(coefficients);
-            }
-            image.args.rows = image.values.len() as u64;
-            image.args.endpoints = image.args.rows + (SHAPES * bytecode.len()) as u64;
-        } else {
-            image.args.endpoints = image.values.len() as u64;
-            image
-                .values
-                .push(lift.shapes()[image.args.sources[0] as usize].constant);
-            extend_rows::<ENDPOINT_FIELDS>(&mut image.values, bytecode.len(), |at| {
-                let row = &bytecode[at];
-                let [a, b, c, d] = bytecode_words(row).map(|word| lift.lift().evaluate(word));
-                let digits = u128::from(selectors.row_digits[at]);
-                let flags =
-                    u128::from(row.exit) | (u128::from(row.variant == Some(Variant::ADVICE)) << 1);
-                [a, b, c, d, F128::from_raw(digits | (flags << 64))]
-            });
+        image.args.row_sources = 1;
+        // The device fills the two K-row sections and the variant terminal recipe.
+        for shape in lift.shapes() {
+            image.values.push(shape.constant);
             let mut coefficients = [ZERO; TraceLayout::BYTECODE_WORDS];
-            let variant = &lift.shapes()[image.args.sources[0] as usize];
-            for (&word, &value) in lift.bytecode_words().iter().zip(&variant.bytecode) {
-                if let Some(coefficient) = coefficients.get_mut(word) {
-                    *coefficient = value;
-                }
+            for (&word, &value) in lift.bytecode_words().iter().zip(&shape.bytecode) {
+                coefficients[word] += value;
             }
             image.values.extend(coefficients);
         }
+        image.args.rows = image.values.len() as u64;
+        image.args.endpoints = image.args.rows + (SHAPES * bytecode.len()) as u64;
         image.opening_factors = [
             (Factor::Variant, layout.variant()),
             (Factor::ShiftKind, layout.shift_kind()),
@@ -549,11 +523,7 @@ impl RouterCyclesImage {
     }
 
     pub(crate) fn device_fields(&self) -> usize {
-        if self
-            .resident
-            .as_ref()
-            .is_some_and(|program| program.input.is_some())
-        {
+        if self.resident.is_some() {
             self.values.len()
                 + self.args.row_count as usize * (SHAPES + ENDPOINT_FIELDS)
                 + ENDPOINT_FIELDS

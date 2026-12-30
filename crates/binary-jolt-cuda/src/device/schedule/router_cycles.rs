@@ -322,7 +322,10 @@ impl RouterCyclesPlan {
     pub fn producer_launches(&self) -> usize {
         (self.steps.iter())
             .map(|&(_, step)| match step {
-                RouterCyclesStep::Round { round, .. } => 2 + usize::from(round == 0),
+                RouterCyclesStep::Round { round, .. } => {
+                    let quad_factors = round == 2 && round == self.first_write();
+                    2 + usize::from(round == 0) + usize::from(quad_factors)
+                }
                 RouterCyclesStep::Terminal { first, len, .. } => {
                     usize::from(self.native_terminal(first, len))
                         + 3 * usize::from(first == 0 && self.openings.is_some())
@@ -1419,12 +1422,9 @@ impl DeviceImage {
         let prefix =
             DeviceTable::<F128>::new(ctx.clone(), table.lease.clone(), image.values().len());
         ctx.stage_table(&prefix, image.values())?;
-        let input = match image
-            .resident
-            .as_ref()
-            .and_then(|p| p.input.map(|id| (p, id)))
-        {
-            Some((program, id)) => {
+        let input = match &image.resident {
+            Some(program) => {
+                let id = program.input;
                 let fields = program.packed();
                 let input = if let Some(cache) = cache {
                     cache.fields(ctx, id, fields.len(), fields)?

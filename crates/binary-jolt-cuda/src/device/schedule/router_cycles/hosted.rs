@@ -15,7 +15,6 @@ use binary_jolt_verifier::claims::router_cycle::ports::LinkSource;
 use jolt_field::{Zero, F128};
 
 use self::image::{Builder, CycleMap, Image, EMBED, LIFT};
-use super::bridge::ProjectedCycleWeights;
 use super::{RouterCyclesResident, MAX_WORDS};
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::schedule::outer::equality;
@@ -110,7 +109,6 @@ struct Geometry {
     sheets: usize,
     relation: Relation,
     wire_completion: bool,
-    straddle_load: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,12 +147,11 @@ type CycleProjections<'list, 'a> = (
 );
 
 impl<'a> HostedCyclesProgram<'a> {
-    pub(crate) fn compile_with_projected(
+    pub(crate) fn compile(
         member: NativeCyclesSpec<'a>,
         terms: CycleTermsSpec<'a>,
         log_t: usize,
         bytecode: &'a [BytecodeRow],
-        projected: Option<&ProjectedCycleWeights>,
         projections: Option<CycleProjections<'_, 'a>>,
     ) -> Result<Self, ScheduleError> {
         let _span = tracing::info_span!("cuda.router.cycles.hosted.prepare").entered();
@@ -228,17 +225,6 @@ impl<'a> HostedCyclesProgram<'a> {
             return Ok(program);
         }
 
-        if let Some(projected) = projected {
-            let has_combined = terms
-                .columns
-                .iter()
-                .any(|source| projected.combined_addr(source.source).is_some());
-            let has_unscaled =
-                (0..member.first.pushed_reads.len()).any(|i| projected.unscaled_addr(i).is_some());
-            if has_combined || has_unscaled {
-                return Err(shape_error());
-            }
-        }
         let mut projections = Vec::with_capacity(terms.columns.len() * 2);
         for (source, weight) in terms.columns.iter().zip(terms.weights) {
             let flags = match source.source.shape() {
@@ -477,7 +463,6 @@ impl<'a> HostedCyclesProgram<'a> {
             sheets: image.sheets,
             relation,
             wire_completion: false,
-            straddle_load: false,
         };
         let image = image.finish(
             projections.into_iter().flatten().collect(),
@@ -756,10 +741,6 @@ impl HostedCycles {
         self.geometry.wire_fields
     }
 
-    pub(crate) fn is_straddle_load(&self) -> bool {
-        self.geometry.straddle_load
-    }
-
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &DeviceTable<F128>> {
         [
             &self.input,
@@ -1035,12 +1016,6 @@ impl HostedCycles {
         }
         let cache = tracing::info_span!("cuda.router_cycles.hosted_d2h")
             .in_scope(|| self.cache.to_host())?;
-        // The host checks the extra load `Inc` against memory before publishing
-        // the non-aliased cells to `straddle::output`.
-        let output_len = wire
-            .len()
-            .checked_sub(usize::from(self.geometry.straddle_load))
-            .ok_or_else(shape_error)?;
         let completion = if self.geometry.wire_completion {
             DeviceCompletion::Wire
         } else {
@@ -1051,7 +1026,7 @@ impl HostedCycles {
         Ok(DeviceMemberTerminal {
             coefficient,
             final_claim: *cache.first().ok_or_else(shape_error)?,
-            output_claims: wire[..output_len].to_vec(),
+            output_claims: wire.to_vec(),
             completion,
         })
     }

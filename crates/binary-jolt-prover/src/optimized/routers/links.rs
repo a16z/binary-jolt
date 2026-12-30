@@ -61,23 +61,12 @@ impl CycleLinkSpec<'_> {
         &self.terms.advice
     }
 
-    pub fn groups(&self) -> impl ExactSizeIterator<Item = (usize, &LinkGroup)> {
-        self.terms
-            .links
-            .iter()
-            .map(|(group, slot, _)| (Arc::as_ptr(slot).addr(), group))
-    }
-
     pub fn ranked(&self, key: usize) -> Option<&RankedLink> {
         self.terms
             .ranked
             .iter()
             .find(|(_, slot, _)| Arc::as_ptr(slot).addr() == key)
             .map(|(link, _, _)| link)
-    }
-
-    pub fn has_host_claims(&self) -> bool {
-        self.terms.cells.is_host()
     }
 
     /// Publishes a device-computed initial sumcheck claim `z_link` for an

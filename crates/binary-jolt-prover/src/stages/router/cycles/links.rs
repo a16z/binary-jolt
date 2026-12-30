@@ -89,35 +89,6 @@ impl RankedLink {
         })
     }
 
-    pub(crate) fn class(
-        link: &ClassLink,
-        draw: &ClassLinkDraw,
-        rounds: usize,
-        records: &[PortLinkRecord],
-    ) -> Result<Self, SumcheckError<F128>> {
-        let mut calls = Vec::new();
-        for (rank, row) in records.iter().enumerate() {
-            if row.flavour.is_some() {
-                calls.push(RankedCall {
-                    cycle: checked_cycle(rounds, row.cycle)?,
-                    rank: checked_cycle(draw.r_link.len(), rank)?,
-                    flavour: 0,
-                });
-            }
-        }
-        if !calls.is_sorted_by_key(|call| call.cycle) {
-            calls.sort_unstable_by_key(|call| call.cycle);
-        }
-        Ok(Self {
-            calls,
-            point: draw.r_link.clone(),
-            flavours: 1,
-            terms: link.terms(draw).map_err(SumcheckError::backend)?,
-            outputs: link.output_slots(),
-            straddle: None,
-        })
-    }
-
     pub(crate) fn straddle(
         family: Family,
         draw: &LinkDraws,
