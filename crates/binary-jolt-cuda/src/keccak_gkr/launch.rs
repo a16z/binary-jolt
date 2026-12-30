@@ -147,18 +147,16 @@ pub(crate) struct SharedTickPlan {
     pub keccak_weights: Address,
     pub keccak_out: Address,
     pub keccak_sums: Address,
-    pub keccak_nibbles: Address,
     pub keccak_endpoint_row: Address,
     pub claims: [[u64; 2]; 2],
     pub coeffs: [[u64; 2]; 2],
     pub kappa: [u64; 2],
-    pub mu: [[u64; 2]; 16],
     pub bitz_point: [[u64; 2]; SHARED_MAX_BITZ],
     pub round_bits: [u32; SHARED_MAX_ROUNDS],
     pub round_bounds: [u64; SHARED_MAX_ROUNDS],
 }
 
-const _: () = assert!(size_of::<SharedTickPlan>() == 1808);
+const _: () = assert!(size_of::<SharedTickPlan>() == 1544);
 
 pub(crate) struct SharedTickReceipt {
     pub status: u32,
@@ -258,6 +256,13 @@ impl SharedTickReceipt {
     }
 }
 
+/// Four pack challenges from the layer driver or the shared transcript.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum PackPoint {
+    Bound([[u64; 2]; 4]),
+    Shared(Address),
+}
+
 /// One kernel launch. Every address lies in an allocation of the driver that runs it.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Launch<'a> {
@@ -267,7 +272,7 @@ pub(super) enum Launch<'a> {
     Middle(MiddleLaunch),
     Products(ProductsLaunch),
     Skip(&'a SkipLaunch),
-    Build(BuildLaunch),
+    Build(BuildLaunch, PackPoint),
     Fold(FoldLaunch),
     Inputs(InputsLaunch),
 }

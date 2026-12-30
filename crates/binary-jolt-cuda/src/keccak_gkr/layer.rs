@@ -8,7 +8,7 @@ pub(super) use crate::device::keccak::{BITS, POINTS, SKIP};
 pub(super) const PRODUCT_BITS: usize = 47;
 
 /// `eq(r, x)` for every `x`, low coordinate first.
-pub(super) fn eq_table(r: &[F128]) -> Vec<F128> {
+fn eq_table(r: &[F128]) -> Vec<F128> {
     let mut out = vec![F128::zero(); 1 << r.len()];
     out[0] = F128::one();
     for (i, &r) in r.iter().enumerate() {
@@ -32,29 +32,6 @@ pub(super) fn embed_tables(units: [u32; 16]) -> (Vec<u32>, u32) {
         })
         .collect();
     (table, units.iter().fold(0, |acc, unit| acc ^ unit))
-}
-
-/// Byte subset sums of `values`: entry `256 * b + v` sums `values[8 * b + t]` over bits `t` of `v`.
-fn byte_subsets(values: &[F128], width: usize) -> Vec<F128> {
-    let groups = values.len().div_ceil(width);
-    (0..groups << width)
-        .map(|entry| {
-            let (group, set) = (entry >> width, entry & ((1 << width) - 1));
-            (0..width)
-                .filter(|t| set >> t & 1 == 1)
-                .filter_map(|t| values.get(width * group + t))
-                .fold(F128::zero(), |acc, &v| acc + v)
-        })
-        .collect()
-}
-
-/// Nibble subset sums of `eq(rhos, q) * mu[i]` over bit `16 * q + i` of half a block.
-pub(super) fn nibble_table(rhos: &[F128], mu: &[F128; 16]) -> Vec<F128> {
-    let weights: Vec<F128> = eq_table(rhos)
-        .iter()
-        .flat_map(|&pack| mu.iter().map(move |&instance| pack * instance))
-        .collect();
-    byte_subsets(&weights, 4)
 }
 
 /// The pattern index of a binary assignment among `{0, 1, infinity}^n`.

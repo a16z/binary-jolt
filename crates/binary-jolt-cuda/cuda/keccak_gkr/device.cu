@@ -413,17 +413,15 @@ struct SharedTickPlan {
   uint64_t keccak_weights;
   uint64_t keccak_out;
   uint64_t keccak_sums;
-  uint64_t keccak_nibbles;
   uint64_t keccak_endpoint_row;
   F128 claims[2];
   F128 coeffs[2];
   F128 kappa;
-  F128 mu[16];
   F128 bitz_point[SHARED_MAX_BITZ];
   uint32_t round_bits[SHARED_MAX_ROUNDS];
   uint64_t round_bounds[SHARED_MAX_ROUNDS];
 };
-static_assert(sizeof(SharedTickPlan) == 1808);
+static_assert(sizeof(SharedTickPlan) == 1544);
 
 struct SharedTickReceipt {
   uint32_t status;
@@ -543,24 +541,33 @@ shared_tick_init_kernel(SharedTickBuffer* state, const __grid_constant__ SharedT
   if (valid && t < POINTS) state->skips[0][t] = at<const F128>(plan.keccak_out)[t];
 }
 
-__global__ void __launch_bounds__(256) shared_tick_nibbles_kernel(SharedTickBuffer* state) {
+struct BoundPacks { F128 rho[4]; };
+
+__global__ void __launch_bounds__(256) nibbles_kernel(BuildLaunch l, SharedTickBuffer* state,
+                                                     const __grid_constant__ BoundPacks pack) {
   __shared__ uint32_t s_abort;
   __shared__ F128 weights[256];
   const uint32_t t = threadIdx.x;
-  if (t == 0) {
-    const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
-    if (bf != 0) {
-      state->receipt.bitz_fault = bf;
-      if (!state->receipt.status) state->receipt.status = 0x53000001u;
+  if (t < ROUND_SUMS) at<F128>(l.sums)[t] = zero();
+  if (state) {
+    if (!t) {
+      const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
+      if (bf != 0) {
+        state->receipt.bitz_fault = bf;
+        if (!state->receipt.status) state->receipt.status = 0x53000001u;
+      }
+      s_abort = state->receipt.status;
     }
-    s_abort = state->receipt.status;
+    __syncthreads();
+    if (s_abort) return;
   }
+  // A singleton byte subset is the corresponding instance weight. Read
+  // all of them before overwriting the same storage with bound nibbles.
+  auto* nibbles = at<F128>(l.nibbles);
+  const F128 mu = nibbles[256 * ((t / 8) % 2) + (1u << (t % 8))];
+  const auto* rho = state ? state->receipt.challenges : pack.rho;
+  weights[t] = f128_mul_guarded(eq_entry(rho, 0, 4, t / 16), mu);
   __syncthreads();
-  if (s_abort) return;
-  weights[t] = f128_mul_guarded(eq_entry(state->receipt.challenges, 0, 4, t / 16),
-                                state->plan.mu[t % 16]);
-  __syncthreads();
-  auto* nibbles = at<F128>(state->plan.keccak_nibbles);
   for (uint32_t e = t; e < NIBBLE_TABLE; e += 256) {
     F128 v = zero();
     for (uint32_t bit = 0; bit < 4; ++bit)
@@ -908,7 +915,12 @@ extern "C" int bjk_cuda_skip(uint64_t stream, const SkipLaunch* l) {
   return status();
 }
 
-extern "C" int bjk_cuda_build(uint64_t stream, const BuildLaunch* l) {
+extern "C" int bjk_cuda_build(uint64_t stream, const BuildLaunch* l, uint64_t state,
+                              const BoundPacks* point) {
+  if (bool(state) == bool(point)) return int(cudaErrorInvalidValue);
+  const BoundPacks pack = point ? *point : BoundPacks{};
+  nibbles_kernel<<<1, 256, 0, stream_of(stream)>>>(*l, at<SharedTickBuffer>(state), pack);
+  if (const int err = status()) return err;
   const dim3 blocks(l->extent.groups.stored * l->extent.segments, 5);
   build_kernel<<<blocks, 64, 0, stream_of(stream)>>>(*l);
   return status();
@@ -929,12 +941,6 @@ extern "C" int bjk_cuda_shared_tick_init(uint64_t stream, uint64_t state,
                                          const SharedTickPlan* plan) {
   if (!state || !plan) return int(cudaErrorInvalidValue);
   shared_tick_init_kernel<<<1, 256, 0, stream_of(stream)>>>(at<SharedTickBuffer>(state), *plan);
-  return status();
-}
-
-extern "C" int bjk_cuda_shared_tick_nibbles(uint64_t stream, uint64_t state) {
-  if (!state) return int(cudaErrorInvalidValue);
-  shared_tick_nibbles_kernel<<<1, 256, 0, stream_of(stream)>>>(at<SharedTickBuffer>(state));
   return status();
 }
 

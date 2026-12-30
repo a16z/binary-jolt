@@ -35,12 +35,9 @@ use {
     jolt_field::F128,
     launch::{
         Address, BuildLaunch, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
-        ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
+        PackPoint, ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
     },
-    layer::{
-        bytes_field, embed_tables, field_bytes, nibble_table, Skips, BITS, POINTS, PRODUCT_BITS,
-        SKIP,
-    },
+    layer::{bytes_field, embed_tables, field_bytes, Skips, BITS, POINTS, PRODUCT_BITS, SKIP},
 };
 
 use crate::device::keccak::{Groups, BLOCK};
@@ -117,15 +114,8 @@ struct Table {
 #[cfg(feature = "cuda")]
 enum Stage {
     Products,
-    Skip {
-        skips: Skips,
-        rhos: Vec<F128>,
-        mu: Box<[F128; 16]>,
-    },
-    DeviceTicked {
-        kappa: F128,
-        mu: Box<[F128; 16]>,
-    },
+    Skip { skips: Skips, rhos: Vec<F128> },
+    DeviceTicked { kappa: F128 },
     Table(Table),
 }
 
@@ -318,7 +308,7 @@ impl KeccakGkrBackend {
             extent: self.geometry.extent,
             weights: self.buffers.weights,
             constants: self.buffers.constants,
-            // The nibble table is first written after the four pack rounds.
+            // The build kernel reuses these byte subsets after the four pack rounds.
             lookup: self.buffers.nibbles,
             eq_group: self.buffers.eq,
             out: self.buffers.out,
@@ -336,17 +326,13 @@ impl KeccakGkrBackend {
             if self.geometry.y_vars <= SKIP || self.geometry.y_vars > SHARED_MAX_Y_VARS {
                 return Err(KeccakGkrError::Order("prepare_layer"));
             }
-            layer.stage = Stage::DeviceTicked {
-                kappa,
-                mu: Box::new(mu),
-            };
+            layer.stage = Stage::DeviceTicked { kappa };
             self.layer = Some(layer);
             return Ok(());
         }
         layer.stage = Stage::Skip {
             skips: Skips(self.download_field(self.buffers.out, POINTS)?),
             rhos: Vec::with_capacity(SKIP),
-            mu: Box::new(mu),
         };
         self.layer = Some(layer);
         Ok(())
@@ -409,11 +395,13 @@ impl KeccakGkrBackend {
     }
 
     /// Builds the table from the bound skip challenges and sums its first round.
-    fn build(&mut self, rhos: &[F128], mu: &[F128; 16]) -> Result<Table, KeccakGkrError> {
+    fn build(&mut self, rhos: &[F128]) -> Result<Table, KeccakGkrError> {
         let (launch, table) = self.build_descriptor();
-        self.upload_field(self.buffers.nibbles, &nibble_table(rhos, mu))?;
-        self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
-        self.driver.launch(&Launch::Build(launch))?;
+        let pack: [F128; SKIP] = rhos
+            .try_into()
+            .map_err(|_| KeccakGkrError::Order("build"))?;
+        self.driver
+            .launch(&Launch::Build(launch, PackPoint::Bound(pack.map(limbs))))?;
         Ok(table)
     }
 
@@ -466,15 +454,11 @@ impl KeccakGkrBackend {
         plan: &mut SharedTickPlan,
     ) -> Result<DeviceTickTable, KeccakGkrError> {
         let Some(Layer {
-            stage: Stage::DeviceTicked { kappa, mu },
+            stage: Stage::DeviceTicked { kappa },
             ..
         }) = &self.layer
         else {
             return Err(KeccakGkrError::Order("start_device_tick"));
-        };
-        let to_limbs = |v: F128| {
-            let raw = v.to_raw();
-            [raw as u64, (raw >> 64) as u64]
         };
         plan.keccak_y_vars = u32_of(self.geometry.y_vars)?;
         plan.keccak_rounds = u32_of(self.geometry.y_vars + 11)?;
@@ -482,12 +466,8 @@ impl KeccakGkrBackend {
         plan.keccak_weights = self.buffers.weights;
         plan.keccak_out = self.buffers.out;
         plan.keccak_sums = self.buffers.sums;
-        plan.keccak_nibbles = self.buffers.nibbles;
         plan.keccak_endpoint_row = self.buffers.rows[(self.geometry.y_vars - SKIP) % 2];
-        plan.kappa = to_limbs(*kappa);
-        for (dst, &src) in plan.mu.iter_mut().zip(mu.iter()) {
-            *dst = to_limbs(src);
-        }
+        plan.kappa = limbs(*kappa);
         self.driver
             .shared_tick_init(self.buffers.shared_tick, plan)?;
         Ok(DeviceTickTable(None))
@@ -500,10 +480,11 @@ impl KeccakGkrBackend {
         rho_prev_dev: Address,
     ) -> Result<(), KeccakGkrError> {
         if round == SKIP {
-            self.driver.shared_tick_nibbles(self.buffers.shared_tick)?;
-            self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
             let (launch, table) = self.build_descriptor();
-            self.driver.launch(&Launch::Build(launch))?;
+            self.driver.launch(&Launch::Build(
+                launch,
+                PackPoint::Shared(self.buffers.shared_tick),
+            ))?;
             state.0 = Some(table);
             return Ok(());
         }
@@ -639,9 +620,9 @@ impl ProverBackend for KeccakGkrBackend {
         }
         // From here a failure drops the layer, whose device tables it may have overwritten.
         let mut layer = self.layer.take().ok_or(KeccakGkrError::Order("round"))?;
-        if let Stage::Skip { rhos, mu, .. } = &layer.stage {
+        if let Stage::Skip { rhos, .. } = &layer.stage {
             self.walk(self.geometry.extent.depth - u32_of(layer.step)?)?;
-            let table = self.build(rhos, mu)?;
+            let table = self.build(rhos)?;
             layer.stage = Stage::Table(table);
         }
         let sums = self.download_field(self.buffers.sums, 3)?;
@@ -653,7 +634,7 @@ impl ProverBackend for KeccakGkrBackend {
         let _span = tracing::info_span!("cuda.keccak.bind").entered();
         let mut layer = self.layer.take().ok_or(KeccakGkrError::Order("bind"))?;
         let result = match &mut layer.stage {
-            Stage::Skip { skips, rhos, .. } if rhos.len() < SKIP => {
+            Stage::Skip { skips, rhos } if rhos.len() < SKIP => {
                 skips.bind(rho);
                 rhos.push(rho);
                 Ok(())
