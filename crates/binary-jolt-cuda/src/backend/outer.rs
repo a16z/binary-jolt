@@ -9,7 +9,7 @@ pub(crate) mod sparse;
 use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
-use binary_jolt_arith::Layout;
+use binary_jolt_arith::{Configuration, Layout};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::stages::hosted::{HostedOutcome, HostedProver, HostedRecorder};
@@ -32,7 +32,7 @@ use jolt_transcript::{protocol_tag, ProverState};
 use thiserror::Error;
 
 use self::hosted::Layout as HostedLayout;
-use self::resident::{Buffers, Descriptor};
+use self::resident::{Buffers, Descriptor, DescriptorWords};
 use self::sparse::{JointBatch, SparseWriter};
 use crate::device::schedule::outer::{
     bank_fields, replay_outer, row_fields, FoldedOuter, OuterPlan, OuterTables, RowPatches,
@@ -88,17 +88,21 @@ pub(super) struct ResidentOuter<'a> {
 }
 
 pub(super) fn prepare_descriptor(cache: &StreamInputs, layout: &Layout, bytecode: &[BytecodeRow]) {
-    if let Ok(origin) = cache.origin(layout, bytecode) {
-        let _ = cache.prepared(&origin, || descriptor(layout, bytecode));
-    }
+    let configuration = layout.configuration();
+    let _ = cache.prepared_for_configuration(configuration, bytecode, || {
+        descriptor_words(configuration, bytecode)
+    });
 }
 
-fn descriptor(layout: &Layout, bytecode: &[BytecodeRow]) -> Option<Descriptor> {
+fn descriptor_words(
+    configuration: Configuration,
+    bytecode: &[BytecodeRow],
+) -> Option<DescriptorWords> {
     tracing::info_span!(
         "cuda.outer.resident.descriptor",
         bytecode_rows = bytecode.len() as u64
     )
-    .in_scope(|| Descriptor::new(layout, bytecode))
+    .in_scope(|| DescriptorWords::new(configuration, bytecode))
 }
 
 impl ResidentOuter<'_> {
@@ -150,12 +154,15 @@ impl ResidentOuter<'_> {
         {
             return Err(OuterError::Relation);
         }
-        let build = || descriptor(self.layout, self.bytecode);
-        let descriptor = match self.stream {
-            Some(cache) => cache.prepared(&rows.origin, build),
+        let configuration = self.layout.configuration();
+        let build = || descriptor_words(configuration, self.bytecode);
+        let shared = match self.stream {
+            Some(cache) => cache.prepared_for_configuration(configuration, self.bytecode, build),
             None => build().map(Arc::new),
         };
-        let Some(descriptor) = descriptor else {
+        let Some(descriptor) =
+            shared.and_then(|shared| Descriptor::from_words(shared, self.layout))
+        else {
             return Ok(None);
         };
         let cycles = self

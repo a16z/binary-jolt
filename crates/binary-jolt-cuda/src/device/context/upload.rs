@@ -6,6 +6,8 @@ use super::*;
 const MIN_CONSTANT_TAIL_BYTES: usize = 16 << 20;
 /// Maximum bytes per double-buffered H2D slice so host fills overlap copy-stream DMA.
 pub(in crate::device) const STAGE_CHUNK_BYTES: usize = 16 << 20;
+/// Minimum upload slot size to engage double-buffered `stage_raw_table_at` in `write_host_at`.
+pub(in crate::device) const STAGE_MIN_CHUNK_BYTES: usize = 1 << 20;
 /// Bytes one host thread copies into a pinned slot at a time (16 tasks per 16 MiB slice).
 const STAGE_FILL_BYTES: usize = 1 << 20;
 #[cfg(feature = "cuda")]

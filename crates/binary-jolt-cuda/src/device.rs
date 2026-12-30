@@ -288,6 +288,7 @@ impl Drop for DeviceHandles {
 pub(crate) const UPLOAD_SLOT_CAP_BYTES: usize = 16 << 20;
 /// Maximum bytes for the compute-stream WHIR staging sub-slab in slot 0.
 const WHIR_TRANSFER_CAP_BYTES: usize = 16 << 20;
+const ORACLE_WHIR_TRANSFER_BYTES: usize = 256 << 10;
 /// Pinned slab size pre-allocated per slot in [`DeviceHandles`] (64 MiB total).
 const PREALLOC_UPLOAD_SLAB_BYTES: usize = 32 << 20;
 
@@ -901,14 +902,16 @@ fn upload_slab_bytes(plan: &ArenaPlan, whir_transfer: usize) -> Result<[usize; 2
 }
 
 fn whir_transfer_bytes(plan: &ArenaPlan) -> usize {
-    // Standalone advice and snapshots store codewords in typed slot tables.
-    if plan.whir_schedule.is_some()
-        || plan
-            .regions()
-            .iter()
-            .any(|(region, _)| matches!(region.name, CODEWORD | AUX_CODEWORD) && region.bytes != 0)
+    if plan
+        .regions()
+        .iter()
+        .any(|(region, _)| matches!(region.name, CODEWORD | AUX_CODEWORD) && region.bytes != 0)
     {
-        upload_slot_bytes(plan).clamp(256 << 10, WHIR_TRANSFER_CAP_BYTES)
+        upload_slot_bytes(plan).clamp(ORACLE_WHIR_TRANSFER_BYTES, WHIR_TRANSFER_CAP_BYTES)
+    } else if plan.whir_schedule.is_some() {
+        // Standalone advice and snapshots run WHIR transfers over small query/fold
+        // payloads (snapshots also use WorkerStream's private 256 KiB staging slab).
+        ORACLE_WHIR_TRANSFER_BYTES
     } else {
         0
     }

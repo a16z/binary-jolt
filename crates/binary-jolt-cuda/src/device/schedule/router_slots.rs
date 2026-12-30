@@ -13,6 +13,7 @@ use binary_jolt_arith::straddle::Family;
 use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_transcript::schedule::Failure;
 use jolt_field::F128;
+use rayon::prelude::*;
 
 use super::ram::ports::history::HistoryIdentity;
 use super::ScheduleError;
@@ -31,6 +32,8 @@ pub use program::{FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 
 /// Router shapes, in `ROUTERS` order.
 pub const SHAPES: usize = 5;
+
+const CROSSING_PARALLEL_MIN_RECORDS: usize = 8_192;
 
 /// Planned arena tables for staging Z3 crossing bitmaps from `RamPortEvents`.
 #[derive(Clone, Debug)]
@@ -60,22 +63,104 @@ impl CrossingUploadLayout {
         let mut counts = [0_usize; 2];
         let load_id = Family::StraddleLoad.ram_port_id();
         let store_id = Family::StraddleStore.ram_port_id();
-        for (cycle, words) in ram_ports.records() {
-            if cycle >= cycles {
+        let record_count = ram_ports.record_count();
+        if record_count < CROSSING_PARALLEL_MIN_RECORDS {
+            for (cycle, words) in ram_ports.records() {
+                if cycle >= cycles {
+                    return Err(refuse());
+                }
+                for word in words {
+                    if word.id.lane != 0 {
+                        continue;
+                    }
+                    if word.id.family == load_id {
+                        bitmaps[0][cycle >> 6] |= 1_u64 << (cycle & 63);
+                        counts[0] += 1;
+                    } else if word.id.family == store_id {
+                        bitmaps[1][cycle >> 6] |= 1_u64 << (cycle & 63);
+                        counts[1] += 1;
+                    }
+                }
+            }
+        } else {
+            let Some((last_cycle, _)) = ram_ports.record_at(record_count - 1) else {
+                return Err(refuse());
+            };
+            if last_cycle >= cycles {
                 return Err(refuse());
             }
-            for word in words {
-                if word.id.lane != 0 {
-                    continue;
+            let target_chunks = rayon::current_num_threads()
+                .saturating_mul(4)
+                .clamp(1, (record_count / 4_096).max(1));
+            let step = record_count.div_ceil(target_chunks);
+            let mut ranges = Vec::with_capacity(target_chunks);
+            let mut lo = 0_usize;
+            while lo < record_count {
+                let mut hi = lo.saturating_add(step).min(record_count);
+                if hi < record_count {
+                    let boundary_word = ram_ports.record_at(hi - 1).ok_or_else(refuse)?.0 >> 6;
+                    while hi < record_count {
+                        let next_word = ram_ports.record_at(hi).ok_or_else(refuse)?.0 >> 6;
+                        if next_word != boundary_word {
+                            break;
+                        }
+                        hi += 1;
+                    }
                 }
-                if word.id.family == load_id {
-                    bitmaps[0][cycle >> 6] |= 1_u64 << (cycle & 63);
-                    counts[0] += 1;
-                } else if word.id.family == store_id {
-                    bitmaps[1][cycle >> 6] |= 1_u64 << (cycle & 63);
-                    counts[1] += 1;
-                }
+                let end_word = if hi < record_count {
+                    let last_word = ram_ports.record_at(hi - 1).ok_or_else(refuse)?.0 >> 6;
+                    last_word.checked_add(1).ok_or_else(refuse)?
+                } else {
+                    self.words
+                };
+                ranges.push((lo, hi, end_word));
+                lo = hi;
             }
+            let [ref mut load_map, ref mut store_map] = bitmaps;
+            let mut load_rem = load_map.as_mut_slice();
+            let mut store_rem = store_map.as_mut_slice();
+            let mut word_base = 0_usize;
+            let mut tasks = Vec::with_capacity(ranges.len());
+            for (lo, hi, end_word) in ranges {
+                let split = end_word.checked_sub(word_base).ok_or_else(refuse)?;
+                let (load_slice, next_load) =
+                    load_rem.split_at_mut_checked(split).ok_or_else(refuse)?;
+                let (store_slice, next_store) =
+                    store_rem.split_at_mut_checked(split).ok_or_else(refuse)?;
+                load_rem = next_load;
+                store_rem = next_store;
+                tasks.push((lo, hi, word_base, load_slice, store_slice));
+                word_base = end_word;
+            }
+            counts = tasks
+                .into_par_iter()
+                .try_fold(
+                    || [0_usize; 2],
+                    |mut acc, (lo, hi, base, load_slice, store_slice)| {
+                        for index in lo..hi {
+                            let (cycle, words) = ram_ports.record_at(index).ok_or_else(refuse)?;
+                            if cycle >= cycles {
+                                return Err(refuse());
+                            }
+                            let word_idx = (cycle >> 6).checked_sub(base).ok_or_else(refuse)?;
+                            let bit = 1_u64 << (cycle & 63);
+                            for word in words {
+                                if word.id.lane != 0 {
+                                    continue;
+                                }
+                                if word.id.family == load_id {
+                                    *load_slice.get_mut(word_idx).ok_or_else(refuse)? |= bit;
+                                    acc[0] += 1;
+                                } else if word.id.family == store_id {
+                                    *store_slice.get_mut(word_idx).ok_or_else(refuse)? |= bit;
+                                    acc[1] += 1;
+                                }
+                            }
+                        }
+                        Ok(acc)
+                    },
+                )
+                .try_reduce(|| [0_usize; 2], |a, b| Ok([a[0] + b[0], a[1] + b[1]]))?;
         }
         Ok(CrossingInput {
             source: ram_ports.clone(),
@@ -426,5 +511,100 @@ impl<'a> Resident<'a> {
         };
         let rows = ctx.device().arena.addr().wrapping_add(offset as usize);
         Ok(ptr::with_exposed_provenance(rows))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use binary_jolt_arith::straddle::Family;
+    use binary_jolt_kernels::memory::ports::{
+        RamPortAccess, RamPortEvents, RamPortId, RamPortWord,
+    };
+
+    use super::{CrossingUploadLayout, CROSSING_PARALLEL_MIN_RECORDS};
+    use crate::device::Shape;
+
+    // keep: (c) parallel crossing bitmap construction matches sequential word-by-word scan
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "fixture fits declared crossing layout")]
+    fn crossing_input_parallel_matches_sequential() {
+        let log_t = 15;
+        let cycles = 1_usize << log_t;
+        let load_id = Family::StraddleLoad.ram_port_id();
+        let store_id = Family::StraddleStore.ram_port_id();
+        let mut events = Vec::with_capacity(CROSSING_PARALLEL_MIN_RECORDS * 3);
+        let mut load_rec = 0_usize;
+        let mut store_rec = 0_usize;
+        let mut expected_maps = [vec![0_u64; cycles / 64], vec![0_u64; cycles / 64]];
+        let mut expected_counts = [0_usize; 2];
+        for cycle in 0..(CROSSING_PARALLEL_MIN_RECORDS + 513) {
+            let slot = cycle % 3;
+            if slot == 0 {
+                for lane in 0..2 {
+                    events.push((
+                        cycle,
+                        RamPortWord {
+                            id: RamPortId {
+                                family: load_id,
+                                record: load_rec,
+                                port: 0,
+                                lane,
+                            },
+                            address: lane,
+                            access: RamPortAccess::Read { old: Some(0) },
+                        },
+                    ));
+                }
+                expected_maps[0][cycle >> 6] |= 1_u64 << (cycle & 63);
+                expected_counts[0] += 1;
+                load_rec += 1;
+            } else if slot == 1 {
+                for lane in 0..2 {
+                    events.push((
+                        cycle,
+                        RamPortWord {
+                            id: RamPortId {
+                                family: store_id,
+                                record: store_rec,
+                                port: 0,
+                                lane,
+                            },
+                            address: lane,
+                            access: RamPortAccess::Write {
+                                old: Some(0),
+                                delta: 1,
+                            },
+                        },
+                    ));
+                }
+                expected_maps[1][cycle >> 6] |= 1_u64 << (cycle & 63);
+                expected_counts[1] += 1;
+                store_rec += 1;
+            } else {
+                events.push((
+                    cycle,
+                    RamPortWord {
+                        id: RamPortId {
+                            family: 99,
+                            record: cycle,
+                            port: 0,
+                            lane: 0,
+                        },
+                        address: 0,
+                        access: RamPortAccess::Read { old: Some(0) },
+                    },
+                ));
+            }
+        }
+        let ports = RamPortEvents::new(cycles, 4, events).unwrap();
+        let mut shape = Shape::new(log_t as u32, 1, Vec::new());
+        let layout = CrossingUploadLayout::declare(&mut shape).unwrap();
+        let input = layout.prepare_input(&ports).unwrap();
+        assert_eq!(input.counts, expected_counts);
+        assert_eq!(input.bitmaps, expected_maps);
+
+        let mut small_shape = Shape::new((log_t - 2) as u32, 1, Vec::new());
+        let small_layout = CrossingUploadLayout::declare(&mut small_shape).unwrap();
+        assert!(small_layout.prepare_input(&ports).is_err());
     }
 }

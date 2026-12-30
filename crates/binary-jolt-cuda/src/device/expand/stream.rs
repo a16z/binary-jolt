@@ -1,4 +1,4 @@
-use binary_jolt_arith::{BitsRow, BytecodeRow, Layout};
+use binary_jolt_arith::{BitsRow, BytecodeRow, Configuration, Layout};
 use binary_jolt_prover::continuation::{AssembledChunk, PrecomputedExpandInput};
 use binary_jolt_prover::plane::{
     BinaryJoltWitness, CycleReader, DigitWord, InitialRam, WitnessReader,
@@ -665,9 +665,18 @@ struct CachedRamInitial {
     table: DeviceTable<F128>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum PreparedKey {
+    Origin(TraceOrigin),
+    Configuration {
+        bytecode: [u8; 32],
+        configuration: Configuration,
+    },
+}
+
 #[derive(Debug)]
 struct Prepared {
-    origin: TraceOrigin,
+    key: PreparedKey,
     input: Arc<dyn Any + Send + Sync>,
 }
 
@@ -886,16 +895,41 @@ impl StreamInputs {
         origin: &TraceOrigin,
         build: impl FnOnce() -> Option<T>,
     ) -> Option<Arc<T>> {
+        self.prepared_by_key(PreparedKey::Origin(origin.clone()), build)
+    }
+
+    /// Caches program-scoped encodings that depend only on the bytecode rows
+    /// and ISA configuration, so cuts with distinct RAM/sheet layouts reuse them.
+    pub(crate) fn prepared_for_configuration<T: Send + Sync + 'static>(
+        &self,
+        configuration: Configuration,
+        rows: &[BytecodeRow],
+        build: impl FnOnce() -> Option<T>,
+    ) -> Option<Arc<T>> {
+        if !self.same_source(rows) {
+            return None;
+        }
+        self.prepared_by_key(
+            PreparedKey::Configuration {
+                bytecode: self.bytecode,
+                configuration,
+            },
+            build,
+        )
+    }
+
+    fn prepared_by_key<T: Send + Sync + 'static>(
+        &self,
+        key: PreparedKey,
+        build: impl FnOnce() -> Option<T>,
+    ) -> Option<Arc<T>> {
         let mut prepared = self.prepared.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(entry) = prepared
-            .iter()
-            .find(|v| &v.origin == origin && v.input.is::<T>())
-        {
+        if let Some(entry) = prepared.iter().find(|v| v.key == key && v.input.is::<T>()) {
             return Arc::clone(&entry.input).downcast().ok();
         }
         let input = Arc::new(build()?);
         prepared.push(Prepared {
-            origin: origin.clone(),
+            key,
             input: input.clone(),
         });
         Some(input)

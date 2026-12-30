@@ -34,13 +34,16 @@ pub(super) const RECORD_BYTES: u64 = 128;
 /// expansion: eight words and the bytecode index.
 const EXPANDED_BYTES_PER_CYCLE: u64 = 8 * 8 + 4;
 
+/// Double-buffered upload slot size for standalone oracle and snapshot devices.
+const ORACLE_UPLOAD_BYTES: usize = 4 << 20;
+
 /// Places the shape's live regions and admits the exact size that the device
 /// will allocate. The census and batch lanes refine each estimated region.
 pub fn fits(shape: &Shape) -> Result<ArenaPlan, Refusal> {
     if matches!(shape.storage, Storage::Oracles) {
         let plan = shape
             .tables
-            .finish(Vec::new(), 16 * 1024 * 1024, [0; 3])
+            .finish(Vec::new(), ORACLE_UPLOAD_BYTES, [0; 3])
             .map_err(|_| Refusal::Overflow)?;
         return check_size(plan, shape);
     }

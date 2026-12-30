@@ -1,10 +1,11 @@
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use binary_jolt_arith::column::CONTROL_RESIDUAL_BITS;
 use binary_jolt_arith::decode::CrossingControl;
 use binary_jolt_arith::{
-    load_form_for, shift_form, store_form_for, BytecodeRow, Chunk, Layout, Rails, ShortForm,
-    Source, Term, Variant, BRANCH_FORM, MAX_CHUNKS,
+    load_form_for, shift_form, store_form_for, BytecodeRow, Chunk, Configuration, Layout, Rails,
+    ShortForm, Source, Term, Variant, BRANCH_FORM, MAX_CHUNKS,
 };
 use binary_jolt_kernels::source::layout::TraceLayout;
 use jolt_field::F128;
@@ -30,43 +31,21 @@ const NEEDS_POSITION: u64 = 1 << 11;
 const CROSSING_MASK_SHIFT: u32 = 12;
 const DIRECT_FORM: u64 = 1 << 63;
 
-pub(super) struct Descriptor {
+/// Program- and configuration-scoped bytecode and decode-form words shared
+/// across cuts whose RAM or sheet layouts differ.
+pub(super) struct DescriptorWords {
     words: Vec<u64>,
     digest: [u8; 32],
     bytecode_rows: u64,
-    lowest_address: u64,
     branch: u64,
-    delayed: u32,
-    keys_differ: u32,
-    should_branch: u32,
-    jalr_low_bit: u32,
-    ram_chunks: u32,
-    ram: [u32; MAX_CHUNKS],
-    pos: [u32; 2],
 }
 
-impl Descriptor {
-    pub(super) fn capacity(bytecode_rows: usize) -> Option<usize> {
-        bytecode_rows
-            .checked_mul(BYTECODE_WORDS)?
-            .checked_add(FORM_WORDS)
-    }
-
-    pub(super) fn new(layout: &Layout, bytecode: &[BytecodeRow]) -> Option<Self> {
-        let capacity = Self::capacity(bytecode.len())?;
+impl DescriptorWords {
+    pub(super) fn new(configuration: Configuration, bytecode: &[BytecodeRow]) -> Option<Self> {
+        let capacity = Descriptor::capacity(bytecode.len())?;
         if bytecode.is_empty() || u32::try_from(capacity).is_err() {
             return None;
         }
-        let ram_chunks = layout.ram_ra();
-        let pos = layout.pos_ra();
-        let mut ram = [0; MAX_CHUNKS];
-        if ram_chunks.len() > ram.len() || pos.iter().any(|chunk| chunk.bits() != 3) {
-            return None;
-        }
-        for (encoded, &chunk) in ram.iter_mut().zip(ram_chunks) {
-            *encoded = chunk_word(chunk);
-        }
-        let configuration = layout.configuration();
         let mut rows = Vec::with_capacity(capacity.div_ceil(BYTECODE_WORDS));
         bytecode
             .par_iter()
@@ -184,8 +163,50 @@ impl Descriptor {
             words,
             digest,
             bytecode_rows: bytecode.len() as u64,
-            lowest_address: layout.lowest_address(),
             branch,
+        })
+    }
+}
+
+pub(super) struct Descriptor {
+    shared: Arc<DescriptorWords>,
+    lowest_address: u64,
+    delayed: u32,
+    keys_differ: u32,
+    should_branch: u32,
+    jalr_low_bit: u32,
+    ram_chunks: u32,
+    ram: [u32; MAX_CHUNKS],
+    pos: [u32; 2],
+}
+
+impl Descriptor {
+    pub(super) fn capacity(bytecode_rows: usize) -> Option<usize> {
+        bytecode_rows
+            .checked_mul(BYTECODE_WORDS)?
+            .checked_add(FORM_WORDS)
+    }
+
+    #[cfg(test)]
+    pub(super) fn new(layout: &Layout, bytecode: &[BytecodeRow]) -> Option<Self> {
+        let shared = Arc::new(DescriptorWords::new(layout.configuration(), bytecode)?);
+        Self::from_words(shared, layout)
+    }
+
+    pub(super) fn from_words(shared: Arc<DescriptorWords>, layout: &Layout) -> Option<Self> {
+        let ram_chunks = layout.ram_ra();
+        let pos = layout.pos_ra();
+        let mut ram = [0; MAX_CHUNKS];
+        if ram_chunks.len() > ram.len() || pos.iter().any(|chunk| chunk.bits() != 3) {
+            return None;
+        }
+        for (encoded, &chunk) in ram.iter_mut().zip(ram_chunks) {
+            *encoded = chunk_word(chunk);
+        }
+        let configuration = layout.configuration();
+        Some(Self {
+            shared,
+            lowest_address: layout.lowest_address(),
             delayed: u32::from(configuration.zicclsm()),
             keys_differ: u32::try_from(layout.keys_differ()).ok()?,
             should_branch: u32::try_from(layout.should_branch()).ok()?,
@@ -204,35 +225,35 @@ impl Descriptor {
             return None;
         }
         let index = suffix.index as usize;
-        if index >= self.bytecode_rows as usize {
+        if index >= self.shared.bytecode_rows as usize {
             return None;
         }
         let row = index * BYTECODE_WORDS;
-        let code = *self.words.get(row)?;
+        let code = *self.shared.words.get(row)?;
         let variant = usize::try_from(code >> 1).ok()?.checked_sub(1)?;
-        let line = self.bytecode_rows as usize * BYTECODE_WORDS + variant * LINE_WORDS;
+        let line = self.shared.bytecode_rows as usize * BYTECODE_WORDS + variant * LINE_WORDS;
         (code & 1 == 0
-            && self.words.get(line)? & DIRECT_PC != 0
+            && self.shared.words.get(line)? & DIRECT_PC != 0
             && suffix.words[TraceLayout::rd_pre_value()] == suffix.words[TraceLayout::inc_word()]
-            && suffix.words[TraceLayout::next_pc()] == *self.words.get(row + 4)?)
+            && suffix.words[TraceLayout::next_pc()] == *self.shared.words.get(row + 4)?)
         .then_some(suffix.start)
     }
 
     pub(super) fn words(&self) -> &[u64] {
-        &self.words
+        &self.shared.words
     }
 
     pub(super) fn digest(&self) -> [u8; 32] {
-        self.digest
+        self.shared.digest
     }
 
     pub(super) fn args(&self, buffers: Buffers, cycles: usize, patch_limit: usize) -> Args {
         Args {
             buffers,
             cycles: cycles as u64,
-            bytecode_rows: self.bytecode_rows,
+            bytecode_rows: self.shared.bytecode_rows,
             lowest_address: self.lowest_address,
-            branch: self.branch,
+            branch: self.shared.branch,
             control_mask: (1 << CONTROL_RESIDUAL_BITS) - 1,
             delayed: self.delayed,
             keys_differ: self.keys_differ,
@@ -243,7 +264,7 @@ impl Descriptor {
             pos: self.pos,
             patch_limit: u32::try_from(patch_limit).unwrap_or(u32::MAX),
             variants: Variant::COUNT as u32,
-            descriptor_words: self.words.len() as u32,
+            descriptor_words: self.shared.words.len() as u32,
             crossing_bit: 1 << CrossingControl::BIT,
             crossings_bound: 0,
             crossings: [0; 2],
