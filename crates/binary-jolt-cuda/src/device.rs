@@ -25,7 +25,7 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-pub(crate) use budget::{family_prefix_shares, StreamArtifacts, BITZ_FRONT};
+pub(crate) use budget::{family_prefix_shares, StreamArtifacts, BITZ_FRONT, ORACLE_UPLOAD_BYTES};
 pub use budget::{
     fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
     StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
@@ -289,6 +289,9 @@ impl Drop for DeviceHandles {
 pub(crate) const UPLOAD_SLOT_CAP_BYTES: usize = 16 << 20;
 /// Maximum bytes for the compute-stream WHIR staging sub-slab in slot 0.
 const WHIR_TRANSFER_CAP_BYTES: usize = 16 << 20;
+/// Compute-stream WHIR staging sub-slab for standalone oracle devices
+/// (advice commit/open and snapshot column evaluation).
+const ORACLE_WHIR_TRANSFER_BYTES: usize = 512 << 10;
 /// Pinned slab size pre-allocated per slot in [`DeviceHandles`] (64 MiB total).
 const PREALLOC_UPLOAD_SLAB_BYTES: usize = 32 << 20;
 
@@ -888,14 +891,17 @@ fn upload_slab_bytes(plan: &ArenaPlan, whir_transfer: usize) -> Result<[usize; 2
 }
 
 fn whir_transfer_bytes(plan: &ArenaPlan) -> usize {
-    // Standalone advice and snapshots store codewords in typed slot tables.
-    if plan.whir_schedule.is_some()
-        || plan
-            .regions()
-            .iter()
-            .any(|(region, _)| matches!(region.name, CODEWORD | AUX_CODEWORD) && region.bytes != 0)
+    // Working trace arenas declare CODEWORD or AUX_CODEWORD regions; standalone
+    // advice and snapshot oracle devices store codewords in typed slot tables
+    // and only transfer small WHIR query/fold payloads on the compute stream.
+    if plan
+        .regions()
+        .iter()
+        .any(|(region, _)| matches!(region.name, CODEWORD | AUX_CODEWORD) && region.bytes != 0)
     {
         upload_slot_bytes(plan).clamp(256 << 10, WHIR_TRANSFER_CAP_BYTES)
+    } else if plan.whir_schedule.is_some() {
+        upload_slot_bytes(plan).clamp(256 << 10, ORACLE_WHIR_TRANSFER_BYTES)
     } else {
         0
     }
@@ -1222,7 +1228,8 @@ mod capability_tests {
 mod tests {
     use super::{
         fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, Device, DeviceHandles,
-        GpuError, Shape, PREALLOC_UPLOAD_SLAB_BYTES,
+        GpuError, Shape, ORACLE_UPLOAD_BYTES, ORACLE_WHIR_TRANSFER_BYTES,
+        PREALLOC_UPLOAD_SLAB_BYTES,
     };
 
     // keep: (a) featureless builds expose the constructor and report no CUDA device
@@ -1268,5 +1275,17 @@ mod tests {
         assert!(slot0 <= PREALLOC_UPLOAD_SLAB_BYTES);
         assert!(slot1 <= PREALLOC_UPLOAD_SLAB_BYTES);
         assert_eq!(upload_slot_bytes(&plan), 16 << 20);
+
+        let snapshot_plan = fits(&Shape::release_snapshot_slot(25).unwrap()).unwrap();
+        let snapshot_transfer = whir_transfer_bytes(&snapshot_plan);
+        assert_eq!(upload_slot_bytes(&snapshot_plan), ORACLE_UPLOAD_BYTES);
+        assert_eq!(snapshot_transfer, ORACLE_WHIR_TRANSFER_BYTES);
+        assert_eq!(
+            upload_slab_bytes(&snapshot_plan, snapshot_transfer).unwrap(),
+            [
+                ORACLE_UPLOAD_BYTES + ORACLE_WHIR_TRANSFER_BYTES,
+                ORACLE_UPLOAD_BYTES,
+            ]
+        );
     }
 }

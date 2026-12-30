@@ -1183,23 +1183,37 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
     assert_eq!(cache.entry_count(), 4);
 }
 
-// keep: (a) multi-chunk streams size to the block envelope within 31 GiB, grow up to the former cap when needed, and refuse oversized cuts without touching the arena
+// keep: (a) multi-chunk streams size to the block envelope within 31 GiB, cover measured non-regenerating cut growth with staged-ingress headroom, and refuse oversized cuts without touching the arena
 #[test]
 fn working_envelope_covers_block_growth_within_device_headroom() {
     use crate::continuation_plan::{working_envelope_bytes, working_growth_cap_bytes};
     use crate::device::{fits, GpuError, Refusal, DEVICE_BYTES};
     use crate::Device;
 
-    let (oracle_bytes, device_free) = (4_624_301_568_u64, Some(28_465_152_512_u64));
-    let budget_cap = (DEVICE_BYTES - (1536 << 20)) - oracle_bytes;
-    let former_cap = (DEVICE_BYTES - (1 << 30)) - oracle_bytes;
+    let (oracle_bytes, device_free) = (4_624_298_496_u64, Some(28_465_152_512_u64));
+    let budget_cap = (DEVICE_BYTES - (832 << 20)) - oracle_bytes;
     let measured_rows = [
-        // (cut 0 plan bytes, expected working capacity, largest later cut)
-        (23_575_871_744_u64, 25_723_355_392_u64, 23_430_929_920_u64),
-        (23_569_280_512_u64, 25_716_764_160_u64, 24_715_589_376_u64),
-        (24_740_230_400_u64, 26_887_714_048_u64, 23_427_607_552_u64),
+        // (cut 0 plan bytes, expected working capacity, largest later cut, required tail above cut)
+        (
+            23_326_087_424_u64,
+            27_213_768_704_u64,
+            23_405_421_568_u64,
+            1_021_312_512_u64,
+        ),
+        (
+            23_820_683_520_u64,
+            budget_cap,
+            26_783_593_984_u64,
+            971_565_056_u64,
+        ),
+        (
+            24_740_230_400_u64,
+            budget_cap,
+            23_427_607_552_u64,
+            971_565_056_u64,
+        ),
     ];
-    for (plan_bytes, expected_capacity, max_later_cut) in measured_rows {
+    for (plan_bytes, expected_capacity, max_later_cut, staged_tail) in measured_rows {
         assert_eq!(
             working_envelope_bytes(plan_bytes, oracle_bytes, false, device_free),
             plan_bytes
@@ -1207,7 +1221,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
         let envelope = working_envelope_bytes(plan_bytes, oracle_bytes, true, device_free);
         assert_eq!(envelope, expected_capacity);
         assert!(envelope <= budget_cap);
-        assert!(envelope >= max_later_cut + 92_731_168);
+        assert!(envelope >= max_later_cut + staged_tail);
         assert!(oracle_bytes + envelope + 735_313_920 < DEVICE_BYTES);
     }
     assert_eq!(
@@ -1216,7 +1230,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     );
     assert_eq!(
         working_envelope_bytes(18 << 30, oracle_bytes, true, device_free),
-        21_260_088_320
+        21_u64 << 30
     );
     assert_eq!(
         working_envelope_bytes(25_500_000_000, oracle_bytes, true, device_free),
@@ -1228,11 +1242,11 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     );
     assert_eq!(
         working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(2_635_142_144)),
-        former_cap
+        budget_cap
     );
     assert_eq!(
         working_growth_cap_bytes(oracle_bytes, 25_716_764_160, None),
-        former_cap
+        budget_cap
     );
     assert!(
         working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(500 << 20)) < 25_716_764_160

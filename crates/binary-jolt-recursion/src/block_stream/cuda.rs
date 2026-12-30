@@ -190,14 +190,14 @@ impl CutPlanner for Streaming<'_> {
         }
     }
 
-    fn on_stream_drained(&self) {
-        if self.release_working {
-            self.session.begin_async_working_release();
+    fn on_stream_start(&self, chunk_cap: u32) {
+        if chunk_cap > 1 {
+            self.session.prefetch_snapshot_slots();
         }
     }
 
-    fn on_stream_released(&self) {
-        self.session.begin_async_snapshot_release();
+    fn on_stream_closed(&self) {
+        self.session.begin_async_release(self.release_working);
     }
 
     fn plan_and_assemble(
@@ -216,34 +216,16 @@ impl CutPlanner for Streaming<'_> {
         };
         let descriptor =
             AdvisedCut::new(&families, cut.snapshot_out_log_words()?).map_err(refusal)?;
-        let slot_init = self
-            .session
-            .begin_snapshot_slots(role, &descriptor)
+        self.session
+            .prepare_snapshot_slots(role, &descriptor)
             .map_err(refusal)?;
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let slot_dispatch = slot_init.is_some().then(|| dispatch.clone());
         #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
         let (release, wait) = self.hold_plan_until_assemble.then(channel::<()>).unzip();
-        thread::scope(|scope| {
-            let slot_handle = match (slot_init, slot_dispatch) {
-                (Some(init), Some(slot_dispatch)) => Some(
-                    Builder::new()
-                        .name("cuda-snapshot-init".into())
-                        .spawn_scoped(scope, move || {
-                            tracing::dispatcher::with_default(&slot_dispatch, || {
-                                init.run().map_err(|error| -> Box<dyn Error + Send + Sync> {
-                                    ContinuationPlanError::StreamCut {
-                                        index,
-                                        reason: error.to_string(),
-                                    }
-                                    .into()
-                                })
-                            })
-                        })?,
-                ),
-                _ => None,
-            };
-            let plan_handle = Builder::new().spawn_scoped(scope, move || {
+        run_scoped_pair(
+            "cut planning thread panicked",
+            "chunk assembly panicked",
+            move || {
                 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
                 if let Some(rx) = wait {
                     let _ = rx.recv();
@@ -261,25 +243,13 @@ impl CutPlanner for Streaming<'_> {
                             .into()
                         })
                 })
-            })?;
-            let assembled = catch_unwind(AssertUnwindSafe(move || {
+            },
+            move || {
                 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
                 let _release = release;
                 assemble(cut)
-            }))
-            .unwrap_or_else(|_| Err("chunk assembly panicked".into()));
-            let planned = plan_handle
-                .join()
-                .unwrap_or_else(|_| Err("cut planning thread panicked".into()));
-            let slots = match slot_handle {
-                Some(handle) => handle
-                    .join()
-                    .unwrap_or_else(|_| Err("snapshot slot allocation thread panicked".into())),
-                None => Ok(()),
-            };
-            slots?;
-            Ok((planned?, assembled?))
-        })
+            },
+        )
     }
 
     fn push(

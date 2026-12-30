@@ -4,7 +4,6 @@ pub(crate) mod bridge;
 #[cfg(test)]
 mod queries;
 mod release_stream;
-pub use crate::backend::continuation::SnapshotSlotInit;
 #[cfg(all(test, feature = "cuda"))]
 pub(crate) use release_stream::CompiledCut;
 #[cfg(test)]

@@ -231,9 +231,9 @@ pub(super) trait CutPlanner: Sync {
 
     fn prepare(&self, _plan: &Self::Plan, _chunk: &AssembledChunk) {}
 
-    fn on_stream_drained(&self) {}
+    fn on_stream_start(&self, _chunk_cap: u32) {}
 
-    fn on_stream_released(&self) {}
+    fn on_stream_closed(&self) {}
 
     fn plan_and_assemble(
         &self,

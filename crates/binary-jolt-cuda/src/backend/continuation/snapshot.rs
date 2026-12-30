@@ -105,8 +105,7 @@ enum StreamSlotState {
 }
 
 /// Deferred allocation task for the three rotating continuation snapshot slots.
-/// Run on a worker thread concurrently with cut-0 planning and witness assembly.
-pub struct SnapshotSlotInit {
+pub(crate) struct SnapshotSlotInit {
     registry: Arc<SnapshotRegistry>,
     shape: Option<Box<Shape>>,
     slot_bytes: u64,
@@ -116,7 +115,7 @@ pub struct SnapshotSlotInit {
 impl SnapshotSlotInit {
     /// Allocates all three rotating snapshot devices and installs them into the
     /// stream registry, waking any waiter in `reserve_snapshot_slot`.
-    pub fn run(mut self) -> Result<(), GpuError> {
+    pub(crate) fn run(mut self) -> Result<(), GpuError> {
         let Some(shape) = self.shape.take() else {
             return Err(GpuError::Busy { ordinal: 0 });
         };
@@ -581,8 +580,10 @@ impl ResidentSnapshot for CudaSnapshot {
 
 impl CudaSession<'_> {
     /// Reserves the stream's snapshot slot budget and returns a deferred GPU
-    /// allocation task on the first multi-chunk cut so callers can overlap the
-    /// three `Device::new` allocations with cut planning and witness assembly.
+    /// allocation task on the first multi-chunk cut (or prefetched stream start)
+    /// so callers can allocate the three rotating snapshot devices off the cut-0
+    /// critical path. If rotating slots were prefetched for a block that turned
+    /// out to be a single chunk, releases them and installs `StreamSlots::Single`.
     pub(crate) fn begin_stream_slots(
         &self,
         role: Role,
@@ -591,6 +592,20 @@ impl CudaSession<'_> {
         let mut registry = lock(&self.snapshots.state);
         loop {
             match &registry.stream {
+                StreamSlotState::Ready(StreamSlots::Rotating { .. })
+                    if role == Role::Single && registry.live.is_empty() =>
+                {
+                    let contexts = match std::mem::replace(
+                        &mut registry.stream,
+                        StreamSlotState::Ready(StreamSlots::Single),
+                    ) {
+                        StreamSlotState::Ready(StreamSlots::Rotating { contexts, .. }) => contexts,
+                        _ => Vec::new(),
+                    };
+                    drop(registry);
+                    finish_snapshot_contexts(contexts)?;
+                    return Ok(None);
+                }
                 StreamSlotState::Ready(stream) => {
                     let _ = stream.budget(role)?;
                     return Ok(None);

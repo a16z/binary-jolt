@@ -15,6 +15,10 @@ pub const DEVICE_BYTES: u64 = 31 << 30;
 /// Headroom the device fit check reserves outside the packed arena and paired external overhead.
 pub const ARENA_RESERVE_BYTES: u64 = 256 << 20;
 
+/// Pinned double-buffered copy-stream slot size for standalone oracle devices
+/// (genesis advice and rotating continuation snapshot slots).
+pub(crate) const ORACLE_UPLOAD_BYTES: usize = 4 << 20;
+
 fn arena_budget(overhead: u64) -> Result<u64, Refusal> {
     let ceiling = DEVICE_BYTES - ARENA_RESERVE_BYTES;
     ceiling.checked_sub(overhead).ok_or(Refusal::Exceeds {
@@ -40,7 +44,7 @@ pub fn fits(shape: &Shape) -> Result<ArenaPlan, Refusal> {
     if matches!(shape.storage, Storage::Oracles) {
         let plan = shape
             .tables
-            .finish(Vec::new(), 16 * 1024 * 1024, [0; 3])
+            .finish(Vec::new(), ORACLE_UPLOAD_BYTES, [0; 3])
             .map_err(|_| Refusal::Overflow)?;
         return check_size(plan, shape);
     }

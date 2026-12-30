@@ -38,7 +38,7 @@ use crate::device::{
     DeviceInner,
 };
 use crate::{
-    backend::continuation::{finish_snapshot_contexts, SnapshotSlotInit},
+    backend::continuation::finish_snapshot_contexts,
     capability::{strict_release_configuration_capability, RELEASE_CONFIGURATION},
     device::{
         device_free_bytes, whir, ArenaPlan, CudaFault, DeviceHandles, ExpandCapacity,
@@ -49,9 +49,7 @@ use crate::{
 };
 
 // Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~701 MiB on 5090).
-const STREAM_WORKING_HEADROOM: u64 = 1536 << 20;
-// Former headroom ceiling for mid-block growth so no streamed block that fit on main is refused.
-const STREAM_GROWTH_HEADROOM: u64 = 1 << 30;
+const STREAM_WORKING_HEADROOM: u64 = 832 << 20;
 // Free VRAM kept below live cudaMemGetInfo after snapshot pre-allocation.
 const STREAM_FREE_RESERVE: u64 = 512 << 20;
 
@@ -73,7 +71,7 @@ pub(crate) fn working_envelope_bytes(
     }
     let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
     let cap_aligned = aligned_cap(budget_cap, device_free);
-    let target = plan_bytes.saturating_add((plan_bytes / 10).clamp(1536 << 20, 2 << 30));
+    let target = plan_bytes.saturating_add((plan_bytes / 6).clamp(1536 << 20, 4 << 30));
     let target_aligned = target
         .checked_next_multiple_of(ALIGN)
         .unwrap_or(cap_aligned);
@@ -85,7 +83,7 @@ pub(crate) fn working_growth_cap_bytes(
     current_capacity: u64,
     device_free: Option<u64>,
 ) -> u64 {
-    let budget_cap = (DEVICE_BYTES - STREAM_GROWTH_HEADROOM).saturating_sub(oracle_bytes);
+    let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
     let available_free = device_free.map(|free| free.saturating_add(current_capacity));
     aligned_cap(budget_cap, available_free)
 }
@@ -307,14 +305,15 @@ impl ReleaseOracles {
 
     pub fn stream(&self, handles: DeviceHandles) -> Result<ReleaseStream<'_>, GpuError> {
         Ok(ReleaseStream {
-            oracles: self.backend.session(&self.shape)?,
-            oracle_bytes: self.backend.arena_bytes(),
-            max_log_words: self.max_log_words,
-            plans: Mutex::default(),
+            pending_release: PendingRelease::default(),
+            snapshot_init: BackgroundTask::default(),
             #[cfg(feature = "cuda")]
             staging: IngressStagingSlot::default(),
             working: Mutex::new(WorkingArena::Handles(handles)),
-            pending_release: PendingRelease::default(),
+            plans: Mutex::default(),
+            oracles: self.backend.session(&self.shape)?,
+            oracle_bytes: self.backend.arena_bytes(),
+            max_log_words: self.max_log_words,
         })
     }
 
@@ -466,21 +465,51 @@ impl Drop for ActiveArenaGuard<'_> {
 }
 
 #[derive(Default)]
-struct PendingReleaseState {
-    handles: Vec<JoinHandle<Result<(), GpuError>>>,
+struct BackgroundTaskState {
+    handle: Option<JoinHandle<Result<(), GpuError>>>,
     first_error: Option<GpuError>,
 }
 
 #[derive(Default)]
-struct PendingRelease(Mutex<PendingReleaseState>);
+struct BackgroundTask(Mutex<BackgroundTaskState>);
 
-impl PendingRelease {
-    fn push(&self, handle: JoinHandle<Result<(), GpuError>>) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .handles
-            .push(handle);
+impl BackgroundTask {
+    fn spawn<F>(&self, thread_name: &str, panic_call: &'static str, work: F)
+    where
+        F: FnOnce() -> Result<(), GpuError> + Send + 'static,
+    {
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let fallback = Arc::new(Mutex::new(Some(work)));
+        let slot = Arc::clone(&fallback);
+        let task = move || {
+            let Some(work) = slot.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+                return Ok(());
+            };
+            tracing::dispatcher::with_default(&dispatch, work)
+        };
+        if let Ok(handle) = Builder::new().name(thread_name.into()).spawn(task) {
+            let prev = self
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handle
+                .replace(handle);
+            if let Some(prev) = prev {
+                if let Err(error) = Self::join_handle(prev, panic_call) {
+                    self.record_error(error);
+                }
+            }
+        } else {
+            let work = fallback
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(work) = work {
+                if let Err(error) = work() {
+                    self.record_error(error);
+                }
+            }
+        }
     }
 
     fn record_error(&self, error: GpuError) {
@@ -492,19 +521,25 @@ impl PendingRelease {
             .get_or_insert(error);
     }
 
-    fn finish(mut self) -> Result<(), GpuError> {
-        let state = mem::take(self.0.get_mut().unwrap_or_else(PoisonError::into_inner));
+    fn join_handle(
+        handle: JoinHandle<Result<(), GpuError>>,
+        panic_call: &'static str,
+    ) -> Result<(), GpuError> {
+        match handle.join() {
+            Ok(result) => result,
+            Err(_) => Err(GpuError::Device(CudaFault {
+                call: panic_call,
+                code: -1,
+                name: "stream worker panicked".to_owned(),
+            })),
+        }
+    }
+
+    fn join(&self, panic_call: &'static str) -> Result<(), GpuError> {
+        let state = mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
         let mut first_error = state.first_error;
-        for handle in state.handles {
-            let result = match handle.join() {
-                Ok(result) => result,
-                Err(_) => Err(GpuError::Device(CudaFault {
-                    call: "cudaStreamTeardown",
-                    code: -1,
-                    name: "stream teardown worker panicked".to_owned(),
-                })),
-            };
-            if let Err(error) = result {
+        if let Some(handle) = state.handle {
+            if let Err(error) = Self::join_handle(handle, panic_call) {
                 let _ = first_error.get_or_insert(error);
             }
         }
@@ -513,34 +548,40 @@ impl PendingRelease {
             Some(error) => Err(error),
         }
     }
+
+    fn finish(self, panic_call: &'static str) -> Result<(), GpuError> {
+        self.join(panic_call)
+    }
 }
 
-impl Drop for PendingRelease {
+impl Drop for BackgroundTask {
     fn drop(&mut self) {
-        let handles = mem::take(
-            &mut self
-                .0
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .handles,
-        );
-        for handle in handles {
+        if let Some(handle) = self
+            .0
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .handle
+            .take()
+        {
             let _ = handle.join();
         }
     }
 }
 
+type PendingRelease = BackgroundTask;
+
 pub struct ReleaseStream<'a> {
-    oracles: CudaSession<'a>,
-    oracle_bytes: u64,
-    max_log_words: u8,
-    plans: Mutex<CutPlanCache>,
-    // Declared before `working` so any staging worker is cancelled and joined
-    // before `working` drops its parked `CudaBackend` or unused `DeviceHandles`.
+    // Join background teardown and snapshot-init workers before dropping
+    // `staging`, `working`, or `oracles`.
+    pending_release: PendingRelease,
+    snapshot_init: BackgroundTask,
     #[cfg(feature = "cuda")]
     staging: IngressStagingSlot,
     working: Mutex<WorkingArena>,
-    pending_release: PendingRelease,
+    plans: Mutex<CutPlanCache>,
+    oracles: CudaSession<'a>,
+    oracle_bytes: u64,
+    max_log_words: u8,
 }
 
 enum WorkingArena {
@@ -610,44 +651,33 @@ impl ReleaseStream<'_> {
         &self.oracles
     }
 
-    fn spawn_async_release<F>(&self, name: &str, part: &'static str, work: F)
-    where
-        F: FnOnce() -> Result<(), GpuError> + Send + 'static,
-    {
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let fallback = Arc::new(Mutex::new(Some(work)));
-        let slot = Arc::clone(&fallback);
-        let task = move || {
-            let Some(work) = slot.lock().unwrap_or_else(PoisonError::into_inner).take() else {
-                return Ok(());
-            };
-            tracing::dispatcher::with_default(&dispatch, || {
-                let _span = tracing::info_span!("continuation.cuda.release_async", part).entered();
-                work()
-            })
-        };
-        if let Ok(handle) = Builder::new().name(name.into()).spawn(task) {
-            self.pending_release.push(handle);
-        } else {
-            let work = fallback
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
-            if let Some(work) = work {
-                let _span = tracing::info_span!("continuation.cuda.release_async", part).entered();
-                if let Err(error) = work() {
-                    self.pending_release.record_error(error);
-                }
+    /// Pre-allocates the three rotating continuation snapshot arenas on a
+    /// background thread while the stream waits for the scout's first cut.
+    pub fn prefetch_snapshot_slots(&self) {
+        match self
+            .oracles
+            .begin_stream_slots(Role::First, self.max_log_words)
+        {
+            Ok(Some(init)) => {
+                self.snapshot_init
+                    .spawn("cuda-snapshot-init", "cudaSnapshotInit", move || init.run());
             }
+            Ok(None) => {}
+            Err(error) => self.snapshot_init.record_error(error),
         }
     }
 
-    /// Releases the parked working arena on a background thread once all chunk
-    /// seals and seam openings have drained (flat proving only).
-    pub fn begin_async_working_release(&self) {
+    /// Releases the rotating snapshot arenas (and the parked working arena on
+    /// flat runs) sequentially on one background thread after the stream and
+    /// certificate worker drop, overlapping CUDA cleanup with final publication
+    /// and join without concurrent driver-lock contention.
+    pub fn begin_async_release(&self, release_working: bool) {
+        if let Err(error) = self.snapshot_init.join("cudaSnapshotInit") {
+            self.pending_release.record_error(error);
+        }
         #[cfg(feature = "cuda")]
         drop(self.staging.take_pending(true));
-        let working_backend = {
+        let working_backend = if release_working {
             let mut working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
             if matches!(&*working, WorkingArena::Parked(_)) {
                 match mem::replace(&mut *working, WorkingArena::Closed(None)) {
@@ -660,23 +690,40 @@ impl ReleaseStream<'_> {
             } else {
                 None
             }
+        } else {
+            None
         };
-        if let Some(backend) = working_backend {
-            self.spawn_async_release("cuda-working-teardown", "working", move || {
-                backend.finish_idle()
-            });
-        }
-    }
-
-    /// Releases the rotating snapshot arenas on a background thread after the
-    /// stream and certificate worker have been torn down.
-    pub fn begin_async_snapshot_release(&self) {
         self.oracles.clear_early_prebuild();
         let snapshot_contexts = self.oracles.snapshots().take_rotating_contexts();
-        if !snapshot_contexts.is_empty() {
-            self.spawn_async_release("cuda-snapshot-teardown", "snapshots", move || {
-                finish_snapshot_contexts(snapshot_contexts)
-            });
+        if working_backend.is_some() || !snapshot_contexts.is_empty() {
+            self.pending_release
+                .spawn("cuda-stream-teardown", "cudaStreamTeardown", move || {
+                    let mut first_error = None;
+                    if let Some(backend) = working_backend {
+                        let result = tracing::info_span!(
+                            "continuation.cuda.release_async",
+                            part = "working"
+                        )
+                        .in_scope(|| backend.finish_idle());
+                        if let Err(error) = result {
+                            let _ = first_error.get_or_insert(error);
+                        }
+                    }
+                    if !snapshot_contexts.is_empty() {
+                        let result = tracing::info_span!(
+                            "continuation.cuda.release_async",
+                            part = "snapshots"
+                        )
+                        .in_scope(|| finish_snapshot_contexts(snapshot_contexts));
+                        if let Err(error) = result {
+                            let _ = first_error.get_or_insert(error);
+                        }
+                    }
+                    match first_error {
+                        None => Ok(()),
+                        Some(error) => Err(error),
+                    }
+                });
         }
     }
 
@@ -684,17 +731,21 @@ impl ReleaseStream<'_> {
     /// working backend so callers can reuse it or close it explicitly.
     pub fn finish(self) -> Result<Option<CudaBackend>, GpuError> {
         let Self {
-            oracles,
+            pending_release,
+            snapshot_init,
             #[cfg(feature = "cuda")]
             staging,
             working,
-            pending_release,
+            oracles,
             ..
         } = self;
         #[cfg(feature = "cuda")]
         drop(staging);
         oracles.clear_early_prebuild();
-        let mut first_error = pending_release.finish().err();
+        let mut first_error = snapshot_init.finish("cudaSnapshotInit").err();
+        if let Err(error) = pending_release.finish("cudaStreamTeardown") {
+            let _ = first_error.get_or_insert(error);
+        }
         let (mut parked, working_error) =
             match working.into_inner().unwrap_or_else(PoisonError::into_inner) {
                 WorkingArena::Handles(handles) => {
@@ -748,28 +799,17 @@ impl ReleaseStream<'_> {
         self.oracle_budget(role).map_err(Into::into)
     }
 
-    /// Validates cut limits and returns a deferred GPU allocation task on the
-    /// first multi-chunk cut so callers can allocate the rotating snapshot
-    /// arenas concurrently with cut planning and witness assembly.
-    pub fn begin_snapshot_slots(
-        &self,
-        role: Role,
-        cut: &AdvisedCut,
-    ) -> Result<Option<SnapshotSlotInit>, Box<dyn Error>> {
-        self.validate_cut_limits(cut)?;
-        self.oracles
-            .begin_stream_slots(role, self.max_log_words)
-            .map_err(Into::into)
-    }
-
-    /// Validates the cut's streaming limits and installs the stream's rotating
-    /// snapshot arenas up front so later chunks never allocate mid-block.
+    /// Validates the cut's streaming limits and ensures the stream's rotating
+    /// snapshot arenas are installed (joining any prefetched allocation or
+    /// releasing unused rotating slots for a single-chunk execution).
     pub fn prepare_snapshot_slots(
         &self,
         role: Role,
         cut: &AdvisedCut,
     ) -> Result<(), Box<dyn Error>> {
-        if let Some(init) = self.begin_snapshot_slots(role, cut)? {
+        self.snapshot_init.join("cudaSnapshotInit")?;
+        self.validate_cut_limits(cut)?;
+        if let Some(init) = self.oracles.begin_stream_slots(role, self.max_log_words)? {
             init.run()?;
         }
         Ok(())
@@ -1034,28 +1074,32 @@ impl ReleaseStream<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::PendingRelease;
+    use super::BackgroundTask;
     use crate::GpuError;
-    use std::thread;
 
-    // keep: (b) PendingRelease joins all teardown workers, keeps the first error, and reports panics
+    // keep: (b) BackgroundTask joins worker errors, preserves first error, and reports panics
     #[test]
-    #[expect(
-        clippy::panic,
-        reason = "regression test injects teardown worker panic"
-    )]
-    fn pending_release_joins_errors_and_panics() {
-        let pending = PendingRelease::default();
-        pending.push(thread::spawn(|| Ok(())));
-        pending.push(thread::spawn(|| Err(GpuError::Busy { ordinal: 0 })));
-        pending.push(thread::spawn(|| panic!("injected teardown panic")));
+    #[expect(clippy::panic, reason = "regression test injects stream worker panic")]
+    fn background_task_joins_errors_and_panics() {
+        let task = BackgroundTask::default();
+        task.spawn("test-err", "cudaStreamTeardown", || {
+            Err(GpuError::Busy { ordinal: 0 })
+        });
+        task.spawn("test-panic", "cudaStreamTeardown", || {
+            panic!("injected teardown panic")
+        });
         assert!(matches!(
-            pending.finish(),
+            task.finish("cudaStreamTeardown"),
             Err(GpuError::Busy { ordinal: 0 })
         ));
 
-        let panicked = PendingRelease::default();
-        panicked.push(thread::spawn(|| panic!("injected teardown panic")));
-        assert!(matches!(panicked.finish(), Err(GpuError::Device(_))));
+        let panicked = BackgroundTask::default();
+        panicked.spawn("test-panic", "cudaStreamTeardown", || {
+            panic!("injected teardown panic")
+        });
+        assert!(matches!(
+            panicked.finish("cudaStreamTeardown"),
+            Err(GpuError::Device(_))
+        ));
     }
 }
