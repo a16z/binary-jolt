@@ -10,7 +10,7 @@ use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 use super::{
     define_tables, replay_run, replay_run_filtered, ChunkStorage, CoreStorage, LoweredSchedule,
-    MemberSpec, SummandKind,
+    MemberSpec, SummandKind, OUTER_OUTPUTS,
 };
 use crate::device::schedule::bytecode::hosted::RecordSchedule;
 use crate::device::schedule::ScheduleError;
@@ -311,7 +311,7 @@ fn outer_receipt_preserves_wire_framing() {
             let degrees = [DEGREE; 4];
             let layout = RecordSchedule::from_windows(
                 &native,
-                super::OUTER_OUTPUTS,
+                OUTER_OUTPUTS,
                 &vec![&degrees[..]; hosted],
                 &vec![4; hosted],
             )

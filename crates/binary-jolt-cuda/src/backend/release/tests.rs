@@ -556,7 +556,9 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
         prove_and_check_parity(case, false);
         let direct = occupied_from_elf(build_mask63_occupied_elf(false), suite, Occupancy::Binary);
         prove_and_check_parity(direct, suite == HashSuite::Sha3_256);
+        println!("{suite:?} mask63 sparse and direct verified");
     }
+    strict_release_straddle_ports_both_suites();
 }
 
 // keep: (b) placed M with no sparse members and an auxiliary oracle proves byte-equal on CUDA and refuses host-row auxiliary commits
@@ -600,10 +602,7 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
     assert_eq!(tx.events(), recorded_fixture(b"host-aux").events());
 }
 
-// keep: (d) scalar-only and mixed strict cuts match CPU bytes on both suites across lease reuse.
 #[cfg(feature = "cuda")]
-#[test]
-#[ignore = "requires CUDA"]
 fn strict_release_straddle_ports_both_suites() {
     for suite in HashSuite::ALL {
         let mut words = vec![asm::auipc(10, 2), asm::addi(7, 0, 7)];
@@ -625,5 +624,6 @@ fn strict_release_straddle_ports_both_suites() {
             ),
             false,
         );
+        println!("{suite:?} straddle crossings and mixed verified");
     }
 }
