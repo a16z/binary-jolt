@@ -27,6 +27,7 @@ use super::super::compact::{
     COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
 };
 use super::super::{HostedRecordError, PORT_MAX_DEGREE, PORT_STRIDE};
+use super::polynomial::knots;
 use super::schedule::{schedule_member_dag, ScheduledMemberDag};
 use super::{lane_point, offset, Meta};
 use crate::device::schedule::bytecode::projection::Group;
@@ -195,6 +196,7 @@ pub struct CompactPortMemberImage {
     pub degrees: Vec<usize>,
     pub round_widths: Vec<u32>,
     pub schedule: ScheduledMemberDag,
+    pub knots_at: u32,
     pub columns_at: u32,
     pub columns: u32,
     pub zero_tail: bool,
@@ -1300,6 +1302,14 @@ impl CompactPortFamilyImage {
                 check_symbolic_dag_degrees(sym.nodes, sym.terms, &col_varies, sym.offset, deg)?;
             let schedule =
                 schedule_member_dag(sym.nodes, sym.terms, sym.tables, &mut meta, &mut pub_tables)?;
+            let knots_at = meta.at()?;
+            let start = schedule.ops_at as usize;
+            let words = &meta.words[start..start + schedule.num_ops as usize * 2];
+            let mut ranks = Vec::with_capacity((nu + 1) * schedule.num_ops as usize);
+            for phase in 0..=nu {
+                knots(words, &col_varies, phase, &mut ranks);
+            }
+            meta.extend(ranks);
             let (columns_at, columns, uses_word_lut) = pack_operands(&mut meta, &cols, schedule)?;
             let zero_tail = vanishes_on_padding(sym.nodes, sym.terms, &cols);
             peak_slots = peak_slots.max(schedule.peak_slots);
@@ -1310,6 +1320,7 @@ impl CompactPortFamilyImage {
                 degrees: deg.clone(),
                 round_widths,
                 schedule,
+                knots_at,
                 columns_at,
                 columns,
                 zero_tail,
@@ -1424,6 +1435,7 @@ impl CompactPortFamilyImage {
                         columns_at: m_img.columns_at,
                         columns: m_img.columns,
                         zero_tail: u32::from(m_img.zero_tail),
+                        knots_at: m_img.knots_at + r.min(nu) as u32 * m_img.schedule.num_ops,
                     }
                     .to_words(),
                 );

@@ -315,10 +315,11 @@ pub struct CompactMemberProg {
     pub columns_at: u32,
     pub columns: u32,
     pub zero_tail: u32,
+    pub knots_at: u32,
 }
 
 impl CompactMemberProg {
-    pub const fn to_words(self) -> [u32; 7] {
+    pub const fn to_words(self) -> [u32; 8] {
         [
             self.ops_at,
             self.num_ops,
@@ -327,6 +328,7 @@ impl CompactMemberProg {
             self.columns_at,
             self.columns,
             self.zero_tail,
+            self.knots_at,
         ]
     }
 }
@@ -502,7 +504,7 @@ const _: () = assert!(size_of::<CompactMultiChunk>() == 8);
 const _: () = assert!(size_of::<CompactFoldJob>() == 16);
 const _: () = assert!(size_of::<CompactSplitEqDesc>() == 8);
 const _: () = assert!(size_of::<CompactOp>() == 8);
-const _: () = assert!(size_of::<CompactMemberProg>() == 28);
+const _: () = assert!(size_of::<CompactMemberProg>() == 32);
 const _: () = assert!(size_of::<CompactEndpointField>() == 8);
 const _: () = assert!(size_of::<CompactDictFoldArgs>() == 72);
 const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 224);

@@ -115,11 +115,85 @@ constexpr unsigned kPanelBytes = 16384;
 constexpr unsigned kMaxBlockBytes = 48 * 1024;
 constexpr unsigned kPairRecords = 4;
 
-struct PanelSlots {
-  bjc::F128* data;
+// The first n binary polynomials are an interpolation set over F2[t].
+// Extending it by t_n scales each old basis value by (x+t_n)/(t_i+t_n).
+// All quotients through 32 points are exact and fit in 27 bits. Verify
+// divisibility at compile time rather than doing field inversions at runtime.
+__host__ __device__ constexpr unsigned weight_base(unsigned n) {
+  return n * (n - 1) * (97 - 2 * n) / 6;
+}
 
-  __device__ __forceinline__ bjc::F128 get(unsigned i) const { return data[i * blockDim.x]; }
-  __device__ __forceinline__ void set(unsigned i, bjc::F128 x) { data[i * blockDim.x] = x; }
+struct KnotWeights {
+  uint32_t data[weight_base(32)]{};
+  bool valid = true;
+
+  constexpr KnotWeights() {
+    for (unsigned x = 1; x < 32; ++x) {
+      uint32_t row[32]{};
+      for (unsigned n = 1; n <= x; ++n) {
+        unsigned last = 1;
+        for (unsigned i = 0; i + 1 < n; ++i) {
+          unsigned factor = x ^ (n - 1);
+          uint32_t dividend = 0;
+          for (unsigned b = 0; factor; ++b, factor >>= 1)
+            if (factor & 1) dividend ^= row[i] << b;
+          const unsigned divisor = i ^ (n - 1);
+          unsigned q = 0;
+          for (unsigned b = 0; b < 32 && dividend; ++b) {
+            const unsigned bit = 1u << b;
+            if ((dividend & bit) == 0) continue;
+            unsigned low = divisor & -divisor;
+            if (bit < low) valid = false;
+            const unsigned digit = bit / low;
+            q ^= digit;
+            dividend ^= divisor * digit;
+          }
+          if (dividend || q >= (1u << 27)) valid = false;
+          row[i] = q;
+          last ^= q;
+        }
+        row[n - 1] = last;
+        for (unsigned i = 0; i < n; ++i)
+          data[weight_base(n) + n * (x - n) + i] = row[i];
+      }
+    }
+  }
+};
+
+static_assert(KnotWeights{}.valid);
+__device__ const KnotWeights knot_weights{};
+
+struct PanelSlots {
+  bjc::F128* base;
+  unsigned stride;
+  unsigned width;
+  unsigned sample;
+  unsigned x;
+
+  __device__ __forceinline__ bjc::F128 read(unsigned slot, unsigned d, unsigned point) const {
+    const auto* row = base + slot * blockDim.x;
+    if (!d) return row[0];
+    if (d + 1 >= width) return row[sample * stride];
+    if (point <= d) return row[point * stride];
+    if (d == 1) return interp_small_sample(row[0], row[stride], point);
+
+    const unsigned n = d + 1;
+    const auto* coefficients = knot_weights.data + weight_base(n) + n * (point - n);
+    uint64_t lo = 0, hi = 0, top = 0;
+    for (unsigned j = 0; j < n; ++j) {
+      const auto v = row[j * stride];
+      const uint64_t c = coefficients[j];
+      lo = bjc::clmad_lo(v.lo, c, lo);
+      hi = bjc::clmad_hi(v.lo, c, hi);
+      hi = bjc::clmad_lo(v.hi, c, hi);
+      top = bjc::clmad_hi(v.hi, c, top);
+    }
+    return {lo ^ top ^ (top << 1) ^ (top << 2) ^ (top << 7), hi};
+  }
+
+  __device__ __forceinline__ void set(unsigned slot, bjc::F128 v) {
+    base[slot * blockDim.x + sample * stride] = v;
+  }
 };
 
 template <unsigned Samples>
@@ -141,10 +215,6 @@ __device__ __forceinline__ bool check_member(const CompactFamilyRoundArgs& a,
     const uint32_t* inst = a.meta + prog.ops_at + 2u * pc;
     const unsigned w = inst[0], op = w & 255u, arg = inst[1];
     const unsigned dst = (w >> 8) & 255u, lhs = (w >> 16) & 255u, rhs = w >> 24;
-    if (op == kOpSkipIfColZero) {
-      bad |= (w >> 16) == 0 || (w >> 16) >= prog.num_ops - pc || arg >= prog.columns;
-      continue;
-    }
     bad |= op > kOpLoadOne || dst >= slots;
     if (op == kOpAdd || op == kOpMul) bad |= rhs >= slots;
     if (op >= kOpAdd && op <= kOpFmaConst) bad |= lhs >= slots;
@@ -211,13 +281,68 @@ __device__ __noinline__ bool load_panel(const CompactFamilyRoundArgs& a,
 
 template <unsigned Samples>
 __device__ __noinline__ bjc::F128 contract_panel(const CompactFamilyRoundArgs& a,
-                                             const CompactMemberProg& prog, unsigned sample,
-                                             PanelSlots slots, PanelLines<Samples> lines,
-                                             uint64_t zero) {
+                                                 const CompactMemberProg& prog,
+                                                 PanelSlots slots, PanelLines<Samples> lines,
+                                                 uint32_t mask, uint64_t zero) {
   for (unsigned i = 0; i < (a.max_slots ? a.max_slots : kCompactMaxSlots); ++i)
     slots.set(i, bjc::F128{});
-  return eval_member_program(a.meta, a.pub_tables, prog, sample, slots, lines,
-                             zero, a.meta + prog.ops_at);
+  __syncwarp(mask);
+  unsigned result_degree = 0;
+  const auto* code = a.meta + prog.ops_at;
+  for (unsigned pc = 0; pc < prog.num_ops; ++pc) {
+    const unsigned ranks = cp_ldg32(a.meta + prog.knots_at + pc);
+    const unsigned degree = ranks >> 10;
+    const unsigned w = cp_ldg32(code + 2 * pc);
+    const unsigned dst = (w >> 8) & 255;
+    if (dst == prog.result_slot) result_degree = degree;
+    bjc::F128 value{};
+    const bool active = slots.sample <= degree;
+    if (active) {
+      const unsigned x = degree + 1 >= slots.width ? slots.x : slots.sample;
+      const unsigned op = w & 255;
+      const unsigned lhs = (w >> 16) & 255, rhs = w >> 24;
+      const unsigned arg = cp_ldg32(code + 2 * pc + 1);
+      if (op == kOpLoadCol) {
+        value = lines.eval(arg, x);
+      } else if (op == kOpLoadConst) {
+        value = cp_ldg_f128(a.pub_tables + arg);
+      } else if (op == kOpLoadOne) {
+        value = {1, 0};
+      } else if (op == kOpGroupFlagsPrefix) {
+        const auto* payload = a.meta + arg;
+        bjc::F128 prefix = lines.eval(payload[2], x);
+        for (unsigned i = 1; i < rhs; ++i) {
+          const auto flag = lines.eval(payload[2 + i], x);
+          const auto term = bjc::f128_mul(flag, prefix, zero);
+          const auto coeff = cp_ldg_f128(a.pub_tables + payload[1] + i - 1);
+          value = bjc::f128_add(value, bjc::f128_mul(coeff, term, zero));
+          prefix = bjc::f128_add(prefix, flag);
+        }
+        if (payload[0] != kCompactNone)
+          value = bjc::f128_mul(value, lines.eval(payload[0], x), zero);
+      } else {
+        const auto left = slots.read(lhs, ranks & 31, x);
+        const unsigned rd = (ranks >> 5) & 31;
+        bjc::F128 right;
+        if (op == kOpAdd || op == kOpMul)
+          right = slots.read(rhs, rd, x);
+        else if (op == kOpAddCol || op == kOpMulCol)
+          right = lines.eval(arg, x);
+        else
+          right = cp_ldg_f128(a.pub_tables + arg);
+        if (op == kOpAdd || op == kOpAddCol)
+          value = bjc::f128_add(left, right);
+        else
+          value = bjc::f128_mul(left, right, zero);
+        if (op == kOpFmaConst) value = bjc::f128_add(value, slots.read(dst, rd, x));
+      }
+    }
+    // An in-place result must not overwrite another knot's input.
+    __syncwarp(mask);
+    if (active) slots.set(dst, value);
+    __syncwarp(mask);
+  }
+  return slots.read(prog.result_slot, result_degree, slots.x);
 }
 
 template <Phase phase, unsigned Samples>
@@ -234,7 +359,9 @@ __global__ void __launch_bounds__(96, 2)
   const unsigned slot_fields = blockDim.x * slots;
   const unsigned stride = 2u * sizeof(bjc::F128) * prog.columns + kPairRecords * sizeof(DecodedRecord);
   const unsigned capacity = (bytes - slot_fields * sizeof(bjc::F128)) / stride;
-  const unsigned pairs = min(capacity, blockDim.x / max(1u, width));
+  const unsigned warps = min(capacity, blockDim.x / kWarpSize);
+  const unsigned per_warp = min(capacity / max(1u, warps), kWarpSize / max(1u, width));
+  const unsigned pairs = warps * per_warp;
   bool bad = !pairs || !source_dims_valid(a.source) || !check_member(a, prog, slots) ||
              (tid == 0 && device_faulted(a.fault));
   bad = __syncthreads_or(bad) != 0;
@@ -242,9 +369,13 @@ __global__ void __launch_bounds__(96, 2)
   if (!bad) {
     bjc::F128* lines = storage + slot_fields;
     auto* records = reinterpret_cast<DecodedRecord*>(lines + 2 * pairs * prog.columns);
-    const unsigned sample = tid / pairs;
-    const unsigned pair = tid - sample * pairs;
-    const unsigned x = compact_eval_x(sample, skip && prog.width >= 2);
+    const unsigned lane = tid % kWarpSize;
+    const unsigned warp = tid / kWarpSize;
+    const unsigned sample = lane / per_warp;
+    const unsigned local = lane - sample * per_warp;
+    const unsigned pair = warp * per_warp + local;
+    PanelSlots panel{storage + warp * kWarpSize + local, per_warp, width, sample,
+                     compact_eval_x(sample, skip && prog.width >= 2)};
     const uint64_t end = prog.zero_tail ? live_pair_limit(a.source, a.round) : a.pairs;
     const bool stripe = a.pairs <= 64u;
     const unsigned step = stripe ? gridDim.x : 1u;
@@ -255,9 +386,11 @@ __global__ void __launch_bounds__(96, 2)
         bad = true;
         break;
       }
-      if (sample < width && start + pair * step < end) {
-        const bjc::F128 value = contract_panel<Samples>(a, prog, x, PanelSlots{storage + tid},
-                                                   PanelLines<Samples>{lines + pair, pairs}, zero);
+      const bool active = warp < warps && sample < width && start + pair * step < end;
+      const unsigned mask = __ballot_sync(0xffffffffu, active);
+      if (active) {
+        const auto value = contract_panel<Samples>(a, prog, panel, PanelLines<Samples>{lines + pair, pairs},
+                                                   mask, zero);
         sum = bjc::f128_add(sum, value);
       }
       __syncthreads();
@@ -269,8 +402,9 @@ __global__ void __launch_bounds__(96, 2)
   if (tid < kCompactPortStride) {
     bjc::F128 total{};
     if (!bad && tid < width) {
-      for (unsigned j = 0; j < pairs; ++j)
-        total = bjc::f128_add(total, storage[tid * pairs + j]);
+      for (unsigned w = 0; w < warps; ++w)
+        for (unsigned j = 0; j < per_warp; ++j)
+          total = bjc::f128_add(total, storage[w * kWarpSize + tid * per_warp + j]);
     }
     a.partials[(uint64_t(member) * a.blocks + blockIdx.x) * kCompactPortStride + tid] = total;
   }

@@ -17,6 +17,7 @@ use super::super::compact::{
     CompactOp, CompactOpcode, COMPACT_HOT_SLOTS, COMPACT_MAX_GROUP_FLAGS, COMPACT_MAX_SLOTS,
     COMPACT_NONE,
 };
+use super::polynomial::contract;
 use super::{offset, HostedRecordError, Meta};
 
 const SKIP_MIN_PRODUCTS: usize = 4;
@@ -927,9 +928,11 @@ impl Program {
         pub_tables.extend_from_slice(&self.consts);
 
         let ops_at = meta.at()?;
-        let num_ops = offset(self.ops.len())?;
         let mut ops = self.ops;
         mark_column_runs(&mut ops);
+        let mut peak_slots = self.peak_slots;
+        let ops = contract(&ops, self.result_slot, &mut peak_slots);
+        let num_ops = offset(ops.len())?;
         for mut op in ops {
             let code = op.word0 & 0xff;
             if code == CompactOpcode::LoadConst as u32
@@ -947,7 +950,7 @@ impl Program {
             ops_at,
             num_ops,
             result_slot: self.result_slot as u8,
-            peak_slots: self.peak_slots,
+            peak_slots,
             product_count: self.product_count,
         })
     }

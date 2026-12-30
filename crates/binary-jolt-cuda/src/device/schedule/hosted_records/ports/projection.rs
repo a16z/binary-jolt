@@ -426,6 +426,11 @@ impl PortProjectionCapacities {
             )
             || image.members.iter().any(|member| {
                 !fits(member.columns_at, member.columns, 1)
+                    || !fits(
+                        member.knots_at,
+                        member.schedule.num_ops,
+                        image.lane_bits + 1,
+                    )
                     || !fits(member.schedule.ops_at, member.schedule.num_ops, 2)
             })
             || image.round_members.iter().any(|round| {

@@ -138,9 +138,11 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
     }
     let columns_at = meta.len() as u32;
     meta.extend(0..129);
+    let knots_at = meta.len() as u32;
+    meta.extend([0x7fff; 4]);
     let members_at = meta.len();
     let mut shape = Shape::new(16, 1, Vec::new());
-    let md = shape.table(members_at + 5 * 7, 0..=0).expect("programs");
+    let md = shape.table(members_at + 5 * 8, 0..=0).expect("programs");
     let hd = shape.table(ROWS * 4, 0..=0).expect("headers");
     let sd = shape
         .table(BANK_START + 48 + 24, 0..=0)
@@ -172,6 +174,7 @@ fn compact_round_tiles_latch_header_fault() -> Result<(), GpuError> {
                 columns_at,
                 columns: 129,
                 zero_tail: 0,
+                knots_at,
                 width,
             };
             meta.extend(prog.to_words());
