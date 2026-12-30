@@ -497,12 +497,12 @@ pub struct Front<'s> {
 impl<'s> Front<'s> {
     /// The front that `preprocessing` admits at `shape` with `reservations`.
     /// The integer classes run the BitZ front under the row's ZK schedule
-    /// (`specs/zk-bitz.md`, "Planner and admission"). Only the crossing and
+    /// (`specs/zk-bitz.md`, "Planner and admission"). Only the Keccak, crossing and
     /// Xbigint classes have a records host, and more of their records than the
     /// Classes allowance are refused (`specs/zk-whir.md`, "Ordinary layout").
     /// Xgf128 and Zbc classes are checked by their family stages over
-    /// capacity tiles; Keccak reservations are refused, and so is a placement
-    /// on more sheets than the private trace schedules price
+    /// capacity tiles; a placement
+    /// on more sheets than the private trace schedules price is refused
     /// (`specs/zk-whir.md`, "Committed sheets").
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
@@ -525,11 +525,10 @@ impl<'s> Front<'s> {
                         records += capacity;
                     }
                 }
-                RecordType::StraddleLoad(_) | RecordType::StraddleStore(_) => records += capacity,
+                RecordType::StraddleLoad(_)
+                | RecordType::StraddleStore(_)
+                | RecordType::Keccak(_) => records += capacity,
                 RecordType::GfMultiply(_) | RecordType::CarrylessMultiply(_) => {}
-                RecordType::Keccak(_) => {
-                    return Err(DomainError::Context("reserved classes").into());
-                }
             }
         }
         let allowance = classes_allowance(shape.0.get().into()).ok_or_else(length)?;
