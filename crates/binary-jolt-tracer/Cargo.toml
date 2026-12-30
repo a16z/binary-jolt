@@ -10,7 +10,12 @@ workspace = true
 
 [features]
 trace-timing = []
-transpile-experimental = ["dep:blake3", "dep:jolt-field", "dep:keccak", "dep:sha2"]
+transpile-experimental = [
+  "dep:blake3",
+  "dep:jolt-field",
+  "dep:keccak",
+  "dep:sha2",
+]
 test-utils = ["tracer/test-utils"]
 
 [dependencies]
