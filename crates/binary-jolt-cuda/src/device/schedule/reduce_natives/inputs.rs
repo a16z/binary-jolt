@@ -128,7 +128,7 @@ impl NativesInputs<'_> {
     }
 }
 
-/// The constant table of one run: the split equality tables, the member
+/// The constant table of one run: the high equality tables, the member
 /// coefficients, the nibble weight tables and the chunk tables, at the
 /// [`NativesLayout::offsets`]. Refuses relations at other cycle points or
 /// over other chunks than `layout`'s, a capture term, and an increment link
@@ -161,8 +161,7 @@ pub(crate) fn constants(
     let mut table = Vec::with_capacity(layout.fields);
     let (lo, _) = split(layout.log_t);
     for point in points {
-        let (low, high) = point.split_at(lo);
-        table.extend(equality(low));
+        let (_, high) = point.split_at(lo);
         table.extend(equality(high));
     }
     table.extend(&inputs.mirror_challenges.mu);
