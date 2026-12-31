@@ -1176,28 +1176,32 @@ pub(crate) fn run_strict_release_stream_with_counters<S>(
         false,
         counters,
         |pending| {
-            // Node setup drains any previous arena. Both keys must be checked before
-            // opening the new session, but neither depends on the other.
+            // The two serial program digests can overlap. Give each static transform
+            // the whole pool, and keep the node backend on the calling thread.
+            let _key = tracing::info_span!("continuation.block.pre.preprocessing").entered();
             let dispatch = tracing::dispatcher::get_default(Clone::clone);
-            let admission = &release_admission;
-            thread::scope(|scope| {
-                let key =
-                    Builder::new()
-                        .name("base-key".into())
-                        .spawn_scoped(scope, move || {
-                            tracing::dispatcher::with_default(&dispatch, || {
-                                pending.finish(admission)
-                            })
-                        })?;
+            let mut prepared = None;
+            let (state, wait) = rayon::in_place_scope(|scope| {
+                let result = &mut prepared;
+                scope.spawn(move |_| {
+                    *result = Some(catch_unwind(AssertUnwindSafe(|| {
+                        tracing::dispatcher::with_default(&dispatch, || pending.prepare())
+                    })));
+                });
                 let state = setup();
-                let preprocessing = tracing::info_span!("recursion.base_key_wait")
-                    .in_scope(|| key.join())
-                    .map_err(|_| "base key worker panicked");
-                match state {
-                    Ok(state) => Ok((preprocessing??, state)),
-                    Err(error) => combine_worker_panic(Err(error), preprocessing.map(drop)),
-                }
-            })
+                (
+                    state,
+                    tracing::info_span!("recursion.base_key_wait").entered(),
+                )
+            });
+            drop(wait);
+            let prepared = prepared
+                .ok_or("missing base program description")?
+                .map_err(|_| "base key worker panicked");
+            match state {
+                Ok(state) => Ok((prepared??.finish(&release_admission)?, state)),
+                Err(error) => combine_worker_panic(Err(error), prepared.map(drop)),
+            }
         },
         |mut state, request, prepared, planner, session| {
             request.run_stream(

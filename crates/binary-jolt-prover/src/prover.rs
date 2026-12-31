@@ -30,7 +30,7 @@ pub use admission::{family_commitment, CommittedFamily};
 use execution::ProofExecution;
 
 mod descriptor;
-pub use descriptor::PendingAdviceCommit;
+pub use descriptor::{PendingAdviceCommit, PreparedAdviceCommit};
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 pub mod mutant;
 

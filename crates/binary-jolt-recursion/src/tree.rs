@@ -192,7 +192,12 @@ pub(crate) fn prove<P: NodeProver>(
         }
         Ok((&*slot.insert(loaded), driver))
     };
-    let (root, count, mut driver) = thread::scope(|scope| {
+    let FinishedTree {
+        root,
+        count,
+        chunks,
+        mut observe,
+    } = thread::scope(|scope| {
         prove_stream_and_tree(
             scope,
             recursive_entry,
@@ -204,10 +209,9 @@ pub(crate) fn prove<P: NodeProver>(
         )
     })?;
     let image = image.ok_or("missing node image")?;
-    tracing::info_span!("recursion.finish").in_scope(|| driver.prover.finish())?;
     tracing::info_span!("recursion.drop_image").in_scope(|| drop(image.prepared));
     let pin = tracing::info_span!("recursion.pin").entered();
-    let first = driver.chunks.first().ok_or("missing first chunk request")?;
+    let first = chunks.first().ok_or("missing first chunk request")?;
     let request = first.parse().map_err(RootError::Request)?;
     let base_row = admission
         .continuation_advice_row(request.configuration)
@@ -236,16 +240,23 @@ pub(crate) fn prove<P: NodeProver>(
     if verified.chunk_count != count {
         return Err("verified root disagrees with the proved continuation".into());
     }
-    (driver.observe)(ProofEvent::RootVerified {
+    observe(ProofEvent::RootVerified {
         verify_seconds: started.elapsed().as_secs_f64(),
     })?;
     Ok(ProgramProof {
-        chunks: driver.chunks,
+        chunks,
         root,
         interval: verified.interval,
         node_key: image.key,
         base_pin,
     })
+}
+
+struct FinishedTree<F> {
+    root: NodeProof,
+    count: u32,
+    chunks: Vec<ChunkRequest>,
+    observe: F,
 }
 
 fn prove_stream_and_tree<
@@ -261,7 +272,7 @@ fn prove_stream_and_tree<
     admission: &'env Admission,
     node_admission: &'env Admission,
     load: impl FnOnce() -> PipelineResult<(&'env NodeImage<P::Image>, Driver<P, F>)>,
-) -> PipelineResult<(NodeProof, u32, Driver<P, F>)>
+) -> PipelineResult<FinishedTree<F>>
 where
     P::Request: 'scope,
     P::Image: 'env,
@@ -382,8 +393,18 @@ where
     drop(base);
     let root = tracing::info_span!("recursion.nodes").in_scope(|| run.dispatch(&mut driver))?;
     let count = run.chunk_count.ok_or("missing recursion schedule")?;
+    // No further child advice can be requested. Let the worker exit while the
+    // backend releases its arena, then join before publishing a verified root.
+    run.advice_worker.cancel();
+    let finished = tracing::info_span!("recursion.finish").in_scope(|| driver.prover.finish());
     tracing::info_span!("recursion.drain_workers").in_scope(|| drop(run));
-    Ok((root, count, driver))
+    finished?;
+    Ok(FinishedTree {
+        root,
+        count,
+        chunks: driver.chunks,
+        observe: driver.observe,
+    })
 }
 
 // The control supplies the final count, so each verified request can be observed

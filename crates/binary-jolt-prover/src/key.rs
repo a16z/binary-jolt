@@ -487,26 +487,62 @@ pub(crate) fn derive_from_bytecode_descriptor<S: BitsCommitmentDriver>(
     admission: &Admission,
     entry_pc: u64,
 ) -> Result<DerivedProgram<S::Scheme, S>, ProgramKeyError<SchemeError<S>>> {
-    let image = image.into();
-    let ProgramDescription {
-        metadata,
-        program_digest,
-    } = describe(&bytecode, &image, entry_pc)?;
-    ProgramKey::<S::Scheme>::check_descriptor_context(digest, &metadata, admission)?;
-    let suite = admission.selected_row().hash_suite();
-    let transcript = static_transcript_descriptor(digest, &program_digest, &metadata, admission)
-        .map_err(|error| ProgramKeyError::Key(error.with_scheme()))?;
-    let (static_key, rows, state) =
-        commit_static_rows::<S>(setup, suite, &bytecode, &image, &metadata, transcript)?;
-    let key = ProgramKey::new_descriptor(
-        S::verifier_setup(setup),
-        digest,
-        program_digest,
-        metadata,
-        static_key,
-        admission,
-    )?;
-    Ok((key, ProverStatic::new(bytecode, image, rows, Some(state))?))
+    DescribedProgram::new(bytecode, image.into(), entry_pc)?.commit::<S>(setup, digest, admission)
+}
+
+// Keep the validated description bound to the exact rows used for the commitment.
+pub(crate) struct DescribedProgram {
+    bytecode: Arc<Bytecode>,
+    image: Arc<Vec<(u64, u64)>>,
+    description: ProgramDescription,
+}
+
+impl DescribedProgram {
+    pub(crate) fn new(
+        bytecode: Arc<Bytecode>,
+        image: Arc<Vec<(u64, u64)>>,
+        entry_pc: u64,
+    ) -> Result<Self, ProgramError> {
+        let description = describe(&bytecode, &image, entry_pc)?;
+        Ok(Self {
+            bytecode,
+            image,
+            description,
+        })
+    }
+
+    pub(crate) fn commit<S: BitsCommitmentDriver>(
+        self,
+        setup: &S::ProverSetup,
+        digest: DescriptorDigest,
+        admission: &Admission,
+    ) -> Result<DerivedProgram<S::Scheme, S>, ProgramKeyError<SchemeError<S>>> {
+        let Self {
+            bytecode,
+            image,
+            description,
+        } = self;
+        let ProgramDescription {
+            metadata,
+            program_digest,
+        } = description;
+        ProgramKey::<S::Scheme>::check_descriptor_context(digest, &metadata, admission)?;
+        let suite = admission.selected_row().hash_suite();
+        let transcript =
+            static_transcript_descriptor(digest, &program_digest, &metadata, admission)
+                .map_err(|error| ProgramKeyError::Key(error.with_scheme()))?;
+        let (static_key, rows, state) =
+            commit_static_rows::<S>(setup, suite, &bytecode, &image, &metadata, transcript)?;
+        let key = ProgramKey::new_descriptor(
+            S::verifier_setup(setup),
+            digest,
+            program_digest,
+            metadata,
+            static_key,
+            admission,
+        )?;
+        Ok((key, ProverStatic::new(bytecode, image, rows, Some(state))?))
+    }
 }
 
 type StaticCommit<S> = (
