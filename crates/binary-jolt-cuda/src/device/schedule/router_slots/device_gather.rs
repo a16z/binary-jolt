@@ -912,7 +912,7 @@ mod tests {
                 }
             }
         }
-        assert!(gather_scratch_words() > DEVICE_GATHER_TILE * 2);
+        assert_eq!(scalar_from_plan, scalar_expected);
     }
 
     // keep: (c) GPU bjg_gather_prefix_bit_sums matches CPU bit sums across AffineWordXor and Fetched sources and latches fault on invalid bytecode
