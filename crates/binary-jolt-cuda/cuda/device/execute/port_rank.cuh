@@ -33,7 +33,7 @@ __global__ void scan_ports(PortSelection a, unsigned tiles) {
     a.offsets[i] = n;
     n += count;
   }
-  if (n != a.live) a.fault[0] = kFaultRecordCountMismatch;
+  if (n != a.live) atomicCAS(a.fault, 0u, unsigned(kFaultRecordCountMismatch));
 }
 
 __device__ __forceinline__ unsigned port_rank(PortSelection a) {

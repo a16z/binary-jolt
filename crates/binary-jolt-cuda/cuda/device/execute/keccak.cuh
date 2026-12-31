@@ -17,10 +17,10 @@ struct Keccak {
   const Rule* rules;
   uint64_t* rows;
   unsigned* fault;
-  uint64_t tape_words, post_words, lowest;
+  uint64_t tape_words, post_words, lowest, ram_words;
   unsigned port_count, live, capacity, rule_count, height, sponge, codes[2];
 };
-static_assert(sizeof(Keccak) == 152);
+static_assert(sizeof(Keccak) == 160);
 
 __host__ __device__ inline PortSelection select_keccak(const Keccak& p) {
   return {p.ports, p.offsets, p.fault, p.port_count, p.live, p.codes[0], p.codes[1]};
@@ -53,7 +53,7 @@ __global__ void place_keccak(const __grid_constant__ Keccak p) {
       return;
     }
     const auto* words = p.tape + call->tape_off;
-    p.history.call(blockIdx.x * kPortTile + threadIdx.x, rank, p.lowest,
+    p.history.call(blockIdx.x * kPortTile + threadIdx.x, rank, p.lowest, p.ram_words,
                    words + (p.sponge ? 0 : 8), p.post, p.post_words, p.fault);
     if (p.sponge) {
 #pragma unroll

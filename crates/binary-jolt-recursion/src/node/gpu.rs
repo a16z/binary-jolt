@@ -209,27 +209,30 @@ impl NodeProver for GpuNodeProver {
                 })?;
             // Admission decoded this ELF under the registration's profile. The
             // scout consumes only its source and bytecode, never the pending key.
-            let (mut source, scout) = NodeSource::new(
-                image.elf,
-                guest,
-                memory,
-                protected,
-                |elf, image, profile| {
-                    BinaryJoltProgram::from_predecoded_with_mode(
-                        elf,
-                        image,
-                        profile,
-                        DecodeMode::DataHoles,
-                    )
-                },
-            )?;
-            let load = tracing::info_span!("recursion.node.scout.load")
-                .in_scope(|| source.load_segment(directory, scout.bytecode()));
-            source.program.join_prebuilt_segment_source()?;
-            load?;
-            let preprocessing = commitment
-                .join()
-                .map_err(|_| "node key worker panicked")??;
+            let scout_result = (|| -> PipelineResult<_> {
+                let (mut source, scout) = NodeSource::new(
+                    image.elf,
+                    guest,
+                    memory,
+                    protected,
+                    |elf, image, profile| {
+                        BinaryJoltProgram::from_predecoded_with_mode(
+                            elf,
+                            image,
+                            profile,
+                            DecodeMode::DataHoles,
+                        )
+                    },
+                )?;
+                let load = tracing::info_span!("recursion.node.scout.load")
+                    .in_scope(|| source.load_segment(directory, scout.bytecode()));
+                source.program.join_prebuilt_segment_source()?;
+                load?;
+                Ok(source)
+            })();
+            let key = commitment.join();
+            let source = scout_result?;
+            let preprocessing = key.map_err(|_| "node key worker panicked")??;
             Ok((source, preprocessing))
         })?;
         let loaded = HostNode::bind(source, preprocessing, kind, row)?;

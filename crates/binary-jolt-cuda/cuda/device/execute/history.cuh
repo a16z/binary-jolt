@@ -28,7 +28,7 @@ struct History {
     const auto& s = crossings[i];
     const unsigned before = preceding(ports, calls, s.cycle);
     if (before < calls && ports[before].cycle == s.cycle) {
-      atomicExch(fault, unsigned(kFaultPortOutput));
+      atomicCAS(fault, 0u, unsigned(kFaultPortOutput));
       return;
     }
     auto* out = events + 6ull * (i + before);
@@ -40,13 +40,21 @@ struct History {
     out[5] = s.delta[1];
   }
 
-  __device__ void call(unsigned i, unsigned rank, uint64_t lowest, const uint64_t* old,
+  __device__ void call(unsigned i, unsigned rank, uint64_t lowest, uint64_t ram_words,
+                       const uint64_t* old,
                        const uint64_t* post, uint64_t words, unsigned* fault) const {
     const auto& p = ports[i];
     const uint64_t end = i + 1 < calls ? ports[i + 1].post_start : words;
-    if ((!i && p.post_start) || uint64_t(p.post_start) + p.post_len != end) {
-      atomicExch(fault, unsigned(kFaultPortOutput));
+    if (p.port_count > 3 || (!i && p.post_start) || uint64_t(p.post_start) + p.post_len != end) {
+      atomicCAS(fault, 0u, unsigned(kFaultPortOutput));
       return;
+    }
+    for (unsigned j = 0; j < p.port_count; ++j) {
+      const uint64_t addr = p.first_addr[j];
+      if (addr < lowest || ((addr - lowest) & 7u) || (addr - lowest) / 8 >= ram_words) {
+        atomicCAS(fault, 0u, unsigned(kFaultPortOutput));
+        return;
+      }
     }
     auto* out = events + 6ull * (i + preceding(crossings, straddles, p.cycle));
     out[0] = p.cycle | (uint64_t(p.advice_code) << 32) | (1ull << 63);
