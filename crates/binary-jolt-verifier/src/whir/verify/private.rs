@@ -76,14 +76,30 @@ impl PrivateTrace {
         commitment: &WhirCommitment,
         transcript: &mut T,
     ) -> Result<Self, WhirError> {
+        WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
+        let state = Self::bind(suite, schedule, commitment, transcript)?;
+        Ok(Self { state, tags })
+    }
+
+    /// [`Self::commit`] before the caller knows the tags, which [`Self::tagged`] adds.
+    pub fn bind<T: FieldTranscript<F128>>(
+        suite: HashSuite,
+        schedule: Schedule,
+        commitment: &WhirCommitment,
+        transcript: &mut T,
+    ) -> Result<WhirVerifierState, WhirError> {
         if !schedule.masked() {
             return Err(WhirError::InvalidSchedule { level: 0 });
         }
-        WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
         let geometry = Self::geometry(&schedule);
         let context = OracleContext::Geometry(schedule);
-        let state =
-            WhirBits::commit_with_context(suite, geometry, context, commitment, transcript)?;
+        WhirBits::commit_with_context(suite, geometry, context, commitment, transcript)
+    }
+
+    /// The bound `state` with one tag per level.
+    pub fn tagged(state: WhirVerifierState, tags: Vec<TreeTag>) -> Result<Self, WhirError> {
+        let levels = state.context.schedule().levels().len();
+        WhirCommitment::check_length(WhirPart::Levels, levels, tags.len())?;
         Ok(Self { state, tags })
     }
 

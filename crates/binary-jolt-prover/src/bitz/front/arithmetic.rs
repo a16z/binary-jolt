@@ -10,14 +10,18 @@ use binary_jolt_verifier::whir::WhirBits;
 
 impl AuxiliaryCommitted {
     pub fn send(&self, source: &AuxSource, out: &mut Output) -> Result<(), BinaryJoltProverError> {
-        let bytes = match self {
-            Self::Cpu(commitment, _)
-            | Self::Resident { commitment, .. }
-            | Self::Device { commitment, .. } => commitment,
+        let commitment = match self {
+            Self::Cpu(bytes, _)
+            | Self::Resident {
+                commitment: bytes, ..
+            }
+            | Self::Device {
+                commitment: bytes, ..
+            } => WhirCommitment::read_for(bytes, source.geometry(), AuxSource::OPENING)
+                .filter(|root| root.parameters == source.parameters())
+                .ok_or_else(shape)?,
+            Self::Hidden { commitment, .. } => commitment.clone(),
         };
-        let commitment = WhirCommitment::read_for(bytes, source.geometry(), AuxSource::OPENING)
-            .filter(|root| root.parameters == source.parameters())
-            .ok_or_else(shape)?;
         out.append("bitz.auxiliary", "digest", &commitment.root);
         if !commitment.samples.is_empty() {
             out.fields("bitz.auxiliary.samples", &commitment.samples);
@@ -369,7 +373,12 @@ impl IntegerRun {
                 let committed = source
                     .map(|source| {
                         let rows = tables.rows().ok_or_else(shape)?;
-                        let committed =
+                        let committed = if let Some(hiding) = source.hiding_source() {
+                            let (_, mask) = mask.ok_or_else(shape)?;
+                            let native = transcript.integer_prover_transcript();
+                            let commitment = mask.commit_auxiliary(hiding, &rows, native)?;
+                            AuxiliaryCommitted::Hidden { commitment, rows }
+                        } else {
                             tracing::info_span!("bitz.auxiliary_commit").in_scope(|| {
                                 proving
                                     .front::<WhirBits, T, u64>(FrontOp::CommitBitzAuxiliary {
@@ -378,7 +387,8 @@ impl IntegerRun {
                                         transcript,
                                     })?
                                     .into_auxiliary_committed()
-                            })?;
+                            })?
+                        };
                         if let Some(out) = output.as_deref_mut() {
                             committed.send(source, out)?;
                         }
