@@ -144,7 +144,7 @@ fn program_builder_lowers_all_supported_instruction_classes() {
     ];
     let bytecode = Bytecode::with_rows_for_test(rows, &layout);
     let domains = sample_domains(base);
-    ExecProgram::build(&bytecode, &layout, &domains).unwrap();
+    let _program = ExecProgram::build(&bytecode, &layout, &domains).unwrap();
 }
 
 // keep: (e) reject out-of-range register index 32, mismatched layout, and missing record domains
