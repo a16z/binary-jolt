@@ -323,6 +323,7 @@ impl SchedulePlan {
         let data = self.input(&EndState::default(), &values)?;
         let records = self.receipt(&data)?.records;
         let mut rounds = records.rounds.iter();
+        let mut words = records.words.iter();
         let mut digests = records.digests.iter();
         let mut nonces = records.nonces.iter();
         let mut computed = records.computed.as_slice();
@@ -342,6 +343,7 @@ impl SchedulePlan {
                 } => computed.split_off(..values.len as usize).is_some(),
                 Op::Squeeze { into } => squeezed.split_off(..into.len as usize).is_some(),
                 Op::SqueezeIndices { count, .. } => squeezed.split_off(..count as usize).is_some(),
+                Op::AbsorbWord(word) => words.next() == Some(&word),
                 Op::AbsorbDigest { .. } => digests.next().is_some(),
                 Op::Grind { .. } => nonces.next().is_some(),
                 Op::Label(_) | Op::RestartClaim { .. } | Op::Absorb { .. } => true,
@@ -351,7 +353,14 @@ impl SchedulePlan {
                 return Err(ScheduleError::at(index, Failure::TableShape));
             }
         }
-        if rounds.len() + digests.len() + nonces.len() + computed.len() + squeezed.len() != 0 {
+        if rounds.len()
+            + words.len()
+            + digests.len()
+            + nonces.len()
+            + computed.len()
+            + squeezed.len()
+            != 0
+        {
             return Err(ScheduleError::at(
                 self.schedule.ops().len(),
                 Failure::TableShape,
