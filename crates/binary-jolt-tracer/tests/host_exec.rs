@@ -503,6 +503,41 @@ fn native_segment_scout_starts_at_a_pair() {
     assert!(native.next_segment().unwrap().is_none());
 }
 
+// keep: (c) a memory fault must expose only the completed prefix of the native block.
+#[test]
+fn native_segment_fault_preserves_the_interpreter_prefix() {
+    let fixture = Fixture::from_words(
+        &[
+            (1 << 12) | (10 << 7) | 0x17, // auipc x10, 1
+            addi(4, 0, 7),
+            sd(4, 10, 0),
+            ld(5, 10, 0),
+            sd(5, 10, 1),
+            ld(6, 10, 8),
+            sd(6, 10, 16),
+            JOLT_SUCCESS_WORD,
+        ],
+        MemoryConfig {
+            heap_size: 8192,
+            ..MemoryConfig::default()
+        },
+        Configuration::RV64I,
+        vec![],
+    );
+    let (mut interpreter, mut native) = fixture.scouts(no_domains(), &[]);
+    let prefix = interpreter.next_segment().unwrap().unwrap();
+    assert_eq!(native.next_segment().unwrap(), Some(prefix));
+    assert_data(native.data(), interpreter.data());
+    let Err(SegmentError::Step(error @ SourceTraceError::MisalignedAccess { .. })) =
+        interpreter.next_segment()
+    else {
+        unreachable!("unaligned store must fail without Zicclsm")
+    };
+    assert!(matches!(native.next_segment(), Err(SegmentError::Step(actual)) if actual == error));
+    assert_data(native.data(), interpreter.data());
+    assert_eq!(native.take_dirty_pages(), interpreter.take_dirty_pages());
+}
+
 // keep: (c) a refused port leaves the same completed segment prefix as the interpreter
 #[test]
 fn native_segment_scout_returns_prefix_before_a_bigint_refusal() {

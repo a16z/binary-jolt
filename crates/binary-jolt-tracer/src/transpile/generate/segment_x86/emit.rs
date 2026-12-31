@@ -1503,6 +1503,47 @@ fn peephole_block(block: &str, out: &mut String) {
     }
 }
 
+fn is_load(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
+    )
+}
+
+fn is_store(kind: Kind) -> bool {
+    matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD)
+}
+
+// r13 points past the block's single-word accesses. A cold helper needs the
+// actual cursor on entry (also on failure), and may append an extra crossing word.
+#[derive(Clone, Copy)]
+struct BlockTape {
+    remaining: usize,
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+impl BlockTape {
+    fn reserve(self, out: &mut String) {
+        if self.remaining != 0 {
+            writeln!(out, "add r13,{}", self.remaining * 8).unwrap();
+        }
+    }
+
+    fn slot(self, index: usize) -> String {
+        format!("[r13-{}]", (self.remaining - index) * 8)
+    }
+
+    fn rewind(self, cold: &mut String) {
+        writeln!(cold, "sub r13,{}", self.remaining * 8).unwrap();
+    }
+
+    fn after(self, words: usize) -> Self {
+        Self {
+            remaining: self.remaining - words,
+        }
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "all static instruction facts for one load"
@@ -1521,9 +1562,11 @@ fn emit_load(
     rs1: RegLoc,
     imm: i64,
     rows_left: usize,
+    tape: BlockTape,
     allow_misaligned: bool,
     domain: Option<u8>,
 ) {
+    let slot = tape.slot(0);
     let w = width(kind);
     let signed = matches!(kind, Kind::LB | Kind::LH | Kind::LW);
     let sink_spilled = domain.is_none() && matches!(rd, RegLoc::Spilled(_));
@@ -1540,21 +1583,16 @@ fn emit_load(
         .unwrap();
         match rd {
             RegLoc::Pinned(p) => {
-                writeln!(
-                    out,
-                    "mov {},[r14+rax*8]\nmov [r13],{}\nadd r13,8",
-                    p.r64, p.r64
-                )
-                .unwrap();
+                writeln!(out, "mov {},[r14+rax*8]\nmov {slot},{}", p.r64, p.r64).unwrap();
             }
             RegLoc::Spilled(off) => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+                writeln!(out, "mov rdx,[r14+rax*8]\nmov {slot},rdx").unwrap();
                 if !sink_spilled {
                     writeln!(out, "mov {},rdx", mem64(off)).unwrap();
                 }
             }
             RegLoc::Zero => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+                writeln!(out, "mov rdx,[r14+rax*8]\nmov {slot},rdx").unwrap();
             }
         }
     } else {
@@ -1585,7 +1623,7 @@ fn emit_load(
         writeln!(
             out,
             "shr rax,3\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
+             mov rdx,[r14+rax*8]\nmov {slot},rdx",
             mem64(OFF_MAX_REL),
         )
         .unwrap();
@@ -1619,6 +1657,7 @@ fn emit_load(
         mem64(OFF_MAX_REL),
     )
     .unwrap();
+    tape.rewind(cold);
     emit_load_reg(cold, "rax", "eax", rs1);
     if domain.is_none() {
         let helper = cold_load_helper(kind);
@@ -1630,6 +1669,7 @@ fn emit_load(
         )
         .unwrap();
     }
+    tape.after(1).reserve(cold);
     if !sink_spilled {
         emit_store_reg(cold, rd, "rdx");
     }
@@ -1709,9 +1749,11 @@ fn emit_store(
     rs2: RegLoc,
     imm: i64,
     rows_left: usize,
+    tape: BlockTape,
     allow_misaligned: bool,
     domain: Option<u8>,
 ) {
+    let slot = tape.slot(0);
     let w = width(kind);
     if w == 8 {
         emit_ea(out, rs1, imm, 0);
@@ -1726,8 +1768,7 @@ fn emit_store(
             mem64(OFF_MAX_REL),
         )
         .unwrap();
-        emit_sd_word(out, "[r14+rax*8]", "[r13]", rs2);
-        out.push_str("add r13,8\n");
+        emit_sd_word(out, "[r14+rax*8]", &slot, rs2);
     } else {
         emit_ea(out, rs1, imm, 0);
         writeln!(
@@ -1753,7 +1794,7 @@ fn emit_store(
         writeln!(
             out,
             "shr rax,3\nadd rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n\
+             mov rdx,[r14+rax*8]\nmov {slot},rdx\n\
              mov {},rax\nshl ecx,3",
             mem64(OFF_STORE_REL_BIAS),
             mem64(OFF_MAX_REL),
@@ -1782,7 +1823,7 @@ fn emit_store(
         writeln!(
             out,
             "mov rax,{}\nmov [r14+rax*8],rdx\ncmp rdx,1\nsbb rcx,rcx\n\
-             cmp qword ptr [r13-8],1\nadc rcx,0",
+             cmp qword ptr {slot},1\nadc rcx,0",
             mem64(OFF_LOADED),
         )
         .unwrap();
@@ -1798,13 +1839,16 @@ fn emit_store(
         mem64(OFF_MAX_REL),
     )
     .unwrap();
+    tape.rewind(cold);
     emit_load_reg(cold, "rax", "eax", rs1);
     emit_load_reg(cold, "rdx", "edx", rs2);
     writeln!(
         cold,
-        "lea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_access\njmp .L_adone_{id}"
+        "lea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_access"
     )
     .unwrap();
+    tape.after(1).reserve(cold);
+    writeln!(cold, "jmp .L_adone_{id}").unwrap();
 
     writeln!(
         rodata,
@@ -1825,6 +1869,7 @@ fn emit_ld_run(
     rodata: &mut String,
     run: &[(usize, &Instruction)],
     start_rows_left: usize,
+    tape: BlockTape,
     rs1: RegLoc,
     min_imm: i64,
     max_imm: i64,
@@ -1862,18 +1907,13 @@ fn emit_ld_run(
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
-        let tape_off = m * 8;
         let rd = regmap.loc(o.rd.unwrap_or(0));
         let src = if byte_off == 0 {
             "[rax]".to_string()
         } else {
             format!("[rax+{byte_off}]")
         };
-        let dst = if tape_off == 0 {
-            "[r13]".to_string()
-        } else {
-            format!("[r13+{tape_off}]")
-        };
+        let dst = tape.slot(m);
         match rd {
             RegLoc::Pinned(p) => {
                 writeln!(out, "mov {},{src}\nmov {dst},{}", p.r64, p.r64).unwrap();
@@ -1886,7 +1926,7 @@ fn emit_ld_run(
             }
         }
     }
-    writeln!(out, "add r13,{}\n.L_rld_done_{first_id}:", run.len() * 8).unwrap();
+    writeln!(out, ".L_rld_done_{first_id}:").unwrap();
 
     // Cold max update and per-instruction slow-access fallback.
     let max_src = if span_words != 0 { "rcx" } else { "rax" };
@@ -1897,6 +1937,7 @@ fn emit_ld_run(
         mem64(OFF_MAX_REL),
     )
     .unwrap();
+    tape.rewind(cold);
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rd_u8 = o.rd.unwrap_or(0);
@@ -1920,6 +1961,7 @@ fn emit_ld_run(
         )
         .unwrap();
     }
+    tape.after(run.len()).reserve(cold);
     writeln!(cold, "jmp .L_rld_done_{first_id}").unwrap();
 }
 
@@ -1934,6 +1976,7 @@ fn emit_sd_run(
     rodata: &mut String,
     run: &[(usize, &Instruction)],
     start_rows_left: usize,
+    tape: BlockTape,
     rs1: RegLoc,
     min_imm: i64,
     max_imm: i64,
@@ -1981,21 +2024,15 @@ fn emit_sd_run(
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
-        let tape_off = m * 8;
         let rs2 = regmap.loc(o.rs2.unwrap_or(0));
         let slot = if byte_off == 0 {
             "[r14+rax*8]".to_string()
         } else {
             format!("[r14+rax*8+{byte_off}]")
         };
-        let dst = if tape_off == 0 {
-            "[r13]".to_string()
-        } else {
-            format!("[r13+{tape_off}]")
-        };
+        let dst = tape.slot(m);
         emit_sd_word(out, &slot, &dst, rs2);
     }
-    writeln!(out, "add r13,{}", run.len() * 8).unwrap();
     emit_store_census(out, span_words);
     writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
@@ -2008,6 +2045,7 @@ fn emit_sd_run(
         mem64(OFF_MAX_REL),
     )
     .unwrap();
+    tape.rewind(cold);
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rs2 = regmap.loc(o.rs2.unwrap_or(0));
@@ -2030,6 +2068,7 @@ fn emit_sd_run(
         )
         .unwrap();
     }
+    tape.after(run.len()).reserve(cold);
     writeln!(cold, "jmp .L_rsd_done_{first_id}").unwrap();
 }
 
@@ -2119,6 +2158,16 @@ pub(super) fn emit_asm_shards(
             }
 
             let block_slice = &ordinary[start..end];
+            let mut tape = BlockTape {
+                remaining: block_slice
+                    .iter()
+                    .filter(|&&(_, inst)| {
+                        let kind = inst.source_instruction().kind();
+                        !is_native_call(inst) && (is_load(kind) || is_store(kind))
+                    })
+                    .count(),
+            };
+            tape.reserve(&mut block_buf);
             let mut j = 0_usize;
             while j < block_len {
                 let (index, instruction) = block_slice[j];
@@ -2141,8 +2190,13 @@ pub(super) fn emit_asm_shards(
                     writeln!(
                         cold,
                         ".globl jolt_m_{index}\n.hidden jolt_m_{index}\njolt_m_{index}:\n\
-                         sub r12,{rem_len}\njb .L_mst_{index}\n\
-                         jmp .L_mid_{index}\n\
+                         sub r12,{rem_len}\njb .L_mst_{index}"
+                    )
+                    .unwrap();
+                    tape.reserve(&mut cold);
+                    writeln!(
+                        cold,
+                        "jmp .L_mid_{index}\n\
                          .L_mst_{index}:\nadd r12,{rem_len}"
                     )
                     .unwrap();
@@ -2197,6 +2251,7 @@ pub(super) fn emit_asm_shards(
                                 &mut rodata,
                                 run,
                                 block_len - j,
+                                tape,
                                 rs1,
                                 min_imm,
                                 max_imm,
@@ -2210,6 +2265,7 @@ pub(super) fn emit_asm_shards(
                                 &mut rodata,
                                 run,
                                 block_len - j,
+                                tape,
                                 rs1,
                                 min_imm,
                                 max_imm,
@@ -2219,6 +2275,7 @@ pub(super) fn emit_asm_shards(
                         }
                         let last_fallthrough =
                             run[k - 1].1.address().wrapping_add(INSTRUCTION_BYTES);
+                        tape = tape.after(k);
                         j += k;
                         if j == block_len {
                             emit_edge(
@@ -2279,16 +2336,11 @@ pub(super) fn emit_asm_shards(
                     continue;
                 }
 
-                let is_load = matches!(
-                    kind,
-                    Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
-                );
-                let is_store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
                 let repeats = instruction
                     .try_jolt_instruction_row()
                     .is_ok_and(|row| row.self_jump_repeats());
 
-                if is_load {
+                if is_load(kind) {
                     let size = width(kind);
                     let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
                     let site = index as u64
@@ -2308,13 +2360,15 @@ pub(super) fn emit_asm_shards(
                         rs1,
                         imm,
                         rows_left,
+                        tape,
                         allow_misaligned,
                         domain,
                     );
+                    tape = tape.after(1);
                     if is_last {
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                     }
-                } else if is_store {
+                } else if is_store(kind) {
                     let size = width(kind);
                     let site =
                         index as u64 | (u64::from(size.trailing_zeros()) << 32) | (1_u64 << 35);
@@ -2332,9 +2386,11 @@ pub(super) fn emit_asm_shards(
                         rs2,
                         imm,
                         rows_left,
+                        tape,
                         allow_misaligned,
                         domain,
                     );
+                    tape = tape.after(1);
                     if is_last {
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                     }
@@ -2479,6 +2535,7 @@ pub(super) fn emit_asm_shards(
                     block_buf.push_str("inc r12\nmov eax,3\njmp jolt_x86_exit\n");
                 }
             }
+            debug_assert_eq!(tape.remaining, 0);
             peephole_block(&block_buf, &mut text);
         }
 
