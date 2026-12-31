@@ -35,14 +35,21 @@ use binary_jolt_verifier::HashSuite;
 use common::jolt_device::MemoryConfig;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
+fn native_elf() -> Vec<u8> {
+    build_elf64(
+        &[asm::addi(10, 0, 7), asm::jolt_success()],
+        &[],
+        StrtabOrder::GnuLd,
+    )
+}
+
 fn release_mask63_fixture(
     suite: HashSuite,
     policy: DescriptorPolicy,
 ) -> (ProverPreprocessing<WhirBits>, Statement, u64, u8) {
     let row = rows::scoped_eth_block_for(RELEASE_CONFIGURATION, suite).unwrap();
     let admission = Admission::admit(policy, &row.encode()).unwrap();
-    let words = vec![asm::addi(10, 0, 7), asm::jolt_success()];
-    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let elf = native_elf();
     let memory = MemoryConfig {
         max_input_size: 8,
         max_output_size: 8,
@@ -188,6 +195,8 @@ fn strict_release_policy_gates() {
 
 #[derive(Clone, Copy)]
 enum Population {
+    Native,
+    P256,
     Binary,
     MulOnly,
     Joint,
@@ -197,6 +206,9 @@ enum Population {
 fn build_mask63_elf(population: Population) -> Vec<u8> {
     use binary_jolt_isa::{BigintFlavour, KeccakCall};
 
+    if matches!(population, Population::Native) {
+        return native_elf();
+    }
     let mut words = vec![asm::auipc(10, 2), asm::addi(5, 0, 7), asm::addi(6, 0, 11)];
     for lane in 0..8 {
         words.push(asm::sd(10, 5, lane * 8));
@@ -235,7 +247,12 @@ fn build_mask63_elf(population: Population) -> Vec<u8> {
     for lane in 0..4 {
         words.push(asm::sd(11, 6, lane * 8));
     }
-    words.push(BigintFlavour::from_slot(0, false).unwrap().word());
+    let slot = if matches!(population, Population::P256) {
+        2
+    } else {
+        0
+    };
+    words.push(BigintFlavour::from_slot(slot, false).unwrap().word());
     words.push(KeccakCall::Sha3_256_64.word());
     words.push(asm::jolt_success());
     build_elf64(&words, &[], StrtabOrder::GnuLd)
@@ -438,6 +455,21 @@ fn joint_auxiliary_stream_rejects_tampering() {
             proof[start] ^= 1;
             assert!(check(&proof).is_err());
         }
+    }
+}
+
+// keep: (d) early bytecode leases preserve proof bytes with and without hosted port records
+#[test]
+#[ignore = "requires CUDA"]
+fn strict_release_bytecode_leases_match_cpu() {
+    for population in [Population::Native, Population::P256] {
+        let case = occupied(HashSuite::Sha3_256, population);
+        let layouts = case.compiled.shape.memory_layouts_for(&case.families);
+        assert_eq!(
+            layouts.declared_records(),
+            matches!(population, Population::P256)
+        );
+        prove_and_check_parity(case);
     }
 }
 
