@@ -2,16 +2,13 @@
 //! and its first [`DECODED_CYCLES`] cycle rounds. Each round reads its bound
 //! challenges, the batching coefficient and `tau` from device memory. No row
 //! round writes a bank: the decoded cycle rounds read the lane words again at
-//! the full row point, and the last of them writes [`OuterTables::a`] at half
+//! the full row point, and the last of them writes [`OuterTables::a`](super::OuterTables::a) at half
 //! the cycles. The rounds run in the folded stream ahead of
 //! [`FoldedOuter`](super::FoldedOuter)'s fused cycle rounds without a host wait.
 
 use std::ffi::c_void;
 use std::ptr;
 
-use rayon::prelude::*;
-
-use binary_jolt_kernels::outer::lane_rows::{IrregularRows, IRREGULAR};
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::stages::spartan::lane::LANE_ROW_VARIABLES;
 use jolt_field::F128;
@@ -19,11 +16,11 @@ use jolt_field::F128;
 use super::{
     cycle_message, disjoint, extend_equality, launch_all, launch_blocks, running_scalar,
     window_fits, windows_fit, Cuda, CyclePrefix, Kernels, Launch, MessageArgs, OuterPlan,
-    OuterRegions, OuterStep, OuterTables, Region, Slots, Table, DECODED_CYCLES, DEGREE, MAX_BLOCKS,
+    OuterRegions, OuterStep, Region, Slots, Table, DECODED_CYCLES, DEGREE, MAX_BLOCKS,
     SCRATCH_FIELDS, THREADS,
 };
 use crate::device::schedule::{Producer, ProducerStep, ScheduleError};
-use crate::device::{DeviceTable, ProofContext, TableId};
+use crate::device::DeviceTable;
 
 /// Rows of one lane per cycle.
 const LANE_ROWS: usize = 1 << LANE_ROW_VARIABLES;
@@ -89,9 +86,8 @@ const _: () = assert!(size_of::<RowEq>() == 48);
 const _: () = assert!(size_of::<RowArgs>() == 160);
 const _: () = assert!(size_of::<DecodeArgs>() == 200);
 
-/// Fields of the row inputs at `log_t` with `patches` irregular cycles:
-/// `[cycles, words, flags, patches]`. The words are `[A, B′, C″]` per cycle, two
-/// to a field; the flags one byte per cycle, sixteen to a field.
+/// Returns `[cycles, words, flags, patches]` in field units after the cycle count.
+/// The scan uses a third word per cycle before the producer reads resident pairs.
 pub fn row_fields(log_t: usize, patches: usize) -> Option<[usize; 4]> {
     let cycles = 1usize.checked_shl(u32::try_from(log_t).ok()?)?;
     Some([
@@ -100,17 +96,6 @@ pub fn row_fields(log_t: usize, patches: usize) -> Option<[usize; 4]> {
         cycles.div_ceil(16),
         patches.checked_mul(ROW_PATCH_FIELDS)?,
     ])
-}
-
-/// A handle [`RowPatches`] makes read-only once it holds the admitted values.
-pub(crate) trait Seal {
-    fn seal(self) -> Self;
-}
-
-impl Seal for DeviceTable<F128> {
-    fn seal(self) -> Self {
-        self.into_read_only()
-    }
 }
 
 /// The checked flags and patches of the row rounds. Two patches of the same
@@ -123,7 +108,6 @@ pub struct RowPatches<T = DeviceTable<F128>> {
     patches: T,
     cycles: usize,
     count: usize,
-    resident_words: bool,
 }
 
 impl RowPatches {
@@ -152,88 +136,15 @@ impl RowPatches {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
         Ok(Self {
-            flags: flags.seal(),
-            patches: patches.seal(),
+            flags: flags.into_read_only(),
+            patches: patches.into_read_only(),
             cycles,
             count,
-            resident_words: true,
-        })
-    }
-
-    /// Checks the flag byte of every cycle against the `irregular` rows, then
-    /// uploads them into the planned flag and patch tables `ids`, of the sizes
-    /// [`row_fields`] gives. The flag bytes go through the pinned upload slots
-    /// as they are, since sixteen to a field low first is their memory order.
-    /// The copies block, so call this at preparation.
-    pub fn upload(
-        ctx: &ProofContext,
-        [flag_id, patch_id]: [TableId<F128>; 2],
-        flags: &[u8],
-        irregular: &[IrregularRows],
-    ) -> Result<Self, ScheduleError> {
-        Self::admit(flags, irregular, |flags, patches| {
-            let flag_table = ctx.reserve(flag_id, flags.len().div_ceil(16))?;
-            ctx.stage_table(&flag_table, flags)?;
-            Ok([flag_table, DeviceTable::from_host(ctx, patch_id, patches)?])
         })
     }
 }
 
 impl<T> RowPatches<T> {
-    /// Requires exactly one patch, of 64 rows per lane, for each cycle flagged
-    /// [`IRREGULAR`] and no other bit, in increasing cycle order. Only then does
-    /// it hand `upload` the flag bytes and the packed patches, and it seals the
-    /// tables `upload` returns: the flags, sixteen bytes to a field, then the
-    /// patches.
-    pub(crate) fn admit(
-        flags: &[u8],
-        irregular: &[IrregularRows],
-        upload: impl FnOnce(&[u8], &[F128]) -> Result<[T; 2], ScheduleError>,
-    ) -> Result<Self, ScheduleError>
-    where
-        T: Seal,
-    {
-        let flagged: usize = flags
-            .par_chunks(1 << 16)
-            .map(|chunk| chunk.iter().filter(|&&flag| flag & IRREGULAR != 0).count())
-            .sum();
-        let admitted = flagged == irregular.len()
-            && Self::valid_patches(flags.len(), irregular)
-            && irregular
-                .iter()
-                .all(|(cycle, _)| flags.get(*cycle) == Some(&IRREGULAR));
-        if !admitted {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        }
-        let fields = Self::pack(irregular);
-        let [flag_table, patch_table] = upload(flags, &fields)?.map(Seal::seal);
-        Ok(Self {
-            flags: flag_table,
-            patches: patch_table,
-            cycles: flags.len(),
-            count: irregular.len(),
-            resident_words: false,
-        })
-    }
-
-    fn valid_patches(cycles: usize, irregular: &[IrregularRows]) -> bool {
-        irregular.is_sorted_by(|(a, _), (b, _)| a < b)
-            && irregular.iter().all(|(cycle, rows)| {
-                *cycle < cycles && rows.iter().all(|row| row.len() == LANE_ROWS)
-            })
-    }
-
-    fn pack(irregular: &[IrregularRows]) -> Vec<F128> {
-        let mut fields = Vec::with_capacity(irregular.len() * ROW_PATCH_FIELDS);
-        for (cycle, rows) in irregular {
-            fields.push(F128::from_raw(*cycle as u128));
-            for lane in rows {
-                fields.extend_from_slice(lane);
-            }
-        }
-        fields
-    }
-
     /// The flag and patch tables.
     pub(crate) fn tables(&self) -> [T; 2]
     where
@@ -248,7 +159,6 @@ impl<T> RowPatches<T> {
             patches: &self.patches,
             cycles: self.cycles,
             count: self.count,
-            resident_words: self.resident_words,
         }
     }
 }
@@ -256,8 +166,7 @@ impl<T> RowPatches<T> {
 /// The device inputs of the row rounds.
 #[derive(Clone, Copy)]
 pub struct RowTables<'a> {
-    /// The uploaded words `[A, B′, C″]` or checked resident words `[A, B′]` of
-    /// every cycle. An irregular cycle's words are unread.
+    /// Resident words `[A, B′]` per cycle. Irregular cycles use their patches.
     pub words: &'a DeviceTable<F128>,
     /// The checked flag byte of every cycle (`RIGHT_KEY_BIT`, `LESS_THAN`,
     /// `IRREGULAR`) and [`ROW_PATCH_FIELDS`] per irregular cycle.
@@ -314,18 +223,6 @@ pub(crate) struct RowCore<'a, T> {
 }
 
 impl<'a, T: Table> RowCore<'a, T> {
-    /// Refuses read-only banks or scratch, patches checked over another cycle
-    /// count, short inputs, banks or scratch, a window that is not the full cycle
-    /// split, a cycle equality table short of the plan's windows, and any two
-    /// overlapping regions.
-    pub(crate) fn new(
-        plan: &'a OuterPlan,
-        outer: OuterRegions<T>,
-        rows: RowRegions<T>,
-    ) -> Result<Self, ScheduleError> {
-        Self::for_prefix(plan, outer, rows, CyclePrefix(plan.cycle_count()?))
-    }
-
     pub(super) fn for_prefix(
         plan: &'a OuterPlan,
         outer: OuterRegions<T>,
@@ -335,15 +232,10 @@ impl<'a, T: Table> RowCore<'a, T> {
         let [flag_table, patch_table] = rows.patches.tables();
         let windows = plan.cycle_windows();
         let sized = row_fields(prefix.log_t(), rows.patches.count).is_some_and(
-            |[cycles, words, flags, patches]| {
-                let words = if rows.patches.resident_words {
-                    cycles
-                } else {
-                    words
-                };
+            |[cycles, _, flags, patches]| {
                 rows.patches.cycles == cycles
                     && outer.sized(prefix.log_t())
-                    && rows.words.region().fields >= words
+                    && rows.words.region().fields >= cycles
                     && flag_table.region().fields >= flags
                     && patch_table.region().fields >= patches
             },
@@ -427,7 +319,7 @@ impl<'a, T: Table> RowCore<'a, T> {
             round: round as u32,
             blocks,
             patch_blocks,
-            resident_words: u32::from(rows.patches.resident_words),
+            resident_words: 1,
         };
         let mut last = [ptr::null(); 8];
         last[0] = round.checked_sub(1).map_or(ptr::null(), |k| bound[k]);
@@ -446,7 +338,7 @@ impl<'a, T: Table> RowCore<'a, T> {
         };
         let launches = [Launch::Rows(&args), Launch::Message(&message)];
         // SAFETY: every table address is a leased input whose length and
-        // disjointness `new` checked, `RowPatches` admitted one patch per
+        // disjointness `for_prefix` checked, `RowPatches` admitted one patch per
         // irregular cycle, the draws are this step's challenge slots and `out`
         // holds a round's message.
         Ok((
@@ -506,14 +398,14 @@ impl<'a, T: Table> RowCore<'a, T> {
             pairs,
             cycle: cycle as u32,
             blocks,
-            resident_words: u32::from(rows.patches.resident_words),
+            resident_words: 1,
             reserved: 0,
         };
         let message = cycle_message(step, outer.tau, scratch, blocks, cycle, bind)?;
         let (_, stream) = step.destination();
         let launches = [Launch::Decode(&args), Launch::Message(&message)];
         // SAFETY: every table address is a leased input whose length and
-        // disjointness `new` checked (bank `a` holds `2 * pairs` fields per
+        // disjointness `for_prefix` checked (bank `a` holds `2 * pairs` fields per
         // column), `RowPatches` admitted one patch per irregular cycle in
         // increasing order, and the draws are this step's challenge slots.
         Ok((
@@ -532,16 +424,6 @@ pub struct FoldedOuterRows<'a> {
 }
 
 impl<'a> FoldedOuterRows<'a> {
-    /// The row inputs and `outer`'s banks, `tau` and scratch must occupy pairwise
-    /// disjoint device ranges of the sizes [`row_fields`] gives.
-    pub fn new(
-        plan: &'a OuterPlan,
-        outer: OuterTables<'a>,
-        rows: RowTables<'a>,
-    ) -> Result<Self, ScheduleError> {
-        RowCore::new(plan, outer.handles(), rows.handles()).map(Self::over)
-    }
-
     pub(super) fn over(core: RowCore<'a, &'a DeviceTable<F128>>) -> Self {
         let (outer, rows) = (&core.outer, &core.rows);
         let [flags, patches] = rows.patches.tables();
@@ -551,8 +433,7 @@ impl<'a> FoldedOuterRows<'a> {
         Self { core, tables }
     }
 
-    /// Every table the row and decoded rounds read or write: the `row_inputs` of
-    /// [`FoldedOuter::new`](super::FoldedOuter::new).
+    /// Every table the row and decoded rounds read or write.
     pub fn tables(&self) -> &[&'a DeviceTable<F128>] {
         &self.tables
     }

@@ -7,7 +7,6 @@ use binary_jolt_verifier::bitz::bridge::slots::GATHER_DEGREES;
 use jolt_field::F128;
 
 use super::super::outer::Slots;
-use super::super::router_cycles::bridge::ResidentPrefixProvider;
 use super::{ScheduleError, TableId, DEGREE, ROUTER_SLOTS};
 use crate::device::{DeviceTable, ProofContext, Shape};
 
@@ -181,18 +180,6 @@ impl ResidentGatherPlan {
             total_pairs,
             shares,
         })
-    }
-
-    /// Builds a validated resident gather plan from ordered prefix providers.
-    pub fn from_providers(
-        providers: &[&dyn ResidentPrefixProvider],
-    ) -> Result<Self, ScheduleError> {
-        let member_pairs = providers.iter().map(|p| p.pair_count()).collect();
-        let exit_shares = providers
-            .iter()
-            .map(|p| p.exit_share_ranges().to_vec())
-            .collect();
-        Self::new(member_pairs, exit_shares)
     }
 
     pub fn total_pairs(&self) -> usize {
