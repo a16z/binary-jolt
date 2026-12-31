@@ -131,9 +131,9 @@ primary keep class from the [test policy](../.claude/skills/test-policy/SKILL.md
   declarations and incomplete verification. Test every release gate with a failing input.
 
 Inspect normal, build and development edges with `cargo metadata --locked --format-version 1`.
-Keep the existing downstream driver test
-(`crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i`), which proves
-both program modes, passing, and build the verifier alone for the recursion guest. CPU checks suffice for initial ZK proving. Keep existing
+Build the verifier alone for the recursion guest. [The integration spec](zk-integration.md)
+retires the downstream driver test with `BitsCommitmentDriver` and moves its public,
+committed and truncation cases to `binary-jolt-zk-tests`. CPU checks suffice for initial ZK proving. Keep existing
 CUDA checks on shared code. Simulator fixtures test implementation agreement only.
 
 ### Performance
@@ -301,6 +301,8 @@ Use the following division of responsibility when changing a shared rule.
 | Adaptive game, query and invocation budgets, abort policy and P6 | S1, [Combined hiding statement](#combined-hiding-statement) | S2–S6 supply conditional views and errors. S7 supplies the complete transcript and randomness rules. |
 
 #### Crates and dependencies
+
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
 
 The admitted row selects the mode. A Cargo feature or an untrusted proof byte cannot
 switch verifiers. The table lists allowed direct project dependencies for each new crate.
@@ -688,7 +690,7 @@ and [S7, Policy and certification](zk-formats.md#policy-and-certification).
 |---|---|---|
 | M0 · Development baseline | S1, S7 | Verify the source sync against the approved exceptions, CI coverage and protected development branch. |
 | M1 · Design | S1–S7 | Review the proposed specs, decisions, wire census, experiments and obligation registry. Record the M1-8 proof review sequence, an outside model reviewer first and the project owner next. Resolve shared interfaces before code relies on them. The clear compatibility baseline may run in parallel. |
-| M2 · Shared code | S2, S3, S7 | The first wave has landed (see above). Before ZK code changes shared paths, check that the clear compatibility test runs in CI and matches its frozen table hash, and set separate proving and verification tolerances from unchanged runs. Exercise counting and recording on the first verifier stages. Check the event, seed and opening interfaces. Pass clear compatibility, downstream driver, dependency and guest checks. |
+| M2 · Shared code | S2, S3, S7 | The first wave has landed (see above). Before ZK code changes shared paths, check that the clear compatibility test runs in CI and matches its frozen table hash, and set separate proving and verification tolerances from unchanged runs. Exercise counting and recording on the first verifier stages. Check the event, seed and opening interfaces. Pass clear compatibility, downstream driver (a check from before [the integration spec](zk-integration.md) retires the driver), dependency and guest checks. |
 | M3 · Recorded stages | S2, S3, S4, S7 | Exercise public RV64I through an experimental row and test-only opening. Compare revealed test rows with clear checks and count every send. |
 | M4 · Residual | S2, S3 | Match clear verdicts with the binary residual and deferred equations. Run simulator fixtures without a production clear check. |
 | M5 · Hiding WHIR | S2, S3, S7 | Price and check the encoder and opening in parallel with M3–M4 after the initial shared slice. Integrate the public RV64I proof at M5-9 and test the endpoint lookup. Report remaining shape leaks. |
