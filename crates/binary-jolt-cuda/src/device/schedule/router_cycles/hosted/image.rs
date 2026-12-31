@@ -20,7 +20,7 @@ use binary_jolt_verifier::bitz::bridge::weights::{OmegaTensor, TableBits};
 use jolt_field::{One, Zero, F128};
 use rayon::prelude::*;
 
-use super::{equality, packed, shape_error, LinkSource, MAX_WORDS};
+use super::{equality, packed, shape_error, HostedCyclesCapacity, LinkSource, MAX_WORDS};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ProofContext, RankMaps};
 
@@ -358,20 +358,58 @@ impl CycleMap<'_> {
 }
 
 fn active_window(tensor: &OmegaTensor, live: usize) -> Option<(usize, usize)> {
-    if tensor.coefficient.is_zero() || tensor.start() >= live {
+    if tensor.coefficient.is_zero() {
         return None;
     }
     let start = tensor.start();
-    let avail = live - start;
-    let len = u32::try_from(tensor.local_log())
+    let len = window_len(tensor, live);
+    (len > 0).then_some((start, start + len))
+}
+
+fn window_len(tensor: &OmegaTensor, live: usize) -> usize {
+    let avail = live.saturating_sub(tensor.start());
+    u32::try_from(tensor.local_log())
         .ok()
         .and_then(|log| 1usize.checked_shl(log))
-        .map_or(avail, |width| width.min(avail));
-    (len > 0).then_some((start, start + len))
+        .map_or(avail, |width| width.min(avail))
 }
 
 fn effective_high_bits(len: usize, low_log: usize) -> usize {
     ((len - 1) >> low_log).bit_width() as usize
+}
+
+fn split_eq_low_bits(bits: usize) -> usize {
+    if bits <= 2 {
+        0
+    } else {
+        bits / 2
+    }
+}
+
+impl HostedCyclesCapacity {
+    /// One alpha per gather and two fields per term, plus folded low weights
+    /// and split equality tables. Budget before interning or dropping zero terms.
+    pub(crate) fn projected_fields(gathers: &[SourceGather], live: usize) -> usize {
+        gathers.len()
+            + gathers
+                .iter()
+                .flat_map(|gather| gather.omega.table_tensors())
+                .map(|tensor| {
+                    let len = window_len(tensor, live);
+                    if len == 0 {
+                        return 0;
+                    }
+                    let high = effective_high_bits(len, tensor.low_log());
+                    let split = split_eq_low_bits(high);
+                    let equality = match (high, split) {
+                        (0, _) => 0,
+                        (_, 0) => 1 << high,
+                        _ => (1 << split) + (1 << (high - split)),
+                    };
+                    2 + len.min(tensor.low_records()) + equality
+                })
+                .sum::<usize>()
+    }
 }
 
 fn tail_factor(point: &[F128], eff_bits: usize) -> Result<F128, ScheduleError> {
@@ -717,7 +755,7 @@ impl<'a> Builder<'a> {
         if eff_bits == 0 || eff_bits > 30 {
             return Err(shape_error());
         }
-        let lo_bits = if eff_bits <= 2 { 0 } else { eff_bits / 2 };
+        let lo_bits = split_eq_low_bits(eff_bits);
         if let Some(entry) = self.stored_eqs.iter().find(|e| e.point.as_slice() == point) {
             return Ok((entry.at, lo_bits as u32));
         }
