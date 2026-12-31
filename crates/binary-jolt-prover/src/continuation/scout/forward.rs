@@ -507,8 +507,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 start: frontier.checkpoint,
                 fragments: Vec::new(),
                 fragment_record_offsets: Vec::new(),
-                #[cfg(feature = "test-utils")]
-                first_record_end: Vec::new(),
                 boundary_replays: 0,
                 counts: vec![0; count],
                 classes: self

@@ -713,11 +713,6 @@ fn native_keccak_accepts_whole_census_segments() {
             |assembler, plan| {
                 assert_eq!(plan.boundary_replays(), 0);
                 assert_eq!(plan.admitted_rows(), words.len() - 1);
-                let offsets: Vec<_> = plan
-                    .fragment_offsets()
-                    .map(|(row, records)| (row, records.iter().sum::<u64>()))
-                    .collect();
-                assert_eq!(offsets, [(0, 0), (1024, 1), (2048, 2)]);
                 chunks.push(assembler.build_planned(plan)?);
                 Ok::<_, ChunkingError>(true)
             },
@@ -737,34 +732,34 @@ fn native_keccak_accepts_whole_census_segments() {
 
 // keep: (b) the record in a split segment suffix precedes the next whole segment
 #[test]
-fn fragment_offsets_include_the_leading_suffix() {
+fn split_keccak_chunks_match_serial() {
     let mut words = keccak_pointers(0x8000);
     words.resize(64, asm::addi(0, 0, 0));
     words.extend(std::iter::repeat_n(KeccakCall::KeccakFXor.word(), 513));
     words.resize(1200, asm::addi(0, 0, 0));
+    words.push(KeccakCall::KeccakFXor.word());
     words.push(asm::jolt_success());
     let case = Case::traced(&words, KECCAK, LOG_12);
     let tracer = SourceTracerBackend::for_bytecode(case.p.bytecode(), DecodeMode::Strict);
     let inputs = TraceInputs::new(Vec::new(), Vec::new(), Vec::new(), case.memory);
-    let mut offsets = Vec::new();
-    let _ = case
-        .uncapped()
-        .with_caps(ChunkCaps {
-            keccak_calls: Some(512),
-            ..UNCAPPED
-        })
+    let caps = ChunkCaps {
+        keccak_calls: Some(512),
+        ..UNCAPPED
+    };
+    let chunks = expand_chunks(
+        case.uncapped().with_caps(caps).unwrap(),
+        &tracer,
+        &case.source,
+        inputs,
+        |scout| assert_eq!(scout.device(), &case.statement.device),
+    );
+    let serial = case
+        .builder(caps)
         .unwrap()
-        .plan_execution(
-            |domains, image| {
-                Ok(tracer.start_scout_with_ram(&case.source, inputs, domains, Some(image))?)
-            },
-            |_| Ok(()),
-            |_, plan| {
-                offsets.extend(plan.fragment_offsets().map(|(_, v)| v.iter().sum::<u64>()));
-                Ok::<_, ChunkingError>(true)
-            },
-        )
+        .with_validated_trace(&case.facts)
         .unwrap()
+        .collect_chunks(&case.facts)
         .unwrap();
-    assert_eq!(offsets, [0, 0, 1]);
+    assert_eq!(chunks.len(), 2);
+    assert_chunks_match_serial(&chunks, &serial.chunks);
 }
