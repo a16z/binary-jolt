@@ -65,8 +65,11 @@ pub enum PointsError {
     /// A lookup index is outside the actual table, including non-cube tables.
     TableIndex { index: usize, entries: usize },
     #[error("cannot sum {rows} rows from offset {offset}")]
-    /// Row sums past memory, or a coordinate past `u64::MAX`.
+    /// Row sums past memory.
     Rows { rows: u64, offset: u64 },
+    #[error("cells 0..{cells} from offset {offset} pass u64::MAX")]
+    /// A weight whose coordinates pass `u64::MAX`.
+    Offset { offset: u64, cells: u64 },
     #[error("router {router:?} reads no factor {factor:?}")]
     /// A slot lookup names a factor outside the router's source list; only a static
     /// mismatch between a caller and `routes::source_list` reaches it.
@@ -107,7 +110,7 @@ pub fn eq_index<F: JoltField>(point: &[F], index: usize) -> Result<F, PointsErro
             variables: point.len(),
         });
     }
-    Ok(eq_bits(point, index))
+    Ok(eq_bits(point, index as u64))
 }
 
 /// The low `log` coordinates of `point` and the mass `eq(high, first >> log)` of the
@@ -127,7 +130,7 @@ pub(crate) fn dyadic_span<F: JoltField>(
 }
 
 /// `eq(point, index)` for an `index` below `2^point.len()`.
-pub(crate) fn eq_bits<F: JoltField>(point: &[F], index: usize) -> F {
+pub(crate) fn eq_bits<F: JoltField>(point: &[F], index: u64) -> F {
     let bit = |(bit, &r): (usize, &F)| {
         if index.checked_shr(bit as u32).is_some_and(|i| i & 1 != 0) {
             r
@@ -272,14 +275,18 @@ pub fn row_zeros<F: JoltField>(rows: &Range<u64>, offset: u64) -> Result<Vec<F>,
 /// Adds `w·eq(fold, t mod 2^|fold|)` to entry `(t >> |fold|) − first` of `rows`, when that row
 /// is among them.
 pub fn add_row_entry<F: JoltField>(rows: &mut [F], first: u64, fold: &[F], t: u64, w: F) {
-    let row = t.checked_shr(fold.len() as u32).unwrap_or(0);
-    let low = t ^ row.checked_shl(fold.len() as u32).unwrap_or(0);
-    let slot = row
-        .checked_sub(first)
-        .and_then(|r| rows.get_mut(usize::try_from(r).ok()?));
-    if let (Some(slot), Ok(low)) = (slot, usize::try_from(low)) {
-        *slot += w * eq_bits(fold, low);
+    let (row, eq) = row_split(fold, t);
+    let slot = row.checked_sub(first);
+    if let Some(slot) = slot.and_then(|r| rows.get_mut(usize::try_from(r).ok()?)) {
+        *slot += w * eq;
     }
+}
+
+/// The row `t >> |fold|` of flat coordinate `t` and `eq(fold, t mod 2^|fold|)`.
+pub(crate) fn row_split<F: JoltField>(fold: &[F], t: u64) -> (u64, F) {
+    let bits = u32::try_from(fold.len()).unwrap_or(u32::MAX);
+    let row = t.checked_shr(bits).unwrap_or(0);
+    (row, eq_bits(fold, t ^ row.checked_shl(bits).unwrap_or(0)))
 }
 
 /// Allocates one equality table in low-variable-first index order, expanding it

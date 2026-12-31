@@ -29,8 +29,14 @@ pub struct PrivateTrace {
 pub trait SourceWeight {
     /// The coefficients `t < weighed()` that `w` may weigh.
     fn weighed(&self) -> usize;
-    /// `Σ_(t < main) w[t]·eq(point, offset + t)`.
-    fn main(&self, main: usize, point: &[OpeningElement], offset: u64) -> OpeningElement;
+    /// `Σ_(t < main) w[t]·eq(point, offset + t)`. A coordinate past `u64::MAX` is a
+    /// typed error.
+    fn main(
+        &self,
+        main: usize,
+        point: &[OpeningElement],
+        offset: u64,
+    ) -> Result<OpeningElement, PointsError>;
     /// `Σ_(t ≥ main) w[t]·eq(fold, (offset + t) mod 2^|fold|)` on each row
     /// `(offset + t) >> |fold|` in `rows`, from `rows.start`. Rows past memory and a
     /// coordinate past `u64::MAX` are typed errors.
@@ -50,10 +56,21 @@ impl SourceWeight for Vec<OpeningElement> {
         self.len()
     }
 
-    fn main(&self, main: usize, point: &[OpeningElement], offset: u64) -> OpeningElement {
-        let eq = |t: u64| crate::points::eq_index(point, t as usize).unwrap_or_default();
-        let main = self.iter().zip(offset..).take(main);
-        main.map(|(&w, t)| w * eq(t)).sum()
+    fn main(
+        &self,
+        main: usize,
+        point: &[OpeningElement],
+        offset: u64,
+    ) -> Result<OpeningElement, PointsError> {
+        let mut sum = OpeningElement::zero();
+        for (t, &w) in self.iter().enumerate().take(main) {
+            let t = offset.checked_add(t as u64).ok_or(PointsError::Offset {
+                offset,
+                cells: self.len() as u64,
+            })?;
+            sum += w * crate::points::eq_index(point, t as usize).unwrap_or_default();
+        }
+        Ok(sum)
     }
 
     fn rest(
@@ -64,7 +81,11 @@ impl SourceWeight for Vec<OpeningElement> {
         offset: u64,
     ) -> Result<Vec<OpeningElement>, PointsError> {
         let mut sums = row_zeros(&rows, offset)?;
-        for (&w, t) in self.iter().zip(offset..).skip(main) {
+        for (t, &w) in self.iter().enumerate().skip(main) {
+            let t = offset.checked_add(t as u64).ok_or(PointsError::Offset {
+                offset,
+                cells: self.len() as u64,
+            })?;
             add_row_entry(&mut sums, rows.start, fold, t, w);
         }
         Ok(sums)
@@ -163,7 +184,7 @@ impl PrivateTrace {
                 runs: Vec::new(),
                 main: move |q: &[OpeningElement]| {
                     let weight = weight.as_ref().ok_or(WhirError::ClosingIdentityMismatch)?;
-                    Ok(weight.main(main, q, 0))
+                    weight.main(main, q, 0).map_err(WhirError::PointEvaluation)
                 },
             }
         };
@@ -452,7 +473,9 @@ fn joined<'a, T: FieldTranscript<F128>>(
                 weights.iter().zip(&entered).zip(join.slots())
             {
                 let offset = (slots.main as u64) << k;
-                main += weight.main(*flat, &point, offset);
+                main += weight
+                    .main(*flat, &point, offset)
+                    .map_err(WhirError::PointEvaluation)?;
                 for (scale, factors) in samples {
                     main += *scale * shifted_sum(&point, offset, factors, *flat as u64);
                 }

@@ -35,7 +35,6 @@ use binary_jolt_verifier::whir::verify::SourceWeight;
 use binary_jolt_zk_common::residual::eq_table;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
-use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use thiserror::Error;
@@ -1162,9 +1161,14 @@ impl Weight {
     /// at `lo..hi` the part of `cells` a piece covers from its `start`, with `f_i` the product
     /// form of its Frobenius term `i`, and `eval` returning a value per entry of `sums`. The
     /// pieces run serially: their work is too small to repay a parallel split.
-    fn piece_sums<E, Er>(&self, cells: &Range<usize>, sums: &mut [F128], eval: E) -> Result<(), Er>
+    fn piece_sums<E>(
+        &self,
+        cells: &Range<usize>,
+        sums: &mut [F128],
+        eval: E,
+    ) -> Result<(), PointsError>
     where
-        E: Fn(u64, &[[F128; 2]], u64) -> Result<Vec<F128>, Er>,
+        E: Fn(u64, &[[F128; 2]], u64) -> Result<Vec<F128>, PointsError>,
     {
         for piece in &self.pieces {
             let Term {
@@ -1210,17 +1214,19 @@ impl SourceWeight for Weight {
         self.len
     }
 
-    fn main(&self, main: usize, point: &[F128], offset: u64) -> F128 {
+    /// Every coordinate it weighs lies below `offset + main`, which [`reach`] bounds.
+    fn main(&self, main: usize, point: &[F128], offset: u64) -> Result<F128, PointsError> {
+        reach(offset, main)?;
         let eval = |start, f: &[_], len| Ok(vec![shifted_sum(point, offset + start, f, len)]);
         let mut sum = [ZERO];
-        let Ok(()) = self.piece_sums::<_, Infallible>(&(0..main), &mut sum, eval);
+        self.piece_sums(&(0..main), &mut sum, eval)?;
         let [mut sum] = sum;
         for &(x, w) in self.singles(0..main) {
             let t = usize::try_from(offset + x as u64).ok();
             sum += w * t.and_then(|t| eq_index(point, t).ok()).unwrap_or(ZERO);
         }
         let Some((pointers, gamma, clear)) = &self.pointers else {
-            return sum;
+            return Ok(sum);
         };
         let (low, high) = point.split_at(point.len() / 2);
         let (low, high, dual) = (eq_table(low), eq_table(high), &basis().dual);
@@ -1239,10 +1245,11 @@ impl SourceWeight for Weight {
         for pointer in pointers {
             sum += pointer.fold(at, |a, b| a + b, || ZERO);
         }
-        sum
+        Ok(sum)
     }
 
-    /// The pointer indicators lie below `clear`, which is at most `main`.
+    /// The pointer indicators lie below `clear`, which is at most `main`, and every
+    /// coordinate below `offset + self.len`, which [`reach`] bounds.
     fn rest(
         &self,
         main: usize,
@@ -1250,19 +1257,25 @@ impl SourceWeight for Weight {
         rows: Range<u64>,
         offset: u64,
     ) -> Result<Vec<F128>, PointsError> {
+        reach(offset, self.len)?;
         let mut sums = row_zeros(&rows, offset)?;
-        let error = || PointsError::Rows {
-            rows: rows.end.saturating_sub(rows.start),
-            offset,
-        };
-        let at = |x: u64| offset.checked_add(x).ok_or_else(error);
-        let eval = |start, f: &[_], len| shifted_rows(fold, rows.clone(), at(start)?, f, len);
+        let eval = |start, f: &[_], len| shifted_rows(fold, rows.clone(), offset + start, f, len);
         self.piece_sums(&(main..self.len), &mut sums, eval)?;
         for &(x, w) in self.singles(main..self.len) {
-            add_row_entry(&mut sums, rows.start, fold, at(x as u64)?, w);
+            add_row_entry(&mut sums, rows.start, fold, offset + x as u64, w);
         }
         Ok(sums)
     }
+}
+
+/// `Offset` unless every coordinate `offset + t` of a cell `t < end` fits a `u64`.
+fn reach(offset: u64, end: usize) -> Result<(), PointsError> {
+    let last = (end as u64).saturating_sub(1);
+    let fits = offset.checked_add(last).is_some();
+    fits.then_some(()).ok_or(PointsError::Offset {
+        offset,
+        cells: end as u64,
+    })
 }
 
 /// The cells of one parallel task.
