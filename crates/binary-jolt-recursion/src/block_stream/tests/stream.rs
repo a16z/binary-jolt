@@ -692,7 +692,7 @@ fn cuda_stream_refuses_rayon_before_node_setup() {
             StreamPurpose::Recursive,
             None,
             || panic!("started node setup on a Rayon worker"),
-            |_, _| panic!("published on a Rayon worker"),
+            |(), _| panic!("published on a Rayon worker"),
         )
         .err()
         .unwrap();
@@ -720,7 +720,7 @@ fn cuda_node_setup_failure_stops_base_stream() {
         StreamPurpose::Recursive,
         None,
         || Err::<(), _>(IoError::other("node setup failed").into()),
-        |_, _| panic!("published despite node setup failure"),
+        |(), _| panic!("published despite node setup failure"),
     )
     .err()
     .unwrap();
