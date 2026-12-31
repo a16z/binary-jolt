@@ -1,8 +1,8 @@
 {
   "assets": [
     {"path":"crates/binary-jolt-planner/data/binary-jolt-programs.json","sha256":"fc19df1e78c7ff5ace7822714d2f191050f884977278bc4213c8cceeb1c2563d"},
-    {"path":"crates/binary-jolt-planner/data/zk-schedule-records.json","sha256":"70b8e563ad63de70eb3946b116d998c87e39b58dcc2dd3292164f797d0f394ce"},
-    {"path":"crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs","sha256":"15d9e9f971aab07699677ee8a3c1f2cc422188e15ab52a8a1f8fa3dacb8f8d38"},
+    {"path":"crates/binary-jolt-planner/data/zk-schedule-records.json","sha256":"9729e3c20fce639347eccd0123585270eeeff7299f0c3d1164933873dc4b9e82"},
+    {"path":"crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs","sha256":"39125005b471defc838b130f4c222d486d9d1fba8baca714d4af91121659ccf1"},
     {"path":"crates/binary-jolt-verifier/src/bitz/piop/weight/plans.rs","sha256":"41ff058c86a0ba8c063413a376acefd88200eca052f4d265d6ce9f119ed4d998"},
     {"path":"crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs","sha256":"34315828bbb9be2357483699c7ebba1c20a766dc018accbd5b5fe26be5b30121"},
     {"path":"crates/binary-jolt-verifier/src/bitz/plan/tables.rs","sha256":"e23ef55d9822029c4d04bb6dd62573aea65a1578d3e3114922f3f63c91c75e17"},
@@ -320,7 +320,7 @@
     {"owner":"generators","path":"crates/binary-jolt-planner/src/certificate.rs","sha256":"21814eee6bb7cc69f03aea56f7c41b64d1d0a5a259a622a5b15c269069220b41"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/emit.rs","sha256":"17a0f07bb9309d64daac5d1d91cd1ef1aa00291a77a2d48c8a304d56539198e4"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/rust_table.rs","sha256":"e8c04ad2e3c8c51fb8358cd7808a8747cb7c372e57fe68cd3815ee3150354581"},
-    {"owner":"generators","path":"crates/binary-jolt-planner/src/search.rs","sha256":"0db47030fd2fd557926515487fa66d93c01e0b968ef3f93e645b0bd485d65214"},
+    {"owner":"generators","path":"crates/binary-jolt-planner/src/search.rs","sha256":"e9add5aa193f5b40ea9a9cf6f3fe581d0a49cf14528b93c95e24bceae52fad8f"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/zk_records.rs","sha256":"b5448b8cc941e09bc9ea1b3f0d7a46bf73a2f4b2df9a261742538f35de0381ef"},
     {"owner":"generators","path":"crates/binary-jolt-verifier/src/bitz/piop/weight/generate.rs","sha256":"6a4aa5d474cb730f46ed3ab21f2a6f61bb1a8e2ad5c0770e98c8b651aa663fdb"},
     {"owner":"generators","path":"crates/binary-jolt-verifier/src/bitz/plan/layout.rs","sha256":"2e13125f7cefa244f6c139f8aaba3114df34a6b00469d9b7b539c3dad1b5335c"},
