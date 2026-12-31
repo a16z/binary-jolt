@@ -11,7 +11,7 @@ use std::{
 };
 
 use binary_jolt_arith::family::segments::Rect;
-use binary_jolt_arith::Configuration;
+use binary_jolt_arith::{Bytecode, Configuration};
 use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandInput};
 use binary_jolt_prover::{continuation::AssembledChunk, prover::ProverPreprocessing};
 use binary_jolt_verifier::{
@@ -116,6 +116,7 @@ pub(crate) struct CompiledCut {
 
 #[derive(Debug, Default)]
 pub(crate) struct CutPlanCache {
+    bytecode: Option<Arc<Bytecode>>,
     entries: Vec<(CutPlanKey, Arc<CompiledCut>)>,
     artifacts: StreamArtifacts,
 }
@@ -132,6 +133,19 @@ impl CutPlanCache {
     ) -> Result<Arc<CompiledCut>, Box<dyn Error>> {
         let key = validated_key(preprocessing)?;
         validate_cut(log_t, preprocessing, key, index, role, cut)?;
+        // Compiled cuts can bypass both router caches. Bind all three to the
+        // same immutable allocation before looking up a cut by digest.
+        let bytecode = preprocessing.shared_bytecode().bytecode();
+        if self
+            .bytecode
+            .as_ref()
+            .is_none_or(|old| !Arc::ptr_eq(old, bytecode))
+        {
+            *self = Self {
+                bytecode: Some(Arc::clone(bytecode)),
+                ..Self::default()
+            };
+        }
         let verifier = preprocessing.verifier();
         let configuration = preprocessing.bytecode().configuration();
         let plan_key = CutPlanKey {

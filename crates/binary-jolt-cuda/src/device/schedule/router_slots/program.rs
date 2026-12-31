@@ -480,14 +480,19 @@ impl RouteWeights {
         let offset = packed.len();
         let mut count = 0u32;
         let mut field = 0u128;
+        let mut fold_end = 0;
         for (shape, pass) in shapes.iter().zip(passes) {
+            fold_end += shape.fold_len();
             for entry in shape.route() {
                 // RouterShape validates the three axes. check_indices bounds
                 // the two slices, and the source offset includes the shape base.
                 let source = indices[pass.src_offset as usize + (entry.source >> SOURCE_BITS)];
                 let selector = indices[pass.sel_offset as usize + entry.selector];
-                let at = source + selector + (entry.source & 63) as u32;
-                if at > u32::MAX >> bits {
+                let at = source
+                    .checked_add(selector)
+                    .and_then(|base| base.checked_add((entry.source & 63) as u32))
+                    .ok_or(invalid)?;
+                if at as usize >= fold_end || at > u32::MAX >> bits {
                     return Err(invalid);
                 }
                 let route = (at << bits) | entry.column as u32;
