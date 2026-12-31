@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::Arc;
+use tracing::field::Empty;
 
 pub(crate) mod cycle;
 
@@ -756,8 +757,8 @@ impl<'a> Projection<'a> {
             "bitz.bridge.prefix_run",
             live = self.live,
             jobs = self.jobs.len(),
-            stripes = tracing::field::Empty,
-            entries = tracing::field::Empty
+            stripes = Empty,
+            entries = Empty
         )
         .entered();
         let contract = mode == OutputMode::Split;
