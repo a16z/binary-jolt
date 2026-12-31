@@ -5,6 +5,7 @@ use binary_jolt_kernels::memory::ports::{RamPortError, RamPortEvents, RamPortId,
 use binary_jolt_prover::plane::CycleReader;
 use binary_jolt_verifier::stages::memory::read::ports::RamPortFamily;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
+use std::mem;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
@@ -16,7 +17,7 @@ use super::{
 };
 use crate::device::schedule::preparation_pool;
 use crate::device::schedule::ram::ports::{CallCounts, PortLease};
-use crate::device::{RamDigest, ReadPortScratch, StreamInputs};
+use crate::device::{HostScratch, RamDigest, ReadPortScratch, StreamInputs};
 
 #[derive(Debug, Default)]
 pub(in crate::backend) struct ReadPorts {
@@ -60,7 +61,10 @@ impl CudaSession<'_> {
             && self.stream.is_some()
             && StreamInputs::can_cache_initial(self.context(), read.initial);
         let pool = preparation_pool().map_err(device_error)?;
-        let scratch = self.host_scratch.take_read_ports();
+        let scratch = ReadBuffers {
+            pool: Arc::clone(&self.host_scratch),
+            halves: self.host_scratch.take_read_ports(),
+        };
         // Keep CUDA and transcript access on the caller, including on a single-worker pool.
         let _overlap = tracing::info_span!("cuda.router_cycles.with_read_preparation").entered();
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
@@ -133,39 +137,44 @@ impl CudaSession<'_> {
         {
             Some(prepared.encoded)
         } else {
-            self.host_scratch
-                .return_read_ports(prepared.encoded.buffers);
             None
         }
     }
+}
 
-    pub(super) fn return_read_port_buffers(&self, buffers: [ReadPortScratch; 2]) {
-        self.host_scratch.return_read_ports(buffers);
+#[derive(Debug)]
+struct ReadBuffers {
+    pool: Arc<HostScratch>,
+    halves: [ReadPortScratch; 2],
+}
+
+impl Drop for ReadBuffers {
+    fn drop(&mut self) {
+        self.pool.return_read_ports(mem::take(&mut self.halves));
     }
 }
 
 #[derive(Debug)]
 pub(super) struct Encoded {
-    pub(super) buffers: [ReadPortScratch; 2],
+    scratch: ReadBuffers,
     pub(super) calls: CallCounts,
     pub(super) counts: RamPortCounts,
 }
 
+impl Encoded {
+    pub(super) fn buffers(&self) -> &[ReadPortScratch; 2] {
+        &self.scratch.halves
+    }
+}
+
 struct EncodeState {
     configuration: Configuration,
-    records: Vec<[u64; 6]>,
-    deltas: Vec<u64>,
     calls: Vec<(PortCall, u32)>,
     counts: RamPortCounts,
 }
 
 impl EncodeState {
-    fn new(
-        configuration: Configuration,
-        plan: &RamPortPlan,
-        records: Vec<[u64; 6]>,
-        deltas: Vec<u64>,
-    ) -> Self {
+    fn new(configuration: Configuration, plan: &RamPortPlan) -> Self {
         let calls = plan
             .families()
             .iter()
@@ -182,17 +191,8 @@ impl EncodeState {
         };
         Self {
             configuration,
-            records,
-            deltas,
             calls,
             counts,
-        }
-    }
-
-    fn into_scratch(self) -> ReadPortScratch {
-        ReadPortScratch {
-            records: self.records,
-            deltas: self.deltas,
         }
     }
 
@@ -203,6 +203,7 @@ impl EncodeState {
         cycle: usize,
         words: &[RamPortWord],
         id: RamPortId,
+        scratch: &mut ReadPortScratch,
     ) -> Result<(), BinaryJoltProverError> {
         let fetch = reader.port_fetch(cycle)?;
         let tag = u64::from(u32::try_from(cycle).map_err(|_| RamPortError::Capacity)?);
@@ -248,9 +249,9 @@ impl EncodeState {
                 return Err(RamPortError::Shape.into());
             }
             *live += 1;
-            let start = self.deltas.len();
-            let [a, b, c] = call_bases(*call, id, words, &mut self.deltas)?;
-            self.counts.writers += self.deltas.len() - start;
+            let start = scratch.deltas.len();
+            let [a, b, c] = call_bases(*call, id, words, &mut scratch.deltas)?;
+            self.counts.writers += scratch.deltas.len() - start;
             [
                 tag | (fetch.fetched.imm << 32) | (1 << 63),
                 a,
@@ -262,7 +263,7 @@ impl EncodeState {
         };
         self.counts.occurrences += words.len();
         self.counts.writer_groups += usize::from(family.writes);
-        self.records.push(record);
+        scratch.records.push(record);
         Ok(())
     }
 }
@@ -272,13 +273,13 @@ struct Half {
     ranks: Vec<Option<Range<usize>>>,
 }
 
-fn finish(mut head: EncodeState, tail: ReadPortScratch) -> Result<Encoded, BinaryJoltProverError> {
-    head.counts.groups = head.records.len() + tail.records.len();
+fn finish(mut head: EncodeState, scratch: ReadBuffers) -> Result<Encoded, BinaryJoltProverError> {
+    head.counts.groups = scratch.halves.iter().map(|half| half.records.len()).sum();
     head.counts.cycles = head.counts.groups;
     Ok(Encoded {
         calls: CallCounts::new(&head.calls).map_err(device_error)?,
         counts: head.counts,
-        buffers: [head.into_scratch(), tail],
+        scratch,
     })
 }
 
@@ -286,21 +287,18 @@ fn encode_range<D: DigitWord>(
     reader: &CycleReader<'_, D>,
     plan: &RamPortPlan,
     range: Range<usize>,
-    scratch: ReadPortScratch,
+    scratch: &mut ReadPortScratch,
 ) -> Result<Half, BinaryJoltProverError> {
     let witness = reader.common();
     let events = witness.ram_port_events();
-    let ReadPortScratch {
-        mut records,
-        mut deltas,
-    } = scratch;
+    let ReadPortScratch { records, deltas } = scratch;
     records.clear();
     records.reserve_exact(range.len());
     deltas.clear();
     if deltas.capacity() == 0 {
         deltas.reserve_exact(events.word_count().div_ceil(2));
     }
-    let mut state = EncodeState::new(witness.layout().configuration(), plan, records, deltas);
+    let mut state = EncodeState::new(witness.layout().configuration(), plan);
     let mut ranks = vec![None; plan.families().len()];
     let head = range.start == 0;
     for index in range {
@@ -318,23 +316,28 @@ fn encode_range<D: DigitWord>(
             return Err(RamPortError::Shape.into());
         }
         span.end = span.end.checked_add(1).ok_or(RamPortError::Shape)?;
-        state.encode_record(reader, family, cycle, words, id)?;
+        state.encode_record(reader, family, cycle, words, id, scratch)?;
     }
     Ok(Half { state, ranks })
 }
 
-fn merge_encoded_halves(head: Half, tail: Half) -> Result<Encoded, BinaryJoltProverError> {
+fn merge_encoded_halves(
+    head: Half,
+    tail: Half,
+    mut scratch: ReadBuffers,
+) -> Result<Encoded, BinaryJoltProverError> {
     for (left, right) in head.ranks.iter().zip(&tail.ranks) {
         let next = left.as_ref().map_or(0, |r| r.end);
         if right.as_ref().is_some_and(|r| r.start != next) {
             return Err(RamPortError::Shape.into());
         }
     }
-    let (mut head, mut tail) = (head.state, tail.state);
+    let (mut head, tail) = (head.state, tail.state);
     // Crossing deltas are inline. Calls index the concatenated writing-port stream.
-    let delta_offset = head.deltas.len() as u64;
+    let [left, right] = &mut scratch.halves;
+    let delta_offset = left.deltas.len() as u64;
     if delta_offset != 0 {
-        for [tag, _, _, _, start, _] in &mut tail.records {
+        for [tag, _, _, _, start, _] in &mut right.records {
             if *tag & (1 << 63) != 0 {
                 *start = start
                     .checked_add(delta_offset)
@@ -348,28 +351,29 @@ fn merge_encoded_halves(head: Half, tail: Half) -> Result<Encoded, BinaryJoltPro
     head.counts.occurrences += tail.counts.occurrences;
     head.counts.writers += tail.counts.writers;
     head.counts.writer_groups += tail.counts.writer_groups;
-    finish(head, tail.into_scratch())
+    finish(head, scratch)
 }
 
 fn encode_ranges<D: DigitWord>(
     reader: &CycleReader<'_, D>,
     plan: &RamPortPlan,
-    [left, right]: [ReadPortScratch; 2],
+    mut scratch: ReadBuffers,
     dispatch: &Dispatch,
 ) -> Result<Encoded, BinaryJoltProverError> {
     // Keep small scans on one worker to limit contention with next-cut expansion.
     const SERIAL_RECORDS: usize = (32 << 20) / size_of::<[u64; 6]>();
     let total = reader.common().ram_port_events().record_count();
+    let [left, right] = &mut scratch.halves;
     if total < 2 {
         let head = encode_range(reader, plan, 0..total, left)?;
-        return finish(head.state, right);
+        return finish(head.state, scratch);
     }
     let mid = total / 2;
-    let head = || {
+    let mut head = || {
         let _span = tracing::info_span!("cuda.memory.read.precompute.half0").entered();
         encode_range(reader, plan, 0..mid, left)
     };
-    let tail = || {
+    let mut tail = || {
         tracing::dispatcher::with_default(dispatch, || {
             let _span = tracing::info_span!("cuda.memory.read.precompute.half1").entered();
             encode_range(reader, plan, mid..total, right)
@@ -380,7 +384,7 @@ fn encode_ranges<D: DigitWord>(
     } else {
         rayon::join(head, tail)
     };
-    merge_encoded_halves(head?, tail?)
+    merge_encoded_halves(head?, tail?, scratch)
 }
 
 fn call_bases(
