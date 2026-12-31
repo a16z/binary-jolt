@@ -208,15 +208,33 @@ pub fn shifted_rows<F: JoltField>(
             continue;
         };
         let top = end.saturating_add(from & 1).min(size);
-        for h in rows.start.saturating_sub(first)..rows.end.saturating_sub(first).min(top) {
-            let product = (m..n).map(|l| fx(f, l, bit(h, l - m)));
+        let hs = rows.start.saturating_sub(first)..rows.end.saturating_sub(first).min(top);
+        for (h, product) in hs
+            .clone()
+            .zip(range_products(f.get(m..).unwrap_or_default(), hs))
+        {
             let slot = usize::try_from(first + h - rows.start).ok();
             if let Some(slot) = slot.and_then(|slot| sums.get_mut(slot)) {
-                *slot += value * product.fold(F::one(), |acc, y| acc * y);
+                *slot += value * product;
             }
         }
     }
     Ok(sums)
+}
+
+/// `Π_l g[l][bit(h, l)]` for each `h` of `hs`, all below `2^|g|`, in order. The prefixes
+/// of `h` that reach `hs` share their partial products, which costs `O(|hs| + |g|)`.
+fn range_products<F: JoltField>(g: &[[F; 2]], hs: Range<u64>) -> Vec<F> {
+    let (start, end) = (u128::from(hs.start), u128::from(hs.end));
+    let mut nodes = vec![(0_u128, F::one())];
+    for (l, &[g0, g1]) in g.iter().enumerate().rev() {
+        let reaches = |&(prefix, _): &(u128, F)| prefix << l < end && (prefix + 1) << l > start;
+        let children = nodes
+            .iter()
+            .flat_map(|&(prefix, p)| [(2 * prefix, p * g0), (2 * prefix + 1, p * g1)]);
+        nodes = children.filter(reaches).collect();
+    }
+    nodes.into_iter().map(|(_, p)| p).collect()
 }
 
 /// Bit `l` of `value`, zero from bit 64 on.
@@ -242,16 +260,26 @@ fn advance<F: JoltField>(
     eq: impl Fn(u64) -> F,
 ) -> [F; 4] {
     let mut next = [F::zero(); 4];
+    let eq = [eq(0), eq(1)];
+    let free = f.get(l).is_some();
+    let weight: [[F; 2]; 2] = if free {
+        std::array::from_fn(|x| eq.map(|e| fx(f, l, x as u64) * e))
+    } else {
+        [eq; 2]
+    };
     for (from, &value) in (0..).zip(&state) {
-        for x in 0..if l < f.len() { 2 } else { 1 } {
+        for x in 0..=u64::from(free) {
             let sum = x + bit(offset, l) + (from >> 1);
             let less = match (x, bit(len, l)) {
                 (0, 1) => 1,
                 (1, 0) => 0,
                 _ => from & 1,
             };
-            if let Some(slot) = next.get_mut(((sum >> 1) * 2 + less) as usize) {
-                *slot += value * fx(f, l, x) * eq(sum & 1);
+            let w = weight
+                .get(x as usize)
+                .and_then(|w| w.get((sum & 1) as usize));
+            if let Some((slot, w)) = next.get_mut(((sum >> 1) * 2 + less) as usize).zip(w) {
+                *slot += value * *w;
             }
         }
     }
