@@ -203,16 +203,15 @@ __device__ __forceinline__ uint64_t pack_digits(const RouterFoldArgs& a, const u
   return packed;
 }
 
-// The cycle pass reads one aligned sector per fetched instruction. Only PC
-// and the exit flag live in the second table, after all the hot rows.
-__device__ __forceinline__ const uint64_t* cold_row(const RouterFoldArgs& a, const uint64_t* row) {
-  return a.program + a.bytecode_rows * kHotWords + (row - a.program) / kHotWords * 2;
+// The hot rows are followed by one PC per row, then one exit byte per row.
+__device__ __forceinline__ const uint64_t* pcs(const RouterFoldArgs& a) {
+  return a.program + a.bytecode_rows * kHotWords;
 }
 
 __device__ __forceinline__ uint64_t bytecode_word(const RouterFoldArgs& a, const uint64_t* row,
                                                   unsigned word) {
   if (row == nullptr) return 0;
-  return word == 3 ? cold_row(a, row)[0] : row[word];
+  return word == 3 ? pcs(a)[(row - a.program) / kHotWords] : row[word];
 }
 
 template <bool Statics, unsigned Groups>
@@ -481,7 +480,8 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
     }
     const uint64_t* row = index < a.bytecode_rows ? a.program + index * kHotWords : nullptr;
     const uint64_t row_digits = row != nullptr ? row[3] : 0;
-    const uint64_t flags = Statics && row != nullptr ? cold_row(a, row)[1] : 0;
+    const auto* exits = reinterpret_cast<const uint8_t*>(pcs(a) + a.bytecode_rows);
+    const uint64_t flags = Statics && row != nullptr ? exits[index] : 0;
     const bool valid = (live >> lane) & 1;
     PackedDigits<Groups> digits{row_digits, 0, {}};
     if constexpr (!Statics) {
@@ -873,9 +873,8 @@ extern "C" int bjg_router_slots_gather_exit(const RouterGatherExit* args, void* 
 namespace {
 
 __global__ void router_weights(const F128* columns, unsigned column_bits, unsigned routes,
-                               F128* weights) {
+                               const uint32_t* route, F128* weights) {
   const unsigned count = 1u << column_bits;
-  const auto* route = reinterpret_cast<const uint32_t*>(columns + count);
   for (uint64_t i = blockIdx.x * blockDim.x + threadIdx.x; i < routes;
        i += uint64_t(gridDim.x) * blockDim.x) {
     const unsigned pair = route[i];
@@ -886,12 +885,13 @@ __global__ void router_weights(const F128* columns, unsigned column_bits, unsign
 }  // namespace
 
 extern "C" int bjg_router_slots_weights(const F128* columns, uint32_t column_bits, uint32_t routes,
-                                        F128* weights, uint64_t fields, void* stream) {
+                                        const uint32_t* route, F128* weights, uint64_t fields,
+                                        void* stream) {
   if (column_bits >= 32) return int(cudaErrorInvalidValue);
   const cudaStream_t s = cudaStream_t(stream);
   const cudaError_t cleared = cudaMemsetAsync(weights, 0, fields * sizeof(F128), s);
   if (cleared != cudaSuccess || routes == 0) return int(cleared);
   router_weights<<<bjg::grid_for(routes), bjg::kBlockThreads, 0, s>>>(columns, column_bits, routes,
-                                                                    weights);
+                                                                    route, weights);
   return int(cudaGetLastError());
 }

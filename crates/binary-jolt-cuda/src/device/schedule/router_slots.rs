@@ -168,6 +168,7 @@ struct ShapeAt {
 /// with each shape's occupied slots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RouterSlotsPlan {
+    route_fields: usize,
     slots: usize,
     occupied: Vec<Vec<usize>>,
     steps: Vec<(usize, SlotsStep)>,
@@ -339,6 +340,7 @@ impl RouterSlotsPlan {
             && (prefix_members != 0) == restart;
         complete
             .then_some(Self {
+                route_fields: RouteWeights::fields(shapes),
                 slots,
                 occupied,
                 steps,
@@ -479,13 +481,14 @@ impl<'a> RouterSlotsTables<'a> {
     }
 }
 
-/// On the round-zero stream the partials hold the point, output columns
-/// and packed routes until the fold clears them for accumulation.
+/// The point and output columns occupy the partials until the first clear.
+/// The packed routes are a suffix of the immutable program.
 pub(crate) struct FoldLaunch {
     args: FoldArgs,
     weight: Handle,
     column_bits: u32,
     routes: u32,
+    route: *const c_void,
 }
 
 /// One kernel launch of the batch.
@@ -1049,6 +1052,10 @@ impl<'a> RouterSlots<'a> {
             weight,
             column_bits: weights.column_bits,
             routes: weights.count,
+            route: inputs
+                .program
+                .device()
+                .wrapping_byte_add(weights.offset * size_of::<F128>()),
         })?;
         let mut leased = self.inputs;
         leased.extend(fold_inputs);
@@ -1528,7 +1535,7 @@ impl RouterSlotsProgram {
             fold_program.bytecode_rows(),
         )
         .ok_or_else(shape_error)?;
-        if self.log_t + call.output_weights.len() + weights.packed.len() > partial_fields {
+        if self.log_t + call.output_weights.len() > partial_fields {
             return Err(shape_error());
         }
         let uploaded = {
@@ -1563,11 +1570,6 @@ impl RouterSlotsProgram {
             let partials = ctx.reserve(self.layout.partials, partial_fields)?;
             ctx.write_host(&partials, call.r_1)?;
             ctx.write_host_at(&partials, self.log_t, call.output_weights)?;
-            ctx.write_host_at(
-                &partials,
-                self.log_t + call.output_weights.len(),
-                &weights.packed,
-            )?;
             (prepared, tables, partials, gathers)
         };
         let (
@@ -1728,9 +1730,9 @@ impl RouterSlotsLayout {
             FoldProgram::equality_len(cycles),
             program,
         ];
-        let partial_fields =
-            FoldProgram::partial_fields(cycles, plan.fold_fields(), FoldProgram::max_rows(program))
-                .ok_or(PlanError::Overflow)?;
+        let rows = FoldProgram::max_rows(program, plan.route_fields).ok_or(PlanError::Overflow)?;
+        let partial_fields = FoldProgram::partial_fields(cycles, plan.fold_fields(), rows)
+            .ok_or(PlanError::Overflow)?;
         let (tables, partials, bytes) = shape.declaring(|shape| {
             let tables = lens
                 .iter()
@@ -1783,6 +1785,7 @@ mod ffi {
                 columns: *const c_void,
                 column_bits: u32,
                 routes: u32,
+                route: *const c_void,
                 weight: Handle,
                 fields: u64,
                 stream: Handle,
@@ -1842,13 +1845,14 @@ mod ffi {
             return status;
         }
         crate::device::telemetry::called("bjg_router_slots_weights");
-        // SAFETY: the staged columns and checked routes follow the point.
-        // The fold clears partials only after both consumers on this stream.
+        // SAFETY: the leased program contains all checked route indices.
+        // The fold clears the staged columns later on this stream.
         let status = unsafe {
             raw::bjg_router_slots_weights(
                 point(bits),
                 launch.column_bits,
                 launch.routes,
+                launch.route,
                 launch.weight,
                 args.fold_fields,
                 stream,

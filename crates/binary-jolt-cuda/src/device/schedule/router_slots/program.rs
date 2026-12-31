@@ -27,7 +27,7 @@ pub const MAX_SOURCES: usize = 16;
 /// The five shapes, then the `Exit` share of the Branch selector.
 pub(crate) const PASSES: usize = SHAPES + 1;
 pub(crate) const MAX_TRACE_WORDS: usize = 8;
-const ROW_STRIDE: usize = 6;
+const ROW_BYTES: usize = 5 * size_of::<u64>() + 1;
 pub(super) const ROW_DIGITS: usize = 8;
 const BYTECODE_WORDS: usize = 4;
 const SOURCE_BITS: usize = 6;
@@ -220,8 +220,9 @@ impl FoldProgram {
             return Err(Unsupported("folds past 2^32 fields"));
         }
         check_indices(shapes, &passes, &builder.indices)?;
-        let weights = RouteWeights::new(shapes, &passes, &builder.indices)?;
-        let mut words = Vec::with_capacity(bytecode.len() * ROW_STRIDE);
+        let row_words = (bytecode.len() * ROW_BYTES).div_ceil(8);
+        let mut words =
+            Vec::with_capacity(row_words + builder.luts.len() + builder.indices.len().div_ceil(2));
         for (index, row) in bytecode.iter().enumerate() {
             let row_words = bytecode_words(row);
             let foreign = builder.source.is_some_and(|source| {
@@ -239,9 +240,14 @@ impl FoldProgram {
             let [imm, fall_through, target, _] = row_words;
             words.extend([imm, fall_through, target, digits]);
         }
-        for row in bytecode {
-            words.extend([row.pc, u64::from(exit_code(row))]);
-        }
+        words.extend(bytecode.iter().map(|row| row.pc));
+        words.extend(bytecode.chunks(8).map(|rows| {
+            let mut exits = [0; 8];
+            for (byte, row) in exits.iter_mut().zip(rows) {
+                *byte = exit_code(row);
+            }
+            u64::from_le_bytes(exits)
+        }));
         let luts = words.len();
         words.extend(&builder.luts);
         let indices = words.len();
@@ -249,13 +255,12 @@ impl FoldProgram {
             let high = pair.get(1).copied().unwrap_or(0);
             u64::from(pair[0]) | u64::from(high) << 32
         }));
-        let fields = words
-            .chunks(2)
-            .map(|pair| {
-                let high = pair.get(1).copied().unwrap_or(0);
-                F128::from_raw(u128::from(pair[0]) | u128::from(high) << 64)
-            })
-            .collect();
+        let mut fields = Vec::with_capacity(words.len().div_ceil(2) + RouteWeights::fields(shapes));
+        fields.extend(words.chunks(2).map(|pair| {
+            let high = pair.get(1).copied().unwrap_or(0);
+            F128::from_raw(u128::from(pair[0]) | u128::from(high) << 64)
+        }));
+        let weights = RouteWeights::append(&mut fields, shapes, &passes, &builder.indices)?;
         let variant = &shapes[Router::Variant.index()];
         let mut crossing_src = [0u32; 2];
         for (slot, source) in crossing_src.iter_mut().zip(VARIANT_COUNT_SOURCES) {
@@ -278,7 +283,7 @@ impl FoldProgram {
             weights,
             shapes: shapes.to_vec(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
-            fields,
+            fields: fields.into(),
             luts,
             indices,
             rows: bytecode.len(),
@@ -340,10 +345,11 @@ impl FoldProgram {
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
     }
 
-    /// The two row tables use three fields per bytecode row in total.
-    /// The extra bucket represents all indices outside the table.
-    pub(super) fn max_rows(program_fields: usize) -> usize {
-        program_fields / (ROW_STRIDE / 2)
+    /// Each row has four hot words, one PC and one exit byte. Exclude
+    /// the route suffix before bounding the number of row buckets per shard.
+    pub(super) fn max_rows(program_fields: usize, route_fields: usize) -> Option<usize> {
+        let fields = program_fields.checked_sub(route_fields)?;
+        Some(fields.checked_mul(size_of::<F128>())? / ROW_BYTES)
     }
 
     pub(super) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
@@ -446,19 +452,32 @@ impl SelectorProgram {
 /// index. Different columns can contribute to the same fold entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RouteWeights {
-    pub(super) packed: Vec<F128>,
+    pub(super) offset: usize,
     pub(super) count: u32,
     pub(super) column_bits: u32,
 }
 
 impl RouteWeights {
-    fn new(shapes: &[RouterShape], passes: &[Pass], indices: &[u32]) -> Result<Self, Unsupported> {
+    pub(super) fn fields(shapes: &[RouterShape]) -> usize {
+        shapes
+            .iter()
+            .map(|shape| shape.route().len())
+            .sum::<usize>()
+            .div_ceil(4)
+    }
+
+    fn append(
+        packed: &mut Vec<F128>,
+        shapes: &[RouterShape],
+        passes: &[Pass],
+        indices: &[u32],
+    ) -> Result<Self, Unsupported> {
         let invalid = Unsupported("a router weight outside the packed route");
         let bits = shapes[0].log_outputs();
         if bits >= u32::BITS as usize || shapes.iter().any(|s| s.log_outputs() != bits) {
             return Err(invalid);
         }
-        let mut packed = Vec::new();
+        let offset = packed.len();
         let mut count = 0u32;
         let mut field = 0u128;
         for (shape, pass) in shapes.iter().zip(passes) {
@@ -484,7 +503,7 @@ impl RouteWeights {
             packed.push(F128::from_raw(field));
         }
         Ok(Self {
-            packed,
+            offset,
             count,
             column_bits: bits as u32,
         })
