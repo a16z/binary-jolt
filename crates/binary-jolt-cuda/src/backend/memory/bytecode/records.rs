@@ -1,7 +1,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use binary_jolt_arith::{BitsRow, MemoryFamily};
+use binary_jolt_arith::MemoryFamily;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
 use binary_jolt_prover::prover::ClearSends;
@@ -33,7 +33,9 @@ use crate::device::schedule::bytecode::projection::{
     bind, hosted_groups, hosted_groups_for, Family, Group, Piece, ProjectionPlan,
     ResidentProjection, Sources,
 };
-use crate::device::schedule::bytecode::{receipt_values, BytecodeJob, BytecodeLayout, Translation};
+use crate::device::schedule::bytecode::{
+    receipt_values, BytecodeJob, BytecodeLayout, DeviceBytecode, Translation,
+};
 use crate::device::schedule::hosted_records::ports::{PortProjectionPlan, PortSourceBinding};
 use crate::device::schedule::hosted_records::projection::HostedRecordProjectionPlan;
 use crate::device::schedule::ram::batch::Batch;
@@ -245,9 +247,9 @@ impl RecordBytecodeLayout {
     pub(super) fn fold<S: BitsCommitmentScheme>(
         &self,
         session: &CudaSession<'_>,
-        layout: &BytecodeLayout,
+        native_tables: DeviceBytecode<'_>,
         job: &BytecodeJob,
-        (trace, bytecode_rows): (&ExpandedTrace, &[BitsRow]),
+        trace: &ExpandedTrace,
         (proof, upstream, before_host, port_replay): (
             ProofScope,
             &MemoryBytecodeInputs<'_>,
@@ -337,9 +339,10 @@ impl RecordBytecodeLayout {
             port_fault: port_fault.as_ref(),
             port_prefix: port_prefix.as_ref(),
         };
-        let (native_tables, prepared) = {
+        let prepared = {
             let _span = tracing::info_span!("cuda.memory.bytecode.record_check.upload").entered();
             let mut prepared = Vec::with_capacity(self.groups.len());
+            let mut ports = Vec::new();
             for plan in &self.groups {
                 let group = queued.get(plan.range.clone()).ok_or_else(malformed)?;
                 prepared.push(match &plan.producer {
@@ -359,16 +362,22 @@ impl RecordBytecodeLayout {
                             _ => return Err(malformed()),
                         }
                     }
-                    Producer::Port(plan) => Prepared::Projection(plan.prepare(sources, group)?),
+                    Producer::Port(plan) => {
+                        ports.push((plan.as_ref(), group));
+                        continue;
+                    }
                     Producer::Projection(plan) => {
                         Prepared::Projection(plan.prepare(sources, group)?)
                     }
                 });
             }
-            let native = layout
-                .upload_resident(job, ctx, trace, bytecode_rows, true)
-                .map_err(device)?;
-            (native, prepared)
+            // Declaration requires all port groups to form one suffix.
+            prepared.extend(
+                PortProjectionPlan::prepare_batch(sources, ports)?
+                    .into_iter()
+                    .map(Prepared::Projection),
+            );
+            prepared
         };
         let inputs = queued.iter().map(|m| m.input_claim()).collect::<Vec<_>>();
         let mut slots = self

@@ -280,7 +280,8 @@ mod tests {
                     .unwrap()
                     .affine
             );
-            for claim in certificate.bigint_claims(&point, &outputs).unwrap() {
+            sent.extend(activity);
+            for claim in certificate.bigint_claims(&point, &sent).unwrap() {
                 assert_eq!(
                     claim.value,
                     cells
