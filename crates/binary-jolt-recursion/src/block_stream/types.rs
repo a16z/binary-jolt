@@ -19,7 +19,6 @@ use common::jolt_device::MemoryConfig;
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
-        mpsc::Receiver,
         OnceLock,
     },
     time::{Duration, Instant},
@@ -230,9 +229,7 @@ pub(super) trait CutPlanner: Sync {
     type Plan: Send;
     const BUFFERED_CUTS: usize = 0;
 
-    fn prepare(&self, _plan: &Self::Plan, _chunk: &AssembledChunk) -> Option<Receiver<()>> {
-        None
-    }
+    fn prepare(&self, _plan: &Self::Plan, _chunk: &AssembledChunk) {}
 
     fn on_stream_closed(&self) {}
 

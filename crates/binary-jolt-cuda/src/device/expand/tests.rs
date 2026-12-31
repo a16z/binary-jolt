@@ -1,7 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
 use std::ptr;
-use std::sync::mpsc::TryRecvError;
 
 use binary_jolt_arith::{BitsRow, Configuration};
 use binary_jolt_prover::plane::{BinaryJoltWitness, TraceRef, WitnessTraceRef};
@@ -13,22 +12,6 @@ use binary_jolt_verifier::whir::WhirBits;
 use super::*;
 use crate::device::{whir, Shape};
 use crate::CudaBackend;
-
-// keep: (b) A failed first cut must wake assembly even when the router never ran.
-#[test]
-fn first_router_releases_successor_or_disconnects() {
-    let inputs = StreamInputs::default();
-    let wait = inputs.defer_successor().unwrap();
-    assert!(inputs.defer_successor().is_none());
-    assert_eq!(wait.try_recv(), Err(TryRecvError::Empty));
-    inputs.release_successor();
-    assert_eq!(wait.try_recv(), Ok(()));
-
-    let cancelled = StreamInputs::default();
-    let wait = cancelled.defer_successor().unwrap();
-    drop(cancelled);
-    assert_eq!(wait.try_recv(), Err(TryRecvError::Disconnected));
-}
 
 fn fixture(program: Program, configuration: Configuration, log_t: u8) -> BinaryJoltWitness {
     let mode = ProgramMode::Committed;

@@ -6,7 +6,7 @@
 use std::{
     error::Error,
     mem, slice,
-    sync::{mpsc::Receiver, Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     thread::{Builder, JoinHandle},
 };
 
@@ -617,15 +617,6 @@ pub struct WorkingCut {
 }
 
 impl WorkingCut {
-    /// Wait outside the expansion pool after handing the first cut to the sealer.
-    /// Failed setup drops the only sender and disconnects the receiver.
-    pub fn defer_successor(&self) -> Option<Receiver<()>> {
-        if self.index != 0 || !self.role.has_output() {
-            return None;
-        }
-        self.inputs.as_ref()?.defer_successor()
-    }
-
     /// Install single-pass replay inputs emitted during `trace.expand`.
     /// Returns `false` if a scout input was missing or rejected so the caller
     /// skips background ingress staging before commit surfaces the typed error.
@@ -987,10 +978,6 @@ impl ReleaseStream<'_> {
             )
             .entered();
             let result = seal(&session);
-            // A layout with no router cycles still has to release assembly.
-            if result.is_ok() {
-                session.release_successor();
-            }
             drop(arenas);
             if let Some(mut guard) = active_guard {
                 if result.is_ok() {

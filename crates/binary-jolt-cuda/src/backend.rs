@@ -388,12 +388,6 @@ impl SessionResources<'_> {
             .unwrap_or_else(PoisonError::into_inner) = expand_gate;
     }
 
-    pub(crate) fn release_successor(&self) {
-        if let Some(stream) = &self.stream {
-            stream.release_successor();
-        }
-    }
-
     pub(crate) fn set_reduce_gate(&self, gate: Option<Arc<ReduceGate>>) {
         *self
             .reduce_gate

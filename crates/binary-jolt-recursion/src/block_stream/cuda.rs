@@ -249,11 +249,10 @@ impl CutPlanner for Streaming<'_> {
     type Plan = WorkingCut;
     const BUFFERED_CUTS: usize = 1;
 
-    fn prepare(&self, plan: &WorkingCut, chunk: &AssembledChunk) -> Option<Receiver<()>> {
+    fn prepare(&self, plan: &WorkingCut, chunk: &AssembledChunk) {
         if plan.prepare_expansion(chunk) {
             self.session.prepare_ingress(plan, chunk);
         }
-        plan.defer_successor()
     }
 
     fn on_stream_closed(&self) {

@@ -201,8 +201,6 @@ impl CudaSession<'_> {
                 return Err(self.fail_device_stage(BATCH));
             }
         };
-        // Keep successor expansion and its snapshot off the host admission path.
-        self.release_successor();
         let (members, _) = queued.into_members();
         crate::device::telemetry::phase(Phase::Preparation);
         let output = self.measure(CYCLES, || {
