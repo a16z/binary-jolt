@@ -5,7 +5,7 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 
 use super::super::MemoryLayouts;
 use super::{
-    device_error, events, gf_capacity, shape_error, BinaryJoltProverError, CpuKernels, CudaSession,
+    device_error, gf_capacity, shape_error, BinaryJoltProverError, CpuKernels, CudaSession,
     DeviceTable, DigitWord, MemoryReadInputs, PortLayout, RamPortCounts, ReadLayout, ResidentPorts,
     ScheduleError, Shape, TableId, BATCH, MEMORY_READ,
 };
@@ -146,15 +146,10 @@ impl ReadLayout {
             .ok_or_else(|| device_error(shape_error()))?;
         let ctx = session.context();
         let proof = kernels.session().proof_scope();
-        let encoded = match session.take_read_events(proof, inputs.witness, &ports.plan) {
-            Some(encoded) if kernels.session().has_host_replay_trace() => encoded,
-            _ => events::encode_reusing(
-                kernels,
-                inputs.witness,
-                &ports.plan,
-                session.take_read_port_scratch(),
-            )?,
-        };
+        let encoded = session
+            .take_read_events(proof, inputs.witness, &ports.plan)
+            .filter(|_| kernels.session().has_host_replay_trace())
+            .ok_or_else(|| device_error(shape_error()))?;
         let prefix = inputs
             .port_prefix
             .map(|weights| Prefix::new(&ports.plan, &weights.as_prefix()))

@@ -7,7 +7,7 @@ use binary_jolt_verifier::stages::memory::read::ports::RamPortFamily;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use tracing::Dispatch;
 
 use super::{
@@ -48,12 +48,13 @@ impl CudaSession<'_> {
         let Some((binding, read)) = self.binding.as_ref().zip(layouts.read.as_ref()) else {
             return run();
         };
-        if read.ingress.is_none() || witness.ram_port_events().is_empty() || !read.holds(checked) {
+        if read.ingress.is_none() || !read.holds(checked) {
             return run();
         }
-        let Ok(reader) = kernels.session().cycle_reader(witness) else {
-            return run();
-        };
+        let reader = kernels
+            .session()
+            .cycle_reader(witness)
+            .map_err(device_error)?;
         let plan = checked.port_plan();
         let hash = checked.continuation().is_none()
             && self.stream.is_some()
@@ -80,36 +81,32 @@ impl CudaSession<'_> {
             }
             pool.in_place_scope(|tasks| {
                 tasks.spawn(|_| {
-                    // A failed speculative scan leaves Read to encode synchronously.
-                    prepared = catch_unwind(AssertUnwindSafe(|| {
+                    let result = catch_unwind(AssertUnwindSafe(|| {
                         tracing::dispatcher::with_default(&dispatch, || {
                             let _span =
                                 tracing::info_span!("cuda.memory.read.precompute").entered();
                             encode_ranges(&reader, plan, scratch, &dispatch)
                         })
-                    }))
-                    .ok()
-                    .and_then(Result::ok);
+                    }));
+                    prepared = Some(result.unwrap_or(Err(BinaryJoltProverError::WorkerPanic {
+                        stage: "RAM port encoding",
+                    })));
                 });
                 run()
             })
         })?;
-        if let Some(encoded) = prepared {
-            let mut ports = binding
-                .ram_ports
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            ports.prepared = Some(Box::new(PreparedEvents {
-                scope: kernels.session().proof_scope(),
-                events: witness.ram_port_events().clone(),
-                bytecode: Arc::clone(witness.bytecode()),
-                layout: witness.layout().clone(),
-                cycles: witness.cycle_count(),
-                plan: plan.clone(),
-                encoded,
-            }));
-            ports.digest = digest;
-        }
+        let encoded = prepared.ok_or(RamPortError::Shape)??;
+        let mut ports = binding.ram_ports.lock().map_err(|_| RamPortError::Shape)?;
+        ports.prepared = Some(Box::new(PreparedEvents {
+            scope: kernels.session().proof_scope(),
+            events: witness.ram_port_events().clone(),
+            bytecode: Arc::clone(witness.bytecode()),
+            layout: witness.layout().clone(),
+            cycles: witness.cycle_count(),
+            plan: plan.clone(),
+            encoded,
+        }));
+        ports.digest = digest;
         Ok(value)
     }
 
@@ -140,10 +137,6 @@ impl CudaSession<'_> {
                 .return_read_ports(prepared.encoded.buffers);
             None
         }
-    }
-
-    pub(super) fn take_read_port_scratch(&self) -> [ReadPortScratch; 2] {
-        self.host_scratch.take_read_ports()
     }
 
     pub(super) fn return_read_port_buffers(&self, buffers: [ReadPortScratch; 2]) {
@@ -277,23 +270,6 @@ impl EncodeState {
 struct Half {
     state: EncodeState,
     ranks: Vec<Option<Range<usize>>>,
-}
-
-// A failed speculative encoding is checked again in cycle order at Read, so
-// a later port error cannot mask an earlier one or a router error.
-pub(super) fn encode_reusing<D: DigitWord>(
-    kernels: &CpuKernels<'_, D>,
-    witness: BinaryWitnessView<'_>,
-    plan: &RamPortPlan,
-    [scratch, _]: [ReadPortScratch; 2],
-) -> Result<Encoded, BinaryJoltProverError> {
-    let reader = kernels
-        .session()
-        .cycle_reader(witness)
-        .map_err(device_error)?;
-    let total = reader.common().ram_port_events().record_count();
-    let head = encode_range(&reader, plan, 0..total, scratch)?;
-    finish(head.state, ReadPortScratch::default())
 }
 
 fn finish(mut head: EncodeState, tail: ReadPortScratch) -> Result<Encoded, BinaryJoltProverError> {
