@@ -6,14 +6,14 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 use super::super::MemoryLayouts;
 use super::{
     device_error, gf_capacity, shape_error, BinaryJoltProverError, BinaryWitnessView, CpuKernels,
-    CudaSession, DeviceTable, DigitWord, MemoryReadInputs, PortLayout, RamPortCounts, ReadLayout,
-    ResidentPorts, ScheduleError, Shape, TableId, BATCH,
+    CudaSession, DeviceTable, DigitWord, MemoryReadInputs, PortLayout, ProofContext, RamPortCounts,
+    ReadLayout, ResidentPorts, ScheduleError, Shape, TableId, BATCH,
 };
 use crate::device::execute::{ExecHistory, ExecSidecarArena};
 use crate::device::schedule::ram::ports::{
     CallCounts, CompactPortIdentity, CompactPortIngress, CompactPortLease, PortLease, Prefix,
 };
-use crate::device::{GpuError, OpError, ProofContext, EXPAND, MEMORY_VALUE};
+use crate::device::{GpuError, OpError, EXPAND, MEMORY_VALUE};
 
 #[derive(Debug)]
 pub(super) struct Ingress {
@@ -411,13 +411,14 @@ mod tests {
             proof
         };
 
-        let bound = session.for_proof(checked).unwrap();
-        bound.bind_scope(scope).unwrap();
-        bound
-            .with_read_preparation(checked, kernels, inputs.witness, || Ok(()))
-            .unwrap();
-        let (lease, compact_lease) = read.stage_ports(&bound, kernels, inputs).unwrap().unwrap();
-        drop(bound);
+        let (lease, compact_lease) = {
+            let scoped = session.for_proof(checked).unwrap();
+            scoped.bind_scope(scope).unwrap();
+            scoped
+                .with_read_preparation(checked, kernels, inputs.witness, || Ok(()))
+                .unwrap();
+            read.stage_ports(&scoped, kernels, inputs).unwrap().unwrap()
+        };
         let (id, inv) = session
             .compact_port_reservation(checked.families(), scope)
             .unwrap();

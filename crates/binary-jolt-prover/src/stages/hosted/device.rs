@@ -604,6 +604,8 @@ pub struct StraddleProjection {
 /// An endpoint's wire order is pushed reads, ordered reads, scalar source
 /// slots, then coverage reads. Cached coverage is published separately.
 pub struct CycleOutputSpec<'a> {
+    /// Wire weights include resident gathers even when there are no host reads.
+    pub weight_count: usize,
     pub pushed_reads: &'a [PushedRead],
     pub straddles: &'a [StraddleProjection],
     /// From the same source weight folded by the round engine, in pushed-read order.

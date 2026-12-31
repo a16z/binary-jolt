@@ -309,7 +309,10 @@ impl<'a> HostedCyclesProgram<'a> {
             };
             let mut maps = Vec::new();
             if let Some(spec) = regs.get(index).copied().flatten() {
-                if spec.gathers.len() != spec.alphas.len() || !group.straddles.is_empty() {
+                if spec.gathers.len() != group.weight_count
+                    || spec.alphas.len() != group.weight_count
+                    || !group.straddles.is_empty()
+                {
                     return Err(shape_error());
                 }
                 let map = match spec.record_cycles {

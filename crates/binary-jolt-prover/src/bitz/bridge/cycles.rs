@@ -447,14 +447,17 @@ impl HostedProver for NativeCycles {
 }
 
 impl CycleOutput {
-    fn wire_len(&self, ordered_reads: usize) -> usize {
-        let pushed = match &self.pushed {
+    fn weight_count(&self) -> usize {
+        match &self.pushed {
             PushedEndpoints::Host { reads, batch } => {
                 batch.as_ref().map_or(reads.len(), |b| b.reads())
             }
             PushedEndpoints::Straddles(projections) => projections.len(),
-        };
-        pushed + ordered_reads + self.scalars.len() + self.coverage.len()
+        }
+    }
+
+    fn wire_len(&self, ordered_reads: usize) -> usize {
+        self.weight_count() + ordered_reads + self.scalars.len() + self.coverage.len()
     }
 
     fn device_cache<'a>(
@@ -462,11 +465,11 @@ impl CycleOutput {
         wire: &'a [F128],
         coverage: &mut impl Iterator<Item = F128>,
     ) -> Result<Option<DeviceCycleCache<'a>>, SumcheckError<F128>> {
-        let PushedEndpoints::Host { reads, batch } = &self.pushed else {
+        let PushedEndpoints::Host { batch, .. } = &self.pushed else {
             return Ok(None);
         };
         let pushed = wire
-            .get(..batch.as_ref().map_or(reads.len(), |b| b.reads()))
+            .get(..self.weight_count())
             .ok_or_else(|| missing_completion("pushed cycle reads"))?;
         match (batch, batch.as_ref().and_then(|_| coverage.next())) {
             (None, None) => Ok(None),
@@ -487,6 +490,7 @@ impl CycleOutput {
             PushedEndpoints::Straddles(projections) => (&[][..], projections.as_slice(), None),
         };
         CycleOutputSpec {
+            weight_count: self.weight_count(),
             pushed_reads,
             straddles,
             weight_openings: &[],
@@ -674,7 +678,16 @@ mod device_tests {
             coverage: vec![coverage],
         };
         assert!(member.complete_groups(&[], done(), false).is_err());
-        member.complete_groups(&[evaluation], done(), false)?;
+        let Some(HostedDeviceSpec::NativeCycles(spec)) = member.device_spec() else {
+            return Err("missing resident cycle descriptor".into());
+        };
+        let wire = [evaluation];
+        let (pushed, rest) = wire
+            .split_at_checked(spec.first.weight_count)
+            .ok_or("resident gather exceeds wire")?;
+        assert_eq!(pushed, expected.reads);
+        assert!(rest.is_empty());
+        member.complete_groups(&wire, done(), false)?;
         let actual = resident
             .completed()
             .ok_or("missing resident endpoint cache")?
