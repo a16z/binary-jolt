@@ -28,12 +28,9 @@ pub const COMPACT_ACTIVE_COLS_MASK: u32 = 0x1ff;
 pub const COMPACT_VARY_COLS_SHIFT: u32 = 9;
 /// Bit shift for encoded lane-dependent column count (`lane_dep + 1`) in `max_active_cols`.
 pub const COMPACT_LANE_DEP_COLS_SHIFT: u32 = 18;
-/// High-bit flag in `max_active_cols` enabling `s = 1` sample elimination (`p(1) = claim ^ p(0)`).
-pub const COMPACT_FLAG_SKIP_SAMPLE_ONE: u32 = 1u32 << 31;
-
-/// Number of evaluated sample points for `width` when `skip_one` omits `x = 1`.
-pub const fn compact_eval_width(width: u32, skip_one: bool) -> u32 {
-    if skip_one && width >= 2 {
+/// The reply reconstructs the value at one from the claim and the value at zero.
+pub const fn compact_eval_width(width: u32) -> u32 {
+    if width >= 2 {
         width - 1
     } else {
         width
@@ -141,6 +138,7 @@ pub enum CompactFactorClass {
     Flag = 7,
     Word = 8,
     RankWeight = 9,
+    LaneProduct = 10,
 }
 
 /// Word witness sub-kind shared with `CompactWordKind` in `compact_ports.cuh`.
@@ -176,6 +174,8 @@ pub struct PortSourceDesc {
     pub words: *const u64,
     pub prefix: *const c_void,
     pub prefix_fields: u64,
+    pub windows: *mut c_void,
+    pub window_fields: u64,
     pub header_kind: u32,
     pub live: u32,
     pub capacity: u32,
@@ -424,6 +424,15 @@ pub struct CompactMaterializeFold2Args {
     pub src_pushed_steps: u32,
 }
 
+/// Lifetimes of the two temporary banks before the witness materialization.
+#[derive(Clone, Copy, Debug)]
+#[repr(u32)]
+pub enum PushedOperation {
+    Generate,
+    Fold,
+    Windows,
+}
+
 /// `CompactPushedPrebankArgs` in `cuda/device/hosted_records/compact_ports.cuh`.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -442,7 +451,7 @@ pub struct CompactPushedPrebankArgs {
     pub pushed_cols_at: u32,
     pub num_pushed_cols: u32,
     pub round: u32,
-    pub is_fold: u32,
+    pub operation: PushedOperation,
 }
 
 /// `CompactPingPongBindArgs` in `cuda/device/hosted_records/compact_ports.cuh`.
@@ -497,7 +506,7 @@ pub struct CompactSenderEndpointArgs {
     pub num_fields: u32,
 }
 
-const _: () = assert!(size_of::<PortSourceDesc>() == 96);
+const _: () = assert!(size_of::<PortSourceDesc>() == 112);
 const _: () = assert!(size_of::<CompactColDesc>() == 32);
 const _: () = assert!(size_of::<CompactMultiChunk>() == 8);
 const _: () = assert!(size_of::<CompactFoldJob>() == 16);
@@ -506,9 +515,9 @@ const _: () = assert!(size_of::<CompactOp>() == 8);
 const _: () = assert!(size_of::<CompactMemberProg>() == 16);
 const _: () = assert!(size_of::<CompactEndpointField>() == 8);
 const _: () = assert!(size_of::<CompactDictFoldArgs>() == 72);
-const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 224);
-const _: () = assert!(size_of::<CompactMaterializeFold2Args>() == 240);
-const _: () = assert!(size_of::<CompactPushedPrebankArgs>() == 184);
+const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 240);
+const _: () = assert!(size_of::<CompactMaterializeFold2Args>() == 256);
+const _: () = assert!(size_of::<CompactPushedPrebankArgs>() == 200);
 const _: () = assert!(size_of::<CompactPingPongBindArgs>() == 152);
 const _: () = assert!(size_of::<CompactSenderEndpointArgs>() == 96);
 
@@ -621,3 +630,7 @@ pub unsafe fn launch_compact_port_pushed_prebank(
     // SAFETY: forwarded from caller contract; launcher copies `args` by value.
     unsafe { raw::bjg_compact_port_pushed_prebank(args, stream) }
 }
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
+pub(in crate::device::schedule::hosted_records) mod tests;

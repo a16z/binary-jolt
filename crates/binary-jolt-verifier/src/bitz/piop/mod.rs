@@ -39,7 +39,9 @@ pub use layout::{
 pub(crate) use pads::prime_sends;
 pub use pads::IntegerPads;
 pub use query::{batched_claim, block_weight, block_weights};
-pub use residual::{BATCH_LOSS, FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS};
+pub use residual::{
+    BATCH_LOSS, FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS, RESIDUAL_WIRE_BYTES,
+};
 pub use sampler::{sample, Support, Window, WindowDraw};
 #[cfg(feature = "test-utils")]
 pub(crate) use verify::verify_clear_stream;

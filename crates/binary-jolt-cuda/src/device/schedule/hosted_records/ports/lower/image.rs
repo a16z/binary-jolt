@@ -19,15 +19,16 @@ use jolt_field::{One, Zero, F128};
 use super::super::super::lower::check_span;
 use super::super::compact::{
     compact_eval_width, meta_words, CompactColDesc, CompactEndpointField, CompactFactorClass,
-    CompactFoldJob, CompactMultiChunk, CompactOpcode, CompactSplitEqDesc, CompactWordKind,
-    COMPACT_ACTIVE_COLS_MASK, COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_LANE_DEP_COLS_SHIFT,
-    COMPACT_LANE_MEMBERS, COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
-    COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS,
-    COMPACT_NIBBLE_PATTERNS, COMPACT_NONE, COMPACT_REMAP_COLS, COMPACT_STATE_EQ_LANE_OFFSET,
+    CompactFoldJob, CompactMemberProg, CompactMultiChunk, CompactOpcode, CompactSplitEqDesc,
+    CompactWordKind, COMPACT_ACTIVE_COLS_MASK, COMPACT_LANE_DEP_COLS_SHIFT, COMPACT_LANE_MEMBERS,
+    COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX, COMPACT_MAX_FUSED_MEMBERS,
+    COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS, COMPACT_NIBBLE_PATTERNS,
+    COMPACT_NONE, COMPACT_REMAP_COLS, COMPACT_STAGE_PAIRS, COMPACT_STATE_EQ_LANE_OFFSET,
     COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET,
     COMPACT_VARY_COLS_SHIFT, COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
 };
 use super::super::{HostedRecordError, PORT_MAX_DEGREE, PORT_STRIDE};
+use super::lane::{mark_cycle_products, Products};
 use super::schedule::{schedule_member_dag, ScheduledMemberDag};
 use super::{lane_point, offset, Meta};
 use crate::device::schedule::bytecode::projection::Group;
@@ -200,14 +201,22 @@ pub struct CompactPortMemberImage {
     pub schedule: ScheduledMemberDag,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct RoundGroup {
+    pub first: usize,
+    pub members_at: u32,
+    pub count: u32,
+    pub width: u32,
+    pub columns: u32,
+}
+
 /// Per-family-round fused member table in `meta`.
 #[derive(Clone, Debug)]
 pub struct CompactRoundMembers {
     pub members_at: u32,
     pub num_members: u32,
-    pub max_width: u32,
     pub max_slots: u32,
-    pub max_active_cols: u32,
+    pub(crate) groups: Vec<RoundGroup>,
     /// Indexed by family member index `0..M`: `Some((active_mi, width))` if active at this round.
     pub active_slot: Vec<Option<(usize, u32)>>,
 }
@@ -1229,6 +1238,18 @@ impl CompactPortFamilyImage {
             });
         }
 
+        let mut products = Products::default();
+        let mut lane_programs = Vec::with_capacity(members.len());
+        for member in &members {
+            lane_programs.push(if member.offset < nu {
+                products.contract(member.schedule, &mut cols, &pub_tables, &mut meta)?
+            } else {
+                member.schedule
+            });
+        }
+
+        mark_cycle_products(members.iter().map(|m| m.schedule), &cols, &mut meta);
+
         // 7. Reserve SplitEq suffix pyramids in the tail of `pub_tables` for GPU expansion;
         //    positive-width JointTile columns reuse their matching SplitEq pyramid bases.
         let mut tail_cursor = pub_tables.len();
@@ -1330,48 +1351,45 @@ impl CompactPortFamilyImage {
             let le = (col.lane_window >> 8) & 0xff;
             le > ls && (r as u32) < le
         };
-        let member_col_bits: Vec<[u64; REMAP_WORDS]> = members
-            .iter()
-            .map(|m_img| {
-                let mut bits = [0u64; REMAP_WORDS];
-                let mut touch = |col: u32| {
-                    if (col as usize) < COMPACT_REMAP_COLS {
-                        bits[(col >> 6) as usize] |= 1u64 << (col & 0x3f);
+        let columns_used = |schedule: ScheduledMemberDag| {
+            let mut bits = [0u64; REMAP_WORDS];
+            let mut touch = |col: u32| {
+                if (col as usize) < COMPACT_REMAP_COLS {
+                    bits[(col >> 6) as usize] |= 1u64 << (col & 0x3f);
+                }
+            };
+            let base = schedule.ops_at as usize;
+            for pc in 0..schedule.num_ops as usize {
+                let w0 = meta.words[base + 2 * pc];
+                let imm = meta.words[base + 2 * pc + 1];
+                let op = w0 & 0xff;
+                if op == CompactOpcode::LoadCol as u32
+                    || op == CompactOpcode::AddCol as u32
+                    || op == CompactOpcode::MulCol as u32
+                    || op == CompactOpcode::SkipIfColZero as u32
+                {
+                    touch(imm);
+                } else if op == CompactOpcode::GroupFlagsPrefix as u32 {
+                    let count = (w0 >> 24) & 0xff;
+                    let pay = imm as usize;
+                    let eq_col = meta.words[pay];
+                    if eq_col != COMPACT_NONE {
+                        touch(eq_col);
                     }
-                };
-                let base = m_img.schedule.ops_at as usize;
-                for pc in 0..m_img.schedule.num_ops as usize {
-                    let w0 = meta.words[base + 2 * pc];
-                    let imm = meta.words[base + 2 * pc + 1];
-                    let op = w0 & 0xff;
-                    if op == CompactOpcode::LoadCol as u32
-                        || op == CompactOpcode::AddCol as u32
-                        || op == CompactOpcode::MulCol as u32
-                        || op == CompactOpcode::SkipIfColZero as u32
-                    {
-                        touch(imm);
-                    } else if op == CompactOpcode::GroupFlagsPrefix as u32 {
-                        let count = (w0 >> 24) & 0xff;
-                        let pay = imm as usize;
-                        let eq_col = meta.words[pay];
-                        if eq_col != COMPACT_NONE {
-                            touch(eq_col);
-                        }
-                        for i in 0..count as usize {
-                            touch(meta.words[pay + 2 + i]);
-                        }
+                    for i in 0..count as usize {
+                        touch(meta.words[pay + 2 + i]);
                     }
                 }
-                bits
-            })
-            .collect();
-        // Reconstructing p(1) = claim ^ p(0) relies on the caller's initial claims; evaluate
-        // x = 1 directly when all initial claims are zero.
-        let use_skip_one = initial_claims.iter().any(|c| !c.is_zero());
+            }
+            bits
+        };
+        let member_col_bits: Vec<_> = members.iter().map(|m| columns_used(m.schedule)).collect();
+        let lane_col_bits: Vec<_> = lane_programs.iter().copied().map(columns_used).collect();
         let mut round_members = Vec::with_capacity(fam_rounds);
         for r in 0..fam_rounds {
             let members_at = meta.at()?;
             let mut active_slot = vec![None; members.len()];
+            let mut active = [(0usize, 0u32); COMPACT_MAX_FUSED_MEMBERS];
             let mut active_mi = 0usize;
             let mut max_width = 0u32;
             let mut max_slots = 0usize;
@@ -1386,10 +1404,16 @@ impl CompactPortFamilyImage {
                 let width = m_img.round_widths[local];
                 max_width = max_width.max(width);
                 max_slots = max_slots.max(m_img.schedule.peak_slots);
-                for (dst, &src) in round_bits.iter_mut().zip(&member_col_bits[member_idx]) {
+                let (schedule, bits) = if r < nu {
+                    (lane_programs[member_idx], &lane_col_bits[member_idx])
+                } else {
+                    (m_img.schedule, &member_col_bits[member_idx])
+                };
+                for (dst, &src) in round_bits.iter_mut().zip(bits) {
                     *dst |= src;
                 }
-                meta.extend(m_img.schedule.program(width).to_words());
+                meta.extend(schedule.program(width).to_words());
+                active[active_mi] = (member_idx, width);
                 active_slot[member_idx] = Some((active_mi, width));
                 active_mi += 1;
             }
@@ -1398,7 +1422,7 @@ impl CompactPortFamilyImage {
                     "port family round has no active members",
                 ));
             }
-            let eval_max_width = compact_eval_width(max_width, use_skip_one);
+            let eval_max_width = compact_eval_width(max_width);
             let is_lane_tile = r < nu
                 && active_mi <= COMPACT_LANE_MEMBERS
                 && eval_max_width as usize <= COMPACT_LANE_SAMPLES;
@@ -1431,17 +1455,51 @@ impl CompactPortFamilyImage {
             } else {
                 active_cols.min(COMPACT_ACTIVE_COLS_MASK)
             };
-            let max_active_cols = if use_skip_one {
-                packed_cols | COMPACT_FLAG_SKIP_SAMPLE_ONE
-            } else {
-                packed_cols
-            };
+            // A width split changes the set of operands. Size each tile from
+            // its own members, preserving the order of the partial rows.
+            let active = &active[..active_mi];
+            let boundary = if eval_max_width > 16 { 16 } else { 8 };
+            let wide = |width| compact_eval_width(width) > boundary;
+            let same_tile = |a: &(usize, u32), b: &(usize, u32)| wide(a.1) == wide(b.1);
+            let split = r >= nu
+                && (1usize << (fam_rounds - r - 1)) > COMPACT_STAGE_PAIRS
+                && eval_max_width > 8
+                && (2..=3).contains(&active.chunk_by(same_tile).count());
+            let mut first = 0;
+            let mut groups = Vec::new();
+            for group in active.chunk_by(|a, b| !split || same_tile(a, b)) {
+                let columns = if split {
+                    let mut bits = [0u64; REMAP_WORDS];
+                    for &(member, _) in group {
+                        for (dst, src) in bits.iter_mut().zip(member_col_bits[member]) {
+                            *dst |= src;
+                        }
+                    }
+                    bits.iter().map(|word| word.count_ones()).sum()
+                } else {
+                    packed_cols
+                };
+                let word_offset = first * meta_words::<CompactMemberProg>();
+                groups.push(RoundGroup {
+                    first,
+                    members_at: members_at
+                        .checked_add(offset(word_offset)?)
+                        .ok_or_else(invalid)?,
+                    count: offset(group.len())?,
+                    width: group
+                        .iter()
+                        .map(|&(_, width)| width)
+                        .max()
+                        .ok_or_else(invalid)?,
+                    columns,
+                });
+                first += group.len();
+            }
             round_members.push(CompactRoundMembers {
                 members_at,
                 num_members: offset(active_mi)?,
-                max_width,
                 max_slots: offset(max_slots)?,
-                max_active_cols,
+                groups,
                 active_slot,
             });
         }
