@@ -1172,9 +1172,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
             }
             if let Some(pool) = probe_pool.as_mut() {
-                // A sparse ladder crossing may require a complete placement search.
-                // Publish it in this native batch so later segments hide that work.
-                pool.flush_staged();
+                pool.finish_batch(produced);
             }
         };
         if let (Some(pool), Some(batch)) = (probe_pool.as_mut(), pending_batch) {
@@ -1477,6 +1475,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
 
 const DEFAULT_SCOUT_PROBE_THREADS: usize = 4;
 const MAX_PENDING_SEGMENTS: usize = 32_768;
+// Limit the delay for sparse crossings independently of the rollback limit.
+const PROBE_WINDOW_SEGMENTS: usize = 512;
+const PROBE_WINDOW_JOBS: usize = 16;
 
 fn max_worker_threads() -> usize {
     available_parallelism().map_or(1, NonZeroUsize::get)
@@ -1632,6 +1633,7 @@ struct ScoutProbePool {
     results: Receiver<ProbeOutcome>,
     workers: Vec<JoinHandle<()>>,
     staged: Vec<ProbeWork>,
+    staged_segments: usize,
     dispatched: u64,
     completed: u64,
     rejected: bool,
@@ -1687,12 +1689,12 @@ impl ScoutProbePool {
                 RecordPlacement::with_selection_cache(true, || {
                     let mut replay_state = expander.replay_state();
                     loop {
-                        let work = {
+                        let (work, wake_peer) = {
                             let mut guard =
                                 shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
                             loop {
                                 if let Some(work) = guard.jobs.pop_front() {
-                                    break work;
+                                    break (work, guard.waiting != 0 && !guard.jobs.is_empty());
                                 }
                                 if guard.stop {
                                     return;
@@ -1705,6 +1707,9 @@ impl ScoutProbePool {
                                 guard.waiting -= 1;
                             }
                         };
+                        if wake_peer {
+                            shared.notify.notify_one();
+                        }
                         let job_guard = ProbeJobGuard {
                             shared: &shared,
                             tx: &result_tx,
@@ -1751,7 +1756,8 @@ impl ScoutProbePool {
             shared,
             results,
             workers,
-            staged: Vec::with_capacity(SCOUT_BATCH_SIZE),
+            staged: Vec::with_capacity(PROBE_WINDOW_JOBS + SCOUT_BATCH_SIZE),
+            staged_segments: 0,
             dispatched: 0,
             completed: 0,
             rejected: false,
@@ -1764,24 +1770,34 @@ impl ScoutProbePool {
         self.dispatched += 1;
     }
 
+    fn finish_batch(&mut self, produced: usize) {
+        if self.staged.is_empty() {
+            return;
+        }
+        self.staged_segments += produced;
+        if self.staged.len() >= PROBE_WINDOW_JOBS || self.staged_segments >= PROBE_WINDOW_SEGMENTS {
+            self.flush_staged();
+        }
+    }
+
     fn flush_staged(&mut self) {
         if self.staged.is_empty() {
             return;
         }
-        let count = self.staged.len();
+        self.staged_segments = 0;
         let wake = {
             let mut guard = self
                 .shared
                 .queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
+            let idle = guard.jobs.is_empty() && guard.waiting != 0;
             guard.jobs.extend(self.staged.drain(..));
-            guard.waiting.min(count)
+            idle
         };
-        if wake == 1 {
+        // Each check stays stealable. Workers wake their peers while jobs remain.
+        if wake {
             self.shared.notify.notify_one();
-        } else if wake > 1 {
-            self.shared.notify.notify_all();
         }
     }
 
@@ -1828,6 +1844,7 @@ impl ScoutProbePool {
             pending = self.dispatched - self.completed
         )
         .entered();
+        self.staged_segments = 0;
         if self.worker_failed {
             self.staged.clear();
             self.completed = self.dispatched;
