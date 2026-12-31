@@ -688,7 +688,7 @@ mod device_tests {
             .take_weights(&mut rest)
             .ok_or("resident gather exceeds wire")?;
         assert_eq!(pushed, expected.reads);
-        assert!(rest.is_empty());
+        assert_eq!(rest, []);
         member.complete_groups(&wire, done(), false)?;
         let actual = resident
             .completed()
