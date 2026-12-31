@@ -186,6 +186,10 @@ fn gpu_node_authenticates_children() {
     let proof = CpuNodeProver.dispatch(&node, cpu_request).unwrap();
     let header = inspect(&proof.wire, node.preprocessing.verifier(), &proof.statement).unwrap();
     assert_eq!(header.records(), &request.records);
+    assert_eq!(
+        request.exec_input.admitted_rows() as usize,
+        proof.expanded_rows
+    );
     let copy = || SerializedNodeProof {
         statement: proof.statement.clone(),
         wire: proof.wire.clone(),
