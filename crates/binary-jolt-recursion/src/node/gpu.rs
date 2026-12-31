@@ -200,13 +200,7 @@ impl NodeProver for GpuNodeProver {
             .ok_or("missing prebuilt node scout directory")?;
         let (guest, memory, protected, pending, admission) =
             Guest::prepare_node_scout(&image.elf, &image.traps, kind, &row, key)?;
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let (source, preprocessing) = thread::scope(|scope| -> PipelineResult<_> {
-            let commitment = Builder::new()
-                .name("node-key".into())
-                .spawn_scoped(scope, move || {
-                    tracing::dispatcher::with_default(&dispatch, || pending.finish(&admission))
-                })?;
+        let prepare_source = || -> PipelineResult<NodeSource> {
             // Admission decoded this ELF under the registration's profile. The
             // scout consumes only its source and bytecode, never the pending key.
             let (mut source, scout) = NodeSource::new(
@@ -227,11 +221,30 @@ impl NodeProver for GpuNodeProver {
                 .in_scope(|| source.load_segment(directory, scout.bytecode()));
             source.program.join_prebuilt_segment_source()?;
             load?;
-            let preprocessing = commitment
-                .join()
-                .map_err(|_| "node key worker panicked")??;
-            Ok((source, preprocessing))
-        })?;
+            Ok(source)
+        };
+        // The commitment uses Rayon. Never block a worker waiting for work
+        // that may need the same pool.
+        let (source, preprocessing) = if rayon::current_thread_index().is_some() {
+            (prepare_source()?, pending.finish(&admission)?)
+        } else {
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            thread::scope(|scope| -> PipelineResult<_> {
+                let commitment =
+                    Builder::new()
+                        .name("node-key".into())
+                        .spawn_scoped(scope, move || {
+                            tracing::dispatcher::with_default(&dispatch, || {
+                                pending.finish(&admission)
+                            })
+                        })?;
+                let source = prepare_source();
+                let preprocessing = commitment
+                    .join()
+                    .map_err(|_| "node key worker panicked")??;
+                Ok((source?, preprocessing))
+            })?
+        };
         let loaded = HostNode::bind(source, preprocessing, kind, row)?;
         if key.is_some_and(|expected| expected != loaded.key) {
             return Err("node key disagrees with admitted ELF".into());

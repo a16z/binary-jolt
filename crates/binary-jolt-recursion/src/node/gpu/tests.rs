@@ -16,6 +16,7 @@ use binary_jolt_verifier::{
     statement::Statement,
 };
 use common::jolt_device::JoltDevice;
+use rayon::ThreadPoolBuilder;
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 use std::{env, fs};
@@ -134,6 +135,12 @@ fn prebuilt_node_scout_binds_guest() {
         node.key
     );
     assert!(load_with_key(&mut prover, &cpu_image(5).key).is_err());
+    let pool = ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    let worker_key = pool.install(|| {
+        let mut worker = GpuNodeProver::default().with_prebuilt_scout(dir.clone());
+        load_with_key(&mut worker, &node.key).unwrap().key
+    });
+    assert_eq!(worker_key, node.key);
     let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
     let cpu = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
     assert_eq!(request.statement, cpu.statement);
