@@ -429,7 +429,9 @@ An independent private identity `I(j) = commitment_nonce || C(j)` takes
 82 bytes. Retain its original nonce on replay. Inline trace and auxiliary
 use the proof nonce without a second copy. Static uses no private nonce.
 Derive the width and ID from the checked component map before reading.
-Check the marker and planned ID before decoding answers. Reject a wrong marker as
+Check the marker and planned ID before decoding answers. The experimental
+inline auxiliary frame drops the marker and set byte
+([Events, randomness and grinding](#events-randomness-and-grinding)). Reject a wrong marker as
 `ProofDecodeError::Scheme` and a wrong ID as `DomainError::Context("parameter set")`.
 After a complete marker and set byte, a frame that no schedule plans, such as an
 advised trace frame, fails with `DomainError::Context("advice frame")` before the ID
