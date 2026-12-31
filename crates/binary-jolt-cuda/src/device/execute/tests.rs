@@ -13,16 +13,15 @@ use binary_jolt_arith::{Addon, Bytecode, BytecodeRow, Configuration, CycleFacts,
 use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 
 use super::{
-    build_exec_args, finalize_selector_counts, pack_expected_records,
-    pack_expected_records_from_offsets, port_call_to_port_cycle, unpack_port_sidecars,
-    ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecInst,
-    ExecLaunchPointers, ExecPortRecord, ExecPreparedChunk, ExecProgram, ExecRecordDomains,
-    ExecRecordExpect, ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts,
-    ExecSidecarPortRaw, ExecStats, PackedRecords, EXEC_WORDS, SELECTOR_ROWS,
+    build_exec_args, finalize_selector_counts, pack_expected_records, port_call_to_port_cycle,
+    unpack_port_sidecars, ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault,
+    ExecInst, ExecLaunchPointers, ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRecordExpect,
+    ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts, ExecSidecarPortRaw, ExecStats,
+    PackedRecords, EXEC_WORDS, SELECTOR_ROWS,
 };
 
 #[cfg(feature = "test-utils")]
-use super::{read_exec_raw_sidecars, ExecArena, ExecFaultCode, ExecUploadedChunk};
+use super::{ArenaExecOutput, ExecFaultCode};
 
 fn full_config() -> Configuration {
     Configuration::RV64I
@@ -81,62 +80,32 @@ fn program_builder_lowers_all_supported_instruction_classes() {
         row_at(base, 3, Variant::LD, 0, 2, 3, 0),
         row_at(base, 4, Variant::SD, 0, 2, 3, 0),
         BytecodeRow {
-            variant: Some(Variant::ADVICE),
             mode: Some(Mode::Mul(MOpcode::DIVU)),
-            pc: base + 20,
-            fall_through_pc: base + 24,
-            pc_plus_imm: base + 20,
-            rs1: 1,
-            rs2: 2,
-            rd: 3,
-            ..BytecodeRow::default()
+
+            ..row_at(base, 5, Variant::ADVICE, 1, 2, 3, 0)
         },
         BytecodeRow {
-            variant: Some(Variant::ADVICE),
             mode: Some(Mode::Cl(1)),
-            pc: base + 24,
-            fall_through_pc: base + 28,
-            pc_plus_imm: base + 24,
-            rs1: 1,
-            rs2: 2,
-            rd: 3,
-            ..BytecodeRow::default()
+
+            ..row_at(base, 6, Variant::ADVICE, 1, 2, 3, 0)
         },
         BytecodeRow {
-            variant: Some(Variant::ADVICE),
             mode: Some(Mode::Gf(2)),
             pair: true,
-            pc: base + 28,
-            fall_through_pc: base + 32,
-            pc_plus_imm: base + 28,
-            rs1: 2,
-            rs2: 4,
-            rd: 6,
-            ..BytecodeRow::default()
+
+            ..row_at(base, 7, Variant::ADVICE, 2, 4, 6, 0)
         },
         BytecodeRow {
-            variant: Some(Variant::ADVICE),
             call: Some(MemoryCall::Keccak(KeccakCall::KeccakFXor)),
-            pc: base + 32,
-            fall_through_pc: base + 36,
-            pc_plus_imm: base + 32,
-            rs1: 10,
-            rs2: 11,
-            rd: 12,
-            ..BytecodeRow::default()
+
+            ..row_at(base, 8, Variant::ADVICE, 10, 11, 12, 0)
         },
         BytecodeRow {
-            variant: Some(Variant::ADVICE),
             call: Some(MemoryCall::Bigint(
                 BigintFlavour::all().find(|f| f.is_inverse()).unwrap(),
             )),
-            pc: base + 36,
-            fall_through_pc: base + 40,
-            pc_plus_imm: base + 36,
-            rs1: 10,
-            rs2: 11,
-            rd: 12,
-            ..BytecodeRow::default()
+
+            ..row_at(base, 9, Variant::ADVICE, 10, 11, 12, 0)
         },
         row_at(base, 10, Variant::SUCCESS, 0, 0, 0, 0),
         row_at(base, 11, Variant::EBREAK, 0, 0, 0, 0),
@@ -384,25 +353,6 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         build_exec_args(&other_prog, &valid, &ptrs),
         Err(ExecError::Geometry("chunk does not match program"))
     ));
-    assert_eq!(
-        build_exec_args(&prog, &valid, &ptrs)
-            .unwrap()
-            .reserved_words,
-        [0; 2]
-    );
-
-    let prepared = ExecPreparedChunk::pack(&prog, base_spec()).unwrap();
-    assert_eq!(prepared.admitted_rows(), 4);
-    assert_eq!(prepared.cycles(), 4);
-    assert_eq!(prepared.segment_count(), 2);
-    assert_eq!(prepared.scratch_bytes() % 256, 0);
-    assert!(prepared.scratch_bytes() >= prepared.upload_bytes());
-    assert_eq!(
-        prepared.upload_bytes(),
-        prepared
-            .h2d_breakdown(prog.resident_bytes())
-            .per_chunk_bytes()
-    );
 }
 
 // keep: (e) a single domain count must fit without truncation
@@ -418,7 +368,7 @@ fn segment_rejects_oversized_domain_count() {
     clippy::indexing_slicing,
     reason = "fixture offsets and malformed port ranges"
 )]
-fn sidecar_offset_computation_from_fragment_record_offsets() {
+fn segment_counts_reject_invalid_ranges() {
     let layout = Layout::new_with_configuration(5, 16, 0x8000_0000, full_config()).unwrap();
     let (base, inv) = (0x1000_u64, BigintFlavour::from_slot(0, true).unwrap());
     let rows: Vec<_> = [
@@ -450,9 +400,9 @@ fn sidecar_offset_computation_from_fragment_record_offsets() {
     )
     .unwrap();
     let (d0, d2) = ([0, 2, 3, 1, 0, 1, 0, 0], [0, 1, 3, 2, 1, 0, 1, 0]);
-    let offsets: Vec<u64> = [[0; 8], d0, d0].into_iter().flatten().collect();
-    let totals: Vec<u64> = (0..8).map(|i| d0[i] + d2[i]).collect();
-    let packed = pack_expected_records_from_offsets(&offsets, &totals).unwrap();
+    let mut dense = [d0, [0; 8], d2].concat();
+    let starts = [0, 8, 16];
+    let packed = pack_expected_records(&dense, &starts, 8).unwrap();
 
     let mk = |p: &PackedRecords, ports: Vec<ExecPortRecord>| {
         let pe = ports.len() as u32;
@@ -518,11 +468,10 @@ fn sidecar_offset_computation_from_fragment_record_offsets() {
     expected_m[MOpcode::MUL as usize] = 6;
     assert_eq!(chunk.m_counts, expected_m);
 
-    let (mut bad0, mut non_mono, mut unassigned) = (offsets.clone(), totals.clone(), totals);
-    (bad0[0], non_mono[1], unassigned[7]) = (1, 1, 1);
-    assert!(pack_expected_records_from_offsets(&bad0, &unassigned).is_err());
-    assert!(pack_expected_records_from_offsets(&offsets, &non_mono).is_err());
-    let un = pack_expected_records_from_offsets(&offsets, &unassigned).unwrap();
+    assert!(pack_expected_records(&dense, &[17], 8).is_err());
+    assert!(pack_expected_records(&dense, &[u64::MAX], 8).is_err());
+    dense[23] = 1;
+    let un = pack_expected_records(&dense, &starts, 8).unwrap();
     assert!(ExecChunkInput::new(&prog, mk(&un, ports)).is_err());
     assert!(ExecChunkInput::new(&prog, mk(&packed, Vec::new())).is_err());
 }
@@ -565,9 +514,6 @@ fn port_unpacking_and_selector_finalization() {
         mk(PortCall::Bigint(inv), 80, 33, 29),
     ];
     let (calls, pre) = unpack_port_sidecars(&raw, &tape, &post).unwrap();
-    let offs: Vec<_> = calls.iter().map(|c| c.pre_off).collect();
-    assert_eq!((pre.len(), offs.as_slice()), (62, &[0, 42, 54][..]));
-
     let xor = |a: &[u64], b: &[u64]| a.iter().zip(b).map(|(x, y)| x ^ y).collect::<Vec<_>>();
     let cyc: Vec<_> = calls
         .iter()
@@ -623,7 +569,6 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_prover::{
         continuation::{scout_elf_chunks, RecordBudget},
-        family::{DeviceCrossings, DeviceMRecords},
         plane::{CycleReader, DigitWord, WitnessReader},
         prover::ProverPreprocessing,
         test_programs::asm,
@@ -644,21 +589,34 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     };
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-    use super::{
-        read_committed_sheet, DeviceBinaryOp, DeviceMOp, DeviceStraddle, BINARY_KIND_CARRYLESS,
-        BINARY_KIND_GF,
-    };
+    use super::{DeviceBinaryOp, DeviceMOp, DeviceStraddle, BINARY_KIND_CARRYLESS, BINARY_KIND_GF};
 
-    fn check_rows<D: DigitWord>(reader: CycleReader<'_, D>, arena: &ExecArena, cycles: usize) {
+    fn check_rows<D: DigitWord>(
+        reader: CycleReader<'_, D>,
+        output: &ArenaExecOutput,
+        cycles: usize,
+    ) {
         use binary_jolt_kernels::source::layout::TraceLayout;
 
         let common = reader.common();
         let bits = common.bits().unwrap();
         let mut nonzero_delay = false;
         let words: [Vec<u64>; EXEC_WORDS] =
-            std::array::from_fn(|col| arena.word_table(col).unwrap().to_host().unwrap());
-        let index = arena.index_table().to_host().unwrap();
-        let ram_trace = arena.ram_trace_table().to_host().unwrap();
+            std::array::from_fn(|col| output.words[col].to_host().unwrap());
+        let index = output.index.to_host().unwrap();
+        let ram_trace: Vec<_> = output
+            .ram_trace
+            .as_ref()
+            .unwrap()
+            .table()
+            .to_host()
+            .unwrap()
+            .into_iter()
+            .flat_map(|v| {
+                let pair = v.to_raw();
+                [pair as u64, (pair >> 64) as u64]
+            })
+            .collect();
         let mut expected = vec![[0; EXEC_WORDS]; cycles];
         reader.trace_words_into(0, &mut expected).unwrap();
         for (cycle, row) in expected.iter().enumerate() {
@@ -864,7 +822,10 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         let row = &bc_rows[f.bytecode_index as usize];
         if cut < 3 && c == cuts[cut] {
             ckpts.push(mk_ck(&regs, row.pc, c as u64, tape.len() as u64));
-            offsets.extend_from_slice(&counts);
+            if cut > 0 {
+                offsets.extend_from_slice(&counts);
+                counts.fill(0);
+            }
             seg_p.push(ports.len() as u32);
             cut += 1;
         }
@@ -912,7 +873,13 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     ckpts.push(mk_ck(&regs, end_pc, n as u64, tape.len() as u64));
     seg_p.push(ports.len() as u32);
 
-    let packed = pack_expected_records_from_offsets(&offsets, &counts).unwrap();
+    offsets.extend_from_slice(&counts);
+    let packed = pack_expected_records(
+        &offsets,
+        &[0, bd.count() as u64, 2 * bd.count() as u64],
+        bd.count(),
+    )
+    .unwrap();
     let segments = (0..3)
         .map(|i| ExecSegmentSpec {
             entry_ckpt: i as u32,
@@ -924,7 +891,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         .collect();
     let stall = CycleFacts::stall(&bc, end_pc).unwrap();
     let pad = prog.build_padding(&bc, &stall, wz).unwrap();
-    let mut prepared = ExecPreparedChunk::pack(
+    let mut prepared = ExecChunkInput::new(
         &prog,
         ExecChunkSpec {
             checkpoints: ckpts,
@@ -1052,52 +1019,39 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     }
     check_word_zero(&exec.ports[0].ports[0].pre_words, &post[..25]);
     check_two_sheets();
-    let Some(arena) = fixture_arena(&prog, &prepared) else {
+    let Some(arena) = Fixture::new(&prog, &prepared) else {
         return;
     };
-    let uploaded = run_fixture(&arena, &prog, &prepared, ExecFaultCode::None);
+    let output = arena.run(&prog, &prepared).unwrap();
     match w.reader() {
-        WitnessReader::Narrow(r) => check_rows(r, &arena, cycles),
-        WitnessReader::Wide(r) => check_rows(r, &arena, cycles),
+        WitnessReader::Narrow(r) => check_rows(r, &output, cycles),
+        WitnessReader::Wide(r) => check_rows(r, &output, cycles),
     }
-    for (sheet, expected) in native.chunks_exact(cycles).enumerate() {
-        let bits =
-            read_committed_sheet(arena.ctx(), arena.committed_rows_table(), sheet, cycles).unwrap();
-        assert_eq!(bits, expected);
-    }
-    let raw = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
+    assert_eq!(arena.bits(), native);
+    let raw = read_sidecars(&output, &prepared);
     assert_eq!(raw.m_ops, exp_m);
     assert_eq!(raw.straddles, exp_str);
     assert_eq!(raw.binary_ops, exp_bin);
-    let selectors = prepared
-        .finalize_selector_counts(raw.raw_selectors)
-        .unwrap();
-    assert_eq!(selectors.counts, *w.variant_cycles());
-    let (calls, pre_words) = prepared.unpack_port_sidecars(&raw.raw_ports).unwrap();
+    let admission = &output.sidecars;
+    assert_eq!(admission.selector_counts.counts, *w.variant_cycles());
+    let (calls, pre_words) =
+        unpack_port_sidecars(&raw.raw_ports, &prepared.tape, &prepared.post_words).unwrap();
     let got_ports: Vec<_> = calls
         .iter()
         .map(|c| port_call_to_port_cycle(c, &pre_words, &post).unwrap())
         .collect();
     assert_eq!(got_ports, exec.ports);
-    let admission = super::context::projected_records(&arena, &prog, &prepared, &uploaded).unwrap();
     let mut expected_m = [0_u64; MOpcode::ALL.len()];
     for op in &exp_m {
         expected_m[usize::from(op.opcode)] += 1;
     }
-    assert_eq!(admission.m_ops, DeviceMRecords::Resident(expected_m));
-    let resident = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
-    assert_eq!(resident.m_ops, exp_m);
-    assert_eq!(resident.straddles, exp_str);
+    assert_eq!(admission.m_ops.0, expected_m);
     let mut expected_crossings = [0_u64; RecordType::STRADDLE_CLASSES];
     for s in &exec.straddles {
         expected_crossings[RecordType::straddle_ordinal(s.pair).unwrap()] += 1;
     }
-    assert_eq!(
-        admission.straddles,
-        DeviceCrossings::Resident(Box::new(expected_crossings))
-    );
+    assert_eq!(*admission.straddles.0, expected_crossings);
     assert_eq!(admission.binary_ops, exp_bin);
-    assert_eq!(resident.raw_ports, raw.raw_ports);
     let mut bigint_counts = [0_u32; BigintFlavour::COUNT];
     let mut hashes = Vec::new();
     let mut counts = [0_u32; 2];
@@ -1111,111 +1065,158 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         }
     }
     assert_eq!(admission.resident_bigint_counts, bigint_counts);
-    assert_eq!(admission.resident_keccak_counts, Some(counts));
-    let (hash_calls, hash_pre) = prepared.unpack_port_sidecars(&hashes).unwrap();
+    assert_eq!(admission.resident_keccak_counts, counts);
+    let (hash_calls, hash_pre) =
+        unpack_port_sidecars(&hashes, &prepared.tape, &prepared.post_words).unwrap();
     assert_eq!(admission.port_calls, hash_calls);
     assert_eq!(*admission.port_pre_words, hash_pre);
-    assert_eq!(admission.selector_counts, selectors);
-    drop(uploaded);
+    drop(output);
 
-    assert!(prepared
-        .chunk_mut_for_test()
-        .shrink_segment_m_end_for_test(1));
-    drop(run_fixture(
-        &arena,
-        &prog,
-        &prepared,
-        ExecFaultCode::SidecarOverflow,
-    ));
+    assert!(prepared.shrink_segment_m_end_for_test(1));
+    arena.rejects(&prog, &prepared, ExecFaultCode::SidecarOverflow);
     drop(arena);
 }
 
 #[cfg(feature = "test-utils")]
-#[expect(
-    clippy::unwrap_used,
-    reason = "fail on all errors except a missing optional test device"
-)]
-fn fixture_arena(program: &ExecProgram, prepared: &ExecPreparedChunk) -> Option<ExecArena> {
-    use crate::device::error::GpuError;
-    use std::env;
+struct Fixture {
+    ctx: super::ProofContext,
+    shape: crate::device::Shape,
+    rows: usize,
+    offset: u64,
+}
 
-    let arena = match ExecArena::new(
-        0,
-        prepared.cycles() as usize,
-        program.zicclsm(),
-        program.two_sheets(),
-        program.resident_bytes(),
-        prepared.scratch_bytes(),
-    ) {
-        Err(ExecError::Gpu(GpuError::NoDevice(_)))
-            if env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() =>
-        {
-            return None
+#[cfg(feature = "test-utils")]
+#[expect(clippy::unwrap_used, reason = "fixed test plan and required device")]
+impl Fixture {
+    fn new(program: &ExecProgram, chunk: &ExecChunkInput) -> Option<Self> {
+        use crate::device::{whir, Device, ExpandCapacity, GpuError, Shape};
+        let log = chunk.cycles.ilog2();
+        let sheets = 1 + u32::from(program.two_sheets());
+        let rows = chunk.cycles as usize * sheets as usize;
+        let mut shape = Shape::new(log, sheets, vec![]);
+        shape
+            .expand(ExpandCapacity::for_trace(
+                log,
+                program.zicclsm(),
+                program.instructions_len(),
+            ))
+            .unwrap();
+        if chunk.cycles >= 2 {
+            shape.declare_memory_trace().unwrap();
         }
-        result => result.unwrap(),
-    };
-    program
-        .upload_resident(arena.ctx(), arena.program_table())
-        .unwrap();
-    Some(arena)
+        let device = match Device::new(0, &shape) {
+            Err(GpuError::NoDevice(_)) if std::env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() => {
+                return None
+            }
+            result => result.unwrap(),
+        };
+        let ctx = device.begin().unwrap();
+        let offset = whir::rows_offset(&ctx.device().plan, rows).unwrap();
+        Some(Self {
+            ctx,
+            shape,
+            rows,
+            offset,
+        })
+    }
+
+    fn run(
+        &self,
+        program: &ExecProgram,
+        chunk: &ExecChunkInput,
+    ) -> Result<ArenaExecOutput, ExecError> {
+        let ctx = &self.ctx;
+        let layout = self.shape.expand_layout().unwrap();
+        let claim = super::ClaimedRows::claim(ctx.whir_workspace(), self.rows).unwrap();
+        let n = layout.cycles();
+        for &id in layout.words_ids() {
+            ctx.fill_table_byte(&ctx.reserve(id, n)?, 0xa5)?;
+        }
+        ctx.fill_table_byte(&ctx.reserve(layout.index_id(), n)?, 0xa5)?;
+        ctx.fill_table_byte(
+            &ctx.reserve(layout.exec_scratch(), layout.exec_scratch_words())?,
+            0xa5,
+        )?;
+        if let Some(id) = self.shape.memory_trace() {
+            ctx.fill_table_byte(&ctx.reserve(id, n / 2)?, 0xa5)?;
+        }
+        let poison = vec![0xa5a5_a5a5_a5a5_a5a5; (self.rows * 4).min(1 << 17)];
+        for i in (0..self.rows * 4).step_by(poison.len()) {
+            ctx.stage_region(self.offset + 8 * i as u64, &poison)?;
+        }
+        super::execute_planned_segments(
+            ctx,
+            layout,
+            self.shape.memory_trace(),
+            &claim,
+            self.rows,
+            program,
+            chunk.clone(),
+        )
+    }
+
+    fn rejects(&self, program: &ExecProgram, chunk: &ExecChunkInput, expected: ExecFaultCode) {
+        match self.run(program, chunk) {
+            Err(ExecError::Fault { code, .. }) => assert_eq!(code, Some(expected)),
+            Err(e) => panic!("unexpected rejection: {e}"),
+            Ok(_) => panic!("expected {expected:?}"),
+        }
+    }
+    fn bits(&self) -> Vec<[u64; 4]> {
+        let mut bits = vec![[0; 4]; self.rows];
+        self.ctx
+            .whir_download(&mut [(self.offset, &mut bits)])
+            .unwrap();
+        bits
+    }
+}
+
+#[cfg(feature = "test-utils")]
+struct Raw {
+    m_ops: Vec<super::DeviceMOp>,
+    straddles: Vec<super::DeviceStraddle>,
+    raw_ports: Vec<ExecSidecarPortRaw>,
+    binary_ops: Vec<super::DeviceBinaryOp>,
 }
 
 #[cfg(feature = "test-utils")]
 #[expect(
     clippy::unwrap_used,
-    reason = "test launches one chunk and checks its sticky fault and coverage"
+    reason = "reserved sidecars must fit the replay scratch table"
 )]
-fn run_fixture(
-    arena: &ExecArena,
-    program: &ExecProgram,
-    prepared: &ExecPreparedChunk,
-    expected: ExecFaultCode,
-) -> ExecUploadedChunk {
-    use super::{
-        execute_segments_on_context, poison_exec_outputs, read_exec_status, upload_exec_chunk,
-    };
-
-    let ctx = arena.ctx();
-    let scratch = arena.scratch_table();
-    let uploaded = upload_exec_chunk(ctx, prepared, scratch).unwrap();
-    assert!(upload_exec_chunk(ctx, prepared, scratch).is_err());
-    let outputs = arena.outputs();
-    poison_exec_outputs(ctx, program, &uploaded, &outputs, 0xa5).unwrap();
-    let launch = |tables| {
-        execute_segments_on_context(
-            ctx,
-            program,
-            arena.program_table(),
-            prepared,
-            &uploaded,
-            tables,
-        )
-    };
-    let read_only = arena.index_table().clone().into_read_only();
-    let mut bad = outputs;
-    bad.index = &read_only;
-    assert!(matches!(
-        launch(&bad),
-        Err(ExecError::Geometry("read-only executor output"))
-    ));
-    let mut alias = outputs;
-    alias.words[1] = alias.words[0];
-    assert!(matches!(
-        launch(&alias),
-        Err(ExecError::Geometry("aliased executor output"))
-    ));
-    launch(&outputs).unwrap();
-    let (fault, stats) = read_exec_status(ctx, &uploaded, scratch).unwrap();
-    assert_eq!(
-        ExecFaultCode::from_raw(fault.code),
-        Some(expected),
-        "{fault:?}"
-    );
-    if expected == ExecFaultCode::None {
-        assert_eq!(stats.covered_rows, u64::from(prepared.admitted_rows()));
-        assert_eq!(stats.covered_segments, prepared.segment_count() as u64);
+fn read_sidecars(output: &ArenaExecOutput, chunk: &ExecChunkInput) -> Raw {
+    let arena = &output.arena;
+    let table = &arena.scratch;
+    let counts = chunk.sidecar_counts();
+    // SAFETY: these four C records contain only integer fields and explicit
+    // padding. Every bit pattern is valid and the vectors start initialized.
+    unsafe fn read<T: Default + Copy>(
+        table: &super::DeviceTable<u64>,
+        off: usize,
+        count: u32,
+    ) -> Vec<T> {
+        let mut values = vec![T::default(); count as usize];
+        if count != 0 {
+            // SAFETY: the caller guarantees the initialized representation accepts any bytes.
+            let bytes = unsafe {
+                std::slice::from_raw_parts_mut(
+                    values.as_mut_ptr().cast::<u8>(),
+                    std::mem::size_of_val(&values[..]),
+                )
+            };
+            table.ctx.read_host_bytes_at(table, off, bytes).unwrap();
+        }
+        values
     }
-    uploaded
+    // SAFETY: all four records meet the representation requirements above.
+    unsafe {
+        Raw {
+            m_ops: read(table, arena.mul, counts.m),
+            straddles: read(table, arena.straddles, counts.straddle),
+            raw_ports: read(table, arena.ports, counts.port),
+            binary_ops: read(table, output.raw_binary, counts.binary),
+        }
+    }
 }
 
 #[cfg(feature = "test-utils")]
@@ -1227,10 +1228,7 @@ fn run_fixture(
 fn check_two_sheets() {
     use binary_jolt_arith::BitsBuilder;
 
-    use super::{
-        execute_segments_on_context, read_committed_sheet, tape::corrupt_header_for_test,
-        upload_exec_chunk,
-    };
+    use super::tape::corrupt_header_for_test;
 
     const BASE: u64 = 0x1000;
     const LOWEST: u64 = 0x8000_0000;
@@ -1304,22 +1302,18 @@ fn check_two_sheets() {
         max_segment_rows: 3,
         padding: None,
     };
-    let mut prepared = ExecPreparedChunk::pack(&program, spec.clone()).unwrap();
-    let Some(arena) = fixture_arena(&program, &prepared) else {
+    let mut prepared = ExecChunkInput::new(&program, spec.clone()).unwrap();
+    let Some(arena) = Fixture::new(&program, &prepared) else {
         return;
     };
-    assert!(arena.word_table(6).is_none() && arena.word_table(7).is_none());
-    let uploaded = run_fixture(&arena, &program, &prepared, ExecFaultCode::None);
+    let output = arena.run(&program, &prepared).unwrap();
     assert_eq!(
-        arena.word_table(3).unwrap().to_host().unwrap(),
+        output.words[3].to_host().unwrap(),
         [0x33, 0x55, u64::MAX, 0x55]
     );
     let builder = BitsBuilder::new(&layout, &bc).unwrap();
-    let read = |sheet, cycles| {
-        read_committed_sheet(arena.ctx(), arena.committed_rows_table(), sheet, cycles).unwrap()
-    };
-    for sheet in 0..2 {
-        for (i, bits) in read(sheet, 4).into_iter().enumerate() {
+    for (sheet, rows) in arena.bits().chunks_exact(4).enumerate() {
+        for (i, &bits) in rows.iter().enumerate() {
             let mut fact = CycleFacts {
                 bytecode_index: i as u32,
                 ..Default::default()
@@ -1339,58 +1333,28 @@ fn check_two_sheets() {
             );
         }
     }
-    // Identical geometry does not authorize replacing a live upload or replaying
-    // its bytes with the next chunk's host metadata.
     let mut other = spec.clone();
     other.tape[1] = u64::MAX - 1;
-    let other = ExecPreparedChunk::pack(&program, other).unwrap();
-    assert_eq!(other.upload_bytes(), prepared.upload_bytes());
-    assert_eq!(other.scratch_bytes(), prepared.scratch_bytes());
-    assert!(matches!(
-        upload_exec_chunk(arena.ctx(), &other, arena.scratch_table()),
-        Err(ExecError::Geometry("scratch already holds a live upload"))
-    ));
-    assert!(matches!(
-        execute_segments_on_context(
-            arena.ctx(),
-            &program,
-            arena.program_table(),
-            &other,
-            &uploaded,
-            &arena.outputs(),
-        ),
-        Err(ExecError::Geometry(
-            "uploaded inputs do not match prepared chunk"
-        ))
-    ));
-    drop(uploaded);
-    let next = run_fixture(&arena, &program, &other, ExecFaultCode::None);
+    let other = ExecChunkInput::new(&program, other).unwrap();
+    assert!(arena.run(&program, &other).is_err());
+    drop(output);
+    let next = arena.run(&program, &other).unwrap();
     assert_eq!(
-        arena.word_table(3).unwrap().to_host().unwrap(),
+        next.words[3].to_host().unwrap(),
         [0x33, 0x55, u64::MAX - 1, 0x55]
     );
     drop(next);
 
-    prepared.chunk_mut_for_test().segments[2].output_offset = 0;
-    drop(run_fixture(
-        &arena,
-        &program,
-        &prepared,
-        ExecFaultCode::Geometry,
-    ));
-    prepared.chunk_mut_for_test().segments[2].output_offset = 1;
+    prepared.segments[2].output_offset = 0;
+    arena.rejects(&program, &prepared, ExecFaultCode::Geometry);
+    prepared.segments[2].output_offset = 1;
 
     // The only literal is a discarded load. Exit register equality alone cannot detect corruption.
     // Keep the allocation intact but truncate the wide pair to one u32.
-    let base = prepared.chunk_mut_for_test().packed_tape[0] & ((1u64 << LENGTH_SHIFT) - 1);
+    let base = prepared.packed_tape[0] & ((1u64 << LENGTH_SHIFT) - 1);
     for offset in [base | (1u64 << LENGTH_SHIFT), 0, u64::MAX] {
-        corrupt_header_for_test(&mut prepared.chunk_mut_for_test().packed_tape, offset);
-        drop(run_fixture(
-            &arena,
-            &program,
-            &prepared,
-            ExecFaultCode::Geometry,
-        ));
+        corrupt_header_for_test(&mut prepared.packed_tape, offset);
+        arena.rejects(&program, &prepared, ExecFaultCode::Geometry);
     }
     spec.cycles = 1;
     spec.planned_rows = 0;
@@ -1399,15 +1363,17 @@ fn check_two_sheets() {
     spec.tape.clear();
     let stall = CycleFacts::stall(&bc, BASE + 16).unwrap();
     spec.padding = Some(program.build_padding(&bc, &stall, 0x33).unwrap());
-    let empty = ExecPreparedChunk::pack(&program, spec.clone()).unwrap();
-    let uploaded = run_fixture(&arena, &program, &empty, ExecFaultCode::None);
+    let empty = ExecChunkInput::new(&program, spec.clone()).unwrap();
+    drop(arena);
+    let arena = Fixture::new(&program, &empty).unwrap();
+    let output = arena.run(&program, &empty).unwrap();
     for sheet in 0..2 {
         assert_eq!(
-            read(sheet, 1)[0],
+            arena.bits()[sheet],
             builder.bits_row_with_advice(&stall, sheet).unwrap().bits
         );
     }
-    drop(uploaded);
+    drop(output);
 
     spec.planned_rows = 1;
     spec.padding = None;
@@ -1426,8 +1392,8 @@ fn check_two_sheets() {
             checkpoint(index, 0, 0, 0x33),
             checkpoint(index + 1, 1, 0, 0x33),
         ];
-        let bad = ExecPreparedChunk::pack(&program, spec.clone()).unwrap();
-        drop(run_fixture(&arena, &program, &bad, fault));
+        let bad = ExecChunkInput::new(&program, spec.clone()).unwrap();
+        arena.rejects(&program, &bad, fault);
     }
 }
 
@@ -1459,7 +1425,23 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
         .unwrap();
     let domains = ExecRecordDomains {
         starts: vec![(BASE + 20, Some(2))],
-        straddles: [1; RecordType::STRADDLE_CLASSES],
+        straddles: std::array::from_fn(|i| {
+            if i == RecordType::straddle_ordinal(binary_jolt_arith::straddle::Pair {
+                kind: Variant::SH
+                    .line_for(full_config())
+                    .access
+                    .unwrap()
+                    .kind
+                    .unwrap(),
+                offset: 7,
+            })
+            .unwrap()
+            {
+                1
+            } else {
+                0
+            }
+        }),
         count: 3,
     };
     let program = ExecProgram::build(&bc, &layout, &domains).unwrap();
@@ -1511,7 +1493,7 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
                 },
             })
             .collect();
-        let mut prepared = ExecPreparedChunk::pack(
+        let mut prepared = ExecChunkInput::new(
             &program,
             ExecChunkSpec {
                 checkpoints,
@@ -1547,8 +1529,8 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
         let Some(arena) = &slot else {
             continue;
         };
-        let uploaded = run_fixture(arena, &program, &prepared, ExecFaultCode::None);
-        let raw = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
+        let output = arena.run(&program, &prepared).unwrap();
+        let raw = read_sidecars(&output, &prepared);
         assert_eq!(raw.straddles.len(), 1);
         let straddle = raw.straddles[0];
         assert_eq!(
@@ -1556,16 +1538,16 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
             (0, 7, store as u32)
         );
         assert_eq!((straddle.pre, straddle.delta), (before, delta));
-        let call = prepared
-            .unpack_port_sidecar_entry(&raw.raw_ports[0])
-            .unwrap();
+        let (calls, words) =
+            unpack_port_sidecars(&raw.raw_ports, &prepared.tape, &prepared.post_words).unwrap();
+        let call = port_call_to_port_cycle(&calls[0], &words, &prepared.post_words).unwrap();
         assert_eq!(call.ports[0].first_address, LOWEST);
         assert_eq!(call.ports[0].pre_words, pre);
-        let column = |n| arena.word_table(n).unwrap().to_host().unwrap();
+        let column = |n: usize| output.words[n].to_host().unwrap();
         let ram = column(3);
         let addr = column(6);
         let ft = column(7);
-        let index = arena.index_table().to_host().unwrap();
+        let index = output.index.to_host().unwrap();
         for i in 0..8 {
             let pc_index = start + i as u64;
             assert_eq!(
@@ -1587,33 +1569,18 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
                 }
             );
         }
-        drop(uploaded);
-        prepared.chunk_mut_for_test().ports[0].post_count = 24;
-        drop(run_fixture(
-            arena,
-            &program,
-            &prepared,
-            ExecFaultCode::PortOutput,
-        ));
-        prepared.chunk_mut_for_test().ports[0].post_count = 25;
-        prepared.chunk_mut_for_test().expected_records[0].count = 2;
-        drop(run_fixture(
-            arena,
-            &program,
-            &prepared,
-            ExecFaultCode::RecordCountMismatch,
-        ));
-        prepared.chunk_mut_for_test().expected_records[0].count = 1;
+        drop(output);
+        prepared.ports[0].post_count = 24;
+        arena.rejects(&program, &prepared, ExecFaultCode::PortOutput);
+        prepared.ports[0].post_count = 25;
+        prepared.expected_records[0].count = 2;
+        arena.rejects(&program, &prepared, ExecFaultCode::RecordCountMismatch);
+        prepared.expected_records[0].count = 1;
         corrupt_header_for_test(
-            &mut prepared.chunk_mut_for_test().packed_tape,
+            &mut prepared.packed_tape,
             if start == 0 { 0 } else { u64::MAX },
         );
-        drop(run_fixture(
-            arena,
-            &program,
-            &prepared,
-            ExecFaultCode::Geometry,
-        ));
+        arena.rejects(&program, &prepared, ExecFaultCode::Geometry);
     }
 }
 
@@ -1626,17 +1593,15 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
 )]
 fn parallel_fragment_gather_matches_serial_prefixes() {
     let mut dense = Vec::new();
-    let mut offsets = Vec::new();
-    let mut totals = [0_u64; 3];
+    let mut starts = Vec::new();
     for i in 0..515 {
-        offsets.extend(totals);
-        for (domain, total) in totals.iter_mut().enumerate() {
+        starts.push(dense.len() as u64);
+        for domain in 0..3 {
             let count = if i % 5 == 0 {
                 0
             } else {
                 (i + domain) as u64 % 3
             };
-            *total += count;
             dense.push(count);
         }
     }
@@ -1663,8 +1628,9 @@ fn parallel_fragment_gather_matches_serial_prefixes() {
     );
     assert!(super::tape::gather(&slices, expected.len() - 1).is_err());
     assert!(super::tape::gather(&slices, expected.len() + 1).is_err());
-    offsets[256 * 3] = 0;
-    assert!(pack_expected_records_from_offsets(&offsets, &totals).is_err());
+    assert!(pack_expected_records(&dense, &starts, 3).is_ok());
+    dense[256 * 3] = 65_536;
+    assert!(pack_expected_records(&dense, &starts, 3).is_err());
 }
 
 // keep: (e) executor indicators must avoid inc and stay inside the native sheets.

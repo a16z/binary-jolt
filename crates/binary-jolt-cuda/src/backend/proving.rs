@@ -414,8 +414,8 @@ impl ProvingBackend for CudaSession<'_> {
 
     fn with_outer_preparation<S: BitsCommitmentScheme, R>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        proof: ProofScope,
+        _checked: &CheckedInputs<'_, S>,
+        _proof: ProofScope,
         witness: BinaryWitnessView<'_>,
         prove: impl FnOnce() -> Result<R, BinaryJoltProverError>,
     ) -> Result<R, BinaryJoltProverError> {
@@ -425,42 +425,12 @@ impl ProvingBackend for CudaSession<'_> {
         let pool = preparation_pool().map_err(device)?;
         let layout = witness.layout();
         let rows = witness.bytecode().rows();
-        let ports = witness.ram_port_events();
-        let upload = self
-            .shape
-            .router_layouts_for(checked.families())
-            .crossings
-            .as_ref()
-            .filter(|_| {
-                witness.device_exec_id().is_none()
-                    && layout.configuration().zicclsm()
-                    && self.crossing_maps_for(proof).is_none()
-            });
-        let mut crossings = None;
-        let run = pool.in_place_scope(|tasks| {
+        pool.in_place_scope(|tasks| {
             if let Some(cache) = self.stream.as_deref() {
                 tasks.spawn(move |_| outer::prepare_descriptor(cache, layout, rows));
             }
-            if let Some(upload) = upload {
-                let output = &mut crossings;
-                tasks.spawn(move |_| {
-                    let _span = tracing::info_span!("cuda.outer.crossing_input").entered();
-                    *output = upload.prepare_input(ports).ok();
-                });
-            }
             prove()
-        })?;
-        if let Some(input) = crossings {
-            let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(trace) = slot.as_mut().filter(|trace| trace.belongs_to_proof(proof)) {
-                let slot = trace
-                    .crossing_input
-                    .get_mut()
-                    .unwrap_or_else(PoisonError::into_inner);
-                *slot = Some(input);
-            }
-        }
-        Ok(run)
+        })
     }
 
     fn prove_batch<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(

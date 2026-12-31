@@ -4,12 +4,10 @@
 //! `REDUCE_CYCLES`.
 
 mod stream;
-pub(crate) use stream::{HostScratch, RamDigest, ReadPortScratch, StreamInputs};
+pub(crate) use stream::StreamInputs;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-use std::error::Error;
 use std::mem::size_of;
 use std::sync::{Arc, Mutex};
 
@@ -17,8 +15,6 @@ use binary_jolt_arith::bytecode::{variant_code, BytecodeRow};
 use binary_jolt_arith::{FamilyKind, Layout};
 use binary_jolt_kernels::source::trace::exit_code;
 use binary_jolt_prover::plane::TraceWords;
-#[cfg(test)]
-use binary_jolt_prover::plane::{CycleReader, DigitWord};
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::{HashSuite, SuiteHasher};
@@ -49,32 +45,6 @@ pub(crate) struct ConstantSuffix {
     pub start: usize,
     pub index: u32,
     pub words: [u64; MAX_WORDS],
-}
-
-#[cfg(test)]
-impl ConstantSuffix {
-    pub(crate) fn of_tail<D: DigitWord>(
-        reader: &CycleReader<'_, D>,
-        cycles: usize,
-        tail: usize,
-    ) -> Option<Self> {
-        let start = (tail + 2).max(4).next_power_of_two();
-        (start < cycles).then_some(())?;
-        let mut words = [[0; MAX_WORDS]];
-        reader.trace_words_into(start, &mut words).ok()?;
-        Some(Self {
-            start,
-            index: u32::try_from(reader.bytecode_index(start)?).ok()?,
-            words: words[0],
-        })
-    }
-
-    pub(crate) fn of_reader<D: DigitWord>(
-        reader: &CycleReader<'_, D>,
-        cycles: usize,
-    ) -> Option<Self> {
-        Self::of_tail(reader, cycles, reader.constant_tail()?)
-    }
 }
 
 // The expansion's word order is the trace's `TraceLayout` numbering.
@@ -499,53 +469,5 @@ impl ExpandedTrace {
             crossing_input: Mutex::default(),
             constant_suffix,
         })
-    }
-
-    /// Isolated memory tests need the same RAM trace as the segment executor.
-    pub(crate) fn from_host_reader<D: DigitWord>(
-        ctx: &ProofContext,
-        shape: &Shape,
-        reader: &CycleReader<'_, D>,
-        rows: TraceRows,
-    ) -> Result<Self, Box<dyn Error>> {
-        let layout = shape.expand_layout().ok_or(OpError::Address)?;
-        let cycles = layout.cycles;
-        let word_count = layout.words.len();
-        let mut host_words = vec![vec![0_u64; cycles]; word_count];
-        let mut host_index = Vec::with_capacity(cycles);
-        let mut addresses = Vec::with_capacity(cycles);
-        let mut stores = Vec::with_capacity(cycles);
-        let mut row_buf = [[0_u64; MAX_WORDS]];
-        for cycle in 0..cycles {
-            reader
-                .trace_words_into(cycle, &mut row_buf)
-                .map_err(|_| OpError::Address)?;
-            for (col, &val) in host_words.iter_mut().zip(&row_buf[0][..word_count]) {
-                col[cycle] = val;
-            }
-            let idx = reader.bytecode_index(cycle).ok_or(OpError::Address)?;
-            host_index.push(u32::try_from(idx)?);
-            let fetch = reader.port_fetch(cycle)?;
-            addresses.push(fetch.ram_index);
-            stores.push(fetch.variant.is_store());
-        }
-        let ram_trace = RamTrace::upload(
-            ctx,
-            shape.memory_trace().ok_or(OpError::Address)?,
-            &addresses,
-            &stores,
-            rows.origin.layout.log_K_ram(),
-            shape.log_t() as usize,
-        )?;
-        let mut expanded = Self::from_host_slices(
-            ctx,
-            layout,
-            &host_words,
-            &host_index,
-            rows,
-            ConstantSuffix::of_reader(reader, cycles),
-        )?;
-        expanded.ram_trace = Some(ram_trace);
-        Ok(expanded)
     }
 }

@@ -107,7 +107,6 @@ impl CudaSession<'_> {
         };
 
         let (transcript, vectors, out) = transcript;
-        let view = witness.witness;
         let prepared = prepare_router_cycles_device(
             checked,
             kernels,
@@ -346,10 +345,7 @@ impl CudaSession<'_> {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok::<_, ScheduleError>((run, inputs, terminals))
             };
-            let (mut run, inputs, terminals) =
-                self.with_read_preparation(checked, kernels, view, || {
-                    self.with_router_trace(proof, execute)
-                })?;
+            let (mut run, inputs, terminals) = self.with_router_trace(proof, execute)?;
             if !attached.is_empty() {
                 let links = kernels
                     .session()

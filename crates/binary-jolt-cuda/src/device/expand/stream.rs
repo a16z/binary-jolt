@@ -4,7 +4,6 @@ use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use jolt_field::F128;
 use rayon::prelude::*;
 use std::any::Any;
-use std::mem::{self, size_of};
 use std::ptr;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -13,60 +12,6 @@ use crate::device::schedule::ram::{InputError, RamInitial};
 use crate::device::table::{bytes_of, DeviceCopy};
 use crate::device::{DeviceTable, GpuError, OpError, ProofContext, TableId};
 
-const MAX_SCRATCH_READ_RECORDS: usize = (128 << 20) / size_of::<[u64; 6]>();
-const MAX_SCRATCH_READ_DELTAS: usize = (64 << 20) / size_of::<u64>();
-
-/// Reusable host buffers for `cuda.memory.read.precompute` across cuts of one block.
-#[derive(Debug, Default)]
-pub(crate) struct ReadPortScratch {
-    pub records: Vec<[u64; 6]>,
-    pub deltas: Vec<u64>,
-}
-
-/// Request-scoped host buffer pool shared across cuts of one block stream.
-/// Dropped when the block session ends so no block state persists.
-#[derive(Debug, Default)]
-pub(crate) struct HostScratch {
-    read_ports: Mutex<[ReadPortScratch; 2]>,
-}
-
-fn retain_vec<T>(slot: &mut Vec<T>, mut candidate: Vec<T>, max_cap: usize) {
-    candidate.clear();
-    if candidate.capacity() <= max_cap && candidate.capacity() > slot.capacity() {
-        *slot = candidate;
-    }
-}
-
-impl HostScratch {
-    pub(crate) fn take_read_ports(&self) -> [ReadPortScratch; 2] {
-        mem::take(
-            &mut *self
-                .read_ports
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        )
-    }
-
-    pub(crate) fn return_read_ports(&self, scratch: [ReadPortScratch; 2]) {
-        let mut slot = self
-            .read_ports
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        for (half, buffers) in slot.iter_mut().zip(scratch) {
-            retain_vec(
-                &mut half.records,
-                buffers.records,
-                MAX_SCRATCH_READ_RECORDS / 2,
-            );
-            retain_vec(
-                &mut half.deltas,
-                buffers.deltas,
-                MAX_SCRATCH_READ_DELTAS / 2,
-            );
-        }
-    }
-}
-
 /// These inputs occupy disjoint tables for the lifetime of one arena session.
 #[derive(Debug, Default)]
 pub(crate) struct StreamInputs {
@@ -74,34 +19,8 @@ pub(crate) struct StreamInputs {
     ram_initial: Mutex<Option<CachedRamInitial>>,
     source: Arc<[BytecodeRow]>,
     bytecode: [u8; 32],
-    scratch: Arc<HostScratch>,
     prepared: Mutex<Vec<Prepared>>,
     single_cut: bool,
-}
-
-#[derive(Debug)]
-pub(crate) struct RamDigest {
-    source: Weak<Vec<(u64, u64)>>,
-    digest: [u8; 32],
-}
-
-impl RamDigest {
-    pub(crate) fn prepare(initial: InitialRam<'_>) -> Option<Self> {
-        let InitialRam::Shared(words) = initial else {
-            return None;
-        };
-        Some(Self {
-            source: Arc::downgrade(words),
-            digest: hash_initial_ram(words),
-        })
-    }
-
-    fn for_input(self, initial: InitialRam<'_>) -> Option<[u8; 32]> {
-        let InitialRam::Shared(words) = initial else {
-            return None;
-        };
-        Arc::ptr_eq(&self.source.upgrade()?, words).then_some(self.digest)
-    }
 }
 
 #[derive(Debug)]
@@ -192,14 +111,6 @@ impl StreamInputs {
             layout: layout.clone(),
             bytecode: self.bytecode,
         })
-    }
-
-    pub(crate) fn share_scratch(&mut self, scratch: &Arc<HostScratch>) {
-        self.scratch.clone_from(scratch);
-    }
-
-    pub(crate) fn shared_scratch(&self) -> Arc<HostScratch> {
-        Arc::clone(&self.scratch)
     }
 
     pub(crate) fn prepared<T: Send + Sync + 'static>(
@@ -326,7 +237,6 @@ impl StreamInputs {
         id: TableId<F128>,
         address_bits: usize,
         initial: InitialRam<'_>,
-        prepared: Option<RamDigest>,
     ) -> Result<RamInitial, InputError> {
         let can_cache = Self::can_cache_initial(ctx, id);
         let mut slot = self
@@ -356,9 +266,7 @@ impl StreamInputs {
         if !can_cache {
             return RamInitial::stage(ctx, id, words, address_bits);
         }
-        let digest = prepared
-            .and_then(|digest| digest.for_input(initial))
-            .unwrap_or_else(|| hash_initial_ram(words));
+        let digest = hash_initial_ram(words);
         if let Some(cached) = slot.as_mut() {
             if cached.id == id
                 && cached.address_bits == address_bits

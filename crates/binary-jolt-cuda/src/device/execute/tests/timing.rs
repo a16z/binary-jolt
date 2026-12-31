@@ -9,9 +9,8 @@ use binary_jolt_arith::{Bytecode, BytecodeRow, CycleFacts, Layout, Variant};
 
 use super::{full_config, row_at};
 use crate::device::execute::{
-    execute_segments_on_context, poison_exec_outputs, read_exec_raw_sidecars, read_exec_status,
-    upload_exec_chunk, ExecArena, ExecCheckpoint, ExecChunkSpec, ExecPreparedChunk, ExecProgram,
-    ExecRecordDomains, ExecRecordExpect, ExecRecordSpan, ExecSegmentSpec, SELECTOR_ROWS,
+    ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecProgram, ExecRecordDomains,
+    ExecRecordExpect, ExecRecordSpan, ExecSegmentSpec, SELECTOR_ROWS,
 };
 
 const CYCLES: u32 = 1 << 26;
@@ -189,38 +188,17 @@ fn check_case(case: Case) -> Result<(), Box<dyn Error>> {
         ports: Vec::new(),
         post_words: Vec::new(),
     };
-    let prepared = ExecPreparedChunk::pack(&program, spec)?;
-    let arena = ExecArena::new(
-        0,
-        CYCLES as usize,
-        program.zicclsm(),
-        program.two_sheets(),
-        program.resident_bytes(),
-        prepared.scratch_bytes(),
+    let prepared = ExecChunkInput::new(&program, spec)?;
+    let arena = super::Fixture::new(&program, &prepared).ok_or("no CUDA device")?;
+    let output = arena.run(&program, &prepared)?;
+    let sidecars = super::read_sidecars(&output, &prepared);
+    let expected = super::finalize_selector_counts(
+        selectors,
+        planned_rows,
+        CYCLES,
+        prepared.padding_selector,
     )?;
-    let ctx = arena.ctx();
-    program.upload_resident(ctx, arena.program_table())?;
-    ctx.sync()?;
-    let uploaded = upload_exec_chunk(ctx, &prepared, arena.scratch_table())?;
-    ctx.sync()?;
-    let outputs = arena.outputs();
-    poison_exec_outputs(ctx, &program, &uploaded, &outputs, 0xa5)?;
-    ctx.sync()?;
-    execute_segments_on_context(
-        ctx,
-        &program,
-        arena.program_table(),
-        &prepared,
-        &uploaded,
-        &outputs,
-    )?;
-    ctx.sync()?;
-    let (fault, stats) = read_exec_status(ctx, &uploaded, arena.scratch_table())?;
-    assert_eq!(fault.code, 0, "{case:?} {fault:?}");
-    assert_eq!(stats.covered_rows, u64::from(planned_rows));
-    assert_eq!(stats.covered_segments, prepared.segment_count() as u64);
-    let sidecars = read_exec_raw_sidecars(ctx, &uploaded, arena.scratch_table())?;
-    assert_eq!(sidecars.raw_selectors, selectors);
+    assert_eq!(output.sidecars.selector_counts, expected);
     assert_eq!(sidecars.m_ops.len(), prepared.sidecar_counts().m as usize);
     for (i, op) in sidecars.m_ops.iter().enumerate() {
         let burst = if case == Case::MulEven { 32 } else { SEGMENT };
@@ -229,7 +207,7 @@ fn check_case(case: Case) -> Result<(), Box<dyn Error>> {
         assert_eq!((op.cycle, op.bc_idx, op.advice), (cycle, cycle % period, 0));
     }
     if loads {
-        let ram = arena.word_table(3).ok_or("RAM column")?.to_host()?;
+        let ram = output.words.get(3).ok_or("RAM column")?.to_host()?;
         for (i, group) in ram.as_chunks::<4>().0.iter().enumerate() {
             let j = 2 * i as u64;
             assert_eq!(
@@ -244,7 +222,7 @@ fn check_case(case: Case) -> Result<(), Box<dyn Error>> {
         }
     }
     if period == 2 {
-        let indices = arena.index_table().to_host()?;
+        let indices = output.index.to_host()?;
         let (active, tail) = indices.split_at(planned_rows as usize);
         assert!(active
             .iter()
