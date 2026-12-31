@@ -26,31 +26,51 @@ open private direct_checks mle_bits from BinaryJoltQed.Piop.Openings.Proofs.Secu
 
 variable {s t n : ℕ}
 
-/-- The program draws exactly these vector lengths and returns. In particular
-it never absorbs a message, which replay alone cannot detect. -/
-def DrawsOnly : List ℕ → FS Error BitsOpening → Prop
+/-- One transcript event of the opening program: a draw of a vector length, or the phase
+separator. -/
+inductive OpeningStep where
+  | draw (n : ℕ)
+  | separator
+
+/-- The program performs exactly these events and returns. In particular it absorbs no message
+other than the phase separator, which replay alone cannot detect. -/
+def Performs : List OpeningStep → FS Error BitsOpening → Prop
   | [], .pure _ => True
-  | m :: ms, .draw k next => k = m ∧ ∀ v, DrawsOnly ms (next v)
+  | .draw m :: ms, .draw k next => k = m ∧ ∀ v, Performs ms (next v)
+  | .separator :: ms, .absorb msg next => msg = phaseWord ∧ Performs ms next
   | _, _ => False
 
-private theorem rounds_draws (values : Fin (2 ^ (8 + s)) → F128)
+private theorem rounds_performs (tail : List OpeningStep) (values : Fin (2 ^ (8 + s)) → F128)
     (k : (Fin s → F128) → (Fin (2 ^ 8) → F128) → FS Error BitsOpening)
-    (last : ∀ π v, DrawsOnly [8] (k π v)) :
-    DrawsOnly (List.replicate s 1 ++ [8]) (rounds s values k) := by
+    (last : ∀ π v, Performs tail (k π v)) :
+    Performs ((List.replicate s 1).map OpeningStep.draw ++ tail) (rounds s values k) := by
   induction s with
   | zero => exact last _ _
   | succ s ih =>
-    rw [List.replicate_succ, List.cons_append, rounds, DrawsOnly]
+    rw [List.replicate_succ, List.map_cons, List.cons_append, rounds, Performs]
     exact ⟨rfl, fun _ => ih _ _ fun _ _ => last _ _⟩
 
-/-- After phase exhaustion Rust draws one scalar per sheet bit, then one
-eight-element vector. For one sheet the vector is the first event.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+/-- After phase exhaustion Rust draws one scalar per sheet bit, absorbs the phase separator when
+it drew any, then draws one eight-element vector. For one sheet the vector is the first event.
+`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new` -/
 theorem run_draws (planned : ℕ) (cycle : Fin t → F128) (columns : Array F128)
     (size : columns.size = 2 ^ (8 + s)) :
-    DrawsOnly (List.replicate s 1 ++ [8]) (run ⟨false, planned, planned⟩ s cycle columns) := by
+    Performs ((List.replicate s 1).map OpeningStep.draw ++
+        ((if s = 0 then [] else [OpeningStep.separator]) ++ [OpeningStep.draw 8]))
+      (run ⟨false, planned, planned⟩ s cycle columns) := by
   simp only [run, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte, size, ↓reduceDIte]
-  exact rounds_draws _ _ fun _ _ => ⟨rfl, fun _ => trivial⟩
+  refine rounds_performs _ _ _ fun _ _ => ?_
+  by_cases h : s = 0
+  · simp only [separate, if_pos h, List.nil_append]
+    exact ⟨rfl, fun _ => trivial⟩
+  · simp only [separate, if_neg h, List.singleton_append]
+    exact ⟨rfl, rfl, fun _ => trivial⟩
+
+private theorem runReplay_separate (next : FS Error BitsOpening) (cs : List F128) :
+    (separate s next).runReplay cs = next.runReplay cs := by
+  unfold separate
+  split <;> rfl
 
 private theorem rounds_replay (π : Fin s → F128) (values : Fin (2 ^ (8 + s)) → F128)
     (k : (Fin s → F128) → (Fin (2 ^ 8) → F128) → FS Error BitsOpening) (rest : List F128) :
@@ -75,7 +95,7 @@ theorem run_replay (planned : ℕ) (cycle : Fin t → F128) (values : Fin (2 ^ (
         (List.ofFn π ++ (List.ofFn ρ ++ rest)) =
       .ok (request cycle (π ∘ Fin.rev) ρ (fold π values), rest) := by
   simp only [run, bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
-    Array.size_ofFn, ↓reduceDIte, Array.getElem_ofFn, rounds_replay]
+    Array.size_ofFn, ↓reduceDIte, Array.getElem_ofFn, rounds_replay, runReplay_separate]
   have take : (List.ofFn ρ ++ rest).take 8 = List.ofFn ρ :=
     List.take_left' (by simp)
   have drop : (List.ofFn ρ ++ rest).drop 8 = rest := List.drop_left' (by simp)

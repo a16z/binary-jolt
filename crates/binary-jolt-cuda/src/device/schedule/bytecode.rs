@@ -36,6 +36,7 @@ use binary_jolt_transcript::schedule::{
     ExtractionTranscript, Failure, FieldSource, Mismatch, Op, Output as WireOutput, ReducedClaim,
     RoundEncoding, RoundForm, Run, Schedule, ValueRange, Values,
 };
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -299,14 +300,28 @@ impl BytecodePlan {
             let index = ops.take_while(|(a, b)| a == b).count();
             return Err(ScheduleError::at(index, Failure::TableShape));
         }
-        let rounds = (0..log_k).map(|round| (2 + 3 * round, BytecodeStep::Round { round }));
-        let slot = log_k as u32 + 2;
-        let steps = rounds.chain([(2 + 3 * log_k, BytecodeStep::Output { slot })]);
+        let lowered = batch_schedule(log_k, OUTPUTS as u32)?;
+        let steps = (lowered.ops().iter().enumerate())
+            .filter_map(|(index, op)| match *op {
+                Op::AbsorbRound { round, .. } => Some((
+                    index,
+                    BytecodeStep::Round {
+                        round: round as usize,
+                    },
+                )),
+                Op::Absorb {
+                    values,
+                    source: FieldSource::Computed,
+                    ..
+                } => Some((index, BytecodeStep::Output { slot: values.start })),
+                _ => None,
+            })
+            .collect();
         Ok(Self {
             log_k,
-            lowered: batch_schedule(log_k, OUTPUTS as u32)?,
             canonical,
-            steps: steps.collect(),
+            lowered,
+            steps,
         })
     }
 
@@ -385,6 +400,9 @@ fn batch_schedule_with_outputs(
             .push(absorb(Channel::Private, input, 1, FieldSource::Slots))
             .map_err(failed)?;
     }
+    builder
+        .push(Op::AbsorbWord(u64::from_le_bytes(PHASE_SEPARATOR)))
+        .map_err(failed)?;
     for coefficient in inputs..head {
         builder
             .push(Op::Squeeze {

@@ -20,6 +20,7 @@ use crate::grinding::{
 use crate::proof::RouterCycleValues;
 use crate::stages::memory::bytecode::verify::BigintLaneClaims;
 use crate::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
+use binary_jolt_transcript::sumcheck::separate_phase;
 
 use crate::stages::reduce::ports::PortError;
 use crate::statement::FamilyDescriptor;
@@ -306,6 +307,8 @@ impl<V: Clone> RegisteredBigint<V> {
                 .map(|placed| draws.point_scalars(log_class_records(placed)))
                 .collect::<Result<Vec<_>, _>>()
         })?;
+        // The gather multipliers scale claims at the class points `taus`.
+        separate_phase(transcript);
         let mut sizes = [None; BigintFlavour::COUNT];
         let mut membership = Vec::with_capacity(placement.classes().len());
         for (placed, tau) in placement.classes().iter().zip(taus) {

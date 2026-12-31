@@ -334,6 +334,7 @@ one output absorb and one pass over the rows. -/
 def verifyPrepared (adm : Admitted) (i : In adm.logKRam adm.logT) (m : Msg adm.logKBytecode)
     (γ : Vector F128 17) : FS StageError (Draws adm.logKBytecode × Out adm.logKBytecode) := do
   let cin := inputClaim adm i (coeff γ)
+  separatePhase
   let β ← challenge
   let (c, rs) ← rounds adm.logKBytecode 2 (β * cin) m.rounds m.nonces
   let inp := execInputs adm i.x.toArray i.aRam.toArray rs.toArray (coeff γ)
@@ -498,6 +499,7 @@ private theorem run_replay_columns {adm : Admitted} {i : In adm.logKRam adm.logT
   unfold drawHostChallenges at hd
   obtain ⟨_, _, hh, -⟩ := runReplay_bind_ok hd
   unfold verifyPrepared at h
+  obtain ⟨_, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β, cs₄, -, h⟩ := runReplay_bind_ok h
   obtain ⟨⟨c', xs⟩, cs₅, hr, h⟩ := runReplay_bind_ok h
   dsimp only at h

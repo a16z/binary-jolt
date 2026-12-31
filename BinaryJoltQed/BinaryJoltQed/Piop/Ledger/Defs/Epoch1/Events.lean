@@ -11,12 +11,29 @@ whose nonce the verifier reads before the items its grind check binds is its own
 Sum-check window records its per-round degrees and the absorbs read between its rounds. The
 schedule itself is in `Piop/Ledger/Defs/Epoch1/Schedule.lean`.
 
-The schedule lists every absorb that separates two draws and every check that can reject
-between two draws, including each batch's terminal check and the absorb of its outputs. A check
-stands for the acceptance condition it decides; the schedule does not distinguish the errors Rust
-reports. The commitment roots, the round
-coefficients inside a window, the values read without an absorb, and the absorbs and checks inside
-a WHIR opening are left out.
+The schedule lists every absorb of proof data that separates two draws and every check that can
+reject between two draws, including each batch's terminal check and the absorb of its outputs. A
+check stands for the acceptance condition it decides; the schedule does not distinguish the errors
+Rust reports. The commitment roots, the round coefficients inside a window, the values read
+without an absorb, the absorbs and checks inside a WHIR opening, and the phase separator are left
+out.
+
+The phase separator is the fixed public word `b"bj/phase"` (`Verifier.Transcript.phaseWord`). The
+verifier absorbs it at the following places, so that the draws after it start a new squeeze run:
+
+* before the batching coefficients of each batch after the BitZ front (`Site.batching`), and in
+  the slot stage before the plain slot mix or the second part of the closing gather;
+* between the M membership point and the M gather coefficients;
+* between the Xbigint registration points and their gather coefficients;
+* between the column coefficients $\delta$ and the coefficient $\alpha$ of the column opening;
+* between the sheet-fold coordinates and $\rho$ when the trace has more than one sheet.
+
+`crates/binary-jolt-transcript/src/sumcheck.rs::separate_phase`,
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::ColumnMix::draw`,
+`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`
 
 ## Main definitions
 
@@ -396,8 +413,9 @@ inductive Subdraw
   deriving DecidableEq, Repr
 
 /-- One challenge draw: its site, field and guard, its challenge groups split into ledger parts,
-and the subdraws it contains with their coordinate counts. All parts are one physical draw. Only
-the closing gather has two parts. -/
+and the subdraws it contains with their coordinate counts. Only the closing gather has two parts.
+They share its nonce, and the phase separator comes between them, so each part is its own squeeze
+run. -/
 structure Squeeze where
   /-- The site. -/
   site : Site
