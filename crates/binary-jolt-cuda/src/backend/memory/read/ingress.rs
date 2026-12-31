@@ -5,14 +5,14 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 
 use super::super::MemoryLayouts;
 use super::{
-    device_error, events, gf_capacity, shape_error, BinaryJoltProverError, CpuKernels, CudaSession,
+    device_error, gf_capacity, shape_error, BinaryJoltProverError, CpuKernels, CudaSession,
     DeviceTable, DigitWord, MemoryReadInputs, PortLayout, RamPortCounts, ReadLayout, ResidentPorts,
     ScheduleError, Shape, TableId, BATCH, MEMORY_READ,
 };
 use crate::device::schedule::ram::ports::{
     CompactPortIdentity, CompactPortIngress, CompactPortLease, PortLease, Prefix,
 };
-use crate::device::MEMORY_VALUE;
+use crate::device::{GpuError, OpError, ProofContext, MEMORY_VALUE};
 
 #[derive(Debug)]
 pub(super) struct Ingress {
@@ -116,6 +116,20 @@ impl Shape {
     }
 }
 
+// Keep both vectors on the copy stream. Using the compute stream's staging
+// buffer for a small vector can force a host wait before the next upload.
+pub(super) fn upload(
+    ctx: &ProofContext,
+    id: TableId<u64>,
+    head: &[u64],
+    tail: &[u64],
+) -> Result<DeviceTable<u64>, GpuError> {
+    let len = head.len().checked_add(tail.len()).ok_or(OpError::Address)?;
+    let table = ctx.reserve(id, len)?;
+    ctx.stage_table_pair(&table, head, tail)?;
+    Ok(table)
+}
+
 impl ReadLayout {
     pub(super) fn stage_ports<D: DigitWord>(
         &self,
@@ -132,35 +146,36 @@ impl ReadLayout {
             .ok_or_else(|| device_error(shape_error()))?;
         let ctx = session.context();
         let proof = kernels.session().proof_scope();
-        let encoded = match session.take_read_events(proof, inputs.witness, &ports.plan) {
-            Some(encoded) if kernels.session().has_host_replay_trace() => encoded,
-            _ => events::encode_reusing(
-                kernels,
-                inputs.witness,
-                &ports.plan,
-                session.take_read_port_scratch(),
-            )?,
-        };
+        let encoded = session
+            .take_read_events(proof, inputs.witness, &ports.plan)
+            .filter(|_| kernels.session().has_host_replay_trace())
+            .ok_or_else(|| device_error(shape_error()))?;
         let prefix = inputs
             .port_prefix
             .map(|weights| Prefix::new(&ports.plan, &weights.as_prefix()))
             .transpose()
             .map_err(device_error)?
             .unwrap_or_default();
-        let call_deltas = if encoded.deltas.is_empty() {
+        let [head, tail] = &encoded.buffers;
+        let call_deltas = if head.deltas.is_empty() && tail.deltas.is_empty() {
             None
         } else {
             let id = ingress.deltas.ok_or_else(|| device_error(shape_error()))?;
-            Some(DeviceTable::from_host(ctx, id, &encoded.deltas).map_err(device_error)?)
+            Some(upload(ctx, id, &head.deltas, &tail.deltas).map_err(device_error)?)
         };
         let source = ResidentPorts {
-            events: DeviceTable::from_host(ctx, ingress.events, encoded.records.as_flattened())
-                .map_err(device_error)?,
+            events: upload(
+                ctx,
+                ingress.events,
+                head.records.as_flattened(),
+                tail.records.as_flattened(),
+            )
+            .map_err(device_error)?,
             calls: encoded.calls,
             call_deltas,
             prefix,
         };
-        session.return_read_port_buffers(encoded.records, encoded.deltas);
+        session.return_read_port_buffers(encoded.buffers);
         let lease = ports
             .bind_live(proof, source, encoded.counts)
             .map_err(device_error)?;

@@ -924,21 +924,21 @@ impl Schedule {
     /// the priced advice cap's bits.
     pub const ADVICE_MU: usize = 9;
 
-    /// No policy admits a committed zero-knowledge row without `test-utils`, which
+    /// No policy admits a joined zero-knowledge row without `test-utils`, which
     /// builds its experimental join.
     #[cfg(not(feature = "test-utils"))]
-    pub fn committed_join(
+    pub fn private_join(
         &self,
-        _mu_s: usize,
-        _advice: Option<&Schedule>,
+        _mu_s: Option<usize>,
+        _sources: &[Schedule],
     ) -> Result<PrivateJoin, WhirError> {
         Err(WhirError::InvalidSchedule { level: 0 })
     }
 
-    /// No policy admits an advised zero-knowledge row without `test-utils`, which builds
-    /// its experimental advice source.
+    /// No policy admits an advised or BitZ zero-knowledge row without `test-utils`, which
+    /// builds its experimental private sources.
     #[cfg(not(feature = "test-utils"))]
-    pub fn private_advice(&self) -> Result<Self, WhirError> {
+    pub fn private_source(&self, _mu: usize) -> Result<Self, WhirError> {
         Err(WhirError::InvalidSchedule { level: 0 })
     }
 

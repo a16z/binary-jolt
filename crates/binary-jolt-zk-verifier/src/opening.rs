@@ -25,7 +25,8 @@ use binary_jolt_verifier::points::{eq_index, shifted_sum};
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
-    advice_padding_runs, classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
+    advice_padding_runs, classes_start, padding_runs, single_shape_bits, source_padding_runs,
+    FinalizerSites, PaddingRun,
 };
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::SourceWeight;
@@ -100,7 +101,8 @@ pub fn shape_cells(log_T: u32, n_bc: usize, A: u64, integer: u64) -> Option<usiz
 /// `private` pads and residual cells from `pads` on, and the bridge, all below
 /// `prefix`; the `statics` cells of a joined static table after `prefix`; the
 /// cells of an advised genesis's advice source of `advice` bytes after those;
-/// and the finalizer's sites.
+/// the `2^mu` cells of a hiding BitZ auxiliary source of `bits` live bits after
+/// those; and the finalizer's sites.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Coordinates {
     t: u32,
@@ -114,6 +116,7 @@ pub struct Coordinates {
     prefix: usize,
     statics: usize,
     advice: u64,
+    auxiliary: Option<(u32, u64)>,
     sites: FinalizerSites,
 }
 
@@ -153,6 +156,7 @@ impl Coordinates {
                 prefix: usize::try_from(lanes.prefix().get()).ok()?,
                 statics: 0,
                 advice: A,
+                auxiliary: None,
                 sites,
             };
             let clear = bits(log_T.checked_add(sheets)?.checked_add(1)?)?;
@@ -169,6 +173,21 @@ impl Coordinates {
             statics: cells,
             ..self
         }
+    }
+
+    /// The same coordinates with a hiding auxiliary source of `2^mu` cells, whose first
+    /// `bits` bits are live, joined after the advice source.
+    pub fn with_auxiliary(self, mu: u32, bits: u64) -> Self {
+        Self {
+            auxiliary: Some((mu, bits)),
+            ..self
+        }
+    }
+
+    /// The cells of the auxiliary source and where they start in the joint weights.
+    fn auxiliary(&self) -> (usize, usize) {
+        let start = self.prefix + self.statics + self.advice_cells();
+        (start, self.auxiliary.map_or(0, |(mu, _)| 1 << mu))
     }
 
     /// The trace's weighed coefficients `N`, after which a joined static
@@ -190,8 +209,9 @@ impl Coordinates {
         }
     }
 
-    /// The padding runs of level 0 and then of an advice source, each with the cell at
-    /// which its source starts in the joint weights and its site's difficulty.
+    /// The padding runs of level 0, then of an advice source, then of an auxiliary source,
+    /// each with the cell at which its source starts in the joint weights and its site's
+    /// difficulty. A joined source's runs take the advice sites.
     fn padding(&self) -> Result<Vec<(usize, PaddingRun, Option<GrindBits>)>, OpeningError> {
         let mu = self.main.trailing_zeros();
         let bits = self.shape_bits.checked_add(self.integer);
@@ -206,10 +226,15 @@ impl Coordinates {
             .into_iter()
             .map(|run| (0, run, self.sites.padding(&run, false)));
         let start = self.prefix + self.statics;
-        let advice = advice
-            .into_iter()
-            .map(|run| (start, run, self.sites.padding(&run, true)));
-        Ok(trace.chain(advice).collect())
+        let auxiliary = self
+            .auxiliary
+            .map(|(mu, bits)| source_padding_runs(bits, mu));
+        let auxiliary = auxiliary.unwrap_or(Some(Vec::new()));
+        let auxiliary = auxiliary.ok_or(OpeningError::Layout)?;
+        let joined = |start| move |run| (start, run, self.sites.padding(&run, true));
+        let advice = advice.into_iter().map(joined(start));
+        let auxiliary = auxiliary.into_iter().map(joined(self.auxiliary().0));
+        Ok(trace.chain(advice).chain(auxiliary).collect())
     }
 
     /// The square response `A = r_b + Σ_k δ_k t_k` of the bridge in level
@@ -315,6 +340,18 @@ impl Coordinates {
                     return Err(OpeningError::Row(row_point.len()));
                 }
                 let start = self.prefix + self.statics;
+                form.bits.push(tensor(start, row_point, column_point)?);
+            }
+            TraceRead::Auxiliary {
+                row_point,
+                column_point,
+            } => {
+                // Two cells hold a row; the source holds the reduction's rows.
+                let (start, cells) = self.auxiliary();
+                let rows = 1usize.checked_shl(row_point.len() as u32);
+                if rows.is_none_or(|rows| rows > cells / 2) {
+                    return Err(OpeningError::Row(row_point.len()));
+                }
                 form.bits.push(tensor(start, row_point, column_point)?);
             }
             TraceRead::AdviceBytes { point } => {
@@ -936,7 +973,7 @@ pub struct Packed {
 impl Packed {
     /// The target `σ` and the weights of `Σ_k γ_k (U_k + ρ c_k) + A² + η A`,
     /// the second packing equation plus `η` times the first: on level 0, then
-    /// on a joined static table, then on an advice source. A bit term with cells
+    /// on a joined static table, on an advice source, then on an auxiliary source. A bit term with cells
     /// `a(x)` weighs cell `x` by `Σ_k γ_k Σ_j d_k(a(x) bits[j]) α_j
     /// = Σ_i g_i B_i a(x)^(2^i)`, where `g_i = Σ_k γ_k α_k^(2^i)`.
     pub fn claim(&self, eta: F128) -> (F128, Vec<Weight>) {
@@ -946,7 +983,7 @@ impl Packed {
         let g: Vec<F128> = basis.alpha.iter().map(|row| dot(&gamma, row)).collect();
         let g_0 = g.first().copied().unwrap_or(ZERO);
         let mut start = 0;
-        let lens = [at.prefix, at.statics, at.advice_cells()];
+        let lens = [at.prefix, at.statics, at.advice_cells(), at.auxiliary().1];
         let mut weights: Vec<Weight> = (lens.into_iter())
             .map(|len| {
                 start += len;

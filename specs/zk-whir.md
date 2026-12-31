@@ -1304,8 +1304,9 @@ common round's `a`, and its leaves authenticate under the clear rule at
 level 0 with no tag.
 
 Until generated joined-site records come with the joint certificate, a
-committed row derives its join's sites from its trace schedule
-(`crates/binary-jolt-verifier/src/whir/synthetic_schedule.rs::Schedule::committed_join`).
+committed row, an advised row or a BitZ row derives its join's sites from its
+trace schedule
+(`crates/binary-jolt-verifier/src/whir/synthetic_schedule.rs::Schedule::private_join`).
 The join's bridge, entry and round sites are the trace's level-0 bridge,
 entry and fold sites. The tail's entry is the trace's first transition, so
 the tail's later sites are the trace's later sites. The experimental policy
