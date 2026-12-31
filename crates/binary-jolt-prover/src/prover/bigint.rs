@@ -690,11 +690,7 @@ pub(super) fn prove_checked_in<
     advice: impl ProverAdvice,
     observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
-    let integer = family.and_then(|(family, _)| family.integer_records());
-    execution.coverage = integer.map(|records| CoverageSlot {
-        records: Some(Arc::clone(records)),
-        integer: None,
-    });
+    bind_integer_records(&mut execution, family);
     execution.run(|execution| {
         prove_in_execution_with::<S, T, D, _, _>(
             preprocessing,
@@ -711,6 +707,19 @@ pub(super) fn prove_checked_in<
             observe,
         )
     })
+}
+
+/// Binds the family's integer records to `execution` with no integer slot: the
+/// Bigint schedule runs the BitZ front itself on an Xbigint row.
+pub(super) fn bind_integer_records(
+    execution: &mut ProofExecution,
+    family: Option<AdmittedFamily<'_>>,
+) {
+    let integer = family.and_then(|(family, _)| family.integer_records());
+    execution.coverage = integer.map(|records| CoverageSlot {
+        records: Some(Arc::clone(records)),
+        integer: None,
+    });
 }
 
 /// Collects validated row-band scatter jobs for each class's advice and pointers.

@@ -164,6 +164,8 @@ the unchanged binary before comparing revisions.
 
 #### Identifiers and ownership
 
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
+
 This spec (S7) is the sole registry for ZK identifiers, bytes, domains and
 tags. The existing numeric encodings below are computed from the cited source. New ID
 allocations and domain literals are proposals in this spec. Version numbers, test inputs
@@ -191,11 +193,12 @@ catalogue and domains in `binary-jolt-zk-common`. A downstream generator project
 allocated pairs, roles, model identities and certificate data into checked-in admission
 tables for the base verifier. Compare that projection with the catalogue in downstream CI.
 The base verifier needs no dependency on the generator or the ZK implementation.
-`binary-jolt-zk-verifier` implements
-`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme` for ZkWhir.
-`binary-jolt-zk-prover` supplies its own driver with that associated scheme, through the
-driver trait `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver` that
-main already has. The caller chooses the appropriate entry point. No feature flag or untrusted byte switches drivers.
+The base verifier's `WhirBits` implements
+`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme` for backends 1
+and 3 and selects the backend from the admitted row before it decodes a key
+([the integration spec](zk-integration.md) amends the earlier driver design).
+`binary-jolt-zk-prover` calls the prover entry with that scheme. The caller chooses the
+appropriate entry point. No feature flag or untrusted byte switches drivers.
 
 #### Admission matrix
 
@@ -429,7 +432,9 @@ An independent private identity `I(j) = commitment_nonce || C(j)` takes
 82 bytes. Retain its original nonce on replay. Inline trace and auxiliary
 use the proof nonce without a second copy. Static uses no private nonce.
 Derive the width and ID from the checked component map before reading.
-Check the marker and planned ID before decoding answers. Reject a wrong marker as
+Check the marker and planned ID before decoding answers. The experimental
+inline auxiliary frame drops the marker and set byte
+([Events, randomness and grinding](#events-randomness-and-grinding)). Reject a wrong marker as
 `ProofDecodeError::Scheme` and a wrong ID as `DomainError::Context("parameter set")`.
 After a complete marker and set byte, a frame that no schedule plans, such as an
 advised trace frame, fails with `DomainError::Context("advice frame")` before the ID

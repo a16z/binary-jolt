@@ -66,11 +66,11 @@ in version 1.
 
 ### Acceptance Criteria
 
-- [ ] **(a, d) Downstream driver.** Keep
-  `crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i` passing.
-  It already proves a public and a committed counting loop through a downstream
-  driver whose scheme delegates to clear WHIR. Run the same loop through the
-  `ZkWhir` driver and build that verifier alone for host and guest.
+- [ ] **(a, d) Scheme selection.** Prove a public and a committed counting loop
+  under kind 8 and reject a truncated proof in `binary-jolt-zk-tests`. These cases
+  replace the downstream driver test, which [the integration spec](zk-integration.md)
+  retires with `BitsCommitmentDriver` once the verifier's `WhirBits` serves backend 3.
+  Build the ZK verifier alone for host and guest.
   Check the dependency graph on normal, build and dev edges. Compare the
   zero-extra adapter with the clear prover byte for byte, from key generation
   through the last squeeze.
@@ -318,6 +318,8 @@ ceiling and publish the measured peaks.
 ## Design
 
 ### Architecture
+
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
 
 The admitted descriptor selects the scheme. The prover cannot select a
 different verifier by changing a proof byte.
@@ -1063,8 +1065,11 @@ The final weight on a packed region at point `z` is
 by summing the public tensor or tile contributions at their physical
 indices. Keep the native term on its own coefficients. Never commute
 `d_k` with a field-valued fold. Charge the actual evaluation algorithm,
-including any dense scan. The verifier evaluates the main weight's extension
-by a dense scan over level 0's main coordinates. P3 must justify the combined correlated forms
+including any dense scan. For the packing weights, the verifier scans
+neither level 0's main coordinates nor its carried fields densely: it evaluates each
+packing weight's pieces in product form, at the main point and on the last-level rows
+that the carried fields fold onto. A sample weight that spans few coordinates per row,
+as when a lone source folds only three bits, still expands densely. P3 must justify the combined correlated forms
 and the two-half and arbitrary-span implementation. The paper treats
 a hidden target explicitly. Its independent-pad hiding hypothesis alone
 does not establish this joint case. The proposed independent-challenge
@@ -1945,7 +1950,7 @@ already run over
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` runs over
 `crates/binary-jolt-verifier/src/domain.rs::StageDomain`, and
 `crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry` describes the
-encoder with extra coefficients. Check that the ZK driver and verifier use
+encoder with extra coefficients. Until [the integration spec](zk-integration.md) retires the driver, check that the ZK driver and verifier use
 these without a public unchecked acceptance path. Preserve the existing clear adapters.
 Implement the following changes behind mode-neutral interfaces.
 

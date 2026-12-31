@@ -57,6 +57,10 @@ pub(in crate::device::schedule::hosted_records) fn sender_rejects_bad_field_in_s
     )
 }
 
+fn call_header(flavour: u32, cycle: u32) -> u32 {
+    (flavour << 26) | cycle
+}
+
 fn call_source(headers_or_keys: *const c_void, live: u32, record_bits: u32) -> PortSourceDesc {
     PortSourceDesc {
         headers_or_keys,
@@ -119,7 +123,7 @@ fn check_senders<const N: usize>(
     .to_words();
     meta.extend(field.repeat(N));
     let last = meta.len() - field.len();
-    let headers = [(2u32 << 26) | 1, 0, 0, 0, (2 << 26) | 2, 0, 0, 0];
+    let headers = [call_header(2, 1), 0, 0, 0, call_header(2, 2), 0, 0, 0];
     let mut shape = Shape::new(16, 1, Vec::new());
     let md = shape.table(meta.len(), 0..=0).expect("metadata");
     let hd = shape.table(headers.len(), 0..=0).expect("records");
@@ -221,7 +225,7 @@ fn check_senders<const N: usize>(
     Ok(())
 }
 
-// keep: (e) an out-of-range header cycle latches the device fault across all round tiles and zeros the faulted block.
+// keep: (e) an invalid header latches the device fault across all round tiles and zeros the faulted block.
 pub(in crate::device::schedule::hosted_records) fn compact_round_tiles_latch_header_fault(
 ) -> Result<(), GpuError> {
     for first in [0, 123, 256] {
@@ -262,6 +266,8 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
     for i in [first + 4, first + 5, first] {
         meta.extend(CompactOp::encode(CompactOpcode::MulCol, 8, 8, 0, i).to_words());
     }
+    let duplicate = meta.len();
+    meta.extend_from_within(op3 as usize..);
     let members_at = meta.len();
     let mut shape = Shape::new(16, 1, Vec::new());
     let md = shape.table(members_at + 5 * 4, 0..=0).expect("programs");
@@ -280,7 +286,8 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
     state.resize(BANK_START + bank_a.fields + bank_b.fields, f(999));
     let data = DeviceTable::from_host(&ctx, sd, &state)?;
     for widths in [
-        &[1, 2, 3, 4][..],
+        &[2][..],
+        &[1, 2, 3, 4],
         &[1, 2, 3, 5],
         &[1, 2, 3, 6],
         &[1, 2, 3, 4, 2],
@@ -303,20 +310,43 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             meta.extend(prog.to_words());
         }
         let len = compact_partials_fields(widths.len(), 3);
-        // Beyond the remap the single-warp tile must also visit pair 1.
-        let mut cases = vec![None, Some((29usize, 2usize))];
-        if first == 256 {
-            cases.push(Some((1, 1)));
+        let small = widths.len() == 1;
+        let mut cases = vec![None];
+        if !small {
+            cases.extend([
+                Some((29usize, 2usize, 0, call_header(2, 61))),
+                Some((29, 2, 0, call_header(4, 29))),
+                Some((29, 2, 1, 61)), // 61 + 4 exceeds the six-bit address space.
+            ]);
+            if first == 256 {
+                cases.push(Some((1, 1, 0, call_header(2, 33))));
+            }
         }
         // keep: (e) even an otherwise valid AddCol cannot replace a tagged product tail.
         let tails = (first == 0 && widths.last() == Some(&6))
-            .then_some([CompactOpcode::MulCol, CompactOpcode::AddCol])
+            .then_some([
+                (CompactOpcode::MulCol, false),
+                (CompactOpcode::AddCol, false),
+                (CompactOpcode::MulCol, true),
+            ])
             .into_iter()
             .flatten()
             .map(|op| (None, Some(op)));
         for (fault, tail) in cases.into_iter().map(|f| (f, None)).chain(tails) {
             let mut program = meta.clone();
-            if let Some(op) = tail {
+            if let Some((op, mismatch)) = tail {
+                program[duplicate] |= 0x14 << 24;
+                program[duplicate + 7] += u32::from(mismatch);
+                program[members_at + 8..members_at + 12].copy_from_slice(
+                    &CompactMemberProg {
+                        ops_at: duplicate as u32,
+                        num_ops: 4,
+                        result_slot: 8,
+                        width: 5,
+                    }
+                    .to_words(),
+                );
+
                 program[op3 as usize] |= 0x14 << 24;
                 program[op3 as usize + 6] = CompactOp::encode(op, 8, 8, 0, first).to_words()[0];
             }
@@ -324,18 +354,19 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             let mut headers = vec![0u32; 4 * ROWS];
             for g in 0..ROWS {
                 let cycle = g as u32;
-                headers[4 * g] = (2 << 26) | cycle;
+                headers[4 * g] = call_header(2, cycle);
                 headers[4 * g + 1] = (cycle * 7 + 1) & 31;
                 headers[4 * g + 2] = (cycle * 11 + 3) & 31;
             }
-            if let Some((row, _)) = fault {
-                headers[4 * row] |= 32;
+            if let Some((row, _, word, value)) = fault {
+                headers[4 * row + word] = value;
             }
             let records = DeviceTable::from_host(&ctx, hd, &headers)?;
             let out = DeviceTable::from_host(&ctx, pd, &vec![f(1); len])?;
             let latch = DeviceTable::from_host(&ctx, fd, &[0u32])?;
+            let (live, bits) = if small { (1, 0) } else { (LIVE, M) };
             let args = CompactFamilyRoundArgs {
-                source: call_source(records.device(), LIVE as u32, M as u32),
+                source: call_source(records.device(), live as u32, bits as u32),
                 pub_tables: null(),
                 meta: metadata.device(),
                 fold_state: data.device(),
@@ -347,7 +378,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 record_c0: data.device(),
                 partials: out.device_mut(),
                 fault: latch.device_mut().cast(),
-                pairs: ROWS as u64,
+                pairs: 1 << bits,
                 bank_witness_stride: bank_b.witness_stride as u64,
                 bank_pushed_base: 0,
                 bank_pushed_stride: 0,
@@ -373,9 +404,24 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 // SAFETY: all input and output pointers refer to leased device tables.
                 unsafe { launch_compact_port_family_round(&args, stream) }
             })?;
-            let reject = fault.is_some() || matches!(tail, Some(CompactOpcode::AddCol));
+            let reject =
+                fault.is_some() || matches!(tail, Some((CompactOpcode::AddCol, _) | (_, true)));
             assert_eq!(latch.to_host()?, [u32::from(reject)]);
-            if let Some((row, block)) = fault {
+            // keep: (c) the width-two program samples the low lane of the cycle
+            // dictionary, with digit zero on padding, even beyond the remap.
+            if !reject {
+                let partials = out.to_host()?;
+                let member = usize::from(!small);
+                let sum = partials.as_chunks::<COMPACT_PORT_STRIDE>().0[3 * member..3 * member + 3]
+                    .iter()
+                    .map(|block| block[0])
+                    .sum::<F128>();
+                let expected = (0..1usize << bits)
+                    .map(|g| state[1 + 2 * if g < live { g } else { 0 }])
+                    .sum::<F128>();
+                assert_eq!(sum, expected, "first {first}, widths {widths:?}");
+            }
+            if let Some((row, block, ..)) = fault {
                 let gpu = out.to_host()?;
                 let blocks = gpu.as_chunks::<COMPACT_PORT_STRIDE>().0;
                 for mi in 0..widths.len() {
@@ -410,6 +456,8 @@ pub(in crate::device::schedule::hosted_records) fn zero_claim_port_replies() -> 
         (1, a, F128::zero(), [a, F128::zero(), F128::zero()]),
         (2, b, F128::zero(), [b, F128::zero(), a]),
         (3, c, c + x * (d + x * quadratic), [c, quadratic, d]),
+        (1, a, F128::zero(), [a, F128::zero(), F128::zero()]),
+        (3, c, c + x * (d + x * (d + a)), [c, d + a, d]),
     ] {
         let mut samples = [f(8); COMPACT_PORT_STRIDE];
         samples[0] = first;
