@@ -672,7 +672,10 @@ pub fn prove_columns<T: FieldTranscript<F128> + ProverTranscript>(
 }
 
 /// The mixing input is derived. Send only the scheduled rounds and partials.
-#[expect(clippy::too_many_arguments, reason = "the column phase takes the sink last")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the column phase takes the sink last"
+)]
 pub fn prove_columns_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>(
     member: &FamilyMember,
     rows: &[BitsRow],
@@ -696,7 +699,10 @@ pub fn prove_columns_stream<T: FieldTranscript<F128> + ProverTranscript, E: Send
     )
 }
 
-#[expect(clippy::too_many_arguments, reason = "the column phase takes the sink last")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the column phase takes the sink last"
+)]
 pub fn prove_column_values_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>(
     member: &FamilyMember,
     point: &[F128],

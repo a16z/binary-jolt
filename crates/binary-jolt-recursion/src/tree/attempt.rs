@@ -181,6 +181,17 @@ impl BaseAdviceCache {
         }
     }
 
+    fn prepare_tail(&self, index: usize, body: &[u8], admission: &Admission) {
+        let unqueued = self
+            .slots
+            .lock()
+            .is_ok_and(|slots| slots.get(index).is_none_or(Option::is_none));
+        if unqueued && !self.is_stopped() && !self.is_panicked() {
+            let result = compute_base_child_advice(body, admission).map(Arc::new);
+            self.insert(index, ChildAdvice::Resolved(Some(result)));
+        }
+    }
+
     pub(super) fn get(&self, index: usize) -> AdviceLookup {
         let Ok(slots) = self.slots.lock() else {
             return AdviceLookup::Disconnected;
@@ -528,6 +539,10 @@ pub(super) struct EarlyStart<'scope, R> {
 }
 
 impl<R> EarlyStart<'_, R> {
+    pub(super) fn covers(&self, index: usize) -> bool {
+        self.first.interval.contains(&index)
+    }
+
     pub(super) fn cancel(&self) {
         self.first.cancel();
         if let Some((_, spec)) = self.spec.as_ref() {
@@ -623,6 +638,11 @@ where
             ctx.parent_span.clone(),
             prepare_fn,
             move |a, _| {
+                // All queued slots exist before spawn. Resolve the unqueued tail
+                // before waiting on earlier children, then frame in interval order.
+                if let Some((index, body)) = a.interval.clone().next_back().zip(requests.last()) {
+                    advice.prepare_tail(index, body, ctx.base_admission);
+                }
                 let refs: Vec<&[u8]> = requests.iter().map(Vec::as_slice).collect();
                 pack_base_slice(&refs, ctx.base_admission, Some(&advice), &owned_ctx, a)
             },

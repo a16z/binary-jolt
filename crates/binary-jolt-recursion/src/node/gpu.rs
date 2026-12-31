@@ -5,7 +5,7 @@ use std::{
 };
 
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-use super::{DecodeMode, NativeSegmentOptions, NativeSegmentProgram};
+use super::{NativeSegmentOptions, NativeSegmentProgram};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use crate::PrebuiltGuest;
 use binary_jolt_arith::{
@@ -26,6 +26,7 @@ use binary_jolt_prover::{
     prover::prove_device_with_untrusted_advice_in,
 };
 use binary_jolt_tracer::segment::{Segment, SEGMENT_ROWS};
+use binary_jolt_tracer::BinaryJoltProgram;
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::{
@@ -44,9 +45,9 @@ use jolt_program::execution::TraceInputs;
 use tracing::field::Empty;
 
 use super::{
-    ends_with_success, node_rows, BinaryJoltBackend, Error, GuestImage, HostNode, LeafPreparation,
-    NodeImage, NodeKind, NodeProof, NodeProver, NodeResult, NodeRowsError, PipelineResult,
-    SerializedNodeProof, TRACE_CAP,
+    ends_with_success, node_rows, BinaryJoltBackend, DecodeMode, Error, GuestImage, HostNode,
+    LeafPreparation, NodeImage, NodeKind, NodeProof, NodeProver, NodeResult, NodeRowsError,
+    PipelineResult, SerializedNodeProof, TRACE_CAP,
 };
 
 /// Proves recursion nodes on one CUDA device from scouted segments, allocating
@@ -192,13 +193,18 @@ impl NodeProver for GpuNodeProver {
     ) -> PipelineResult<NodeImage<HostNode>> {
         // Release any arena from an earlier run before a new base stream allocates on the card.
         self.finish_backends()?;
-        let mut loaded = HostNode::load(image, kind, row, key)?;
+        let directory = self
+            .scout_dir
+            .as_deref()
+            .ok_or("missing prebuilt node scout directory")?;
+        // Guest admission decoded this very ELF under the row's source profile.
+        let mut loaded = HostNode::load_program(image, kind, row, key, |elf, image, profile| {
+            BinaryJoltProgram::from_predecoded_with_mode(elf, image, profile, DecodeMode::DataHoles)
+        })?;
         let _load = tracing::info_span!("recursion.node.scout.load").entered();
-        loaded.prepared.load_segment(
-            self.scout_dir
-                .as_deref()
-                .ok_or("missing prebuilt node scout directory")?,
-        )?;
+        let result = loaded.prepared.load_segment(directory);
+        loaded.prepared.program.join_prebuilt_segment_source()?;
+        result?;
         Ok(loaded)
     }
 

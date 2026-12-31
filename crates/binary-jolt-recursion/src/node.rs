@@ -16,6 +16,7 @@ use binary_jolt_cuda::CudaBackend;
 use binary_jolt_isa::DecodeMode;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_isa::PortCall;
+use binary_jolt_isa::Profile;
 use binary_jolt_kernels::source::layout::TraceLayout;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::RecordBudget;
@@ -68,6 +69,7 @@ use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 ))]
 use common::protected_words::ProtectedWords;
 use jolt_program::execution::{TraceInputs, TraceOutput};
+use jolt_program::image::Rv64ProgramImage;
 #[cfg(feature = "scoped-eth")]
 #[path = "scoped_eth/node/profile.rs"]
 mod profile;
@@ -349,6 +351,18 @@ impl HostNode {
         row: RegistrationDescriptor,
         key: Option<&[u8]>,
     ) -> PipelineResult<NodeImage<Self>> {
+        Self::load_program(image, kind, row, key, |elf, image, profile| {
+            BinaryJoltProgram::from_rv64_image_with_profile(elf, Vec::new(), image, profile)
+        })
+    }
+
+    fn load_program(
+        image: GuestImage,
+        kind: NodeKind,
+        row: RegistrationDescriptor,
+        key: Option<&[u8]>,
+        prepare: impl FnOnce(Vec<u8>, Rv64ProgramImage, Profile) -> BinaryJoltProgram,
+    ) -> PipelineResult<NodeImage<Self>> {
         let (guest, memory, protected) =
             Guest::load_node_with_protected(&image.elf, &image.traps, kind, &row, key)?;
         #[cfg(not(any(
@@ -376,9 +390,8 @@ impl HostNode {
         };
         let prepared = Self {
             key: key.clone(),
-            program: Arc::new(BinaryJoltProgram::from_rv64_image_with_profile(
+            program: Arc::new(prepare(
                 image.elf,
-                Vec::new(),
                 guest.image,
                 row.fields().configuration.source_profile(),
             )),

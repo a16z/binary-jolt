@@ -608,13 +608,20 @@ where
             .continuation_advice_row(chunk.configuration)
             .ok_or("missing base descriptor")?;
         let published = chunk.chunks.len();
+        let mut deferred = None;
         let count = if chunk.last {
             u32::try_from(published)?
         } else {
             for index in self.preencoded.len()..published {
                 let (request, cap) = chunk.encode_invariant(index, row)?;
-                self.advice_worker
-                    .submit_base(index, request.request.clone());
+                // The last two prefix proofs can arrive together. Let the early
+                // leaf verify the newest while the advice worker verifies its sibling.
+                if chunk.terminal_count.is_some() && published > 1 && index + 1 == published {
+                    deferred = Some(index);
+                } else {
+                    self.advice_worker
+                        .submit_base(index, request.request.clone());
+                }
                 self.preencoded.push((request, cap));
             }
             let Some(count) = chunk.terminal_count else {
@@ -647,6 +654,12 @@ where
             let previous = driver.chunks.last().ok_or(PlanError::Order)?;
             if let Ok(predicted) = build_dag(&driver.chunks, Some(previous.request.len())) {
                 self.start_leaf(&driver.chunks, &predicted)?;
+            }
+            if let Some(index) = deferred {
+                if !self.early.as_ref().is_some_and(|e| e.covers(index)) {
+                    self.advice_worker
+                        .submit_base(index, previous.request.clone());
+                }
             }
             return Ok(());
         }
