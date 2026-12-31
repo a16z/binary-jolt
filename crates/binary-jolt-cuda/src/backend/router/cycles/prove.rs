@@ -310,10 +310,12 @@ impl CudaSession<'_> {
                     .get(..native_count)
                     .ok_or_else(shape_error)?;
                 let native_wire = layout.terminals.wire(native)?;
+                let mut straddle_cells = None;
                 let terminals = limits
                     .iter()
                     .zip(&hosted)
-                    .map(|(member, producer)| {
+                    .zip(&members)
+                    .map(|((member, producer), spec)| {
                         let draw = layout
                             .job
                             .plan()
@@ -330,7 +332,16 @@ impl CudaSession<'_> {
                             .computed
                             .get(member.openings.clone())
                             .ok_or_else(shape_error)?;
-                        producer.terminal(coefficient, fields, Some(&native_wire))
+                        producer.terminal(coefficient, fields, &native_wire, |terminal| {
+                            check::terminal(
+                                kernels,
+                                checked.layout(),
+                                &native_wire,
+                                spec.as_ref(),
+                                terminal,
+                                &mut straddle_cells,
+                            )
+                        })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok::<_, ScheduleError>((run, inputs, terminals))

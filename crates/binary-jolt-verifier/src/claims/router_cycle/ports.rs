@@ -57,7 +57,7 @@ impl LinkTerm {
 
 /// Each weight group's weight and its affine form `Σ coefficient · source`;
 /// the link's terminal is the sum of their products.
-pub(crate) fn link_pairs<D: StageDomain>(
+pub fn link_pairs<D: StageDomain>(
     domain: &D,
     terms: &[LinkTerm],
     weights: &[D::Value],

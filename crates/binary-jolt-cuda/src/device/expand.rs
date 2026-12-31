@@ -8,6 +8,8 @@ pub(crate) use stream::{HostScratch, RamDigest, ReadPortScratch, StreamInputs};
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+use std::error::Error;
 use std::mem::size_of;
 use std::sync::{Arc, Mutex};
 
@@ -499,18 +501,20 @@ impl ExpandedTrace {
         })
     }
 
-    /// Uploads a CPU `CycleReader`'s words and bytecode indices into `layout`'s
-    /// tables for isolated memory-read unit tests.
+    /// Isolated memory tests need the same RAM trace as the segment executor.
     pub(crate) fn from_host_reader<D: DigitWord>(
         ctx: &ProofContext,
-        layout: &ExpandLayout,
+        shape: &Shape,
         reader: &CycleReader<'_, D>,
         rows: TraceRows,
-    ) -> Result<Self, GpuError> {
+    ) -> Result<Self, Box<dyn Error>> {
+        let layout = shape.expand_layout().ok_or(OpError::Address)?;
         let cycles = layout.cycles;
         let word_count = layout.words.len();
         let mut host_words = vec![vec![0_u64; cycles]; word_count];
-        let mut host_index = vec![0_u32; cycles];
+        let mut host_index = Vec::with_capacity(cycles);
+        let mut addresses = Vec::with_capacity(cycles);
+        let mut stores = Vec::with_capacity(cycles);
         let mut row_buf = [[0_u64; MAX_WORDS]];
         for cycle in 0..cycles {
             reader
@@ -520,15 +524,28 @@ impl ExpandedTrace {
                 col[cycle] = val;
             }
             let idx = reader.bytecode_index(cycle).ok_or(OpError::Address)?;
-            host_index[cycle] = u32::try_from(idx).map_err(|_| OpError::Address)?;
+            host_index.push(u32::try_from(idx)?);
+            let fetch = reader.port_fetch(cycle)?;
+            addresses.push(fetch.ram_index);
+            stores.push(fetch.variant.is_store());
         }
-        Self::from_host_slices(
+        let ram_trace = RamTrace::upload(
+            ctx,
+            shape.memory_trace().ok_or(OpError::Address)?,
+            &addresses,
+            &stores,
+            rows.origin.layout.log_K_ram(),
+            shape.log_t() as usize,
+        )?;
+        let mut expanded = Self::from_host_slices(
             ctx,
             layout,
             &host_words,
             &host_index,
             rows,
             ConstantSuffix::of_reader(reader, cycles),
-        )
+        )?;
+        expanded.ram_trace = Some(ram_trace);
+        Ok(expanded)
     }
 }

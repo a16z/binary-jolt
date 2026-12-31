@@ -1,3 +1,4 @@
+mod check;
 mod prove;
 mod terminals;
 
@@ -200,11 +201,16 @@ impl CycleProducer {
         &self,
         coefficient: F128,
         wire: &[F128],
-        native_wire: Option<&RouterCycleValues>,
+        native_wire: &RouterCycleValues,
+        check: impl FnOnce(&DeviceMemberTerminal) -> Result<(), ScheduleError>,
     ) -> Result<DeviceMemberTerminal, ScheduleError> {
         match self {
-            Self::Hosted(hosted) => hosted.terminal(coefficient, wire),
-            Self::Resident(resident) => resident.terminal(coefficient, wire, native_wire),
+            Self::Hosted(hosted) => {
+                let terminal = hosted.terminal(coefficient, wire)?;
+                check(&terminal)?;
+                Ok(terminal)
+            }
+            Self::Resident(resident) => resident.terminal(coefficient, wire, Some(native_wire)),
             Self::Joined {
                 hosted,
                 producer,
@@ -216,8 +222,9 @@ impl CycleProducer {
                 let (mid, after) =
                     (rest.split_at_checked(producer.wire_fields())).ok_or_else(shape_error)?;
                 let mut terminal = hosted.terminal(coefficient, &[before, after].concat())?;
+                check(&terminal)?;
                 terminal.final_claim += producer
-                    .terminal(coefficient, mid, native_wire)?
+                    .terminal(coefficient, mid, Some(native_wire))?
                     .final_claim;
                 // Both parts publish every field, so the outcome is the wire in order.
                 if terminal.output_claims.len() != before.len() + after.len() {
