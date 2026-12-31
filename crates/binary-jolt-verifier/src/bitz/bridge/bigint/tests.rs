@@ -23,6 +23,7 @@ use crate::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_arith::family::capacity::ranges;
 use binary_jolt_arith::{family::segments::Placement, Layout};
 use binary_jolt_transcript::event::Action;
+use binary_jolt_transcript::sumcheck::separate_phase;
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{
@@ -210,6 +211,7 @@ fn prove_quadratic(
     transcript: &mut RecordedTranscript,
 ) -> (CompressedSumcheckProof<F128>, Vec<F128>) {
     transcript.append(&input);
+    separate_phase(transcript);
     let coefficient = transcript.challenge().unwrap();
     let schedule = HostSchedule::standalone(&[&[CYCLE_DEGREE; LOG_T]])
         .unwrap()

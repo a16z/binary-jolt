@@ -8,6 +8,7 @@ use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::prover::prove_with_transcript;
 use binary_jolt_transcript::schedule::Item;
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_transcript::ScriptedLaneInspection;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::verifier::{
@@ -192,6 +193,11 @@ fn configured_transcript_follows_the_prescribed_schedule() {
                         )[0],
                     );
                 }
+                assert_eq!(
+                    events.next(),
+                    Some(&Event::Absorb(PHASE_SEPARATOR.to_vec())),
+                    "{name}"
+                );
                 for _ in 0..inputs {
                     assert!(
                         matches!(events.next(), Some(Event::Challenges(_))),

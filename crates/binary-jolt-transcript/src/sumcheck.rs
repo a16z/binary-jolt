@@ -7,6 +7,18 @@ use jolt_transcript::{Encoding, PrivateChannel, Transcript};
 /// The public degree schedule fixes the length of each compressed coefficient message.
 pub const BINARY_ROUND_ENCODING: RoundEncoding = RoundEncoding::ScheduledWidth;
 
+/// The word [`separate_phase`] absorbs.
+pub const PHASE_SEPARATOR: [u8; 8] = *b"bj/phase";
+
+/// Starts a new squeeze run. Groups of challenges that enter one relation
+/// share a run only when that relation's input claims are fixed before the
+/// run, so a group whose relation depends on the previous group's draws, such
+/// as a batch's coefficients after the challenges that derive its inputs,
+/// follows this absorb.
+pub fn separate_phase<T: Transcript>(transcript: &mut T) {
+    transcript.append(&u64::from_le_bytes(PHASE_SEPARATOR));
+}
+
 /// Constructs schedules for Binary Jolt's compressed rounds.
 pub trait BinaryDegreeSchedule {
     /// Schedules the same degree bound at every round.

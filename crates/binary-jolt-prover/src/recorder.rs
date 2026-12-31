@@ -2,7 +2,7 @@
 use binary_jolt_transcript::{
     event::{Action, ClearSends, Encoding, EventId, Message, Sends},
     schedule::Output,
-    sumcheck::{append_scheduled_round, BINARY_ROUND_ENCODING},
+    sumcheck::{append_scheduled_round, separate_phase, BINARY_ROUND_ENCODING},
 };
 use jolt_field::F128;
 use jolt_poly::UnivariatePoly;
@@ -224,6 +224,9 @@ impl Steps {
                 }
                 Action::Skip => sends.skip(id),
             }
+        }
+        if message == Message::Input && last {
+            separate_phase(transcript);
         }
         Ok(())
     }

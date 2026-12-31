@@ -24,31 +24,31 @@ fn field_pair_pad_bytecode_known_answer() {
             ProgramMode::Public,
             [
                 &[
-                    0xc32e_e071_97ed_5098_b3e9_8ad3_cfcf_3e6d,
-                    0x7acd_6953_b2b9_0ffd_a268_06b4_21b4_faae,
+                    0x0c03_4814_0465_a36f_e39c_7a36_cee7_0c87,
+                    0x8e3a_c6d0_1fc9_8058_5ad7_555e_828e_db7d,
                 ][..],
                 &[
-                    0x94ba_4020_67fc_d803_724b_e835_4ae8_c47b,
-                    0x9265_92f3_ae60_632e_785b_f6da_61df_ad96,
-                    0x77a3_b7f8_810e_e5fc_057c_8f0e_a083_a70e,
+                    0xc879_280a_ad32_4ec3_cbaa_7e17_7522_0fde,
+                    0x424c_be7b_826c_8be5_d834_9295_e927_2a5b,
+                    0xc9d2_dbbf_dc1e_42ed_3e2a_6b68_efbd_6293,
                 ][..],
             ],
-            0xba45_25dc_8a6d_b818_b82b_4c60_0fd4_a508,
+            0x9492_d1df_1428_0e13_f398_bb40_2116_81cb,
         ),
         (
             ProgramMode::Committed,
             [
                 &[
-                    0x7569_3b1e_c579_8ba9_3830_868a_9864_443d,
-                    0x45df_df78_c284_4f07_1a97_2a7d_193a_2c39,
+                    0x5bf6_acc8_1b50_c718_1a1c_ef70_2031_7051,
+                    0x00ab_6e50_78e7_8f66_95e3_4a95_3199_1ad9,
                 ][..],
                 &[
-                    0x0f45_0394_41b8_1587_c9c9_c9e4_0b4a_426b,
-                    0x56f4_a560_2778_bed0_7b8a_f2c1_d967_6b5d,
-                    0x1c45_d16c_4f25_f8a1_136c_350f_263b_6bfd,
+                    0xb263_6840_8fc9_ec04_cbcf_476a_6af4_0385,
+                    0x5f2b_4ce3_98ad_a845_76b6_5079_eca3_576e,
+                    0x9475_92d4_5fd2_eb9e_5990_cf6f_ea02_cff2,
                 ][..],
             ],
-            0x0d6b_e8e2_dae9_a3f8_44c6_a234_583e_887e,
+            0x5c99_cc99_ec03_0800_c069_7f9d_1768_320a,
         ),
     ];
     let backend = BinaryJoltBackend::optimized();

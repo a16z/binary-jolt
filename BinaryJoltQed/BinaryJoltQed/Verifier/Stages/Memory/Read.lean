@@ -244,8 +244,8 @@ def expected {a logT : Nat} (adm : Admitted) (p : Vector F128 6) (r₃ : Vector 
   expectedAtIo adm r₃ τ γ β aRam r₄ (ramInitialInput + outputEval) v
 
 /-- The stage program: the `Output` site, an eight-byte nonce absorb, its proof of work and a
-draw of $a$ field elements; the three register draws; the protection draw and the three batching
-draws, with no absorb between them; the $a + t$ rounds of
+draw of $a$ field elements; the three register draws; the protection draw; the phase separator
+absorb; the three batching draws; the $a + t$ rounds of
 `Sumcheck.rounds`, each a 48-byte absorb, a nonce check and a draw; the split of the round
 point, $O(a + t)$; both I/O segment evaluations, $O(2^{\lceil a/2\rceil}+W)$ field operations
 for $W$ total words with $O(2^{\lceil a/2\rceil}+2048)$ extra space for the shared tables, as in
@@ -257,6 +257,7 @@ def run (adm : Admitted) (i : In adm.logT) (m : Msg adm.logKRam adm.logT) :
   let (τ, vectors) ← i.vectors.draw .grinding .output adm.logKRam
   let (γ, vectors) ← vectors.registerRead .grinding
   let γp ← challenge
+  separatePhase
   let β₀ ← challenge
   let β₁ ← challenge
   let β₂ ← challenge
@@ -439,6 +440,7 @@ theorem run_replay {adm : Admitted} {i : In adm.logT} {m : Msg adm.logKRam adm.l
   obtain ⟨⟨τ, v⟩, cs₁, hd, h⟩ := runReplay_bind_ok h
   obtain ⟨⟨γ, v'⟩, cs₂, hg, h⟩ := runReplay_bind_ok h
   obtain ⟨γp, _, -, h⟩ := runReplay_bind_ok h
+  obtain ⟨_, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β₀, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β₁, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β₂, cs₅, -, h⟩ := runReplay_bind_ok h
