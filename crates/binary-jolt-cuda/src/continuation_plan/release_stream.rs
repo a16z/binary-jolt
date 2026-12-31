@@ -12,9 +12,7 @@ use std::{
 
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::Configuration;
-use binary_jolt_prover::continuation::{
-    CompactIngressSource, ExpansionPriority, PrecomputedExpandInput,
-};
+use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandInput};
 use binary_jolt_prover::{continuation::AssembledChunk, prover::ProverPreprocessing};
 use binary_jolt_verifier::{
     admission::{
@@ -621,7 +619,7 @@ pub struct WorkingCut {
 impl WorkingCut {
     /// Wait outside the expansion pool after handing the first cut to the sealer.
     /// Failed setup drops the only sender and disconnects the receiver.
-    pub fn defer_successor(&self) -> Option<Receiver<ExpansionPriority>> {
+    pub fn defer_successor(&self) -> Option<Receiver<()>> {
         if self.index != 0 || !self.role.has_output() {
             return None;
         }

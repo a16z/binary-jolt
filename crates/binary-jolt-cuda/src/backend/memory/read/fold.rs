@@ -1,5 +1,3 @@
-use std::sync::RwLockWriteGuard;
-
 use super::*;
 use binary_jolt_prover::state::ProofScope;
 
@@ -122,7 +120,6 @@ impl ReadLayout {
     pub(super) fn fold<S: BitsCommitmentScheme>(
         &self,
         session: &CudaSession<'_>,
-        priority: Option<RwLockWriteGuard<'_, ()>>,
         proof_scope: ProofScope,
         checked: &CheckedInputs<'_, S>,
         witness: BinaryWitnessView<'_>,
@@ -249,7 +246,6 @@ impl ReadLayout {
             .transpose()
             .map_err(device_error)?;
         drop(upload_span);
-        drop(priority);
         let draws = (1..=ram_bits).collect::<Vec<_>>();
         let claim = prepared.claims.ram_read_checking.ram_read_value;
         let members = device

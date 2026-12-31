@@ -159,7 +159,7 @@ impl PlannedFragment {
 
 impl PlannedChunk {
     pub(super) fn expand(
-        mut self,
+        self,
         request: Expansion<'_>,
         pool: Option<&ThreadPool>,
     ) -> Result<FusedWitness, ChunkingError> {
@@ -168,8 +168,6 @@ impl PlannedChunk {
         if let Some(pool) = pool {
             pool.install(|| self.expand_witness(request))
         } else {
-            // The foreground upload can itself need workers from the shared pool.
-            self.priority = None;
             self.expand_witness(request)
         }
     }
@@ -383,7 +381,6 @@ impl PlannedChunk {
         };
         let emit_expand = encoder.can_emit_expand();
         let bulk_data = &self.data;
-        let priority = self.priority.as_ref();
         let ((words, digits, bits), results) = self.expander.init_columns_reusing(
             cycles,
             1 << layout.log_sheets(),
@@ -393,9 +390,6 @@ impl PlannedChunk {
             |expander,
              (items, mut record_destination, offsets, end_offsets, start, count, ports),
              destination| {
-                if let Some(priority) = priority {
-                    priority.yield_to_upload();
-                }
                 let mut records = Records {
                     starts: Vec::with_capacity(ports),
                     words: Vec::with_capacity(ports.saturating_mul(2)),

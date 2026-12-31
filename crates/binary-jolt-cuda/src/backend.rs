@@ -59,7 +59,7 @@ use std::ptr;
 #[cfg(any(test, feature = "test-utils"))]
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLockWriteGuard, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::ThreadId;
 
 use self::bitz::{AdmittedArithmetic, BitzError, StrictBigintState, StrictDispatch};
@@ -392,10 +392,6 @@ impl SessionResources<'_> {
         if let Some(stream) = &self.stream {
             stream.release_successor();
         }
-    }
-
-    fn pause_successor(&self) -> Option<RwLockWriteGuard<'_, ()>> {
-        Some(self.stream.as_ref()?.successor_priority()?.pause())
     }
 
     pub(crate) fn set_reduce_gate(&self, gate: Option<Arc<ReduceGate>>) {

@@ -106,7 +106,6 @@ where
     T: PreparedTranscript,
     D: DigitWord,
 {
-    let priority = session.pause_successor();
     let proof = kernels.session().proof_scope();
     let _release = ReleasePortsOnExit {
         session,
@@ -192,7 +191,6 @@ where
         if let Some(records) = records {
             let (proof, point, terminals) = records.fold(
                 session,
-                priority,
                 layout,
                 &job,
                 (trace, rows),
@@ -209,7 +207,6 @@ where
             )?;
             Ok((proof, Some((point, terminals))))
         } else {
-            drop(priority);
             fold(
                 session,
                 layout,

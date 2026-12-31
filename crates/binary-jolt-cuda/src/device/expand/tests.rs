@@ -20,14 +20,14 @@ fn first_router_releases_successor_or_disconnects() {
     let inputs = StreamInputs::default();
     let wait = inputs.defer_successor().unwrap();
     assert!(inputs.defer_successor().is_none());
-    assert!(matches!(wait.try_recv(), Err(TryRecvError::Empty)));
+    assert_eq!(wait.try_recv(), Err(TryRecvError::Empty));
     inputs.release_successor();
-    assert!(wait.try_recv().is_ok());
+    assert_eq!(wait.try_recv(), Ok(()));
 
     let cancelled = StreamInputs::default();
     let wait = cancelled.defer_successor().unwrap();
     drop(cancelled);
-    assert!(matches!(wait.try_recv(), Err(TryRecvError::Disconnected)));
+    assert_eq!(wait.try_recv(), Err(TryRecvError::Disconnected));
 }
 
 fn fixture(program: Program, configuration: Configuration, log_t: u8) -> BinaryJoltWitness {

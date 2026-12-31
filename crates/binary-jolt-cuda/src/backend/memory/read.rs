@@ -702,7 +702,6 @@ where
     D: DigitWord,
 {
     kernels.session().ensure_native(BATCH)?;
-    let priority = session.pause_successor();
     let admit_span = tracing::info_span!("cuda.memory.read.admit").entered();
     let matching = layout.filter(|layout| layout.holds(checked));
     let (lease, compact_lease) = match matching
@@ -765,7 +764,6 @@ where
                 };
                 let proved = layout.fold(
                     session,
-                    priority,
                     kernels.session().proof_scope(),
                     checked,
                     inputs.witness,
