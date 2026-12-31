@@ -2,6 +2,7 @@
 //! consumes lane weights. Only their two sums per event cross into cycle rounds.
 pub mod history;
 mod prefix;
+use prefix::CrossingWindows;
 pub use prefix::Prefix;
 mod rounds;
 mod source;
@@ -1497,9 +1498,10 @@ struct Weight {
     scale: [u64; 2],
     count: u64,
     prefix_len: u64,
+    crossings: [[CrossingWindows; 2]; 2],
 }
 
-const _: () = assert!(size_of::<Weight>() == 72);
+const _: () = assert!(size_of::<Weight>() == 3432);
 
 impl Built {
     pub(crate) fn lift(&self) -> &DeviceTable<F128> {
@@ -1517,6 +1519,7 @@ impl Built {
             scale: [scale.to_raw() as u64, (scale.to_raw() >> 64) as u64],
             count: self.counts.groups as u64,
             prefix_len: prefix.len() as u64,
+            crossings: self.source.prefix.crossings,
         };
         let records = self.records.ordered_fields();
         ctx.launch(

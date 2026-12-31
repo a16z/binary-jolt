@@ -1,3 +1,26 @@
+struct CrossingWindows {
+  uint64_t ends[kLoadPairs * 32 / 8], count;
+};
+
+struct ReadWindows {
+  const CrossingWindows* index;
+  unsigned record;
+
+  __device__ __forceinline__ F128 operator()(F128 range) const {
+    if (!index) return range;
+    if (index->count > kLoadPairs * 32 / 8) __trap();
+    unsigned lo = 0, hi = unsigned(index->count);
+    while (lo < hi) {
+      const unsigned mid = (lo + hi) / 2;
+      if ((index->ends[mid] >> 32) < record) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo == index->count) return {range.hi, range.hi};
+    const unsigned first = lo ? unsigned(index->ends[lo - 1]) : 0;
+    return {range.lo + first, range.lo + unsigned(index->ends[lo])};
+  }
+};
+
 struct PortWeight {
   const uint32_t* cycles;
   const uint64_t* records;
@@ -6,12 +29,13 @@ struct PortWeight {
   F128* reads;
   uint64_t scale[2];
   uint64_t count, prefix_len;
+  CrossingWindows crossings[2][2];
 };
-static_assert(sizeof(PortWeight) == 72);
+static_assert(sizeof(PortWeight) == 3432);
 
 // A warp maps 32 variable-width groups to consecutive tiles of 32 words.
 // Each group has at least one word, so its start occupies a distinct bit.
-__global__ void port_weights(PortWeight a, F128Mul mul) {
+__global__ void port_weights(const __grid_constant__ PortWeight a, F128Mul mul) {
   constexpr unsigned full = 0xffffffffu;
   const unsigned lane = threadIdx.x & 31;
   const unsigned through = full >> (31 - lane);
@@ -38,8 +62,12 @@ __global__ void port_weights(PortWeight a, F128Mul mul) {
       const unsigned second = rule[4] & 255u, third = second + (rule[5] & 255u);
       const unsigned port = local < second ? 0 : local < third ? 1 : 2;
       const unsigned k = local - (port == 0 ? 0 : port == 1 ? second : third);
-      const F128 weight = port_weight(mul, a.prefix, rule[1], port, k, row, false,
-                                      a.prefix_len, rule[3], {});
+      const unsigned kind = rule[2];
+      if (kind > 2 || (kind && (port || k >= 2))) __trap();
+      const ReadWindows select{kind ? &a.crossings[kind - 1][k] : nullptr, row};
+      const F128 weight = port_weight_core(
+          mul, [](F128 x, F128 y) { return add(x, y); }, [] { __trap(); }, a.prefix,
+          rule[1], port, k, row, false, a.prefix_len, rule[3], NoPrefixWindows{}, select);
       a.reads[word] = mul(scale, weight);
     }
   }

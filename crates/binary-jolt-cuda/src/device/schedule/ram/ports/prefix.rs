@@ -17,6 +17,27 @@ pub struct Prefix {
     families: Vec<RamPortFamily>,
     bit: Vec<F128>,
     fields: Vec<F128>,
+    pub(super) crossings: [[CrossingWindows; WORDS]; 2],
+}
+
+// The two straddle families have one tensor per public tile and word.
+// Index every eighth tile without changing the packet shared with hosted records.
+const WINDOWS: usize = (RecordType::LOAD_CLASSES * u32::BITS as usize).div_ceil(8);
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CrossingWindows {
+    ends: [u64; WINDOWS],
+    count: u64,
+}
+
+impl Default for CrossingWindows {
+    fn default() -> Self {
+        Self {
+            ends: [0; WINDOWS],
+            count: 0,
+        }
+    }
 }
 
 fn invalid() -> ScheduleError {
@@ -122,6 +143,7 @@ impl Prefix {
             families: families.to_vec(),
             bit: Vec::new(),
             fields: vec![F128::zero(); families.len()],
+            crossings: Default::default(),
         };
         for (slot, family) in families.iter().enumerate() {
             if !family.reads_virtually() {
@@ -134,7 +156,7 @@ impl Prefix {
             if packet.bit != weights.r_bit {
                 return Err(invalid());
             }
-            emit(&mut packet.fields, slot, family, weights)?;
+            emit(&mut packet, slot, family, weights)?;
         }
         Ok(packet)
     }
@@ -167,11 +189,12 @@ impl Prefix {
 // ram/prefix.cuh indexes the family directory in verifier order, followed by
 // one half-open range per (port, lane). Only the low record bits use a table.
 fn emit(
-    fields: &mut Vec<F128>,
+    packet: &mut Prefix,
     slot: usize,
     family: &RamPortFamily,
     weights: &PortWeights<'_>,
 ) -> Result<(), ScheduleError> {
+    let fields = &mut packet.fields;
     let (ports, bits, records) = weights.geometry();
     if ports != family.lowering.ports()
         || bits != family.lowering.lane_bits()
@@ -200,6 +223,17 @@ fn emit(
     fields.resize(base.checked_add(size).ok_or_else(invalid)?, F128::zero());
     for (index, terms) in buckets.into_iter().enumerate() {
         let first = fields.len();
+        let mut windows = family
+            .lowering
+            .straddle_family()
+            .map(|kind| {
+                packet.crossings[kind as usize]
+                    .get_mut(index)
+                    .ok_or_else(invalid)
+            })
+            .transpose()?;
+        let mut end = 0;
+        let mut ordinal = 0;
         for term in terms {
             let post = usize::from(PortView::Out.includes(term.source));
             for tensor in term.omega.table_tensors() {
@@ -208,6 +242,17 @@ fn emit(
                 fields.push(pair(tensor.start(), tag));
                 fields.extend(rows.into_iter().map(|value| term.coefficient * value));
                 fields.extend_from_slice(tensor.point());
+                if let Some(windows) = &mut windows {
+                    if tensor.start() < end {
+                        return Err(invalid());
+                    }
+                    end = tensor.start() + (1usize << tensor.local_log());
+                    let offset = u32::try_from(fields.len() - first).map_err(|_| invalid())?;
+                    let entry = windows.ends.get_mut(ordinal / 8).ok_or_else(invalid)?;
+                    *entry = ((end - 1) as u64) << 32 | u64::from(offset);
+                    windows.count = (ordinal / 8 + 1) as u64;
+                    ordinal += 1;
+                }
             }
         }
         fields[base + index] = pair(first, fields.len());

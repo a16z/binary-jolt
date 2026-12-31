@@ -115,7 +115,7 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
         &FoldedAddress<'_>,
         &DeviceTable<u64>,
         &DeviceTable<F128>,
-        &dyn Fn(usize) -> Result<(), ScheduleError>,
+        &dyn Fn(usize) -> Result<usize, ScheduleError>,
     ) -> Result<(), Box<dyn Error>>,
 ) -> Result<(), Box<dyn Error>> {
     let t = 1usize << LOG_T;
@@ -170,7 +170,7 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
     ctx.write_host(cells, &vec![ZERO; cells.len()])?;
     let point: [F128; BITS] = std::array::from_fn(|i| F128::from_raw((i + 3) as u128));
     let draws = DeviceTable::from_host(&ctx, point_id?, &point)?;
-    let launch = |round: usize| -> Result<(), ScheduleError> {
+    let launch = |round: usize| -> Result<usize, ScheduleError> {
         let mut prior = [ptr::null(); MAX_POINT_BITS];
         for (k, slot) in prior.iter_mut().take(round).enumerate() {
             *slot = draws.device().wrapping_byte_add(16 * k);
@@ -200,12 +200,13 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
                 fault.device_mut(),
             )
             .map_err(|e| ScheduleError::at(7, e))?;
+        let shards = scan.scan.controls.shards;
         let inputs: Vec<_> = read.inputs().chain([&fault, &draws]).collect();
         ctx.launch("RAM history", inputs.iter().copied(), |stream| {
             // SAFETY: the scan includes its bound draws, counters and all input leases.
             unsafe { scan.enqueue(stream) }
         })?;
-        Ok(())
+        Ok(shards as usize)
     };
     check(&ctx, &read, &old_table, &fault, &launch)
 }
@@ -213,17 +214,21 @@ fn with_scan_case<const LOG_T: usize, const BITS: usize>(
 fn packed_history_at_cache_boundaries() -> Result<(), Box<dyn Error>> {
     // 64 stores, two single reads and one compact idle read per 4096-cycle chunk.
     for cache in [[32, 35, 64], [32, 35, 63], [32, 34, 64]] {
-        packed_history::<9, 18>(10, true, cache, false)?;
+        packed_history::<9, 18>(10, 32, true, cache, false)?;
     }
-    packed_history::<9, 18>(10, true, [32, 35, 64], true)?;
-    packed_history::<8, 2>(0, false, [32, 35, 64], false)?;
-    packed_history::<8, 3>(0, false, [32, 35, 64], false)?;
-    packed_history::<13, 4>(0, true, [32, 36, 64], false)?;
-    packed_history::<13, 4>(0, false, [32, 36, 64], false)
+    packed_history::<9, 18>(10, 32, true, [32, 35, 64], true)?;
+    packed_history::<8, 2>(0, 32, false, [32, 35, 64], false)?;
+    packed_history::<8, 3>(0, 32, false, [32, 35, 64], false)?;
+    packed_history::<13, 4>(0, 32, true, [32, 36, 64], false)?;
+    packed_history::<13, 4>(0, 32, false, [32, 36, 64], false)?;
+    // The first and last changes to A cancel across a 4096-row checkpoint.
+    packed_history::<13, 18>(10, 4128, true, [4128, 35, 4160], false)?;
+    packed_history::<13, 23>(20, 4128, true, [4128, 35, 4160], true)
 }
 
 fn packed_history<const LOG_T: usize, const BITS: usize>(
     phase: usize,
+    run: usize,
     native: bool,
     cache: [usize; 3],
     cancel: bool,
@@ -231,41 +236,45 @@ fn packed_history<const LOG_T: usize, const BITS: usize>(
     let t = 1usize << LOG_T;
     let (a, b) = (1u64 << phase, 2u64 << phase);
     let mut indices = vec![0; t];
-    indices[..32].fill(a);
-    indices[32..64].fill(b);
-    indices[64..66].copy_from_slice(&[a, b]);
+    let end = run + 32;
+    indices[..run].fill(a);
+    indices[run..end].fill(b);
+    indices[end..end + 2].copy_from_slice(&[a, b]);
     let mut stores = vec![false; t];
-    stores[..64].fill(true);
+    stores[..end].fill(true);
     let mut delta = vec![0; t];
-    for j in [0, 31, 32] {
+    for j in [0, run - 1, run] {
         delta[j] = 1;
     }
-    delta[63] = u64::from(cancel);
+    delta[end - 1] = u64::from(cancel);
     let mut old = vec![0; t];
     old[0] = 2;
-    old[1..32].fill(3);
-    old[33..64].fill(1);
-    old[64] = 2;
-    old[65] = u64::from(!cancel);
+    old[1..run].fill(3);
+    old[run + 1..end].fill(1);
+    old[end] = 2;
+    old[end + 1] = u64::from(!cancel);
 
     // Only bit zero is lifted. Both factors have the same bound low address.
     // Larger packs use ternary digits 0/1 for a diagonal and 2 for a cross term.
     let cycle = F128::from_raw(2);
     let draws: Vec<_> = (0..BITS).map(|i| F128::from_raw((i + 3) as u128)).collect();
-    let prefix = eq_table(&draws[..phase], None)[0];
-    let weights = eq_table(&[cycle; LOG_T], Some(prefix * prefix));
+    let weights_at = |bound: usize| {
+        let prefix = draws[..bound].iter().fold(ONE, |z, &x| z * (ONE + x));
+        eq_table(&[cycle; LOG_T], Some(prefix * prefix))
+    };
+    let weights = weights_at(phase);
     let (slots, bb, ab, idle_b) = match BITS {
-        2 => (9, 2, 7, 5),
+        2 => (9usize, 2, 7, 5),
         4 => (81, 3, 8, 6),
         _ => (27, 3, 8, 6),
     };
     let mut expected = vec![ZERO; slots];
-    expected[1] = weights[1..32].iter().copied().sum();
-    expected[bb] = weights[33..64].iter().copied().sum();
+    expected[1] = weights[1..run].iter().copied().sum();
+    expected[bb] = weights[run + 1..end].iter().copied().sum();
     if !cancel {
-        expected[ab] = weights[64];
-        expected[bb] += weights[65];
-        expected[idle_b] = weights[66..].iter().copied().sum();
+        expected[ab] = weights[end];
+        expected[bb] += weights[end + 1];
+        expected[idle_b] = weights[end + 2..].iter().copied().sum();
     }
     assert_ne!(expected[1], ZERO);
     with_scan_case::<LOG_T, BITS>(
@@ -280,23 +289,38 @@ fn packed_history<const LOG_T: usize, const BITS: usize>(
             cycle,
         },
         |_, read, _, fault, launch| {
-            launch(0)?;
+            let moments = |round| -> Result<Vec<F128>, Box<dyn Error>> {
+                let shards = launch(round)?;
+                let stride = slots.next_multiple_of(PARTIAL_STRIDE);
+                let partials = &read.work[Work::Partials as usize];
+                let rows = partials.to_host_prefix(shards * stride)?;
+                Ok((0..slots)
+                    .map(|i| rows.chunks_exact(stride).map(|row| row[i]).sum())
+                    .collect())
+            };
             if phase != 0 {
-                launch(phase)?;
+                let _ = launch(0)?;
             }
+            if phase == 20 {
+                // A and B have different high groups but both project to corner zero.
+                let mut grouped = [ZERO; 27];
+                grouped[0] = weights_at(10)
+                    .into_iter()
+                    .zip(&old)
+                    .filter_map(|(w, word)| (word & 1 != 0).then_some(w))
+                    .sum();
+                assert_eq!(moments(10)?, grouped);
+            }
+            assert_eq!(moments(phase)?, expected);
             assert_eq!(fault.to_host()?, [ZERO]);
-            // All records are in a single block of the final phase.
-            let partials = &read.work[Work::Partials as usize];
-            assert_eq!(partials.to_host_prefix(slots)?, expected);
-            if phase != 0 {
-                launch(phase + 3)?;
+            if phase != 0 && phase + 3 < BITS {
                 let e = eq_table(&draws[phase..phase + 3], None);
                 let mut folded = [ZERO; 27];
                 folded[0] = expected[1] * e[1] * e[1]
                     + expected[bb] * e[2] * e[2]
                     + expected[ab] * e[1] * e[2]
                     + expected[idle_b] * e[0] * e[2];
-                assert_eq!(partials.to_host_prefix(slots)?, folded);
+                assert_eq!(moments(phase + 3)?, folded);
             }
             Ok(())
         },
@@ -338,20 +362,20 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
         &delta,
         ScanOptions::raw(t),
         |ctx, read, old_table, fault, launch| {
-            launch(0)?;
+            let _ = launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
             let cells = &read.work[Work::Checkpoints as usize];
             for j in [31, 32, 511, 512, 4095, 4096, t - 1] {
                 ctx.write_host(fault, &[ZERO])?;
                 ctx.write_host_at(old_table, j, &[old[j] ^ (1 << 63)])?;
-                launch(0)?;
-                launch(3)?;
+                let _ = launch(0)?;
+                let _ = launch(3)?;
                 assert_eq!(cells.to_host()?[0], ONE);
                 assert_eq!(fault.to_host()?[0].to_raw(), FAULT_CODE, "cycle {j}");
                 ctx.write_host_at(old_table, j, &[old[j]])?;
             }
             ctx.write_host(fault, &[ZERO])?;
-            launch(0)?;
+            let _ = launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
             Ok(())
         },
@@ -385,7 +409,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
         &delta,
         ScanOptions::raw(t),
         |ctx, _, old_table, fault, launch| {
-            launch(0)?;
+            let _ = launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
             let schedule = Schedule::builder(0, 0, 0)
                 .build(None)
@@ -394,7 +418,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
             for bad in [old[33] ^ (1 << 63), old[33] ^ 1, 0x11] {
                 ctx.write_host(fault, &[ZERO])?;
                 ctx.write_host_at(old_table, 33, &[bad])?;
-                launch(0)?;
+                let _ = launch(0)?;
                 let status = fault.to_host()?;
                 assert_eq!(status[0].to_raw(), FAULT_CODE);
                 assert!(matches!(
@@ -407,7 +431,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
             }
             ctx.write_host(fault, &[ZERO])?;
             ctx.write_host_at(old_table, 33, &[old[33]])?;
-            launch(0)?;
+            let _ = launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
             Ok(())
         },
