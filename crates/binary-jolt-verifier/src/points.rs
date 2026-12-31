@@ -65,8 +65,11 @@ pub enum PointsError {
     /// A lookup index is outside the actual table, including non-cube tables.
     TableIndex { index: usize, entries: usize },
     #[error("cannot sum {rows} rows from offset {offset}")]
-    /// Row sums past memory, or a coordinate past `u64::MAX`.
+    /// Row sums past memory.
     Rows { rows: u64, offset: u64 },
+    #[error("cells 0..{cells} from offset {offset} pass u64::MAX")]
+    /// A weight whose coordinates pass `u64::MAX`.
+    Offset { offset: u64, cells: u64 },
     #[error("router {router:?} reads no factor {factor:?}")]
     /// A slot lookup names a factor outside the router's source list; only a static
     /// mismatch between a caller and `routes::source_list` reaches it.
@@ -107,7 +110,7 @@ pub fn eq_index<F: JoltField>(point: &[F], index: usize) -> Result<F, PointsErro
             variables: point.len(),
         });
     }
-    Ok(eq_bits(point, index))
+    Ok(eq_bits(point, index as u64))
 }
 
 /// The low `log` coordinates of `point` and the mass `eq(high, first >> log)` of the
@@ -127,7 +130,7 @@ pub(crate) fn dyadic_span<F: JoltField>(
 }
 
 /// `eq(point, index)` for an `index` below `2^point.len()`.
-pub(crate) fn eq_bits<F: JoltField>(point: &[F], index: usize) -> F {
+pub(crate) fn eq_bits<F: JoltField>(point: &[F], index: u64) -> F {
     let bit = |(bit, &r): (usize, &F)| {
         if index.checked_shr(bit as u32).is_some_and(|i| i & 1 != 0) {
             r
@@ -195,7 +198,7 @@ pub fn shifted_rows<F: JoltField>(
     let shr = |v: u64| v.checked_shr(m as u32).unwrap_or(0);
     let (shift, end) = (shr(offset), shr(len));
     let size = 1u64
-        .checked_shl(n.saturating_sub(m) as u32)
+        .checked_shl(n.saturating_sub(m).min(64) as u32)
         .unwrap_or(u64::MAX);
     for (from, &value) in (0..).zip(&state) {
         // Row `first + h` holds the `x` with `x >> |fold| = h`, which needs `h < size` and
@@ -205,15 +208,50 @@ pub fn shifted_rows<F: JoltField>(
             continue;
         };
         let top = end.saturating_add(from & 1).min(size);
-        for h in rows.start.saturating_sub(first)..rows.end.saturating_sub(first).min(top) {
-            let product = (m..n).map(|l| fx(f, l, bit(h, l - m)));
+        let hs = rows.start.saturating_sub(first)..rows.end.saturating_sub(first).min(top);
+        for (h, product) in hs
+            .clone()
+            .zip(range_products(f.get(m..).unwrap_or_default(), hs))
+        {
             let slot = usize::try_from(first + h - rows.start).ok();
             if let Some(slot) = slot.and_then(|slot| sums.get_mut(slot)) {
-                *slot += value * product.fold(F::one(), |acc, y| acc * y);
+                *slot += value * product;
             }
         }
     }
     Ok(sums)
+}
+
+/// `Π_l g[l][bit(h, l)]` for each `h` of `hs`, all below `2^|g|`, in order. Every `h` has
+/// bit `l ≥ 64` zero, and the prefixes of `h` that reach `hs` share their partial products, so
+/// a depth-first walk costs `O(|hs| + |g|)` with a stack of at most `2·64` prefixes.
+fn range_products<F: JoltField>(g: &[[F; 2]], hs: Range<u64>) -> impl Iterator<Item = F> + '_ {
+    let (low, high) = g.split_at(g.len().min(64));
+    let base = high.iter().fold(F::one(), |p, &[g0, _]| p * g0);
+    let (start, end) = (u128::from(hs.start), u128::from(hs.end));
+    let reaches = move |prefix: u128, l: usize| prefix << l < end && (prefix + 1) << l > start;
+    let mut stack = Vec::with_capacity(2 * low.len() + 1);
+    if reaches(0, low.len()) {
+        stack.push((low, 0_u128, base));
+    }
+    std::iter::from_fn(move || loop {
+        let (g, prefix, p) = stack.pop()?;
+        let Some((&[g0, g1], g)) = g.split_last() else {
+            return Some(p);
+        };
+        for (prefix, p) in [(2 * prefix + 1, p * g1), (2 * prefix, p * g0)] {
+            if reaches(prefix, g.len()) {
+                stack.push((g, prefix, p));
+            }
+        }
+    })
+}
+
+/// `Offset` unless every coordinate `offset + t` of a cell `t < cells` fits a `u64`.
+pub fn reach(offset: u64, cells: u64) -> Result<(), PointsError> {
+    let fits = offset.checked_add(cells.saturating_sub(1)).is_some();
+    fits.then_some(())
+        .ok_or(PointsError::Offset { offset, cells })
 }
 
 /// Bit `l` of `value`, zero from bit 64 on.
@@ -239,16 +277,26 @@ fn advance<F: JoltField>(
     eq: impl Fn(u64) -> F,
 ) -> [F; 4] {
     let mut next = [F::zero(); 4];
+    let eq = [eq(0), eq(1)];
+    let free = f.get(l).is_some();
+    let weight: [[F; 2]; 2] = if free {
+        std::array::from_fn(|x| eq.map(|e| fx(f, l, x as u64) * e))
+    } else {
+        [eq; 2]
+    };
     for (from, &value) in (0..).zip(&state) {
-        for x in 0..if l < f.len() { 2 } else { 1 } {
+        for x in 0..=u64::from(free) {
             let sum = x + bit(offset, l) + (from >> 1);
             let less = match (x, bit(len, l)) {
                 (0, 1) => 1,
                 (1, 0) => 0,
                 _ => from & 1,
             };
-            if let Some(slot) = next.get_mut(((sum >> 1) * 2 + less) as usize) {
-                *slot += value * fx(f, l, x) * eq(sum & 1);
+            let w = weight
+                .get(x as usize)
+                .and_then(|w| w.get((sum & 1) as usize));
+            if let Some((slot, w)) = next.get_mut(((sum >> 1) * 2 + less) as usize).zip(w) {
+                *slot += value * *w;
             }
         }
     }
@@ -272,14 +320,18 @@ pub fn row_zeros<F: JoltField>(rows: &Range<u64>, offset: u64) -> Result<Vec<F>,
 /// Adds `w·eq(fold, t mod 2^|fold|)` to entry `(t >> |fold|) − first` of `rows`, when that row
 /// is among them.
 pub fn add_row_entry<F: JoltField>(rows: &mut [F], first: u64, fold: &[F], t: u64, w: F) {
-    let row = t.checked_shr(fold.len() as u32).unwrap_or(0);
-    let low = t ^ row.checked_shl(fold.len() as u32).unwrap_or(0);
-    let slot = row
-        .checked_sub(first)
-        .and_then(|r| rows.get_mut(usize::try_from(r).ok()?));
-    if let (Some(slot), Ok(low)) = (slot, usize::try_from(low)) {
-        *slot += w * eq_bits(fold, low);
+    let (row, eq) = row_split(fold, t);
+    let slot = row.checked_sub(first);
+    if let Some(slot) = slot.and_then(|r| rows.get_mut(usize::try_from(r).ok()?)) {
+        *slot += w * eq;
     }
+}
+
+/// The row `t >> |fold|` of flat coordinate `t` and `eq(fold, t mod 2^|fold|)`.
+pub(crate) fn row_split<F: JoltField>(fold: &[F], t: u64) -> (u64, F) {
+    let bits = u32::try_from(fold.len()).unwrap_or(u32::MAX);
+    let row = t.checked_shr(bits).unwrap_or(0);
+    (row, eq_bits(fold, t ^ row.checked_shl(bits).unwrap_or(0)))
 }
 
 /// Allocates one equality table in low-variable-first index order, expanding it
@@ -1165,5 +1217,19 @@ mod tests {
             chunk(Chunk::new(20, 2).unwrap(), &q, &[]),
             Err(PointsError::MissingColumn { .. })
         ));
+    }
+
+    // keep: (b) a run of more than 128 factors overflowed the prefix shift, and every
+    // row index has bit 64 and above zero
+    #[test]
+    fn shifted_rows_take_bit_zero_past_bit_63() {
+        let one = F128::one();
+        let mut f = vec![[one, one]; 129];
+        assert_eq!(shifted_rows(&[], 2..3, 0, &f, 3), Ok(vec![one]));
+        f[100] = [F128::from_raw(3), F128::zero()];
+        assert_eq!(
+            shifted_rows(&[], 2..3, 0, &f, 3),
+            Ok(vec![F128::from_raw(3)])
+        );
     }
 }
