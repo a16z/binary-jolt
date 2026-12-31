@@ -26,6 +26,7 @@ use binary_jolt_verifier::verifier::OuterMember;
 use jolt_field::{Zero, F128};
 use jolt_poly::{GruenSplitEqPolynomial, UnivariatePoly};
 use jolt_sumcheck::{ProveRounds, SumcheckError};
+use rayon::prelude::*;
 use std::array;
 
 type Row = [F128; 4];
@@ -58,17 +59,27 @@ fn device_rows(
     let [x, y, z] = classes.map(|class| roles(class).map_err(BinaryJoltVerifierError::from));
     let terms = [x?, y?, z?];
     let mut ranks = class_ranks(tiles, classes);
-    let mut rows = vec![Row::default(); tiles.live() as usize];
-    let mut cycles = vec![0; rows.len()];
-    // Admission checked cycle order. Scatter directly to the same class ranks as the pointers.
-    for op in ops.iter().filter(|op| op.kind == u8::from(gf)) {
-        let class = usize::from(op.flavour);
+    // Reuse the output cycle vector for the permutation. Every live rank
+    // must be assigned exactly once before parallel readers can use it.
+    let mut cycles = vec![0; tiles.live() as usize];
+    for (index, op) in ops.iter().enumerate() {
+        if op.kind != u8::from(gf) {
+            continue;
+        }
         let rank = ranks
-            .get_mut(class)
+            .get_mut(usize::from(op.flavour))
             .and_then(Iterator::next)
             .ok_or_else(shape)?;
-        let cycle = op.cycle as usize;
-        if cycle >= trace_len {
+        cycles[rank] = index;
+    }
+    if ranks.iter_mut().any(|r| r.next().is_some()) {
+        return Err(shape());
+    }
+    let pack = |(rank, index): (usize, &mut usize)| {
+        let op = &ops[*index];
+        let class = usize::from(op.flavour);
+        *index = op.cycle as usize;
+        if *index >= trace_len {
             return Err(shape());
         }
         let [a, b, p] = terms[class].map(|terms| {
@@ -94,12 +105,14 @@ fn device_rows(
         } else {
             pack_h(classes[class], word).map_err(BinaryJoltVerifierError::from)?
         };
-        rows[rank] = [a?, b?, p?, h];
-        cycles[rank] = cycle;
-    }
-    if ranks.iter_mut().any(|r| r.next().is_some()) {
-        return Err(shape());
-    }
+        Ok([a?, b?, p?, h])
+    };
+    let rows = cycles
+        .par_iter_mut()
+        .enumerate()
+        .with_min_len(4096)
+        .map(pack)
+        .collect::<Result<_, _>>()?;
     Ok((rows, cycles))
 }
 

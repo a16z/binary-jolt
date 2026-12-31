@@ -14,14 +14,14 @@ use binary_jolt_verifier::bitz::bridge::reads::Read;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use rayon::prelude::*;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-/// All high words share the replay stream. Each occupied 64-cycle block
-/// stores the first pair's rank and a bit for each following lookup.
+/// Device projections stream the sorted pairs directly. Only random access
+/// needs the rank and occupancy mask for each 64-cycle block.
 #[derive(Debug)]
 pub(crate) struct ReflectedPairs {
     replay: Arc<PrecompileCycles>,
-    blocks: HashMap<usize, (usize, u64)>,
+    blocks: OnceLock<HashMap<usize, (usize, u64)>>,
     pub(crate) cycles: usize,
 }
 
@@ -40,21 +40,28 @@ impl ReflectedPairs {
         replay: Arc<PrecompileCycles>,
         cycles: usize,
     ) -> Result<Self, BinaryJoltProverError> {
-        let mut blocks = HashMap::new();
-        let mut previous = None;
-        for (rank, pair) in replay.gf_pairs().iter().enumerate() {
-            let cycle = usize::try_from(pair.cycle).map_err(|_| shape())?;
-            if cycle >= cycles || previous.is_some_and(|last| last >= cycle) {
-                return Err(shape());
-            }
-            previous = Some(cycle);
-            let (_, mask) = blocks.entry(cycle / 64).or_insert((rank, 0_u64));
-            *mask |= 1 << (cycle % 64);
+        let pairs = replay.gf_pairs();
+        if pairs.last().is_some_and(|pair| pair.cycle >= cycles as u64)
+            || pairs.windows(2).any(|pair| pair[0].cycle >= pair[1].cycle)
+        {
+            return Err(shape());
         }
         Ok(Self {
             replay,
-            blocks,
+            blocks: OnceLock::new(),
             cycles,
+        })
+    }
+
+    fn blocks(&self) -> &HashMap<usize, (usize, u64)> {
+        self.blocks.get_or_init(|| {
+            let mut blocks = HashMap::new();
+            for (rank, pair) in self.replay.gf_pairs().iter().enumerate() {
+                let cycle = pair.cycle as usize;
+                let (_, mask) = blocks.entry(cycle / 64).or_insert((rank, 0_u64));
+                *mask |= 1 << (cycle % 64);
+            }
+            blocks
         })
     }
 
@@ -74,7 +81,7 @@ impl ReflectedPairs {
     }
 
     pub(crate) fn row(&self, cycle: usize) -> [u64; 3] {
-        let Some(&(base, mask)) = self.blocks.get(&(cycle / 64)) else {
+        let Some(&(base, mask)) = self.blocks().get(&(cycle / 64)) else {
             return [0; 3];
         };
         let bit = 1_u64 << (cycle % 64);
@@ -89,7 +96,7 @@ impl ReflectedPairs {
         let end = start + rows.len();
         rows.fill([0; 3]);
         for block in start / 64..end.div_ceil(64) {
-            let Some(&(base, mask)) = self.blocks.get(&block) else {
+            let Some(&(base, mask)) = self.blocks().get(&block) else {
                 continue;
             };
             let before = start.saturating_sub(block * 64);
