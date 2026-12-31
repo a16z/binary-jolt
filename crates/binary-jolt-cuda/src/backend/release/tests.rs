@@ -458,21 +458,6 @@ fn joint_auxiliary_stream_rejects_tampering() {
     }
 }
 
-// keep: (d) early bytecode leases preserve proof bytes with and without hosted port records
-#[test]
-#[ignore = "requires CUDA"]
-fn strict_release_bytecode_leases_match_cpu() {
-    for population in [Population::Native, Population::P256] {
-        let case = occupied(HashSuite::Sha3_256, population);
-        let layouts = case.compiled.shape.memory_layouts_for(&case.families);
-        assert_eq!(
-            layouts.declared_records(),
-            matches!(population, Population::P256)
-        );
-        prove_and_check_parity(case);
-    }
-}
-
 // keep: (d) native CUDA mask-63 strict release matches CPU proof bytes across both Sha3_256 and Keccak256
 #[test]
 #[ignore = "requires CUDA"]
@@ -493,6 +478,15 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             if !matches!(population, Population::Binary) {
                 assert!(bitz.auxiliary_whir().is_some());
             }
+            prove_and_check_parity(case);
+        }
+        for population in [Population::Native, Population::P256] {
+            let case = occupied(suite, population);
+            let layouts = case.compiled.shape.memory_layouts_for(&case.families);
+            assert_eq!(
+                layouts.declared_records(),
+                matches!(population, Population::P256)
+            );
             prove_and_check_parity(case);
         }
     }
