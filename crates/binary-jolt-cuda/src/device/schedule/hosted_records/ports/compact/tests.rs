@@ -25,14 +25,13 @@ fn f(seed: u64) -> F128 {
     F128::from_raw(u128::from(lo) | (u128::from(hi) << 64))
 }
 
-fn init_fold_state(live: u32, num_split_eq: usize) -> Vec<F128> {
-    let mut state = vec![F128::zero(); COMPACT_STATE_SPLIT_EQ_OFFSET as usize + num_split_eq];
+const STATE_FIELDS: usize = COMPACT_STATE_SPLIT_EQ_OFFSET as usize;
+
+fn init_fold_state(live: u32) -> [F128; STATE_FIELDS] {
+    let mut state = [F128::zero(); STATE_FIELDS];
     state[COMPACT_STATE_EQ_LANE_OFFSET as usize] = F128::one();
     state[COMPACT_STATE_TILE_B_OFFSET as usize] = if live > 0 { F128::one() } else { F128::zero() };
     state[COMPACT_STATE_TILE_META_OFFSET as usize] = F128::from_raw(u128::from(live));
-    for id in 0..num_split_eq {
-        state[COMPACT_STATE_SPLIT_EQ_OFFSET as usize + id] = F128::one();
-    }
     state
 }
 
@@ -52,55 +51,10 @@ fn const_one_column() -> CompactColDesc {
 // keep: (b) a bad field in warp one must reach the sender latch in warp zero.
 pub(in crate::device::schedule::hosted_records) fn sender_rejects_bad_field_in_second_warp(
 ) -> Result<(), GpuError> {
-    const FIELDS: usize = 33;
-    let mut meta = const_one_column().to_words().to_vec();
-    let fields_at = meta.len() as u32;
-    let field = CompactEndpointField {
-        col_idx: 0,
-        const_offset: COMPACT_NONE,
-    };
-    meta.extend(field.to_words().repeat(FIELDS - 1));
-    let last = meta.len();
-    meta.extend(field.to_words());
-    let state = init_fold_state(1, 0);
-    let mut shape = Shape::new(16, 1, Vec::new());
-    let meta_id = shape.table(meta.len(), 0..=0).expect("metadata");
-    let state_id = shape.table(state.len(), 0..=0).expect("fold state");
-    let out_id = shape.table(FIELDS, 0..=0).expect("sender output");
-    let fault_id = shape.table(1, 0..=0).expect("fault latch");
-    let ctx = Device::new(0, &shape)?.begin()?;
-    let state = DeviceTable::from_host(&ctx, state_id, &state)?;
-    for (last_col, latch, expected) in [(0, 0, F128::one()), (1, 1, F128::zero())] {
-        meta[last] = last_col;
-        let metadata = DeviceTable::from_host(&ctx, meta_id, &meta)?;
-        let out = DeviceTable::from_host(&ctx, out_id, &[f(1); FIELDS])?;
-        let fault = DeviceTable::from_host(&ctx, fault_id, &[0u32])?;
-        let args = CompactSenderEndpointArgs {
-            pub_tables: null(),
-            meta: metadata.device(),
-            fold_state: state.device(),
-            final_bank: null(),
-            out: out.device_mut(),
-            fault: fault.device_mut().cast(),
-            bank_witness_stride: 0,
-            bank_pushed_base: 0,
-            bank_pushed_stride: 0,
-            lane_bits: 0,
-            live: 1,
-            cols_at: 0,
-            num_cols: 1,
-            fields_at,
-            num_fields: FIELDS as u32,
-        };
-        let leases = [&metadata.lease, &state.lease, &out.lease, &fault.lease];
-        ctx.launch_leases("compact sender", leases.into_iter(), |stream| {
-            // SAFETY: all buffers stay leased through readback. ConstOne needs no bank or tables.
-            unsafe { launch_compact_port_sender_endpoint(&args, stream) }
-        })?;
-        assert_eq!(fault.to_host()?, [latch]);
-        assert_eq!(out.to_host()?, [expected; FIELDS]);
-    }
-    Ok(())
+    check_senders::<33>(
+        const_one_column(),
+        &[(0, 1, 0, F128::one()), (0, 1, 1, F128::zero())],
+    )
 }
 
 fn call_source(headers_or_keys: *const c_void, live: u32, record_bits: u32) -> PortSourceDesc {
@@ -132,49 +86,57 @@ fn call_source(headers_or_keys: *const c_void, live: u32, record_bits: u32) -> P
 
 // keep: (c) short families materialize their only bank at the sender, including a padded pair.
 pub(in crate::device::schedule::hosted_records) fn short_record_senders() -> Result<(), GpuError> {
-    let mut meta = CompactColDesc {
+    let column = CompactColDesc {
         kind: CompactFactorClass::DictPtr as u32,
         data_offset: 0,
         bank_col: 0,
         aux1: 3,
         ..const_one_column()
-    }
-    .to_words()
-    .to_vec();
+    };
+    let [tail, left, right, challenge] = [0, 1, 2, 3].map(f);
+    check_senders::<1>(
+        column,
+        &[
+            (0, 0, 0, tail),
+            (0, 1, 0, left),
+            (1, 1, 0, left + challenge * (left + tail)),
+            (1, 2, 0, left + challenge * (left + right)),
+        ],
+    )
+}
+
+fn check_senders<const N: usize>(
+    column: CompactColDesc,
+    cases: &[(u32, u32, u32, F128)],
+) -> Result<(), GpuError> {
+    let materialize = column.kind == CompactFactorClass::DictPtr as u32;
+    let mut meta = column.to_words().to_vec();
     let fields_at = meta.len() as u32;
-    meta.extend(
-        CompactEndpointField {
-            col_idx: 0,
-            const_offset: COMPACT_NONE,
-        }
-        .to_words(),
-    );
+    let field = CompactEndpointField {
+        col_idx: 0,
+        const_offset: COMPACT_NONE,
+    }
+    .to_words();
+    meta.extend(field.repeat(N));
+    let last = meta.len() - field.len();
     let headers = [(2u32 << 26) | 1, 0, 0, 0, (2 << 26) | 2, 0, 0, 0];
     let mut shape = Shape::new(16, 1, Vec::new());
     let md = shape.table(meta.len(), 0..=0).expect("metadata");
     let hd = shape.table(headers.len(), 0..=0).expect("records");
-    let sd = shape
-        .table(init_fold_state(0, 0).len(), 0..=0)
-        .expect("state");
+    let sd = shape.table(STATE_FIELDS, 0..=0).expect("state");
     let td = shape.table(4, 0..=0).expect("dictionary");
     let bd = shape.table(1, 0..=0).expect("bank");
-    let od = shape.table(1, 0..=0).expect("sender");
+    let od = shape.table(N, 0..=0).expect("sender");
     let fd = shape.table(1, 0..=0).expect("fault");
     let ctx = Device::new(0, &shape)?.begin()?;
-    let metadata = DeviceTable::from_host(&ctx, md, &meta)?;
     let records = DeviceTable::from_host(&ctx, hd, &headers)?;
-    let [tail, left, right, challenge] = [0, 1, 2, 3].map(f);
-    let table = DeviceTable::from_host(&ctx, td, &[tail, left, right, challenge])?;
-    for (bits, live, expected) in [
-        (0, 0, tail),
-        (0, 1, left),
-        (1, 1, left + challenge * (left + tail)),
-        (1, 2, left + challenge * (left + right)),
-    ] {
-        let state = init_fold_state(live, 0);
-        let data = DeviceTable::from_host(&ctx, sd, &state)?;
+    let table = DeviceTable::from_host(&ctx, td, &[0, 1, 2, 3].map(f))?;
+    for &(bits, live, last_col, expected) in cases {
+        meta[last] = last_col;
+        let metadata = DeviceTable::from_host(&ctx, md, &meta)?;
+        let data = DeviceTable::from_host(&ctx, sd, &init_fold_state(live))?;
         let bank = DeviceTable::from_host(&ctx, bd, &[f(7)])?;
-        let out = DeviceTable::from_host(&ctx, od, &[f(8)])?;
+        let out = DeviceTable::from_host(&ctx, od, &[f(8); N])?;
         let fault = DeviceTable::from_host(&ctx, fd, &[0u32])?;
         let fold = CompactMaterializeFold2Args {
             source: call_source(records.device(), live, bits),
@@ -208,21 +170,25 @@ pub(in crate::device::schedule::hosted_records) fn short_record_senders() -> Res
             src_pushed_steps: 0,
         };
         let sender = CompactSenderEndpointArgs {
-            pub_tables: table.device(),
+            pub_tables: if materialize { table.device() } else { null() },
             meta: metadata.device(),
             fold_state: data.device(),
-            final_bank: bank.device(),
+            final_bank: if materialize { bank.device() } else { null() },
             out: out.device_mut(),
             fault: fold.fault,
-            bank_witness_stride: 1,
+            bank_witness_stride: u64::from(materialize),
             bank_pushed_base: 0,
             bank_pushed_stride: 0,
-            lane_bits: fold.source.lane_bits,
+            lane_bits: if materialize {
+                fold.source.lane_bits
+            } else {
+                0
+            },
             live,
             cols_at: 0,
             num_cols: 1,
             fields_at,
-            num_fields: 1,
+            num_fields: N as u32,
         };
         let leases = [
             &metadata.lease,
@@ -233,18 +199,24 @@ pub(in crate::device::schedule::hosted_records) fn short_record_senders() -> Res
             &out.lease,
             &fault.lease,
         ];
-        ctx.launch_leases("short record sender", leases.into_iter(), |stream| {
+        ctx.launch_leases("compact sender", leases.into_iter(), |stream| {
             // SAFETY: both launches share a stream and all tables stay leased through readback.
             unsafe {
-                let status = launch_compact_port_materialize_fold2(&fold, stream);
-                if status != 0 {
-                    return status;
+                if materialize {
+                    let status = launch_compact_port_materialize_fold2(&fold, stream);
+                    if status != 0 {
+                        return status;
+                    }
                 }
                 launch_compact_port_sender_endpoint(&sender, stream)
             }
         })?;
-        assert_eq!(fault.to_host()?, [0]);
-        assert_eq!(out.to_host()?, [expected], "bits={bits} live={live}");
+        assert_eq!(fault.to_host()?, [u32::from(last_col != 0)]);
+        assert_eq!(
+            out.to_host()?,
+            [expected; N],
+            "bits={bits} live={live} last={last_col}"
+        );
     }
     Ok(())
 }
