@@ -1,8 +1,9 @@
 #[cfg(feature = "test-utils")]
 mod timing;
 
+use super::tape::TapePool;
 #[cfg(feature = "test-utils")]
-use super::tape::{TapePool, LENGTH_SHIFT};
+use super::tape::LENGTH_SHIFT;
 use std::ptr;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode};
