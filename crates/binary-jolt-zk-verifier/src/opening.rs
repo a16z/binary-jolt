@@ -1486,14 +1486,16 @@ impl Basis {
         (x.to_raw() & self.trace).count_ones() & 1 == 1
     }
 
-    /// The Frobenius sums `B_i = Σ_j α_j bits[j]^(2^i)`.
+    /// The Frobenius sums `B_i = Σ_j α_j bits[j]^(2^i)`. The bits square side by side,
+    /// so that no chain of squarings waits on its previous result.
     fn frobenius(&self, bits: &[F128; BITS]) -> Box<[F128; BITS]> {
+        let set = bits.iter().zip(&self.dual).filter(|(&bit, _)| bit != ZERO);
+        let (mut powers, dual): (Vec<F128>, Vec<F128>) = set.unzip();
         let mut sums = Box::new([ZERO; BITS]);
-        for (&bit, &alpha) in bits.iter().zip(&self.dual).filter(|(&bit, _)| bit != ZERO) {
-            let mut power = bit;
-            for sum in &mut *sums {
-                *sum += alpha * power;
-                power = square(power);
+        for sum in &mut *sums {
+            *sum = dot(&powers, &dual);
+            for power in &mut powers {
+                *power = square(*power);
             }
         }
         sums
