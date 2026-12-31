@@ -195,50 +195,6 @@ SPARSE_HD void decoder_bit_accumulate_pair(U width, uint64_t left_word, U pair_b
   sums[2] = f128_add(sums[2], f128_mul(trial(words[0], words[1], 2), trial(c0, c1, 2)));
 }
 
-SPARSE_HD void decoder_bit_prefix(const Args& a, const Member& m, U record, Row row,
-                               F128 (&sums)[8]) {
-  const U width = shape(a, m)[0], position = row.meta & 63;
-  const U bound = a.round;
-  const U prefix = U(1) << bound;
-  const U total_pairs = U(1) << (m.bit_rounds - bound);
-  F128 eq_w[32];
-  for (U low = 0; low < prefix; ++low) eq_w[low] = eq_at(bound_point(a), bound, low);
-  const U block_base = record & ~U(255);
-  const U local = record & U(255);
-  const uint64_t* plan = shape(a, m);
-  const F128* table = fields(a);
-  const auto* supports = reinterpret_cast<const DecoderRecordSupport*>(plan + 3);
-  const uint64_t* groups = reinterpret_cast<const uint64_t*>(supports + plan[1]);
-  for (U pair_base = 0; pair_base < total_pairs; pair_base += DecoderBitTilePairs) {
-    const U tile_len = total_pairs - pair_base < DecoderBitTilePairs
-        ? total_pairs - pair_base
-        : DecoderBitTilePairs;
-    F128 tile[DecoderBitTilePairs]{};
-    for (U g = 0; g < plan[2]; ++g) {
-      const uint64_t* descriptor = groups + 4 * g;
-      const auto& support = supports[descriptor[0]];
-      const F128* point = table + support.point_offset;
-      const F128 bm = decoder_block_mass_d0<8>(m, support, point, block_base, table[descriptor[2]]);
-      const F128 weight = decoder_thread_mass_d0<8>(m, support, point, local, bm);
-      if ((weight.lo | weight.hi) == 0) continue;
-      const uint64_t fixed = record & ((uint64_t(1) << support.low_log) - 1);
-      const F128* source = table + descriptor[3] + 64 * fixed;
-      const U group = descriptor[1];
-      for (U p = 0; p < tile_len; ++p) {
-        bool any = false;
-        const F128 dot =
-            decoder_bit_contract(width, position, (pair_base + p) * prefix, prefix, bound, eq_w,
-                                 source, group, any);
-        if (any) tile[p] = f128_add(tile[p], f128_mul(weight, dot));
-      }
-    }
-    for (U s = 0; s < tile_len; s += 2) {
-      decoder_bit_accumulate_pair(width, row.left, pair_base + s, prefix, eq_w,
-                                  tile[s], tile[s + 1], sums);
-    }
-  }
-}
-
 SPARSE_HD void decoder_pos_accumulate(F128 weight, bool selected, const F128 (&coefficients)[2],
                                       F128* sums) {
   if (selected)
@@ -248,25 +204,6 @@ SPARSE_HD void decoder_pos_accumulate(F128 weight, bool selected, const F128 (&c
   const F128 c2 = trial(coefficients[0], coefficients[1], 2);
   const F128 scaled = selected ? f128_mul_x(c2) : f128_add(c2, f128_mul_x(c2));
   sums[2] = f128_add(sums[2], f128_mul(weight, scaled));
-}
-
-SPARSE_HD void decoder_prefix(const Args& a, const Member& m, U record, F128 (&sums)[8]) {
-  const auto row = raw(a, m, record);
-  if (row.left == 0) return;
-  if (a.round < m.bit_rounds) {
-    decoder_bit_prefix(a, m, record, row, sums);
-    return;
-  }
-  const U width = shape(a, m)[0], position = row.meta & 63;
-  const U bound = a.round - m.bit_rounds;
-  const U prefix = U(1) << bound;
-  const U suffix = position >> (bound + 1);
-  F128 coefficients[2]{};
-  decoder_project(a, m, record, 0, 2 * suffix, coefficients);
-  const F128 weight = f128_mul_guarded(decoder_word(a, m, width, row.left),
-      eq_at(bound_point(a) + m.bit_rounds, bound, position & (prefix - 1)));
-  const bool selected = ((position >> bound) & 1) != 0;
-  decoder_pos_accumulate(weight, selected, coefficients, sums);
 }
 
 SPARSE_HD Packed decoder_pack(const Args& a, const Member& m, U record) {
@@ -299,13 +236,6 @@ SPARSE_HD void decoder_body_nodes(const Endpoint& low, const Endpoint& high, F12
       product = f128_mul(product, trial(low.values[factor], high.values[factor], node));
     sums[node] = f128_add(sums[node], product);
   }
-}
-
-SPARSE_HD void decoder_body(const Args& a, const Member& m, Endpoint low, Endpoint high,
-                          F128 (&sums)[8]) {
-  (void)a;
-  (void)m;
-  decoder_body_nodes(low, high, sums);
 }
 
 }

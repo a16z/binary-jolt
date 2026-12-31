@@ -4,14 +4,15 @@
 //! the tagged positions and the scalar close over the main rows of `m*`.
 
 use super::*;
-use crate::points::eq_index;
+use crate::points::{eq_index, shifted_sum};
 use crate::whir::base::{bind_scalars, bind_vector, draw_pair, BaseClose};
 use crate::whir::code::coordinates;
 use crate::whir::merkle::TreeTag;
 use crate::whir::private_leaves::{private_leaf_values, BaseCase, LevelFold, TaggedRoot};
-use crate::whir::sample::add_basis_run;
+use crate::whir::sample::Run;
 use crate::whir::wire::WhirLevelMessage;
 use std::borrow::Borrow;
+use std::ops::RangeInclusive;
 
 /// Level `i` of `schedule`.
 #[derive(Clone, Copy)]
@@ -26,11 +27,13 @@ pub(super) type Round = (RoundRecord, Option<u32>);
 
 /// The packing claim a private opening starts from (`specs/zk-whir.md`,
 /// "Affine opening at a private level"): its target `σ`, level 0's weights on
-/// its carried fields and `main`, the multilinear evaluation of its weight on
-/// level 0's main coordinates.
+/// its carried fields, further weights past its main coordinates as `runs`,
+/// and `main`, the multilinear evaluation of its weight on level 0's main
+/// coordinates.
 pub struct PrivateClaim<'a, M> {
     pub sigma: OpeningElement,
     pub carried: &'a [OpeningElement],
+    pub runs: Vec<Run>,
     pub main: M,
 }
 
@@ -250,12 +253,12 @@ impl Walk {
 
     /// `w_f` on the last level's rows `rows..rows + len`: every weight past its
     /// level's `2^c` main coordinates, through the folds from that level. These
-    /// are level 0's initial weights on its carried fields, root `j`'s samples
-    /// over its carry and pads, from `j = 1` level `j − 1`'s queries, and every
-    /// mask.
+    /// are level 0's initial weights on its carried fields and `runs`, root `j`'s
+    /// samples over its carry and pads, from `j = 1` level `j − 1`'s queries, and
+    /// every mask.
     fn suffix(
         &self,
-        carried: &[OpeningElement],
+        (carried, runs): (&[OpeningElement], &[Run]),
         rows: usize,
         len: usize,
     ) -> Result<Vec<OpeningElement>, WhirError> {
@@ -278,10 +281,10 @@ impl Walk {
         for (j, (lambda, gamma, claims)) in self.batches.iter().enumerate() {
             let (fold, main) = (fold(claims.offset)?, 1usize << claims.c);
             // The weights on the batch level's flat coordinates from `main` on.
-            let mut flat = Vec::new();
+            let (mut batch, mut dense) = (Vec::new(), Vec::new());
             if let Some(i) = j.checked_sub(1) {
                 let queried = self.lanes(i)?;
-                flat.resize(queried.coefficients().saturating_sub(main), zero);
+                let extra = main as u64..queried.coefficients().max(main) as u64;
                 let mut scale = *lambda;
                 for &x in &claims.positions {
                     let mut w = [zero; 32];
@@ -289,29 +292,30 @@ impl Walk {
                         .get_mut(..queried.transform_log())
                         .ok_or(WhirError::ClosingIdentityMismatch)?;
                     coordinates(self.domain, x, w)?;
-                    add_basis_run(w, scale, main as u64, &mut flat);
+                    batch.extend(Run::basis(w, scale, extra.clone()));
                     scale *= *lambda;
                 }
             } else {
-                flat.extend_from_slice(carried);
+                dense.extend_from_slice(carried);
+                batch.extend_from_slice(runs);
             }
             if let Some(pads) = &claims.pads {
-                let end = usize::try_from(pads.prefix() + 2)
-                    .map_err(|_| WhirError::ClosingIdentityMismatch)?;
-                let len = end.saturating_sub(main);
-                flat.resize(flat.len().max(len), zero);
                 let mut scale = *gamma;
                 for sample in 0..2 {
-                    pads.add_run(
-                        sample,
-                        scale,
-                        main as u64,
-                        flat.get_mut(..len).unwrap_or_default(),
-                    );
+                    let (runs, cells) = pads.tail(sample, scale, main as u64);
+                    batch.extend(runs);
+                    for (t, value) in cells {
+                        let t =
+                            usize::try_from(t).map_err(|_| WhirError::ClosingIdentityMismatch)?;
+                        add_tail(&mut suffix, fold, rows, t, value)?;
+                    }
                     scale *= *gamma;
                 }
             }
-            add_tail_run(&mut suffix, fold, rows, main, &flat)?;
+            for run in &batch {
+                add_tail_sum(&mut suffix, (fold, rows), (main, &mut dense), run)?;
+            }
+            add_tail_run(&mut suffix, fold, rows, main, &dense)?;
         }
         for &(offset, epsilon, mask) in &self.masks {
             for (t, omega) in mask.entries() {
@@ -363,7 +367,7 @@ impl Walk {
         let (main, extra) = masked
             .split_at_checked(rows)
             .ok_or(WhirError::ClosingIdentityMismatch)?;
-        let suffix = self.suffix(claim.carried, rows, extra.len())?;
+        let suffix = self.suffix((claim.carried, &claim.runs), rows, extra.len())?;
         let extra: OpeningElement = extra.iter().zip(&suffix).map(|(&m, &w)| m * w).sum();
         self.sigma = (OpeningElement::one() + a) * self.sigma + a * *mu + b * *e - extra;
         let site = RoundSite {
@@ -429,6 +433,74 @@ fn add_tail_run(
     Ok(())
 }
 
+/// Adds `run` from flat coordinate `main` on: by one [`shifted_sum`] per suffix row it
+/// touches when it spans at least 512 coordinates per row, else into `dense`, the
+/// batch's weights from `main` on that the caller folds once with [`add_tail_run`].
+/// A run past the suffix, past `u64::MAX` or with fewer factors than its length
+/// needs is a mismatch.
+fn add_tail_sum(
+    suffix: &mut [OpeningElement],
+    (fold, rows): (&[OpeningElement], usize),
+    (main, dense): (usize, &mut Vec<OpeningElement>),
+    run: &Run,
+) -> Result<(), WhirError> {
+    let shift = |t: u64| t.checked_shr(fold.len() as u32).unwrap_or(0);
+    let Some(len) = run.len.checked_sub(1) else {
+        return Ok(());
+    };
+    run.check()?;
+    let last = run
+        .at
+        .checked_add(len)
+        .ok_or(WhirError::ClosingIdentityMismatch)?;
+    let (first, last) = (shift(run.at), shift(last));
+    if run.len >= (last - first + 1).saturating_mul(512) {
+        return row_sums(suffix, (fold, first..=last), rows, run);
+    }
+    let width = 1usize.checked_shl(fold.len() as u32);
+    let cap = rows.checked_add(suffix.len()).zip(width);
+    let cap = cap.and_then(|(rows, width)| rows.checked_mul(width)?.checked_sub(main));
+    let start = usize::try_from(run.at)
+        .ok()
+        .and_then(|at| at.checked_sub(main));
+    let end = start.zip(usize::try_from(run.len).ok());
+    let end = end.and_then(|(start, len)| start.checked_add(len));
+    let (Some(start), Some(end)) = (start, end.filter(|&end| cap.is_some_and(|c| end <= c))) else {
+        return Err(WhirError::ClosingIdentityMismatch);
+    };
+    if dense.len() < end {
+        dense.resize(end, OpeningElement::zero());
+    }
+    // The run lies inside `dense`, so its expansion is no larger than `dense`.
+    for (weight, value) in dense.iter_mut().skip(start).zip(run.values()?) {
+        *weight += value;
+    }
+    Ok(())
+}
+
+/// The succinct path of [`add_tail_sum`] over the rows `touched`.
+fn row_sums(
+    suffix: &mut [OpeningElement],
+    (fold, touched): (&[OpeningElement], RangeInclusive<u64>),
+    rows: usize,
+    run: &Run,
+) -> Result<(), WhirError> {
+    let (zero, one) = (OpeningElement::zero(), OpeningElement::one());
+    let mut point = fold.to_vec();
+    for row in touched {
+        point.truncate(fold.len());
+        let bits = (0..row.bit_width()).map(|b| if row >> b & 1 == 1 { one } else { zero });
+        point.extend(bits);
+        let slot = usize::try_from(row)
+            .ok()
+            .and_then(|row| row.checked_sub(rows));
+        let slot = slot.and_then(|row| suffix.get_mut(row));
+        let slot = slot.ok_or(WhirError::ClosingIdentityMismatch)?;
+        *slot += run.scale * shifted_sum(&point, run.at, &run.factors, run.len);
+    }
+    Ok(())
+}
+
 /// Adds `value·eq(fold, t mod 2^|fold|)` to row `t >> |fold|`, counted from
 /// `rows`, of `suffix`: flat coordinate `t` of a level after the folds of it
 /// and every later level.
@@ -475,15 +547,26 @@ mod tests {
         let e = OpeningElement::from_raw;
         let (zero, lambda, fold) = (OpeningElement::zero(), e(3), [e(7), e(8), e(9)]);
         let (main, rows, positions) = (1 << 7, 1 << 4, [1, 6]);
-        let mut suffix = vec![zero; lanes[1].coefficients() - rows];
-        let mut flat = vec![zero; lanes[0].coefficients() - main];
-        for (h, &x) in positions.iter().enumerate() {
-            let mut w = [zero; 8];
-            coordinates(Domain::Shifted, x, &mut w).unwrap();
-            let scale = (0..=h).fold(OpeningElement::one(), |product, _| product * lambda);
-            add_basis_run(&w, scale, main as u64, &mut flat);
-        }
-        add_tail_run(&mut suffix, &fold, rows, main, &flat).unwrap();
+        let suffix = |succinct: bool| {
+            let (mut suffix, mut dense) = (vec![zero; lanes[1].coefficients() - rows], Vec::new());
+            for (h, &x) in positions.iter().enumerate() {
+                let mut w = [zero; 8];
+                coordinates(Domain::Shifted, x, &mut w).unwrap();
+                let scale = (0..=h).fold(OpeningElement::one(), |product, _| product * lambda);
+                for run in Run::basis(&w, scale, main as u64..lanes[0].coefficients() as u64) {
+                    let touched = (run.at >> 3)..=((run.at + run.len - 1) >> 3);
+                    if succinct {
+                        row_sums(&mut suffix, (&fold, touched), rows, &run).unwrap();
+                    } else {
+                        add_tail_sum(&mut suffix, (&fold, rows), (main, &mut dense), &run).unwrap();
+                    }
+                }
+            }
+            add_tail_run(&mut suffix, &fold, rows, main, &dense).unwrap();
+            suffix
+        };
+        let succinct = suffix(true);
+        assert_eq!(succinct, suffix(false));
         let mut dense = vec![zero; lanes[1].values()];
         for (h, &x) in positions.iter().enumerate() {
             let mut w = [zero; 8];
@@ -504,8 +587,36 @@ mod tests {
                 .map(|p| (OpeningElement::one() + a) * p[0] + a * p[1])
                 .collect();
         }
-        assert_eq!(suffix, dense[rows..]);
-        assert_eq!(suffix.iter().filter(|&&w| w != zero).count(), 10);
-        assert_eq!(suffix[0], e(0x1375_4617_f666_ec95_e3df_702f_b101_41e2));
+        assert_eq!(succinct, dense[rows..]);
+        assert_eq!(succinct.iter().filter(|&&w| w != zero).count(), 10);
+        assert_eq!(succinct[0], e(0x1375_4617_f666_ec95_e3df_702f_b101_41e2));
+    }
+
+    // keep: (e) a run outside the suffix's coordinates [32, 40) is rejected, also
+    // when its end overflows, and a run too long to expand is a typed error
+    #[test]
+    fn runs_past_the_suffix_are_rejected() {
+        let (one, fold) = (OpeningElement::one(), [OpeningElement::from_raw(7); 3]);
+        let run = |at, len| Run {
+            at,
+            len,
+            scale: one,
+            factors: vec![[one, one]; 1],
+        };
+        let add = |run: Run| {
+            let mut suffix = [OpeningElement::zero()];
+            add_tail_sum(&mut suffix, (&fold, 4), (32, &mut Vec::new()), &run)
+        };
+        assert!(add(run(38, 2)).is_ok());
+        for (at, len) in [(39, 2), (u64::MAX, 1), (u64::MAX, 2), (32, 3)] {
+            assert!(matches!(
+                add(run(at, len)),
+                Err(WhirError::ClosingIdentityMismatch)
+            ));
+        }
+        assert!(matches!(
+            Run::basis(&[one; 65], one, 0..1 << 59)[0].values(),
+            Err(WhirError::Allocation { .. })
+        ));
     }
 }

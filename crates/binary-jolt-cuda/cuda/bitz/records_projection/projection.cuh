@@ -8,12 +8,8 @@
 namespace bjc_projection {
 using U = uint64_t;
 using bjc::F128;
-using bjc::f128_add;
-using bjc::f128_mul;
-constexpr U Threads = 256;
-constexpr unsigned MaxBlocks = 4096;
 
-enum Slot : U { Slab, Digits, Rs1, Rs2, RdPre, Inc, Packed, Descriptors, Factors, Scratch, Reply };
+enum Slot : U { Slab, Digits, Rs1, Rs2, RdPre, Inc, Packed, Descriptors, Scratch = 9, Reply };
 enum Read : U { SourceRs1, SourceRs2, SourceRd, SourceAdvice, SourceFlag, SourceLogical, SourcePacked, SourceRaw };
 enum Digit : U { Position, KeysDiffer, ZeroDivisor, Overflow };
 
@@ -30,9 +26,6 @@ struct Args {
 
   BJC_PROJECTION_INLINE const U* words(Slot slot, U byte_offset = 0) const {
     return reinterpret_cast<const U*>(p[slot] + byte_offset);
-  }
-  BJC_PROJECTION_INLINE const F128* factors() const {
-    return reinterpret_cast<const F128*>(p[Factors]);
   }
   BJC_PROJECTION_INLINE F128* scratch() const { return reinterpret_cast<F128*>(p[Scratch]); }
   BJC_PROJECTION_INLINE F128* replies() const { return reinterpret_cast<F128*>(p[Reply]); }
@@ -113,26 +106,6 @@ BJC_PROJECTION_INLINE U selected(const Args& a, const SplitTerm& t, U row) {
     case SourceAdvice: return record_word(a, t.read, t.span.first + row, 0);
     default: return record_word(a, t.read, t.span.first + row, cycle(a, t.span, row));
   }
-}
-
-BJC_PROJECTION_INLINE F128 split_partial(const Args& a, U task, U lane, U step) {
-  const auto& t = reinterpret_cast<const SplitTerm*>(a.p[Descriptors])[task / a.tiles];
-  const U tile = task % a.tiles;
-  const auto* weights = a.factors();
-  const auto* eq = weights + t.factor_offset;
-  bjc::F128Accumulator sum;
-  for (U local = tile * step + lane; local < t.count; local += a.tiles * step) {
-    U bits = selected(a, t, t.start + local);
-    if (bits == 0) continue;
-    const auto* table = weights + t.table_offset + (local % t.low) * t.width;
-    F128 dot{};
-    for (U bit = 0; bits != 0; ++bit, bits >>= 1)
-      if (bits & 1) dot = f128_add(dot, table[bit]);
-    const U column = (t.high_offset + local) >> t.high_shift;
-    const auto eq_column = f128_mul(eq[column % t.factor_low], eq[t.factor_low + column / t.factor_low]);
-    sum.add(dot, eq_column);
-  }
-  return f128_mul(sum.reduce(), t.coefficient);
 }
 
 }

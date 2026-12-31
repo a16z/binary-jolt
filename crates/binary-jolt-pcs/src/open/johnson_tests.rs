@@ -539,6 +539,7 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
         PrivateClaim {
             sigma: F128::zero(),
             carried: &[],
+            runs: Vec::new(),
             main,
         }
     };

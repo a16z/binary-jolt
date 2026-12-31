@@ -4,11 +4,12 @@
 
 use super::challenge::draw_element;
 use super::code::STEPS;
-use super::error::WhirError;
+use super::error::{try_vec, WhirError, WhirPart};
 use super::field::OpeningElement;
 use super::lanes::SamplePrefix;
 use jolt_field::{One, Ring, Zero, F128};
 use jolt_transcript::FieldTranscript;
+use std::ops::Range;
 
 /// `Ŵ_0(z), …, Ŵ_{m−1}(z)` into `y` of length `m <= 33` at any `z ∈ H`,
 /// from `Ŵ_0(z) = z` by the recurrence `Ŵ_{l+1} = κ_l·(Ŵ_l^2 + Ŵ_l)`: two
@@ -98,6 +99,81 @@ pub(crate) fn add_basis_run(
     }
 }
 
+/// A weight of product form on a level's flat coordinates: `scale·Π_l factors[l][x_l]`
+/// on `at + x` for `x < len`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub at: u64,
+    pub len: u64,
+    pub scale: OpeningElement,
+    pub factors: Vec<[OpeningElement; 2]>,
+}
+
+impl Run {
+    /// [`add_basis_run`]'s weight `scale·X_t` on `t ∈ range`, one run per block that
+    /// starts at a multiple of a power of two at least its length, where
+    /// `X_(s+x) = X_s·X_x`: a single run from a power of two `from >= len`.
+    pub fn basis(w: &[OpeningElement], scale: OpeningElement, range: Range<u64>) -> Vec<Self> {
+        let one = OpeningElement::one();
+        let (mut runs, Range { start: mut at, end }) = (Vec::new(), range);
+        while at < end {
+            let len = (end - at).min(1u64.checked_shl(at.trailing_zeros()).unwrap_or(u64::MAX));
+            let set = w
+                .iter()
+                .take(64)
+                .enumerate()
+                .filter(|&(l, _)| at >> l & 1 == 1);
+            let bits = (len - 1).bit_width() as usize;
+            runs.push(Self {
+                at,
+                len,
+                scale: set.fold(scale, |acc, (_, &w)| acc * w),
+                factors: (0..bits)
+                    .map(|l| [one, w.get(l).copied().unwrap_or(one)])
+                    .collect(),
+            });
+            at += len;
+        }
+        runs
+    }
+
+    /// `ClosingIdentityMismatch` unless the factors span the length: `len <= 2^|factors|`.
+    pub fn check(&self) -> Result<(), WhirError> {
+        let bits = u32::try_from(self.factors.len()).ok();
+        let high = |bits| self.len.saturating_sub(1).checked_shr(bits);
+        if bits.is_none_or(|bits| high(bits).is_none_or(|high| high == 0)) {
+            Ok(())
+        } else {
+            Err(WhirError::ClosingIdentityMismatch)
+        }
+    }
+
+    /// The weights on `at..at + len`, after [`Self::check`]; a length past memory is a
+    /// typed error.
+    pub fn values(&self) -> Result<Vec<OpeningElement>, WhirError> {
+        self.check()?;
+        let part = WhirPart::Levels;
+        let len = usize::try_from(self.len).map_err(|_| WhirError::LengthOverflow { part })?;
+        let mut values = try_vec(part, len.max(1))?;
+        values.push(self.scale);
+        for &[f0, f1] in &self.factors {
+            let n = values.len();
+            values.extend_from_within(..n.min(len.saturating_sub(n)));
+            let (low, high) = values.split_at_mut(n);
+            for (high, &low) in high.iter_mut().zip(low.iter()) {
+                *high = low * f1;
+            }
+            if f0 != OpeningElement::one() {
+                for low in low {
+                    *low *= f0;
+                }
+            }
+        }
+        values.truncate(len);
+        Ok(values)
+    }
+}
+
 /// Attempts at an invertible pad matrix before the draw fails.
 const MATRIX_ATTEMPTS: usize = 4;
 
@@ -164,6 +240,23 @@ impl PaddedSamples {
             .map(|&w| [one, w])
             .chain(std::iter::repeat([one, OpeningElement::zero()]));
         w.take(n).collect()
+    }
+
+    /// Sample `j`'s weight times `scale` from flat coordinate `from` on: [`Run`]s of
+    /// `X_t(z_j)` below `N`, then the cells `J[j,h]` of the pads at or after `from`.
+    pub fn tail(
+        &self,
+        j: usize,
+        scale: OpeningElement,
+        from: u64,
+    ) -> (Vec<Run>, Vec<(u64, OpeningElement)>) {
+        let (Some(coordinates), Some(row)) = (self.coordinates.get(j), self.matrix.get(j)) else {
+            return (Vec::new(), Vec::new());
+        };
+        let prefix = self.prefix.get();
+        let runs = Run::basis(coordinates, scale, from..prefix.max(from));
+        let pads = (prefix..).zip(row).filter(|&(t, _)| t >= from);
+        (runs, pads.map(|(t, &entry)| (t, scale * entry)).collect())
     }
 
     /// Adds `scale` times sample `j`'s weight on flat coordinate `t = from + i` to `out[i]`:
