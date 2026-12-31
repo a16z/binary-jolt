@@ -27,14 +27,14 @@ BJC_LOOKUP_FN bjc::F128 load_table(const bjc::F128Lanes<A>* table, uint32_t idx)
   return {v.lo, v.hi};
 }
 
-// The chunking of row round `ROUND >= 1`: rows `x + 2^ROUND (2y + b)` form group
+// The chunking of row rounds 4 and 5: rows `x + 2^ROUND (2y + b)` form group
 // `2y + b` of `WIDTH` rows; a chunk of `BITS` rows lies inside one group, and
 // each chunk has `ENTRIES` subset sums. Round 5 has `ABOVE == 1`, so `scaled`
 // is omitted and all lanes read the single unscaled table.
 template <uint32_t ROUND>
 struct RowChunks {
   static constexpr uint32_t WIDTH = 1u << ROUND;
-  static constexpr uint32_t BITS = ROUND >= 4 ? 8 : (WIDTH < 4 ? WIDTH : 4);
+  static constexpr uint32_t BITS = 8;
   static constexpr uint32_t ENTRIES = 1u << BITS;
   static constexpr uint32_t PER_GROUP = WIDTH / BITS;
   static constexpr uint32_t ABOVE = 32 / WIDTH;
@@ -71,25 +71,6 @@ BJC_LOOKUP_FN bjc::F128 lift32(const bjc::F128Lanes<A>* tables, uint32_t m) {
   value = bjc::f128_add(value, load_table(tables, 256 + ((m >> 8) & 255)));
   value = bjc::f128_add(value, load_table(tables, 512 + ((m >> 16) & 255)));
   return bjc::f128_add(value, load_table(tables, 768 + (m >> 24)));
-}
-
-// Row round 0 of one regular cycle with words `a`, `b`, `c` from the byte tables of
-// `high`. At round 0 every endpoint is a bit, so each moment is `high` lifted over a
-// 32-bit mask. The flags add `theta` to row 0 of B (`right_key`) and C
-// (`less_than`); `high_theta` is `high[0] theta`.
-template <unsigned A>
-BJC_LOOKUP_FN void row_cycle_first(const bjc::F128Lanes<A>* tables, bjc::F128 high_theta,
-                                   uint64_t a, uint64_t b, uint64_t c, bool right_key,
-                                   bool less_than, bjc::F128 (&out)[3]) {
-  const uint32_t a0 = even_bits(a), a1 = even_bits(a >> 1);
-  const uint32_t b0 = even_bits(b), b1 = even_bits(b >> 1);
-  const uint32_t c0 = even_bits(c), c1 = even_bits(c >> 1);
-  out[0] = lift32(tables, (a0 & b0) ^ c0);
-  out[1] = lift32(tables, (a0 ^ a1) & (b0 ^ b1));
-  out[2] = lift32(tables, (a1 & b1) ^ c1);
-  // At y = 0: `A0 (B0 + theta) + C0 + theta` and `(A0 + A1)(B0 + B1 + theta)`.
-  if (((right_key && (a0 & 1)) != less_than)) out[0] = bjc::f128_add(out[0], high_theta);
-  if (right_key && ((a0 ^ a1) & 1)) out[1] = bjc::f128_add(out[1], high_theta);
 }
 
 // The resident packer checked that both endpoint moments of each row pair are zero.
@@ -139,18 +120,16 @@ BJC_LOOKUP_FN bjc::F128 chunk_at(const bjc::F128Lanes<A>* table, uint64_t word, 
                     table_chunk * C::ENTRIES + uint32_t((word >> (word_chunk * C::BITS)) & (C::ENTRIES - 1)));
 }
 
-// Row round `ROUND >= 1` of one regular cycle. For `ROUND < 5`, `scaled` holds
-// `low[x] high[y]` and `unscaled` holds `low[x]`. For `ROUND == 5` (`ABOVE == 1`),
-// `unscaled` serves all three lanes without an extra accumulator, and `high0`
-// scales the final moments when `!UNIT_HIGH`.
-template <uint32_t ROUND, bool UNIT_HIGH = false, unsigned A>
-BJC_LOOKUP_FN void row_cycle(const bjc::F128Lanes<A>* scaled, const bjc::F128Lanes<A>* unscaled,
-                             bjc::F128 theta, bjc::F128 high_theta, uint64_t a, uint64_t b,
-                             uint64_t c, bool right_key, bool less_than, bjc::F128 (&out)[3],
-                             bjc::F128 high0 = {1, 0}) {
+// Round 4 scales A and C by high[y]. In round 5 high[0] is one, so all lanes
+// use the same unscaled table.
+template <uint32_t ROUND, unsigned A>
+BJC_LOOKUP_FN void row_cycle(const bjc::F128Lanes<A>* tables, bjc::F128 theta,
+                             bjc::F128 high_theta, uint64_t a, uint64_t b, bool right_key,
+                             bool less_than, bjc::F128 (&out)[3]) {
   using C = RowChunks<ROUND>;
+  const auto* unscaled = tables + C::SCALED;
+  const uint64_t c = a & b;
   if constexpr (ROUND == 5) {
-    (void)scaled;
     bjc::F128 a_zero = {0, 0}, a_one = {0, 0}, b_zero = {0, 0}, b_one = {0, 0};
     bjc::F128 c_zero = {0, 0}, c_one = {0, 0};
 #pragma unroll
@@ -164,20 +143,15 @@ BJC_LOOKUP_FN void row_cycle(const bjc::F128Lanes<A>* scaled, const bjc::F128Lan
       c_one = bjc::f128_add(c_one, chunk_at<ROUND>(unscaled, c, q1, p));
     }
     if (right_key) b_zero = bjc::f128_add(b_zero, theta);
-    bjc::F128 m0 = bjc::f128_add(bjc::f128_mul(a_zero, b_zero), c_zero);
-    bjc::F128 m1 = bjc::f128_mul(bjc::f128_add(a_zero, a_one), bjc::f128_add(b_zero, b_one));
-    bjc::F128 m2 = bjc::f128_add(bjc::f128_mul(a_one, b_one), c_one);
-    if constexpr (!UNIT_HIGH) {
-      m0 = bjc::f128_mul(high0, m0);
-      m1 = bjc::f128_mul(high0, m1);
-      m2 = bjc::f128_mul(high0, m2);
-    }
-    out[0] = less_than ? bjc::f128_add(m0, high_theta) : m0;
+    const bjc::F128 m0 = bjc::f128_add(bjc::f128_mul(a_zero, b_zero), c_zero);
+    const bjc::F128 m1 = bjc::f128_mul(bjc::f128_add(a_zero, a_one), bjc::f128_add(b_zero, b_one));
+    const bjc::F128 m2 = bjc::f128_add(bjc::f128_mul(a_one, b_one), c_one);
+    out[0] = less_than ? bjc::f128_add(m0, theta) : m0;
     out[1] = m1;
     out[2] = m2;
     return;
   }
-  (void)high0;
+  const auto* scaled = tables;
   bjc::F128Accumulator products[3];
   bjc::F128 c_zero = {0, 0}, c_one = {0, 0};
 #pragma unroll 2
@@ -292,8 +266,7 @@ struct RowPairs {
 
 // The shared fields of row round `round`'s tables and scratch.
 BJC_LOOKUP_FN constexpr uint32_t row_table_fields(uint32_t round) {
-  return round == 0   ? ROW_LOOKUP_FIELDS
-         : round == 1 ? RowPairs<1>::FIELDS
+  return round == 1 ? RowPairs<1>::FIELDS
          : round == 2 ? RowPairs<2>::FIELDS
          : round == 3 ? RowPairs<3>::FIELDS
          : round == 4 ? RowChunks<4>::FIELDS
@@ -346,7 +319,7 @@ BJC_LOOKUP_FN uint32_t triangle_index(uint32_t s, uint32_t t) {
 // Entry `e < FIELDS` of round `ROUND`'s tables, from the scratch above.
 template <uint32_t ROUND, unsigned AL, unsigned AS>
 BJC_LOOKUP_FN bjc::F128 pair_entry(const bjc::F128Lanes<AL>* low, const bjc::F128Lanes<AS>* scratch,
-                                   bjc::F128 high_theta, uint32_t e, bool resident = false) {
+                                   bjc::F128 high_theta, uint32_t e) {
   using P = RowPairs<ROUND>;
   constexpr uint32_t W = P::WIDTH;
   bjc::F128 value = {0, 0};
@@ -360,9 +333,7 @@ BJC_LOOKUP_FN bjc::F128 pair_entry(const bjc::F128Lanes<AL>* low, const bjc::F12
         const bjc::F128 left = load_table(scratch, (y << W) + ((u >> (W * h)) & mask));
         value = bjc::f128_add(value,
                               bjc::f128_mul(left, nibble_lift(low, 0, W, (v >> (W * h)) & mask)));
-        if (resident)
-          value =
-              bjc::f128_add(value, load_table(scratch, (y << W) + (((u & v) >> (W * h)) & mask)));
+        value = bjc::f128_add(value, load_table(scratch, (y << W) + (((u & v) >> (W * h)) & mask)));
       }
     } else {
       const uint32_t y = e / P::PER_Y, r = e % P::PER_Y;
@@ -373,7 +344,7 @@ BJC_LOOKUP_FN bjc::F128 pair_entry(const bjc::F128Lanes<AL>* low, const bjc::F12
         const uint32_t s = at - t * (t + 1) / 2;
         value = bjc::f128_mul(load_table(scratch, 64 * half + 16 * y + s),
                               nibble_lift(low, 4 * half, W, t));
-        if (resident) value = bjc::f128_add(value, load_table(scratch, 64 * half + 16 * y + (s & t)));
+        value = bjc::f128_add(value, load_table(scratch, 64 * half + 16 * y + (s & t)));
       } else {
         const uint32_t s = (r - 2 * P::TRIANGLE) & 15, t = (r - 2 * P::TRIANGLE) >> 4;
         value = bjc::f128_mul(load_table(scratch, 16 * y + s), nibble_lift(low, 4, W, t));
@@ -393,7 +364,7 @@ BJC_LOOKUP_FN bjc::F128 pair_entry(const bjc::F128Lanes<AL>* low, const bjc::F12
   return value;
 }
 
-// `sum_y high[y] X(y) Y(y)` over packed words `u` of X and `v` of Y.
+// The sum includes both the product of lifts and the lift of the bitwise product.
 template <uint32_t ROUND, unsigned A>
 BJC_LOOKUP_FN bjc::F128 pair_moment(const bjc::F128Lanes<A>* tables, uint32_t u, uint32_t v) {
   using P = RowPairs<ROUND>;
@@ -439,12 +410,11 @@ BJC_LOOKUP_FN bjc::F128 pair_theta(const bjc::F128Lanes<A>* tables, uint32_t u) 
   else return bjc::f128_add(load_table(table, u & 15), load_table(table, 16 + ((u >> 4) & 15)));
 }
 
-// Row round `ROUND` in 1..3 of one regular cycle from the pair tables, as
-// `row_cycle<ROUND>` gives it from the chunk tables.
+// Row rounds 1 to 3 of one regular cycle.
 template <uint32_t ROUND, unsigned A>
 BJC_LOOKUP_FN void row_cycle_pairs(const bjc::F128Lanes<A>* tables, bjc::F128 high_theta,
-                                   uint64_t a, uint64_t b, uint64_t c, bool right_key,
-                                   bool less_than, bjc::F128 (&out)[3], bool resident = false) {
+                                   uint64_t a, uint64_t b, bool right_key, bool less_than,
+                                   bjc::F128 (&out)[3]) {
   constexpr uint32_t W = RowPairs<ROUND>::WIDTH;
   const uint32_t a0 = alternate_groups<ROUND>(a), a1 = alternate_groups<ROUND>(a >> W);
   const uint32_t b0 = alternate_groups<ROUND>(b), b1 = alternate_groups<ROUND>(b >> W);
@@ -452,14 +422,9 @@ BJC_LOOKUP_FN void row_cycle_pairs(const bjc::F128Lanes<A>* tables, bjc::F128 hi
   out[0] = pair_moment<ROUND>(tables, a0, b0);
   out[1] = pair_moment<ROUND>(tables, da, db);
   out[2] = pair_moment<ROUND>(tables, a1, b1);
-  if (resident) {
-    // The tables include C = A & B at each endpoint. Cancel that extra
-    // linear term in the leading coefficient, where C does not contribute.
-    out[1] = bjc::f128_add(out[1], pair_c<ROUND>(tables, da & db));
-  } else {
-    out[0] = bjc::f128_add(out[0], pair_c<ROUND>(tables, alternate_groups<ROUND>(c)));
-    out[2] = bjc::f128_add(out[2], pair_c<ROUND>(tables, alternate_groups<ROUND>(c >> W)));
-  }
+  // The tables include C = A & B at each endpoint. Cancel that extra
+  // linear term in the leading coefficient, where C does not contribute.
+  out[1] = bjc::f128_add(out[1], pair_c<ROUND>(tables, da & db));
   // At y = 0: `A0 (B0 + theta)` and `(A0 + A1)(B0 + B1 + theta)`.
   if (right_key) {
     out[0] = bjc::f128_add(out[0], pair_theta<ROUND>(tables, a0));

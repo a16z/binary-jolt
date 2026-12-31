@@ -61,9 +61,7 @@ pub struct KeccakSplitReceipt {
     pub proof: ProofScope,
     pub cut: u64,
     pub generation: u64,
-    pub split_digest: [u8; 32],
     pub proof_range: Range<usize>,
-    pub vector_draws: usize,
     pub poisoned: bool,
 }
 

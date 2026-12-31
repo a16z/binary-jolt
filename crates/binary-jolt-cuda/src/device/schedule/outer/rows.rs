@@ -59,7 +59,7 @@ pub(crate) struct RowArgs {
     pub(crate) round: u32,
     pub(crate) blocks: u32,
     pub(crate) patch_blocks: u32,
-    pub(crate) resident_words: u32,
+    reserved: u32,
 }
 
 /// `OuterDecodeArgs` in `cuda/outer/first.cuh`.
@@ -78,13 +78,11 @@ pub(crate) struct DecodeArgs {
     pub(crate) pairs: u64,
     pub(crate) cycle: u32,
     pub(crate) blocks: u32,
-    pub(crate) resident_words: u32,
-    reserved: u32,
 }
 
 const _: () = assert!(size_of::<RowEq>() == 48);
 const _: () = assert!(size_of::<RowArgs>() == 160);
-const _: () = assert!(size_of::<DecodeArgs>() == 200);
+const _: () = assert!(size_of::<DecodeArgs>() == 192);
 
 /// Returns `[cycles, words, flags, patches]` in field units after the cycle count.
 /// The scan uses a third word per cycle before the producer reads resident pairs.
@@ -319,7 +317,7 @@ impl<'a, T: Table> RowCore<'a, T> {
             round: round as u32,
             blocks,
             patch_blocks,
-            resident_words: 1,
+            reserved: 0,
         };
         let mut last = [ptr::null(); 8];
         last[0] = round.checked_sub(1).map_or(ptr::null(), |k| bound[k]);
@@ -398,8 +396,6 @@ impl<'a, T: Table> RowCore<'a, T> {
             pairs,
             cycle: cycle as u32,
             blocks,
-            resident_words: 1,
-            reserved: 0,
         };
         let message = cycle_message(step, outer.tau, scratch, blocks, cycle, bind)?;
         let (_, stream) = step.destination();

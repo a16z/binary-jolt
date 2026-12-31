@@ -1557,9 +1557,7 @@ impl CudaSession<'_> {
                             proof,
                             cut,
                             generation,
-                            split_digest: [0; 32],
                             proof_range: 0..advance.proof_fields,
-                            vector_draws: advance.vector_draws,
                             poisoned: false,
                         };
                         gate.issue_after_observed_keccak_split(
