@@ -772,17 +772,15 @@ pub(super) fn unified_pointers(
     if placement.pointer().is_none() {
         return Ok(None);
     }
-    let mut cycles = Vec::with_capacity(placement.live() as usize);
-    for tile in placement.tiles() {
+    let tiles = placement.tiles().iter().map(|tile| {
         let start = tile.local_start as usize;
         let end = start + (1 << tile.log_size);
-        let slice = records
+        records
             .cycles(tile.class_id)
             .get(start..end)
-            .ok_or_else(|| failure("an admitted tile leaves its producer's cycles"))?;
-        cycles.extend(slice.iter().map(|&cycle| cycle as usize));
-    }
-    Pointers::sparse(cycles, 1 << placement.log_t()).map(Some)
+            .ok_or_else(|| failure("an admitted tile leaves its producer's cycles"))
+    });
+    Pointers::from_tiles(tiles, placement.live() as usize, 1 << placement.log_t()).map(Some)
 }
 
 #[cfg(test)]

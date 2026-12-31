@@ -24,6 +24,7 @@ use binary_jolt_verifier::statement::CheckedInputs;
 use jolt_field::{One, F128};
 use jolt_kernels::KernelError;
 use jolt_sumcheck::SumcheckError;
+use rayon::prelude::*;
 use std::sync::Arc;
 
 /// Record `g`: the flavour whose flag it sets, `None` for a dead record, and
@@ -97,25 +98,35 @@ impl RankedLink {
         ranks: &[usize],
         first: bool,
     ) -> Result<Self, SumcheckError<F128>> {
-        if ranks.len()
-            != records
-                .iter()
-                .filter(|record| record.flavour.is_some())
-                .count()
-        {
+        const CHUNK: usize = 1 << 14;
+        let _span = tracing::info_span!(
+            "cuda.router_cycles.straddle_ranks",
+            padded = records.len(),
+            live = ranks.len()
+        )
+        .entered();
+        let live = records
+            .par_iter()
+            .with_min_len(CHUNK)
+            .filter(|record| record.flavour.is_some())
+            .count();
+        if ranks.len() != live {
             return Err(missing("straddle rank count disagrees with replay"));
         }
-        let mut calls = Vec::with_capacity(ranks.len());
-        for &rank in ranks {
-            let row = records
-                .get(rank)
-                .ok_or_else(|| missing("invalid straddle rank"))?;
-            calls.push(RankedCall {
-                cycle: checked_cycle(rounds, row.cycle)?,
-                rank: checked_cycle(draw.u.len(), rank)?,
-                flavour: 0,
-            });
-        }
+        let mut calls = ranks
+            .par_iter()
+            .with_min_len(CHUNK)
+            .map(|&rank| {
+                let row = records
+                    .get(rank)
+                    .ok_or_else(|| missing("invalid straddle rank"))?;
+                Ok(RankedCall {
+                    cycle: checked_cycle(rounds, row.cycle)?,
+                    rank: checked_cycle(draw.u.len(), rank)?,
+                    flavour: 0,
+                })
+            })
+            .collect::<Result<Vec<_>, SumcheckError<F128>>>()?;
         if !calls.is_sorted_by_key(|call| call.cycle) {
             calls.sort_unstable_by_key(|call| call.cycle);
         }

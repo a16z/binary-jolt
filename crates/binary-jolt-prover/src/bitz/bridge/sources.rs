@@ -111,6 +111,38 @@ pub(crate) struct Pointers {
 }
 
 impl Pointers {
+    /// Widen in placement order and check bounds before publishing the shared map.
+    pub(super) fn from_tiles<'a>(
+        tiles: impl Iterator<Item = Result<&'a [u32], VerifierError>>,
+        live: usize,
+        trace: usize,
+    ) -> Result<Self, VerifierError> {
+        const CHUNK: usize = 1 << 15;
+        let mut cycles = vec![0; live];
+        let mut remaining = cycles.as_mut_slice();
+        let mut jobs = Vec::new();
+        for tile in tiles {
+            let input = tile?;
+            let (output, tail) = remaining
+                .split_at_mut_checked(input.len())
+                .ok_or_else(|| failure("cycle tiles exceed the live record count"))?;
+            remaining = tail;
+            jobs.extend(output.chunks_mut(CHUNK).zip(input.chunks(CHUNK)));
+        }
+        if !remaining.is_empty() {
+            return Err(failure("cycle tiles do not cover all live records"));
+        }
+        let outside = jobs.into_par_iter().any(|(output, input)| {
+            let mut largest = 0;
+            for (dst, &cycle) in output.iter_mut().zip(input) {
+                *dst = cycle as usize;
+                largest = largest.max(cycle);
+            }
+            largest as usize >= trace
+        });
+        Self::checked(cycles, trace, outside)
+    }
+
     /// Validates the cycle map without allocating a trace-sized index.
     pub fn sparse(cycles: Vec<usize>, trace: usize) -> Result<Self, VerifierError> {
         let outside = if cycles.len() > 4096 {
@@ -118,6 +150,10 @@ impl Pointers {
         } else {
             cycles.iter().any(|&cycle| cycle >= trace)
         };
+        Self::checked(cycles, trace, outside)
+    }
+
+    fn checked(cycles: Vec<usize>, trace: usize, outside: bool) -> Result<Self, VerifierError> {
         if outside {
             return Err(failure("a record points outside the trace"));
         }
@@ -446,6 +482,15 @@ mod tests {
 
     use super::*;
     use binary_jolt_verifier::points::eq_index;
+
+    // keep: (e) a bad interior cycle must fail even when each tile ends in range
+    #[test]
+    fn placement_rejects_an_out_of_trace_cycle() {
+        let mut records = vec![1; 65_536];
+        records[32_767] = 64;
+        let tiles = [Ok(records.as_slice()), Ok(&[0][..])];
+        assert!(Pointers::from_tiles(tiles.into_iter(), records.len() + 1, 64).is_err());
+    }
 
     // keep: (c) repeated gathers share only the same physical column and reject a stale remap
     #[test]

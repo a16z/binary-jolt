@@ -1026,6 +1026,17 @@ fn word_sums(
 ) -> [F128; WORD_LEN] {
     let count = words.len().div_ceil(stride);
     if stride == 1 {
+        // Membership immediates often fill a tile. Check the fetched words themselves.
+        if count >= SHORT_WORD_ROWS && words.iter().all(|&word| word == words[0]) {
+            let mass = weights.iter().take(count).copied().sum::<F128>();
+            return std::array::from_fn(|bit| {
+                if words[0] >> bit & 1 != 0 {
+                    mass
+                } else {
+                    F128::zero()
+                }
+            });
+        }
         sum_words(words.iter().zip(weights), count, scratch)
     } else {
         sum_words(words.iter().step_by(stride).zip(weights), count, scratch)

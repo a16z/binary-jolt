@@ -22,7 +22,7 @@ use super::super::{
 };
 use super::{
     bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, Source, BUCKETED, CONST_ONE,
-    EMBED, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE,
+    EMBED, FILL, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE,
     UNIT_WEIGHTS,
 };
 use crate::device::schedule::ScheduleError;
@@ -74,25 +74,47 @@ fn pack_factored_records(
     cycles: usize,
     point: &[F128],
     calls: &[RankedCall],
+    flavours: usize,
 ) -> Result<(u32, u32, F128), ScheduleError> {
-    let pack = |value: fn(&RankedCall) -> u32| {
-        let fields: Vec<_> = calls
-            .par_chunks(LANES)
-            .map(|chunk| {
-                F128::from_raw(chunk.iter().enumerate().fold(0, |acc, (i, entry)| {
-                    acc | u128::from(value(entry)) << (32 * i)
-                }))
-            })
-            .collect();
-        Source::Fields(fields.into())
-    };
-    let indices = narrow(image.push(pack(|entry| entry.cycle)))?;
+    let fields = calls.len().div_ceil(LANES);
+    let mut indices = vec![F128::zero(); fields];
+    let mut ranks = vec![F128::zero(); fields];
+    indices
+        .par_iter_mut()
+        .zip_eq(ranks.par_iter_mut())
+        .zip_eq(calls.par_chunks(LANES))
+        .enumerate()
+        .with_min_len(FILL)
+        .try_for_each(|(field, ((indices, ranks), chunk))| {
+            // The first call in each field also checks the previous field's last cycle.
+            let mut previous = calls[(field * LANES).saturating_sub(1)].cycle;
+            let mut packed_cycles = 0;
+            let mut packed_ranks = 0;
+            for (lane, call) in chunk.iter().enumerate() {
+                if call.cycle < previous
+                    || call.cycle as usize >= cycles
+                    || call.rank as usize >= 1 << point.len()
+                    || call.rank >> 30 != 0
+                    || usize::from(call.flavour) >= flavours
+                {
+                    return Err(shape_error());
+                }
+                previous = call.cycle;
+                packed_cycles |= u128::from(call.cycle) << (32 * lane);
+                let rank = call.rank | (u32::from(call.flavour) << 30);
+                packed_ranks |= u128::from(rank) << (32 * lane);
+            }
+            *indices = F128::from_raw(packed_cycles);
+            *ranks = F128::from_raw(packed_ranks);
+            Ok(())
+        })?;
+    let indices = narrow(image.push(Source::Fields(indices.into())))?;
     let offsets = buckets(bucket_count(cycles, calls.len()), |first| {
         calls.partition_point(|entry| (entry.cycle as usize) < first)
     });
     let flags = if offsets.is_empty() { 0 } else { BUCKETED };
     let _ = image.push(Source::Fields(offsets.into()));
-    let ranks = narrow(image.push(pack(|entry| entry.rank | (u32::from(entry.flavour) << 30))))?;
+    let ranks = narrow(image.push(Source::Fields(ranks.into())))?;
     let low = point.len() / 2;
     let eq = image.push(Source::Fields(equality(&point[..low]).into()));
     let _ = image.push(Source::Fields(equality(&point[low..]).into()));
@@ -252,18 +274,7 @@ fn compile_link_terms<'a>(
     }
     let cycles = 1_usize << log_t;
     let records = 1_usize << point.len();
-    if !(1..=MAX_FLAVOURS).contains(&flavours)
-        || calls.len() > records
-        || calls.par_iter().any(|call| {
-            call.cycle as usize >= cycles
-                || call.rank as usize >= records
-                || call.rank >> 30 != 0
-                || usize::from(call.flavour) >= flavours
-        })
-        || calls
-            .par_windows(2)
-            .any(|pair| pair[0].cycle > pair[1].cycle)
-    {
+    if !(1..=MAX_FLAVOURS).contains(&flavours) || calls.len() > records {
         return Err(shape_error());
     }
 
@@ -277,7 +288,7 @@ fn compile_link_terms<'a>(
         )),
         None => None,
     };
-    let (indices, flags, meta) = pack_factored_records(&mut image, cycles, point, calls)?;
+    let (indices, flags, meta) = pack_factored_records(&mut image, cycles, point, calls, flavours)?;
 
     // Preserve first-appearance order of distinct sources and sum coefficients per flavour.
     let mut grouped: Vec<(Option<LinkSource>, Vec<F128>)> = Vec::new();
@@ -431,4 +442,24 @@ impl<'a> HostedCyclesProgram<'a> {
             },
         })
     }
+}
+
+// keep: (e) a descending cycle between packed fields or an invalid rank must reject the link
+#[test]
+fn reject_invalid_ranked_link() {
+    let accepts = |calls: &[RankedCall]| {
+        let mut image = Builder::new(8, Vec::new(), 1);
+        pack_factored_records(&mut image, 8, &[F128::zero(); 3], calls, 1).is_ok()
+    };
+    let mut calls = [RankedCall {
+        cycle: 3,
+        rank: 0,
+        flavour: 0,
+    }; 5];
+    assert!(accepts(&calls));
+    calls[4].cycle = 2;
+    assert!(!accepts(&calls));
+    calls[4].cycle = 4;
+    calls[4].rank = 8;
+    assert!(!accepts(&calls));
 }

@@ -4,7 +4,7 @@
     reason = "fixed projection fixtures"
 )]
 
-use super::{EqPoints, OutputMode, Projection, Request, WORD_LEN};
+use super::{word_sums, EqPoints, OutputMode, Projection, Request, WORD_LEN};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::{Addon, Configuration, Layout};
@@ -378,6 +378,24 @@ fn shared_source_word_jobs_match_individual_projections() {
             let single = Projection::new(live, std::slice::from_ref(req)).unwrap();
             assert_eq!(gathered[i], single.gather(fill).unwrap()[0]);
             assert_eq!(split[i], single.split(load).unwrap()[0]);
+        }
+    }
+}
+
+// keep: (c) membership weights cover exactly the selected rows even across a changed immediate
+#[test]
+fn membership_word_mass_matches_bit_sums() {
+    let weights: Vec<_> = (1..=66).map(F128::from_raw).collect();
+    let mut words = [0x8000_0000_0000_0031_u64; 65];
+    for last in [words[0], 7] {
+        words[64] = last;
+        let sums = word_sums(&words, 1, &weights, &mut [[F128::zero(); 16]; 16]);
+        for (bit, sum) in sums.into_iter().enumerate() {
+            let expected = words
+                .iter()
+                .zip(&weights)
+                .filter_map(|(&word, &weight)| (word >> bit & 1 != 0).then_some(weight));
+            assert_eq!(sum, expected.sum::<F128>());
         }
     }
 }
