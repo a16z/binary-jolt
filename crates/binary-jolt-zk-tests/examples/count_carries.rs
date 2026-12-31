@@ -346,7 +346,9 @@ fn carries(
     let classes = &classes[..];
     let mut exponents: Vec<usize> = CLIMB_BYTECODE.into_iter().filter(|&n| n < n_bc).collect();
     exponents.push(n_bc);
-    let verifiers = exponents.iter().map(|&n| Verifier::new(mode, configuration, n));
+    let verifiers = exponents
+        .iter()
+        .map(|&n| Verifier::new(mode, configuration, n));
     let verifiers = verifiers.collect::<Result<Vec<_>, _>>()?;
     let counts = each(log_Ts, workers, |&t| {
         let climbed = verifiers.iter().zip(&exponents);
@@ -365,7 +367,8 @@ fn carries(
 }
 
 fn number(arg: Option<String>, usage: &str) -> Result<usize, String> {
-    arg.and_then(|n| n.parse().ok()).ok_or_else(|| usage.to_owned())
+    arg.and_then(|n| n.parse().ok())
+        .ok_or_else(|| usage.to_owned())
 }
 
 fn main() -> Result<(), String> {
