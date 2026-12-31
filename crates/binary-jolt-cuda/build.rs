@@ -5,8 +5,6 @@
 
 #[path = "../binary-jolt-integer/src/field/recipe.rs"]
 mod affine_recipe;
-#[path = "build/engine_codegen.rs"]
-mod engine_codegen;
 #[path = "build/nvcc_cache.rs"]
 mod nvcc_cache;
 #[path = "build/record_codegen.rs"]
@@ -626,7 +624,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     if env::var_os("CARGO_FEATURE_CUDA").is_none() {
         return Ok(());
     }
-    println!("cargo:rerun-if-changed=build/engine_codegen.rs");
     println!("cargo:rerun-if-changed=build/nvcc_cache.rs");
     println!("cargo:rerun-if-changed=build/record_codegen.rs");
     println!("cargo:rerun-if-changed=build/round_codegen.rs");
@@ -667,7 +664,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     port_limits(&out)?;
     round_codegen::generate(&out)?;
     record_codegen::generate(&out)?;
-    engine_codegen::generate(&out)?;
     let os = env::var("CARGO_CFG_TARGET_OS")?;
     if os != "linux" {
         return Err(fail(format!(

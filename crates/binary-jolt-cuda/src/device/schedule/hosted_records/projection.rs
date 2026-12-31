@@ -3,8 +3,6 @@
 //! directly on `cuda/device/hosted_records.cu` via [`RecordImage::lower_strict`]
 //! and [`RecordCore`].
 
-use std::ops::RangeInclusive;
-
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
@@ -22,7 +20,7 @@ use jolt_field::F128;
 use super::super::bytecode::projection::{
     Family, Group, Operation, Piece, ProjectionPlan, ResidentProjection, Sources, Step,
 };
-use super::lower::{binary_equality_chunks, LeafShape, MemberShape, OutputShape};
+use super::lower::{binary_equality_chunks, InputSlices, LeafShape, MemberShape, OutputShape};
 use super::{Cuda, RecordCaps, RecordCore, RecordImage, RecordRegions, RecordStep};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, GpuError, Shape, TableId};
@@ -48,31 +46,25 @@ fn zero_mirror(layout: &PointerLayout) -> Vec<MirrorCoefficients> {
         .collect()
 }
 
-#[derive(Clone, Copy, Debug)]
-struct MemberSlot {
-    inputs: TableId<F128>,
-    meta: TableId<F128>,
-    levels: TableId<F128>,
-    caps: RecordCaps,
-}
-
 /// Arena plan for one `Keccak` or `Binary` group inside `RecordBytecodeLayout`.
 #[derive(Debug)]
 pub struct HostedRecordProjectionPlan {
     group: Group,
-    members: Vec<MemberSlot>,
+    inputs: TableId<F128>,
+    meta: TableId<F128>,
+    levels: TableId<F128>,
     scratch: TableId<F128>,
-    scratch_cap: usize,
+    caps: RecordCaps,
 }
 
 impl HostedRecordProjectionPlan {
     /// Bounds [`RecordImage::lower_strict`] with full prefixes and all terms.
     /// Short prefixes reduce input and fold storage. Zero columns can also
     /// remove terms and their metadata.
-    pub(crate) fn member_caps(
+    fn family_caps(
         group: &Group,
         descriptor: &FamilyDescriptor,
-    ) -> Result<Vec<RecordCaps>, ScheduleError> {
+    ) -> Result<RecordCaps, ScheduleError> {
         if group.degrees.is_empty() || group.sender >= group.degrees.len() {
             return Err(invalid());
         }
@@ -100,33 +92,42 @@ impl HostedRecordProjectionPlan {
                 if members.len() != group.degrees.len() || wire.len() != group.fields {
                     return Err(invalid());
                 }
-                members
-                    .iter()
-                    .zip(&group.degrees)
-                    .enumerate()
-                    .map(|(index, (member, degrees))| {
-                        let check = member.check();
-                        if check.rounds() != degrees.len() {
-                            return Err(invalid());
+                let mut leaves = Vec::new();
+                let mut columns = 0;
+                let mut terms = 0;
+                let mut term_factors = 0;
+                for (index, (member, degrees)) in members.iter().zip(&group.degrees).enumerate() {
+                    let check = member.check();
+                    let sends = check.relation() == RecordRelation::GroupFlags;
+                    if check.rounds() != rounds
+                        || degrees.len() != rounds
+                        || sends != (index == group.sender)
+                    {
+                        return Err(invalid());
+                    }
+                    for column in link_member_columns(member, &wire) {
+                        columns += 1;
+                        if !leaves.contains(&column) {
+                            leaves.push(column);
                         }
-                        let sends = check.relation() == RecordRelation::GroupFlags;
-                        if sends != (index == group.sender) {
-                            return Err(invalid());
-                        }
-                        let columns = link_member_columns(member, &wire);
-                        let terms = check.terms();
-                        MemberShape {
-                            rounds,
-                            leaves: vec![LeafShape::dense(rounds, domain); columns.len()],
-                            columns: columns.len(),
-                            terms: terms.len(),
-                            term_factors: terms.iter().map(|term| term.factors.len()).sum(),
-                            outputs: OutputShape::Columns(if sends { wire.len() } else { 0 }),
-                        }
-                        .caps()
-                        .map_err(|_| invalid())
-                    })
-                    .collect()
+                    }
+                    terms += check.terms().len();
+                    term_factors += check
+                        .terms()
+                        .iter()
+                        .map(|term| term.factors.len())
+                        .sum::<usize>();
+                }
+                MemberShape {
+                    rounds,
+                    leaves: vec![LeafShape::dense(rounds, domain); leaves.len()],
+                    columns,
+                    terms,
+                    term_factors,
+                    outputs: OutputShape::Columns(wire.len()),
+                }
+                .caps()
+                .map_err(|_| invalid())
             }
             Family::Binary { kind } => {
                 let (entry_index, shape) = binary_shapes(descriptor)
@@ -187,7 +188,7 @@ impl HostedRecordProjectionPlan {
                 }
                 .caps()
                 .map_err(|_| invalid())?;
-                Ok(vec![caps])
+                Ok(caps)
             }
             _ => Err(invalid()),
         }
@@ -200,50 +201,33 @@ impl HostedRecordProjectionPlan {
         descriptor: &FamilyDescriptor,
         stage: u32,
     ) -> Result<Self, ScheduleError> {
-        let member_caps = Self::member_caps(group, descriptor)?;
-        let scratch_cap = member_caps
-            .iter()
-            .map(|caps| caps.scratch)
-            .max()
-            .ok_or_else(invalid)?;
-        let live = RangeInclusive::new(stage, stage);
+        let caps = Self::family_caps(group, descriptor)?;
+        let live = stage..=stage;
         shape.declaring(|shape| {
-            let mut members = Vec::with_capacity(member_caps.len());
-            for caps in member_caps {
-                members.push(MemberSlot {
-                    inputs: shape.table(caps.inputs, live.clone())?,
-                    meta: shape.table(caps.meta, live.clone())?,
-                    levels: shape.table(caps.levels, live.clone())?,
-                    caps,
-                });
-            }
-            let scratch = shape.table(scratch_cap, live)?;
             Ok(Self {
                 group: group.clone(),
-                members,
-                scratch,
-                scratch_cap,
+                inputs: shape.table(caps.inputs, live.clone())?,
+                meta: shape.table(caps.meta, live.clone())?,
+                levels: shape.table(caps.levels, live.clone())?,
+                scratch: shape.table(caps.scratch, live)?,
+                caps,
             })
         })
     }
 }
 
-struct PreparedMember {
+struct ResidentHostedRecordProjection<'a> {
+    check: Piece<'a>,
     image: RecordImage,
     inputs: DeviceTable<F128>,
     meta: DeviceTable<F128>,
     levels: DeviceTable<F128>,
-}
-
-struct ResidentHostedRecordProjection<'a> {
-    check: Piece<'a>,
-    members: Vec<PreparedMember>,
     scratch: DeviceTable<F128>,
 }
 
 impl ProjectionPlan for HostedRecordProjectionPlan {
     fn scratch_fields(&self) -> usize {
-        self.scratch_cap
+        self.caps.scratch
     }
 
     fn prepare<'a>(
@@ -253,119 +237,125 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
     ) -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
         let _span = tracing::info_span!("cuda.memory.bytecode.record_check.upload.hosted_records")
             .entered();
-        if members.len() != self.members.len() {
+        if members.len() != self.group.degrees.len() {
             return Err(device_err("hosted record member count mismatch"));
         }
         let ctx = sources.context;
         let to_err = |e: GpuError| BinaryJoltProverError::Device(Box::new(e));
-        let mut prepared = Vec::with_capacity(members.len());
-        let mut check = None;
-        for (index, (member, slot)) in members.iter().zip(&self.members).enumerate() {
-            let spec = member
-                .device_spec()
-                .ok_or_else(|| device_err("hosted record member missing device spec"))?;
-            let degrees = &self.group.degrees[index];
-            match (self.group.family, &spec) {
-                (Family::Keccak(_), HostedDeviceSpec::KeccakLink(link)) => {
+        let upload = |image: RecordImage,
+                      input_slices: &InputSlices<'_>,
+                      check: Piece<'a>|
+         -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
+            let actual = image.caps();
+            if !self.caps.fits(actual) {
+                return Err(device_err(
+                    "lowered hosted record exceeds declared arena caps",
+                ));
+            }
+            let inputs = if input_slices.len() == 0 {
+                DeviceTable::from_host(ctx, self.inputs, std::slice::from_ref(&ZERO))
+                    .map_err(to_err)?
+            } else {
+                let table = ctx
+                    .reserve(self.inputs, input_slices.len())
+                    .map_err(to_err)?;
+                ctx.stage_with(&table, input_slices.len(), |first, dst| {
+                    input_slices.copy_into(first, dst);
+                    Ok::<_, GpuError>(())
+                })
+                .map_err(to_err)?;
+                table
+            }
+            .into_read_only();
+            let meta_slice = if image.meta.is_empty() {
+                std::slice::from_ref(&ZERO)
+            } else {
+                &image.meta
+            };
+            let meta = DeviceTable::from_host(ctx, self.meta, meta_slice)
+                .map_err(to_err)?
+                .into_read_only();
+            let levels = ctx.reserve(self.levels, actual.levels).map_err(to_err)?;
+            let scratch = ctx.reserve(self.scratch, actual.scratch).map_err(to_err)?;
+            Ok(Box::new(ResidentHostedRecordProjection {
+                check,
+                image,
+                inputs,
+                meta,
+                levels,
+                scratch,
+            }))
+        };
+        let map_err = |e| BinaryJoltProverError::Device(Box::new(e));
+        match self.group.family {
+            Family::Keccak(partition) => {
+                let mut links = Vec::with_capacity(members.len());
+                let mut early = Vec::with_capacity(members.len());
+                let mut wire = None;
+                for (member, degrees) in members.iter().zip(&self.group.degrees) {
+                    let Some(HostedDeviceSpec::KeccakLink(link)) = member.device_spec() else {
+                        return Err(device_err("missing keccak link"));
+                    };
                     let (link_member, link_wire) = link
                         .check
                         .ok_or_else(|| device_err("keccak link spec missing verifier check"))?;
-                    let Piece::Keccak((wire, early)) =
-                        check.get_or_insert(Piece::Keccak((link_wire, Vec::new())))
-                    else {
-                        return Err(device_err("mismatched keccak check variant"));
-                    };
-                    if *wire != link_wire {
-                        return Err(device_err("keccak members disagree on the link wire"));
-                    }
-                    early.push((link_member, &degrees[..], member.input_claim()));
-                }
-                (Family::Binary { kind }, HostedDeviceSpec::BinaryRecord(bin)) => {
-                    if bin.reduction.shape().kind() != kind
-                        || bin.first_output != RecordReduction::PUBLIC
-                        || bin.reduction.read_count() != self.group.fields
-                        || bin.reduction.input_claim() != member.input_claim()
+                    if link.partition != Some(partition)
+                        || *wire.get_or_insert(link_wire) != link_wire
                     {
                         return Err(device_err(
-                            "binary member disagrees with the verifier reduction",
+                            "keccak members disagree on the partition or wire",
                         ));
                     }
-                    if check.replace(Piece::Binary(bin.reduction)).is_some() {
-                        return Err(device_err("binary record group expects one member"));
-                    }
+                    early.push((link_member, &degrees[..], member.input_claim()));
+                    links.push(link);
                 }
-                _ => return Err(device_err("hosted record spec family mismatch")),
+                let (image, inputs) = RecordImage::link_group(
+                    &links,
+                    &self.group.degrees,
+                    self.group.sender,
+                    self.group.fields,
+                )
+                .map_err(map_err)?;
+                let wire = wire.ok_or_else(|| device_err("empty keccak link"))?;
+                upload(image, &inputs, Piece::Keccak((wire, early)))
             }
-            let prepared_member = RecordImage::lower_with_inputs(
-                &spec,
-                degrees,
-                |e| BinaryJoltProverError::Device(Box::new(e)),
-                |image, input_slices| {
-                    let actual = image.caps();
-                    if !slot.caps.fits(actual) || actual.scratch > self.scratch_cap {
-                        return Err(device_err(
-                            "lowered hosted record exceeds declared arena caps",
-                        ));
-                    }
-                    let inputs = if input_slices.len() == 0 {
-                        DeviceTable::from_host(ctx, slot.inputs, std::slice::from_ref(&ZERO))
-                            .map_err(to_err)?
-                    } else {
-                        let table = ctx
-                            .reserve(slot.inputs, input_slices.len())
-                            .map_err(to_err)?;
-                        ctx.stage_with(&table, input_slices.len(), |first, dst| {
-                            input_slices.copy_into(first, dst);
-                            Ok::<_, GpuError>(())
-                        })
-                        .map_err(to_err)?;
-                        table
-                    }
-                    .into_read_only();
-                    let meta_slice = if image.meta.is_empty() {
-                        std::slice::from_ref(&ZERO)
-                    } else {
-                        &image.meta
-                    };
-                    let meta = DeviceTable::from_host(ctx, slot.meta, meta_slice)
-                        .map_err(to_err)?
-                        .into_read_only();
-                    let levels = ctx.reserve(slot.levels, actual.levels).map_err(to_err)?;
-                    Ok(PreparedMember {
-                        image,
-                        inputs,
-                        meta,
-                        levels,
-                    })
-                },
-            )?;
-            prepared.push(prepared_member);
+            Family::Binary { kind } => {
+                let [member] = members else {
+                    return Err(device_err("binary record group expects one member"));
+                };
+                let spec = member
+                    .device_spec()
+                    .ok_or_else(|| device_err("missing binary record"))?;
+                let HostedDeviceSpec::BinaryRecord(bin) = &spec else {
+                    return Err(device_err("missing binary reduction"));
+                };
+                if bin.reduction.shape().kind() != kind
+                    || bin.first_output != RecordReduction::PUBLIC
+                    || bin.reduction.read_count() != self.group.fields
+                    || bin.reduction.input_claim() != member.input_claim()
+                {
+                    return Err(device_err(
+                        "binary member disagrees with the verifier reduction",
+                    ));
+                }
+                RecordImage::lower_with_inputs(
+                    &spec,
+                    &self.group.degrees[0],
+                    map_err,
+                    |image, inputs| upload(image, inputs, Piece::Binary(bin.reduction)),
+                )
+            }
+            _ => Err(device_err("hosted record spec family mismatch")),
         }
-        let scratch = ctx
-            .reserve(self.scratch, self.scratch_cap)
-            .map_err(to_err)?;
-        Ok(Box::new(ResidentHostedRecordProjection {
-            check: check.ok_or_else(|| device_err("hosted record group has no member"))?,
-            members: prepared,
-            scratch,
-        }))
     }
 }
 
 impl ResidentProjection for ResidentHostedRecordProjection<'_> {
     fn inputs(&self) -> Vec<&DeviceTable<F128>> {
-        let mut tables = Vec::with_capacity(self.members.len() * 3 + 1);
-        for member in &self.members {
-            tables.push(&member.inputs);
-            tables.push(&member.meta);
-            tables.push(&member.levels);
-        }
-        tables.push(&self.scratch);
-        tables
+        vec![&self.inputs, &self.meta, &self.levels, &self.scratch]
     }
 
     fn enqueue(&self, member: usize, step: Step<'_>) -> Result<i32, Failure> {
-        let entry = self.members.get(member).ok_or(Failure::TableShape)?;
         let local = match step.operation {
             Operation::Round { round, degree } => RecordStep::Round {
                 round,
@@ -377,12 +367,13 @@ impl ResidentProjection for ResidentHostedRecordProjection<'_> {
             },
         };
         let regions = RecordRegions {
-            inputs: &entry.inputs,
-            meta: &entry.meta,
-            levels: &entry.levels,
+            inputs: &self.inputs,
+            meta: &self.meta,
+            levels: &self.levels,
             scratch: &self.scratch,
         };
-        let core = RecordCore::for_batch(&entry.image, regions).map_err(|_| Failure::TableShape)?;
+        let core = RecordCore::for_member(&self.image, regions, member)
+            .map_err(|_| Failure::TableShape)?;
         core.emit(step.slots, &Cuda, local)
             .map(|(status, _)| status)
     }
