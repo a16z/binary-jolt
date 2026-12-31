@@ -1648,9 +1648,7 @@ fn emit_ram_accesses(out: &mut String, allow_misaligned: bool) {
                 2 => "movzx edx,dx\n",
                 _ => "mov edx,edx\n",
             });
-            out.push_str(
-                "shlx rdx,rdx,rcx\nxor rdx,[r13]\nmovq rax,xmm0\ncmp qword ptr [r13],1\n",
-            );
+            out.push_str("shlx rdx,rdx,rcx\nxor rdx,[r13]\nmovq rax,xmm0\ncmp qword ptr [r13],1\n");
         }
         out.push_str("jmp .L_store_commit\n");
     }

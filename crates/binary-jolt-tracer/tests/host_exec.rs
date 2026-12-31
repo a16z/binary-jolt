@@ -252,6 +252,7 @@ fn native_segment_load_window_matches_interpreter() {
         sd(4, 10, 8),
         ld(5, 10, 512),
     ];
+    let counted_load = RAM_START_ADDRESS + 4 * (words.len() as u64 - 1);
     words.resize(SEGMENT_ROWS, addi(0, 0, 0));
     words.extend([
         ld(6, 10, 8),
@@ -292,7 +293,13 @@ fn native_segment_load_window_matches_interpreter() {
         Configuration::RV64I.with(Addon::Zicclsm),
         vec![],
     );
-    let (mut interpreter, mut native) = fixture.scouts(no_domains(), &[]);
+    let domains = RecordDomains::new(
+        vec![(counted_load, Some(1))],
+        [0; RecordType::STRADDLE_CLASSES],
+        2,
+    )
+    .unwrap();
+    let (mut interpreter, mut native) = fixture.scouts(domains, &[]);
     let mut batch = [Segment::default(); 2];
     let mut total = 0;
     loop {
@@ -306,6 +313,7 @@ fn native_segment_load_window_matches_interpreter() {
         total += produced;
     }
     assert_eq!(total, 2);
+    assert_eq!(native.data().record_counts.get(1), Some(&1));
     assert!(interpreter.next_segment().unwrap().is_none());
     assert_eq!(native.take_dirty_pages(), interpreter.take_dirty_pages());
     assert_data(native.data(), interpreter.data());
