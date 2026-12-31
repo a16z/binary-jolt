@@ -1035,7 +1035,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     let admission = &output.sidecars;
     assert_eq!(admission.selector_counts.counts, *w.variant_cycles());
     let (calls, pre_words) =
-        unpack_port_sidecars(&raw.raw_ports, &prepared.tape, &prepared.post_words).unwrap();
+        unpack_port_sidecars(&raw.ports, &prepared.tape, &prepared.post_words).unwrap();
     let got_ports: Vec<_> = calls
         .iter()
         .map(|c| port_call_to_port_cycle(c, &pre_words, &post).unwrap())
@@ -1055,7 +1055,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     let mut bigint_counts = [0_u32; BigintFlavour::COUNT];
     let mut hashes = Vec::new();
     let mut counts = [0_u32; 2];
-    for (call, raw) in exec.ports.iter().zip(&raw.raw_ports) {
+    for (call, raw) in exec.ports.iter().zip(&raw.ports) {
         match call.call {
             PortCall::Bigint(x) => bigint_counts[usize::from(x.index())] += 1,
             PortCall::Keccak(k) => {
@@ -1102,7 +1102,7 @@ impl Fixture {
             ))
             .unwrap();
         if chunk.cycles >= 2 {
-            shape.declare_memory_trace().unwrap();
+            let _ = shape.declare_memory_trace().unwrap();
         }
         let device = match Device::new(0, &shape) {
             Err(GpuError::NoDevice(_)) if std::env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() => {
@@ -1156,11 +1156,11 @@ impl Fixture {
     }
 
     fn rejects(&self, program: &ExecProgram, chunk: &ExecChunkInput, expected: ExecFaultCode) {
-        match self.run(program, chunk) {
-            Err(ExecError::Fault { code, .. }) => assert_eq!(code, Some(expected)),
-            Err(e) => panic!("unexpected rejection: {e}"),
-            Ok(_) => panic!("expected {expected:?}"),
-        }
+        let error = self.run(program, chunk).err().unwrap();
+        assert!(
+            matches!(error,ExecError::Fault{code:Some(code),..} if code==expected),
+            "expected {expected:?}, got {error}"
+        );
     }
     fn bits(&self) -> Vec<[u64; 4]> {
         let mut bits = vec![[0; 4]; self.rows];
@@ -1175,7 +1175,7 @@ impl Fixture {
 struct Raw {
     m_ops: Vec<super::DeviceMOp>,
     straddles: Vec<super::DeviceStraddle>,
-    raw_ports: Vec<ExecSidecarPortRaw>,
+    ports: Vec<ExecSidecarPortRaw>,
     binary_ops: Vec<super::DeviceBinaryOp>,
 }
 
@@ -1213,7 +1213,7 @@ fn read_sidecars(output: &ArenaExecOutput, chunk: &ExecChunkInput) -> Raw {
         Raw {
             m_ops: read(table, arena.mul, counts.m),
             straddles: read(table, arena.straddles, counts.straddle),
-            raw_ports: read(table, arena.ports, counts.port),
+            ports: read(table, arena.ports, counts.port),
             binary_ops: read(table, output.raw_binary, counts.binary),
         }
     }
@@ -1312,7 +1312,7 @@ fn check_two_sheets() {
         [0x33, 0x55, u64::MAX, 0x55]
     );
     let builder = BitsBuilder::new(&layout, &bc).unwrap();
-    for (sheet, rows) in arena.bits().chunks_exact(4).enumerate() {
+    for (sheet, rows) in arena.bits().as_chunks::<4>().0.iter().enumerate() {
         for (i, &bits) in rows.iter().enumerate() {
             let mut fact = CycleFacts {
                 bytecode_index: i as u32,
@@ -1407,6 +1407,7 @@ fn check_two_sheets() {
 )]
 fn check_word_zero(pre: &[u64], post: &[u64]) {
     use super::tape::corrupt_header_for_test;
+    use binary_jolt_arith::{straddle::Pair, variant::AccessKind};
 
     const BASE: u64 = 0x1000;
     const LOWEST: u64 = 0x8000_0000;
@@ -1426,21 +1427,13 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
     let domains = ExecRecordDomains {
         starts: vec![(BASE + 20, Some(2))],
         straddles: std::array::from_fn(|i| {
-            if i == RecordType::straddle_ordinal(binary_jolt_arith::straddle::Pair {
-                kind: Variant::SH
-                    .line_for(full_config())
-                    .access
-                    .unwrap()
-                    .kind
-                    .unwrap(),
-                offset: 7,
-            })
-            .unwrap()
-            {
-                1
-            } else {
-                0
-            }
+            u8::from(
+                i == RecordType::straddle_ordinal(Pair {
+                    kind: AccessKind::SH,
+                    offset: 7,
+                })
+                .unwrap(),
+            )
         }),
         count: 3,
     };
@@ -1524,7 +1517,7 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
         )
         .unwrap();
         if slot.is_none() {
-            slot = fixture_arena(&program, &prepared);
+            slot = Fixture::new(&program, &prepared);
         }
         let Some(arena) = &slot else {
             continue;
@@ -1539,7 +1532,7 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
         );
         assert_eq!((straddle.pre, straddle.delta), (before, delta));
         let (calls, words) =
-            unpack_port_sidecars(&raw.raw_ports, &prepared.tape, &prepared.post_words).unwrap();
+            unpack_port_sidecars(&raw.ports, &prepared.tape, &prepared.post_words).unwrap();
         let call = port_call_to_port_cycle(&calls[0], &words, &prepared.post_words).unwrap();
         assert_eq!(call.ports[0].first_address, LOWEST);
         assert_eq!(call.ports[0].pre_words, pre);

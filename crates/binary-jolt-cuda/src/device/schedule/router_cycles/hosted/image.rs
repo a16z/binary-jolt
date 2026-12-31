@@ -1133,7 +1133,7 @@ mod tests {
             } else {
                 RankSource::Integer
             };
-            device.reserve_map(source, cycles.len())?;
+            let _ = device.reserve_map(source, cycles.len())?;
             assert!(device.reserve_map(source, cycles.len()).is_err());
             let value = F128::from_raw(19 + slot as u128);
             let gap = device.push(Source::Fields(vec![value].into()));

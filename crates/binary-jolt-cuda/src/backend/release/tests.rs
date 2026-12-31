@@ -1025,7 +1025,7 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
                 &case.compiled.shape,
                 Some(&case.compiled.arena),
                 Some(&oracle_session),
-                oracle_session.working_inputs(&case.compiled.shape),
+                CudaSession::working_inputs(&case.compiled.shape),
             )
             .unwrap();
         check_two_cuts(&case, &session, |cuts| {
@@ -1214,7 +1214,7 @@ fn prove_and_check_parity(case: Occupied, require_gpu: bool) {
             &case.compiled.shape,
             Some(&case.compiled.arena),
             Some(&oracle_session),
-            oracle_session.working_inputs(&case.compiled.shape),
+            CudaSession::working_inputs(&case.compiled.shape),
         )
         .unwrap();
     check_two_cuts(&case, &session, |_| {});
@@ -1320,12 +1320,11 @@ fn strict_release_t26_xbigint_cut_count_budgets() {
     }
 }
 
-// keep: (a) equal-shape working cuts share one compiled layout across roles while differing families, log_t, or oracle budgets miss and reuse program artifacts
+// keep: (a) working plans fit the requested families and reject invalid cut roles
 #[test]
-fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
+fn cut_plan_cache_validates_roles_and_fits_distinct_shapes() {
     use crate::continuation_plan::CutPlanCache;
     use binary_jolt_verifier::continuation::Role;
-    use std::sync::Arc;
 
     let (pre, statement, final_pc, log_ram) =
         release_mask63_fixture(HashSuite::Sha3_256, DescriptorPolicy::release());

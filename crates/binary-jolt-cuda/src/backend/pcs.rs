@@ -142,28 +142,6 @@ impl CudaSession<'_> {
         Ok(Some(table))
     }
 
-    #[cfg(test)]
-    pub(crate) fn stage_test_rows(
-        &self,
-        host: &Arc<[BitsRow]>,
-    ) -> Result<CudaResidentRows, BinaryJoltProverError> {
-        let Some(offset) = whir::rows_offset(&self.context.device().plan, host.len()) else {
-            return Err(self.fail_device_stage("ingress"));
-        };
-        if self.shape.is_strict_release() {
-            return Err(self.fail_device_stage("ingress"));
-        }
-        let claimed = whir::stage_rows(&self.context, offset, host.len(), host.as_flattened())
-            .map_err(device)?;
-        self.record(0);
-        Ok(CudaResidentRows {
-            proof: None,
-            claimed,
-            host: Some(Arc::clone(host)),
-            row_count: host.len(),
-        })
-    }
-
     pub(super) fn commit_resident_trace_impl<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         commit: TraceCommit<'_, S>,
