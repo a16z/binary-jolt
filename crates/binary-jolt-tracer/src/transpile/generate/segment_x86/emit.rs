@@ -174,24 +174,14 @@ impl RegMap {
                 }
             }
         }
-        // Slight tie-breaker for RISC-V ABI workhorses when counts are equal.
-        let priority = |r: usize| -> u64 {
-            match r {
-                2 => 8,       // sp
-                10..=15 => 6, // a0..a5
-                1 => 5,       // ra
-                8 | 9 => 4,   // s0..s1
-                5..=7 => 3,   // t0..t2
-                _ => 0,
-            }
+        // Static counts underweight the temporaries in the guest dispatch loop.
+        // Prefer its eight busiest operands, leaving unused registers unpinned.
+        let rank = |r: usize| {
+            let hot = matches!(r, 2 | 5..=7 | 10 | 11 | 13 | 17);
+            (hot && counts[r] != 0, counts[r])
         };
         let mut regs: Vec<usize> = (1..32).collect();
-        regs.sort_by(|&a, &b| {
-            counts[b]
-                .cmp(&counts[a])
-                .then_with(|| priority(b).cmp(&priority(a)))
-                .then_with(|| a.cmp(&b))
-        });
+        regs.sort_by(|&a, &b| rank(b).cmp(&rank(a)));
 
         let mut locs = [RegLoc::Zero; 32];
         for (rank, &r) in regs.iter().enumerate() {
