@@ -266,7 +266,11 @@ impl RouterCyclesPlan {
                     outputs += len;
                     step
                 }
-                Op::Label(_) | Op::Absorb { .. } | Op::AbsorbDigest { .. } | Op::Squeeze { .. } => {
+                Op::Label(_)
+                | Op::AbsorbWord(_)
+                | Op::Absorb { .. }
+                | Op::AbsorbDigest { .. }
+                | Op::Squeeze { .. } => {
                     continue;
                 }
                 _ => return Err(error()),

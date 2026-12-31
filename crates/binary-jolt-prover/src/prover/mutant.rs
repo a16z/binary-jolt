@@ -102,13 +102,16 @@ impl Change {
         reference: &Dump,
     ) -> Result<Vec<u8>, MutantError> {
         let (_, original) = self.target(reference)?;
-        // The public stream sends each absorb (including the eight-byte nonces)
-        // and interleaves uncounted Merkle hints in transcript order. Even when
-        // a mutant changes later hint lengths, the prefix is still honest.
+        // The public stream sends each untagged absorb except the phase
+        // separators (the eight-byte nonces are sent) and interleaves uncounted
+        // Merkle hints in transcript order. Even when a mutant changes later
+        // hint lengths, the prefix is still honest.
         let mut start = inspect(proof, preprocessing.verifier(), statement)?.body_offset();
         for (key, value) in reference.iter().take_while(|(key, _)| *key != self.key) {
             match value {
-                Value::Absorb { bytes, tag: None } => start += bytes.len(),
+                Value::Absorb { bytes, tag: None } if key.name != "separator" => {
+                    start += bytes.len();
+                }
                 Value::Bytes(bytes) if matches!(key.name, "whir.leaves" | "whir.siblings") => {
                     start += bytes.len();
                 }
