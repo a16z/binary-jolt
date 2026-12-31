@@ -75,44 +75,45 @@ fn device_rows(
     if ranks.iter_mut().any(|r| r.next().is_some()) {
         return Err(shape());
     }
-    let pack = |(rank, index): (usize, &mut usize)| {
-        let op = &ops[*index];
-        let class = usize::from(op.flavour);
-        *index = op.cycle as usize;
-        if *index >= trace_len {
-            return Err(shape());
-        }
-        let [a, b, p] = terms[class].map(|terms| {
-            let mut value = 0_u128;
-            for &(source, shift) in terms {
-                let word = match source {
-                    SourceId::Rs1Value => op.rs1,
-                    SourceId::Rs2Value => op.rs2,
-                    SourceId::RdPreValue => op.rd_pre,
-                    SourceId::RdOut => op.rd_pre ^ op.inc,
-                    SourceId::Rs1Hi => op.rs1_hi,
-                    SourceId::Rs2Hi => op.rs2_hi,
-                    SourceId::RdPreHi => op.rd_hi_pre,
-                    _ => return Err(shape()),
-                };
-                value ^= u128::from(word) << shift;
-            }
-            Ok(F128::from_raw(value))
-        });
-        let word = table.word(rank).map_err(BinaryJoltVerifierError::from)?;
-        let h = if gf {
-            F128::from_raw(u128::from(word) << 64)
-        } else {
-            pack_h(classes[class], word).map_err(BinaryJoltVerifierError::from)?
-        };
-        Ok([a?, b?, p?, h])
-    };
-    let rows = cycles
+    let mut rows = vec![Row::default(); cycles.len()];
+    cycles
         .par_iter_mut()
+        .zip(rows.par_iter_mut())
         .enumerate()
         .with_min_len(4096)
-        .map(pack)
-        .collect::<Result<_, _>>()?;
+        .try_for_each(|(rank, (index, row))| {
+            let op = &ops[*index];
+            let class = usize::from(op.flavour);
+            *index = op.cycle as usize;
+            if *index >= trace_len {
+                return Err(shape());
+            }
+            let [a, b, p] = terms[class].map(|terms| {
+                let mut value = 0_u128;
+                for &(source, shift) in terms {
+                    let word = match source {
+                        SourceId::Rs1Value => op.rs1,
+                        SourceId::Rs2Value => op.rs2,
+                        SourceId::RdPreValue => op.rd_pre,
+                        SourceId::RdOut => op.rd_pre ^ op.inc,
+                        SourceId::Rs1Hi => op.rs1_hi,
+                        SourceId::Rs2Hi => op.rs2_hi,
+                        SourceId::RdPreHi => op.rd_hi_pre,
+                        _ => return Err(shape()),
+                    };
+                    value ^= u128::from(word) << shift;
+                }
+                Ok(F128::from_raw(value))
+            });
+            let word = table.word(rank).map_err(BinaryJoltVerifierError::from)?;
+            let h = if gf {
+                F128::from_raw(u128::from(word) << 64)
+            } else {
+                pack_h(classes[class], word).map_err(BinaryJoltVerifierError::from)?
+            };
+            *row = [a?, b?, p?, h];
+            Ok(())
+        })?;
     Ok((rows, cycles))
 }
 
