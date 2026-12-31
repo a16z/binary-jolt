@@ -1066,7 +1066,46 @@ impl Image<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
+    use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+    use binary_jolt_verifier::bitz::bridge::weights::{Omega, WORD_BITS};
+
     use super::*;
+
+    // keep: (b) Native gathers must fit the plan across partial low rows and equality splits.
+    #[test]
+    fn projected_gathers_fit_live_prefixes() -> Result<(), Box<dyn Error>> {
+        let tensor = OmegaTensor::new(
+            0,
+            vec![F128::from_raw(3); 8],
+            TableBits::Word,
+            (1..=(4_u128 << WORD_BITS)).map(F128::from_raw).collect(),
+        )?;
+        let gathers = [SourceGather {
+            source: SourceId::Rs1Value,
+            omega: Omega::tensors(vec![tensor])?,
+            value: F128::zero(),
+        }];
+        for live in [1, 3, 4, 5, 11, 17, 257, 1023, 1024] {
+            let mut image = Builder::new(1024, Vec::new(), 0);
+            let map = CycleMap::Integer(live);
+            let at = image.cycle_map(map)?;
+            let budget = image.len + HostedCyclesCapacity::projected_fields(&gathers, live);
+            for gather in &gathers {
+                let compiled = image.compile_projected_gather(
+                    gather,
+                    F128::one(),
+                    &[F128::zero(); WORD_BITS],
+                    map,
+                    Some(0),
+                )?;
+                let _ = image.finish_projected_gather(compiled, at, true)?;
+            }
+            assert!(image.len <= budget, "live prefix {live}");
+        }
+        Ok(())
+    }
 
     // keep: (d) The resident rank map must occupy the same fields as the packed CPU image.
     #[test]
