@@ -461,6 +461,7 @@ impl<'a, T: Copy> SliceWriter<'a, T> {
     }
 
     /// Writes every slot in parallel using `f(index)`.
+    #[cfg(not(feature = "arch"))]
     pub(crate) fn par_write_all(&mut self, f: impl Fn(usize) -> T + Sync) -> Result<(), WhirError>
     where
         T: Send,

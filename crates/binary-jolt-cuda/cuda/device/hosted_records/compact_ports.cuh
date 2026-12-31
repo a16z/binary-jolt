@@ -30,18 +30,12 @@ constexpr uint32_t kCompactNone = 0xffffffffu;
 constexpr uint32_t kCompactActiveColsMask = 0x1ffu;
 constexpr uint32_t kCompactVaryColsShift = 9u;
 constexpr uint32_t kCompactLaneDepColsShift = 18u;
-constexpr uint32_t kCompactFlagSkipSampleOne = 1u << 31;
-
-BJC_CP_INLINE bool compact_skip_sample_one(uint32_t max_active_cols) {
-  return (max_active_cols & kCompactFlagSkipSampleOne) != 0u;
+BJC_CP_INLINE uint32_t compact_eval_width(uint32_t width) {
+  return (width >= 2u) ? (width - 1u) : width;
 }
 
-BJC_CP_INLINE uint32_t compact_eval_width(uint32_t width, bool skip_one) {
-  return (skip_one && width >= 2u) ? (width - 1u) : width;
-}
-
-BJC_CP_INLINE uint32_t compact_eval_x(uint32_t sample, bool skip_one) {
-  return (skip_one && sample != 0u) ? (sample + 1u) : sample;
+BJC_CP_INLINE uint32_t compact_eval_x(uint32_t sample) {
+  return (sample != 0u) ? (sample + 1u) : sample;
 }
 
 BJC_CP_INLINE uint32_t compact_slot_limit(uint32_t slots) {
@@ -71,6 +65,7 @@ enum CompactFactorClass : uint32_t {
   kFactorFlag = 7,
   kFactorWord = 8,
   kFactorRankWeight = 9,
+  kFactorLaneProduct = 10,
 };
 
 enum CompactWordKind : uint32_t {
@@ -97,6 +92,8 @@ struct PortSourceDesc {
   const uint64_t* words;
   const F128* prefix;
   uint64_t prefix_fields;
+  F128* windows;
+  uint64_t window_fields;
   uint32_t header_kind;
   uint32_t live;
   uint32_t capacity;
@@ -244,7 +241,7 @@ struct CompactPushedPrebankArgs {
   uint32_t pushed_cols_at;
   uint32_t num_pushed_cols;
   uint32_t round;
-  uint32_t is_fold;
+  enum class Op : uint32_t { Generate, Fold, Windows } operation;
 };
 
 struct CompactPingPongBindArgs {
@@ -293,7 +290,7 @@ struct CompactSenderEndpointArgs {
   uint32_t num_fields;
 };
 
-static_assert(sizeof(PortSourceDesc) == 96, "PortSourceDesc ABI size");
+static_assert(sizeof(PortSourceDesc) == 112, "PortSourceDesc ABI size");
 static_assert(sizeof(CompactColDesc) == 32, "CompactColDesc ABI size");
 static_assert(sizeof(CompactMultiChunk) == 8, "CompactMultiChunk ABI size");
 static_assert(sizeof(CompactFoldJob) == 16, "CompactFoldJob ABI size");
@@ -302,9 +299,9 @@ static_assert(sizeof(CompactOp) == 8, "CompactOp ABI size");
 static_assert(sizeof(CompactMemberProg) == 16, "CompactMemberProg ABI size");
 static_assert(sizeof(CompactEndpointField) == 8, "CompactEndpointField ABI size");
 static_assert(sizeof(CompactDictFoldArgs) == 72, "CompactDictFoldArgs ABI size");
-static_assert(sizeof(CompactFamilyRoundArgs) == 224, "CompactFamilyRoundArgs ABI size");
-static_assert(sizeof(CompactMaterializeFold2Args) == 240, "CompactMaterializeFold2Args ABI size");
-static_assert(sizeof(CompactPushedPrebankArgs) == 184, "CompactPushedPrebankArgs ABI size");
+static_assert(sizeof(CompactFamilyRoundArgs) == 240, "CompactFamilyRoundArgs ABI size");
+static_assert(sizeof(CompactMaterializeFold2Args) == 256, "CompactMaterializeFold2Args ABI size");
+static_assert(sizeof(CompactPushedPrebankArgs) == 200, "CompactPushedPrebankArgs ABI size");
 static_assert(sizeof(CompactPingPongBindArgs) == 152, "CompactPingPongBindArgs ABI size");
 static_assert(sizeof(CompactSenderEndpointArgs) == 96, "CompactSenderEndpointArgs ABI size");
 
@@ -546,10 +543,58 @@ struct CpReject {
   BJC_CP_INLINE void operator()() const { *bad = true; }
 };
 
+// Each high coordinate owns 32 fields in the idle bind bank. A window of
+// n <= 8 coordinates needs 2^n <= 32*n fields. Its slot follows directly
+// from the packet offset, so the producer and reader need no extra directory.
+template <bool Build>
+struct PrefixWindows {
+  static constexpr bool builds_windows = Build;
+  F128* products;
+  uint64_t capacity;
+  unsigned index;
+  uint64_t zero;
+
+  BJC_CP_INLINE unsigned visit(const F128* prefix, uint64_t base, uint64_t at, unsigned high,
+                               uint64_t local, F128* weight) const {
+    unsigned bit = 0;
+    while (bit < high) {
+      const unsigned n = high - bit < 8 ? high - bit : 8;
+      const unsigned size = 1u << n;
+      if (at < base || capacity < size || at - base + bit > (capacity - size) / 32) break;
+      const uint64_t offset = (at - base + bit) * 32;
+      if constexpr (Build) {
+        if (index < size) {
+          F128 product = f128_add(prefix[at + bit], F128{1u ^ (index & 1u), 0});
+          for (unsigned j = 1; j < n; ++j) {
+            F128 value = f128_add(prefix[at + bit + j], F128{1u ^ ((index >> j) & 1u), 0});
+            product = f128_mul(product, value, zero);
+          }
+          products[offset + index] = product;
+        }
+      } else {
+        const uint64_t digit = (local >> bit) & (size - 1u);
+        *weight = f128_mul(*weight, cp_ldg_f128(products + offset + digit), zero);
+      }
+      bit += n;
+    }
+    return bit;
+  }
+
+  BJC_CP_INLINE bool prepare(const F128* prefix, uint64_t base, uint64_t at, unsigned high) const {
+    if constexpr (Build) visit(prefix, base, at, high, 0, nullptr);
+    return Build;
+  }
+  BJC_CP_INLINE unsigned apply(F128& weight, uint64_t base, uint64_t at, unsigned high,
+                               uint64_t local) const {
+    return visit(nullptr, base, at, high, local, &weight);
+  }
+};
+
 BJC_CP_INLINE F128 eval_pushed_raw(const PortSourceDesc& s, uint32_t port, bool is_output,
                                    uint32_t lane, uint32_t record, bool* bad, uint64_t zero = 0) {
   return port_weight_core(CpMul{zero}, CpAdd{}, CpReject{bad}, s.prefix, s.prefix_slot, port, lane,
-                          record, is_output, s.prefix_fields, s.record_bits);
+                          record, is_output, s.prefix_fields, s.record_bits,
+                          PrefixWindows<false>{s.windows, s.window_fields, 0, zero});
 }
 
 BJC_CP_INLINE F128 eq_lane_weight(const F128* fold_state, uint32_t lane_start, uint32_t bound_bits,
@@ -626,6 +671,29 @@ BJC_CP_INLINE void fold_lane_digit(F128* fold_state, const CompactFoldJob& job, 
   for (uint32_t l = 0u; l < new_stride; ++l) {
     base[l] = fold_pair(base[2u * l], base[2u * l + 1u], challenge, zero);
   }
+}
+
+static_assert(kCompactMaxChunkRadix <= 256u);
+
+// Each entry holds shift, mask, outgoing-carry bitmap and three dictionary offsets.
+// The lane compiler requires disjoint stay/propagate support for an incoming carry.
+BJC_CP_INLINE F128 lane_product(const CompactColDesc& col, const F128* tables,
+                                const uint32_t* meta, uint32_t ptr, uint64_t zero) {
+  const uint32_t count = col.lane_window >> 24;
+  bool carry = col.aux1 != 0u;
+  F128 acc{0, 0};
+  BJC_CP_UNROLL1
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t* row = meta + col.data_offset + 4u * i;
+    const uint32_t sm = cp_ldg32(row);
+    const uint32_t digit = (ptr >> (sm & 31u)) & ((sm >> 8) & 255u);
+    const bool next = carry && (((sm >> 16) >> digit) & 1u);
+    const uint32_t off = cp_ldg32(row + 1u + unsigned(carry) + unsigned(next));
+    const F128 val = cp_ldg_f128(tables + off + digit);
+    acc = i == 0u ? val : f128_mul(acc, val, zero);
+    carry = next;
+  }
+  return acc;
 }
 
 BJC_CP_INLINE F128 witness_tail(const CompactColDesc& col, const F128* pub_tables,
@@ -1037,6 +1105,13 @@ BJC_CP_INLINE bool eval_col_endpoints_lane(const CompactFamilyRoundArgs& a,
     return false;
   }
 
+  if (col.kind == kFactorLaneProduct) {
+    const uint32_t ptr_kind = (col.lane_window >> 16) & 0xffu;
+    const uint32_t ptr = g < s.live ? record_pointer(pair_recs[0], ptr_kind, s.ports, bad) : 0u;
+    *lo_out = lane_product(col, a.pub_tables, a.meta, ptr, zero);
+    return false;
+  }
+
   if (col.kind == kFactorDictPtr) {
     const uint32_t stride = 1u << w_lo;
     uint32_t digit = 0u;
@@ -1179,7 +1254,7 @@ BJC_CP_UNROLL1
 
 // Evaluates `(lo, hi)` endpoints of `col` on a record round (`a.round >= a.source.lane_bits`).
 // `BankedOnly` omits the `k < 2` raw-record decoding path for banked record tiles.
-template <bool BankedOnly = false, bool PreDecoded = false, bool AllowUnbankedPushed = true>
+template <bool BankedOnly, bool AllowUnbankedPushed = true>
 BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
                                              const CompactColDesc& col, const F128* word_lut,
                                              uint64_t pair, const DecodedRecord* pair_recs,
@@ -1300,29 +1375,12 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
         }
       }
     };
-    auto load_rec = [&](uint32_t g, uint32_t t, DecodedRecord* out) -> bool {
-      if (pair_recs != nullptr) {
-        *out = pair_recs[t];
-        return true;
-      }
-      if (!decode_record(s, g, out)) {
-        *bad = true;
-        return false;
-      }
-      return true;
-    };
     if (col.kind == kFactorFlag) {
       const uint32_t flag_idx = (col.lane_window >> 16) & 0xffffu;
       run_fold([&](uint32_t t) -> F128 {
         const uint32_t g = base + t;
         if (g >= s.live) return {0, 0};
-        if constexpr (PreDecoded) {
-          return pair_recs[t].local_flavour == flag_idx ? F128{1, 0} : F128{0, 0};
-        } else {
-          DecodedRecord rec{};
-          if (!load_rec(g, t, &rec)) return {0, 0};
-          return rec.local_flavour == flag_idx ? F128{1, 0} : F128{0, 0};
-        }
+        return pair_recs[t].local_flavour == flag_idx ? F128{1, 0} : F128{0, 0};
       });
       return true;
     }
@@ -1335,13 +1393,7 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
         const uint32_t g = base + t;
         uint32_t digit = 0u;
         if (g < s.live) {
-          if constexpr (PreDecoded) {
-            digit = (record_pointer(pair_recs[t], ptr_kind, s.ports, bad) >> shift) & col.aux1;
-          } else {
-            DecodedRecord rec{};
-            if (!load_rec(g, t, &rec)) return {0, 0};
-            digit = (record_pointer(rec, ptr_kind, s.ports, bad) >> shift) & col.aux1;
-          }
+          digit = (record_pointer(pair_recs[t], ptr_kind, s.ports, bad) >> shift) & col.aux1;
         }
         return (w_lo > 0u) ? a.fold_state[col.data_offset + uint64_t(digit) * stride]
                            : a.pub_tables[col.data_offset + digit];
@@ -1356,14 +1408,7 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
       run_fold([&](uint32_t t) -> F128 {
         const uint32_t g = base + t;
         if (g >= s.live) return witness_tail(col, a.pub_tables, a.meta, a.fold_state);
-        uint32_t ptr;
-        if constexpr (PreDecoded) {
-          ptr = record_pointer(pair_recs[t], ptr_kind, s.ports, bad);
-        } else {
-          DecodedRecord rec{};
-          if (!load_rec(g, t, &rec)) return {0, 0};
-          ptr = record_pointer(rec, ptr_kind, s.ports, bad);
-        }
+        const uint32_t ptr = record_pointer(pair_recs[t], ptr_kind, s.ports, bad);
         F128 sum{0, 0};
 BJC_CP_UNROLL1
         for (uint32_t c = 0u; c < num_chunks; ++c) {
@@ -1423,34 +1468,6 @@ BJC_CP_UNROLL1
     (void)pair_recs;
     return false;
   }
-}
-
-// Evaluates `(lo, hi)` endpoints of `col` at `(round, pair)` in `port_family_round`.
-// Returns true iff `col` varies in x_round (both `lo_out` and `hi_out` valid);
-// returns false iff constant in x_round (only `lo_out` valid).
-BJC_CP_INLINE bool eval_col_endpoints(const CompactFamilyRoundArgs& a, const CompactColDesc& col,
-                                      const F128* word_lut, uint64_t pair,
-                                      const DecodedRecord* pair_recs, bool* bad, F128* lo_out,
-                                      F128* hi_out, uint64_t zero = 0) {
-  if (a.round < a.source.lane_bits) {
-    return eval_col_endpoints_lane(a, col, word_lut, pair, pair_recs, bad, lo_out, hi_out, zero);
-  }
-  return eval_col_endpoints_record(a, col, word_lut, pair, pair_recs, bad, lo_out, hi_out, zero);
-}
-
-BJC_CP_INLINE F128 eval_col_sample(const CompactFamilyRoundArgs& a, uint32_t col_idx,
-                                   const F128* word_lut, uint64_t pair, uint32_t sample,
-                                   const DecodedRecord* pair_recs, bool* bad, uint64_t zero = 0) {
-  if (col_idx >= a.num_cols) {
-    *bad = true;
-    return {0, 0};
-  }
-  const CompactColDesc col = load_col_desc(a.meta, a.cols_at, col_idx);
-  F128 lo{0, 0}, hi{0, 0};
-  const bool varies =
-      eval_col_endpoints(a, col, word_lut, pair, pair_recs, bad, &lo, &hi, zero);
-  if (!varies) return lo;
-  return interp_small_sample(lo, hi, sample, a.max_width);
 }
 
 // A lane pair needs one record slot. The first two record rounds need two and four
@@ -1606,6 +1623,8 @@ BJC_CP_INLINE F128 eval_col_dead_const(const CompactFamilyRoundArgs& a, const Co
       return {1, 0};
     case kFactorConstLane:
       return a.fold_state[col.data_offset];
+    case kFactorLaneProduct:
+      return lane_product(col, a.pub_tables, a.meta, 0u, 0ull);
     case kFactorDictPtr:
     case kFactorMultiPtr:
       return witness_tail(col, a.pub_tables, a.meta, a.fold_state);
@@ -1624,11 +1643,11 @@ BJC_CP_INLINE F128 eval_col_dead_const(const CompactFamilyRoundArgs& a, const Co
 }
 
 struct DeadColSampler {
+  const CompactFamilyRoundArgs& a;
   uint32_t eq_col;
+  bool* bad;
 
-  BJC_CP_INLINE F128 eval(const CompactFamilyRoundArgs& a, uint32_t col_idx, const F128*,
-                          uint64_t, uint32_t, const DecodedRecord*, bool* bad,
-                          uint64_t) const {
+  BJC_CP_INLINE F128 eval(uint32_t col_idx, uint32_t) const {
     if (col_idx >= a.num_cols) {
       *bad = true;
       return {0, 0};
@@ -1639,169 +1658,17 @@ struct DeadColSampler {
   }
 };
 
-// Bitmask of local flavours (0..63) present in the live records covered by `pair`.
-// Returns ~0ull when flavours cannot be narrowed (banked rounds or local flavour >= 64).
-BJC_CP_INLINE uint64_t pair_flavour_mask(const CompactFamilyRoundArgs& a, uint64_t pair,
-                                         const DecodedRecord* recs) {
-  const PortSourceDesc& s = a.source;
-  if (a.round < s.lane_bits) {
-    const uint32_t lane_rem = s.lane_bits - 1u - a.round;
-    const uint32_t g = static_cast<uint32_t>(pair >> lane_rem);
-    if (g >= s.live) return 0ull;
-    return (recs[0].local_flavour < 64u) ? (1ull << recs[0].local_flavour) : ~0ull;
-  }
-  const uint32_t k = a.round - s.lane_bits;
-  if (k > 1u) return ~0ull;
-  const uint32_t count = (k == 0u) ? 2u : 4u;
-  const uint32_t base = static_cast<uint32_t>(pair << (k + 1u));
-  uint64_t mask = 0ull;
-  for (uint32_t t = 0u; t < count; ++t) {
-    if (base + t < s.live) {
-      if (recs[t].local_flavour >= 64u) return ~0ull;
-      mask |= 1ull << recs[t].local_flavour;
-    }
-  }
-  return mask;
-}
-
-struct DirectColSampler {
-  BJC_CP_INLINE F128 eval(const CompactFamilyRoundArgs& a, uint32_t col_idx, const F128* word_lut,
-                          uint64_t pair, uint32_t sample, const DecodedRecord* pair_recs, bool* bad,
-                          uint64_t zero) const {
-    return eval_col_sample(a, col_idx, word_lut, pair, sample, pair_recs, bad, zero);
-  }
+struct SampleProduct {
+  F128 value{0, 0};
+  uint32_t tag = 0;
 };
 
-// Executes one member's post-order bytecode program at `(pair, sample)`.
-// `SlotFile` provides `F128 get(uint32_t idx)` and `void set(uint32_t idx, F128 v)`.
-template <typename SlotFile, typename ColSampler>
-BJC_CP_INLINE F128 eval_member_program_with(const CompactFamilyRoundArgs& a,
-                                            const CompactMemberProg& prog, const F128* word_lut,
-                                            uint64_t pair, uint32_t sample,
-                                            const DecodedRecord* pair_recs, SlotFile& slots,
-                                            const ColSampler& col_sampler, bool* bad,
-                                            uint64_t zero = 0) {
-  if (prog.num_ops == 0u) return {0, 0};
-  const uint32_t slot_limit = compact_slot_limit(a.max_slots);
-  if (prog.result_slot >= slot_limit) {
-    *bad = true;
-    return {0, 0};
-  }
-  BJC_CP_UNROLL1
-  for (uint32_t pc = 0u; pc < prog.num_ops; ++pc) {
-    const uint32_t w0 = cp_ldg32(a.meta + prog.ops_at + 2u * pc);
-    const uint32_t imm = cp_ldg32(a.meta + prog.ops_at + 2u * pc + 1u);
-    const uint32_t op = w0 & 0xffu;
-    const uint32_t dst = (w0 >> 8) & 0xffu;
-    const uint32_t src_a = (w0 >> 16) & 0xffu;
-    const uint32_t src_b = (w0 >> 24) & 0xffu;
-    if (op == kOpSkipIfColZero) {
-      const uint32_t skip = w0 >> 16;
-      if (skip == 0u || skip >= prog.num_ops - pc) {
-        *bad = true;
-        return {0, 0};
-      }
-    } else if (dst >= slot_limit) {
-      *bad = true;
-      return {0, 0};
-    }
-    if (op == kOpSkipIfColZero || op == kOpLoadCol || op == kOpAddCol || op == kOpMulCol) {
-      if ((op == kOpAddCol || op == kOpMulCol) && src_a >= slot_limit) {
-        *bad = true;
-        return {0, 0};
-      }
-      const F128 col_val =
-          col_sampler.eval(a, imm, word_lut, pair, sample, pair_recs, bad, zero);
-      if (*bad) return {0, 0};
-      if (op == kOpSkipIfColZero) {
-        if ((col_val.lo | col_val.hi) == 0ull) pc += (w0 >> 16);
-        continue;
-      }
-      F128 cur;
-      if (op == kOpLoadCol) {
-        cur = col_val;
-      } else if (op == kOpAddCol) {
-        cur = f128_add(slots.get(src_a), col_val);
-      } else {
-        const F128 lhs = slots.get(src_a);
-        cur = ((lhs.lo | lhs.hi) == 0ull || (col_val.lo | col_val.hi) == 0ull)
-                  ? F128{0, 0}
-                  : f128_mul(lhs, col_val, zero);
-      }
-      slots.set(dst, cur);
-      continue;
-    }
-    F128 res{0, 0};
-    if (op == kOpLoadConst) {
-      res = cp_ldg_f128(a.pub_tables + imm);
-    } else if (op == kOpLoadOne) {
-      res = F128{1, 0};
-    } else if (op == kOpAdd || op == kOpMul || op == kOpMulConst || op == kOpFmaConst) {
-      if (src_a >= slot_limit || ((op == kOpAdd || op == kOpMul) && src_b >= slot_limit)) {
-        *bad = true;
-        return {0, 0};
-      }
-      const F128 lhs = slots.get(src_a);
-      if (op == kOpFmaConst && (lhs.lo | lhs.hi) == 0ull) continue;
-      if (op == kOpAdd) {
-        res = f128_add(lhs, slots.get(src_b));
-      } else if ((lhs.lo | lhs.hi) != 0ull) {
-        const F128 rhs = (op == kOpMul) ? slots.get(src_b) : cp_ldg_f128(a.pub_tables + imm);
-        if ((rhs.lo | rhs.hi) != 0ull) {
-          res = f128_mul(lhs, rhs, zero);
-        }
-        if (op == kOpFmaConst) {
-          res = f128_add(slots.get(dst), res);
-        }
-      }
-    } else if (op == kOpGroupFlagsPrefix) {
-      const uint32_t count = src_b;
-      if (count < 2u || count > kCompactMaxGroupFlags) {
-        *bad = true;
-        return {0, 0};
-      }
-      const uint32_t eq_col = cp_ldg32(a.meta + imm);
-      const uint32_t coeffs_off = cp_ldg32(a.meta + imm + 1u);
-      F128 prefix_sum{0, 0};
-      const uint32_t total_steps = count + (eq_col != kCompactNone ? 1u : 0u);
-      BJC_CP_UNROLL1
-      for (uint32_t i = 0u; i < total_steps; ++i) {
-        const uint32_t cidx = (i < count) ? cp_ldg32(a.meta + imm + 2u + i) : eq_col;
-        const F128 fi =
-            col_sampler.eval(a, cidx, word_lut, pair, sample, pair_recs, bad, zero);
-        if (*bad) return {0, 0};
-        if (i == 0u) {
-          prefix_sum = fi;
-        } else if (i < count) {
-          if ((fi.lo | fi.hi) != 0ull) {
-            if ((prefix_sum.lo | prefix_sum.hi) != 0ull) {
-              const F128 prod = f128_mul(fi, prefix_sum, zero);
-              res = f128_add(res, f128_mul(cp_ldg_f128(a.pub_tables + coeffs_off + i - 1u), prod,
-                                           zero));
-            }
-            prefix_sum = f128_add(prefix_sum, fi);
-          }
-        } else {
-          res = f128_mul(fi, res, zero);
-        }
-      }
-    } else {
-      *bad = true;
-      return {0, 0};
-    }
-    if (*bad) return {0, 0};
-    slots.set(dst, res);
-  }
-  return slots.get(prog.result_slot);
-}
-
-// Fast-path bytecode interpreter when prologue verified the program, every active column fits
-// in the warp shared cache, and no column evaluation faulted (`!warp_has_bad`).
-template <typename SlotFile, typename FastColSampler>
+// The block prologue validates every member before its first sample.
+template <bool Share, typename SlotFile, typename FastColSampler>
 BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* pub_tables,
                                               const CompactMemberProg& prog, uint32_t sample,
                                               SlotFile& slots, const FastColSampler& col_sampler,
-                                              uint64_t zero, const uint32_t* words) {
+                                              uint64_t zero, const uint32_t* words, SampleProduct& product) {
   if (prog.num_ops == 0u) return {0, 0};
   // A staged instruction may live in shared memory. Group payloads stay in meta.
   BJC_CP_UNROLL1
@@ -1823,7 +1690,23 @@ BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* 
     if (op == kOpLoadCol || op == kOpAddCol || op == kOpMulCol) {
       const F128 lhs = (op == kOpLoadCol) ? F128{0, 0} : slots.get(src_a);
       if (op != kOpMulCol || (lhs.lo | lhs.hi) != 0ull) {
-        const F128 col_val = col_sampler.eval(imm, sample);
+        F128 col_val;
+        if (Share && src_b && op != kOpAddCol) {
+          const uint32_t length = src_b & 15u;
+          if (product.tag != src_b) {
+            product.value = col_sampler.eval(imm, sample);
+            BJC_CP_UNROLL1
+            for (uint32_t i = 1; i < length; ++i) {
+              const F128 factor = col_sampler.eval(words[2u * (pc + i) + 1u], sample);
+              product.value = f128_mul(product.value, factor, zero);
+            }
+            product.tag = src_b;
+          }
+          col_val = product.value;
+          pc += length - 1u;
+        } else {
+          col_val = col_sampler.eval(imm, sample);
+        }
         if (op == kOpLoadCol) {
           res = col_val;
         } else if (op == kOpAddCol) {
@@ -1838,7 +1721,7 @@ BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* 
         const uint32_t ndst = (nw0 >> 8) & 0xffu;
         const uint32_t nsrc_a = (nw0 >> 16) & 0xffu;
         if (nop != kOpMulCol && nop != kOpAddCol) break;
-        if (ndst != dst || nsrc_a != dst) break;
+        if (ndst != dst || nsrc_a != dst || (Share && (nw0 >> 24))) break;
         ++pc;
         if (nop == kOpAddCol || (res.lo | res.hi) != 0ull) {
           const F128 nval = col_sampler.eval(words[2u * pc + 1u], sample);
@@ -1900,17 +1783,6 @@ BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* 
   return slots.get(prog.result_slot);
 }
 
-template <typename SlotFile>
-BJC_CP_INLINE F128 eval_member_program(const CompactFamilyRoundArgs& a,
-                                       const CompactMemberProg& prog, const F128* word_lut,
-                                       uint64_t pair, uint32_t sample,
-                                       const DecodedRecord* pair_recs, SlotFile& slots, bool* bad,
-                                       uint64_t zero = 0) {
-  const DirectColSampler sampler{};
-  return eval_member_program_with(a, prog, word_lut, pair, sample, pair_recs, slots, sampler, bad,
-                                  zero);
-}
-
 BJC_CP_INLINE bool valid_bank_column(const CompactColDesc& col, uint32_t index, bool pushed) {
   return col.bank_col == index && (col.kind == kFactorPushed) == pushed &&
          (pushed || (col.kind >= kFactorDictPtr && col.kind <= kFactorRankWeight));
@@ -1945,13 +1817,13 @@ BJC_CP_INLINE F128 eval_materialize_pushed_from_bank(const CompactMaterializeFol
 
 BJC_CP_INLINE bool pushed_prebank_valid(const CompactPushedPrebankArgs& a, uint64_t* dst_rows_out) {
   const PortSourceDesc& s = a.source;
-  if (!source_dims_valid(s) || a.meta == nullptr || a.is_fold > 1u) return false;
+  if (!source_dims_valid(s) || a.meta == nullptr || static_cast<uint32_t>(a.operation) > 1u) return false;
   if (a.num_pushed_cols == 0u) {
     *dst_rows_out = 0ull;
     return true;
   }
   if (a.dst_bank == nullptr) return false;
-  if (a.is_fold == 0u) {
+  if (a.operation == CompactPushedPrebankArgs::Op::Generate) {
     if (a.round > s.lane_bits || a.fold_state == nullptr || s.prefix == nullptr ||
         s.prefix_slot >= s.prefix_fields) {
       return false;
