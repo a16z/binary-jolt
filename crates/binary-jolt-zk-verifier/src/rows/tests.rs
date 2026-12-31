@@ -1,10 +1,11 @@
-use super::{Counting, Node, Recorded, Recording};
+use super::{next_id, Counting, Node, Recorded, Recording};
 use binary_jolt_verifier::domain::{StageDomain, TraceRead};
 use binary_jolt_verifier::{transcript::recorded_fixture, ClaimDomain};
 use binary_jolt_zk_common::rows::{affine_batch, Counter, Event, RowError};
 use binary_jolt_zk_common::{
     Action, AffineRow, Encoding, EventId, Message, PadIndex, ResidualVar, F128,
 };
+use std::sync::atomic::AtomicUsize;
 
 const fn event(occurrence: usize) -> EventId<'static> {
     EventId {
@@ -156,10 +157,21 @@ fn builder_rejects_injected_indices() {
         at: recording.ops.borrow().len(),
     };
     assert_eq!(recording.form(ahead), Err(RowError::Foreign));
-    let fresh = Recording::new(&plan).unwrap();
+    let mut fresh = Recording::new(&plan).unwrap();
     let looped = fresh.scale(&foreign, f(1));
     assert_eq!(fresh.form(looped), Ok(AffineRow::constant(f(0))));
+    assert_eq!(fresh.define_auxiliary(looped), Err(RowError::Auxiliary));
     assert_eq!(fresh.finish(), Err(RowError::Foreign));
+}
+
+// keep: (e) a wrapped counter would give a later recording an earlier one's
+// ID, so the earlier recording's nodes would pass as its own.
+#[test]
+fn recording_ids_never_wrap() {
+    let counter = AtomicUsize::new(usize::MAX - 1);
+    assert_eq!(next_id(&counter), Ok(usize::MAX - 1));
+    assert_eq!(next_id(&counter), Err(RowError::Exhausted));
+    assert_eq!(counter.into_inner(), usize::MAX);
 }
 
 // keep: (c) a tape form must equal the row that eager `add_scaled` builds,
@@ -179,14 +191,17 @@ fn tape_forms_match_eager_rows() {
     let u = t.add_scaled(&s, f(1));
     let v = s.add_scaled(&s, f(1));
     let w = u.add_scaled(&v, f(9));
+    let r = AffineRow::masked(f(11), PadIndex(1));
+    let x = w.add_scaled(&r, f(13));
     let (tp, tq) = (recording.value(p), recording.value(q));
     let ts = recording.add(&tp, &recording.scale(&tq, f(7)));
     let tt = recording.add(&ts, &recording.scale(&ts, f(2)));
     let tu = recording.add(&tt, &ts);
     let tv = recording.add(&ts, &ts);
     let tw = recording.add(&tu, &recording.scale(&tv, f(9)));
+    let tx = recording.add(&tw, &recording.scale(&recording.value(r), f(13)));
     assert_eq!(recording.form(tv), Ok(v));
-    assert_eq!(recording.form(tw), Ok(w));
+    assert_eq!(recording.form(tx), Ok(x));
 }
 
 // keep: (e) a product row that defines a slot in counting must define it in

@@ -198,7 +198,7 @@ pub fn shifted_rows<F: JoltField>(
     let shr = |v: u64| v.checked_shr(m as u32).unwrap_or(0);
     let (shift, end) = (shr(offset), shr(len));
     let size = 1u64
-        .checked_shl(n.saturating_sub(m) as u32)
+        .checked_shl(n.saturating_sub(m).min(64) as u32)
         .unwrap_or(u64::MAX);
     for (from, &value) in (0..).zip(&state) {
         // Row `first + h` holds the `x` with `x >> |fold| = h`, which needs `h < size` and

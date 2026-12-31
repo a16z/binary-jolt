@@ -23,7 +23,7 @@ use binary_jolt_zk_common::{
     Action, AffineRow, EventId, PadIndex, PadLayout, ProductPair, ProductRow, ResidualRelation,
     ResidualVar, F128,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BinaryHeap;
 use std::iter::Enumerate;
 use std::ops::Range;
@@ -308,6 +308,12 @@ pub struct Node {
 
 static RECORDINGS: AtomicUsize = AtomicUsize::new(0);
 
+/// The next ID of `counter`, which never wraps, so no two recordings share one.
+fn next_id(counter: &AtomicUsize) -> Result<usize, RowError> {
+    let next = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1));
+    next.map_err(|_| RowError::Exhausted)
+}
+
 /// A tape entry: an affine form, or `a + s·b` over earlier entries `a` and
 /// `b`, with `b` absent for `s·a`. Every operand precedes its entry, so the
 /// tape is acyclic.
@@ -336,8 +342,6 @@ pub struct Recording<'p> {
     plan: &'p Plan,
     id: usize,
     ops: RefCell<Vec<Op>>,
-    /// Whether `add` or `scale` met a [`Node`] of another tape.
-    foreign: Cell<bool>,
     /// The weights of [`Self::form`]'s open entries, all `None` between calls.
     weights: RefCell<Vec<Option<F128>>>,
     sends: usize,
@@ -349,16 +353,16 @@ pub struct Recording<'p> {
     products: Vec<ProductRow<F128>>,
     definitions: Vec<usize>,
     obligations: Vec<Obligation>,
-    error: Option<RowError>,
+    /// The first error, which `finish` reports.
+    error: RefCell<Option<RowError>>,
 }
 
 impl<'p> Recording<'p> {
     pub fn new(plan: &'p Plan) -> Result<Self, RowError> {
         Ok(Self {
             plan,
-            id: RECORDINGS.fetch_add(1, Ordering::Relaxed),
+            id: next_id(&RECORDINGS)?,
             ops: RefCell::default(),
-            foreign: Cell::new(false),
             weights: RefCell::default(),
             sends: plan.layout()?.auxiliary.start,
             steps: plan.steps(),
@@ -369,7 +373,7 @@ impl<'p> Recording<'p> {
             products: Vec::new(),
             definitions: Vec::new(),
             obligations: Vec::new(),
-            error: None,
+            error: RefCell::default(),
         })
     }
 
@@ -454,14 +458,14 @@ impl<'p> Recording<'p> {
         }
     }
 
-    /// Pushes `a + s·b`, or a zero leaf, flagged for `finish`, when an operand
+    /// Pushes `a + s·b`, or a zero leaf after keeping the error when an operand
     /// is not an entry of this tape.
     fn sum(&self, a: Node, b: Option<Node>, scale: F128) -> Node {
         let b = b.map(|b| self.entry(b)).transpose();
         if let (Ok(a), Ok(b)) = (self.entry(a), b) {
             return self.push(Op::Sum(a, b, scale));
         }
-        self.foreign.set(true);
+        self.fail(RowError::Foreign);
         self.constant(F128::default())
     }
 
@@ -506,11 +510,8 @@ impl<'p> Recording<'p> {
 
     /// The rows, once every counter reaches its plan.
     pub fn finish(self) -> Result<Recorded, RowError> {
-        if let Some(error) = self.error {
+        if let Some(error) = self.error.take() {
             return Err(error);
-        }
-        if self.foreign.get() {
-            return Err(RowError::Foreign);
         }
         self.close()?;
         let plan = self.plan;
@@ -590,11 +591,18 @@ impl<'p> Recording<'p> {
         }
     }
 
-    fn keep<T>(&mut self, result: Result<T, RowError>) -> Result<T, RowError> {
+    fn keep<T>(&self, result: Result<T, RowError>) -> Result<T, RowError> {
         if let Err(error) = &result {
-            self.error = self.error.take().or_else(|| Some(error.clone()));
+            self.fail(error.clone());
         }
         result
+    }
+
+    fn fail(&self, error: RowError) {
+        let mut first = self.error.borrow_mut();
+        if first.is_none() {
+            *first = Some(error);
+        }
     }
 }
 
@@ -696,7 +704,7 @@ impl StageDomain for Recording<'_> {
             None => Ok(()),
         });
         if let Err(error) = obliged {
-            self.error = self.error.take().or(Some(error));
+            self.fail(error);
         }
     }
 
@@ -713,7 +721,7 @@ impl StageDomain for Recording<'_> {
 
     fn step(&mut self, event: &EventId<'_>, action: Action) {
         if let Err(error) = self.open(event, action) {
-            self.error = self.error.take().or(Some(error));
+            self.fail(error);
         }
     }
 

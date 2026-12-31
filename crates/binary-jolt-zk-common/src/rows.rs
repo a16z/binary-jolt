@@ -119,6 +119,8 @@ pub enum RowError {
     Overflow,
     #[error("a value is not an entry of this recording's tape")]
     Foreign,
+    #[error("every recording ID is taken")]
+    Exhausted,
 }
 
 /// `Σ_x weights(x)·form(x)` as one affine form.

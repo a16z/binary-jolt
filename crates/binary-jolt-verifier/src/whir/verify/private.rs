@@ -62,7 +62,7 @@ impl SourceWeight for Vec<OpeningElement> {
         point: &[OpeningElement],
         offset: u64,
     ) -> Result<OpeningElement, PointsError> {
-        crate::points::reach(offset, self.len() as u64)?;
+        crate::points::reach(offset, main.min(self.len()) as u64)?;
         let mut sum = [OpeningElement::zero()];
         for (t, &w) in (0..).zip(self).take(main) {
             add_row_entry(&mut sum, 0, point, offset + t, w);
@@ -78,7 +78,9 @@ impl SourceWeight for Vec<OpeningElement> {
         rows: Range<u64>,
         offset: u64,
     ) -> Result<Vec<OpeningElement>, PointsError> {
-        crate::points::reach(offset, self.len() as u64)?;
+        if main < self.len() {
+            crate::points::reach(offset, self.len() as u64)?;
+        }
         let mut sums = row_zeros(&rows, offset)?;
         for (t, &w) in (0..).zip(self).skip(main) {
             add_row_entry(&mut sums, rows.start, fold, offset + t, w);
