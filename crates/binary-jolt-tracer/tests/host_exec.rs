@@ -258,7 +258,15 @@ fn native_segment_load_window_matches_interpreter() {
         words.push(immediate(0x03, width, 11 + width, 10, 0));
         words.push(immediate(0x03, width, 18 + width, 10, 7));
     }
-    words.push(JOLT_SUCCESS_WORD);
+    words.extend([
+        addi(25, 10, 8),
+        ld(26, 25, -8),
+        ld(25, 25, 0),
+        sd(25, 10, 0),
+        sd(26, 10, 8),
+        ld(10, 10, 0),
+        JOLT_SUCCESS_WORD,
+    ]);
     let fixture = Fixture::from_words(
         &words,
         MemoryConfig {
@@ -283,6 +291,7 @@ fn native_segment_load_window_matches_interpreter() {
     }
     assert_eq!(total, 2);
     assert!(interpreter.next_segment().unwrap().is_none());
+    assert_eq!(native.take_dirty_pages(), interpreter.take_dirty_pages());
     assert_data(native.data(), interpreter.data());
     assert_eq!(native.dimensions(), interpreter.dimensions());
 }

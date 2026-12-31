@@ -26,7 +26,7 @@ const OFF_STORE_LO_FAST: i32 = 24;
 const OFF_STORE_WORDS_FAST: i32 = 32;
 const OFF_STORE_SPAN_FAST: i32 = 40;
 const OFF_STORE_REL_BIAS: i32 = 48;
-const OFF_REL_WORD_BIAS: i32 = 56;
+const OFF_WORD_ORIGIN: i32 = 56;
 const OFF_MAX_REL: i32 = 64;
 const OFF_DIRTY_MARKS: i32 = 72;
 const OFF_COUNTS: i32 = 80;
@@ -1527,8 +1527,9 @@ fn emit_load(
     let w = width(kind);
     let signed = matches!(kind, Kind::LB | Kind::LH | Kind::LW);
     let sink_spilled = domain.is_none() && matches!(rd, RegLoc::Spilled(_));
+    emit_ea(out, rs1, imm, 0);
+    out.push_str("mov rdx,rax\n");
     if w == 8 {
-        emit_ea(out, rs1, imm, 0);
         writeln!(
             out,
             "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
@@ -1542,23 +1543,23 @@ fn emit_load(
             RegLoc::Pinned(p) => {
                 writeln!(
                     out,
-                    "mov {},[r14+rax*8]\nmov [r13],{}\nadd r13,8",
+                    "mov {},[r14+rdx]\nmov [r13],{}\nadd r13,8",
                     p.r64, p.r64
                 )
                 .unwrap();
             }
             RegLoc::Spilled(off) => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+                out.push_str("mov rdx,[r14+rdx]\nmov [r13],rdx\nadd r13,8\n");
                 if !sink_spilled {
                     writeln!(out, "mov {},rdx", mem64(off)).unwrap();
                 }
             }
             RegLoc::Zero => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+                out.push_str("mov rdx,[r14+rdx]\nmov [r13],rdx\nadd r13,8\n");
             }
         }
     } else {
-        emit_ea(out, rs1, imm, 0);
+        out.push_str("and rdx,-8\n");
         writeln!(
             out,
             "sub rax,{}\ncmp rax,{}\njae .L_cold_{id}",
@@ -1585,7 +1586,7 @@ fn emit_load(
         writeln!(
             out,
             "shr rax,3\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
+             mov rdx,[r14+rdx]\nmov [r13],rdx\nadd r13,8",
             mem64(OFF_MAX_REL),
         )
         .unwrap();
@@ -1670,8 +1671,8 @@ fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
 fn emit_store_census(out: &mut String, span_words: u64) {
     writeln!(
         out,
-        "add rax,{}\nmov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
-        mem64(OFF_REL_WORD_BIAS),
+        "shr rax,3\nsub rax,{}\nmov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
+        mem64(OFF_WORD_ORIGIN),
         mem64(OFF_DIRTY_MARKS),
     )
     .unwrap();
@@ -1713,27 +1714,25 @@ fn emit_store(
     domain: Option<u8>,
 ) {
     let w = width(kind);
+    emit_ea(out, rs1, imm, 0);
+    writeln!(out, "mov rdx,rax\nsub rdx,{}", mem64(OFF_STORE_LO_FAST)).unwrap();
     if w == 8 {
-        emit_ea(out, rs1, imm, 0);
         writeln!(
             out,
-            "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             add rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
+            "ror rdx,3\ncmp rdx,{}\njae .L_cold_{id}\n\
+             add rdx,{}\ncmp rdx,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
              xor ecx,ecx",
-            mem64(OFF_STORE_LO_FAST),
             mem64(OFF_STORE_WORDS_FAST),
             mem64(OFF_STORE_REL_BIAS),
             mem64(OFF_MAX_REL),
         )
         .unwrap();
-        emit_sd_word(out, "[r14+rax*8]", "[r13]", rs2);
+        emit_sd_word(out, "[r14+rax]", "[r13]", rs2);
         out.push_str("add r13,8\n");
     } else {
-        emit_ea(out, rs1, imm, 0);
         writeln!(
             out,
-            "sub rax,{}\ncmp rax,{}\njae .L_cold_{id}\nmov ecx,eax\nand ecx,7",
-            mem64(OFF_STORE_LO_FAST),
+            "cmp rdx,{}\njae .L_cold_{id}\nmov ecx,eax\nand ecx,7\nand rax,-8",
             mem64(OFF_STORE_SPAN_FAST),
         )
         .unwrap();
@@ -1752,8 +1751,8 @@ fn emit_store(
         }
         writeln!(
             out,
-            "shr rax,3\nadd rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n\
+            "shr rdx,3\nadd rdx,{}\ncmp rdx,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
+             mov rdx,[r14+rax]\nmov [r13],rdx\nadd r13,8\n\
              mov {},rax\nshl ecx,3",
             mem64(OFF_STORE_REL_BIAS),
             mem64(OFF_MAX_REL),
@@ -1781,7 +1780,7 @@ fn emit_store(
         }
         writeln!(
             out,
-            "mov rax,{}\nmov [r14+rax*8],rdx\ncmp rdx,1\nsbb rcx,rcx\n\
+            "mov rax,{}\nmov [r14+rax],rdx\ncmp rdx,1\nsbb rcx,rcx\n\
              cmp qword ptr [r13-8],1\nadc rcx,0",
             mem64(OFF_LOADED),
         )
@@ -1793,7 +1792,7 @@ fn emit_store(
 
     writeln!(
         cold,
-        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
+        ".L_max_{id}:\nmov {},rdx\njmp .L_amax_{id}\n\
          .L_cold_{id}:",
         mem64(OFF_MAX_REL),
     )
@@ -1836,7 +1835,7 @@ fn emit_ld_run(
     emit_ea(out, rs1, min_imm, 0);
     writeln!(
         out,
-        "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rld_cold_{first_id}",
+        "mov rdx,rax\nsub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rld_cold_{first_id}",
         mem64(OFF_LOAD_LO),
         mem64(OFF_LOAD_WORDS),
     )
@@ -1858,7 +1857,7 @@ fn emit_ld_run(
         )
         .unwrap();
     }
-    writeln!(out, ".L_rld_amax_{first_id}:\nlea rax,[r14+rax*8]").unwrap();
+    writeln!(out, ".L_rld_amax_{first_id}:\nlea rax,[r14+rdx]").unwrap();
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -1945,7 +1944,7 @@ fn emit_sd_run(
     emit_ea(out, rs1, min_imm, 0);
     writeln!(
         out,
-        "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rsd_cold_{first_id}",
+        "mov rdx,rax\nsub rdx,{}\nror rdx,3\ncmp rdx,{}\njae .L_rsd_cold_{first_id}",
         mem64(OFF_STORE_LO_FAST),
         mem64(OFF_STORE_WORDS_FAST),
     )
@@ -1953,40 +1952,40 @@ fn emit_sd_run(
     if span_words != 0 {
         writeln!(
             out,
-            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rsd_cold_{first_id}",
+            "add rdx,{span_words}\ncmp rdx,{}\njae .L_rsd_cold_{first_id}",
             mem64(OFF_STORE_WORDS_FAST),
         )
         .unwrap();
+        // For lo < hi, lo ^ hi exceeds lo exactly when their bit widths differ.
+        // The census can apply one delta only within a single width bucket.
+        writeln!(
+            out,
+            "shr rax,3\nsub rax,{}\nlea rcx,[rax+{span_words}]\n\
+             xor rcx,rax\ncmp rcx,rax\nja .L_rsd_cold_{first_id}",
+            mem64(OFF_WORD_ORIGIN),
+        )
+        .unwrap();
     }
-    writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
+    writeln!(
+        out,
+        "add rdx,{}\ncmp rdx,{}\njg .L_rsd_max_{first_id}\n.L_rsd_amax_{first_id}:",
+        mem64(OFF_STORE_REL_BIAS),
+        mem64(OFF_MAX_REL),
+    )
+    .unwrap();
     if span_words != 0 {
-        writeln!(
-            out,
-            "mov rdx,rax\nadd rdx,{}\nlea rcx,[rdx+{span_words}]\n\
-             lzcnt rdx,rdx\nlzcnt rcx,rcx\ncmp rdx,rcx\njne .L_rsd_cold_{first_id}\n\
-             lea rcx,[rax+{span_words}]\ncmp rcx,{}\njg .L_rsd_max_{first_id}",
-            mem64(OFF_REL_WORD_BIAS),
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
-    } else {
-        writeln!(
-            out,
-            "cmp rax,{}\njg .L_rsd_max_{first_id}",
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
+        emit_ea(out, rs1, min_imm, 0);
     }
-    writeln!(out, ".L_rsd_amax_{first_id}:\nxor ecx,ecx").unwrap();
+    out.push_str("xor ecx,ecx\n");
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
         let tape_off = m * 8;
         let rs2 = regmap.loc(o.rs2.unwrap_or(0));
         let slot = if byte_off == 0 {
-            "[r14+rax*8]".to_string()
+            "[r14+rax]".to_string()
         } else {
-            format!("[r14+rax*8+{byte_off}]")
+            format!("[r14+rax+{byte_off}]")
         };
         let dst = if tape_off == 0 {
             "[r13]".to_string()
@@ -2000,10 +1999,9 @@ fn emit_sd_run(
     writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
     // Cold max update and per-instruction slow-access fallback.
-    let max_src = if span_words != 0 { "rcx" } else { "rax" };
     writeln!(
         cold,
-        ".L_rsd_max_{first_id}:\nmov {},{max_src}\njmp .L_rsd_amax_{first_id}\n\
+        ".L_rsd_max_{first_id}:\nmov {},rdx\njmp .L_rsd_amax_{first_id}\n\
          .L_rsd_cold_{first_id}:",
         mem64(OFF_MAX_REL),
     )
@@ -2710,7 +2708,9 @@ fn emit_dispatch_asm(
     )
     .unwrap();
 
-    // jolt_x86_refresh_obs: refreshes r14 and single-check frame bounds from node & seg
+    // r14 + guest byte address is the host pointer. Bounds and the observed
+    // maximum still use indices relative to the current window, independently
+    // of the address chain feeding the next guest instruction.
     // (clobbers rax, rcx, rdx, r8, r9, r10, r11; updates r14).
     writeln!(
         s,
@@ -2729,11 +2729,11 @@ fn emit_dispatch_asm(
          .L_ro_min0:\nxor eax,eax\n\
          .L_ro_clamp:\n\
          mov r8,[r9+{OFF_SEG_RAM_WORDS}]\ncmp rax,r8\ncmova rax,r8\n\
-         mov r11,[rdx+{}]\nlea r14,[r11+rax*8]\n\
+         mov r14,[rdx+{}]\nsub r14,r10\n\
          lea rcx,[r10+rax*8]\nmov {},rcx\n\
          sub r8,rax\nmov {},r8\n\
          mov r8,[r9+{OFF_SEG_RAM_SPAN}]\nmov r11,rax\nshl r11,3\nsub r8,r11\nmov {},r8\n\
-         mov r8,[r9+{OFF_SEG_RAM_WORD_BIAS}]\nadd r8,rax\nmov {},r8\n\
+         mov r8,r10\nshr r8,3\nsub r8,[r9+{OFF_SEG_RAM_WORD_BIAS}]\nmov {},r8\n\
          mov r11,[r9+{OFF_SEG_STORE_LO}]\ncmp rcx,r11\nja .L_ro_store_clamped\n\
          mov {},r11\n\
          mov r8,[r9+{OFF_SEG_STORE_WORDS}]\nmov {},r8\n\
@@ -2772,7 +2772,7 @@ fn emit_dispatch_asm(
         mem64(OFF_LOAD_LO),
         mem64(OFF_LOAD_WORDS),
         mem64(OFF_LOAD_SPAN),
-        mem64(OFF_REL_WORD_BIAS),
+        mem64(OFF_WORD_ORIGIN),
         mem64(OFF_STORE_LO_FAST),
         mem64(OFF_STORE_WORDS_FAST),
         mem64(OFF_STORE_SPAN_FAST),
@@ -2907,8 +2907,8 @@ fn emit_dispatch_asm(
                  jle 1f\n\
                  mov {},rdx\n\
                  1:\n\
-                 mov rdx,[r14+rax*8+8]\n\
-                 mov rax,[r14+rax*8]\n\
+                 and rdx,-8\nmov rax,[r14+rdx]\n\
+                 mov rdx,[r14+rdx+8]\n\
                  mov [r13],rax\n\
                  mov [r13+8],rdx\n\
                  add r13,16\n\
@@ -3013,7 +3013,7 @@ fn emit_dispatch_asm(
              lea rax,[r10+r11]\ncmp rax,{}\nja .L_cold_to_c\n\
              mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\njbe .L_cold_to_c\n\
              shr r10,3\nlea rax,[r10+1]\ncmp rax,{}\njle 1f\nmov {},rax\n1:\n\
-             mov rax,[r14+r10*8]\nmov rdx,[r14+r10*8+8]\n\
+             and r8,-8\nmov rax,[r14+r8]\nmov rdx,[r14+r8+8]\n\
              mov [r13],rax\nmov [r13+8],rdx\nadd r13,16\n\
              mov r10,{}\nmov r10,[r10+{OFF_SEG_CENSUS}]\ninc qword ptr [r10+{OFF_CENSUS_STRADDLES}]\n\
              mov r10,{}\nmov r10,[r10+8]\nshr r10,32\nshl r10,3\nadd r10,rcx\n\
@@ -3092,11 +3092,9 @@ fn emit_dispatch_asm(
         off.max_addr,
     )
     .unwrap();
-    emit_load_imm(&mut s, "r9", "r9d", RAM_START_ADDRESS);
     writeln!(
         s,
-        "sub rdx,r9\nshr rdx,3\n\
-         mov rax,[rax+{}]\nlea r9,[rax+rdx*8]\n\
+        "lea r9,[r14+rdx]\nshr rdx,3\nsub rdx,{}\n\
          mov rax,[r9]\nmov [r13],rax\nadd r13,8\n\
          cmp r11d,8\njne .L_cold_store_sub\n\
          mov r10,{}\njmp .L_cold_store_wr\n\
@@ -3106,17 +3104,15 @@ fn emit_dispatch_asm(
          shlx r10,r10,rcx\nandn r10,r10,rax\nor r10,r11\n\
          .L_cold_store_wr:\n\
          mov [r9],r10\n\
-         mov r11,{}\nadd rdx,[r11+{OFF_SEG_RAM_WORD_BIAS}]\n\
          mov r9,rdx\nshr r9,12\nmov r11,{}\nmov byte ptr [r11+r9],1\n\
          test rax,rax\nsete al\ntest r10,r10\nsete cl\ncmp al,cl\nje 6f\n\
          movzx ecx,cl\nneg rcx\nor rcx,1\n\
          lzcnt r9,rdx\nneg r9\nshl r9,3\nadd r9,{}\nadd qword ptr [r9],rcx\n6:\n\
          mov r10,{}\nmov eax,dword ptr [r10+8]\ncmp eax,{NO_DOMAIN_U32}\njae .L_cold_fast_ret\n\
          mov r10,{}\ninc qword ptr [r10+rax*8]\njmp .L_cold_fast_ret",
-        off.ram,
+        mem64(OFF_WORD_ORIGIN),
         mem64(OFF_COLD_B),
         mem64(OFF_COLD_B),
-        mem64(OFF_SEG),
         mem64(OFF_DIRTY_MARKS),
         mem64(OFF_CENSUS_NZ_BASE),
         mem64(OFF_COLD_DESC),
