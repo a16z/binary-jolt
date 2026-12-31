@@ -236,6 +236,12 @@ fn native_segment_load_window_matches_interpreter() {
         addi(4, 0, -128),
         sd(4, 10, 0),
         sd(4, 10, 8),
+        sd(0, 10, 8),
+        sd(4, 10, 16),
+        sd(4, 10, 24),
+        sd(0, 10, 32),
+        sd(0, 10, 16),
+        sd(4, 10, 8),
         ld(5, 10, 512),
     ];
     words.resize(SEGMENT_ROWS, addi(0, 0, 0));
