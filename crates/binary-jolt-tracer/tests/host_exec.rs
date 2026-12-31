@@ -61,7 +61,7 @@ impl Fixture {
             max_input_size: 0,
             max_output_size: 8,
             max_trusted_advice_size: 0,
-            max_untrusted_advice_size: 24,
+            max_untrusted_advice_size: 32,
         };
         let layout = MemoryLayout::try_new(&memory).unwrap();
         let io_pc = RAM_START_ADDRESS + 33 * INSTRUCTION_BYTES;
