@@ -371,6 +371,8 @@ require additional arguments.
 
 #### Public layout and one offset function
 
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
+
 A **cell** holds one native field element or 128 packed bits. Number bits
 from zero, least significant first. Let `T` be the cycle capacity and `P_C`
 the committed sheet count after the clear placement rule. Keep the clear
@@ -539,6 +541,8 @@ extra inputs, no shift, the old schedule, hashes and transcript. This
 case bypasses the private layout entirely.
 
 #### Sizing and schedule selection
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 Run the counting verifier of [S4, Pad region sizing](zk-hidden-shape.md#pad-region-sizing)
 on each candidate geometry, before committing. Fix configuration, suite,
@@ -1429,6 +1433,8 @@ route use one fixed committed node profile over private clear children,
 with its own bounds, certificate and P8 review.
 
 #### Catalogue and certification
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 Use [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
 and [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators).

@@ -580,6 +580,8 @@ whole-proof hiding bound from Intent and a separate soundness check.
 
 #### Catalogue and generators
 
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
+
 Freeze `crates/binary-jolt-verifier/src/whir/params.rs::PARAMETER_SETS` in ID order.
 The following pairs are `(log_inverse_rate, shrink)`, computed from source.
 The rate is two raised to minus the first coordinate.
@@ -1506,6 +1508,8 @@ twice and require identical tuples and fields per use and disjoint
 streams across uses.
 
 #### Compatibility
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 The clear compatibility baseline is the byte gate. It measured 13 clear SHA3-256 set-`5` proofs from
 11 fixtures. These exercise public and committed RV64I, committed advice, Zbc, Xgf128,
