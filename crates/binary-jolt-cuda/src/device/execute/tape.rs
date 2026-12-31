@@ -13,10 +13,32 @@ const GROUP: usize = 8192;
 const SLOTS: usize = 8192;
 pub(super) const LENGTH_SHIFT: u32 = 48;
 
-/// Keep one allocation per program. Concurrent chunks borrow separate buffers
-/// until the last owner of each packed tape releases it.
+/// A single spare buffer. Concurrent cuts always own disjoint allocations.
 #[derive(Clone, Default)]
 pub(super) struct TapePool(Arc<Mutex<Vec<u64>>>);
+
+impl TapePool {
+    fn take(&self) -> Vec<u64> {
+        take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub(super) fn recycle(&self, mut data: Vec<u64>) {
+        let mut spare = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if spare.capacity() < data.capacity() {
+            std::mem::swap(&mut *spare, &mut data);
+        }
+    }
+
+    pub(super) fn gather(&self, slices: &[&[u64]], len: usize) -> Result<Vec<u64>, ExecError> {
+        let mut words = self.take();
+        if words.capacity() < len {
+            words = word_buffer(len);
+        } else {
+            words.resize(len, 0);
+        }
+        gather_into(slices, words)
+    }
+}
 
 impl Debug for TapePool {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
@@ -48,10 +70,7 @@ impl Deref for PackedTape {
 
 impl Drop for PackedTape {
     fn drop(&mut self) {
-        let mut spare = self.pool.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if spare.len() < self.data.len() {
-            *spare = take(&mut self.data);
-        }
+        self.pool.recycle(take(&mut self.data));
     }
 }
 
@@ -94,7 +113,10 @@ fn word_buffer(len: usize) -> Vec<u64> {
 /// Split the destination before dispatch so workers can copy and first-touch
 /// disjoint ranges in parallel without changing the order of the source.
 pub(super) fn gather(slices: &[&[u64]], len: usize) -> Result<Vec<u64>, ExecError> {
-    let mut words = word_buffer(len);
+    gather_into(slices, word_buffer(len))
+}
+
+fn gather_into(slices: &[&[u64]], mut words: Vec<u64>) -> Result<Vec<u64>, ExecError> {
     let mut rest = words.as_mut_slice();
     let jobs = slices
         .chunks(128)
@@ -141,7 +163,7 @@ pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, Exe
     if (capacity as u64) >= (1 << (LENGTH_SHIFT - 1)) {
         return Err(ExecError::Overflow("tape literal offset"));
     }
-    let mut packed = take(&mut *pool.0.lock().unwrap_or_else(PoisonError::into_inner));
+    let mut packed = pool.take();
     if packed.len() < capacity {
         // Leave room for variation between cuts. Only the used prefix is uploaded.
         packed = word_buffer(capacity.saturating_add(capacity / 4));

@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use super::{
     finalize_selector_counts, unpack_port_sidecars, DeviceBinaryOp, DeviceSidecars, ExecArgs,
     ExecChunkInput, ExecError, ExecFault, ExecFaultCode, ExecSidecarPortRaw, ExecStats,
-    ProofContext, SELECTOR_ROWS,
+    ProofContext, TapePool, SELECTOR_ROWS,
 };
 use crate::device::ffi::{bjg_exec_admission, MEMCPY_DEVICE_TO_HOST};
 use crate::device::{telemetry, DeviceTable};
@@ -15,7 +15,8 @@ use crate::device::{telemetry, DeviceTable};
 fn status(
     ctx: &ProofContext,
     args: &ExecArgs,
-    chunk: &ExecChunkInput,
+    expected_segments: u64,
+    expected_rows: u64,
 ) -> Result<[u64; SELECTOR_ROWS], ExecError> {
     let mut selectors = [0_u64; SELECTOR_ROWS];
     {
@@ -51,8 +52,6 @@ fn status(
             covered_segments: stats_words[0],
             covered_rows: stats_words[1],
         };
-        let expected_segments = chunk.segments.len() as u64;
-        let expected_rows = u64::from(chunk.admitted_rows);
         if stats.covered_segments != expected_segments || stats.covered_rows != expected_rows {
             return Err(ExecError::IncompleteCoverage {
                 covered_segments: stats.covered_segments,
@@ -81,8 +80,21 @@ fn append<const N: usize, T: Send>(
 pub(super) fn records<T>(
     scratch: &DeviceTable<T>,
     args: &ExecArgs,
-    chunk: &ExecChunkInput,
-) -> Result<DeviceSidecars, ExecError> {
+    chunk: ExecChunkInput,
+    raw_tape_pool: &TapePool,
+) -> Result<(DeviceSidecars, Vec<u64>), ExecError> {
+    let expected_segments = chunk.segments.len() as u64;
+    // Uploads have copied these inputs into owned staging. Reclaim them during
+    // replay, retaining the uncompressed words until the port ranges are checked.
+    tracing::info_span!("cuda.exec.reclaim.inputs").in_scope(|| {
+        drop((
+            chunk.checkpoints,
+            chunk.segments,
+            chunk.ports,
+            chunk.expected_records,
+            chunk.packed_tape,
+        ));
+    });
     let ctx = &scratch.ctx;
     let device = ctx.device();
     let sc = chunk.sidecar_counts;
@@ -162,7 +174,7 @@ pub(super) fn records<T>(
             status_bytes = (SELECTOR_ROWS + 5) * 8,
         )
         .entered();
-        let selectors = status(ctx, args, chunk)?;
+        let selectors = status(ctx, args, expected_segments, u64::from(chunk.admitted_rows))?;
         tracing::info!(
             elapsed_us = start.elapsed().as_micros() as u64,
             mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
@@ -223,24 +235,28 @@ pub(super) fn records<T>(
     };
     drop(guard);
     let (port_calls, port_pre_words) = unpack_port_sidecars(&raw, &chunk.tape, &chunk.post_words)?;
+    tracing::info_span!("cuda.exec.reclaim.tape").in_scope(|| raw_tape_pool.recycle(chunk.tape));
     let selector_counts = finalize_selector_counts(
         selectors,
         chunk.admitted_rows,
         chunk.cycles,
         chunk.padding_selector,
     )?;
-    Ok(DeviceSidecars {
-        resident_bigint_counts: chunk.bigint_counts,
-        resident_keccak_counts: Some(chunk.keccak_counts),
-        m_ops: if sc.m == 0 {
-            DeviceMRecords::default()
-        } else {
-            DeviceMRecords::Resident(chunk.m_counts)
+    Ok((
+        DeviceSidecars {
+            resident_bigint_counts: chunk.bigint_counts,
+            resident_keccak_counts: Some(chunk.keccak_counts),
+            m_ops: if sc.m == 0 {
+                DeviceMRecords::default()
+            } else {
+                DeviceMRecords::Resident(chunk.m_counts)
+            },
+            port_calls,
+            port_pre_words: port_pre_words.into(),
+            straddles,
+            binary_ops,
+            selector_counts,
         },
-        port_calls,
-        port_pre_words: port_pre_words.into(),
-        straddles,
-        binary_ops,
-        selector_counts,
-    })
+        chunk.post_words,
+    ))
 }

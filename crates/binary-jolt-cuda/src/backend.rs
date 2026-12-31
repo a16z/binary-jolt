@@ -764,7 +764,7 @@ impl CudaSession<'_> {
                         &claimed,
                         total_rows,
                         program,
-                        &chunk,
+                        chunk,
                     )
                 })
             })
@@ -816,7 +816,7 @@ impl CudaSession<'_> {
         Ok(DeviceChunkOutput {
             exec_id,
             sidecars: output.sidecars,
-            post_words: chunk.into_post_words(),
+            post_words: output.post_words,
             resident_bigint: None,
         })
     }

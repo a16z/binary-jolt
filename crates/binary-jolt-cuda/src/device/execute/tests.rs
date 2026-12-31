@@ -2,7 +2,7 @@
 mod timing;
 
 #[cfg(feature = "test-utils")]
-use super::tape::LENGTH_SHIFT;
+use super::tape::{TapePool, LENGTH_SHIFT};
 use std::ptr;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode};
@@ -1674,6 +1674,16 @@ fn parallel_fragment_gather_matches_serial_prefixes() {
     assert_eq!(
         super::tape::gather(&slices, expected.len()).unwrap(),
         expected
+    );
+    let pool = TapePool::default();
+    pool.recycle(vec![u64::MAX; expected.len() + 10]);
+    let gathered = pool.gather(&slices, expected.len()).unwrap();
+    assert_eq!(gathered, expected);
+    pool.recycle(gathered);
+    let reversed: Vec<_> = slices.iter().rev().copied().collect();
+    assert_eq!(
+        pool.gather(&reversed, expected.len()).unwrap(),
+        reversed.concat()
     );
     assert!(super::tape::gather(&slices, expected.len() - 1).is_err());
     assert!(super::tape::gather(&slices, expected.len() + 1).is_err());

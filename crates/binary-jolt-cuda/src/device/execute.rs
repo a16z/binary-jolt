@@ -516,6 +516,7 @@ static NEXT_EXEC_PROGRAM_ID: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone, Debug)]
 pub struct ExecProgram {
     tape_pool: TapePool,
+    raw_tape_pool: TapePool,
     program_id: u64,
     binding_digest: Option<[u8; 32]>,
     layout: Layout,
@@ -660,6 +661,7 @@ impl ExecProgram {
 
         Ok(Self {
             tape_pool: TapePool::default(),
+            raw_tape_pool: TapePool::default(),
             program_id: NEXT_EXEC_PROGRAM_ID.fetch_add(1, Ordering::Relaxed),
             binding_digest: None,
             layout: layout.clone(),
@@ -1654,10 +1656,6 @@ impl ExecChunkInput {
         }
     }
 
-    pub fn into_post_words(self) -> Vec<u64> {
-        self.post_words
-    }
-
     /// Builds a validated [`ExecChunkInput`] directly from unsplit scout segments
     /// and a single [`SegmentData`] slab, moving `tape` and `post_words` without copying.
     pub fn from_segment_data(
@@ -1899,7 +1897,7 @@ impl ExecChunkInput {
         )
         .entered();
         let (tape, (post_words, records)) = rayon::join(
-            || tape::gather(&tape_slices, tape_len),
+            || program.raw_tape_pool.gather(&tape_slices, tape_len),
             || {
                 rayon::join(
                     || tape::gather(&post_slices, post_len),
@@ -2295,6 +2293,7 @@ fn enqueue_segments<'a>(
 
 /// Arena-resident outputs produced by [`execute_planned_segments`].
 pub(crate) struct ArenaExecOutput {
+    pub post_words: Vec<u64>,
     pub words: Vec<DeviceTable<u64>>,
     pub index: DeviceTable<u32>,
     pub ram_trace: Option<RamTrace>,
@@ -2376,7 +2375,7 @@ pub(crate) fn execute_planned_segments(
     claim: &ClaimedRows,
     total_rows: usize,
     program: &ExecProgram,
-    chunk: &ExecChunkInput,
+    chunk: ExecChunkInput,
 ) -> Result<ArenaExecOutput, ExecError> {
     let _span = tracing::info_span!(
         "cuda.exec.segments",
@@ -2568,7 +2567,7 @@ pub(crate) fn execute_planned_segments(
         sidecar_binary: ptr_at(bin_off, bin_bytes).cast::<DeviceBinaryOp>(),
         selector_counts: base_scratch.wrapping_byte_add(sel_off).cast::<u64>(),
     };
-    let args = build_exec_args(program, chunk, &ptrs)?;
+    let args = build_exec_args(program, &chunk, &ptrs)?;
 
     {
         let _run = tracing::info_span!("cuda.exec.segments.kernel").entered();
@@ -2580,8 +2579,6 @@ pub(crate) fn execute_planned_segments(
         enqueue_segments(ctx, leases, &args)?;
     }
 
-    let sidecars = tracing::info_span!("cuda.exec.admission")
-        .in_scope(|| admission::records(&scratch, &args, chunk))?;
     let arena = ExecSidecarArena {
         crossing_calls: Default::default(),
         crossing_words: Default::default(),
@@ -2615,7 +2612,6 @@ pub(crate) fn execute_planned_segments(
         lowest: args.lowest_address,
         ram_words: args.ram_address_limit / WORD_BYTES,
     };
-    drop(prog_tbl);
 
     let constant_suffix = if chunk.admitted_rows < chunk.cycles {
         let start = (chunk.admitted_rows as usize + 2)
@@ -2633,7 +2629,11 @@ pub(crate) fn execute_planned_segments(
     let ram_trace =
         ram_trace_tbl.map(|tbl| RamTrace::from_expansion(tbl, ram_bits, cycles.ilog2() as usize));
 
+    let (sidecars, post_words) = tracing::info_span!("cuda.exec.admission")
+        .in_scope(|| admission::records(&arena.scratch, &args, chunk, &program.raw_tape_pool))?;
+    drop(prog_tbl);
     Ok(ArenaExecOutput {
+        post_words,
         words,
         index,
         ram_trace,
