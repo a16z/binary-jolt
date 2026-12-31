@@ -235,7 +235,9 @@ fn obligations_come_from_producers() {
         let mut recording = Recording::new(&plan).unwrap();
         recording.open(&event(0), Action::Skip).unwrap();
         recording.open(&event(1), Action::Send).unwrap();
-        let first = recording.read(PadIndex(0), f(1)).and_then(|x| recording.form(x));
+        let first = recording
+            .read(PadIndex(0), f(1))
+            .and_then(|x| recording.form(x));
         assert_eq!(first, Ok(AffineRow::masked(f(1), PadIndex(0))));
         for pad in 1..3 {
             assert!(recording.read(PadIndex(pad), f(1)).is_ok());

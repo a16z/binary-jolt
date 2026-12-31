@@ -250,7 +250,8 @@ fn range_products<F: JoltField>(g: &[[F; 2]], hs: Range<u64>) -> impl Iterator<I
 /// `Offset` unless every coordinate `offset + t` of a cell `t < cells` fits a `u64`.
 pub fn reach(offset: u64, cells: u64) -> Result<(), PointsError> {
     let fits = offset.checked_add(cells.saturating_sub(1)).is_some();
-    fits.then_some(()).ok_or(PointsError::Offset { offset, cells })
+    fits.then_some(())
+        .ok_or(PointsError::Offset { offset, cells })
 }
 
 /// Bit `l` of `value`, zero from bit 64 on.
@@ -1226,6 +1227,9 @@ mod tests {
         let mut f = vec![[one, one]; 129];
         assert_eq!(shifted_rows(&[], 2..3, 0, &f, 3), Ok(vec![one]));
         f[100] = [F128::from_raw(3), F128::zero()];
-        assert_eq!(shifted_rows(&[], 2..3, 0, &f, 3), Ok(vec![F128::from_raw(3)]));
+        assert_eq!(
+            shifted_rows(&[], 2..3, 0, &f, 3),
+            Ok(vec![F128::from_raw(3)])
+        );
     }
 }
