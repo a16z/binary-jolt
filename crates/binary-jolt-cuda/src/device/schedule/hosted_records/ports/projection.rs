@@ -31,6 +31,7 @@ use binary_jolt_verifier::statement::CheckedInputs;
 use jolt_field::{Zero, F128};
 use jolt_transcript::{protocol_tag, ProverState};
 use rayon::prelude::*;
+use tracing::Span;
 
 use super::super::super::bigint::view::ResidentBigintPortView;
 use super::super::super::bytecode::projection::{
@@ -869,9 +870,10 @@ impl PortProjectionPlan {
             jobs.push((plan, members, source.live));
             resolved.push(source);
         }
+        let parent = Span::current();
         let images: Vec<_> = jobs
             .into_par_iter()
-            .map(|(plan, members, live)| (plan, plan.lower(members, live)))
+            .map(|(plan, members, live)| (plan, plan.lower(&parent, members, live)))
             .collect();
         images
             .into_iter()
@@ -882,10 +884,12 @@ impl PortProjectionPlan {
 
     fn lower(
         &self,
+        parent: &Span,
         members: &[Box<dyn HostedProver>],
         live: usize,
     ) -> Result<CompactPortFamilyImage, BinaryJoltProverError> {
         let _span = tracing::info_span!(
+            parent: parent,
             "cuda.memory.bytecode.record_check.upload.port.lower",
             family = self.family_id(),
             kind = ?self.geometry.kind(),
