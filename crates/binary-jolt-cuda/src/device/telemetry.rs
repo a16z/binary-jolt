@@ -245,9 +245,7 @@ impl DeviceTelemetry {
     }
 }
 
-/// Counts one call of the runtime or launcher `symbol`: `cudaGraphLaunch` is a
-/// launch, and every `bjg_*`, `bje_*`, and `binary_jolt_launch_*` launcher is a launch,
-/// or a captured launcher call when this thread is [`capturing`].
+/// Counts runtime calls and distinguishes captured kernel launches from direct launches.
 pub(crate) fn called(symbol: &str) {
     if matches!(
         symbol,
@@ -265,10 +263,7 @@ pub(crate) fn called(symbol: &str) {
     }
     let (graph_launch, captured) = if symbol == "cudaGraphLaunch" {
         (true, false)
-    } else if symbol.starts_with("bjg_")
-        || symbol.starts_with("bje_")
-        || symbol.starts_with("binary_jolt_launch_")
-    {
+    } else if symbol.starts_with("bjg_") || symbol.starts_with("binary_jolt_launch_") {
         (false, CAPTURING.get())
     } else {
         return;
