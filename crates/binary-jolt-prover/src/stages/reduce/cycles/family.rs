@@ -230,9 +230,10 @@ impl FamilyProver {
         rows: Option<Arc<[BitsRow]>>,
         m_only: bool,
     ) -> Result<Self, BinaryJoltProverError> {
-        let _span = match &rows {
-            Some(_) => tracing::info_span!("mext.reduce_cycles.setup"),
-            None => tracing::info_span!("mext.reduce_cycles.setup.resident"),
+        let _span = if rows.is_some() {
+            tracing::info_span!("mext.reduce_cycles.setup")
+        } else {
+            tracing::info_span!("mext.reduce_cycles.setup.resident")
         }
         .entered();
         if let Some(rows) = &rows {
