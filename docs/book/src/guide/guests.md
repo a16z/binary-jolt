@@ -27,9 +27,9 @@ and `_xbigint` for the other add-ons that are on. The paper's RV64IM\_Zicclsm is
 and the production configuration enables all six. [Configurations and proof
 profiles](configurations.md) explains how to choose one.
 
-Binary Jolt does not support compressed instructions (C), atomics (A), floating point (F, D),
-control and status registers (Zicsr), or privileged and system instructions such as `MRET`, `WFI`
-and `FENCE.I` ([Atomic, compressed and system instructions](../future/isa.md)). `FENCE` executes as
+Binary Jolt does not support bit-manipulation (`Zba`, `Zbb`, `Zbs`), compressed instructions (`C`), atomics (`A`), floating point (`F`, `D`),
+control and status registers (`Zicsr`), or privileged and system instructions such as `MRET`, `WFI`
+and `FENCE.I` ([Bit manipulation, atomic, compressed and system instructions](../future/isa.md)). `FENCE` executes as
 a no-op. `ECALL` decodes and may appear in code that never runs, but a run that executes it fails: a
 guest has no system calls.
 

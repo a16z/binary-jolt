@@ -39,7 +39,7 @@
 # Future work
 
 - [Roadmap](future/roadmap.md)
-- [Atomic, compressed and system instructions](future/isa.md)
+- [Bit manipulation, atomic, compressed and system instructions](future/isa.md)
 - [Zero knowledge](future/zero-knowledge.md)
 - [More precompiles](future/precompiles.md)
 - [Recursion and signature aggregation](future/recursion.md)

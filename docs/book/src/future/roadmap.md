@@ -11,19 +11,25 @@ smaller directions.
 
 ## Four directions
 
-### Atomic, compressed and system instructions
+### Bit manipulation, atomic, compressed and system instructions
 
-Stock RISC-V toolchains and the upstream Jolt guest runtime emit atomic memory operations (RV64A),
-compressed instructions (Zca), machine-mode CSR accesses (Zicsr) and the ECALL and MRET
-instructions of a trap path. Binary Jolt rejects all of them, so guests must be built without
-them, and stock binaries and the upstream runtime cannot be proved. The proposed design keeps one
-cycle per instruction. Each atomic or CSR instruction becomes one row with a record in a new
-read-modify-write family, and ECALL and MRET become native rows checked by a new trap family. Both
-families reach memory through the single-cycle ports that the precompile families use, and the
-machine-mode registers live in a page of RAM below the guest's memory. Compressed instructions run
-on a halfword bytecode grid that only programs with compressed code use. An empty family adds no
-header bytes, so a program that uses none of these instructions should pay little, though no cost is
-measured yet. [Atomic, compressed and system instructions](isa.md) gives the design.
+Ethereum block guests spend millions of cycles on byte swaps, scaled indexing adds and rotations
+that the ratified RISC-V bit-manipulation extension B (Zba, Zbb and Zbs) handles in one
+instruction. Stock RISC-V toolchains and the upstream Jolt guest runtime also emit atomic memory
+operations (A = Zaamo + Zalrsc), compressed instructions (Zca), machine-mode CSR accesses (Zicsr)
+and ECALL/MRET trap paths. Epoch 1 rejects all of them. The unified post-Epoch-1 design adds four
+add-ons (B, A, Sys and Zca) across both transparent and zero-knowledge proofs at one cycle per
+executed instruction, zero new base-trace columns, the same five routers and 17 short slots, and
+one 256-lane static bytecode sheet (239 of 256 lanes used). Thirty-seven of the 40 RV64 B
+instructions run directly in the native routers; `orc.b`, `cpop`, `cpopw` (BitmanipBinary) and the
+harmonized virtual-read Rmw family share one 64-row \\(\mathbb{F}\\_2\\) BitCircuit engine hosted
+in `spartan.outer`; ECALL and MRET jump through Memory access kinds 14 and 15 and check their
+four-word CSR update linearly in Trap; and Zca uses a single `Compressed` lane at degree-3
+`memory.bytecode` on a stride-2 grid. Per-family sparse headers (unified across clear and ZK
+reservation headers), per-family descriptors and a source-level `binary-jolt-program-v2` digest
+ship in the same format cut. Implementation follows Epoch 1 zero-knowledge mode, while its ordering
+relative to the other post-Epoch-1 format changes (before, after or bundled together) is not yet
+decided. [Bit manipulation, atomic, compressed and system instructions](isa.md) gives the design.
 
 ### Zero knowledge
 
@@ -66,16 +72,18 @@ gives the design.
 
 A **proposed design** has its decisions and details written and is ready to implement once its
 dependencies land. A **sketch** has a known approach and main costs, but its design or proof is
-incomplete. An **idea** has a rationale and no design. The verifier accepts one format at a time,
-so items marked "format change" ship together in a new format version
-([Formats and epochs](../08-formats.md)).
+incomplete. An **idea** has a rationale and no design. Because the verifier accepts one format at a
+time, all changes assigned to a given format epoch ship together in that cut
+([Formats and epochs](../08-formats.md)); which post-Epoch-1 items belong to which cut, and in
+what order, remains undecided.
 
 | Item | Status | Depends on | Chapter |
 |---|---|---|---|
-| Port extensions and a system page in RAM | Proposed design | Format change | [ISA](isa.md) |
-| Atomic and CSR instructions through a read-modify-write family | Proposed design | Port extensions, system page | [ISA](isa.md) |
-| ECALL and MRET as native trap rows | Proposed design | Port extensions, system page | [ISA](isa.md) |
-| Compressed instructions on a halfword grid | Proposed design | Format change | [ISA](isa.md) |
+| Post-Epoch-1 ISA format substrate: 32-bit add-on masks, per-family sparse headers with 24-bit local class IDs (clear and ZK), per-family descriptors, `program-v2` digest and non-exponential route/profile tables (compatible with planned SHA-2/BLAKE/AES and batched precompiles) | Proposed design | After Epoch 1 zero knowledge; format cut (ordering vs other format items undecided) | [ISA](isa.md) |
+| Full RV64 `B` (`Zba`, `Zbb`, `Zbs`) and unified `BitCircuit` engine (`BitmanipBinary`) | Proposed design | Post-Epoch-1 ISA format substrate | [ISA](isa.md) |
+| System page, per-port `WA_prot` and harmonized virtual-read `Rmw` family (`Zaamo`, `Zalrsc`, `Zicsr`) | Proposed design | Post-Epoch-1 ISA format substrate, `BitCircuit` | [ISA](isa.md) |
+| Native-jump `ECALL` and `MRET` via `AccessKind` 14–15 and linear `Trap` family | Proposed design | System page, per-port `WA_prot` | [ISA](isa.md) |
+| Compressed instructions (`Zca`) via 1-lane `Compressed` at degree-3 `memory.bytecode` | Proposed design | Post-Epoch-1 ISA format substrate | [ISA](isa.md) |
 | Zero-knowledge proofs | Proposed design | New proof kind and parameter sets in the current epoch | [Zero knowledge](zero-knowledge.md) |
 | A GKR prover and verifier for layered binary circuits | Sketch | None | [Precompiles](precompiles.md) |
 | SHA-256, BLAKE2s and BLAKE2b compressions | Proposed design | Layered-circuit GKR, new add-on bits | [Precompiles](precompiles.md) |

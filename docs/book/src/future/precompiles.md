@@ -193,4 +193,4 @@ batch packing of unequal partitions, and CUDA kernels ([CUDA backend](../impleme
   precompile beats software.
 - **BLAKE details.** EIP-152's variable round count, BLAKE3's extended output, and a truncated
   BLAKE2s flavour for Bonsai.
-- **New instructions.** Whether Zknh and the Zbb rotations should join the ISA.
+- **New instructions.** Whether `Zknh` should join the ISA (full RV64 `B`, including the `Zbb` rotations, is specified in [Bit manipulation, atomic, compressed and system instructions](isa.md)).
