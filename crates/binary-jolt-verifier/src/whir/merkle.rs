@@ -241,6 +241,13 @@ pub fn hash_node_in<const DOMAIN: u8>(left: &Digest, right: &Digest) -> Digest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeTag(pub [u64; 11]);
 
+impl TreeTag {
+    /// The lanes of leaf `position`'s hash input before its values.
+    pub fn prefix(&self, position: usize) -> impl Iterator<Item = u64> + '_ {
+        self.0.iter().copied().chain([position as u64])
+    }
+}
+
 /// The digest of leaf `position` of a private tree: `tag`, the position as
 /// one lane, then the leaf lanes (each field low lane first, any appended
 /// component last), hashed under `suite` like a clear leaf.
@@ -261,13 +268,7 @@ fn tagged_leaf<const DOMAIN: u8>(
     position: usize,
     leaf: impl IntoIterator<Item = u64>,
 ) -> DigestLanes {
-    let lanes: Vec<u64> = tag
-        .0
-        .iter()
-        .copied()
-        .chain([position as u64])
-        .chain(leaf)
-        .collect();
+    let lanes: Vec<u64> = tag.prefix(position).chain(leaf).collect();
     hash_lanes::<DOMAIN>(&lanes)
 }
 

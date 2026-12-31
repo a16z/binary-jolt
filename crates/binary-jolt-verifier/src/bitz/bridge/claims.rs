@@ -293,7 +293,7 @@ impl SourceId {
     /// `reduce.cycles` authenticates. Pair-gated openings `high` travel with
     /// the Xgf128 gather at the same router point. Memory-call lane sources
     /// are resolved by their family's claims.
-    pub(crate) fn native_value<D: StageDomain>(
+    pub fn native_value<D: StageDomain>(
         self,
         domain: &D,
         values: &RouterCycleValues<D::Value>,

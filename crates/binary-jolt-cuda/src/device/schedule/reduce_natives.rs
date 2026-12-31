@@ -6,11 +6,12 @@
 //! Each round sums the batched round polynomial over its cycle pairs. A pair
 //! reads every factor as a linear form `v0 + X (v0 + v1)` and multiplies the
 //! forms straight into coefficients, so a round needs no interpolation. The
-//! first four or five rounds read the committed rows. The last of these
-//! writes bank `a` at an eighth or a sixteenth of the cycles. Later rounds bind the previous
-//! challenge as they read one bank and write the other. Every challenge is a
-//! device read of the schedule's own draw, so a run enqueues the whole batch
-//! without a host wait and reads back only at the batch boundary.
+//! first pass packs the three address sequences. While binding the low
+//! three bits, identical sequences share a weighted product. Round three
+//! restores cycle order and writes bank `a` at an eighth of the cycles.
+//! Later rounds bind the previous challenge as they read one bank and
+//! write the other. The device reads each draw from the schedule. The host
+//! enqueues the whole batch and reads back only at the batch boundary.
 //!
 //! The batching coefficients scale the member constants once, at round 0:
 //! `β_bc` the bytecode folds, `β_ram` the RAM coefficients, `β_bits` the column
@@ -24,7 +25,7 @@
 //! [`NativesPlan::lowered`]: the same transcript with the 256 column absorbs
 //! coalesced into one message over the same slots, so the device copies the
 //! columns once. That lowering also runs each round's wire absorb inside its
-//! grind launch. At `log T = 26` one run is 96 graph nodes
+//! grind launch. At `log T = 26` one run is 101 graph nodes
 //! ([`NativesDeclaration::graph_nodes`]).
 //! A single preparation kernel builds the weighted lookup tables and the
 //! split equality factors for each decoded round after round zero.
@@ -71,8 +72,8 @@ use crate::device::{DeviceTable, ProofContext, Shape, TableId};
 /// Batch members, in declaration order: bytecode, RAM, Bits, mirror. Draws
 /// `0..MEMBERS` are their batching coefficients.
 pub const MEMBERS: usize = 4;
-/// Maximum rounds that decode their factors from the committed rows.
-pub const DECODED: usize = 5;
+/// Rounds that decode digits before the first bank fold.
+pub const DECODED: usize = 4;
 /// Rounds that reconstruct the equality factors from split tables.
 const ANALYTIC_ROUNDS: usize = 12;
 /// Chunks of one product side.
@@ -109,10 +110,8 @@ pub const SCALED_FIELDS: usize = MIRROR_CHUNKS + 5 + 2 + 2 * NIBBLE_TABLE;
 /// Contiguous chunk decode slots, stored separately from the nibble tables so
 /// decoded rounds keep chunk weights compact in L1.
 const CHUNK_DECODE_FIELDS: usize = (1 << (DECODED - 1)) * 2 * (SHEET_COLUMNS + MIRROR_CHUNKS);
-/// Compact live-word nibble decode slots for the two legs.
-const NIBBLE_DECODE_FIELDS: usize = (1 << (DECODED - 1)) * 2 * NIBBLE_TABLE;
-/// The unweighted and weighted decode tables, source map, and mirror endpoints.
-const DECODE_FIELDS: usize = CHUNK_DECODE_FIELDS + NIBBLE_DECODE_FIELDS + 14 + MIRROR_CHUNKS + 1;
+/// Digit descriptors and live nibble masks, shared with the device.
+const DECODE_FIELDS: usize = CHUNK_DECODE_FIELDS + 14;
 /// The 256 column sums.
 pub const SCRATCH_COLUMNS: usize = SCRATCH_SCALED + SCALED_FIELDS + DECODE_FIELDS;
 /// The split equality table of the batch point.
@@ -339,11 +338,15 @@ impl NativesPlan {
     /// first terminal also evaluates the columns before its copy.
     fn kernels(&self, step: NativesStep) -> &'static [Launch] {
         match step {
-            NativesStep::Round { round: 0, .. } => {
-                &[Launch::Setup, Launch::Equality, Launch::Round]
-            }
+            NativesStep::Round { round: 0, .. } => &[
+                Launch::Setup,
+                Launch::Equality,
+                Launch::Bits,
+                Launch::Group,
+                Launch::Round,
+            ],
             NativesStep::Round { round, .. } if round < self.layout.decoded_rounds() => {
-                &[Launch::Decode, Launch::Round]
+                &[Launch::Decode, Launch::Bits, Launch::Round]
             }
             NativesStep::Round { round, .. } if round < ANALYTIC_ROUNDS => {
                 &[Launch::Equality, Launch::Round]
@@ -361,7 +364,7 @@ impl NativesPlan {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offsets {
-    /// Split equality tables of `r_3`, `r_4` and `r_5`, low half then high half.
+    /// High halves of the equality tables for `r_3`, `r_4` and `r_5`.
     pub eq: [u32; 3],
     /// The mirror coefficients `μ_c`, in mirror chunk order.
     pub mu: u32,
@@ -420,14 +423,14 @@ impl NativesLayout {
         if !valid {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
-        let (lo, hi) = split(log_t);
+        let (_, hi) = split(log_t);
         let mut at = 0;
         let mut take = |len: usize| {
             let start = at;
             at += len;
             start as u32
         };
-        let eq = [(); 3].map(|()| take((1 << lo) + (1 << hi)));
+        let eq = [(); 3].map(|()| take(1 << hi));
         let mu = take(mirrors);
         let folds = take(5);
         let ram_at = take(2);
@@ -479,29 +482,27 @@ impl NativesLayout {
         fields >= sheet && fields.is_multiple_of(sheet)
     }
 
-    // Wider products bind into the factor banks a round earlier.
     fn decoded_rounds(&self) -> usize {
-        DECODED - usize::from(self.bytecode.max(self.ram) > 3)
+        self.log_t.min(DECODED)
     }
 
     // The first folded round binds one more variable than the last decode.
-    fn bank_columns(&self, log_t: usize) -> [usize; 2] {
-        let cycles = 1usize << log_t;
+    fn bank_columns(&self) -> [usize; 2] {
+        let cycles = 1usize << self.log_t;
         let decoded = self.decoded_rounds();
         [(cycles >> (decoded - 1)).max(2), (cycles >> decoded).max(2)]
     }
 
-    fn bank_fields_at(&self, log_t: usize) -> [usize; 2] {
-        let [a, b] = self
-            .bank_columns(log_t)
-            .map(|column| column * self.factors());
-        // Bank B holds up to one complete 32-byte row per cycle during decoding.
-        [a, b.max(2 << log_t)]
-    }
-
     /// Fields of banks `a` and `b`.
     pub fn bank_fields(&self) -> [usize; 2] {
-        self.bank_fields_at(self.log_t)
+        let [a, b] = self.bank_columns().map(|column| column * self.factors());
+        // A holds two full Bits legs and two half-length outputs. B holds
+        // three codes and a mask per cycle, then weights, slots and IDs per group.
+        let cycles = 1usize << self.log_t;
+        let groups = cycles >> split(self.log_t).0.min(3);
+        let group_bytes = 8 * size_of::<F128>() + 9 * size_of::<u32>();
+        let dictionary = (13 * cycles + group_bytes * groups).div_ceil(size_of::<F128>());
+        [a.max(3 * cycles), b.max(dictionary)]
     }
 
     /// Fields of the run's scratch.
@@ -544,7 +545,7 @@ impl Producer for FoldedNatives<'_> {
 /// Kernel nodes of one run of [`NativesPlan::lowered`]. [`TailMode::Auto`]
 /// captures the whole schedule as one graph, so the host submits one launch
 /// and the graph holds all of these nodes. At `log T = 26` the graph has
-/// 96 nodes when all rounds grind.
+/// 101 nodes when all rounds grind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GraphNodes {
     /// Interpreter launches: the prologue, each round's challenge draw, and
