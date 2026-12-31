@@ -39,8 +39,8 @@ applies to all six trace sets (`SetRole::Trace`, sets 1–6) and replaces their 
   (`whir/params.rs::Level::initial_lanes`, a typed `WhirError::Shape`). Narrower leaves stay under it.
 - **Every row is certified.** Every regenerated row passes `certificate.rs::check`: each phase error is
   at most 2^-128 and each Theorem 4.10 hypothesis holds. `gen_whir_schedules --check` re-runs the search
-  and requires the manifest's exact text, and the verifier tests compare the tables with the manifest
-  (`whir/johnson.rs` tests, `committed_record.rs::every_committed_record_decodes`).
+  and requires the manifest's exact text; it is the comparison of the regenerated data with the
+  manifest.
 - **The certificate relaxes only the level-0 width of trace sets.** `certificate.rs::verify_row`
   accepts a level-0 width `k` with `min(3, k_wide) <= k <= k_wide` only for a clear trace row whose set
   has `SetRole::Trace`. Static, snapshot and auxiliary-set rows keep the exact `level0_layout`. The
@@ -100,29 +100,44 @@ applies to all six trace sets (`SetRole::Trace`, sets 1–6) and replaces their 
 
 ### Testing Strategy
 
-The existing table-versus-manifest tests, the planner suite
+`gen_whir_schedules --check`, the planner suite
 (`cargo nextest run -p binary-jolt-planner --features test-utils`), the proof suites and the Lean
 drift checks cover the generated data once it is regenerated. The certificate change needs the
-`(e)` test in Acceptance Criteria. The change alters proof bytes (every clear trace proof from
-t = 5–10, depending on the set), so the wire fixtures and the compatibility golden's proof and
-draws columns of the affected rows are regenerated. Key, binding and descriptor columns must not
-change, and the Public golden row, at set 5 and t = 7, keeps all its columns.
+`(e)` test in Acceptance Criteria. The change alters the bytes of clear trace proofs whose trace
+row changes (from t = 5–10, depending on the set), so the wire fixtures and the compatibility
+golden's proof and draws columns of the affected rows are regenerated. Key, binding and descriptor
+columns must not change, and the Public golden row, at set 5 and t = 7, keeps all its columns.
 
 Regeneration does not fix these handwritten cases, which assume a root-only or wide row. The new
-values below come from the sweep's geometry:
+values below come from the sweep's geometry. The lists name the tests known to change; the
+implementation also updates any other test that the regenerated tables break and reports each one.
 
 - **Verifier wire tests.** In `whir/wire/tests.rs`,
   `commitment_decoding_follows_the_opening_schedule_for_every_parameter_set` and
   `root_only_commitments_reject_legacy_samples_and_wrong_parameter_prefixes` require an exact root
   at set 3, t = 6, which now samples 102 positions. Move them to a row that stays exact.
+  `admitted_commitment_set_rejects_a_recognized_alternate_before_its_schedule` builds empty-sample
+  commitments at t = 6 for all six sets; sets 3 and 4 now sample there, so `read_for` returns `None`
+  where the test expects `Some`. Use t = 4 for all six sets, or supply the scheduled samples.
+- **Verifier transcript order.** `whir/verify/tests.rs::transcript_literal_call_order_small_and_numeric_levels`
+  pins the exact call order for set 5 at t = 6, 10 and 11. At t = 10 the root is now followed by two
+  sample draws before the bridge, and three affine folds and eight closing rounds replace five scalar
+  folds and six closing rounds. Pin the sampled call order at t = 10 and 11; t = 6 does not change.
+- **PCS count offsets.** `pcs/open/tests.rs::reject_wire_field_classes`, run at t = 6 and 11 by
+  `rejections_each_honest_wire_field_class`, computes both count offsets with 32 bytes per round and
+  no overflow fields. At t = 11, three 64-byte affine rounds and three overflow fields put both
+  counts 144 bytes later, so the test can pass while it mutates other fields. Count the actual round
+  and overflow fields, and check each offset against the encoded count before mutating it.
 - **Verifier Merkle test.** `whir/merkle/tests.rs::join_reserves_for_exhaustive_entrance` uses an
   exhaustive set-1 entrance at t = 11, which is now sampled.
 - **Lean fixture generator.** `BinaryJoltQed/scripts/fixtures/generator/src/whir/wire_vectors.rs::commitments`
-  unwraps a root-only set-5 commitment at t = 11, now sampled. Move the exact case to a row that
+  unwraps a root-only set-5 commitment at t = 11, now sampled, and its negative `unexpected_samples`
+  case expects set 5 at t = 11 to reject samples, which it now accepts. Move both cases to a row that
   stays root-only before regenerating the Lean wire fixtures.
 - **Lean schedule cases.** `BinaryJoltQed/BinaryJoltQed/Tests/Verifier/Whir/ScheduleCases.lean`
-  pins 270 queries and five folds at set 5, t = 12. The new row has 244 queries and three folds.
-  Update its set-1 cases too.
+  pins the queries and grind sites of set 5 at t = 12 and set 1 at t = 15. Set 5 goes from 270
+  queries and five 5-bit folds to 244 queries and three 6-bit folds. Set 1 goes from Q = (241, 82)
+  to Q = (238, 80), with two groups of three 7-bit folds. Both cases close in 10 rounds.
 - **CUDA level test.** `device/whir/tests/levels.rs::device_kept_levels_open_like_cpu_large` expects
   three levels at log T 20 with four sheets; the new row has four. Update the count and keep its
   device-against-CPU parity check under both hash suites.
@@ -219,7 +234,8 @@ exception to the epoch rule, as for the transcript repairs.** The parameter set 
 program keys and registration digests stay the same; only proof bytes, advice identities and the
 generated tables change. Set 5 stays the release set, so `DescriptorPolicy::release`,
 `Certificate::covers` (`REGISTERED_SET`) and `CERTIFIED_PROFILES` keep their set. Proofs made before
-the change no longer verify. Epoch 1 has no deployed proofs that must keep verifying.
+the change no longer verify if their trace row changed; proofs on unchanged rows, such as set 5 at
+t = 7, keep their bytes. Epoch 1 has no deployed proofs that must keep verifying.
 
 The rule this overrides is explicit. The book (`docs/book/src/08-formats.md`, "Versions and the
 epoch rule") says that any change to proof bytes increments the epoch. `specs/zk-formats.md` (its
@@ -279,7 +295,8 @@ reads. The implementing pull request states the exception in its description and
 
 `docs/book/src/02-commitment.md` absorbs this spec when it lands. Its parameter section says how the
 planner chooses each level's width; it gains one sentence that level 0 of a trace opening takes the
-width in 3 to 5 that gives the fewest bytes, with the reason: the sampled level-0 leaves dominate the
+width from `min(3, k_wide)` to `k_wide` that gives the fewest bytes (so a small row keeps its only
+width, such as k = 2 at t = 3), with the reason: the sampled level-0 leaves dominate the
 opening, and a narrower leaf trades a shorter leaf for a deeper tree (5 → 4 adds one tree level and
 5 → 3 adds two, with authentication paths shared across queries). `docs/book/src/08-formats.md`
 records the epoch-1 exception. `specs/zk-whir.md` keeps its statement of the clear leaf's cap
@@ -296,12 +313,13 @@ Testing Strategy, and regenerates every artifact in the Architecture table in th
 
 1. Planner manifest and verifier tables (`gen_whir_schedules --generate`, `--write-johnson`).
 2. BitZ auxiliary schedules (`binary_jolt_bitz_aux_schedules.json`), which the vectors and tables
-   hash; then the BitZ planner tables (`bitz/plan/tables.rs`).
-3. Recompile with the new tables and regenerate `bitz/plan/schedule/frontier.rs` (the planner
-   catalogue renders it before it writes the vectors); check it with `frontier_is_generated`.
-4. BitZ planner vectors; then `binary_jolt_bitz_tables.py --write` for
-   `scripts/binary_jolt_bitz_table_pins.json`; then `binary_jolt_bitz_budget.py --write` for
-   `bitz_budget.json`.
+   hash; then `binary_jolt_bitz_planner_vectors.py --write`, which writes both outputs, the planner
+   tables (`bitz/plan/tables.rs`) and the vectors.
+3. Recompile with the new tables, then let the planner catalogue (`gen_verifier_data`) refresh
+   `bitz/plan/schedule/frontier.rs` and the vectors; it renders the frontier before it writes the
+   vectors. `frontier_is_generated` checks the frontier.
+4. `binary_jolt_bitz_tables.py --write` for `scripts/binary_jolt_bitz_table_pins.json`, then
+   `binary_jolt_bitz_budget.py --write` for `bitz_budget.json`.
 5. Soundness export, `soundness_generated.rs` and continuation profiles, with the horizon
    comparison of Invariants. Stop and report if any `n_cap` would change.
 6. Proof goldens, the compatibility gate, wire fixtures and digest vectors (Format decision).
@@ -364,5 +382,5 @@ up to 1.5% on set 3 (unchanged at t = 32), up to 0.5% on set 4 (unchanged at t =
 - `specs/zk-whir.md`, private leaf widths and the ZK static width.
 - `specs/zk-formats.md`, the compatibility baseline and its epoch rule.
 - `docs/book/src/08-formats.md`, the epoch rule.
-- `Z167-review-314.md` and `Z174-review-314b.md` (investigation reports, outside this repository),
-  the reviews of this spec.
+- `Z167-review-314.md`, `Z174-review-314b.md` and `Z178-review-314c.md` (investigation reports,
+  outside this repository), the reviews of this spec.
