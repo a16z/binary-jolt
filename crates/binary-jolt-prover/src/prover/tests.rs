@@ -34,6 +34,8 @@ mod writers;
 // keep: (c) tied singleton tiles in a capacity-three family reduce all four product claims
 #[test]
 fn binary_product_endpoints_match_boolean_sums_at_random_points() {
+    use super::device_witness_tests::extract_device_sidecars;
+    use crate::family::FamilyWitness;
     use crate::stages::hosted::gf;
     use binary_jolt_verifier::bitz::bridge::gf::register;
     use binary_jolt_verifier::points::{eq, eq_index};
@@ -73,6 +75,22 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
         .unwrap()
         .committed_trace(trace, checked.families())
         .unwrap();
+    let (sidecars, post) = extract_device_sidecars(witness);
+    let device =
+        FamilyWitness::from_device_sidecars(checked.families(), &sidecars, &post, None).unwrap();
+    let device_products = gf::prepare(&checked, None, device.as_ref()).unwrap();
+    let dense_products = gf::prepare(&checked, Some(witness), family.as_ref()).unwrap();
+    assert_eq!(device_products.len(), dense_products.len());
+    for ((gpu, kind, _), (cpu, expected, _)) in device_products.into_iter().zip(dense_products) {
+        assert_eq!(kind, expected);
+        let tau = [F128::from_raw(17); 2];
+        let gpu = gpu.member(&tau).unwrap();
+        let cpu = cpu.member(&tau).unwrap();
+        assert_eq!(
+            gpu.outer_product().unwrap().rows,
+            cpu.outer_product().unwrap().rows
+        );
+    }
     let mask = u128::from(u64::MAX);
     let (left, right) = (mask - 2, mask - 4);
     let [a, b, d] = [left | (1 << 64), right | (2 << 64), 7 | (4 << 64)].map(F128::from_raw);

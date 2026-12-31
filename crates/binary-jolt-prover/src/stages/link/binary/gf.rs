@@ -40,6 +40,21 @@ impl Record for CarrylessRecord {
     }
 }
 
+// Records and product rows consume each class in the same cycle order.
+pub(crate) fn class_ranks(
+    tiles: &DyadicTiledTable<RecordType>,
+    classes: [RecordType; 3],
+) -> [impl Iterator<Item = usize> + '_; 3] {
+    classes.map(|class| {
+        tiles
+            .tiles()
+            .iter()
+            .filter(move |tile| tile.class_id == class)
+            .flat_map(|tile| tile.global_start..tile.global_start + (1 << tile.log_size))
+            .map(|rank| rank as usize)
+    })
+}
+
 impl BinaryRecordTable {
     pub fn gf(records: &[GfRecord], shape: &BinaryRecordShape) -> Result<Self, RecordPrepareError> {
         Self::counted(records, shape)
@@ -101,19 +116,12 @@ impl BinaryRecordTable {
         }
         let mut high = BinaryRecordGroup::new(64, rows)?;
         let mut pointers = BinaryRecordGroup::new(shape.pointer().aux_columns(), rows)?;
-        let mut ranks = [0, 1, 2].map(|class| {
-            tiles
-                .tiles()
-                .iter()
-                .filter(move |tile| tile.class_id == R::ty(class))
-                .flat_map(|tile| tile.global_start..tile.global_start + (1 << tile.log_size))
-        });
+        let mut ranks = class_ranks(tiles, [0, 1, 2].map(R::ty));
         for record in records {
             let (class, cycle, word) = record.fields();
             let rank = class
                 .and_then(|class| ranks[class].next())
-                .ok_or_else(|| error("binary call outside its public class"))?
-                as usize;
+                .ok_or_else(|| error("binary call outside its public class"))?;
             high.bits[rank] = word;
             for column in shape
                 .pointer()
