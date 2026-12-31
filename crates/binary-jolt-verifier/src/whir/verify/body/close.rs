@@ -4,7 +4,7 @@
 //! the tagged positions and the scalar close over the main rows of `m*`.
 
 use super::*;
-use crate::points::{eq_index, shifted_sum};
+use crate::points::{eq_index, shifted_rows};
 use crate::whir::base::{bind_scalars, bind_vector, draw_pair, BaseClose};
 use crate::whir::code::coordinates;
 use crate::whir::merkle::TreeTag;
@@ -12,7 +12,7 @@ use crate::whir::private_leaves::{private_leaf_values, BaseCase, LevelFold, Tagg
 use crate::whir::sample::Run;
 use crate::whir::wire::WhirLevelMessage;
 use std::borrow::Borrow;
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 
 /// Level `i` of `schedule`.
 #[derive(Clone, Copy)]
@@ -26,13 +26,14 @@ pub(in crate::whir::verify) struct At<'a> {
 pub(super) type Round = (RoundRecord, Option<u32>);
 
 /// The packing claim a private opening starts from (`specs/zk-whir.md`,
-/// "Affine opening at a private level"): its target `σ`, level 0's weights on
-/// its carried fields, further weights past its main coordinates as `runs`,
-/// and `main`, the multilinear evaluation of its weight on level 0's main
-/// coordinates.
-pub struct PrivateClaim<'a, M> {
+/// "Affine opening at a private level"): its target `σ`, the count of level 0's
+/// carried fields that it weighs and its weights `w` on them, as `Σ_t w[t]·eq(fold, t mod
+/// 2^|fold|)` on each last-level row `t >> |fold|` of a range, further weights past its
+/// main coordinates as `runs`, and `main`, the multilinear evaluation of its weight on
+/// level 0's main coordinates.
+pub struct PrivateClaim<M, R> {
     pub sigma: OpeningElement,
-    pub carried: &'a [OpeningElement],
+    pub carried: (usize, R),
     pub runs: Vec<Run>,
     pub main: M,
 }
@@ -129,16 +130,17 @@ impl<'p> Private for &'p WhirOpeningProof {
 
 impl OpeningBody<'_, '_> {
     /// Walks a private opening from level 0's folds under one tag per tree.
-    pub(in crate::whir::verify) fn run_private<T, M>(
+    pub(in crate::whir::verify) fn run_private<T, M, R>(
         self,
         transcript: &mut T,
         entry: Entry,
-        claim: PrivateClaim<'_, M>,
+        claim: PrivateClaim<M, R>,
         tags: &[TreeTag],
     ) -> Result<(), WhirError>
     where
         T: FieldTranscript<F128>,
         M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
+        R: Fn(&[OpeningElement], Range<u64>) -> Result<Vec<OpeningElement>, WhirError>,
     {
         let schedule = self.schedule;
         let mut walk = Walk::new(self.state, schedule, entry, claim.sigma)?;
@@ -162,17 +164,18 @@ impl OpeningBody<'_, '_> {
 }
 
 impl Walk {
-    fn private<T, M, P>(
+    fn private<T, M, R, P>(
         &mut self,
         transcript: &mut T,
         schedule: &Schedule,
         proof: &mut P,
-        claim: PrivateClaim<'_, M>,
+        claim: PrivateClaim<M, R>,
         tags: &[TreeTag],
     ) -> Result<(), WhirError>
     where
         T: FieldTranscript<F128>,
         M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
+        R: Fn(&[OpeningElement], Range<u64>) -> Result<Vec<OpeningElement>, WhirError>,
         P: Private,
     {
         let invalid = WhirError::InvalidSchedule { level: 0 };
@@ -253,15 +256,18 @@ impl Walk {
 
     /// `w_f` on the last level's rows `rows..rows + len`: every weight past its
     /// level's `2^c` main coordinates, through the folds from that level. These
-    /// are level 0's initial weights on its carried fields and `runs`, root `j`'s
-    /// samples over its carry and pads, from `j = 1` level `j − 1`'s queries, and
-    /// every mask.
-    fn suffix(
+    /// are level 0's initial weights on its carried fields, at the point of each row
+    /// they touch, and `runs`, root `j`'s samples over its carry and pads, from `j = 1`
+    /// level `j − 1`'s queries, and every mask.
+    fn suffix<R>(
         &self,
-        (carried, runs): (&[OpeningElement], &[Run]),
-        rows: usize,
-        len: usize,
-    ) -> Result<Vec<OpeningElement>, WhirError> {
+        (count, carried): &(usize, R),
+        runs: &[Run],
+        (rows, len): (usize, usize),
+    ) -> Result<Vec<OpeningElement>, WhirError>
+    where
+        R: Fn(&[OpeningElement], Range<u64>) -> Result<Vec<OpeningElement>, WhirError>,
+    {
         let mut suffix = try_vec(WhirPart::FinalValues, len)?;
         suffix.resize(len, OpeningElement::zero());
         let fold = |offset: usize| {
@@ -270,11 +276,11 @@ impl Walk {
                 .ok_or(WhirError::ClosingIdentityMismatch)
         };
         let carry = self.lanes(0)?.carry();
-        if carried.len() != carry {
+        if *count != carry {
             return Err(WhirError::Shape {
                 part: WhirPart::LaneValues,
                 expected: carry,
-                actual: carried.len(),
+                actual: *count,
             });
         }
         let zero = OpeningElement::zero();
@@ -296,7 +302,12 @@ impl Walk {
                     scale *= *lambda;
                 }
             } else {
-                dense.extend_from_slice(carried);
+                if carry > 0 {
+                    let row = |t: usize| (t as u64).checked_shr(fold.len() as u32).unwrap_or(0);
+                    let touched = row(main)..row(main + carry - 1) + 1;
+                    let sums = carried(fold, touched.clone())?;
+                    add_rows(&mut suffix, rows, touched.start, sums.into_iter())?;
+                }
                 batch.extend_from_slice(runs);
             }
             if let Some(pads) = &claims.pads {
@@ -327,18 +338,19 @@ impl Walk {
 
     /// Closes a private walk after its last level's folds, with the claim's
     /// `main` as the main weight of the initial claim.
-    fn close_masked<T, M>(
+    fn close_masked<T, M, R>(
         &mut self,
         transcript: &mut T,
         at: At<'_>,
         tag: &TreeTag,
         base: &BaseClose,
-        claim: PrivateClaim<'_, M>,
+        claim: PrivateClaim<M, R>,
         proof: &mut impl Private,
     ) -> Result<(), WhirError>
     where
         T: FieldTranscript<F128>,
         M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
+        R: Fn(&[OpeningElement], Range<u64>) -> Result<Vec<OpeningElement>, WhirError>,
     {
         let (level, i) = (at.level, at.i);
         let lanes = *self.lanes(i)?;
@@ -367,7 +379,7 @@ impl Walk {
         let (main, extra) = masked
             .split_at_checked(rows)
             .ok_or(WhirError::ClosingIdentityMismatch)?;
-        let suffix = self.suffix((claim.carried, &claim.runs), rows, extra.len())?;
+        let suffix = self.suffix(&claim.carried, &claim.runs, (rows, extra.len()))?;
         let extra: OpeningElement = extra.iter().zip(&suffix).map(|(&m, &w)| m * w).sum();
         self.sigma = (OpeningElement::one() + a) * self.sigma + a * *mu + b * *e - extra;
         let site = RoundSite {
@@ -433,7 +445,7 @@ fn add_tail_run(
     Ok(())
 }
 
-/// Adds `run` from flat coordinate `main` on: by one [`shifted_sum`] per suffix row it
+/// Adds `run` from flat coordinate `main` on: by [`shifted_rows`] over the suffix rows it
 /// touches when it spans at least 512 coordinates per row, else into `dense`, the
 /// batch's weights from `main` on that the caller folds once with [`add_tail_run`].
 fn add_tail_sum(
@@ -481,18 +493,29 @@ fn row_sums(
     rows: usize,
     run: &Run,
 ) -> Result<(), WhirError> {
-    let (zero, one) = (OpeningElement::zero(), OpeningElement::one());
-    let mut point = fold.to_vec();
-    for row in touched {
-        point.truncate(fold.len());
-        let bits = (0..row.bit_width()).map(|b| if row >> b & 1 == 1 { one } else { zero });
-        point.extend(bits);
-        let slot = usize::try_from(row)
-            .ok()
-            .and_then(|row| row.checked_sub(rows));
-        let slot = slot.and_then(|row| suffix.get_mut(row));
-        let slot = slot.ok_or(WhirError::ClosingIdentityMismatch)?;
-        *slot += run.scale * shifted_sum(&point, run.at, &run.factors, run.len);
+    let touched = *touched.start()..touched.end().saturating_add(1);
+    let sums = shifted_rows(fold, touched.clone(), run.at, &run.factors, run.len);
+    let sums = sums.into_iter().map(|sum| run.scale * sum);
+    add_rows(suffix, rows, touched.start, sums)
+}
+
+/// Adds `values` to the rows of `suffix` from `first`, counted from `rows`.
+fn add_rows(
+    suffix: &mut [OpeningElement],
+    rows: usize,
+    first: u64,
+    values: impl ExactSizeIterator<Item = OpeningElement>,
+) -> Result<(), WhirError> {
+    let start = usize::try_from(first)
+        .ok()
+        .and_then(|f| f.checked_sub(rows));
+    let slots = start.and_then(|s| suffix.get_mut(s..s.checked_add(values.len())?));
+    for (slot, value) in slots
+        .ok_or(WhirError::ClosingIdentityMismatch)?
+        .iter_mut()
+        .zip(values)
+    {
+        *slot += value;
     }
     Ok(())
 }

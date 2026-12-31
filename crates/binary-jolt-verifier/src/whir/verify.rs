@@ -37,6 +37,7 @@ use crate::{
 use binary_jolt_arith::Configuration;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::FieldTranscript;
+use std::ops::Range;
 
 /// Hash-based bit-table commitment with frozen public schedules
 /// (`docs/book/src/02-commitment.md`, "Parameters").
@@ -656,16 +657,17 @@ impl WhirBits {
     /// close. It refuses a clear schedule and a malformed entry before any
     /// draw, and a clear opening refuses a private one
     /// ([`Schedule::check_clear_opening`]).
-    pub fn verify_private_opening<'a, T, M>(
+    pub fn verify_private_opening<T, M, R>(
         state: WhirVerifierState,
         evidence: Evidence<'_, '_>,
         tags: &[TreeTag],
-        packing: impl FnOnce(F128) -> PrivateClaim<'a, M>,
+        packing: impl FnOnce(F128) -> PrivateClaim<M, R>,
         transcript: &mut T,
     ) -> Result<(), WhirError>
     where
         T: FieldTranscript<F128>,
         M: FnOnce(&[OpeningElement]) -> Result<OpeningElement, WhirError>,
+        R: Fn(&[OpeningElement], Range<u64>) -> Result<Vec<OpeningElement>, WhirError>,
     {
         let schedule = state.context.schedule();
         if !schedule.masked() {

@@ -188,6 +188,78 @@ pub fn shifted_sum<F: JoltField>(point: &[F], offset: u64, f: &[[F; 2]], len: u6
     }
 }
 
+/// [`shifted_sum`] at the point `fold ‖ r` of each row `r` in `rows`: entry `r − rows.start`
+/// sums `Π_l f[l][x_l]·eq(fold, t mod 2^|fold|)` over the `x < len` whose `t = offset + x`
+/// has `t >> |fold| = r`. The carry and comparison automaton runs once over the low `|fold|`
+/// bits, and each row then fixes the high bits of `x`.
+pub fn shifted_rows<F: JoltField>(
+    fold: &[F],
+    rows: Range<u64>,
+    offset: u64,
+    f: &[[F; 2]],
+    len: u64,
+) -> Vec<F> {
+    let (m, n) = (fold.len(), f.len());
+    let bit = |value: u64, l: usize| value.checked_shr(l as u32).unwrap_or(0) & 1;
+    let fx = |l: usize, x: u64| {
+        f.get(l)
+            .map_or_else(F::one, |&[f0, f1]| if x == 1 { f1 } else { f0 })
+    };
+    // `state[2·carry + less]`, where `less` is `x mod 2^l < len mod 2^l`.
+    let mut state = [F::one(), F::zero(), F::zero(), F::zero()];
+    for (l, &p) in fold.iter().enumerate() {
+        let mut next = [F::zero(); 4];
+        for (from, &value) in (0..).zip(&state) {
+            for x in 0..if l < n { 2 } else { 1 } {
+                let sum = x + bit(offset, l) + (from >> 1);
+                let less = match (x, bit(len, l)) {
+                    (0, 1) => 1,
+                    (1, 0) => 0,
+                    _ => from & 1,
+                };
+                let t = if sum & 1 == 1 { p } else { F::one() - p };
+                if let Some(slot) = next.get_mut(((sum >> 1) * 2 + less) as usize) {
+                    *slot += value * fx(l, x) * t;
+                }
+            }
+        }
+        state = next;
+    }
+    let shr = |v: u64| v.checked_shr(m as u32).unwrap_or(0);
+    let (shift, end) = (shr(offset), shr(len));
+    let size = 1u64
+        .checked_shl(n.saturating_sub(m) as u32)
+        .unwrap_or(u64::MAX);
+    let mut sums = vec![F::zero(); rows.clone().count()];
+    for (from, &value) in (0..).zip(&state) {
+        // Row `first + h` holds the `x` with `x >> |fold| = h`, which needs `h < size` and
+        // `x < len`: `h < end`, or `h = end` with the low bits below `len`'s.
+        let first = shift + (from >> 1);
+        let top = end.saturating_add(from & 1).min(size);
+        for h in rows.start.saturating_sub(first)..rows.end.saturating_sub(first).min(top) {
+            let product = (m..n).map(|l| fx(l, bit(h, l - m)));
+            let slot = usize::try_from(first + h - rows.start).ok();
+            if let Some(slot) = slot.and_then(|slot| sums.get_mut(slot)) {
+                *slot += value * product.fold(F::one(), |acc, y| acc * y);
+            }
+        }
+    }
+    sums
+}
+
+/// Adds `w·eq(fold, t mod 2^|fold|)` to entry `(t >> |fold|) − first` of `rows`, when that row
+/// is among them.
+pub fn add_row_entry<F: JoltField>(rows: &mut [F], first: u64, fold: &[F], t: u64, w: F) {
+    let row = t.checked_shr(fold.len() as u32).unwrap_or(0);
+    let low = t ^ row.checked_shl(fold.len() as u32).unwrap_or(0);
+    let slot = row
+        .checked_sub(first)
+        .and_then(|r| rows.get_mut(usize::try_from(r).ok()?));
+    if let (Some(slot), Ok(low)) = (slot, usize::try_from(low)) {
+        *slot += w * eq_bits(fold, low);
+    }
+}
+
 /// Allocates one equality table in low-variable-first index order, expanding it
 /// serially with `2^n - 2` multiplications for a nonempty point. Rejects dimensions that cannot be
 /// shifted on this host before allocating.
