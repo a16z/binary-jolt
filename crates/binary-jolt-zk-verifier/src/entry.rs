@@ -51,7 +51,7 @@ use binary_jolt_verifier::{
         error::WhirError,
         lanes::{classes_allowance, PrivateJoin},
         params::{Schedule, OOD_SAMPLES},
-        verify::{JointClaim, PrivateTrace},
+        verify::{JointClaim, PrivateTrace, SourceWeight},
         WhirStaticState,
     },
 };
@@ -561,11 +561,15 @@ impl<'s> Front<'s> {
             return Err(DomainError::Context("advice join").into());
         }
         let clear = usize::try_from(header.byte_bound()).ok();
-        // The prefix host of an advised row and the nonce before the sheet fold.
+        // The prefix host of an advised row, and the nonces before the sheet fold and the
+        // column points of the bytecode face, the image face and the advice source.
+        let faces = join
+            .as_ref()
+            .map_or(0, |_| 1 + usize::from(!checked.role().has_input()));
         let hidden = advice
             .as_ref()
-            .map_or(0, |(region, _)| prefix::wire_allowance(*region))
-            + 8;
+            .map_or(0, |(region, _)| prefix::wire_allowance(*region) + 8)
+            + 8 * (1 + faces);
         let allowance = wire_allowance(&checked)?
             .zip(clear)
             .and_then(|(zk, clear)| zk.checked_add(clear)?.checked_add(hidden));
@@ -736,6 +740,10 @@ impl<'s> Front<'s> {
             let packed = packing.bind(a, &mut transcript);
             let claim = |eta| {
                 let (sigma, weights) = packed.claim(eta);
+                let weights = weights
+                    .into_iter()
+                    .map(|w| Box::new(w) as Box<dyn SourceWeight>);
+                let weights = weights.collect();
                 JointClaim { sigma, weights }
             };
             let tail = self
