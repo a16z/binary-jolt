@@ -38,7 +38,7 @@ and `memory/read` in Lean before the stage, although both have Lean programs
   followed by its canonical nonce at `roundPowBits 4`, and four values, which must fill the
   `memory.value` section after `memory.read`;
 * replays Rust's events up to the stage from the preamble, runs `Value.run` with
-  `Events.runVerifiedLog`, and requires the run to accept with Rust's $4t + 8$ events, the last of
+  `Events.runVerifiedLog`, and requires the run to accept with Rust's $4t + 9$ events, the last of
   them the absorb of the section's last 16 bytes; then replays the rest of Rust's events, which
   must reach Rust's final state. The stage absorbs no input claim. The input and image
   evaluations enter $\mathrm{in}_M$ only through their sum $\iota$, so the accepting run checks
@@ -54,8 +54,9 @@ and `memory/read` in Lean before the stage, although both have Lean programs
   (`crates/binary-jolt-verifier/src/error.rs::BinaryJoltVerifierError::TerminalMismatch`). The
   Lean run must reject it with `outputMismatch 5`, with Rust's events up to the four value absorbs;
 * XORs 1 into the first byte of round 0. The run must reject it with `grindRejected`, with Rust's
-  four draws before round 0, a different round-0 absorb, and the failing proof of work last. The
-  failing round depends on the run, and the test accepts a failure in any round.
+  five events before round 0 (two draws, the phase separator and two draws), a different round-0
+  absorb, and the failing proof of work last. The failing round depends on the run, and the test
+  accepts a failure in any round.
 
 The fixture records only the `spartan.outer` tamper, so the test takes both failure points from
 Rust's code; it does not compare them with a recorded Rust rejection.
@@ -152,7 +153,7 @@ scan the image. Each `openRamVal` costs $O(2^a+T+(1+U)S_R+P(a+1))$ field operati
 fetching and chunk placement, where $U$ counts store cycles, $S_R$ sums $2^k$ over RAM chunks of
 width $k$, and $P$ counts protected-word intervals. Three `message` reads, one section lookup,
 two copies of the proof for
-tampers, and three stage runs and comparisons against at most $4t + 8$ events each. -/
+tampers, and three stage runs and comparisons against at most $4t + 9$ events each. -/
 def checkRun (name : String) (record : Json) (run : Json) : Except String Unit := do
   let proof ← ofHex (← str run "proof")
   let (h, _) ← runHeader run proof
@@ -179,8 +180,8 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
   let (_, d') ← match res with
     | .ok x => pure x
     | .error e => throw s!"log_T {logT}: the stage rejects: {repr e}"
-  unless log.size = 4 * logT + 8 do
-    throw s!"log_T {logT}: the stage has {log.size} events, not {4 * logT + 8}"
+  unless log.size = 4 * logT + 9 do
+    throw s!"log_T {logT}: the stage has {log.size} events, not {4 * logT + 9}"
   unless log == events.extract first (first + log.size) do
     throw s!"log_T {logT}: the stage's events differ from Rust's"
   unless endsSection proof events log first (← sectionRange run "memory.value").2 isChallenge do
@@ -202,7 +203,7 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
   let (res, rlog) := (runVerifiedLog (Value.run adm i (← message adm round run)) before).val
   unless res matches .error (.transcript .grindRejected) do
     throw s!"log_T {logT}: the tampered round is not rejected by a proof of work"
-  unless rlog.extract 0 4 == log.extract 0 4 ∧ rlog[4]? != log[4]? ∧
+  unless rlog.extract 0 5 == log.extract 0 5 ∧ rlog[5]? != log[5]? ∧
       rlog.back? == some (.squeeze 8) do
     throw s!"log_T {logT}: the tampered round is rejected after other events than expected"
 

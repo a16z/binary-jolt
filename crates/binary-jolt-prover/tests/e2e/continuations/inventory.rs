@@ -241,10 +241,10 @@ fn inventory_for_mode(mode: ProgramMode) {
             let [(SnapshotFace::Output, phase)] = inventory.snapshots.as_slice() else {
                 panic!("First has one snapshot phase");
             };
-            // The outgoing point shares a squeeze with two RAM, two register
-            // and two batch coefficients.
-            assert_eq!(phase.field_draws, column_draws + 6);
-            assert_eq!(phase.squeeze_bytes, 224);
+            // The outgoing point shares a squeeze with two RAM and two register
+            // coefficients.
+            assert_eq!(phase.field_draws, column_draws + 4);
+            assert_eq!(phase.squeeze_bytes, 192);
             assert_eq!(phase.squeeze_bytes.div_ceil(LANE_RATE_BYTES), 2);
         }
         let open = recorded

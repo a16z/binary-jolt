@@ -19,6 +19,7 @@ use crate::stages::append_output_values;
 use binary_jolt_arith::{LOG_SHEET_COLUMNS, SHEET_COLUMNS};
 use jolt_field::{One, Zero, F128};
 use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
+use binary_jolt_transcript::sumcheck::separate_phase;
 use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
@@ -163,6 +164,7 @@ impl<V> ColumnMix<V> {
             input = domain.add(&input, &domain.scale(column, delta));
             deltas.push(delta);
         }
+        separate_phase(transcript);
         let coefficient = transcript.challenge()?;
         Ok(Self {
             deltas,

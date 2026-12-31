@@ -37,13 +37,13 @@
       "path": "crates/binary-jolt-prover/tests/vectors/continuation-absence-bitz-budgeted-sha3.json",
       "stage": "cpu",
       "generator": "CAPTURE_BASE_REV=71ca6bcece9eef26ed890a35dbf2b76781b8923f cargo nextest run --locked --cargo-profile ci -p binary-jolt-prover --features test-utils --test rest --run-ignored only --no-tests=fail -E 'test(=bitz::staged::continuations::budgeted::generate_budgeted_integer_continuation_vectors) | test(=bitz::staged::determinism::generate_late_integer_sha3_proof_vectors)'\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors\"\ncp crates/binary-jolt-prover/tests/vectors/continuation-absence-bitz-budgeted-sha3.json crates/binary-jolt-prover/tests/vectors/late-integer-budgeted-prime-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/\"",
-      "sha256": "7061c404386ec855591e53fd15c875ed5467dfba6ee2de0733f45415309d47d4"
+      "sha256": "a28b75722638a5af7553aa4556b1f7a3dae8bc84400fcef12d974d9e10381717"
     },
     {
       "path": "crates/binary-jolt-prover/tests/vectors/late-integer-budgeted-prime-sha3.json",
       "stage": "cpu",
       "generator": "CAPTURE_BASE_REV=71ca6bcece9eef26ed890a35dbf2b76781b8923f cargo nextest run --locked --cargo-profile ci -p binary-jolt-prover --features test-utils --test rest --run-ignored only --no-tests=fail -E 'test(=bitz::staged::continuations::budgeted::generate_budgeted_integer_continuation_vectors) | test(=bitz::staged::determinism::generate_late_integer_sha3_proof_vectors)'\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors\"\ncp crates/binary-jolt-prover/tests/vectors/continuation-absence-bitz-budgeted-sha3.json crates/binary-jolt-prover/tests/vectors/late-integer-budgeted-prime-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/\"",
-      "sha256": "a6a70388d1d88860bafd0302282d71765c9736908959a0269c06d658906294d8"
+      "sha256": "779203f690659225a69f85d08614f89ce65c713ab75e4b88699e67bb6f2b6fbc"
     },
     {
       "path": "crates/binary-jolt-verifier/tests/vectors/binary_jolt_bitz_planner_vectors.json",
@@ -61,13 +61,13 @@
       "path": "crates/binary-jolt-planner/data/family-level-inputs.json",
       "stage": "cpu",
       "generator": "mkdir -p \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\" \"$REGEN_OUT/crates/binary-jolt-planner/data\"\nbash scripts/binary_jolt_family_level_inputs.sh --write \"$REGEN_OUT/crates/binary-jolt-planner/data/family-level-inputs.json\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs\"",
-      "sha256": "18eb3e54021dc148c6e745ba16e7f894486d0402d62b5e538eae68390e0e4a49"
+      "sha256": "f30d2f5010df483cc77172da883bf7a63afd065cc9de9129b378ea6dd149f474"
     },
     {
       "path": "crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs",
       "stage": "cpu",
       "generator": "mkdir -p \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\" \"$REGEN_OUT/crates/binary-jolt-planner/data\"\nbash scripts/binary_jolt_family_level_inputs.sh --write \"$REGEN_OUT/crates/binary-jolt-planner/data/family-level-inputs.json\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs\"",
-      "sha256": "653addaeafadb5e17efe867af4dfac03f10c9a86532b7f2ff5f2dc1d7a31bce9"
+      "sha256": "11da25b852cc17384c6c548c5c18f557da29c9368dfc6c378688743ca2ee3b68"
     },
     {
       "path": "scripts/binary_jolt_transcript_policy.json",
@@ -91,7 +91,7 @@
       "path": "crates/binary-jolt-prover/tests/vectors/events-sha3.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-prover --features test-utils --example generate_digest_fixture -- crates/binary-jolt-prover/tests/vectors\npython3 -B crates/binary-jolt-prover/tests/vectors/generate_digest_vectors.py --write\npython3 -B crates/binary-jolt-prover/tests/vectors/generate_key_vectors.py --check\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors\"\ncp crates/binary-jolt-prover/tests/vectors/events-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/events-sha3.json\"\ncp crates/binary-jolt-prover/tests/vectors/key-vectors-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/key-vectors-sha3.json\"\ncp crates/binary-jolt-prover/tests/vectors/key-sha3.bin \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/key-sha3.bin\"\ncp crates/binary-jolt-prover/tests/vectors/wire-sha3.bin \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/wire-sha3.bin\"\ncp crates/binary-jolt-prover/tests/vectors/digest_vectors.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/digest_vectors.json\"",
-      "sha256": "7f34b5a071c17eb2f2845f4390946024fe39504ca852331eac0829d3b20f9393"
+      "sha256": "ec726e1c8e967ccda9758eb888636f36a3f025bf52e93db1f5764ec31d4f8846"
     },
     {
       "path": "crates/binary-jolt-prover/tests/vectors/key-vectors-sha3.json",
@@ -109,13 +109,13 @@
       "path": "crates/binary-jolt-prover/tests/vectors/wire-sha3.bin",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-prover --features test-utils --example generate_digest_fixture -- crates/binary-jolt-prover/tests/vectors\npython3 -B crates/binary-jolt-prover/tests/vectors/generate_digest_vectors.py --write\npython3 -B crates/binary-jolt-prover/tests/vectors/generate_key_vectors.py --check\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors\"\ncp crates/binary-jolt-prover/tests/vectors/events-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/events-sha3.json\"\ncp crates/binary-jolt-prover/tests/vectors/key-vectors-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/key-vectors-sha3.json\"\ncp crates/binary-jolt-prover/tests/vectors/key-sha3.bin \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/key-sha3.bin\"\ncp crates/binary-jolt-prover/tests/vectors/wire-sha3.bin \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/wire-sha3.bin\"\ncp crates/binary-jolt-prover/tests/vectors/digest_vectors.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/digest_vectors.json\"",
-      "sha256": "eb0b07b151938347161d3ef491c8d8b5dc67caf7b220efeb19076b7f82e369dd"
+      "sha256": "212ffa0f0dae61315cc3ca4add32e97dc1585e6b41eb07b907b1a727dd6aa782"
     },
     {
       "path": "crates/binary-jolt-prover/tests/vectors/digest_vectors.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-prover --features test-utils --example generate_digest_fixture -- crates/binary-jolt-prover/tests/vectors\npython3 -B crates/binary-jolt-prover/tests/vectors/generate_digest_vectors.py --write\npython3 -B crates/binary-jolt-prover/tests/vectors/generate_key_vectors.py --check\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors\"\ncp crates/binary-jolt-prover/tests/vectors/events-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/events-sha3.json\"\ncp crates/binary-jolt-prover/tests/vectors/key-vectors-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/key-vectors-sha3.json\"\ncp crates/binary-jolt-prover/tests/vectors/key-sha3.bin \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/key-sha3.bin\"\ncp crates/binary-jolt-prover/tests/vectors/wire-sha3.bin \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/wire-sha3.bin\"\ncp crates/binary-jolt-prover/tests/vectors/digest_vectors.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/digest_vectors.json\"",
-      "sha256": "20c2412fda3326499b96ea91239e099b243b427b5646143a289a5ebc7f97cd93"
+      "sha256": "db82262387e6db601bc4c8ee67604153fd6fb388995da5cb82bdc634342d4f88"
     },
     {
       "path": "crates/binary-jolt-verifier/tests/vectors/session_vectors.json",

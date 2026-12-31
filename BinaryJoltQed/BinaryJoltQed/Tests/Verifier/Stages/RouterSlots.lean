@@ -16,8 +16,9 @@ For each run the test:
   follow `spartan.outer`; the body must end where the section ends, and the bytes of the 17 round
   nonces must be their canonical encodings at difficulty `bitsFor 2`;
 * runs `Slots.run` on the duplex with `Events.runVerifiedLog` from the `spartan.outer` values and point:
-  the run must accept, its 76 events must be Rust's from the first lane draw on, and it must end
-  with the absorb of the section's last 16 bytes before Rust's next challenge draw;
+  the run must accept, its 77 events must be Rust's from the first lane draw on, and it must end
+  with the absorb of the section's last 16 bytes before Rust's next event, the `router.cycles`
+  phase separator;
 * replays the rest of Rust's events from the state after the stage, which must reach Rust's final
   state;
 * flips the first byte of the Variant fold, which lies in the last 80 bytes of the section. Rust
@@ -35,9 +36,10 @@ For each run the test:
   at the first round $k$ whose check fails. The difficulty is one bit (`bitsFor 2`), so a check accepts exactly when the low bit of the
   squeezed word is zero (`crates/jolt-transcript/src/pow.rs::SpongePow::accepts`): deterministic
   for a given run, and probability 1/2 per round only if its low bit is modelled as fair. The
-  Lean run must reject it with `grindRejected`: its events must be Rust's three draws, the absorb
-  of round 0 must differ, and the last event must be the failing proof of work.
-  The failing round depends on the run, and the test accepts a failure in any round.
+  Lean run must reject it with `grindRejected`: its events must be Rust's two lane draws, phase
+  separator and $\beta$ draw, the absorb of round 0 must differ, and the last event must be the
+  failing proof of work. The failing round depends on the run, and the test accepts a failure in
+  any round.
 
 The fixture records only the `spartan.outer` tamper, so the test takes both failure points from
 Rust's code; it does not compare them with a recorded Rust rejection.
@@ -95,11 +97,12 @@ def checkRun (record : Json) (run : Json) : Except String Unit := do
     | .error e => throw s!"log_T {logT}: the stage rejects: {repr e}"
   unless slog[0]?.any isChallenge do
     throw s!"log_T {logT}: the stage does not open with a lane draw"
-  unless slog.size = 76 do throw s!"log_T {logT}: the stage has {slog.size} events, not 76"
+  unless slog.size = 77 do throw s!"log_T {logT}: the stage has {slog.size} events, not 77"
   unless slog == events.extract first (first + slog.size) do
     throw s!"log_T {logT}: the stage's events differ from Rust's"
-  unless endsSection proof events slog first (← sectionRange run "router.slots").2 isChallenge do
-    throw s!"log_T {logT}: the stage does not end at the router.cycles draws"
+  unless endsSection proof events slog first (← sectionRange run "router.slots").2
+      (· == .absorb "bj/phase".toUTF8.toList) do
+    throw s!"log_T {logT}: the stage does not end at the router.cycles phase separator"
   let mut d := d'
   for e in events.extract (first + slog.size) events.size do
     d ← e.replay d
@@ -117,7 +120,7 @@ def checkRun (record : Json) (run : Json) : Except String Unit := do
   let (res, rlog) := (runVerifiedLog (Slots.run adm si (← message round run)) before).val
   unless res matches .error (.transcript .grindRejected) do
     throw s!"log_T {logT}: the tampered round is not rejected by a proof of work"
-  unless rlog.extract 0 3 == slog.extract 0 3 ∧ rlog[3]? != slog[3]? ∧
+  unless rlog.extract 0 4 == slog.extract 0 4 ∧ rlog[4]? != slog[4]? ∧
       rlog.back? == some (.squeeze 8) do
     throw s!"log_T {logT}: the tampered round is rejected after other events than expected"
 

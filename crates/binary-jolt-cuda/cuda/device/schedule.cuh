@@ -6,7 +6,7 @@
 
 namespace bjg {
 
-enum Op : uint32_t { Label, Absorb, Round, Digest, Grind, Squeeze, Indices, Skip, Finish };
+enum Op : uint32_t { Label, Absorb, Round, Digest, Grind, Squeeze, Indices, Skip, Finish, Word };
 enum Failure : uint64_t { Nonce = 1, RoundWidth = 3 };
 
 // These layouts match the Rust launch arguments.
@@ -38,6 +38,9 @@ __device__ void execute_op(const Command& op, uint32_t index, F128* data, Sponge
   switch (op.tag) {
     case Label:
       if (t < 32) sponge_absorb(sponge, op.words, 4);
+      break;
+    case Word:
+      if (t < 32) sponge_absorb(sponge, op.words, 1);
       break;
     case Absorb: {
       const F128* message = data + op.a;

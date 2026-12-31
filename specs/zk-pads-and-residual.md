@@ -145,8 +145,9 @@ commitment, opening and seeded transcript vectors for the selected S3 rows.
   intentional change.
 - [ ] **(a) Build boundaries.** Keep the existing dependency-direction check
   (`scripts/ci/check_zk_dependency_direction.py`), which fails on a reverse
-  dependency or a prover-side crate in the ZK verifier's graph, and the downstream
-  driver test in `crates/binary-jolt-prover/tests/downstream/`. Check that the
+  dependency or a prover-side crate in the ZK verifier's graph. The downstream
+  driver test retires with `BitsCommitmentDriver` ([the integration spec](zk-integration.md)),
+  and `binary-jolt-zk-tests` keeps its cases. Check that the
   isolated verifier still builds for host and guest as the ZK crates grow.
 
 ### Testing Strategy
@@ -207,6 +208,8 @@ the main trace and flag every change in the number of sheets.
 ## Design
 
 ### Architecture
+
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
 
 The admission row selects the proof mode. The existing crates expose the same
 operations to both modes. No existing crate depends on a ZK crate, except the benchmark
@@ -692,7 +695,10 @@ from the left. Attach a public scale on a pending pair to the right operand.
 Keep the two operand positions even when the field is commutative. Do not
 sort, deduplicate, distribute across terms or merge common products. Reuse
 only declared aliases. The port terminals and the Keccak record link below
-are the exceptions.
+are the exceptions. These order rules fix the order of product pairs, product
+rows and equations. Within one affine form, the coordinates of one variable
+merge in variable order, as the residual row type's addition merges them, and
+a merged coordinate whose coefficient cancels stays with coefficient zero.
 
 At each operation that needs an affine result, visit its pending pairs in
 order. For each pair reserve the next slot `j`, its pad at relative index
@@ -958,7 +964,9 @@ equations distinct IDs by their position in the suffix below.
    equation, in the order displayed above. Include the zero affine batch.
    Expand table evaluations with multilinear weights at `α`, and move
    constants to the right. Within a derived form preserve expression order
-   and enumerate each weight in increasing logical coordinate order.
+   and enumerate each weight in increasing logical coordinate order. As in
+   [Intermediate products](#intermediate-products), an affine form merges
+   duplicate coordinates in variable order and keeps cancelled ones.
 3. Submit this list once. Require S3's sole finalizer to check the IDs,
    sources, dimensions and ranges against the plan, include its padding
    checks and bind every target. Require one fresh joint weight vector
@@ -1156,7 +1164,7 @@ remains. Steps 5 and 6 are new work.
    BitZ prover on CUDA sends through the same sink but binds each clear round
    before sending it, so a transforming sink there also needs step 6. The ZK
    prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
-3. **Check the driver split (M2).** The prover driver
+3. **Check the driver split (M2).** This check predates the driver's retirement in [the integration spec](zk-integration.md). The prover driver
    `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`
    has an associated verifier scheme, separate from
    `crates/binary-jolt-prover/src/commitment/mod.rs::BitsCommitmentProver`.

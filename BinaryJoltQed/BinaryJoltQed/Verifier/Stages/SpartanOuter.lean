@@ -165,6 +165,7 @@ def expected {n : Nat} (β : F128) (τ r : Vector F128 n) (v : Values) : F128 :=
 def run (adm : Admitted) (i : In) (m : Msg adm.logT) :
     FS StageError (Draws adm.logT × Out adm.logT) := do
   let (τ, vectors) ← i.vectors.draw .grinding .f2 (6 + adm.logT)
+  separatePhase
   let β ← challenge
   let (c, rs) ← rounds (6 + adm.logT) 3 (β * inputClaim) m.rounds m.nonces
   unless c = expected β τ rs m.values do failWith (.outputMismatch 1)
@@ -245,6 +246,7 @@ theorem run_replay {adm : Admitted} {i : In} {m : Msg adm.logT} {c : Draws adm.l
       o.values = m.values ∧ o.outerPoint = c.rounds := by
   unfold run at h
   obtain ⟨⟨τ, v⟩, cs₂, -, h⟩ := runReplay_bind_ok h
+  obtain ⟨_, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β, cs₄, -, h⟩ := runReplay_bind_ok h
   obtain ⟨⟨c', rs⟩, cs₅, hr, h⟩ := runReplay_bind_ok h
   dsimp only at h
