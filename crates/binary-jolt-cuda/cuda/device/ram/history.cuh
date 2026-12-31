@@ -84,4 +84,3 @@ struct IndexedPack {
 };
 static_assert(sizeof(HistoryStream) == 48 && sizeof(HistoryStreams) == 784);
 static_assert(sizeof(RawHistory) == 840 && sizeof(IndexedPack) == 808);
-#define BJG_HAS_HISTORY_STREAMS 1
