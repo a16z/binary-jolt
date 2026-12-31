@@ -219,7 +219,7 @@ These planner prices include a variable nonce model. The execution stream
 uses fixed-width nonces and inferred counts (computed from source in the
 mask-placement experiment).
 
-**Ordinary layout (unreviewed outside analysis).** The recertification experiment reproduced the table
+**Ordinary layout (unreviewed outside analysis).** [A ZK trace carry computed from the declared front](zk-front-carry.md) supersedes the fixed prices in this paragraph: one row per `log_T` and program kind priced at the largest exponents, the 571 committed and 355 advised cells, the allowance `R = 70` and the public, BitZ and committed trace carry formulas. The closed forms for `G + I` and the committed and advised pads remain as checks on the count. The recertification experiment reproduced the table
 below from the layout formulas and the planner's own bound functions.
 The ordinary examples use the clear one-sheet main dimensions and
 793, 829 and 865 public pads at `log_T` 20, 22 and 24, from the census
@@ -372,6 +372,8 @@ pattern used by S2. The joint entrance and repeated-use extension below
 require additional arguments.
 
 #### Public layout and one offset function
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 A **cell** holds one native field element or 128 packed bits. Number bits
 from zero, least significant first. Let `T` be the cycle capacity and `P_C`
@@ -541,6 +543,8 @@ extra inputs, no shift, the old schedule, hashes and transcript. This
 case bypasses the private layout entirely.
 
 #### Sizing and schedule selection
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 Run the counting verifier of [S4, Pad region sizing](zk-hidden-shape.md#pad-region-sizing)
 on each candidate geometry, before committing. Fix configuration, suite,
@@ -1431,6 +1435,8 @@ route use one fixed committed node profile over private clear children,
 with its own bounds, certificate and P8 review.
 
 #### Catalogue and certification
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 Use [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
 and [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators).

@@ -997,3 +997,14 @@ fn final_evaluation_is_the_multilinear_extension_of_its_table() {
     assert_eq!(evaluate(&[], &wide(65)), Ok(F128::zero()));
     assert_eq!(evaluate(&[F128::one()], &wide(64)), Ok(F128::one()));
 }
+
+// keep: (b) the dense test weight checked cells it never reads, so a weight at
+// offset u64::MAX failed even when every coordinate it reads fits
+#[test]
+fn dense_weight_bounds_only_the_cells_it_reads() {
+    use super::SourceWeight;
+    let weight = vec![OpeningElement::one(); 2];
+    assert!(SourceWeight::main(&weight, 1, &[], u64::MAX).is_ok());
+    assert!(SourceWeight::rest(&weight, 2, &[], 0..1, u64::MAX).is_ok());
+    assert!(SourceWeight::main(&weight, 2, &[], u64::MAX).is_err());
+}
