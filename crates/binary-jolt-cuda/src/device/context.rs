@@ -659,7 +659,7 @@ impl ProofContext {
     pub(crate) fn router_program(
         &self,
         id: TableId<F128>,
-        fields: &Arc<[F128]>,
+        fields: &Arc<Vec<F128>>,
     ) -> Result<DeviceTable<F128>, GpuError> {
         let table = self.claim_table(id, fields.len())?;
         let device = self.device();

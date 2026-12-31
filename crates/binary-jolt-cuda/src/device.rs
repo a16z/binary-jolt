@@ -322,7 +322,7 @@ pub(crate) struct DeviceInner {
     upload_capacities: [usize; 2],
     pub staging: IngressStaging,
     pub whir_transfer_bytes: usize,
-    router_program: Mutex<Option<Arc<[F128]>>>,
+    router_program: Mutex<Option<Arc<Vec<F128>>>>,
     pub(in crate::device) static_whir: Mutex<Option<AuthenticatedStatic>>,
 }
 

@@ -151,7 +151,7 @@ pub struct FoldProgram {
     pub(super) weights: RouteWeights,
     shapes: Vec<RouterShape>,
     origin: TraceOrigin,
-    fields: Arc<[F128]>,
+    fields: Arc<Vec<F128>>,
     luts: usize,
     indices: usize,
     rows: usize,
@@ -220,9 +220,16 @@ impl FoldProgram {
             return Err(Unsupported("folds past 2^32 fields"));
         }
         check_indices(shapes, &passes, &builder.indices)?;
-        let row_words = (bytecode.len() * ROW_BYTES).div_ceil(8);
-        let mut words =
-            Vec::with_capacity(row_words + builder.luts.len() + builder.indices.len().div_ceil(2));
+        let rows = bytecode.len();
+        let luts = (rows * ROW_BYTES).div_ceil(8);
+        let indices = luts + builder.luts.len();
+        let words = indices + builder.indices.len().div_ceil(2);
+        let mut fields = Vec::with_capacity(words.div_ceil(2) + RouteWeights::fields(shapes));
+        // Write the aligned row sectors directly. Collect PCs and exit bytes
+        // during the same walk, with the LUTs following the last exit word.
+        let mut tail = Vec::with_capacity(words - 4 * rows);
+        tail.resize(luts - 4 * rows, 0_u64);
+        let pair = |lo: u64, hi: u64| F128::from_raw(u128::from(lo) | u128::from(hi) << 64);
         for (index, row) in bytecode.iter().enumerate() {
             let row_words = bytecode_words(row);
             let foreign = builder.source.is_some_and(|source| {
@@ -235,31 +242,21 @@ impl FoldProgram {
                 return Err(Unsupported("a bytecode word that differs from the source"));
             }
             let digits = builder.row_digits(row, index)?;
-            // Keep the three words used under cycle-dependent selectors
-            // and the selector digits in one aligned 32-byte sector.
-            let [imm, fall_through, target, _] = row_words;
-            words.extend([imm, fall_through, target, digits]);
+            let [imm, fall_through, target, pc] = row_words;
+            fields.push(pair(imm, fall_through));
+            fields.push(pair(target, digits));
+            tail[index] = pc;
+            tail[rows + index / 8] |= u64::from(exit_code(row)) << (8 * (index % 8));
         }
-        words.extend(bytecode.iter().map(|row| row.pc));
-        words.extend(bytecode.chunks(8).map(|rows| {
-            let mut exits = [0; 8];
-            for (byte, row) in exits.iter_mut().zip(rows) {
-                *byte = exit_code(row);
-            }
-            u64::from_le_bytes(exits)
+        tail.extend(&builder.luts);
+        tail.extend(builder.indices.chunks(2).map(|chunk| {
+            let high = chunk.get(1).copied().unwrap_or(0);
+            u64::from(chunk[0]) | u64::from(high) << 32
         }));
-        let luts = words.len();
-        words.extend(&builder.luts);
-        let indices = words.len();
-        words.extend(builder.indices.chunks(2).map(|pair| {
-            let high = pair.get(1).copied().unwrap_or(0);
-            u64::from(pair[0]) | u64::from(high) << 32
-        }));
-        let mut fields = Vec::with_capacity(words.len().div_ceil(2) + RouteWeights::fields(shapes));
-        fields.extend(words.chunks(2).map(|pair| {
-            let high = pair.get(1).copied().unwrap_or(0);
-            F128::from_raw(u128::from(pair[0]) | u128::from(high) << 64)
-        }));
+        fields.extend(
+            tail.chunks(2)
+                .map(|chunk| pair(chunk[0], chunk.get(1).copied().unwrap_or(0))),
+        );
         let weights = RouteWeights::append(&mut fields, shapes, &passes, &builder.indices)?;
         let variant = &shapes[Router::Variant.index()];
         let mut crossing_src = [0u32; 2];
@@ -283,7 +280,7 @@ impl FoldProgram {
             weights,
             shapes: shapes.to_vec(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
-            fields: fields.into(),
+            fields: Arc::new(fields),
             luts,
             indices,
             rows: bytecode.len(),
@@ -320,7 +317,7 @@ impl FoldProgram {
         self.fields.to_vec()
     }
 
-    pub(super) fn packed_fields(&self) -> &Arc<[F128]> {
+    pub(super) fn packed_fields(&self) -> &Arc<Vec<F128>> {
         &self.fields
     }
 
