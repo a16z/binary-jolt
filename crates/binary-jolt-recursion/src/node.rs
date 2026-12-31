@@ -16,6 +16,7 @@ use binary_jolt_cuda::CudaBackend;
 use binary_jolt_isa::DecodeMode;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_isa::PortCall;
+use binary_jolt_isa::Profile;
 #[cfg(any(
     test,
     feature = "scoped-eth",
@@ -68,10 +69,6 @@ use binary_jolt_verifier::{
     whir::WhirBits,
 };
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
-#[cfg(any(
-    feature = "cuda",
-    all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
-))]
 use common::protected_words::ProtectedWords;
 #[cfg(any(
     test,
@@ -80,6 +77,7 @@ use common::protected_words::ProtectedWords;
 ))]
 use jolt_program::execution::TraceError;
 use jolt_program::execution::{TraceInputs, TraceOutput};
+use jolt_program::image::Rv64ProgramImage;
 #[cfg(feature = "scoped-eth")]
 #[path = "scoped_eth/node/profile.rs"]
 mod profile;
@@ -107,40 +105,17 @@ use crate::{
 pub(crate) mod gpu;
 
 pub struct HostNode {
-    program: Arc<BinaryJoltProgram>,
+    source: NodeSource,
     preprocessing: ProverPreprocessing<WhirBits>,
     row: RegistrationDescriptor,
-    is_node_guest: bool,
     kind: NodeKind,
-    #[cfg(any(
-        test,
-        feature = "scoped-eth",
-        not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
-    ))]
-    backend: SourceTracerBackend,
-    #[cfg(any(
-        feature = "cuda",
-        all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
-    ))]
-    protected: ProtectedWords,
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
     native: Arc<OnceLock<Result<NativeNodeProgram, String>>>,
-    layout: MemoryLayout,
-    memory: MemoryConfig,
     image: Vec<(u64, u64)>,
-    input_binding: InputBinding,
     bytecode_bits: u8,
     entry_pc: u64,
     #[cfg(feature = "cuda")]
     program_digest: [u8; 32],
-    #[cfg(feature = "cuda")]
-    scout_domains: (RecordDomains, Arc<[RecordType]>),
-    #[cfg(all(
-        feature = "cuda",
-        unix,
-        any(target_arch = "aarch64", target_arch = "x86_64")
-    ))]
-    segment: Option<NativeSegmentProgram>,
     key: Vec<u8>,
 }
 
@@ -347,51 +322,62 @@ fn ends_with_success(
         && device.trusted_advice.is_empty()
 }
 
-impl HostNode {
-    pub(crate) fn load(
-        image: GuestImage,
-        kind: NodeKind,
-        row: RegistrationDescriptor,
-        key: Option<&[u8]>,
-    ) -> PipelineResult<NodeImage<Self>> {
-        let (guest, memory, protected) =
-            Guest::load_node_with_protected(&image.elf, &image.traps, kind, &row, key)?;
+struct NodeSource {
+    program: Arc<BinaryJoltProgram>,
+    is_node_guest: bool,
+    layout: MemoryLayout,
+    memory: MemoryConfig,
+    input_binding: InputBinding,
+    #[cfg(any(
+        test,
+        feature = "scoped-eth",
+        not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
+    ))]
+    backend: SourceTracerBackend,
+    #[cfg(any(
+        feature = "cuda",
+        all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
+    ))]
+    protected: ProtectedWords,
+    #[cfg(feature = "cuda")]
+    scout_domains: (RecordDomains, Arc<[RecordType]>),
+    #[cfg(all(
+        feature = "cuda",
+        unix,
+        any(target_arch = "aarch64", target_arch = "x86_64")
+    ))]
+    segment: Option<NativeSegmentProgram>,
+}
+
+impl NodeSource {
+    fn new(
+        elf: Vec<u8>,
+        guest: Guest<ProverPreprocessing<WhirBits>>,
+        memory: MemoryConfig,
+        protected: ProtectedWords,
+        prepare: impl FnOnce(Vec<u8>, Rv64ProgramImage, Profile) -> BinaryJoltProgram,
+    ) -> PipelineResult<(Self, ProverPreprocessing<WhirBits>)> {
         #[cfg(not(any(
             feature = "cuda",
             all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
         )))]
         drop(protected);
-        let is_node_guest = matches!(guest.node_release, Some(NodeRelease::Node));
         let preprocessing = guest.preprocessed;
-        let key = preprocessing.key().ok_or("committed node has no key")?;
-        let digest = *key.digest();
-        let key = key.to_bytes();
-        let metadata = preprocessing.verifier().program().metadata();
-        let bytecode_bits = u8::try_from(metadata.geometry.log_K_bytecode())?;
-        let entry_pc = metadata.entry_pc;
-        #[cfg(feature = "cuda")]
-        let program_digest = *preprocessing.program().binding_digest();
+        let configuration = preprocessing.bytecode().configuration();
         #[cfg(feature = "cuda")]
         let scout_domains = {
             let rows = preprocessing.bytecode().rows();
-            let budget = RecordBudget::unlimited(rows, row.fields().configuration.xbigint())?;
+            let budget = RecordBudget::unlimited(rows, configuration.xbigint())?;
             let domains = budget.scout_record_domains(rows)?;
             let types: Arc<[RecordType]> = Arc::from(budget.domain_types());
             (domains, types)
         };
-        let prepared = Self {
-            key: key.clone(),
-            program: Arc::new(BinaryJoltProgram::from_rv64_image_with_profile(
-                image.elf,
-                Vec::new(),
-                guest.image,
-                row.fields().configuration.source_profile(),
-            )),
-            image: preprocessing.image(),
-            preprocessing,
-            row,
-            is_node_guest,
-            kind,
+        let source = Self {
+            program: Arc::new(prepare(elf, guest.image, configuration.source_profile())),
+            is_node_guest: matches!(guest.node_release, Some(NodeRelease::Node)),
+            layout: guest.layout,
+            memory,
+            input_binding: guest.input_binding,
             #[cfg(any(
                 test,
                 feature = "scoped-eth",
@@ -403,15 +389,6 @@ impl HostNode {
                 all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
             ))]
             protected,
-            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-            native: Arc::default(),
-            layout: guest.layout,
-            memory,
-            input_binding: guest.input_binding,
-            bytecode_bits,
-            entry_pc,
-            #[cfg(feature = "cuda")]
-            program_digest,
             #[cfg(feature = "cuda")]
             scout_domains,
             #[cfg(all(
@@ -420,6 +397,59 @@ impl HostNode {
                 any(target_arch = "aarch64", target_arch = "x86_64")
             ))]
             segment: None,
+        };
+        Ok((source, preprocessing))
+    }
+}
+
+impl HostNode {
+    pub(crate) fn load(
+        image: GuestImage,
+        kind: NodeKind,
+        row: RegistrationDescriptor,
+        key: Option<&[u8]>,
+    ) -> PipelineResult<NodeImage<Self>> {
+        let (guest, memory, protected) =
+            Guest::load_node_with_protected(&image.elf, &image.traps, kind, &row, key)?;
+        let (source, preprocessing) = NodeSource::new(
+            image.elf,
+            guest,
+            memory,
+            protected,
+            |elf, image, profile| {
+                BinaryJoltProgram::from_rv64_image_with_profile(elf, Vec::new(), image, profile)
+            },
+        )?;
+        Self::bind(source, preprocessing, kind, row)
+    }
+
+    fn bind(
+        source: NodeSource,
+        preprocessing: ProverPreprocessing<WhirBits>,
+        kind: NodeKind,
+        row: RegistrationDescriptor,
+    ) -> PipelineResult<NodeImage<Self>> {
+        let key = preprocessing.key().ok_or("committed node has no key")?;
+        let digest = *key.digest();
+        let key = key.to_bytes();
+        let metadata = preprocessing.verifier().program().metadata();
+        let bytecode_bits = u8::try_from(metadata.geometry.log_K_bytecode())?;
+        let entry_pc = metadata.entry_pc;
+        #[cfg(feature = "cuda")]
+        let program_digest = *preprocessing.program().binding_digest();
+        let prepared = Self {
+            key: key.clone(),
+            source,
+            image: preprocessing.image(),
+            preprocessing,
+            row,
+            kind,
+            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            native: Arc::default(),
+            bytecode_bits,
+            entry_pc,
+            #[cfg(feature = "cuda")]
+            program_digest,
         };
         Ok(NodeImage {
             prepared,
@@ -446,7 +476,11 @@ impl HostNode {
     fn start_segment(&self, inputs: TraceInputs) -> NodeResult<Scout> {
         #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
         {
-            let program = self.segment.as_ref().ok_or("node scout was not loaded")?;
+            let program = self
+                .source
+                .segment
+                .as_ref()
+                .ok_or("node scout was not loaded")?;
             Ok(program.start_with_ram(inputs, Some(&self.image))?)
         }
         #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
@@ -458,9 +492,9 @@ impl HostNode {
 
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
     fn native_compiler(&self) -> impl FnOnce() -> Result<NativeNodeProgram, String> + 'static {
-        let program = Arc::clone(&self.program);
+        let program = Arc::clone(&self.source.program);
         let bytecode = self.preprocessing.shared_bytecode().clone();
-        let protected = self.protected.clone();
+        let protected = self.source.protected.clone();
         move || {
             NativeNodeProgram::compile_cached(
                 program,
@@ -509,9 +543,10 @@ impl HostNode {
         mut phase: impl FnMut(&'static str, f64),
     ) -> NodeResult<PreparedNodeTrace<KeccakTrace>> {
         let public = self
+            .source
             .input_binding
-            .encode_checked(public, self.memory.max_input_size)?;
-        let _ = AdviceRegion::new(&self.layout, advice.len() as u64)?;
+            .encode_checked(public, self.source.memory.max_input_size)?;
+        let _ = AdviceRegion::new(&self.source.layout, advice.len() as u64)?;
         let max_rows = max_rows.min(node_rows::host_row_cap());
         let _trace = tracing::info_span!("recursion.node.trace").entered();
         let started = Instant::now();
@@ -571,7 +606,12 @@ impl HostNode {
         let bytecode = self.preprocessing.bytecode();
         let (execution, m_counts, final_pc) = native
             .execute_keccak_replay_bound(
-                TraceInputs::new(public.clone(), advice.to_vec(), Vec::new(), self.memory),
+                TraceInputs::new(
+                    public.clone(),
+                    advice.to_vec(),
+                    Vec::new(),
+                    self.source.memory,
+                ),
                 max_rows,
                 capture_witness,
             )
@@ -593,7 +633,7 @@ impl HostNode {
         #[cfg(feature = "scoped-eth")]
         let counts: RecordCounts = m_counts;
         #[cfg(feature = "scoped-eth")]
-        if self.is_node_guest
+        if self.source.is_node_guest
             && execution
                 .trace
                 .ports
@@ -645,10 +685,16 @@ impl HostNode {
         let mut port_result = Ok(());
         let bytecode = self.preprocessing.bytecode();
         let execution = self
+            .source
             .backend
             .try_execute_precompiles_observed_with_pairs(
-                &self.program,
-                TraceInputs::new(public.clone(), advice.to_vec(), Vec::new(), self.memory),
+                &self.source.program,
+                TraceInputs::new(
+                    public.clone(),
+                    advice.to_vec(),
+                    Vec::new(),
+                    self.source.memory,
+                ),
                 |index, cycle, second, pair| {
                     if index >= max_rows {
                         return Err(TraceError::Backend(ROW_BOUND).into());
@@ -656,7 +702,7 @@ impl HostNode {
                     #[cfg(feature = "scoped-eth")]
                     if let Some(census) = observation.census {
                         census.borrow_mut().observe(
-                            &self.layout,
+                            &self.source.layout,
                             cycle.ram_access(),
                             cycle.pc(),
                             index,
@@ -721,7 +767,7 @@ impl HostNode {
         #[cfg(feature = "scoped-eth")]
         {
             port_result?;
-            if self.is_node_guest && has_bigint {
+            if self.source.is_node_guest && has_bigint {
                 return Err("scoped node trace contains a bigint instruction".into());
             }
         }
@@ -751,8 +797,10 @@ impl HostNode {
         max_rows: usize,
         #[cfg(feature = "scoped-eth")] counts: RecordCounts,
     ) -> NodeResult<PreparedNodeTrace<T>> {
-        let region =
-            AdviceRegion::new(&self.layout, captured.device.untrusted_advice.len() as u64)?;
+        let region = AdviceRegion::new(
+            &self.source.layout,
+            captured.device.untrusted_advice.len() as u64,
+        )?;
         let expanded_rows = captured.dimensions.trace_length;
         let receipt = decode_output(&captured.device.outputs)?;
         if receipt.kind != self.kind {
@@ -761,7 +809,7 @@ impl HostNode {
         let verifier = self.preprocessing.verifier();
         let metadata = verifier.program().metadata();
         let log_K_ram = node_rows::ram_exponent(
-            &self.layout,
+            &self.source.layout,
             metadata,
             region,
             captured
@@ -901,7 +949,7 @@ impl HostNode {
         let mut execution = adapt_with_keccak_records(
             self.preprocessing.bytecode(),
             &self.image,
-            &self.layout,
+            &self.source.layout,
             self.entry_pc,
             trace,
         )?;
@@ -943,9 +991,10 @@ impl HostNode {
         use_native: bool,
     ) -> NodeResult<PreparedNodeTrace<BinaryJoltWitness>> {
         let public = self
+            .source
             .input_binding
-            .encode_checked(public, self.memory.max_input_size)?;
-        let _ = AdviceRegion::new(&self.layout, advice.len() as u64)?;
+            .encode_checked(public, self.source.memory.max_input_size)?;
+        let _ = AdviceRegion::new(&self.source.layout, advice.len() as u64)?;
         let started = Instant::now();
         let trace = if use_native {
             let native = self.native_program()?;
@@ -971,7 +1020,7 @@ impl HostNode {
         checked: &CheckedInputs<'_, WhirBits>,
         advice: &[u8],
     ) -> NodeResult<Vec<(u64, u64)>> {
-        let region = AdviceRegion::new(&self.layout, advice.len() as u64)?;
+        let region = AdviceRegion::new(&self.source.layout, advice.len() as u64)?;
         // Prover admission expects nonzero advice words, public inputs, then the image.
         let inputs = checked.input_words();
         let mut initial_ram =
@@ -1007,7 +1056,7 @@ impl HostNode {
             self.preprocessing.shared_bytecode().clone(),
             &execution.facts,
             initial_ram,
-            &self.layout,
+            &self.source.layout,
             &execution.ports,
             &execution.straddles,
             execution.precompile_records,
@@ -1072,7 +1121,7 @@ impl HostNode {
     ) -> NodeResult<(VerifiedInterval<AuthenticatedNode>, &'a [u8])> {
         let child =
             Child::parse(frame).map_err(|code| format!("could not parse proved child ({code})"))?;
-        if !self.is_node_guest {
+        if !self.source.is_node_guest {
             return Err("node ELF disagrees with its registration".into());
         }
         let context = NodeContext::from_bytes(context)?;

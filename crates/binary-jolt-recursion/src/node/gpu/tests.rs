@@ -28,7 +28,7 @@ fn fixture(prover: &mut GpuNodeProver) -> (HostNode, Vec<u8>, Vec<u8>) {
         )
         .unwrap();
     let node = image.prepared;
-    let mut device = JoltDevice::new(&node.memory);
+    let mut device = JoltDevice::new(&node.source.memory);
     // Extend the receipt copied by `synthetic_image` past 2^13 executed rows so
     // the node witness pads to 2^14 cycles and enters compact CUDA ingress.
     device.outputs.resize(11_000, 0x5a);
@@ -102,6 +102,28 @@ fn prebuilt_node_scout_binds_guest() {
     build_fixture_scout(&dir);
     let mut prover = GpuNodeProver::default().with_prebuilt_scout(dir.clone());
     let (node, public, advice) = fixture(&mut prover);
+    let load_with_key = |prover: &mut GpuNodeProver, key: &[u8]| {
+        prover.load(
+            synthetic_image(4, true),
+            NodeKind::Upper,
+            node.row.clone(),
+            Some(key),
+        )
+    };
+    let cpu_image = |salt| {
+        HostNode::load(
+            synthetic_image(salt, true),
+            NodeKind::Upper,
+            node.row.clone(),
+            None,
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        load_with_key(&mut prover, &cpu_image(4).key).unwrap().key,
+        node.key
+    );
+    assert!(load_with_key(&mut prover, &cpu_image(5).key).is_err());
     let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
     let cpu = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
     assert_eq!(request.statement, cpu.statement);
@@ -170,7 +192,7 @@ fn gpu_node_authenticates_children() {
     let program = ExecProgram::build_bound(
         &node.preprocessing,
         request.plan.families.layout(),
-        &ExecRecordDomains::from_record_domains(&node.scout_domains.0),
+        &ExecRecordDomains::from_record_domains(&node.source.scout_domains.0),
     )
     .unwrap();
     let input = ExecChunkInput::from_segment_data(

@@ -2,10 +2,11 @@ use std::{
     iter, mem,
     path::{Path, PathBuf},
     sync::Arc,
+    thread::{self, Builder},
 };
 
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-use super::{DecodeMode, NativeSegmentOptions, NativeSegmentProgram};
+use super::{NativeSegmentOptions, NativeSegmentProgram};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use crate::PrebuiltGuest;
 use binary_jolt_arith::{
@@ -43,9 +44,10 @@ use binary_jolt_verifier::{
 use jolt_program::execution::TraceInputs;
 
 use super::{
-    ends_with_success, node_rows, BinaryJoltBackend, Error, GuestImage, HostNode, LeafPreparation,
-    NodeImage, NodeKind, NodeProof, NodeProver, NodeResult, NodeRowsError, PipelineResult,
-    SerializedNodeProof, TRACE_CAP,
+    ends_with_success, node_rows, BinaryJoltBackend, BinaryJoltProgram, Bytecode, DecodeMode,
+    Error, Guest, GuestImage, HostNode, LeafPreparation, NodeImage, NodeKind, NodeProof,
+    NodeProver, NodeResult, NodeRowsError, NodeSource, PipelineResult, SerializedNodeProof,
+    TRACE_CAP,
 };
 
 /// Proves recursion nodes on one CUDA device from scouted segments, allocating
@@ -129,11 +131,11 @@ impl GpuNodeProver {
         let node = image.prepared;
         let _ = NativeSegmentProgram::build_prebuilt_dir(
             directory,
-            &node.program,
+            &node.source.program,
             DecodeMode::DataHoles,
             node.preprocessing.bytecode(),
-            Some(node.protected),
-            &node.scout_domains.0,
+            Some(node.source.protected),
+            &node.source.scout_domains.0,
             NativeSegmentOptions::default(),
         )?;
         Ok(())
@@ -155,15 +157,15 @@ impl GpuNodeProver {
     }
 }
 
-impl HostNode {
-    fn load_segment(&mut self, directory: &Path) -> PipelineResult<()> {
+impl NodeSource {
+    fn load_segment(&mut self, directory: &Path, bytecode: &Bytecode) -> PipelineResult<()> {
         #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
         {
             self.segment = Some(NativeSegmentProgram::load_prebuilt_dir(
                 directory,
                 &self.program,
                 DecodeMode::DataHoles,
-                self.preprocessing.bytecode(),
+                bytecode,
                 Some(self.protected.clone()),
                 &self.scout_domains.0,
                 NativeSegmentOptions::default(),
@@ -172,7 +174,7 @@ impl HostNode {
         }
         #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
         {
-            let _ = directory;
+            let _ = (directory, bytecode);
             Err("GPU nodes require a native segment scout".into())
         }
     }
@@ -192,29 +194,65 @@ impl NodeProver for GpuNodeProver {
     ) -> PipelineResult<NodeImage<HostNode>> {
         // Release any arena from an earlier run before a new base stream allocates on the card.
         self.finish_backends()?;
-        let mut loaded = HostNode::load(image, kind, row, key)?;
-        let _load = tracing::info_span!("recursion.node.scout.load").entered();
-        loaded.prepared.load_segment(
-            self.scout_dir
-                .as_deref()
-                .ok_or("missing prebuilt node scout directory")?,
-        )?;
+        let directory = self
+            .scout_dir
+            .as_deref()
+            .ok_or("missing prebuilt node scout directory")?;
+        let (guest, memory, protected, pending, admission) =
+            Guest::prepare_node_scout(&image.elf, &image.traps, kind, &row, key)?;
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let (source, preprocessing) = thread::scope(|scope| -> PipelineResult<_> {
+            let commitment = Builder::new()
+                .name("node-key".into())
+                .spawn_scoped(scope, move || {
+                    tracing::dispatcher::with_default(&dispatch, || pending.finish(&admission))
+                })?;
+            // Admission decoded this ELF under the registration's profile. The
+            // scout consumes only its source and bytecode, never the pending key.
+            let (mut source, scout) = NodeSource::new(
+                image.elf,
+                guest,
+                memory,
+                protected,
+                |elf, image, profile| {
+                    BinaryJoltProgram::from_predecoded_with_mode(
+                        elf,
+                        image,
+                        profile,
+                        DecodeMode::DataHoles,
+                    )
+                },
+            )?;
+            let load = tracing::info_span!("recursion.node.scout.load")
+                .in_scope(|| source.load_segment(directory, scout.bytecode()));
+            source.program.join_prebuilt_segment_source()?;
+            load?;
+            let preprocessing = commitment
+                .join()
+                .map_err(|_| "node key worker panicked")??;
+            Ok((source, preprocessing))
+        })?;
+        let loaded = HostNode::bind(source, preprocessing, kind, row)?;
+        if key.is_some_and(|expected| expected != loaded.key) {
+            return Err("node key disagrees with admitted ELF".into());
+        }
         Ok(loaded)
     }
 
     #[expect(non_snake_case, reason = "dimension names follow the cycle layout")]
     fn prepare(node: &HostNode, public: &[u8], advice: &[u8]) -> NodeResult<GpuNodeRequest> {
         let public = node
+            .source
             .input_binding
-            .encode_checked(public, node.memory.max_input_size)?;
-        let _ = AdviceRegion::new(&node.layout, advice.len() as u64)?;
+            .encode_checked(public, node.source.memory.max_input_size)?;
+        let _ = AdviceRegion::new(&node.source.layout, advice.len() as u64)?;
         let pre = &node.preprocessing;
         let bytecode = pre.bytecode();
         let mut scout = node.start_segment(TraceInputs::new(
             public.clone(),
             advice.to_vec(),
             Vec::new(),
-            node.memory,
+            node.source.memory,
         ))?;
         let mut segments = Vec::new();
         let mut expanded_rows = 0_usize;
@@ -245,7 +283,8 @@ impl NodeProver for GpuNodeProver {
             );
         }
         let mut device_io = scout.device().clone();
-        let region = AdviceRegion::new(&node.layout, device_io.untrusted_advice.len() as u64)?;
+        let region =
+            AdviceRegion::new(&node.source.layout, device_io.untrusted_advice.len() as u64)?;
         let receipt = decode_output(&device_io.outputs)?;
         if receipt.kind != node.kind {
             return Err("node receipt kind disagrees with the proof mode".into());
@@ -253,12 +292,13 @@ impl NodeProver for GpuNodeProver {
         let verifier = pre.verifier();
         let metadata = verifier.program().metadata();
         let highest_address = node
+            .source
             .layout
             .get_lowest_address()
             .checked_add(highest_word.checked_mul(8).ok_or(NodeRowsError::Overflow)?)
             .ok_or(NodeRowsError::Overflow)?;
         let log_K_ram =
-            node_rows::ram_exponent(&node.layout, metadata, region, Some(highest_address))?;
+            node_rows::ram_exponent(&node.source.layout, metadata, region, Some(highest_address))?;
         let log_T = node_rows::node_exponent(expanded_rows, TRACE_CAP)?;
         node.row.validate_context::<WhirBits>(&DomainContext {
             dimensions: Dimensions {
@@ -287,8 +327,8 @@ impl NodeProver for GpuNodeProver {
         scout.copy_final_ram_into_zeroed(&mut final_ram);
         let data = scout.take_data();
 
-        let domain_count = node.scout_domains.0.count();
-        let domain_types = &node.scout_domains.1;
+        let domain_count = node.source.scout_domains.0.count();
+        let domain_types = &node.source.scout_domains.1;
         let mut counts = [0_u64; RecordType::COUNT];
         for seg in &segments {
             let start = usize::try_from(seg.census.record_start)?;
@@ -407,7 +447,7 @@ impl NodeProver for GpuNodeProver {
             let exec_program = ExecProgram::build_bound(
                 pre,
                 plan.families.layout(),
-                &ExecRecordDomains::from_record_domains(&node.scout_domains.0),
+                &ExecRecordDomains::from_record_domains(&node.source.scout_domains.0),
             )
             .map_err(device)?;
             // Sessions borrow their original shape. Replan the idle backend when one exists.
