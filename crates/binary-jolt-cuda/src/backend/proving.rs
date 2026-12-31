@@ -5,6 +5,7 @@ use crate::bitz::pack::x_ingress::scatter_bigint_bands_on_device;
 use crate::device::schedule::preparation_pool;
 use crate::device::schedule::router_slots::device_gather::crossing_bit_sums;
 use crate::device::whir::FoldedAuxiliaryOracle;
+use crate::device::DeviceTable;
 use binary_jolt_arith::linear::{EquationError, Unsupported};
 use binary_jolt_prover::family::DeviceBigintClaim;
 use binary_jolt_prover::prover::backend::{
@@ -13,6 +14,7 @@ use binary_jolt_prover::prover::backend::{
 use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
 use binary_jolt_verifier::bitz::bridge::weights::OmegaTensor;
 use binary_jolt_verifier::continuation::Continuation;
+use jolt_field::F128;
 
 impl CudaSession<'_> {
     fn device_shards_stream<T: PreparedTranscript>(
@@ -745,118 +747,14 @@ impl CudaSession<'_> {
                         pending.claimed.generation(),
                     );
                     let has_bigint = checked.families().has_bigint_records();
-                    let needs_tail_zero = pending.total_rows > pending.native_rows;
-                    if needs_tail_zero {
-                        whir::zero_committed_tail(
-                            &self.context,
-                            pending.rows_offset,
-                            pending.native_rows,
-                            pending.total_rows,
-                        )
-                        .map_err(device)?;
-                    }
-                    self.shape
-                        .memory_layouts_for(checked.families())
-                        .reserve_exec_history(&self.context, &mut pending.arena, witness)
-                        .map_err(device)?;
-                    if has_bigint {
-                        self.bind_exec_bigint(checked, proof, &pending.arena)?;
-                    }
-                    let routers = self.shape.router_layouts_for(checked.families());
-                    let crossings = routers.crossings.as_ref();
-                    if let Some(id) = routers.integer_cycles {
-                        let placement = checked
-                            .families()
-                            .integer_placement()
-                            .ok_or_else(|| device(FoldedWhirError::Binding))?;
-                        pending.arena.integer_cycles = Some(
-                            self.context
-                                .reserve(id, placement.live() as usize)
-                                .map_err(device)?,
-                        );
-                    }
-                    for (slot, prefix) in routers.crossing_prefix.iter().enumerate() {
-                        if let Some(prefix) = prefix {
-                            let (_, n) = routers.crossing_cycles[slot]
-                                .ok_or_else(|| device(FoldedWhirError::Binding))?;
-                            let words = self
-                                .context
-                                .reserve(prefix.words, n * (3 + 2 * slot))
-                                .map_err(device)?;
-                            self.context.zero_table(&words).map_err(device)?;
-                            pending.arena.crossing_words[slot] = Some(words);
-                            let calls = self
-                                .context
-                                .reserve(prefix.calls, 2 * n.next_multiple_of(4))
-                                .map_err(device)?;
-                            self.context.zero_table(&calls).map_err(device)?;
-                            pending.arena.crossing_calls[slot] = Some(calls);
-                        }
-                    }
-                    for (out, entry) in pending
-                        .arena
-                        .crossing_cycles
-                        .iter_mut()
-                        .zip(routers.crossing_cycles)
-                    {
-                        if let Some((id, n)) = entry {
-                            let table = self.context.reserve(id, n).map_err(device)?;
-                            self.context
-                                .fill_table_byte(&table, u8::MAX)
-                                .map_err(device)?;
-                            *out = Some(table);
-                        }
-                    }
-                    let masks = crossings
-                        .map(|layout| {
-                            layout
-                                .reserve_masks(&self.context, checked.families().straddle_records())
-                        })
-                        .transpose()
-                        .map_err(device)?
-                        .unwrap_or_default();
-                    let counts = pending
-                        .arena
-                        .place_records(
-                            checked.families(),
-                            family,
-                            pending.rows_offset,
-                            pending.total_rows,
-                            &masks,
-                        )
-                        .map_err(device)?;
-                    if let Some(layout) = crossings {
-                        *pending
-                            .expanded
-                            .crossing_input
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner) =
-                            Some(layout.placed(witness.ram_port_events(), masks, counts));
-                    }
-                    let maps = pending
-                        .expanded
-                        .rank_maps
-                        .get_mut()
-                        .unwrap_or_else(PoisonError::into_inner);
-                    maps.integer = pending
-                        .arena
-                        .integer_cycles
-                        .take()
-                        .map(DeviceTable::into_read_only);
-                    maps.crossing_calls = std::mem::take(&mut pending.arena.crossing_calls)
-                        .map(|t| t.map(DeviceTable::into_read_only));
-                    maps.crossing_words = std::mem::take(&mut pending.arena.crossing_words)
-                        .map(|t| t.map(DeviceTable::into_read_only));
-                    maps.crossings = std::mem::take(&mut pending.arena.crossing_cycles)
-                        .map(|t| t.map(DeviceTable::into_read_only));
-                    if let Some(mut history) = pending.arena.history.take() {
-                        history.crossings = counts;
-                        *pending
-                            .expanded
-                            .exec_history
-                            .get_mut()
-                            .unwrap_or_else(PoisonError::into_inner) = Some(history);
-                    }
+                    self.place_replay(
+                        checked,
+                        proof,
+                        witness,
+                        family,
+                        (&mut pending.arena, &mut pending.expanded),
+                        (pending.rows_offset, pending.native_rows, pending.total_rows),
+                    )?;
                     let scratch = pending.arena.into_scratch();
                     let bigint_claim = if has_bigint {
                         let placement = checked
@@ -950,6 +848,109 @@ impl CudaSession<'_> {
             host: None,
             row_count: pending.total_rows,
         })
+    }
+
+    pub(super) fn place_replay<S: BitsCommitmentScheme>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+        proof: ProofScope,
+        witness: BinaryWitnessView<'_>,
+        family: Option<&FamilyWitness>,
+        (arena, expanded): (&mut ExecSidecarArena, &mut ExpandedTrace),
+        (rows_offset, native_rows, total_rows): (u64, usize, usize),
+    ) -> Result<(), BinaryJoltProverError> {
+        let needs_tail_zero = total_rows > native_rows;
+        if needs_tail_zero {
+            whir::zero_committed_tail(&self.context, rows_offset, native_rows, total_rows)
+                .map_err(device)?;
+        }
+        self.shape
+            .memory_layouts_for(checked.families())
+            .reserve_exec_history(&self.context, arena, witness)
+            .map_err(device)?;
+        if checked.families().has_bigint_records() {
+            self.bind_exec_bigint(checked, proof, arena)?;
+        }
+        let routers = self.shape.router_layouts_for(checked.families());
+        let crossings = routers.crossings.as_ref();
+        if let Some(id) = routers.integer_cycles {
+            let placement = checked
+                .families()
+                .integer_placement()
+                .ok_or_else(|| device(FoldedWhirError::Binding))?;
+            arena.integer_cycles = Some(
+                self.context
+                    .reserve(id, placement.live() as usize)
+                    .map_err(device)?,
+            );
+        }
+        for (slot, prefix) in routers.crossing_prefix.iter().enumerate() {
+            if let Some(prefix) = prefix {
+                let (_, n) = routers.crossing_cycles[slot]
+                    .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                let words = self
+                    .context
+                    .reserve(prefix.words, n * (3 + 2 * slot))
+                    .map_err(device)?;
+                self.context.zero_table(&words).map_err(device)?;
+                arena.crossing_words[slot] = Some(words);
+                let calls = self
+                    .context
+                    .reserve(prefix.calls, 2 * n.next_multiple_of(4))
+                    .map_err(device)?;
+                self.context.zero_table(&calls).map_err(device)?;
+                arena.crossing_calls[slot] = Some(calls);
+            }
+        }
+        for (out, entry) in arena
+            .crossing_cycles
+            .iter_mut()
+            .zip(routers.crossing_cycles)
+        {
+            if let Some((id, n)) = entry {
+                let table = self.context.reserve(id, n).map_err(device)?;
+                self.context
+                    .fill_table_byte(&table, u8::MAX)
+                    .map_err(device)?;
+                *out = Some(table);
+            }
+        }
+        let masks = crossings
+            .map(|layout| {
+                layout.reserve_masks(&self.context, checked.families().straddle_records())
+            })
+            .transpose()
+            .map_err(device)?
+            .unwrap_or_default();
+        let counts = arena
+            .place_records(checked.families(), family, rows_offset, total_rows, &masks)
+            .map_err(device)?;
+        if let Some(layout) = crossings {
+            *expanded
+                .crossing_input
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) =
+                Some(layout.placed(witness.ram_port_events(), masks, counts));
+        }
+        let maps = expanded
+            .rank_maps
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        maps.integer = arena.integer_cycles.take().map(DeviceTable::into_read_only);
+        maps.crossing_calls =
+            std::mem::take(&mut arena.crossing_calls).map(|t| t.map(DeviceTable::into_read_only));
+        maps.crossing_words =
+            std::mem::take(&mut arena.crossing_words).map(|t| t.map(DeviceTable::into_read_only));
+        maps.crossings =
+            std::mem::take(&mut arena.crossing_cycles).map(|t| t.map(DeviceTable::into_read_only));
+        if let Some(mut history) = arena.history.take() {
+            history.crossings = counts;
+            *expanded
+                .exec_history
+                .get_mut()
+                .unwrap_or_else(PoisonError::into_inner) = Some(history);
+        }
+        Ok(())
     }
 
     fn admit_ingress_checked<S: BitsCommitmentScheme>(

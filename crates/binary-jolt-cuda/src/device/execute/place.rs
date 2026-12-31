@@ -464,7 +464,11 @@ impl ExecSidecarArena {
     ) -> Result<[usize; 2], ExecError> {
         let scratch = &self.scratch;
         let ctx = &scratch.ctx;
-        let plan = Plan::new(descriptor, rows, self.straddle_count > 0)?;
+        let plan = Plan::new(
+            descriptor,
+            rows,
+            self.straddle_count > 0 || self.crossing_cycles.iter().any(Option::is_some),
+        )?;
         let mut rules = Vec::new();
         let mut start = [0; CLASSES + 1];
         let mut tiles = Vec::new();
@@ -618,11 +622,12 @@ pub(crate) fn check_placement_rules(descriptor: &FamilyDescriptor) -> Result<(),
         }
     }
     for family in descriptor.keccak_ports() {
-        keccak::rules(family, rows).map_err(|_| ExecError::Geometry("Keccak placement"))?;
+        let _ = keccak::rules(family, rows).map_err(|_| ExecError::Geometry("Keccak placement"))?;
     }
     let shapes = shapes(descriptor).map_err(|_| INVALID)?;
     for (family, shape) in descriptor.binary().iter().zip(&shapes) {
-        binary::rules(family, shape, rows).map_err(|_| ExecError::Geometry("binary placement"))?;
+        let _ = binary::rules(family, shape, rows)
+            .map_err(|_| ExecError::Geometry("binary placement"))?;
     }
     Ok(())
 }

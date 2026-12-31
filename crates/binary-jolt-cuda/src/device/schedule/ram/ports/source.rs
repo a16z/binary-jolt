@@ -7,8 +7,6 @@ use binary_jolt_verifier::stages::memory::read::ports::RamPortFamily;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 
 use super::super::address::address_plan;
-#[cfg(all(test, feature = "test-utils"))]
-use super::PortBinding;
 use super::{
     invalid, Binding, DeviceTable, Layout, PortLease, Prefix, RamPortCounts, ScheduleError,
 };
@@ -22,32 +20,6 @@ pub struct CallCounts {
 }
 
 impl CallCounts {
-    /// Supply one count per flavour before padding. Every writing lane needs a
-    /// delta slot even when the new word equals the old word.
-    pub(crate) fn new(flavours: &[(PortCall, u32)]) -> Result<Self, ScheduleError> {
-        let mut counts = Self::default();
-        for &(call, live) in flavours {
-            counts.groups = counts.groups.checked_add(live).ok_or_else(invalid)?;
-            let mut writes = false;
-            for port in call.ports() {
-                let words = u32::try_from(port.words)
-                    .map_err(|_| invalid())?
-                    .checked_mul(live)
-                    .ok_or_else(invalid)?;
-                counts.occurrences = counts.occurrences.checked_add(words).ok_or_else(invalid)?;
-                if port.access.writes() {
-                    writes = true;
-                    counts.writers = counts.writers.checked_add(words).ok_or_else(invalid)?;
-                }
-            }
-            // Joint admission subtracts one writing group per call.
-            if !writes {
-                return Err(invalid());
-            }
-        }
-        Ok(counts)
-    }
-
     pub(crate) fn from_history(
         groups: u32,
         occurrences: usize,
@@ -159,16 +131,6 @@ impl Layout {
             return Err(invalid());
         }
         Ok(())
-    }
-
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(crate) fn bind(
-        &self,
-        proof: ProofScope,
-        source: ResidentPorts,
-    ) -> Result<PortBinding<'_>, ScheduleError> {
-        self.set_source(proof, source, self.counts)?;
-        Ok(PortBinding(self))
     }
 
     pub(crate) fn bind_live(

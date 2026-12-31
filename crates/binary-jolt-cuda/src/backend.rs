@@ -467,7 +467,7 @@ impl CudaSession<'_> {
         Arc::clone(&self.snapshots)
     }
 
-    pub(crate) fn working_inputs(&self, shape: &Shape) -> Option<Arc<StreamInputs>> {
+    pub(crate) fn working_inputs(shape: &Shape) -> Option<Arc<StreamInputs>> {
         let mut inputs = shape.stream_inputs()?;
         inputs.set_single_cut();
         Some(Arc::new(inputs))

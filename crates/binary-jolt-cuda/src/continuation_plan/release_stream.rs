@@ -626,7 +626,7 @@ impl ReleaseStream<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .plan_working(preprocessing, log_t, index, role, cut, oracle_bytes)?;
-        let inputs = self.oracles.working_inputs(&compiled.shape);
+        let inputs = CudaSession::working_inputs(&compiled.shape);
         Ok(WorkingCut {
             index,
             role,

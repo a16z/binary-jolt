@@ -8,6 +8,7 @@ use crate::device::context::RegionLease;
 use crate::device::ffi::Handle;
 use crate::device::DeviceTable;
 
+#[cfg_attr(test, derive(Clone))]
 #[derive(Debug)]
 pub(crate) struct ExecHistory {
     pub(crate) execution: DeviceExecId,
@@ -16,6 +17,7 @@ pub(crate) struct ExecHistory {
     pub(crate) deltas: Option<DeviceTable<u64>>,
     pub(crate) calls: u32,
     pub(crate) call_words: usize,
+    pub(crate) writers: usize,
     pub(crate) crossings: [usize; 2],
 }
 
