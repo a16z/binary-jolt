@@ -311,10 +311,12 @@ fn joined<T: FieldTranscript<F128> + ProverTranscript>(
     }
     let entering = drawn.iter().zip(join.lanes()).zip(join.slots());
     let entering: Vec<_> = entering
-        .map(|((positions, &lanes), &slots)| Queries {
+        .zip(join.entrances())
+        .map(|(((positions, &lanes), &slots), level)| Queries {
             lanes,
             positions,
             slots,
+            code_log: level.d,
         })
         .collect();
     let header = (ParameterSet::UNPREFIXED, suite, None);
