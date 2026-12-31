@@ -169,10 +169,11 @@ pub(super) fn write_segment_ports<'a>(
     {
         write_segment_bigint(out);
     }
+    out.push_str(include_str!("segment/port.c"));
     out.push_str(
-        "static int segment_fast_port(BaseLog *base,const uint64_t *bases,unsigned call,\
-         PortInput inputs[3],size_t *writer,uint64_t *post,uint64_t io_buf[25]){\n\
-         size_t io_used=0;(void)io_used;(void)io_buf;\n\
+        "int jolt_segment_port(BaseMemory *mem,uint64_t pc,uint64_t row,const uint64_t *bases,unsigned call){\n\
+         BaseLog *base=mem->log;SegmentLog *log=base->segment;uint64_t *post=log->post;\n\
+         uint64_t io_buf[25];size_t io_used=0;(void)io_used;(void)io_buf;(void)post;\n\
          switch(call){\n",
     );
     for (&code, &call) in &calls {
@@ -187,7 +188,7 @@ pub(super) fn write_segment_ports<'a>(
             let offset = port.ram_first_word * 8;
             writeln!(
                 out,
-                "if(bases[{base_reg}]>UINT64_MAX-{offset})return 0;\n\
+                "if(bases[{base_reg}]>UINT64_MAX-{offset})goto slow;\n\
                  const uint64_t a{index}=bases[{base_reg}]+{offset};"
             )
             .unwrap();
@@ -206,15 +207,8 @@ pub(super) fn write_segment_ports<'a>(
                 )
                 .unwrap();
             }
-            writeln!(
-                out,
-                "if(!p{index})return 0;\n\
-                 inputs[{index}]=(PortInput){{a{index},p{index},{}}};",
-                port.words
-            )
-            .unwrap();
+            writeln!(out, "if(!p{index})goto slow;").unwrap();
         }
-        writeln!(out, "*writer={writer};").unwrap();
         match call {
             PortCall::Keccak(KeccakCall::KeccakF | KeccakCall::KeccakFXor) => {
                 writeln!(
@@ -254,7 +248,7 @@ pub(super) fn write_segment_ports<'a>(
             }
             PortCall::Bigint(flavour) if flavour.is_inverse() => writeln!(
                 out,
-                "if(!jolt_segment_invmod(post,p0,{}))return 0;",
+                "if(!jolt_segment_invmod(post,p0,{}))goto slow;",
                 flavour.prime_slot()
             )
             .unwrap(),
@@ -265,8 +259,27 @@ pub(super) fn write_segment_ports<'a>(
             )
             .unwrap(),
         }
-        out.push_str("return 1;\n}\n");
+        // A later reader may alias the writer. Record every preword before writeback.
+        let mut offset = 0;
+        for (index, port) in ports.iter().enumerate() {
+            let result = if index == writer { "post" } else { "NULL" };
+            writeln!(
+                out,
+                "segment_record_input(base,(PortInput){{a{index},p{index},{}}},log->tape+{offset},{result});",
+                port.words
+            )
+            .unwrap();
+            offset += port.words;
+        }
+        let count = ports[writer].words;
+        writeln!(
+            out,
+            "__builtin_memcpy(base->common.ram+((a{writer}-BASE_RAM_START)>>3),post,{count}*sizeof(*post));\n\
+             segment_finish_port(log,row,{offset},{count});return 0;\n}}"
+        )
+        .unwrap();
     }
-    out.push_str("default:return 0;\n}\n}\n");
-    out.push_str(include_str!("segment/port.c"));
+    out.push_str(
+        "default:goto slow;\n}\nslow:return jolt_segment_port_slow(mem,pc,row,bases);\n}\n",
+    );
 }
