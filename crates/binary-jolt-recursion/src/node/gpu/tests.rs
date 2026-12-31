@@ -16,7 +16,10 @@ use binary_jolt_verifier::{
     statement::Statement,
 };
 use common::jolt_device::JoltDevice;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::{env, fs};
+use tempfile::{Builder, TempDir};
 
 fn fixture(prover: &mut GpuNodeProver) -> (HostNode, Vec<u8>, Vec<u8>) {
     let image = prover
@@ -64,6 +67,13 @@ fn fixture(prover: &mut GpuNodeProver) -> (HostNode, Vec<u8>, Vec<u8>) {
     (node, input.public, input.advice)
 }
 
+fn scout_tempdir() -> TempDir {
+    Builder::new()
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
+
 fn build_fixture_scout(dir: &Path) {
     let guest = synthetic_image(4, true);
     let loaded =
@@ -96,7 +106,7 @@ fn fixture_prover(temp: &Path) -> GpuNodeProver {
 // keep: (e) a supplied scout must match the node even after a successful cached load
 #[test]
 fn prebuilt_node_scout_binds_guest() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = scout_tempdir();
     let dir = env::var_os("BINARY_JOLT_TEST_NODE_SCOUT_OUT")
         .map_or_else(|| tmp.path().to_owned(), PathBuf::from);
     build_fixture_scout(&dir);
@@ -114,9 +124,11 @@ fn prebuilt_node_scout_binds_guest() {
             None
         )
         .is_err());
-    let damaged = tempfile::tempdir().unwrap();
+    let damaged = scout_tempdir();
     let _ = fs::copy(dir.join("manifest"), damaged.path().join("manifest")).unwrap();
-    fs::write(damaged.path().join("scout.so"), b"truncated").unwrap();
+    let object = damaged.path().join("scout.so");
+    fs::write(&object, b"truncated").unwrap();
+    fs::set_permissions(object, Permissions::from_mode(0o600)).unwrap();
     assert!(prover
         .with_prebuilt_scout(damaged.path().to_owned())
         .load(
@@ -131,7 +143,7 @@ fn prebuilt_node_scout_binds_guest() {
 // keep: (e) the GPU route must reject a different ELF's key, changed context, bad proof and repeated interval
 #[test]
 fn gpu_node_authenticates_children() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = scout_tempdir();
     let mut prover = fixture_prover(tmp.path());
     let (node, public, advice) = fixture(&mut prover);
     assert!(prover
@@ -227,7 +239,7 @@ fn gpu_node_authenticates_children() {
 // keep: (d) two dispatches must reproduce the CPU proof and authenticated frame on one CUDA arena
 #[test]
 fn gpu_node_matches_cpu() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = scout_tempdir();
     let mut prover = fixture_prover(tmp.path());
     let (node, public, advice) = fixture(&mut prover);
     let request = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
