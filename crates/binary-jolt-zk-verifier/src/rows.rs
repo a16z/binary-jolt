@@ -458,13 +458,11 @@ impl<'p> Recording<'p> {
     /// is not an entry of this tape.
     fn sum(&self, a: Node, b: Option<Node>, scale: F128) -> Node {
         let b = b.map(|b| self.entry(b)).transpose();
-        match (self.entry(a), b) {
-            (Ok(a), Ok(b)) => self.push(Op::Sum(a, b, scale)),
-            _ => {
-                self.foreign.set(true);
-                self.constant(F128::default())
-            }
+        if let (Ok(a), Ok(b)) = (self.entry(a), b) {
+            return self.push(Op::Sum(a, b, scale));
         }
+        self.foreign.set(true);
+        self.constant(F128::default())
     }
 
     /// The send `sent` of pad `pad`, which must be the open event's next pad.
