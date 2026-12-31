@@ -390,6 +390,15 @@ impl CudaSession<'_> {
         let before = DeviceTelemetry::local();
         let result = self.track(stage, body);
         let delta = DeviceTelemetry::local().since(before);
+        if index == BYTECODE {
+            let _ = tracing::info_span!(
+                "cuda.memory.bytecode.telemetry",
+                direct_launches = delta.direct_launches(),
+                blocking_syncs = delta.blocking_syncs,
+                h2d_bytes = delta.h2d_bytes,
+                d2h_bytes = delta.d2h_bytes,
+            );
+        }
         {
             let mut telemetry = self
                 .memory

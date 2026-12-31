@@ -15,7 +15,7 @@ use super::{
     auxiliary::AuxError,
     bridge::committed::CoverageProof,
     exponent::{proof::WireShape, BitzError},
-    piop::PiopProof,
+    piop::{PiopProof, RESIDUAL_WIRE_BYTES},
     prepared::{ArithmeticShape, PreparedInteger},
     sparse::EndpointValues,
 };
@@ -162,12 +162,24 @@ impl ArithmeticProof {
         let mut bound = WireBound::default();
         bound.nonces(shape.prime_nonce_bits, 1)?;
         bound.append(PiopProof::wire_bound(&shape.layout)?)?;
-        if let Some(source) = &shape.auxiliary {
-            let backend = BackendWireBound::public(source.geometry(), source.parameters())
-                .map_err(|_| ProofDecodeError::Scheme)?;
-            bound.append(backend.framed_commitment_bytes)?;
-            bound.fields(PARTIALS)?;
-            bound.append(backend.framed_opening_bytes)?;
+        if shape.zk_work_cap.is_some() {
+            // The masked PIOP's prime residual.
+            bound.append(RESIDUAL_WIRE_BYTES)?;
+        }
+        // A hiding source sends `root || answers` and opens in the joint opening.
+        match shape.auxiliary.as_ref().map(|s| (s, s.hiding_source())) {
+            Some((_, Some(hiding))) => {
+                bound.append(32)?;
+                bound.fields(hiding.schedule.commit_samples() + PARTIALS)?;
+            }
+            Some((source, None)) => {
+                let backend = BackendWireBound::public(source.geometry(), source.parameters())
+                    .map_err(|_| ProofDecodeError::Scheme)?;
+                bound.append(backend.framed_commitment_bytes)?;
+                bound.fields(PARTIALS)?;
+                bound.append(backend.framed_opening_bytes)?;
+            }
+            None => {}
         }
         bound.fields(shape.terminal_columns)?;
         bound.append(shape.exponent.wire_bound()?)?;

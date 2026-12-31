@@ -127,9 +127,31 @@ impl ProofContext {
         table: &DeviceTable<T>,
         source: &[S],
     ) -> Result<(), GpuError> {
-        let bytes = bytes_of(source);
-        let (index, offset, total) = self.staged_extent(table, bytes.len())?;
-        self.stage_bytes(Some(index), offset, bytes.len(), total, 1, copy_from(bytes))
+        self.stage_table_pair(table, source, &[])
+    }
+
+    /// Copy two consecutive slices without concatenating them on the host.
+    /// A DMA slot can span the split, even in the middle of a table element.
+    pub(crate) fn stage_table_pair<T: DeviceCopy, S: DeviceCopy>(
+        &self,
+        table: &DeviceTable<T>,
+        head: &[S],
+        tail: &[S],
+    ) -> Result<(), GpuError> {
+        let (head, tail) = (bytes_of(head), bytes_of(tail));
+        let bytes = head.len().checked_add(tail.len()).ok_or(OpError::Address)?;
+        let (index, offset, total) = self.staged_extent(table, bytes)?;
+        self.stage_bytes(Some(index), offset, bytes, total, 1, |at, slot| {
+            let split = head.len().saturating_sub(at).min(slot.len());
+            let (left, right) = slot.split_at_mut(split);
+            if !left.is_empty() {
+                copy_from(head)(at, left)?;
+            }
+            if !right.is_empty() {
+                copy_from(tail)(at + split - head.len(), right)?;
+            }
+            Ok::<_, GpuError>(())
+        })
     }
 
     /// Copies `bytes` raw bytes from `source` into arena byte `offset` of table

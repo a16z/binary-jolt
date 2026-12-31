@@ -87,6 +87,11 @@ pub enum TraceRead {
     },
     /// The advice source's bytes `Σ_x eq(point, x)·byte_x`, each byte packed on the raw basis.
     AdviceBytes { point: Vec<F128> },
+    /// The BitZ auxiliary source's tensor evaluation at `row_point` and `column_point`.
+    Auxiliary {
+        row_point: Vec<F128>,
+        column_point: Vec<F128>,
+    },
 }
 
 /// Runs of the records host's activity: first rank, point and scale.

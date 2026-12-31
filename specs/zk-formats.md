@@ -971,8 +971,13 @@ draw. In both residuals enforce the respective cover exclusions of zero and one
 (P6, unreviewed outside analysis). Consume rejected windows without tags, messages or
 another grind. Propagate the specified typed exhaustion. Never restart a proof.
 
-Use standalone `C(auxiliary)` at the site in
-[S5, Commitments and draws](zk-bitz.md#commitments-and-draws).
+Use `C(auxiliary)` at the site in
+[S5, Commitments and draws](zk-bitz.md#commitments-and-draws). The stage
+stream reads whole 8-byte words, so under the experimental policy the frame
+drops its two-byte prefix there: the wire is `root || answers`, `32 + 16s`
+bytes, and the transcript still absorbs `W(component_set)` of the row's set
+before the root. The auxiliary tree takes commitment ordinal 1 of the proof
+session, after the trace's 0, so a join's tail then starts at ordinal 2.
 Submit [S2's opening list](zk-pads-and-residual.md#opening-contract) once,
 or [S6's cut equations](zk-continuations.md#opening-schedule-and-cut-certificate)
 for a certificate. Reject pending residuals and missing, duplicate or

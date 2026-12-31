@@ -1007,6 +1007,13 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   }
 }
 
+// After phase zero the first rank bank is dead. It has at least T u64s.
+// Keep one strict within-run product per cell, sharded to spread atomic writes.
+__device__ __forceinline__ unsigned diagonal_shards(const RamArgs& a) {
+  if (a.x[0] < 10 || a.x[1] == 1 || !(meta_ptr(a)[3] & kFlagIncMat)) return 0;
+  return min(128u, unsigned(a.n[0] >> (1 + a.x[1])));
+}
+
 __global__ void phase_blocks_fast(AddressArgs ext, F128Mul mul) {
   auto grid = cooperative_groups::this_grid();
   const auto& a = ext.stage.args;
@@ -1091,22 +1098,76 @@ __global__ void phase_blocks_fast(AddressArgs ext, F128Mul mul) {
     F128* prot_phase = ext.buf_inc + uint64_t(meta_ptr(a)[1]);
     for (uint64_t i = global_thread(); i < prot_entries; i += grid_stride()) prot_phase[i] = {0, 0};
   }
+  const unsigned cells = diagonal_shards(a) << a.x[1];
+  for (unsigned i = global_thread(); i < cells; i += grid_stride()) f16(a, 1)[i] = {};
   if (controls.phase_eq)
     ram_address_eq(mul, [&](unsigned bit) { return *controls.draws[bit]; }, controls.phase,
                    controls.phase_eq);
 }
 
-// Single pass over the phase's sorted records: builds checkpoint deltas,
-// materializes coalesced `base_w[i] = cycle_w * lower(addr)` and
-// `base_inc[slot] = inc * lower(addr)`, and (for Phase 1+) accumulates `prot_phase`.
+// All records of a run have the same remaining address. Between runs only
+// sums matter. Inside a run, keep sum_i delta_i * sum_{j>i} weight_j even
+// when the changes cancel. A run stops at the warp boundary.
+__device__ __forceinline__ unsigned pack_runs(
+    const AddressArgs& ext, const F128Mul& mul, uint64_t out, bool active, unsigned cell,
+    F128 weight, F128 delta, unsigned changes, F128* diagonal) {
+  constexpr unsigned full = 0xffffffffu;
+  const unsigned tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
+  const unsigned below = (1u << lane) - 1;
+  const unsigned prev = __shfl_up_sync(full, cell, 1);
+  const bool head = active && (!lane || prev != cell);
+  const unsigned heads = __ballot_sync(full, head);
+  const unsigned id = __popc(heads & ~above_mask(lane));
+  const unsigned peers = __match_any_sync(full, active ? id : 0);
+  const F128 suffix = warp_suffix_16(weight, active, changes, peers, above_mask(lane));
+  F128 change{};
+  if (peers & changes) {
+    change = peer_f128(delta, peers);
+    const F128 after = add(suffix, weight);
+    const F128 term = (changes & (1u << lane)) && (after.lo | after.hi)
+                          ? mul(delta, after) : F128{};
+    const F128 internal = peer_f128(term, peers);
+    if (head) xor_f128(diagonal + cell, internal);
+  }
+
+  // Both counts fit in 16 bits. The first barrier also protects the in-place
+  // rewrite: all 256 input rows have been read and no output can pass them.
+  __shared__ unsigned sizes[kWarps], first_slot;
+  const bool emit = head && (change.lo | change.hi);
+  const unsigned stores = __ballot_sync(full, emit);
+  if (!lane) sizes[warp] = __popc(heads) + (unsigned(__popc(stores)) << 16);
+  __syncthreads();
+  unsigned before = 0, total = 0;
+#pragma unroll
+  for (unsigned w = 0; w < kWarps; ++w) {
+    if (w < warp) before += sizes[w];
+    total += sizes[w];
+  }
+  const auto& a = ext.stage.args;
+  if (!tid && (total >> 16)) first_slot = atomicAdd(meta_ptr(a) + 2, total >> 16);
+  __syncthreads();
+  if (head) {
+    const uint64_t dst = out + (before & 0xffffu) + id - 1;
+    unsigned slot = 0;
+    if (emit) {
+      slot = first_slot + (before >> 16) + __popc(stores & below);
+      ext.buf_inc[slot] = change;
+    }
+    store_base_w(ext, dst, suffix);
+    records_mut(a)[dst] = make_rec(a, slot, uint64_t(cell) << a.x[0], emit, false);
+  }
+  return total & 0xffffu;
+}
+
 __global__ void __launch_bounds__(kBlockThreads, 3)
     deltas_materialize(const __grid_constant__ AddressArgs ext, F128Mul mul) {
   const auto& a = ext.stage.args;
   const auto& raw = ext.stage.raw;
 
-  constexpr unsigned rows_per_warp = 256;
+  const unsigned shards = diagonal_shards(a);
+  const unsigned rows_per_warp = shards ? 32 : 256;
   __shared__ F128 sums[1024];
-  __shared__ uint64_t batch[kWarps][rows_per_warp];
+  __shared__ uint64_t batch[kWarps][256];
   constexpr unsigned full = 0xffffffffu;
   const unsigned tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
   const unsigned below = (1u << lane) - 1;
@@ -1136,27 +1197,30 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
       __syncthreads();
     }
     const uint64_t start = u64(a, 4)[3 * b], end = u64(a, 4)[3 * b + 1];
-    // Reserve one contiguous range per warp batch. The checkpoint and protected
-    // sums commute, while the chronological order of records stays unchanged.
-    for (uint64_t at = start + warp * rows_per_warp; at < end; at += kWarps * rows_per_warp) {
-      unsigned count = 0;
-#pragma unroll
-      for (unsigned j = 0; j < rows_per_warp; j += 32) {
-        const uint64_t i = at + j + lane;
-        const uint64_t rec = i < end ? records[i] : 0;
-        batch[warp][j + lane] = rec;
-        count += unsigned(rec_store(rec));
-      }
+    uint64_t out = start;
+    for (uint64_t tile = start; tile < end; tile += kWarps * rows_per_warp) {
+      const uint64_t at = tile + warp * rows_per_warp;
       unsigned slot = 0;
-      if (i_mat) {
-        count = __reduce_add_sync(full, count);
-        if (!lane && count) slot = atomicAdd(&meta[2], count);
-        slot = __shfl_sync(full, slot, 0);
+      if (!shards) {
+        if (at >= end) break;
+        unsigned count = 0;
+#pragma unroll
+        for (unsigned j = 0; j < 256; j += 32) {
+          const uint64_t i = at + j + lane;
+          const uint64_t rec = i < end ? records[i] : 0;
+          batch[warp][j + lane] = rec;
+          count += unsigned(rec_store(rec));
+        }
+        if (i_mat) {
+          count = __reduce_add_sync(full, count);
+          if (!lane && count) slot = atomicAdd(&meta[2], count);
+          slot = __shfl_sync(full, slot, 0);
+        }
       }
 #pragma unroll 1
-      for (unsigned j = 0; j < rows_per_warp && at + j < end; j += 32) {
+      for (unsigned j = 0; j < rows_per_warp && (shards || at + j < end); j += 32) {
         const uint64_t i = at + j + lane;
-        const uint64_t rec = batch[warp][j + lane];
+        const uint64_t rec = shards ? (i < end ? records[i] : 0) : batch[warp][j + lane];
         const uint64_t addr = rec_addr(a, rec);
         const bool stored = rec_store(rec);
         const bool port = occ && ((rec & TAGGED_ROW) != 0);
@@ -1169,13 +1233,17 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
         if (i < end && w_mat) {
           const F128 cyc_w = row_cycle_w(a, rec, mul);
           base_w = a.x[0] ? mul(cyc_w, low_eq) : cyc_w;
-          store_base_w(ext, i, base_w);
+          if (!shards) store_base_w(ext, i, base_w);
         }
 
         const bool changed = (inc.lo | inc.hi) != 0;
         const unsigned changes = __ballot_sync(full, changed);
         const F128 base_inc = changed && a.x[0] ? mul(inc, low_eq) : inc;
-        if (i_mat) {
+        const unsigned cell = unsigned(addr >> a.x[0]) & (width - 1u);
+        if (shards) {
+          F128* diagonal = f16(a, 1) + (blockIdx.x % shards) * width;
+          out += pack_runs(ext, mul, out, i < end, cell, base_w, base_inc, changes, diagonal);
+        } else if (i_mat) {
           // i_mat implies cached weights and no raw validation. Clearing a
           // zero delta's store bit preserves its original read contribution.
           if (changed) {
@@ -1188,7 +1256,6 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
           slot += unsigned(__popc(changes));
         }
         if (!changes) continue;
-        const unsigned cell = unsigned(addr >> a.x[0]) & (width - 1u);
         if (has_next && changed) {
           const unsigned peers = __match_any_sync(changes, cell);
           const F128 total = peer_f128(base_inc, peers);
@@ -1205,6 +1272,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
         }
       }
     }
+    if (shards && !tid) u64(a, 4)[3 * b + 1] = out;
     if (has_next) {
       __syncthreads();
       for (unsigned cell = tid; cell < width; cell += blockDim.x)
@@ -1646,6 +1714,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       }
     }
     __syncthreads();
+  }
+  // Distribute each correction once. Vary projected cells fastest so the
+  // lane owns its corner. Both factors acquire the same low-bit weight.
+  const unsigned cells = diagonal_shards(a) << a.x[1];
+  for (unsigned i = global_thread(); i < cells; i += grid_stride()) {
+    const unsigned low = (i >> (a.x[1] - bit)) & bit_mask;
+    const unsigned x = ((i & (projected - 1)) << bit) | low;
+    const unsigned bank = (i >> a.x[1]) << a.x[1];
+    F128 v = f16(a, 1)[bank + x];
+    if constexpr (!Wide) {
+      if (bit) v = mul(v, mul(bit_eq[low], bit_eq[low]));
+    }
+    products.row[0] = add(products.row[0], v);
   }
   products.finish(ext);
 }
