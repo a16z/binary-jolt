@@ -793,8 +793,8 @@ impl<'a> Projection<'a> {
         .min(max_stripes)
         .max(1);
         let stripe = self.live.div_ceil(target_stripes * tile) * tile;
-        span.record("stripes", self.live.div_ceil(stripe));
-        span.record("entries", total);
+        let _ = span.record("stripes", self.live.div_ceil(stripe));
+        let _ = span.record("entries", total);
         struct Worker<'a> {
             output: PartialSums,
             words: Vec<Vec<u64>>,
