@@ -52,13 +52,14 @@ pub fn prove_staged<S: BitsCommitmentProver>(
     )
 }
 
-/// Proves on the CPU an execution without Xbigint, which `admission`
+/// Proves on the CPU an execution, which `admission`
 /// admitted under `statement` and `preprocessing`, and whose caller writes the
 /// front: `header` holds the bytes before the trace commitment, `classes` the
-/// row's crossing classes, and `transcript` binds them. `commit` commits the
-/// trace rows on it and returns the commitment's bytes and the trace state.
-/// Every stage send passes through `sends`, and `mask` pads the prime sends of
-/// M. The hidden advice of a zero-knowledge genesis's admission runs its host
+/// row's Keccak, crossing and Xbigint classes on the records host, and
+/// `transcript` binds them. `commit` commits the trace rows on it and returns
+/// the commitment's bytes and the trace state. Every stage send passes through
+/// `sends`, and `mask` pads the prime sends of M and Xbigint; a clear driver
+/// refuses an Xbigint row. The hidden advice of a zero-knowledge genesis's admission runs its host
 /// and reduction, and `S` opens it with the trace. `S` writes the openings.
 pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: StageSink>(
     preprocessing: &ProverPreprocessing<S>,
@@ -77,7 +78,7 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
         Some(mask) => checked.with_arithmetic(mask.arithmetic().clone())?,
         None => checked,
     };
-    if checked.layout().configuration().xbigint() {
+    if checked.layout().configuration().xbigint() && !checked.is_zero_knowledge() {
         let unsupported = DomainError::Context("configuration");
         return Err(BinaryJoltVerifierError::Descriptor(unsupported).into());
     }
@@ -88,7 +89,9 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
         Ok((([header, frame].concat(), classes), state))
     });
     let mut prepared = ProofExecution::new(SourcePreparation::Cpu);
-    if checked.layout().configuration().m() {
+    if checked.layout().configuration().xbigint() {
+        bigint::bind_integer_records(&mut prepared, admission.family());
+    } else if checked.layout().configuration().m() {
         execution::bridged::install_integer_slot(&mut prepared, &checked, witness)?;
     }
     let proved = prepared.run(|execution| {
