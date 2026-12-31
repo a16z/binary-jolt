@@ -245,15 +245,6 @@ BJC_QUERY_INLINE uint64_t row_byte_slice(const BitzQueryArgs& a, const uint64_t*
     return bjc_bigint::slice(a.p[10] ? a.p[10] : a.p[0], a.p[1], c, row, bit, count);
   return bjc_compact::slice(compact_args(a), c, row, bit, count);
 }
-BJC_QUERY_INLINE uint64_t row_byte(const BitzQueryArgs& a, const uint64_t* c,
-                                  const uint64_t* r, uint64_t row, uint64_t byte) {
-  const uint64_t width = uint64_t(1) << r[2], bit = r[1] + 8 * byte;
-  if (8 * byte >= width || bit >= c[4]) return 0;
-  uint64_t count = width - 8 * byte;
-  if (count > 8) count = 8;
-  if (count > c[4] - bit) count = c[4] - bit;
-  return row_byte_slice(a, c, row, bit, unsigned(count), bjc_bigint::wide(c));
-}
 BJC_QUERY_INLINE PrimeWord coefficient(const BitzQueryArgs& a, const uint64_t* r, uint64_t bit) {
   const auto* c = cls(a, r[0]);
   const uint64_t position = r[1] + bit;
@@ -365,15 +356,6 @@ BJC_QUERY_INLINE uint64_t piece_tasks(const BitzQueryArgs& a, const QueryPiece& 
 }
 BJC_QUERY_INLINE PrimeWord weight_scale(const BitzQueryArgs& a, uint64_t k, const uint64_t* c) {
   return a.p[11] ? fields(a.p[11])[a.columns + k] : block_weight(a, c);
-}
-BJC_QUERY_INLINE void weight_task(const BitzQueryArgs& a, uint64_t k, const uint64_t* c,
-                                  uint64_t cache, uint64_t i) {
-  const auto scale = weight_scale(a, k, c);
-  PrimeWord value = scale;
-  if (i < c[2]) value = prime_mul(scale, eq_index(a, fields(a.p[5]), log_capacity(c), i), a.constants);
-  if (i == c[2] + 1)
-    value = prime_mul(scale, dummy_mass(a, fields(a.p[5]), log_capacity(c), c[2]), a.constants);
-  writable(a.p[6])[cache + i] = value;
 }
 BJC_QUERY_INLINE uint64_t prepare_tasks(const BitzQueryArgs& a) {
   if (a.reserved) return a.columns + a.classes;
@@ -506,34 +488,6 @@ BJC_QUERY_INLINE void piece_task(const BitzQueryArgs& a, const QueryPiece& piece
 BJC_QUERY_INLINE void pair_products(const BitzQueryArgs& a, const PrimeWord (&weights)[2],
                                     const PrimeWord (&values)[2], PrimeWord (&out)[2]) {
   bjc_recipe::bit_product(bjc_recipe::PrimeOps{a.constants}, weights, values, out);
-}
-BJC_QUERY_INLINE void round_pair(const BitzQueryArgs& a, const QueryPiece& piece, uint64_t pair,
-                                 PrimeWord (&out)[2]) {
-  const auto* r = piece.rectangle;
-  const auto* c = piece.records;
-  const auto* source = fields(a.p[7]) + piece.state;
-  PrimeWord weights[2], values[2];
-  if (phase(r, a.bound) == QueryPhase::Packed) {
-    const uint64_t width = uint64_t(1) << r[2];
-    const FoldSlice packed(width, a.bound);
-    const auto at = packed.low(pair), high = at + packed.high_delta();
-    weights[0] = source[at];
-    weights[1] = source[high];
-    values[0] = source[width + at];
-    values[1] = source[width + high];
-  } else {
-    const uint64_t record_bound = a.bound - r[2], live = prefix(c[2], record_bound);
-    const auto* rho = fields(a.p[5]) + record_bound;
-    const uint64_t bits = r[3] - a.bound;
-    const auto high = prime_mul(source[0], eq_index(a, rho + 1, bits - 1, pair), a.constants);
-    weights[1] = prime_mul(high, rho[0], a.constants);
-    weights[0] = prime_sub(high, weights[1], a.constants);
-    const FoldSlice dense(c[2], record_bound);
-    const auto at = 2 + dense.low(pair);
-    values[0] = source[at];
-    values[1] = 2 * pair + 1 < live ? source[at + dense.high_delta()] : source[1];
-  }
-  pair_products(a, weights, values, out);
 }
 BJC_QUERY_INLINE uint64_t round_pairs(const BitzQueryArgs& a, const QueryPiece& piece) {
   const auto* r = piece.rectangle;
