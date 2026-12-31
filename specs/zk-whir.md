@@ -219,7 +219,7 @@ These planner prices include a variable nonce model. The execution stream
 uses fixed-width nonces and inferred counts (computed from source in the
 mask-placement experiment).
 
-**Ordinary layout (unreviewed outside analysis).** The recertification experiment reproduced the table
+**Ordinary layout (unreviewed outside analysis).** [A ZK trace carry computed from the declared front](zk-front-carry.md) supersedes the fixed prices in this paragraph: one row per `log_T` and program kind priced at the largest exponents, the 571 committed and 355 advised cells, the allowance `R = 70` and the public, BitZ and committed trace carry formulas. The closed forms for `G + I` and the committed and advised pads remain as checks on the count. The recertification experiment reproduced the table
 below from the layout formulas and the planner's own bound functions.
 The ordinary examples use the clear one-sheet main dimensions and
 793, 829 and 865 public pads at `log_T` 20, 22 and 24, from the census

@@ -606,6 +606,8 @@ before packing. This equality enforces the bound without modular length arithmet
 
 #### Shape columns and check order
 
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
+
 A **host** here runs one sum-check or a scalar check with no rounds. Let `t = log_T` and
 `n = log_K_bytecode`. Derive the following flags from the admitted role. Genesis initializes
 RAM and registers. Only a terminal role checks public output. An **input** or **output** side
