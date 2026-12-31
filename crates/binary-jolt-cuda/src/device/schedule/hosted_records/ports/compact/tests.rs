@@ -282,7 +282,8 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
     state.resize(BANK_START + bank_a.fields + bank_b.fields, f(999));
     let data = DeviceTable::from_host(&ctx, sd, &state)?;
     for widths in [
-        &[1, 2, 3, 4][..],
+        &[2][..],
+        &[1, 2, 3, 4],
         &[1, 2, 3, 5],
         &[1, 2, 3, 6],
         &[1, 2, 3, 4, 2],
@@ -305,15 +306,17 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             meta.extend(prog.to_words());
         }
         let len = compact_partials_fields(widths.len(), 3);
-        // Beyond the remap the single-warp tile must also visit pair 1.
-        let mut cases = vec![
-            None,
-            Some((29usize, 2usize, 0, (2 << 26) | 61)),
-            Some((29, 2, 0, (4 << 26) | 29)),
-            Some((29, 2, 1, 61)), // 61 + 4 exceeds the six-bit address space.
-        ];
-        if first == 256 {
-            cases.push(Some((1, 1, 0, (2 << 26) | 33)));
+        let small = widths.len() == 1;
+        let mut cases = vec![None];
+        if !small {
+            cases.extend([
+                Some((29usize, 2usize, 0, (2 << 26) | 61)),
+                Some((29, 2, 0, (4 << 26) | 29)),
+                Some((29, 2, 1, 61)), // 61 + 4 exceeds the six-bit address space.
+            ]);
+            if first == 256 {
+                cases.push(Some((1, 1, 0, (2 << 26) | 33)));
+            }
         }
         // keep: (e) even an otherwise valid AddCol cannot replace a tagged product tail.
         let tails = (first == 0 && widths.last() == Some(&6))
@@ -357,8 +360,9 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             let records = DeviceTable::from_host(&ctx, hd, &headers)?;
             let out = DeviceTable::from_host(&ctx, pd, &vec![f(1); len])?;
             let latch = DeviceTable::from_host(&ctx, fd, &[0u32])?;
+            let (live, bits) = if small { (1, 0) } else { (LIVE, M) };
             let args = CompactFamilyRoundArgs {
-                source: call_source(records.device(), LIVE as u32, M as u32),
+                source: call_source(records.device(), live as u32, bits as u32),
                 pub_tables: null(),
                 meta: metadata.device(),
                 fold_state: data.device(),
@@ -370,7 +374,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 record_c0: data.device(),
                 partials: out.device_mut(),
                 fault: latch.device_mut().cast(),
-                pairs: ROWS as u64,
+                pairs: 1 << bits,
                 bank_witness_stride: bank_b.witness_stride as u64,
                 bank_pushed_base: 0,
                 bank_pushed_stride: 0,
@@ -399,6 +403,20 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             let reject =
                 fault.is_some() || matches!(tail, Some((CompactOpcode::AddCol, _) | (_, true)));
             assert_eq!(latch.to_host()?, [u32::from(reject)]);
+            // keep: (c) the width-two program samples the low lane of the cycle
+            // dictionary, with digit zero on padding, even beyond the remap.
+            if !reject {
+                let partials = out.to_host()?;
+                let member = usize::from(!small);
+                let sum = partials.as_chunks::<COMPACT_PORT_STRIDE>().0[3 * member..3 * member + 3]
+                    .iter()
+                    .map(|block| block[0])
+                    .sum::<F128>();
+                let expected = (0..1usize << bits)
+                    .map(|g| state[1 + 2 * if g < live { g } else { 0 }])
+                    .sum::<F128>();
+                assert_eq!(sum, expected, "first {first}, widths {widths:?}");
+            }
             if let Some((row, block, ..)) = fault {
                 let gpu = out.to_host()?;
                 let blocks = gpu.as_chunks::<COMPACT_PORT_STRIDE>().0;
