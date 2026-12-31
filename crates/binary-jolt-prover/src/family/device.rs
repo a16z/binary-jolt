@@ -55,8 +55,8 @@ impl DeviceRecords {
             .map(|(index, entry)| {
                 let call = PortCall::from_advice_code(u32::from(entry.advice_code))
                     .ok_or_else(|| failure("unknown device port advice_code"))?;
-                if resident_bigint != 0 && matches!(call, PortCall::Bigint(_)) {
-                    return Err(failure("mixed Xbigint port ownership"));
+                if matches!(call, PortCall::Bigint(_)) {
+                    return Err(failure("unexpected projected Xbigint call"));
                 }
                 let (mut count, mut reads, mut writes) = (0usize, 0usize, 0usize);
                 for abi in call.ports() {

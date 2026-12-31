@@ -109,7 +109,7 @@ pub(super) fn records<T>(
     if counts.iter().sum::<u64>() != u64::from(sc.straddle) {
         return Err(ExecError::Geometry("ambiguous crossing class"));
     }
-    let straddles = DeviceCrossings::Resident(Box::new(counts));
+    let straddles = DeviceCrossings(Box::new(counts));
     let mut binary_ops = Vec::with_capacity(sc.binary as usize);
     let lowest = args.lowest_address;
     let mut at = [0_u32; 2];
@@ -245,12 +245,8 @@ pub(super) fn records<T>(
     Ok((
         DeviceSidecars {
             resident_bigint_counts: chunk.bigint_counts,
-            resident_keccak_counts: Some(chunk.keccak_counts),
-            m_ops: if sc.m == 0 {
-                DeviceMRecords::default()
-            } else {
-                DeviceMRecords::Resident(chunk.m_counts)
-            },
+            resident_keccak_counts: chunk.keccak_counts,
+            m_ops: DeviceMRecords(chunk.m_counts),
             port_calls,
             port_pre_words: port_pre_words.into(),
             straddles,

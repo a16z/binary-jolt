@@ -16,7 +16,7 @@ impl FamilyWitness {
         let [load, store] = &self.straddles;
         let count = |rows: &StraddleRows| match rows.host_slices() {
             Some((records, reads)) => count_slice(records, reads),
-            None => rows.indexed_counts(),
+            None => Err(KernelError::backend(RamPortError::Shape)),
         };
         let (load, store) = rayon::join(|| count(load), || count(store));
         Ok([load?, store?])

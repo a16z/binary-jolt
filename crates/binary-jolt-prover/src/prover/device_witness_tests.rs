@@ -23,21 +23,21 @@ use crate::continuation::{
 };
 use crate::error::BinaryJoltProverError;
 use crate::family::{
-    DeviceBigintClaim, DeviceBinaryOp, DeviceCrossings, DeviceMOp, DeviceMRecords, DevicePortCall,
-    DeviceSelectorCounts, DeviceSidecars, DeviceStraddle, FamilyWitness,
+    DeviceBigintClaim, DeviceBinaryOp, DeviceCrossings, DeviceMRecords, DevicePortCall,
+    DeviceSelectorCounts, DeviceSidecars, FamilyWitness,
 };
 use crate::plane::{
     BinaryJoltWitness, CycleReader, DeviceChunkInputs, DeviceChunkWitness, DigitWord, ReplayInput,
     TraceRef, WitnessBits, WitnessTraceRef,
 };
 use crate::stages::hosted::HostedProver;
+use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
 use crate::witness_fixtures::asm;
-use binary_jolt_arith::integer::MOpcode;
-use binary_jolt_arith::straddle::Family as StraddleFamily;
+use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, BitsRow, Configuration, KeccakCall, Layout, SHEET_COLUMNS};
+use binary_jolt_isa::PortCall;
 use binary_jolt_isa::PortCycle;
 use binary_jolt_isa::{BigintFlavour, DecodeMode};
-use binary_jolt_kernels::memory::ports::RamPortAccess;
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_pcs::snapshot::Snapshot;
 use binary_jolt_trace::preprocess_with_configuration;
@@ -170,29 +170,26 @@ fn extract_device_sidecars_typed<D: DigitWord>(
     let trace_view = replay.host().unwrap();
     let slice = trace_view.as_slice();
     let reader = CycleReader::new(dense.view(), trace_view);
-    let packed = slice.fields();
-    let fields = packed.fields();
-    let digits = slice.digits();
-
-    let mut m_ops = Vec::new();
-    if let Some(records) = dense.integer_records() {
-        for opcode in MOpcode::ALL {
-            for (&cycle, &advice) in records.cycles(opcode).iter().zip(records.advice(opcode)) {
-                let c = cycle as usize;
-                let bc_idx = packed.read(fields.bytecode_index(), digits[c]) as u32;
-                m_ops.push(DeviceMOp {
-                    advice,
-                    cycle,
-                    bc_idx,
-                    opcode: opcode as u8,
-                    _pad: [0; 7],
-                });
+    let m_ops = DeviceMRecords(
+        dense
+            .integer_records()
+            .map_or_else(Default::default, |r| r.counts().map(|n| n as u64)),
+    );
+    let mut resident_bigint_counts = [0; BigintFlavour::COUNT];
+    let mut resident_keccak_counts = [0; 2];
+    let (mut port_calls, port_pre_words, post_words) = encode_calls(&dense.port_calls);
+    port_calls.retain(|entry| {
+        match PortCall::from_advice_code(u32::from(entry.advice_code)).unwrap() {
+            PortCall::Keccak(k) => {
+                resident_keccak_counts[KeccakPartition::of(k).index()] += 1;
+                true
+            }
+            PortCall::Bigint(x) => {
+                resident_bigint_counts[usize::from(x.index())] += 1;
+                false
             }
         }
-        m_ops.sort_by_key(|op| op.cycle);
-    }
-
-    let (port_calls, port_pre_words, post_words) = encode_calls(&dense.port_calls);
+    });
 
     let mut binary_ops = Vec::new();
     if let Some(positions) = dense.view().precompile_cycles() {
@@ -232,72 +229,17 @@ fn extract_device_sidecars_typed<D: DigitWord>(
         binary_ops.sort_by_key(|op| op.cycle);
     }
 
-    let load_id = StraddleFamily::StraddleLoad.ram_port_id();
-    let store_id = StraddleFamily::StraddleStore.ram_port_id();
-    let config = dense.layout.configuration();
-    let mut straddles = Vec::new();
-    for idx in 0..dense.ram_ports.record_count() {
-        let Some((cycle, words)) = dense.ram_ports.record_at(idx) else {
-            continue;
-        };
-        let Some(&first) = words.first() else {
-            continue;
-        };
-        let is_store = if first.id.family == load_id {
-            false
-        } else if first.id.family == store_id {
-            true
-        } else {
-            continue;
-        };
-        let (variant, pos, ram_index, rd_pre, inc) = reader.straddle_cycle(cycle).unwrap();
-        let kind = variant
-            .line_for(config)
-            .access
-            .and_then(|access| access.kind)
-            .unwrap();
-        let kind_code = if is_store {
-            StraddleFamily::StraddleStore
-                .kinds()
-                .iter()
-                .position(|&k| k == kind)
-                .unwrap() as u8
-                + 9
-        } else {
-            StraddleFamily::StraddleLoad
-                .kinds()
-                .iter()
-                .position(|&k| k == kind)
-                .unwrap() as u8
-                + 1
-        };
-        let unpack = |access: RamPortAccess| match access {
-            RamPortAccess::Read { old } => (old.unwrap_or(0), 0),
-            RamPortAccess::Write { old, delta } => (old.unwrap_or(0), delta),
-        };
-        let (pre0, delta0) = unpack(words[0].access);
-        let (pre1, delta1) = unpack(words[1].access);
-        straddles.push(DeviceStraddle {
-            ram_index,
-            rd_pre,
-            inc,
-            pre: [pre0, pre1],
-            delta: [delta0, delta1],
-            cycle: cycle as u32,
-            kind_code,
-            offset: pos & 7,
-            _pad: [0; 2],
-        });
-    }
-
+    let straddles = DeviceCrossings(Box::new(straddle_counts(
+        &StraddleEvents::scan(&reader).unwrap(),
+    )));
     (
         DeviceSidecars {
-            m_ops: DeviceMRecords::Retained(m_ops),
-            resident_bigint_counts: Default::default(),
-            resident_keccak_counts: None,
+            m_ops,
+            resident_bigint_counts,
+            resident_keccak_counts,
             port_calls,
             port_pre_words: port_pre_words.into(),
-            straddles: DeviceCrossings::Retained(straddles),
+            straddles,
             binary_ops,
             selector_counts: DeviceSelectorCounts {
                 counts: dense.variant_cycles,
@@ -307,29 +249,28 @@ fn extract_device_sidecars_typed<D: DigitWord>(
     )
 }
 
-/// Clears every `BandJob` rectangle on `expected`, renders every strip from
-/// `device_family`, and asserts bit-for-bit equality with `expected`.
-///
-/// When `descriptor.has_bigint_records()` is set, also checks that omitting or
-/// mismatching `DeviceBigintClaim` fails closed before passing the matching claim.
-fn render_and_verify_band_jobs(
-    expected: &Arc<[BitsRow]>,
+fn check_device_placement(
     device_family: &FamilyWitness,
     descriptor: &FamilyDescriptor,
-    exec_id: Option<DeviceExecId>,
-) -> Arc<[BitsRow]> {
+    id: DeviceExecId,
+) {
     let bigint_claim = if descriptor.has_bigint_records() {
         let placement = descriptor.bigint_placement().unwrap();
         assert!(
-            device_family.band_jobs(descriptor, None).is_err(),
+            device_family
+                .validate_device_placement(descriptor, id, None)
+                .is_err(),
             "device family with Xbigint placement must reject missing scatter claim"
         );
-        let id = exec_id.unwrap();
         let mut wrong_counts = *placement.counts();
         wrong_counts[0] = wrong_counts[0].wrapping_add(1);
         assert!(
             device_family
-                .band_jobs(descriptor, Some(&DeviceBigintClaim::new(id, wrong_counts)))
+                .validate_device_placement(
+                    descriptor,
+                    id,
+                    Some(&DeviceBigintClaim::new(id, wrong_counts))
+                )
                 .is_err(),
             "device family must reject mismatched Xbigint counts claim"
         );
@@ -339,8 +280,9 @@ fn render_and_verify_band_jobs(
         };
         assert!(
             device_family
-                .band_jobs(
+                .validate_device_placement(
                     descriptor,
+                    id,
                     Some(&DeviceBigintClaim::new(wrong_id, *placement.counts())),
                 )
                 .is_err(),
@@ -350,39 +292,19 @@ fn render_and_verify_band_jobs(
     } else {
         None
     };
-    let mut rows = expected.to_vec();
-    let jobs = device_family
-        .band_jobs(descriptor, bigint_claim.as_ref())
+    device_family
+        .validate_device_placement(descriptor, id, bigint_claim.as_ref())
         .unwrap();
-    assert!(!jobs.is_empty(), "mask-63 chunk must emit family band jobs");
-    for job in &jobs {
-        let rect = job.rect();
-        let col_start = rect.column;
-        let col_end = col_start + (1_usize << rect.log_columns);
-        for row in &mut rows[job.rect_start()..job.rect_end()] {
-            for col in col_start..col_end {
-                row[col / 64] &= !(1_u64 << (col % 64));
-            }
-        }
-    }
-    for job in &jobs {
-        let live = job.live_rows();
-        if live == 0 {
-            continue;
-        }
-        let mut strip = vec![[0_u64; 4]; live];
-        job.render_strip(&mut strip, 0).unwrap();
-        for (dst, src) in rows[job.rect_start()..job.live_end()]
-            .iter_mut()
-            .zip(&strip)
-        {
-            for word in 0..4 {
-                dst[word] |= src[word];
-            }
-        }
-    }
-    assert_eq!(rows.as_slice(), expected.as_ref());
-    Arc::from(rows)
+    assert!(device_family
+        .validate_device_placement(
+            descriptor,
+            DeviceExecId {
+                cut: id.cut.wrapping_add(1),
+                ..id
+            },
+            bigint_claim.as_ref()
+        )
+        .is_err());
 }
 
 struct TestResidentSnapshot(Snapshot);
@@ -469,9 +391,9 @@ impl ProvingBackend for TestSnapshotBackend {
     }
 }
 
-// keep: (a) A mask-63 multi-chunk continuation built from DeviceSidecars via prepare_device_planned matches dense statements, admissions, and BandJob strips bit-for-bit.
+// keep: (a) Device admission for a mask-63 continuation matches the CPU statement and census.
 #[test]
-fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
+fn device_only_mask63_sidecars_match_dense_witness() {
     let config = RV64IM_ALL_XBIGINT;
     let row = rows::fixture(config, 2).unwrap();
     let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
@@ -523,7 +445,7 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
             |assembler, plan| {
                 let assembled = assembler.assemble_planned(plan, || {})?;
                 let witness = assembled.witness().clone();
-                let committed_rows = Arc::clone(assembled.committed_bits());
+                let committed_rows = assembled.committed_bits().len();
                 let sidecars = extract_device_sidecars(&witness);
                 let proven = dense_sealer.prove_assembled(assembled, None)?.finish()?;
                 dense_chunks.push((proven.chunk.statement, committed_rows, sidecars));
@@ -561,10 +483,9 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
                 let _ = device_plan.fragment(0)?;
                 let (dense_stmt, expected_rows, (sidecars, post_words)) =
                     dense_iter.next().unwrap();
-                let mut resident = sidecars.clone();
-                let post = post_words.clone();
+                let mut m_ops = sidecars.m_ops.clone();
                 let staged = assembler.prepare_device_planned(device_plan, || {})?;
-                assert_eq!(staged.committed_rows(), expected_rows.len());
+                assert_eq!(staged.committed_rows(), expected_rows);
                 let exec_id = DeviceExecId {
                     plan_token: staged.plan_token(),
                     cut: staged.cut_index(),
@@ -592,37 +513,14 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
                     .integer_placement()
                     .filter(|p| p.live() > 0)
                 {
-                    let mut counts = [0_u64; MOpcode::ALL.len()];
-                    for op in resident.m_ops.retained().unwrap() {
-                        counts[usize::from(op.opcode)] += 1;
-                    }
-                    assert_eq!(&counts, placement.counts());
-                    resident.m_ops = DeviceMRecords::Resident(counts);
-                    let family = FamilyWitness::from_device_sidecars(
-                        checked.families(),
-                        &resident,
-                        &post,
-                        None,
-                    )
-                    .unwrap()
-                    .unwrap();
-                    assert!(family.host_integer_records().is_none());
-                    assert_eq!(family.resident_integer(), Some(&resident.m_ops));
-                    counts[0] += 1;
-                    resident.m_ops = DeviceMRecords::Resident(counts);
-                    assert!(FamilyWitness::from_device_sidecars(
-                        checked.families(),
-                        &resident,
-                        &post,
-                        None
-                    )
-                    .is_err());
+                    assert_eq!(&m_ops.0, placement.counts());
+                    m_ops.0[0] += 1;
+                    assert!(m_ops.validate(checked.families()).is_err());
                 }
-                let _ = render_and_verify_band_jobs(
-                    &expected_rows,
+                check_device_placement(
                     assembled.family_witness().unwrap(),
                     checked.families(),
-                    Some(exec_id),
+                    exec_id,
                 );
                 Ok(true)
             },
@@ -631,9 +529,9 @@ fn device_only_mask63_sidecars_and_band_jobs_match_dense_witness() {
     assert!(dense_iter.next().is_none());
 }
 
-// keep: (b) A mask-63 cut with zero M operations and a live Keccak call builds FamilyWitness and band_jobs cleanly without missing BitZ records.
+// keep: (b) An empty M family still admits a live Keccak call.
 #[test]
-fn device_only_mask63_zero_m_with_live_keccak_builds_band_jobs() {
+fn device_only_mask63_zero_m_with_live_keccak() {
     let config = RV64IM_ALL_XBIGINT;
     let row = rows::fixture(config, 2).unwrap();
     let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
@@ -701,11 +599,11 @@ fn device_only_mask63_zero_m_with_live_keccak_builds_band_jobs() {
             |assembler, plan| {
                 let assembled = assembler.assemble_planned(plan, || {})?;
                 let sidecars = extract_device_sidecars(assembled.witness());
-                assert_eq!(sidecars.0.m_ops.retained().unwrap().len(), 0);
+                assert!(sidecars.0.m_ops.is_empty());
                 assert_eq!(sidecars.0.port_calls.len(), 1);
                 dense_chunk = Some((
                     assembled.statement().clone(),
-                    Arc::clone(assembled.committed_bits()),
+                    assembled.committed_bits().len(),
                     sidecars,
                 ));
                 Ok(true)
@@ -757,12 +655,8 @@ fn device_only_mask63_zero_m_with_live_keccak_builds_band_jobs() {
                     .unwrap()
                     .checked_device(&prep, assembled.statement(), assembled.witness(), false)
                     .unwrap();
-                let _ = render_and_verify_band_jobs(
-                    &expected_rows,
-                    family,
-                    checked.families(),
-                    Some(exec_id),
-                );
+                assert_eq!(assembled.witness().committed_rows(), expected_rows);
+                check_device_placement(family, checked.families(), exec_id);
                 Ok(true)
             },
         )
@@ -1216,7 +1110,12 @@ where
             selector_counts,
             ..Default::default()
         },
-        exec_id: None,
+        exec_id: Some(DeviceExecId {
+            plan_token: 1,
+            cut: 0,
+            program: [0; 32],
+            arena_generation: 1,
+        }),
     })
     .unwrap();
     (prep, statement, witness)
@@ -1337,12 +1236,9 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     use crate::continuation::port_events::port_word_events;
     use crate::error::PrecompileReplayError;
     use crate::family::{decode_device_sidecars, DeviceRecords};
-    use crate::integer::IntegerRecords;
     use crate::plane::{build_device_ram_ports, PrecompileCycles};
-    use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
     use binary_jolt_arith::records::KeccakRecord;
-    use binary_jolt_isa::{PortCall, PortWords};
-    use binary_jolt_kernels::memory::ports::{RamPortError, RamPortId, RamPortWord};
+    use binary_jolt_isa::PortWords;
     use binary_jolt_kernels::memory::RamPortEvents;
     use binary_jolt_verifier::stages::memory::read::RamPortPlan;
     use common::jolt_device::MemoryLayout;
@@ -1380,34 +1276,24 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         PortCycle { cycle, call, ports }
     };
 
-    // 4,500 calls + 4,500 straddles cross both the port and family scan boundaries (4,096).
+    // Cross the parallel port scan boundary.
     let n = 4_500_usize;
     let port_calls: Vec<PortCycle> = (0..n)
         .map(|i| {
-            let call = if i % 2 == 0 { bigint_call } else { keccak_call };
+            let call = keccak_call;
             make_port_cycle(4 * i + 1, call, heap_base)
-        })
-        .collect();
-    let straddles: Vec<DeviceStraddle> = (0..n)
-        .map(|i| {
-            let is_store = i % 2 == 1;
-            DeviceStraddle {
-                ram_index: 64,
-                rd_pre: i as u64,
-                inc: 1,
-                pre: [10, 20],
-                delta: if is_store { [3, 5] } else { [0, 0] },
-                cycle: (4 * i + 2) as u32,
-                kind_code: if is_store { 9 } else { 1 },
-                offset: 7,
-                _pad: [0; 2],
-            }
         })
         .collect();
 
     let compact = |calls: &[PortCycle]| {
         let (port_calls, port_pre_words, post) = encode_calls(calls);
         let sidecars = DeviceSidecars {
+            resident_keccak_counts: calls.iter().fold([0; 2], |mut c, v| {
+                if let PortCall::Keccak(k) = v.call {
+                    c[KeccakPartition::of(k).index()] += 1;
+                }
+                c
+            }),
             port_calls,
             port_pre_words: port_pre_words.into(),
             ..DeviceSidecars::default()
@@ -1433,39 +1319,31 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     let decoded = decode_device_sidecars(cycles, false, &compact(&hashes)).unwrap();
     assert!(decoded.integer.is_none());
     assert!(decoded.calls.bigint_counts.iter().all(|&n| n == 0));
+    let mut sparse = (*compact(&hashes).sidecars).clone();
+    let counts = sparse.resident_keccak_counts;
+    sparse.resident_bigint_counts[0] = 1;
     let mut mixed = hashes.clone();
     mixed.push(make_port_cycle(hashes.len(), bigint_call, heap_base));
-    let all = compact(&mixed);
-    let dense = decode_device_sidecars(cycles, false, &all).unwrap();
-    let mut sparse = (*compact(&hashes).sidecars).clone();
-    sparse.resident_bigint_counts = dense.calls.bigint_counts.map(|n| n as u32);
-    let mut duplicate = (*all.sidecars).clone();
-    duplicate.resident_bigint_counts = sparse.resident_bigint_counts;
-    assert!(DeviceRecords::new(duplicate, (*all.post).clone(), cycles).is_err());
-    let counts = dense.calls.counts().keccak.map(|n| n as u32);
-    sparse.resident_keccak_counts = Some(counts);
-    let mut resident = DeviceRecords::new(sparse, (*all.post).clone(), cycles).unwrap();
+    let (headers, pre, post) = encode_calls(&mixed);
+    let mut duplicate = sparse.clone();
+    duplicate.port_calls = headers;
+    duplicate.port_pre_words = pre.into();
+    assert!(DeviceRecords::new(duplicate, post.clone(), cycles).is_err());
+    let mut resident = DeviceRecords::new(sparse, post, cycles).unwrap();
     let live = decode_device_sidecars(cycles, false, &resident).unwrap();
-    assert_eq!(live.calls.counts(), dense.calls.counts());
-    assert_eq!(live.calls.bigint_counts, dense.calls.bigint_counts);
+    assert_eq!(live.calls.counts().keccak, decoded.calls.counts().keccak);
+    assert_eq!(live.calls.bigint_counts[0], 1);
     assert_eq!(resident.decoded(), hashes);
-    Arc::make_mut(&mut resident.sidecars).resident_keccak_counts = Some([counts[0] + 1, counts[1]]);
+    Arc::make_mut(&mut resident.sidecars).resident_keccak_counts[0] = counts[0] + 1;
     assert!(decode_device_sidecars(cycles, false, &resident).is_err());
 
-    hashes[7].ports[2].xor_deltas.as_mut().unwrap()[0] ^= 1;
-    assert!(decode_device_sidecars(cycles, false, &compact(&hashes)).is_err());
-
-    let indexed = |calls: &[PortCycle], crossings: &[DeviceStraddle]| {
-        let mut records = compact(calls);
-        Arc::make_mut(&mut records.sidecars).straddles =
-            DeviceCrossings::Retained(crossings.to_vec());
-        build_device_ram_ports(cycles, ram_words, &io, &Arc::new(records))
+    let indexed = |calls: &[PortCycle]| {
+        build_device_ram_ports(cycles, ram_words, &io, &Arc::new(compact(calls)))
     };
-    let par_ports = indexed(&port_calls, &straddles).unwrap();
+    let par_ports = indexed(&port_calls).unwrap();
     let mut ordinals = BTreeMap::<usize, usize>::new();
     let mut serial_events = Vec::new();
-    for i in 0..n {
-        let call = &port_calls[i];
+    for call in &port_calls {
         let family = RamPortPlan::family(call.call);
         let rec = *ordinals.entry(family).or_default();
         *ordinals.get_mut(&family).unwrap() = rec + 1;
@@ -1473,40 +1351,6 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
             let base = io.remapped_word_address(words.first_address).unwrap() as usize;
             serial_events
                 .extend(port_word_events(family, rec, port, base, words).map(|w| (call.cycle, w)));
-        }
-        let st = &straddles[i];
-        let is_store = st.kind_code >= 9;
-        let family = if is_store {
-            StraddleFamily::StraddleStore.ram_port_id()
-        } else {
-            StraddleFamily::StraddleLoad.ram_port_id()
-        };
-        let rec = *ordinals.entry(family).or_default();
-        *ordinals.get_mut(&family).unwrap() = rec + 1;
-        for lane in 0..2 {
-            let access = if is_store {
-                RamPortAccess::Write {
-                    old: Some(st.pre[lane]),
-                    delta: st.delta[lane],
-                }
-            } else {
-                RamPortAccess::Read {
-                    old: Some(st.pre[lane]),
-                }
-            };
-            serial_events.push((
-                st.cycle as usize,
-                RamPortWord {
-                    id: RamPortId {
-                        family,
-                        record: rec,
-                        port: 0,
-                        lane,
-                    },
-                    address: st.ram_index as usize + lane,
-                    access,
-                },
-            ));
         }
     }
     let ser_ports = RamPortEvents::new(cycles, ram_words, serial_events).unwrap();
@@ -1531,99 +1375,9 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         assert_eq!(a, b);
     }
 
-    // Same-cycle colliding straddle store and port write must be rejected with Writers.
-    let colliding_call = make_port_cycle(10, bigint_call, heap_base);
-    let write_addr = colliding_call
-        .ports
-        .iter()
-        .find(|p| p.xor_deltas.is_some())
-        .unwrap()
-        .first_address;
-    let write_ram_idx = io.remapped_word_address(write_addr).unwrap();
-    let colliding_straddle = DeviceStraddle {
-        ram_index: write_ram_idx,
-        rd_pre: 0,
-        inc: 0,
-        pre: [1, 2],
-        delta: [7, 8],
-        cycle: 10,
-        kind_code: 9,
-        offset: 7,
-        _pad: [0; 2],
-    };
-    let read = DeviceStraddle {
-        kind_code: 1,
-        delta: [0; 2],
-        ..colliding_straddle
-    };
-    let shared = indexed(std::slice::from_ref(&colliding_call), &[read]).unwrap();
-    let width = colliding_call
-        .ports
-        .iter()
-        .map(|p| p.pre_words.len())
-        .sum::<usize>()
-        + 2;
-    assert_eq!((shared.record_count(), shared.word_count()), (1, width));
-    assert_eq!(shared.group_at(10).words().count(), width);
-    assert_eq!(shared.group_at(9).words().count(), 0);
-    let mut cursor = shared.group_cursor(10);
-    assert!(cursor(10).words().eq(shared.at(10).iter().copied()));
-    assert_eq!(shared.record_at(0).unwrap().0, 10);
-    assert!(shared.record_at(1).is_none());
-    assert!(indexed(
-        &[],
-        &[DeviceStraddle {
-            ram_index: ram_words as u64 - 1,
-            ..read
-        }]
-    )
-    .is_err());
-    assert!(indexed(&[], &[read, read]).is_err());
-    let collision_err = indexed(&[colliding_call], &[colliding_straddle]).unwrap_err();
-    assert!(
-        matches!(
-            collision_err,
-            BinaryJoltProverError::RamPort(RamPortError::Writers { cycle: 10, .. })
-        ),
-        "expected RamPortError::Writers on same-cycle collision, got {collision_err:?}"
-    );
-
-    // Parallel StraddleEvents across > 4,096 records preserves exact counts and rejects bad load delta.
-    let par_straddles = StraddleEvents::from_device_sidecars(&straddles, cycles).unwrap();
-    let counts = straddle_counts(&par_straddles);
-    assert_eq!(counts.iter().sum::<u64>(), n as u64);
-    let mut bad_straddle = straddles[0];
-    bad_straddle.delta = [1, 0];
-    assert!(StraddleEvents::from_device_sidecars(&[bad_straddle], cycles).is_err());
-
-    // Parallel IntegerRecords::from_device_m_ops across > 1,024 records matches IntegerRecords::new.
-    let m_ops: Vec<DeviceMOp> = (0..2_500_usize)
-        .map(|i| DeviceMOp {
-            advice: (i as u64).wrapping_mul(13),
-            cycle: (4 * i) as u32,
-            bc_idx: 0,
-            opcode: (i % MOpcode::ALL.len()) as u8,
-            _pad: [0; 7],
-        })
-        .collect();
-    let tuples: Vec<_> = m_ops
-        .iter()
-        .map(|op| {
-            (
-                u64::from(op.cycle),
-                MOpcode::ALL[usize::from(op.opcode)],
-                op.advice,
-            )
-        })
-        .collect();
-    assert_eq!(
-        IntegerRecords::from_device_m_ops(&m_ops, cycles).unwrap(),
-        IntegerRecords::new(&tuples).unwrap()
-    );
-    let mut bad_m = m_ops[..2].to_vec();
-    bad_m[1].cycle = bad_m[0].cycle;
-    assert!(IntegerRecords::from_device_m_ops(&bad_m, cycles).is_err());
-
+    let mut invalid = make_port_cycle(10, keccak_call, heap_base);
+    invalid.ports[0].first_address += 1;
+    assert!(indexed(&[invalid]).is_err());
     // Cross-stream collisions must fail before any host reader requests the ordered union.
     let binary_ops = vec![DeviceBinaryOp {
         cycle: 3,
@@ -1634,30 +1388,26 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     let dev_ports: Vec<DevicePortCall> = (0..10_u32)
         .map(|i| DevicePortCall {
             cycle: 4 * i + 1,
-            advice_code: bigint_call.advice_code() as u16,
+            advice_code: keccak_call.advice_code() as u16,
             ..Default::default()
         })
         .collect();
-    let mut sidecars = Arc::new(DeviceSidecars {
-        m_ops: DeviceMRecords::Retained(m_ops[..10].to_vec()),
+    let sidecars = Arc::new(DeviceSidecars {
         port_calls: dev_ports,
         binary_ops,
         ..Default::default()
     });
     let precompiles = PrecompileCycles::from_device_sidecars(cycles, &sidecars).unwrap();
-    let mut expected_advice: Vec<usize> = sidecars
-        .m_ops
-        .retained()
-        .unwrap()
+    let mut expected_advice: Vec<_> = sidecars
+        .binary_ops
         .iter()
         .map(|op| op.cycle as usize)
-        .chain(sidecars.binary_ops.iter().map(|op| op.cycle as usize))
         .chain(sidecars.port_calls.iter().map(|c| c.cycle as usize))
         .collect();
     expected_advice.sort_unstable();
     assert_eq!(precompiles.advice(), expected_advice.as_slice());
 
-    for bad_cycle in [0, 1, 36, 37] {
+    for bad_cycle in [1, 37] {
         let mut bad = Arc::clone(&sidecars);
         Arc::make_mut(&mut bad).binary_ops[0].cycle = bad_cycle;
         assert!(matches!(
@@ -1666,16 +1416,12 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         ));
     }
     let mut overlap = Arc::clone(&sidecars);
-    Arc::make_mut(&mut overlap).port_calls[9].cycle = 36;
+    Arc::make_mut(&mut overlap).port_calls[9].cycle = 33;
     assert!(matches!(
         PrecompileCycles::from_device_sidecars(cycles, &overlap),
         Err(PrecompileReplayError::Order { .. })
     ));
-    let mut unordered = m_ops[..10].to_vec();
-    unordered.swap(8, 9);
-    Arc::make_mut(&mut sidecars).m_ops = DeviceMRecords::Retained(unordered);
-    assert!(matches!(
-        PrecompileCycles::from_device_sidecars(cycles, &sidecars),
-        Err(PrecompileReplayError::Order { .. })
-    ));
+    let mut overfull = sidecars;
+    Arc::make_mut(&mut overfull).m_ops.0[0] = cycles as u64;
+    assert!(PrecompileCycles::from_device_sidecars(cycles, &overfull).is_err());
 }

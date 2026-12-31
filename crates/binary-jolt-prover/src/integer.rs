@@ -23,8 +23,6 @@ use binary_jolt_verifier::statement::LOG_T_MAX;
 use rayon::prelude::*;
 use thiserror::Error;
 
-use crate::error::BinaryJoltProverError;
-use crate::family::{failure, DeviceMOp};
 use crate::plane::{BinaryJoltWitness, CycleReader, DigitWord};
 
 /// Number of M opcode classes; bucket `c` holds `MOpcode::ALL[c]`.
@@ -115,70 +113,6 @@ impl IntegerRecords {
                     let c = op as usize;
                     cycles[c][next[c]] = cycle as u32;
                     advice[c][next[c]] = word;
-                    next[c] += 1;
-                }
-            });
-        Ok(Self::from_bucketed(starts, cycles, advice))
-    }
-
-    /// Groups compact device M-extension sidecars directly by opcode class
-    /// without allocating an intermediate tuple buffer.
-    #[tracing::instrument(skip_all, name = "bitz.record_classification.device", fields(records = m_ops.len()))]
-    pub(crate) fn from_device_m_ops(
-        m_ops: &[DeviceMOp],
-        cycles_limit: usize,
-    ) -> Result<Self, BinaryJoltProverError> {
-        let chunk_counts = m_ops
-            .par_chunks(CHUNK_RECORDS)
-            .enumerate()
-            .map(
-                |(index, chunk)| -> Result<[usize; OPCODES], BinaryJoltProverError> {
-                    let mut counts = [0; OPCODES];
-                    let mut previous = (index * CHUNK_RECORDS)
-                        .checked_sub(1)
-                        .and_then(|last| m_ops.get(last))
-                        .map(|entry| entry.cycle);
-                    for op in chunk {
-                        if previous.is_some_and(|previous| previous >= op.cycle) {
-                            return Err(failure(IntegerWitnessError::Order));
-                        }
-                        previous = Some(op.cycle);
-                        let cycle = op.cycle as usize;
-                        if cycle >= cycles_limit {
-                            return Err(failure("device M op cycle out of range"));
-                        }
-                        if u64::from(op.cycle) >> LOG_T_MAX != 0 {
-                            return Err(failure(IntegerWitnessError::Cycle {
-                                cycle: u64::from(op.cycle),
-                            }));
-                        }
-                        let opcode = *MOpcode::ALL
-                            .get(usize::from(op.opcode))
-                            .ok_or_else(|| failure("unknown device M opcode"))?;
-                        counts[opcode as usize] += 1;
-                    }
-                    Ok(counts)
-                },
-            )
-            .collect::<Result<Vec<[usize; OPCODES]>, _>>()?;
-        let mut starts = [0; OPCODES + 1];
-        for c in 0..OPCODES {
-            starts[c + 1] = starts[c] + chunk_counts.iter().map(|counts| counts[c]).sum::<usize>();
-        }
-        let mut cycles = vec![0; m_ops.len()];
-        let mut advice = vec![0; m_ops.len()];
-        let destinations = runs(&mut cycles, &chunk_counts)
-            .into_par_iter()
-            .zip(runs(&mut advice, &chunk_counts));
-        m_ops
-            .par_chunks(CHUNK_RECORDS)
-            .zip(destinations)
-            .for_each(|(chunk, (cycles, advice))| {
-                let mut next = [0; OPCODES];
-                for op in chunk {
-                    let c = MOpcode::ALL[usize::from(op.opcode)] as usize;
-                    cycles[c][next[c]] = op.cycle;
-                    advice[c][next[c]] = op.advice;
                     next[c] += 1;
                 }
             });
