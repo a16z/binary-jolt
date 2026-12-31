@@ -32,7 +32,11 @@ constexpr uint32_t kLane16StageExtraOps = 128u;
 // Raw cached columns are below kCompactRemapCols; private staged ops carry direct cache offsets.
 constexpr uint32_t kDirectColumn = 1u << 31;
 constexpr uint32_t kRecordConstant = 1u << 30;
-constexpr uint32_t kPlanWords = 1024u / sizeof(uint32_t);
+constexpr uint32_t kMapWords = 1024u / sizeof(uint32_t);
+constexpr uint32_t kPlanWords = kMapWords + kCompactMaxFusedMembers * kRemapWords;
+__host__ __device__ inline bool split_members(const CompactFamilyRoundArgs& a) {
+  return a.round >= a.source.lane_bits && a.pairs <= 256u && a.num_members > 1u;
+}
 constexpr uint32_t kCheckTile = 1u;
 constexpr uint32_t kCheckBank = 2u;
 
@@ -681,6 +685,7 @@ struct RoundStaticStorage : RoundPlan<IsLane> {
     Loop loop;
     uint32_t product_runs[16];
   };
+  uint32_t member_cols[kRemapWords];
   unsigned status_bad;
   uint8_t warp_state[4];
   RoundLayoutPacked layout;
@@ -995,6 +1000,10 @@ __device__ __noinline__ void scan_member_programs(Storage* storage, uint32_t max
       }
     }
   }
+  if (split_members(a)) {
+    auto* member = a.plan + blockIdx.x * kPlanWords + kMapWords + tid * kRemapWords;
+    for (unsigned w = 0; w < kRemapWords; ++w) member[w] = local_bits[w];
+  }
   if (prog_err) {
     atomicOr(&shared.status_bad, 1u);
     return;
@@ -1051,7 +1060,7 @@ __host__ __device__ __forceinline__ void set_group(CompactFamilyRoundArgs& a, Ro
 template <bool Lane>
 __device__ void prepare_group(const CompactFamilyRoundArgs& family, const GroupLayout& group) {
   using Plan = RoundPlan<Lane>;
-  static_assert(sizeof(Plan) <= kPlanWords * sizeof(uint32_t));
+  static_assert(sizeof(Plan) <= kMapWords * sizeof(uint32_t));
   __shared__ RoundStaticStorage<Lane> shared;
   const unsigned tid = threadIdx.x;
   auto* words = reinterpret_cast<uint32_t*>(static_cast<Plan*>(&shared));
@@ -1480,6 +1489,7 @@ __device__ __noinline__ uint32_t fill_record_tile(Storage* shared) {
 #pragma unroll 1
   for (uint32_t idx = fill_lane; idx < fill_cols; idx += fill_step) {
     const uint32_t c = shared->columns.list[idx];
+    if (gridDim.y > 1u && !(shared->member_cols[c >> 5] & (1u << (c & 31u)))) continue;
     if constexpr (!Tile::banked_zero) {
       const uint8_t gf = shared->columns.gate_flavour(c);
       if (gf < kMaxSkipFlavours &&
@@ -1853,6 +1863,9 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
   auto* plan = reinterpret_cast<uint32_t*>(static_cast<Plan*>(storage));
   for (unsigned i = tid; i < sizeof(Plan) / sizeof(uint32_t); i += Tile::threads) {
     plan[i] = a.plan[i];
+  }
+  if (gridDim.y > 1u && tid < kRemapWords) {
+    shared.member_cols[tid] = a.plan[kMapWords + blockIdx.y * kRemapWords + tid];
   }
   __syncthreads();
   if (tid == 0u) {
@@ -2598,8 +2611,7 @@ static bool try_launch_round(const bjc::compact_ports::CompactFamilyRoundArgs& a
     output->lane = Tile::is_lane;
     return true;
   }
-  const bool split = args.round >= args.source.lane_bits && args.pairs <= 256u;
-  const dim3 grid(args.blocks, split ? args.num_members : 1u);
+  const dim3 grid(args.blocks, split_members(args) ? args.num_members : 1u);
   port_family_round_kernel<Tile><<<grid, Tile::threads, layout.total_bytes, queue>>>(args, 0ull);
   return true;
 }
@@ -2643,9 +2655,10 @@ static bool dispatch_group(const bjc::compact_ports::CompactFamilyRoundArgs* arg
 
 extern "C" int bjg_compact_port_prepare(const bjc::compact_ports::CompactFamilyRoundArgs* args,
                                         const bjc::compact_ports::RoundGroup* groups,
-                                        size_t count, void* stream) {
+                                        size_t count, size_t plan_bytes, void* stream) {
   using namespace bjg::compact_ports;
-  if (!args || !groups || !count || count > kGroupLimit || !args->plan || !args->meta ||
+  if (plan_bytes != kPlanWords * sizeof(uint32_t) ||
+      !args || !groups || !count || count > kGroupLimit || !args->plan || !args->meta ||
       !args->fold_state || !args->fault || !source_dims_valid(args->source)) {
     return int(cudaErrorInvalidValue);
   }

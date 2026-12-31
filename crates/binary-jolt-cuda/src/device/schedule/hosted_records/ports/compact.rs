@@ -5,6 +5,8 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
+use jolt_field::F128;
+
 use crate::device::ffi::{Handle, Status};
 use crate::device::telemetry;
 
@@ -365,8 +367,9 @@ pub struct CompactDictFoldArgs {
     pub has_tile: u32,
 }
 
-/// Storage for one validated column map and its padding masks.
-pub(super) const PLAN_FIELDS: usize = 1024 / size_of::<F128>();
+/// A column map and padding masks followed by one bit per member and remapped column.
+pub(super) const PLAN_FIELDS: usize =
+    (1024 + COMPACT_MAX_FUSED_MEMBERS * COMPACT_REMAP_COLS / 8) / size_of::<F128>();
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -552,6 +555,7 @@ mod raw {
             args: *const CompactFamilyRoundArgs,
             groups: *const RoundGroup,
             count: usize,
+            plan_bytes: usize,
             stream: Handle,
         ) -> Status;
         pub(super) fn bjg_compact_port_family_round(
@@ -596,7 +600,15 @@ pub(super) unsafe fn prepare_groups(
 ) -> Status {
     telemetry::called("bjg_compact_port_prepare");
     // SAFETY: the launcher copies the host descriptors before returning.
-    unsafe { raw::bjg_compact_port_prepare(args, groups.as_ptr(), groups.len(), stream) }
+    unsafe {
+        raw::bjg_compact_port_prepare(
+            args,
+            groups.as_ptr(),
+            groups.len(),
+            PLAN_FIELDS * size_of::<F128>(),
+            stream,
+        )
+    }
 }
 
 /// Launches `port_family_round` on `stream`.
