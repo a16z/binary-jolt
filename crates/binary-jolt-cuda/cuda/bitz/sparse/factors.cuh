@@ -115,15 +115,4 @@ SPARSE_HD void decoder_factors(const Args& a, const FactorPlan& p, const F128* d
         return;
     }
 }
-
-SPARSE_HD void placed_init(const Args& a, const FactorPlan& p, U item) {
-    const F128* draws = prologue(a) + 4;
-    if (comparison(a.member)) {
-        if (item == 0) *reinterpret_cast<F128*>(a.p[3]) = zero();
-        comparison_factors(a, draws, item);
-        if (item <= a.member.live) comparison_scatter(a, a.member, item, draws);
-    } else {
-        decoder_factors(a, p, draws, item);
-    }
-}
 }

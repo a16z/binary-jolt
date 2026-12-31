@@ -16,18 +16,21 @@ use crate::commitment::{BitsCommitmentScheme, Face, FaceClaim};
 use crate::continuation::Continuation;
 use crate::domain::{clear_ref, StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
-use crate::grinding::RoundBatch;
+use crate::grinding::{private_column_loss, RoundBatch};
 use crate::hosting::{bigint_record_bits, Hosting};
 use crate::points::PointsError;
 use crate::program::Program;
 use crate::proof::stream::{Channel, Source};
 use crate::public::bytecode::{packed_bytecode_columns, BytecodeView, HaltSuccessor};
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
+use crate::stages::engine::Decoded;
 use crate::stages::engine::{self, Batch, Endpoint, Evidence, Hosted, Instance, Members, Wire};
 use crate::stages::link::binary::gf::RecordReduction as ProductReduction;
 use crate::stages::link::binary::{self, BinaryRecordShape};
 use crate::stages::link::keccak_port::link::{LinkMember, LinkOutput, LINK_MEMBER_COUNT};
 use crate::stages::link::keccak_port::KeccakPortShape;
 use crate::stages::link::record::RecordRelation as Relation;
+use crate::stages::memory::prefix::grind_group;
 use crate::stages::memory::read::Output as MemoryReadBatchOutput;
 use crate::stages::memory::value::Output as MemoryValueBatchOutput;
 use crate::stages::reduce::ports::PortFamilies;
@@ -1133,9 +1136,26 @@ pub fn events<S: BitsCommitmentScheme>(
 /// The output, each hosted family's span and every hosted endpoint.
 pub type Verified<V> = (Output<V>, Vec<Vec<V>>, Vec<Endpoint<V>>);
 
+/// Evidence whose stream carries a zero-knowledge proof's nonce before a static face's
+/// column point. A parsed clear proof has none.
+pub trait FaceGrind {
+    fn grind_face(&mut self, _stage: &str) -> Read<()> {
+        Err(ProofDecodeError::ProofShape.into())
+    }
+}
+
+impl<'a, S: Source<'a>, T: FieldTranscript<F128>> FaceGrind for Channel<'a, S, T> {
+    fn grind_face(&mut self, stage: &str) -> Read<()> {
+        grind_group(self, (stage, private_column_loss(0)))
+    }
+}
+
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
+impl<T> FaceGrind for Decoded<'_, T> {}
+
 /// Verifies batch `memory.bytecode` by [`verify_batch`], then draws a
 /// committed program's static column point and computes the folds.
-pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
+pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D> + FaceGrind>(
     checked: &'h CheckedInputs<'_, S>,
     inputs: AddressInputs<'h, D::Value>,
     challenges: &'h MemoryBytecodeBatchChallenges<F128>,
@@ -1144,8 +1164,12 @@ pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
 ) -> Read<Verified<D::Value>> {
     let (claims, points, spans, endpoints) =
         verify_batch(checked, inputs, challenges, shape, (&mut *evidence, &mut *domain))?;
-    let column_point = (checked.preprocessing().program().key())
-        .map(|_| static_columns(evidence.transcript(), Face::Bytecode))
+    let committed = checked.preprocessing().program().key().is_some();
+    if committed && checked.is_zero_knowledge() {
+        evidence.grind_face("memory.bytecode")?;
+    }
+    let column_point = committed
+        .then(|| static_columns(evidence.transcript(), Face::Bytecode))
         .transpose()?;
     let mut output = finish(
         domain,

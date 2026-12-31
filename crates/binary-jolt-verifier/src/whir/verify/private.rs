@@ -365,6 +365,7 @@ fn joined<'a, T: FieldTranscript<F128>>(
             let rest = weight.rest(*main, &point, rows.clone(), shift);
             add(&mut sums, rest, OpeningElement::one());
             for run in runs {
+                run.check()?;
                 let at = run.at + shift;
                 let run_sums = shifted_rows(&point, rows.clone(), at, &run.factors, run.len);
                 add(&mut sums, run_sums, run.scale);
@@ -398,8 +399,8 @@ fn joined<'a, T: FieldTranscript<F128>>(
                 .get_mut(..source.transform_log())
                 .ok_or(WhirError::ClosingIdentityMismatch)?;
             coordinates(source.domain(), x, w)?;
-            let extra = source.coefficients().saturating_sub(slots.message) as u64;
-            for mut run in Run::basis(w, scale, slots.message as u64, extra) {
+            let extra = slots.message as u64..source.coefficients().max(slots.message) as u64;
+            for mut run in Run::basis(w, scale, extra) {
                 let at = usize::try_from(run.at).map(|t| slots.row(t) as u64);
                 run.at = at.map_err(|_| invalid.clone())?;
                 if run.at.saturating_add(run.len) > size as u64 {

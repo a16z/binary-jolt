@@ -4,11 +4,12 @@
 
 use super::challenge::draw_element;
 use super::code::STEPS;
-use super::error::WhirError;
+use super::error::{try_vec, WhirError, WhirPart};
 use super::field::OpeningElement;
 use super::lanes::SamplePrefix;
 use jolt_field::{One, Ring, Zero, F128};
 use jolt_transcript::FieldTranscript;
+use std::ops::Range;
 
 /// `Ŵ_0(z), …, Ŵ_{m−1}(z)` into `y` of length `m <= 33` at any `z ∈ H`,
 /// from `Ŵ_0(z) = z` by the recurrence `Ŵ_{l+1} = κ_l·(Ŵ_l^2 + Ŵ_l)`: two
@@ -109,15 +110,19 @@ pub struct Run {
 }
 
 impl Run {
-    /// [`add_basis_run`]'s weight `scale·X_t` on `t ∈ [from, from + len)`, one run per
-    /// block that starts at a multiple of a power of two at least its length, where
+    /// [`add_basis_run`]'s weight `scale·X_t` on `t ∈ range`, one run per block that
+    /// starts at a multiple of a power of two at least its length, where
     /// `X_(s+x) = X_s·X_x`: a single run from a power of two `from >= len`.
-    pub fn basis(w: &[OpeningElement], scale: OpeningElement, from: u64, len: u64) -> Vec<Self> {
+    pub fn basis(w: &[OpeningElement], scale: OpeningElement, range: Range<u64>) -> Vec<Self> {
         let one = OpeningElement::one();
-        let (mut runs, mut at, end) = (Vec::new(), from, from.saturating_add(len));
+        let (mut runs, Range { start: mut at, end }) = (Vec::new(), range);
         while at < end {
             let len = (end - at).min(1u64.checked_shl(at.trailing_zeros()).unwrap_or(u64::MAX));
-            let set = w.iter().enumerate().filter(|&(l, _)| at >> l & 1 == 1);
+            let set = w
+                .iter()
+                .take(64)
+                .enumerate()
+                .filter(|&(l, _)| at >> l & 1 == 1);
             let bits = (len - 1).bit_width() as usize;
             runs.push(Self {
                 at,
@@ -132,11 +137,24 @@ impl Run {
         runs
     }
 
-    /// The weights on `at..at + len`.
-    pub fn values(&self) -> Vec<OpeningElement> {
-        let len = usize::try_from(self.len).unwrap_or(usize::MAX);
-        let table = 1usize.checked_shl(self.factors.len() as u32);
-        let mut values = Vec::with_capacity(table.map_or(len, |table| table.min(len)));
+    /// `ClosingIdentityMismatch` unless the factors span the length: `len <= 2^|factors|`.
+    pub fn check(&self) -> Result<(), WhirError> {
+        let bits = u32::try_from(self.factors.len()).ok();
+        let high = |bits| self.len.saturating_sub(1).checked_shr(bits);
+        if bits.is_none_or(|bits| high(bits).is_none_or(|high| high == 0)) {
+            Ok(())
+        } else {
+            Err(WhirError::ClosingIdentityMismatch)
+        }
+    }
+
+    /// The weights on `at..at + len`, after [`Self::check`]; a length past memory is a
+    /// typed error.
+    pub fn values(&self) -> Result<Vec<OpeningElement>, WhirError> {
+        self.check()?;
+        let part = WhirPart::Levels;
+        let len = usize::try_from(self.len).map_err(|_| WhirError::LengthOverflow { part })?;
+        let mut values = try_vec(part, len.max(1))?;
         values.push(self.scale);
         for &[f0, f1] in &self.factors {
             let n = values.len();
@@ -152,7 +170,7 @@ impl Run {
             }
         }
         values.truncate(len);
-        values
+        Ok(values)
     }
 }
 
@@ -236,7 +254,7 @@ impl PaddedSamples {
             return (Vec::new(), Vec::new());
         };
         let prefix = self.prefix.get();
-        let runs = Run::basis(coordinates, scale, from, prefix.saturating_sub(from));
+        let runs = Run::basis(coordinates, scale, from..prefix.max(from));
         let pads = (prefix..).zip(row).filter(|&(t, _)| t >= from);
         (runs, pads.map(|(t, &entry)| (t, scale * entry)).collect())
     }
