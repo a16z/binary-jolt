@@ -924,7 +924,8 @@ fn multi_tile_kway_merge_matches_sort() {
 // keep: (c) deferred-vs-eager take_attachment parity
 #[test]
 fn deferred_projected_join_matches_eager_take_attachment_and_device_projections() {
-    use crate::optimized::routers::attached::{CycleProjectionData, JoinedProjections};
+    use crate::optimized::routers::attached::{CycleMap, CycleProjectionData, JoinedProjections};
+    use crate::stages::hosted::device::ProjectionCycles;
     use binary_jolt_kernels::router::cycle::AttachmentGroup;
     use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 
@@ -969,8 +970,10 @@ fn deferred_projected_join_matches_eager_take_attachment_and_device_projections(
             let data = CycleProjectionData {
                 gathers,
                 alphas,
-                record_cycles: pointers.shared_cycles(),
-                deferred: DeferredCycleWeights::new(compiled, &[], scales, srcs.len(), log_t),
+                cycles: CycleMap::Host(
+                    pointers.shared_cycles(),
+                    DeferredCycleWeights::new(compiled, &[], scales, srcs.len(), log_t),
+                ),
             };
             (empty, Some(JoinedProjections::single(data)))
         } else {
@@ -1050,7 +1053,7 @@ fn deferred_projected_join_matches_eager_take_attachment_and_device_projections(
                 let spec = reg.as_ref().unwrap();
                 assert_eq!(
                     (spec.gathers, spec.alphas, spec.record_cycles),
-                    (&gathers[..], &alphas[..], cyc)
+                    (&gathers[..], &alphas[..], ProjectionCycles::Host(cyc))
                 );
             }
         }

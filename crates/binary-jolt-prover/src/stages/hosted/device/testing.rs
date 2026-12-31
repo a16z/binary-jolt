@@ -74,6 +74,8 @@ pub(crate) fn observe<'a>(outer: bool, members: impl IntoIterator<Item = &'a dyn
                     }
                     Some(HostedDeviceSpec::ResidentBigintRecord(_)) => "ResidentBigintRecord",
                     Some(HostedDeviceSpec::ResidentPortLink(_)) => "ResidentPortLink",
+                    Some(HostedDeviceSpec::ResidentRecordCheck(_)) => "ResidentRecordCheck",
+                    Some(HostedDeviceSpec::DevicePrefixGather(_)) => "DevicePrefixGather",
                     None if outer => continue,
                     None => {
                         active.missing += 1;

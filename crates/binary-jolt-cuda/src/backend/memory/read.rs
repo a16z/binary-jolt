@@ -1,4 +1,3 @@
-mod events;
 mod fold;
 mod ingress;
 
@@ -35,7 +34,11 @@ use jolt_field::{Zero, F128};
 use jolt_sumcheck::BatchPrelude;
 use jolt_transcript::{ClearDomain, ProverState};
 
-pub(in crate::backend) use self::events::ReadPorts;
+use crate::device::schedule::ram::ports::PortLease;
+#[derive(Debug, Default)]
+pub(in crate::backend) struct ReadPorts {
+    pub(in crate::backend::memory) lease: Option<PortLease>,
+}
 use self::ingress::Ingress;
 use super::composite::{
     bank_ids, capture, device_error, reserve_banks, run_sent, shape_error, upload, SourceLayout,
@@ -416,34 +419,36 @@ impl ReadLayout {
     ) -> Result<RamInitial, BinaryJoltProverError> {
         let ctx = session.context();
         let _prepare = tracing::info_span!("cuda.memory.read.ram_initial").entered();
-        let resident_snapshot = if !initial.is_empty() {
-            checked.continuation().and_then(|cont| {
-                let &snapshot_in = cont.snapshot_in()?;
-                let snapshot_rows = session.incoming_snapshot_rows(cont.index(), snapshot_in)?;
-                let expected_len = initial.len();
-                let word_count = (snapshot_rows.len() as u64).checked_mul(4)?;
-                if !(1..=32).contains(&self.ram_bits) {
-                    return None;
+        if !initial.is_empty() {
+            if let Some(cont) = checked.continuation() {
+                if let Some(&snapshot_in) = cont.snapshot_in() {
+                    let snapshot_rows =
+                        session.incoming_snapshot_rows(cont.index(), snapshot_in)?;
+                    let expected_len = initial.len();
+                    let word_count = (snapshot_rows.len() as u64)
+                        .checked_mul(4)
+                        .ok_or_else(|| device_error(shape_error()))?;
+                    if !(1..=32).contains(&self.ram_bits) {
+                        return Err(device_error(shape_error()));
+                    }
+                    let limit = 1_u64 << self.ram_bits;
+                    if !ctx.same_ordinal(&snapshot_rows.ctx)
+                        || word_count == 0
+                        || word_count > limit
+                        || (expected_len as u64) > word_count
+                    {
+                        return Err(device_error(shape_error()));
+                    }
+                    return RamInitial::compact_from_snapshot(
+                        ctx,
+                        self.initial,
+                        self.ram_bits,
+                        snapshot_rows,
+                        expected_len,
+                    )
+                    .map_err(device_error);
                 }
-                let limit = 1_u64 << self.ram_bits;
-                (ctx.same_ordinal(&snapshot_rows.ctx)
-                    && word_count > 0
-                    && word_count <= limit
-                    && (expected_len as u64) <= word_count)
-                    .then_some((snapshot_rows, expected_len))
-            })
-        } else {
-            None
-        };
-        if let Some((snapshot_rows, expected_len)) = resident_snapshot {
-            return RamInitial::compact_from_snapshot(
-                ctx,
-                self.initial,
-                self.ram_bits,
-                snapshot_rows,
-                expected_len,
-            )
-            .map_err(device_error);
+            }
         }
         let cache = if checked.continuation().is_none() {
             session.stream.as_deref()
@@ -455,16 +460,7 @@ impl ReadLayout {
             Producer::HostPreparation("ram.initial"),
             || match cache {
                 Some(cache) => cache
-                    .ram_initial(
-                        ctx,
-                        self.initial,
-                        self.ram_bits,
-                        initial,
-                        session
-                            .binding
-                            .as_ref()
-                            .and_then(|binding| binding.ram_ports.lock().ok()?.digest.take()),
-                    )
+                    .ram_initial(ctx, self.initial, self.ram_bits, initial)
                     .map_err(device_error),
                 None => StreamInputs::stage_ram_initial(ctx, self.initial, self.ram_bits, initial)
                     .map_err(device_error),

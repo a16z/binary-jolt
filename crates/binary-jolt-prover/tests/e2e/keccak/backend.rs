@@ -32,7 +32,8 @@ impl ProvingBackend for CountingShards {
         input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
-        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
     }
 
     fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -90,7 +91,8 @@ impl ProvingBackend for ResidentHashPreparation {
         input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
-        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
     }
 
     fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(

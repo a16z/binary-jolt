@@ -17,16 +17,13 @@ use crate::commitment::{driver::BitsCommitmentDriver, BitsCommitmentProver, PcsD
 use crate::continuation::ContinuationSnapshots;
 use crate::error::BinaryJoltProverError;
 use crate::family::{FamilyWitness, ResidentBigintSource};
-use crate::plane::{
-    BinaryJoltPlane, BinaryJoltWitness, BinaryWitnessView, CompactIngressInputs, CycleReader,
-    DigitWord,
-};
+use crate::plane::{BinaryJoltPlane, BinaryJoltWitness, BinaryWitnessView, DigitWord, TraceRef};
 pub use crate::stages::hosted::device::*;
 pub use crate::stages::hosted::{HostedOutcome, HostedProver, HostedRecording};
 #[cfg(not(target_os = "zkvm"))]
 pub use crate::stages::link::keccak::{
     framework::KeccakChain,
-    port_link::{prove_link_shards, prove_link_shards_stream, PortPartition},
+    port_link::{prove_link_shards, prove_link_shards_stream, PortPartition, ShardPartition},
     KeccakProverError,
 };
 pub use crate::stages::memory::read::{prepare_memory_read, PreparedMemoryRead};
@@ -41,7 +38,6 @@ use crate::stages::{
     spartan::lane as spartan_outer,
 };
 use crate::state::{BinaryProofState, ProofScope};
-use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::linear::LinearEquations;
 use binary_jolt_arith::{BitsRow, Configuration, ROW_WORDS};
 #[cfg(not(target_os = "zkvm"))]
@@ -52,6 +48,8 @@ use binary_jolt_verifier::advice::{AdviceError, AdviceRegion};
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::bitz::bridge::ports::OwnedPortPrefix;
+#[cfg(not(target_os = "zkvm"))]
+use binary_jolt_verifier::bitz::bridge::weights::OmegaTensor;
 use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
 use binary_jolt_verifier::commitment::{
@@ -165,6 +163,8 @@ pub trait ProvingBackend {
             | BackendQuery::ReleaseBigintResident(_)
             | BackendQuery::RecordSharedKeccakSplit { .. }
             | BackendQuery::CheckHostBigintRegistration { .. } => Ok(QueryOut::Unit),
+            #[cfg(not(target_os = "zkvm"))]
+            BackendQuery::CrossingBitSums { .. } => Err(shape()),
             BackendQuery::HasResidentPorts { .. } => Ok(QueryOut::Bool(false)),
             BackendQuery::PromoteBigintResident { .. } => Ok(QueryOut::Promoted(None)),
         }
@@ -251,6 +251,7 @@ pub trait ProvingBackend {
                 sends,
             } => {
                 let run = match input {
+                    BitzInput::Device => return Err(shape()),
                     BitzInput::Prepared(slot) => IntegerRun::prove_with_backend_stream(
                         slot,
                         checked.prepared_integer()?,
@@ -348,12 +349,13 @@ pub trait ProvingBackend {
                 wire,
                 sends,
             } => {
-                let shards = prove_link_shards_stream(
-                    partitions,
-                    events,
-                    (transcript, vectors),
-                    (wire, sends),
-                )?;
+                let host = partitions
+                    .iter()
+                    .copied()
+                    .map(ShardPartition::host)
+                    .collect::<Result<Vec<_>, _>>()?;
+                let shards =
+                    prove_link_shards_stream(&host, events, (transcript, vectors), (wire, sends))?;
                 Ok(FrontOut::KeccakShards(Box::new(shards)))
             }
         }
@@ -549,7 +551,8 @@ impl ProvingBackend for CpuBackend {
         input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
-        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
     }
 
     fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -605,7 +608,8 @@ impl<E: StageSink> ProvingBackend for SinkBackend<'_, E> {
         input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
-        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
     }
 
     fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(

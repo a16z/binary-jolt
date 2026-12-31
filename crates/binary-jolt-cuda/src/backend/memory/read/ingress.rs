@@ -5,19 +5,20 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 
 use super::super::MemoryLayouts;
 use super::{
-    device_error, gf_capacity, shape_error, BinaryJoltProverError, CpuKernels, CudaSession,
-    DeviceTable, DigitWord, MemoryReadInputs, PortLayout, RamPortCounts, ReadLayout, ResidentPorts,
-    ScheduleError, Shape, TableId, BATCH, MEMORY_READ,
+    device_error, gf_capacity, shape_error, BinaryJoltProverError, BinaryWitnessView, CpuKernels,
+    CudaSession, DeviceTable, DigitWord, MemoryReadInputs, PortLayout, ProofContext, RamPortCounts,
+    ReadLayout, ResidentPorts, ScheduleError, Shape, TableId, BATCH,
 };
+use crate::device::execute::{ExecHistory, ExecSidecarArena};
 use crate::device::schedule::ram::ports::{
-    CompactPortIdentity, CompactPortIngress, CompactPortLease, PortLease, Prefix,
+    CallCounts, CompactPortIdentity, CompactPortIngress, CompactPortLease, PortLease, Prefix,
 };
-use crate::device::{GpuError, OpError, ProofContext, MEMORY_VALUE};
+use crate::device::{EXPAND, MEMORY_VALUE};
 
 #[derive(Debug)]
 pub(super) struct Ingress {
     events: TableId<u64>,
-    deltas: Option<TableId<u64>>,
+    pub(super) deltas: Option<TableId<u64>>,
 }
 
 // A record selects one active flavour. Only calls need separate delta storage.
@@ -103,7 +104,7 @@ impl Shape {
                 )?;
                 let mut read =
                     ReadLayout::configured(shape, layout, gf, Some((port_layout, counts)))?;
-                let live = MEMORY_READ..=MEMORY_VALUE;
+                let live = EXPAND..=MEMORY_VALUE;
                 read.ingress = Some(Ingress {
                     events: shape.table(6 * counts.groups, live.clone())?,
                     deltas: (deltas != 0)
@@ -116,20 +117,6 @@ impl Shape {
     }
 }
 
-// Keep both vectors on the copy stream. Using the compute stream's staging
-// buffer for a small vector can force a host wait before the next upload.
-pub(super) fn upload(
-    ctx: &ProofContext,
-    id: TableId<u64>,
-    head: &[u64],
-    tail: &[u64],
-) -> Result<DeviceTable<u64>, GpuError> {
-    let len = head.len().checked_add(tail.len()).ok_or(OpError::Address)?;
-    let table = ctx.reserve(id, len)?;
-    ctx.stage_table_pair(&table, head, tail)?;
-    Ok(table)
-}
-
 impl ReadLayout {
     pub(super) fn stage_ports<D: DigitWord>(
         &self,
@@ -137,47 +124,70 @@ impl ReadLayout {
         kernels: &CpuKernels<'_, D>,
         inputs: &MemoryReadInputs<'_>,
     ) -> Result<Option<(PortLease, Option<CompactPortLease>)>, BinaryJoltProverError> {
-        let Some(ingress) = &self.ingress else {
+        if self.ingress.is_none() {
             return Ok(None);
-        };
+        }
         let ports = self
             .ports
             .as_ref()
             .ok_or_else(|| device_error(shape_error()))?;
-        let ctx = session.context();
         let proof = kernels.session().proof_scope();
-        let encoded = session
-            .take_read_events(proof, inputs.witness, &ports.plan)
-            .filter(|_| kernels.session().has_host_replay_trace())
-            .ok_or_else(|| device_error(shape_error()))?;
         let prefix = inputs
             .port_prefix
             .map(|weights| Prefix::new(&ports.plan, &weights.as_prefix()))
             .transpose()
             .map_err(device_error)?
             .unwrap_or_default();
-        let [head, tail] = &encoded.buffers;
-        let call_deltas = if head.deltas.is_empty() && tail.deltas.is_empty() {
-            None
-        } else {
-            let id = ingress.deltas.ok_or_else(|| device_error(shape_error()))?;
-            Some(upload(ctx, id, &head.deltas, &tail.deltas).map_err(device_error)?)
-        };
-        let source = ResidentPorts {
-            events: upload(
-                ctx,
-                ingress.events,
-                head.records.as_flattened(),
-                tail.records.as_flattened(),
+        let execution = inputs
+            .witness
+            .device_exec_id()
+            .ok_or_else(|| device_error(shape_error()))?;
+        let (source, counts) = {
+            let history = session
+                .with_expanded_trace(|trace| {
+                    if !trace.belongs_to_proof(proof) {
+                        return None;
+                    }
+                    let mut slot = trace.exec_history.lock().ok()?;
+                    let h = slot.as_ref()?;
+                    if h.execution != execution
+                        || !h.source.shares_source(inputs.witness.ram_port_events())
+                    {
+                        return None;
+                    }
+                    slot.take()
+                })
+                .flatten()
+                .ok_or_else(|| device_error(shape_error()))?;
+            let [loads, stores] = history.crossings;
+            let groups = history.calls as usize + loads + stores;
+            let call_words = history.call_words;
+            let occurrences = call_words + 2 * (loads + stores);
+            let writers = history.writers;
+            let writer_families = ports.plan.writers().count();
+            let calls = CallCounts::from_history(history.calls, call_words, writers)
+                .map_err(device_error)?;
+            (
+                ResidentPorts {
+                    events: history.events.into_read_only(),
+                    calls,
+                    call_deltas: history.deltas.map(DeviceTable::into_read_only),
+                    prefix,
+                },
+                RamPortCounts {
+                    families: ports.plan.families().len(),
+                    writer_families,
+                    protected: writer_families != 0,
+                    groups,
+                    cycles: groups,
+                    writer_groups: groups - loads,
+                    occurrences,
+                    writers: writers + 2 * stores,
+                },
             )
-            .map_err(device_error)?,
-            calls: encoded.calls,
-            call_deltas,
-            prefix,
         };
-        session.return_read_port_buffers(encoded.buffers);
         let lease = ports
-            .bind_live(proof, source, encoded.counts)
+            .bind_live(proof, source, counts)
             .map_err(device_error)?;
         let compact = ports
             .reserve_compact(proof, inputs.witness.layout().lowest_address())
@@ -187,6 +197,46 @@ impl ReadLayout {
 }
 
 impl MemoryLayouts {
+    pub(in crate::backend) fn reserve_exec_history(
+        &self,
+        ctx: &ProofContext,
+        arena: &mut ExecSidecarArena,
+        witness: BinaryWitnessView<'_>,
+    ) -> Result<(), ScheduleError> {
+        let (calls, crossings, words) = arena.history_sizes();
+        let groups = calls as usize + crossings as usize;
+        let source = witness.ram_port_events();
+        // The host RAM source retains only Keccak. The proof-bound history
+        // also contains every Xbigint occurrence from the replay tape.
+        if calls as usize != source.record_count() + arena.bigint_calls as usize
+            || words > u64::from(u32::MAX)
+        {
+            return Err(shape_error());
+        }
+        let Some(layout) = self.read.as_ref().and_then(|read| read.ingress.as_ref()) else {
+            return if groups == 0 {
+                Ok(())
+            } else {
+                Err(shape_error())
+            };
+        };
+        arena.history = Some(ExecHistory {
+            execution: witness.device_exec_id().ok_or_else(shape_error)?,
+            source: source.clone(),
+            events: ctx.reserve(layout.events, 6 * groups)?,
+            deltas: if words == 0 {
+                None
+            } else {
+                Some(ctx.reserve(layout.deltas.ok_or_else(shape_error)?, words as usize)?)
+            },
+            calls,
+            writers: words as usize,
+            call_words: source.word_count() + arena.bigint_words,
+            crossings: [0; 2],
+        });
+        Ok(())
+    }
+
     pub(in crate::backend) fn clear_compact_ports(&self) {
         if let Some(ports) = self.read.as_ref().and_then(|read| read.ports.as_ref()) {
             ports.clear_compact_ingress();

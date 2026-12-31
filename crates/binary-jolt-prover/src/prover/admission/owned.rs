@@ -78,7 +78,7 @@ impl WitnessAdmission {
                     log_K_ram,
                     selection,
                     relaid: None,
-                    family: Some((fam, rows)),
+                    family: Some((fam, Some(rows))),
                     #[cfg(feature = "test-utils")]
                     recoded_from: None,
                 };
@@ -163,7 +163,7 @@ impl WitnessAdmission {
                 log_K_ram,
                 selection,
                 relaid: relaid_admission,
-                family: Some((fam, rows)),
+                family: Some((fam, Some(rows))),
                 #[cfg(feature = "test-utils")]
                 recoded_from: recoded.then_some(original_layout),
             };
@@ -446,7 +446,7 @@ impl WitnessAdmission {
         self,
         witness: BinaryJoltWitness,
     ) -> Result<(BinaryJoltWitness, Self), BinaryJoltProverError> {
-        let Some((_, rows)) = self.family.as_ref() else {
+        let Some((_, Some(rows))) = self.family.as_ref() else {
             return Ok((witness, self));
         };
         if self.relaid.is_none() && Arc::ptr_eq(witness.bits(), rows) {
