@@ -1259,6 +1259,11 @@ pub struct RouterSlotsInputs<'a> {
     pub mode: TailMode,
 }
 
+pub(crate) struct StagedFold<'a> {
+    program: &'a FoldProgram,
+    table: DeviceTable<F128>,
+}
+
 /// The schedule, ordered shapes and table capacities of a router batch.
 /// The bytecode-dependent fold program can be supplied once the proof starts.
 #[derive(Debug)]
@@ -1472,7 +1477,7 @@ impl RouterSlotsProgram {
         self.run_resident_input(
             ctx,
             trace,
-            program,
+            self.stage_fold(ctx, trace, program)?,
             call,
             (PrefixInput::Host(gathers), crossings),
             || {},
@@ -1494,7 +1499,7 @@ impl RouterSlotsProgram {
         self.run_resident_input(
             ctx,
             trace,
-            program,
+            self.stage_fold(ctx, trace, program)?,
             call,
             (
                 PrefixInput::Bound(resident_pairs.0, resident_pairs.1),
@@ -1504,17 +1509,35 @@ impl RouterSlotsProgram {
         )
     }
 
+    pub(crate) fn stage_fold<'a>(
+        &self,
+        ctx: &ProofContext,
+        trace: &ExpandedTrace,
+        program: &'a FoldProgram,
+    ) -> Result<StagedFold<'a>, ScheduleError> {
+        let rows = trace.rows().ok_or(MISSING_EXPANSION)?;
+        if !self.accepts(program) || &rows.origin != program.origin() {
+            return Err(ScheduleError::at(0, Failure::TableShape));
+        }
+        let [.., id] = self.layout.tables;
+        let table = match &rows.stream {
+            Some(cache) => cache.fields(ctx, id, program.fields_len(), program.packed_fields())?,
+            None => DeviceTable::from_host(ctx, id, program.packed_fields())?,
+        };
+        Ok(StagedFold { program, table })
+    }
+
     pub(crate) fn run_resident_input(
         &self,
         ctx: &ProofContext,
         trace: &ExpandedTrace,
-        program: &FoldProgram,
+        program: StagedFold<'_>,
         call: RouterSlotsInputs<'_>,
         (prefix, crossings): (PrefixInput<'_>, Option<(&CrossingMaps, u64)>),
         prepare: impl FnOnce(),
     ) -> Result<(Run, Vec<F128>), ScheduleError> {
         let _span = tracing::info_span!("cuda.router.slots").entered();
-        if !self.accepts(program) {
+        if !self.accepts(program.program) || !ctx.same_context(&program.table.ctx) {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
         let maps = match crossings {
@@ -1537,13 +1560,16 @@ impl RouterSlotsProgram {
         &self,
         ctx: &ProofContext,
         resident: &Resident<'_>,
-        fold_program: &FoldProgram,
+        StagedFold {
+            program: fold_program,
+            table: program,
+        }: StagedFold<'_>,
         call: &RouterSlotsInputs<'_>,
         (prefix, crossings): (PrefixInput<'_>, Option<&CrossingMaps>),
         prepare: impl FnOnce(),
     ) -> Result<(Run, Vec<F128>), ScheduleError> {
         let shape_error = || ScheduleError::at(0, Failure::TableShape);
-        let [fold_id, fold_half, weight, weight_half, scratch, eq, program] = self.layout.tables;
+        let [fold_id, fold_half, weight, weight_half, scratch, eq, _] = self.layout.tables;
         if fold_id.plan != ctx.device().plan.id {
             return Err(ScheduleError::Unsupported {
                 op_index: 0,
@@ -1590,15 +1616,7 @@ impl RouterSlotsProgram {
                 ctx.reserve(weight_half, half)?,
                 ctx.reserve(scratch, SCRATCH_FIELDS)?,
                 DeviceTable::from_host(ctx, eq, &FoldProgram::equality(call.r_1))?,
-                match &resident.rows.stream {
-                    Some(cache) => cache.fields(
-                        ctx,
-                        program,
-                        fold_program.fields_len(),
-                        fold_program.packed_fields(),
-                    )?,
-                    None => DeviceTable::from_host(ctx, program, fold_program.packed_fields())?,
-                },
+                program,
             ];
             let partials = ctx.reserve(self.layout.partials, partial_fields)?;
             (prepared, tables, partials, gathers)

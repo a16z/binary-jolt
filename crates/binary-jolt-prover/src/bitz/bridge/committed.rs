@@ -108,7 +108,6 @@ struct HostSources {
     slots: SourceIndex,
     remap: Vec<usize>,
     pointers: Option<RecordPointers>,
-    prefix_columns: Option<Vec<SourceColumn>>,
     columns: Vec<SourceColumn>,
     reads: ReadColumns,
 }
@@ -151,7 +150,6 @@ impl ProductRun {
             Some(RecordPointers::Host(
                 Pointers::sparse(cycles, 1 << log_t).map_err(error)?,
             )),
-            None,
             columns.sources,
             columns.reads,
         )
@@ -235,8 +233,8 @@ impl G2Run {
             endpoints.map_or(&[][..], |(values, _)| values),
             transcript,
         )?;
-        let host = HostSources::new(registered.gathers(), pointers, None, columns, reads)
-            .map_err(error)?;
+        let host =
+            HostSources::new(registered.gathers(), pointers, columns, reads).map_err(error)?;
         Ok(Self {
             integer: Some(IntegerCoverage {
                 placement: placement.clone(),
@@ -338,7 +336,7 @@ impl G2Run {
                 }
             };
             let _prepare = tracing::info_span!("bitz.bridge.prefix_tables").entered();
-            let prefix_columns = host.prefix_columns.as_deref().unwrap_or(&host.columns);
+            let prefix_columns = &host.columns;
             let has_device = host.remap.iter().any(|&pos| {
                 prefix_columns
                     .get(pos)
@@ -620,7 +618,6 @@ impl G2Run {
                 .sum::<usize>(),
             "bridge retained allocation inventory"
         );
-        host.prefix_columns = None;
         let terms = RegisterCycleTerms {
             columns: std::mem::take(&mut host.columns),
             weights,
@@ -852,27 +849,15 @@ impl HostSources {
     fn new(
         gathers: &[SourceGather],
         pointers: Option<RecordPointers>,
-        prefix_columns: Option<Vec<SourceColumn>>,
         columns: Vec<SourceColumn>,
         reads: ReadColumns,
     ) -> Result<Self, VerifierError> {
         let slots = SourceIndex::new(columns.iter().map(|c| c.source))?;
         let (_, remap) = Self::wire_map(gathers, |source| slots.slot(source))?;
-        if let Some(prefix) = &prefix_columns {
-            if prefix.len() != columns.len()
-                || prefix
-                    .iter()
-                    .zip(&columns)
-                    .any(|(left, right)| left.source != right.source)
-            {
-                return Err(failure("prefix source columns disagree with cycle columns"));
-            }
-        }
         Ok(Self {
             slots,
             remap,
             pointers,
-            prefix_columns,
             columns,
             reads,
         })
@@ -956,7 +941,6 @@ mod tests {
             slots: Default::default(),
             remap: Vec::new(),
             pointers: None,
-            prefix_columns: None,
             columns: vec![],
             reads: Default::default(),
         };

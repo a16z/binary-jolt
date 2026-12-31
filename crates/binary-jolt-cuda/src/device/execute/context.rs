@@ -703,7 +703,13 @@ pub(super) fn projected_records(
         uploaded,
         &arena.outputs(),
     )?;
-    super::admission::records(arena.scratch_table(), &args, &prepared.chunk)
+    super::admission::records(
+        arena.scratch_table(),
+        &args,
+        prepared.chunk.clone(),
+        &program.raw_tape_pool,
+    )
+    .map(|(records, _)| records)
 }
 
 /// Clears the accumulators and launches the production kernel on the arena stream.

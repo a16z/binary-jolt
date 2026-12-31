@@ -11,6 +11,7 @@
 //! bit `b_(h+1)` and `b_(h+1) + (1 + x_h) y_h + (1 + x_h + y_h) b_h`, then
 //! `a⁺(1 + b_t)`.
 
+use crate::bitz::bridge::bigint_record::BigintRecordReduction;
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -101,6 +102,38 @@ pub(crate) fn first_ranks<'c>(
         let start = *first;
         *first += u64::from(class.capacity());
         Some((class, start))
+    })
+}
+
+/// Activates each Xbigint record reduction of `records` at the host rank of its class's first
+/// record among the hosted `classes`, so that it reads the host's activity at `r_3`.
+pub fn activate_bigint<V: Clone>(
+    classes: &[Reservation],
+    records: &mut [BigintRecordReduction<V>],
+    r_3: &[F128],
+) -> Read<()> {
+    for (class, host) in first_ranks(classes) {
+        let RecordType::Bigint(flavour) = class.ty() else {
+            continue;
+        };
+        let ordinal = usize::from(flavour.index());
+        let record = records.iter_mut().find(|record| record.class() == ordinal);
+        record.ok_or(ProofDecodeError::ProofShape)?.activate(host, r_3)?;
+    }
+    Ok(())
+}
+
+/// The bytes that a zero-knowledge row's Bigint classes send above their clear outputs: each
+/// sends its split reads and `a(u)` in place of the digits and the combined read.
+pub fn bigint_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Option<usize> {
+    if !checked.is_zero_knowledge() {
+        return Some(0);
+    }
+    let classes = checked.families().bigint_placement().map_or(&[][..], |p| p.classes());
+    classes.iter().try_fold(0usize, |bytes, class| {
+        let hidden = BigintRecordReduction::hidden_claim_count(class);
+        let extra = hidden.checked_sub(BigintRecordReduction::planned_claim_count(class))?;
+        bytes.checked_add(extra.checked_mul(16)?)
     })
 }
 

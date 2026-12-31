@@ -25,8 +25,7 @@ struct GatherPrefixBitSumsArgs {
   const uint64_t* words_b;
   const uint32_t* index;
   const uint64_t* bits;
-  const uint64_t* fetched_lut;
-  const uint64_t* fetched_valid;
+  const uint64_t* program;
   bjc::F128* out;
   uint32_t* fault;
   uint32_t count;
@@ -41,7 +40,7 @@ struct GatherPrefixBitSumsArgs {
   uint32_t stride, offset, low_log, split, scalar_offset;
 };
 
-static_assert(sizeof(GatherPrefixBitSumsArgs) == 136);
+static_assert(sizeof(GatherPrefixBitSumsArgs) == 128);
 static_assert(sizeof(unsigned long long) == sizeof(uint64_t));
 
 __device__ __forceinline__ void atomic_xor_f128(bjc::F128* dst, bjc::F128 v) {
@@ -122,6 +121,18 @@ __device__ __forceinline__ bjc::F128 weight(const GatherPrefixBitSumsArgs& a, un
   return w;
 }
 
+// FoldProgram rows carry the immediate at word zero and instruction flags at word five.
+__device__ __forceinline__ uint64_t fetch_word(const GatherPrefixBitSumsArgs& a, uint32_t c) {
+  const uint32_t idx = a.index[c];
+  if (idx < a.bytecode_len) {
+    const uint64_t* row = a.program + uint64_t(idx) * 6;
+    const uint64_t flags = row[5];
+    if ((flags & 2) != 0) return a.param0 == 0 ? row[0] : (flags >> a.param0) & 1;
+  }
+  atomicOr(a.fault, 1u);
+  return 0;
+}
+
 __global__ void __launch_bounds__(kThreads)
     bjg_gather_prefix_bit_sums_kernel(const __grid_constant__ GatherPrefixBitSumsArgs a) {
   __shared__ bjc::F128 warp_w[kWarps][32];
@@ -149,13 +160,7 @@ __global__ void __launch_bounds__(kThreads)
       }
       uint64_t val = 0ull;
       if (a.kind == kKindFetched) {
-        const uint32_t idx = a.index[c];
-        if (idx >= a.bytecode_len ||
-            ((a.fetched_valid[idx >> 6] >> (idx & 63u)) & 1ull) == 0ull) {
-          atomicOr(a.fault, 1u);
-          continue;
-        }
-        val = a.fetched_lut[idx];
+        val = fetch_word(a, c);
       }
       const bjc::F128 w = weight(a, g);
       if ((w.lo | w.hi) == 0ull) continue;
@@ -193,14 +198,8 @@ __global__ void __launch_bounds__(kThreads)
       if (c >= a.cycles) {
         atomicOr(a.fault, 1u);
       } else if (a.kind == kKindFetched) {
-        const uint32_t idx = a.index[c];
-        if (idx >= a.bytecode_len ||
-            ((a.fetched_valid[idx >> 6] >> (idx & 63u)) & 1ull) == 0ull) {
-          atomicOr(a.fault, 1u);
-        } else {
-          w = weight(a, g);
-          if ((w.lo | w.hi) != 0ull) word = a.fetched_lut[idx];
-        }
+        word = fetch_word(a, c);
+        w = weight(a, g);
       } else {
         w = weight(a, g);
         if ((w.lo | w.hi) != 0ull) word = load_source(a, c);
@@ -278,7 +277,8 @@ extern "C" int bjg_gather_prefix_bit_sums(const GatherPrefixBitSumsArgs* args,
     return int(cudaErrorInvalidValue);
   }
   if (args->kind == kKindFetched &&
-      (args->index == nullptr || args->fetched_lut == nullptr || args->fetched_valid == nullptr ||
+      (args->index == nullptr || args->program == nullptr ||
+       (args->param0 != 0 && args->param0 != 2 && args->param0 != 3) ||
        args->bytecode_len == 0u)) {
     return int(cudaErrorInvalidValue);
   }

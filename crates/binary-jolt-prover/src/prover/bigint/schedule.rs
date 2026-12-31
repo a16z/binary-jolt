@@ -15,6 +15,7 @@ use crate::prover::backend::{BackendQuery, FrontOp, ProvingBackend};
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, ProofScope, TakeHostedOutcomes};
+use binary_jolt_arith::family::capacity::Reservation;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::bitz::bigint::reads::advice_claims;
 use binary_jolt_verifier::bitz::bridge::bigint::BigintCycleValues;
@@ -28,6 +29,7 @@ use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::stages::memory::bytecode::verify::BigintLaneClaims;
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::stages::memory::read::ports::RamMemoryRead;
+use binary_jolt_verifier::stages::memory::records;
 use binary_jolt_verifier::stages::reduce::cycles::{
     bits_reduction::BitsColumnClaim, family::TensorClaim,
 };
@@ -59,6 +61,7 @@ enum BigintRun {
 
 pub(in crate::prover) struct Schedule<'a> {
     families: &'a FamilyDescriptor,
+    hosted: Vec<Reservation>,
     run: Option<BigintRun>,
 }
 
@@ -89,6 +92,7 @@ impl<'a> Schedule<'a> {
             .then(|| tracing::info_span!("rv64i.bigint", part = "setup").entered());
         let mut schedule = Self {
             families: checked.families(),
+            hosted: records::classes(checked)?,
             run: None,
         };
         let source = family
@@ -452,7 +456,7 @@ impl<'a> Schedule<'a> {
                 .map_err(BinaryJoltVerifierError::from)?;
             let finished = match run {
                 BigintRun::Host(run) => run.prepare_records(
-                    self.families,
+                    (self.families, &self.hosted),
                     cycle,
                     cycle_point,
                     (

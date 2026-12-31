@@ -16,7 +16,7 @@ use binary_jolt_verifier::admission::wire_bound::{BackendWireBound, JoinWireBoun
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry, StaticGeometry};
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::points::eq_index;
+use binary_jolt_verifier::points::{add_row_entry, eq_index};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::whir::base::BaseClose;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
@@ -29,6 +29,7 @@ use binary_jolt_verifier::whir::wire::{JoinEntrance, WhirLevelMessage, WhirOpeni
 use binary_jolt_verifier::whir::{WhirBits, WhirStaticState};
 use jolt_field::{Field, One, Ring, Zero, F128};
 use std::cell::Cell;
+use std::ops::Range;
 use std::sync::Arc;
 
 const FOLD_BITS: u32 = 2;
@@ -312,9 +313,16 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
                     let at = |t| eq_index(q, t).unwrap();
                     Ok(main.map(|(t, &w)| w * at(t)).sum::<F128>() + eta * at(0))
                 };
+                let weigh = move |fold: &[F128], rows: Range<u64>| {
+                    let mut sums = vec![F128::zero(); rows.clone().count()];
+                    for (t, &w) in (l << c..).zip(carried) {
+                        add_row_entry(&mut sums, rows.start, fold, t as u64, w);
+                    }
+                    Ok(sums)
+                };
                 PrivateClaim {
                     sigma: inner(&start, &message) + eta * message[0],
-                    carried,
+                    carried: (carried.len(), weigh),
                     runs: Vec::new(),
                     main: bridge,
                 }

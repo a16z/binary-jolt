@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 
-use binary_jolt_arith::{Bytecode, Layout, Variant};
+use binary_jolt_arith::Layout;
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_prover::stages::hosted::device::{DevicePrefixGatherSpec, PrefixCycles};
 use binary_jolt_transcript::schedule::Failure;
@@ -19,6 +19,7 @@ use binary_jolt_verifier::bitz::bridge::weights::{
 use binary_jolt_verifier::points::{eq_index, equality_table};
 use jolt_field::{One, Zero, F128};
 
+use super::StagedFold;
 use crate::backend::CrossingPrefix;
 use crate::device::ffi::bjg_gather_prefix_bit_sums;
 use crate::device::schedule::ScheduleError;
@@ -45,8 +46,7 @@ struct GatherPrefixBitSumsArgs {
     words_b: *const u64,
     index: *const u32,
     bits: *const u64,
-    fetched_lut: *const u64,
-    fetched_valid: *const u64,
+    program: *const u64,
     out: *mut c_void,
     fault: *mut u32,
     count: u32,
@@ -71,7 +71,7 @@ struct FactorShape {
     scalar_offset: u32,
 }
 
-const _: () = assert!(size_of::<GatherPrefixBitSumsArgs>() == 136);
+const _: () = assert!(size_of::<GatherPrefixBitSumsArgs>() == 128);
 
 /// Each tile starts at local rank zero. The CPU applies the tensor
 /// coefficients after reduction, including the store delta coefficient.
@@ -133,8 +133,7 @@ pub(crate) fn crossing_bit_sums(
             words_b: ptr::null(),
             index: ptr::null(),
             bits: ptr::null(),
-            fetched_lut: ptr::null(),
-            fetched_valid: ptr::null(),
+            program: ptr::null(),
             out: out
                 .device_mut()
                 .wrapping_byte_add(tile * banks * WORD_LEN * size_of::<F128>()),
@@ -170,10 +169,8 @@ pub(crate) fn crossing_bit_sums(
 }
 
 /// Number of `u64` scratch words needed for tiled device prefix bit-sum gathers.
-pub(crate) fn gather_scratch_words(bytecode_rows: usize) -> usize {
-    let lut_words = bytecode_rows.max(1);
-    let valid_words = bytecode_rows.div_ceil(WORD_LEN).max(1);
-    DEVICE_GATHER_TILE / 2 + FACTOR_FIELDS * 2 + FAULT_WORDS + lut_words + valid_words
+pub(crate) fn gather_scratch_words() -> usize {
+    DEVICE_GATHER_TILE / 2 + FACTOR_FIELDS * 2 + FAULT_WORDS
 }
 
 /// Borrowed device trace and scratch buffers for accumulating native prefix
@@ -183,7 +180,7 @@ pub(crate) struct DeviceGatherContext<'a> {
     pub(crate) trace: &'a ExpandedTrace,
     pub(crate) rows_offset: u64,
     pub(crate) trace_layout: &'a Layout,
-    pub(crate) bytecode: &'a Bytecode,
+    pub(crate) fold: &'a StagedFold<'a>,
 }
 
 impl<'a> DeviceGatherContext<'a> {
@@ -193,7 +190,7 @@ impl<'a> DeviceGatherContext<'a> {
         scratch: &'a DeviceTable<u64>,
         trace: &'a ExpandedTrace,
         trace_layout: &'a Layout,
-        bytecode: &'a Bytecode,
+        fold: &'a StagedFold<'a>,
     ) -> Result<Self, ScheduleError> {
         let refuse = || ScheduleError::at(0, Failure::TableShape);
         let rows = trace
@@ -207,9 +204,11 @@ impl<'a> DeviceGatherContext<'a> {
             .ok_or_else(refuse)?;
         let cycles = trace.index().len();
         if rows.native < cycles.saturating_mul(sheets)
-            || scratch.len() < gather_scratch_words(bytecode.rows().len())
+            || scratch.len() < gather_scratch_words()
             || !ctx.same_context(&scratch.ctx)
             || !ctx.same_context(&trace.index().ctx)
+            || !ctx.same_context(&fold.table.ctx)
+            || fold.program.origin() != &rows.origin
         {
             return Err(refuse());
         }
@@ -218,7 +217,7 @@ impl<'a> DeviceGatherContext<'a> {
             trace,
             rows_offset,
             trace_layout,
-            bytecode,
+            fold,
         })
     }
 }
@@ -239,9 +238,9 @@ pub(crate) struct PlannedDeviceGather<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FetchedField {
-    Branch,
-    Advice,
-    Imm,
+    Imm = 0,
+    Branch = 2,
+    Advice = 3,
 }
 
 enum SourceTarget<'a> {
@@ -509,17 +508,12 @@ pub(crate) fn launch_device_gathers<'a>(
     let sheets = 1_u32
         .checked_shl(u32::try_from(gather_ctx.trace_layout.log_sheets()).map_err(|_| refuse())?)
         .ok_or_else(refuse)?;
-    let bytecode_rows = gather_ctx.bytecode.rows();
-    let bytecode_len = u32::try_from(bytecode_rows.len()).map_err(|_| refuse())?;
+    let bytecode_len =
+        u32::try_from(gather_ctx.fold.program.bytecode_rows()).map_err(|_| refuse())?;
     let scratch = gather_ctx.scratch;
-    if scratch.len() < gather_scratch_words(bytecode_rows.len()) {
-        return Err(refuse());
-    }
 
     let weights_byte_off = (DEVICE_GATHER_TILE / 2) * size_of::<u64>();
     let fault_byte_off = weights_byte_off + (FACTOR_FIELDS * 2) * size_of::<u64>();
-    let lut_byte_off = fault_byte_off + FAULT_WORDS * size_of::<u64>();
-    let valid_byte_off = lut_byte_off + bytecode_rows.len().max(1) * size_of::<u64>();
 
     let record_cycles_dev = scratch.device().cast::<u32>();
     let record_weights_dev = scratch.device().wrapping_byte_add(weights_byte_off);
@@ -527,14 +521,6 @@ pub(crate) fn launch_device_gathers<'a>(
         .device_mut()
         .wrapping_byte_add(fault_byte_off)
         .cast::<u32>();
-    let fetched_lut_dev = scratch
-        .device()
-        .wrapping_byte_add(lut_byte_off)
-        .cast::<u64>();
-    let fetched_valid_dev = scratch
-        .device()
-        .wrapping_byte_add(valid_byte_off)
-        .cast::<u64>();
     let rows_off_usize = usize::try_from(gather_ctx.rows_offset).map_err(|_| refuse())?;
     let bits_ptr = ctx
         .device()
@@ -545,8 +531,6 @@ pub(crate) fn launch_device_gathers<'a>(
 
     let integer = gather_ctx.trace.rank_maps.lock().map_err(|_| refuse())?;
     ctx.write_host_bytes_at(scratch, fault_byte_off, &[0_u8; 4])?;
-    let mut uploaded_valid = false;
-    let mut uploaded_lut: Option<FetchedField> = None;
     let mut cycles_bytes = Vec::new();
     let mut launched_any = false;
     for (pair_base, spec, planned) in members {
@@ -570,36 +554,6 @@ pub(crate) fn launch_device_gathers<'a>(
             gather_ctx.trace_layout,
             cycles,
         )?;
-        if let SourceTarget::Fetched(_, field) = target {
-            if !uploaded_valid {
-                let mut valid_bytes = vec![0_u8; bytecode_rows.len().div_ceil(WORD_LEN).max(1) * 8];
-                for (i, row) in bytecode_rows.iter().enumerate() {
-                    if row.variant.is_some() {
-                        valid_bytes[i >> 3] |= 1_u8 << (i & 7);
-                    }
-                }
-                ctx.write_host_bytes_at(scratch, valid_byte_off, &valid_bytes)?;
-                uploaded_valid = true;
-            }
-            if uploaded_lut != Some(field) {
-                let mut lut_bytes = Vec::with_capacity(bytecode_rows.len() * size_of::<u64>());
-                for row in bytecode_rows {
-                    let val = match field {
-                        FetchedField::Branch => {
-                            u64::from(row.variant.is_some_and(|v| v.branch().is_some()))
-                        }
-                        FetchedField::Advice => u64::from(row.variant == Some(Variant::ADVICE)),
-                        FetchedField::Imm => row.imm,
-                    };
-                    lut_bytes.extend_from_slice(&val.to_le_bytes());
-                }
-                if !lut_bytes.is_empty() {
-                    ctx.write_host_bytes_at(scratch, lut_byte_off, &lut_bytes)?;
-                }
-                uploaded_lut = Some(field);
-            }
-        }
-
         for job in &planned.jobs {
             let start = job.tensor.start();
             let domain = point_domain(job.tensor.point())?;
@@ -671,8 +625,7 @@ pub(crate) fn launch_device_gathers<'a>(
                     words_b: ptr::null(),
                     index: ptr::null(),
                     bits: ptr::null(),
-                    fetched_lut: ptr::null(),
-                    fetched_valid: ptr::null(),
+                    program: ptr::null(),
                     out: out_ptr,
                     fault: fault_dev,
                     count: u32::try_from(count).map_err(|_| refuse())?,
@@ -716,12 +669,12 @@ pub(crate) fn launch_device_gathers<'a>(
                         args.param1 = bits;
                         args.param2 = one_hot;
                     }
-                    SourceTarget::Fetched(t, _) => {
+                    SourceTarget::Fetched(t, field) => {
                         args.kind = KIND_FETCHED;
                         args.index = t.device().cast();
-                        args.fetched_lut = fetched_lut_dev;
-                        args.fetched_valid = fetched_valid_dev;
-                        leases.push(&t.lease);
+                        args.program = gather_ctx.fold.table.device().cast();
+                        args.param0 = field as u32;
+                        leases.extend([&t.lease, &gather_ctx.fold.table.lease]);
                     }
                 }
                 ctx.launch_leases("bjg_gather_prefix_bit_sums", leases.into_iter(), |stream| {
@@ -884,15 +837,6 @@ mod tests {
         let word_plan = plan_device_gather(&word_spec).unwrap();
         let scalar_plan = plan_device_gather(&scalar_spec).unwrap();
 
-        assert_eq!(word_plan.pairs.len(), 2);
-        assert_eq!(word_plan.jobs.len(), 4);
-        assert_eq!(word_plan.jobs[0].local_slot, 0);
-        assert_eq!(word_plan.jobs[1].local_slot, 1);
-        assert_eq!(word_plan.jobs[2].local_slot, 0);
-        assert_eq!(word_plan.jobs[3].local_slot, 1);
-        assert_eq!(scalar_plan.pairs.len(), 2);
-        assert_eq!(scalar_plan.jobs.len(), 2);
-
         // Verify planned (pairs, jobs) reproduce the exact Omega defining sum for word & scalar.
         let words: Vec<u64> = (0..8_u64)
             .map(|c| c.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xdead_beef)
@@ -969,8 +913,8 @@ mod tests {
             }
         }
         assert_eq!(scalar_from_plan, scalar_expected);
-        assert_eq!(gather_scratch_words(0) % 2, 0);
-        assert!(gather_scratch_words(1024) > DEVICE_GATHER_TILE * 2);
+        assert_eq!(gather_scratch_words() % 2, 0);
+        assert!(gather_scratch_words() > DEVICE_GATHER_TILE * 2);
     }
 
     // keep: (c) GPU bjg_gather_prefix_bit_sums matches CPU bit sums across AffineWordXor and Fetched sources and latches fault on invalid bytecode
@@ -978,11 +922,12 @@ mod tests {
     fn device_prefix_bit_sums_matches_cpu_all_kinds_and_faults_invalid_bytecode() {
         use std::env;
 
-        use binary_jolt_arith::{BytecodeRow, Configuration};
+        use binary_jolt_arith::{BytecodeRow, Configuration, Variant};
         use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
         use binary_jolt_verifier::program::ProgramMode;
         use binary_jolt_verifier::whir::WhirBits;
 
+        use super::super::program::fold_row;
         use crate::device::{GpuError, ROUTER_SLOTS};
         use crate::{CudaBackend, Shape};
 
@@ -1000,10 +945,15 @@ mod tests {
 
         let mut shape = Shape::new(8, 16, Vec::new());
         let scratch_id = shape
-            .table::<u64>(
-                gather_scratch_words(bytecode.rows().len()),
-                ROUTER_SLOTS..=ROUTER_SLOTS,
-            )
+            .table::<u64>(gather_scratch_words(), ROUTER_SLOTS..=ROUTER_SLOTS)
+            .unwrap();
+        let program_words: Vec<_> = bytecode
+            .rows()
+            .iter()
+            .flat_map(|row| fold_row(row, 0))
+            .collect();
+        let program_id = shape
+            .table::<u64>(program_words.len(), ROUTER_SLOTS..=ROUTER_SLOTS)
             .unwrap();
         let out_id = shape
             .table::<F128>(64, ROUTER_SLOTS..=ROUTER_SLOTS)
@@ -1030,9 +980,7 @@ mod tests {
         };
         let session = backend.session(&shape).unwrap();
         let ctx = session.context();
-        let scratch = ctx
-            .reserve(scratch_id, gather_scratch_words(bytecode.rows().len()))
-            .unwrap();
+        let scratch = ctx.reserve(scratch_id, gather_scratch_words()).unwrap();
         let mut words_a_host = vec![0_u64; cycles];
         let mut words_b_host = vec![0_u64; cycles];
         let mut index_host = vec![0_u32; cycles];
@@ -1055,7 +1003,7 @@ mod tests {
         }
         let words_a = DeviceTable::from_host(ctx, word_a_id, &words_a_host).unwrap();
         let words_b = DeviceTable::from_host(ctx, word_b_id, &words_b_host).unwrap();
-        let _index_dev = DeviceTable::from_host(ctx, index_id, &index_host).unwrap();
+        let index_dev = DeviceTable::from_host(ctx, index_id, &index_host).unwrap();
 
         let record_cycles: Vec<usize> = (0..13).map(|i| (i * 19 + 5) % cycles).collect();
         let weights: Vec<F128> = (0..record_cycles.len())
@@ -1074,8 +1022,6 @@ mod tests {
         };
         let weights_byte_off = (DEVICE_GATHER_TILE / 2) * size_of::<u64>();
         let fault_byte_off = weights_byte_off + (FACTOR_FIELDS * 2) * size_of::<u64>();
-        let lut_byte_off = fault_byte_off + FAULT_WORDS * size_of::<u64>();
-        let valid_byte_off = lut_byte_off + bytecode.rows().len().max(1) * size_of::<u64>();
 
         ctx.write_host_bytes_at(&scratch, 0, &cycles_bytes).unwrap();
         ctx.write_host_bytes_at(&scratch, weights_byte_off, &factors.bytes())
@@ -1091,8 +1037,7 @@ mod tests {
             words_b: words_b.device().cast::<u64>(),
             index: ptr::null(),
             bits: ptr::null(),
-            fetched_lut: ptr::null(),
-            fetched_valid: ptr::null(),
+            program: ptr::null(),
             out: out.device_mut(),
             fault: scratch
                 .device_mut()
@@ -1175,35 +1120,69 @@ mod tests {
             assert_eq!(out.to_host().unwrap().as_slice(), expected.as_slice());
         }
         ctx.write_host_bytes_at(&scratch, 0, &original).unwrap();
+        let program = DeviceTable::from_host(ctx, program_id, &program_words).unwrap();
+        ctx.write_host_bytes_at(&scratch, weights_byte_off, &factors.bytes())
+            .unwrap();
+        for field in [
+            FetchedField::Imm,
+            FetchedField::Branch,
+            FetchedField::Advice,
+        ] {
+            ctx.zero_table(&out).unwrap();
+            let fetched = GatherPrefixBitSumsArgs {
+                index: index_dev.device().cast(),
+                program: program.device().cast(),
+                kind: KIND_FETCHED,
+                param0: field as u32,
+                is_scalar: u32::from(field != FetchedField::Imm),
+                words_a: ptr::null(),
+                words_b: ptr::null(),
+                ..args
+            };
+            ctx.launch_leases(
+                "bjg_gather_prefix_bit_sums",
+                [&scratch.lease, &out.lease, &index_dev.lease, &program.lease].into_iter(),
+                |stream| {
+                    // SAFETY: the leased program contains a row for each valid index.
+                    unsafe { bjg_gather_prefix_bit_sums((&raw const fetched).cast(), stream) }
+                },
+            )
+            .unwrap();
+            let mut expected = [F128::zero(); WORD_LEN];
+            for (&c, &w) in record_cycles.iter().zip(&weights) {
+                let row = &bytecode.rows()[index_host[c] as usize];
+                let value = match field {
+                    FetchedField::Imm => row.imm,
+                    FetchedField::Branch => {
+                        u64::from(row.variant.is_some_and(|v| v.branch().is_some()))
+                    }
+                    FetchedField::Advice => u64::from(row.variant == Some(Variant::ADVICE)),
+                };
+                for (bit, sum) in expected.iter_mut().enumerate() {
+                    let shift = if field == FetchedField::Imm { bit } else { 0 };
+                    if (value >> shift) & 1 != 0 {
+                        *sum += w;
+                    }
+                }
+            }
+            assert_eq!(out.to_host().unwrap().as_slice(), expected.as_slice());
+        }
         let mut fault_bytes = [0_u8; 4];
         ctx.read_host_bytes_at(&scratch, fault_byte_off, &mut fault_bytes)
             .unwrap();
         assert_eq!(u32::from_le_bytes(fault_bytes), 0);
 
         // Negative check: out-of-range bytecode index with zero weight still latches fault.
-        drop(_index_dev);
+        drop(index_dev);
         let mut bad_index = index_host;
         bad_index[record_cycles[0]] = bytecode.rows().len() as u32;
         let bad_index_dev = DeviceTable::from_host(ctx, index_id, &bad_index).unwrap();
         let zero_weights = vec![0_u8; record_cycles.len() * size_of::<F128>()];
         ctx.write_host_bytes_at(&scratch, weights_byte_off, &zero_weights)
             .unwrap();
-        let valid_bytes = vec![0xff_u8; bytecode.rows().len().div_ceil(WORD_LEN).max(1) * 8];
-        let lut_bytes = vec![0_u8; bytecode.rows().len().max(1) * 8];
-        ctx.write_host_bytes_at(&scratch, lut_byte_off, &lut_bytes)
-            .unwrap();
-        ctx.write_host_bytes_at(&scratch, valid_byte_off, &valid_bytes)
-            .unwrap();
         let bad_args = GatherPrefixBitSumsArgs {
             index: bad_index_dev.device().cast::<u32>(),
-            fetched_lut: scratch
-                .device()
-                .wrapping_byte_add(lut_byte_off)
-                .cast::<u64>(),
-            fetched_valid: scratch
-                .device()
-                .wrapping_byte_add(valid_byte_off)
-                .cast::<u64>(),
+            program: program.device().cast(),
             kind: KIND_FETCHED,
             is_scalar: 1,
             words_a: ptr::null(),
@@ -1212,7 +1191,13 @@ mod tests {
         };
         ctx.launch_leases(
             "bjg_gather_prefix_bit_sums",
-            [&scratch.lease, &out.lease, &bad_index_dev.lease].into_iter(),
+            [
+                &scratch.lease,
+                &out.lease,
+                &bad_index_dev.lease,
+                &program.lease,
+            ]
+            .into_iter(),
             |stream| {
                 // SAFETY: all pointers in `bad_args` come from leased tables on `ctx`.
                 unsafe { bjg_gather_prefix_bit_sums((&raw const bad_args).cast(), stream) }

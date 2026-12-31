@@ -1,4 +1,4 @@
-//! Production `ProjectionPlan` / `ResidentProjection` implementation for
+//! Compact family preparation and resident projection for
 //! all `Family::Port` groups inside `RecordBytecodeLayout` (`ram::batch::Batch`).
 
 use std::cell::{Cell, RefCell};
@@ -30,6 +30,7 @@ use binary_jolt_verifier::stages::reduce::ports::{
 use binary_jolt_verifier::statement::CheckedInputs;
 use jolt_field::{Zero, F128};
 use jolt_transcript::{protocol_tag, ProverState};
+use rayon::prelude::*;
 
 use super::super::super::bigint::view::ResidentBigintPortView;
 use super::super::super::bytecode::projection::{
@@ -848,18 +849,75 @@ impl PortProjectionPlan {
             }
         }
     }
-}
 
-impl ProjectionPlan for PortProjectionPlan {
-    fn scratch_fields(&self) -> usize {
-        compact_partials_fields(self.group.degrees.len(), COMPACT_PORT_MAX_BLOCKS)
+    pub(crate) fn prepare_batch(
+        sources: Sources<'_>,
+        groups: Vec<(&Self, &[Box<dyn HostedProver>])>,
+    ) -> Result<Vec<Box<dyn ResidentProjection>>, BinaryJoltProverError> {
+        // Keep the device leases and raw descriptors on the submission thread.
+        // Indexed collection preserves the verifier's family order.
+        let mut resolved = Vec::with_capacity(groups.len());
+        let mut jobs = Vec::with_capacity(groups.len());
+        for (plan, members) in groups {
+            let binding = plan
+                .bound_source
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+                .ok_or_else(|| device_err("port projection requires a bound device source"))?;
+            let source = plan.resolve_source(sources, &binding)?;
+            jobs.push((plan, members, source.live));
+            resolved.push(source);
+        }
+        let images: Vec<_> = jobs
+            .into_par_iter()
+            .map(|(plan, members, live)| (plan, plan.lower(members, live)))
+            .collect();
+        images
+            .into_iter()
+            .zip(resolved)
+            .map(|((plan, image), source)| plan.upload(sources, source, image?))
+            .collect()
     }
 
-    fn prepare<'a>(
-        &'a self,
-        sources: Sources<'a>,
-        members: &'a [Box<dyn HostedProver>],
-    ) -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
+    fn lower(
+        &self,
+        members: &[Box<dyn HostedProver>],
+        live: usize,
+    ) -> Result<CompactPortFamilyImage, BinaryJoltProverError> {
+        let _span = tracing::info_span!(
+            "cuda.memory.bytecode.record_check.upload.port.lower",
+            family = self.family_id(),
+            kind = ?self.geometry.kind(),
+            live,
+            lane_bits = self.geometry.family.lane_bits(),
+            record_bits = self.geometry.family.records,
+            members = members.len(),
+        )
+        .entered();
+        CompactPortFamilyImage::lower_with_fields(
+            members,
+            &self.group,
+            &self.geometry.family,
+            live,
+            Some(&self.sender_fields),
+        )
+        .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))
+    }
+
+    fn upload(
+        &self,
+        sources: Sources<'_>,
+        resolved: ResolvedSource,
+        image: CompactPortFamilyImage,
+    ) -> Result<Box<dyn ResidentProjection>, BinaryJoltProverError> {
+        let _span = tracing::info_span!(
+            "cuda.memory.bytecode.record_check.upload.port",
+            family = self.family_id(),
+            live = resolved.live,
+            bytes = 16 * (image.pub_tables.len() + image.fold_state.len() + image.meta.len()),
+        )
+        .entered();
         let fault = sources
             .port_fault
             .ok_or_else(|| device_err("missing shared port fault latch in Sources"))?;
@@ -869,32 +927,6 @@ impl ProjectionPlan for PortProjectionPlan {
                 "shared port fault latch belongs to foreign ProofContext",
             ));
         }
-        let binding = self
-            .bound_source
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-            .ok_or_else(|| device_err("port projection requires a bound device source"))?;
-        let resolved = self.resolve_source(sources, &binding)?;
-        let _span = tracing::info_span!(
-            "cuda.memory.bytecode.record_check.upload.port",
-            family = self.family_id(),
-            kind = ?self.geometry.kind(),
-            live = resolved.live,
-            lane_bits = self.geometry.family.lane_bits(),
-            record_bits = self.geometry.family.records,
-            members = members.len(),
-        )
-        .entered();
-        let image = CompactPortFamilyImage::lower_with_fields(
-            members,
-            &self.group,
-            &self.geometry.family,
-            resolved.live,
-            Some(&self.sender_fields),
-        )
-        .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
-
         if image.num_pushed_cols > 0
             && resolved
                 .prefix
@@ -975,6 +1007,22 @@ impl ProjectionPlan for PortProjectionPlan {
             bank_a,
             bank_b,
         }))
+    }
+}
+
+impl ProjectionPlan for PortProjectionPlan {
+    fn scratch_fields(&self) -> usize {
+        compact_partials_fields(self.group.degrees.len(), COMPACT_PORT_MAX_BLOCKS)
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        sources: Sources<'a>,
+        members: &'a [Box<dyn HostedProver>],
+    ) -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
+        Self::prepare_batch(sources, vec![(self, members)])?
+            .pop()
+            .ok_or_else(|| device_err("missing port projection"))
     }
 }
 
