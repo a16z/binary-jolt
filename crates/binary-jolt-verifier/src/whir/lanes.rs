@@ -121,7 +121,7 @@ pub const LEAST_ADVICE_BYTES: u64 = 8;
 /// main block of `2^mu` cells (`specs/zk-whir.md`, "Physical padding"), in increasing bit
 /// address: the unused high bits of the last cell that the data fills, then the whole cells
 /// after it.
-fn source_padding_runs(bits: u64, mu: u32) -> Option<Vec<PaddingRun>> {
+pub fn source_padding_runs(bits: u64, mu: u32) -> Option<Vec<PaddingRun>> {
     let cells = bits.div_ceil(128);
     let partial = PaddingRun {
         bits: true,

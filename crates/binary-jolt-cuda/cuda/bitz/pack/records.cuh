@@ -51,27 +51,6 @@ DEVICE_TRACE_FN unsigned m_record_class(const MRecordsLaunch& a, U row) {
   return kind ? kind - 1 : M_RECORD_CLASSES;
 }
 
-DEVICE_TRACE_FN void m_record_prefix(const MRecordsLaunch& a, unsigned kind) {
-  U* tiles = reinterpret_cast<U*>(a.tiles);
-  U total = 0;
-  for (U tile = 0; tile < a.lanes; ++tile) {
-    U count = tiles[M_RECORD_CLASSES * tile + kind];
-    tiles[M_RECORD_CLASSES * tile + kind] = total;
-    if (count > a.active_rows - total) {
-      m_record_error(a, 4);
-      count = 0;
-    }
-    total += count;
-  }
-  if (total != uint32_t(a.spans[kind])) m_record_error(a, 32);
-  unsigned catalog = unsigned((a.catalog_map >> (4 * kind)) & 15);
-  if (catalog >= M_RECORD_CLASSES) {
-    m_record_error(a, 8);
-  } else {
-    reinterpret_cast<U*>(a.status)[1 + catalog] = total;
-  }
-}
-
 DEVICE_TRACE_FN void m_record_write(const MRecordsLaunch& a, U row, unsigned kind, U ordinal) {
   U span = a.spans[kind];
   U count = uint32_t(span);

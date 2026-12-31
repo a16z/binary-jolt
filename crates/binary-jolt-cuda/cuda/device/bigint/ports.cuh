@@ -1,13 +1,8 @@
-// Device numerical core for resident Xbigint bridge, committed indicators,
-// and resident Bytecode sumcheck rounds. Shares `cuda/device/ram/prefix.cuh::port_weight_core`
-// as the single owner of compact RAM prefix evaluation.
-
 #pragma once
 #include <climits>
 #include <cstdint>
 
 #include "../../f128.cuh"
-#include "../ram/prefix.cuh"
 #include "round_recipes.cuh"
 
 #define BJC_BP_INLINE __device__ __forceinline__
@@ -25,50 +20,6 @@ constexpr uint32_t kPrefixBitSumsMaxBlocks = 512;
 constexpr uint32_t kPrefixBitSumsMaxBatch = 128;
 constexpr uint32_t kPrefixBitSumsDeltaFlag = 1u << 31;
 
-struct BigintPrefixArgs {
-  const uint32_t* headers;
-  const uint64_t* old_words;
-  const uint64_t* deltas;
-  const F128* prefix;
-  const F128* r_bit;
-  uint32_t* fault;
-  F128* out;
-  uint64_t prefix_fields;
-  uint32_t live;
-  uint32_t slot;
-  uint32_t ports;
-  uint32_t words;
-  uint32_t writer;
-  uint32_t record_bits;
-  uint32_t log_t;
-  uint32_t address_bits;
-  uint32_t expected_flavour;
-  uint32_t reserved;
-};
-
-struct BigintRamClaimsArgs {
-  const uint32_t* headers;
-  const uint64_t* deltas;
-  const F128* prefix;
-  const F128* r_bit;
-  const F128* a_ram;
-  const F128* r_4;
-  const F128* r_5;
-  uint32_t* fault;
-  F128* out;
-  uint64_t prefix_fields;
-  uint32_t live;
-  uint32_t slot;
-  uint32_t ports;
-  uint32_t words;
-  uint32_t writer;
-  uint32_t record_bits;
-  uint32_t log_t;
-  uint32_t address_bits;
-  uint32_t expected_flavour;
-  uint32_t reserved;
-};
-
 // Describes one `PointerBlock` in the committed bit-table (`BitsRow = [u64; 4]`).
 struct BigintBlockDesc {
   uint64_t rect_row;
@@ -78,21 +29,6 @@ struct BigintBlockDesc {
   uint32_t log_width;
   uint32_t first_rank;
   uint32_t rank_end;
-};
-
-// Evaluates indicator MLEs directly from the resident committed bit-table (`sources.committed`).
-// Supports singleton classes (`record_bits == 0`). Challenge pointers live inline in `point[]`
-// so CUDA kernels read device challenge slots directly without dereferencing host memory.
-struct BigintCommittedIndicatorArgs {
-  const uint64_t* committed_words;
-  const BigintBlockDesc* blocks;
-  F128* out;
-  uint64_t committed_rows;
-  uint32_t block_count;
-  uint32_t records;
-  uint32_t indicator_count;
-  uint32_t record_bits;
-  const F128* point[kMaxRecordBits];
 };
 
 // Projects one affine indicator column `constant + sum_k coeff[k] * ind[col[k]](record)` directly
@@ -170,11 +106,7 @@ struct BigintPrefixBitSumsArgs {
   BigintPrefixBitSumsJob jobs[kPrefixBitSumsMaxBatch];
 };
 
-static_assert(sizeof(BigintPrefixArgs) == 104, "BigintPrefixArgs ABI size");
-static_assert(sizeof(BigintRamClaimsArgs) == 120, "BigintRamClaimsArgs ABI size");
 static_assert(sizeof(BigintBlockDesc) == 32, "BigintBlockDesc ABI size");
-static_assert(sizeof(BigintCommittedIndicatorArgs) == 256,
-              "BigintCommittedIndicatorArgs ABI size");
 static_assert(sizeof(BigintProjectIndicatorArgs) == 80, "BigintProjectIndicatorArgs ABI size");
 static_assert(sizeof(BigintProductTerm) == 128, "BigintProductTerm ABI size");
 static_assert(sizeof(BigintSumcheckRoundArgs) == 88, "BigintSumcheckRoundArgs ABI size");
@@ -197,56 +129,6 @@ BJC_BP_INLINE void build_bit_eq(const F128* r_bit, F128 eq_bit[64], uint64_t zer
       eq_bit[j] = f128_add(eq_bit[j], hi);
     }
   }
-}
-
-BJC_BP_INLINE F128 lift_word_with_eq(uint64_t word, const F128 eq_bit[64]) {
-  F128 acc{0, 0};
-  while (word != 0) {
-    const unsigned bit = static_cast<unsigned>(__ffsll(static_cast<long long>(word)) - 1);
-    acc = f128_add(acc, eq_bit[bit]);
-    word &= word - 1;
-  }
-  return acc;
-}
-
-BJC_BP_INLINE F128 eq_eval(const F128* point, uint32_t n, uint64_t index, uint64_t zero = 0) {
-  F128 acc{1, 0};
-  for (uint32_t k = 0; k < n; ++k) {
-    const uint64_t bit = (index >> k) & 1ull;
-    const F128 factor = f128_add(point[k], F128{1ull ^ bit, 0});
-    acc = f128_mul(acc, factor, zero);
-  }
-  return acc;
-}
-
-BJC_BP_INLINE F128 eq_eval_indirect(const F128* const* point, uint32_t n, uint64_t index,
-                                    uint64_t zero = 0) {
-  F128 acc{1, 0};
-  for (uint32_t k = 0; k < n; ++k) {
-    const uint64_t bit = (index >> k) & 1ull;
-    const F128 factor = f128_add(*point[k], F128{1ull ^ bit, 0});
-    acc = f128_mul(acc, factor, zero);
-  }
-  return acc;
-}
-
-struct BpMul {
-  uint64_t zero;
-  BJC_BP_INLINE F128 operator()(F128 a, F128 b) const { return f128_mul(a, b, zero); }
-};
-struct BpAdd {
-  BJC_BP_INLINE F128 operator()(F128 a, F128 b) const { return f128_add(a, b); }
-};
-struct BpReject {
-  bool* bad;
-  BJC_BP_INLINE void operator()() const { *bad = true; }
-};
-
-BJC_BP_INLINE F128 eval_prefix_weight(const F128* prefix, uint64_t fields, uint32_t slot,
-                                      uint32_t port, uint32_t lane, uint32_t record, bool output,
-                                      uint32_t record_bits, bool* bad, uint64_t zero = 0) {
-  return port_weight_core(BpMul{zero}, BpAdd{}, BpReject{bad}, prefix, slot, port, lane, record,
-                          output, fields, record_bits);
 }
 
 BJC_BP_INLINE bool read_committed_indicator(const uint64_t* committed_words,
@@ -300,76 +182,6 @@ BJC_BP_INLINE bool common_dims_valid(uint32_t ports, uint32_t words, uint32_t re
   if (record_bits > 26) return false;
   if (uint64_t(live) > (uint64_t(1) << record_bits)) return false;
   return true;
-}
-
-BJC_BP_INLINE void prefix_record_contribution(const BigintPrefixArgs& a, const F128 eq_bit[64],
-                                              uint32_t g, F128* c_mem, F128* c_delta, bool* bad,
-                                              uint64_t zero = 0) {
-  uint32_t cycle = 0;
-  uint32_t bases[3] = {0, 0, 0};
-  if (!validate_header(a.headers, g, a.ports, a.words, a.log_t, a.address_bits,
-                       a.expected_flavour, &cycle, bases)) {
-    *bad = true;
-    return;
-  }
-  const uint64_t old_row = uint64_t(g) * a.ports * a.words;
-  for (uint32_t p = 0; p < a.ports; ++p) {
-    for (uint32_t l = 0; l < a.words; ++l) {
-      const F128 w = eval_prefix_weight(a.prefix, a.prefix_fields, a.slot, p, l, g, false,
-                                        a.record_bits, bad, zero);
-      if (*bad) return;
-      const F128 lifted = lift_word_with_eq(a.old_words[old_row + uint64_t(p) * a.words + l], eq_bit);
-      *c_mem = f128_add(*c_mem, f128_mul(w, lifted, zero));
-    }
-  }
-  const uint64_t delta_row = uint64_t(g) * a.words;
-  for (uint32_t l = 0; l < a.words; ++l) {
-    const F128 w = eval_prefix_weight(a.prefix, a.prefix_fields, a.slot, a.writer, l, g, true,
-                                      a.record_bits, bad, zero);
-    if (*bad) return;
-    const F128 lifted = lift_word_with_eq(a.deltas[delta_row + l], eq_bit);
-    *c_delta = f128_add(*c_delta, f128_mul(w, lifted, zero));
-  }
-}
-
-BJC_BP_INLINE void ram_claims_record_contribution(const BigintRamClaimsArgs& a,
-                                                  const F128 eq_bit[64], uint32_t g,
-                                                  F128* ra_unfolded, F128* wa_r5, F128* wa_r4,
-                                                  F128* c_delta, bool* bad, uint64_t zero = 0) {
-  uint32_t cycle = 0;
-  uint32_t bases[3] = {0, 0, 0};
-  if (!validate_header(a.headers, g, a.ports, a.words, a.log_t, a.address_bits,
-                       a.expected_flavour, &cycle, bases)) {
-    *bad = true;
-    return;
-  }
-  const F128 eq4 = eq_eval(a.r_4, a.log_t, cycle, zero);
-  const F128 eq5 = eq_eval(a.r_5, a.log_t, cycle, zero);
-  F128 ra_row{0, 0};
-  for (uint32_t p = 0; p < a.ports; ++p) {
-    for (uint32_t l = 0; l < a.words; ++l) {
-      const F128 w_in = eval_prefix_weight(a.prefix, a.prefix_fields, a.slot, p, l, g, false,
-                                           a.record_bits, bad, zero);
-      if (*bad) return;
-      const F128 eq_a = eq_eval(a.a_ram, a.address_bits, uint64_t(bases[p]) + l, zero);
-      ra_row = f128_add(ra_row, f128_mul(w_in, eq_a, zero));
-    }
-  }
-  *ra_unfolded = f128_add(*ra_unfolded, f128_mul(eq4, ra_row, zero));
-
-  const uint64_t delta_row = uint64_t(g) * a.words;
-  F128 wa_addr_row{0, 0};
-  for (uint32_t l = 0; l < a.words; ++l) {
-    const F128 lifted = lift_word_with_eq(a.deltas[delta_row + l], eq_bit);
-    const F128 eq_a = eq_eval(a.a_ram, a.address_bits, uint64_t(bases[a.writer]) + l, zero);
-    wa_addr_row = f128_add(wa_addr_row, f128_mul(lifted, eq_a, zero));
-    const F128 w_out = eval_prefix_weight(a.prefix, a.prefix_fields, a.slot, a.writer, l, g, true,
-                                          a.record_bits, bad, zero);
-    if (*bad) return;
-    *c_delta = f128_add(*c_delta, f128_mul(lifted, w_out, zero));
-  }
-  *wa_r5 = f128_add(*wa_r5, f128_mul(eq5, wa_addr_row, zero));
-  *wa_r4 = f128_add(*wa_r4, f128_mul(eq4, wa_addr_row, zero));
 }
 
 // Inverses of small GF(2^128) elements `0..31` mod x^128 + x^7 + x^2 + x + 1.
