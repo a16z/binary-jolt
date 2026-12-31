@@ -24,10 +24,10 @@ nonce added.
 For each run the test:
 
 * runs Spartan outer, `router/slots` and `router/cycles` in sequence from the state after the
-  commitment absorb, as `Tests/Verifier/Stages/RouterCycles.lean` does; the $23 + 4t$
+  commitment absorb, as `Tests/Verifier/Stages/RouterCycles.lean` does; the $24 + 4t$
   `router/cycles` events must be Rust's, and Rust's next event must absorb the `Output` nonce;
 * runs `Memory.Read.run` on the duplex with `Events.runVerifiedLog`: the run must accept, its
-  $17 + 4(a + t)$ events must be Rust's from the `Output` nonce absorb on, its last event must
+  $18 + 4(a + t)$ events must be Rust's from the `Output` nonce absorb on, its last event must
   absorb the section's last 16 bytes, and Rust's next event must be a draw, the first of
   `memory.value`;
 * replays the rest of Rust's events from the state after the stage, which must reach Rust's final
@@ -53,7 +53,7 @@ For each run the test:
   proof at the first round whose check fails. The difficulty is two bits (`roundPowBits 3`), so a check accepts
   exactly when the low two bits of the squeezed word are zero
   (`crates/jolt-transcript/src/pow.rs::SpongePow::accepts`): deterministic for a given run. The
-  Lean run must reject it with `grindRejected`: its 10 events before round 0 must be Rust's, the
+  Lean run must reject it with `grindRejected`: its 11 events before round 0 must be Rust's, the
   absorb of round 0 must differ, the last event must be the failing proof of work, and the failing
   round must match `failingRound`, which replays the tampered coefficient bytes and recorded round
   nonces from the state before round 0;
@@ -90,8 +90,9 @@ def outputNonce (adm : Admitted) (proof : ByteArray) (run : Json) :
     throw "the Output nonce is not the canonical bytes of its section"
   pure (n, off, nonceEnd)
 
-/-- The index in `events` of the `Output` nonce absorb, ten events before the absorb of the first
-`memory.read` round's coefficients: the nonce absorb and its squeeze, then eight draws. A round
+/-- The index in `events` of the `Output` nonce absorb, eleven events before the absorb of the
+first `memory.read` round's coefficients: the nonce absorb and its squeeze, five draws, the phase
+separator and three draws. A round
 nonce or a zero claim of an earlier stage can repeat the bytes of the nonce or of the last
 `router.cycles` absorb, so the index is anchored on the round and not found by value. The event
 before it must absorb the last 16 bytes of `router.cycles`. One `outputNonce` and one scan. -/
@@ -100,8 +101,8 @@ def outputIndex (adm : Admitted) (proof : ByteArray) (run : Json) (events : Arra
   let (_, off, stop) ← outputNonce adm proof run
   let some round := events.findIdx? (· == .absorb (proof.extract stop (stop + 48)).toList)
     | throw "no absorb of the first memory.read round"
-  let k := round - 10
-  unless 10 < round ∧ events[k - 1]? == some (.absorb (proof.extract (off - 16) off).toList) ∧
+  let k := round - 11
+  unless 11 < round ∧ events[k - 1]? == some (.absorb (proof.extract (off - 16) off).toList) ∧
       events[k]? == some (.absorb (proof.extract off stop).toList) do
     throw "Rust's event after router.cycles is not the Output nonce absorb"
   pure k
@@ -208,8 +209,8 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
   let ((_, co), before) ← match res with
     | .ok x => pure x
     | .error e => throw s!"log_T {logT}: router/cycles rejects: {repr e}"
-  unless clog.size = 23 + 4 * adm.logT do
-    throw s!"log_T {logT}: router/cycles has {clog.size} events, not {23 + 4 * adm.logT}"
+  unless clog.size = 24 + 4 * adm.logT do
+    throw s!"log_T {logT}: router/cycles has {clog.size} events, not {24 + 4 * adm.logT}"
   let first := cycles + clog.size
   unless clog == events.extract cycles first do
     throw s!"log_T {logT}: the router/cycles events differ from Rust's"
@@ -223,8 +224,8 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
     | .ok x => pure x
     | .error e => throw s!"log_T {logT}: the stage rejects: {repr e}"
   let n := adm.logKRam + adm.logT
-  unless mlog.size = 17 + 4 * n do
-    throw s!"log_T {logT}: the stage has {mlog.size} events, not {17 + 4 * n}"
+  unless mlog.size = 18 + 4 * n do
+    throw s!"log_T {logT}: the stage has {mlog.size} events, not {18 + 4 * n}"
   unless mlog == events.extract first (first + mlog.size) do
     throw s!"log_T {logT}: the stage's events differ from Rust's"
   unless endsSection proof events mlog first (← sectionRange run "memory.read").2 isChallenge do
@@ -252,15 +253,15 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
   -- A round byte: the proof of work fails at the round predicted by transcript replay.
   let round := proof.set! bodyStart (proof[bodyStart]! ^^^ 1)
   let mut beforeRounds := before
-  for e in mlog.extract 0 10 do
+  for e in mlog.extract 0 11 do
     beforeRounds ← e.replay beforeRounds
   let some firstBadRound ← failingRound honestMsg.nonces round bodyStart beforeRounds
     | throw s!"log_T {logT}: the tampered coefficients pass every proof-of-work check"
   let (res, rlog) := (runVerifiedLog (Memory.Read.run adm mi (← message adm round run)) before).val
   unless res matches .error (.transcript .grindRejected) do
     throw s!"log_T {logT}: the tampered round is not rejected by a proof of work"
-  unless rlog.extract 0 10 == mlog.extract 0 10 ∧ rlog[10]? != mlog[10]? ∧
-      rlog.size = 13 + 4 * firstBadRound ∧ rlog.back? == some (.squeeze 8) do
+  unless rlog.extract 0 11 == mlog.extract 0 11 ∧ rlog[11]? != mlog[11]? ∧
+      rlog.size = 14 + 4 * firstBadRound ∧ rlog.back? == some (.squeeze 8) do
     throw s!"log_T {logT}: the tampered round is rejected after other events than measured"
   let (nonce, off, stop) ← outputNonce adm proof run
   let some g := (bitsFor adm.logKRam).toOption.join | throw "Output has no nonce"

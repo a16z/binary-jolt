@@ -288,6 +288,7 @@ impl SchedulePlan {
                     }
                     run.records.digests.push(digest);
                 }
+                tag if tag == Tag::Word as u32 => run.records.words.push(cmd.words[0]),
                 tag if tag == Tag::Grind as u32 => {
                     let (nonce, present) = limbs(data[out]);
                     run.records.nonces.push((present != 0).then_some(nonce));

@@ -4,7 +4,7 @@
 //! the tagged positions and the scalar close over the main rows of `m*`.
 
 use super::*;
-use crate::points::{eq_index, shifted_rows};
+use crate::points::{eq_index, row_split, shifted_rows};
 use crate::whir::base::{bind_scalars, bind_vector, draw_pair, BaseClose};
 use crate::whir::code::coordinates;
 use crate::whir::merkle::TreeTag;
@@ -316,8 +316,6 @@ impl Walk {
                     let (runs, cells) = pads.tail(sample, scale, main as u64);
                     batch.extend(runs);
                     for (t, value) in cells {
-                        let t =
-                            usize::try_from(t).map_err(|_| WhirError::ClosingIdentityMismatch)?;
                         add_tail(&mut suffix, fold, rows, t, value)?;
                     }
                     scale *= *gamma;
@@ -330,7 +328,7 @@ impl Walk {
         }
         for &(offset, epsilon, mask) in &self.masks {
             for (t, omega) in mask.entries() {
-                add_tail(&mut suffix, fold(offset)?, rows, t, epsilon * omega)?;
+                add_tail(&mut suffix, fold(offset)?, rows, t as u64, epsilon * omega)?;
             }
         }
         Ok(suffix)
@@ -482,6 +480,10 @@ fn add_tail_sum(
         return Err(WhirError::ClosingIdentityMismatch);
     };
     if dense.len() < end {
+        let more = dense.try_reserve(end - dense.len());
+        more.map_err(|_| WhirError::Allocation {
+            part: WhirPart::LaneValues,
+        })?;
         dense.resize(end, OpeningElement::zero());
     }
     // The run lies inside `dense`, so its expansion is no larger than `dense`.
@@ -537,15 +539,15 @@ fn add_tail(
     suffix: &mut [OpeningElement],
     fold: &[OpeningElement],
     rows: usize,
-    t: usize,
+    t: u64,
     value: OpeningElement,
 ) -> Result<(), WhirError> {
-    let bits = u32::try_from(fold.len()).unwrap_or(u32::MAX);
-    let row = t.checked_shr(bits).unwrap_or(0);
-    let low = t ^ row.checked_shl(bits).unwrap_or(0);
-    let slot = row.checked_sub(rows).and_then(|row| suffix.get_mut(row));
-    let slot = slot.ok_or(WhirError::ClosingIdentityMismatch)?;
-    *slot += value * eq_index(fold, low).map_err(WhirError::PointEvaluation)?;
+    let (row, eq) = row_split(fold, t);
+    let slot = usize::try_from(row)
+        .ok()
+        .and_then(|row| row.checked_sub(rows));
+    let slot = slot.and_then(|row| suffix.get_mut(row));
+    *slot.ok_or(WhirError::ClosingIdentityMismatch)? += value * eq;
     Ok(())
 }
 

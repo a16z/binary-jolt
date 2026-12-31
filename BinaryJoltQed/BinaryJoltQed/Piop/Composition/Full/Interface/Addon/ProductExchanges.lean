@@ -8,8 +8,9 @@ The binary products (Xgf128 and Zbc) add two exchanges to the host. Each is a ru
 draws with no prover message.
 
 * The registration, before the slot stage: per product, one gather phase of its record point and
-  five gather coefficients. The closing product also draws the slot lane pair and the two slot
-  multipliers in the same squeeze. The ledger charges those as a second part.
+  five gather coefficients. The closing product also draws the slot lane pair in the same squeeze,
+  and the two slot multipliers follow in their own run after a phase separator. The ledger charges
+  the multipliers with the gather, as a second part.
 * The preparation, at the bytecode stage: per product, one record phase.
 
 Exact pricing reads only the number of ledger nodes (`ExactlyPricedBy.of_length_eq`). So a run of

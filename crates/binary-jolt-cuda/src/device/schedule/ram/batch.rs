@@ -141,7 +141,7 @@ impl Batch {
                     });
                     outputs += len;
                 }
-                Op::Absorb { .. } | Op::Label(_) | Op::Grind { .. } => {}
+                Op::Absorb { .. } | Op::Label(_) | Op::AbsorbWord(_) | Op::Grind { .. } => {}
                 _ => return Err(refuse(index)),
             }
         }
