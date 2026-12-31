@@ -192,8 +192,14 @@ impl Emitted {
         let mut transcript = recorded_fixture(b"rf-e2-pr21-coverage");
         let leaves = NormalizedLeaves::default();
         let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
-        let mut run =
-            Run::register(families, &records, &leaves, (&mut transcript, &mut vectors)).unwrap();
+        let mut run = Run::register(
+            families,
+            &records,
+            &leaves,
+            (&mut transcript, &mut vectors),
+            None,
+        )
+        .unwrap();
         let WitnessTraceRef::Narrow(trace) = witness.trace() else {
             panic!("the fixture trace fits 64-bit digits");
         };

@@ -16,6 +16,7 @@ use crate::prover::backend::{BackendQuery, FrontOp, ProvingBackend};
 use crate::stages::link::keccak::framework::KeccakChain;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, ProofScope, TakeHostedOutcomes};
 use binary_jolt_arith::family::capacity::Reservation;
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::bitz::bigint::reads::advice_claims;
 use binary_jolt_verifier::bitz::bridge::bigint::BigintCycleValues;
@@ -281,17 +282,29 @@ impl<'a> Schedule<'a> {
                 proving
                     .query(BackendQuery::CheckHostBigintRegistration { checked })?
                     .into_unit()?;
-                BigintRun::Host(Box::new(Run::register(
+                let mut nonces = Vec::new();
+                let mut masses = Vec::new();
+                let mut send = |fields: &[F128]| {
+                    masses = sends
+                        .send(&records::membership_event(), fields)
+                        .into_owned();
+                    masses.clone()
+                };
+                let hidden = !schedule.hosted.is_empty();
+                let run = Run::register(
                     schedule.families,
                     records,
                     normalized,
-                    (
-                        transcript,
-                        &mut vectors.writing(|word| {
-                            wire.append("bigint.registration", "nonce", &word.to_le_bytes());
-                        }),
-                    ),
-                )?))
+                    (transcript, &mut vectors.writing(|word| nonces.push(word))),
+                    hidden.then_some(&mut send as &mut dyn FnMut(&[F128]) -> Vec<F128>),
+                )?;
+                for word in nonces {
+                    wire.append("bigint.registration", "nonce", &word.to_le_bytes());
+                }
+                if hidden {
+                    wire.fields("bigint.membership", &masses);
+                }
+                BigintRun::Host(Box::new(run))
             });
         }
         Ok((Some(arithmetic), schedule))

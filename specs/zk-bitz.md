@@ -71,7 +71,9 @@ states the proof obligation P4 and does not discharge it.
   with a distinct BitZ trace and auxiliary commitment per active chunk.
 - [ ] The shape and transcript tests reproduce the clear counts below for the
   same fixtures, reconcile every ZK byte and pad, and find no raw terminal sum.
-  A positive capacity with no live records still runs BitZ.
+  A positive capacity with no live records still runs BitZ, with membership
+  mass zero. The current entry derives capacities from live counts, so no test
+  reaches this case until a statement can reserve an empty class.
 - [ ] The algebra test checks the recorded equations against the clear verifier
   and an independent integer calculation through every reduction level. Both
   sides derive identical public weights, challenge order and opening sources.
@@ -606,10 +608,11 @@ experimental commitment width is `max(log_rows + 1, ADVICE_MU)` packed
 variables. The priced width is the step-4 exponent
 `a = max(a_0, ceil(log2(128P+r)))`. On an Xbigint row the Bigint schedule
 runs this front itself. Each Bigint record class that the records host checks
-sends its split reads and then its activity `a(u)`. With `d` direct digits and
-`m` required mirrors, the class sends `d + m + 2` fields in place of the clear
-`d + 1`. The clear byte bound already counts those `d + 1` fields, so the stage
-allowance adds only the `m + 1` extra fields.
+sends its membership mass `μ`, then its split reads and its activity `a(u)`
+([S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products)).
+With `d` direct digits and `m` required mirrors, the class sends `d + m + 3`
+fields in place of the clear `d + 1`. The clear byte bound already counts those
+`d + 1` fields, so the stage allowance adds only the `m + 2` extra fields.
 
 #### Committed quotient and binary opening
 

@@ -186,6 +186,21 @@ pub fn log_class_records(placed: &BigintClassPlacement) -> usize {
     placed.capacity().next_power_of_two().ilog2() as usize
 }
 
+/// Each class's membership point `τ`, of `log_class_records` coordinates.
+pub fn membership_points<T: FieldTranscript<F128>>(
+    placement: &BigintPlacement,
+    (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
+) -> Result<Vec<Vec<F128>>, BinaryJoltVerifierError> {
+    Ok(
+        vectors.phase(transcript, PhaseSite::BigintRegistration, |draws| {
+            let classes = placement.classes().iter();
+            classes
+                .map(|placed| draws.point_scalars(log_class_records(placed)))
+                .collect::<Result<Vec<_>, _>>()
+        })?,
+    )
+}
+
 pub fn record_phase(placement: &BigintPlacement) -> Result<PhaseGroups, ProofDecodeError> {
     let mut phase = PhaseGroups::new(PhaseSite::BigintRecord);
     let classes = placement.classes();
@@ -299,16 +314,28 @@ impl<V: Clone> RegisteredBigint<V> {
         endpoints: &[BigintNativeEndpoint<V>],
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Self, BinaryJoltVerifierError> {
-        let taus = vectors.phase(transcript, PhaseSite::BigintRegistration, |draws| {
-            placement
-                .classes()
-                .iter()
-                .map(|placed| draws.point_scalars(log_class_records(placed)))
-                .collect::<Result<Vec<_>, _>>()
-        })?;
+        let taus = membership_points(placement, (transcript, vectors))?;
+        Self::with_masses(domain, placement, endpoints, (taus, None), transcript)
+    }
+
+    /// Registers the calls with each class's membership point `τ`. The Advice gather's
+    /// target is the class's mass, the public `Σ_(i < live) eq(τ, i)` or a zero-knowledge
+    /// row's `hidden` `Σ_i eq(τ, i) a_i` over its activity `a`, and the Imm gather's is the
+    /// flavour's advice code times it.
+    pub fn with_masses<D: StageDomain<Value = V>, T: FieldTranscript<F128>>(
+        domain: &D,
+        placement: &BigintPlacement,
+        endpoints: &[BigintNativeEndpoint<V>],
+        (taus, hidden): (Vec<Vec<F128>>, Option<&[V]>),
+        transcript: &mut T,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let classes = placement.classes().len();
+        if taus.len() != classes || hidden.is_some_and(|hidden| hidden.len() != classes) {
+            return Err(failure("one membership mass per bigint class").into());
+        }
         let mut sizes = [None; BigintFlavour::COUNT];
         let mut membership = Vec::with_capacity(placement.classes().len());
-        for (placed, tau) in placement.classes().iter().zip(taus) {
+        for (k, (placed, tau)) in placement.classes().iter().zip(taus).enumerate() {
             let ordinal = placed.ordinal();
             let class = IntegerClass::bigint_arithmetic(ordinal)
                 .ok_or_else(|| failure("unregistered bigint class"))?;
@@ -322,10 +349,13 @@ impl<V: Clone> RegisteredBigint<V> {
                 sources: Default::default(),
                 terms: Default::default(),
             });
-            let mass = prefix_mass(&tau, placed.live() as usize)?;
+            let mass = match hidden.and_then(|hidden| hidden.get(k)) {
+                Some(mass) => mass.clone(),
+                None => domain.constant(prefix_mass(&tau, placed.live() as usize)?),
+            };
             let code = F128::from_raw(u128::from(PortCall::Bigint(class.flavour()).advice_code()));
             let weights = membership_weights(&[(F128::one(), 0, tau.as_slice())])?;
-            membership.push((ordinal, [mass, code * mass], weights));
+            membership.push((ordinal, mass, [F128::one(), code], weights));
         }
         for endpoint in endpoints {
             sizes
@@ -362,10 +392,10 @@ impl<V: Clone> RegisteredBigint<V> {
         for gather in &mut members {
             gather.weights.reserve_exact(membership.len());
         }
-        for (ordinal, values, weights) in membership {
-            for ((gather, value), omega) in members.iter_mut().zip(values).zip(weights) {
+        for (ordinal, mass, codes, weights) in membership {
+            for ((gather, code), omega) in members.iter_mut().zip(codes).zip(weights) {
                 let gamma = draw(transcript)?;
-                gather.value = domain.add(&gather.value, &domain.constant(gamma * value));
+                gather.value = domain.add_scaled(&gather.value, &mass, gamma * code);
                 gather.weights.push(OffsetWeight {
                     provider: PortProvider::Bigint(ordinal),
                     offset: 0,

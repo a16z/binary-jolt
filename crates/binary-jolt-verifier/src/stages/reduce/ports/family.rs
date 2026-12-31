@@ -138,11 +138,15 @@ impl TileTable {
     /// The activity at `record` as runs of the records host: each tile's host
     /// ranks at its low coordinates, scaled by its mass in the high ones.
     pub(super) fn activity_runs(&self, record: &[F128]) -> Result<Option<ActivityRuns>, PortError> {
-        let Some(tiles) = self.hosted() else {
+        let Some(hosts) = self.hosts.as_deref() else {
             return Ok(None);
         };
-        let runs = tiles.map(|(tile, host)| {
-            let (low, scale) = dyadic_span(record, tile.log_size, tile.global_start)?;
+        let spans: Vec<_> = match &self.straddle {
+            Some((_, tiles)) => tiles.tiles().iter().map(|tile| (tile.log_size, tile.global_start)).collect(),
+            None => self.tiles.tiles().iter().map(|tile| (tile.log_size, tile.global_start)).collect(),
+        };
+        let runs = spans.into_iter().zip(hosts).map(|((log, start), &host)| {
+            let (low, scale) = dyadic_span(record, log, start)?;
             Ok((host, low.to_vec(), scale))
         });
         runs.collect::<Result<_, PortError>>().map(Some)
@@ -174,6 +178,16 @@ impl TileTable {
     /// `live` in descending size.
     pub fn one_class(class: ClassId, live: u32, records: usize) -> Result<Self, PortError> {
         Self::build(class, live, TileDomain::Full(records))
+    }
+
+    /// A zero-knowledge row's class of `capacity` records whose first record has records-host
+    /// rank `host`: its tiles cover the capacity, and it reads its private activity.
+    pub fn hosted_class(class: ClassId, capacity: u32, host: u64) -> Result<Self, PortError> {
+        let mut table = Self::with_capacity(class, capacity, capacity)?;
+        let hosts = table.tiles.tiles().iter().map(|tile| host.checked_add(tile.local_start));
+        let hosts = hosts.collect::<Option<_>>();
+        table.hosts = Some(hosts.ok_or(PortError::Geometry("invalid port capacity"))?);
+        Ok(table)
     }
 
     /// Only the live prefix selects a class. The domain also covers the public suffix.
@@ -217,6 +231,9 @@ impl TileTable {
     }
 
     pub(super) fn rebind(&self, live: u32) -> Result<Self, PortError> {
+        if self.activity() {
+            return Ok(self.clone());
+        }
         match self.domain {
             TileDomain::Declared(capacity) => Self::with_capacity(self.class, live, capacity),
             TileDomain::Full(log) if u64::from(live) <= self.capacity()? => {

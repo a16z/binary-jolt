@@ -5,9 +5,25 @@
     reason = "a panic is how a test fails"
 )]
 
+#[expect(
+    dead_code,
+    reason = "the shared guest builders serve the prover's tests"
+)]
+#[path = "../../binary-jolt-prover/tests/support/bigint_fixture.rs"]
+mod bigint_fixture;
+#[expect(
+    dead_code,
+    reason = "the shared guest builders serve the prover's tests"
+)]
+#[path = "../../binary-jolt-prover/tests/support/binary_multiply.rs"]
+mod binary_fixture;
+use binary_jolt_trace as segment_replay;
+
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Mutex;
+
+use bigint_fixture::{Call, MBlock};
 
 use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -468,6 +484,35 @@ fn kind_8_changed_auxiliary_rows_fail_at_the_joint_opening() {
     let changes: Changes<_> = (ClearSends, |_| {}, flip);
     let secret = (Seed::new([7; 32]), None);
     let proof = prove_changed(&zk, &statement, &witness, &backend, secret, changes).unwrap();
+    let error = verify(&proof, &context, verifier).unwrap_err();
+    let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
+    assert!(joint_opening, "{error:?}");
+}
+
+// keep: (e) a kind-8 proof of three MulMod calls, one rank below their class's capacity, whose
+// prover sends a membership mass one above the honest one fails at the joint opening.
+#[test]
+fn kind_8_forged_membership_mass_fails_at_the_joint_opening() {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let calls: Vec<_> = (3..6)
+        .map(|x| Call::MulMod(0, [x, 0, 0, 0], [5, 0, 0, 0]))
+        .collect();
+    let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
+    let guest = trace(8, &calls, configuration, MBlock::Run(&[]), None, &admission);
+    let (zk, statement) = (&guest.preprocessing, &guest.statement);
+    let mut change = Change {
+        at: ("bigint.membership", Message::Output, 0),
+        field: 0,
+        hit: false,
+    };
+    let changes: Changes<_> = (&mut change, zero_traces, |_| {});
+    let (backend, secret) = (BinaryJoltBackend::optimized(), (Seed::new([7; 32]), None));
+    let proof = prove_changed(zk, statement, &guest.witness, &backend, secret, changes).unwrap();
+    assert!(change.hit);
+    let verifier = zk.verifier();
+    let digest = verifier.admission().selected_row().digest();
+    let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0).unwrap();
     let error = verify(&proof, &context, verifier).unwrap_err();
     let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
     assert!(joint_opening, "{error:?}");

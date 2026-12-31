@@ -20,6 +20,7 @@ use crate::state::ProofScope;
 use binary_jolt_arith::family::capacity::ranges;
 use binary_jolt_arith::family::pointer::Pointer;
 use binary_jolt_arith::family::segments::Rect;
+use binary_jolt_arith::integer::bigint::BigintClass;
 use binary_jolt_arith::records::BigintCallRecord;
 use binary_jolt_isa::{PortCall, PortCycle};
 #[cfg(feature = "test-utils")]
@@ -50,6 +51,7 @@ use rayon::prelude::{
     IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator,
     ParallelSliceMut,
 };
+use std::borrow::Cow;
 use std::fmt::Debug;
 use std::ops::Range;
 use std::sync::Arc;
@@ -885,6 +887,8 @@ fn write_advice_words(
     Ok(())
 }
 
+/// A zero-knowledge row's dead ranks, past the live rows up to the class's capacity, take
+/// the neutral record's advice.
 pub(super) fn collect_advice_jobs<'a>(
     total_rows: usize,
     placement: &'a BigintClassPlacement,
@@ -900,12 +904,14 @@ pub(super) fn collect_advice_jobs<'a>(
     {
         return Err(shape());
     }
+    let filled = usize::try_from(capacity).map_err(|_| shape())?;
+    let dummy = BigintClass::new(rows.flavour()).dummy();
     let row_stride = rows.stride();
     let all_words = rows.words();
     for group in placement.rects().chunks_exact(spans) {
         for (&(first, rect), (start, log)) in group.iter().zip(ranges(capacity)) {
             let start_idx = start as usize;
-            let span_len = (1_usize << log).min(rows.len().saturating_sub(start_idx));
+            let span_len = (1_usize << log).min(filled.saturating_sub(start_idx));
             if span_len == 0 {
                 continue;
             }
@@ -917,9 +923,19 @@ pub(super) fn collect_advice_jobs<'a>(
                 .ok_or_else(shape)?;
             let width = 1_usize.checked_shl(log_width).ok_or_else(shape)?;
             let first = first as usize;
-            let span_words = all_words
-                .get(start_idx * row_stride..(start_idx + span_len) * row_stride)
+            let live = span_len.min(rows.len().saturating_sub(start_idx));
+            let live_words = all_words
+                .get(start_idx * row_stride..(start_idx + live) * row_stride)
                 .ok_or_else(shape)?;
+            let span_words: Cow<'a, [u64]> = if live == span_len {
+                Cow::Borrowed(live_words)
+            } else {
+                let mut words = live_words.to_vec();
+                for _ in live..span_len {
+                    words.extend_from_slice(dummy.logical_words());
+                }
+                Cow::Owned(words)
+            };
             let rows_per_record = 1_usize << log_width.saturating_sub(rect.log_columns);
             let live_rows =
                 live_row_count(rect.log_columns, log_width, span_len).ok_or_else(shape)?;

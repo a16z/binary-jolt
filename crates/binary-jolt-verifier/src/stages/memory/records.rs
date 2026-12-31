@@ -13,7 +13,8 @@
 
 use crate::bitz::bridge::bigint_record::BigintRecordReduction;
 use crate::commitment::BitsCommitmentScheme;
-use crate::domain::{StageDomain, Sum, TraceRead};
+use crate::bitz::bigint::BigintPlacement;
+use crate::domain::{ActivityRuns, StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::points;
 use crate::proof::stream::{Channel, Source};
@@ -22,8 +23,8 @@ use crate::stages::memory::prefix::grind_group;
 use crate::statement::{CheckedInputs, PointerCells};
 use crate::transcript::absorb_send;
 use crate::whir::lanes::classes_allowance;
-use binary_jolt_arith::family::capacity::{RecordType, Reservation};
-use binary_jolt_transcript::event::EventId;
+use binary_jolt_arith::family::capacity::{ranges, RecordType, Reservation};
+use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use binary_jolt_arith::keccak::KeccakPartition;
 use jolt_field::{One, Zero, F128};
@@ -123,8 +124,71 @@ pub fn activate_bigint<V: Clone>(
     Ok(())
 }
 
+/// The event of a zero-knowledge row's Bigint membership masses, one per class.
+pub fn membership_event() -> EventId<'static> {
+    EventId {
+        stage: "bigint.membership",
+        message: Message::Output,
+        member: 0,
+        occurrence: 0,
+        encoding: Encoding::Vector,
+        width: 1,
+    }
+}
+
+/// For each class of `placement` at its membership point `τ`, the runs of the records host's
+/// activity that give its mass `Σ_i eq(τ, i) a_i`: one per rank span, from the class's first
+/// rank among the hosted `classes`. A clear row hosts no class and has none.
+pub fn membership_runs(
+    classes: &[Reservation],
+    placement: &BigintPlacement,
+    taus: &[Vec<F128>],
+) -> Read<Option<Vec<ActivityRuns>>> {
+    if classes.is_empty() {
+        return Ok(None);
+    }
+    let hosts: Vec<_> = first_ranks(classes).collect();
+    let runs = placement.classes().iter().zip(taus).map(|(placed, tau)| {
+        let host = hosts.iter().find_map(|(class, host)| {
+            let RecordType::Bigint(flavour) = class.ty() else {
+                return None;
+            };
+            (usize::from(flavour.index()) == placed.ordinal()).then_some(*host)
+        });
+        let host = host.ok_or(ProofDecodeError::ProofShape)?;
+        let span = |(first, log)| {
+            let (low, scale) = points::dyadic_span(tau, log, first).map_err(|e| failure(STAGE, e))?;
+            Ok((host + first, low.to_vec(), scale))
+        };
+        ranges(placed.capacity()).map(span).collect()
+    });
+    runs.collect::<Read<_>>().map(Some)
+}
+
+/// Each Bigint class's membership mass that a zero-knowledge row sends after the points
+/// `taus`, obliged to its [`membership_runs`]; a clear row sends none.
+pub(crate) fn receive_masses<'a, T: FieldTranscript<F128>, D: StageDomain>(
+    classes: &[Reservation],
+    (placement, taus): (&BigintPlacement, &[Vec<F128>]),
+    channel: &mut Channel<'a, impl Source<'a>, T>,
+    domain: &mut D,
+) -> Read<Option<Vec<D::Value>>> {
+    let Some(runs) = membership_runs(classes, placement, taus)? else {
+        return Ok(None);
+    };
+    let sent = channel.stream.vector(runs.len())?;
+    absorb_send(&mut channel.transcript, &sent);
+    domain.receive(&membership_event());
+    let masses = domain.private_vector(sent)?.values;
+    for (mass, runs) in masses.iter().zip(runs) {
+        domain.oblige_trace(|_| (mass.clone(), TraceRead::Activity { runs }));
+    }
+    Ok(Some(masses))
+}
+
 /// The bytes that a zero-knowledge row's Bigint classes send above their clear outputs: each
-/// sends its split reads and `a(u)` in place of the digits and the combined read.
+/// sends its membership mass, and its split reads and `a(u)` in place of the digits and the
+/// combined read.
 pub fn bigint_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Option<usize> {
     if !checked.is_zero_knowledge() {
         return Some(0);
@@ -133,7 +197,7 @@ pub fn bigint_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>)
     classes.iter().try_fold(0usize, |bytes, class| {
         let hidden = BigintRecordReduction::hidden_claim_count(class);
         let extra = hidden.checked_sub(BigintRecordReduction::planned_claim_count(class))?;
-        bytes.checked_add(extra.checked_mul(16)?)
+        bytes.checked_add(extra.checked_add(1)?.checked_mul(16)?)
     })
 }
 

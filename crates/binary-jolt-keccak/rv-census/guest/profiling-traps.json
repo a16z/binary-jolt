@@ -397,7 +397,7 @@
       "count": 1
     },
     {
-      "function": "core::slice::sort::stable::quicksort::quicksort::<binary_jolt_verifier::stages::reduce::ports::batch::geometry::PortGeometry, <[binary_jolt_verifier::stages::reduce::ports::batch::geometry::PortGeometry]>::sort_by_key<usize, <binary_jolt_verifier::statement::FamilyDescriptor>::append_bigint_port_geometries::{closure#2}>::{closure#0}>",
+      "function": "core::slice::sort::stable::quicksort::quicksort::<binary_jolt_verifier::stages::reduce::ports::batch::geometry::PortGeometry, <[binary_jolt_verifier::stages::reduce::ports::batch::geometry::PortGeometry]>::sort_by_key<usize, <binary_jolt_verifier::statement::FamilyDescriptor>::append_bigint_port_geometries::{closure#5}>::{closure#0}>",
       "word": "0xc0001073",
       "count": 1
     },

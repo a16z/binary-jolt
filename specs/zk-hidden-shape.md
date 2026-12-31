@@ -430,6 +430,10 @@ Apply this rule at all of the following sites.
   of the capacity tile, in the RAM members and in the link weights and table, whose class term is
   the public code `K_T` of each tile times `a(u)`. Send `a(u)` after the endpoint fields and open it
   as runs of the records host's activity column, one per tile.
+- At each Xbigint port family of a zero-knowledge row use the class's activity `a(u)` in the same
+  way, in every member and in the link address and weights, opened as runs of the records host's
+  activity column from the class's first rank. Unlike a straddle, no member reads a neutral record
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::hosted_class`).
 
 **Port traversal.** In
 `crates/binary-jolt-verifier/src/stages/reduce/ports/builder/terminal.rs::MemberPlan::evaluate_in` start the
@@ -489,6 +493,72 @@ Rulings for the split reads:
   deferred), as the Xbigint suffix of a domain without public digits.
 - On a zero-knowledge row, `P_B` and `w` use the class capacity, and the activity correction reads
   the class's ranks on the records host. A clear row keeps the live prefix and has no correction.
+
+**Classes with dead ranks.** A class of capacity `B` with `n < B` live records has dead ranks
+`n ≤ i < B`. Every BitZ endpoint claims `Σ_i ω(i) X_i` over all `B` ranks for a public weight `ω`,
+while the router's gathers push weights through the cycle pointers and so count only live ranks.
+Membership is the one place where the clear verifier uses the live count: its target for class `c`
+at the membership point `τ_c` is `P_n(τ_c)`, which a hiding verifier cannot compute. We compared
+three designs for M and Xbigint together.
+
+- **A, hidden mass (chosen).** After drawing `τ_c`, the prover sends
+  `μ_c = Σ_{i<B} eq(τ_c,i) a_i` under a pad. The verifier uses `μ_c` in place of `P_n(τ_c)` in the
+  Advice and Imm membership gathers and opens it against the committed activity of the class's
+  ranks, one run per capacity tile. The hidden form `Σ_i eq(τ_c,i)(1 − a_i) = P_B(τ_c) − μ_c` is
+  the same send. This costs one field and one trace read per class, on every zero-knowledge row
+  with that class, since the proof shape must not show whether a class is full
+  (`crates/binary-jolt-verifier/src/stages/memory/records.rs::receive_masses`,
+  `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`).
+- **B, neutral records counted as present.** The target would stay `P_B(τ_c)`, and each dead rank
+  would need a pointer to a cycle that the router counts as a call. Cycle zero is not a call, so
+  coverage `Σ_i a_i [σ_i = j] = Advice(j)` fails, and the inactive-pointer encoding of
+  [Activity and coverage](#activity-and-coverage) is lost. A class with no live record has no cycle
+  to point at, and the operands still need gating. B fails.
+- **C, mass from an unchecked round.** Deriving `μ_c` from the first gather round instead of a
+  send still puts one hidden field per class in the proof and adds a special round. It saves
+  nothing over A.
+
+With A the membership identity holds for any `n`. The endpoint identity then reads
+`Σ_{i<B} ω(i) X_i = Σ_{i<n} ω(i) X_i` at a BitZ point drawn after the trace commitment, so it
+forces `Σ_{i≥n} ω(i) X_i = 0`. For a neutral record `D` whose operand and result words are zero,
+which is every MulMod class, this is the neutral constraint `(1 − a_i)(X_i − D) = 0` of
+[Neutral records](#neutral-records) for those words. The BitZ relation on zero operands and result
+then forces quotient zero and, through the canonical range guard, slack `p − 1`, so the dead
+advice needs no further check. The prover fills dead ranks with `BigintClass::dummy` in both the
+BitZ witness and the advice reads
+(`crates/binary-jolt-prover/src/bitz/piop/witness.rs::BigintRows::reserved`).
+
+InvMod's neutral record has `b = 1` and result one, so its dead words reach the endpoints. For each
+record-point tensor `Ω_t` of the endpoint weights, the prover will send
+`ν_t = Σ_i Ω_t(i) a_i` under a pad, opened against the same activity runs, and the verifier will add
+`D_t (Σ_i Ω_t(i) − ν_t)` to the router side, where `D_t` is the public neutral word under the
+tensor's bit part. Until then the prover refuses a partly filled InvMod class
+(`crates/binary-jolt-zk-prover/src/body.rs::BodyError::DeadRecords`).
+
+M has no records host: `A_t = max(2^(t−4), 64)` is far below an M capacity, which can reach `T`.
+Its activity goes in a new public range of `Σ_c B_c` bits over the M capacities, placed after
+Classes in [S5, Planner and admission](zk-bitz.md#planner-and-admission), with the Boolean, prefix and
+pointer-order checks of [Activity and coverage](#activity-and-coverage). The M record reduction
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction`) then sends `μ` per M
+table, and `ν` per tensor for the M opcodes whose neutral record has nonzero words
+(`crates/binary-jolt-arith/src/integer/rv64m.rs::MOpcode::dummy`). Until then the prover refuses a
+partly filled M class. A class with no live record follows A unchanged with `μ_c = 0`. The current
+entry derives capacities from live counts, so it reserves no such class yet.
+
+*Security (for P4).* The records host proves each `a_i` Boolean with `a_(i+1)(1 − a_i) = 0`, and
+coverage ties the `n` live ranks of each class one-to-one to its calls. Soundness: the joint
+opening binds `μ_c` to `Σ_i eq(τ_c,i) a_i` on the committed activity, so a false `μ_c` fails there
+except with the opening's error. Since `τ_c` is drawn after the activity and pointers are
+committed, equality of the multilinear sums at `τ_c` gives equality of the rank weights except with
+probability `log₂ B / |F|` (Schwartz–Zippel), and the batching coefficient `γ` adds `1/|F|` per
+gather. The endpoint identity at the BitZ point gives the dead-word statement above with error
+`d / |F|` for the endpoint polynomial's degree `d`, and with `ν_t` the same holds for nonzero `D`.
+Hiding: `μ_c` and `ν_t` are padded sends whose number depends only on the reserved classes and
+their capacities, and their openings join the hiding joint opening, so a simulator given the
+capacities reproduces them. P4 must add three lemmas: the membership-mass lemma (opened `μ_c` with
+the records-host checks implies the router counts exactly the live calls), the dead-word lemma for
+zero and nonzero neutral records, and the statement that `μ_c` and `ν_t` reveal nothing beyond the
+capacities. Its soundness sum gains `Σ_c (log₂ B_c + 2) / |F|` over the hosted classes.
 
 #### Private halt and advice
 

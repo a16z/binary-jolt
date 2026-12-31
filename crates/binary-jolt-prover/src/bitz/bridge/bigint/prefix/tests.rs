@@ -191,6 +191,7 @@ fn register(checked: &CheckedInputs<'_, WhirBits>, witness: Arc<BinaryJoltWitnes
         &records,
         &leaves,
         (&mut transcript, &mut vectors),
+        None,
     )
     .unwrap()
 }

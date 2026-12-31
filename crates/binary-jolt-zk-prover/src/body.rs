@@ -11,7 +11,8 @@ use crate::hiding::{take, Claims, Hiding, HidingError, RecordError};
 use crate::pads::{integer_pads, pads, CommitAuxiliary, Masks, PadError};
 use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
-use binary_jolt_arith::family::capacity::RecordEntry;
+use binary_jolt_arith::family::capacity::{RecordEntry, RecordType};
+use binary_jolt_arith::integer::bigint::BigintClass;
 use binary_jolt_arith::FamilyKind;
 use binary_jolt_pcs::commit::{commit_private_lanes, commit_static_on, PrivateTree, ProverState};
 use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
@@ -86,9 +87,10 @@ pub enum BodyError {
     /// The private cells or trace rows overrun the row's trace schedule.
     #[error("the private layout overruns the trace schedule")]
     Layout,
-    /// An Xgf128, Zbc or Xbigint class holds fewer live records than its capacity;
-    /// its family stages read capacity tiles, and no neutral record fills the
-    /// rest yet.
+    /// An Xgf128, Zbc, M or InvMod class holds fewer live records than its capacity.
+    /// Xgf128 and Zbc have no neutral record yet, M has no committed activity, and an
+    /// InvMod neutral record's nonzero words reach its BitZ endpoints
+    /// (`specs/zk-hidden-shape.md`, "Public weights and hidden products").
     #[error("class {class} holds {live} live records under capacity {capacity}")]
     DeadRecords { class: u8, live: u32, capacity: u32 },
     /// The public fields that level 0 carries outnumber the schedule's carry.
@@ -359,9 +361,15 @@ pub fn prove_changed<S: Sends<F128>>(
     );
     let records = checked.records().map_err(BinaryJoltVerifierError::from)?;
     let filled = |e: &&RecordEntry| {
+        if let RecordType::Bigint(flavour) = e.ty() {
+            let neutral = BigintClass::new(flavour).dummy();
+            let (words, advice) = (neutral.logical_words(), neutral.advice_words().len());
+            let mut endpoints = words.iter().take(words.len() - advice);
+            return endpoints.any(|&word| word != 0);
+        }
         matches!(
             e.ty().family(),
-            FamilyKind::GfMultiply | FamilyKind::CarrylessMultiply | FamilyKind::Bigint
+            FamilyKind::GfMultiply | FamilyKind::CarrylessMultiply | FamilyKind::IntegerM
         )
     };
     if let Some(e) = records
