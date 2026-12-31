@@ -6,7 +6,7 @@ use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::mem::size_of;
 use std::sync::{Arc, OnceLock};
 
-use binary_jolt_arith::straddle::Family;
+use binary_jolt_arith::straddle::{kind_code, Family};
 use binary_jolt_arith::{BytecodeRow, Layout, Variant};
 use binary_jolt_kernels::router::cycle::RouterRoundPlan;
 use binary_jolt_kernels::router::lift::LiftPlan;
@@ -126,6 +126,7 @@ pub(crate) struct ProgramBytecode {
     rows: Arc<[BytecodeRow]>,
     pub(super) selectors: SelectorProgram,
     packed: OnceLock<Vec<F128>>,
+    straddle_codes: OnceLock<Vec<F128>>,
     digit_columns: Vec<usize>,
 }
 
@@ -151,6 +152,7 @@ impl ProgramBytecode {
         Ok(Self {
             rows: rows.into(),
             packed: OnceLock::new(),
+            straddle_codes: OnceLock::new(),
             selectors,
             digit_columns,
         })
@@ -232,6 +234,30 @@ impl ResidentProgram {
 
     pub(super) fn packed(&self) -> &[F128] {
         self.bytecode.packed()
+    }
+
+    // Codes depend only on the bytecode and configuration. Cut-specific
+    // layout declarations share the same immutable program.
+    pub(crate) fn straddle_codes(&self) -> &[F128] {
+        self.bytecode.straddle_codes.get_or_init(|| {
+            let _span = tracing::info_span!("cuda.router_cycles.straddle_codes").entered();
+            let configuration = self.origin().layout.configuration();
+            self.rows()
+                .chunks(16)
+                .map(|chunk| {
+                    let mut raw = [0_u8; 16];
+                    for (byte, row) in raw.iter_mut().zip(chunk) {
+                        *byte = row
+                            .variant
+                            .and_then(|variant| variant.line_for(configuration).access)
+                            .and_then(|access| access.kind)
+                            .and_then(kind_code)
+                            .unwrap_or(0);
+                    }
+                    F128::from_raw(u128::from_le_bytes(raw))
+                })
+                .collect()
+        })
     }
 
     pub(crate) fn shared_rows(&self) -> Arc<[BytecodeRow]> {

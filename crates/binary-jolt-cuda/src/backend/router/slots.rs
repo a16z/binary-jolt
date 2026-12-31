@@ -41,7 +41,6 @@ use super::{
 };
 use crate::device::schedule::{
     bigint::MixedSlotMember,
-    preparation_pool,
     router_slots::{
         validate_gather, FoldProgram, PrefixInput, ResidentGatherPlan, ResidentPrefixTables,
         RouterSlotsInputs, RouterSlotsProgram, SlotsStep, TraceOrigin,
@@ -658,7 +657,6 @@ impl CudaSession<'_> {
                 mode: TailMode::Graph,
             };
             let crossings_ref = crossings.as_ref().map(|(maps, inv)| (maps, *inv));
-            let pool = preparation_pool().map_err(device)?;
             let (run, terminals) = self.with_router_trace(proof, |trace| {
                 let submit = |prefix: PrefixInput<'_>| {
                     job.run_resident_input(
@@ -669,7 +667,7 @@ impl CudaSession<'_> {
                         (prefix, crossings_ref),
                         || {
                             if let Some(cycles) = routers.cycles.as_ref() {
-                                pool.install(|| cycles.prepare_codes());
+                                cycles.prepare_codes();
                             }
                         },
                     )

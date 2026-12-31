@@ -1,10 +1,8 @@
 //! Degree-2 quadratic straddle and port cycle links sharing the factored
 //! split-equality weight representation in `router_cycles/hosted.cuh`.
 
-use binary_jolt_arith::straddle::{kind_code, Family};
-use binary_jolt_arith::{
-    BitLinearMap, BytecodeRow, Chunk, Configuration, Layout, LOG_T_MAX, SHEET_COLUMNS,
-};
+use binary_jolt_arith::straddle::Family;
+use binary_jolt_arith::{BitLinearMap, Chunk, Layout, LOG_T_MAX, SHEET_COLUMNS};
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_prover::bitz::bridge::sources::{Fetched, NativeKind};
 use binary_jolt_prover::stages::hosted::device::{CycleWeightOpening, RankedCall, RankedLink};
@@ -25,6 +23,7 @@ use super::{
     EMBED, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE,
     UNIT_WEIGHTS,
 };
+use crate::device::schedule::router_cycles::ResidentProgram;
 use crate::device::schedule::ScheduleError;
 
 const MAX_FLAVOURS: usize = 4;
@@ -115,43 +114,6 @@ fn push_factored_weight(
     Builder::weighted(calls_len, indices, at, flags)
 }
 
-impl HostedCyclesProgram<'_> {
-    pub(crate) fn straddle_codes(
-        configuration: Configuration,
-        bytecode: &[BytecodeRow],
-    ) -> Vec<F128> {
-        bytecode
-            .chunks(16)
-            .map(|chunk| {
-                let mut raw = [0_u8; 16];
-                for (byte, row) in raw.iter_mut().zip(chunk) {
-                    *byte = row
-                        .variant
-                        .and_then(|variant| variant.line_for(configuration).access)
-                        .and_then(|access| access.kind)
-                        .and_then(kind_code)
-                        .unwrap_or(0);
-                }
-                F128::from_raw(u128::from_le_bytes(raw))
-            })
-            .collect()
-    }
-}
-
-fn pack_straddle_codes<'a>(
-    image: &mut Builder<'a>,
-    configuration: Configuration,
-    bytecode: &[BytecodeRow],
-    prepared: Option<&'a [F128]>,
-) -> F128 {
-    let fields = match prepared {
-        Some(fields) => Cow::Borrowed(fields),
-        None => Cow::Owned(HostedCyclesProgram::straddle_codes(configuration, bytecode)),
-    };
-    let offset = image.push(Source::Fields(fields)) as u64;
-    descriptor(STRADDLE_CODE, 0, offset)
-}
-
 fn pack_chunk(image: &mut Builder<'_>, chunk: Chunk) -> Result<u32, ScheduleError> {
     let bits = u32::from(chunk.bits());
     let start = usize::from(chunk.start());
@@ -217,15 +179,13 @@ fn link_source_descriptor(
 
 struct LinkSpec<'a, 'b> {
     log_t: usize,
-    bytecode: &'a [BytecodeRow],
+    program: &'a ResidentProgram,
     r_bit: &'b [F128],
     point: &'b [F128],
     flavours: usize,
     calls: &'b [RankedCall],
-    codes: Option<&'a [F128]>,
     terms: &'b [LinkTerm],
     outputs: &'b [LinkOutput],
-    straddle_layout: Option<&'b Layout>,
     relation: Relation,
 }
 
@@ -236,17 +196,16 @@ fn compile_link_terms<'a>(
 ) -> Result<HostedCyclesProgram<'a>, ScheduleError> {
     let LinkSpec {
         log_t,
-        bytecode,
+        program,
         r_bit,
         point,
         flavours,
         calls,
         terms,
         outputs,
-        straddle_layout,
-        codes,
         relation,
     } = spec;
+    let bytecode = program.rows();
     if point.len() > LOG_T_MAX as usize || r_bit.len() != 6 || bytecode.is_empty() {
         return Err(shape_error());
     }
@@ -270,12 +229,14 @@ fn compile_link_terms<'a>(
     let weights: [F128; 64] = equality(r_bit).try_into().map_err(|_| shape_error())?;
     let lift = BitLinearMap::new(&weights).tables().as_flattened().to_vec();
     let mut image = Builder::new(cycles, lift, bytecode.len());
-    let straddle_cells = match straddle_layout {
-        Some(layout) => Some((
-            pack_straddle_codes(&mut image, layout.configuration(), bytecode, codes),
-            pack_straddle_address(&mut image, layout)?,
-        )),
-        None => None,
+    let straddle_cells = if relation == Relation::Straddle {
+        let offset = image.push(Source::Fields(Cow::Borrowed(program.straddle_codes())));
+        Some((
+            descriptor(STRADDLE_CODE, 0, offset as u64),
+            pack_straddle_address(&mut image, &program.origin().layout)?,
+        ))
+    } else {
+        None
     };
     let (indices, flags, meta) = pack_factored_records(&mut image, cycles, point, calls)?;
 
@@ -408,22 +369,19 @@ impl HostedCyclesCapacity {
 impl<'a> HostedCyclesProgram<'a> {
     pub(crate) fn from_ranked_link(
         log_t: usize,
-        (layout, bytecode): (&Layout, &'a [BytecodeRow]),
+        program: &'a ResidentProgram,
         r_bit: &[F128],
         group: &RankedLink,
-        codes: Option<&'a [F128]>,
     ) -> Result<Self, ScheduleError> {
         compile_link_terms(LinkSpec {
             log_t,
-            bytecode,
+            program,
             r_bit,
             point: &group.point,
             flavours: group.flavours,
             calls: &group.calls,
             terms: &group.terms,
             outputs: &group.outputs,
-            straddle_layout: group.straddle.map(|_| layout),
-            codes,
             relation: if group.straddle.is_some() {
                 Relation::Straddle
             } else {
