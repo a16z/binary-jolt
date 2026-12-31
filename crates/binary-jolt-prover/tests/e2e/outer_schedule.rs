@@ -167,7 +167,7 @@ fn spartan_outer_schedule_matches_production() {
         squeeze_pos: expected.squeeze_pos,
     };
     assert_eq!(run.end_state, end_state, "receipt state at op {count}");
-    assert_eq!((count, end - start), (41, 52), "spartan.outer ops and events");
+    assert_eq!((count, end - start), (42, 53), "spartan.outer ops and events");
 }
 
 #[derive(Debug, thiserror::Error)]

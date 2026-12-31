@@ -311,10 +311,11 @@ pub fn record_with_prover_inventory<S: BitsCommitmentScheme + 'static>(
     let mut keccak = keccak_rows(&checked)?.into_iter();
     let mut bigint_registration_pending = true;
     let mut classify = |events: &[_], offset, draws: &[_], grinds: &[_]| {
-        split_phases(events, offset, draws, grinds)?
-            .into_iter()
-            .flat_map(native::logical_sites)
-            .map(|phase| {
+        let mut phases = Vec::new();
+        for run in split_phases(events, offset, draws, grinds)? {
+            native::check_run_boundaries(&run)?;
+            let (bits, start) = (run.bits, phases.len());
+            for phase in native::logical_sites(run) {
                 let squeeze = phase.inventory(F128::NUM_BYTES);
                 let mut classified = classify_native(
                     phase,
@@ -325,9 +326,12 @@ pub fn record_with_prover_inventory<S: BitsCommitmentScheme + 'static>(
                     &mut whir,
                 )?;
                 classified.squeeze = squeeze;
-                Ok(classified)
-            })
-            .collect::<Result<Vec<_>, Box<dyn Error>>>()
+                phases.push(classified);
+            }
+            native::check_shared_run(bits, phases.get(start..).unwrap_or_default(), field)?;
+            native::charge_slots_to_gather(&mut phases, field)?;
+        }
+        Ok::<_, Box<dyn Error>>(phases)
     };
     let Some((shape, stream, joint)) = prime_query(&checked, &header)? else {
         let phases = classify(recorded.events(), 0, recorded.draws(), recorded.grinds())?;

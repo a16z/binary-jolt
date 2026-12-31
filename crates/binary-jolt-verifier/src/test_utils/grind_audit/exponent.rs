@@ -28,11 +28,23 @@ pub fn retained_link_phase(ports: &PhaseGroups) -> Result<Option<BinaryPhase>, B
         .transpose()
 }
 
-/// Membership, the five claim coefficients and any uninterrupted slot draws.
-pub fn binary_bridge_phases(rounds: usize, slot_mix: bool) -> Result<BinaryPhase, Box<dyn Error>> {
+/// Membership, the five claim coefficients and the lane pair, priced with the
+/// slot multipliers that follow in their own run when `slot_mix` holds.
+pub fn binary_bridge_phases(
+    rounds: usize,
+    slot_mix: bool,
+) -> Result<Vec<BinaryPhase>, Box<dyn Error>> {
     let phase = PhaseGroups::binary_gather(rounds, slot_mix);
+    let draws = phase.elements();
     let entry = PlanEntry::priced(Some(phase.site), phase.groups)?;
-    BinaryPhase::from_entry(&entry, 0, 0).ok_or_else(|| "missing binary gather phase".into())
+    let priced = BinaryPhase::from_entry(&entry, 0, 0).ok_or("missing binary gather phase")?;
+    Ok(BinaryPhase::gather_with_slots(
+        priced.loss,
+        priced.bits,
+        draws,
+        0,
+        slot_mix,
+    ))
 }
 
 type PortExponents = Vec<(usize, u8)>;
@@ -220,9 +232,10 @@ pub fn column_phases(
     log_committed_sheets: usize,
     trace_columns: usize,
 ) -> Result<Vec<BinaryPhase>, Box<dyn Error>> {
-    // Keep both linear prices. The delta and batching draws now occupy one run.
-    let delta = BinaryPhase::new(1, trace_columns + 1, 0)?;
-    let mix = BinaryPhase::new(1, 0, PARTIALS)?;
+    // A separator absorb starts the batching coefficient's run. The partials
+    // follow the rounds.
+    let delta = BinaryPhase::new(1, trace_columns, 0)?;
+    let mix = BinaryPhase::new(1, 1, PARTIALS + 1)?;
     [Ok(delta), Ok(mix)]
         .into_iter()
         .chain(

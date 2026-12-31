@@ -36,49 +36,107 @@ pub fn column<S: BitsCommitmentScheme>(
         .collect())
 }
 
-/// `p(point) = Σ_j eq(point, j) p_j`.
+/// The `k` for which the last `2^k` rows of `p` hold every row where `p` or
+/// `p⁺` is set.
+fn block_log(p: &[bool]) -> usize {
+    let last = p.len().saturating_sub(1);
+    let first = p.par_iter().position_first(|&on| on);
+    let first = first.map_or(last, |j| j.saturating_sub(1));
+    (first ^ last).bit_width() as usize
+}
+
+/// `p(point) = Σ_j eq(point, j) p_j`, over the last `2^k` rows of
+/// [`block_log`], where every high coordinate of `j` is one.
 pub(crate) fn read(column: &[bool], point: &[F128]) -> Result<F128, BinaryJoltProverError> {
-    let eq = equality_table(point)?;
-    Ok(eq
-        .iter()
-        .zip(column)
+    let k = block_log(column);
+    let (low, high) = point.split_at_checked(k).ok_or_else(shape)?;
+    if column.len() != 1 << point.len() {
+        return Err(shape());
+    }
+    let eq = equality_table(low)?;
+    let block = column.get(column.len() - eq.len()..).ok_or_else(shape)?;
+    let sum: F128 = (eq.iter().zip(block))
         .filter(|(_, &p)| p)
         .map(|(w, _)| *w)
-        .sum())
+        .sum();
+    Ok(high.iter().fold(sum, |sum, &t| sum * t))
 }
 
 /// Grinds the initial group, then sends `log_T` rounds of `eq(τ,·) [a p(1 + p) + b p(1 + p⁺) + c p Inc]`,
-/// low variable first, then the exit `p(ρ), p⁺(ρ), Inc(ρ)`. `p` is [`column`].
+/// low variable first, then the exit `p(ρ), p⁺(ρ), Inc(ρ)`. `p` is [`column`]. The rounds run on
+/// the same polynomial `eq(τ,·) p q` with the multilinear `q = a + b + a p + b p⁺ + c Inc`. As `p`
+/// and `p⁺` vanish outside the last `2^k` rows of [`block_log`], the low `k` rounds run on those
+/// rows, scaled by `eq` of the high coordinates at one, and the high rounds on one entry per block
+/// of `2^k` rows, holding each block's `Inc` at the low challenges.
 pub(super) fn prove<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     p: &[bool],
     (layout, rows): (&Layout, &[BitsRow]),
-    at: (&mut impl PreparedTranscript, &mut Wire),
+    (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
     sends: &mut impl Sends<F128>,
 ) -> Result<(), BinaryJoltProverError> {
-    let bit = |on: bool| if on { F128::one() } else { F128::zero() };
-    let next = (1..=p.len()).into_par_iter();
-    let next = next
-        .map(|j| bit(p.get(j).copied().unwrap_or(true)))
+    let (event, log_T) = (exit_event(), checked.trace_exponent());
+    grind(
+        event.stage,
+        (loss(log_T), 0),
+        (&mut *transcript, &mut *wire),
+    )?;
+    let (tau, [a, b, c]) = draw(transcript, log_T)?;
+    let k = block_log(p);
+    let (low, high) = tau.split_at_checked(k).ok_or_else(shape)?;
+    if (p.len(), rows.len()) != (1 << tau.len(), p.len()) {
+        return Err(shape());
+    }
+    let (one, zero) = (F128::one(), F128::zero());
+    let bit = |on: bool| if on { one } else { zero };
+    let inc = |row: &BitsRow| F128::from_raw(u128::from(layout.inc(row)));
+    let q = |((&p, &next), &inc): ((&F128, &F128), &F128)| a + b + a * p + b * next + c * inc;
+    let start = p.len() - (1 << k);
+    let scale = high.iter().fold(one, |scale, &t| scale * t);
+    let eq = equality_table(low)?
+        .into_iter()
+        .map(|w| w * scale)
         .collect();
-    let inc = rows
-        .par_iter()
-        .map(|row| F128::from_raw(u128::from(layout.inc(row))));
-    let tables = vec![
-        p.par_iter().map(|&on| bit(on)).collect(),
-        next,
-        inc.collect(),
-    ];
-    let terms = |[a, b, c]: [F128; 3]| {
-        vec![
-            term(a + b, &[0, 1]),
-            term(a, &[0, 1, 1]),
-            term(b, &[0, 1, 2]),
-            term(c, &[0, 1, 3]),
-        ]
+    let current: Vec<_> = p.iter().skip(start).map(|&on| bit(on)).collect();
+    let next = (start + 1..=p.len()).map(|j| bit(p.get(j).copied().unwrap_or(true)));
+    let next: Vec<_> = next.collect();
+    let incs: Vec<_> = rows.iter().skip(start).map(inc).collect();
+    let qs = current.iter().zip(&next).zip(&incs).map(q).collect();
+    let mut rounds = Rounds::new(event);
+    let tables = vec![eq, current, next, incs, qs];
+    let terms = || vec![term(one, &[0, 1, 4])];
+    let block = rounds.run(tables, terms(), k, (&mut *transcript, &mut *wire), sends)?;
+    let [_, p_block, next_block, ..] = block[..] else {
+        return Err(shape());
     };
-    let host = (exit_event(), checked.trace_exponent());
-    prove_host(host, tables, terms, at, sends)
+    let rho = equality_table(&rounds.challenges)?;
+    let incs: Vec<_> = (rows.par_chunks(1 << k))
+        .map(|rows| rows.iter().zip(&rho).map(|(row, &w)| w * inc(row)).sum())
+        .collect();
+    let eq_low = low.iter().zip(&rounds.challenges);
+    let eq_low = eq_low.fold(one, |eq, (&t, &r)| eq * (one + t + r));
+    let eq = equality_table(high)?
+        .into_iter()
+        .map(|w| w * eq_low)
+        .collect();
+    let last = |value| {
+        let mut table = vec![zero; incs.len()];
+        if let Some(slot) = table.last_mut() {
+            *slot = value;
+        }
+        table
+    };
+    let (current, next) = (last(p_block), last(next_block));
+    let qs = current.iter().zip(&next).zip(&incs).map(q).collect();
+    let tables = vec![eq, current, next, incs, qs];
+    let values = rounds.run(
+        tables,
+        terms(),
+        high.len(),
+        (&mut *transcript, &mut *wire),
+        sends,
+    )?;
+    rounds.exit(&values, (transcript, wire), sends)
 }
 
 pub(super) fn term(coefficient: F128, factors: &[usize]) -> ProductTerm {
@@ -113,32 +171,78 @@ pub(super) fn prove_rounds(
     (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
     sends: &mut impl Sends<F128>,
 ) -> Result<(), BinaryJoltProverError> {
-    let stage = event.stage;
     tables.insert(0, equality_table(tau)?);
-    let products = DenseProducts::<{ DEGREE + 1 }>::new(tables, terms, tau.len());
-    let mut products = products
-        .map_err(SumcheckError::backend)
-        .map_err(ProverError::from)?;
-    let mut events = Numbered::new(stage);
-    for round in 0..tau.len() {
-        let message = UnivariatePoly::new(products.message());
-        let coefficients = compressed_wire(&message, DEGREE).map_err(ProverError::from)?;
-        let next = events.next(Message::Round, Encoding::Vector, DEGREE);
-        let at = (
-            EventId {
-                member: event.member,
-                ..next
-            },
-            round,
-        );
-        let challenge = send_round(at, &coefficients, (transcript, wire), sends)?;
-        let bound = products.bind(challenge).map_err(SumcheckError::backend);
-        bound.map_err(ProverError::from)?;
+    let mut rounds = Rounds::new(event);
+    let values = rounds.run(
+        tables,
+        terms,
+        tau.len(),
+        (&mut *transcript, &mut *wire),
+        sends,
+    )?;
+    rounds.exit(&values, (transcript, wire), sends)
+}
+
+/// A host's rounds, numbered across the products that send them, and their challenges.
+struct Rounds {
+    event: EventId<'static>,
+    events: Numbered<'static>,
+    challenges: Vec<F128>,
+}
+
+impl Rounds {
+    fn new(event: EventId<'static>) -> Self {
+        let events = Numbered::new(event.stage);
+        let challenges = Vec::new();
+        Self {
+            event,
+            events,
+            challenges,
+        }
     }
-    let values = products.values();
-    let exit = values.get(1..=event.width).ok_or_else(shape)?;
-    let sent = sends.send(&event, exit);
-    wire.fields(stage, &sent);
-    absorb_send(transcript, &sent);
-    Ok(())
+
+    /// Sends `rounds` rounds of `terms` over `tables`, then returns every table's value at the
+    /// challenges.
+    fn run(
+        &mut self,
+        tables: Vec<Vec<F128>>,
+        terms: Vec<ProductTerm>,
+        rounds: usize,
+        (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
+        sends: &mut impl Sends<F128>,
+    ) -> Result<Vec<F128>, BinaryJoltProverError> {
+        let products = DenseProducts::<{ DEGREE + 1 }>::new(tables, terms, rounds);
+        let mut products = products
+            .map_err(SumcheckError::backend)
+            .map_err(ProverError::from)?;
+        for _ in 0..rounds {
+            let message = UnivariatePoly::new(products.message());
+            let coefficients = compressed_wire(&message, DEGREE).map_err(ProverError::from)?;
+            let next = self.events.next(Message::Round, Encoding::Vector, DEGREE);
+            let next = EventId {
+                member: self.event.member,
+                ..next
+            };
+            let at = (next, self.challenges.len());
+            let challenge = send_round(at, &coefficients, (transcript, wire), sends)?;
+            let bound = products.bind(challenge).map_err(SumcheckError::backend);
+            bound.map_err(ProverError::from)?;
+            self.challenges.push(challenge);
+        }
+        Ok(products.values())
+    }
+
+    /// Sends the exit of the first `event.width` tables after factor 0.
+    fn exit(
+        self,
+        values: &[F128],
+        (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
+        sends: &mut impl Sends<F128>,
+    ) -> Result<(), BinaryJoltProverError> {
+        let exit = values.get(1..=self.event.width).ok_or_else(shape)?;
+        let sent = sends.send(&self.event, exit);
+        wire.fields(self.event.stage, &sent);
+        absorb_send(transcript, &sent);
+        Ok(())
+    }
 }

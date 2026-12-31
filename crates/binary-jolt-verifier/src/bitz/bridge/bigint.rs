@@ -20,6 +20,7 @@ use crate::grinding::{
 use crate::proof::RouterCycleValues;
 use crate::stages::memory::bytecode::verify::BigintLaneClaims;
 use crate::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
+use binary_jolt_transcript::sumcheck::separate_phase;
 
 use crate::stages::reduce::ports::PortError;
 use crate::statement::FamilyDescriptor;
@@ -191,14 +192,15 @@ pub fn membership_points<T: FieldTranscript<F128>>(
     placement: &BigintPlacement,
     (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
 ) -> Result<Vec<Vec<F128>>, BinaryJoltVerifierError> {
-    Ok(
-        vectors.phase(transcript, PhaseSite::BigintRegistration, |draws| {
-            let classes = placement.classes().iter();
-            classes
-                .map(|placed| draws.point_scalars(log_class_records(placed)))
-                .collect::<Result<Vec<_>, _>>()
-        })?,
-    )
+    let taus = vectors.phase(transcript, PhaseSite::BigintRegistration, |draws| {
+        let classes = placement.classes().iter();
+        classes
+            .map(|placed| draws.point_scalars(log_class_records(placed)))
+            .collect::<Result<Vec<_>, _>>()
+    })?;
+    // The gather multipliers scale claims at the class points `taus`.
+    separate_phase(transcript);
+    Ok(taus)
 }
 
 pub fn record_phase(placement: &BigintPlacement) -> Result<PhaseGroups, ProofDecodeError> {

@@ -389,8 +389,8 @@ theorem coordinates_pos {squeeze : Squeeze} (hmem : squeeze ∈ shape.squeezes) 
   exact Nat.pos_of_ne_zero (shape.valid_squeeze hmem).nonempty
 
 /-- **The parts of a priced binary draw charge its physical loss.** Only the closing gather has
-two parts: its point and coefficients, then the slot coefficient and multiplier in the same
-relation. -/
+two parts: its point and coefficients, then, after the phase separator, the slot coefficient and
+multiplier in the same relation. -/
 theorem part_losses_sum {squeeze : Squeeze} (hmem : squeeze ∈ shape.squeezes)
     (hbinary : squeeze.field = .binary) (hpriced : squeeze.guard.priced) :
     (squeeze.nodes.map (binaryLoss ·.price)).sum = squeeze.loss := by
