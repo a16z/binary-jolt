@@ -44,6 +44,4 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
         "cuda/device/hosted_records/compact_ports.cu",
     ),
     ("device_bigint_cycles", "cuda/device/bigint_cycles.cu"),
-    ("device_engine_eq", "cuda/engine/eq.cu"),
-    ("device_engine_round", "cuda/engine/round.cu"),
 ];

@@ -346,3 +346,13 @@ fn device_natives_prove_with_cpu_bytes() {
         }
     }
 }
+
+// keep: (b) small layouts need space for all eight weights and nine indices per group
+#[test]
+fn small_banks_cover_the_last_escape_byte() {
+    let layout = Layout::new(3, 3, 0).unwrap();
+    for (log_t, bytes) in [(5, 1728), (6, 2144)] {
+        let banks = NativesLayout::new(&layout, log_t).unwrap().bank_fields();
+        assert!(banks[1] * size_of::<F128>() >= bytes);
+    }
+}
