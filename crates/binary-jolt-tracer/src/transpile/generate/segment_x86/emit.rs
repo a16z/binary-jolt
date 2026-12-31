@@ -1,4 +1,5 @@
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     fmt::Write,
 };
@@ -175,13 +176,11 @@ impl RegMap {
             }
         }
         // Static counts underweight the temporaries in the guest dispatch loop.
-        // Give frequently executed guest registers priority over unused ones.
-        let rank = |r: usize| {
-            let hot = matches!(r, 2 | 5..=7 | 10 | 11 | 13 | 17);
-            (hot && counts[r] != 0, counts[r])
-        };
         let mut regs: Vec<usize> = (1..32).collect();
-        regs.sort_by(|&a, &b| rank(b).cmp(&rank(a)));
+        regs.sort_by_key(|&r| {
+            let hot = matches!(r, 2 | 5..=7 | 10 | 11 | 13 | 17);
+            Reverse((hot && counts[r] != 0, counts[r]))
+        });
 
         let mut locs = [RegLoc::Zero; 32];
         for (rank, &r) in regs.iter().enumerate() {
