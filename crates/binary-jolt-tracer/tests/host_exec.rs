@@ -61,7 +61,7 @@ impl Fixture {
             max_input_size: 0,
             max_output_size: 8,
             max_trusted_advice_size: 0,
-            max_untrusted_advice_size: 16,
+            max_untrusted_advice_size: 24,
         };
         let layout = MemoryLayout::try_new(&memory).unwrap();
         let io_pc = RAM_START_ADDRESS + 33 * INSTRUCTION_BYTES;
@@ -105,6 +105,10 @@ impl Fixture {
             addi(20, 20, io_offset(layout.output_start)),
             ld(16, 21, 0),
             ld(16, 21, 5),
+            immediate(0x03, 1, 23, 21, 7),
+            immediate(0x03, 6, 24, 21, 6),
+            ld(0, 21, 7),
+            ld(25, 21, 15), // The last advice word has only one initialized byte.
             sd(4, 20, 0),
             addi(30, 0, SEGMENT_ROWS as i32 / 2),
             addi(30, 30, -1),
@@ -135,7 +139,7 @@ impl Fixture {
             EBREAK_WORD,
         ]);
         let configuration = Configuration::from_mask(63).unwrap();
-        Self::from_words(&words, memory, configuration, (1..=16).collect())
+        Self::from_words(&words, memory, configuration, (1..=17).collect())
     }
 
     fn from_words(

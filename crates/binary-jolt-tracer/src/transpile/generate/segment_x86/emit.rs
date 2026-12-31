@@ -175,7 +175,7 @@ impl RegMap {
             }
         }
         // Static counts underweight the temporaries in the guest dispatch loop.
-        // Prefer its eight busiest operands, leaving unused registers unpinned.
+        // Give frequently executed guest registers priority over unused ones.
         let rank = |r: usize| {
             let hot = matches!(r, 2 | 5..=7 | 10 | 11 | 13 | 17);
             (hot && counts[r] != 0, counts[r])
@@ -2872,48 +2872,37 @@ fn emit_dispatch_asm(
         )
         .unwrap();
         if allow_misaligned {
-            let straddle_chk = match w {
-                2 => "cmp ecx,7\njne .L_cl_fb_saved",
-                4 => "cmp ecx,4\njbe .L_cl_fb_saved",
-                8 => "test ecx,ecx\njz .L_cl_fb_saved",
-                _ => unreachable!(),
-            };
+            // Both words must be readable before the unaligned value and its tape
+            // pair can share a base. Partial advice words need the zero-padding path.
             writeln!(
                 s,
                 "mov rax,rdx\n\
                  sub rax,{}\n\
                  jb .L_cl_io_{name}\n\
-                 cmp rax,{}\n\
-                 jae .L_cl_fb_saved\n\
-                 lea rcx,[rax+{w}]\n\
-                 cmp rcx,{}\n\
-                 ja .L_cl_fb_saved\n\
                  mov ecx,eax\n\
                  and ecx,7\n\
-                 {straddle_chk}\n\
+                 cmp ecx,{}\n\
+                 jbe .L_cl_fb_saved\n\
                  shr rax,3\n\
                  lea rdx,[rax+1]\n\
+                 cmp rdx,{}\n\
+                 jae .L_cl_fb_saved\n\
                  cmp rdx,{}\n\
                  jle 1f\n\
                  mov {},rdx\n\
                  1:\n\
-                 mov rdx,[r14+rax*8+8]\n\
-                 mov rax,[r14+rax*8]\n\
-                 mov [r13],rax\n\
-                 mov [r13+8],rdx\n\
+                 lea rax,[r14+rax*8]\n\
+                 .L_cl_pair_{name}:\n\
+                 movdqu xmm0,[rax]\n\
+                 movq xmm1,[rax+rcx]\n\
+                 movdqu [r13],xmm0\n\
                  add r13,16\n\
-                 shl ecx,3\n\
-                 shrd rax,rdx,cl\n\
-                 mov {},rax\n\
-                 shr ecx,3\n\
                  mov rdx,{}\n\
                  mov rdx,[rdx+{OFF_SEG_CENSUS}]\n\
                  inc qword ptr [rdx+{OFF_CENSUS_STRADDLES}]\n\
                  mov rdx,{}\n\
-                 mov rdx,[rdx+8]\n\
-                 shr rdx,32\n\
-                 shl rdx,3\n\
-                 add rdx,rcx\n\
+                 mov edx,[rdx+12]\n\
+                 lea rdx,[rcx+rdx*8]\n\
                  lea rax,[rip+jolt_x86_straddle_domains]\n\
                  movzx edx,word ptr [rax+rdx*2]\n\
                  cmp edx,{NO_DOMAIN_U32}\n\
@@ -2921,48 +2910,58 @@ fn emit_dispatch_asm(
                  mov rax,{}\n\
                  inc qword ptr [rax+rdx*8]\n\
                  2:\n\
-                 mov rdx,{}\n\
+                 movq rdx,xmm1\n\
                  {ext}ret",
                 mem64(OFF_LOAD_LO),
-                mem64(OFF_LOAD_SPAN),
-                mem64(OFF_LOAD_SPAN),
+                8 - w,
+                mem64(OFF_LOAD_WORDS),
                 mem64(OFF_MAX_REL),
                 mem64(OFF_MAX_REL),
-                mem64(OFF_LOADED),
                 mem64(OFF_SEG),
                 mem64(OFF_COLD_DESC),
                 mem64(OFF_COUNTS),
-                mem64(OFF_LOADED),
             )
             .unwrap();
         }
-        let io_align_chk = match (w, allow_misaligned) {
-            (8, _) => "test ecx,ecx\njnz .L_cl_fb_saved",
-            (4, true) => "cmp ecx,4\nja .L_cl_fb_saved",
-            (4, false) => "test ecx,3\njnz .L_cl_fb_saved",
-            (2, true) => "cmp ecx,6\nja .L_cl_fb_saved",
-            (2, false) => "test ecx,1\njnz .L_cl_fb_saved",
-            _ => unreachable!(),
-        };
         writeln!(
             s,
             ".L_cl_io_{name}:\n\
              mov ecx,edx\n\
              and ecx,7\n\
-             {io_align_chk}\n\
              sub rdx,{}\n\
              cmp rdx,{}\n\
              jae .L_cl_fb_saved\n\
              cmp {},0\n\
              jl .L_cl_fb_saved\n\
-             and rdx,-8\n\
-             add rdx,{}\n\
-             mov rdx,[rdx]\n\
-             mov [r13],rdx\n\
-             add r13,8",
+             and rdx,-8",
             mem64(OFF_IO0_LO),
             mem64(OFF_IO0_SPAN),
             mem64(OFF_MAX_REL),
+        )
+        .unwrap();
+        if allow_misaligned {
+            writeln!(
+                s,
+                "cmp ecx,{}\n\
+                 jbe 3f\n\
+                 lea rax,[rdx+8]\n\
+                 cmp rax,{}\n\
+                 jae .L_cl_fb_saved\n\
+                 mov rax,rdx\n\
+                 add rax,{}\n\
+                 jmp .L_cl_pair_{name}\n\
+                 3:",
+                8 - w,
+                mem64(OFF_IO0_SPAN),
+                mem64(OFF_IO0_PTR),
+            )
+            .unwrap();
+        } else {
+            writeln!(s, "test ecx,{}\njnz .L_cl_fb_saved", w - 1).unwrap();
+        }
+        writeln!(
+            s,
+            "add rdx,{}\nmov rdx,[rdx]\nmov [r13],rdx\nadd r13,8",
             mem64(OFF_IO0_PTR),
         )
         .unwrap();
