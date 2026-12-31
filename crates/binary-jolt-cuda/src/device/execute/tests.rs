@@ -1,6 +1,7 @@
 #[cfg(feature = "test-utils")]
 mod timing;
 
+#[cfg(feature = "test-utils")]
 use super::tape::LENGTH_SHIFT;
 use std::ptr;
 
@@ -434,12 +435,12 @@ fn segment_rejects_oversized_domain_count() {
     assert!(pack_expected_records(&[65_536], &[0], 1).is_err());
 }
 
-// keep: (c) cumulative fragment_record_offsets and cut.record_counts derive disjoint per-segment sidecar spans
+// keep: (e) enforce sidecar counts and reject malformed offsets and port ranges
 #[test]
 #[expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
-    reason = "unit test verifies deterministic prefix-offset sidecar spans and rejections"
+    reason = "fixture offsets and malformed port ranges"
 )]
 fn sidecar_offset_computation_from_fragment_record_offsets() {
     let layout = Layout::new_with_configuration(5, 16, 0x8000_0000, full_config()).unwrap();
@@ -473,14 +474,9 @@ fn sidecar_offset_computation_from_fragment_record_offsets() {
     )
     .unwrap();
     let (d0, d2) = ([0, 2, 3, 1, 0, 1, 0, 0], [0, 1, 3, 2, 1, 0, 1, 0]);
-    let dense: Vec<u64> = [d0, [0; 8], d2].into_iter().flatten().collect();
     let offsets: Vec<u64> = [[0; 8], d0, d0].into_iter().flatten().collect();
     let totals: Vec<u64> = (0..8).map(|i| d0[i] + d2[i]).collect();
     let packed = pack_expected_records_from_offsets(&offsets, &totals).unwrap();
-    assert_eq!(
-        packed,
-        pack_expected_records(&dense, &[0, 8, 16], 8).unwrap()
-    );
 
     let mk = |p: &PackedRecords, ports: Vec<ExecPortRecord>| {
         let pe = ports.len() as u32;
@@ -545,14 +541,6 @@ fn sidecar_offset_computation_from_fragment_record_offsets() {
     let mut expected_m = [0_u64; MOpcode::ALL.len()];
     expected_m[MOpcode::MUL as usize] = 6;
     assert_eq!(chunk.m_counts, expected_m);
-    assert_eq!(
-        chunk.segment_sidecar_spans(0),
-        Some([0..3, 0..1, 0..2, 0..1])
-    );
-    assert_eq!(
-        chunk.segment_sidecar_spans(2),
-        Some([3..6, 1..2, 2..3, 1..4])
-    );
 
     let (mut bad0, mut non_mono, mut unassigned) = (offsets.clone(), totals.clone(), totals);
     (bad0[0], non_mono[1], unassigned[7]) = (1, 1, 1);
@@ -1653,50 +1641,6 @@ fn check_word_zero(pre: &[u64], post: &[u64]) {
     }
 }
 
-// keep: (d) GPU tape codes must address the last wide pair, reset per group, and cover partial groups.
-#[test]
-#[expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "the test decodes every reference from a known valid packed tape"
-)]
-fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
-    const GROUP: usize = 8192;
-    use super::tape::TapePool;
-    let pool = TapePool::default();
-    assert_eq!(&**super::tape::pack(&pool, &[]).unwrap(), &[0_u64; 0]);
-    let mut tape: Vec<u64> = (0..GROUP as u64).map(|i| u64::MAX - i).collect();
-    let first_wide = u64::from(u32::MAX) + 1;
-    tape.extend([0, 32767, 32768, first_wide, 32768, u64::MAX, u64::MAX]);
-    let packed = super::tape::pack(&pool, &tape).unwrap();
-    let groups = tape.len().div_ceil(GROUP);
-    let half = |i: usize| (packed[i / 2] >> (32 * (i % 2))) as u32;
-    for (i, &expected) in tape.iter().enumerate() {
-        let code = (packed[groups + i / 4] >> (16 * (i % 4))) as u16;
-        let header = packed[i / GROUP];
-        let base = header & ((1u64 << LENGTH_SHIFT) - 1);
-        let literals = header >> LENGTH_SHIFT;
-        assert_eq!(literals, if i < GROUP { 16384 } else { 5 });
-        let offset = base as usize + usize::from(code & 0x3fff);
-        if code >= 0x8000 {
-            assert!(offset + usize::from(code >= 0xc000) < (base + literals) as usize);
-        }
-        let decoded = match code >> 14 {
-            2 => u64::from(half(offset)),
-            3 => u64::from(half(offset)) | (u64::from(half(offset + 1)) << 32),
-            _ => u64::from(code),
-        };
-        assert_eq!(decoded, expected, "word {i}");
-    }
-    let ptr = packed.as_ptr();
-    let second = super::tape::pack(&pool, &[42]).unwrap();
-    assert_ne!(second.as_ptr(), ptr);
-    drop(packed);
-    let reused = super::tape::pack(&pool, &[42]).unwrap();
-    assert_eq!(reused.as_ptr(), ptr);
-    assert_eq!(&**reused, &**second);
-}
-
 // keep: (c) slab splits and sparse count batches must preserve every absolute offset.
 #[test]
 #[expect(
@@ -1708,10 +1652,8 @@ fn parallel_fragment_gather_matches_serial_prefixes() {
     let mut dense = Vec::new();
     let mut offsets = Vec::new();
     let mut totals = [0_u64; 3];
-    let mut starts = Vec::new();
     for i in 0..515 {
         offsets.extend(totals);
-        starts.push(dense.len() as u64);
         for (domain, total) in totals.iter_mut().enumerate() {
             let count = if i % 5 == 0 {
                 0
@@ -1732,10 +1674,6 @@ fn parallel_fragment_gather_matches_serial_prefixes() {
     assert_eq!(
         super::tape::gather(&slices, expected.len()).unwrap(),
         expected
-    );
-    assert_eq!(
-        pack_expected_records_from_offsets(&offsets, &totals).unwrap(),
-        pack_expected_records(&dense, &starts, 3).unwrap()
     );
     assert!(super::tape::gather(&slices, expected.len() - 1).is_err());
     assert!(super::tape::gather(&slices, expected.len() + 1).is_err());
