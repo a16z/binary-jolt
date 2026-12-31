@@ -254,7 +254,7 @@ impl FoldProgram {
                 if foreign {
                     return Err(Unsupported("a bytecode word that differs from the source"));
                 }
-                for (field, pair) in out.iter_mut().zip(row_words.chunks_exact(2)) {
+                for (field, pair) in out.iter_mut().zip(row_words.as_chunks::<2>().0) {
                     *field = pack(pair);
                 }
                 Ok(())
