@@ -458,18 +458,6 @@ __device__ void port_scan_tiles(const PortBuild& a, unsigned tiles,
     a.blocks[i] = prefix.packed();
     prefix.append(next);
   }
-  if (!a.indexed.local && tiles > 1u && threadIdx.x < kStraddleClasses) {
-    uint32_t* ct = class_tiles_ptr(a, tiles);
-    uint32_t* totals = ct + uint64_t(tiles) * kStraddleClasses;
-    uint32_t acc = 0u;
-    for (unsigned t = 0; t < tiles; ++t) {
-      const uint64_t idx = uint64_t(t) * kStraddleClasses + threadIdx.x;
-      const uint32_t val = ct[idx];
-      ct[idx] = acc;
-      acc += val;
-    }
-    totals[threadIdx.x] = acc;
-  }
   if (threadIdx.x == kBlockThreads - 1) {
     if (prefix.words != a.words || prefix.writes != a.writes ||
         prefix.writer_groups != a.writer_groups) { a.indexed.families.reject(); return; }
@@ -478,6 +466,24 @@ __device__ void port_scan_tiles(const PortBuild& a, unsigned tiles,
     end_row[1] = a.words;
     end_row[2] = a.writes;
     end_row[3] = 0;
+  }
+}
+
+// Each class needs its own chronological rank. Scan them independently
+// while block zero computes the offsets shared by all classes.
+__device__ void scan_class_tiles(const PortBuild& a, unsigned tiles) {
+  auto* counts = class_tiles_ptr(a, tiles);
+  for (unsigned cls = blockIdx.x; cls < kStraddleClasses; cls += gridDim.x) {
+    uint32_t base = 0;
+    for (unsigned first = 0; first < tiles; first += kBlockThreads) {
+      const unsigned tile = first + threadIdx.x;
+      const uint64_t i = uint64_t(tile) * kStraddleClasses + cls;
+      uint32_t total;
+      const uint32_t before = block_exclusive_u32(tile < tiles ? counts[i] : 0, total);
+      if (tile < tiles) counts[i] = base + before;
+      base += total;
+    }
+    if (!threadIdx.x) counts[uint64_t(tiles) * kStraddleClasses + cls] = base;
   }
 }
 
@@ -530,6 +536,7 @@ __device__ void pack_rows(const PortBuild& a, unsigned tiles, F128Mul mul, const
   grid.sync();
   if (!a.indexed.families.failed()) port_tiles<false>(a,tiles,compact);
   grid.sync();
+  if (!a.indexed.local && tiles > 1) scan_class_tiles(a, tiles);
   if (!blockIdx.x && !__syncthreads_or(a.indexed.families.failed())) port_scan_tiles(a,tiles,compact);
   grid.sync();
   if (!__syncthreads_or(a.indexed.families.failed())) port_tiles<true>(a,tiles,compact);

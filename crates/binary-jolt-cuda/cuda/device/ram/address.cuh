@@ -168,28 +168,6 @@ __device__ __forceinline__ F128 warp_suffix_16(F128 weight, bool active, unsigne
   return suffix;
 }
 
-__device__ uint32_t block_exclusive_u32(uint32_t value, uint32_t& total) {
-  __shared__ uint32_t warp_totals[kWarps];
-  const unsigned lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
-  uint32_t inclusive = value;
-#pragma unroll
-  for (unsigned offset = 1; offset < 32; offset <<= 1) {
-    const uint32_t below = __shfl_up_sync(0xffffffffu, inclusive, offset);
-    if (lane >= offset) inclusive += below;
-  }
-  if (lane == 31) warp_totals[warp] = inclusive;
-  __syncthreads();
-  uint32_t before = 0;
-  total = 0;
-#pragma unroll
-  for (unsigned w = 0; w < kWarps; ++w) {
-    if (w < warp) before += warp_totals[w];
-    total += warp_totals[w];
-  }
-  __syncthreads();
-  return before + inclusive - value;
-}
-
 __device__ __forceinline__ F128 load_base_w(const AddressArgs& ext, uint64_t i) {
   return i < ext.cap_w0 ? ext.buf_w0[i] : ext.buf_w1[i - ext.cap_w0];
 }

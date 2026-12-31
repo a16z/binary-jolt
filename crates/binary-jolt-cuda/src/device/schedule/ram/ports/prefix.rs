@@ -194,21 +194,32 @@ fn emit(
         {
             return Err(invalid());
         }
-        buckets[term.port * lanes + term.lane].push(term);
+        for tensor in term.omega.table_tensors() {
+            buckets[term.port * lanes + term.lane].push((term, tensor));
+        }
     }
     fields[slot] = pair(base, lanes | (ports << 16) | (records << 32));
     fields.resize(base.checked_add(size).ok_or_else(invalid)?, F128::zero());
-    for (index, terms) in buckets.into_iter().enumerate() {
+    for (index, mut terms) in buckets.into_iter().enumerate() {
+        // Search by start, then walk back only while an earlier window can
+        // still cover the record. RamPre and RamPost windows can overlap.
+        terms.sort_unstable_by_key(|(_, tensor)| tensor.start());
         let first = fields.len();
-        for term in terms {
+        fields.resize(
+            first.checked_add(terms.len()).ok_or_else(invalid)?,
+            F128::zero(),
+        );
+        let mut last = 0;
+        for (i, (term, tensor)) in terms.into_iter().enumerate() {
+            let rows = tensor.fold_bits(weights.r_bit).map_err(|_| invalid())?;
             let post = usize::from(PortView::Out.includes(term.source));
-            for tensor in term.omega.table_tensors() {
-                let rows = tensor.fold_bits(weights.r_bit).map_err(|_| invalid())?;
-                let tag = tensor.low_log() | (tensor.point().len() << 8) | (post << 16);
-                fields.push(pair(tensor.start(), tag));
-                fields.extend(rows.into_iter().map(|value| term.coefficient * value));
-                fields.extend_from_slice(tensor.point());
-            }
+            let tag = tensor.low_log() | (tensor.point().len() << 8) | (post << 16);
+            let end = tensor.start() + (1usize << tensor.local_log()) - 1;
+            last = last.max(end);
+            let data = fields.len().checked_mul(1 << 17).ok_or_else(invalid)?;
+            fields[first + i] = pair(tensor.start() | (last << 32), tag | data);
+            fields.extend(rows.into_iter().map(|value| term.coefficient * value));
+            fields.extend_from_slice(tensor.point());
         }
         fields[base + index] = pair(first, fields.len());
     }
