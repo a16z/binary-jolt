@@ -1,4 +1,4 @@
-use super::{Counting, Recorded, Recording};
+use super::{Counting, Node, Recorded, Recording};
 use binary_jolt_verifier::domain::{StageDomain, TraceRead};
 use binary_jolt_verifier::{transcript::recorded_fixture, ClaimDomain};
 use binary_jolt_zk_common::rows::{affine_batch, Counter, Event, RowError};
@@ -102,8 +102,8 @@ fn counting_fixes_the_recorded_structure() {
 }
 
 // keep: (e) stale pads, repeated or reordered events, forward and cyclic
-// operands and slot requests have no wire field of their own, so the builder
-// must reject each with its typed error.
+// operands, slot requests and values of another tape have no wire field of
+// their own, so the builder must reject each with its typed error.
 #[test]
 fn builder_rejects_injected_indices() {
     let mut counting = Counting::default();
@@ -121,7 +121,7 @@ fn builder_rejects_injected_indices() {
     let order = Err(RowError::Order { ordinal: 0 });
     assert_eq!(recording.open(&event(1), send), order);
     let mut recording = opened();
-    let x = recording.read(PadIndex(0), f(1)).unwrap();
+    assert!(recording.read(PadIndex(0), f(1)).is_ok());
     assert_eq!(recording.read(PadIndex(0), f(1)), range(0, Some(1)));
     let reads = Err(RowError::Count {
         counter: Counter::Reads,
@@ -130,7 +130,8 @@ fn builder_rejects_injected_indices() {
     });
     assert_eq!(recording.open(&event(1), send), reads);
     let mut recording = opened();
-    for pad in 0..3 {
+    let x = recording.read(PadIndex(0), f(1)).unwrap();
+    for pad in 1..3 {
         assert!(recording.read(PadIndex(pad), f(1)).is_ok());
     }
     let duplicate = Err(RowError::Duplicate { ordinal: 1 });
@@ -148,6 +149,44 @@ fn builder_rejects_injected_indices() {
         recording.product(x, own_slot),
         Err(RowError::Dependency(ResidualVar::Witness(0)))
     );
+    let foreign = Recording::new(&plan).unwrap().constant(f(1));
+    assert_eq!(recording.check_zero(foreign), Err(RowError::Foreign));
+    let ahead = Node {
+        recording: recording.id,
+        at: recording.ops.borrow().len(),
+    };
+    assert_eq!(recording.form(ahead), Err(RowError::Foreign));
+    let fresh = Recording::new(&plan).unwrap();
+    let looped = fresh.scale(&foreign, f(1));
+    assert_eq!(fresh.form(looped), Ok(AffineRow::constant(f(0))));
+    assert_eq!(fresh.finish(), Err(RowError::Foreign));
+}
+
+// keep: (c) a tape form must equal the row that eager `add_scaled` builds,
+// with duplicates merged in variable order and cancelled terms kept.
+#[test]
+fn tape_forms_match_eager_rows() {
+    let mut counting = Counting::default();
+    check(&mut counting, [f(0); 6], [f(0); 2]).unwrap();
+    let plan = counting.finish().unwrap();
+    let recording = Recording::new(&plan).unwrap();
+    let (p, q) = (
+        AffineRow::masked(f(3), PadIndex(1)),
+        AffineRow::masked(f(5), PadIndex(0)),
+    );
+    let s = p.add_scaled(&q, f(7));
+    let t = s.add_scaled(&s, f(2));
+    let u = t.add_scaled(&s, f(1));
+    let v = s.add_scaled(&s, f(1));
+    let w = u.add_scaled(&v, f(9));
+    let (tp, tq) = (recording.value(p), recording.value(q));
+    let ts = recording.add(&tp, &recording.scale(&tq, f(7)));
+    let tt = recording.add(&ts, &recording.scale(&ts, f(2)));
+    let tu = recording.add(&tt, &ts);
+    let tv = recording.add(&ts, &ts);
+    let tw = recording.add(&tu, &recording.scale(&tv, f(9)));
+    assert_eq!(recording.form(tv), Ok(v));
+    assert_eq!(recording.form(tw), Ok(w));
 }
 
 // keep: (e) a product row that defines a slot in counting must define it in
@@ -196,7 +235,7 @@ fn obligations_come_from_producers() {
         let mut recording = Recording::new(&plan).unwrap();
         recording.open(&event(0), Action::Skip).unwrap();
         recording.open(&event(1), Action::Send).unwrap();
-        let first = recording.read(PadIndex(0), f(1)).map(|x| recording.form(x));
+        let first = recording.read(PadIndex(0), f(1)).and_then(|x| recording.form(x));
         assert_eq!(first, Ok(AffineRow::masked(f(1), PadIndex(0))));
         for pad in 1..3 {
             assert!(recording.read(PadIndex(pad), f(1)).is_ok());
@@ -274,7 +313,7 @@ fn steps_number_the_sends_in_tape_order() {
         for pad in pads {
             let row = recording.private(f(1)).unwrap();
             assert_eq!(
-                variables(&recording.form(row)),
+                variables(&recording.form(row).unwrap()),
                 [ResidualVar::Pad(PadIndex(pad))]
             );
         }

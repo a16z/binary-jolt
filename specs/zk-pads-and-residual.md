@@ -692,7 +692,10 @@ from the left. Attach a public scale on a pending pair to the right operand.
 Keep the two operand positions even when the field is commutative. Do not
 sort, deduplicate, distribute across terms or merge common products. Reuse
 only declared aliases. The port terminals and the Keccak record link below
-are the exceptions.
+are the exceptions. These order rules fix the order of product pairs, product
+rows and equations. Within one affine form, the coordinates of one variable
+merge in variable order, as the residual row type's addition merges them, and
+a merged coordinate whose coefficient cancels stays with coefficient zero.
 
 At each operation that needs an affine result, visit its pending pairs in
 order. For each pair reserve the next slot `j`, its pad at relative index
@@ -958,7 +961,9 @@ equations distinct IDs by their position in the suffix below.
    equation, in the order displayed above. Include the zero affine batch.
    Expand table evaluations with multilinear weights at `α`, and move
    constants to the right. Within a derived form preserve expression order
-   and enumerate each weight in increasing logical coordinate order.
+   and enumerate each weight in increasing logical coordinate order. As in
+   [Intermediate products](#intermediate-products), an affine form merges
+   duplicate coordinates in variable order and keeps cancelled ones.
 3. Submit this list once. Require S3's sole finalizer to check the IDs,
    sources, dimensions and ranges against the plan, include its padding
    checks and bind every target. Require one fresh joint weight vector

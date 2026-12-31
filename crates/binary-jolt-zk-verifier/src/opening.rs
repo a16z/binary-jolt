@@ -22,7 +22,7 @@ use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::points::{
-    add_row_entry, eq_index, row_zeros, shifted_rows, shifted_sum, PointsError,
+    add_row_entry, eq_index, reach, row_zeros, shifted_rows, shifted_sum, PointsError,
 };
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
@@ -1216,7 +1216,7 @@ impl SourceWeight for Weight {
 
     /// Every coordinate it weighs lies below `offset + main`, which [`reach`] bounds.
     fn main(&self, main: usize, point: &[F128], offset: u64) -> Result<F128, PointsError> {
-        reach(offset, main)?;
+        reach(offset, main as u64)?;
         let eval = |start, f: &[_], len| Ok(vec![shifted_sum(point, offset + start, f, len)]);
         let mut sum = [ZERO];
         self.piece_sums(&(0..main), &mut sum, eval)?;
@@ -1237,8 +1237,8 @@ impl SourceWeight for Weight {
         };
         let end = main.min(*clear);
         let at = |s: &mut F128, x: usize, j: usize, w| {
-            let t = usize::try_from(offset + x as u64).ok().filter(|_| x < end);
-            if let (Some(t), Some(alpha)) = (t, dual.get(j)) {
+            let t = (x < end).then(|| usize::try_from(offset + x as u64).ok());
+            if let (Some(Some(t)), Some(alpha)) = (t, dual.get(j)) {
                 *s += *alpha * gamma.apply(w) * eq(t);
             }
         };
@@ -1257,7 +1257,7 @@ impl SourceWeight for Weight {
         rows: Range<u64>,
         offset: u64,
     ) -> Result<Vec<F128>, PointsError> {
-        reach(offset, self.len)?;
+        reach(offset, self.len as u64)?;
         let mut sums = row_zeros(&rows, offset)?;
         let eval = |start, f: &[_], len| shifted_rows(fold, rows.clone(), offset + start, f, len);
         self.piece_sums(&(main..self.len), &mut sums, eval)?;
@@ -1266,16 +1266,6 @@ impl SourceWeight for Weight {
         }
         Ok(sums)
     }
-}
-
-/// `Offset` unless every coordinate `offset + t` of a cell `t < end` fits a `u64`.
-fn reach(offset: u64, end: usize) -> Result<(), PointsError> {
-    let last = (end as u64).saturating_sub(1);
-    let fits = offset.checked_add(last).is_some();
-    fits.then_some(()).ok_or(PointsError::Offset {
-        offset,
-        cells: end as u64,
-    })
 }
 
 /// The cells of one parallel task.

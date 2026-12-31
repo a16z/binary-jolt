@@ -222,19 +222,35 @@ pub fn shifted_rows<F: JoltField>(
     Ok(sums)
 }
 
-/// `Π_l g[l][bit(h, l)]` for each `h` of `hs`, all below `2^|g|`, in order. The prefixes
-/// of `h` that reach `hs` share their partial products, which costs `O(|hs| + |g|)`.
-fn range_products<F: JoltField>(g: &[[F; 2]], hs: Range<u64>) -> Vec<F> {
+/// `Π_l g[l][bit(h, l)]` for each `h` of `hs`, all below `2^|g|`, in order. Every `h` has
+/// bit `l ≥ 64` zero, and the prefixes of `h` that reach `hs` share their partial products, so
+/// a depth-first walk costs `O(|hs| + |g|)` with a stack of at most `2·64` prefixes.
+fn range_products<F: JoltField>(g: &[[F; 2]], hs: Range<u64>) -> impl Iterator<Item = F> + '_ {
+    let (low, high) = g.split_at(g.len().min(64));
+    let base = high.iter().fold(F::one(), |p, &[g0, _]| p * g0);
     let (start, end) = (u128::from(hs.start), u128::from(hs.end));
-    let mut nodes = vec![(0_u128, F::one())];
-    for (l, &[g0, g1]) in g.iter().enumerate().rev() {
-        let reaches = |&(prefix, _): &(u128, F)| prefix << l < end && (prefix + 1) << l > start;
-        let children = nodes
-            .iter()
-            .flat_map(|&(prefix, p)| [(2 * prefix, p * g0), (2 * prefix + 1, p * g1)]);
-        nodes = children.filter(reaches).collect();
+    let reaches = move |prefix: u128, l: usize| prefix << l < end && (prefix + 1) << l > start;
+    let mut stack = Vec::with_capacity(2 * low.len() + 1);
+    if reaches(0, low.len()) {
+        stack.push((low, 0_u128, base));
     }
-    nodes.into_iter().map(|(_, p)| p).collect()
+    std::iter::from_fn(move || loop {
+        let (g, prefix, p) = stack.pop()?;
+        let Some((&[g0, g1], g)) = g.split_last() else {
+            return Some(p);
+        };
+        for (prefix, p) in [(2 * prefix + 1, p * g1), (2 * prefix, p * g0)] {
+            if reaches(prefix, g.len()) {
+                stack.push((g, prefix, p));
+            }
+        }
+    })
+}
+
+/// `Offset` unless every coordinate `offset + t` of a cell `t < cells` fits a `u64`.
+pub fn reach(offset: u64, cells: u64) -> Result<(), PointsError> {
+    let fits = offset.checked_add(cells.saturating_sub(1)).is_some();
+    fits.then_some(()).ok_or(PointsError::Offset { offset, cells })
 }
 
 /// Bit `l` of `value`, zero from bit 64 on.
@@ -1200,5 +1216,16 @@ mod tests {
             chunk(Chunk::new(20, 2).unwrap(), &q, &[]),
             Err(PointsError::MissingColumn { .. })
         ));
+    }
+
+    // keep: (b) a run of more than 128 factors overflowed the prefix shift, and every
+    // row index has bit 64 and above zero
+    #[test]
+    fn shifted_rows_take_bit_zero_past_bit_63() {
+        let one = F128::one();
+        let mut f = vec![[one, one]; 129];
+        assert_eq!(shifted_rows(&[], 2..3, 0, &f, 3), Ok(vec![one]));
+        f[100] = [F128::from_raw(3), F128::zero()];
+        assert_eq!(shifted_rows(&[], 2..3, 0, &f, 3), Ok(vec![F128::from_raw(3)]));
     }
 }

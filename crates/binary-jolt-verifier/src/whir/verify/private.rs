@@ -4,7 +4,7 @@
 
 use super::body::ordered::Messages;
 use super::*;
-use crate::points::{add_row_entry, row_zeros, shifted_rows, shifted_sum, PointsError};
+use crate::points::{add_row_entry, reach, row_zeros, shifted_rows, shifted_sum, PointsError};
 use crate::whir::code::coordinates;
 use crate::whir::fold::LeafFold;
 use crate::whir::lanes::{PrivateJoin, SourceLanes};
@@ -62,14 +62,12 @@ impl SourceWeight for Vec<OpeningElement> {
         point: &[OpeningElement],
         offset: u64,
     ) -> Result<OpeningElement, PointsError> {
-        let mut sum = OpeningElement::zero();
-        for (t, &w) in self.iter().enumerate().take(main) {
-            let t = offset.checked_add(t as u64).ok_or(PointsError::Offset {
-                offset,
-                cells: self.len() as u64,
-            })?;
-            sum += w * crate::points::eq_index(point, t as usize).unwrap_or_default();
+        reach(offset, self.len() as u64)?;
+        let mut sum = [OpeningElement::zero()];
+        for (t, &w) in (0..).zip(self).take(main) {
+            add_row_entry(&mut sum, 0, point, offset + t, w);
         }
+        let [sum] = sum;
         Ok(sum)
     }
 
@@ -80,13 +78,10 @@ impl SourceWeight for Vec<OpeningElement> {
         rows: Range<u64>,
         offset: u64,
     ) -> Result<Vec<OpeningElement>, PointsError> {
+        reach(offset, self.len() as u64)?;
         let mut sums = row_zeros(&rows, offset)?;
-        for (t, &w) in self.iter().enumerate().skip(main) {
-            let t = offset.checked_add(t as u64).ok_or(PointsError::Offset {
-                offset,
-                cells: self.len() as u64,
-            })?;
-            add_row_entry(&mut sums, rows.start, fold, t, w);
+        for (t, &w) in (0..).zip(self).skip(main) {
+            add_row_entry(&mut sums, rows.start, fold, offset + t, w);
         }
         Ok(sums)
     }

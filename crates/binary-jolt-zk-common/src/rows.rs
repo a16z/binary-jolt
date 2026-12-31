@@ -117,6 +117,8 @@ pub enum RowError {
     Auxiliary,
     #[error("the planned pads overflow an index")]
     Overflow,
+    #[error("a value is not an entry of this recording's tape")]
+    Foreign,
 }
 
 /// `Σ_x weights(x)·form(x)` as one affine form.
