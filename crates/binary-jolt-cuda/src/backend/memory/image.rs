@@ -477,7 +477,7 @@ fn slot_end(op: &Op) -> u32 {
 }
 
 /// Splits the batch's schedule into its device part (the claim absorb, the
-/// coefficient squeeze and the `m` rounds through the last round challenge)
+/// phase separator, the coefficient squeeze and the `m` rounds through the last round challenge)
 /// and its 256 column absorbs. The device part absorbs the claim as a
 /// computed field, which the device writes, and keeps only the slots it
 /// uses, so its receipt holds no column slots.
@@ -499,13 +499,14 @@ fn split(schedule: &Schedule, m: usize) -> Result<[Schedule; 2], ScheduleError> 
                 channel,
                 values,
                 source: FieldSource::Slots,
-            }, Op::Squeeze { into }],
+            }, separator @ Op::AbsorbWord(_), Op::Squeeze { into }],
         ) if values == claim.inputs && values.len == 1 && into == claim.coefficients => [
             Op::Absorb {
                 channel,
                 values,
                 source: FieldSource::Computed,
             },
+            separator,
             Op::Squeeze { into },
         ],
         _ => return Err(shape_error()),

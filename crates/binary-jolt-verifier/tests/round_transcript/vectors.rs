@@ -394,6 +394,7 @@ impl Hosted<ClearDomain, F128, Vec<F128>> for TerminalMember {
 fn ordinary_final_relation_rejects_changed_terminal_claim() {
     let mut reference = Reference::default();
     reference.absorb(29u128.to_le_bytes().to_vec());
+    reference.absorb(b"bj/phase".to_vec());
     let coefficient = reference.challenge();
     let stored = vec![coefficient * f(7), coefficient * f(11)];
     reference.round(&stored);

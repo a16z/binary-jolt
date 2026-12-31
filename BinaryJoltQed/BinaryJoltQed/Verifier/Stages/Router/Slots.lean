@@ -161,6 +161,7 @@ def run (adm : Admitted) (i : In adm.logT) (m : Msg) : FS StageError (Draws × O
   let laneA ← challenge
   let laneB ← challenge
   let cin := inputClaim laneA laneB (rowPoint i) i.values
+  separatePhase
   let β ← challenge
   let (c, xs) ← rounds rounds17 2 (β * cin) m.rounds m.nonces
   unless c = expected adm laneA laneB (rowPoint i) β xs m.folds do failWith (.outputMismatch 3)
@@ -251,6 +252,7 @@ theorem run_replay {adm : Admitted} {i : In adm.logT} {m : Msg} {c : Draws} {o :
   unfold run at h
   obtain ⟨laneA, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨laneB, _, -, h⟩ := runReplay_bind_ok h
+  obtain ⟨_, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β, cs₄, -, h⟩ := runReplay_bind_ok h
   obtain ⟨⟨c', xs⟩, cs₅, hr, h⟩ := runReplay_bind_ok h
   dsimp only at h

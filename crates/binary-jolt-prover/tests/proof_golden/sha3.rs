@@ -4,37 +4,37 @@ use binary_jolt_verifier::{format::FORMAT_EPOCH, program::ProgramMode};
 
 pub(super) const INPUT_LOOP_WHIR: Golden = Golden {
     mode: ProgramMode::Committed,
-    proof: "62a0a199529ad6c11cc97c1589c152d0b6aa6ea9c78dfd0c665b40119fe8da85",
+    proof: "1770914836d76537c96a9670074b582d0ab50d2e616a9f4d64f2e40053ae332c",
     sections: None,
 };
 
 pub(super) const INPUT_LOOP_TRANSPARENT: Golden = Golden {
     mode: ProgramMode::Committed,
-    proof: "64a0c557d5658b25e2a3a7c49db8f4ffa3ced09199404b20f16d6ac66ee85442",
+    proof: "90ad00d020ecde8e833e34352bcb010f7fe3bd016726d5dbe9c4757469b96b4b",
     sections: None,
 };
 
 pub(super) const RECURSION_WHIR: Golden = Golden {
     mode: ProgramMode::Committed,
-    proof: "d1658533c193ee69607dc207705090b859e07aa775e1a0a4b16598e105d4523e",
+    proof: "fd497d34f460481b07fbb6d893e8fe646c11321c410061edc60138c4ad2558b4",
     sections: None,
 };
 
 pub(super) const RECURSION_TRANSPARENT: Golden = Golden {
     mode: ProgramMode::Committed,
-    proof: "e3ccf6a3a2183c123fbf2c0cd9a39149b0462387d91e0b1a752d195df6da0c83",
+    proof: "5789bb219a87ceeeef7d04c0fc5db5f02e0c8b079631883b790a21d7f7f0a930",
     sections: None,
 };
 
 pub(super) const LARGE_LOOP_WHIR: Golden = Golden {
     mode: ProgramMode::Committed,
-    proof: "efef05bf4a853de13ecada5fda14959f13f1ea23fd065668b7ef356772a519e5",
+    proof: "7144e721fff507e92bcbe4f2a19edf659793e5b791d881ba8da8474480b0239c",
     sections: None,
 };
 
 pub(super) const LARGE_LOOP_TRANSPARENT: Golden = Golden {
     mode: ProgramMode::Committed,
-    proof: "bee631ee88b64be13d954e129c84ffb99ccf097d07c3e5ce81b8d9cdaeef3673",
+    proof: "51833d36961a668721e225bba07f50073667352d9df7c31b4f1844aa4055aba6",
     sections: None,
 };
 
@@ -114,38 +114,38 @@ const EPOCH_5_INPUT_LOOP_WHIR_PUBLIC: Golden = Golden {
 
 const EPOCH_1_INPUT_LOOP_WHIR_PUBLIC: Golden = Golden {
     mode: ProgramMode::Public,
-    proof: "d85126836707762aece882c55434f8367f2fe5f0f33b1e598a5d14596d970a5e",
+    proof: "319cd0abcfe5a6466373f5c48d261ad342410b16b068c2145fed79ea6ee468e8",
     sections: Some(&[
         ("proof.header", "fd8f3b2f4090f2a3"),
         ("trace.commitment", "086a8393b7ef94be"),
         ("spartan.f2", "35e3a6176b50da27"),
-        ("spartan.outer", "033b3a05179f1f9e"),
-        ("router.slots", "ca2f879d8e71fa13"),
-        ("router.cycles", "4b6637bf904db359"),
-        ("memory.read.phase", "ed049108bc18f2c6"),
-        ("memory.read", "742ff44f691ed106"),
-        ("memory.value", "0c1ab252e2f45d2b"),
-        ("memory.bytecode", "675c7f2dffbe023d"),
-        ("reduce.cycles", "e09b0992e2752c77"),
-        ("grind", "370079ca52de8de3"),
-        ("computed", "a747196865e1119e"),
-        ("grind", "af5570f5a1810b7a"),
-        ("computed", "70f3a2abc51458e8"),
-        ("grind", "d86e8112f3c4c444"),
-        ("computed", "2cd3bb31c53b6c0a"),
+        ("spartan.outer", "928a09d9dcb95102"),
+        ("router.slots", "ad9cf78082d43c88"),
+        ("router.cycles", "a82208171f40108f"),
+        ("memory.read.phase", "7c9fa136d4413fa6"),
+        ("memory.read", "875c582db85b3e22"),
+        ("memory.value", "a6d2b3a374e7aa85"),
+        ("memory.bytecode", "38e3b4df6d0e40de"),
+        ("reduce.cycles", "e8ee3de569991176"),
+        ("grind", "a2711478a8193e4e"),
+        ("computed", "2dd08121b876f648"),
         ("grind", "f13ee6ed54ea2aae"),
-        ("computed", "be68595370845cb7"),
+        ("computed", "16f2471975f5bb0c"),
         ("grind", "af5570f5a1810b7a"),
-        ("computed", "0a5c3e35ae87688f"),
+        ("computed", "69cb3ecc526569f5"),
         ("grind", "af5570f5a1810b7a"),
-        ("computed", "e5caec8a52a00203"),
+        ("computed", "9a310414339457be"),
+        ("grind", "7c9fa136d4413fa6"),
+        ("computed", "922d59b3a9bc6f15"),
+        ("grind", "7c9fa136d4413fa6"),
+        ("computed", "27a0d77476fe7220"),
         ("whir.leaves", "71b4ee623caaee57"),
-        ("computed", "a5d9306c537f219e"),
+        ("computed", "655235842317efe6"),
         ("grind", "af5570f5a1810b7a"),
-        ("computed", "7e10852888fb5542"),
+        ("computed", "6c56e237f1ab6fef"),
         ("grind", "af5570f5a1810b7a"),
-        ("computed", "cf5e114f93d70980"),
-        ("grind", "35e3a6176b50da27"),
+        ("computed", "8be3ea5b4a2db802"),
+        ("grind", "d86e8112f3c4c444"),
     ]),
 };
 
@@ -158,6 +158,6 @@ pub(super) const INPUT_LOOP_WHIR_PUBLIC: Golden = match FORMAT_EPOCH {
 
 pub(super) const INPUT_LOOP_TRANSPARENT_PUBLIC: Golden = Golden {
     mode: ProgramMode::Public,
-    proof: "945967871071c934dc4f7dd6ec421a458f2edd597092cc473a146b86a4fc1d49",
+    proof: "cbd3560b96901ef7bffe500b0bea5910f6741ca4019bb85de69ed6909249b9d2",
     sections: None,
 };
