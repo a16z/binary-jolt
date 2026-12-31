@@ -3,8 +3,8 @@ use binary_jolt_arith::{Configuration, TraceExponent};
 use binary_jolt_prover::continuation::capacity::CapacityRule;
 use binary_jolt_prover::{
     continuation::{
-        AssembledChunk, ChunkBuilder, ChunkSealer, DeclarationRule, OverlappedStream, PlannedChunk,
-        RunProfile, StreamChunk,
+        AssembledChunk, ChunkBuilder, ChunkSealer, DeclarationRule, ExpansionPriority,
+        OverlappedStream, PlannedChunk, RunProfile, StreamChunk,
     },
     prover::{ClearSends, ProverPreprocessing, ProvingBackend},
 };
@@ -230,7 +230,11 @@ pub(super) trait CutPlanner: Sync {
     type Plan: Send;
     const BUFFERED_CUTS: usize = 0;
 
-    fn prepare(&self, _plan: &Self::Plan, _chunk: &AssembledChunk) -> Option<Receiver<()>> {
+    fn prepare(
+        &self,
+        _plan: &Self::Plan,
+        _chunk: &AssembledChunk,
+    ) -> Option<Receiver<ExpansionPriority>> {
         None
     }
 

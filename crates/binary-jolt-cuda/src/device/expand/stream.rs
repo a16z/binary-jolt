@@ -1,5 +1,5 @@
 use binary_jolt_arith::{BitsRow, BytecodeRow, Layout};
-use binary_jolt_prover::continuation::{AssembledChunk, PrecomputedExpandInput};
+use binary_jolt_prover::continuation::{AssembledChunk, ExpansionPriority, PrecomputedExpandInput};
 use binary_jolt_prover::plane::{
     BinaryJoltWitness, CycleReader, DigitWord, InitialRam, WitnessReader,
 };
@@ -267,7 +267,7 @@ pub(crate) struct StreamInputs {
     scratch: Arc<HostScratch>,
     prepared: Mutex<Vec<Prepared>>,
     single_cut: bool,
-    first_router: OnceLock<SyncSender<()>>,
+    first_router: OnceLock<(SyncSender<ExpansionPriority>, ExpansionPriority)>,
 }
 
 impl StreamInputs {
@@ -277,16 +277,22 @@ impl StreamInputs {
     )]
     pub(crate) fn set_host_quiet(&self, _: bool) {}
 
-    pub(crate) fn defer_successor(&self) -> Option<Receiver<()>> {
+    pub(crate) fn defer_successor(&self) -> Option<Receiver<ExpansionPriority>> {
         let (ready, wait) = sync_channel(1);
-        self.first_router.set(ready).ok()?;
+        self.first_router
+            .set((ready, ExpansionPriority::default()))
+            .ok()?;
         Some(wait)
     }
 
     pub(crate) fn release_successor(&self) {
-        if let Some(ready) = self.first_router.get() {
-            let _ = ready.try_send(());
+        if let Some((ready, priority)) = self.first_router.get() {
+            let _ = ready.try_send(priority.clone());
         }
+    }
+
+    pub(crate) fn successor_priority(&self) -> Option<&ExpansionPriority> {
+        self.first_router.get().map(|(_, priority)| priority)
     }
 
     fn record_rejected(&self, rows: &Arc<[BitsRow]>, error: ExpandInputError) {

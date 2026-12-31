@@ -4,8 +4,8 @@ use binary_jolt_arith::Configuration;
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        capacity::CapacityProfile, AssembledChunk, ChunkAssembler, ChunkBuilder, PlannedChunk,
-        ScoutedExecution,
+        capacity::CapacityProfile, AssembledChunk, ChunkAssembler, ChunkBuilder, ExpansionPriority,
+        PlannedChunk, ScoutedExecution,
     },
     prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
@@ -956,17 +956,18 @@ impl BlockSource<'_> {
         };
         let (preprocessing, genesis) = (self.preprocessing, self.genesis);
         let assembly = tracing::info_span!("continuation.block.assemble");
-        let mut first_router: Option<Receiver<()>> = None;
+        let mut first_router: Option<Receiver<ExpansionPriority>> = None;
         let mut assemble = |assembler: &mut ChunkAssembler<'_, WhirBits>,
-                            cut: PlannedChunk,
+                            mut cut: PlannedChunk,
                             release: &mut dyn FnMut()|
          -> StreamResult<()> {
             // Take the next cut off the scout queue before waiting. Only the
             // assembly thread waits, outside both the handoff and the Rayon pool.
             if let Some(ready) = first_router.take() {
-                tracing::info_span!("continuation.block.first_router_wait")
+                let priority = tracing::info_span!("continuation.block.first_router_wait")
                     .in_scope(|| ready.recv())
                     .map_err(|_| "first cut stopped before releasing assembly")?;
+                cut.yield_expansion_to(priority);
             }
             let active = assembly.enter();
             let chunk = tracing::info_span!(

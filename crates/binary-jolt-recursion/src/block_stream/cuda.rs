@@ -11,8 +11,8 @@ use binary_jolt_cuda::{
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        AssembledChunk, ChunkSealer, ChunkingError, OverlappedStream, PlannedChunk, ScoutTimings,
-        StreamChunk,
+        AssembledChunk, ChunkSealer, ChunkingError, ExpansionPriority, OverlappedStream,
+        PlannedChunk, ScoutTimings, StreamChunk,
     },
     error::BinaryJoltProverError,
     prover::{ClearSends, ProverPreprocessing, ProvingBackend},
@@ -249,7 +249,11 @@ impl CutPlanner for Streaming<'_> {
     type Plan = WorkingCut;
     const BUFFERED_CUTS: usize = 1;
 
-    fn prepare(&self, plan: &WorkingCut, chunk: &AssembledChunk) -> Option<Receiver<()>> {
+    fn prepare(
+        &self,
+        plan: &WorkingCut,
+        chunk: &AssembledChunk,
+    ) -> Option<Receiver<ExpansionPriority>> {
         if plan.prepare_expansion(chunk) {
             self.session.prepare_ingress(plan, chunk);
         }

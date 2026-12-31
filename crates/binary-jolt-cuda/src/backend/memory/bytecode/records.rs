@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, RwLockWriteGuard};
 
 use binary_jolt_arith::{BitsRow, MemoryFamily};
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -243,6 +243,7 @@ impl RecordBytecodeLayout {
     pub(super) fn fold<S: BitsCommitmentScheme>(
         &self,
         session: &CudaSession<'_>,
+        priority: Option<RwLockWriteGuard<'_, ()>>,
         layout: &BytecodeLayout,
         job: &BytecodeJob,
         (trace, bytecode_rows): (&ExpandedTrace, &[BitsRow]),
@@ -362,6 +363,7 @@ impl RecordBytecodeLayout {
                 .map_err(device)?;
             (native, prepared)
         };
+        drop(priority);
         let inputs = queued.iter().map(|m| m.input_claim()).collect::<Vec<_>>();
         let mut slots = self
             .schedule

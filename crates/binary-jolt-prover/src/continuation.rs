@@ -76,7 +76,9 @@ pub use profile::{
     Declaration, DeclarationRule, EdgeRefusal, ProfileSource, RoleExponents, RunProfile,
 };
 pub use prove::{ChunkProver, OverlappedStream, ProvenChunk, StreamChunk};
-pub use scout::{PlannedChunk, ScoutCutter, ScoutTimings, ScoutedExecution, SkippedChunk};
+pub use scout::{
+    ExpansionPriority, PlannedChunk, ScoutCutter, ScoutTimings, ScoutedExecution, SkippedChunk,
+};
 pub use seal::{
     ChunkSealer, ContinuationSnapshots, ResidentSnapshot, RetirementDropper, SnapshotSlotSide,
 };

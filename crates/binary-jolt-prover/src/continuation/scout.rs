@@ -14,7 +14,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError},
-        Arc, Condvar, Mutex, PoisonError,
+        Arc, Condvar, Mutex, PoisonError, RwLock, RwLockWriteGuard, TryLockError,
     },
     thread::{self, available_parallelism, Builder, JoinHandle, Scope},
     time::Instant,
@@ -305,7 +305,26 @@ impl SegmentSampler {
     }
 }
 
+/// Gives a foreground upload priority over new private-pool replay tasks.
+#[derive(Clone, Debug, Default)]
+pub struct ExpansionPriority(Arc<RwLock<()>>);
+
+impl ExpansionPriority {
+    /// The guard spans host preparation and submission, never device execution.
+    pub fn pause(&self) -> RwLockWriteGuard<'_, ()> {
+        self.0.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn yield_to_upload(&self) {
+        // Never hold the lock across replay, including callbacks into the sealer.
+        if let Err(TryLockError::WouldBlock) = self.0.try_read() {
+            info_span!("trace.expand.upload_wait").in_scope(|| drop(self.0.read()));
+        }
+    }
+}
+
 pub struct PlannedChunk {
+    priority: Option<ExpansionPriority>,
     cut: CutChunk,
     start: Checkpoint,
     end: Checkpoint,
@@ -360,6 +379,11 @@ struct PlannedFragment {
 }
 
 impl PlannedChunk {
+    /// Coordinate this cut's private replay with its predecessor's uploads.
+    pub fn yield_expansion_to(&mut self, priority: ExpansionPriority) {
+        self.priority = Some(priority);
+    }
+
     /// Capacities selected for this edge, including a fallback to the run profile.
     pub fn declared_profile(&self) -> Option<&CapacityProfile> {
         self.cut.sizing.as_ref()?.declared.as_ref()
@@ -2155,6 +2179,7 @@ impl ExecutionPlan {
         let log_K_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
         self.counts.fill(0);
         Ok(PlannedChunk {
+            priority: None,
             cut,
             start: mem::replace(&mut self.start, *end),
             end: *end,
