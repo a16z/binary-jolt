@@ -379,7 +379,6 @@ mod tests {
                 .unwrap();
             let proof = session.proofs.lock().unwrap().commit(&resident).unwrap();
             let reader = kernels.session().cycle_reader(inputs.witness).unwrap();
-            let expand_layout = session.shape.expand_layout().unwrap();
             use crate::device::{ExpandedTrace, TraceOrigin, TraceRows as DeviceTraceRows};
             let rows_info = DeviceTraceRows {
                 stream: None,
@@ -389,7 +388,7 @@ mod tests {
             };
             let expanded = ExpandedTrace::from_host_reader(
                 session.context(),
-                expand_layout,
+                session.shape,
                 &reader,
                 rows_info,
             )

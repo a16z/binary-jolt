@@ -166,7 +166,6 @@ impl Probe<'_> {
             let proof = session.proofs.lock().unwrap().commit(&resident).unwrap();
             assert!(self.proof.replace(proof).is_none());
             let reader = kernels.session().cycle_reader(witness).unwrap();
-            let expand_layout = session.shape.expand_layout().unwrap();
             use crate::device::{ExpandedTrace, TraceOrigin, TraceRows as DeviceTraceRows};
             let rows_info = DeviceTraceRows {
                 stream: None,
@@ -175,7 +174,7 @@ impl Probe<'_> {
                 claim: StagedRows::new(&resident).claim,
             };
             let expanded =
-                ExpandedTrace::from_host_reader(ctx, expand_layout, &reader, rows_info).unwrap();
+                ExpandedTrace::from_host_reader(ctx, session.shape, &reader, rows_info).unwrap();
             *session.expanded.lock().unwrap() = Some(expanded.bind_proof(scope));
             let mut source = ResidentPorts {
                 events: DeviceTable::from_host(ctx, tables.events, self.events.as_flattened())
