@@ -57,7 +57,7 @@ __device__ __forceinline__ F128 linear_form(const Args& a, unsigned leg, uint64_
 template <int Round>
 __global__ void bits_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
-  if constexpr (Round == 0) dict.clear();
+  if (Round == 0 || (Round == 3 && dict.owners)) dict.clear();
   const uint64_t n = uint64_t(1) << a.log_t;
   F128 sums[3] = {};
   for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
@@ -71,6 +71,8 @@ __global__ void bits_kernel(const __grid_constant__ Args a, F128Mul mul) {
       if constexpr (Round == 0) {
         x = linear_form(a, leg, 2 * i);
         y = linear_form(a, leg, 2 * i + 1);
+      } else if constexpr (Round == 4) {
+        fold_pair(a, leg, i, *a.draws[3], mul, x, y);
       } else {
         const uint64_t offset = Round == 1 ? 0 : Round == 2 ? 2 * n : n / 2;
         const uint64_t stride = n >> (Round - 1);

@@ -7,8 +7,9 @@
 //! reads every factor as a linear form `v0 + X (v0 + v1)` and multiplies the
 //! forms straight into coefficients, so a round needs no interpolation. The
 //! first pass packs the three address sequences. While binding the low
-//! three bits, identical sequences share a weighted product. Round three
-//! restores cycle order and writes bank `a` at an eighth of the cycles.
+//! three bits, identical sequences share a weighted product. When the low
+//! half has at least five bits, round three groups 32 cycles at a time and
+//! round five restores cycle order. Bits keeps cycle order throughout.
 //! Later rounds bind the previous challenge as they read one bank and
 //! write the other. The device reads each draw from the schedule. The host
 //! enqueues the whole batch and reads back only at the batch boundary.
@@ -25,7 +26,7 @@
 //! [`NativesPlan::lowered`]: the same transcript with the 256 column absorbs
 //! coalesced into one message over the same slots, so the device copies the
 //! columns once. That lowering also runs each round's wire absorb inside its
-//! grind launch. At `log T = 26` one run is 101 graph nodes
+//! grind launch. At `log T = 26` one run is 103 graph nodes
 //! ([`NativesDeclaration::graph_nodes`]).
 //! A single preparation kernel builds the weighted lookup tables and the
 //! split equality factors for each decoded round after round zero.
@@ -345,6 +346,12 @@ impl NativesPlan {
                 Launch::Group,
                 Launch::Round,
             ],
+            NativesStep::Round { round: 3, .. } if split(self.layout.log_t).0 >= 5 => {
+                &[Launch::Decode, Launch::Bits, Launch::Group, Launch::Round]
+            }
+            NativesStep::Round { round: 4, .. } if split(self.layout.log_t).0 >= 5 => {
+                &[Launch::Equality, Launch::Bits, Launch::Round]
+            }
             NativesStep::Round { round, .. } if round < self.layout.decoded_rounds() => {
                 &[Launch::Decode, Launch::Bits, Launch::Round]
             }
@@ -498,6 +505,8 @@ impl NativesLayout {
         let [a, b] = self.bank_columns().map(|column| column * self.factors());
         // A holds two full Bits legs and two half-length outputs. B holds
         // three codes and a mask per cycle, then weights, slots and IDs per group.
+        // At round three the four unused equality columns of A provide
+        // 256 bytes per 32 cycles for the second dictionary (212 bytes).
         let cycles = 1usize << self.log_t;
         let groups = cycles >> split(self.log_t).0.min(3);
         let group_bytes = 8 * size_of::<F128>() + 9 * size_of::<u32>();
@@ -545,7 +554,7 @@ impl Producer for FoldedNatives<'_> {
 /// Kernel nodes of one run of [`NativesPlan::lowered`]. [`TailMode::Auto`]
 /// captures the whole schedule as one graph, so the host submits one launch
 /// and the graph holds all of these nodes. At `log T = 26` the graph has
-/// 101 nodes when all rounds grind.
+/// 103 nodes when all rounds grind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GraphNodes {
     /// Interpreter launches: the prologue, each round's challenge draw, and
