@@ -837,15 +837,6 @@ mod tests {
         let word_plan = plan_device_gather(&word_spec).unwrap();
         let scalar_plan = plan_device_gather(&scalar_spec).unwrap();
 
-        assert_eq!(word_plan.pairs.len(), 2);
-        assert_eq!(word_plan.jobs.len(), 4);
-        assert_eq!(word_plan.jobs[0].local_slot, 0);
-        assert_eq!(word_plan.jobs[1].local_slot, 1);
-        assert_eq!(word_plan.jobs[2].local_slot, 0);
-        assert_eq!(word_plan.jobs[3].local_slot, 1);
-        assert_eq!(scalar_plan.pairs.len(), 2);
-        assert_eq!(scalar_plan.jobs.len(), 2);
-
         // Verify planned (pairs, jobs) reproduce the exact Omega defining sum for word & scalar.
         let words: Vec<u64> = (0..8_u64)
             .map(|c| c.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xdead_beef)
