@@ -6,6 +6,7 @@ use crate::grinding::GrindBits;
 use crate::whir::error::{try_vec, WhirError, WhirPart};
 use crate::whir::join_schedule::JoinSchedule;
 use crate::whir::lanes::{FinalizerSites, JoinSites, PrivateJoin};
+use crate::whir::params::MAX_DOMAIN_VARIABLES;
 
 fn cap_grinding(site: Option<GrindBits>, cap: GrindBits) -> Option<GrindBits> {
     site.map(|bits| if bits.get() > cap.get() { cap } else { bits })
@@ -249,7 +250,9 @@ impl Schedule {
     pub fn private_source(&self, mu: usize) -> Result<Self, WhirError> {
         let first = self.levels.first();
         let first = first.ok_or(WhirError::InvalidSchedule { level: 0 })?;
-        let c = mu.checked_sub(first.k + 3);
+        // Level 0's domain has `c + 7` variables.
+        let c = first.k.checked_add(3).and_then(|k| mu.checked_sub(k));
+        let c = c.filter(|&c| c <= MAX_DOMAIN_VARIABLES - 7);
         let c = c.ok_or(WhirError::InvalidSchedule { level: 0 })?;
         let geometry = BitsGeometry { log_rows: mu - 1 };
         let levels = [

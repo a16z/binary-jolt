@@ -465,7 +465,7 @@ fn kind_8_changed_auxiliary_rows_fail_at_the_joint_opening() {
     let digest = verifier.admission().selected_row().digest();
     let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
     let flip: fn(&mut [[u64; 4]]) = |rows| rows[0][0] ^= 1;
-    let changes: Changes<_> = (ClearSends, zero_traces, flip);
+    let changes: Changes<_> = (ClearSends, |_| {}, flip);
     let secret = (Seed::new([7; 32]), None);
     let proof = prove_changed(&zk, &statement, &witness, &backend, secret, changes).unwrap();
     let error = verify(&proof, &context, verifier).unwrap_err();

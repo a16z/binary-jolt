@@ -446,13 +446,20 @@ pub fn prove_changed<S: Sends<F128>>(
                   transcript: &mut BinaryJoltTranscript| {
                 let schedule = hiding.schedule.clone();
                 #[cfg(feature = "test-utils")]
-                let rows = &{
+                let (honest, rows) = (rows, &{
                     let mut rows = rows.to_vec();
                     (changes.2)(&mut rows);
                     rows
-                };
+                });
                 let committed = commit_trace(row, schedule, rows, &[], (tree, &nonce), transcript);
                 let (commitment, state, main) = committed.map_err(scheme)?;
+                // A test's changed rows are committed and opened, while the packing reads the honest rows.
+                #[cfg(feature = "test-utils")]
+                let main = {
+                    let mut honest = honest.to_vec();
+                    honest.resize(main.len(), [0; 4]);
+                    MainRows::from(honest)
+                };
                 let mut slot = auxiliary.lock().map_err(|_| scheme(BodyError::Layout))?;
                 *slot = Some((state, main));
                 Ok(commitment)

@@ -349,7 +349,7 @@ impl Coordinates {
                 // Two cells hold a row; the source holds the reduction's rows.
                 let (start, cells) = self.auxiliary();
                 let rows = 1usize.checked_shl(row_point.len() as u32);
-                if rows.is_none_or(|rows| 2 * rows > cells) {
+                if rows.is_none_or(|rows| rows > cells / 2) {
                     return Err(OpeningError::Row(row_point.len()));
                 }
                 form.bits.push(tensor(start, row_point, column_point)?);

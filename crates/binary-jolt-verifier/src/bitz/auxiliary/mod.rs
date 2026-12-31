@@ -1,5 +1,6 @@
 //! The BitZ auxiliary source: one WHIR root over the nonterminal partial tables of
-//! [`AuxLayout`], at the rate P6 chose.
+//! [`AuxLayout`]. A clear source commits them at the rate P6 chose; a hiding source commits
+//! them zero-extended to the wider main block of its private schedule.
 //!
 //! The payload is a bit table of `2^variables` bits, low coordinate first: the low seven
 //! coordinates are the bit position inside a 128-bit packed symbol, the eighth is the column
@@ -169,15 +170,18 @@ impl AuxSource {
         &self.layout
     }
 
+    /// The logical geometry of the tables, which the clear schedule commits.
     pub fn geometry(&self) -> BitsGeometry {
         self.geometry
     }
 
+    /// P6's parameter set of the clear schedule.
     pub fn parameters(&self) -> ParameterSet {
         self.parameters
     }
 
-    /// The root's WHIR schedule under its opening.
+    /// The clear root's WHIR schedule under its opening; a hiding source commits under
+    /// [`AuxHiding`]'s schedule instead.
     pub fn schedule(&self) -> Result<Schedule, WhirError> {
         TraceContext::for_opening(self.geometry, self.parameters, Self::OPENING)
             .map(TraceContext::into_schedule)
