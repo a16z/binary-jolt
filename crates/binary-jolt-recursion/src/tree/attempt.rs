@@ -97,6 +97,7 @@ pub(super) fn compute_base_child_advice(
     request_bytes: &[u8],
     base_admission: &Admission,
 ) -> Result<CachedChildAdvice, u64> {
+    let _span = tracing::info_span!("recursion.child_advice", kind = "base").entered();
     if base_admission.policy().continuation == ContinuationPolicy::RequireCertified {
         return Err(ADMISSION);
     }
@@ -136,6 +137,7 @@ fn compute_recursive_child_advice(
     frame_bytes: &[u8],
     node_admission: &Admission,
 ) -> Result<CachedChildAdvice, u64> {
+    let _span = tracing::info_span!("recursion.child_advice", kind = "recursive").entered();
     let child = Child::parse(frame_bytes)?;
     let mut obs = None;
     let ((), advice) = record_verifier_advice(ChildKind::Recursive, FRAME, || {

@@ -670,6 +670,66 @@ fn cuda_chunks_refuse_invalid_sources_and_uncertified_rows() {
     }
 }
 
+// keep: (a) a Rayon caller cannot wait for base preprocessing on its own pool
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_stream_refuses_rayon_before_node_setup() {
+    use crate::block_stream::cuda::run_strict_release_stream_with_counters;
+    use rayon::ThreadPoolBuilder;
+
+    let pool = ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    pool.install(|| {
+        let row = rows::scoped_eth_block(RV64IM_ALL_XBIGINT).unwrap();
+        let admission = Admission::admit(
+            DescriptorPolicy::with_continuations(CHUNK_CAP),
+            &row.encode(),
+        )
+        .unwrap();
+        let error = run_strict_release_stream_with_counters::<()>(
+            0,
+            cuda_two_chunk_request(&7_u64.to_le_bytes()),
+            &admission,
+            StreamPurpose::Recursive,
+            None,
+            || panic!("started node setup on a Rayon worker"),
+            |_, _| panic!("published on a Rayon worker"),
+        )
+        .err()
+        .unwrap();
+        assert!(error.to_string().contains("outside Rayon"));
+    });
+}
+
+// keep: (a) failed node setup cancels the live scout before any publication
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_node_setup_failure_stops_base_stream() {
+    use crate::block_stream::cuda::run_strict_release_stream_with_counters;
+    use std::io::Error as IoError;
+
+    let row = rows::scoped_eth_block(RV64IM_ALL_XBIGINT).unwrap();
+    let admission = Admission::admit(
+        DescriptorPolicy::with_continuations(CHUNK_CAP),
+        &row.encode(),
+    )
+    .unwrap();
+    let error = run_strict_release_stream_with_counters(
+        0,
+        cuda_two_chunk_request(&7_u64.to_le_bytes()),
+        &admission,
+        StreamPurpose::Recursive,
+        None,
+        || Err::<(), _>(IoError::other("node setup failed").into()),
+        |_, _| panic!("published despite node setup failure"),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        error.downcast_ref::<IoError>().unwrap().to_string(),
+        "node setup failed"
+    );
+}
+
 // keep: (a) strict CUDA chunks and nodes run in order and match the CPU root
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
 #[test]

@@ -77,6 +77,13 @@ use types::{CutPlanner, Fixed};
 type StreamResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 type PreparedChunk<P> = (AssembledChunk, ChunkCut, Option<CapacityProfile>, P);
 
+fn check_stream_thread() -> PipelineResult<()> {
+    if rayon::current_thread_index().is_some() {
+        return Err("the CPU continuation stream must run outside Rayon workers".into());
+    }
+    Ok(())
+}
+
 #[cfg(any(
     feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
@@ -636,9 +643,7 @@ impl ProgramRequest<'_> {
         mut observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
         mut emit_marker: impl FnMut(Value) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
-        if rayon::current_thread_index().is_some() {
-            return Err("the CPU continuation stream must run outside Rayon workers".into());
-        }
+        check_stream_thread()?;
         let mut marker_sink = |row: Value| emit_marker(row).map_err(|error| error.to_string());
         prove_inner(
             self,
@@ -708,9 +713,7 @@ impl ProgramRequest<'_> {
         counters: Option<&BaseCounters>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
-        if rayon::current_thread_index().is_some() {
-            return Err("the CPU continuation stream must run outside Rayon workers".into());
-        }
+        check_stream_thread()?;
         prove_inner(
             self,
             prepared,
