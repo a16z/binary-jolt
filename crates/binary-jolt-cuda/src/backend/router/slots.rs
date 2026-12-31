@@ -35,21 +35,18 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::{One, Zero, F128};
 
 use super::schedule::{error, hosted_schedule, HostedWindow};
-use super::{
-    device, finish_and_replay, mark_skipped, prover, seed, shape_error,
-    straddle_dimensions_from_ports, values, SLOTS,
-};
+use super::{device, finish_and_replay, mark_skipped, prover, seed, shape_error, values, SLOTS};
 use crate::device::schedule::{
     bigint::MixedSlotMember,
     preparation_pool,
     router_slots::{
-        device_gather::gather_scratch_words, DeviceGatherContext, FoldProgram, PrefixInput,
-        ResidentGatherPlan, ResidentPrefixTables, RouterSlotsInputs, RouterSlotsProgram, SlotsStep,
-        StagedFold, TraceOrigin,
+        device_gather::gather_scratch_words, DeviceGatherContext, FoldProgram,
+        ResidentPrefixTables, RouterSlotsInputs, RouterSlotsProgram, SlotsStep, StagedFold,
+        TraceOrigin,
     },
     ScheduleError, TailMode,
 };
-use crate::device::{DeviceTable, StreamArtifacts, TableId, ROUTER_SLOTS};
+use crate::device::{StreamArtifacts, TableId, ROUTER_SLOTS};
 use crate::{CudaSession, Shape};
 
 const BATCH: &str = "router.slots";
@@ -171,12 +168,6 @@ fn admit_slots_members<'a>(
     }
     let _ = MixedSlotMember::validate_batch(&admitted)?;
     Ok((admitted, exit_shares))
-}
-
-enum PreparedSlots {
-    Native,
-    Bound(DeviceTable<F128>, ResidentGatherPlan),
-    Resident(ResidentPrefixTables),
 }
 
 #[derive(Debug)]
@@ -412,14 +403,8 @@ impl CudaSession<'_> {
                     self.ensure_crossing_maps(proof, checked, trace, ports)
                 })?;
                 if let Some((maps, invocation)) = ensured.filter(|(maps, _)| {
-                    if maps.counted_from(ports) {
-                        maps.records().map(|entry| entry.map(|(log, _)| log)) == straddle_records
-                    } else {
-                        maps.matches_records(straddle_dimensions_from_ports(
-                            straddle_records,
-                            ports,
-                        ))
-                    }
+                    maps.counted_from(ports)
+                        && maps.records().map(|entry| entry.map(|(log, _)| log)) == straddle_records
                 }) {
                     Some((maps, invocation))
                 } else {
@@ -434,23 +419,7 @@ impl CudaSession<'_> {
                 })
             };
             let (job, selected, fold) = if members.is_empty() {
-                (
-                    &layout.native,
-                    PreparedSlots::Native,
-                    stage(&layout.native)?,
-                )
-            } else if let Some((fields, plan)) = self.take_resident_prefix(proof) {
-                if plan.member_count() != members.len()
-                    || members
-                        .iter()
-                        .any(|member| !member.exits() || member.degrees() != GATHER_DEGREES)
-                {
-                    return Err(device(shape_error()));
-                }
-                let job = layout
-                    .select_resident(members.len(), plan.shares())
-                    .map_err(device)?;
-                (job, PreparedSlots::Bound(fields, plan), stage(job)?)
+                (&layout.native, None, stage(&layout.native)?)
             } else {
                 let (mixed, shares) =
                     admit_slots_members(&members, checked.families()).map_err(device)?;
@@ -466,7 +435,7 @@ impl CudaSession<'_> {
                     &fold,
                     &mixed,
                 )?;
-                (job, PreparedSlots::Resident(tables), fold)
+                (job, Some(tables), fold)
             };
             Ok((job, selected, crossings, fold))
         })();
@@ -529,25 +498,18 @@ impl CudaSession<'_> {
             let crossings_ref = crossings.as_ref().map(|(maps, inv)| (maps, *inv));
             let pool = preparation_pool().map_err(device)?;
             let (run, terminals) = self.with_router_trace(proof, |trace| {
-                let submit = |prefix: PrefixInput<'_>| {
-                    job.run_resident_input(
-                        self.context(),
-                        trace,
-                        fold,
-                        call,
-                        (prefix, crossings_ref),
-                        || {
-                            if let Some(cycles) = routers.cycles.as_ref() {
-                                pool.install(|| cycles.prepare_codes());
-                            }
-                        },
-                    )
-                };
-                match selected {
-                    PreparedSlots::Native => submit(PrefixInput::Host(&[])),
-                    PreparedSlots::Bound(fields, plan) => submit(PrefixInput::Bound(fields, &plan)),
-                    PreparedSlots::Resident(prefix) => submit(PrefixInput::Resident(&prefix)),
-                }
+                job.run_resident_input(
+                    self.context(),
+                    trace,
+                    fold,
+                    call,
+                    (selected.as_ref(), crossings_ref),
+                    || {
+                        if let Some(cycles) = routers.cycles.as_ref() {
+                            pool.install(|| cycles.prepare_codes());
+                        }
+                    },
+                )
             })?;
             let reduced =
                 finish_and_replay(job.schedule(), transcript, &mut values, &run, out, send)

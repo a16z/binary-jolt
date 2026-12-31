@@ -52,7 +52,6 @@ use binary_jolt_verifier::stages::spartan::lane::Output;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::wire::WhirCommitment;
-use jolt_field::F128;
 use jolt_program::preprocess::PublicIoMemory;
 use std::collections::BTreeSet;
 use std::error::Error as StdError;
@@ -79,18 +78,15 @@ use crate::device::schedule::bigint::{
 use crate::device::schedule::ram::ports::{
     history::HistoryIdentity, CompactPortIdentity, CompactPortIngress, CompactPortLease,
 };
-use crate::device::schedule::router_slots::{
-    CrossingMaps, ResidentGatherPlan, ResidentPrefixTables,
-};
+use crate::device::schedule::router_slots::{CrossingMaps, ResidentPrefixTables};
 use crate::device::schedule::ScheduleError;
 use crate::device::telemetry::{self, Execution, Observation, Phase, ProofExecution, Stage};
 use crate::device::whir::{
     self, ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows,
 };
-use crate::device::DeviceTable;
 use crate::device::{
-    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, ExpandedTrace, GpuError, HostScratch,
-    OpError, ProofContext, Shape, StreamInputs,
+    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, ExpandedTrace, GpuError, OpError,
+    ProofContext, Shape, StreamInputs,
 };
 use crate::device::{TraceOrigin, TraceRows as ExpandedTraceRows};
 use crate::CudaError;
@@ -283,13 +279,7 @@ impl CudaBackend {
                 expanded,
                 replay_invocation: Mutex::default(),
                 crossings: Mutex::default(),
-                resident_prefix: Mutex::default(),
                 snapshots: Arc::default(),
-                host_scratch: stream
-                    .as_ref()
-                    .map(|s| s.shared_scratch())
-                    .or_else(|| oracles.map(|o| Arc::clone(&o.host_scratch)))
-                    .unwrap_or_default(),
                 stream,
                 resident_state: Mutex::new(resident_state),
                 release_completions: Mutex::default(),
@@ -406,10 +396,7 @@ pub struct SessionResources<'a> {
     replay_invocation: Mutex<Option<(ProofScope, u64)>>,
     /// Validated replay crossing bitmaps published for the active proof's routers.
     crossings: Mutex<Option<CrossingMaps>>,
-    /// Pre-built device-resident prefix pairs for the active proof's `router.slots`.
-    resident_prefix: Mutex<Option<(ProofScope, DeviceTable<F128>, ResidentGatherPlan)>>,
     snapshots: Arc<SnapshotRegistry>,
-    host_scratch: Arc<HostScratch>,
     stream: Option<Arc<StreamInputs>>,
     resident_state: Mutex<ResidentSessionState>,
     release_completions: Mutex<StrictReleaseTracker>,
@@ -483,7 +470,6 @@ impl CudaSession<'_> {
     pub(crate) fn working_inputs(&self, shape: &Shape) -> Option<Arc<StreamInputs>> {
         let mut inputs = shape.stream_inputs()?;
         inputs.set_single_cut();
-        inputs.share_scratch(&self.host_scratch);
         Some(Arc::new(inputs))
     }
 
@@ -599,40 +585,6 @@ impl CudaSession<'_> {
         Ok(Some((maps, invocation)))
     }
 
-    /// Publishes pre-built device-resident prefix gather pairs for `proof`'s
-    /// `router.slots` execution (`RouterSlotsProgram::run_resident_prefix`).
-    pub fn publish_resident_prefix(
-        &self,
-        proof: ProofScope,
-        fields: DeviceTable<F128>,
-        plan: ResidentGatherPlan,
-    ) -> Result<(), ScheduleError> {
-        if fields.is_read_only() || !self.context().same_context(&fields.ctx) {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        }
-        let mut slot = self
-            .resident_prefix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = Some((proof, fields, plan));
-        Ok(())
-    }
-
-    pub(crate) fn take_resident_prefix(
-        &self,
-        proof: ProofScope,
-    ) -> Option<(DeviceTable<F128>, ResidentGatherPlan)> {
-        let mut slot = self
-            .resident_prefix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if slot.as_ref().is_some_and(|(owner, _, _)| *owner == proof) {
-            slot.take().map(|(_, fields, plan)| (fields, plan))
-        } else {
-            None
-        }
-    }
-
     /// Drops the session's leases on the crossing maps. The plan keeps their
     /// tables through `router.cycles` and reuses the bytes from `memory.read` on.
     pub(crate) fn release_crossing_maps(&self) {
@@ -648,10 +600,6 @@ impl CudaSession<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
         self.release_crossing_maps();
-        *self
-            .resident_prefix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = None;
         *self
             .resident_slots_prefix
             .lock()

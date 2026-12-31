@@ -5,11 +5,9 @@ mod slots;
 use std::sync::atomic::Ordering;
 use std::sync::PoisonError;
 
-use binary_jolt_arith::straddle::Family;
 #[cfg(feature = "test-utils")]
 use binary_jolt_arith::Bytecode;
 use binary_jolt_arith::Layout;
-use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::event::Action;
@@ -74,25 +72,6 @@ impl RouterLayouts {
             .as_ref()
             .is_some_and(|cycles| cycles.origin.layout == *layout && cycles.binary == occupied)
     }
-}
-
-pub(super) fn straddle_dimensions_from_ports(
-    declared: [Option<usize>; 2],
-    ram_ports: &RamPortEvents,
-) -> [Option<(usize, usize)>; 2] {
-    let mut counts = [0_usize; 2];
-    let load_id = Family::StraddleLoad.ram_port_id();
-    let store_id = Family::StraddleStore.ram_port_id();
-    for (_, group) in ram_ports.groups() {
-        for id in group.port_ids() {
-            if id.family == load_id {
-                counts[0] += 1;
-            } else if id.family == store_id {
-                counts[1] += 1;
-            }
-        }
-    }
-    [0, 1].map(|i| declared[i].map(|exp| (exp, counts[i])))
 }
 
 impl CudaSession<'_> {

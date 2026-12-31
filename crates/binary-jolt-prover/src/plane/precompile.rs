@@ -57,12 +57,9 @@ impl Advice {
             Self::Resident => &[],
             Self::Device(input, cache) => cache.get_or_init(|| {
                 let mut rows: Vec<_> = input
-                    .m_ops
-                    .retained()
-                    .into_iter()
-                    .flatten()
+                    .binary_ops
+                    .iter()
                     .map(|op| op.cycle as usize)
-                    .chain(input.binary_ops.iter().map(|op| op.cycle as usize))
                     .chain(input.port_calls.iter().map(|call| call.cycle as usize))
                     .collect();
                 rows.sort_unstable();
@@ -156,18 +153,14 @@ impl PrecompileCycles {
         sidecars: &Arc<DeviceSidecars>,
     ) -> Result<Self, PrecompileReplayError> {
         let mut out = Self::default();
-        let (m, binary, ports) = (
-            sidecars.m_ops.retained().unwrap_or_default(),
-            &sidecars.binary_ops,
-            &sidecars.port_calls,
-        );
-        let resident = sidecars.m_ops.resident_counts();
-        let advice = resident
-            .into_iter()
-            .flatten()
+        let (binary, ports) = (&sidecars.binary_ops, &sidecars.port_calls);
+        let advice = sidecars
+            .m_ops
+            .0
+            .iter()
             .copied()
             .chain(sidecars.resident_bigint_counts.map(u64::from))
-            .try_fold(m.len() + binary.len() + ports.len(), |n, count| {
+            .try_fold(binary.len() + ports.len(), |n, count| {
                 n.checked_add(usize::try_from(count).ok()?)
             })
             .filter(|&n| n <= cycles)
@@ -175,15 +168,9 @@ impl PrecompileCycles {
                 stream: PrecompileStream::Advice,
                 cycle: cycles,
             })?;
-        ordered(m, |op| op.cycle)?;
+
         ordered(binary, |op| op.cycle)?;
         ordered(ports, |call| call.cycle)?;
-        if let Some(op) = m.last().filter(|op| op.cycle as usize >= cycles) {
-            return Err(PrecompileReplayError::Row {
-                stream: PrecompileStream::Advice,
-                cycle: op.cycle as usize,
-            });
-        }
         for op in &sidecars.binary_ops {
             let cycle = op.cycle as usize;
             if cycle >= cycles || op.flavour > 2 {
@@ -235,8 +222,6 @@ impl PrecompileCycles {
                 PortCall::Bigint(_) => out.bigint_calls.push(cycle),
             }
         }
-        disjoint(ports, m, |call| call.cycle, |op| op.cycle)?;
-        disjoint(binary, m, |op| op.cycle, |op| op.cycle)?;
         disjoint(binary, ports, |op| op.cycle, |call| call.cycle)?;
         out.counts = ReplayCounts {
             advice,
@@ -247,12 +232,13 @@ impl PrecompileCycles {
             bigint_calls: out.bigint_calls.len(),
             bigint_lanes: 0,
         };
-        out.advice =
-            if resident.is_some() || sidecars.resident_bigint_counts.iter().any(|&n| n != 0) {
-                Advice::Resident
-            } else {
-                Advice::Device(Arc::clone(sidecars), OnceLock::new())
-            };
+        out.advice = if !sidecars.m_ops.is_empty()
+            || sidecars.resident_bigint_counts.iter().any(|&n| n != 0)
+        {
+            Advice::Resident
+        } else {
+            Advice::Device(Arc::clone(sidecars), OnceLock::new())
+        };
         Ok(out)
     }
 

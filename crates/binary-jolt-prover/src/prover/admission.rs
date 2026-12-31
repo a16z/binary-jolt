@@ -734,18 +734,7 @@ impl WitnessAdmission {
         };
         let arithmetic = BigintHeader {
             counts: decoded.calls.bigint_counts,
-            integer_counts: witness
-                .records
-                .sidecars
-                .m_ops
-                .resident_counts()
-                .copied()
-                .unwrap_or_else(|| {
-                    decoded
-                        .integer
-                        .as_deref()
-                        .map_or_else(Default::default, |r| r.counts().map(|c| c as u64))
-                }),
+            integer_counts: witness.records.sidecars.m_ops.0,
         };
         let declared = calls
             .declare(

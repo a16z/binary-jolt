@@ -4,8 +4,6 @@
 
 mod admission;
 mod bigint;
-#[cfg(test)]
-mod context;
 mod history;
 pub(crate) use history::ExecHistory;
 mod place;
@@ -16,13 +14,6 @@ mod tape;
 pub(crate) use bigint::ExecSidecarArena;
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-pub use context::{
-    execute_segments_on_context, poison_exec_outputs, read_committed_sheet, read_exec_raw_sidecars,
-    read_exec_status, upload_exec_chunk, ExecArena, ExecContextOutputs, ExecPreparedChunk,
-    ExecRawSidecars, ExecUploadedChunk,
-};
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::iter;
@@ -1117,51 +1108,6 @@ impl PackedRecords {
     }
 }
 
-/// Derives CSR per-segment record counts from cumulative `fragment_record_offsets`
-/// (zero at segment 0) and chunk-end `total_record_counts` (`cut.record_counts`).
-pub fn pack_expected_records_from_offsets(
-    fragment_record_offsets: &[u64],
-    total_record_counts: &[u64],
-) -> Result<PackedRecords, ExecError> {
-    let domains = total_record_counts.len();
-    if domains == 0 {
-        return Err(ExecError::Geometry("record domains are required"));
-    }
-    let rows = fragment_record_offsets.chunks_exact(domains);
-    if rows.len() == 0 || !rows.remainder().is_empty() {
-        return Err(ExecError::Geometry(
-            "fragment_record_offsets length invalid",
-        ));
-    }
-    if fragment_record_offsets[..domains].iter().any(|&v| v != 0) {
-        return Err(ExecError::Geometry("first fragment_record_offsets nonzero"));
-    }
-    // Workers emit sparse counts directly. Only their span indices need
-    // rebasing, and the ordered collection preserves fragment order.
-    let stride = domains
-        .checked_mul(256)
-        .ok_or(ExecError::Overflow("record stride"))?;
-    let batches = fragment_record_offsets
-        .par_chunks(stride)
-        .enumerate()
-        .map(|(i, batch)| {
-            let mut out = PackedRecords::default();
-            for (j, current) in batch.chunks_exact(domains).enumerate() {
-                let next = i * stride + (j + 1) * domains;
-                let end = fragment_record_offsets[next..]
-                    .get(..domains)
-                    .unwrap_or(total_record_counts);
-                out.push_counts(current.iter().zip(end).map(|(&a, &b)| {
-                    b.checked_sub(a)
-                        .ok_or(ExecError::Geometry("non-monotone fragment_record_offsets"))
-                }))?;
-            }
-            Ok::<_, ExecError>(out)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    join_record_batches(batches, rows.len())
-}
-
 fn join_record_batches(
     batches: Vec<PackedRecords>,
     segments: usize,
@@ -1219,7 +1165,7 @@ pub struct ExecChunkSpec {
 /// accepts only descriptors constructed by `validate_partition`. It derives
 /// disjoint row and sidecar ranges by checked prefix sums, checks adjacent
 /// checkpoints and rejects gaps or overlaps in the caller's port ranges.
-/// Both arena adapters upload those immutable descriptors under an exclusive
+/// The executor uploads these immutable descriptors under an exclusive
 /// scratch lease. The device checks bounds within each assigned range.
 #[derive(Clone, Debug)]
 pub struct ExecChunkInput {
@@ -2293,6 +2239,8 @@ fn enqueue_segments<'a>(
 
 /// Arena-resident outputs produced by [`execute_planned_segments`].
 pub(crate) struct ArenaExecOutput {
+    #[cfg(all(test, feature = "test-utils"))]
+    raw_binary: usize,
     pub post_words: Vec<u64>,
     pub words: Vec<DeviceTable<u64>>,
     pub index: DeviceTable<u32>,
@@ -2633,6 +2581,8 @@ pub(crate) fn execute_planned_segments(
         .in_scope(|| admission::records(&arena.scratch, &args, chunk, &program.raw_tape_pool))?;
     drop(prog_tbl);
     Ok(ArenaExecOutput {
+        #[cfg(all(test, feature = "test-utils"))]
+        raw_binary: bin_off,
         post_words,
         words,
         index,

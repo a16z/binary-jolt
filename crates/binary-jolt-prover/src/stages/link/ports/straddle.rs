@@ -1,10 +1,9 @@
 //! Straddle records in public tile order and their virtual input words.
 
-use super::{port, straddle_rows::Rank, Lanes, PortRecord, StraddleRows};
+use super::{port, Lanes, PortRecord, StraddleRows};
 use crate::{
     error::BinaryJoltProverError,
     family::scatter::{band_record_range, live_row_count, BandJob},
-    family::{DeviceRecords, DeviceStraddle},
     plane::{CycleReader, DigitWord},
 };
 #[cfg(test)]
@@ -22,7 +21,7 @@ use binary_jolt_verifier::stages::reduce::ports::{
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use rayon::prelude::{
     IndexedParallelIterator, IntoParallelIterator, IntoParallelRefIterator,
-    IntoParallelRefMutIterator, ParallelIterator, ParallelSlice,
+    IntoParallelRefMutIterator, ParallelIterator,
 };
 #[cfg(test)]
 use std::ops::Range;
@@ -43,12 +42,6 @@ pub(crate) struct RawStraddle {
 
 pub(crate) struct StraddleEvents<T = RawStraddle> {
     by_class: Box<[Vec<T>; RecordType::STRADDLE_CLASSES]>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CrossingIndex {
-    pub(super) row: u32,
-    pub(super) ordinal: u32,
 }
 
 impl<T> Default for StraddleEvents<T> {
@@ -166,114 +159,6 @@ impl StraddleEvents {
                 Ok(())
             })?;
         Ok(Self { by_class })
-    }
-
-    pub(crate) fn from_device_sidecars(
-        straddles: &[DeviceStraddle],
-        cycles: usize,
-    ) -> Result<StraddleEvents<CrossingIndex>, BinaryJoltProverError> {
-        const SCAN_CHUNK: usize = 4096;
-        if straddles.is_empty() {
-            return Ok(StraddleEvents::default());
-        }
-        let parts = straddles
-            .par_chunks(SCAN_CHUNK)
-            .enumerate()
-            .map(|(chunk_idx, chunk)| -> Result<_, BinaryJoltProverError> {
-                let mut by_class: [Vec<CrossingIndex>; RecordType::STRADDLE_CLASSES] =
-                    std::array::from_fn(|_| Vec::new());
-                let mut family_counts = [0_usize; 2];
-                let mut previous = (chunk_idx * SCAN_CHUNK)
-                    .checked_sub(1)
-                    .and_then(|last| straddles.get(last))
-                    .map(|entry| entry.cycle as usize);
-                for (local, entry) in chunk.iter().enumerate() {
-                    let cycle = entry.cycle as usize;
-                    if cycle >= cycles || previous.is_some_and(|last| last >= cycle) {
-                        return Err(RamPortError::Shape.into());
-                    }
-                    previous = Some(cycle);
-                    let (slot, family, kind) = match entry.kind_code {
-                        1..=8 => (
-                            0,
-                            Family::StraddleLoad,
-                            Family::StraddleLoad.kinds()[usize::from(entry.kind_code - 1)],
-                        ),
-                        9..=11 => (
-                            1,
-                            Family::StraddleStore,
-                            Family::StraddleStore.kinds()[usize::from(entry.kind_code - 9)],
-                        ),
-                        _ => return Err(RamPortError::Shape.into()),
-                    };
-                    if slot == 0 && entry.delta != [0, 0] {
-                        return Err(RamPortError::Shape.into());
-                    }
-                    let class = RecordType::straddle(Pair {
-                        kind,
-                        offset: entry.offset,
-                    })
-                    .filter(|class| class.family().code() == family.kind())
-                    .ok_or(RamPortError::Shape)?;
-                    let class_idx = class.straddle_index().ok_or(RamPortError::Shape)?;
-                    let base =
-                        usize::try_from(entry.ram_index).map_err(|_| RamPortError::Capacity)?;
-                    let _ = base.checked_add(2).ok_or(RamPortError::Capacity)?;
-                    let ordinal = family_counts[slot];
-                    family_counts[slot] = ordinal.checked_add(1).ok_or(RamPortError::Capacity)?;
-                    let bucket = by_class.get_mut(class_idx).ok_or(RamPortError::Shape)?;
-                    bucket.try_reserve(1).map_err(|_| RamPortError::Capacity)?;
-                    bucket.push(CrossingIndex {
-                        row: u32::try_from(chunk_idx * SCAN_CHUNK + local)
-                            .map_err(|_| RamPortError::Capacity)?,
-                        ordinal: ordinal as u32,
-                    });
-                }
-                Ok((by_class, family_counts))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-
-        let mut family_bases = Vec::with_capacity(parts.len());
-        let mut running_family = [0_usize; 2];
-        let mut counts = [0_u64; RecordType::STRADDLE_CLASSES];
-        for (by_class, family_counts) in &parts {
-            family_bases.push(running_family);
-            for (running, &added) in running_family.iter_mut().zip(family_counts) {
-                *running = running.checked_add(added).ok_or(RamPortError::Capacity)?;
-            }
-            for (dst, src) in counts.iter_mut().zip(by_class) {
-                *dst = dst
-                    .checked_add(src.len() as u64)
-                    .ok_or(RamPortError::Capacity)?;
-            }
-        }
-
-        let mut by_class: Box<[Vec<CrossingIndex>; RecordType::STRADDLE_CLASSES]> =
-            Box::new(std::array::from_fn(|_| Vec::new()));
-        by_class
-            .as_mut_slice()
-            .par_iter_mut()
-            .enumerate()
-            .try_for_each(|(class_idx, dest)| -> Result<(), BinaryJoltProverError> {
-                let total_len =
-                    usize::try_from(counts[class_idx]).map_err(|_| RamPortError::Capacity)?;
-                if total_len == 0 {
-                    return Ok(());
-                }
-                dest.try_reserve_exact(total_len)
-                    .map_err(|_| RamPortError::Capacity)?;
-                let slot = usize::from(class_idx >= RecordType::LOAD_CLASSES);
-                for ((chunk_buckets, _), bases) in parts.iter().zip(&family_bases) {
-                    let base = bases[slot];
-                    for &index in &chunk_buckets[class_idx] {
-                        let ordinal = u32::try_from(index.ordinal as usize + base)
-                            .map_err(|_| RamPortError::Capacity)?;
-                        dest.push(CrossingIndex { ordinal, ..index });
-                    }
-                }
-                Ok(())
-            })?;
-        Ok(StraddleEvents { by_class })
     }
 }
 
@@ -489,41 +374,6 @@ pub(crate) fn resident_straddle_records(
         return Err(RamPortError::Capacity.into());
     }
     Ok(rows)
-}
-
-pub(crate) fn device_straddle_records(
-    descriptor: &FamilyDescriptor,
-    events: StraddleEvents<CrossingIndex>,
-    inputs: &Arc<DeviceRecords>,
-) -> Result<[StraddleRows; 2], BinaryJoltProverError> {
-    let placed = place_straddles(
-        descriptor,
-        events,
-        |_| None,
-        |family, pair, index| {
-            let s = inputs
-                .sidecars
-                .straddles
-                .host_rows()
-                .get(index.row as usize)
-                .ok_or(RamPortError::Shape)?;
-            if (family == Family::StraddleStore) != (s.kind_code > 8) {
-                return Err(RamPortError::Shape.into());
-            }
-            Ok((
-                Some(Rank {
-                    index: *index,
-                    pair,
-                }),
-                (),
-            ))
-        },
-    )?;
-    let [(loads, _), (stores, _)] = placed;
-    Ok([
-        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleLoad, loads),
-        StraddleRows::indexed(Arc::clone(inputs), Family::StraddleStore, stores),
-    ])
 }
 
 type PlacedRows<R, D> = [(Vec<R>, Vec<D>); 2];
@@ -1052,10 +902,7 @@ mod placement_tests {
 
 #[cfg(all(test, feature = "test-utils"))]
 mod tests {
-    use super::{
-        device_straddle_records, resident_straddle_records, straddle_counts, DeviceRecords,
-        RecordType, StraddleEvents, WordSource,
-    };
+    use super::{resident_straddle_records, RecordType, WordSource};
     use crate::prover::device_witness_tests::extract_device_sidecars;
     use crate::{
         backend::BinaryJoltBackend,
@@ -1072,7 +919,6 @@ mod tests {
         whir::WhirBits,
     };
     use std::error::Error;
-    use std::sync::Arc;
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
     // keep: (c) parallel reconstruction preserves both live prefixes across interleaved accesses
@@ -1109,9 +955,8 @@ mod tests {
             family.straddles[1].host_slices().ok_or("missing stores")?,
         ];
         let cycles = prepared.witness.cycle_count();
-        let (sidecars, post) = extract_device_sidecars(&prepared.witness);
-        let events = StraddleEvents::from_device_sidecars(sidecars.straddles.host_rows(), cycles)?;
-        let mut counts = straddle_counts(&events);
+        let (sidecars, _) = extract_device_sidecars(&prepared.witness);
+        let mut counts = *sidecars.straddles.0;
         let resident = resident_straddle_records(checked.families(), &counts)?;
         for (placed, dense) in resident.iter().zip(&family.straddles) {
             assert_eq!(placed.len(), dense.len());
@@ -1123,21 +968,6 @@ mod tests {
             .ok_or("missing crossing")?;
         *used = cycles as u64 + 1;
         assert!(resident_straddle_records(checked.families(), &counts).is_err());
-        let inputs = Arc::new(DeviceRecords::new(sidecars, post, cycles)?);
-        let indexed = device_straddle_records(checked.families(), events, &inputs)?;
-        let supports = family.straddle_counts()?;
-        for ((rows, dense), support) in indexed.iter().zip(&family.straddles).zip(supports) {
-            assert_eq!(rows.len(), dense.len());
-            assert_eq!(rows.live(), dense.live());
-            assert_eq!(rows.port_records(), dense.port_records());
-            assert_eq!(rows.indexed_counts()?.flatten(), support.flatten());
-            for rank in 0..rows.len() {
-                assert_eq!(rows.cycle(rank), dense.cycle(rank));
-                assert_eq!(rows.read(rank), dense.read(rank));
-                assert_eq!(rows.ordinal(rank), dense.ordinal(rank));
-                assert_eq!(rows.delta(rank), dense.delta(rank));
-            }
-        }
         assert_eq!((loads.len(), stores.len()), (1025, 1025));
         assert_eq!((load_reads.len(), store_reads.len()), (1025, 1025));
         assert!(stores.iter().is_sorted_by(|a, b| a.cycle < b.cycle));

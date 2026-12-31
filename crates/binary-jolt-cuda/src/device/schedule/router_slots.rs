@@ -24,10 +24,8 @@ pub use program::{route_weights, FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOUR
 use program::{shards, Addresses, RouteWeights, MAX_TRACE_WORDS};
 pub(crate) use program::{FoldArgs, SelectorProgram};
 
-use binary_jolt_arith::straddle::Family;
 use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_kernels::router::shape::RouterShape;
-use binary_jolt_prover::stages::hosted::device::BridgeGatherSpec;
 use binary_jolt_transcript::schedule::{
     EndState, Failure, FieldSource, Op, RoundForm, Run, Schedule, ValueRange, Values,
 };
@@ -46,10 +44,11 @@ use crate::device::expand::TraceRows;
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::plan::{PlanError, TableId};
 use crate::device::{whir, DeviceTable, ExpandedTrace, ProofContext, Shape};
+#[cfg(test)]
 use crate::CudaSession;
 pub(crate) use device_gather::DeviceGatherContext;
 pub(crate) use hosted::validate_gather;
-pub use hosted::{validate_resident_gather_fields, ResidentGatherPlan, ResidentPrefixTables};
+pub use hosted::ResidentPrefixTables;
 use hosted::{GatherExit, GatherLayout, GatherRound, GatherTables, PrefixPlan};
 
 /// Router shapes, in `ROUTERS` order.
@@ -726,14 +725,8 @@ pub(crate) struct CrossingUploadLayout {
 pub(crate) struct CrossingInput {
     source: RamPortEvents,
     log_t: u32,
-    bitmaps: CrossingMasks,
+    bitmaps: [Option<DeviceTable<u64>>; 2],
     counts: [usize; 2],
-}
-
-#[derive(Debug)]
-enum CrossingMasks {
-    Host([Vec<u64>; 2]),
-    Resident([Option<DeviceTable<u64>>; 2]),
 }
 
 impl CrossingUploadLayout {
@@ -762,41 +755,9 @@ impl CrossingUploadLayout {
         CrossingInput {
             source: source.clone(),
             log_t: self.log_t,
-            bitmaps: CrossingMasks::Resident(masks),
+            bitmaps: masks,
             counts,
         }
-    }
-
-    pub(crate) fn prepare_input(
-        &self,
-        ram_ports: &RamPortEvents,
-    ) -> Result<CrossingInput, ScheduleError> {
-        let refuse = || ScheduleError::at(0, Failure::TableShape);
-        let cycles = 1_usize.checked_shl(self.log_t).ok_or_else(refuse)?;
-        let mut bitmaps = [vec![0_u64; self.words], vec![0_u64; self.words]];
-        let mut counts = [0_usize; 2];
-        let load_id = Family::StraddleLoad.ram_port_id();
-        let store_id = Family::StraddleStore.ram_port_id();
-        for (cycle, group) in ram_ports.groups() {
-            if cycle >= cycles {
-                return Err(refuse());
-            }
-            for id in group.port_ids() {
-                if id.family == load_id {
-                    bitmaps[0][cycle >> 6] |= 1_u64 << (cycle & 63);
-                    counts[0] += 1;
-                } else if id.family == store_id {
-                    bitmaps[1][cycle >> 6] |= 1_u64 << (cycle & 63);
-                    counts[1] += 1;
-                }
-            }
-        }
-        Ok(CrossingInput {
-            source: ram_ports.clone(),
-            log_t: self.log_t,
-            bitmaps: CrossingMasks::Host(bitmaps),
-            counts,
-        })
     }
 
     pub(crate) fn declare(shape: &mut Shape) -> Result<Self, ScheduleError> {
@@ -832,29 +793,20 @@ impl CrossingUploadLayout {
         if identity.log_t != self.log_t {
             return Err(refuse());
         }
-        let prepared = lock(&trace.crossing_input).take();
-        let input = match prepared {
-            Some(input) if input.log_t == self.log_t && input.source.shares_source(ram_ports) => {
-                input
-            }
-            Some(_) => return Err(refuse()),
-            None => self.prepare_input(ram_ports)?,
-        };
+        let input = lock(&trace.crossing_input)
+            .take()
+            .filter(|input| {
+                input.log_t == self.log_t
+                    && input.source.shares_source(ram_ports)
+                    && input.bitmaps.each_ref().map(Option::is_some)
+                        == declared.map(|d| d.is_some())
+            })
+            .ok_or_else(refuse)?;
         let records = [0, 1].map(|i| declared[i].map(|exp| (exp, input.counts[i])));
         let fault = DeviceTable::from_host(ctx, self.fault, &[0_u32])?.into_read_only();
-        let masks = match input.bitmaps {
-            CrossingMasks::Resident(maps) => maps,
-            CrossingMasks::Host(bitmaps) => {
-                let mut maps = [None, None];
-                for i in 0..2 {
-                    if records[i].is_some() {
-                        maps[i] = Some(DeviceTable::from_host(ctx, self.maps[i], &bitmaps[i])?);
-                    }
-                }
-                maps
-            }
-        }
-        .map(|map| map.map(DeviceTable::into_read_only));
+        let masks = input
+            .bitmaps
+            .map(|map| map.map(DeviceTable::into_read_only));
         let mut maps = CrossingMaps::from_validated_bitmaps(
             ctx,
             identity,
@@ -1164,7 +1116,7 @@ struct ResidentAddresses {
 }
 
 impl<'a> Resident<'a> {
-    /// The inputs of a trace lent by [`CudaSession::with_expanded_trace`].
+    /// The inputs of a trace lent by `CudaSession::with_expanded_trace`.
     pub(crate) fn of(trace: &'a ExpandedTrace) -> Option<Self> {
         Some(Self {
             words: trace.words(),
@@ -1369,15 +1321,6 @@ impl RouterSlotsProgram {
             && program.fields_len() <= self.program_fields
     }
 
-    /// Whether the members fit the declared prefix schedule. Malformed
-    /// descriptors for that prefix return a shape error.
-    pub fn accepts_prefix(&self, gathers: &[BridgeGatherSpec<'_>]) -> Result<bool, ScheduleError> {
-        self.gathers.as_ref().zip(self.plan.prefix).map_or_else(
-            || Ok(gathers.is_empty()),
-            |(layout, plan)| Ok(layout.accepts(plan, gathers)?.is_some()),
-        )
-    }
-
     /// Whether the declared prefix schedule matches a resident prefix batch of
     /// `members` gathers and `shares` exit share fields.
     pub fn accepts_resident_prefix(&self, members: usize, shares: usize) -> bool {
@@ -1398,57 +1341,6 @@ impl RouterSlotsProgram {
         &self.layout
     }
 
-    /// Folds the resident expanded trace and runs this program's schedule.
-    /// The only readback is the schedule receipt at the batch boundary.
-    ///
-    /// The run holds the session's expanded-trace lock until the receipt is
-    /// back, so no opening or new WHIR claim can drop the trace or restage the
-    /// committed rows while the fold may still read them. Refuses a session
-    /// without an expanded trace, a session of another plan, and a trace or
-    /// committed rows that do not match the program (see [`Resident`]) before
-    /// any upload or launch. Calling this from a
-    /// [`CudaSession::with_expanded_trace`] reader deadlocks.
-    pub fn run(
-        &self,
-        session: &CudaSession<'_>,
-        program: &FoldProgram,
-        call: RouterSlotsInputs<'_>,
-    ) -> Result<Run, ScheduleError> {
-        self.run_prefix(session, program, call, &[])
-            .map(|(run, _)| run)
-    }
-
-    /// Runs a standalone batch with a hosted prefix and reads each member's
-    /// unweighted final claim in queue order at the batch boundary.
-    pub fn run_prefix(
-        &self,
-        session: &CudaSession<'_>,
-        program: &FoldProgram,
-        call: RouterSlotsInputs<'_>,
-        gathers: &[BridgeGatherSpec<'_>],
-    ) -> Result<(Run, Vec<F128>), ScheduleError> {
-        if !self.accepts(program) {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        }
-        session
-            .with_expanded_trace(|trace| {
-                self.run_resident(session.context(), trace, program, call, gathers)
-            })
-            .unwrap_or(Err(MISSING_EXPANSION))
-    }
-
-    /// Runs with the caller holding the expansion lock through the receipt.
-    pub(crate) fn run_resident(
-        &self,
-        ctx: &ProofContext,
-        trace: &ExpandedTrace,
-        program: &FoldProgram,
-        call: RouterSlotsInputs<'_>,
-        gathers: &[BridgeGatherSpec<'_>],
-    ) -> Result<(Run, Vec<F128>), ScheduleError> {
-        self.run_resident_with_crossings(ctx, trace, program, call, gathers, None)
-    }
-
     /// Stages mixed host and device-native prefix gathers directly into this
     /// program's declared prefix table on the GPU.
     pub(crate) fn stage_device_prefix_tables(
@@ -1461,52 +1353,6 @@ impl RouterSlotsProgram {
             return Err(ScheduleError::at(0, Failure::TableShape));
         };
         layout.stage_device_prefix(ctx, plan, members, gather_ctx)
-    }
-
-    /// Runs with optional validated Z2 crossing maps bound into Variant's fold,
-    /// verifying `maps` against the independently reserved `expected_invocation`.
-    pub(crate) fn run_resident_with_crossings(
-        &self,
-        ctx: &ProofContext,
-        trace: &ExpandedTrace,
-        program: &FoldProgram,
-        call: RouterSlotsInputs<'_>,
-        gathers: &[BridgeGatherSpec<'_>],
-        crossings: Option<(&CrossingMaps, u64)>,
-    ) -> Result<(Run, Vec<F128>), ScheduleError> {
-        self.run_resident_input(
-            ctx,
-            trace,
-            self.stage_fold(ctx, trace, program)?,
-            call,
-            (PrefixInput::Host(gathers), crossings),
-            || {},
-        )
-    }
-
-    /// Runs with pre-built device-resident prefix pairs and optional Z2 crossing
-    /// maps (zero host gather upload), verifying `maps` against the independently
-    /// reserved `expected_invocation`.
-    pub fn run_resident_prefix(
-        &self,
-        ctx: &ProofContext,
-        trace: &ExpandedTrace,
-        program: &FoldProgram,
-        call: RouterSlotsInputs<'_>,
-        resident_pairs: (DeviceTable<F128>, &ResidentGatherPlan),
-        crossings: Option<(&CrossingMaps, u64)>,
-    ) -> Result<(Run, Vec<F128>), ScheduleError> {
-        self.run_resident_input(
-            ctx,
-            trace,
-            self.stage_fold(ctx, trace, program)?,
-            call,
-            (
-                PrefixInput::Bound(resident_pairs.0, resident_pairs.1),
-                crossings,
-            ),
-            || {},
-        )
     }
 
     pub(crate) fn stage_fold<'a>(
@@ -1533,7 +1379,7 @@ impl RouterSlotsProgram {
         trace: &ExpandedTrace,
         program: StagedFold<'_>,
         call: RouterSlotsInputs<'_>,
-        (prefix, crossings): (PrefixInput<'_>, Option<(&CrossingMaps, u64)>),
+        (prefix, crossings): (Option<&ResidentPrefixTables>, Option<(&CrossingMaps, u64)>),
         prepare: impl FnOnce(),
     ) -> Result<(Run, Vec<F128>), ScheduleError> {
         let _span = tracing::info_span!("cuda.router.slots").entered();
@@ -1565,7 +1411,7 @@ impl RouterSlotsProgram {
             table: program,
         }: StagedFold<'_>,
         call: &RouterSlotsInputs<'_>,
-        (prefix, crossings): (PrefixInput<'_>, Option<&CrossingMaps>),
+        (prefix, crossings): (Option<&ResidentPrefixTables>, Option<&CrossingMaps>),
         prepare: impl FnOnce(),
     ) -> Result<(Run, Vec<F128>), ScheduleError> {
         let shape_error = || ScheduleError::at(0, Failure::TableShape);
@@ -1591,16 +1437,10 @@ impl RouterSlotsProgram {
         let uploaded = {
             let _span = tracing::info_span!("cuda.router.slots.upload").entered();
             let gathers = match (self.gathers.as_ref().zip(self.plan.prefix), prefix) {
-                (Some((layout, plan)), PrefixInput::Host(gathers)) => {
-                    Some(layout.prepare(ctx, plan, gathers)?)
-                }
-                (Some((layout, plan)), PrefixInput::Resident(tables)) => {
+                (Some((layout, plan)), Some(tables)) => {
                     Some(layout.prepare_resident(ctx, plan, tables)?)
                 }
-                (Some((layout, plan)), PrefixInput::Bound(fields, resident_plan)) => {
-                    Some(layout.bind_resident(ctx, plan, fields, resident_plan)?)
-                }
-                (None, PrefixInput::Host([])) => None,
+                (None, None) => None,
                 _ => return Err(shape_error()),
             };
             let prepared = self.lowered.prepare(ctx)?;
@@ -1679,12 +1519,7 @@ impl RouterSlotsProgram {
     }
 }
 
-pub(crate) enum PrefixInput<'a> {
-    Host(&'a [BridgeGatherSpec<'a>]),
-    Resident(&'a ResidentPrefixTables),
-    Bound(DeviceTable<F128>, &'a ResidentGatherPlan),
-}
-
+#[cfg(test)]
 /// A router batch declared together with its bytecode-dependent program.
 #[derive(Debug)]
 pub struct RouterSlotsJob {
@@ -1692,6 +1527,7 @@ pub struct RouterSlotsJob {
     program: FoldProgram,
 }
 
+#[cfg(test)]
 impl RouterSlotsJob {
     /// Declares and binds a fold program to a schedule and ordered shapes.
     pub fn declare(
@@ -1727,17 +1563,27 @@ impl RouterSlotsJob {
         values: &Values,
         mode: TailMode,
     ) -> Result<Run, ScheduleError> {
-        self.runtime.run(
-            session,
-            &self.program,
-            RouterSlotsInputs {
-                r_1,
-                output_weights,
-                start,
-                values,
-                mode,
-            },
-        )
+        session
+            .with_expanded_trace(|trace| {
+                let ctx = session.context();
+                self.runtime
+                    .run_resident_input(
+                        ctx,
+                        trace,
+                        self.runtime.stage_fold(ctx, trace, &self.program)?,
+                        RouterSlotsInputs {
+                            r_1,
+                            output_weights,
+                            start,
+                            values,
+                            mode,
+                        },
+                        (None, None),
+                        || {},
+                    )
+                    .map(|(run, _)| run)
+            })
+            .unwrap_or(Err(MISSING_EXPANSION))
     }
 }
 

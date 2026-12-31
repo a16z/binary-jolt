@@ -1,4 +1,3 @@
-mod events;
 mod fold;
 mod ingress;
 
@@ -35,7 +34,11 @@ use jolt_field::{Zero, F128};
 use jolt_sumcheck::BatchPrelude;
 use jolt_transcript::{ClearDomain, ProverState};
 
-pub(in crate::backend) use self::events::ReadPorts;
+use crate::device::schedule::ram::ports::PortLease;
+#[derive(Debug, Default)]
+pub(in crate::backend) struct ReadPorts {
+    pub(in crate::backend::memory) lease: Option<PortLease>,
+}
 use self::ingress::Ingress;
 use super::composite::{
     bank_ids, capture, device_error, reserve_banks, run_sent, shape_error, upload, SourceLayout,
@@ -457,16 +460,7 @@ impl ReadLayout {
             Producer::HostPreparation("ram.initial"),
             || match cache {
                 Some(cache) => cache
-                    .ram_initial(
-                        ctx,
-                        self.initial,
-                        self.ram_bits,
-                        initial,
-                        session
-                            .binding
-                            .as_ref()
-                            .and_then(|binding| binding.ram_ports.lock().ok()?.digest.take()),
-                    )
+                    .ram_initial(ctx, self.initial, self.ram_bits, initial)
                     .map_err(device_error),
                 None => StreamInputs::stage_ram_initial(ctx, self.initial, self.ram_bits, initial)
                     .map_err(device_error),

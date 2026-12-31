@@ -195,6 +195,7 @@ struct Plan {
     limit: [u32; CLASSES],
     kind: [u32; 96],
     rows: u64,
+    rank_count: [u32; 2],
 }
 
 impl Plan {
@@ -205,6 +206,7 @@ impl Plan {
             limit: [0; CLASSES],
             kind: [CLASSES as u32; 96],
             rows: rows as u64,
+            rank_count: [0; 2],
         };
         plan.integer(descriptor)
             .map_err(|_| ExecError::Geometry("integer placement"))?;
@@ -324,7 +326,14 @@ impl Plan {
                 self.kind[key] = (M + RecordType::straddle_ordinal(pair).ok_or(INVALID)?) as u32;
             }
             let tiles = descriptor.straddle_tiles(kind).map_err(|_| INVALID)?;
+            let mut next = 0;
             for tile in tiles.scalar_tiles(kind).map_err(|_| INVALID)? {
+                if tile.global_start != next {
+                    return Err(INVALID);
+                }
+                next = next
+                    .checked_add(1u64.checked_shl(tile.log_size).ok_or(INVALID)?)
+                    .ok_or(INVALID)?;
                 let class = M + tile.class_id.straddle_index().ok_or(INVALID)?;
                 let length = 1u64 << tile.log_size;
                 let begin_rule = narrow(self.classes[class].len() as u64)?;
@@ -393,6 +402,7 @@ impl Plan {
                     end_rule: narrow(self.classes[class].len() as u64)?,
                 });
             }
+            self.rank_count[kind as usize] = narrow(next)?;
         }
         Ok(())
     }
@@ -499,8 +509,9 @@ impl ExecSidecarArena {
             .zip(&self.crossing_words)
             .enumerate()
         {
-            if ranks.as_ref().map(|t| t.len() * (3 + 2 * slot))
-                != words.as_ref().map(DeviceTable::len)
+            if ranks.as_ref().map_or(0, DeviceTable::len) != plan.rank_count[slot] as usize
+                || ranks.as_ref().map(|t| t.len() * (3 + 2 * slot))
+                    != words.as_ref().map(DeviceTable::len)
                 || words.as_ref().is_some_and(DeviceTable::is_read_only)
                 || ranks.as_ref().map(|t| 2 * t.len().next_multiple_of(4))
                     != self.crossing_calls[slot].as_ref().map(DeviceTable::len)
@@ -550,10 +561,7 @@ impl ExecSidecarArena {
                 .crossing_cycles
                 .each_ref()
                 .map(|t| t.as_ref().map_or(ptr::null_mut(), DeviceTable::device_mut)),
-            rank_count: self
-                .crossing_cycles
-                .each_ref()
-                .map(|t| t.as_ref().map_or(0, |t| t.len() as u32)),
+            rank_count: plan.rank_count,
         };
         ctx.launch_leases(
             "bjg_exec_place",
@@ -610,17 +618,11 @@ pub(crate) fn check_placement_rules(descriptor: &FamilyDescriptor) -> Result<(),
         }
     }
     for family in descriptor.keccak_ports() {
-        let rules =
-            keccak::rules(family, rows).map_err(|_| ExecError::Geometry("Keccak placement"))?;
-        assert!(rules.iter().any(|r| matches!(r.field, Field::Checkpoint)));
-        assert!(rules.iter().any(|r| matches!(r.field, Field::Flags)));
+        keccak::rules(family, rows).map_err(|_| ExecError::Geometry("Keccak placement"))?;
     }
     let shapes = shapes(descriptor).map_err(|_| INVALID)?;
     for (family, shape) in descriptor.binary().iter().zip(&shapes) {
-        let (_, rules) = binary::rules(family, shape, rows)
-            .map_err(|_| ExecError::Geometry("binary placement"))?;
-        assert!(rules.iter().any(|r| matches!(r.field, Field::Advice)));
-        assert!(rules.iter().any(|r| matches!(r.field, Field::Cycle)));
+        binary::rules(family, shape, rows).map_err(|_| ExecError::Geometry("binary placement"))?;
     }
     Ok(())
 }

@@ -59,7 +59,8 @@ __global__ void gather_ports(BigintViewArgs a) {
     header[1 + j] = j < a.accessors ? static_cast<uint32_t>(base / 8) : 0;
   }
   const auto* pre = a.tape + p.tape_off;
-  a.history.call(i, rank, a.lowest, pre + 4 * a.writer, a.post, a.post_words, a.fault);
+  a.history.call(i, rank, a.lowest, a.ram_words, pre + 4 * a.writer, a.post,
+                 a.post_words, a.fault);
   for (unsigned j = 0; j < words; ++j) a.old[rank * words + j] = pre[j];
   for (unsigned j = 0; j < 4; ++j) {
     a.deltas[rank * 4 + j] = pre[4 * a.writer + j] ^ a.post[p.post_start + j];

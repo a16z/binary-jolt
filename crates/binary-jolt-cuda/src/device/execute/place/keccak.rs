@@ -25,6 +25,7 @@ struct Keccak {
     tape_words: u64,
     post_words: u64,
     lowest: u64,
+    ram_words: u64,
     port_count: u32,
     live: u32,
     capacity: u32,
@@ -34,7 +35,7 @@ struct Keccak {
     codes: [u32; 2],
 }
 
-const _: () = assert!(size_of::<Keccak>() == 152);
+const _: () = assert!(size_of::<Keccak>() == 160);
 
 pub(super) fn rules(family: &KeccakPortFamily, rows: usize) -> Result<Vec<Rule>, ExecError> {
     let shape = &family.shape;
@@ -155,6 +156,7 @@ impl ExecSidecarArena {
                 tape_words: self.tape_words,
                 post_words: self.post_words,
                 lowest: self.lowest,
+                ram_words: self.ram_words,
                 port_count: self.count,
                 live: narrow(live as u64)?,
                 capacity: narrow(capacity)?,

@@ -13,7 +13,7 @@ use crate::device::execute::{ExecHistory, ExecSidecarArena};
 use crate::device::schedule::ram::ports::{
     CallCounts, CompactPortIdentity, CompactPortIngress, CompactPortLease, PortLease, Prefix,
 };
-use crate::device::{GpuError, OpError, EXPAND, MEMORY_VALUE};
+use crate::device::{EXPAND, MEMORY_VALUE};
 
 #[derive(Debug)]
 pub(super) struct Ingress {
@@ -117,20 +117,6 @@ impl Shape {
     }
 }
 
-// Keep both vectors on the copy stream. Using the compute stream's staging
-// buffer for a small vector can force a host wait before the next upload.
-pub(super) fn upload(
-    ctx: &ProofContext,
-    id: TableId<u64>,
-    head: &[u64],
-    tail: &[u64],
-) -> Result<DeviceTable<u64>, GpuError> {
-    let len = head.len().checked_add(tail.len()).ok_or(OpError::Address)?;
-    let table = ctx.reserve(id, len)?;
-    ctx.stage_table_pair(&table, head, tail)?;
-    Ok(table)
-}
-
 impl ReadLayout {
     pub(super) fn stage_ports<D: DigitWord>(
         &self,
@@ -138,14 +124,13 @@ impl ReadLayout {
         kernels: &CpuKernels<'_, D>,
         inputs: &MemoryReadInputs<'_>,
     ) -> Result<Option<(PortLease, Option<CompactPortLease>)>, BinaryJoltProverError> {
-        let Some(ingress) = &self.ingress else {
+        if self.ingress.is_none() {
             return Ok(None);
         };
         let ports = self
             .ports
             .as_ref()
             .ok_or_else(|| device_error(shape_error()))?;
-        let ctx = session.context();
         let proof = kernels.session().proof_scope();
         let prefix = inputs
             .port_prefix
@@ -153,7 +138,11 @@ impl ReadLayout {
             .transpose()
             .map_err(device_error)?
             .unwrap_or_default();
-        let (source, counts) = if let Some(execution) = inputs.witness.device_exec_id() {
+        let execution = inputs
+            .witness
+            .device_exec_id()
+            .ok_or_else(|| device_error(shape_error()))?;
+        let (source, counts) = {
             let history = session
                 .with_expanded_trace(|trace| {
                     if !trace.belongs_to_proof(proof) {
@@ -196,32 +185,6 @@ impl ReadLayout {
                     writers: writers + 2 * stores,
                 },
             )
-        } else {
-            let encoded = session
-                .take_read_events(proof, inputs.witness, &ports.plan)
-                .filter(|_| kernels.session().has_host_replay_trace())
-                .ok_or_else(|| device_error(shape_error()))?;
-            let [head, tail] = &encoded.buffers;
-            let call_deltas = if head.deltas.is_empty() && tail.deltas.is_empty() {
-                None
-            } else {
-                let id = ingress.deltas.ok_or_else(|| device_error(shape_error()))?;
-                Some(upload(ctx, id, &head.deltas, &tail.deltas).map_err(device_error)?)
-            };
-            let source = ResidentPorts {
-                events: upload(
-                    ctx,
-                    ingress.events,
-                    head.records.as_flattened(),
-                    tail.records.as_flattened(),
-                )
-                .map_err(device_error)?,
-                calls: encoded.calls,
-                call_deltas,
-                prefix,
-            };
-            session.return_read_port_buffers(encoded.buffers);
-            (source, encoded.counts)
         };
         let lease = ports
             .bind_live(proof, source, counts)

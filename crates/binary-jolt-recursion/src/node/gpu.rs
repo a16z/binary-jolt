@@ -239,10 +239,10 @@ impl NodeProver for GpuNodeProver {
                             })
                         })?;
                 let source = prepare_source();
-                let preprocessing = commitment
-                    .join()
-                    .map_err(|_| "node key worker panicked")??;
-                Ok((source?, preprocessing))
+                let key = commitment.join();
+                let source = source?;
+                let preprocessing = key.map_err(|_| "node key worker panicked")??;
+                Ok((source, preprocessing))
             })?
         };
         let loaded = HostNode::bind(source, preprocessing, kind, row)?;

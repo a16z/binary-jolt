@@ -76,8 +76,26 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
         .committed_trace(trace, checked.families())
         .unwrap();
     let (sidecars, post) = extract_device_sidecars(witness);
-    let device =
-        FamilyWitness::from_device_sidecars(checked.families(), &sidecars, &post, None).unwrap();
+    use crate::family::{decode_device_sidecars, DeviceRecords};
+    use crate::plane::{DeviceExecId, PrecompileCycles};
+    let cycles = witness.cycle_count();
+    let inputs = std::sync::Arc::new(DeviceRecords::new(sidecars, post, cycles).unwrap());
+    let decoded = decode_device_sidecars(cycles, false, &inputs).unwrap();
+    let precompile = PrecompileCycles::from_device_sidecars(cycles, &inputs.sidecars).unwrap();
+    let device = FamilyWitness::from_decoded_device_sidecars(
+        checked.families(),
+        decoded,
+        None,
+        std::sync::Arc::new(precompile),
+        inputs,
+        Some(DeviceExecId {
+            plan_token: 1,
+            cut: 0,
+            program: [0; 32],
+            arena_generation: 1,
+        }),
+    )
+    .unwrap();
     let device_products = gf::prepare(&checked, None, device.as_ref()).unwrap();
     let dense_products = gf::prepare(&checked, Some(witness), family.as_ref()).unwrap();
     assert_eq!(device_products.len(), dense_products.len());
