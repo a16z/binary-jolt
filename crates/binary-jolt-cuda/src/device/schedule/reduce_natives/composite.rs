@@ -1357,7 +1357,7 @@ impl PreparedComposite<'_> {
         let _span = tracing::info_span!("cuda.reduce_cycles.composite").entered();
         {
             let prelaunched = lock(&self.prelaunched).take();
-            let mut guard = SyncOnDrop(&self.natives.scratch.ctx, prelaunched.is_some());
+            let mut guard = SyncOnDrop(&self.natives.scratch.ctx, true);
             let use_prelaunched = match prelaunched {
                 Some(pre)
                     if pre.start == *start
@@ -1368,7 +1368,6 @@ impl PreparedComposite<'_> {
                 }
                 Some(_) => {
                     self.natives.scratch.ctx.sync()?;
-                    guard.1 = false;
                     false
                 }
                 None => false,
