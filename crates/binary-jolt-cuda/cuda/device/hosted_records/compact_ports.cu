@@ -685,15 +685,20 @@ struct RoundStaticStorage : DeadTailFields<IsLane> {
   static constexpr bool is_lane = IsLane;
   CompactFamilyRoundArgs args;
   uint64_t zero;
-  uint64_t effective_pairs;
-  struct {
+  // The block finishes validating all programs before initializing the loop.
+  struct Loop {
+    uint64_t effective_pairs;
     uint64_t bound;
     uint32_t step0;
     uint32_t step1;
     uint32_t extra0;
     uint32_t extra1;
-  } loop;
-  uint64_t warp_base[4];
+    uint64_t warp_base[4];
+  };
+  union {
+    Loop loop;
+    uint32_t product_runs[16];
+  };
   ActiveColumns<IsLane> columns;
   unsigned dead_zero_mask;
   unsigned status_bad;
@@ -862,13 +867,21 @@ __device__ __forceinline__ bool zero_on_padding(const uint32_t* ops, CompactMemb
   return prog.num_ops == 0u || ((zeros >> prog.result_slot) & 1u) != 0u;
 }
 
-__device__ __forceinline__ bool valid_product_run(const uint32_t* ops, uint32_t remaining,
-                                                  uint32_t dst, uint32_t tag) {
+__device__ __forceinline__ bool valid_product_run(const uint32_t* meta, uint32_t at,
+                                                  uint32_t remaining, uint32_t dst,
+                                                  uint32_t tag, uint32_t* runs) {
   const uint32_t length = tag & 15u;
-  if (length < 4u || length > remaining) return false;
+  if (length < 4u || length > remaining || tag < 16u) return false;
   const uint32_t tail = kOpMulCol | (dst << 8) | (dst << 16);
   for (uint32_t i = 1u; i < length; ++i) {
-    if (ops[2u * i] != tail) return false;
+    if (meta[at + 2u * i] != tail) return false;
+  }
+  // A cached product is keyed by tag alone, even across member programs.
+  const uint32_t first = atomicCAS(runs + (tag >> 4), kCompactNone, at);
+  if (first == kCompactNone || first == at) return true;
+  if ((meta[first] >> 24) != tag) return false;
+  for (uint32_t i = 1u; i < 2u * length; i += 2u) {
+    if (meta[first + i] != meta[at + i]) return false;
   }
   return true;
 }
@@ -909,7 +922,8 @@ __device__ __noinline__ void check_banked_members(ShortRoundStorage* storage, ui
         const unsigned y = w >> 24;
         bool valid = op <= kOpSkipIfColZero;
         if ((op == kOpLoadCol || op == kOpMulCol) && y != 0u) {
-          valid &= valid_product_run(a.meta + prog.ops_at + 2u * pc, prog.num_ops - pc, dst, y);
+          valid &= valid_product_run(a.meta, prog.ops_at + 2u * pc, prog.num_ops - pc, dst, y,
+                                     shared.product_runs);
         }
         auto touch = [&](uint32_t c) {
           if (c >= remap_cols || shared.prepared.kinds[c] == kInvalidColumn) {
@@ -1077,7 +1091,8 @@ __device__ __noinline__ void scan_member_programs(Storage* storage, uint32_t max
       const uint32_t src_b = (w0 >> 24) & 0xffu;
       if (dst >= max_slots ||
           ((op == kOpLoadCol || op == kOpMulCol) && src_b != 0u &&
-           !valid_product_run(a.meta + prog.ops_at + 2u * pc, prog.num_ops - pc, dst, src_b))) {
+           !valid_product_run(a.meta, prog.ops_at + 2u * pc, prog.num_ops - pc, dst, src_b,
+                              shared.product_runs))) {
         prog_err = true;
         break;
       }
@@ -1406,7 +1421,7 @@ __device__ __noinline__ uint32_t fill_lane_rc_tile(RoundStaticStorage<true>* sha
   const auto& L = shared->layout;
   const unsigned s = threadIdx.x % kWarpSize;
   const unsigned warp = threadIdx.x / kWarpSize;
-  const uint64_t g_base = shared->warp_base[warp];
+  const uint64_t g_base = shared->loop.warp_base[warp];
   if (g_base >= shared->loop.bound) return 3u;
   const uint32_t recs_per_tile = L.recs_per_tile;
   bool rec_bad = false;
@@ -1482,12 +1497,12 @@ __device__ __noinline__ uint32_t fill_lane_sub_tile(RoundStaticStorage<true>* sh
   if (sub >= shared->loop.extra1) {
     __syncwarp();
     if (s == 0u) {
-      shared->warp_base[warp] += shared->loop.step0;
+      shared->loop.warp_base[warp] += shared->loop.step0;
     }
     __syncwarp();
     return 2u;
   }
-  const uint64_t g_base = shared->warp_base[warp];
+  const uint64_t g_base = shared->loop.warp_base[warp];
   const unsigned l_slot = s % pass_pairs;
   const unsigned l_sample = s / pass_pairs;
   const unsigned rec_slot = l_slot >> L.lane_shift;
@@ -1497,7 +1512,7 @@ __device__ __noinline__ uint32_t fill_lane_sub_tile(RoundStaticStorage<true>* sh
   const uint64_t pair = (g_slot << shared->loop.extra0) | (uint64_t(sub) * Tile::pairs + lh_in_tile);
   const uint32_t rec_const_cols = shared->columns.rec_const_count;
   const uint32_t fill_lane_end =
-      ((g_slot < shared->loop.bound) && (pair < shared->effective_pairs))
+      ((g_slot < shared->loop.bound) && (pair < shared->loop.effective_pairs))
           ? (dead_slot ? (rec_const_cols + shared->columns.dead_lane_dep)
                        : uint32_t(shared->columns.count))
           : 0u;
@@ -1561,7 +1576,7 @@ __device__ __noinline__ uint32_t fill_record_tile(Storage* shared) {
   constexpr bool record_only = Tile::short_record || Tile::mixed_widths || triples;
   const unsigned s = threadIdx.x % kWarpSize;
   const unsigned w = threadIdx.x / kWarpSize;
-  const uint64_t tile_base = shared->warp_base[w];
+  const uint64_t tile_base = shared->loop.warp_base[w];
   if constexpr (Tile::mixed_widths) {
     if (__syncthreads_or(tile_base < shared->loop.bound) == 0) return 3u;
   } else {
@@ -1773,7 +1788,7 @@ template <typename Tile, typename Storage>
 __device__ __forceinline__ TileLaneState tile_lane_state(const Storage* shared, unsigned l_s,
                                                          unsigned eval_slot) {
   const unsigned w = threadIdx.x / kWarpSize;
-  const uint64_t base_id = shared->warp_base[w];
+  const uint64_t base_id = shared->loop.warp_base[w];
   if constexpr (Tile::is_lane) {
     const uint32_t sub = shared->warp_state[w] & 0x1fu;
     const unsigned rec_slot = eval_slot >> shared->layout.lane_shift;
@@ -1781,7 +1796,7 @@ __device__ __forceinline__ TileLaneState tile_lane_state(const Storage* shared, 
     const unsigned lh_in_tile = eval_slot & ((1u << shared->layout.lane_shift) - 1u);
     const uint64_t pair =
         (g_slot << shared->loop.extra0) | (uint64_t(sub) * Tile::pairs + lh_in_tile);
-    return {pair, (g_slot < shared->loop.bound) && (pair < shared->effective_pairs),
+    return {pair, (g_slot < shared->loop.bound) && (pair < shared->loop.effective_pairs),
             g_slot >= shared->args.source.live};
   } else if constexpr (Tile::pairs > (kWarpSize / Tile::samples)) {
     const uint32_t pass = shared->warp_state[w] & 1u;
@@ -1804,7 +1819,7 @@ __device__ __forceinline__ void advance_warp(Storage* shared) {
     } else {
       constexpr bool triples = Tile::pairs > (kWarpSize / Tile::samples);
       const unsigned pass = triples ? (shared->warp_state[w] & 1u) : 0u;
-      shared->warp_base[w] += uint64_t(shared->loop.step0) * (1u + pass);
+      shared->loop.warp_base[w] += uint64_t(shared->loop.step0) * (1u + pass);
       if constexpr (triples) shared->warp_state[w] ^= 1u;
     }
   }
@@ -1974,6 +1989,7 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
   const unsigned warp = tid / kWarpSize;
   constexpr unsigned output_pairs = kWarpSize / Tile::samples;
 
+  if (tid < 16u) shared.product_runs[tid] = kCompactNone;
   if (tid < kRemapWords) {
     shared.columns.masks.bits[tid] = 0u;
     shared.columns.masks.dead_bits[tid] = 0u;
@@ -2125,7 +2141,7 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
     if constexpr (!Tile::is_lane) {
       shared.live_limit = live_limit;
     }
-    shared.effective_pairs = effective_pairs;
+    shared.loop.effective_pairs = effective_pairs;
     uint8_t flags = shared.layout.flags;
     if (all_dead_clamped) flags |= kLayoutAllDeadClamped;
     if (shared.columns.uncached_any == 0u) flags |= kLayoutAllColsCached;
@@ -2180,7 +2196,7 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
       } else {
         warp_id = uint64_t(blockIdx.x) * Tile::warps + warp;
       }
-      shared.warp_base[warp] = ((shared.layout.flags & kLayoutStrided) != 0u)
+      shared.loop.warp_base[warp] = ((shared.layout.flags & kLayoutStrided) != 0u)
                                    ? (uint64_t(blockIdx.x) + uint64_t(gridDim.x) * warp)
                                    : (warp_id * shared.layout.recs_per_tile);
     } else {
@@ -2192,7 +2208,7 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
       const uint64_t warp_id = paired
                                    ? (2ull * blockIdx.x + (warp & 1u) + 2ull * gridDim.x * (warp >> 1))
                                    : (uint64_t(blockIdx.x) * Tile::warps + warp);
-      shared.warp_base[warp] = strided ? warp_id : warp_id * output_pairs;
+      shared.loop.warp_base[warp] = strided ? warp_id : warp_id * output_pairs;
     }
     shared.warp_state[warp] = 0u;
   }

@@ -326,7 +326,7 @@ impl Hosting {
         &mut self,
         classes: impl IntoIterator<Item = &'a BigintClassPlacement>,
     ) -> Result<(), ProofDecodeError> {
-        let groups = classes.into_iter().map(Group::bigint);
+        let groups = classes.into_iter().map(|class| Group::bigint(class, false));
         self.place_groups(groups.collect::<Result<_, _>>()?);
         Ok(())
     }
