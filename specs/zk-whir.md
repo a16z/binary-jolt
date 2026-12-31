@@ -267,9 +267,9 @@ into what the Classes allowance leaves. Up to `log_T = 20` it also raises single
 from every start, since a family's raise overshoots a small allowance, and it searches at
 bytecode exponents 1, 12, 16 and 20 as well as the largest: the count grows with the
 bytecode, but Xbigint records fit beside a small bytecode that a large one refuses. Above
-`log_T = 20` it searches at the largest bytecode and the smallest. The eight largest fronts
-found at each bytecode are counted again at every other. A search finds a lower bound on
-the largest count, so the runtime refusal below stays. A test checks on a sampled grid of bytecodes, RAM sizes and reservations that no
+`log_T = 20` it searches at the largest bytecode and the smallest. The largest front found
+at each bytecode is counted again at every other. A search finds a lower bound on the largest count, so the runtime refusal below
+stays. A test checks on a sampled grid of bytecodes, RAM sizes and reservations that no
 admitted front counts more than its row's carry. The count reads only
 public capacities, and the schedule the carry selects does not change it, since the
 counting pass runs the stages over zero values and reads no WHIR parameter; regenerating

@@ -195,19 +195,14 @@ fn next(c: u32) -> Option<u32> {
     }
 }
 
-/// The counted fronts that need the most fields, at most [`KEPT`] with distinct
-/// capacities, largest first.
-type Largest = Vec<(u64, Vec<u32>)>;
-
-/// How many of the largest fronts of each bytecode exponent [`carries`] counts again at
-/// every other.
-const KEPT: usize = 8;
+/// The most fields of any counted front, with its capacities.
+type Largest = (u64, Vec<u32>);
 
 /// Raises `capacities` by units, each a set of class indices that rise together: each
 /// pass raises each unit in turn to its classes' [`next`] capacities and keeps the
 /// change when `count` admits the front and, if `monotone`, it needs no fewer fields.
 /// The units grow in step until the row refuses every raise. `largest` keeps the
-/// admitted fronts that need the most fields. Returns `None` when the row refuses the
+/// admitted front that needs the most fields. Returns `None` when the row refuses the
 /// starting front.
 fn climb(
     count: &mut impl FnMut(&[u32]) -> Option<u64>,
@@ -217,10 +212,8 @@ fn climb(
 ) -> Option<()> {
     let mut best = count(capacities)?;
     let mut keep = |count: u64, capacities: &[u32]| {
-        if largest.iter().all(|(_, c)| c != capacities) {
-            let at = largest.partition_point(|(c, _)| *c >= count);
-            largest.insert(at, (count, capacities.to_vec()));
-            largest.truncate(KEPT);
+        if count > largest.0 {
+            *largest = (count, capacities.to_vec());
         }
     };
     keep(best, capacities);
@@ -244,7 +237,8 @@ fn climb(
     Some(())
 }
 
-/// The fronts at `log_T` that need the most fields of those the climbs count. A family is the classes of one [`RecordType`] variant. The
+/// The front at `log_T` that needs the most fields of those the climbs count, or `None`
+/// when the row admits none. A family is the classes of one [`RecordType`] variant. The
 /// climbs start from no records, from one record in every class, and from each family
 /// raised alone, class by class; since all records share the trace, a front whose
 /// records sit in a few classes of one family can need more fields than one that
@@ -253,7 +247,7 @@ fn climb(
 /// while the row admits the front, since the count can fall before it rises again. Each
 /// climb's end then rises class by class while the count does not fall, which fills what
 /// the Classes allowance leaves.
-fn climbs(verifier: &Verifier, classes: &[RecordType], log_T: u32) -> Largest {
+fn climbs(verifier: &Verifier, classes: &[RecordType], log_T: u32) -> Option<Largest> {
     let start = Instant::now();
     let mut families: Vec<Vec<usize>> = Vec::new();
     for (i, ty) in classes.iter().enumerate() {
@@ -272,7 +266,7 @@ fn climbs(verifier: &Verifier, classes: &[RecordType], log_T: u32) -> Largest {
             reservations(classes, capacities).and_then(|r| verifier.cells(log_T, r))
         })
     };
-    let mut largest = Largest::new();
+    let mut largest = (0, vec![]);
     let mut starts = vec![vec![0; classes.len()], vec![1; classes.len()]];
     for family in &families {
         let mut capacities = vec![0; classes.len()];
@@ -296,7 +290,7 @@ fn climbs(verifier: &Verifier, classes: &[RecordType], log_T: u32) -> Largest {
     }
     let evals = seen.len();
     eprintln!("climbs t={log_T}: {evals} fronts in {:?}", start.elapsed());
-    largest
+    (largest.0 > 0).then_some(largest)
 }
 
 /// The largest trace exponent at which the climbs also raise class by class, and at
@@ -341,7 +335,7 @@ fn each<I: Sync, T: Send>(items: &[I], workers: usize, f: impl Fn(&I) -> T + Syn
 /// The carry of each row of `mode` and Xkeccak flag `keccak` at `log_Ts`, or `None` at an
 /// exponent that the row does not admit: the most fields of the fronts that the
 /// [`climbs`] count at the corner, bytecode exponent `n_bc`, and at [`CLIMB_BYTECODE`],
-/// and of the largest fronts of each exponent counted again at every other.
+/// and of the largest front of each exponent counted again at every other.
 fn carries(
     (mode, keccak): (CarryMode, bool),
     (log_Ts, n_bc, workers): (&[u32], usize, usize),
@@ -357,7 +351,7 @@ fn carries(
     let counts = each(log_Ts, workers, |&t| {
         let climbed = verifiers.iter().zip(&exponents);
         let climbed = climbed.filter(|&(_, &n)| t <= SINGLE_CLASS_LOG_T || n == 1 || n == n_bc);
-        let ends: Vec<_> = climbed.flat_map(|(v, _)| climbs(v, classes, t)).collect();
+        let ends: Vec<_> = climbed.filter_map(|(v, _)| climbs(v, classes, t)).collect();
         let again = ends.iter().flat_map(|(_, c)| {
             let count = move |v: &Verifier| reservations(classes, c).and_then(|r| v.cells(t, r));
             verifiers.iter().filter_map(count)
