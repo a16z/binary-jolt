@@ -55,7 +55,7 @@ impl Shape {
     /// straddles, also declares crossing bitmap upload tables so resident Z3
     /// routers can stage crossing bitmaps when Z2 history has not already published them.
     #[expect(clippy::too_many_arguments, reason = "explicit slot layout capacities")]
-    pub(super) fn router_slots_for_families(
+    pub(crate) fn router_slots_for_families(
         &mut self,
         layout: &Layout,
         bytecode: &Bytecode,
