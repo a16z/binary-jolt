@@ -411,6 +411,7 @@ fn prove_and_check_parity(case: Occupied) {
     drop(session);
     drop(oracle_session);
     backend.finish_idle().unwrap();
+    oracles.check_failed_staging(&pre, &compiled);
     oracles.finish().unwrap();
 }
 
@@ -445,6 +446,9 @@ fn joint_auxiliary_stream_rejects_tampering() {
 #[test]
 #[ignore = "requires CUDA"]
 fn strict_release_mask63_cuda_matches_cpu_both_suites() {
+    use crate::Device;
+
+    Device::check_stream_growth().unwrap();
     for suite in HashSuite::ALL {
         for population in [
             Population::Binary,

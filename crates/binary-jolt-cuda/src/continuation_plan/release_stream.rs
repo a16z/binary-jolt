@@ -31,7 +31,7 @@ use binary_jolt_verifier::{
 
 use super::{trace_commits, AdvisedCut};
 use crate::device::{
-    whir::{PendingIngress, ReduceGate, StagedIngressTarget},
+    whir::{PendingIngress, ReduceGate, StageAbort, StagedIngressTarget},
     DeviceInner,
 };
 use crate::{
@@ -112,6 +112,7 @@ pub(crate) struct CompiledCut {
     pub(crate) shape: Shape,
     pub(crate) arena: ArenaPlan,
     rects: Vec<Rect>,
+    stage_expand: bool,
 }
 
 #[derive(Debug, Default)]
@@ -261,6 +262,7 @@ fn compile_working(
         return Err(CudaError::Continuation.into());
     }
     Ok(CompiledCut {
+        stage_expand: shape.commit_expand_layout(&cut.families, true).is_some(),
         shape,
         arena,
         rects: cut.families.placement().rects().to_vec(),
@@ -328,7 +330,7 @@ struct ActiveArena {
 #[derive(Default)]
 struct StagingState {
     active: Option<ActiveArena>,
-    pending: Option<PendingIngress>,
+    pending: Option<Result<PendingIngress, StageAbort>>,
 }
 
 #[derive(Default)]
@@ -345,7 +347,7 @@ impl IngressStagingSlot {
         }
     }
 
-    fn finish_active(&self, ok: bool) -> Option<PendingIngress> {
+    fn finish_active(&self, ok: bool) -> Option<Result<PendingIngress, StageAbort>> {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(active) = state.active.take() {
             if ok {
@@ -368,7 +370,7 @@ impl IngressStagingSlot {
         }
     }
 
-    fn take_pending(&self, cancel_active: bool) -> Option<PendingIngress> {
+    fn take_pending(&self, cancel_active: bool) -> Option<Result<PendingIngress, StageAbort>> {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if cancel_active {
             if let Some(active) = state.active.take() {
@@ -394,7 +396,6 @@ impl IngressStagingSlot {
         let Some(active) = state.active.as_ref() else {
             return;
         };
-        // Growing the arena invalidates every upload into the old allocation.
         if active.chunk.checked_add(1) != Some(cut.index)
             || cut.compiled.arena.bytes() > active.device.arena_capacity() as u64
         {
@@ -819,7 +820,10 @@ impl ReleaseStream<'_> {
                 self.staging.spawn_if_matching(
                     cut,
                     source,
-                    chunk.precomputed_expand_input().cloned(),
+                    chunk
+                        .precomputed_expand_input()
+                        .filter(|_| cut.compiled.stage_expand && cut.inputs.is_some())
+                        .cloned(),
                 );
             }
         }
@@ -854,22 +858,17 @@ impl ReleaseStream<'_> {
                 .into());
             }
         };
-        let (staged, prior_generation) = {
-            let staged = match self.staging.take_pending(false) {
-                Some(pending) => match pending.join() {
-                    Ok(staged) => staged,
-                    Err(error) => {
-                        let _ = working.close_live(live);
-                        return Err(error.into());
-                    }
-                },
-                None => None,
-            };
-            let prior_generation = match &live {
-                LiveWorking::Parked(backend) => Some(backend.arena_generation()),
-                LiveWorking::Handles(_) => None,
-            };
-            (staged, prior_generation)
+        let staged = match self
+            .staging
+            .take_pending(false)
+            .map(|pending| pending?.join())
+            .transpose()
+        {
+            Ok(staged) => staged,
+            Err(error) => {
+                working.close_live(live)?;
+                return Err(error.into());
+            }
         };
         let oracle_budget = match self.oracle_budget(cut.role) {
             Ok(budget) => budget,
@@ -938,10 +937,6 @@ impl ReleaseStream<'_> {
                 return CutRun::StageImage;
             }
             let expand_gate = {
-                // Discard staging unless the parked arena kept the same allocation generation.
-                let staged = staged.filter(|_| {
-                    prior_generation.is_some_and(|prior| backend.arena_generation() == prior)
-                });
                 let expand_gate = (staged.is_some() && cut.role.has_output())
                     .then(|| Arc::new(ReduceGate::new()));
                 session.set_staged_ingress(staged, expand_gate.clone());
@@ -1036,6 +1031,54 @@ impl ReleaseStream<'_> {
 mod tests {
     use super::BackgroundTask;
     use crate::GpuError;
+
+    use super::{
+        Arc, CompiledCut, DeviceHandles, PendingIngress, ProverPreprocessing, ReduceGate,
+        ReleaseOracles, Role, StageAbort, WhirBits, WorkingCut,
+    };
+
+    impl ReleaseOracles {
+        // keep: (b) a failed worker must stop the next cut before its seal can upload rows
+        #[expect(
+            clippy::unwrap_used,
+            reason = "the device fixture checks the exact worker failure"
+        )]
+        pub(crate) fn check_failed_staging(
+            &self,
+            pre: &ProverPreprocessing<WhirBits>,
+            compiled: &Arc<CompiledCut>,
+        ) {
+            let stream = self
+                .stream(DeviceHandles::for_log_t(0, 14).unwrap())
+                .unwrap();
+            let cut = |index, role| WorkingCut {
+                index,
+                role,
+                compiled: Arc::clone(compiled),
+                oracle_bytes: stream.oracle_bytes,
+                inputs: stream.oracles.working_inputs(&compiled.shape),
+            };
+            stream
+                .with_cut(cut(0, Role::Single), pre, |_| Ok::<_, ()>(()))
+                .unwrap()
+                .unwrap();
+            let failure = StageAbort::Failed("injected packing failure");
+            let worker =
+                PendingIngress::spawn(Arc::new(ReduceGate::new()), None, move || Err(failure))
+                    .unwrap();
+            stream.staging.0.lock().unwrap().pending = Some(Ok(worker));
+            let mut entered = false;
+            let error = stream
+                .with_cut(cut(1, Role::Last), pre, |_| {
+                    entered = true;
+                    Ok::<_, ()>(())
+                })
+                .unwrap_err();
+            assert_eq!(error.downcast_ref(), Some(&failure));
+            assert!(!entered);
+            assert!(stream.finish().unwrap().is_none());
+        }
+    }
 
     // keep: (b) BackgroundTask joins worker errors, preserves first error, and reports panics
     #[test]

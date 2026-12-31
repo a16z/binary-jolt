@@ -241,10 +241,6 @@ impl CudaBackend {
     pub(crate) fn open_high_water(&self) -> u64 {
         self.device.plan().open_high_water()
     }
-
-    pub(crate) fn arena_generation(&self) -> u64 {
-        self.device.arena_generation()
-    }
 }
 
 /// Matches the allocated arena against the shape's placement, skipping a

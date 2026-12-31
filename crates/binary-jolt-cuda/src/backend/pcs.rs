@@ -30,7 +30,7 @@ use crate::device::whir::{
 #[cfg(test)]
 use crate::device::CpuWords;
 use crate::device::{
-    expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError, TableId,
+    expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, GpuError, OpError, TableId,
 };
 
 impl CudaResidentRows {
@@ -204,7 +204,7 @@ impl CudaSession<'_> {
                     .context
                     .drain_staged_ingress()
                     .map_err(device)
-                    .map(|()| None),
+                    .and_then(|()| Err(device(FoldedWhirError::Binding))),
                 None => Ok(None),
             };
             let outcome =
@@ -258,12 +258,7 @@ impl CudaSession<'_> {
         let upload_bytes = self.context.device().plan.upload_bytes();
         let stage_layout = self
             .shape
-            .expand_layout_for(checked.families())
-            .filter(|layout| {
-                layout.can_stage_at_commit()
-                    && (!self.shape.has_bitz_layouts()
-                        || (self.is_strict() && checked.families().has_integer_records()))
-            });
+            .commit_expand_layout(checked.families(), self.is_strict());
         let d2d_expand = stage_layout
             .zip(prepared.as_ref().and_then(|built| built.precomputed()))
             .map(|(layout, pre)| (layout.d2d_input_tables(), pre));
@@ -289,24 +284,22 @@ impl CudaSession<'_> {
         let committed = if let Some(layout) = stage_layout {
             let mut stage_during_commit = || {
                 if let Some(mut prebuilt) = collect() {
-                    let attached = d2d_tables.take().is_some_and(|tables| {
-                        prebuilt.attach_d2d_staged(&self.context, layout, stream, tables)
-                    });
-                    if !attached {
-                        prebuilt.stage_on(&self.context, layout, stream);
-                    }
+                    prebuilt.stage_at_commit(&self.context, layout, stream, d2d_tables.take())?;
                     built = Some(prebuilt);
+                } else if d2d_tables.is_some() {
+                    return Err(OpError::ForeignTable.into());
                 }
+                Ok(())
             };
             self.commit_trace_with(commit, staged, transcript, Some(&mut stage_during_commit))
         } else {
-            drop(d2d_tables.take());
             self.commit_trace_with(commit, staged, transcript, None)
         };
-        drop(d2d_tables);
-        let built = built.or_else(collect);
         let mut committed = committed?;
-        if let Some(input) = built {
+        if d2d_tables.is_some() {
+            return Err(scheme(FoldedWhirError::Binding));
+        }
+        if let Some(input) = built.or_else(collect) {
             committed.1.device.oracle.prebuilt = Some(stream.bind_prebuilt(input));
         }
         Ok(committed)
@@ -317,7 +310,7 @@ impl CudaSession<'_> {
         commit: TraceCommit<'_, S>,
         resident: CudaResidentRows,
         transcript: &mut T,
-        after_encode: Option<&mut dyn FnMut()>,
+        after_encode: Option<&mut dyn FnMut() -> Result<(), GpuError>>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let binding = self
             .proofs
@@ -341,7 +334,7 @@ impl CudaSession<'_> {
         commit: TraceCommit<'_, S>,
         resident: CudaResidentRows,
         transcript: &mut T,
-        after_encode: Option<&mut dyn FnMut()>,
+        after_encode: Option<&mut dyn FnMut() -> Result<(), GpuError>>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         if !resident.matches(self.context.whir_workspace()) {
             return Err(scheme(FoldedWhirError::Binding));
@@ -364,7 +357,7 @@ impl CudaSession<'_> {
         commit: TraceCommit<'_, S>,
         resident: CudaResidentRows,
         transcript: &mut T,
-        after_encode: Option<&mut dyn FnMut()>,
+        after_encode: Option<&mut dyn FnMut() -> Result<(), GpuError>>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let device = S::whir().and_then(|types| {
             let parameters = (types.parameters)(commit.parameters);

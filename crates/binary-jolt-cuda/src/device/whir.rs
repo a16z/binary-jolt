@@ -60,8 +60,8 @@ use self::fold::DeviceFold;
 use self::grind::grind_on;
 pub(crate) use self::grind::GRIND_FIELDS;
 pub(crate) use self::ingress::{
-    spawn_staged_ingress, stage_rows_compact_or_staged, PendingIngress, ReduceGate, StagedIngress,
-    StagedIngressTarget,
+    spawn_staged_ingress, stage_rows_compact_or_staged, PendingIngress, ReduceGate, StageAbort,
+    StagedIngress, StagedIngressTarget,
 };
 use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
@@ -136,6 +136,8 @@ pub enum FoldedWhirError {
     Bounds,
     #[error("a launch reaches {bytes} bytes at arena offset {offset} outside its assigned region")]
     Outside { offset: u64, bytes: u64 },
+    #[error("the ingress packing pool is unavailable")]
+    IngressPool,
     #[error("another folded WHIR commit or oracle of this proof context is outstanding")]
     Claimed,
     #[error("the folded arena keeps the codeword on the device and returns no host oracle")]
@@ -477,7 +479,7 @@ pub(crate) fn commit_claimed_with<T: FieldTranscript<F128>>(
     rows: ClaimedRows,
     shape: CheckedCommitShape,
     transcript: &mut T,
-    after_encode: Option<&mut dyn FnMut()>,
+    after_encode: Option<&mut dyn FnMut() -> Result<(), GpuError>>,
 ) -> Result<(WhirCommitment, FoldedWhirOracle), PcsExecutionError<FoldedWhirError>> {
     if !rows.belongs_to(ctx.whir_workspace()) {
         return refuse(FoldedWhirError::Binding);
@@ -518,7 +520,7 @@ fn commit_state<T: FieldTranscript<F128>>(
     rows: usize,
     shape: CheckedCommitShape,
     transcript: &mut T,
-    after_encode: Option<&mut dyn FnMut()>,
+    after_encode: Option<&mut dyn FnMut() -> Result<(), GpuError>>,
 ) -> Result<(WhirCommitment, BackendProverState<ResidentLevelZero>), Failure> {
     let source = Arc::new(());
     let input = shape.attach_backend_oracle(rows, Arc::clone(&source))?;
@@ -603,7 +605,7 @@ struct FoldedCommit<'a> {
     arena: WhirArena,
     source: Arc<()>,
     binding: Option<CommitBinding>,
-    after_encode: Option<&'a mut dyn FnMut()>,
+    after_encode: Option<&'a mut dyn FnMut() -> Result<(), GpuError>>,
 }
 
 impl CommitBackend for FoldedCommit<'_> {
@@ -754,7 +756,7 @@ impl BackendCommitCommands for FoldedCommit<'_> {
             .map_err(backend)?;
         run(&self.stream, &launches)?;
         if let Some(after_encode) = self.after_encode.take() {
-            after_encode();
+            after_encode().map_err(backend)?;
         }
         let mut root = [0; 4];
         let tree = self.arena.tree;

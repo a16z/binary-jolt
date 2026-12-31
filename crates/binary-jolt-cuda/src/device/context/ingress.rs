@@ -151,8 +151,7 @@ impl ProofContext {
         })
     }
 
-    /// Drains `device.staging.stream` when a pre-staged payload is discarded
-    /// on fallback, ensuring no background H2D overlaps later arena writes.
+    /// Drain a rejected payload before the arena can be released.
     pub(crate) fn drain_staged_ingress(&self) -> Result<(), GpuError> {
         self.selected(|device, state| {
             if device.staging.stream.is_null() {
@@ -187,63 +186,6 @@ impl CompactIngressPipe<'_> {
             state.compute_tail = serial;
             Ok(())
         })
-    }
-
-    /// Fills the next pinned upload slot with `bytes`, and if `fill` returns
-    /// `Ok(true)`, DMAs it into the corresponding device scratch slot on
-    /// `device.copy` and runs `launch(dev_slot_addr, compute_stream)` after
-    /// the DMA completes. Returning `Ok(false)` skips both DMA and kernel.
-    pub(crate) fn send_and_compute(
-        &mut self,
-        bytes: usize,
-        fill: impl FnOnce(&mut [u8]) -> Result<bool, GpuError>,
-        op: &'static str,
-        launch: impl FnOnce(u64, Handle) -> Status,
-    ) -> Result<(), GpuError> {
-        if bytes == 0 || bytes > self.slot_bytes {
-            return Err(OpError::Address.into());
-        }
-        let s = *self.slot;
-        self.ctx.wait_for_slot(s)?;
-        let device = self.ctx.device();
-        let buffer = &device.uploads[s];
-        // SAFETY: `self.slot` excludes concurrent slot writers, `wait_for_slot`
-        // confirmed the previous DMA finished, and `bytes <= slot_bytes <= upload_slot_bytes`.
-        let host = unsafe { std::slice::from_raw_parts_mut(buffer.host.cast::<u8>(), bytes) };
-        let proceed = match fill(host) {
-            Ok(proceed) => proceed,
-            Err(error) => {
-                let _ = self.ctx.sync();
-                return Err(error);
-            }
-        };
-        if !proceed {
-            return Ok(());
-        }
-        let dev_slot = self.dev_slots[s];
-        let dev_addr = dev_slot.addr() as u64;
-        let prior_compute = self.slot_compute[s];
-        let new_serial = self.ctx.selected(|device, state| {
-            state.order_copy_after_compute(device, prior_compute)?;
-            // SAFETY: `dev_slot` spans `slot_bytes >= bytes` inside the arena,
-            // `self.slot` is held, and `order_copy_after_compute` ensures the
-            // prior compute kernel reading `dev_slot` finishes before overwrite.
-            let transfer = unsafe { state.enqueue_copy_slot(device, s, dev_slot, bytes)? };
-            // SAFETY: `self.slot` is held so `done` names `transfer` on `device.copy`.
-            let status = unsafe {
-                cuda_stream_wait_event(device.compute, device.uploads[transfer.slot].done, 0)
-            };
-            state.check("cudaStreamWaitEvent", status)?;
-            state.compute_waited_copy = state.compute_waited_copy.max(transfer.serial);
-            let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
-            let status = launch(dev_addr, device.compute);
-            state.check(op, status)?;
-            state.compute_tail = serial;
-            Ok(serial)
-        })?;
-        self.slot_compute[s] = new_serial;
-        *self.slot ^= 1;
-        Ok(())
     }
 
     /// Fills the next pinned upload slot up to `slot_bytes` via `fill`, and if

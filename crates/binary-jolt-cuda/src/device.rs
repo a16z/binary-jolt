@@ -799,10 +799,6 @@ impl Device {
         self.inner.arena_capacity() as u64
     }
 
-    pub(crate) fn arena_generation(&self) -> u64 {
-        self.inner.arena_generation()
-    }
-
     /// Uses the same plan that sized the allocated arena.
     pub fn begin(&self) -> Result<ProofContext, GpuError> {
         ProofContext::new(Arc::clone(&self.inner))
@@ -1132,6 +1128,58 @@ mod capability_tests {
             let refusal = Err(GpuError::Capability { major, minor });
             assert_eq!(check_capability(major, minor), refusal);
         }
+    }
+}
+
+#[cfg(test)]
+impl Device {
+    // keep: (b) only replans within capacity may preserve staged bytes and their generation
+    pub(crate) fn check_stream_growth() -> Result<(), GpuError> {
+        use ffi::{cuda_memcpy, MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE};
+
+        let small = Shape::new(10, 1, Vec::new());
+        let large = Shape::new(17, 1, Vec::new());
+        let mut device = Self::from_handles_with_plan(
+            DeviceHandles::for_log_t(0, 17)?,
+            &small,
+            fits(&small)?,
+            0,
+        )?;
+        let old_end = device.inner.arena_capacity();
+        let plan = fits(&large)?;
+        let required = plan.bytes();
+        assert!(required > old_end as u64);
+        let initial = device.inner.arena_generation();
+        device.replan_in_place(&large, plan, required)?;
+        assert_ne!(device.inner.arena_generation(), initial);
+        device.replan_in_place(&small, fits(&small)?, required)?;
+        let base = device.inner.arena;
+        let generation = device.inner.arena_generation();
+        let marker = 0xa5_u8;
+        let tail = base.wrapping_byte_add(old_end - 1);
+        // SAFETY: the idle arena owns the last byte and marker lives through the synchronous copy.
+        setup("cudaMemcpy", unsafe {
+            cuda_memcpy(tail, (&raw const marker).cast(), 1, MEMCPY_HOST_TO_DEVICE)
+        })?;
+        device.replan_in_place(&large, fits(&large)?, required)?;
+        assert_eq!(device.inner.arena, base);
+        assert_eq!(device.inner.arena_generation(), generation);
+        assert_eq!(device.arena_capacity(), required);
+        let suffix = base.wrapping_byte_add(required as usize - 1);
+        let other = !marker;
+        // SAFETY: the idle device now owns the new last byte as well.
+        setup("cudaMemcpy", unsafe {
+            cuda_memcpy(suffix, (&raw const other).cast(), 1, MEMCPY_HOST_TO_DEVICE)
+        })?;
+        for (address, expected) in [(tail, marker), (suffix, other)] {
+            let mut read = 0_u8;
+            // SAFETY: both bytes remain allocated and the host output is writable.
+            setup("cudaMemcpy", unsafe {
+                cuda_memcpy((&raw mut read).cast(), address, 1, MEMCPY_DEVICE_TO_HOST)
+            })?;
+            assert_eq!(read, expected);
+        }
+        device.finish_idle()
     }
 }
 

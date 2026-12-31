@@ -1,11 +1,11 @@
 //! On-card expansion of native `BitsRow`s and sparse family-rectangle overlays
 //! during trace ingress, using the last native tile as zero-extra-VRAM scratch.
 
-use std::cell::Cell;
+use std::io::ErrorKind;
 use std::mem::{size_of, size_of_val};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
-use std::thread::{self, Builder, JoinHandle};
+use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant};
 
 use binary_jolt_arith::family::segments::Rect;
@@ -14,6 +14,7 @@ use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandIn
 use binary_jolt_prover::plane::CompactIngressInputs;
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
+use thiserror::Error;
 use tracing::field::Empty;
 
 use super::tile_rows_for;
@@ -37,7 +38,7 @@ const PACK_BLOCK_ROWS: usize = 256;
 const PACK_BLOCKS_PER_TASK: usize = 64;
 const STAGED_PAYLOAD_ALIGN: usize = 256;
 const _: () = assert!(STAGED_PAYLOAD_ALIGN as u64 == ALIGN);
-const STAGING_PACK_THREADS: usize = 4;
+const INGRESS_PACK_THREADS: usize = 4;
 /// Chunk cap for paced staged H2D transfers while the preceding proof runs so
 /// `staging.stream` yields the copy engine without starving small H2D copies.
 const STAGING_STREAM_CHUNK_BYTES: usize = 8 << 20;
@@ -894,6 +895,20 @@ fn copy_u64_slice_par(src: &[u64], dst: &mut [u8]) {
         .for_each(|(d, s)| d.copy_from_slice(s));
 }
 
+fn copy_native_tile(sheet: usize, inc: &[u64], digits: &[u64], slot: &mut [u8]) -> usize {
+    let bytes = size_of_val(digits);
+    if sheet != 0 {
+        copy_u64_slice_par(digits, &mut slot[..bytes]);
+        return bytes;
+    }
+    let (inc_dst, digit_dst) = slot[..2 * bytes].split_at_mut(bytes);
+    rayon::join(
+        || copy_u64_slice_par(inc, inc_dst),
+        || copy_u64_slice_par(digits, digit_dst),
+    );
+    2 * bytes
+}
+
 fn align_up_usize(value: usize, align: usize) -> Option<usize> {
     let rem = value % align;
     if rem == 0 {
@@ -925,10 +940,17 @@ fn reserve_top_down(
     Ok(dst)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StageAbort {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub(crate) enum StageAbort {
+    #[error("could not start the ingress worker: {0}")]
+    Spawn(ErrorKind),
+    #[error("staged ingress worker panicked")]
+    Panicked,
+    #[error("staged ingress cancelled")]
     Cancelled,
+    #[error("CUDA staged transfer failed")]
     Cuda,
+    #[error("staged ingress failed: {0}")]
     Failed(&'static str),
 }
 
@@ -1023,24 +1045,24 @@ fn pack_compact_ingress_into<S: IngressPayloadSink>(
     rects: &[Rect],
     upload_bytes: usize,
     sink: &mut S,
-) -> Result<Option<PackedIngressMeta>, StageAbort> {
+) -> Result<PackedIngressMeta, StageAbort> {
     let total_rows = host_rows.len();
     let cycles = compact.inc.len();
     if compact.digits.len() != cycles || !total_rows.is_multiple_of(cycles) {
-        return Ok(None);
+        return Err(StageAbort::Failed("invalid row count"));
     }
     let Some(spec) = CompactBitsSpec::from_inputs(compact) else {
-        return Ok(None);
+        return Err(StageAbort::Failed("invalid bit layout"));
     };
     let Some(native_rows) = spec.sheets.checked_mul(cycles) else {
-        return Ok(None);
+        return Err(StageAbort::Failed("invalid native row count"));
     };
     if total_rows < native_rows || !valid_rects(rects, total_rows) {
-        return Ok(None);
+        return Err(StageAbort::Failed("invalid rectangle bounds"));
     }
     let max_slot = upload_bytes.min(sink.max_chunk_bytes());
     let Some(tile_rows) = tile_rows_for(cycles, max_slot) else {
-        return Ok(None);
+        return Err(StageAbort::Failed("invalid tile size"));
     };
     let scratch_start = cycles - tile_rows;
     let slot_bytes = tile_rows * 16;
@@ -1079,10 +1101,7 @@ fn pack_compact_ingress_into<S: IngressPayloadSink>(
                     ) {
                         return Ok(Some((packed_bytes, true)));
                     }
-                    let raw_bytes = count * 16;
-                    let (inc_dst, digit_dst) = slot[..raw_bytes].split_at_mut(count * 8);
-                    copy_u64_slice_par(inc_slice, inc_dst);
-                    copy_u64_slice_par(digit_slice, digit_dst);
+                    let raw_bytes = copy_native_tile(sheet, inc_slice, digit_slice, slot);
                     Ok(Some((raw_bytes, false)))
                 })? {
                     if packed {
@@ -1103,13 +1122,7 @@ fn pack_compact_ingress_into<S: IngressPayloadSink>(
             } else {
                 let bytes = if sheet == 0 { count * 16 } else { count * 8 };
                 if let Some((payload_offset, ())) = sink.write_op(bytes, |slot| {
-                    if sheet == 0 {
-                        let (inc_dst, digit_dst) = slot.split_at_mut(count * 8);
-                        copy_u64_slice_par(inc_slice, inc_dst);
-                        copy_u64_slice_par(digit_slice, digit_dst);
-                    } else {
-                        copy_u64_slice_par(digit_slice, slot);
-                    }
+                    let bytes = copy_native_tile(sheet, inc_slice, digit_slice, slot);
                     Ok(Some((bytes, ())))
                 })? {
                     ops.push(StagedIngressOp::ExpandRaw {
@@ -1240,13 +1253,13 @@ fn pack_compact_ingress_into<S: IngressPayloadSink>(
         });
     }
 
-    Ok(Some(PackedIngressMeta {
+    Ok(PackedIngressMeta {
         spec,
         total_rows,
         cycles,
         expand_end,
         ops,
-    }))
+    })
 }
 
 /// Gate coordinating post-`REDUCE_CYCLES` entry into the arena tail and
@@ -1370,8 +1383,6 @@ pub(crate) struct StagedIngressResult {
     pub expand_tables: Option<[DeviceTable<u64>; 4]>,
 }
 
-const STAGED_INGRESS_PANIC: &str = "staged ingress worker panicked";
-
 /// In-flight background staging worker for the next chunk's compact ingress.
 /// Joining or dropping always waits for the worker to exit so neither the
 /// witness nor the device handle outlives the request.
@@ -1379,15 +1390,32 @@ const STAGED_INGRESS_PANIC: &str = "staged ingress worker panicked";
 pub(crate) struct PendingIngress {
     gate: Arc<ReduceGate>,
     prior_expand: Option<Arc<ReduceGate>>,
-    worker: Option<JoinHandle<Option<StagedIngress>>>,
+    worker: Option<JoinHandle<Result<StagedIngress, StageAbort>>>,
 }
 
 impl PendingIngress {
-    pub(crate) fn join(mut self) -> Result<Option<StagedIngress>, &'static str> {
-        let Some(handle) = self.worker.take() else {
-            return Ok(None);
-        };
-        handle.join().map_err(|_| STAGED_INGRESS_PANIC)
+    pub(crate) fn spawn(
+        gate: Arc<ReduceGate>,
+        prior_expand: Option<Arc<ReduceGate>>,
+        work: impl FnOnce() -> Result<StagedIngress, StageAbort> + Send + 'static,
+    ) -> Result<Self, StageAbort> {
+        let worker = Builder::new()
+            .name("bj-ingress-stage".into())
+            .spawn(work)
+            .map_err(|error| StageAbort::Spawn(error.kind()))?;
+        Ok(Self {
+            gate,
+            prior_expand,
+            worker: Some(worker),
+        })
+    }
+
+    pub(crate) fn join(mut self) -> Result<StagedIngress, StageAbort> {
+        let handle = self
+            .worker
+            .take()
+            .ok_or(StageAbort::Failed("missing worker"))?;
+        handle.join().map_err(|_| StageAbort::Panicked)?
     }
 }
 
@@ -1426,7 +1454,7 @@ pub(crate) struct StagedIngressTarget {
     pub prior_expand: Option<Arc<ReduceGate>>,
 }
 
-static STAGING_PACK_POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
+static INGRESS_PACK_POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
 
 fn build_pack_pool(threads: usize, prefix: &'static str) -> Option<ThreadPool> {
     let max_threads = rayon::current_num_threads().max(1);
@@ -1438,9 +1466,9 @@ fn build_pack_pool(threads: usize, prefix: &'static str) -> Option<ThreadPool> {
         .ok()
 }
 
-fn staging_pack_pool() -> Option<&'static ThreadPool> {
-    let init = || build_pack_pool(STAGING_PACK_THREADS, "bj-ingress-pack");
-    STAGING_PACK_POOL.get_or_init(init).as_ref()
+fn ingress_pack_pool() -> Option<&'static ThreadPool> {
+    let init = || build_pack_pool(INGRESS_PACK_THREADS, "bj-ingress-pack");
+    INGRESS_PACK_POOL.get_or_init(init).as_ref()
 }
 
 fn run_pack<R: Send>(pool: &ThreadPool, gate: &ReduceGate, work: impl FnOnce() -> R + Send) -> R {
@@ -1455,7 +1483,6 @@ struct StagingStreamEngine<'a> {
     device: &'a DeviceInner,
     gate: &'a ReduceGate,
     pool: &'a ThreadPool,
-    unwind_armed: Option<&'a Cell<bool>>,
     slot_idx: usize,
     slot_in_flight: [bool; 2],
     h2d_bytes_paced: u64,
@@ -1463,17 +1490,11 @@ struct StagingStreamEngine<'a> {
 }
 
 impl<'a> StagingStreamEngine<'a> {
-    fn new(
-        device: &'a DeviceInner,
-        gate: &'a ReduceGate,
-        pool: &'a ThreadPool,
-        unwind_armed: Option<&'a Cell<bool>>,
-    ) -> Self {
+    fn new(device: &'a DeviceInner, gate: &'a ReduceGate, pool: &'a ThreadPool) -> Self {
         Self {
             device,
             gate,
             pool,
-            unwind_armed,
             slot_idx: 0,
             slot_in_flight: [false; 2],
             h2d_bytes_paced: 0,
@@ -1572,9 +1593,6 @@ impl<'a> StagingStreamEngine<'a> {
         if !check_staging_cuda_status(self.device, "cudaMemcpyAsync", status) {
             return Err(StageAbort::Cuda);
         }
-        if let Some(armed) = self.unwind_armed {
-            armed.set(true);
-        }
         if uncontended {
             self.h2d_bytes_uncontended = self.h2d_bytes_uncontended.saturating_add(bytes as u64);
         } else {
@@ -1633,19 +1651,6 @@ impl<'a> StagingStreamEngine<'a> {
             return Err(StageAbort::Cuda);
         }
         Ok(())
-    }
-}
-
-struct StagingUnwindDrain<'a> {
-    device: &'a DeviceInner,
-    armed: Cell<bool>,
-}
-
-impl Drop for StagingUnwindDrain<'_> {
-    fn drop(&mut self) {
-        if self.armed.get() && thread::panicking() {
-            drain_staging_abort(self.device);
-        }
     }
 }
 
@@ -1762,11 +1767,10 @@ impl<'a> ArenaTailSink<'a> {
         prior_expand: Option<&'a ReduceGate>,
         pool: &'a ThreadPool,
         (plan_end, open_end, capacity): (usize, usize, usize),
-        unwind_armed: Option<&'a Cell<bool>>,
     ) -> Self {
         let initial_top = capacity & !(STAGED_PAYLOAD_ALIGN - 1);
         Self {
-            engine: StagingStreamEngine::new(device, gate, pool, unwind_armed),
+            engine: StagingStreamEngine::new(device, gate, pool),
             cursor: TailCursor {
                 device,
                 gate,
@@ -1829,6 +1833,15 @@ impl<'a> ArenaTailSink<'a> {
     }
 }
 
+impl Drop for ArenaTailSink<'_> {
+    fn drop(&mut self) {
+        // Only a successful handoff transfers responsibility for the DMA to compute.
+        if self.cursor.cuda_bound {
+            drain_staging_abort(self.cursor.device);
+        }
+    }
+}
+
 impl IngressPayloadSink for ArenaTailSink<'_> {
     fn max_chunk_bytes(&self) -> usize {
         self.engine.device.staging.slot_bytes
@@ -1883,7 +1896,7 @@ pub(crate) fn spawn_staged_ingress(
     expand: Option<Arc<PrecomputedExpandInput>>,
     rects: Vec<Rect>,
     upload_bytes: usize,
-) -> Option<PendingIngress> {
+) -> Option<Result<PendingIngress, StageAbort>> {
     if !target.device.staging.is_ready()
         || target.device.arena.is_null()
         || target.device.arena_generation() == 0
@@ -1908,9 +1921,10 @@ pub(crate) fn spawn_staged_ingress(
     let gate_handle = Arc::clone(&target.gate);
     let prior_expand_handle = target.prior_expand.clone();
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
-    let worker = match Builder::new()
-        .name("bj-ingress-stage".into())
-        .spawn(move || {
+    Some(PendingIngress::spawn(
+        gate_handle,
+        prior_expand_handle,
+        move || {
             tracing::dispatcher::with_default(&dispatch, || {
                 let started = Instant::now();
                 let span = tracing::info_span!(
@@ -1935,92 +1949,38 @@ pub(crate) fn spawn_staged_ingress(
                 let arena_addr = device.arena.addr();
                 let arena_generation = device.arena_generation();
                 let rows_weak = Arc::downgrade(source.rows());
-                let unwind_drain = StagingUnwindDrain {
-                    device: &device,
-                    armed: Cell::new(false),
-                };
-                let unwind_armed = Some(&unwind_drain.armed);
-                // Initialize on this OS thread (outside any caller expansion pool)
-                // so `rayon::current_num_threads()` sees the global pool size.
-                let Some(pool) = staging_pack_pool() else {
-                    tracing::debug!("CUDA staged ingress packing pool unavailable");
-                    return None;
-                };
+                let pool =
+                    ingress_pack_pool().ok_or(StageAbort::Failed("packing pool unavailable"))?;
                 let mut sink = ArenaTailSink::new(
                     &device,
                     &gate,
                     prior_expand.as_deref(),
                     pool,
                     (plan_end, open_end, capacity),
-                    unwind_armed,
                 );
-                let packed = {
-                    let compact = source.compact_inputs()?;
-                    pack_compact_ingress_into(
-                        source.rows(),
-                        &compact,
-                        &rects,
-                        upload_bytes,
-                        &mut sink,
-                    )
-                };
+                let compact = source
+                    .compact_inputs()
+                    .ok_or(StageAbort::Failed("compact inputs"))?;
+                let mut meta = pack_compact_ingress_into(
+                    source.rows(),
+                    &compact,
+                    &rects,
+                    upload_bytes,
+                    &mut sink,
+                )?;
                 drop(source);
-                let mut meta = match packed {
-                    Ok(Some(meta)) => meta,
-                    Ok(None) => {
-                        if sink.cursor.cuda_bound {
-                            drain_staging_abort(&device);
-                        }
-                        return None;
-                    }
-                    Err(abort) => {
-                        if let StageAbort::Failed(reason) = abort {
-                            tracing::debug!(reason, "staged ingress aborted");
-                        }
-                        if sink.cursor.cuda_bound {
-                            drain_staging_abort(&device);
-                        }
-                        return None;
-                    }
-                };
                 let remaining_tail = sink.cursor.top.saturating_sub(open_end);
                 let expand_bytes = expand
-                    .as_ref()
-                    .and_then(|pre| expand_tail_bytes(pre))
-                    .filter(|&bytes| bytes <= remaining_tail);
-                let staged_expand = match (expand, expand_bytes) {
-                    (Some(pre), Some(_)) => {
-                        let res = sink.write_expand(&pre);
-                        drop(pre);
-                        match res {
-                            Ok(tail) => Some(tail),
-                            Err(StageAbort::Cancelled) => {
-                                // Compact ingress is already staged above `cursor.top`;
-                                // finish without expand so ingress still hits.
-                                None
-                            }
-                            Err(abort) => {
-                                if let StageAbort::Failed(reason) = abort {
-                                    tracing::debug!(reason, "staged expand input aborted");
-                                }
-                                if sink.cursor.cuda_bound {
-                                    drain_staging_abort(&device);
-                                }
-                                return None;
-                            }
-                        }
-                    }
-                    _ => None,
-                };
-                if let Err(abort) = sink.finish() {
-                    if let StageAbort::Failed(reason) = abort {
-                        tracing::debug!(reason, "staged ingress finish aborted");
-                    }
-                    if sink.cursor.cuda_bound {
-                        drain_staging_abort(&device);
-                    }
-                    return None;
-                }
+                    .as_deref()
+                    .map(|pre| {
+                        expand_tail_bytes(pre).ok_or(StageAbort::Failed("expansion size overflow"))
+                    })
+                    .transpose()?;
+                let staged_expand = expand
+                    .filter(|_| expand_bytes.is_some_and(|bytes| bytes <= remaining_tail))
+                    .map(|pre| sink.write_expand(&pre))
+                    .transpose()?;
+                sink.finish()?;
                 let stage_offset = sink.stage_offset();
                 let stage_len = sink.stage_len();
                 let h2d_bytes_paced = sink.engine.h2d_bytes_paced;
@@ -2028,19 +1988,11 @@ pub(crate) fn spawn_staged_ingress(
                 let h2d_bytes = sink.engine.total_h2d_bytes();
                 let waited_reduce = sink.cursor.waited_reduce;
                 let gate_wait_ms = sink.cursor.gate_wait_time.as_secs_f64() * 1e3;
-                let cuda_bound = sink.cursor.cuda_bound;
-                let rebase_failed = stage_len != 0
-                    && h2d_bytes != 0
-                    && rebase_op_offsets(&mut meta.ops, stage_offset).is_none();
-                if stage_len == 0 || h2d_bytes == 0 || rebase_failed {
-                    if rebase_failed {
-                        tracing::debug!("CUDA staged ingress offset rebase underflow");
-                    }
-                    if cuda_bound {
-                        drain_staging_abort(&device);
-                    }
-                    return None;
+                if stage_len == 0 || h2d_bytes == 0 {
+                    return Err(StageAbort::Failed("empty payload"));
                 }
+                rebase_op_offsets(&mut meta.ops, stage_offset)
+                    .ok_or(StageAbort::Failed("payload offset underflow"))?;
                 let total_ms = started.elapsed().as_secs_f64() * 1e3;
                 let _ = span.record("h2d_bytes_paced", h2d_bytes_paced);
                 let _ = span.record("h2d_bytes_uncontended", h2d_bytes_uncontended);
@@ -2051,9 +2003,8 @@ pub(crate) fn spawn_staged_ingress(
                 let _ = span.record("waited_reduce", waited_reduce);
                 let _ = span.record("gate_wait_ms", gate_wait_ms);
                 let _ = span.record("total_ms", total_ms);
-                drop(unwind_drain);
-                drop(device);
-                Some(StagedIngress {
+                sink.cursor.cuda_bound = false;
+                Ok(StagedIngress {
                     arena_addr,
                     arena_generation,
                     stage_offset,
@@ -2069,24 +2020,11 @@ pub(crate) fn spawn_staged_ingress(
                     expand: staged_expand,
                 })
             })
-        }) {
-        Ok(worker) => worker,
-        Err(error) => {
-            tracing::debug!(%error, "failed to spawn CUDA staged ingress worker");
-            return None;
-        }
-    };
-    Some(PendingIngress {
-        gate: gate_handle,
-        prior_expand: prior_expand_handle,
-        worker: Some(worker),
-    })
+        },
+    ))
 }
 
-/// Expands a pre-staged compact ingress from the dead arena tail when `staged`
-/// matches this cut's arena and inputs (and async-D2D-copies any staged
-/// `ExpandInput` into `layout.inputs[1..5]`), otherwise falls back to on-demand
-/// [`stage_rows_compact`].
+/// Only cuts without a staging attempt may upload their rows here.
 pub(crate) fn stage_rows_compact_or_staged(
     ctx: &ProofContext,
     offset: u64,
@@ -2097,12 +2035,12 @@ pub(crate) fn stage_rows_compact_or_staged(
     d2d_expand: Option<([TableId<u64>; 4], &Arc<PrecomputedExpandInput>)>,
 ) -> Result<Option<StagedIngressResult>, FoldedWhirError> {
     if let Some(staged) = staged {
-        if let Some(result) =
-            try_expand_staged_ingress(ctx, offset, host_rows, &compact, rects, staged, d2d_expand)?
-        {
-            return Ok(Some(result));
+        let result =
+            expand_staged_ingress(ctx, offset, host_rows, &compact, rects, staged, d2d_expand);
+        if result.is_err() {
+            ctx.drain_staged_ingress()?;
         }
-        ctx.drain_staged_ingress()?;
+        return result.map(Some);
     }
     Ok(
         stage_rows_compact(ctx, offset, host_rows, compact, rects)?.map(|claimed| {
@@ -2114,7 +2052,7 @@ pub(crate) fn stage_rows_compact_or_staged(
     )
 }
 
-fn try_expand_staged_ingress(
+fn expand_staged_ingress(
     ctx: &ProofContext,
     offset: u64,
     host_rows: &Arc<[BitsRow]>,
@@ -2122,7 +2060,7 @@ fn try_expand_staged_ingress(
     rects: &[Rect],
     staged: StagedIngress,
     d2d_expand: Option<([TableId<u64>; 4], &Arc<PrecomputedExpandInput>)>,
-) -> Result<Option<StagedIngressResult>, FoldedWhirError> {
+) -> Result<StagedIngressResult, FoldedWhirError> {
     let device = ctx.device();
     let total_rows = host_rows.len();
     if rows_offset(&device.plan, total_rows) != Some(offset) {
@@ -2130,10 +2068,10 @@ fn try_expand_staged_ingress(
     }
     let cycles = compact.inc.len();
     if compact.digits.len() != cycles || !total_rows.is_multiple_of(cycles) {
-        return Ok(None);
+        return Err(FoldedWhirError::Binding);
     }
     let Some(spec) = CompactBitsSpec::from_inputs(compact) else {
-        return Ok(None);
+        return Err(FoldedWhirError::Binding);
     };
     let expand_end = compact
         .constant_tail
@@ -2147,7 +2085,7 @@ fn try_expand_staged_ingress(
         .ok_or(FoldedWhirError::Geometry)?;
     let stage_start = staged.stage_offset as u64;
     let Some(stage_end) = stage_start.checked_add(staged.stage_len as u64) else {
-        return Ok(None);
+        return Err(FoldedWhirError::Binding);
     };
     let rows_match = staged
         .rows
@@ -2167,7 +2105,7 @@ fn try_expand_staged_ingress(
         || committed_end > device.plan.bytes()
         || !disjoint
     {
-        return Ok(None);
+        return Err(FoldedWhirError::Binding);
     }
 
     let _span = tracing::info_span!(
@@ -2227,6 +2165,9 @@ fn try_expand_staged_ingress(
         let offsets: [usize; 4] = copies.try_into().ok()?;
         Some((offsets, tables))
     });
+    if staged.expand.is_some() && d2d.is_none() {
+        return Err(FoldedWhirError::Binding);
+    }
     let copy_refs: Vec<(usize, &DeviceTable<u64>)> = d2d
         .as_ref()
         .map(|(offsets, tables)| offsets.iter().copied().zip(tables.iter()).collect())
@@ -2370,10 +2311,10 @@ fn try_expand_staged_ingress(
     Arc::get_mut(&mut claimed.claim)
         .ok_or(FoldedWhirError::Binding)?
         .staged = true;
-    Ok(Some(StagedIngressResult {
+    Ok(StagedIngressResult {
         claimed,
         expand_tables,
-    }))
+    })
 }
 
 /// Claims `ctx`'s WHIR workspace and stages `host_rows` by uploading compact
@@ -2417,6 +2358,7 @@ fn stage_rows_compact(
         .checked_add((scratch_start as u64) * 32)
         .ok_or(FoldedWhirError::Geometry)?;
 
+    let pool = ingress_pack_pool().ok_or(FoldedWhirError::IngressPool)?;
     let mut claimed = ClaimedRows::claim(ctx.whir_workspace(), total_rows)?;
     #[cfg(feature = "test-utils")]
     vram::mark(
@@ -2455,102 +2397,38 @@ fn stage_rows_compact(
             let dst = pipe.row_addr(sheet * cycles + row)?;
             let inc_slice = &compact.inc[row..row + count];
             let digit_slice = &compact.digits[row..row + count];
-            if sheet == 0 && spec.can_pack_digits {
-                pipe.send_packed_and_compute(
-                    |slot| {
-                        if let Some(packed_bytes) = pack_native_tile(
-                            inc_slice,
-                            digit_slice,
-                            spec.ram_shift,
-                            spec.ram_bits,
-                            slot,
-                        ) {
-                            return Ok(Some((packed_bytes, true)));
-                        }
-                        let raw_bytes = count * 16;
-                        let (inc_dst, digit_dst) = slot[..raw_bytes].split_at_mut(count * 8);
-                        copy_u64_slice_par(inc_slice, inc_dst);
-                        copy_u64_slice_par(digit_slice, digit_dst);
-                        Ok(Some((raw_bytes, false)))
-                    },
-                    "bjg_ingress_expand_tile",
-                    |dev_slot, packed, stream| {
-                        if packed {
-                            let args = IngressExpandPackedArgs {
-                                packed: dev_slot,
-                                dst,
-                                count: count as u64,
-                                chunks: spec.chunks[0],
-                                chunk_count: spec.chunk_counts[0],
-                                sheet: 0,
-                                pos_shift: spec.pos_shift,
-                                keys_differ_shift: spec.keys_differ_shift,
-                                should_branch_shift: spec.should_branch_shift,
-                                jalr_low_bit_shift: spec.jalr_low_bit_shift,
-                                ram_shift: spec.ram_shift,
-                                ram_bits: spec.ram_bits,
-                            };
-                            // SAFETY: `dev_slot` holds the packed tile and `dst` lies in the arena.
-                            unsafe { bjg_ingress_expand_tile_packed(&raw const args, stream) }
+            // Direct ingress has no preceding seal to hide a size pass. Fill
+            // the two fixed-width columns without sharing the witness pool.
+            pipe.send_packed_and_compute(
+                |slot| {
+                    let bytes =
+                        pool.install(|| copy_native_tile(sheet, inc_slice, digit_slice, slot));
+                    Ok(Some((bytes, ())))
+                },
+                "bjg_ingress_expand_tile",
+                |dev_slot, (), stream| {
+                    let args = IngressExpandArgs {
+                        inc: if sheet == 0 { dev_slot } else { 0 },
+                        digits: if sheet == 0 {
+                            dev_slot + (count as u64) * 8
                         } else {
-                            let args = IngressExpandArgs {
-                                inc: dev_slot,
-                                digits: dev_slot + (count as u64) * 8,
-                                dst,
-                                count: count as u64,
-                                chunks: spec.chunks[0],
-                                chunk_count: spec.chunk_counts[0],
-                                sheet: 0,
-                                pos_shift: spec.pos_shift,
-                                keys_differ_shift: spec.keys_differ_shift,
-                                should_branch_shift: spec.should_branch_shift,
-                                jalr_low_bit_shift: spec.jalr_low_bit_shift,
-                                pad: 0,
-                            };
-                            // SAFETY: `dev_slot` holds the raw tile and `dst` lies in the arena.
-                            unsafe { bjg_ingress_expand_tile(&raw const args, stream) }
-                        }
-                    },
-                )?;
-            } else {
-                let bytes = if sheet == 0 { count * 16 } else { count * 8 };
-                pipe.send_and_compute(
-                    bytes,
-                    |slot| {
-                        if sheet == 0 {
-                            let (inc_dst, digit_dst) = slot.split_at_mut(count * 8);
-                            copy_u64_slice_par(inc_slice, inc_dst);
-                            copy_u64_slice_par(digit_slice, digit_dst);
-                        } else {
-                            copy_u64_slice_par(digit_slice, slot);
-                        }
-                        Ok(true)
-                    },
-                    "bjg_ingress_expand_tile",
-                    |dev_slot, stream| {
-                        let args = IngressExpandArgs {
-                            inc: if sheet == 0 { dev_slot } else { 0 },
-                            digits: if sheet == 0 {
-                                dev_slot + (count as u64) * 8
-                            } else {
-                                dev_slot
-                            },
-                            dst,
-                            count: count as u64,
-                            chunks: spec.chunks[sheet],
-                            chunk_count: spec.chunk_counts[sheet],
-                            sheet: sheet as u8,
-                            pos_shift: spec.pos_shift,
-                            keys_differ_shift: spec.keys_differ_shift,
-                            should_branch_shift: spec.should_branch_shift,
-                            jalr_low_bit_shift: spec.jalr_low_bit_shift,
-                            pad: 0,
-                        };
-                        // SAFETY: `dev_slot` holds the uploaded tile and `dst` lies in the arena.
-                        unsafe { bjg_ingress_expand_tile(&raw const args, stream) }
-                    },
-                )?;
-            }
+                            dev_slot
+                        },
+                        dst,
+                        count: count as u64,
+                        chunks: spec.chunks[sheet],
+                        chunk_count: spec.chunk_counts[sheet],
+                        sheet: sheet as u8,
+                        pos_shift: spec.pos_shift,
+                        keys_differ_shift: spec.keys_differ_shift,
+                        should_branch_shift: spec.should_branch_shift,
+                        jalr_low_bit_shift: spec.jalr_low_bit_shift,
+                        pad: 0,
+                    };
+                    // SAFETY: `dev_slot` holds the uploaded tile and `dst` lies in the arena.
+                    unsafe { bjg_ingress_expand_tile(&raw const args, stream) }
+                },
+            )?;
             row += count;
         }
         if expand_end < sheet_limit {
