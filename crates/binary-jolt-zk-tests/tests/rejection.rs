@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Mutex;
 
-use binary_jolt_arith::Configuration;
+use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::prover::{self, wire_log::capture};
@@ -26,8 +26,8 @@ use binary_jolt_verifier::key::ProgramKey;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::verifier::{self as clear, ByteAdmission, Single, VerifyRequest};
 use binary_jolt_verifier::whir::error::WhirError;
-use binary_jolt_zk_common::{EventId, Message, Sends, F128};
-use binary_jolt_zk_prover::{prove_changed, Seed, ZkDriver};
+use binary_jolt_zk_common::{ClearSends, EventId, Message, Sends, F128};
+use binary_jolt_zk_prover::{prove_changed, Changes, Seed, ZkDriver};
 use binary_jolt_zk_verifier::opening::OpeningError;
 use binary_jolt_zk_verifier::residual::{Grinds, Site};
 use binary_jolt_zk_verifier::{
@@ -326,7 +326,7 @@ fn wire_classes(byte: u8) -> bool {
             field,
             hit: false,
         };
-        let changes = (&mut change, zero_traces as fn(&mut [F128]));
+        let changes: Changes<_> = (&mut change, zero_traces, |_| {});
         let secret = (seed(), None);
         let joint = prove_changed(&zk, &statement, &witness, &backend, secret, changes);
         let joint = joint.unwrap();
@@ -377,7 +377,7 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
             (admission, advice),
         );
         let secret = (Seed::new([7; 32]), Some(advice));
-        let changes = (change, zero_traces as fn(&mut [F128]));
+        let changes: Changes<_> = (change, zero_traces, |_| {});
         let run = || prove_changed(&zk, &statement, &witness, &backend, secret, changes);
         let (proof, mut items) = capture(run);
         let (mut proof, items) = (proof.unwrap(), items.pop().unwrap());
@@ -450,4 +450,25 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
             if native(e) || matches!(e, Error::Batch { source, .. } if native(source)));
         assert!(grind, "{site}: {error:?}");
     }
+}
+
+// keep: (e) a kind-8 MUL proof whose prover commits changed auxiliary rows,
+// while the hosted reduction keeps the honest ones, fails at the joint opening.
+#[test]
+fn kind_8_changed_auxiliary_rows_fail_at_the_joint_opening() {
+    let backend = BinaryJoltBackend::optimized();
+    let words = vec![0x0273_0533, asm::jolt_success()];
+    let (mode, configuration) = (ProgramMode::Public, Configuration::RV64I.with(Addon::M));
+    let fixture = program_words_fixture_with_facts::<ZkDriver>;
+    let (statement, zk, witness, _) = fixture(Program::ShiftXor, 1, words, 0, mode, configuration);
+    let verifier = zk.verifier();
+    let digest = verifier.admission().selected_row().digest();
+    let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
+    let flip: fn(&mut [[u64; 4]]) = |rows| rows[0][0] ^= 1;
+    let changes: Changes<_> = (ClearSends, |_| {}, flip);
+    let secret = (Seed::new([7; 32]), None);
+    let proof = prove_changed(&zk, &statement, &witness, &backend, secret, changes).unwrap();
+    let error = verify(&proof, &context, verifier).unwrap_err();
+    let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
+    assert!(joint_opening, "{error:?}");
 }

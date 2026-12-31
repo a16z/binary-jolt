@@ -42,10 +42,44 @@ fn schedule(log_k: usize, configuration: Configuration) -> BytecodeSchedule {
     BytecodeSchedule::new(&batch, &claims, &challenges).unwrap()
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct SyntheticTables {
+    public: Vec<F128>,
+    pub(super) indices: Option<Vec<F128>>,
+    eq: Vec<F128>,
+    rows: Vec<F128>,
+}
+
+impl SyntheticTables {
+    pub(super) fn values(&self, role: usize) -> Option<&[F128]> {
+        match role {
+            0 => Some(&self.public),
+            INDEX_ROLE => self.indices.as_deref(),
+            5 => Some(&self.eq),
+            STATIC_ROWS_ROLE if self.indices.is_some() => Some(&self.rows),
+            _ => None,
+        }
+    }
+
+    pub(super) fn fit(&self, geometry: Geometry) -> bool {
+        self.public.len() == geometry.fields()[0]
+            && self.eq.len() == geometry.eq_fields()
+            && match &self.indices {
+                Some(indices) => {
+                    indices.len() == geometry.index_fields()
+                        && self.rows.len() == geometry.fields()[STATIC_ROWS_ROLE]
+                }
+                None => self.rows.is_empty(),
+            }
+    }
+}
+
 /// Random inputs at `geometry`, with the dense `R` tables the scatter must
 /// produce and the native sum they give.
 struct Fixture {
-    inputs: BytecodeInputs,
+    geometry: Geometry,
+    scalars: Scalars,
+    tables: SyntheticTables,
     weights: [Vec<F128>; PAIRS],
     words: Vec<BitsRow>,
     claim: F128,
@@ -114,8 +148,7 @@ impl Fixture {
                 .map(|chunk| F128::from_raw(fold(chunk)))
                 .collect()
         };
-        let inputs = BytecodeInputs {
-            geometry,
+        let tables = SyntheticTables {
             public,
             indices: Some(pack(
                 cycle_rows.iter().map(|&r| u128::from(r)).collect(),
@@ -123,30 +156,36 @@ impl Fixture {
             )),
             eq,
             rows: pack(words.iter().flatten().map(|&w| u128::from(w)).collect(), 64),
-            scalars,
         };
         Self {
-            inputs,
+            geometry,
+            scalars,
+            tables,
             weights,
             words,
             claim,
         }
     }
 
-    fn job(&self, plan: &BytecodePlan) -> BytecodeJob {
-        BytecodeJob::assemble(plan.clone(), self.inputs.clone(), self.claim, None).unwrap()
+    fn job(&self, plan: BytecodePlan, tables: SyntheticTables) -> BytecodeJob {
+        let inputs = BytecodeInputs {
+            geometry: self.geometry,
+            scalars: self.scalars,
+            tables: PublicTables::Synthetic(tables),
+        };
+        BytecodeJob::assemble(plan, inputs, self.claim).unwrap()
     }
 
     /// The CPU's pair-sum core over the dense tables.
     fn host(&self) -> Host {
-        let rows = self.inputs.geometry.rows();
-        let column = |c: usize| self.inputs.public[c * rows..(c + 1) * rows].to_vec();
+        let rows = self.geometry.rows();
+        let column = |c: usize| self.tables.public[c * rows..(c + 1) * rows].to_vec();
         let pairs = (0..PAIRS)
             .map(|p| (column(p), self.weights[p].clone()))
             .collect();
         let selector = PairSelector {
-            index: self.inputs.scalars.final_index,
-            factor: self.inputs.scalars.kappa,
+            index: self.scalars.final_index,
+            factor: self.scalars.kappa,
         };
         Host {
             pairs: BytecodePairs::new(pairs, column(PAIRS), selector).unwrap(),
@@ -225,7 +264,7 @@ mod device {
             let schedule = schedule(log_k, Configuration::RV64I).schedule;
             let plan = BytecodePlan::new(&schedule, log_k).unwrap();
             let fixture = Fixture::new(Geometry::new(log_t, log_k).unwrap(), seed);
-            let job = fixture.job(&plan);
+            let job = fixture.job(plan.clone(), fixture.tables.clone());
             let host = run_host(
                 &schedule,
                 &mut tape(),
@@ -250,16 +289,16 @@ mod device {
             drop(uploaded);
             assert_eq!(run, host.unwrap(), "log T {log_t}, log K {log_k}");
             if let Some((index_id, layout)) = resident {
-                let mut inputs = fixture.inputs.clone();
-                let packed = inputs.indices.take().unwrap();
-                inputs.rows.clear();
+                let mut tables = fixture.tables.clone();
+                let packed = tables.indices.take().unwrap();
+                tables.rows.clear();
                 let indices = packed
                     .iter()
                     .flat_map(|f| (0..4).map(move |i| (f.to_raw() >> (32 * i)) as u32))
                     .collect::<Vec<_>>();
                 let index = DeviceTable::from_host(&ctx, index_id, &indices).unwrap();
                 let trace = ExpandedTrace::from_tables(Vec::new(), index);
-                let job = BytecodeJob::assemble(plan, inputs, fixture.claim, None).unwrap();
+                let job = fixture.job(plan, tables);
                 let uploaded = layout
                     .upload_resident(&job, &ctx, &trace, &fixture.words, false)
                     .unwrap();

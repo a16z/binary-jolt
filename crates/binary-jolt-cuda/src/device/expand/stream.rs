@@ -42,7 +42,7 @@ pub(crate) struct ReadPortScratch {
 #[derive(Debug, Default)]
 pub(crate) struct HostScratch {
     expand: Mutex<ExpandScratch>,
-    read_ports: Mutex<ReadPortScratch>,
+    read_ports: Mutex<[ReadPortScratch; 2]>,
 }
 
 fn retain_vec<T>(slot: &mut Vec<T>, mut candidate: Vec<T>, max_cap: usize) {
@@ -73,7 +73,7 @@ impl HostScratch {
         retain_vec(&mut slot.patches, scratch.patches, MAX_SCRATCH_PATCH_WORDS);
     }
 
-    pub(crate) fn take_read_ports(&self) -> ReadPortScratch {
+    pub(crate) fn take_read_ports(&self) -> [ReadPortScratch; 2] {
         mem::take(
             &mut *self
                 .read_ports
@@ -82,13 +82,23 @@ impl HostScratch {
         )
     }
 
-    pub(crate) fn return_read_ports(&self, scratch: ReadPortScratch) {
+    pub(crate) fn return_read_ports(&self, scratch: [ReadPortScratch; 2]) {
         let mut slot = self
             .read_ports
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        retain_vec(&mut slot.records, scratch.records, MAX_SCRATCH_READ_RECORDS);
-        retain_vec(&mut slot.deltas, scratch.deltas, MAX_SCRATCH_READ_DELTAS);
+        for (half, buffers) in slot.iter_mut().zip(scratch) {
+            retain_vec(
+                &mut half.records,
+                buffers.records,
+                MAX_SCRATCH_READ_RECORDS / 2,
+            );
+            retain_vec(
+                &mut half.deltas,
+                buffers.deltas,
+                MAX_SCRATCH_READ_DELTAS / 2,
+            );
+        }
     }
 }
 
