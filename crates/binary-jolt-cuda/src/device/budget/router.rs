@@ -54,28 +54,8 @@ impl Shape {
     /// `prefix_shares` port-prefix exit fields. When `families` carries occupied
     /// straddles, also declares crossing bitmap upload tables so resident Z3
     /// routers can stage crossing bitmaps when Z2 history has not already published them.
-    pub fn router_slots_for_families(
-        &mut self,
-        layout: &Layout,
-        bytecode: &Bytecode,
-        families: &FamilyDescriptor,
-        prefix_members: usize,
-        prefix_pairs: usize,
-        prefix_shares: usize,
-    ) -> Result<(), ScheduleError> {
-        self.router_slots_for_families_with_artifacts(
-            layout,
-            bytecode,
-            families,
-            prefix_members,
-            prefix_pairs,
-            prefix_shares,
-            None,
-        )
-    }
-
     #[expect(clippy::too_many_arguments, reason = "explicit slot layout capacities")]
-    pub(super) fn router_slots_for_families_with_artifacts(
+    pub(super) fn router_slots_for_families(
         &mut self,
         layout: &Layout,
         bytecode: &Bytecode,
@@ -83,7 +63,7 @@ impl Shape {
         prefix_members: usize,
         prefix_pairs: usize,
         prefix_shares: usize,
-        artifacts: Option<&mut StreamArtifacts>,
+        artifacts: &mut StreamArtifacts,
     ) -> Result<(), ScheduleError> {
         self.declare_router_slots(
             layout,
@@ -92,7 +72,7 @@ impl Shape {
             prefix_pairs,
             prefix_shares,
             families.has_straddle_load(),
-            artifacts,
+            Some(artifacts),
         )?;
         if let Some(placement) = families.integer_placement().filter(|p| p.live() != 0) {
             self.routers.integer_cycles =
@@ -182,29 +162,19 @@ impl Shape {
 
     /// Declares the cycle batch for these native and hosted member geometries.
     /// Each hosted declaration supplies its exact wire width and table capacities.
-    pub fn router_cycles(
+    pub(super) fn router_cycles(
         &mut self,
         layout: &Layout,
         bytecode: &Bytecode,
         families: &FamilyDescriptor,
         hosted: &[HostedCyclesCapacity],
-    ) -> Result<(), ScheduleError> {
-        self.router_cycles_with_artifacts(layout, bytecode, families, hosted, None)
-    }
-
-    pub(super) fn router_cycles_with_artifacts(
-        &mut self,
-        layout: &Layout,
-        bytecode: &Bytecode,
-        families: &FamilyDescriptor,
-        hosted: &[HostedCyclesCapacity],
-        artifacts: Option<&mut StreamArtifacts>,
+        artifacts: &mut StreamArtifacts,
     ) -> Result<(), ScheduleError> {
         if self.routers.cycles.is_some() {
             return Err(ScheduleError::Declared("router.cycles"));
         }
         self.routers.cycles = Some(self.declaring(|shape| {
-            CyclesLayout::declare(shape, layout, bytecode, families, hosted, artifacts)
+            CyclesLayout::declare(shape, layout, bytecode, families, hosted, Some(artifacts))
         })?);
         Ok(())
     }

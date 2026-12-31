@@ -3,7 +3,7 @@
 //! source words; and each shape's fold index, split into a source-word part and
 //! a selector part whose sum is `RouterShape::fold_index`.
 
-use std::ffi::c_void;
+use std::{ffi::c_void, mem};
 
 use binary_jolt_arith::bytecode::BytecodeRow;
 use binary_jolt_arith::{KindSelector, Variant};
@@ -14,6 +14,7 @@ use binary_jolt_kernels::source::CycleSource;
 use binary_jolt_verifier::ids::Router;
 use binary_jolt_verifier::public::routes::VARIANT_COUNT_SOURCES;
 use jolt_field::F128;
+use rayon::prelude::*;
 use thiserror::Error;
 
 use super::super::outer::equality;
@@ -230,34 +231,40 @@ impl FoldProgram {
             return Err(Unsupported("folds past 2^32 fields"));
         }
         check_indices(shapes, &passes, &builder.indices)?;
-        let mut words = Vec::with_capacity(bytecode.len() * ROW_STRIDE);
-        for (index, row) in bytecode.iter().enumerate() {
-            let row_words = fold_row(row, builder.row_digits(row, index)?);
-            let foreign = builder.source.is_some_and(|source| {
-                row_words[..BYTECODE_WORDS]
-                    .iter()
-                    .enumerate()
-                    .any(|(word, &value)| source.bytecode_word(word, index) != value)
-            });
-            if foreign {
-                return Err(Unsupported("a bytecode word that differs from the source"));
-            }
-            words.extend(row_words);
-        }
-        let luts = words.len();
-        words.extend(&builder.luts);
-        let indices = words.len();
-        words.extend(builder.indices.chunks(2).map(|pair| {
+        let pack = |pair: &[u64]| {
+            let high = pair.get(1).copied().unwrap_or(0);
+            F128::from_raw(u128::from(pair[0]) | u128::from(high) << 64)
+        };
+        let luts = bytecode.len() * ROW_STRIDE;
+        let indices = luts + builder.luts.len();
+        let mut fields = vec![F128::default(); luts / 2];
+        fields
+            .par_chunks_exact_mut(ROW_STRIDE / 2)
+            .zip(bytecode.par_iter())
+            .enumerate()
+            .with_min_len(2048)
+            .try_for_each(|(index, (out, row))| {
+                let row_words = fold_row(row, builder.row_digits(row, index)?);
+                let foreign = builder.source.is_some_and(|source| {
+                    row_words[..BYTECODE_WORDS]
+                        .iter()
+                        .enumerate()
+                        .any(|(word, &value)| source.bytecode_word(word, index) != value)
+                });
+                if foreign {
+                    return Err(Unsupported("a bytecode word that differs from the source"));
+                }
+                for (field, pair) in out.iter_mut().zip(row_words.chunks_exact(2)) {
+                    *field = pack(pair);
+                }
+                Ok(())
+            })?;
+        let mut tail = mem::take(&mut builder.luts);
+        tail.extend(builder.indices.chunks(2).map(|pair| {
             let high = pair.get(1).copied().unwrap_or(0);
             u64::from(pair[0]) | u64::from(high) << 32
         }));
-        let fields = words
-            .chunks(2)
-            .map(|pair| {
-                let high = pair.get(1).copied().unwrap_or(0);
-                F128::from_raw(u128::from(pair[0]) | u128::from(high) << 64)
-            })
-            .collect();
+        fields.extend(tail.chunks(2).map(pack));
         let variant = &shapes[Router::Variant.index()];
         let mut crossing_src = [0u32; 2];
         for (slot, source) in crossing_src.iter_mut().zip(VARIANT_COUNT_SOURCES) {
@@ -440,8 +447,9 @@ impl SelectorProgram {
             })
             .collect::<Result<_, Unsupported>>()?;
         let row_digits = bytecode
-            .iter()
+            .par_iter()
             .enumerate()
+            .with_min_len(2048)
             .map(|(index, row)| builder.row_digits(row, index))
             .collect::<Result<_, _>>()?;
         Ok(Self {
@@ -603,13 +611,19 @@ fn check_indices(
     Ok(())
 }
 
+struct RowColumn {
+    column: usize,
+    width: usize,
+    kind: Option<KindSelector>,
+}
+
 struct Builder<'a> {
     layout: &'a TraceLayout,
     source: Option<&'a dyn CycleSource>,
     /// Each digit decoded from committed rows, with its rule.
     columns: Vec<(usize, u32)>,
     /// The row-determined columns, in row-digit slot order.
-    row_columns: Vec<usize>,
+    row_columns: Vec<RowColumn>,
     luts: Vec<u64>,
     indices: Vec<u32>,
     trace_words: usize,
@@ -720,7 +734,7 @@ impl<'a> Builder<'a> {
 
     /// The decoded-column index of digit column `column`, adding its rule.
     fn column(&mut self, column: usize) -> Result<u32, Unsupported> {
-        if let Some(at) = self.row_columns.iter().position(|&c| c == column) {
+        if let Some(at) = self.row_columns.iter().position(|c| c.column == column) {
             return Ok(at as u32);
         }
         if let Some(at) = self.columns.iter().position(|&(c, _)| c == column) {
@@ -740,12 +754,17 @@ impl<'a> Builder<'a> {
                 "a digit column that differs from the trace layout",
             ));
         }
-        if self.layout.by_row(column) || self.kind(column).is_some() {
+        let kind = self.kind(column);
+        if self.layout.by_row(column) || kind.is_some() {
             if self.row_columns.len() == ROW_DIGITS {
                 return Err(Unsupported("more row-determined columns than a row holds"));
             }
             let at = self.row_columns.len();
-            self.row_columns.push(column);
+            self.row_columns.push(RowColumn {
+                column,
+                width,
+                kind,
+            });
             return Ok(at as u32);
         }
         let rule = if let Some(y) = committed(0).filter(|_| width == 0) {
@@ -905,11 +924,12 @@ impl<'a> Builder<'a> {
         &self,
         row: &BytecodeRow,
         index: usize,
-        column: usize,
+        rule: &RowColumn,
     ) -> Result<Option<usize>, Unsupported> {
+        let column = rule.column;
         let layout = self.layout;
         let configuration = layout.layout().configuration();
-        if let Some(kind) = self.kind(column) {
+        if let Some(kind) = rule.kind {
             return Ok(row.variant.and_then(|v| configuration.kind_digit(v, kind)));
         }
         let digit = if column == layout.variant() {
@@ -936,9 +956,9 @@ impl<'a> Builder<'a> {
 
     fn row_digits(&self, row: &BytecodeRow, index: usize) -> Result<u64, Unsupported> {
         let mut digits = 0;
-        for (slot, &column) in self.row_columns.iter().enumerate() {
-            let digit = self.row_digit(row, index, column)?;
-            let width = self.width(column)?;
+        for (slot, rule) in self.row_columns.iter().enumerate() {
+            let digit = self.row_digit(row, index, rule)?;
+            let width = rule.width;
             if digit.is_some_and(|d| d >> width != 0 || d >= 0xff) {
                 return Err(Unsupported("a row digit past its column width"));
             }

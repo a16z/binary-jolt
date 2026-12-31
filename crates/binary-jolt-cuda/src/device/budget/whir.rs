@@ -141,7 +141,15 @@ impl Shape {
     /// estimated `WHIR open` region of `79 * 2^log_t` bytes at OPEN. A
     /// declared commit replaces that estimate with its checked opening layout.
     pub fn commit(&mut self, commit: &CheckedCommitShape) -> Result<(), BudgetError> {
-        let extents = WhirExtents::record(commit, &mut self.whir_openings)?;
+        self.commit_with_artifacts(commit, None)
+    }
+
+    pub(super) fn commit_with_artifacts(
+        &mut self,
+        commit: &CheckedCommitShape,
+        artifacts: Option<&mut StreamArtifacts>,
+    ) -> Result<(), BudgetError> {
+        let extents = WhirExtents::record_with_cache(commit, &mut self.whir_openings, artifacts)?;
         self.declare_whir_schedule()?;
         self.whir = Some(extents);
         self.trace_log_rows.clear();

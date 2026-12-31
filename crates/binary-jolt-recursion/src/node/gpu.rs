@@ -386,8 +386,13 @@ impl NodeProver for GpuNodeProver {
             cycles,
             committed_rows
         )
-        .in_scope(|| Shape::strict_node(pre, &checked, region, expansion))
-        .map_err(device)?;
+        .in_scope(|| {
+            let mut artifacts = node
+                .artifacts
+                .lock()
+                .map_err(|_| device("node planner poisoned"))?;
+            Shape::strict_node(pre, &checked, region, expansion, &mut artifacts).map_err(device)
+        })?;
         let plan = GpuNodePlan {
             program: node.program_digest,
             advice_log_words: region.log_words(),

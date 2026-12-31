@@ -1,3 +1,5 @@
+#[cfg(feature = "cuda")]
+use std::sync::Mutex;
 use std::{error::Error, ops::Range, sync::Arc, time::Instant};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use std::{sync::OnceLock, thread::Builder as ThreadBuilder};
@@ -8,7 +10,7 @@ use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::Mode;
 use binary_jolt_arith::{Bytecode, TraceExponent};
 #[cfg(feature = "cuda")]
-use binary_jolt_cuda::CudaBackend;
+use binary_jolt_cuda::{device::StreamArtifacts, CudaBackend};
 #[cfg(any(
     feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
@@ -138,6 +140,8 @@ pub struct HostNode {
     segment: Option<NativeSegmentProgram>,
     #[cfg(feature = "cuda")]
     exec_programs: ExecProgramCache,
+    #[cfg(feature = "cuda")]
+    artifacts: Mutex<StreamArtifacts>,
     key: Vec<u8>,
 }
 
@@ -430,6 +434,8 @@ impl HostNode {
             segment: None,
             #[cfg(feature = "cuda")]
             exec_programs: Default::default(),
+            #[cfg(feature = "cuda")]
+            artifacts: Mutex::default(),
         };
         Ok(NodeImage {
             prepared,

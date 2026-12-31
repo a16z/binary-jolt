@@ -1676,6 +1676,37 @@ mod tests {
             },
         )?;
         assert_eq!(cached_input.advice, direct_bytes);
+        thread::scope(|scope| -> PipelineResult<()> {
+            let worker = AdviceWorker::spawn(scope, &base_admission, &node_admission);
+            for (index, body) in base_bodies[..3].iter().enumerate() {
+                worker.submit_base(index, body.to_vec());
+            }
+            let cache = worker.base_cache();
+            cache.prepare_tail(3, base_bodies[3], &base_admission);
+            let mut attempt = NodeAttempt {
+                interval: 0..4,
+                ..NodeAttempt::default()
+            };
+            let packed = pack_base_slice(
+                &base_bodies,
+                &base_admission,
+                Some(&cache),
+                b"ctx",
+                &mut attempt,
+            )
+            .map_err(|error| -> Box<dyn Error> { error })?;
+            assert_eq!(packed.advice, direct_bytes);
+            cache.prepare_tail(4, &[], &base_admission);
+            let mut invalid = NodeAttempt {
+                interval: 4..5,
+                ..NodeAttempt::default()
+            };
+            assert!(
+                pack_base_slice(&[&[]], &base_admission, Some(&cache), b"ctx", &mut invalid)
+                    .is_err()
+            );
+            Ok(())
+        })?;
         assert_eq!(cached_attempt.child_keys, direct_child_keys);
         assert_eq!(cached_attempt.plan_keys, direct_plan_keys);
         assert!(cached_attempt.distinct_plan_keys.is_some());

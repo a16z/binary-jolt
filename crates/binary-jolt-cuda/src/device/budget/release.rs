@@ -53,7 +53,7 @@ use thiserror::Error;
 /// Program-scoped compiled planning artifacts reused across distinct cut shapes
 /// in one stream. Every cached item is immutable and carries no arena `TableId`.
 #[derive(Debug, Default)]
-pub(crate) struct StreamArtifacts {
+pub struct StreamArtifacts {
     program: Option<[u8; 32]>,
     openings: Vec<Arc<OpeningPlan>>,
     router_folds: Vec<(bool, Arc<FoldProgram>)>,
@@ -326,11 +326,13 @@ impl Shape {
 
     /// Plan an advised Single under the committed recursion node registration.
     /// `expansion` holds the measured expansion inputs of the node trace.
+    /// Reuse immutable router programs and opening plans across nodes of one guest.
     pub fn strict_node(
         preprocessing: &ProverPreprocessing<WhirBits>,
         checked: &CheckedInputs<'_, WhirBits>,
         advice: AdviceRegion,
         expansion: ExpandCapacity,
+        artifacts: &mut StreamArtifacts,
     ) -> Result<Self, Rv64iPlanError> {
         let row = rows::node().map_err(BinaryJoltVerifierError::from)?;
         if checked.role() != Role::Single
@@ -361,14 +363,14 @@ impl Shape {
         // so it needs neither the old `cycles / 4` guess nor the descriptor's
         // worst-case `GfMultiply` patch bound.
         // The mask-63 release gate pins the block row. The node row is pinned above.
-        let mut shape = Self::strict_release(
+        let mut shape = Self::strict_release_with_artifacts(
             preprocessing,
             checked,
             &commit,
-            expansion,
-            1 << log_t.saturating_sub(12).max(6),
+            (expansion, 1 << log_t.saturating_sub(12).max(6)),
             StrictReleaseCapacities::from_checked(checked)?,
             false,
+            artifacts,
         )?;
         shape.continuation_advice(advice)?;
         shape.finish_node(None).map_err(Into::into)
@@ -409,6 +411,26 @@ impl Shape {
         patches: usize,
         capacities: StrictReleaseCapacities,
         require_release_policy: bool,
+    ) -> Result<Self, Rv64iPlanError> {
+        Self::strict_release_with_artifacts(
+            preprocessing,
+            checked,
+            commit,
+            (capacity, patches),
+            capacities,
+            require_release_policy,
+            &mut StreamArtifacts::default(),
+        )
+    }
+
+    fn strict_release_with_artifacts(
+        preprocessing: &ProverPreprocessing<WhirBits>,
+        checked: &CheckedInputs<'_, WhirBits>,
+        commit: &CheckedCommitShape,
+        (capacity, patches): (ExpandCapacity, usize),
+        capacities: StrictReleaseCapacities,
+        require_release_policy: bool,
+        artifacts: &mut StreamArtifacts,
     ) -> Result<Self, Rv64iPlanError> {
         let chains = checked
             .chains()
@@ -462,7 +484,8 @@ impl Shape {
         let sheets = u32::try_from(families.placement().committed_sheets())
             .map_err(|_| BudgetError::Overflow)?;
         let mut shape = Self::new(log_t, sheets, Vec::new());
-        shape.commit(commit)?;
+        artifacts.bind_program(*program.binding_digest());
+        shape.commit_with_artifacts(commit, Some(artifacts))?;
         shape.declare_outer_products(
             families,
             admitted.placed_geometry().map(|geometry| geometry.sparse),
@@ -505,8 +528,15 @@ impl Shape {
             capacities.prefix_members,
             capacities.prefix_pairs,
             family_prefix_shares(families),
+            artifacts,
         )?;
-        shape.router_cycles(layout, bytecode, families, &capacities.hosted_cycles)?;
+        shape.router_cycles(
+            layout,
+            bytecode,
+            families,
+            &capacities.hosted_cycles,
+            artifacts,
+        )?;
         shape.memory_read_for_families(
             families,
             checked.port_plan(),
@@ -681,21 +711,21 @@ impl Shape {
                 capacities.prefix_pairs,
             )?;
         }
-        self.router_slots_for_families_with_artifacts(
+        self.router_slots_for_families(
             layout,
             bytecode,
             families,
             capacities.prefix_members,
             capacities.prefix_pairs,
             family_prefix_shares(families),
-            Some(artifacts),
+            artifacts,
         )?;
-        self.router_cycles_with_artifacts(
+        self.router_cycles(
             layout,
             bytecode,
             families,
             &capacities.hosted_cycles,
-            Some(artifacts),
+            artifacts,
         )?;
         self.reduce_cycles(layout, capacities.reduce_family)?;
 

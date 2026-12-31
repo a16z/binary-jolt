@@ -28,9 +28,8 @@ use self::continuation::ContinuationLayouts;
 pub use self::continuation::{
     ContinuationPlanError, MAX_CHECKPOINTS_PER_CUT, RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
 };
-pub(crate) use self::release::StreamArtifacts;
 use self::release::StrictReleaseBinding;
-pub use self::release::{Rv64iPlanError, StrictReleaseCapacities};
+pub use self::release::{Rv64iPlanError, StreamArtifacts, StrictReleaseCapacities};
 pub use self::trace::ExpandRefusal;
 use self::whir::WhirExtents;
 use crate::backend::bitz::BitzLayouts;
