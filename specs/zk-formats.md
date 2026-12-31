@@ -324,7 +324,10 @@ cannot make an old valid object mean something else. No reader tries another gra
 failure. The owner permits small, explicitly reviewed edits to existing encodings for ZK
 integration or simpler code. Such an edit requires a separate list of affected pins and
 a coordinated update. This proposal uses no such exception. Incompatible replacements
-still require a new epoch.
+still require a new epoch, except for soundness fixes, which the owner keeps in the
+current epoch. The phase separation fix is one: it changes the epoch-1 transcript, so
+proofs that were valid before it now fail verification, and no reader accepts the old
+transcript.
 
 In the encodings below, `||` concatenates bytes. Magic values are ASCII. `LE32` and
 `LE64` encode unsigned integers in little-endian order. The kind literals `02` and `08`
