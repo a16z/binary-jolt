@@ -1,10 +1,13 @@
 #pragma once
 
+// The four decoded rounds differ only in the number of rows per endpoint.
+enum class RoundKind { Decode, Compact, Gather, Dense };
+
 // R4 stores the two endpoints together so each indirect read at R5
 // needs just one 32-byte sector. Bits always stays in cycle order.
-template <int Round>
+template <RoundKind Kind>
 __device__ __forceinline__ void store_digit(const Args& a, unsigned f, uint64_t t, F128 x, F128 y) {
-  if constexpr (Round == 4) {
+  if constexpr (Kind == RoundKind::Compact) {
     F128* dst = a.dst + f * a.dst_stride + 2 * t;
     dst[0] = x;
     dst[1] = y;
@@ -13,10 +16,10 @@ __device__ __forceinline__ void store_digit(const Args& a, unsigned f, uint64_t 
   }
 }
 
-template <int Round>
+template <RoundKind Kind>
 __device__ __forceinline__ void fold_digit(const Args& a, unsigned f, uint64_t t, uint2 ranks,
                                             F128 r, F128Mul mul, F128& x, F128& y) {
-  if constexpr (Round == 5) {
+  if constexpr (Kind == RoundKind::Gather) {
     const F128* src = a.src + f * a.src_stride;
     x = bind_pair(src[2 * ranks.x], src[2 * ranks.x + 1], r, mul);
     y = bind_pair(src[2 * ranks.y], src[2 * ranks.y + 1], r, mul);
@@ -25,7 +28,7 @@ __device__ __forceinline__ void fold_digit(const Args& a, unsigned f, uint64_t t
   }
 }
 
-template <int Round>
+template <RoundKind Kind>
 __device__ __forceinline__ void digit_pair(const Args& a, const Dictionary& dict, unsigned side,
                                             unsigned c, unsigned shift, uint64_t i, uint64_t t,
                                             uint2 ranks, F128 r, F128Mul mul, F128 (&mirror)[3],
@@ -33,28 +36,29 @@ __device__ __forceinline__ void digit_pair(const Args& a, const Dictionary& dict
   const unsigned f = kLeading + c;
   const unsigned flip = kLeading + a.chunks + mirror_index(a, c);
   F128 u, v;
-  if constexpr (Round < 0 || Round >= 4) {
-    fold_digit<Round>(a, f, t, ranks, r, mul, x, y);
-    if (certified(a, c)) fold_digit<Round>(a, flip, t, ranks, r, mul, u, v);
+  if constexpr (Kind != RoundKind::Decode) {
+    fold_digit<Kind>(a, f, t, ranks, r, mul, x, y);
+    if (certified(a, c)) fold_digit<Kind>(a, flip, t, ranks, r, mul, u, v);
   } else {
-    const uint64_t first = (2 * i) << Round;
-    endpoint<Round>(a, dict, side, c, shift, first, x, u);
-    endpoint<Round>(a, dict, side, c, shift, first + (1u << Round), y, v);
+    const unsigned width = 1u << a.round;
+    const uint64_t first = (2 * i) << a.round;
+    endpoint(a, dict, side, c, shift, first, width, x, u);
+    endpoint(a, dict, side, c, shift, first + width, width, y, v);
   }
-  store_digit<Round>(a, f, t, x, y);
+  store_digit<Kind>(a, f, t, x, y);
   if (certified(a, c)) {
-    store_digit<Round>(a, flip, t, u, v);
+    store_digit<Kind>(a, flip, t, u, v);
     add_quadratic(mirror, x, y, u, v, mul);
   }
 }
 
-template <int Round, int N>
+template <RoundKind Kind, int N>
 __global__ void __launch_bounds__(kBlockThreads)
 round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
   F128 r{};
-  if constexpr (Round < 0 || Round >= 4) r = *a.draws[a.round - 1];
-  constexpr bool separate = Round >= 0 && Round < 5;
+  if constexpr (Kind != RoundKind::Decode) r = *a.draws[a.round - 1];
+  constexpr bool separate = Kind == RoundKind::Decode || Kind == RoundKind::Compact;
   const bool grouped = separate && a.round < group_bits(a);
   const unsigned low = equality_low_bits(a);
   F128 acc[kLow] = {};
@@ -90,12 +94,12 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           address.start(x, y);
         }
         uint2 ranks{};
-        if constexpr (Round == 5) ranks = {dict.rank(side, 2 * t), dict.rank(side, 2 * t + 1)};
+        if constexpr (Kind == RoundKind::Gather) ranks = {dict.rank(side, 2 * t), dict.rank(side, 2 * t + 1)};
         unsigned shift = 0;
 #pragma unroll 1
         for (unsigned c = begin; c < end; ++c) {
           F128 x, y;
-          digit_pair<Round>(a, dict, side, c, shift, i, t, ranks, r, mul, mirror, x, y);
+          digit_pair<Kind>(a, dict, side, c, shift, i, t, ranks, r, mul, mirror, x, y);
           if (side < 2) address.push(x, y, mul);
           shift += a.widths[c];
         }

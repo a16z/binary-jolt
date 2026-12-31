@@ -2,9 +2,8 @@
 
 // For a noncanonical digit the linear extension includes every set
 // indicator, even if their XOR happens to equal a canonical evaluation.
-template <int Round>
 __device__ __forceinline__ void endpoint(const Args& a, const Dictionary& dict, unsigned side,
-                                          unsigned c, unsigned shift, uint64_t first,
+                                          unsigned c, unsigned shift, uint64_t first, unsigned width,
                                           F128& direct, F128& flipped) {
   const unsigned digits = 1u << a.widths[c];
   const unsigned stride = source(a).chunk[a.chunks];
@@ -14,7 +13,7 @@ __device__ __forceinline__ void endpoint(const Args& a, const Dictionary& dict, 
   direct = table[0];
   flipped = flip ? table[digits] : zero();
 #pragma unroll 1
-  for (unsigned j = 0; j < (1u << Round); ++j, table += stride) {
+  for (unsigned j = 0; j < width; ++j, table += stride) {
     const uint64_t row = first + j;
     if (dict.escapes[row] & (1u << side)) {
       uint64_t mask = indicators(a, c, row);

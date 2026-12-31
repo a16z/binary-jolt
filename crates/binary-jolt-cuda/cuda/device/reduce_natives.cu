@@ -374,21 +374,17 @@ extern "C" int bjg_natives_group(const Args* args, void* stream) {
 
 template <int N>
 int launch_native_round(const Args& a, cudaStream_t stream) {
+  using natives::RoundKind;
+  using natives::round_kernel;
   const dim3 blocks = a.blocks;
-  if (a.round == 4 && a.lo_bits >= 5)
-    natives::round_kernel<4, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  if (a.decoded)
+    round_kernel<RoundKind::Decode, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  else if (a.round == 4 && a.lo_bits >= 5)
+    round_kernel<RoundKind::Compact, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
   else if (a.round == 5 && a.lo_bits >= 5)
-    natives::round_kernel<5, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (!a.decoded)
-    natives::round_kernel<-1, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (a.round == 0)
-    natives::round_kernel<0, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (a.round == 1)
-    natives::round_kernel<1, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (a.round == 2)
-    natives::round_kernel<2, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+    round_kernel<RoundKind::Gather, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
   else
-    natives::round_kernel<3, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+    round_kernel<RoundKind::Dense, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
   return cudaGetLastError();
 }
 
