@@ -98,58 +98,40 @@ impl StructOffsets {
 struct PhysReg {
     r64: &'static str,
     r32: &'static str,
-    r16: &'static str,
-    r8: &'static str,
 }
 
 const PINNED_POOL: [PhysReg; 8] = [
     PhysReg {
         r64: "rbx",
         r32: "ebx",
-        r16: "bx",
-        r8: "bl",
     },
     PhysReg {
         r64: "r15",
         r32: "r15d",
-        r16: "r15w",
-        r8: "r15b",
     },
     PhysReg {
         r64: "rsi",
         r32: "esi",
-        r16: "si",
-        r8: "sil",
     },
     PhysReg {
         r64: "rdi",
         r32: "edi",
-        r16: "di",
-        r8: "dil",
     },
     PhysReg {
         r64: "r8",
         r32: "r8d",
-        r16: "r8w",
-        r8: "r8b",
     },
     PhysReg {
         r64: "r9",
         r32: "r9d",
-        r16: "r9w",
-        r8: "r9b",
     },
     PhysReg {
         r64: "r10",
         r32: "r10d",
-        r16: "r10w",
-        r8: "r10b",
     },
     PhysReg {
         r64: "r11",
         r32: "r11d",
-        r16: "r11w",
-        r8: "r11b",
     },
 ];
 
@@ -219,14 +201,6 @@ fn mem64(off: i32) -> String {
 
 fn mem32(off: i32) -> String {
     format!("dword ptr [rbp{}]", disp(off))
-}
-
-fn mem16(off: i32) -> String {
-    format!("word ptr [rbp{}]", disp(off))
-}
-
-fn mem8(off: i32) -> String {
-    format!("byte ptr [rbp{}]", disp(off))
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
@@ -1680,6 +1654,72 @@ fn emit_store_census(out: &mut String, span_words: u64) {
     .unwrap();
 }
 
+// Scalar RAM leaves use rax for the effective address and rdx for the value.
+// Carry returns the access to its site before any observable change. The site
+// still has the guest operands and the precise fault and crossing descriptor.
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_ram_index(out: &mut String, kind: Kind, allow_misaligned: bool) {
+    let w = width(kind);
+    let (lo, words, span) = (OFF_STORE_LO_FAST, OFF_STORE_WORDS_FAST, OFF_STORE_SPAN_FAST);
+    writeln!(out, "sub rax,{}", mem64(lo)).unwrap();
+    if w == 8 {
+        writeln!(out, "ror rax,3\ncmp rax,{}\njae .L_ram_miss", mem64(words)).unwrap();
+    } else {
+        writeln!(
+            out,
+            "cmp rax,{}\njae .L_ram_miss\nmov ecx,eax\nand ecx,7",
+            mem64(span)
+        )
+        .unwrap();
+        if w > 1 {
+            if allow_misaligned {
+                writeln!(out, "cmp ecx,{}\nja .L_ram_miss", 8 - w).unwrap();
+            } else {
+                writeln!(out, "test ecx,{}\njnz .L_ram_miss", w - 1).unwrap();
+            }
+        }
+        out.push_str("shr rax,3\n");
+    }
+    writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
+    let max = mem64(OFF_MAX_REL);
+    writeln!(out, "cmp rax,{max}\njle 1f\nmov {max},rax\n1:").unwrap();
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_ram_stores(out: &mut String, allow_misaligned: bool) {
+    out.push_str(".L_ram_miss:\nstc\nret\n");
+    for kind in [Kind::SB, Kind::SH, Kind::SW, Kind::SD] {
+        let w = width(kind);
+        let name = format!("jolt_x86_store_{w}");
+        writeln!(out, ".globl {name}\n.hidden {name}\n{name}:").unwrap();
+        emit_ram_index(out, kind, allow_misaligned);
+        if w == 8 {
+            out.push_str("mov rcx,[r14+rax*8]\nmov [r13],rcx\ncmp rcx,1\n");
+        } else {
+            // Only the low w bytes of (new XOR old) belong to the write.
+            out.push_str(
+                "movq xmm0,rax\nmov rax,[r14+rax*8]\nmov [r13],rax\n\
+                 shl ecx,3\nshrx rax,rax,rcx\nxor rdx,rax\n",
+            );
+            out.push_str(match w {
+                1 => "movzx edx,dl\n",
+                2 => "movzx edx,dx\n",
+                _ => "mov edx,edx\n",
+            });
+            out.push_str(
+                "shlx rdx,rdx,rcx\nxor rdx,[r13]\nmovq rax,xmm0\ncmp qword ptr [r13],1\n",
+            );
+        }
+        out.push_str("jmp .L_store_commit\n");
+    }
+    out.push_str(
+        ".L_store_commit:\nmov [r14+rax*8],rdx\nmov ecx,0\nadc rcx,0\n\
+         cmp rdx,1\nsbb rcx,0\nadd r13,8\n",
+    );
+    emit_store_census(out, 0);
+    out.push_str("clc\nret\n");
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "all static instruction facts for one store"
@@ -1698,95 +1738,16 @@ fn emit_store(
     rs2: RegLoc,
     imm: i64,
     row_off: usize,
-    allow_misaligned: bool,
     domain: Option<u8>,
 ) {
     let w = width(kind);
-    if w == 8 {
-        emit_ea(out, rs1, imm, 0);
-        writeln!(
-            out,
-            "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             add rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             xor ecx,ecx",
-            mem64(OFF_STORE_LO_FAST),
-            mem64(OFF_STORE_WORDS_FAST),
-            mem64(OFF_STORE_REL_BIAS),
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
-        emit_sd_word(out, "[r14+rax*8]", "[r13]", rs2);
-        out.push_str("add r13,8\n");
-    } else {
-        emit_ea(out, rs1, imm, 0);
-        writeln!(
-            out,
-            "sub rax,{}\ncmp rax,{}\njae .L_cold_{id}\nmov ecx,eax\nand ecx,7",
-            mem64(OFF_STORE_LO_FAST),
-            mem64(OFF_STORE_SPAN_FAST),
-        )
-        .unwrap();
-        if w == 2 {
-            if allow_misaligned {
-                writeln!(out, "cmp ecx,6\nja .L_cold_{id}").unwrap();
-            } else {
-                writeln!(out, "test ecx,1\njnz .L_cold_{id}").unwrap();
-            }
-        } else if w == 4 {
-            if allow_misaligned {
-                writeln!(out, "cmp ecx,4\nja .L_cold_{id}").unwrap();
-            } else {
-                writeln!(out, "test ecx,3\njnz .L_cold_{id}").unwrap();
-            }
-        }
-        writeln!(
-            out,
-            "shr rax,3\nadd rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n\
-             mov {},rax\nshl ecx,3",
-            mem64(OFF_STORE_REL_BIAS),
-            mem64(OFF_MAX_REL),
-            mem64(OFF_LOADED),
-        )
-        .unwrap();
-        let mask: u32 = match w {
-            1 => 0xff,
-            2 => 0xffff,
-            4 => 0xffff_ffff,
-            _ => unreachable!(),
-        };
-        writeln!(out, "mov eax,{mask}\nshlx rax,rax,rcx\nandn rdx,rax,rdx").unwrap();
-        if !matches!(rs2, RegLoc::Zero) {
-            match (w, rs2) {
-                (1, RegLoc::Pinned(p)) => writeln!(out, "movzx eax,{}", p.r8).unwrap(),
-                (1, RegLoc::Spilled(off)) => writeln!(out, "movzx eax,{}", mem8(off)).unwrap(),
-                (2, RegLoc::Pinned(p)) => writeln!(out, "movzx eax,{}", p.r16).unwrap(),
-                (2, RegLoc::Spilled(off)) => writeln!(out, "movzx eax,{}", mem16(off)).unwrap(),
-                (4, RegLoc::Pinned(p)) => writeln!(out, "mov eax,{}", p.r32).unwrap(),
-                (4, RegLoc::Spilled(off)) => writeln!(out, "mov eax,{}", mem32(off)).unwrap(),
-                _ => unreachable!(),
-            }
-            out.push_str("shlx rax,rax,rcx\nor rdx,rax\n");
-        }
-        writeln!(
-            out,
-            "mov rax,{}\nmov [r14+rax*8],rdx\ncmp rdx,1\nsbb rcx,rcx\n\
-             cmp qword ptr [r13-8],1\nadc rcx,0",
-            mem64(OFF_LOADED),
-        )
-        .unwrap();
-    }
-    emit_store_census(out, 0);
+    emit_ea(out, rs1, imm, 0);
+    emit_load_reg(out, "rdx", "edx", rs2);
+    writeln!(out, "call jolt_x86_store_{w}\njc .L_cold_{id}").unwrap();
     emit_count(out, domain);
     writeln!(out, ".L_adone_{id}:").unwrap();
 
-    writeln!(
-        cold,
-        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
-         .L_cold_{id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_cold_{id}:").unwrap();
     emit_load_reg(cold, "rax", "eax", rs1);
     emit_load_reg(cold, "rdx", "edx", rs2);
     writeln!(
@@ -2325,7 +2286,6 @@ pub(super) fn emit_asm_shards(
                         rs2,
                         imm,
                         row_off,
-                        allow_misaligned,
                         domain,
                     );
                     if is_last {
@@ -2802,6 +2762,8 @@ fn emit_dispatch_asm(
          pclmulqdq xmm3,xmm5,0x01\npxor xmm2,xmm3\n\
          movdqa xmm0,xmm2\nret\n",
     );
+
+    emit_ram_stores(&mut s, allow_misaligned);
 
     // Specialized zero-spill cold load helpers for `domain.is_none()` loads.
     // Use only scratch regs (`rax`, `rcx`, `rdx`) for L1 Zicclsm RAM straddles and L2 `io_regions[0]`.

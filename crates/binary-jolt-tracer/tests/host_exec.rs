@@ -43,7 +43,11 @@ fn ld(rd: u32, rs1: u32, offset: i32) -> u32 {
 }
 
 fn sd(rs2: u32, rs1: u32, offset: u32) -> u32 {
-    ((offset >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (3 << 12) | ((offset & 31) << 7) | 0x23
+    store(3, rs2, rs1, offset)
+}
+
+fn store(width: u32, rs2: u32, rs1: u32, offset: u32) -> u32 {
+    ((offset >> 5) << 25) | (rs2 << 20) | (rs1 << 15) | (width << 12) | ((offset & 31) << 7) | 0x23
 }
 
 struct Fixture {
@@ -261,6 +265,14 @@ fn native_segment_load_window_matches_interpreter() {
     for width in 0..=6 {
         words.push(immediate(0x03, width, 11 + width, 10, 0));
         words.push(immediate(0x03, width, 18 + width, 10, 7));
+    }
+    for width in 0..=3 {
+        for offset in [3, 7, 8] {
+            words.push(store(width, 4, 10, offset));
+            words.push(ld(27, 10, 0));
+            words.push(store(width, 0, 10, offset));
+            words.push(ld(28, 10, 8));
+        }
     }
     words.extend([
         addi(25, 10, 8),
