@@ -164,6 +164,8 @@ the unchanged binary before comparing revisions.
 
 #### Identifiers and ownership
 
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
+
 This spec (S7) is the sole registry for ZK identifiers, bytes, domains and
 tags. The existing numeric encodings below are computed from the cited source. New ID
 allocations and domain literals are proposals in this spec. Version numbers, test inputs
@@ -191,11 +193,12 @@ catalogue and domains in `binary-jolt-zk-common`. A downstream generator project
 allocated pairs, roles, model identities and certificate data into checked-in admission
 tables for the base verifier. Compare that projection with the catalogue in downstream CI.
 The base verifier needs no dependency on the generator or the ZK implementation.
-`binary-jolt-zk-verifier` implements
-`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme` for ZkWhir.
-`binary-jolt-zk-prover` supplies its own driver with that associated scheme, through the
-driver trait `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver` that
-main already has. The caller chooses the appropriate entry point. No feature flag or untrusted byte switches drivers.
+The base verifier's `WhirBits` implements
+`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme` for backends 1
+and 3 and selects the backend from the admitted row before it decodes a key
+([the integration spec](zk-integration.md) amends the earlier driver design).
+`binary-jolt-zk-prover` calls the prover entry with that scheme. The caller chooses the
+appropriate entry point. No feature flag or untrusted byte switches drivers.
 
 #### Admission matrix
 

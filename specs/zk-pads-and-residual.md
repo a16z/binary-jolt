@@ -145,8 +145,9 @@ commitment, opening and seeded transcript vectors for the selected S3 rows.
   intentional change.
 - [ ] **(a) Build boundaries.** Keep the existing dependency-direction check
   (`scripts/ci/check_zk_dependency_direction.py`), which fails on a reverse
-  dependency or a prover-side crate in the ZK verifier's graph, and the downstream
-  driver test in `crates/binary-jolt-prover/tests/downstream/`. Check that the
+  dependency or a prover-side crate in the ZK verifier's graph. The downstream
+  driver test retires with `BitsCommitmentDriver` ([the integration spec](zk-integration.md)),
+  and `binary-jolt-zk-tests` keeps its cases. Check that the
   isolated verifier still builds for host and guest as the ZK crates grow.
 
 ### Testing Strategy

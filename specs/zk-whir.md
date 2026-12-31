@@ -66,11 +66,11 @@ in version 1.
 
 ### Acceptance Criteria
 
-- [ ] **(a, d) Downstream driver.** Keep
-  `crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i` passing.
-  It already proves a public and a committed counting loop through a downstream
-  driver whose scheme delegates to clear WHIR. Run the same loop through the
-  `ZkWhir` driver and build that verifier alone for host and guest.
+- [ ] **(a, d) Scheme selection.** Prove a public and a committed counting loop
+  under kind 8 and reject a truncated proof in `binary-jolt-zk-tests`. These cases
+  replace the downstream driver test, which [the integration spec](zk-integration.md)
+  retires with `BitsCommitmentDriver` once the verifier's `WhirBits` serves backend 3.
+  Build the ZK verifier alone for host and guest.
   Check the dependency graph on normal, build and dev edges. Compare the
   zero-extra adapter with the clear prover byte for byte, from key generation
   through the last squeeze.

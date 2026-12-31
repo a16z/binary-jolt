@@ -131,9 +131,9 @@ primary keep class from the [test policy](../.claude/skills/test-policy/SKILL.md
   declarations and incomplete verification. Test every release gate with a failing input.
 
 Inspect normal, build and development edges with `cargo metadata --locked --format-version 1`.
-Keep the existing downstream driver test
-(`crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i`), which proves
-both program modes, passing, and build the verifier alone for the recursion guest. CPU checks suffice for initial ZK proving. Keep existing
+Build the verifier alone for the recursion guest. [The integration spec](zk-integration.md)
+retires the downstream driver test with `BitsCommitmentDriver` and moves its public,
+committed and truncation cases to `binary-jolt-zk-tests`. CPU checks suffice for initial ZK proving. Keep existing
 CUDA checks on shared code. Simulator fixtures test implementation agreement only.
 
 ### Performance
