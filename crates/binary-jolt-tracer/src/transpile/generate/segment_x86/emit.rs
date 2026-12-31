@@ -1520,7 +1520,7 @@ fn emit_load(
     rd: RegLoc,
     rs1: RegLoc,
     imm: i64,
-    row_off: usize,
+    rows_left: usize,
     allow_misaligned: bool,
     domain: Option<u8>,
 ) {
@@ -1637,7 +1637,7 @@ fn emit_load(
 
     writeln!(
         rodata,
-        ".L_desc_{id}:\n.quad {site},{meta},{pc}\n.long {},{row_off}",
+        ".L_desc_{id}:\n.quad {site},{meta},{pc}\n.long {},{rows_left}",
         imm as i32
     )
     .unwrap();
@@ -1708,7 +1708,7 @@ fn emit_store(
     rs1: RegLoc,
     rs2: RegLoc,
     imm: i64,
-    row_off: usize,
+    rows_left: usize,
     allow_misaligned: bool,
     domain: Option<u8>,
 ) {
@@ -1808,7 +1808,7 @@ fn emit_store(
 
     writeln!(
         rodata,
-        ".L_desc_{id}:\n.quad {site},{meta},{pc}\n.long {},{row_off}",
+        ".L_desc_{id}:\n.quad {site},{meta},{pc}\n.long {},{rows_left}",
         imm as i32
     )
     .unwrap();
@@ -1824,7 +1824,7 @@ fn emit_ld_run(
     cold: &mut String,
     rodata: &mut String,
     run: &[(usize, &Instruction)],
-    start_row_off: usize,
+    start_rows_left: usize,
     rs1: RegLoc,
     min_imm: i64,
     max_imm: i64,
@@ -1916,7 +1916,7 @@ fn emit_ld_run(
             rodata,
             ".L_desc_{id}:\n.quad {site},{meta},{pc}\n.long {},{}",
             imm as i32,
-            start_row_off + m
+            start_rows_left - m
         )
         .unwrap();
     }
@@ -1933,7 +1933,7 @@ fn emit_sd_run(
     cold: &mut String,
     rodata: &mut String,
     run: &[(usize, &Instruction)],
-    start_row_off: usize,
+    start_rows_left: usize,
     rs1: RegLoc,
     min_imm: i64,
     max_imm: i64,
@@ -2026,7 +2026,7 @@ fn emit_sd_run(
             rodata,
             ".L_desc_{id}:\n.quad {site},{meta},{pc}\n.long {},{}",
             imm as i32,
-            start_row_off + m
+            start_rows_left - m
         )
         .unwrap();
     }
@@ -2107,15 +2107,14 @@ pub(super) fn emit_asm_shards(
                 continue;
             }
 
+            // Debit the full block on the hot edge. A short tail still enters the
+            // decoder with its original budget. Fault descriptors include the faulting row.
+            writeln!(block_buf, "sub r12,{block_len}\njb .L_st_{start_idx}").unwrap();
+            writeln!(cold, ".L_st_{start_idx}:\nadd r12,{block_len}").unwrap();
+            emit_load_imm(&mut cold, "rcx", "ecx", start_pc);
             if block_len == 1 {
-                writeln!(block_buf, "test r12,r12\njz .L_b0_{start_idx}").unwrap();
-                writeln!(cold, ".L_b0_{start_idx}:").unwrap();
-                emit_load_imm(&mut cold, "rcx", "ecx", start_pc);
                 cold.push_str("mov eax,1\njmp jolt_x86_exit\n");
             } else {
-                writeln!(block_buf, "cmp r12,{block_len}\njb .L_st_{start_idx}").unwrap();
-                writeln!(cold, ".L_st_{start_idx}:").unwrap();
-                emit_load_imm(&mut cold, "rcx", "ecx", start_pc);
                 cold.push_str("jmp jolt_x86_slow_step\n");
             }
 
@@ -2142,9 +2141,9 @@ pub(super) fn emit_asm_shards(
                     writeln!(
                         cold,
                         ".globl jolt_m_{index}\n.hidden jolt_m_{index}\njolt_m_{index}:\n\
-                         cmp r12,{rem_len}\njb .L_mst_{index}\n\
-                         add r12,{j}\njmp .L_mid_{index}\n\
-                         .L_mst_{index}:"
+                         sub r12,{rem_len}\njb .L_mst_{index}\n\
+                         jmp .L_mid_{index}\n\
+                         .L_mst_{index}:\nadd r12,{rem_len}"
                     )
                     .unwrap();
                     emit_load_imm(&mut cold, "rcx", "ecx", pc);
@@ -2197,7 +2196,7 @@ pub(super) fn emit_asm_shards(
                                 &mut cold,
                                 &mut rodata,
                                 run,
-                                j,
+                                block_len - j,
                                 rs1,
                                 min_imm,
                                 max_imm,
@@ -2210,7 +2209,7 @@ pub(super) fn emit_asm_shards(
                                 &mut cold,
                                 &mut rodata,
                                 run,
-                                j,
+                                block_len - j,
                                 rs1,
                                 min_imm,
                                 max_imm,
@@ -2222,7 +2221,6 @@ pub(super) fn emit_asm_shards(
                             run[k - 1].1.address().wrapping_add(INSTRUCTION_BYTES);
                         j += k;
                         if j == block_len {
-                            writeln!(block_buf, "sub r12,{block_len}").unwrap();
                             emit_edge(
                                 &mut block_buf,
                                 last_fallthrough,
@@ -2237,7 +2235,7 @@ pub(super) fn emit_asm_shards(
                 let is_last = j + 1 == block_len;
                 let fallthrough = pc.wrapping_add(INSTRUCTION_BYTES);
                 let target = pc.wrapping_add(imm as u64);
-                let row_off = j;
+                let rows_left = block_len - j;
                 j += 1;
 
                 if is_native_call(instruction) {
@@ -2248,7 +2246,6 @@ pub(super) fn emit_asm_shards(
                         emit_binary_multiply(&mut block_buf, binary, rd_n, rs1_n, rs2_n, regmap);
                         emit_count(&mut block_buf, domain);
                         if is_last {
-                            writeln!(block_buf, "sub r12,{block_len}").unwrap();
                             emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                         }
                     } else if let Some(call) = source.row().inline.and_then(PortCall::from_key) {
@@ -2271,14 +2268,14 @@ pub(super) fn emit_asm_shards(
                         .unwrap();
                     } else {
                         emit_load_imm(&mut block_buf, "rcx", "ecx", pc);
-                        block_buf.push_str("mov eax,3\njmp jolt_x86_exit\n");
+                        block_buf.push_str("inc r12\nmov eax,3\njmp jolt_x86_exit\n");
                     }
                     continue;
                 }
 
                 if kind == Kind::ECALL {
                     emit_load_imm(&mut block_buf, "rcx", "ecx", pc);
-                    block_buf.push_str("mov eax,3\njmp jolt_x86_exit\n");
+                    block_buf.push_str("inc r12\nmov eax,3\njmp jolt_x86_exit\n");
                     continue;
                 }
 
@@ -2310,12 +2307,11 @@ pub(super) fn emit_asm_shards(
                         rd,
                         rs1,
                         imm,
-                        row_off,
+                        rows_left,
                         allow_misaligned,
                         domain,
                     );
                     if is_last {
-                        writeln!(block_buf, "sub r12,{block_len}").unwrap();
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                     }
                 } else if is_store {
@@ -2335,12 +2331,11 @@ pub(super) fn emit_asm_shards(
                         rs1,
                         rs2,
                         imm,
-                        row_off,
+                        rows_left,
                         allow_misaligned,
                         domain,
                     );
                     if is_last {
-                        writeln!(block_buf, "sub r12,{block_len}").unwrap();
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                     }
                 } else if let Some(cc) = jcc_name(kind) {
@@ -2348,17 +2343,13 @@ pub(super) fn emit_asm_shards(
                         emit_cmp(&mut block_buf, rs1, rs2);
                         writeln!(block_buf, "{cc} .L_self_{index}").unwrap();
                         writeln!(cold, ".L_self_{index}:").unwrap();
-                        if row_off > 0 {
-                            writeln!(cold, "sub r12,{row_off}").unwrap();
-                        }
+                        cold.push_str("inc r12\n");
                         emit_load_imm(&mut cold, "rcx", "ecx", pc);
                         cold.push_str("mov eax,6\njmp jolt_x86_exit\n");
                         emit_count(&mut block_buf, domain);
-                        writeln!(block_buf, "sub r12,{block_len}").unwrap();
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                     } else {
                         emit_count(&mut block_buf, domain);
-                        writeln!(block_buf, "sub r12,{block_len}").unwrap();
                         emit_cmp(&mut block_buf, rs1, rs2);
                         if let Some(&tidx) = block_starts.get(&target) {
                             if next_block_pc == Some(target) {
@@ -2385,15 +2376,12 @@ pub(super) fn emit_asm_shards(
                     }
                 } else if kind == Kind::JAL {
                     if repeats && target == pc {
-                        if row_off > 0 {
-                            writeln!(block_buf, "sub r12,{row_off}").unwrap();
-                        }
+                        block_buf.push_str("inc r12\n");
                         emit_load_imm(&mut block_buf, "rcx", "ecx", pc);
                         block_buf.push_str("mov eax,6\njmp jolt_x86_exit\n");
                     } else {
                         emit_store_imm(&mut block_buf, rd, fallthrough);
                         emit_count(&mut block_buf, domain);
-                        writeln!(block_buf, "sub r12,{block_len}").unwrap();
                         if rd_u8 == 1
                             && block_starts.contains_key(&target)
                             && block_starts.contains_key(&fallthrough)
@@ -2420,15 +2408,12 @@ pub(super) fn emit_asm_shards(
                         emit_load_imm(&mut block_buf, "rdx", "edx", pc);
                         writeln!(block_buf, "cmp rcx,rdx\nje .L_self_{index}").unwrap();
                         writeln!(cold, ".L_self_{index}:").unwrap();
-                        if row_off > 0 {
-                            writeln!(cold, "sub r12,{row_off}").unwrap();
-                        }
+                        cold.push_str("inc r12\n");
                         emit_load_imm(&mut cold, "rcx", "ecx", pc);
                         cold.push_str("mov eax,6\njmp jolt_x86_exit\n");
                     }
                     emit_store_imm(&mut block_buf, rd, fallthrough);
                     emit_count(&mut block_buf, domain);
-                    writeln!(block_buf, "sub r12,{block_len}").unwrap();
                     if rd_u8 == 0 && rs1_u8 == 1 && imm == 0 {
                         writeln!(
                             block_buf,
@@ -2487,12 +2472,11 @@ pub(super) fn emit_asm_shards(
                 } else if emit_alu(&mut block_buf, kind, pc, rd, rs1, rs2, imm, index) {
                     emit_count(&mut block_buf, domain);
                     if is_last {
-                        writeln!(block_buf, "sub r12,{block_len}").unwrap();
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                     }
                 } else {
                     emit_load_imm(&mut block_buf, "rcx", "ecx", pc);
-                    block_buf.push_str("mov eax,3\njmp jolt_x86_exit\n");
+                    block_buf.push_str("inc r12\nmov eax,3\njmp jolt_x86_exit\n");
                 }
             }
             peephole_block(&block_buf, &mut text);
@@ -3138,7 +3122,7 @@ fn emit_dispatch_asm(
          call jolt_x86_refresh_obs\n\
          mov rsi,{}\nmov rdi,{}\nmov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\n\
          mov eax,{}\ntest eax,eax\njnz .L_cold_acc_err\nmov rdx,{}\nret\n\
-         .L_cold_acc_err:\nmov rax,{}\nmov edx,dword ptr [rax+28]\nsub r12,rdx\n\
+         .L_cold_acc_err:\nmov rax,{}\nmov edx,dword ptr [rax+28]\nadd r12,rdx\n\
          mov rcx,qword ptr [rax+16]\nmov eax,4\njmp jolt_x86_exit",
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
@@ -3176,7 +3160,7 @@ fn emit_dispatch_asm(
          mov rdx,{}\nmov rax,[rdx+{}]\nmov {},rax\nmov rax,[rdx+{}]\nmov {},rax\n\
          mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\n\
          mov rcx,{}\n\
-         lea rdi,[rbp+{}]\nmov rsi,[rcx]\nmov rax,{}\nmov rdx,[rax+{}]\nsub rdx,r12\n\
+         lea rdi,[rbp+{}]\nmov rsi,[rcx]\nmov rax,{}\nmov rdx,[rax+{}]\nsub rdx,r12\ndec rdx\n\
          mov r8d,dword ptr [rcx+8]\nlea rcx,[rbp+{}]\n\
          sub rsp,8\ncall jolt_segment_port\nadd rsp,8\n\
          mov {},eax\n\
@@ -3195,8 +3179,8 @@ fn emit_dispatch_asm(
          mov rax,{}\nmov ecx,dword ptr [rax+12]\nmov rdx,{}\nmov rdx,[rdx+{OFF_SEG_CALLS}]\n\
          inc qword ptr [rdx+rcx]\n\
          mov ecx,dword ptr [rax+16]\ncmp ecx,{NO_DOMAIN_U32}\njae 1f\n\
-         mov rdx,{}\ninc qword ptr [rdx+rcx*8]\n1:\ndec r12\nret\n\
-         .L_port_err:\nmov rax,{}\nmov rcx,[rax]\nmov eax,4\njmp jolt_x86_exit",
+         mov rdx,{}\ninc qword ptr [rdx+rcx*8]\n1:\nret\n\
+         .L_port_err:\ninc r12\nmov rax,{}\nmov rcx,[rax]\nmov eax,4\njmp jolt_x86_exit",
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
         mem64(OFF_SAVE_REGS + 16),

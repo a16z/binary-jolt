@@ -3,7 +3,7 @@ typedef struct {
     uint64_t meta;
     uint64_t pc;
     int32_t imm;
-    uint32_t row_off;
+    uint32_t rows_left;
 } X86AccessDesc;
 
 _Static_assert(sizeof(X86AccessDesc) == 32 &&
@@ -11,7 +11,7 @@ _Static_assert(sizeof(X86AccessDesc) == 32 &&
                offsetof(X86AccessDesc, meta) == 8 &&
                offsetof(X86AccessDesc, pc) == 16 &&
                offsetof(X86AccessDesc, imm) == 24 &&
-               offsetof(X86AccessDesc, row_off) == 28,
+               offsetof(X86AccessDesc, rows_left) == 28,
                "x86 access descriptor ABI");
 
 __attribute__((visibility("hidden"), noinline))
@@ -23,7 +23,7 @@ int jolt_x86_access_c(BaseMemory *mem, const X86AccessDesc *desc,
         a,
         b,
         (uint64_t)(int64_t)desc->imm,
-        (mem->log->source_row - rem) + (uint64_t)desc->row_off,
+        mem->log->source_row - rem - desc->rows_left,
         desc->meta,
         loaded);
 }
