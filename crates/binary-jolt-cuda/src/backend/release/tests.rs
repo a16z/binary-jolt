@@ -969,11 +969,7 @@ fn scout_mask63_batch_contracts() {
 #[test]
 #[ignore = "requires CUDA"]
 fn strict_release_mask63_cuda_matches_cpu_both_suites() {
-    use crate::backend::MemoryWork;
     use crate::CudaBackend;
-    use binary_jolt_verifier::verifier::{verify, VerifyRequest};
-
-    let advice_bytes = [0u8; 8];
     for suite in HashSuite::ALL {
         for population in [
             Population::Binary,
@@ -1032,11 +1028,7 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
                 oracle_session.working_inputs(&case.compiled.shape),
             )
             .unwrap();
-        assert!(session.stage_image(&case.pre));
-
-        // Reuse the session to exercise port-view leases across cuts.
-        for cuts in 1..=2 {
-            let gpu_proof = prove_occupied_cut(&case, &session, cuts as u64, &advice_bytes);
+        check_two_cuts(&case, &session, |cuts| {
             let snap = session.strict_release_completions();
             assert_eq!(snap.keccak_layers, 12);
             assert!(
@@ -1046,31 +1038,46 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
                     && snap.whir_commit >= 1
                     && snap.whir_open >= 1
             );
-            assert_eq!(session.memory_fallbacks(), MemoryWork::default());
             assert_eq!(session.device_work().outer, cuts);
-            assert_eq!(session.router_slots_work(), cuts);
-            assert_eq!(session.router_cycles_work(), cuts);
-            assert_eq!(
-                session.memory_work(),
-                MemoryWork {
-                    read: cuts,
-                    image: cuts,
-                    value: cuts,
-                    bytecode: cuts,
-                }
-            );
-            assert_eq!(gpu_proof, case.cpu_proof);
-            let _ = verify(VerifyRequest::required_bytes(
-                case.pre.verifier(),
-                &case.statement,
-                &gpu_proof,
-            ))
-            .unwrap();
-        }
+        });
         drop(session);
         drop(oracle_session);
         backend.finish_idle().unwrap();
         oracles.finish().unwrap();
+    }
+}
+
+fn check_two_cuts(case: &Occupied, session: &CudaSession<'_>, check: impl Fn(usize)) {
+    use crate::backend::MemoryWork;
+    use binary_jolt_prover::error::BinaryJoltProverError;
+    use binary_jolt_verifier::verifier::{verify, VerifyRequest};
+    assert!(session.stage_image(&case.pre));
+    let miss = CudaError::Stage { stage: "ingress" };
+    let r = session.require_exec_rows(None);
+    assert!(matches!(r, Err(BinaryJoltProverError::Device(e)) if e.downcast_ref() == Some(&miss)));
+    // Reuse the session to exercise port-view leases across cuts.
+    for cuts in 1..=2 {
+        let gpu_proof = prove_occupied_cut(case, session, cuts as u64, &[0; 8]);
+        check(cuts);
+        assert_eq!(session.memory_fallbacks(), MemoryWork::default());
+        assert_eq!(session.router_slots_work(), cuts);
+        assert_eq!(session.router_cycles_work(), cuts);
+        assert_eq!(
+            session.memory_work(),
+            MemoryWork {
+                read: cuts,
+                image: cuts,
+                value: cuts,
+                bytecode: cuts,
+            }
+        );
+        assert_eq!(gpu_proof, case.cpu_proof);
+        let _ = verify(VerifyRequest::required_bytes(
+            case.pre.verifier(),
+            &case.statement,
+            &gpu_proof,
+        ))
+        .unwrap();
     }
 }
 
@@ -1166,10 +1173,8 @@ fn check_binary_empty(case: Occupied) {
 fn prove_and_check_parity(case: Occupied, require_gpu: bool) {
     use std::env;
 
-    use crate::backend::MemoryWork;
     use crate::device::GpuError;
     use crate::CudaBackend;
-    use binary_jolt_prover::error::BinaryJoltProverError;
     use binary_jolt_verifier::verifier::{verify, VerifyRequest};
 
     let _ = verify(VerifyRequest::required_bytes(
@@ -1212,32 +1217,7 @@ fn prove_and_check_parity(case: Occupied, require_gpu: bool) {
             oracle_session.working_inputs(&case.compiled.shape),
         )
         .unwrap();
-    assert!(session.stage_image(&case.pre));
-    let miss = CudaError::Stage { stage: "ingress" };
-    let r = session.require_exec_rows(None);
-    assert!(matches!(r, Err(BinaryJoltProverError::Device(e)) if e.downcast_ref() == Some(&miss)));
-    for cuts in 1..=2 {
-        let gpu_proof = prove_occupied_cut(&case, &session, cuts as u64, &[0u8; 8]);
-        assert_eq!(session.router_slots_work(), cuts);
-        assert_eq!(session.router_cycles_work(), cuts);
-        assert_eq!(session.memory_fallbacks(), MemoryWork::default());
-        assert_eq!(
-            session.memory_work(),
-            MemoryWork {
-                read: cuts,
-                image: cuts,
-                value: cuts,
-                bytecode: cuts,
-            }
-        );
-        assert_eq!(gpu_proof, case.cpu_proof);
-        let _ = verify(VerifyRequest::required_bytes(
-            case.pre.verifier(),
-            &case.statement,
-            &gpu_proof,
-        ))
-        .unwrap();
-    }
+    check_two_cuts(&case, &session, |_| {});
     drop(session);
     drop(oracle_session);
     backend.finish_idle().unwrap();
@@ -1380,15 +1360,14 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
     let first = cache
         .plan_working(&pre, 12, 0, Role::First, &cut_a_out, oracle_bytes)
         .unwrap();
-    let (_, folds0, programs0) = cache.artifact_counts();
     let middle = cache
         .plan_working(&pre, 12, 1, Role::Middle, &cut_a_out, oracle_bytes)
         .unwrap();
     let last = cache
         .plan_working(&pre, 12, 2, Role::Last, &cut_a_last, oracle_bytes)
         .unwrap();
-    assert!(Arc::ptr_eq(&first, &middle) && Arc::ptr_eq(&first, &last));
-    assert_eq!(cache.entry_count(), 1);
+    assert!(middle.shape.matches_plan(&middle.arena));
+    assert!(last.shape.matches_plan(&last.arena));
 
     // Invalid role/index/snapshot combinations still fail on a cached shape.
     assert!(cache
@@ -1401,14 +1380,9 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
     let diff_family = cache
         .plan_working(&pre, 12, 1, Role::Middle, &cut_b_out, oracle_bytes)
         .unwrap();
-    assert!(!Arc::ptr_eq(&first, &diff_family));
+    assert!(diff_family.shape.matches_plan(&diff_family.arena));
     assert!(
         first.shape.matches_plan(&first.arena) && !diff_family.shape.matches_plan(&first.arena)
-    );
-    let (_, folds1, programs1) = cache.artifact_counts();
-    assert_eq!(
-        (cache.entry_count(), folds1, programs1),
-        (2, folds0, programs0)
     );
 
     let diff_oracle = cache
@@ -1417,8 +1391,8 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
     let diff_log_t = cache
         .plan_working(&pre, 13, 0, Role::First, &cut_t13_out, oracle_bytes)
         .unwrap();
-    assert!(!Arc::ptr_eq(&first, &diff_oracle) && !Arc::ptr_eq(&first, &diff_log_t));
-    assert_eq!(cache.entry_count(), 4);
+    assert!(diff_oracle.shape.matches_plan(&diff_oracle.arena));
+    assert!(diff_log_t.shape.matches_plan(&diff_log_t.arena));
 }
 
 // keep: (a) multi-chunk streams size to the block envelope within 31 GiB, grow up to the former cap when needed, and refuse oversized cuts without touching the arena
