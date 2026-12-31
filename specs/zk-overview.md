@@ -302,6 +302,8 @@ Use the following division of responsibility when changing a shared rule.
 
 #### Crates and dependencies
 
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
+
 The admitted row selects the mode. A Cargo feature or an untrusted proof byte cannot
 switch verifiers. The table lists allowed direct project dependencies for each new crate.
 

@@ -319,6 +319,8 @@ ceiling and publish the measured peaks.
 
 ### Architecture
 
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
+
 The admitted descriptor selects the scheme. The prover cannot select a
 different verifier by changing a proof byte.
 
