@@ -57,6 +57,10 @@ pub(in crate::device::schedule::hosted_records) fn sender_rejects_bad_field_in_s
     )
 }
 
+fn call_header(flavour: u32, cycle: u32) -> u32 {
+    (flavour << 26) | cycle
+}
+
 fn call_source(headers_or_keys: *const c_void, live: u32, record_bits: u32) -> PortSourceDesc {
     PortSourceDesc {
         headers_or_keys,
@@ -119,7 +123,7 @@ fn check_senders<const N: usize>(
     .to_words();
     meta.extend(field.repeat(N));
     let last = meta.len() - field.len();
-    let headers = [(2u32 << 26) | 1, 0, 0, 0, (2 << 26) | 2, 0, 0, 0];
+    let headers = [call_header(2, 1), 0, 0, 0, call_header(2, 2), 0, 0, 0];
     let mut shape = Shape::new(16, 1, Vec::new());
     let md = shape.table(meta.len(), 0..=0).expect("metadata");
     let hd = shape.table(headers.len(), 0..=0).expect("records");
@@ -310,12 +314,12 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
         let mut cases = vec![None];
         if !small {
             cases.extend([
-                Some((29usize, 2usize, 0, (2 << 26) | 61)),
-                Some((29, 2, 0, (4 << 26) | 29)),
+                Some((29usize, 2usize, 0, call_header(2, 61))),
+                Some((29, 2, 0, call_header(4, 29))),
                 Some((29, 2, 1, 61)), // 61 + 4 exceeds the six-bit address space.
             ]);
             if first == 256 {
-                cases.push(Some((1, 1, 0, (2 << 26) | 33)));
+                cases.push(Some((1, 1, 0, call_header(2, 33))));
             }
         }
         // keep: (e) even an otherwise valid AddCol cannot replace a tagged product tail.
@@ -350,7 +354,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             let mut headers = vec![0u32; 4 * ROWS];
             for g in 0..ROWS {
                 let cycle = g as u32;
-                headers[4 * g] = (2 << 26) | cycle;
+                headers[4 * g] = call_header(2, cycle);
                 headers[4 * g + 1] = (cycle * 7 + 1) & 31;
                 headers[4 * g + 2] = (cycle * 11 + 3) & 31;
             }
