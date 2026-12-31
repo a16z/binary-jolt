@@ -20,7 +20,9 @@ use binary_jolt_transcript::event::{
     Action, Checked, ClearSends, Encoding, EventId, Message, Sends,
 };
 use binary_jolt_transcript::schedule::Output;
-use binary_jolt_transcript::sumcheck::{append_scheduled_round, BinaryDegreeSchedule};
+use binary_jolt_transcript::sumcheck::{
+    append_scheduled_round, separate_phase, BinaryDegreeSchedule,
+};
 use binary_jolt_transcript::ScriptedLaneInspection;
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
 use binary_jolt_verifier::bitz::bridge::gather::CYCLE_DEGREE;
@@ -454,6 +456,7 @@ fn offset_prefix_exit_is_written_and_bound_once() {
     };
     expected.append(&inputs[0]);
     send(input, &mut expected, &mut bytes);
+    separate_phase(&mut expected);
     let _: F128 = expected.challenge().unwrap();
     for (round, fields) in [head, tail].into_iter().enumerate() {
         bytes.fields(SLOTS, fields);
@@ -510,6 +513,7 @@ fn failed_exit_share_leaves_no_exit() {
         .map(|&field| F128::from_raw(u128::from_le_bytes(field)))
         .collect();
     let mut expected = recorded_fixture(b"failed-exit");
+    separate_phase(&mut expected);
     let _: F128 = expected.challenge().unwrap();
     append_scheduled_round(&mut expected, &head);
     let mut nonces = Vec::new();
@@ -926,9 +930,16 @@ fn cycle_row(
 
     let mut expected = recorded_fixture(b"offset-cycles");
     let mut bytes = Output::default();
-    for field in offsets.sent.iter().flatten() {
-        bytes.fields(CYCLES, &[*field]);
-        expected.append(field);
+    let sent: Vec<_> = offsets.sent.iter().flatten().collect();
+    let (bound, rest) = sent.split_at(ports + straddles);
+    for (part, fields) in [bound, rest].into_iter().enumerate() {
+        if part == 1 {
+            separate_phase(&mut expected);
+        }
+        for field in fields {
+            bytes.fields(CYCLES, &[**field]);
+            expected.append(*field);
+        }
     }
     assert_eq!(transcript.events(), expected.events());
     assert_eq!(wire.into_bytes(), bytes.into_bytes());

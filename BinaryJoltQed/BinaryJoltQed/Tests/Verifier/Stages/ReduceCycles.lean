@@ -30,7 +30,7 @@ the last column absorb and every reduction input with the independent readers.
   the five folds after the `router.slots` rounds
   (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
   `crates/binary-jolt-verifier/src/proof/stream.rs::Stream::values`);
-* `memory.bytecode` has $19 + 4b$ events and ends with the absorb of its address claim, the
+* `memory.bytecode` has $20 + 4b$ events and ends with the absorb of its address claim, the
   section's last 16 bytes, which locates the start of `reduce.cycles` in Rust's events. The test
   checks those events against `Bytecode.run`. It reads the address claim from the last 16 bytes of the
   section and $a_{\mathrm{bc}}$ from the recorded round challenges. It computes the five
@@ -44,7 +44,7 @@ followed by its canonical nonce at `roundPowBits D`, and the 256 columns, which 
 For each run the test:
 
 * runs `Cycles.run` on the duplex with `Events.runVerifiedLog` from the replayed state: it must accept, and
-  its $267 + N + 4t$ events must be Rust's from the first $\delta$ draw on, ending with the absorb
+  its $268 + N + 4t$ events must be Rust's from the first $\delta$ draw on, ending with the absorb
   of the section's last 16 bytes. The stage absorbs no input claim, so the four claims of
   `inputClaims` enter only through the rounds, and acceptance checks them, `expected` and the
   terminal comparison on Rust's honest proof;
@@ -64,8 +64,9 @@ For each run the test:
   Lean run must reject it with `outputMismatch 6`, with Rust's events up to the 256 column
   absorbs;
 * flips the first byte of round 0. The run must reject it with `grindRejected`, with Rust's
-  $11 + N$ draws before round 0, a different absorb of round 0, and a proof of work last. The
-  failing round depends on the run, and the test accepts a failure in any round.
+  $11 + N$ draws and the phase separator before round 0, a different absorb of round 0, and a
+  proof of work last. The failing round depends on the run, and the test accepts a failure in any
+  round.
 
 The fixture records only the `spartan.outer` tamper, so the test takes both failure points from
 Rust's code, for the round
@@ -154,14 +155,14 @@ def input (adm : Admitted) (proof : ByteArray) (run : Json) (events : Array Even
   let (ar, i₃) ← roundPoint events proof read 3 (a + logT) i₂
   let (value, _) ← sectionRange run "memory.value"
   let (r₅, i₄) ← roundPoint events proof value 4 logT i₃
-  unless i₄ + 19 + 4 * b ≤ first do throw "memory.bytecode does not fit before reduce.cycles"
-  let start := first - (19 + 4 * b)
+  unless i₄ + 20 + 4 * b ≤ first do throw "memory.bytecode does not fit before reduce.cycles"
+  let start := first - (20 + 4 * b)
   let (bytecode, stop) ← sectionRange run "memory.bytecode"
   unless bytecode + 40 * b + 16 = stop ∧ stop ≤ proof.size do
     throw "unexpected memory.bytecode section length"
   let addressClaim := ofLE128 proof (stop - 16)
   let γ : Vector F128 17 ← vec (logChallenges (events.extract start (start + 17)))
-  let (aBc, endRounds) ← roundPoint events proof bytecode 2 b (start + 18)
+  let (aBc, endRounds) ← roundPoint events proof bytecode 2 b (start + 19)
   unless endRounds + 1 = first do throw "unexpected end of memory.bytecode rounds"
   let folds := foldsOf adm x (ar.extract 0 a) aBc γ
   let bi : Bytecode.In adm.logKRam adm.logT :=
@@ -233,7 +234,7 @@ eight-element draw, one `Transparent.request` over the events, and one
 opening comparison of $t + 264$ field elements and the geometry; one
 `sectionRange` lookup; three runs of the stage (honest, column, round), each after one
 message read; two tampered proofs, each at most one copy of the proof, $O(|\mathit{proof}|)$; and
-three comparisons of the stage's events with Rust's, each over at most $267 + N + 4t$ events of at
+three comparisons of the stage's events with Rust's, each over at most $268 + N + 4t$ events of at
 most $16D$ bytes. For a fixed program record, the cost is linear in the proof size and encoded
 event log, plus decimal conversion of squeeze counts, the bytes processed by `Event.replay`,
 the stage runs and the row-based fold check. -/
@@ -261,7 +262,7 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
     | .error e =>
       let k := (List.range slog.size).find? fun k => slog[k]? != events[first + k]?
       throw s!"log_T {logT}: the stage rejects: {repr e}; {slog.size} events, first difference {k}"
-  let size := 267 + Cycles.chunkCount adm + 4 * logT
+  let size := 268 + Cycles.chunkCount adm + 4 * logT
   unless slog.size = size do throw s!"log_T {logT}: the stage has {slog.size} events, not {size}"
   unless slog == events.extract first (first + size) do
     throw s!"log_T {logT}: the stage's events differ from Rust's"
@@ -291,7 +292,7 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
   unless clog == slog.extract 0 (size - 256) do
     throw s!"log_T {logT}: the tampered column is rejected after other events than Rust's"
   -- Round 0: the proof of work of some round fails.
-  let n := 7 + Cycles.chunkCount adm + 4
+  let n := 7 + Cycles.chunkCount adm + 1 + 4
   let round := proof.set! bodyStart (proof[bodyStart]! ^^^ 1)
   let (res, rlog) := (runVerifiedLog (Cycles.run adm i (← message adm round run)) before).val
   unless res matches .error (.transcript .grindRejected) do

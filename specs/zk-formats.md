@@ -131,7 +131,7 @@ described under Compatibility. An empty selection fails the gate.
 ```sh
 set -eu
 unset UPDATE_REGISTERED_GOLDEN
-printf '%s  %s\n' 7abb29d860b35e111a5387cd5da9fd736a32c31dc3c513f12ed86761c0c355b4 \
+printf '%s  %s\n' fc0669d16bbff72986a1dc0742071468a8211d0f2a214e46fd04131391fa6a25 \
   crates/binary-jolt-prover/tests/proof_golden/compatibility.golden | shasum -a 256 -c -
 cargo nextest run --locked --cargo-quiet -p binary-jolt-prover --features test-utils \
   --test proof_golden -E 'test(=compatibility::registered_bytes)'
@@ -164,6 +164,8 @@ the unchanged binary before comparing revisions.
 
 #### Identifiers and ownership
 
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
+
 This spec (S7) is the sole registry for ZK identifiers, bytes, domains and
 tags. The existing numeric encodings below are computed from the cited source. New ID
 allocations and domain literals are proposals in this spec. Version numbers, test inputs
@@ -191,11 +193,12 @@ catalogue and domains in `binary-jolt-zk-common`. A downstream generator project
 allocated pairs, roles, model identities and certificate data into checked-in admission
 tables for the base verifier. Compare that projection with the catalogue in downstream CI.
 The base verifier needs no dependency on the generator or the ZK implementation.
-`binary-jolt-zk-verifier` implements
-`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme` for ZkWhir.
-`binary-jolt-zk-prover` supplies its own driver with that associated scheme, through the
-driver trait `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver` that
-main already has. The caller chooses the appropriate entry point. No feature flag or untrusted byte switches drivers.
+The base verifier's `WhirBits` implements
+`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme` for backends 1
+and 3 and selects the backend from the admitted row before it decodes a key
+([the integration spec](zk-integration.md) amends the earlier driver design).
+`binary-jolt-zk-prover` calls the prover entry with that scheme. The caller chooses the
+appropriate entry point. No feature flag or untrusted byte switches drivers.
 
 #### Admission matrix
 
@@ -579,6 +582,8 @@ Require the reviewed
 whole-proof hiding bound from Intent and a separate soundness check.
 
 #### Catalogue and generators
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 Freeze `crates/binary-jolt-verifier/src/whir/params.rs::PARAMETER_SETS` in ID order.
 The following pairs are `(log_inverse_rate, shrink)`, computed from source.
@@ -1507,6 +1512,8 @@ streams across uses.
 
 #### Compatibility
 
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
+
 The clear compatibility baseline is the byte gate. It measured 13 clear SHA3-256 set-`5` proofs from
 11 fixtures. These exercise public and committed RV64I, committed advice, Zbc, Xgf128,
 Zicclsm, Xkeccak, M, Xbigint, the node registration and a first, middle and last chunk.
@@ -1515,7 +1522,12 @@ The node fixture checks the registration with a small guest. It does not verify 
 Main already carries the baseline test
 `crates/binary-jolt-prover/tests/proof_golden/compatibility.rs::registered_bytes` and its frozen
 table `compatibility.golden` in the `proof_golden` target. The SHA-256 of the table is
-`7abb29d860b35e111a5387cd5da9fd736a32c31dc3c513f12ed86761c0c355b4`.
+`fc0669d16bbff72986a1dc0742071468a8211d0f2a214e46fd04131391fa6a25`.
+The owner set this baseline when the epoch-1 transcript started to separate dependent
+challenge groups with a phase separator word. That change moved every proof digest in the
+table, and the earlier table hash was
+`7abb29d860b35e111a5387cd5da9fd736a32c31dc3c513f12ed86761c0c355b4`. "Clear vectors" and
+"original vectors" in this spec mean the vectors under this baseline.
 The test regenerates each proof and key from the fixed inputs and compares digests with
 the table, not archived bytes. It checks SHA-256 of the complete proof, serialized key
 when present and canonical descriptor, plus the program or key binding and registration

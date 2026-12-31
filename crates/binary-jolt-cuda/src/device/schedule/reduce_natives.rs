@@ -54,6 +54,7 @@ use binary_jolt_transcript::schedule::{
     BatchClaim, Channel, EndState, Error, ExtractionTranscript, Failure, FieldSource, Op,
     RoundEncoding, RoundForm, Run, Schedule, ValueRange, Values,
 };
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsReductionInputClaims;
 use binary_jolt_verifier::stages::reduce::cycles::{
     BitsReduction, BytecodeReadCycle, ChunkMirror, RamRaProduct,
@@ -157,8 +158,8 @@ pub enum NativesStep {
 
 /// The native batch over `layout`, with private input claims and public
 /// columns, that absorbs the 256 columns `per_absorb` at a time. Slots
-/// `0..MEMBERS` hold the input claims, each absorbed alone, and
-/// `MEMBERS..2 MEMBERS` the batching coefficients, each squeezed alone, in
+/// `0..MEMBERS` hold the input claims, each absorbed alone, and, after the
+/// phase separator, `MEMBERS..2 MEMBERS` the batching coefficients, each squeezed alone, in
 /// declaration order. Round `k` absorbs a private plain wire of exactly the
 /// layout's degree (the verifier's `binary_uniform` width), grinds nonce `k`
 /// at that degree's difficulty and squeezes slot `2 MEMBERS + k`. The columns
@@ -202,7 +203,13 @@ fn batch_schedule(layout: &NativesLayout, per_absorb: u32) -> Result<Schedule, S
             source: FieldSource::Computed,
         });
     let mut builder = Schedule::builder(first + columns, 0, log_t);
-    for op in inputs.chain(coefficients).chain(rounds).chain(terminals) {
+    let separator = Op::AbsorbWord(u64::from_le_bytes(PHASE_SEPARATOR));
+    for op in inputs
+        .chain([separator])
+        .chain(coefficients)
+        .chain(rounds)
+        .chain(terminals)
+    {
         builder.push(op).map_err(failed)?;
     }
     let claim = BatchClaim {

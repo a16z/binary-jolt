@@ -10,9 +10,9 @@ use binary_jolt_tracer::segment::{
 
 use super::{
     info_span, lower, mem, split_last_segment, Arc, BitsCommitmentProver, Bytecode, ChunkEnd,
-    ChunkRam, ChunkingError, CutChunk, ExecutionPlan, ExpandTableCache, HaltSuccessor, Image,
-    PlannedChunk, PlannedFragment, PortEvent, Scout, ScoutCutter, ScoutedExecution, SegmentData,
-    SEGMENTS_PER_TASK,
+    ChunkRam, ChunkingError, CutChunk, ExecutionPlan, ExpandTableCache, FragmentCounts,
+    HaltSuccessor, Image, PlannedChunk, PlannedFragment, PortEvent, Scout, ScoutCutter,
+    ScoutedExecution, SegmentData, SEGMENTS_PER_TASK,
 };
 
 struct Slab {
@@ -197,6 +197,7 @@ impl Forward {
                     .extend_from_slice(&self.plan.counts);
             }
             self.plan.fragments.push(PlannedFragment {
+                counts: FragmentCounts::Boundary(slab.counts.clone().into_boxed_slice()),
                 data: Some(Arc::clone(&slab.data)),
                 entry: 0,
                 exit: 1,
@@ -303,7 +304,17 @@ impl Forward {
                     .fragment_record_offsets
                     .extend_from_slice(&self.plan.counts);
             }
+            let counts = if complete {
+                slab.counts.clone().into_boxed_slice()
+            } else {
+                cut.record_counts
+                    .iter()
+                    .zip(&self.plan.counts)
+                    .map(|(end, start)| end.checked_sub(*start).ok_or(ChunkingError::Dimension))
+                    .collect::<Result<Box<[_]>, _>>()?
+            };
             self.plan.fragments.push(PlannedFragment {
+                counts: FragmentCounts::Boundary(counts),
                 data: Some(Arc::clone(&slab.data)),
                 entry: 0,
                 exit: 1,

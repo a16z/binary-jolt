@@ -18,7 +18,7 @@ type BandWriteFn<'a> =
 
 /// One validated rectangle scatter whose `write(slice, first_row)` populates
 /// live cells for rectangle rows `first_row .. first_row + slice.len()`.
-pub(crate) struct BandJob<'a> {
+pub struct BandJob<'a> {
     rect_start: usize,
     rect_end: usize,
     live_end: usize,
@@ -59,10 +59,6 @@ impl<'a> BandJob<'a> {
             rows_per_record,
             write: Box::new(write),
         })
-    }
-
-    fn rows_per_record(&self) -> usize {
-        self.rows_per_record
     }
 
     fn apply(&self, slice: &mut [BitsRow], first_row: usize) -> Result<(), BinaryJoltProverError> {
@@ -127,7 +123,11 @@ pub(crate) fn execute_band_jobs(
     if jobs.is_empty() || values.is_empty() {
         return Ok(());
     }
-    let max_rows_per_record = jobs.iter().map(BandJob::rows_per_record).max().unwrap_or(1);
+    let max_rows_per_record = jobs
+        .iter()
+        .map(|job| job.rows_per_record)
+        .max()
+        .unwrap_or(1);
     let band_rows = BASE_BAND_ROWS.max(max_rows_per_record);
     let span = tracing::info_span!(
         "mext.witness.committed_rows.scatter",

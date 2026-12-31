@@ -167,7 +167,7 @@ fn spartan_outer_schedule_matches_production() {
         squeeze_pos: expected.squeeze_pos,
     };
     assert_eq!(run.end_state, end_state, "receipt state at op {count}");
-    assert_eq!((count, end - start), (41, 52), "spartan.outer ops and events");
+    assert_eq!((count, end - start), (42, 53), "spartan.outer ops and events");
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -206,7 +206,8 @@ impl ProvingBackend for TrackingBackend {
         input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
-        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
     }
 
     fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(

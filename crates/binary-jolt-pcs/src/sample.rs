@@ -90,6 +90,23 @@ impl<F: OpeningField> SampleWeight<F> {
         );
     }
 
+    /// Adds [`SampleWeight::at`]`(start + i)` to `sums[i]` unreduced, one
+    /// high entry per run of low entries.
+    pub(crate) fn add_run(&self, start: usize, sums: &mut [<F as WithAccumulator>::Accumulator]) {
+        let mask = (1 << self.bits) - 1;
+        let (mut t, mut rest) = (start, sums);
+        while !rest.is_empty() {
+            let s = t & mask;
+            let (run, tail) = rest.split_at_mut(rest.len().min(self.low.len() - s));
+            let high = self.high[t >> self.bits];
+            for (sum, &low) in run.iter_mut().zip(&self.low[s..]) {
+                sum.fmadd(high, low);
+            }
+            t += run.len();
+            rest = tail;
+        }
+    }
+
     /// Number of indices the weight covers.
     pub(crate) fn len(&self) -> usize {
         self.low.len() * self.high.len()

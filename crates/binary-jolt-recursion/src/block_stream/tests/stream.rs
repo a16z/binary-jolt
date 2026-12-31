@@ -460,7 +460,8 @@ fn block_stream_uses_injected_proving_backend() {
             transcript: &mut T,
         ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
             self.0.update(|count| count + 1);
-            commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+            let rows = input.host_rows()?;
+            commit_cpu_trace(input.commit, rows, transcript, input.defer)
         }
 
         fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -771,7 +772,7 @@ fn cuda_chunks_and_nodes_match_cpu_root() {
         &admission,
         &node_row,
         guest.clone(),
-        GpuNodeProver::default(),
+        GpuNodeProver::default().with_prebuilt_scout(guest_dir.join("scout")),
         |event| {
             match event {
                 ProofEvent::Chunk { index, route, .. } => {

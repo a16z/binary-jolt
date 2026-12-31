@@ -1,12 +1,12 @@
 //! The host tables the device fold reads: each bytecode row's four words, its
-//! row-determined digits and its `exit` flag; the readers of the `Bits`
+//! row-determined digits and its instruction flags; the readers of the `Bits`
 //! source words; and each shape's fold index, split into a source-word part and
 //! a selector part whose sum is `RouterShape::fold_index`.
 
 use std::ffi::c_void;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
-use binary_jolt_arith::KindSelector;
+use binary_jolt_arith::{KindSelector, Variant};
 use binary_jolt_kernels::router::shape::{BitEntry, RouterShape, WordSource};
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_kernels::source::trace::exit_code;
@@ -164,6 +164,17 @@ pub struct FoldProgram {
     crossing_src: [u32; 2],
 }
 
+// The fold reads the exit bit. Prefix gathers use the same row for validity,
+// branch, advice and the immediate, even on a zero-weight record.
+pub(super) fn fold_row(row: &BytecodeRow, digits: u64) -> [u64; ROW_STRIDE] {
+    let [imm, next, target, pc] = bytecode_words(row);
+    let flags = u64::from(exit_code(row))
+        | (u64::from(row.variant.is_some()) << 1)
+        | (u64::from(row.variant.is_some_and(|v| v.branch().is_some())) << 2)
+        | (u64::from(row.variant == Some(Variant::ADVICE)) << 3);
+    [imm, next, target, pc, digits, flags]
+}
+
 impl FoldProgram {
     /// Describes the folds of `shapes` (in `ROUTERS` order) over a trace of
     /// `layout` whose bytecode table is `bytecode`; `source` serves the
@@ -221,9 +232,9 @@ impl FoldProgram {
         check_indices(shapes, &passes, &builder.indices)?;
         let mut words = Vec::with_capacity(bytecode.len() * ROW_STRIDE);
         for (index, row) in bytecode.iter().enumerate() {
-            let row_words = bytecode_words(row);
+            let row_words = fold_row(row, builder.row_digits(row, index)?);
             let foreign = builder.source.is_some_and(|source| {
-                row_words
+                row_words[..BYTECODE_WORDS]
                     .iter()
                     .enumerate()
                     .any(|(word, &value)| source.bytecode_word(word, index) != value)
@@ -231,9 +242,7 @@ impl FoldProgram {
             if foreign {
                 return Err(Unsupported("a bytecode word that differs from the source"));
             }
-            let digits = builder.row_digits(row, index)?;
             words.extend(row_words);
-            words.extend([digits, u64::from(exit_code(row))]);
         }
         let luts = words.len();
         words.extend(&builder.luts);

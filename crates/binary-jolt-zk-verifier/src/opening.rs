@@ -22,7 +22,7 @@ use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::points::{
-    add_row_entry, eq_index, row_zeros, shifted_rows, shifted_sum, PointsError,
+    add_row_entry, eq_index, reach, row_zeros, shifted_rows, shifted_sum, PointsError,
 };
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
@@ -35,7 +35,6 @@ use binary_jolt_verifier::whir::verify::SourceWeight;
 use binary_jolt_zk_common::residual::eq_table;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
-use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use thiserror::Error;
@@ -1162,9 +1161,14 @@ impl Weight {
     /// at `lo..hi` the part of `cells` a piece covers from its `start`, with `f_i` the product
     /// form of its Frobenius term `i`, and `eval` returning a value per entry of `sums`. The
     /// pieces run serially: their work is too small to repay a parallel split.
-    fn piece_sums<E, Er>(&self, cells: &Range<usize>, sums: &mut [F128], eval: E) -> Result<(), Er>
+    fn piece_sums<E>(
+        &self,
+        cells: &Range<usize>,
+        sums: &mut [F128],
+        eval: E,
+    ) -> Result<(), PointsError>
     where
-        E: Fn(u64, &[[F128; 2]], u64) -> Result<Vec<F128>, Er>,
+        E: Fn(u64, &[[F128; 2]], u64) -> Result<Vec<F128>, PointsError>,
     {
         for piece in &self.pieces {
             let Term {
@@ -1210,17 +1214,19 @@ impl SourceWeight for Weight {
         self.len
     }
 
-    fn main(&self, main: usize, point: &[F128], offset: u64) -> F128 {
+    /// Every coordinate it weighs lies below `offset + main`, which [`reach`] bounds.
+    fn main(&self, main: usize, point: &[F128], offset: u64) -> Result<F128, PointsError> {
+        reach(offset, main as u64)?;
         let eval = |start, f: &[_], len| Ok(vec![shifted_sum(point, offset + start, f, len)]);
         let mut sum = [ZERO];
-        let Ok(()) = self.piece_sums::<_, Infallible>(&(0..main), &mut sum, eval);
+        self.piece_sums(&(0..main), &mut sum, eval)?;
         let [mut sum] = sum;
         for &(x, w) in self.singles(0..main) {
             let t = usize::try_from(offset + x as u64).ok();
             sum += w * t.and_then(|t| eq_index(point, t).ok()).unwrap_or(ZERO);
         }
         let Some((pointers, gamma, clear)) = &self.pointers else {
-            return sum;
+            return Ok(sum);
         };
         let (low, high) = point.split_at(point.len() / 2);
         let (low, high, dual) = (eq_table(low), eq_table(high), &basis().dual);
@@ -1231,18 +1237,19 @@ impl SourceWeight for Weight {
         };
         let end = main.min(*clear);
         let at = |s: &mut F128, x: usize, j: usize, w| {
-            let t = usize::try_from(offset + x as u64).ok().filter(|_| x < end);
-            if let (Some(t), Some(alpha)) = (t, dual.get(j)) {
+            let t = (x < end).then(|| usize::try_from(offset + x as u64).ok());
+            if let (Some(Some(t)), Some(alpha)) = (t, dual.get(j)) {
                 *s += *alpha * gamma.apply(w) * eq(t);
             }
         };
         for pointer in pointers {
             sum += pointer.fold(at, |a, b| a + b, || ZERO);
         }
-        sum
+        Ok(sum)
     }
 
-    /// The pointer indicators lie below `clear`, which is at most `main`.
+    /// The pointer indicators lie below `clear`, which is at most `main`, and every
+    /// coordinate below `offset + self.len`, which [`reach`] bounds.
     fn rest(
         &self,
         main: usize,
@@ -1250,16 +1257,12 @@ impl SourceWeight for Weight {
         rows: Range<u64>,
         offset: u64,
     ) -> Result<Vec<F128>, PointsError> {
+        reach(offset, self.len as u64)?;
         let mut sums = row_zeros(&rows, offset)?;
-        let error = || PointsError::Rows {
-            rows: rows.end.saturating_sub(rows.start),
-            offset,
-        };
-        let at = |x: u64| offset.checked_add(x).ok_or_else(error);
-        let eval = |start, f: &[_], len| shifted_rows(fold, rows.clone(), at(start)?, f, len);
+        let eval = |start, f: &[_], len| shifted_rows(fold, rows.clone(), offset + start, f, len);
         self.piece_sums(&(main..self.len), &mut sums, eval)?;
         for &(x, w) in self.singles(main..self.len) {
-            add_row_entry(&mut sums, rows.start, fold, at(x as u64)?, w);
+            add_row_entry(&mut sums, rows.start, fold, offset + x as u64, w);
         }
         Ok(sums)
     }
@@ -1473,14 +1476,16 @@ impl Basis {
         (x.to_raw() & self.trace).count_ones() & 1 == 1
     }
 
-    /// The Frobenius sums `B_i = Σ_j α_j bits[j]^(2^i)`.
+    /// The Frobenius sums `B_i = Σ_j α_j bits[j]^(2^i)`. The bits square side by side,
+    /// so that no chain of squarings waits on its previous result.
     fn frobenius(&self, bits: &[F128; BITS]) -> Box<[F128; BITS]> {
+        let set = bits.iter().zip(&self.dual).filter(|(&bit, _)| bit != ZERO);
+        let (mut powers, dual): (Vec<F128>, Vec<F128>) = set.unzip();
         let mut sums = Box::new([ZERO; BITS]);
-        for (&bit, &alpha) in bits.iter().zip(&self.dual).filter(|(&bit, _)| bit != ZERO) {
-            let mut power = bit;
-            for sum in &mut *sums {
-                *sum += alpha * power;
-                power = square(power);
+        for sum in &mut *sums {
+            *sum = dot(&powers, &dual);
+            for power in &mut powers {
+                *power = square(*power);
             }
         }
         sums

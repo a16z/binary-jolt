@@ -74,7 +74,7 @@ fn succinct_weight_matches_dense() {
         let expected: F128 = (dense.iter().take(main).zip(offset..))
             .map(|(&w, t)| w * eq(t))
             .sum();
-        assert_eq!(weight.main(main, &point, offset), expected);
+        assert_eq!(weight.main(main, &point, offset).unwrap(), expected);
         let fold = &point[..6];
         let row = |r: u64| -> F128 {
             let rest = (dense.iter().zip(offset..)).skip(main);

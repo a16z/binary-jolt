@@ -1028,18 +1028,32 @@ pub(crate) struct CycleEndpoints {
 }
 
 pub(crate) struct EndpointBatch {
-    plan: EndpointPlan,
+    plan: Option<EndpointPlan>,
+    reads: usize,
     result: OnceLock<Result<CycleEndpoints, VerifierError>>,
 }
 
 impl EndpointBatch {
-    pub(crate) fn cycles(&self) -> &[usize] {
-        &self.plan.cycles
+    pub(crate) fn cycles(&self) -> Option<&[usize]> {
+        self.plan.as_ref().map(|plan| plan.cycles.as_slice())
+    }
+
+    pub(crate) fn reads(&self) -> usize {
+        self.reads
+    }
+
+    pub(crate) fn resident(reads: usize) -> Self {
+        Self {
+            plan: None,
+            reads,
+            result: OnceLock::new(),
+        }
     }
 
     pub(crate) fn new(plan: EndpointPlan) -> Self {
         Self {
-            plan,
+            reads: plan.reads,
+            plan: Some(plan),
             result: OnceLock::new(),
         }
     }
@@ -1050,7 +1064,12 @@ impl EndpointBatch {
         equality: &TensorEqTable<F128>,
     ) -> Result<&CycleEndpoints, &VerifierError> {
         self.result
-            .get_or_init(|| self.plan.evaluate(pushed, equality))
+            .get_or_init(|| {
+                self.plan
+                    .as_ref()
+                    .ok_or_else(|| failure("device endpoints require a completion"))?
+                    .evaluate(pushed, equality)
+            })
             .as_ref()
     }
 
@@ -1059,7 +1078,7 @@ impl EndpointBatch {
         reads: &[F128],
         coverage: F128,
     ) -> Result<(), VerifierError> {
-        if reads.len() != self.plan.reads {
+        if reads.len() != self.reads {
             return Err(failure("integer endpoint read count mismatch"));
         }
         self.result

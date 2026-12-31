@@ -277,12 +277,13 @@ pub fn prove_with_sends<S: BitsCommitmentProver, E: StageSink>(
 
 mod entry;
 mod genesis;
-pub(crate) use entry::prove_cpu_owned;
 use entry::prove_inner;
 pub use entry::{
-    prove_admitted_in, prove_owned, prove_staged, prove_wide, prove_with_front,
-    prove_with_untrusted_advice, prove_with_untrusted_advice_in,
+    prove_admitted_in, prove_device_admitted_in, prove_device_with_untrusted_advice_in,
+    prove_owned, prove_staged, prove_wide, prove_with_front, prove_with_untrusted_advice,
+    prove_with_untrusted_advice_in,
 };
+pub(crate) use entry::{prove_cpu_owned, prove_device_genesis_in, prove_device_imported_in};
 pub(crate) use execution::bridged::prove_integer_admitted;
 #[cfg(feature = "test-utils")]
 pub use genesis::prove_admitted_imported;
@@ -440,6 +441,7 @@ fn prove_in_execution_with<
     let (family, admitted_rows) = admitted_family.map_or((None, None), |(f, r)| (Some(f), r));
     let trace_setup = tracing::info_span!("rv64i.trace_setup").entered();
     let initialized_rows = match (family, admitted_rows) {
+        (Some(family), None) if family.is_device_only() => None,
         (Some(family), None)
             if matches!(
                 family.bigint_source(),
@@ -501,7 +503,8 @@ fn prove_in_execution_with<
     let setup = tracing::info_span!("rv64i.proof_state").entered();
     let mut straddle_res = Ok(None);
     let mut proof_state = rayon::in_place_scope(|scope| {
-        if let Some(family) = family {
+        // Execution-bound proofs bind the two placement bitmaps to outer and both routers.
+        if let Some(family) = family.filter(|_| witness.device_exec_id().is_none()) {
             scope.spawn(|_| straddle_res = family.straddle_counts().map(|c| Some(Arc::new(c))));
         }
         let (_, shapes) = preprocessing.statics.route_shapes(
@@ -525,10 +528,6 @@ fn prove_in_execution_with<
         proof_state.straddle_counts = straddle_counts;
     }
     drop(setup);
-    let rows = witness
-        .bits
-        .host()
-        .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
     let scope = proof_state.proof_scope();
     let _bigint = checked
         .families()
@@ -539,6 +538,10 @@ fn prove_in_execution_with<
         });
     let (start, state) = tracing::info_span!("rv64i.commit").in_scope(|| {
         if let Some(front) = front {
+            let rows = witness
+                .bits
+                .host()
+                .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
             let ((bytes, classes), state) = front(rows, &mut transcript)?;
             let state = if checked.continuation().is_some() {
                 dispatch.defer(state)
@@ -560,13 +563,9 @@ fn prove_in_execution_with<
                     &checked,
                     trace_commit,
                     TraceSource {
-                        rows,
                         trace,
-                        rects: if family.is_some() {
-                            checked.families().placement().rects()
-                        } else {
-                            &[]
-                        },
+                        proof: scope,
+                        family,
                         defer: checked.continuation().is_some(),
                     },
                     &mut transcript,
@@ -642,3 +641,5 @@ mod p7_tests;
 
 #[cfg(all(test, feature = "test-utils"))]
 mod coverage_tests;
+#[cfg(all(test, feature = "test-utils"))]
+pub(crate) mod device_witness_tests;

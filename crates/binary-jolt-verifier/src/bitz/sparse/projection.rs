@@ -202,9 +202,9 @@ pub(crate) fn visit_domain_schedules(
             }
             let mix = 1 + realization.members + usize::from(aux.is_some());
             let outputs = 3 + realization.exits + usize::from(aux.is_some()) * PARTIALS;
-            // Price the mixing separately, but count its draws in the F2 run.
-            let joined = BinaryPhase::from_entry(point, mix, 0).ok_or("missing Outer point")?;
-            outer.extend([joined, BinaryPhase::new(1, 0, outputs)?]);
+            // The mixing coefficients follow the F2 point after the phase separator.
+            let f2 = BinaryPhase::from_entry(point, 0, 0).ok_or("missing Outer point")?;
+            outer.extend([f2, BinaryPhase::new(1, mix, outputs + 1)?]);
             for &degree in widths.get(host)? {
                 outer.push(BinaryPhase::round(degree)?);
             }
@@ -269,9 +269,10 @@ pub(crate) fn bridge_schedules(
     let native = Layout::new(1, Configuration::RV64I.min_log_ram(), 0)?;
     let reads = ReadPlan::new(bridge.sources().iter().copied(), &native)?.len();
     Ok([
-        BinaryPhase::new(1, bridge.gather_draws(), 0)?,
+        // Membership and the slot routing batch each absorb a phase separator.
+        BinaryPhase::new(1, bridge.gather_draws(), 1)?,
         // Slot routing draws the native coefficient and one for the entire gather.
-        BinaryPhase::new(1, 2, 0)?,
+        BinaryPhase::new(1, 2, 1)?,
         // Column-read coefficients immediately follow the certificate draws.
         group_phase(
             pointer_groups(log_records, widths, bridge.sources().len()),

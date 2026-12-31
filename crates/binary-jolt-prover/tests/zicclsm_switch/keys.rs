@@ -487,10 +487,12 @@ fn loads_only_and_stores_only_keys_prove_and_verify() {
     }
 }
 
-// keep: (e) the last gather and slot multipliers share one protected squeeze
+// keep: (e) the last gather's nonce prices the slot multipliers that follow its phase separator
 #[test]
-fn straddle_gather_prices_the_physical_slot_mix() {
-    use binary_jolt_verifier::test_utils::grind_audit::{check_phase_table, record, PhaseLoss};
+fn straddle_gather_charges_the_separated_slot_mix() {
+    use binary_jolt_verifier::test_utils::grind_audit::{
+        check_phase_table, record_with_inventory, PhaseLoss,
+    };
 
     let memory = memory(8);
     for (load, store) in [(true, false), (false, true), (true, true)] {
@@ -503,8 +505,9 @@ fn straddle_gather_prices_the_physical_slot_mix() {
         );
         let proof = trace.prove().unwrap();
         let key = trace.preprocessing.verifier();
-        let phases = record(key, &trace.statement, &proof).unwrap();
-        let compared = check_phase_table(key, &trace.statement, &proof, &phases).unwrap();
+        let audit = record_with_inventory(key, &trace.statement, &proof).unwrap();
+        let phases = &audit.phases;
+        let compared = check_phase_table(key, &trace.statement, &proof, phases).unwrap();
         assert!(compared >= 2 * (usize::from(load) + usize::from(store)));
         let mut gathers = phases.iter().filter(|p| p.name == "StraddleGather");
         if load && store {
@@ -516,6 +519,13 @@ fn straddle_gather_prices_the_physical_slot_mix() {
         assert_eq!((last.squeeze.coordinates, last.bits), (7, 1));
         assert!(matches!(&last.loss, PhaseLoss::Algebraic { price } if price.loss == 2));
         assert!(gathers.next().is_none());
+        // The gather and lane pair are one run; the separator alone precedes the two multipliers.
+        let split = audit.native.phases.windows(2).any(|pair| {
+            matches!(pair, [gather, slots] if gather.field_draws == 5
+                && (slots.preceding_absorb_calls, slots.preceding_absorb_bytes) == (1, 8)
+                && (slots.field_draws, slots.raw_squeeze_calls) == (2, 0))
+        });
+        assert!(split, "{load} {store}");
     }
 }
 
