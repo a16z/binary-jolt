@@ -1254,33 +1254,15 @@ fn emit_load_xmm_lo(out: &mut String, xmm: &str, loc: RegLoc) {
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_load_xmm_pair(out: &mut String, xmm: &str, low: RegLoc, high: RegLoc) {
-    emit_load_xmm_lo(out, xmm, low);
-    match high {
-        RegLoc::Zero => {} // Both movq and pxor clear the upper lane.
+fn emit_pinsrq_hi(out: &mut String, xmm: &str, loc: RegLoc) {
+    match loc {
+        RegLoc::Zero => writeln!(out, "xor eax,eax\npinsrq {xmm},rax,1").unwrap(),
         RegLoc::Pinned(p) => writeln!(out, "pinsrq {xmm},{},1", p.r64).unwrap(),
         RegLoc::Spilled(off) => writeln!(out, "pinsrq {xmm},{},1", mem64(off)).unwrap(),
     }
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_store_xmm_lo(out: &mut String, rd: RegLoc) {
-    match rd {
-        RegLoc::Pinned(p) => writeln!(out, "movq {},xmm0", p.r64).unwrap(),
-        RegLoc::Spilled(off) => writeln!(out, "movq {},xmm0", mem64(off)).unwrap(),
-        RegLoc::Zero => {}
-    }
-}
-
-#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_store_xmm_hi(out: &mut String, rd: RegLoc) {
-    match rd {
-        RegLoc::Pinned(p) => writeln!(out, "pextrq {},xmm0,1", p.r64).unwrap(),
-        RegLoc::Spilled(off) => writeln!(out, "pextrq {},xmm0,1", mem64(off)).unwrap(),
-        RegLoc::Zero => {}
-    }
-}
-
 fn emit_binary_multiply(
     out: &mut String,
     binary: BinaryMultiply,
@@ -1298,8 +1280,16 @@ fn emit_binary_multiply(
             emit_load_xmm_lo(out, "xmm1", regmap.loc(rs2));
             out.push_str("pclmulqdq xmm0,xmm1,0\n");
             match binary {
-                BinaryMultiply::Clmul => emit_store_xmm_lo(out, regmap.loc(rd)),
-                BinaryMultiply::Clmulh => emit_store_xmm_hi(out, regmap.loc(rd)),
+                BinaryMultiply::Clmul => match regmap.loc(rd) {
+                    RegLoc::Pinned(p) => writeln!(out, "movq {},xmm0", p.r64).unwrap(),
+                    RegLoc::Spilled(off) => writeln!(out, "movq {},xmm0", mem64(off)).unwrap(),
+                    RegLoc::Zero => {}
+                },
+                BinaryMultiply::Clmulh => match regmap.loc(rd) {
+                    RegLoc::Pinned(p) => writeln!(out, "pextrq {},xmm0,1", p.r64).unwrap(),
+                    RegLoc::Spilled(off) => writeln!(out, "pextrq {},xmm0,1", mem64(off)).unwrap(),
+                    RegLoc::Zero => {}
+                },
                 BinaryMultiply::Clmulr => {
                     out.push_str("movq rax,xmm0\npextrq rdx,xmm0,1\nshrd rax,rdx,63\n");
                     emit_store_reg(out, regmap.loc(rd), "rax");
@@ -1312,23 +1302,38 @@ fn emit_binary_multiply(
                 BinaryMultiply::Fhorner128 => (rd, rd + 1, rs1, rs1 + 1),
                 _ => (rs1, rs1 + 1, rs2, rs2 + 1),
             };
-            emit_load_xmm_pair(out, "xmm0", regmap.loc(a0), regmap.loc(a1));
-            emit_load_xmm_pair(out, "xmm1", regmap.loc(b0), regmap.loc(b1));
+            emit_load_xmm_lo(out, "xmm0", regmap.loc(a0));
+            emit_pinsrq_hi(out, "xmm0", regmap.loc(a1));
+            emit_load_xmm_lo(out, "xmm1", regmap.loc(b0));
+            emit_pinsrq_hi(out, "xmm1", regmap.loc(b1));
             let xor = match binary {
                 BinaryMultiply::Fmacc128 => Some(rd),
                 BinaryMultiply::Fhorner128 => Some(rs2),
                 _ => None,
             };
             if let Some(xr) = xor {
-                emit_load_xmm_pair(out, "xmm6", regmap.loc(xr), regmap.loc(xr + 1));
+                emit_load_xmm_lo(out, "xmm6", regmap.loc(xr));
+                emit_pinsrq_hi(out, "xmm6", regmap.loc(xr + 1));
             }
             out.push_str("call jolt_x86_gf128\n");
             if xor.is_some() {
                 out.push_str("pxor xmm0,xmm6\n");
             }
-            emit_store_xmm_lo(out, regmap.loc(rd));
+            if rd != 0 {
+                match regmap.loc(rd) {
+                    RegLoc::Pinned(p) => writeln!(out, "movq {},xmm0", p.r64).unwrap(),
+                    RegLoc::Spilled(off) => writeln!(out, "movq {},xmm0", mem64(off)).unwrap(),
+                    RegLoc::Zero => {}
+                }
+            }
             if rd + 1 < 32 {
-                emit_store_xmm_hi(out, regmap.loc(rd + 1));
+                match regmap.loc(rd + 1) {
+                    RegLoc::Pinned(p) => writeln!(out, "pextrq {},xmm0,1", p.r64).unwrap(),
+                    RegLoc::Spilled(off) => {
+                        writeln!(out, "pextrq {},xmm0,1", mem64(off)).unwrap();
+                    }
+                    RegLoc::Zero => {}
+                }
             }
         }
     }
@@ -1809,22 +1814,6 @@ fn emit_store(
     .unwrap();
 }
 
-// The run guard covers both words. Only pair increasing neighbours so tape
-// order matches memory order, and keep overlapping pairs in program order.
-fn word_pairs<'a>(
-    run: &'a [(usize, &'a Instruction)],
-) -> impl Iterator<Item = (usize, &'a Instruction, Option<&'a Instruction>)> {
-    let mut words = run.iter().map(|&(_, inst)| inst).enumerate().peekable();
-    std::iter::from_fn(move || {
-        let (index, first) = words.next()?;
-        let offset = first.source_instruction().row().operands.imm as i64;
-        let second = words
-            .next_if(|(_, inst)| inst.source_instruction().row().operands.imm as i64 == offset + 8)
-            .map(|(_, inst)| inst);
-        Some((index, first, second))
-    })
-}
-
 #[expect(
     clippy::too_many_arguments,
     reason = "all static instruction facts for one coalesced LD run"
@@ -1870,19 +1859,21 @@ fn emit_ld_run(
         .unwrap();
     }
     writeln!(out, ".L_rld_amax_{first_id}:\nlea rax,[r14+rax*8]").unwrap();
-    for (m, inst, next) in word_pairs(run) {
+    for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
+        let tape_off = m * 8;
         let rd = regmap.loc(o.rd.unwrap_or(0));
-        let src = format!("[rax+{byte_off}]");
-        let dst = format!("[r13+{}]", m * 8);
-        if let Some(next) = next {
-            let high = regmap.loc(next.source_instruction().row().operands.rd.unwrap_or(0));
-            writeln!(out, "movdqu xmm0,{src}\nmovdqu {dst},xmm0").unwrap();
-            emit_store_xmm_lo(out, rd);
-            emit_store_xmm_hi(out, high);
-            continue;
-        }
+        let src = if byte_off == 0 {
+            "[rax]".to_string()
+        } else {
+            format!("[rax+{byte_off}]")
+        };
+        let dst = if tape_off == 0 {
+            "[r13]".to_string()
+        } else {
+            format!("[r13+{tape_off}]")
+        };
         match rd {
             RegLoc::Pinned(p) => {
                 writeln!(out, "mov {},{src}\nmov {dst},{}", p.r64, p.r64).unwrap();
@@ -1987,34 +1978,22 @@ fn emit_sd_run(
         .unwrap();
     }
     writeln!(out, ".L_rsd_amax_{first_id}:\nxor ecx,ecx").unwrap();
-    let mut packed = false;
-    for (m, inst, next) in word_pairs(run) {
+    for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
-        let slot = format!("[r14+rax*8+{byte_off}]");
-        let dst = format!("[r13+{}]", m * 8);
-        let low = regmap.loc(o.rs2.unwrap_or(0));
-        let Some(next) = next else {
-            emit_sd_word(out, &slot, &dst, low);
-            continue;
+        let tape_off = m * 8;
+        let rs2 = regmap.loc(o.rs2.unwrap_or(0));
+        let slot = if byte_off == 0 {
+            "[r14+rax*8]".to_string()
+        } else {
+            format!("[r14+rax*8+{byte_off}]")
         };
-        if !packed {
-            out.push_str("pxor xmm2,xmm2\npxor xmm3,xmm3\n");
-            packed = true;
-        }
-        let high = regmap.loc(next.source_instruction().row().operands.rs2.unwrap_or(0));
-        writeln!(out, "movdqu xmm0,{slot}\nmovdqu {dst},xmm0").unwrap();
-        emit_load_xmm_pair(out, "xmm1", low, high);
-        // Equality masks are -1 for zero, so post_mask - pre_mask is the nonzero delta.
-        writeln!(
-            out,
-            "movdqu {slot},xmm1\npcmpeqq xmm0,xmm2\npcmpeqq xmm1,xmm2\n\
-             psubq xmm1,xmm0\npaddq xmm3,xmm1"
-        )
-        .unwrap();
-    }
-    if packed {
-        out.push_str("pshufd xmm0,xmm3,0x4e\npaddq xmm3,xmm0\nmovq rdx,xmm3\nadd rcx,rdx\n");
+        let dst = if tape_off == 0 {
+            "[r13]".to_string()
+        } else {
+            format!("[r13+{tape_off}]")
+        };
+        emit_sd_word(out, &slot, &dst, rs2);
     }
     writeln!(out, "add r13,{}", run.len() * 8).unwrap();
     emit_store_census(out, span_words);
