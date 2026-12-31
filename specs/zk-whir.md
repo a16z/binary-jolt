@@ -1950,7 +1950,7 @@ already run over
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` runs over
 `crates/binary-jolt-verifier/src/domain.rs::StageDomain`, and
 `crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry` describes the
-encoder with extra coefficients. Check that the ZK driver and verifier use
+encoder with extra coefficients. Until [the integration spec](zk-integration.md) retires the driver, check that the ZK driver and verifier use
 these without a public unchecked acceptance path. Preserve the existing clear adapters.
 Implement the following changes behind mode-neutral interfaces.
 

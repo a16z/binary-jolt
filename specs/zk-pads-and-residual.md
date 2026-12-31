@@ -1159,7 +1159,7 @@ remains. Steps 5 and 6 are new work.
    BitZ prover on CUDA sends through the same sink but binds each clear round
    before sending it, so a transforming sink there also needs step 6. The ZK
    prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
-3. **Check the driver split (M2).** The prover driver
+3. **Check the driver split (M2).** This check predates the driver's retirement in [the integration spec](zk-integration.md). The prover driver
    `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`
    has an associated verifier scheme, separate from
    `crates/binary-jolt-prover/src/commitment/mod.rs::BitsCommitmentProver`.
