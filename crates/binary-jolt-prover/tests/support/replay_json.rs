@@ -314,6 +314,7 @@ pub fn check_keys<S: BitsCommitmentProver>(dump: &Dump, checked: &CheckedInputs<
             })
             .sum();
         add(stage, names, 1);
+        add(stage, "separator", 1);
         add(stage, "claim.final point", 1);
         add(stage, "claim.expected", 1);
         add(stage, "claim.input claim.output", members);

@@ -1,5 +1,5 @@
 //! The folded `memory.bytecode` producer over `cuda/device/bytecode.cu`: the
-//! address phase of bytecode read checking. Round 0 scatters the four cycle
+//! address phase of bytecode read checking. Setup scatters the four cycle
 //! weight tables over the trace's bytecode rows, every round reads its bound
 //! challenge from the schedule's own draw slot, and the output step folds the
 //! static columns and writes all [`OUTPUTS`] claims to its destination.
@@ -18,7 +18,7 @@ pub(crate) mod hosted;
 mod inputs;
 mod job;
 pub mod projection;
-use host_public::{launch_public, PublicArgs};
+use host_public::launch_public;
 use inputs::{BytecodeInputs, PublicTables, Scalars};
 use job::STATIC_ROWS_ROLE;
 pub use job::{BytecodeJob, BytecodeLayout, DeviceBytecode};
@@ -36,6 +36,7 @@ use binary_jolt_transcript::schedule::{
     ExtractionTranscript, Failure, FieldSource, Mismatch, Op, Output as WireOutput, ReducedClaim,
     RoundEncoding, RoundForm, Run, Schedule, ValueRange, Values,
 };
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -55,8 +56,8 @@ use super::outer::{disjoint, Region, Slots, Table};
 use super::ScheduleError;
 #[cfg(test)]
 use crate::device::ffi::cuda_memset_async;
-use crate::device::ffi::{Handle, Status, SUCCESS};
-use crate::device::{Shape, StaticInput, TableId};
+use crate::device::ffi::SUCCESS;
+use crate::device::{DeviceTable, ProofContext, Shape, StaticInput, TableId};
 
 /// Output claims: the address claim, then the static bytecode columns.
 pub const OUTPUTS: usize = 1 + SHEET_COLUMNS;
@@ -299,14 +300,28 @@ impl BytecodePlan {
             let index = ops.take_while(|(a, b)| a == b).count();
             return Err(ScheduleError::at(index, Failure::TableShape));
         }
-        let rounds = (0..log_k).map(|round| (2 + 3 * round, BytecodeStep::Round { round }));
-        let slot = log_k as u32 + 2;
-        let steps = rounds.chain([(2 + 3 * log_k, BytecodeStep::Output { slot })]);
+        let lowered = batch_schedule(log_k, OUTPUTS as u32)?;
+        let steps = (lowered.ops().iter().enumerate())
+            .filter_map(|(index, op)| match *op {
+                Op::AbsorbRound { round, .. } => Some((
+                    index,
+                    BytecodeStep::Round {
+                        round: round as usize,
+                    },
+                )),
+                Op::Absorb {
+                    values,
+                    source: FieldSource::Computed,
+                    ..
+                } => Some((index, BytecodeStep::Output { slot: values.start })),
+                _ => None,
+            })
+            .collect();
         Ok(Self {
             log_k,
-            lowered: batch_schedule(log_k, OUTPUTS as u32)?,
             canonical,
-            steps: steps.collect(),
+            lowered,
+            steps,
         })
     }
 
@@ -385,6 +400,9 @@ fn batch_schedule_with_outputs(
             .push(absorb(Channel::Private, input, 1, FieldSource::Slots))
             .map_err(failed)?;
     }
+    builder
+        .push(Op::AbsorbWord(u64::from_le_bytes(PHASE_SEPARATOR)))
+        .map_err(failed)?;
     for coefficient in inputs..head {
         builder
             .push(Op::Squeeze {
@@ -500,7 +518,7 @@ impl BytecodeSchedule {
 pub(crate) struct BytecodeRegions<T = Region> {
     /// `H_router`, `H_read`, `H_val`, `H_pc`, then `Valid`, `2^log_k` each.
     pub(crate) public: T,
-    /// The four scattered `R` tables in AoS `F128[rows][4]` layout, cleared and filled in round 0.
+    /// The four scattered `R` tables in AoS `F128[rows][4]` layout, cleared and filled before round 0.
     pub(crate) weights: T,
     /// Bank `a`, [`COLUMNS`] columns at the first of [`Geometry::bank_strides`].
     pub(crate) a: T,
@@ -583,53 +601,6 @@ fn limbs(value: F128) -> [u64; 2] {
     [raw as u64, (raw >> 64) as u64]
 }
 
-/// One launch of a folded step.
-#[derive(Clone, Copy)]
-pub(crate) enum Launch<'a> {
-    #[cfg(test)]
-    Clear {
-        at: *const c_void,
-        fields: usize,
-    },
-    Public(&'a PublicArgs),
-    Scatter(&'a ScatterArgs),
-    Round(&'a RoundArgs),
-    Terminal(&'a TerminalArgs),
-}
-
-/// The only device calls a folded step makes: stream-ordered launches and
-/// memsets. None waits.
-pub(crate) trait Kernels {
-    /// Enqueues `launch` on `stream` and returns its launch status.
-    ///
-    /// # Safety
-    /// Every address in the arguments is live device memory of the length the
-    /// launch reads or writes, and stays so until it completes.
-    unsafe fn launch(&self, launch: Launch<'_>, stream: Handle) -> Status;
-}
-
-/// The CUDA launchers of `cuda/device/bytecode.cu` and the runtime's memset.
-struct Cuda;
-
-impl Kernels for Cuda {
-    unsafe fn launch(&self, launch: Launch<'_>, stream: Handle) -> Status {
-        // SAFETY: forwarded from this function's contract; each launcher copies
-        // its arguments by value.
-        unsafe {
-            match launch {
-                #[cfg(test)]
-                Launch::Clear { at, fields } => {
-                    cuda_memset_async(at.cast_mut(), 0, fields * size_of::<F128>(), stream)
-                }
-                Launch::Public(args) => launch_public(args, stream),
-                Launch::Scatter(args) => kernels::scatter(args, stream),
-                Launch::Round(args) => kernels::round(args, stream),
-                Launch::Terminal(args) => kernels::terminal(args, stream),
-            }
-        }
-    }
-}
-
 mod kernels {
     use super::{RoundArgs, ScatterArgs, TerminalArgs};
     use crate::device::ffi::{Handle, Status};
@@ -649,7 +620,7 @@ mod kernels {
     }
 
     /// # Safety
-    /// As for [`super::Kernels::launch`].
+    /// All argument ranges must remain leased through completion on the stream.
     pub(super) unsafe fn scatter(args: &ScatterArgs, stream: Handle) -> Status {
         telemetry::called("bjg_bytecode_scatter");
         // SAFETY: forwarded from the caller.
@@ -657,7 +628,7 @@ mod kernels {
     }
 
     /// # Safety
-    /// As for [`super::Kernels::launch`].
+    /// All argument ranges must remain leased through completion on the stream.
     pub(super) unsafe fn round(args: &RoundArgs, stream: Handle) -> Status {
         telemetry::called("bjg_bytecode_round");
         // SAFETY: forwarded from the caller.
@@ -665,7 +636,7 @@ mod kernels {
     }
 
     /// # Safety
-    /// As for [`super::Kernels::launch`].
+    /// All argument ranges must remain leased through completion on the stream.
     pub(super) unsafe fn terminal(args: &TerminalArgs, stream: Handle) -> Status {
         telemetry::called("bjg_bytecode_terminal");
         // SAFETY: forwarded from the caller.
@@ -673,25 +644,65 @@ mod kernels {
     }
 }
 
-/// Enqueues `launches` in order and returns the first failing status.
-///
-/// # Safety
-/// As for [`Kernels::launch`], for every launch.
-unsafe fn launch_all(kernels: &impl Kernels, stream: Handle, launches: &[Launch<'_>]) -> Status {
-    for &launch in launches {
-        // SAFETY: forwarded from this function's contract.
-        let status = unsafe { kernels.launch(launch, stream) };
-        if status != SUCCESS {
-            return status;
-        }
-    }
-    SUCCESS
-}
-
 /// The checked launches of one job over tables staged for it.
 struct BytecodeCore<'a, T> {
     job: &'a BytecodeJob,
     tables: BytecodeRegions<T>,
+}
+
+impl BytecodeCore<'_, &DeviceTable<F128>> {
+    // Only the reduction needs the batch coefficient. The public weights and
+    // scatter can run as soon as the upstream points and native draws exist.
+    fn initialize(&self, ctx: &ProofContext) -> Result<(), ScheduleError> {
+        let t = self.tables;
+        let geometry = self.job.geometry();
+        let scratch = t.scratch.device();
+        let scatter = ScatterArgs {
+            indices: t.indices.device(),
+            eq: t.eq.device(),
+            weights: t.weights.device(),
+            counter: field(scratch, COUNTER),
+            cycles: geometry.cycles() as u64,
+            rows: geometry.rows() as u64,
+            lo_bits: geometry.lo_bits as u32,
+            chunk_bits: geometry.chunk_bits as u32,
+        };
+        ctx.launch_leases(
+            "bytecode setup",
+            t.into_array().into_iter().map(|table| &table.lease),
+            |stream| {
+                // SAFETY: new checked every length, writable output and pair of regions.
+                // Both launches use this stream and the same retained leases.
+                unsafe {
+                    let status = match self.job.public() {
+                        PublicTables::Device(compact) => launch_public(
+                            &compact.args(
+                                t.rows.device(),
+                                scratch,
+                                t.public.device(),
+                                scatter.eq,
+                                scatter.weights,
+                                geometry,
+                            ),
+                            stream,
+                        ),
+                        #[cfg(test)]
+                        PublicTables::Synthetic(_) => cuda_memset_async(
+                            scatter.weights.cast_mut(),
+                            0,
+                            t.weights.len() * size_of::<F128>(),
+                            stream,
+                        ),
+                    };
+                    if status != SUCCESS {
+                        return status;
+                    }
+                    kernels::scatter(&scatter, stream)
+                }
+            },
+        )?;
+        Ok(())
+    }
 }
 
 impl<'a, T: Table> BytecodeCore<'a, T> {
@@ -724,10 +735,10 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
     }
 
     /// Matches the step's op against the plan, then enqueues its launches.
-    fn enqueue(&self, step: &impl Slots<T>, kernels: &impl Kernels) -> Result<(i32, u8), Failure> {
+    fn enqueue(&self, step: &impl Slots<T>) -> Result<(i32, u8), Failure> {
         match self.job.plan().step_for(step.index(), step.op())? {
-            BytecodeStep::Round { round } => self.round(step, kernels, round),
-            BytecodeStep::Output { .. } => self.output(step, kernels),
+            BytecodeStep::Round { round } => self.round(step, round),
+            BytecodeStep::Output { .. } => self.output(step),
         }
     }
 
@@ -778,12 +789,7 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
         Ok(bound)
     }
 
-    fn round(
-        &self,
-        step: &impl Slots<T>,
-        kernels: &impl Kernels,
-        round: usize,
-    ) -> Result<(i32, u8), Failure> {
+    fn round(&self, step: &impl Slots<T>, round: usize) -> Result<(i32, u8), Failure> {
         let (tables, scalars) = (&self.tables, self.job.scalars());
         let geometry = self.job.geometry();
         let scratch = step.input(tables.scratch)?;
@@ -814,56 +820,14 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
             reserved: 0,
         };
         let (_, stream) = step.destination();
-        let status = if round == 0 {
-            let weights = step.input(tables.weights)?;
-            let scatter = ScatterArgs {
-                indices,
-                eq: step.input(tables.eq)?,
-                weights,
-                counter: args.counter,
-                cycles: geometry.cycles() as u64,
-                rows: geometry.rows() as u64,
-                lo_bits: geometry.lo_bits as u32,
-                chunk_bits: geometry.chunk_bits as u32,
-            };
-            let public;
-            let init = match self.job.public() {
-                PublicTables::Device(compact) => {
-                    public = compact.args(
-                        step.input(tables.rows)?,
-                        scratch,
-                        step.input(tables.public)?,
-                        scatter.eq,
-                        weights,
-                        geometry,
-                    );
-                    Launch::Public(&public)
-                }
-                #[cfg(test)]
-                PublicTables::Synthetic(_) => Launch::Clear {
-                    at: weights,
-                    fields: tables.weights.region().fields,
-                },
-            };
-            // SAFETY: every address is a leased input or this step's challenge
-            // slot or destination, sized and disjoint as `new` checked.
-            unsafe {
-                launch_all(
-                    kernels,
-                    stream,
-                    &[init, Launch::Scatter(&scatter), Launch::Round(&args)],
-                )
-            }
-        } else {
-            // SAFETY: as above.
-            unsafe { launch_all(kernels, stream, &[Launch::Round(&args)]) }
-        };
+        // SAFETY: the schedule owns the draw and output slots and leases all checked inputs.
+        let status = unsafe { kernels::round(&args, stream) };
         Ok((status, DEGREE))
     }
 
     /// Folds the static columns and binds the last variable, writing all
     /// [`OUTPUTS`] claims to the coalesced absorb's destination.
-    fn output(&self, step: &impl Slots<T>, kernels: &impl Kernels) -> Result<(i32, u8), Failure> {
+    fn output(&self, step: &impl Slots<T>) -> Result<(i32, u8), Failure> {
         let scratch = step.input(self.tables.scratch)?;
         let (outputs, stream) = step.destination();
         let rounds = self.job.plan().log_k();
@@ -892,7 +856,7 @@ impl<'a, T: Table> BytecodeCore<'a, T> {
         };
         // SAFETY: the terminal reads leased tables, writes the scratch's column
         // partials and the `OUTPUTS` fields of the matched op's destination.
-        let status = unsafe { launch_all(kernels, stream, &[Launch::Terminal(&args)]) };
+        let status = unsafe { kernels::terminal(&args, stream) };
         Ok((status, 0))
     }
 }

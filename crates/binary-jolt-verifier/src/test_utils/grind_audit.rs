@@ -83,6 +83,29 @@ pub use observed::{
 pub(crate) use observed::{record_memory, record_rounds_end, rounds_end};
 mod columns;
 mod coverage;
+
+/// Checks that `tape` passes the run audit and fails it once an empty absorb,
+/// which keeps every event index, replaces its phase separator.
+#[cfg(test)]
+pub(crate) fn blanked_separator_fails(tape: &RecordedTranscript) -> Result<(), Box<dyn Error>> {
+    use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
+    let check_runs = |events: &[_]| -> Result<(), Box<dyn Error>> {
+        (split_phases(events, 0, tape.draws(), tape.grinds())?.iter())
+            .try_for_each(native::check_run_boundaries)
+    };
+    check_runs(tape.events())?;
+    let mut events = tape.events().to_vec();
+    let separator = events
+        .iter_mut()
+        .find(|event| matches!(event, TranscriptEvent::Absorb(bytes) if *bytes == PHASE_SEPARATOR))
+        .ok_or("missing phase separator")?;
+    *separator = TranscriptEvent::Absorb(Vec::new());
+    match check_runs(&events) {
+        Ok(()) => Err("a run without its phase separator passed the audit".into()),
+        Err(_) => Ok(()),
+    }
+}
+
 pub mod projection;
 pub use coverage::check_realized_rows;
 mod whir_schedule;
@@ -273,11 +296,28 @@ pub struct BinaryPhase {
 impl BinaryPhase {
     fn bytecode_mixing(fixed: usize, hosted: usize, integer: bool) -> (Self, usize) {
         let coefficients = fixed + hosted + usize::from(integer);
-        (Self::scheduled(1, 0, coefficients, 0), coefficients)
+        // The batch absorbs the phase separator before its coefficients.
+        (Self::scheduled(1, 0, coefficients, 1), coefficients)
     }
 
     fn bytecode_endpoints(fixed: usize, hosted: usize, integer: usize) -> Self {
         Self::scheduled(0, 0, 0, fixed + hosted + integer)
+    }
+
+    /// A gather whose `draws` include the two slot multipliers when
+    /// `slot_mix` holds. The multipliers draw in their own run after a phase
+    /// separator, and the gather's price includes them.
+    pub fn gather_with_slots(
+        loss: u64,
+        bits: u32,
+        draws: usize,
+        absorbed_fields: usize,
+        slot_mix: bool,
+    ) -> Vec<Self> {
+        let slots = 2 * usize::from(slot_mix);
+        let gather = Self::scheduled(loss, bits, draws - slots, absorbed_fields);
+        let multipliers = slot_mix.then(|| Self::scheduled(0, 0, slots, 1));
+        [gather].into_iter().chain(multipliers).collect()
     }
 
     pub fn round(degree: usize) -> Result<Self, Box<dyn Error>> {

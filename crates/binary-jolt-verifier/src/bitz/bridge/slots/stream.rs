@@ -279,7 +279,7 @@ mod tests {
         transcript::recorded_fixture,
     };
     use binary_jolt_arith::{Configuration, Layout, LANE_ROW_VARIABLES};
-    use binary_jolt_transcript::sumcheck::append_scheduled_round;
+    use binary_jolt_transcript::sumcheck::{append_scheduled_round, separate_phase};
     use jolt_sumcheck::grind_round;
     use jolt_transcript::{ClearDomain, Transcript};
     use jolt_verifier::stages::relations::ConcreteSumcheck;
@@ -308,6 +308,7 @@ mod tests {
                 .router_short
                 .input_claim(&claims.router_short, &challenges.router_short)
                 .unwrap();
+            separate_phase(&mut prover);
             let _coefficient = prover.challenge().unwrap();
             let gathers = [SourceId::RamPre, SourceId::RamPost]
                 .into_iter()

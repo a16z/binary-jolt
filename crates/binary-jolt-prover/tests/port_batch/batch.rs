@@ -6,6 +6,7 @@ use crate::records::Bound;
 use crate::stage::{ported, Kind, Ported, RecordedPortBatch};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::Configuration;
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::stages::reduce::ports::PortFamily;
 use binary_jolt_verifier::transcript::{recorded_fixture, RecordedTranscript};
@@ -61,7 +62,7 @@ fn absorbed(value: F128) -> Step {
     steps(probe.events()).remove(0)
 }
 
-// keep: (c) both parties follow the batch schedule on the mixed key: the shared late draws, the bound targets as inputs, one coefficient per member, then the sent fields
+// keep: (c) both parties follow the batch schedule on the mixed key: the shared late draws, the bound targets as inputs, a separator, one coefficient per member, then the sent fields
 #[test]
 fn prover_and_verifier_transcripts_match_event_by_event() {
     let key = key();
@@ -140,7 +141,12 @@ fn prover_and_verifier_transcripts_match_event_by_event() {
         let start = 2 + parameters.len();
         let inputs = &events[start..start + targets.len()];
         assert_eq!(steps(inputs), targets.map(absorbed));
-        let mixing = &events[start + targets.len()..start + 2 * targets.len()];
+        let separator = start + targets.len();
+        assert_eq!(
+            steps(&events[separator..=separator]),
+            [Step::Absorb(PHASE_SEPARATOR.to_vec())]
+        );
+        let mixing = &events[separator + 1..separator + 1 + targets.len()];
         assert_eq!(steps(mixing), vec![Step::Draw(1); targets.len()]);
 
         let outputs: Vec<_> = proof
@@ -153,7 +159,7 @@ fn prover_and_verifier_transcripts_match_event_by_event() {
             .collect();
         let tail = steps(&events[events.len() - outputs.len()..]);
         assert_eq!(tail, outputs);
-        let rounds = &events[start + 2 * targets.len()..events.len() - tail.len()];
+        let rounds = &events[separator + 1 + targets.len()..events.len() - tail.len()];
         let challenges = steps(rounds)
             .into_iter()
             .filter(|s| matches!(s, Step::Draw(_)));

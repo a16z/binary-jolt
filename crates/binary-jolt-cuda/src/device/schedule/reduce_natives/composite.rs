@@ -276,7 +276,7 @@ impl CompositePlan {
                     });
                     outputs += len;
                 }
-                Op::Label(_) | Op::AbsorbDigest { .. } | Op::Grind { .. } => {}
+                Op::Label(_) | Op::AbsorbWord(_) | Op::AbsorbDigest { .. } | Op::Grind { .. } => {}
                 _ => return Err(shape(index)),
             }
         }

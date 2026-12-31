@@ -85,8 +85,14 @@ struct Fixture {
     claim: F128,
 }
 
+enum IndexPattern {
+    Mixed,
+    Repeated,
+    Distinct,
+}
+
 impl Fixture {
-    fn new(geometry: Geometry, seed: u64) -> Self {
+    fn new(geometry: Geometry, seed: u64, pattern: IndexPattern) -> Self {
         let (cycles, rows) = (geometry.cycles(), geometry.rows());
         let point = |k: u64| -> Vec<F128> {
             (0..geometry.log_t() as u64)
@@ -99,7 +105,13 @@ impl Fixture {
             0..3 => rows - 1,
             _ => (field(seed ^ t as u64).to_raw() as usize) % rows,
         };
-        let cycle_rows: Vec<_> = (0..cycles).map(|t| index(t) as u32).collect();
+        let cycle_rows: Vec<_> = (0..cycles)
+            .map(|t| match pattern {
+                IndexPattern::Mixed => index(t) as u32,
+                IndexPattern::Repeated => (rows - 1) as u32,
+                IndexPattern::Distinct => t as u32,
+            })
+            .collect();
         let public: Vec<_> = (0..(PUBLIC_COLUMNS * rows) as u64)
             .map(|k| field(seed << 32 | 1 << 31 | k))
             .collect();
@@ -244,6 +256,33 @@ impl OpSink for Host {
     }
 }
 
+// keep: (b) the phase separator shifts every producer op; each must still map to its step
+#[test]
+fn every_producer_op_maps_to_its_step() {
+    for log_k in [1, 4] {
+        let plan =
+            BytecodePlan::new(&schedule(log_k, Configuration::RV64I).schedule, log_k).unwrap();
+        let producers = plan.lowered().ops().iter().enumerate().filter(|(_, op)| {
+            matches!(
+                op,
+                Op::AbsorbRound { .. }
+                    | Op::Absorb {
+                        source: FieldSource::Computed,
+                        ..
+                    }
+            )
+        });
+        let steps: Vec<_> = producers
+            .map(|(index, &op)| plan.step_for(index, op).unwrap())
+            .collect();
+        let rounds = (0..log_k).map(|round| BytecodeStep::Round { round });
+        let output = BytecodeStep::Output {
+            slot: log_k as u32 + 2,
+        };
+        assert_eq!(steps, rounds.chain([output]).collect::<Vec<_>>());
+    }
+}
+
 mod device {
     use super::*;
     use crate::device::{Device, DeviceTable, ExpandedTrace};
@@ -253,17 +292,19 @@ mod device {
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
     fn device_runs_match_the_cpu_pair_sums() {
-        for (log_t, log_k, seed) in [
-            (1, 1, 1),
-            (5, 1, 21),
-            (6, 3, 3),
-            (8, 6, 5),
-            (12, 9, 11),
-            (16, 12, 13),
+        for (log_t, log_k, seed, pattern) in [
+            (1, 1, 1, IndexPattern::Mixed),
+            (8, 8, 7, IndexPattern::Repeated),
+            (8, 8, 9, IndexPattern::Distinct),
+            (5, 1, 21, IndexPattern::Mixed),
+            (6, 3, 3, IndexPattern::Mixed),
+            (8, 6, 5, IndexPattern::Mixed),
+            (12, 9, 11, IndexPattern::Mixed),
+            (16, 12, 13, IndexPattern::Mixed),
         ] {
             let schedule = schedule(log_k, Configuration::RV64I).schedule;
             let plan = BytecodePlan::new(&schedule, log_k).unwrap();
-            let fixture = Fixture::new(Geometry::new(log_t, log_k).unwrap(), seed);
+            let fixture = Fixture::new(Geometry::new(log_t, log_k).unwrap(), seed, pattern);
             let job = fixture.job(plan.clone(), fixture.tables.clone());
             let host = run_host(
                 &schedule,

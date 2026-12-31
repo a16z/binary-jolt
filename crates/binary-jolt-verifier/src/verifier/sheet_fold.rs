@@ -1,5 +1,6 @@
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_arith::{Layout, SHEET_COLUMNS};
+use binary_jolt_transcript::sumcheck::separate_phase;
 use jolt_field::{One, F128};
 use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use std::borrow::Cow;
@@ -50,6 +51,10 @@ impl<'a, V: Clone> SheetFold<'a, V> {
                 );
             }
             values.truncate(half);
+        }
+        // The column point then checks the folded columns, fixed by this run.
+        if layout.log_sheets() != 0 {
+            separate_phase(transcript);
         }
         // Challenges bind highest first; row coordinates name the lowest variable first.
         let row_point = cycle_point

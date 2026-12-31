@@ -155,6 +155,7 @@ impl RecordPlan {
                     shape(!absorbed && draws == 0 && values == claim.inputs)?;
                     absorbed = true;
                 }
+                Op::AbsorbWord(_) => shape(absorbed && draws == 0)?,
                 Op::Squeeze { into } => {
                     let coefficient = draws != 0 || into == claim.coefficients;
                     shape(absorbed && into.len == 1 && draws == rounds && coefficient)?;
