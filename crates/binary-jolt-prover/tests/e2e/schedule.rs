@@ -10,6 +10,7 @@ use binary_jolt_prover::{
     commitment::transparent::TransparentBits,
     prover::{prove, prove_with_transcript},
 };
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_verifier::{
     claims::{image_init::ImageInitEvalSymbolic, router_short_lane::RouterShortLaneSymbolic},
     grinding::VectorProver,
@@ -510,6 +511,7 @@ fn complete_transcript_follows_the_prescribed_schedule() {
         if batch == 4 {
             expect_field(&mut events, image_input);
         }
+        expect_word(&mut events, u64::from_le_bytes(PHASE_SEPARATOR));
         for _ in 0..input_count {
             assert!(matches!(events.next(), Some(Event::Challenges(_))));
         }

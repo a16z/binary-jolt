@@ -17,6 +17,7 @@ use crate::stages::hosted::{HostedOutcome, HostedProver};
 use crate::state::{
     BinaryProofState, GatherSource, HostMembers, MemberGroup, TakeGatherPiece, TakeHostedOutcomes,
 };
+use binary_jolt_arith::family::capacity::Reservation;
 use binary_jolt_kernels::router::cycle::SparseCycleColumn;
 use binary_jolt_verifier::bitz::bigint::BigintPlacement;
 use binary_jolt_verifier::bitz::bridge::bigint::{
@@ -33,6 +34,7 @@ use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorChallenges;
+use binary_jolt_verifier::stages::memory::records::activate_bigint;
 use binary_jolt_verifier::stages::reduce::cycles::{
     bits_reduction::BitsColumnClaim, family::TensorClaim,
 };
@@ -687,7 +689,7 @@ impl Run {
 
     pub(crate) fn prepare_records<T: PreparedTranscript>(
         self,
-        families: &FamilyDescriptor,
+        (families, hosted): (&FamilyDescriptor, &[Reservation]),
         cycle: BigintCycleValues,
         r_3: &[F128],
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
@@ -695,7 +697,7 @@ impl Run {
         let (pending, exit) = self.pending.ok_or_else(shape)?;
         let placement = families.bigint_placement().ok_or_else(shape)?;
         let r_bit = pending.r_bit.as_slice();
-        let reductions = self.registered.prepare(
+        let mut reductions = self.registered.prepare(
             &ClearDomain,
             placement,
             &cycle,
@@ -703,6 +705,7 @@ impl Run {
             r_3,
             (transcript, vectors),
         )?;
+        activate_bigint(hosted, &mut reductions, r_3)?;
         let columns =
             increment_claim(&ClearDomain, cycle.inc, families, r_bit, transcript).map_err(error)?;
         let indicators = vec![Vec::new(); reductions.len()];

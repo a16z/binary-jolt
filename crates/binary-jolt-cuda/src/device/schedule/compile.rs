@@ -28,6 +28,7 @@ pub(super) enum Tag {
     Indices,
     Skip,
     Finish,
+    Word,
 }
 
 // ABI shared with cuda/device/schedule.cuh.
@@ -39,7 +40,7 @@ pub(crate) struct Command {
     pub(super) b: u32,
     pub(super) out: u32,
     limit: u64,
-    words: [u64; 4],
+    pub(super) words: [u64; 4],
 }
 
 const _: () = assert!(size_of::<Command>() == 56);
@@ -152,6 +153,10 @@ impl SchedulePlan {
                     }
                     Tag::Label
                 }
+                Op::AbsorbWord(word) => {
+                    command.words[0] = word;
+                    Tag::Word
+                }
                 Op::Absorb { values, source, .. } => {
                     command.a = FIELDS + values.start;
                     command.b = values.len;
@@ -233,7 +238,6 @@ impl SchedulePlan {
                     Tag::Skip
                 }
                 Op::AbsorbRound { .. }
-                | Op::AbsorbWord(_)
                 | Op::AbsorbBytes(_)
                 | Op::SqueezeFiltered { .. }
                 | Op::InitClaim { .. }
@@ -329,12 +333,12 @@ fn unsupported(op: Op) -> Option<&'static str> {
             encoding: RoundEncoding::PublicWords { .. },
             ..
         } => Some("PublicWords"),
-        Op::AbsorbWord(_) => Some("AbsorbWord"),
         Op::AbsorbBytes(_) => Some("AbsorbBytes"),
         Op::SqueezeFiltered { .. } => Some("SqueezeFiltered"),
         Op::InitClaim { .. } => Some("InitClaim"),
         Op::Compute { .. } => Some("Compute"),
         Op::Label(_)
+        | Op::AbsorbWord(_)
         | Op::Absorb { .. }
         | Op::AbsorbRound { .. }
         | Op::AbsorbDigest { .. }

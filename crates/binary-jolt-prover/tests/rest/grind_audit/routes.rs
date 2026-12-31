@@ -84,7 +84,7 @@ pub(crate) fn route_7_zicclsm() {
         ZICCLSM,
         ProofKind::RegisteredNative,
         None,
-        "b199155462ce40cf87f6e62a4f7dbfe0dd2f1f15c7faf38c6ee8f4b230ae8465",
+        "5211d8cd8033ea0cc29626fccef61a49fea7b6c25d655b2bce025cfcd40a5dbf",
     ));
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn route_8_rv64im() {
         RV64IM,
         ProofKind::Integer,
         None,
-        "45ef158d602fde3b898121a2e59608ecd401892bf72c55193bc625dbf81478f7",
+        "d982808e919ee46ccf6fe515d4e5a8e3b47e5b058cb3f08b3e23e1b42c8631fd",
     ));
 }
 
@@ -240,7 +240,7 @@ pub(crate) fn route_9_continuation() {
     pin(
         route,
         hash,
-        "f5121d83093a3d8fe40d920361e2a8f05f42d89637257c87a09c4a417a192a15",
+        "844f898a91bd98ca85fefd5c0835702aad07e3108755e76e6eb29c3d74dc8bf1",
     );
 }
 
@@ -257,7 +257,7 @@ pub(crate) fn route_10_multi_family() {
         configuration,
         ProofKind::RegisteredNative,
         Some(9),
-        "d5b05fe9de449582f91067a7d0b3eb10d54c4b1da60589e0cd3fd86ffbf1c276",
+        "c0c6214137b1aee56e73cabd96b02fbe15d5ca898377256539272b1337268f13",
     );
     assert_eq!(fixture.flavours, [KeccakCall::KeccakF]);
     let p = fixture.preprocessing.verifier();

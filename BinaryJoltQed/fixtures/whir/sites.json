@@ -4646,9 +4646,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 113612,
+            "at": 115660,
             "branch": "sampled digests > leaves * depth",
-            "count": 1918,
+            "count": 1954,
             "level": 0,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -4823,7 +4823,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 119952,
+            "at": 121904,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -4841,7 +4841,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 119992,
+            "at": 121944,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -4859,7 +4859,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 120032,
+            "at": 121984,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -4877,7 +4877,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 120072,
+            "at": 122024,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -4895,7 +4895,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 120112,
+            "at": 122064,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -4913,7 +4913,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 120152,
+            "at": 122104,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -4931,7 +4931,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 120192,
+            "at": 122144,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -4949,7 +4949,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 120232,
+            "at": 122184,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -7835,9 +7835,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 118796,
+            "at": 121356,
             "branch": "sampled digests > leaves * depth",
-            "count": 2773,
+            "count": 2833,
             "level": 0,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -7886,7 +7886,7 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 147784,
+            "at": 150856,
             "branch": "sampled leaves == 0",
             "count": 0,
             "level": 1,
@@ -7905,7 +7905,7 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 147784,
+            "at": 150856,
             "branch": "sampled leaves > capacity",
             "count": 126,
             "level": 1,
@@ -7940,7 +7940,7 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 162892,
+            "at": 165964,
             "branch": "sampled digests > leaves * depth",
             "count": 1181,
             "level": 1,
@@ -8117,7 +8117,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 143408,
+            "at": 146480,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Batch",
@@ -8135,7 +8135,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 143480,
+            "at": 146552,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Fold",
@@ -8153,7 +8153,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 143552,
+            "at": 146624,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Fold",
@@ -8171,7 +8171,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 143624,
+            "at": 146696,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Fold",
@@ -8189,7 +8189,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 147776,
+            "at": 150848,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Positions",
@@ -8207,7 +8207,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 172304,
+            "at": 175568,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
@@ -8225,7 +8225,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 172344,
+            "at": 175608,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
@@ -8243,7 +8243,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 172384,
+            "at": 175648,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
@@ -8261,7 +8261,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 172424,
+            "at": 175688,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
@@ -8279,7 +8279,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 172464,
+            "at": 175728,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
@@ -8297,7 +8297,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 172504,
+            "at": 175768,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
@@ -8315,7 +8315,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 172544,
+            "at": 175808,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
@@ -8333,7 +8333,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 172584,
+            "at": 175848,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
@@ -12987,9 +12987,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 112588,
+            "at": 113612,
             "branch": "sampled digests > leaves * depth",
-            "count": 1900,
+            "count": 1918,
             "level": 0,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -13164,7 +13164,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 118928,
+            "at": 120048,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -13182,7 +13182,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 118968,
+            "at": 120088,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -13200,7 +13200,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 119008,
+            "at": 120128,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -13218,7 +13218,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 119048,
+            "at": 120168,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -13236,7 +13236,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 119088,
+            "at": 120208,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -13254,7 +13254,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 119128,
+            "at": 120248,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -13272,7 +13272,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 119168,
+            "at": 120288,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -13290,7 +13290,7 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 119208,
+            "at": 120328,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
@@ -13307,6 +13307,6 @@
   },
   "generator": "bjq-fixtures 0.1.0 (BinaryJoltQed/scripts/fixtures); regenerate, do not edit",
   "provenance": {
-    "values_sha256": "f35d49d97eb5a322a4d201f0550ca02ca09ce6dbd1bd013283951bc554a9310e"
+    "values_sha256": "3384cb04a24c4878b1d163f64f4572451f61f2d6b56698dc41dd1659f5333fc9"
   }
 }

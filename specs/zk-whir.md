@@ -66,11 +66,11 @@ in version 1.
 
 ### Acceptance Criteria
 
-- [ ] **(a, d) Downstream driver.** Keep
-  `crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i` passing.
-  It already proves a public and a committed counting loop through a downstream
-  driver whose scheme delegates to clear WHIR. Run the same loop through the
-  `ZkWhir` driver and build that verifier alone for host and guest.
+- [ ] **(a, d) Scheme selection.** Prove a public and a committed counting loop
+  under kind 8 and reject a truncated proof in `binary-jolt-zk-tests`. These cases
+  replace the downstream driver test, which [the integration spec](zk-integration.md)
+  retires with `BitsCommitmentDriver` once the verifier's `WhirBits` serves backend 3.
+  Build the ZK verifier alone for host and guest.
   Check the dependency graph on normal, build and dev edges. Compare the
   zero-extra adapter with the clear prover byte for byte, from key generation
   through the last squeeze.
@@ -219,7 +219,7 @@ These planner prices include a variable nonce model. The execution stream
 uses fixed-width nonces and inferred counts (computed from source in the
 mask-placement experiment).
 
-**Ordinary layout (unreviewed outside analysis).** The recertification experiment reproduced the table
+**Ordinary layout (unreviewed outside analysis).** [A ZK trace carry computed from the declared front](zk-front-carry.md) supersedes the fixed prices in this paragraph: one row per `log_T` and program kind priced at the largest exponents, the 571 committed and 355 advised cells, the allowance `R = 70` and the public, BitZ and committed trace carry formulas. The closed forms for `G + I` and the committed and advised pads remain as checks on the count. The recertification experiment reproduced the table
 below from the layout formulas and the planner's own bound functions.
 The ordinary examples use the clear one-sheet main dimensions and
 793, 829 and 865 public pads at `log_T` 20, 22 and 24, from the census
@@ -319,6 +319,8 @@ ceiling and publish the measured peaks.
 
 ### Architecture
 
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
+
 The admitted descriptor selects the scheme. The prover cannot select a
 different verifier by changing a proof byte.
 
@@ -370,6 +372,8 @@ pattern used by S2. The joint entrance and repeated-use extension below
 require additional arguments.
 
 #### Public layout and one offset function
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 A **cell** holds one native field element or 128 packed bits. Number bits
 from zero, least significant first. Let `T` be the cycle capacity and `P_C`
@@ -539,6 +543,8 @@ extra inputs, no shift, the old schedule, hashes and transcript. This
 case bypasses the private layout entirely.
 
 #### Sizing and schedule selection
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 Run the counting verifier of [S4, Pad region sizing](zk-hidden-shape.md#pad-region-sizing)
 on each candidate geometry, before committing. Fix configuration, suite,
@@ -1063,8 +1069,11 @@ The final weight on a packed region at point `z` is
 by summing the public tensor or tile contributions at their physical
 indices. Keep the native term on its own coefficients. Never commute
 `d_k` with a field-valued fold. Charge the actual evaluation algorithm,
-including any dense scan. The verifier evaluates the main weight's extension
-by a dense scan over level 0's main coordinates. P3 must justify the combined correlated forms
+including any dense scan. For the packing weights, the verifier scans
+neither level 0's main coordinates nor its carried fields densely: it evaluates each
+packing weight's pieces in product form, at the main point and on the last-level rows
+that the carried fields fold onto. A sample weight that spans few coordinates per row,
+as when a lone source folds only three bits, still expands densely. P3 must justify the combined correlated forms
 and the two-half and arbitrary-span implementation. The paper treats
 a hidden target explicitly. Its independent-pad hiding hypothesis alone
 does not establish this joint case. The proposed independent-challenge
@@ -1426,6 +1435,8 @@ route use one fixed committed node profile over private clear children,
 with its own bounds, certificate and P8 review.
 
 #### Catalogue and certification
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 Use [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
 and [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators).
@@ -1945,7 +1956,7 @@ already run over
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` runs over
 `crates/binary-jolt-verifier/src/domain.rs::StageDomain`, and
 `crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry` describes the
-encoder with extra coefficients. Check that the ZK driver and verifier use
+encoder with extra coefficients. Until [the integration spec](zk-integration.md) retires the driver, check that the ZK driver and verifier use
 these without a public unchecked acceptance path. Preserve the existing clear adapters.
 Implement the following changes behind mode-neutral interfaces.
 

@@ -120,6 +120,14 @@ def drawF {ε : Type} (n : Nat) : FS ε (Vector F128 n) := .draw n .pure
 /-- Draw one field element. -/
 def challenge {ε : Type} : FS ε F128 := .draw 1 fun v => .pure v[0]
 
+/-- The word `b"bj/phase"` that starts a new squeeze run
+(`crates/binary-jolt-transcript/src/sumcheck.rs::PHASE_SEPARATOR`). -/
+def phaseWord : Msg := .word 0x65736168702f6a62
+
+/-- Start a new squeeze run before a batch's coefficients: absorb `phaseWord`
+(`crates/binary-jolt-transcript/src/sumcheck.rs::separate_phase`). -/
+def separatePhase {ε : Type} : FS ε Unit := absorbMsg phaseWord
+
 /-- `1, γ, …, γ^(n-1)` (`challenge_powers`,
 `crates/jolt-transcript/src/transcript.rs::challenge_powers`).
 -/
@@ -322,6 +330,10 @@ theorem runReplay_bind {β : Type} (p : FS ε α) (f : α → FS ε β) (cs : Li
     split
     · exact ih cs
     · rfl
+
+/-- Replay skips the phase separator. -/
+theorem runReplay_separatePhase (cs : List F128) :
+    (separatePhase : FS ε Unit).runReplay cs = .ok ((), cs) := rfl
 
 end FS
 

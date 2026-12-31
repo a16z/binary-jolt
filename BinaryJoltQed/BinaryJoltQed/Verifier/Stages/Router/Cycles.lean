@@ -215,12 +215,13 @@ def expected {logT : Nat} (x : Vector F128 17) (r₁ r₃ : Vector F128 logT) (�
     β[3] * ((wC 0 * v.rs1 + wC 1 * v.rs2 + wC 2 * v.imm + oC) * v.keyKind * v.pos0 * v.pos1) +
     β[4] * ((wB 0 * v.fallThroughPC + wB 1 * v.pcPlusImm) * v.branch * v.shouldBranch))
 
-/-- The stage program: five draws before the rounds, with no absorb; the $t$ rounds of
-`Sumcheck.rounds`, each an 80-byte absorb, a nonce check and a draw; one `initialClaim` and one
-`expected`, and one comparison of its value with the final claim; and eighteen 16-byte
+/-- The stage program: the phase separator absorb and five draws before the rounds; the $t$
+rounds of `Sumcheck.rounds`, each an 80-byte absorb, a nonce check and a draw; one `initialClaim`
+and one `expected`, and one comparison of its value with the final claim; and eighteen 16-byte
 absorbs. -/
 def run (adm : Admitted) (i : In adm.logT) (m : Msg adm.logT) :
     FS StageError (Draws adm.logT × Out adm.logT) := do
+  separatePhase
   let β₀ ← challenge
   let β₁ ← challenge
   let β₂ ← challenge
@@ -383,6 +384,7 @@ theorem run_replay {adm : Admitted} {i : In adm.logT} {m : Msg adm.logT} {c : Dr
           .ok ((expected i.x i.r₁ c.rounds c.β m.values, c.rounds), cs₂)) ∧
       o.values = m.values ∧ o.x = i.x ∧ o.r₃ = c.rounds := by
   unfold run at h
+  obtain ⟨_, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β₀, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β₁, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨β₂, _, -, h⟩ := runReplay_bind_ok h

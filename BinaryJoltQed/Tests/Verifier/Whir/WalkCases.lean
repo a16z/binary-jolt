@@ -82,13 +82,15 @@ private def replay (dump : Array Entry) : Except String (Duplex × Duplex × Dup
     if e.stage == "commit" then committed := some state
   throw "no draw in the open stage"
 
-/-- The whole execution proof: the header, every untagged absorb and every leaf and sibling
-block, in dump order. -/
+/-- The whole execution proof: the header, every untagged absorb except the public phase
+separators, and every leaf and sibling block, in dump order. -/
 private def wholeProof (header : ByteArray) (dump : Array Entry) : Except String ByteArray := do
   let mut out := header
   for e in dump do
     if e.name == "whir.leaves" || e.name == "whir.siblings" then
       out := out ++ (← ofHex (← e.value.getStr?))
+    else if e.name == "separator" then
+      continue
     else if let some bytes ← absorbed e then
       out := out ++ bytes
   pure out
