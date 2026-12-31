@@ -590,6 +590,12 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             warm.then(|| Builder::new().spawn_scoped(scope, move || initial.prefault()));
         let domains = self.record_domains()?;
         let mut scout = start(domains, &mem::take(&mut self.initial_ram))?;
+        if let Some(Ok(handle)) = first_slab {
+            let _wait = info_span!("trace.scout.slab_wait").entered();
+            if let Ok(slab) = handle.join() {
+                scout.install_recycled_slab(slab);
+            }
+        }
         if self.cutter.has_run_profile() {
             return self.forward(scout, check_halt, consume, count);
         }
@@ -616,21 +622,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             slab_recycle: Some(chunk_slab_tx),
             offsets_recycle: Some(offsets_tx),
         };
-        let mut probe_pool = ScoutProbePool::new::<S>(
-            self.cutter.preprocessing.verifier(),
-            &plan.expander,
-            self.cutter.preprocessing.shared_bytecode(),
-            &self.cutter.statement.device.memory_layout,
-            #[cfg(test)]
-            self.probe_test_hook.as_ref(),
-        );
-        // The RAM snapshot and probe workers are independent of the output slab.
-        if let Some(Ok(handle)) = first_slab {
-            let _wait = info_span!("trace.scout.slab_wait").entered();
-            if let Ok(slab) = handle.join() {
-                scout.install_recycled_slab(slab);
-            }
-        }
         let (mut peak_fragments, mut peak_offsets) = (0, 0);
         if self.cutter.cycles >= (1 << 22) {
             peak_fragments = segments + 16;
@@ -648,6 +639,14 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let mut chunk_slab = SlabCounts::default();
         let mut peak_slab = SlabCounts::default();
         let mut straddles = 0;
+        let mut probe_pool = ScoutProbePool::new::<S>(
+            self.cutter.preprocessing.verifier(),
+            &plan.expander,
+            self.cutter.preprocessing.shared_bytecode(),
+            &self.cutter.statement.device.memory_layout,
+            #[cfg(test)]
+            self.probe_test_hook.as_ref(),
+        );
         let mut probe_error: Option<ChunkingError> = None;
         let mut pending_batch: Option<PendingBatch> = None;
         let mut spare_batch: Option<PendingBatch> = None;
