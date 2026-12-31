@@ -17,11 +17,10 @@ use super::super::ram::batch::{BoundMember, LocalStep};
 use super::super::{PreparedSchedule, Producer, ProducerStep, SchedulePlan, TailMode};
 use super::inputs::PublicTables;
 use super::{
-    BytecodeCore, BytecodeInputs, BytecodePlan, BytecodeRegions, BytecodeSchedule, Cuda, Geometry,
+    BytecodeCore, BytecodeInputs, BytecodePlan, BytecodeRegions, BytecodeSchedule, Geometry,
     Scalars, ScheduleError, Tagged, Translation, INDEX_ROLE, OUTPUTS,
 };
-use crate::device::expand::TraceOrigin;
-use crate::device::{DeviceTable, ExpandedTrace, ProofContext, Shape, StreamInputs, TableId};
+use crate::device::{DeviceTable, ExpandedTrace, ProofContext, Shape, TableId};
 
 const SCRATCH_ROLE: usize = 7;
 pub(super) const STATIC_ROWS_ROLE: usize = 6;
@@ -42,23 +41,18 @@ pub struct BytecodeJob {
 impl BytecodeJob {
     /// Uses the session's expanded indices and the prover's pre-encoded static rows.
     pub(crate) fn new_resident(
+        layout: &BytecodeLayout,
         batch: &MemoryBytecodeBatchSumchecks<F128>,
         claims: &MemoryBytecodeBatchInputClaims<F128>,
         challenges: &MemoryBytecodeBatchChallenges<F128>,
         bytecode: &Bytecode,
-        cache: Option<(&StreamInputs, &TraceOrigin)>,
     ) -> Result<Self, ScheduleError> {
         let schedule = BytecodeSchedule::new(batch, claims, challenges)?;
-        if let Some((cache, origin)) = cache {
-            if origin.layout.configuration() != bytecode.configuration()
-                || &cache.origin(&origin.layout, bytecode.rows())? != origin
-            {
-                return Err(ScheduleError::at(0, Failure::TableShape));
-            }
-        }
         let inputs = BytecodeInputs::new(batch, challenges, bytecode)?;
-        let plan = BytecodePlan::new(&schedule.schedule, inputs.geometry.log_k())?;
-        Self::assemble(plan, inputs, schedule.input_claim)
+        if inputs.geometry != layout.geometry || &schedule.schedule != layout.plan.canonical() {
+            return Err(ScheduleError::at(0, Failure::TableShape));
+        }
+        Self::assemble(layout.plan.clone(), inputs, schedule.input_claim)
     }
 
     pub(super) fn assemble(
@@ -238,7 +232,7 @@ impl BytecodeLayout {
         &'a self,
         job: &'a BytecodeJob,
         ctx: &ProofContext,
-        trace: &'a ExpandedTrace,
+        trace: &ExpandedTrace,
         rows: &[BitsRow],
         hosted: bool,
     ) -> Result<DeviceBytecode<'a>, ScheduleError> {
@@ -313,12 +307,14 @@ impl BytecodeLayout {
             }
         })?;
         let prepared = standalone.then(|| self.lowered.prepare(ctx)).transpose()?;
-        Ok(DeviceBytecode {
+        let uploaded = DeviceBytecode {
             job,
             tables,
             prepared,
             compact_used: AtomicBool::new(false),
-        })
+        };
+        uploaded.producer()?.core.initialize(ctx)?;
+        Ok(uploaded)
     }
 }
 
@@ -378,12 +374,12 @@ impl DeviceBytecode<'_> {
                     if round == 0 {
                         self.claim_compact()?;
                     }
-                    core.round(slots, &Cuda, round)
+                    core.round(slots, round)
                 }
                 LocalStep::Outputs {
                     first: 0,
                     len: OUTPUTS,
-                } => core.output(slots, &Cuda),
+                } => core.output(slots),
                 _ => Err(Failure::TableShape),
             }),
         })
@@ -403,6 +399,6 @@ impl Producer for FoldedBytecode<'_> {
     }
 
     fn enqueue(&self, step: ProducerStep<'_>) -> Result<(i32, u8), Failure> {
-        self.core.enqueue(&step, &Cuda)
+        self.core.enqueue(&step)
     }
 }
