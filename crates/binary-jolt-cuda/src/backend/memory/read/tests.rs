@@ -173,9 +173,10 @@ impl Probe<'_> {
                 )?
                 .ok_or_else(|| device_error(shape_error()))?;
             *session.expanded.lock().unwrap() = Some(expanded.bind_proof(scope));
+            let events = self.events.as_flattened();
+            let (head, tail) = events.split_at(events.len() / 2);
             let mut source = ResidentPorts {
-                events: DeviceTable::from_host(ctx, tables.events, self.events.as_flattened())
-                    .unwrap(),
+                events: ingress::upload(ctx, tables.events, head, tail).unwrap(),
                 calls: CallCounts::default(),
                 call_deltas: None,
                 prefix,
@@ -295,6 +296,8 @@ impl Probe<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Mixed,
+    SameRegister,
+    ProjectedStores,
     CallAndStraddles,
     ReservedKeccak,
     ReservedEmptyStore,
@@ -308,7 +311,7 @@ struct Fixture {
     trace: Execution,
 }
 
-fn build_fixture(words: &[u32], configuration: Configuration, log_t: u32) -> Fixture {
+fn build_fixture(words: &[u32], configuration: Configuration, log_t: u32, wide: bool) -> Fixture {
     let elf = build_elf64(words, &[], StrtabOrder::GnuLd);
     let mem = MemoryConfig {
         max_input_size: 8,
@@ -316,7 +319,7 @@ fn build_fixture(words: &[u32], configuration: Configuration, log_t: u32) -> Fix
         max_trusted_advice_size: 0,
         max_untrusted_advice_size: 0,
         stack_size: 65_536,
-        heap_size: 0x4000,
+        heap_size: if wide { 8 << 22 } else { 0x4000 },
         program_size: None,
     };
     let program =
@@ -358,11 +361,13 @@ fn build_fixture(words: &[u32], configuration: Configuration, log_t: u32) -> Fix
     assert!(!output.device.panic);
     let final_pc = output.trace.final_pc();
     let stall = CycleFacts::stall(preprocessing.bytecode(), final_pc).unwrap();
+    assert!(output.trace.source_rows <= 1 << log_t);
     output.trace.facts.resize(1 << log_t, stall);
     let log_k_ram = output
         .trace
         .log_K_ram
-        .max((image_end - 1).bit_width() as u8);
+        .max((image_end - 1).bit_width() as u8)
+        .max(if wide { 22 } else { 0 });
     let statement = Statement {
         continuation: None,
         device: output.device,
@@ -417,6 +422,12 @@ fn run(discard: bool, case: Case, log_t: u32) {
             asm::lw(if discard { 0 } else { 7 }, 9, 7),
         ],
     };
+    if case == Case::SameRegister {
+        drop(words.splice(0..0, [asm::addi(5, 5, 1); 32]));
+    }
+    if case == Case::ProjectedStores {
+        words.extend([asm::sd(9, 5, 16); 2]);
+    }
     let call = case == Case::CallAndStraddles;
     if call || case == Case::ReservedKeccak {
         configuration = configuration.with(Addon::Xkeccak);
@@ -435,7 +446,7 @@ fn run(discard: bool, case: Case, log_t: u32) {
         layout,
         witness,
         trace,
-    } = build_fixture(&words, configuration, log_t);
+    } = build_fixture(&words, configuration, log_t, case == Case::ProjectedStores);
     let meta = preprocessing.verifier().program().metadata();
     let witness = if matches!(case, Case::ReservedKeccak | Case::ReservedEmptyStore) {
         let mut counts = [0u32; RecordType::COUNT];
@@ -590,9 +601,11 @@ fn mixed_ports_refuse_missing_and_short_deltas() {
 #[test]
 #[ignore = "requires a CUDA device"]
 fn native_straddle_read_value_transcript() {
-    for log_t in [7, 8, 12, 15, 18] {
+    for log_t in [4, 7, 8, 12, 15, 18] {
         run(true, Case::Mixed, log_t);
     }
+    run(true, Case::SameRegister, 8);
+    run(true, Case::ProjectedStores, 15);
     run(true, Case::ReservedKeccak, 8);
     run(false, Case::ReservedEmptyStore, 8);
 }

@@ -239,7 +239,14 @@ fn node_populations_and_occupied_families_match_uncached_admission() {
             log_T: log_T.get(),
         };
         let selected = zk_schedule(&shape, &version, &ZkInputs::provisional(&version));
-        let zk = cached(&left, 1).with_zk_schedule(&selected.unwrap().unwrap());
+        use crate::commitment::BitsGeometry;
+        use crate::whir::params::{Queries, Schedule};
+        // A trace whose level 0 folds four variables, as a ZK row's does.
+        let geometry = BitsGeometry { log_rows: 12 };
+        let level = (4, 9, 13, Queries::Count(64), None);
+        let trace = Schedule::from_levels(geometry, &[level]).unwrap();
+        let row = (&trace, (HashSuite::Sha3_256, 128));
+        let zk = cached(&left, 1).with_zk_schedule(&selected.unwrap().unwrap(), row);
         let rebuilt = zk.unwrap().bigint_arithmetic().unwrap().version(&version);
         assert_eq!(rebuilt.work_budget, version.zk_work_cap());
         assert_ne!(version.work_budget, version.zk_work_cap());

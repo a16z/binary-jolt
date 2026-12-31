@@ -9,6 +9,8 @@ use crate::bitz::proof::IntegerContext;
 use crate::bitz::sparse::SparseGeometry;
 use crate::stages::link::binary::descriptor::RetainedFamily;
 use crate::stages::reduce::ports::PortSchedule;
+#[cfg(feature = "test-utils")]
+use crate::{bitz::front::FrontError, hash_suite::HashSuite, whir::params::Schedule};
 use binary_jolt_arith::integer::placement::{PrefixEntry, PrefixSegment};
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::straddle::{Family, Segment};
@@ -313,14 +315,24 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
     }
 
     /// These inputs with the record arithmetic under `selected`, a zero-knowledge proof's
-    /// BitZ schedule, in place of the clear one.
+    /// BitZ schedule, in place of the clear one, and its auxiliary root as a hiding source
+    /// joined to the private `trace` schedule of a row with `row`'s suite and parameter set.
     #[cfg(feature = "test-utils")]
-    pub fn with_zk_schedule(self, selected: &ZkSchedule) -> Result<Self, BinaryJoltVerifierError> {
+    pub fn with_zk_schedule(
+        self,
+        selected: &ZkSchedule,
+        (trace, row): (&Schedule, (HashSuite, u8)),
+    ) -> Result<Self, BinaryJoltVerifierError> {
         let shape = self.families.record_arithmetic(self.integer.as_deref());
         let shape = shape.ok_or(ProofDecodeError::ProofShape)?;
         let mut plan = (*shape.plan).clone();
         plan.schedule = selected.schedule(&plan.schedule);
         let mut arithmetic = ArithmeticShape::from_layout(shape.layout.clone(), plan)?;
+        let hiding = arithmetic
+            .auxiliary
+            .take()
+            .map(|aux| aux.hiding(trace, row));
+        arithmetic.auxiliary = hiding.transpose().map_err(FrontError::from)?;
         arithmetic.zk_work_cap = Some(selected.work_cap);
         self.with_arithmetic(arithmetic)
     }
