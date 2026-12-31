@@ -277,7 +277,7 @@ fn emit_count(out: &mut String, domain: Option<u8>) {
         let off = i32::from(d) * 8;
         writeln!(
             out,
-            "mov rdx,{}\ninc qword ptr [rdx+{off}]",
+            "mov rax,{}\ninc qword ptr [rax+{off}]",
             mem64(OFF_COUNTS)
         )
         .unwrap();
@@ -1302,6 +1302,10 @@ fn emit_binary_multiply(
     }
 }
 
+fn signed_load(kind: Kind) -> u8 {
+    u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW))
+}
+
 fn cold_load_helper(kind: Kind) -> &'static str {
     match kind {
         Kind::LBU => "jolt_x86_cold_load_lbu",
@@ -1484,104 +1488,17 @@ fn emit_load(
     rs1: RegLoc,
     imm: i64,
     row_off: usize,
-    allow_misaligned: bool,
     domain: Option<u8>,
 ) {
     let w = width(kind);
-    let signed = matches!(kind, Kind::LB | Kind::LH | Kind::LW);
-    let sink_spilled = domain.is_none() && matches!(rd, RegLoc::Spilled(_));
-    if w == 8 {
-        emit_ea(out, rs1, imm, 0);
-        writeln!(
-            out,
-            "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             cmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:",
-            mem64(OFF_LOAD_LO),
-            mem64(OFF_LOAD_WORDS),
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
-        match rd {
-            RegLoc::Pinned(p) => {
-                writeln!(
-                    out,
-                    "mov {},[r14+rax*8]\nmov [r13],{}\nadd r13,8",
-                    p.r64, p.r64
-                )
-                .unwrap();
-            }
-            RegLoc::Spilled(off) => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
-                if !sink_spilled {
-                    writeln!(out, "mov {},rdx", mem64(off)).unwrap();
-                }
-            }
-            RegLoc::Zero => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
-            }
-        }
-    } else {
-        emit_ea(out, rs1, imm, 0);
-        writeln!(
-            out,
-            "sub rax,{}\ncmp rax,{}\njae .L_cold_{id}",
-            mem64(OFF_LOAD_LO),
-            mem64(OFF_LOAD_SPAN),
-        )
-        .unwrap();
-        if w > 1 || !matches!(rd, RegLoc::Zero) {
-            out.push_str("mov ecx,eax\nand ecx,7\n");
-        }
-        if w == 2 {
-            if allow_misaligned {
-                writeln!(out, "cmp ecx,6\nja .L_cold_{id}").unwrap();
-            } else {
-                writeln!(out, "test ecx,1\njnz .L_cold_{id}").unwrap();
-            }
-        } else if w == 4 {
-            if allow_misaligned {
-                writeln!(out, "cmp ecx,4\nja .L_cold_{id}").unwrap();
-            } else {
-                writeln!(out, "test ecx,3\njnz .L_cold_{id}").unwrap();
-            }
-        }
-        writeln!(
-            out,
-            "shr rax,3\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
-        if !matches!(rd, RegLoc::Zero) {
-            out.push_str("shl ecx,3\nshrx rdx,rdx,rcx\n");
-            match (w, signed) {
-                (1, false) => out.push_str("movzx edx,dl\n"),
-                (1, true) => out.push_str("movsx rdx,dl\n"),
-                (2, false) => out.push_str("movzx edx,dx\n"),
-                (2, true) => out.push_str("movsx rdx,dx\n"),
-                (4, false) => out.push_str("mov edx,edx\n"),
-                (4, true) => out.push_str("movsxd rdx,edx\n"),
-                _ => unreachable!(),
-            }
-            if !sink_spilled {
-                emit_store_reg(out, rd, "rdx");
-            }
-        }
-    }
+    let signed = signed_load(kind);
+    emit_ea(out, rs1, imm, 0);
+    writeln!(out, "call jolt_x86_load_{w}_{signed}\njc .L_cold_{id}").unwrap();
     emit_count(out, domain);
     writeln!(out, ".L_adone_{id}:").unwrap();
-    if sink_spilled {
-        emit_store_reg(out, rd, "rdx");
-    }
+    emit_store_reg(out, rd, "rdx");
 
-    // Cold stubs in `.text.unlikely` and descriptor in `.rodata`.
-    writeln!(
-        cold,
-        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
-         .L_cold_{id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_cold_{id}:").unwrap();
     emit_load_reg(cold, "rax", "eax", rs1);
     if domain.is_none() {
         let helper = cold_load_helper(kind);
@@ -1592,9 +1509,6 @@ fn emit_load(
             "xor edx,edx\nlea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_access"
         )
         .unwrap();
-    }
-    if !sink_spilled {
-        emit_store_reg(cold, rd, "rdx");
     }
     writeln!(cold, "jmp .L_adone_{id}").unwrap();
 
@@ -1660,7 +1574,12 @@ fn emit_store_census(out: &mut String, span_words: u64) {
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_ram_index(out: &mut String, kind: Kind, allow_misaligned: bool) {
     let w = width(kind);
-    let (lo, words, span) = (OFF_STORE_LO_FAST, OFF_STORE_WORDS_FAST, OFF_STORE_SPAN_FAST);
+    let store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
+    let (lo, words, span) = if store {
+        (OFF_STORE_LO_FAST, OFF_STORE_WORDS_FAST, OFF_STORE_SPAN_FAST)
+    } else {
+        (OFF_LOAD_LO, OFF_LOAD_WORDS, OFF_LOAD_SPAN)
+    };
     writeln!(out, "sub rax,{}", mem64(lo)).unwrap();
     if w == 8 {
         writeln!(out, "ror rax,3\ncmp rax,{}\njae .L_ram_miss", mem64(words)).unwrap();
@@ -1680,14 +1599,37 @@ fn emit_ram_index(out: &mut String, kind: Kind, allow_misaligned: bool) {
         }
         out.push_str("shr rax,3\n");
     }
-    writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
+    if store {
+        writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
+    }
     let max = mem64(OFF_MAX_REL);
     writeln!(out, "cmp rax,{max}\njle 1f\nmov {max},rax\n1:").unwrap();
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_ram_stores(out: &mut String, allow_misaligned: bool) {
+fn emit_ram_accesses(out: &mut String, allow_misaligned: bool) {
     out.push_str(".L_ram_miss:\nstc\nret\n");
+    for (kind, extend) in [
+        (Kind::LB, "movsx rdx,dl\n"),
+        (Kind::LBU, "movzx edx,dl\n"),
+        (Kind::LH, "movsx rdx,dx\n"),
+        (Kind::LHU, "movzx edx,dx\n"),
+        (Kind::LW, "movsxd rdx,edx\n"),
+        (Kind::LWU, "mov edx,edx\n"),
+        (Kind::LD, ""),
+    ] {
+        let w = width(kind);
+        let signed = signed_load(kind);
+        let name = format!("jolt_x86_load_{w}_{signed}");
+        writeln!(out, ".globl {name}\n.hidden {name}\n{name}:").unwrap();
+        emit_ram_index(out, kind, allow_misaligned);
+        out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+        if w < 8 {
+            out.push_str("shl ecx,3\nshrx rdx,rdx,rcx\n");
+            out.push_str(extend);
+        }
+        out.push_str("clc\nret\n");
+    }
     for kind in [Kind::SB, Kind::SH, Kind::SW, Kind::SD] {
         let w = width(kind);
         let name = format!("jolt_x86_store_{w}");
@@ -2243,7 +2185,7 @@ pub(super) fn emit_asm_shards(
 
                 if is_load {
                     let size = width(kind);
-                    let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
+                    let signed = signed_load(kind);
                     let site = index as u64
                         | (u64::from(size.trailing_zeros()) << 32)
                         | (u64::from(signed) << 34);
@@ -2261,7 +2203,6 @@ pub(super) fn emit_asm_shards(
                         rs1,
                         imm,
                         row_off,
-                        allow_misaligned,
                         domain,
                     );
                     if is_last {
@@ -2763,7 +2704,7 @@ fn emit_dispatch_asm(
          movdqa xmm0,xmm2\nret\n",
     );
 
-    emit_ram_stores(&mut s, allow_misaligned);
+    emit_ram_accesses(&mut s, allow_misaligned);
 
     // Specialized zero-spill cold load helpers for `domain.is_none()` loads.
     // Use only scratch regs (`rax`, `rcx`, `rdx`) for L1 Zicclsm RAM straddles and L2 `io_regions[0]`.
