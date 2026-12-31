@@ -13,7 +13,7 @@ use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
 use binary_jolt_arith::family::capacity::RecordEntry;
 use binary_jolt_arith::FamilyKind;
-use binary_jolt_pcs::commit::{commit_private_lanes, commit_static_on, PrivateTree, ProverState};
+use binary_jolt_pcs::commit::{commit_lanes, commit_static_on, PrivateTree, ProverState};
 use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::bitz::piop::IntegerMask;
@@ -677,7 +677,7 @@ fn commit_trace<T: PreparedTranscript>(
     transcript.append(&u64::from(set));
     let (main, extras) = (Arc::<[_]>::from(main), Arc::from(extras));
     let schedule = (schedule, row.hash_suite());
-    let commit = commit_private_lanes(geometry, schedule, &main, extras, tree, transcript);
+    let commit = commit_lanes(geometry, schedule, &main, extras, Some(tree), transcript);
     let (commitment, state) = commit?;
     Ok((commitment, state, main))
 }

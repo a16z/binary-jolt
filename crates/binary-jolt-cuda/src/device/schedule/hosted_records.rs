@@ -71,8 +71,8 @@ pub enum HostedRecordError {
 
 /// The schedule of a standalone batch with one hosted member of these round
 /// degrees and `outputs` output claims, as `prove_standalone` absorbs it:
-/// the input claim, the batching coefficient as draw 0, then round `k`'s
-/// message followed by draw `k + 1`, then the output claims.
+/// the input claim, the phase separator, the batching coefficient as draw 0,
+/// then round `k`'s message followed by draw `k + 1`, then the output claims.
 pub fn standalone_schedule(degrees: &[usize], outputs: usize) -> Result<Schedule, ScheduleError> {
     let shape = |_| ScheduleError::at(0, Failure::TableShape);
     let rounds = degree_schedule(degrees).map_err(shape)?;
@@ -125,8 +125,8 @@ impl RecordPlan {
     /// Checks that `schedule` is exactly the batch [`standalone_schedule`]
     /// records for `image`'s declared degrees and outputs, the one source of
     /// truth for its ops, slots and widths, and maps its producer ops to
-    /// steps. In that schedule the one input claim is absorbed first, draw 0
-    /// fills the batch claim's one coefficient slot, round `k` at its declared
+    /// steps. In that schedule the one input claim is absorbed first, then the
+    /// phase separator, draw 0 fills the batch claim's one coefficient slot, round `k` at its declared
     /// degree is followed by its grind and draw `k + 1`, and the
     /// computed absorbs after the last draw carry exactly the image's outputs.
     /// Any other op, including a query-index squeeze, is refused.
