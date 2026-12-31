@@ -2902,10 +2902,10 @@ fn emit_dispatch_asm(
                  and ecx,7\n\
                  {straddle_chk}\n\
                  shr rax,3\n\
-                 lea rdx,[rax+1]\n\
-                 cmp rdx,{}\n\
+                 inc rax\n\
+                 cmp rax,{}\n\
                  jle 1f\n\
-                 mov {},rdx\n\
+                 mov {},rax\n\
                  1:\n\
                  and rdx,-8\nmov rax,[r14+rdx]\n\
                  mov rdx,[r14+rdx+8]\n\
