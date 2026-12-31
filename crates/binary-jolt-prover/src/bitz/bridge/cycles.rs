@@ -682,8 +682,10 @@ mod device_tests {
             return Err("missing resident cycle descriptor".into());
         };
         let wire = [evaluation];
-        let (pushed, rest) = wire
-            .split_at_checked(spec.first.weight_count)
+        let mut rest = wire.as_slice();
+        let pushed = spec
+            .first
+            .take_weights(&mut rest)
             .ok_or("resident gather exceeds wire")?;
         assert_eq!(pushed, expected.reads);
         assert!(rest.is_empty());

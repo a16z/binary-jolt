@@ -920,6 +920,51 @@ fn joint_auxiliary_stream_rejects_tampering() {
     }
 }
 
+// keep: (b) a scout cut must fit all compiled batches and the CPU proof's record domains before launch
+#[test]
+fn scout_mask63_batch_contracts() {
+    for population in [
+        Population::Binary,
+        Population::Joint,
+        Population::BinaryJoint,
+    ] {
+        let case = occupied(HashSuite::Sha3_256, population);
+        let input = occupied_input(&case);
+        assert_eq!(input.admitted_rows() as usize, case.expanded_rows);
+        let checked =
+            proof::inspect_checked(&case.cpu_proof, case.pre.verifier(), &case.statement).unwrap();
+        let shape = &case.compiled.shape;
+        shape.check_strict_release_binding(&checked).unwrap();
+        assert!(shape
+            .router_layouts_for(checked.families())
+            .covers_binary(checked.layout(), !checked.families().binary().is_empty()));
+        assert!(shape
+            .memory_layouts_for(checked.families())
+            .check_hosted_port_capability(&checked)
+            .unwrap());
+
+        let row = case.pre.verifier().registration().unwrap().unwrap();
+        let limits = row.record_limits(case.cycles.ilog2() as u8).unwrap();
+        let records = checked.records().unwrap();
+        for (domain, (key, _)) in limits.partitioned_domains().enumerate() {
+            let ty = key.record_type().unwrap();
+            let live: u64 = case
+                .segments
+                .iter()
+                .map(|seg| case.data.record_counts[seg.census.record_start as usize + domain])
+                .sum();
+            let entry = records.get(ty);
+            assert!(
+                live <= entry.map_or(0, |e| u64::from(e.capacity())),
+                "{ty:?}"
+            );
+            if let Some(count) = entry.and_then(|e| e.count()) {
+                assert_eq!(live, u64::from(count), "{ty:?}");
+            }
+        }
+    }
+}
+
 // keep: (d) native CUDA mask-63 strict release matches CPU proof bytes across both Sha3_256 and Keccak256
 #[test]
 #[ignore = "requires CUDA"]

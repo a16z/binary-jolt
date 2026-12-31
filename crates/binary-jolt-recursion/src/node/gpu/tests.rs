@@ -167,6 +167,22 @@ fn gpu_node_authenticates_children() {
     let proof = CpuNodeProver.dispatch(&node, cpu_request).unwrap();
     let header = inspect(&proof.wire, node.preprocessing.verifier(), &proof.statement).unwrap();
     assert_eq!(header.records(), &request.records);
+    let program = ExecProgram::build_bound(
+        &node.preprocessing,
+        request.plan.families.layout(),
+        &ExecRecordDomains::from_record_domains(&node.scout_domains.0),
+    )
+    .unwrap();
+    let input = ExecChunkInput::from_segment_data(
+        &program,
+        node.preprocessing.bytecode(),
+        &request.segments,
+        request.data,
+        request.cycles,
+        request.final_pc,
+    )
+    .unwrap();
+    assert_eq!(input.admitted_rows() as usize, proof.expanded_rows);
     let copy = || SerializedNodeProof {
         statement: proof.statement.clone(),
         wire: proof.wire.clone(),

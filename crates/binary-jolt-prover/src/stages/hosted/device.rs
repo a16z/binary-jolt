@@ -616,6 +616,13 @@ pub struct CycleOutputSpec<'a> {
     pub cached_coverage_cycles: Option<&'a [usize]>,
 }
 
+impl CycleOutputSpec<'_> {
+    /// Consume the unscaled weights preceding the group's source openings.
+    pub fn take_weights<'w>(&self, wire: &mut &'w [F128]) -> Option<&'w [F128]> {
+        wire.split_off(..self.weight_count)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct CycleWeightOpening {
     pub column: usize,
