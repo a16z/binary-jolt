@@ -2,6 +2,7 @@ use super::*;
 #[cfg(test)]
 use crate::prover::backend::ClearSends;
 use crate::prover::backend::FrontOp;
+use binary_jolt_verifier::commitment::StaticWire;
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_transcript::ClearDomain;
 
@@ -63,6 +64,7 @@ impl IntegerRun {
             | AuxiliaryCommitted::Resident {
                 commitment, state, ..
             } => (commitment, state),
+            AuxiliaryCommitted::Hidden { .. } => return Err(shape()),
         };
         Ok(FixtureAuxiliary {
             commitment,
@@ -202,6 +204,11 @@ impl IntegerRun {
                     ReductionPlan::draw(source, claims, transcript).map_err(error)?;
                 member(source, claims, &gammas, input)?
             }
+            AuxiliaryCommitted::Hidden { rows, .. } => {
+                let source = host.auxiliary_source.as_ref().ok_or_else(shape)?;
+                auxiliary::member_for_rows(source, Arc::clone(rows), claims, transcript)
+                    .map_err(error)?
+            }
         };
         Ok(Some(member))
     }
@@ -287,6 +294,11 @@ impl IntegerRun {
                     | AuxiliaryCommitted::Resident {
                         commitment, state, ..
                     } => (commitment, AuxiliaryPending::Device(state, Box::new(claim))),
+                    AuxiliaryCommitted::Hidden { commitment, .. } => {
+                        let mut bytes = Vec::new();
+                        commitment.write(&mut bytes);
+                        (bytes, AuxiliaryPending::Hidden)
+                    }
                 };
                 arithmetic.auxiliary = Some(AuxiliaryProof {
                     commitment,
@@ -313,7 +325,7 @@ impl IntegerRun {
             return Err(shape());
         };
         match host.pending {
-            None => Ok(()),
+            None | Some(AuxiliaryPending::Hidden) => Ok(()),
             Some(AuxiliaryPending::Cpu(pending)) => {
                 auxiliary::open_stream(*pending, transcript, wire).map_err(error)
             }

@@ -62,13 +62,17 @@ impl<'wire, T, St, V> Stages<'wire, T, St, V> {
 }
 
 /// The weights `eq(column_point, c)` of the sheet's columns `c`.
-fn column_weights(column_point: &[F128]) -> Vec<F128> {
+pub(super) fn column_weights(column_point: &[F128]) -> Vec<F128> {
     let weight = |c| points::eq_bits(column_point, c);
     (0..SHEET_COLUMNS).map(weight).collect()
 }
 
 /// The read claim `Σ_c weights[c]·columns[c]` on `domain`.
-fn read_claim<D: StageDomain>(domain: &D, columns: &[D::Value], weights: &[F128]) -> D::Value {
+pub(super) fn read_claim<D: StageDomain>(
+    domain: &D,
+    columns: &[D::Value],
+    weights: &[F128],
+) -> D::Value {
     let zero = domain.constant(F128::zero());
     (columns.iter().zip(weights)).fold(zero, |sum, (column, &weight)| {
         domain.add_scaled(&sum, column, weight)

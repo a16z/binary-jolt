@@ -1,5 +1,4 @@
 // CUDA device kernels and launchers for the compact port kernels.
-// All arithmetic is shared with C++17 host mirrors through `compact_ports.cuh`.
 
 #include "../launch.cuh"
 #include "compact_ports.cuh"
@@ -27,7 +26,7 @@ constexpr uint8_t kDeadConst = 1u;
 constexpr uint8_t kDeadLin = 2u;
 constexpr uint8_t kDeadOther = 3u;
 constexpr uint8_t kInvalidColumn = 4u;
-constexpr uint32_t kRoundStaticBytes = 1088u;
+constexpr uint32_t kRoundStaticBytes = 1104u;
 constexpr uint32_t kMaxRoundDynSmem = 48u * 1024u - kRoundStaticBytes;
 constexpr uint32_t kLane16StageExtraOps = 128u;
 // Raw cached columns are below kCompactRemapCols; private staged ops carry direct cache offsets.
@@ -78,8 +77,7 @@ struct RoundTile {
   static_assert(max_members <= kCompactMaxFusedMembers);
 
   __host__ __device__ static bool fits(const CompactFamilyRoundArgs& a) {
-    const bool skip_one = compact_skip_sample_one(a.max_active_cols);
-    const uint32_t eval_max = compact_eval_width(a.max_width, skip_one);
+    const uint32_t eval_max = compact_eval_width(a.max_width);
     return (!IsLane || a.round < a.source.lane_bits) && eval_max <= samples &&
            a.num_members <= max_members &&
            (HasCold || (a.max_slots != 0u && a.max_slots <= kCompactHotSlots));
@@ -105,6 +103,11 @@ using RecTile32Hot4W = RoundTile<false, 32, 4, 4, false>;
 using RecTile32Cold4W = RoundTile<false, 32, 4, 4, true>;
 using RecTile32Hot = RoundTile<false, 32, 2, kCompactMaxFusedMembers, false>;
 using RecTile32Cold = RoundTile<false, 32, 2, kCompactMaxFusedMembers, true>;
+
+// One pair per warp permits broadcasting columns beyond the fixed remap.
+struct WideTile : RoundTile<false, 32, 1, kCompactMaxFusedMembers, true> {
+  static constexpr unsigned min_blocks_per_sm = 8u;
+};
 
 struct ShortColumns {
   uint8_t kinds[kCompactRemapCols];
@@ -168,8 +171,7 @@ struct Rec32TriplesTile : Owner {
   static_assert(Owner::samples == kWarpSize);
 
   __host__ __device__ static bool fits(const CompactFamilyRoundArgs& a) {
-    const bool skip_one = compact_skip_sample_one(a.max_active_cols);
-    const uint32_t width = compact_eval_width(a.max_width, skip_one);
+    const uint32_t width = compact_eval_width(a.max_width);
     return a.round >= a.source.lane_bits && a.pairs >= kCompactStagePairs &&
            width > RecTile16Cold::samples && width <= primary && Owner::fits(a);
   }
@@ -298,8 +300,7 @@ struct LanePairs16 : LaneTile<Warps, Owner::has_cold> {
   static_assert(Owner::warps % 2u == 0u && (2u * Warps) % Owner::warps == 0u);
 
   __host__ __device__ static bool fits(const CompactFamilyRoundArgs& a) {
-    if (!Owner::fits(a) || !compact_skip_sample_one(a.max_active_cols) ||
-        a.pairs < kCompactStagePairs || a.round + 1u >= a.source.lane_bits) {
+    if (!Owner::fits(a) || a.pairs < kCompactStagePairs || a.round + 1u >= a.source.lane_bits) {
       return false;
     }
     const uint32_t lane_rem = a.source.lane_bits - 1u - a.round;
@@ -371,7 +372,6 @@ struct RoundLayoutPacked {
 
 constexpr uint8_t kLayoutWordLut = 1u << 0;
 constexpr uint8_t kLayoutSplitWarps = 1u << 1;
-constexpr uint8_t kLayoutSkipOne = 1u << 2;
 constexpr uint8_t kLayoutAllDeadClamped = 1u << 3;
 constexpr uint8_t kLayoutAllColsCached = 1u << 4;
 constexpr uint8_t kLayoutIsRecordRound = 1u << 5;
@@ -536,7 +536,7 @@ struct ActiveColumns {
                                     uint32_t max_vary, uint32_t max_lane_dep, uint32_t lo_off) {
     const auto& a = *args;
     uint8_t* scratch = dyn_smem_ptr() + lo_off;
-    constexpr unsigned kNumKinds = kFactorRankWeight + 1u;
+    constexpr unsigned kNumKinds = kFactorLaneProduct + 1u;
     constexpr unsigned kNumBuckets = IsLane ? 4u : 2u;
     constexpr unsigned kNumBins = kNumBuckets * kNumKinds;
     for (uint32_t c = 0u; c < kCompactRemapCols; ++c) col_slot[c] = kUncachedSlot;
@@ -559,7 +559,7 @@ struct ActiveColumns {
     (void)ld_n;
 
     auto try_select = [&](uint32_t col, const CompactColDesc& desc, bool is_dead) {
-      if (n >= max_cache || desc.kind > kFactorRankWeight) return;
+      if (n >= max_cache || desc.kind > kFactorLaneProduct) return;
       unsigned bucket = 0u;
       if constexpr (IsLane) {
         const bool rc = col_is_lane_record_const(a, desc);
@@ -735,7 +735,12 @@ __device__ __forceinline__ uint8_t dead_merge_kind(uint8_t a, uint8_t b) {
 
 __device__ __forceinline__ uint8_t column_kind(const CompactFamilyRoundArgs& a,
                                                 const CompactColDesc& desc) {
-  if (desc.kind > kFactorRankWeight) return kInvalidColumn;
+  if (desc.kind > kFactorLaneProduct) return kInvalidColumn;
+  if (desc.kind == kFactorLaneProduct) {
+    const uint32_t count = desc.lane_window >> 24;
+    return (a.round < a.source.lane_bits && a.pub_tables != nullptr && count >= 2u &&
+            count <= kCompactMaxChunks) ? kDeadConst : kInvalidColumn;
+  }
   if (desc.kind == kFactorSplitEq && desc.aux3 != kCompactNone && desc.aux3 >= a.num_cols) {
     return kInvalidColumn;
   }
@@ -857,6 +862,17 @@ __device__ __forceinline__ bool zero_on_padding(const uint32_t* ops, CompactMemb
   return prog.num_ops == 0u || ((zeros >> prog.result_slot) & 1u) != 0u;
 }
 
+__device__ __forceinline__ bool valid_product_run(const uint32_t* ops, uint32_t remaining,
+                                                  uint32_t dst, uint32_t tag) {
+  const uint32_t length = tag & 15u;
+  if (length < 4u || length > remaining) return false;
+  const uint32_t tail = kOpMulCol | (dst << 8) | (dst << 16);
+  for (uint32_t i = 1u; i < length; ++i) {
+    if (ops[2u * i] != tail) return false;
+  }
+  return true;
+}
+
 // In the banked phase there is no flavour mask. Check independent ops in parallel,
 // then track only proven zeros on padding. Unproved members fall back to the full scan.
 __device__ __noinline__ void check_banked_members(ShortRoundStorage* storage, uint32_t max_slots,
@@ -892,6 +908,9 @@ __device__ __noinline__ void check_banked_members(ShortRoundStorage* storage, ui
         const unsigned x = (w >> 16) & 0xffu;
         const unsigned y = w >> 24;
         bool valid = op <= kOpSkipIfColZero;
+        if ((op == kOpLoadCol || op == kOpMulCol) && y != 0u) {
+          valid &= valid_product_run(a.meta + prog.ops_at + 2u * pc, prog.num_ops - pc, dst, y);
+        }
         auto touch = [&](uint32_t c) {
           if (c >= remap_cols || shared.prepared.kinds[c] == kInvalidColumn) {
             valid = false;
@@ -1056,7 +1075,9 @@ __device__ __noinline__ void scan_member_programs(Storage* storage, uint32_t max
       const uint32_t dst = (w0 >> 8) & 0xffu;
       const uint32_t src_a = (w0 >> 16) & 0xffu;
       const uint32_t src_b = (w0 >> 24) & 0xffu;
-      if (dst >= max_slots) {
+      if (dst >= max_slots ||
+          ((op == kOpLoadCol || op == kOpMulCol) && src_b != 0u &&
+           !valid_product_run(a.meta + prog.ops_at + 2u * pc, prog.num_ops - pc, dst, src_b))) {
         prog_err = true;
         break;
       }
@@ -1238,7 +1259,7 @@ __device__ __noinline__ bool eval_pushed_record_slow(const RoundStaticStorage<fa
   return col_bad;
 }
 
-// Keep the rare lane-round fallback out of line in general record-tile kernels.
+// Keep lane-round decoding out of line in general record-tile kernels.
 __device__ __noinline__ bool eval_col_endpoints_lane_slow(
     const RoundStaticStorage<false>* shared, uint32_t col_idx, uint64_t pair,
     uint32_t rec_off_bytes, uint32_t lo_hi_idx) {
@@ -1348,75 +1369,12 @@ template <typename Tile, typename Storage, typename Sampler>
 __device__ __forceinline__ bjc::F128 run_cached_program(const Storage* shared,
                                                         const RoundProgram& program,
                                                         uint32_t eval_x,
-                                                        const Sampler& col_sampler) {
+                                                        const Sampler& col_sampler,
+                                                        SampleProduct& product) {
   DeviceSlotFile<Tile> slots(shared->layout.cold_off);
-  return eval_member_program_cached(shared->args.meta, shared->args.pub_tables, program.prog,
-                                    eval_x, slots, col_sampler, shared->zero, program.words);
+  return eval_member_program_cached<!Tile::is_lane>(shared->args.meta, shared->args.pub_tables, program.prog,
+                                    eval_x, slots, col_sampler, shared->zero, program.words, product);
 }
-
-// Cold-path warp-striped slot file: holds all 24 slots across lanes 0..23 in one F128 per thread.
-struct WarpSlotFile {
-  bjc::F128 reg{0, 0};
-
-  __device__ __forceinline__ bjc::F128 get(uint32_t idx) const {
-    return {__shfl_sync(0xffffffffu, reg.lo, idx), __shfl_sync(0xffffffffu, reg.hi, idx)};
-  }
-
-  __device__ __forceinline__ void set(uint32_t idx, bjc::F128 v) {
-    if ((threadIdx.x & 31u) == idx) reg = v;
-  }
-};
-
-struct ColdColResult {
-  bjc::F128 val;
-  uint32_t bad;
-};
-
-template <bool BankedOnly, bool IsRecord>
-__device__ __noinline__ ColdColResult eval_col_sample_cold(const CompactFamilyRoundArgs* a,
-                                                           uint32_t col_idx,
-                                                           uint32_t rec_off_and_lut, uint64_t pair,
-                                                           uint32_t eval_x, uint64_t zero) {
-  if (col_idx >= a->num_cols) return {{0, 0}, 1u};
-  uint8_t* dyn = dyn_smem_ptr();
-  const bjc::F128* lut =
-      (rec_off_and_lut & 1u) ? reinterpret_cast<const bjc::F128*>(dyn) : nullptr;
-  const DecodedRecord* recs =
-      BankedOnly ? nullptr : reinterpret_cast<const DecodedRecord*>(dyn + (rec_off_and_lut & ~1u));
-  const CompactColDesc col = load_col_desc(a->meta, a->cols_at, col_idx);
-  bjc::F128 lo{0, 0}, hi{0, 0};
-  bool b = false;
-  bool varies;
-  if constexpr (IsRecord) {
-    varies =
-        eval_col_endpoints_record<BankedOnly, true>(*a, col, lut, pair, recs, &b, &lo, &hi, zero);
-  } else {
-    varies = eval_col_endpoints_lane(*a, col, lut, pair, recs, &b, &lo, &hi, zero);
-  }
-  if (b) return {{0, 0}, 1u};
-  return {varies ? interp_small_sample(lo, hi, eval_x, a->max_width) : lo, 0u};
-}
-
-template <bool BankedOnly, bool IsRecord>
-struct WarpFallbackSampler {
-  uint32_t rec_off_and_lut;
-
-  __device__ __forceinline__ bjc::F128 eval(const CompactFamilyRoundArgs& a, uint32_t col_idx,
-                                            const bjc::F128* /*lut*/, uint64_t pair,
-                                            uint32_t eval_x, const DecodedRecord* /*pair_recs*/,
-                                            bool* bad, uint64_t zero) const {
-    ColdColResult r{{0, 0}, 0u};
-    if ((threadIdx.x & 31u) == 0u) {
-      r = eval_col_sample_cold<BankedOnly, IsRecord>(&a, col_idx, rec_off_and_lut, pair, eval_x,
-                                                     zero);
-    }
-    if (__shfl_sync(0xffffffffu, r.bad, 0) != 0u) {
-      *bad = true;
-      return {0, 0};
-    }
-    return {__shfl_sync(0xffffffffu, r.val.lo, 0), __shfl_sync(0xffffffffu, r.val.hi, 0)};
-  }
-};
 
 __device__ __forceinline__ bool pair_has_flavour(const CompactFamilyRoundArgs& a, uint64_t pair,
                                                  bool dead, const DecodedRecord* recs, uint8_t gf) {
@@ -1440,7 +1398,7 @@ __device__ __forceinline__ bool pair_has_flavour(const CompactFamilyRoundArgs& a
   return false;
 }
 
-// Returns 0 (ok), 1 (col_bad -> fallback), 2 (rec_bad -> abort), or 3 (done).
+// Returns 0 (ok), 2 (fault), or 3 (done).
 template <typename Tile>
 __device__ __noinline__ uint32_t fill_lane_rc_tile(RoundStaticStorage<true>* shared) {
   extern __shared__ bjg::F128 dyn_smem_align[];
@@ -1504,12 +1462,12 @@ __device__ __noinline__ uint32_t fill_lane_rc_tile(RoundStaticStorage<true>* sha
     }
     if (col_bad) rc_col_bad = true;
   }
-  const bool any_rc_bad = __any_sync(0xffffffffu, rc_col_bad) != 0;
-  if (s == 0u) shared->warp_state[warp] = any_rc_bad ? 0x80u : 0u;
-  return any_rc_bad ? 1u : 0u;
+  if (__any_sync(0xffffffffu, rc_col_bad)) return 2u;
+  if (s == 0u) shared->warp_state[warp] = 0u;
+  return 0u;
 }
 
-// Returns 0 (cached ok), 1 (fallback), or 2 (sub loop done).
+// Returns 0 (ok), 1 (fault), or 2 (done).
 template <typename Tile>
 __device__ __noinline__ uint32_t fill_lane_sub_tile(RoundStaticStorage<true>* shared) {
   extern __shared__ bjg::F128 dyn_smem_align[];
@@ -1589,12 +1547,10 @@ __device__ __noinline__ uint32_t fill_lane_sub_tile(RoundStaticStorage<true>* sh
     }
     if (col_bad) sub_col_bad = true;
   }
-  const bool sub_bad = __any_sync(0xffffffffu, sub_col_bad) != 0;
-  const bool all_cached = (L.flags & kLayoutAllColsCached) != 0u;
-  return (all_cached && ((st_byte & 0x80u) == 0u) && !sub_bad) ? 0u : 1u;
+  return __any_sync(0xffffffffu, sub_col_bad) ? 1u : 0u;
 }
 
-// Returns 0 (cached), 1 (fallback), 2 (rec_bad -> abort), 3 (done), or 4 (mixed exchange).
+// Returns 0 (ok), 2 (fault), 3 (done), or 4 (mixed exchange).
 template <typename Tile, typename Storage>
 __device__ __noinline__ uint32_t fill_record_tile(Storage* shared) {
   extern __shared__ bjg::F128 dyn_smem_align[];
@@ -1680,7 +1636,7 @@ __device__ __noinline__ uint32_t fill_record_tile(Storage* shared) {
                 ? nullptr
                 : reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + fill_rec_off);
         bjc::F128 lo{0, 0}, hi{0, 0};
-        const bool varies = eval_col_endpoints_record<Tile::banked_zero, true, false>(
+        const bool varies = eval_col_endpoints_record<Tile::banked_zero, false>(
             a, col, lut, fill_pair, fill_recs, &col_bad, &lo, &hi, shared->zero);
         const uint32_t off = idx * Tile::pairs + fill_slot;
         dyn_smem_align[(L.lo_off >> 4) + w * L.lo_entries_per_warp + off] = {lo.lo, lo.hi};
@@ -1698,29 +1654,16 @@ __device__ __noinline__ uint32_t fill_record_tile(Storage* shared) {
     }
     if (col_bad) fill_col_bad = true;
   }
-  const bool any_col_bad = __any_sync(0xffffffffu, fill_col_bad) != 0;
-  const bool warp_has_bad =
-      any_col_bad || (triples && pass != 0u && ((shared->warp_state[w] & 2u) != 0u));
-  if constexpr (triples) {
-    __syncwarp();
-    if (s == 0u) {
-      shared->warp_state[w] =
-          static_cast<uint8_t>((shared->warp_state[w] & 1u) | (warp_has_bad ? 2u : 0u));
-    }
-  }
-  const bool all_cached = (L.flags & kLayoutAllColsCached) != 0u;
   if constexpr (Tile::mixed_widths) {
+    if (__syncthreads_or(fill_col_bad)) return 2u;
     const uint64_t fp = tile_base + uint64_t(s % output_pairs) * uint64_t(shared->loop.step1);
-    const bool ok = (fp < shared->loop.bound) && (fp < shared->live_limit) && !warp_has_bad &&
-                    all_cached && (L.narrow != 0u);
+    const bool ok = fp < shared->loop.bound && fp < shared->live_limit &&
+                    (L.flags & kLayoutAllColsCached) != 0u && L.narrow != 0u;
     if (__syncthreads_and(ok) != 0) return 4u;
+  } else if (__any_sync(0xffffffffu, fill_col_bad)) {
+    return 2u;
   }
-  if (all_cached && !warp_has_bad) return 0u;
-  if constexpr (record_only) {
-    return 1u;
-  } else {
-    return ((L.flags & kLayoutIsRecordRound) != 0u) ? 1u : 5u;
-  }
+  return 0u;
 }
 
 template <typename Tile, typename Storage>
@@ -1736,12 +1679,9 @@ __device__ __noinline__ bool add_dead_tail_contributions(Storage* shared) {
   const unsigned sample = s / output_pairs;
   const auto& a = shared->args;
   const auto& L = shared->layout;
-  const bool skip_one = (L.flags & kLayoutSkipOne) != 0u;
-  const uint32_t eval_x = compact_eval_x(sample, skip_one);
+  const uint32_t eval_x = compact_eval_x(sample);
   const uint64_t zero = shared->zero;
   uint8_t* dyn_smem = dyn_smem_ptr();
-  const bjc::F128* lut =
-      (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem) : nullptr;
   bjg::F128* acc_smem = reinterpret_cast<bjg::F128*>(dyn_smem + L.acc_off);
   const uint32_t dead_const_mask = shared->dead_const_mask;
   const uint32_t dead_lin_mask = shared->dead_lin_mask;
@@ -1753,12 +1693,13 @@ __device__ __noinline__ bool add_dead_tail_contributions(Storage* shared) {
     const bool is_lin = ((dead_lin_mask >> mi) & 1u) != 0u;
     const bool is_const = ((dead_const_mask >> mi) & 1u) != 0u;
     if (!is_lin && !(is_const && ((dead_pairs & 1ull) != 0ull))) continue;
-    const CompactMemberProg prog = load_member_prog(a.meta, a.members_at, mi);
-    if (sample >= compact_eval_width(prog.width, skip_one)) continue;
+    const RoundProgram program = global_program(a, mi);
+    if (sample >= compact_eval_width(program.prog.width)) continue;
     const uint32_t eq_col = shared->dead_eq_col[mi];
-    const DeadColSampler dead_sampler{eq_col};
-    const bjc::F128 c_mi = eval_member_program_with(a, prog, lut, 0ull, eval_x, nullptr, slots,
-                                                    dead_sampler, &bad, zero);
+    const DeadColSampler dead_sampler{a, eq_col, &bad};
+    SampleProduct product;
+    const bjc::F128 c_mi = eval_member_program_cached<false>(
+        a.meta, a.pub_tables, program.prog, eval_x, slots, dead_sampler, zero, program.words, product);
     if (bad) break;
     bjc::F128 contrib = c_mi;
     if (is_lin) {
@@ -1879,19 +1820,22 @@ __device__ __noinline__ void eval_mixed_exchange_cached(Storage* shared) {
     const unsigned w = threadIdx.x / kWarpSize;
     const unsigned eval_slot = l_s % output_pairs;
     const unsigned l_sample = l_s / output_pairs;
-    const bool skip_one = (L.flags & kLayoutSkipOne) != 0u;
     const unsigned narrow = L.narrow;
     const bool gather = w < narrow;
     const unsigned steps = gather ? 1u : 2u * (a.num_members - narrow);
     const unsigned x = gather ? l_sample % 4u : l_sample;
+    SampleProduct product;
+    const unsigned group = gather ? 1u : a.num_members - narrow;
     for (unsigned step = 0u; step < steps; ++step) {
+      if (step == group) product.tag = 0u;
+      const unsigned member = step < group ? step : step - group;
       unsigned mi;
       if constexpr (Tile::warps == 4u) {
-        mi = gather ? w + 1u : (step < 2u ? 0u : 3u);
+        mi = gather ? w + 1u : (member == 0u ? 0u : 3u);
       } else {
-        mi = gather ? (narrow == 2u ? w : 3u) : step / 2u;
+        mi = gather ? (narrow == 2u ? w : 3u) : member;
       }
-      const unsigned source = gather ? l_sample / 4u : w - narrow + (step & 1u) * narrow;
+      const unsigned source = gather ? l_sample / 4u : w - narrow + unsigned(step >= group) * narrow;
       const int delta = int(source) - int(w);
       auto sampler = make_fast_sampler<Tile>(shared, eval_slot);
       sampler.lo_base = uint32_t(int(sampler.lo_base) + delta * int(L.lo_entries_per_warp));
@@ -1899,8 +1843,8 @@ __device__ __noinline__ void eval_mixed_exchange_cached(Storage* shared) {
           uint32_t(int(sampler.hi_base) + delta * int(L.vary_cols) * int(Tile::pairs));
       const RoundProgram program = load_fast_program(shared, mi);
       bjc::F128 val{0, 0};
-      if (x < compact_eval_width(program.prog.width, skip_one)) {
-        val = run_cached_program<Tile>(shared, program, compact_eval_x(x, skip_one), sampler);
+      if (x < compact_eval_width(program.prog.width)) {
+        val = run_cached_program<Tile>(shared, program, compact_eval_x(x), sampler, product);
       }
       if (gather) {
         if constexpr (Tile::warps == 4u) val = bjc::f128_add(val, bjc::shuffle_xor(val, 8));
@@ -1915,8 +1859,49 @@ __device__ __noinline__ void eval_mixed_exchange_cached(Storage* shared) {
   }
 }
 
+// A column outside the shared tile still has one line per pair. Only lanes
+// at the same operand participate, since skip instructions can diverge.
+__device__ __noinline__ bjc::F128 warp_line(const CompactFamilyRoundArgs& a, uint64_t pair,
+                                            uint32_t column, uint32_t sample, uint32_t record_off,
+                                            uint64_t zero) {
+  const unsigned peers = __match_any_sync(__activemask(), column);
+  const int leader = __ffs(peers) - 1;
+  bjc::F128 lo{0, 0}, hi{0, 0};
+  if (int(threadIdx.x % kWarpSize) == leader) {
+    const CompactColDesc col = load_col_desc(a.meta, a.cols_at, column);
+    const auto* lut = (record_off & 1u) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr())
+                                       : nullptr;
+    const auto* recs = reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + (record_off & ~1u));
+    bool bad = false;
+    const bool varies = a.round < a.source.lane_bits
+                            ? eval_col_endpoints_lane(a, col, lut, pair, recs, &bad, &lo, &hi, zero)
+                            : eval_col_endpoints_record<false>(
+                                  a, col, lut, pair, recs, &bad, &lo, &hi, zero);
+    if (bad) device_latch(a.fault);
+    if (!varies) hi = lo;
+  }
+  lo = {__shfl_sync(peers, lo.lo, leader), __shfl_sync(peers, lo.hi, leader)};
+  hi = {__shfl_sync(peers, hi.lo, leader), __shfl_sync(peers, hi.hi, leader)};
+  return interp_small_sample(lo, hi, sample, a.max_width);
+}
+
+struct WideColSampler {
+  static_assert(WideTile::pairs == 1u && WideTile::warps == 1u);
+  FastColSampler<WideTile, RoundStaticStorage<false>> tile;
+  uint64_t pair;
+
+  __device__ __forceinline__ bjc::F128 eval(uint32_t col, uint32_t sample) const {
+    const auto* shared = tile.shared;
+    if (col < kCompactRemapCols && shared->columns.col_slot[col] != kUncachedSlot)
+      return tile.eval(col, sample);
+    const auto& layout = shared->layout;
+    return warp_line(shared->args, pair, col, sample,
+                     layout.recs_off | (layout.flags & kLayoutWordLut), shared->zero);
+  }
+};
+
 template <typename Tile, typename Storage>
-__device__ __noinline__ void eval_tile_cached(Storage* shared) {
+__device__ __noinline__ void eval_tile(Storage* shared) {
   constexpr unsigned output_pairs = kWarpSize / Tile::samples;
   constexpr unsigned pass_pairs = Tile::is_lane ? Tile::pairs : output_pairs;
   constexpr unsigned samples_per_pass = kWarpSize / pass_pairs;
@@ -1924,20 +1909,27 @@ __device__ __noinline__ void eval_tile_cached(Storage* shared) {
   const unsigned l_s = threadIdx.x % kWarpSize;
   const unsigned eval_slot = triples ? unsigned(l_s >= Rec32Triples::primary) : (l_s % pass_pairs);
   const TileLaneState st = tile_lane_state<Tile>(shared, l_s, eval_slot);
-  const auto col_sampler = make_fast_sampler<Tile>(shared, eval_slot);
+  const auto col_sampler = [&]() {
+    const auto tile = make_fast_sampler<Tile>(shared, eval_slot);
+    if constexpr (std::is_same_v<Tile, WideTile>) {
+      return WideColSampler{tile, st.pair};
+    } else {
+      return tile;
+    }
+  }();
   const unsigned l_sample = l_s / pass_pairs;
+  SampleProduct product;
   for (uint32_t mi = 0u; mi < shared->args.num_members; ++mi) {
     const bool live = st.active && !(st.dead && (((shared->dead_zero_mask >> mi) & 1u) != 0u));
     if (!__any_sync(0xffffffffu, live)) continue;
-    const bool skip_one = (shared->layout.flags & kLayoutSkipOne) != 0u;
     const RoundProgram program = load_fast_program(shared, mi);
-    const uint32_t width = compact_eval_width(program.prog.width, skip_one);
+    const uint32_t width = compact_eval_width(program.prog.width);
     if constexpr (triples) {
       const unsigned first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
       const unsigned x = eval_slot ? first + l_s - Tile::primary : l_s;
       bjc::F128 val{0, 0};
       if (live && x < width) {
-        val = run_cached_program<Tile>(shared, program, compact_eval_x(x, skip_one), col_sampler);
+        val = run_cached_program<Tile>(shared, program, compact_eval_x(x), col_sampler, product);
       }
       val = Tile::fold(val, l_s, first);
       if (l_s < Tile::primary) {
@@ -1948,7 +1940,7 @@ __device__ __noinline__ void eval_tile_cached(Storage* shared) {
         bjc::F128 val{0, 0};
         if (live && base + l_sample < width) {
           val = run_cached_program<Tile>(
-              shared, program, compact_eval_x(base + l_sample, skip_one), col_sampler);
+              shared, program, compact_eval_x(base + l_sample), col_sampler, product);
         }
         val = bjc::f128_add(val, bjc::shuffle_xor(val, output_pairs));
         val = reduce_output_pairs<output_pairs>(val);
@@ -1960,8 +1952,8 @@ __device__ __noinline__ void eval_tile_cached(Storage* shared) {
     } else {
       bjc::F128 val{0, 0};
       if (live && l_sample < width) {
-        val = run_cached_program<Tile>(shared, program, compact_eval_x(l_sample, skip_one),
-                                       col_sampler);
+        val = run_cached_program<Tile>(shared, program, compact_eval_x(l_sample),
+                                       col_sampler, product);
       }
       val = reduce_output_pairs<output_pairs>(val);
       if ((eval_slot % output_pairs) == 0u) {
@@ -1970,97 +1962,6 @@ __device__ __noinline__ void eval_tile_cached(Storage* shared) {
     }
   }
   advance_warp<Tile>(shared);
-}
-
-template <typename Tile, bool IsRecord, typename Storage>
-__device__ __noinline__ bool eval_tile_fallback(Storage* shared) {
-  constexpr unsigned output_pairs = kWarpSize / Tile::samples;
-  constexpr unsigned pass_pairs = Tile::is_lane ? Tile::pairs : output_pairs;
-  constexpr bool triples = !Tile::is_lane && Tile::pairs > output_pairs;
-  uint32_t active_mask;
-  uint32_t dead_mask;
-  {
-    const unsigned l_s = threadIdx.x % kWarpSize;
-    const unsigned eval_slot =
-        triples ? unsigned(l_s >= Rec32Triples::primary) : (l_s % pass_pairs);
-    const TileLaneState st = tile_lane_state<Tile>(shared, l_s, eval_slot);
-    active_mask = __ballot_sync(0xffffffffu, st.active);
-    dead_mask = __ballot_sync(0xffffffffu, st.dead);
-  }
-  bool bad = false;
-  constexpr unsigned samples_per_pass = kWarpSize / pass_pairs;
-  constexpr unsigned sample_passes =
-      (pass_pairs > output_pairs) ? (Tile::samples / samples_per_pass) : 1u;
-
-  auto run_warp = [&](uint32_t mi, uint32_t mask, uint32_t sample_base) {
-    while (mask != 0u && !bad) {
-      const unsigned src = static_cast<unsigned>(__ffs(static_cast<int>(mask)) - 1);
-      mask &= mask - 1u;
-      const unsigned src_slot =
-          triples ? unsigned(src >= Rec32Triples::primary) : (src % pass_pairs);
-      const uint32_t ssample = [&]() -> uint32_t {
-        if constexpr (triples) {
-          const unsigned first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
-          return src_slot ? (first + src - Tile::primary) : src;
-        } else {
-          return sample_base + (src / pass_pairs);
-        }
-      }();
-      const uint64_t spair = tile_lane_state<Tile>(shared, src, src_slot).pair;
-      uint32_t srec_off = 0u;
-      if constexpr (!Tile::banked_zero) {
-        const unsigned rec_slot =
-            Tile::is_lane ? (src_slot >> shared->layout.lane_shift) : src_slot;
-        srec_off = uint32_t(shared->layout.recs_off) +
-                   ((threadIdx.x / kWarpSize) * Tile::pairs + rec_slot) * Tile::records *
-                       uint32_t(sizeof(DecodedRecord));
-      }
-      const CompactMemberProg prog =
-          load_member_prog(shared->args.meta, shared->args.members_at, mi);
-      const uint32_t sx =
-          compact_eval_x(ssample, (shared->layout.flags & kLayoutSkipOne) != 0u);
-      WarpSlotFile slots{};
-      const WarpFallbackSampler<Tile::banked_zero, IsRecord> sampler{
-          srec_off | uint32_t((shared->layout.flags & kLayoutWordLut) != 0u)};
-      const bjc::F128 v =
-          eval_member_program_with<WarpSlotFile, WarpFallbackSampler<Tile::banked_zero, IsRecord>>(
-              shared->args, prog, nullptr, spair, sx, nullptr, slots, sampler, &bad, shared->zero);
-      if (bad) break;
-      if ((threadIdx.x % kWarpSize) == 0u) {
-        accumulate_warp_sample<Tile>(shared->args, shared->layout.acc_off, mi, ssample, v);
-      }
-    }
-  };
-
-  for (uint32_t mi = 0u; mi < shared->args.num_members && !bad; ++mi) {
-    if constexpr (triples) {
-      const bool dead_zero = ((shared->dead_zero_mask >> mi) & 1u) != 0u;
-      const uint32_t live_mask = active_mask & ~(dead_zero ? dead_mask : 0u);
-      if (live_mask == 0u) continue;
-      const unsigned l_s = threadIdx.x % kWarpSize;
-      const uint32_t width = compact_eval_width(
-          load_member_prog(shared->args.meta, shared->args.members_at, mi).width,
-          (shared->layout.flags & kLayoutSkipOne) != 0u);
-      const unsigned first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
-      const unsigned eval_slot = unsigned(l_s >= Rec32Triples::primary);
-      const unsigned x = eval_slot ? first + l_s - Tile::primary : l_s;
-      run_warp(mi, live_mask & __ballot_sync(0xffffffffu, x < width), 0u);
-    } else {
-      for (unsigned sp = 0u; sp < sample_passes && !bad; ++sp) {
-        const bool dead_zero = ((shared->dead_zero_mask >> mi) & 1u) != 0u;
-        const uint32_t live_mask = active_mask & ~(dead_zero ? dead_mask : 0u);
-        if (live_mask == 0u) break;
-        const uint32_t sample_base = sp * samples_per_pass;
-        const uint32_t width = compact_eval_width(
-            load_member_prog(shared->args.meta, shared->args.members_at, mi).width,
-            (shared->layout.flags & kLayoutSkipOne) != 0u);
-        const unsigned l_sample = sample_base + (threadIdx.x % kWarpSize) / pass_pairs;
-        run_warp(mi, live_mask & __ballot_sync(0xffffffffu, l_sample < width), sample_base);
-      }
-    }
-  }
-  advance_warp<Tile>(shared);
-  return bad;
 }
 
 template <typename Tile, typename Storage>
@@ -2107,7 +2008,6 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
       const RoundSmemLayout layout = compute_round_smem_layout<Tile>(a);
       const bool has_word_lut =
           !Tile::banked_zero && (a.word_lut_offset != kCompactNone && a.pub_tables != nullptr);
-      const bool skip_one = compact_skip_sample_one(a.max_active_cols);
       const bool is_rec_round = Tile::banked_zero || (a.round >= a.source.lane_bits);
       shared.layout.cold_off = static_cast<uint16_t>(layout.cold_off);
       shared.layout.acc_off = static_cast<uint16_t>(layout.acc_off);
@@ -2125,7 +2025,7 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
       shared.layout.cold_slots = static_cast<uint8_t>(layout.cold_slots);
       shared.layout.flags =
           (has_word_lut ? kLayoutWordLut : 0u) | (layout.split_warps ? kLayoutSplitWarps : 0u) |
-          (skip_one ? kLayoutSkipOne : 0u) | (is_rec_round ? kLayoutIsRecordRound : 0u);
+          (is_rec_round ? kLayoutIsRecordRound : 0u);
       shared.layout.narrow = 0u;
     }
   }
@@ -2200,6 +2100,13 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
   }
   __syncthreads();
 
+  if constexpr (!std::is_same_v<Tile, WideTile>) {
+    if (shared.columns.uncached_any != 0u) {
+      if (tid == 0u) device_latch(a.fault);
+      zero_partials(a);
+      return false;
+    }
+  }
   if (shared.layout.program_bytes != 0u && shared.columns.uncached_any == 0u) {
     bind_staged_columns<Tile>(
         reinterpret_cast<RoundProgram*>(dyn_smem_ptr() + shared.layout.program_off), a.num_members,
@@ -2240,17 +2147,16 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
       shared.loop.bound = effective_pairs;
       shared.loop.step0 = strided ? (pair_step * output_pairs) : (total_warps * output_pairs);
       shared.loop.step1 = pair_step;
-      shared.loop.extra0 = strided ? 1u : 0u;
+      shared.loop.extra0 = 0u;
       shared.loop.extra1 = 0u;
     }
     shared.layout.flags = flags;
     if constexpr (Tile::mixed_widths) {
-      const bool skip_one = (flags & kLayoutSkipOne) != 0u;
       auto* progs = reinterpret_cast<RoundProgram*>(dyn_smem_ptr() + shared.layout.program_off);
       auto fits_eight = [&](unsigned mi) {
         const RoundProgram p =
             (shared.layout.program_bytes != 0u) ? progs[mi] : global_program(a, mi);
-        return compact_eval_width(p.prog.width, skip_one) <= 4u;
+        return compact_eval_width(p.prog.width) <= 4u;
       };
       uint8_t narrow = 0u;
       if constexpr (Tile::warps == 4u) {
@@ -2278,14 +2184,15 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
                                    ? (uint64_t(blockIdx.x) + uint64_t(gridDim.x) * warp)
                                    : (warp_id * shared.layout.recs_per_tile);
     } else {
-      const uint64_t warp_id =
-          ((shared.layout.flags & kLayoutSplitWarps) != 0u)
-              ? (2ull * blockIdx.x + (warp & 1u) + 2ull * gridDim.x * (warp >> 1))
-              : (uint64_t(blockIdx.x) * Tile::warps + warp);
-      shared.warp_base[warp] = (shared.loop.extra0 != 0u)
-                                   ? (uint64_t(blockIdx.x) * 2ull + (warp & 1u) +
-                                      uint64_t(warp >> 1) * uint64_t(gridDim.x) * 2ull)
-                                   : (warp_id * output_pairs);
+      // A single-warp block owns one residue modulo gridDim.x. Pairing
+      // those warps would skip odd starts and revisit even ones.
+      const bool strided = (shared.layout.flags & kLayoutStrided) != 0u;
+      const bool paired =
+          Tile::warps > 1u && (strided || (shared.layout.flags & kLayoutSplitWarps) != 0u);
+      const uint64_t warp_id = paired
+                                   ? (2ull * blockIdx.x + (warp & 1u) + 2ull * gridDim.x * (warp >> 1))
+                                   : (uint64_t(blockIdx.x) * Tile::warps + warp);
+      shared.warp_base[warp] = strided ? warp_id : warp_id * output_pairs;
     }
     shared.warp_state[warp] = 0u;
   }
@@ -2304,12 +2211,11 @@ __device__ __noinline__ void finish_round_block(const Storage* shared) {
 
   if ((threadIdx.x / kWarpSize) == 0u) {
     const unsigned ls = threadIdx.x % kWarpSize;
-    const bool skip_one = (shared->layout.flags & kLayoutSkipOne) != 0u;
     const bjg::F128* acc_smem =
         reinterpret_cast<const bjg::F128*>(dyn_smem_ptr() + shared->layout.acc_off);
     for (uint32_t mi = 0u; mi < ae.num_members; ++mi) {
       const CompactMemberProg prog = load_member_prog(ae.meta, ae.members_at, mi);
-      const uint32_t eval_w = compact_eval_width(prog.width, skip_one);
+      const uint32_t eval_w = compact_eval_width(prog.width);
       const uint64_t row = (uint64_t(mi) * ae.blocks + blockIdx.x) * kCompactPortStride;
       bjc::F128 total{0, 0};
       if (ls < eval_w && ls < Tile::acc_samples) {
@@ -2337,11 +2243,6 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
   __syncthreads();
   if (!init_round_block<Tile>(&shared)) return;
 
-  constexpr unsigned output_pairs = kWarpSize / Tile::samples;
-  constexpr bool triples = !Tile::is_lane && Tile::pairs > output_pairs;
-  constexpr bool record_only =
-      !Tile::is_lane && (Tile::short_record || Tile::mixed_widths || triples);
-
   bool bad = false;
   if constexpr (Tile::is_lane) {
     for (;;) {
@@ -2354,14 +2255,13 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
       for (;;) {
         const uint32_t sub_st = fill_lane_sub_tile<Tile>(&shared);
         if (sub_st == 2u) break;
-        __syncwarp();
-        if (sub_st == 0u) {
-          eval_tile_cached<Tile>(&shared);
-        } else {
-          bad = eval_tile_fallback<Tile, false>(&shared);
+        if (sub_st == 1u) {
+          bad = true;
+          break;
         }
         __syncwarp();
-        if (bad) break;
+        eval_tile<Tile>(&shared);
+        __syncwarp();
       }
       if (bad) break;
     }
@@ -2374,27 +2274,12 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
       }
       __syncwarp();
       if constexpr (Tile::mixed_widths) {
-        if (st == 4u) {
-          eval_mixed_exchange_cached<Tile>(&shared);
-        } else if (st == 0u) {
-          eval_tile_cached<Tile>(&shared);
-        } else {
-          bad = eval_tile_fallback<Tile, true>(&shared);
-        }
-        bad = __syncthreads_or(bad) != 0;
-        if (bad) break;
+        if (st == 4u) eval_mixed_exchange_cached<Tile>(&shared);
+        else eval_tile<Tile>(&shared);
+        __syncthreads();
       } else {
-        if (st == 0u) {
-          eval_tile_cached<Tile>(&shared);
-        } else if constexpr (record_only) {
-          bad = eval_tile_fallback<Tile, true>(&shared);
-        } else if (st == 1u) {
-          bad = eval_tile_fallback<Tile, true>(&shared);
-        } else {
-          bad = eval_tile_fallback<Tile, false>(&shared);
-        }
+        eval_tile<Tile>(&shared);
         __syncwarp();
-        if (bad) break;
       }
     }
     if (!bad) {
@@ -2748,6 +2633,15 @@ __global__ void __launch_bounds__(kBlockThreads)
   }
 }
 
+__global__ void port_prefix_windows_kernel(PortSourceDesc s, uint32_t* fault, uint64_t zero) {
+  if (block_faulted(fault)) return;
+  bool bad = false;
+  port_weight_core(CpMul{zero}, CpAdd{}, CpReject{&bad}, s.prefix, s.prefix_slot, blockIdx.y,
+                   blockIdx.x, 0u, false, s.prefix_fields, s.record_bits,
+                   PrefixWindows<true>{s.windows, s.window_fields, threadIdx.x, zero});
+  if (bad) device_latch(fault);
+}
+
 // Each (column, row) owns one destination. The stream orders reads from the opposite bank.
 __global__ void __launch_bounds__(kBlockThreads)
     port_pushed_prebank_kernel(CompactPushedPrebankArgs a, uint64_t zero) {
@@ -2761,7 +2655,7 @@ __global__ void __launch_bounds__(kBlockThreads)
   if (total == 0ull) return;
 
   bool any_bad = false;
-  if (a.is_fold != 0u) {
+  if (a.operation == CompactPushedPrebankArgs::Op::Fold) {
     const bjc::F128 r = *a.challenge;
     const uint32_t shift = a.source.lane_bits + a.source.record_bits - 1u - a.round;
     const uint64_t mask = dst_rows - 1ull;
@@ -2846,6 +2740,15 @@ static bool try_launch_round(const bjc::compact_ports::CompactFamilyRoundArgs& a
                              cudaStream_t queue) {
   using namespace bjg::compact_ports;
   if (!Tile::fits(args)) return false;
+  if constexpr (!std::is_same_v<Tile, WideTile>) {
+    const uint32_t count = args.max_active_cols & kCompactActiveColsMask;
+    if (args.num_cols > kCompactRemapCols ||
+        (count ? count : args.num_cols) > Tile::max_cached_cols) return false;
+    if constexpr (Tile::is_lane) {
+      const uint32_t vary = (args.max_active_cols >> kCompactVaryColsShift) & kCompactActiveColsMask;
+      if ((vary ? vary - 1u : args.num_cols) > kLaneVaryCols) return false;
+    }
+  }
   const uint32_t smem = compute_round_smem_layout<Tile>(args).total_bytes;
   if (smem > Tile::smem_limit) return false;
   port_family_round_kernel<Tile><<<args.blocks, Tile::threads, smem, queue>>>(args, 0ull);
@@ -2893,7 +2796,8 @@ extern "C" int bjg_compact_port_family_round(const bjc::compact_ports::CompactFa
       try_launch_round<RecTile32Hot>(*args, queue) ||
       try_launch_round<Rec32Zero>(*args, queue) ||
       try_launch_round<Rec32Short>(*args, queue) ||
-      try_launch_round<RecTile32Cold>(*args, queue)) {
+      try_launch_round<RecTile32Cold>(*args, queue) ||
+      try_launch_round<WideTile>(*args, queue)) {
     return int(cudaGetLastError());
   }
   return int(cudaErrorInvalidConfiguration);
@@ -2982,6 +2886,16 @@ extern "C" int bjg_compact_port_pushed_prebank(
     const bjc::compact_ports::CompactPushedPrebankArgs* args, void* stream) {
   if (args == nullptr || args->meta == nullptr) {
     return int(cudaErrorInvalidValue);
+  }
+  using Op = bjc::compact_ports::CompactPushedPrebankArgs::Op;
+  if (args->operation == Op::Windows) {
+    const auto& s = args->source;
+    if (!bjc::compact_ports::source_dims_valid(s) || !s.windows || !s.prefix)
+      return int(cudaErrorInvalidValue);
+    const dim3 grid(1u << s.lane_bits, s.ports);
+    bjg::compact_ports::port_prefix_windows_kernel<<<grid, 256, 0,
+        static_cast<cudaStream_t>(stream)>>>(s, args->fault, 0ull);
+    return int(cudaGetLastError());
   }
   uint64_t dst_rows = 0ull;
   if (!bjc::compact_ports::pushed_prebank_valid(*args, &dst_rows)) {

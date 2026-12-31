@@ -43,7 +43,7 @@ pub use self::image::{
 };
 pub(crate) use self::image::{ImageArgs, ProgramBytecode, ResidentProgram};
 use self::state::FIELDS;
-use super::compile::{Step, FIELDS as SCHEDULE_FIELDS};
+use super::compile::FIELDS as SCHEDULE_FIELDS;
 use super::outer::{Region, Slots, Table};
 use super::router_slots::{CrossingMaps, Resident, SelectorProgram};
 use super::{PreparedSchedule, Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
@@ -295,11 +295,6 @@ impl RouterCyclesPlan {
         })
     }
 
-    /// The member claims and coefficients the schedule opens its batch with.
-    pub fn batch_claim(&self) -> BatchClaim {
-        self.claim
-    }
-
     // Round k only needs r_cycle[k+1..]. Each half stores suffixes of
     // width w at indices 2^w..2^(w+1), including the empty suffix.
     fn split(&self) -> usize {
@@ -316,22 +311,6 @@ impl RouterCyclesPlan {
                 .iter()
                 .any(|opening| *opening != RouterCyclesOpening::Hosted)
         })
-    }
-
-    /// Native launches, excluding absorbs written entirely by hosted members.
-    pub fn producer_launches(&self) -> usize {
-        (self.steps.iter())
-            .map(|&(_, step)| match step {
-                RouterCyclesStep::Round { round, .. } => {
-                    let quad_factors = round == 2 && round == self.first_write();
-                    2 + usize::from(round == 0) + usize::from(quad_factors)
-                }
-                RouterCyclesStep::Terminal { first, len, .. } => {
-                    usize::from(self.native_terminal(first, len))
-                        + 3 * usize::from(first == 0 && self.openings.is_some())
-                }
-            })
-            .sum()
     }
 
     pub fn log_t(&self) -> usize {
@@ -406,23 +385,9 @@ impl RouterCyclesPlan {
     }
 }
 
-/// Fields per column of banks `a` and `b` at `log_t`: the last decoded round
-/// writes `a` with its pairs' halves, the next round `b` at half that.
-pub fn bank_fields(log_t: usize) -> [usize; 2] {
-    let first = DECODED_ROUNDS.min(log_t.saturating_sub(1));
-    bank_fields_at(log_t, first)
-}
-
 fn bank_fields_at(log_t: usize, first: usize) -> [usize; 2] {
     let a = (1_usize << log_t.min(usize::BITS as usize - 1)) >> first;
     [a.max(2), (a / 2).max(2)]
-}
-
-/// Bytes of both banks at `log_t`, all [`COLUMNS`] columns, saturated at
-/// `u64::MAX` if the extent exceeds it.
-pub fn bank_bytes(log_t: usize) -> u64 {
-    let [a, b] = bank_fields(log_t);
-    ((a + b) as u64).saturating_mul((COLUMNS * size_of::<F128>()) as u64)
 }
 
 /// A device range of a non-field table: its address and its element count.
@@ -1136,36 +1101,6 @@ fn disjoint(regions: impl Iterator<Item = Region>) -> bool {
     super::outer::compatible(regions)
 }
 
-/// The graph nodes of one batch: one schedule interpreter kernel per
-/// interpreted span, the producer's kernels, and one grind kernel per grind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GraphNodes {
-    pub interpreters: usize,
-    pub producer: usize,
-    pub grinds: usize,
-    /// Spans of the lowered schedule, which is what
-    /// [`PreparedSchedule::launches`] counts for [`TailMode::PerRound`].
-    pub spans: usize,
-}
-
-impl GraphNodes {
-    pub fn total(&self) -> usize {
-        self.interpreters + self.producer + self.grinds
-    }
-}
-
-/// The kernels of one batch of `plan` lowered as `lowered`.
-fn graph_nodes(lowered: &SchedulePlan, plan: &RouterCyclesPlan) -> GraphNodes {
-    let spans = &lowered.spans;
-    let count = |f: fn(&Step) -> bool| spans.iter().filter(|s| f(&s.step)).count();
-    GraphNodes {
-        interpreters: count(|s| matches!(s, Step::Interpret)),
-        producer: plan.producer_launches(),
-        grinds: count(|s| matches!(s, Step::Grind(_))),
-        spans: spans.len(),
-    }
-}
-
 fn endpoint_fields(log_t: usize) -> usize {
     (1 << (log_t / 2)) + (1 << log_t.div_ceil(2)) + SCANNED_FIELDS * (MAX_BLOCKS + 1)
 }
@@ -1366,10 +1301,6 @@ impl RouterCyclesProgram {
         self.layout.plan()
     }
 
-    pub fn graph_nodes(&self) -> GraphNodes {
-        self.layout.graph_nodes()
-    }
-
     pub fn prepare<'p, 't>(
         &'p self,
         ctx: &ProofContext,
@@ -1478,10 +1409,6 @@ impl RouterCyclesLayout {
 
     pub fn schedule(&self) -> &Schedule {
         &self.lowered.schedule
-    }
-
-    pub fn graph_nodes(&self) -> GraphNodes {
-        graph_nodes(&self.lowered, &self.plan)
     }
 
     /// Uploads the image, the public values, the digits and the flags into
@@ -1822,11 +1749,6 @@ impl RouterCycles<'_, '_> {
         } else {
             Err(ScheduleError::at(0, Failure::ClaimShape))
         }
-    }
-
-    /// Host submissions of a run, as [`PreparedSchedule::launches`] counts them.
-    pub fn launches(&self, mode: TailMode) -> Result<usize, ScheduleError> {
-        self.schedule.launches(&self.producer()?, mode)
     }
 
     fn producer(&self) -> Result<RouterCyclesProducer<'_>, ScheduleError> {
