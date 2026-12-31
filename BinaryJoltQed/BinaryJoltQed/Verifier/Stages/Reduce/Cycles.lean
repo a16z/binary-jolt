@@ -340,6 +340,7 @@ batching draws $\beta$, and the $t$ rounds of `Sumcheck.rounds` from `batched`, 
 nonce check and a draw. Returns $\beta$, the final claim and the round point. -/
 def sumcheck (adm : Admitted) (cl : Vector F128 4) (m : Msg adm) :
     FS StageError (Vector F128 4 × F128 × Vector F128 adm.logT) := do
+  separatePhase
   let β ← challenges 4
   let (c, r₆) ← rounds adm.logT (degree adm) (batched β cl) m.rounds m.nonces
   pure (β, c, r₆)
@@ -380,6 +381,7 @@ theorem run_replay {adm : Admitted} {i : In adm} {m : Msg adm} {c : Draws adm} {
     simp only [pure, FS.runReplay, Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨⟨rfl, rfl⟩, -⟩ := h
     unfold sumcheck at hs
+    obtain ⟨_, _, -, hs⟩ := runReplay_bind_ok hs
     obtain ⟨β', cs₄, -, hs⟩ := runReplay_bind_ok hs
     obtain ⟨⟨c'', xs⟩, cs₅, hr, hs⟩ := runReplay_bind_ok hs
     simp only [pure, FS.runReplay, Except.ok.injEq, Prod.mk.injEq] at hs

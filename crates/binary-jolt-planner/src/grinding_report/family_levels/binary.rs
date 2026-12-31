@@ -322,8 +322,8 @@ impl TraceAxes {
             };
             for &mix in mixes {
                 for m in exponents(axis.mask) {
-                    let phase = binary_bridge_phases(m, mix)?;
-                    enclose(&mut bound, Envelope::of(&[phase]));
+                    let phases = binary_bridge_phases(m, mix)?;
+                    enclose(&mut bound, Envelope::of(&phases));
                 }
             }
             bound.ok_or_else(|| "empty binary product domain".into())
@@ -390,11 +390,15 @@ fn straddle_values(
         let width = Certificate::straddle_value_width(family, records);
         let loss = width as u64;
         let bits = phase_bits(loss)?.map_or(0, |bits| u32::from(bits.get()));
-        let priced = Envelope::of(&[
-            BinaryPhase::scheduled(loss, bits, width, 0),
-            BinaryPhase::scheduled(gather_loss, gather_bits, gather.elements(), 3 + slot),
-        ]);
-        enclose(&mut bound, priced);
+        let mut phases = vec![BinaryPhase::scheduled(loss, bits, width, 0)];
+        phases.extend(BinaryPhase::gather_with_slots(
+            gather_loss,
+            gather_bits,
+            gather.elements(),
+            3 + slot,
+            last,
+        ));
+        enclose(&mut bound, Envelope::of(&phases));
     }
     bound.ok_or_else(|| "empty misaligned value domain".into())
 }
@@ -529,7 +533,8 @@ mod tests {
             (load.bound.bits, alone.bound.bits, store.bound.bits),
             (3, 4, 5)
         );
-        assert_eq!((load.absorbed, alone.absorbed, store.absorbed), (4, 5, 6));
+        // The final gather's slot multipliers follow the phase separator.
+        assert_eq!((load.absorbed, alone.absorbed, store.absorbed), (4, 6, 7));
         let optional = RecordAxis::from_values([None, Some(2)]);
         let axes = Axes {
             by_trace: BTreeMap::from([(

@@ -187,7 +187,8 @@ impl AuxSource {
             .map(TraceContext::into_schedule)
     }
 
-    /// Coordinates of the committed bit table: eight column coordinates and the rows.
+    /// The coordinates that the hosted reduction binds: eight column coordinates and the
+    /// logical geometry's rows. A hiding source commits its schedule's `mu` variables instead.
     pub fn variables(&self) -> usize {
         LOG_SHEET_COLUMNS + self.geometry.log_rows
     }

@@ -26,3 +26,4 @@ binary-jolt-transcript::schedule/extract.rs::ScheduleRecorder<R>::absorb_round::
 binary-jolt-transcript::schedule/extract.rs::ScheduleRecorder<R>::absorb_round_with_encoding::absorb_round_with_encoding#0::self.inner.absorb_round_with_encoding(round_poly,degree_bound,encoding,transcript)
 binary-jolt-transcript::schedule/output.rs::Output::send::append#0::self.append(label,"bytes",bytes)
 binary-jolt-transcript::sumcheck.rs::append_scheduled_round::append_private#0::transcript.append_private(sent)
+binary-jolt-transcript::sumcheck.rs::separate_phase::append#0::transcript.append(&u64::from_le_bytes(PHASE_SEPARATOR))
