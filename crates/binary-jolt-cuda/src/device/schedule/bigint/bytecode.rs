@@ -8,7 +8,6 @@ use std::mem::size_of;
 use std::ptr;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use binary_jolt_arith::MemoryFamily;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
@@ -21,20 +20,15 @@ use binary_jolt_verifier::bitz::bridge::certificate::PointerRelation;
 use binary_jolt_verifier::bitz::bridge::weights::Omega;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::equality_table;
-use binary_jolt_verifier::stages::link::keccak::RoutedClaims;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
-use binary_jolt_verifier::stages::link::record::RecordRelation;
-use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
-use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
-use binary_jolt_verifier::stages::reduce::ports::{PortClaims, PortEndpoint, PortGeometry};
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::ClearDomain;
 
 use super::view::ResidentBigintPortView;
 use super::{
-    dispatch_kernel, launch_committed_indicators, launch_project_indicator, BigintBlockDesc,
-    BigintCommittedIndicatorArgs, BigintProductTerm, BigintProjectIndicatorArgs,
-    BigintScheduleError, MAX_RECORD_BITS, MAX_SUMCHECK_DEGREE, MAX_SUMCHECK_FACTORS,
+    dispatch_kernel, launch_project_indicator, BigintBlockDesc, BigintProductTerm,
+    BigintProjectIndicatorArgs, BigintScheduleError, MAX_RECORD_BITS, MAX_SUMCHECK_DEGREE,
+    MAX_SUMCHECK_FACTORS,
 };
 use crate::device::ffi::Handle;
 use crate::device::plan::SCRATCH_PARTIALS;
@@ -208,72 +202,6 @@ fn pointer_blocks(pointer: &BigintPointer) -> Result<Vec<BigintBlockDesc>, Sched
             })
         })
         .collect()
-}
-
-/// Evaluates resident committed indicator MLEs directly from `committed` (`BitsRow = [u64; 4]`
-/// packed as 2 `F128`s per row) at `point` (supporting singleton `point.is_empty()`).
-pub fn eval_committed_indicators(
-    ctx: &ProofContext,
-    committed: &DeviceTable<F128>,
-    reduction: &BigintRecordReduction,
-    point: Option<&DeviceTable<F128>>,
-    blocks_id: TableId<F128>,
-    out_id: TableId<F128>,
-) -> Result<Vec<F128>, BigintScheduleError> {
-    let log_records = reduction.shape().log_records();
-    let records = 1usize << log_records;
-    let indicator_count = reduction.pointer().pointer().committed_bits();
-    if !committed.len().is_multiple_of(2)
-        || log_records > MAX_RECORD_BITS
-        || (log_records == 0 && point.is_some_and(|p| !p.is_empty()))
-        || (log_records != 0 && point.is_none_or(|p| p.len() != log_records))
-        || !ctx.same_context(&committed.ctx)
-        || point.is_some_and(|p| !ctx.same_context(&p.ctx))
-    {
-        return Err(BigintScheduleError::Shape(
-            "invalid committed indicator dimensions or context",
-        ));
-    }
-    let blocks = pointer_blocks(reduction.pointer())?;
-    let mut packed_blocks = Vec::with_capacity((blocks.len() * BLOCK_DESC_FIELDS).max(1));
-    push_blocks(&mut packed_blocks, &blocks);
-    let blocks_table = DeviceTable::from_host(ctx, blocks_id, &packed_blocks)?;
-    let out = ctx.reserve(out_id, indicator_count.max(1))?;
-    let mut point_ptrs = [ptr::null::<c_void>(); MAX_RECORD_BITS];
-    if let Some(point_table) = point {
-        for (b, slot) in point_ptrs.iter_mut().take(log_records).enumerate() {
-            *slot = checked_device_ptr::<F128>(point_table, b, 1)
-                .map_err(|f| ScheduleError::at(0, f))?
-                .cast();
-        }
-    }
-    let args = BigintCommittedIndicatorArgs {
-        committed_words: committed.device().cast(),
-        blocks: blocks_table.device().cast(),
-        out: out.device_mut().cast(),
-        committed_rows: (committed.len() / 2) as u64,
-        block_count: blocks.len() as u32,
-        records: records as u32,
-        indicator_count: indicator_count as u32,
-        record_bits: log_records as u32,
-        point: point_ptrs,
-    };
-    let mut tables = vec![committed.clone(), blocks_table.clone(), out.clone()];
-    if let Some(point_table) = point {
-        tables.push(point_table.clone());
-    }
-    dispatch_kernel(
-        ctx,
-        "bjg_bigint_committed_indicators",
-        tables.iter(),
-        |stream| {
-            // SAFETY: all tables belong to `ctx`, match validated lengths, and are ordered on `stream`.
-            unsafe { launch_committed_indicators(&args, stream) }
-        },
-    )?;
-    let mut values = out.to_host()?;
-    values.truncate(indicator_count);
-    Ok(values)
 }
 
 #[derive(Clone)]
@@ -882,26 +810,6 @@ impl ResidentProjection for PreparedBigintRecord<'_> {
     }
 }
 
-/// Expected ordered member relations for one Xbigint port family in Bytecode:
-/// the family's members (`PortAccess`, `PortWrite`, `PortBounds`, `PortOneHot`),
-/// followed by `LinkAddr` and `LinkWeights` when linked.
-pub fn expected_bigint_port_relations(
-    geometry: &PortGeometry,
-    linked: bool,
-) -> Result<Vec<RecordRelation>, BigintScheduleError> {
-    if geometry.kind() != Ok(MemoryFamily::Bigint) {
-        return Err(BigintScheduleError::Shape(
-            "expected MemoryFamily::Bigint port geometry",
-        ));
-    }
-    let mut relations = geometry.family.members();
-    if linked {
-        relations.push(RecordRelation::LinkAddr);
-        relations.push(RecordRelation::LinkWeights);
-    }
-    Ok(relations)
-}
-
 /// Proof-time binding handles for all declared resident Xbigint record and port
 /// projection plans installed into a `Shape`'s hosted `memory.bytecode` layout.
 #[derive(Clone, Debug, Default)]
@@ -990,50 +898,4 @@ impl BigintBytecodePlans {
         }
         Ok(())
     }
-}
-
-/// Closes Xbigint advice/bridge/record endpoints together with port endpoints through the
-/// verifier's `BigintRecordReduction::claims`, `PortClaims::new`, and `PortClaims::join`.
-/// Keeps the increment column claim separate, preserves segment order and separate bit/lane
-/// windows, and omits the zero-length record window at singleton.
-pub struct ClosedBigintClaims {
-    pub keccak: Option<RoutedClaims>,
-    pub bigint: Option<Vec<TensorClaim>>,
-    pub increment: Option<BitsColumnClaim<F128>>,
-}
-
-pub fn close_bigint_claims(
-    advice_claims: Vec<TensorClaim>,
-    record_reductions: &[(&BigintRecordReduction, &[F128], &[F128])],
-    port_families: &[PortGeometry],
-    port_endpoints: Vec<PortEndpoint>,
-    keccak_prefix: Option<RoutedClaims>,
-    increment: Option<BitsColumnClaim<F128>>,
-) -> Result<ClosedBigintClaims, BigintScheduleError> {
-    let mut bigint_claims = advice_claims;
-    for &(reduction, point, indicators) in record_reductions {
-        if point.len() != reduction.degrees().len() {
-            return Err(BigintScheduleError::Shape(
-                "bigint record endpoint dimension disagrees with reduction",
-            ));
-        }
-        bigint_claims.extend(
-            reduction
-                .claims(point, indicators)
-                .map_err(BinaryJoltVerifierError::from)?,
-        );
-    }
-    let mut port_claims =
-        PortClaims::new(port_families, port_endpoints).map_err(BinaryJoltVerifierError::from)?;
-    let (keccak, bigint) = port_claims
-        .join(
-            keccak_prefix,
-            (!bigint_claims.is_empty()).then_some(bigint_claims),
-        )
-        .map_err(BinaryJoltVerifierError::from)?;
-    Ok(ClosedBigintClaims {
-        keccak,
-        bigint,
-        increment,
-    })
 }

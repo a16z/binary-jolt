@@ -315,6 +315,7 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
                 PrivateClaim {
                     sigma: inner(&start, &message) + eta * message[0],
                     carried,
+                    runs: Vec::new(),
                     main: bridge,
                 }
             };
@@ -540,7 +541,7 @@ fn an_admitted_private_row_opens_through_the_stream() {
         formed.set(formed.get() + 1);
         JointClaim {
             sigma: (w + eta) * value,
-            weights: vec![packed(eta)],
+            weights: vec![Box::new(packed(eta))],
         }
     };
     let verify = |bytes: &[u8]| {
@@ -702,6 +703,7 @@ fn private_sources_and_the_static_table_open_through_one_join() {
                 .zip(&messages)
                 .map(|(w, z)| inner(w, z))
                 .sum();
+            let weights = weights.into_iter().map(|w| Box::new(w) as _).collect();
             JointClaim { sigma, weights }
         };
         let mut stream = Stream::new(bytes, 0);

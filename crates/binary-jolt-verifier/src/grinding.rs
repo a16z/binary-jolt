@@ -37,8 +37,9 @@ pub(crate) const fn register_read_coefficients(pair: bool) -> usize {
         3
     }
 }
-/// The loss of a zero-knowledge proof's sheet fold and trace column point: one scalar claim
-/// reads all their coordinates, where a clear proof's slices leave its column point loss 1.
+/// The loss of a zero-knowledge proof's sheet fold and column point over `log_sheets` sheet
+/// variables: one scalar claim reads all their coordinates, where a clear proof's slices leave
+/// its column point loss 1. A static face or the advice source is one sheet.
 pub const fn private_column_loss(log_sheets: usize) -> usize {
     log_sheets + LOG_SHEET_COLUMNS
 }

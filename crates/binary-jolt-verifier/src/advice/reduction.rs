@@ -4,9 +4,11 @@ use super::{AdviceError, AdviceRegion};
 use crate::bitz::proof::wire::{write_nonce, write_values, Reader, WireBound};
 use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
+use crate::grinding::private_column_loss;
 use crate::points::{eq_index, PointsError};
 use crate::proof::stream::ProofChannel;
 use crate::public::image_init::word_weights;
+use crate::stages::memory::prefix::grind_group;
 use crate::stages::reduce::cycles::columns::{ColumnsClaim, PARTIALS};
 use binary_jolt_arith::{LOG_ROW_WORDS, LOG_SHEET_COLUMNS, SHEET_COLUMNS};
 use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
@@ -250,7 +252,7 @@ fn weighted_prefix(address: &[F128], point: &[F128], prefix: u64, domain: u64) -
 }
 
 /// Checks the masked terminal formula, binds `sent` (the columns' wire
-/// fields), then compresses the PCS claim.
+/// fields, empty when the caller bound them), then compresses the PCS claim.
 #[expect(
     clippy::too_many_arguments,
     reason = "the claim, the columns and their wire fields"
@@ -315,9 +317,10 @@ pub fn finish<T: FieldTranscript<F128>, D: StageDomain>(
     Ok(ColumnsClaim::new(column_point, row.to_vec(), partials))
 }
 
-/// Genesis supplies the single-instance input before the first compressed round.
+/// Genesis supplies the single-instance input before the first compressed round. A
+/// zero-knowledge proof (`zk`) grinds after the columns, before their column point.
 pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain>(
-    region: &AdviceRegion,
+    (region, zk): (&AdviceRegion, bool),
     address: &[F128],
     bit: &[F128],
     channel: &mut ProofChannel<'_, T>,
@@ -335,6 +338,12 @@ pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain>(
     channel.stream.values_into(&mut sent)?;
     domain.receive(&advice_columns_event().1);
     let columns = domain.private_array(sent)?;
+    for column in &sent {
+        channel.transcript.append(column);
+    }
+    if zk {
+        grind_group(channel, (STAGE, private_column_loss(0)))?;
+    }
     let claim = finish(
         region,
         address,
@@ -342,7 +351,7 @@ pub fn verify_stream<T: FieldTranscript<F128>, D: StageDomain>(
         &point,
         terminal,
         &columns,
-        &sent,
+        &[],
         &mut channel.transcript,
         domain,
     )
@@ -436,8 +445,13 @@ mod tests {
                 stream: Stream::new(bytes, 72),
                 transcript: recorded_fixture(b"genesis-stream"),
             };
-            let (value, claim) =
-                verify_stream(&region, &address, &bit, &mut channel, &mut ClearDomain)?;
+            let (value, claim) = verify_stream(
+                (&region, false),
+                &address,
+                &bit,
+                &mut channel,
+                &mut ClearDomain,
+            )?;
             channel.stream.finish()?;
             assert_eq!(value, zero);
             assert_eq!(claim, expected);
