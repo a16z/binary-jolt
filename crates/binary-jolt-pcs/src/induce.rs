@@ -104,13 +104,13 @@ pub(crate) struct ClaimWeights<'a, F: OpeningField = OpeningElement> {
     pub(crate) positions: &'a [usize],
 }
 
-struct SparseWeights<'a, 'p, F: OpeningField> {
+pub(crate) struct SparseWeights<'a, 'p, F: OpeningField> {
     encoder: Encoder<'a, F>,
     positions: &'p [usize],
 }
 
 impl<'a, 'p, F: OpeningField> SparseWeights<'a, 'p, F> {
-    fn new(encoder: Encoder<'a, F>, positions: &'p [usize]) -> Result<Self, WhirError> {
+    pub(crate) fn new(encoder: Encoder<'a, F>, positions: &'p [usize]) -> Result<Self, WhirError> {
         if encoder.lanes() != 1 {
             return Err(WhirError::Shape {
                 part: WhirPart::Leaves,
@@ -151,7 +151,10 @@ impl<'a, 'p, F: OpeningField> SparseWeights<'a, 'p, F> {
             .map(move |&position| (position, coefficients.next_query()))
     }
 
-    fn transpose(&self, coefficients: &mut ClaimCoefficients<F>) -> Result<Vec<F>, WhirError> {
+    pub(crate) fn transpose(
+        &self,
+        coefficients: &mut ClaimCoefficients<F>,
+    ) -> Result<Vec<F>, WhirError> {
         let domain_len = self.encoder.code_len();
         let mut domain = try_vec(WhirPart::Leaves, domain_len)?;
         domain.resize(domain_len, F::zero());
