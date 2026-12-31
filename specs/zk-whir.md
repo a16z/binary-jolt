@@ -1063,8 +1063,11 @@ The final weight on a packed region at point `z` is
 by summing the public tensor or tile contributions at their physical
 indices. Keep the native term on its own coefficients. Never commute
 `d_k` with a field-valued fold. Charge the actual evaluation algorithm,
-including any dense scan. The verifier evaluates the main weight's extension
-by a dense scan over level 0's main coordinates. P3 must justify the combined correlated forms
+including any dense scan. For the packing weights, the verifier scans
+neither level 0's main coordinates nor its carried fields densely: it evaluates each
+packing weight's pieces in product form, at the main point and on the last-level rows
+that the carried fields fold onto. A sample weight that spans few coordinates per row,
+as when a lone source folds only three bits, still expands densely. P3 must justify the combined correlated forms
 and the two-half and arbitrary-span implementation. The paper treats
 a hidden target explicitly. Its independent-pad hiding hypothesis alone
 does not establish this joint case. The proposed independent-challenge

@@ -40,6 +40,7 @@ use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::{FieldTranscript, ScriptedTranscript};
 use std::cell::Cell;
+use std::ops::Range;
 
 struct Opened {
     schedule: Schedule,
@@ -538,7 +539,7 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
         let main = |_: &[F128]| Ok(F128::zero());
         PrivateClaim {
             sigma: F128::zero(),
-            carried: &[],
+            carried: (0, |_: &[F128], _: Range<u64>| Ok(Vec::new())),
             runs: Vec::new(),
             main,
         }

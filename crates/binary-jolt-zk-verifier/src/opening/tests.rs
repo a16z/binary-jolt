@@ -34,8 +34,8 @@ fn integer_pad_bits_follow_the_shape_stream() {
 // keep: (c) a source weight's value at a point, from its pieces' Frobenius coefficients and
 // shifted sums, equals the dot of its dense weights with `eq(point, offset + t)` over
 // `t < main`, for an unaligned piece, a truncated piece, native pieces, one ending at a
-// `main`, and single cells, one at that `main`, and its weights from `main` on are the dense
-// ones
+// `main`, and single cells, one at that `main`, and so do its sums from `main` on over
+// the rows of a fold point
 #[test]
 fn succinct_weight_matches_dense() {
     let f = |x: u128| F128::from_raw(x.wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835) ^ x);
@@ -75,6 +75,14 @@ fn succinct_weight_matches_dense() {
             .map(|(&w, t)| w * eq(t))
             .sum();
         assert_eq!(weight.main(main, &point, offset), expected);
-        assert_eq!(weight.rest(main), dense[main..]);
+        let fold = &point[..6];
+        let row = |r: u64| -> F128 {
+            let rest = (dense.iter().zip(offset..)).skip(main);
+            let on = rest.filter(|&(_, t)| t >> 6 == r);
+            on.map(|(&w, t)| w * eq_index(fold, (t & 63) as usize).unwrap_or(ZERO))
+                .sum()
+        };
+        let rows: Vec<_> = (1..17).map(row).collect();
+        assert_eq!(weight.rest(main, fold, 1..17, offset).unwrap(), rows);
     }
 }
