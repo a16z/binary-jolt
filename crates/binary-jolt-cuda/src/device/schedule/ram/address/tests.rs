@@ -299,7 +299,7 @@ fn packed_history<const LOG_T: usize, const BITS: usize>(
                     .collect())
             };
             if phase != 0 {
-                launch(0)?;
+                let _ = launch(0)?;
             }
             if phase == 20 {
                 // A and B have different high groups but both project to corner zero.
@@ -362,20 +362,20 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
         &delta,
         ScanOptions::raw(t),
         |ctx, read, old_table, fault, launch| {
-            launch(0)?;
+            let _ = launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
             let cells = &read.work[Work::Checkpoints as usize];
             for j in [31, 32, 511, 512, 4095, 4096, t - 1] {
                 ctx.write_host(fault, &[ZERO])?;
                 ctx.write_host_at(old_table, j, &[old[j] ^ (1 << 63)])?;
-                launch(0)?;
-                launch(3)?;
+                let _ = launch(0)?;
+                let _ = launch(3)?;
                 assert_eq!(cells.to_host()?[0], ONE);
                 assert_eq!(fault.to_host()?[0].to_raw(), FAULT_CODE, "cycle {j}");
                 ctx.write_host_at(old_table, j, &[old[j]])?;
             }
             ctx.write_host(fault, &[ZERO])?;
-            launch(0)?;
+            let _ = launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
             Ok(())
         },
@@ -409,7 +409,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
         &delta,
         ScanOptions::raw(t),
         |ctx, _, old_table, fault, launch| {
-            launch(0)?;
+            let _ = launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
             let schedule = Schedule::builder(0, 0, 0)
                 .build(None)
@@ -418,7 +418,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
             for bad in [old[33] ^ (1 << 63), old[33] ^ 1, 0x11] {
                 ctx.write_host(fault, &[ZERO])?;
                 ctx.write_host_at(old_table, 33, &[bad])?;
-                launch(0)?;
+                let _ = launch(0)?;
                 let status = fault.to_host()?;
                 assert_eq!(status[0].to_raw(), FAULT_CODE);
                 assert!(matches!(
@@ -431,7 +431,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
             }
             ctx.write_host(fault, &[ZERO])?;
             ctx.write_host_at(old_table, 33, &[old[33]])?;
-            launch(0)?;
+            let _ = launch(0)?;
             assert_eq!(fault.to_host()?, [ZERO]);
             Ok(())
         },
