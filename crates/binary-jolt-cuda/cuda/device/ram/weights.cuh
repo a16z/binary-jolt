@@ -67,7 +67,7 @@ __global__ void port_weights(const __grid_constant__ PortWeight a, F128Mul mul) 
       const ReadWindows select{kind ? &a.crossings[kind - 1][k] : nullptr, row};
       const F128 weight = port_weight_core(
           mul, [](F128 x, F128 y) { return add(x, y); }, [] { __trap(); }, a.prefix,
-          rule[1], port, k, row, false, a.prefix_len, rule[3], select);
+          rule[1], port, k, row, false, a.prefix_len, rule[3], NoPrefixWindows{}, select);
       a.reads[word] = mul(scale, weight);
     }
   }
