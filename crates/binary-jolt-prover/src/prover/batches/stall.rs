@@ -8,6 +8,7 @@ use binary_jolt_kernels::round::{DenseProducts, ProductTerm};
 use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
+use binary_jolt_verifier::points;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::memory::bytecode::stall::{draw, exit_event, loss, DEGREE};
 use binary_jolt_verifier::stages::memory::bytecode::verify::final_index;
@@ -106,6 +107,9 @@ pub(super) fn prove<S: BitsCommitmentScheme>(
     let tables = vec![eq, current, next, incs, qs];
     let terms = || vec![term(one, &[0, 1, 4])];
     let block = rounds.run(tables, terms(), k, (&mut *transcript, &mut *wire), sends)?;
+    if high.is_empty() {
+        return rounds.exit(&block, (transcript, wire), sends);
+    }
     let [_, p_block, next_block, ..] = block[..] else {
         return Err(shape());
     };
@@ -113,8 +117,7 @@ pub(super) fn prove<S: BitsCommitmentScheme>(
     let incs: Vec<_> = (rows.par_chunks(1 << k))
         .map(|rows| rows.iter().zip(&rho).map(|(row, &w)| w * inc(row)).sum())
         .collect();
-    let eq_low = low.iter().zip(&rounds.challenges);
-    let eq_low = eq_low.fold(one, |eq, (&t, &r)| eq * (one + t + r));
+    let eq_low = points::eq(low, &rounds.challenges)?;
     let eq = equality_table(high)?
         .into_iter()
         .map(|w| w * eq_low)

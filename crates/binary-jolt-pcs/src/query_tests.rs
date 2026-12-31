@@ -116,10 +116,8 @@ fn capacities_bound_the_canonical_level_zero_queries() {
 #[test]
 fn every_subset_of_a_small_tree_authenticates_through_its_planned_nodes() {
     let leaf = |position: usize| 0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(position as u64 + 1);
-    let tree = MerkleTree::from_leaf_bytes(HashSuite::Sha3_256, 8, 8, |position, bytes| {
-        bytes.copy_from_slice(&leaf(position).to_le_bytes());
-    })
-    .unwrap();
+    let bytes: Vec<u8> = (0..8).flat_map(|p| leaf(p).to_le_bytes()).collect();
+    let tree = MerkleTree::build(HashSuite::Sha3_256, &bytes, 8).unwrap();
     for set in 1..1usize << 8 {
         let positions: Vec<usize> = (0..8).filter(|bit| set >> bit & 1 == 1).collect();
         let digests: Vec<_> = sibling_nodes(8, &positions, 0)
