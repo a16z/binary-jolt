@@ -21,7 +21,12 @@ use super::{
 };
 
 #[cfg(feature = "test-utils")]
-use super::{ArenaExecOutput, ExecFaultCode};
+use super::{
+    ArenaExecOutput, ClaimedRows, DeviceBinaryOp, DeviceMOp, DeviceStraddle, DeviceTable,
+    ExecFaultCode, ProofContext,
+};
+#[cfg(feature = "test-utils")]
+use crate::device::Shape;
 
 fn full_config() -> Configuration {
     Configuration::RV64I
@@ -589,7 +594,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     };
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-    use super::{DeviceBinaryOp, DeviceMOp, DeviceStraddle, BINARY_KIND_CARRYLESS, BINARY_KIND_GF};
+    use super::{BINARY_KIND_CARRYLESS, BINARY_KIND_GF};
 
     fn check_rows<D: DigitWord>(
         reader: CycleReader<'_, D>,
@@ -1079,8 +1084,8 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
 
 #[cfg(feature = "test-utils")]
 struct Fixture {
-    ctx: super::ProofContext,
-    shape: crate::device::Shape,
+    ctx: ProofContext,
+    shape: Shape,
     rows: usize,
     offset: u64,
 }
@@ -1089,7 +1094,7 @@ struct Fixture {
 #[expect(clippy::unwrap_used, reason = "fixed test plan and required device")]
 impl Fixture {
     fn new(program: &ExecProgram, chunk: &ExecChunkInput) -> Option<Self> {
-        use crate::device::{whir, Device, ExpandCapacity, GpuError, Shape};
+        use crate::device::{whir, Device, ExpandCapacity, GpuError};
         let log = chunk.cycles.ilog2();
         let sheets = 1 + u32::from(program.two_sheets());
         let rows = chunk.cycles as usize * sheets as usize;
@@ -1127,7 +1132,7 @@ impl Fixture {
     ) -> Result<ArenaExecOutput, ExecError> {
         let ctx = &self.ctx;
         let layout = self.shape.expand_layout().unwrap();
-        let claim = super::ClaimedRows::claim(ctx.whir_workspace(), self.rows).unwrap();
+        let claim = ClaimedRows::claim(ctx.whir_workspace(), self.rows).unwrap();
         let n = layout.cycles();
         for &id in layout.words_ids() {
             ctx.fill_table_byte(&ctx.reserve(id, n)?, 0xa5)?;
@@ -1173,10 +1178,10 @@ impl Fixture {
 
 #[cfg(feature = "test-utils")]
 struct Raw {
-    m_ops: Vec<super::DeviceMOp>,
-    straddles: Vec<super::DeviceStraddle>,
+    m_ops: Vec<DeviceMOp>,
+    straddles: Vec<DeviceStraddle>,
     ports: Vec<ExecSidecarPortRaw>,
-    binary_ops: Vec<super::DeviceBinaryOp>,
+    binary_ops: Vec<DeviceBinaryOp>,
 }
 
 #[cfg(feature = "test-utils")]
@@ -1190,11 +1195,7 @@ fn read_sidecars(output: &ArenaExecOutput, chunk: &ExecChunkInput) -> Raw {
     let counts = chunk.sidecar_counts();
     // SAFETY: these four C records contain only integer fields and explicit
     // padding. Every bit pattern is valid and the vectors start initialized.
-    unsafe fn read<T: Default + Copy>(
-        table: &super::DeviceTable<u64>,
-        off: usize,
-        count: u32,
-    ) -> Vec<T> {
+    unsafe fn read<T: Default + Copy>(table: &DeviceTable<u64>, off: usize, count: u32) -> Vec<T> {
         let mut values = vec![T::default(); count as usize];
         if count != 0 {
             // SAFETY: the caller guarantees the initialized representation accepts any bytes.
