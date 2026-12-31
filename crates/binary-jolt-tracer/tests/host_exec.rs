@@ -245,7 +245,15 @@ fn native_segment_load_window_matches_interpreter() {
         ld(5, 10, 512),
     ];
     words.resize(SEGMENT_ROWS, addi(0, 0, 0));
-    words.extend([ld(6, 10, 8), ld(7, 10, 0)]);
+    words.extend([
+        ld(6, 10, 8),
+        ld(7, 10, 0),
+        ld(0, 10, 8),
+        ld(8, 10, 16),
+        ld(8, 10, 24),
+        ld(9, 10, 16),
+        ld(0, 10, 24),
+    ]);
     for width in 0..=6 {
         words.push(immediate(0x03, width, 11 + width, 10, 0));
         words.push(immediate(0x03, width, 18 + width, 10, 7));

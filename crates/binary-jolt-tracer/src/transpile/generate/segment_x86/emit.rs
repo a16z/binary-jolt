@@ -1264,6 +1264,23 @@ fn emit_load_xmm_pair(out: &mut String, xmm: &str, low: RegLoc, high: RegLoc) {
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_store_xmm_lo(out: &mut String, rd: RegLoc) {
+    match rd {
+        RegLoc::Pinned(p) => writeln!(out, "movq {},xmm0", p.r64).unwrap(),
+        RegLoc::Spilled(off) => writeln!(out, "movq {},xmm0", mem64(off)).unwrap(),
+        RegLoc::Zero => {}
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_store_xmm_hi(out: &mut String, rd: RegLoc) {
+    match rd {
+        RegLoc::Pinned(p) => writeln!(out, "pextrq {},xmm0,1", p.r64).unwrap(),
+        RegLoc::Spilled(off) => writeln!(out, "pextrq {},xmm0,1", mem64(off)).unwrap(),
+        RegLoc::Zero => {}
+    }
+}
+
 fn emit_binary_multiply(
     out: &mut String,
     binary: BinaryMultiply,
@@ -1281,16 +1298,8 @@ fn emit_binary_multiply(
             emit_load_xmm_lo(out, "xmm1", regmap.loc(rs2));
             out.push_str("pclmulqdq xmm0,xmm1,0\n");
             match binary {
-                BinaryMultiply::Clmul => match regmap.loc(rd) {
-                    RegLoc::Pinned(p) => writeln!(out, "movq {},xmm0", p.r64).unwrap(),
-                    RegLoc::Spilled(off) => writeln!(out, "movq {},xmm0", mem64(off)).unwrap(),
-                    RegLoc::Zero => {}
-                },
-                BinaryMultiply::Clmulh => match regmap.loc(rd) {
-                    RegLoc::Pinned(p) => writeln!(out, "pextrq {},xmm0,1", p.r64).unwrap(),
-                    RegLoc::Spilled(off) => writeln!(out, "pextrq {},xmm0,1", mem64(off)).unwrap(),
-                    RegLoc::Zero => {}
-                },
+                BinaryMultiply::Clmul => emit_store_xmm_lo(out, regmap.loc(rd)),
+                BinaryMultiply::Clmulh => emit_store_xmm_hi(out, regmap.loc(rd)),
                 BinaryMultiply::Clmulr => {
                     out.push_str("movq rax,xmm0\npextrq rdx,xmm0,1\nshrd rax,rdx,63\n");
                     emit_store_reg(out, regmap.loc(rd), "rax");
@@ -1317,21 +1326,9 @@ fn emit_binary_multiply(
             if xor.is_some() {
                 out.push_str("pxor xmm0,xmm6\n");
             }
-            if rd != 0 {
-                match regmap.loc(rd) {
-                    RegLoc::Pinned(p) => writeln!(out, "movq {},xmm0", p.r64).unwrap(),
-                    RegLoc::Spilled(off) => writeln!(out, "movq {},xmm0", mem64(off)).unwrap(),
-                    RegLoc::Zero => {}
-                }
-            }
+            emit_store_xmm_lo(out, regmap.loc(rd));
             if rd + 1 < 32 {
-                match regmap.loc(rd + 1) {
-                    RegLoc::Pinned(p) => writeln!(out, "pextrq {},xmm0,1", p.r64).unwrap(),
-                    RegLoc::Spilled(off) => {
-                        writeln!(out, "pextrq {},xmm0,1", mem64(off)).unwrap();
-                    }
-                    RegLoc::Zero => {}
-                }
+                emit_store_xmm_hi(out, regmap.loc(rd + 1));
             }
         }
     }
@@ -1873,21 +1870,19 @@ fn emit_ld_run(
         .unwrap();
     }
     writeln!(out, ".L_rld_amax_{first_id}:\nlea rax,[r14+rax*8]").unwrap();
-    for (m, &(_, inst)) in run.iter().enumerate() {
+    for (m, inst, next) in word_pairs(run) {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
-        let tape_off = m * 8;
         let rd = regmap.loc(o.rd.unwrap_or(0));
-        let src = if byte_off == 0 {
-            "[rax]".to_string()
-        } else {
-            format!("[rax+{byte_off}]")
-        };
-        let dst = if tape_off == 0 {
-            "[r13]".to_string()
-        } else {
-            format!("[r13+{tape_off}]")
-        };
+        let src = format!("[rax+{byte_off}]");
+        let dst = format!("[r13+{}]", m * 8);
+        if let Some(next) = next {
+            let high = regmap.loc(next.source_instruction().row().operands.rd.unwrap_or(0));
+            writeln!(out, "movdqu xmm0,{src}\nmovdqu {dst},xmm0").unwrap();
+            emit_store_xmm_lo(out, rd);
+            emit_store_xmm_hi(out, high);
+            continue;
+        }
         match rd {
             RegLoc::Pinned(p) => {
                 writeln!(out, "mov {},{src}\nmov {dst},{}", p.r64, p.r64).unwrap();
