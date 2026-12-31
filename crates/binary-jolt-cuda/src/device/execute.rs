@@ -27,8 +27,6 @@ pub use context::{
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::iter;
 use std::mem::{align_of, size_of};
-#[cfg(test)]
-use std::ops::Range;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -1625,18 +1623,6 @@ impl ExecChunkInput {
 
     pub fn segment_output_offset(&self, index: usize) -> Option<u32> {
         self.segments.get(index).map(|seg| seg.output_offset)
-    }
-
-    #[cfg(test)]
-    pub(super) fn segment_sidecar_spans(&self, index: usize) -> Option<[Range<u32>; 4]> {
-        self.segments.get(index).map(|s| {
-            [
-                s.m_start..s.m_end,
-                s.port_start..s.port_end,
-                s.straddle_start..s.straddle_end,
-                s.binary_start..s.binary_end,
-            ]
-        })
     }
 
     #[cfg(all(test, feature = "test-utils"))]

@@ -9,6 +9,8 @@ namespace bjc::exec {
 constexpr unsigned kM = 13;
 constexpr unsigned kClasses = kM + 37;
 constexpr unsigned kThreads = 256;
+constexpr unsigned kWarps = kThreads / 32;
+static_assert(kThreads % 32 == 0 && kWarps > 0);
 
 struct Rule {
   unsigned first, end, offset;
@@ -115,8 +117,8 @@ __device__ void put(const P& p, const Rule& r, uint64_t cell, uint64_t bits) {
   }
 }
 
-__global__ void place_records(const __grid_constant__ Placement p) {
-  __shared__ unsigned counts[kThreads / 32][kClasses];
+__global__ void __launch_bounds__(kThreads) place_records(const __grid_constant__ Placement p) {
+  __shared__ unsigned counts[kWarps][kClasses];
   unsigned j = threadIdx.x;
   unsigned i = blockIdx.x * kThreads + j;
   unsigned warp = j / 32, lane = j % 32;
@@ -125,16 +127,17 @@ __global__ void place_records(const __grid_constant__ Placement p) {
   unsigned c = record_class(p, i);
   // Class prefixes also give the number of loads before this block.
   // In the mixed M/crossing block the ballot excludes the entire M prefix.
-  __shared__ unsigned loads[kThreads / 32];
-  __shared__ unsigned before;
+  // Slot zero holds the block base. Slot w+1 contributes warp w to later
+  // warps only. Keep the scan bounded so wide loads stay within this array.
+  __shared__ unsigned loads[kWarps];
   unsigned load_mask = __ballot_sync(0xffffffffu, c >= kM && c < p.store_class);
-  if (!lane) loads[warp] = __popc(load_mask);
+  if (!lane && warp + 1 < kWarps) loads[warp + 1] = __popc(load_mask);
   if (!warp && (blockIdx.x + 1) * kThreads > p.m) {
     unsigned n = 0;
     for (unsigned k = kM + lane; k < p.store_class; k += 32)
       n += p.prefix[k * gridDim.x + blockIdx.x];
     for (unsigned d = 16; d; d >>= 1) n += __shfl_down_sync(0xffffffffu, n, d);
-    if (!lane) before = n;
+    if (!lane) loads[0] = n;
   }
   unsigned peers = __match_any_sync(0xffffffffu, c);
   unsigned intra = __popc(peers & ((1u << lane) - 1u));
@@ -142,7 +145,9 @@ __global__ void place_records(const __grid_constant__ Placement p) {
   __syncthreads();
   if (c >= kClasses) return;
   unsigned rank = p.prefix[c * gridDim.x + blockIdx.x] + intra;
-  for (unsigned k = 0; k < warp; ++k) rank += counts[k][c];
+#pragma unroll
+  for (unsigned k = 0; k + 1 < kWarps; ++k)
+    if (k < warp) rank += counts[k][c];
   unsigned lo = p.start[c], hi = p.start[c + 1];
   while (lo < hi) {
     unsigned mid = (lo + hi) / 2;
@@ -163,8 +168,10 @@ __global__ void place_records(const __grid_constant__ Placement p) {
     const unsigned slot = c >= p.store_class;
     const unsigned pointer = tile.ordinal + (rank - tile.first);
     auto* mask = p.masks[slot];
-    unsigned prior_loads = before + __popc(load_mask & ((1u << lane) - 1u));
-    for (unsigned k = 0; k < warp; ++k) prior_loads += loads[k];
+    unsigned prior_loads = __popc(load_mask & ((1u << lane) - 1u));
+#pragma unroll
+    for (unsigned k = 0; k < kWarps; ++k)
+      if (k <= warp) prior_loads += loads[k];
     const unsigned ordinal = slot ? (i - p.m) - prior_loads : prior_loads;
     if (!mask || s.cycle >= p.cycles || !p.crossing_cycles[slot] ||
         (i > p.m && p.crossings[i - p.m - 1].cycle >= s.cycle) ||
