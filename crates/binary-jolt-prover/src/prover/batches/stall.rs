@@ -17,6 +17,7 @@ use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_prover::ProverError;
 use jolt_sumcheck::{compressed_wire, SumcheckError};
+use rayon::prelude::*;
 
 /// The stall column `p_j = [x(j) = h]` of the one-sheet trace `rows`, where `h`
 /// is the bytecode index of the final PC.
@@ -30,7 +31,7 @@ pub fn column<S: BitsCommitmentScheme>(
         return Err(shape());
     }
     Ok(rows
-        .iter()
+        .par_iter()
         .map(|row| layout.bytecode_index(row) == h)
         .collect())
 }
@@ -56,11 +57,18 @@ pub(super) fn prove<S: BitsCommitmentScheme>(
     sends: &mut impl Sends<F128>,
 ) -> Result<(), BinaryJoltProverError> {
     let bit = |on: bool| if on { F128::one() } else { F128::zero() };
-    let next = p.iter().skip(1).copied().chain([true]).map(bit).collect();
+    let next = (1..=p.len()).into_par_iter();
+    let next = next
+        .map(|j| bit(p.get(j).copied().unwrap_or(true)))
+        .collect();
     let inc = rows
-        .iter()
+        .par_iter()
         .map(|row| F128::from_raw(u128::from(layout.inc(row))));
-    let tables = vec![p.iter().copied().map(bit).collect(), next, inc.collect()];
+    let tables = vec![
+        p.par_iter().map(|&on| bit(on)).collect(),
+        next,
+        inc.collect(),
+    ];
     let terms = |[a, b, c]: [F128; 3]| {
         vec![
             term(a + b, &[0, 1]),
