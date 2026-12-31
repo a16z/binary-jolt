@@ -7,7 +7,7 @@ use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::{Bytecode, BytecodeRow, CycleFacts, Layout, Variant};
 
-use super::{full_config, row_at};
+use super::{full_config, row_at, Fixture};
 use crate::device::execute::{
     ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecProgram, ExecRecordDomains,
     ExecRecordExpect, ExecRecordSpan, ExecSegmentSpec, SELECTOR_ROWS,
@@ -189,7 +189,7 @@ fn check_case(case: Case) -> Result<(), Box<dyn Error>> {
         post_words: Vec::new(),
     };
     let prepared = ExecChunkInput::new(&program, spec)?;
-    let arena = super::Fixture::new(&program, &prepared).ok_or("no CUDA device")?;
+    let arena = Fixture::new(&program, &prepared).ok_or("no CUDA device")?;
     let output = arena.run(&program, &prepared)?;
     let sidecars = super::read_sidecars(&output, &prepared);
     let expected = super::finalize_selector_counts(

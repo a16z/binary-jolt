@@ -79,14 +79,14 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
     use crate::family::{decode_device_sidecars, DeviceRecords};
     use crate::plane::{DeviceExecId, PrecompileCycles};
     let cycles = witness.cycle_count();
-    let inputs = std::sync::Arc::new(DeviceRecords::new(sidecars, post, cycles).unwrap());
+    let inputs = Arc::new(DeviceRecords::new(sidecars, post, cycles).unwrap());
     let decoded = decode_device_sidecars(cycles, false, &inputs).unwrap();
     let precompile = PrecompileCycles::from_device_sidecars(cycles, &inputs.sidecars).unwrap();
     let device = FamilyWitness::from_decoded_device_sidecars(
         checked.families(),
         decoded,
         None,
-        std::sync::Arc::new(precompile),
+        Arc::new(precompile),
         inputs,
         Some(DeviceExecId {
             plan_token: 1,
