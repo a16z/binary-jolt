@@ -652,11 +652,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let mut spare_batch: Option<PendingBatch> = None;
         let mut chunk_span =
             Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
-        let mut window = Vec::with_capacity(if probe_pool.is_some() {
-            MAX_PENDING_SEGMENTS + SCOUT_BATCH_SIZE
-        } else {
-            SCOUT_BATCH_SIZE
-        });
+        let mut batch_segments = vec![Segment::default(); SCOUT_BATCH_SIZE];
         // Resolve earlier speculative cuts before reporting a later segment error.
         let segment_result = loop {
             if self
@@ -702,23 +698,16 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             } else {
                 1
             };
-            let offset = pending_batch
-                .as_mut()
-                .map_or(0, |pending| pending.prepare_append(&mut window, batch_cap));
-            let end = offset + batch_cap;
-            if window.len() < end {
-                window.resize(end, Segment::default());
-            }
             let seg_started = SegmentSampler::start_next();
-            let next_batch = scout.next_segments_into(&mut window[offset..end]);
+            let next_batch = scout.next_segments_into(&mut batch_segments[..batch_cap]);
             sampler.end_next(seg_started);
             let (produced, base_start) = match next_batch {
                 Ok((0, _)) => break Ok(()),
                 Ok(batch) => batch,
                 Err(error) => break Err(error),
             };
-            let batch_segments = &window[offset..offset + produced];
-            for (i, segment) in batch_segments.iter().enumerate() {
+            for i in 0..produced {
+                let segment = batch_segments[i];
                 let seg_start = base_start.map(|start| SegmentStart {
                     entry: start.entry + i as u64,
                     ..start
@@ -744,7 +733,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     if let Some(pool) = probe_pool.as_mut() {
                         if pending_batch
                             .as_ref()
-                            .is_some_and(|batch| batch.starts.len() >= MAX_PENDING_SEGMENTS)
+                            .is_some_and(|batch| batch.segments.len() >= MAX_PENDING_SEGMENTS)
                         {
                             let drain_started = Instant::now();
                             let status = pool.drain_blocking();
@@ -761,7 +750,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                     let Some(start) = seg_start else {
                                         return Err(ChunkingError::Dimension.into());
                                     };
-                                    batch.starts.push(start);
+                                    batch.segments.push((segment, start));
                                     rejected_batch = Some(batch);
                                 }
                             }
@@ -777,10 +766,10 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                         let Some(start) = seg_start else {
                                             return Err(ChunkingError::Dimension.into());
                                         };
-                                        batch.starts.push(start);
+                                        batch.segments.push((segment, start));
                                     }
                                     plan.add_fragment(
-                                        segment,
+                                        &segment,
                                         entry_row,
                                         None,
                                         any_added.then_some(added),
@@ -813,18 +802,17 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                         pending_batch = Some(PendingBatch::capture_reusing(
                                             &self.cutter,
                                             &plan,
-                                            offset + i,
                                             spare_batch.take(),
                                         ));
                                     }
                                     if let Some(batch) = pending_batch.as_mut() {
-                                        batch.starts.push(start);
+                                        batch.segments.push((segment, start));
                                     }
                                     if !self.cutter.commit_deferred_segment(census, added, m_added)
                                     {
                                         return Err(ChunkingError::Dimension.into());
                                     }
-                                    plan.add_fragment(segment, entry_row, None, Some(added))?;
+                                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
                                     pool.submit_probes(joint, probes);
                                     deferred_handled = true;
                                 }
@@ -833,23 +821,22 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                         return Err(ChunkingError::Dimension.into());
                                     };
                                     let job =
-                                        build_replay_job(segment, scout.data(), entry_row, state)?;
+                                        build_replay_job(&segment, scout.data(), entry_row, state)?;
                                     if pending_batch.is_none() {
                                         pending_batch = Some(PendingBatch::capture_reusing(
                                             &self.cutter,
                                             &plan,
-                                            offset + i,
                                             spare_batch.take(),
                                         ));
                                     }
                                     if let Some(batch) = pending_batch.as_mut() {
-                                        batch.starts.push(start);
+                                        batch.segments.push((segment, start));
                                     }
                                     if !self.cutter.commit_deferred_segment(census, added, m_added)
                                     {
                                         return Err(ChunkingError::Dimension.into());
                                     }
-                                    plan.add_fragment(segment, entry_row, None, Some(added))?;
+                                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
                                     pool.submit_replay(job);
                                     deferred_handled = true;
                                 }
@@ -873,7 +860,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                                 let Some(start) = seg_start else {
                                                     return Err(ChunkingError::Dimension.into());
                                                 };
-                                                batch.starts.push(start);
+                                                batch.segments.push((segment, start));
                                                 rejected_batch = Some(batch);
                                             }
                                         }
@@ -887,16 +874,19 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     }
                     sampler.end_try(try_started);
                     if let Some(mut batch) = rejected_batch {
-                        batch.include_suffix(
-                            base_start,
-                            (i + 1)..produced,
-                            &batch_segments[i + 1..],
-                            &mut timings,
-                            &mut straddles,
-                        )?;
+                        for (j, &seg) in batch_segments[(i + 1)..produced].iter().enumerate() {
+                            timings.segments += 1;
+                            straddles += seg.census.straddles;
+                            let start = base_start
+                                .map(|s| SegmentStart {
+                                    entry: s.entry + (i + 1 + j) as u64,
+                                    ..s
+                                })
+                                .ok_or(ChunkingError::Dimension)?;
+                            batch.segments.push((seg, start));
+                        }
                         let keep_going = self.replay_rejected_batch(
                             batch,
-                            &window,
                             count,
                             scout.pending_refusal().is_some(),
                             &mut scout,
@@ -941,16 +931,21 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                 }
                                 let mut batch =
                                     pending_batch.take().ok_or(ChunkingError::Dimension)?;
-                                batch.include_suffix(
-                                    base_start,
-                                    i..produced,
-                                    &batch_segments[i + 1..],
-                                    &mut timings,
-                                    &mut straddles,
-                                )?;
+                                for (j, &seg) in batch_segments[i..produced].iter().enumerate() {
+                                    if j > 0 {
+                                        timings.segments += 1;
+                                        straddles += seg.census.straddles;
+                                    }
+                                    let start = base_start
+                                        .map(|s| SegmentStart {
+                                            entry: s.entry + (i + j) as u64,
+                                            ..s
+                                        })
+                                        .ok_or(ChunkingError::Dimension)?;
+                                    batch.segments.push((seg, start));
+                                }
                                 let keep_going = self.replay_rejected_batch(
                                     batch,
-                                    &window,
                                     count,
                                     scout.pending_refusal().is_some(),
                                     &mut scout,
@@ -986,29 +981,30 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 };
                 let try_started = sampler.start_try();
                 if !seg_has_refusal && self.cutter.try_segment(census, added) {
-                    plan.add_fragment(segment, entry_row, None, Some(added))?;
+                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
                     sampler.end_try(try_started);
                     continue;
                 }
                 sampler.end_try(try_started);
 
                 if !is_last_in_batch {
-                    let mut batch = PendingBatch::capture_reusing(
-                        &self.cutter,
-                        &plan,
-                        offset + i,
-                        spare_batch.take(),
-                    );
-                    batch.include_suffix(
-                        base_start,
-                        i..produced,
-                        &batch_segments[i + 1..],
-                        &mut timings,
-                        &mut straddles,
-                    )?;
+                    let mut batch =
+                        PendingBatch::capture_reusing(&self.cutter, &plan, spare_batch.take());
+                    for (j, &seg) in batch_segments[i..produced].iter().enumerate() {
+                        if j > 0 {
+                            timings.segments += 1;
+                            straddles += seg.census.straddles;
+                        }
+                        let start = base_start
+                            .map(|s| SegmentStart {
+                                entry: s.entry + (i + j) as u64,
+                                ..s
+                            })
+                            .ok_or(ChunkingError::Dimension)?;
+                        batch.segments.push((seg, start));
+                    }
                     let keep_going = self.replay_rejected_batch(
                         batch,
-                        &window,
                         count,
                         scout.pending_refusal().is_some(),
                         &mut scout,
@@ -1041,7 +1037,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 plan.boundary_replays += 1;
                 timings.boundary_replays += 1;
                 let replayed = scout
-                    .replay_boundary(segment, |row, replay| {
+                    .replay_boundary(&segment, |row, replay| {
                         let (fact, straddle) =
                             lower(self.bytecode, cycle, &row.row, row.second_word)?;
                         cycle += 1;
@@ -1069,7 +1065,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         .record_counts
                         .get(from..)
                         .ok_or(ChunkingError::Dimension)?;
-                    plan.add_fragment(segment, entry_row, None, Some(counts))?;
+                    plan.add_fragment(&segment, entry_row, None, Some(counts))?;
                     continue;
                 }
                 let (tail, remainder, remaining_records) = {
@@ -1077,7 +1073,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     let (mut data, mut versions) =
                         scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
                     chunk_slab.add(&data);
-                    let (mut tail, mut remainder) = split_last_segment(&mut data, *segment)?;
+                    let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
                     let first_cut = tail.checkpoints.len() as u64;
                     tail.checkpoints
                         .extend(cuts.iter().map(|(_, end)| *end.checkpoint()));
@@ -1191,7 +1187,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     }
                     let keep_going = self.replay_rejected_batch(
                         batch,
-                        &window,
                         count,
                         false,
                         &mut scout,
@@ -1263,7 +1258,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
     fn replay_rejected_batch<E>(
         &mut self,
         batch: PendingBatch,
-        window: &[Segment],
         count: usize,
         last_has_refusal: bool,
         scout: &mut Scout,
@@ -1300,10 +1294,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
             }
             let mut keep_going = true;
-            let recorded = window
-                .get(batch.first..batch.first + batch.starts.len())
-                .ok_or(ChunkingError::Dimension)?;
-            let mut segments = recorded.iter().copied().zip(batch.starts).peekable();
+            let mut segments = batch.segments.into_iter().peekable();
             while let Some((segment, start)) = segments.next() {
                 let next_start = segments.peek().map(|(_, next)| *next);
                 let from = usize::try_from(segment.census.record_start)
@@ -1576,22 +1567,20 @@ struct PendingBatch {
     counts: Vec<u64>,
     fragments_len: usize,
     offsets_len: usize,
-    first: usize,
-    starts: Vec<SegmentStart>,
+    segments: Vec<(Segment, SegmentStart)>,
 }
 
 impl PendingBatch {
     fn capture_reusing<S: BitsCommitmentProver>(
         cutter: &ChunkCutter<'_, S>,
         plan: &ExecutionPlan,
-        first: usize,
         spare: Option<Self>,
     ) -> Self {
-        let (mut counts, starts) = match spare {
+        let (mut counts, segments) = match spare {
             Some(mut old) => {
                 old.counts.clear();
-                old.starts.clear();
-                (old.counts, old.starts)
+                old.segments.clear();
+                (old.counts, old.segments)
             }
             None => (
                 Vec::with_capacity(plan.counts.len()),
@@ -1604,40 +1593,8 @@ impl PendingBatch {
             counts,
             fragments_len: plan.fragments.len(),
             offsets_len: plan.fragment_record_offsets.len(),
-            first,
-            starts,
+            segments,
         }
-    }
-
-    // A new snapshot can start in the middle of an existing native batch.
-    // Reclaim its retired prefix only when the next write needs that space.
-    fn prepare_append(&mut self, window: &mut [Segment], capacity: usize) -> usize {
-        let end = self.first + self.starts.len();
-        if end + capacity > MAX_PENDING_SEGMENTS + SCOUT_BATCH_SIZE {
-            window.copy_within(self.first..end, 0);
-            self.first = 0;
-        }
-        self.first + self.starts.len()
-    }
-
-    fn include_suffix(
-        &mut self,
-        base: Option<SegmentStart>,
-        indices: Range<usize>,
-        uncounted: &[Segment],
-        timings: &mut ScoutTimings,
-        straddles: &mut u64,
-    ) -> Result<(), ChunkingError> {
-        let base = base.ok_or(ChunkingError::Dimension)?;
-        self.starts.extend(indices.map(|i| SegmentStart {
-            entry: base.entry + i as u64,
-            ..base
-        }));
-        timings.segments += uncounted.len();
-        for segment in uncounted {
-            *straddles += segment.census.straddles;
-        }
-        Ok(())
     }
 }
 
