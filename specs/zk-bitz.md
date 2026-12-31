@@ -606,8 +606,10 @@ experimental commitment width is `max(log_rows + 1, ADVICE_MU)` packed
 variables. The priced width is the step-4 exponent
 `a = max(a_0, ceil(log2(128P+r)))`. On an Xbigint row the Bigint schedule
 runs this front itself. Each Bigint record class that the records host checks
-sends its split reads and then its activity `a(u)`, and the stage allowance
-adds those fields to the clear byte bound.
+sends its split reads and then its activity `a(u)`. With `d` direct digits and
+`m` required mirrors, the class sends `d + m + 2` fields in place of the clear
+`d + 1`. The clear byte bound already counts those `d + 1` fields, so the stage
+allowance adds only the `m + 1` extra fields.
 
 #### Committed quotient and binary opening
 

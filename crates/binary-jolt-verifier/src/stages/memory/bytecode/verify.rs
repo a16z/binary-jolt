@@ -632,7 +632,12 @@ impl Group {
         Ok(groups)
     }
 
-    pub(crate) fn bigint(class: &BigintClassPlacement) -> Result<Self, ProofDecodeError> {
+    /// A bigint record class's group; on a zero-knowledge row it sends its split reads and
+    /// activity.
+    pub(crate) fn bigint(
+        class: &BigintClassPlacement,
+        hidden: bool,
+    ) -> Result<Self, ProofDecodeError> {
         let height = 1u64
             .checked_shl(bigint_record_bits(class)?)
             .filter(|&height| class.live() <= height)
@@ -645,26 +650,20 @@ impl Group {
                 class: class.ordinal(),
             },
             vec![degrees],
-            BigintRecordReduction::planned_claim_count(class),
+            if hidden {
+                BigintRecordReduction::hidden_claim_count(class)
+            } else {
+                BigintRecordReduction::planned_claim_count(class)
+            },
         ))
     }
 
-    /// The groups of a checked statement, which the prover's queued members follow. A
-    /// zero-knowledge row's bigint records send their split reads and activity.
+    /// The groups of a checked statement, which the prover's queued members follow.
     pub fn for_checked<S: BitsCommitmentScheme>(
         checked: &CheckedInputs<'_, S>,
     ) -> Result<Vec<Self>, ProofDecodeError> {
-        let hosting = checked.hosting()?;
-        let families = checked.families();
-        let mut groups = Self::for_descriptor(families, &hosting, checked.port_families())?;
-        if checked.is_zero_knowledge() {
-            let classes = families.bigint_placement().map_or(&[][..], |p| p.classes());
-            let bigint = groups.iter_mut().filter(|group| matches!(group.family, Family::BigintRecord { .. }));
-            for (group, class) in bigint.zip(classes) {
-                group.fields = BigintRecordReduction::hidden_claim_count(class);
-            }
-        }
-        Ok(groups)
+        let (hosting, ports) = (checked.hosting()?, checked.port_families());
+        Self::for_row(checked.families(), &hosting, ports, checked.is_zero_knowledge())
     }
 
     /// Every hosted group of a statement's batch `memory.bytecode` in member
@@ -676,12 +675,21 @@ impl Group {
         hosting: &Hosting,
         ports: &PortFamilies,
     ) -> Result<Vec<Self>, ProofDecodeError> {
+        Self::for_row(descriptor, hosting, ports, false)
+    }
+
+    fn for_row(
+        descriptor: &FamilyDescriptor,
+        hosting: &Hosting,
+        ports: &PortFamilies,
+        hidden: bool,
+    ) -> Result<Vec<Self>, ProofDecodeError> {
         let shape = |_| ProofDecodeError::ProofShape;
         let keccak = descriptor.keccak_ports().iter().map(|table| &table.shape);
         let binary = binary::shapes(descriptor).map_err(shape)?;
         let mut groups = Self::records(keccak, descriptor.integer_placement(), &binary)?;
         for class in descriptor.bigint_placement().map_or(&[][..], |p| p.classes()) {
-            groups.push(Self::bigint(class)?);
+            groups.push(Self::bigint(class, hidden)?);
         }
         let families = ports.families().iter().zip(ports.relations());
         for ((geometry, relations), &fields) in families.zip(&ports.schedule().fields) {

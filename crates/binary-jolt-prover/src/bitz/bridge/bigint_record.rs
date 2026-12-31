@@ -280,11 +280,8 @@ mod tests {
                     .unwrap()
                     .affine
             );
-            let opened = match activity {
-                Some(activity) => [sent, vec![activity]].concat(),
-                None => outputs,
-            };
-            for claim in certificate.bigint_claims(&point, &opened).unwrap() {
+            sent.extend(activity);
+            for claim in certificate.bigint_claims(&point, &sent).unwrap() {
                 assert_eq!(
                     claim.value,
                     cells
