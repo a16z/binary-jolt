@@ -2,7 +2,7 @@
 
 use super::ports::compact::tests::{
     compact_round_tiles_latch_header_fault, sender_rejects_bad_field_in_second_warp,
-    zero_claim_port_replies,
+    short_record_senders, zero_claim_port_replies,
 };
 use super::*;
 use binary_jolt_arith::family::binary::CarrylessRecord;
@@ -149,6 +149,7 @@ impl Case {
 fn native_zbc_hosted_records_match_the_cpu_recorder() {
     sender_rejects_bad_field_in_second_warp().unwrap();
     compact_round_tiles_latch_header_fault().unwrap();
+    short_record_senders().unwrap();
     zero_claim_port_replies().unwrap();
     for (name, make) in ZBC_CASES {
         let mut shape = Shape::new(16, 1, Vec::new());

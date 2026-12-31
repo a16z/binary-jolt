@@ -1,13 +1,15 @@
+use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
 use jolt_field::{One, Zero, F128};
 
 use super::super::launch::{launch_port_reply, PortReplyArgs};
 use super::{
-    compact_partials_fields, launch_compact_port_family_round, launch_compact_port_sender_endpoint,
-    CompactBankLayout, CompactColDesc, CompactEndpointField, CompactFactorClass,
-    CompactFamilyRoundArgs, CompactMemberProg, CompactOp, CompactOpcode, CompactSenderEndpointArgs,
-    PortHeaderKind, PortSourceDesc, COMPACT_NONE, COMPACT_PORT_STRIDE,
+    compact_partials_fields, launch_compact_port_family_round,
+    launch_compact_port_materialize_fold2, launch_compact_port_sender_endpoint, CompactBankLayout,
+    CompactColDesc, CompactEndpointField, CompactFactorClass, CompactFamilyRoundArgs,
+    CompactMaterializeFold2Args, CompactMemberProg, CompactOp, CompactOpcode,
+    CompactSenderEndpointArgs, PortHeaderKind, PortSourceDesc, COMPACT_NONE, COMPACT_PORT_STRIDE,
     COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET,
     COMPACT_STATE_TILE_META_OFFSET,
 };
@@ -101,6 +103,152 @@ pub(in crate::device::schedule::hosted_records) fn sender_rejects_bad_field_in_s
     Ok(())
 }
 
+fn call_source(headers_or_keys: *const c_void, live: u32, record_bits: u32) -> PortSourceDesc {
+    PortSourceDesc {
+        headers_or_keys,
+        words: null(),
+        prefix: null(),
+        prefix_fields: 0,
+        windows: null_mut(),
+        window_fields: 0,
+        header_kind: PortHeaderKind::Call4 as u32,
+        live,
+        capacity: 1 << record_bits,
+        lane_bits: 1,
+        record_bits,
+        log_t: 5,
+        address_bits: 6,
+        ports: 2,
+        flavour_base: 2,
+        flavour_count: 2,
+        prefix_slot: 0,
+        word_stride: 0,
+        word_offset: 0,
+        word_count: 0,
+        port_words: [4, 4, 0],
+        reserved: 0,
+    }
+}
+
+// keep: (c) short families materialize their only bank at the sender, including a padded pair.
+pub(in crate::device::schedule::hosted_records) fn short_record_senders() -> Result<(), GpuError> {
+    let mut meta = CompactColDesc {
+        kind: CompactFactorClass::DictPtr as u32,
+        data_offset: 0,
+        bank_col: 0,
+        aux1: 3,
+        ..const_one_column()
+    }
+    .to_words()
+    .to_vec();
+    let fields_at = meta.len() as u32;
+    meta.extend(
+        CompactEndpointField {
+            col_idx: 0,
+            const_offset: COMPACT_NONE,
+        }
+        .to_words(),
+    );
+    let headers = [(2u32 << 26) | 1, 0, 0, 0, (2 << 26) | 2, 0, 0, 0];
+    let mut shape = Shape::new(16, 1, Vec::new());
+    let md = shape.table(meta.len(), 0..=0).expect("metadata");
+    let hd = shape.table(headers.len(), 0..=0).expect("records");
+    let sd = shape
+        .table(init_fold_state(0, 0).len(), 0..=0)
+        .expect("state");
+    let td = shape.table(4, 0..=0).expect("dictionary");
+    let bd = shape.table(1, 0..=0).expect("bank");
+    let od = shape.table(1, 0..=0).expect("sender");
+    let fd = shape.table(1, 0..=0).expect("fault");
+    let ctx = Device::new(0, &shape)?.begin()?;
+    let metadata = DeviceTable::from_host(&ctx, md, &meta)?;
+    let records = DeviceTable::from_host(&ctx, hd, &headers)?;
+    let [tail, left, right, challenge] = [0, 1, 2, 3].map(f);
+    let table = DeviceTable::from_host(&ctx, td, &[tail, left, right, challenge])?;
+    for (bits, live, expected) in [
+        (0, 0, tail),
+        (0, 1, left),
+        (1, 1, left + challenge * (left + tail)),
+        (1, 2, left + challenge * (left + right)),
+    ] {
+        let state = init_fold_state(live, 0);
+        let data = DeviceTable::from_host(&ctx, sd, &state)?;
+        let bank = DeviceTable::from_host(&ctx, bd, &[f(7)])?;
+        let out = DeviceTable::from_host(&ctx, od, &[f(8)])?;
+        let fault = DeviceTable::from_host(&ctx, fd, &[0u32])?;
+        let fold = CompactMaterializeFold2Args {
+            source: call_source(records.device(), live, bits),
+            pub_tables: table.device(),
+            meta: metadata.device(),
+            fold_state: data.device_mut(),
+            dst_bank: bank.device_mut(),
+            c0: if bits == 0 {
+                null()
+            } else {
+                table.device().wrapping_byte_add(3 * size_of::<F128>())
+            },
+            c1: null(),
+            src_pushed_bank: null(),
+            fault: fault.device_mut().cast(),
+            dst_witness_stride: 1,
+            dst_pushed_base: 0,
+            dst_pushed_stride: 0,
+            src_pushed_stride: 0,
+            fold_steps: bits,
+            cols_at: 0,
+            num_cols: 1,
+            witness_cols_at: fields_at,
+            num_witness_cols: 1,
+            pushed_cols_at: 0,
+            num_pushed_cols: 0,
+            split_eq_at: 0,
+            split_eq_count: 0,
+            has_tile: 0,
+            word_lut_offset: COMPACT_NONE,
+            src_pushed_steps: 0,
+        };
+        let sender = CompactSenderEndpointArgs {
+            pub_tables: table.device(),
+            meta: metadata.device(),
+            fold_state: data.device(),
+            final_bank: bank.device(),
+            out: out.device_mut(),
+            fault: fold.fault,
+            bank_witness_stride: 1,
+            bank_pushed_base: 0,
+            bank_pushed_stride: 0,
+            lane_bits: fold.source.lane_bits,
+            live,
+            cols_at: 0,
+            num_cols: 1,
+            fields_at,
+            num_fields: 1,
+        };
+        let leases = [
+            &metadata.lease,
+            &records.lease,
+            &table.lease,
+            &data.lease,
+            &bank.lease,
+            &out.lease,
+            &fault.lease,
+        ];
+        ctx.launch_leases("short record sender", leases.into_iter(), |stream| {
+            // SAFETY: both launches share a stream and all tables stay leased through readback.
+            unsafe {
+                let status = launch_compact_port_materialize_fold2(&fold, stream);
+                if status != 0 {
+                    return status;
+                }
+                launch_compact_port_sender_endpoint(&sender, stream)
+            }
+        })?;
+        assert_eq!(fault.to_host()?, [0]);
+        assert_eq!(out.to_host()?, [expected], "bits={bits} live={live}");
+    }
+    Ok(())
+}
+
 // keep: (e) an out-of-range header cycle latches the device fault across all round tiles and zeros the faulted block.
 pub(in crate::device::schedule::hosted_records) fn compact_round_tiles_latch_header_fault(
 ) -> Result<(), GpuError> {
@@ -182,14 +330,25 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             };
             meta.extend(prog.to_words());
         }
-        let metadata = DeviceTable::from_host(&ctx, md, &meta)?;
         let len = compact_partials_fields(widths.len(), 3);
         // Beyond the remap the single-warp tile must also visit pair 1.
         let mut cases = vec![None, Some((29usize, 2usize))];
         if first == 256 {
             cases.push(Some((1, 1)));
         }
-        for fault in cases {
+        // keep: (e) even an otherwise valid AddCol cannot replace a tagged product tail.
+        let tails = (first == 0 && widths.last() == Some(&6))
+            .then_some([CompactOpcode::MulCol, CompactOpcode::AddCol])
+            .into_iter()
+            .flatten()
+            .map(|op| (None, Some(op)));
+        for (fault, tail) in cases.into_iter().map(|f| (f, None)).chain(tails) {
+            let mut program = meta.clone();
+            if let Some(op) = tail {
+                program[op3 as usize] |= 0x14 << 24;
+                program[op3 as usize + 6] = CompactOp::encode(op, 8, 8, 0, first).to_words()[0];
+            }
+            let metadata = DeviceTable::from_host(&ctx, md, &program)?;
             let mut headers = vec![0u32; 4 * ROWS];
             for g in 0..ROWS {
                 let cycle = g as u32;
@@ -204,30 +363,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             let out = DeviceTable::from_host(&ctx, pd, &vec![f(1); len])?;
             let latch = DeviceTable::from_host(&ctx, fd, &[0u32])?;
             let args = CompactFamilyRoundArgs {
-                source: PortSourceDesc {
-                    headers_or_keys: records.device(),
-                    words: null(),
-                    prefix: null(),
-                    prefix_fields: 0,
-                    windows: null_mut(),
-                    window_fields: 0,
-                    header_kind: PortHeaderKind::Call4 as u32,
-                    live: LIVE as u32,
-                    capacity: ROWS as u32,
-                    lane_bits: 1,
-                    record_bits: M as u32,
-                    log_t: 5,
-                    address_bits: 6,
-                    ports: 2,
-                    flavour_base: 2,
-                    flavour_count: 2,
-                    prefix_slot: 0,
-                    word_stride: 0,
-                    word_offset: 0,
-                    word_count: 0,
-                    port_words: [4, 4, 0],
-                    reserved: 0,
-                },
+                source: call_source(records.device(), LIVE as u32, M as u32),
                 pub_tables: null(),
                 meta: metadata.device(),
                 fold_state: data.device(),
@@ -265,7 +401,8 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 // SAFETY: all input and output pointers refer to leased device tables.
                 unsafe { launch_compact_port_family_round(&args, stream) }
             })?;
-            assert_eq!(latch.to_host()?, [u32::from(fault.is_some())]);
+            let reject = fault.is_some() || matches!(tail, Some(CompactOpcode::AddCol));
+            assert_eq!(latch.to_host()?, [u32::from(reject)]);
             if let Some((row, block)) = fault {
                 let gpu = out.to_host()?;
                 let blocks = gpu.as_chunks::<COMPACT_PORT_STRIDE>().0;

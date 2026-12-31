@@ -548,6 +548,7 @@ struct CpReject {
 // from the packet offset, so the producer and reader need no extra directory.
 template <bool Build>
 struct PrefixWindows {
+  static constexpr bool builds_windows = Build;
   F128* products;
   uint64_t capacity;
   unsigned index;
@@ -671,6 +672,8 @@ BJC_CP_INLINE void fold_lane_digit(F128* fold_state, const CompactFoldJob& job, 
     base[l] = fold_pair(base[2u * l], base[2u * l + 1u], challenge, zero);
   }
 }
+
+static_assert(kCompactMaxChunkRadix <= 256u);
 
 // Each entry holds shift, mask, outgoing-carry bitmap and three dictionary offsets.
 // The lane compiler requires disjoint stay/propagate support for an incoming carry.

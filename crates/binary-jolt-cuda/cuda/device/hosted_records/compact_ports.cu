@@ -862,6 +862,17 @@ __device__ __forceinline__ bool zero_on_padding(const uint32_t* ops, CompactMemb
   return prog.num_ops == 0u || ((zeros >> prog.result_slot) & 1u) != 0u;
 }
 
+__device__ __forceinline__ bool valid_product_run(const uint32_t* ops, uint32_t remaining,
+                                                  uint32_t dst, uint32_t tag) {
+  const uint32_t length = tag & 15u;
+  if (length < 4u || length > remaining) return false;
+  const uint32_t tail = kOpMulCol | (dst << 8) | (dst << 16);
+  for (uint32_t i = 1u; i < length; ++i) {
+    if (ops[2u * i] != tail) return false;
+  }
+  return true;
+}
+
 // In the banked phase there is no flavour mask. Check independent ops in parallel,
 // then track only proven zeros on padding. Unproved members fall back to the full scan.
 __device__ __noinline__ void check_banked_members(ShortRoundStorage* storage, uint32_t max_slots,
@@ -898,7 +909,7 @@ __device__ __noinline__ void check_banked_members(ShortRoundStorage* storage, ui
         const unsigned y = w >> 24;
         bool valid = op <= kOpSkipIfColZero;
         if ((op == kOpLoadCol || op == kOpMulCol) && y != 0u) {
-          valid &= (y & 15u) >= 4u && (y & 15u) <= prog.num_ops - pc;
+          valid &= valid_product_run(a.meta + prog.ops_at + 2u * pc, prog.num_ops - pc, dst, y);
         }
         auto touch = [&](uint32_t c) {
           if (c >= remap_cols || shared.prepared.kinds[c] == kInvalidColumn) {
@@ -1066,7 +1077,7 @@ __device__ __noinline__ void scan_member_programs(Storage* storage, uint32_t max
       const uint32_t src_b = (w0 >> 24) & 0xffu;
       if (dst >= max_slots ||
           ((op == kOpLoadCol || op == kOpMulCol) && src_b != 0u &&
-           ((src_b & 15u) < 4u || (src_b & 15u) > prog.num_ops - pc))) {
+           !valid_product_run(a.meta + prog.ops_at + 2u * pc, prog.num_ops - pc, dst, src_b))) {
         prog_err = true;
         break;
       }
