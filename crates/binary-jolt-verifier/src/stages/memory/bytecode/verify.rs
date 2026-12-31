@@ -649,12 +649,22 @@ impl Group {
         ))
     }
 
-    /// The groups of a checked statement, which the prover's queued members follow.
+    /// The groups of a checked statement, which the prover's queued members follow. A
+    /// zero-knowledge row's bigint records send their split reads and activity.
     pub fn for_checked<S: BitsCommitmentScheme>(
         checked: &CheckedInputs<'_, S>,
     ) -> Result<Vec<Self>, ProofDecodeError> {
         let hosting = checked.hosting()?;
-        Self::for_descriptor(checked.families(), &hosting, checked.port_families())
+        let families = checked.families();
+        let mut groups = Self::for_descriptor(families, &hosting, checked.port_families())?;
+        if checked.is_zero_knowledge() {
+            let classes = families.bigint_placement().map_or(&[][..], |p| p.classes());
+            let bigint = groups.iter_mut().filter(|group| matches!(group.family, Family::BigintRecord { .. }));
+            for (group, class) in bigint.zip(classes) {
+                group.fields = BigintRecordReduction::hidden_claim_count(class);
+            }
+        }
+        Ok(groups)
     }
 
     /// Every hosted group of a statement's batch `memory.bytecode` in member

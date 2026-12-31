@@ -52,7 +52,7 @@ pub fn prove_staged<S: BitsCommitmentProver>(
     )
 }
 
-/// Proves on the CPU an execution without Xbigint, which `admission`
+/// Proves on the CPU an execution, which `admission`
 /// admitted under `statement` and `preprocessing`, and whose caller writes the
 /// front: `header` holds the bytes before the trace commitment, `classes` the
 /// row's crossing classes, and `transcript` binds them. `commit` commits the
@@ -77,10 +77,6 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
         Some(mask) => checked.with_arithmetic(mask.arithmetic().clone())?,
         None => checked,
     };
-    if checked.layout().configuration().xbigint() {
-        let unsupported = DomainError::Context("configuration");
-        return Err(BinaryJoltVerifierError::Descriptor(unsupported).into());
-    }
     let parameters = preprocessing.registered_parameters()?;
     let trace = admission.trace(witness)?;
     let front: Front<'_, T, S::TraceState> = Box::new(|rows, transcript| {
@@ -88,7 +84,9 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
         Ok((([header, frame].concat(), classes), state))
     });
     let mut prepared = ProofExecution::new(SourcePreparation::Cpu);
-    if checked.layout().configuration().m() {
+    if checked.layout().configuration().xbigint() {
+        bigint::bind_integer_records(&mut prepared, admission.family());
+    } else if checked.layout().configuration().m() {
         execution::bridged::install_integer_slot(&mut prepared, &checked, witness)?;
     }
     let proved = prepared.run(|execution| {

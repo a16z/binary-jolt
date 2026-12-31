@@ -950,8 +950,8 @@ fn records_host_checks_the_keccak_flags() {
 
 // keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ
 // front under the row's ZK schedule and work cap with its pads and registers its
-// pad-bit claims on `J_bits`. Under M the proof verifies with its hiding
-// auxiliary source in the joint opening; the prover refuses Xbigint.
+// pad-bit claims on `J_bits`. The proof verifies with its hiding auxiliary
+// source in the joint opening.
 #[test]
 fn kind_8_mul_runs_the_bitz_front_with_pads() {
     let m = Configuration::RV64I.with(Addon::M);
@@ -966,16 +966,6 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let seed = Seed::new([7; 32]);
         let prove = || binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
         let (proved, mut logs) = capture(prove);
-        if configuration.xbigint() {
-            let unsupported =
-                BinaryJoltVerifierError::Descriptor(DomainError::Context("configuration"));
-            let refused = BodyError::Prover(BinaryJoltProverError::Verifier(unsupported));
-            assert_eq!(
-                format!("{proved:?}"),
-                format!("{:?}", Err::<(), _>(refused))
-            );
-            continue;
-        }
         let (proof, verifier) = (proved.unwrap(), zk.verifier());
         let digest = verifier.admission().selected_row().digest();
         let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
@@ -1257,6 +1247,24 @@ fn kind_8_proves_a_second_sheet() {
     let (zk, statement, seed) = (&two.preprocessing, &two.statement, Seed::new([7; 32]));
     let backend = BinaryJoltBackend::optimized();
     let proof = binary_jolt_zk_prover::prove(zk, statement, &two.witness, &backend, seed);
+    let verifier = zk.verifier();
+    let digest = verifier.admission().selected_row().digest();
+    let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);
+    verify(&proof.unwrap(), &context.unwrap(), verifier).unwrap();
+}
+
+// keep: (a) a kind-8 proof of one Xbigint call verifies: the Bigint schedule runs the BitZ
+// front with its pads and the hiding auxiliary source, then registers the call's records.
+#[test]
+fn kind_8_proves_an_xbigint_call() {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let call = [Call::MulMod(0, [3, 0, 0, 0], [5, 0, 0, 0])];
+    let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
+    let guest = trace(8, &call, configuration, MBlock::Run(&[]), None, &admission);
+    let (zk, statement, seed) = (&guest.preprocessing, &guest.statement, Seed::new([7; 32]));
+    let backend = BinaryJoltBackend::optimized();
+    let proof = binary_jolt_zk_prover::prove(zk, statement, &guest.witness, &backend, seed);
     let verifier = zk.verifier();
     let digest = verifier.admission().selected_row().digest();
     let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);

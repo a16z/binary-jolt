@@ -604,7 +604,10 @@ policy: P6's sampled rows set these sites. Three widths differ here. The
 logical reduction width is the root's partial and quotient bits. The
 experimental commitment width is `max(log_rows + 1, ADVICE_MU)` packed
 variables. The priced width is the step-4 exponent
-`a = max(a_0, ceil(log2(128P+r)))`. The ZK prover still refuses Xbigint.
+`a = max(a_0, ceil(log2(128P+r)))`. On an Xbigint row the Bigint schedule
+runs this front itself. Each Bigint record class that the records host checks
+sends its split reads and then its activity `a(u)`, and the stage allowance
+adds those fields to the clear byte bound.
 
 #### Committed quotient and binary opening
 
@@ -1037,7 +1040,8 @@ of its integer reservations with `bitz_zk_schedule`.
 - The auxiliary root is P6's root for the selected chain, not S3's priced row. Step 4 prices
   every candidate at `a = max(a_0, ceil(log2(128P+r)))`, but the committed root has the chain's
   own capacity. For one MUL on Xbigint the priced
-  exponent is 17 and the root's is 13.
+  exponent is 17 and the root's is 13. The 13 describes the root's logical layout, before the
+  experimental commitment floor of [Reduction to one column](#reduction-to-one-column).
 - Prime replay meters work against the selector's work cap (160,000 with Xbigint), not the
   clear cap.
 - The entry reprices the clear byte bound from the rebuilt arithmetic, and on an M+Xbigint row

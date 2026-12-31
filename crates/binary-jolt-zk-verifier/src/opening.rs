@@ -177,7 +177,7 @@ impl Coordinates {
 
     /// The same coordinates with a hiding auxiliary source of `2^mu` cells, whose first
     /// `bits` bits are live, joined after the advice source.
-    pub fn with_auxiliary(self, mu: u32, bits: u64) -> Self {
+    pub(crate) fn with_auxiliary(self, mu: u32, bits: u64) -> Self {
         Self {
             auxiliary: Some((mu, bits)),
             ..self
