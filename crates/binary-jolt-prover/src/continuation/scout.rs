@@ -129,12 +129,22 @@ const BATCH_PORTS_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1);
 const BATCH_POST_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 25;
 
 impl SlabCounts {
+    fn port_floors(checkpoints: usize) -> (usize, usize) {
+        (
+            checkpoints.saturating_mul(6).min(524_288),
+            checkpoints.saturating_mul(48).min(4_194_304),
+        )
+    }
+
     fn initial(segments: usize, domains: usize) -> Self {
+        // The peak used for the next slab includes the entry and the lookahead exit.
+        let checkpoints = segments + 2;
+        let (ports, post_words) = Self::port_floors(checkpoints);
         Self {
             tape: segments.saturating_mul(600).min(42_000_000) + BATCH_TAPE_HEADROOM,
-            checkpoints: segments + SCOUT_BATCH_SIZE,
-            ports: segments.saturating_mul(6).min(524_288) + BATCH_PORTS_HEADROOM,
-            post_words: segments.saturating_mul(48).min(4_194_304) + BATCH_POST_HEADROOM,
+            checkpoints: checkpoints + SCOUT_BATCH_SIZE,
+            ports: ports + BATCH_PORTS_HEADROOM,
+            post_words: post_words + BATCH_POST_HEADROOM,
             record_counts: (segments + 64).saturating_mul(domains),
         }
     }
@@ -144,6 +154,7 @@ impl SlabCounts {
         // First touch must not queue behind static key construction on the Rayon pool.
         fn touch<T: Copy>(buffer: &mut Vec<T>, target: usize, value: T) {
             if buffer.try_reserve_exact(target).is_ok() {
+                advise_large_buffer(buffer.spare_capacity_mut());
                 for page in buffer
                     .spare_capacity_mut()
                     .iter_mut()
@@ -155,6 +166,7 @@ impl SlabCounts {
         }
         thread::scope(|scope| {
             if slab.tape.try_reserve_exact(self.tape).is_ok() {
+                advise_large_buffer(slab.tape.spare_capacity_mut());
                 for part in slab
                     .tape
                     .spare_capacity_mut()
@@ -213,8 +225,7 @@ impl SlabCounts {
                 peak.saturating_add(peak / 4).saturating_add(extra)
             }
         };
-        let ports_floor = self.checkpoints.saturating_mul(6).min(524_288);
-        let post_floor = self.checkpoints.saturating_mul(48).min(4_194_304);
+        let (ports_floor, post_floor) = Self::port_floors(self.checkpoints);
         scout.reserve_slab(
             target(self.tape, data.tape.capacity(), BATCH_TAPE_HEADROOM),
             self.checkpoints
