@@ -83,6 +83,6 @@ fn succinct_weight_matches_dense() {
                 .sum()
         };
         let rows: Vec<_> = (1..17).map(row).collect();
-        assert_eq!(weight.rest(main, fold, 1..17, offset), rows);
+        assert_eq!(weight.rest(main, fold, 1..17, offset).unwrap(), rows);
     }
 }

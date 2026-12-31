@@ -64,6 +64,9 @@ pub enum PointsError {
     #[error("index {index} is outside a table of {entries} entries")]
     /// A lookup index is outside the actual table, including non-cube tables.
     TableIndex { index: usize, entries: usize },
+    #[error("cannot sum {rows} rows from offset {offset}")]
+    /// Row sums past memory, or a coordinate past `u64::MAX`.
+    Rows { rows: u64, offset: u64 },
     #[error("router {router:?} reads no factor {factor:?}")]
     /// A slot lookup names a factor outside the router's source list; only a static
     /// mismatch between a caller and `routes::source_list` reaches it.
@@ -123,11 +126,10 @@ pub(crate) fn dyadic_span<F: JoltField>(
     Ok((low, eq_index(high, (first >> log) as usize)?))
 }
 
-/// `eq(point, index)` for a `point` of at most `usize::BITS` coordinates and an
-/// `index` below `2^point.len()`. A longer point overflows the shift.
+/// `eq(point, index)` for an `index` below `2^point.len()`.
 pub(crate) fn eq_bits<F: JoltField>(point: &[F], index: usize) -> F {
     let bit = |(bit, &r): (usize, &F)| {
-        if index >> bit & 1 != 0 {
+        if index.checked_shr(bit as u32).is_some_and(|i| i & 1 != 0) {
             r
         } else {
             F::one() - r
@@ -143,7 +145,6 @@ pub(crate) fn eq_bits<F: JoltField>(point: &[F], index: usize) -> F {
 pub fn shifted_sum<F: JoltField>(point: &[F], offset: u64, f: &[[F; 2]], len: u64) -> F {
     let n = f.len();
     let full = 1u64.checked_shl(n as u32).is_some_and(|size| len >= size);
-    let bit = |value: u64, l: usize| value.checked_shr(l as u32).unwrap_or(0) & 1;
     let at = |l: usize| point.get(l).copied();
     let factor = |l: usize, y: u64| match (at(l), y) {
         (Some(p), 1) => p,
@@ -151,36 +152,15 @@ pub fn shifted_sum<F: JoltField>(point: &[F], offset: u64, f: &[[F; 2]], len: u6
         (None, 1) => F::zero(),
         (None, _) => F::one(),
     };
-    let fx = |l: usize, x: u64| {
-        f.get(l)
-            .map_or_else(F::one, |&[f0, f1]| if x == 1 { f1 } else { f0 })
-    };
     if full && offset.trailing_zeros() as usize >= n {
-        let low = (0..n).map(|l| fx(l, 0) * factor(l, 0) + fx(l, 1) * factor(l, 1));
+        let low = (0..n).map(|l| fx(f, l, 0) * factor(l, 0) + fx(f, l, 1) * factor(l, 1));
         let high = (n..point.len().max(64)).map(|l| factor(l, bit(offset, l)));
         return low.chain(high).fold(F::one(), |acc, x| acc * x);
     }
-    // `state[2·carry + less]`, where `less` is `x mod 2^l < len mod 2^l`.
-    let mut state = [F::one(), F::zero(), F::zero(), F::zero()];
     let top = n.max(point.len()).max(64 - offset.leading_zeros() as usize) + 1;
-    for l in 0..top {
-        let mut next = [F::zero(); 4];
-        for (from, &value) in (0..).zip(&state) {
-            for x in 0..if l < n { 2 } else { 1 } {
-                let sum = x + bit(offset, l) + (from >> 1);
-                let less = if l < n && x != bit(len, l) {
-                    u64::from(x == 0)
-                } else {
-                    from & 1
-                };
-                if let Some(slot) = next.get_mut(((sum >> 1) * 2 + less) as usize) {
-                    *slot += value * fx(l, x) * factor(l, sum & 1);
-                }
-            }
-        }
-        state = next;
-    }
-    let [equal, less, ..] = state;
+    let start = [F::one(), F::zero(), F::zero(), F::zero()];
+    let step = |state, l| advance(state, l, (offset, len), f, |y| factor(l, y));
+    let [equal, less, ..] = (0..top).fold(start, step);
     if full {
         equal + less
     } else {
@@ -198,53 +178,95 @@ pub fn shifted_rows<F: JoltField>(
     offset: u64,
     f: &[[F; 2]],
     len: u64,
-) -> Vec<F> {
+) -> Result<Vec<F>, PointsError> {
     let (m, n) = (fold.len(), f.len());
-    let bit = |value: u64, l: usize| value.checked_shr(l as u32).unwrap_or(0) & 1;
-    let fx = |l: usize, x: u64| {
-        f.get(l)
-            .map_or_else(F::one, |&[f0, f1]| if x == 1 { f1 } else { f0 })
-    };
-    // `state[2·carry + less]`, where `less` is `x mod 2^l < len mod 2^l`.
-    let mut state = [F::one(), F::zero(), F::zero(), F::zero()];
-    for (l, &p) in fold.iter().enumerate() {
-        let mut next = [F::zero(); 4];
-        for (from, &value) in (0..).zip(&state) {
-            for x in 0..if l < n { 2 } else { 1 } {
-                let sum = x + bit(offset, l) + (from >> 1);
-                let less = match (x, bit(len, l)) {
-                    (0, 1) => 1,
-                    (1, 0) => 0,
-                    _ => from & 1,
-                };
-                let t = if sum & 1 == 1 { p } else { F::one() - p };
-                if let Some(slot) = next.get_mut(((sum >> 1) * 2 + less) as usize) {
-                    *slot += value * fx(l, x) * t;
-                }
+    let mut sums = row_zeros(&rows, offset)?;
+    let start = [F::one(), F::zero(), F::zero(), F::zero()];
+    let step = |state, (l, &p): (usize, &F)| {
+        advance(state, l, (offset, len), f, |y| {
+            if y == 1 {
+                p
+            } else {
+                F::one() - p
             }
-        }
-        state = next;
-    }
+        })
+    };
+    let state = fold.iter().enumerate().fold(start, step);
     let shr = |v: u64| v.checked_shr(m as u32).unwrap_or(0);
     let (shift, end) = (shr(offset), shr(len));
     let size = 1u64
         .checked_shl(n.saturating_sub(m) as u32)
         .unwrap_or(u64::MAX);
-    let mut sums = vec![F::zero(); rows.clone().count()];
     for (from, &value) in (0..).zip(&state) {
         // Row `first + h` holds the `x` with `x >> |fold| = h`, which needs `h < size` and
-        // `x < len`: `h < end`, or `h = end` with the low bits below `len`'s.
-        let first = shift + (from >> 1);
+        // `x < len`: `h < end`, or `h = end` with the low bits below `len`'s. A carry past
+        // `u64::MAX` reaches no row.
+        let Some(first) = shift.checked_add(from >> 1) else {
+            continue;
+        };
         let top = end.saturating_add(from & 1).min(size);
         for h in rows.start.saturating_sub(first)..rows.end.saturating_sub(first).min(top) {
-            let product = (m..n).map(|l| fx(l, bit(h, l - m)));
+            let product = (m..n).map(|l| fx(f, l, bit(h, l - m)));
             let slot = usize::try_from(first + h - rows.start).ok();
             if let Some(slot) = slot.and_then(|slot| sums.get_mut(slot)) {
                 *slot += value * product.fold(F::one(), |acc, y| acc * y);
             }
         }
     }
-    sums
+    Ok(sums)
+}
+
+/// Bit `l` of `value`, zero from bit 64 on.
+fn bit(value: u64, l: usize) -> u64 {
+    value.checked_shr(l as u32).unwrap_or(0) & 1
+}
+
+/// `f[l][x]`, one past the factors.
+fn fx<F: JoltField>(f: &[[F; 2]], l: usize, x: u64) -> F {
+    f.get(l)
+        .map_or_else(F::one, |&[f0, f1]| if x == 1 { f1 } else { f0 })
+}
+
+/// One bit `l` of the carry and comparison automaton of [`shifted_sum`] and [`shifted_rows`]:
+/// `state[2·carry + less]` holds the sum over the low `l` bits of `x`, with `less` for
+/// `x mod 2^l < len mod 2^l`, and `eq(y)` weighs bit `l` of `offset + x` being `y`. Bit `l` of
+/// `x` is free below `f.len()` and zero from there on.
+fn advance<F: JoltField>(
+    state: [F; 4],
+    l: usize,
+    (offset, len): (u64, u64),
+    f: &[[F; 2]],
+    eq: impl Fn(u64) -> F,
+) -> [F; 4] {
+    let mut next = [F::zero(); 4];
+    for (from, &value) in (0..).zip(&state) {
+        for x in 0..if l < f.len() { 2 } else { 1 } {
+            let sum = x + bit(offset, l) + (from >> 1);
+            let less = match (x, bit(len, l)) {
+                (0, 1) => 1,
+                (1, 0) => 0,
+                _ => from & 1,
+            };
+            if let Some(slot) = next.get_mut(((sum >> 1) * 2 + less) as usize) {
+                *slot += value * fx(f, l, x) * eq(sum & 1);
+            }
+        }
+    }
+    next
+}
+
+/// A zero for each row of `rows`, reserved fallibly; `offset` only labels the error.
+pub fn row_zeros<F: JoltField>(rows: &Range<u64>, offset: u64) -> Result<Vec<F>, PointsError> {
+    let count = rows.end.saturating_sub(rows.start);
+    let error = || PointsError::Rows {
+        rows: count,
+        offset,
+    };
+    let mut zeros = Vec::new();
+    let count = usize::try_from(count).map_err(|_| error())?;
+    zeros.try_reserve_exact(count).map_err(|_| error())?;
+    zeros.resize(count, F::zero());
+    Ok(zeros)
 }
 
 /// Adds `w·eq(fold, t mod 2^|fold|)` to entry `(t >> |fold|) − first` of `rows`, when that row

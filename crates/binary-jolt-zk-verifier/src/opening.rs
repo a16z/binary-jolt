@@ -21,7 +21,9 @@ use binary_jolt_verifier::advice::MIN_LOG_WORDS;
 use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
-use binary_jolt_verifier::points::{add_row_entry, eq_index, shifted_rows, shifted_sum};
+use binary_jolt_verifier::points::{
+    add_row_entry, eq_index, row_zeros, shifted_rows, shifted_sum, PointsError,
+};
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
@@ -32,6 +34,7 @@ use binary_jolt_verifier::whir::verify::SourceWeight;
 use binary_jolt_zk_common::residual::eq_table;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
+use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use thiserror::Error;
@@ -1111,24 +1114,22 @@ impl Weight {
                 *slot += map(e);
             }
         }
-        let first = self.cells.partition_point(|&(x, _)| x < from);
-        let cells = self.cells.get(first..).unwrap_or_default().iter();
-        for &(x, w) in cells.take_while(|&&(x, _)| x < end) {
+        for &(x, w) in self.singles(from..end) {
             if let Some(slot) = out.get_mut(x - from) {
                 *slot += w;
             }
         }
     }
 
-    /// `Σ_i c_i (eval(start, f_i, hi) − eval(start, f_i, lo))` over the pieces, at `lo..hi`
-    /// the part of `cells` a piece covers from its `start`, with `f_i` the product form of its
-    /// Frobenius term `i`, and `eval` returning `size` values. The pieces run serially: their
-    /// work is too small to repay a parallel split.
-    fn piece_sums<E>(&self, cells: &Range<usize>, size: usize, eval: E) -> Vec<F128>
+    /// Adds `Σ_i c_i (eval(start, f_i, hi) − eval(start, f_i, lo))` over the pieces to `sums`,
+    /// at `lo..hi` the part of `cells` a piece covers from its `start`, with `f_i` the product
+    /// form of its Frobenius term `i`, and `eval` returning a value per entry of `sums`. The
+    /// pieces run serially: their work is too small to repay a parallel split.
+    fn piece_sums<E, Er>(&self, cells: &Range<usize>, sums: &mut [F128], eval: E) -> Result<(), Er>
     where
-        E: Fn(u64, &[[F128; 2]], u64) -> Vec<F128>,
+        E: Fn(u64, &[[F128; 2]], u64) -> Result<Vec<F128>, Er>,
     {
-        let piece = |piece: &Piece| {
+        for piece in &self.pieces {
             let Term {
                 start,
                 point: p,
@@ -1136,29 +1137,27 @@ impl Weight {
                 weight,
             } = &piece.term;
             let bound = |t: usize| t.saturating_sub(*start).min(*len) as u64;
-            let (lo, hi, mut sums) = (bound(cells.start), bound(cells.end), vec![ZERO; size]);
+            let (lo, hi) = (bound(cells.start), bound(cells.end));
             let mut p = p.clone();
             for &c in weight.iter().filter(|_| lo < hi) {
                 if c != ZERO {
                     let f: Vec<_> = p.iter().map(|&p| [ONE + p, p]).collect();
-                    let low = (lo > 0).then(|| eval(*start as u64, &f, lo));
-                    let high = eval(*start as u64, &f, hi);
+                    let low = if lo > 0 {
+                        eval(*start as u64, &f, lo)?
+                    } else {
+                        Vec::new()
+                    };
+                    let high = eval(*start as u64, &f, hi)?;
                     for (i, (sum, high)) in sums.iter_mut().zip(high).enumerate() {
-                        let low = low.as_ref().and_then(|low| low.get(i).copied());
-                        *sum += c * (high - low.unwrap_or(ZERO));
+                        *sum += c * (high - low.get(i).copied().unwrap_or(ZERO));
                     }
                 }
                 for p in &mut p {
                     *p = square(*p);
                 }
             }
-            sums
-        };
-        let add = |mut a: Vec<F128>, b: Vec<F128>| {
-            a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
-            a
-        };
-        self.pieces.iter().map(piece).fold(vec![ZERO; size], add)
+        }
+        Ok(())
     }
 
     /// The single cells in `cells`.
@@ -1175,8 +1174,10 @@ impl SourceWeight for Weight {
     }
 
     fn main(&self, main: usize, point: &[F128], offset: u64) -> F128 {
-        let eval = |start, f: &[_], len| vec![shifted_sum(point, offset + start, f, len)];
-        let mut sum = self.piece_sums(&(0..main), 1, eval).iter().sum();
+        let eval = |start, f: &[_], len| Ok(vec![shifted_sum(point, offset + start, f, len)]);
+        let mut sum = [ZERO];
+        let Ok(()) = self.piece_sums::<_, Infallible>(&(0..main), &mut sum, eval);
+        let [mut sum] = sum;
         for &(x, w) in self.singles(0..main) {
             let t = usize::try_from(offset + x as u64).ok();
             sum += w * t.and_then(|t| eq_index(point, t).ok()).unwrap_or(ZERO);
@@ -1205,13 +1206,25 @@ impl SourceWeight for Weight {
     }
 
     /// The pointer indicators lie below `clear`, which is at most `main`.
-    fn rest(&self, main: usize, fold: &[F128], rows: Range<u64>, offset: u64) -> Vec<F128> {
-        let eval = |start, f: &[_], len| shifted_rows(fold, rows.clone(), offset + start, f, len);
-        let mut sums = self.piece_sums(&(main..self.len), rows.clone().count(), eval);
+    fn rest(
+        &self,
+        main: usize,
+        fold: &[F128],
+        rows: Range<u64>,
+        offset: u64,
+    ) -> Result<Vec<F128>, PointsError> {
+        let mut sums = row_zeros(&rows, offset)?;
+        let error = || PointsError::Rows {
+            rows: rows.end.saturating_sub(rows.start),
+            offset,
+        };
+        let at = |x: u64| offset.checked_add(x).ok_or_else(error);
+        let eval = |start, f: &[_], len| shifted_rows(fold, rows.clone(), at(start)?, f, len);
+        self.piece_sums(&(main..self.len), &mut sums, eval)?;
         for &(x, w) in self.singles(main..self.len) {
-            add_row_entry(&mut sums, rows.start, fold, offset + x as u64, w);
+            add_row_entry(&mut sums, rows.start, fold, at(x as u64)?, w);
         }
-        sums
+        Ok(sums)
     }
 }
 

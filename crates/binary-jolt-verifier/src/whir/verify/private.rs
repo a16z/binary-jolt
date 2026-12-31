@@ -4,7 +4,7 @@
 
 use super::body::ordered::Messages;
 use super::*;
-use crate::points::{add_row_entry, shifted_rows, shifted_sum};
+use crate::points::{add_row_entry, row_zeros, shifted_rows, shifted_sum, PointsError};
 use crate::whir::code::coordinates;
 use crate::whir::fold::LeafFold;
 use crate::whir::lanes::{PrivateJoin, SourceLanes};
@@ -32,14 +32,15 @@ pub trait SourceWeight {
     /// `Σ_(t < main) w[t]·eq(point, offset + t)`.
     fn main(&self, main: usize, point: &[OpeningElement], offset: u64) -> OpeningElement;
     /// `Σ_(t ≥ main) w[t]·eq(fold, (offset + t) mod 2^|fold|)` on each row
-    /// `(offset + t) >> |fold|` in `rows`, from `rows.start`.
+    /// `(offset + t) >> |fold|` in `rows`, from `rows.start`. Rows past memory and a
+    /// coordinate past `u64::MAX` are typed errors.
     fn rest(
         &self,
         main: usize,
         fold: &[OpeningElement],
         rows: Range<u64>,
         offset: u64,
-    ) -> Vec<OpeningElement>;
+    ) -> Result<Vec<OpeningElement>, PointsError>;
 }
 
 /// A dense weight, for tests.
@@ -61,12 +62,12 @@ impl SourceWeight for Vec<OpeningElement> {
         fold: &[OpeningElement],
         rows: Range<u64>,
         offset: u64,
-    ) -> Vec<OpeningElement> {
-        let mut sums = vec![OpeningElement::zero(); rows.clone().count()];
+    ) -> Result<Vec<OpeningElement>, PointsError> {
+        let mut sums = row_zeros(&rows, offset)?;
         for (&w, t) in self.iter().zip(offset..).skip(main) {
             add_row_entry(&mut sums, rows.start, fold, t, w);
         }
-        sums
+        Ok(sums)
     }
 }
 
@@ -139,9 +140,9 @@ impl PrivateTrace {
             PrivateClaim {
                 sigma,
                 carried: (carried, move |fold: &[OpeningElement], rows| {
-                    Ok(weight
-                        .as_ref()
-                        .map_or_else(Vec::new, |w| w.rest(main, fold, rows, 0)))
+                    let rest = weight.as_ref().map(|w| w.rest(main, fold, rows, 0));
+                    rest.unwrap_or(Ok(Vec::new()))
+                        .map_err(WhirError::PointEvaluation)
                 }),
                 runs: Vec::new(),
                 main: move |q: &[OpeningElement]| {
@@ -354,24 +355,30 @@ fn joined<'a, T: FieldTranscript<F128>>(
     }
     let carried = |fold: &[OpeningElement], rows: Range<u64>| {
         let point: Vec<_> = q.iter().chain(fold).copied().collect();
-        let mut sums = vec![OpeningElement::zero(); rows.clone().count()];
-        let add = |sums: &mut [OpeningElement], values: Vec<_>, scale| {
+        let mut sums = row_zeros(&rows, 0).map_err(WhirError::PointEvaluation)?;
+        let add = |sums: &mut [OpeningElement], values: Result<Vec<_>, _>, scale| {
+            let values = values.map_err(WhirError::PointEvaluation)?;
+            if values.len() != sums.len() {
+                return Err(invalid.clone());
+            }
             for (sum, value) in sums.iter_mut().zip(values) {
                 *sum += scale * value;
             }
+            Ok(())
         };
+        let shifted = |t: u64, shift| t.checked_add(shift).ok_or(invalid.clone());
         for ((weight, (main, _, runs, cells)), &shift) in weights.iter().zip(&entered).zip(&shifts)
         {
             let rest = weight.rest(*main, &point, rows.clone(), shift);
-            add(&mut sums, rest, OpeningElement::one());
+            add(&mut sums, rest, OpeningElement::one())?;
             for run in runs {
                 run.check()?;
-                let at = run.at + shift;
+                let at = shifted(run.at, shift)?;
                 let run_sums = shifted_rows(&point, rows.clone(), at, &run.factors, run.len);
-                add(&mut sums, run_sums, run.scale);
+                add(&mut sums, run_sums, run.scale)?;
             }
             for &(t, w) in cells {
-                add_row_entry(&mut sums, rows.start, &point, t + shift, w);
+                add_row_entry(&mut sums, rows.start, &point, shifted(t, shift)?, w);
             }
         }
         Ok(sums)

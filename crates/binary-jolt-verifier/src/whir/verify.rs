@@ -934,6 +934,7 @@ pub(super) fn point_error(error: PointsError) -> WhirError {
         | PointsError::BytecodeConfiguration { .. }
         | PointsError::PublicWordOutsideMask { .. }
         | PointsError::TableIndex { .. }
+        | PointsError::Rows { .. }
         | PointsError::MissingFactor { .. }
         | PointsError::RamOrderDuplicate { .. }
         | PointsError::RamOrderMissing { .. }) => WhirError::PointEvaluation(error),

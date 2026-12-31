@@ -306,7 +306,7 @@ impl Walk {
                     let row = |t: usize| (t as u64).checked_shr(fold.len() as u32).unwrap_or(0);
                     let touched = row(main)..row(main + carry - 1) + 1;
                     let sums = carried(fold, touched.clone())?;
-                    add_rows(&mut suffix, rows, touched.start, sums.into_iter())?;
+                    add_rows(&mut suffix, rows, touched, sums.into_iter())?;
                 }
                 batch.extend_from_slice(runs);
             }
@@ -448,8 +448,8 @@ fn add_tail_run(
 /// Adds `run` from flat coordinate `main` on: by [`shifted_rows`] over the suffix rows it
 /// touches when it spans at least 512 coordinates per row, else into `dense`, the
 /// batch's weights from `main` on that the caller folds once with [`add_tail_run`].
-/// A run past the suffix, past `u64::MAX` or with fewer factors than its length
-/// needs is a mismatch.
+/// A run with a row outside the suffix, past `u64::MAX` or with fewer factors than its
+/// length needs is a mismatch, before either path evaluates it.
 fn add_tail_sum(
     suffix: &mut [OpeningElement],
     (fold, rows): (&[OpeningElement], usize),
@@ -466,18 +466,19 @@ fn add_tail_sum(
         .checked_add(len)
         .ok_or(WhirError::ClosingIdentityMismatch)?;
     let (first, last) = (shift(run.at), shift(last));
+    let inside = rows as u64..rows.saturating_add(suffix.len()) as u64;
+    if !inside.contains(&first) || !inside.contains(&last) {
+        return Err(WhirError::ClosingIdentityMismatch);
+    }
     if run.len >= (last - first + 1).saturating_mul(512) {
         return row_sums(suffix, (fold, first..=last), rows, run);
     }
-    let width = 1usize.checked_shl(fold.len() as u32);
-    let cap = rows.checked_add(suffix.len()).zip(width);
-    let cap = cap.and_then(|(rows, width)| rows.checked_mul(width)?.checked_sub(main));
     let start = usize::try_from(run.at)
         .ok()
         .and_then(|at| at.checked_sub(main));
     let end = start.zip(usize::try_from(run.len).ok());
     let end = end.and_then(|(start, len)| start.checked_add(len));
-    let (Some(start), Some(end)) = (start, end.filter(|&end| cap.is_some_and(|c| end <= c))) else {
+    let (Some(start), Some(end)) = (start, end) else {
         return Err(WhirError::ClosingIdentityMismatch);
     };
     if dense.len() < end {
@@ -499,21 +500,26 @@ fn row_sums(
 ) -> Result<(), WhirError> {
     let touched = *touched.start()..touched.end().saturating_add(1);
     let sums = shifted_rows(fold, touched.clone(), run.at, &run.factors, run.len);
-    let sums = sums.into_iter().map(|sum| run.scale * sum);
-    add_rows(suffix, rows, touched.start, sums)
+    let sums = sums.map_err(WhirError::PointEvaluation)?;
+    add_rows(
+        suffix,
+        rows,
+        touched,
+        sums.into_iter().map(|sum| run.scale * sum),
+    )
 }
 
-/// Adds `values` to the rows of `suffix` from `first`, counted from `rows`.
+/// Adds `values`, one per row of `touched`, to those rows of `suffix`, counted from `rows`.
 fn add_rows(
     suffix: &mut [OpeningElement],
     rows: usize,
-    first: u64,
+    touched: Range<u64>,
     values: impl ExactSizeIterator<Item = OpeningElement>,
 ) -> Result<(), WhirError> {
-    let start = usize::try_from(first)
-        .ok()
-        .and_then(|f| f.checked_sub(rows));
-    let slots = start.and_then(|s| suffix.get_mut(s..s.checked_add(values.len())?));
+    let range = |at: u64| usize::try_from(at).ok()?.checked_sub(rows);
+    let slots = range(touched.start).zip(range(touched.end));
+    let slots = slots.filter(|&(start, end)| end.checked_sub(start) == Some(values.len()));
+    let slots = slots.and_then(|(start, end)| suffix.get_mut(start..end));
     for (slot, value) in slots
         .ok_or(WhirError::ClosingIdentityMismatch)?
         .iter_mut()
@@ -616,7 +622,8 @@ mod tests {
     }
 
     // keep: (e) a run outside the suffix's coordinates [32, 40) is rejected, also
-    // when its end overflows, and a run too long to expand is a typed error
+    // when its end overflows or its rows are too many to sum, and a run too long to
+    // expand is a typed error
     #[test]
     fn runs_past_the_suffix_are_rejected() {
         let (one, fold) = (OpeningElement::one(), [OpeningElement::from_raw(7); 3]);
@@ -637,6 +644,13 @@ mod tests {
                 Err(WhirError::ClosingIdentityMismatch)
             ));
         }
+        let huge = Run {
+            factors: vec![[one, one]; 63],
+            ..run(2048, 1 << 63)
+        };
+        let mut suffix = [OpeningElement::zero()];
+        let huge = add_tail_sum(&mut suffix, (&[one; 9], 4), (2048, &mut Vec::new()), &huge);
+        assert!(matches!(huge, Err(WhirError::ClosingIdentityMismatch)));
         assert!(matches!(
             Run::basis(&[one; 65], one, 0..1 << 59)[0].values(),
             Err(WhirError::Allocation { .. })
