@@ -135,14 +135,14 @@ fn builder_rejects_injected_indices() {
     }
     let duplicate = Err(RowError::Duplicate { ordinal: 1 });
     assert_eq!(recording.open(&event(0), send), duplicate);
-    let ahead = AffineRow::masked(f(1), PadIndex(4));
+    let ahead = recording.value(AffineRow::masked(f(1), PadIndex(4)));
     assert_eq!(
-        recording.product(ahead, x.clone()),
+        recording.product(ahead, x),
         Err(RowError::Dependency(ResidualVar::Pad(PadIndex(4))))
     );
     assert_eq!(recording.define_auxiliary(x), Err(RowError::Auxiliary));
-    let own_slot = AffineRow::variable(ResidualVar::Witness(0));
     let mut recording = opened();
+    let own_slot = recording.value(AffineRow::variable(ResidualVar::Witness(0)));
     let x = recording.read(PadIndex(0), f(1)).unwrap();
     assert_eq!(
         recording.product(x, own_slot),
@@ -196,7 +196,7 @@ fn obligations_come_from_producers() {
         let mut recording = Recording::new(&plan).unwrap();
         recording.open(&event(0), Action::Skip).unwrap();
         recording.open(&event(1), Action::Send).unwrap();
-        let first = recording.read(PadIndex(0), f(1));
+        let first = recording.read(PadIndex(0), f(1)).map(|x| recording.form(x));
         assert_eq!(first, Ok(AffineRow::masked(f(1), PadIndex(0))));
         for pad in 1..3 {
             assert!(recording.read(PadIndex(pad), f(1)).is_ok());
@@ -273,7 +273,10 @@ fn steps_number_the_sends_in_tape_order() {
         recording.open(&event_id, action).unwrap();
         for pad in pads {
             let row = recording.private(f(1)).unwrap();
-            assert_eq!(variables(&row), [ResidualVar::Pad(PadIndex(pad))]);
+            assert_eq!(
+                variables(&recording.form(row)),
+                [ResidualVar::Pad(PadIndex(pad))]
+            );
         }
     }
     assert!(steps.next().is_none());

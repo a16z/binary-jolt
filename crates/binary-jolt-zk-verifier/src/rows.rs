@@ -10,7 +10,9 @@
 //! equality of products takes one product row for all its pairs; an equality
 //! without products takes an affine row. Neither domain reveals a value.
 //! A failed read still returns a value, so both domains keep their first
-//! error, and `finish` reports it.
+//! error, and `finish` reports it. A recording value is an entry of an
+//! operation tape that keeps each sum and scale unexpanded; a row expands it
+//! once, when it stores it.
 
 use crate::residual::Shape;
 use binary_jolt_verifier::domain::{PrimeWork, StageDomain, TraceRead};
@@ -21,6 +23,8 @@ use binary_jolt_zk_common::{
     Action, AffineRow, EventId, PadIndex, PadLayout, ProductPair, ProductRow, ResidualRelation,
     ResidualVar, F128,
 };
+use std::cell::RefCell;
+use std::collections::BinaryHeap;
 use std::iter::Enumerate;
 use std::ops::Range;
 use std::slice::Iter;
@@ -34,7 +38,8 @@ use std::slice::Iter;
 mod tests;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
-type Pair = (AffineRow<F128>, AffineRow<F128>);
+type Pair = (Node, Node);
+type Rows = (AffineRow<F128>, AffineRow<F128>);
 
 /// A deferred opening claim: its identity, its value and the trace read it names.
 pub type Obligation = (ObligationId, AffineRow<F128>, TraceRead);
@@ -292,10 +297,38 @@ impl StageDomain for Counting {
     }
 }
 
+/// A value of the recording domain: an entry of its operation tape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Node(usize);
+
+/// A tape entry: an affine form, or `a + s·b` over earlier entries `a` and
+/// `b`, with `b` absent for `s·a`.
+#[derive(Debug)]
+enum Op {
+    Leaf(AffineRow<F128>),
+    Sum(usize, Option<usize>, F128),
+}
+
+/// Adds `weight` to entry `at`, opening it on its first weight. Entries open in tape order
+/// and close from the last, so each closes after every entry that reaches it.
+fn reach(weights: &mut [Option<F128>], open: &mut BinaryHeap<usize>, at: usize, weight: F128) {
+    match weights.get_mut(at) {
+        Some(Some(sum)) => *sum += weight,
+        Some(slot) => {
+            *slot = Some(weight);
+            open.push(at);
+        }
+        None => {}
+    }
+}
+
 /// The recording domain over a counted [`Plan`].
 #[derive(Debug)]
 pub struct Recording<'p> {
     plan: &'p Plan,
+    ops: RefCell<Vec<Op>>,
+    /// The weights of [`Self::form`]'s open entries, all `None` between calls.
+    weights: RefCell<Vec<Option<F128>>>,
     sends: usize,
     steps: Steps<'p>,
     tape: usize,
@@ -312,6 +345,8 @@ impl<'p> Recording<'p> {
     pub fn new(plan: &'p Plan) -> Result<Self, RowError> {
         Ok(Self {
             plan,
+            ops: RefCell::default(),
+            weights: RefCell::default(),
             sends: plan.layout()?.auxiliary.start,
             steps: plan.steps(),
             tape: 0,
@@ -346,8 +381,58 @@ impl<'p> Recording<'p> {
         Err(RowError::Order { ordinal })
     }
 
+    /// The value `row`.
+    pub fn value(&self, row: AffineRow<F128>) -> Node {
+        self.push(Op::Leaf(row))
+    }
+
+    /// The affine form of `node`, like terms merged in variable order. As in
+    /// [`AffineRow::add_scaled`], a term keeps a coefficient that cancels.
+    pub fn form(&self, node: Node) -> AffineRow<F128> {
+        let ops = self.ops.borrow();
+        let mut weights = self.weights.borrow_mut();
+        weights.resize(ops.len(), None);
+        let mut form = AffineRow::constant(F128::default());
+        let mut open = BinaryHeap::new();
+        reach(&mut weights, &mut open, node.0, F128::from_raw(1));
+        while let Some(at) = open.pop() {
+            let weight = weights
+                .get_mut(at)
+                .and_then(Option::take)
+                .unwrap_or_default();
+            match ops.get(at) {
+                Some(Op::Leaf(row)) => {
+                    form.constant += weight * row.constant;
+                    let terms = row.terms.iter().map(|&(x, c)| (x, weight * c));
+                    form.terms.extend(terms);
+                }
+                Some(&Op::Sum(a, Some(b), scale)) => {
+                    reach(&mut weights, &mut open, a, weight);
+                    reach(&mut weights, &mut open, b, weight * scale);
+                }
+                Some(&Op::Sum(a, None, scale)) => reach(&mut weights, &mut open, a, weight * scale),
+                None => {}
+            }
+        }
+        form.terms.sort_by_key(|&(x, _)| x);
+        form.terms.dedup_by(|(x, c), (y, d)| {
+            let same = x == y;
+            if same {
+                *d += *c;
+            }
+            same
+        });
+        form
+    }
+
+    fn push(&self, op: Op) -> Node {
+        let mut ops = self.ops.borrow_mut();
+        ops.push(op);
+        Node(ops.len() - 1)
+    }
+
     /// The send `sent` of pad `pad`, which must be the open event's next pad.
-    pub fn read(&mut self, pad: PadIndex, sent: F128) -> Result<AffineRow<F128>, RowError> {
+    pub fn read(&mut self, pad: PadIndex, sent: F128) -> Result<Node, RowError> {
         let next = self.next;
         let expected = self.open.as_ref().filter(|open| open.contains(&next));
         if expected.is_none() || pad.0 != next {
@@ -357,7 +442,7 @@ impl<'p> Recording<'p> {
             });
         }
         self.next += 1;
-        Ok(AffineRow::masked(sent, pad))
+        Ok(self.value(AffineRow::masked(sent, pad)))
     }
 
     /// Registers `value`, which `read` names, as the next deferred opening
@@ -451,7 +536,7 @@ impl<'p> Recording<'p> {
 
     /// Checks the next product row against the plan: its operands, its pair
     /// count and whether it defines the next slot.
-    fn row(&self, first: &Pair, rest: &[Pair], defines: bool) -> Result<(), RowError> {
+    fn row(&self, first: &Rows, rest: &[Rows], defines: bool) -> Result<(), RowError> {
         for (x, y) in std::iter::once(first).chain(rest) {
             self.defined(x)?;
             self.defined(y)?;
@@ -477,31 +562,27 @@ impl<'p> Recording<'p> {
 }
 
 impl ClaimDomain<F128> for Recording<'_> {
-    type Value = AffineRow<F128>;
+    type Value = Node;
     type Error = RowError;
 
-    fn constant(&self, value: F128) -> AffineRow<F128> {
-        AffineRow::constant(value)
+    fn constant(&self, value: F128) -> Node {
+        self.value(AffineRow::constant(value))
     }
 
-    fn add(&self, lhs: &AffineRow<F128>, rhs: &AffineRow<F128>) -> AffineRow<F128> {
-        lhs.add_scaled(rhs, F128::from_raw(1))
+    fn add(&self, lhs: &Node, rhs: &Node) -> Node {
+        self.push(Op::Sum(lhs.0, Some(rhs.0), F128::from_raw(1)))
     }
 
-    fn scale(&self, value: &AffineRow<F128>, scale: F128) -> AffineRow<F128> {
-        value.scale(scale)
+    fn scale(&self, value: &Node, scale: F128) -> Node {
+        self.push(Op::Sum(value.0, None, scale))
     }
 
-    fn define_auxiliary(&mut self, _: AffineRow<F128>) -> Result<AffineRow<F128>, RowError> {
+    fn define_auxiliary(&mut self, _: Node) -> Result<Node, RowError> {
         self.keep(Err(RowError::Auxiliary))
     }
 
-    fn product(
-        &mut self,
-        x: AffineRow<F128>,
-        y: AffineRow<F128>,
-    ) -> Result<AffineRow<F128>, RowError> {
-        let pair = (x, y);
+    fn product(&mut self, x: Node, y: Node) -> Result<Node, RowError> {
+        let pair = (self.form(x), self.form(y));
         let checked = self.row(&pair, &[], true);
         self.keep(checked)?;
         let slot = self.definitions.len();
@@ -517,15 +598,21 @@ impl ClaimDomain<F128> for Recording<'_> {
             rest: Vec::new(),
             z: z.clone(),
         });
-        Ok(z)
+        Ok(self.value(z))
     }
 
     fn products_into(
         &mut self,
         first: Pair,
         rest: Vec<Pair>,
-        target: AffineRow<F128>,
+        target: Node,
     ) -> Result<(), RowError> {
+        let forms = |(x, y): Pair| (self.form(x), self.form(y));
+        let (first, rest) = (
+            forms(first),
+            rest.into_iter().map(forms).collect::<Vec<_>>(),
+        );
+        let target = self.form(target);
         let checked = self
             .row(&first, &rest, false)
             .and_then(|()| self.defined(&target));
@@ -539,7 +626,8 @@ impl ClaimDomain<F128> for Recording<'_> {
         Ok(())
     }
 
-    fn check_zero(&mut self, value: AffineRow<F128>) -> Result<(), RowError> {
+    fn check_zero(&mut self, value: Node) -> Result<(), RowError> {
+        let value = self.form(value);
         let row = self.affine.len();
         let checked = self.defined(&value).and_then(|()| {
             (row < self.plan.affine).then_some(()).ok_or(count(
@@ -555,15 +643,14 @@ impl ClaimDomain<F128> for Recording<'_> {
 }
 
 impl StageDomain for Recording<'_> {
-    fn private(&mut self, wire: F128) -> Read<AffineRow<F128>> {
+    fn private(&mut self, wire: F128) -> Read<Node> {
         let read = self.read(PadIndex(self.next), wire);
-        Ok(self
-            .keep(read)
-            .unwrap_or_else(|_| AffineRow::constant(wire)))
+        Ok(self.keep(read).unwrap_or_else(|_| self.constant(wire)))
     }
 
-    fn oblige_trace(&mut self, obligation: impl FnOnce(&Self) -> (AffineRow<F128>, TraceRead)) {
+    fn oblige_trace(&mut self, obligation: impl FnOnce(&Self) -> (Node, TraceRead)) {
         let (claim, read) = obligation(self);
+        let claim = self.form(claim);
         let last = self.tape.checked_sub(1).and_then(|i| self.plan.tape.get(i));
         if let Some((event, _)) = last.cloned() {
             if let Err(error) = self.oblige(&event.id(), claim, read) {
