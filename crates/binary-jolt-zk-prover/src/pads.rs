@@ -5,16 +5,20 @@
 use crate::seed::{EventOrdinal, Session, StreamError};
 use binary_jolt_integer::ProofPrime;
 use binary_jolt_prover::bitz::piop::IntegerMask;
+use binary_jolt_prover::error::BinaryJoltProverError;
+use binary_jolt_verifier::bitz::auxiliary::AuxHiding;
 use binary_jolt_verifier::bitz::piop::{IntegerLayout, IntegerPads};
 use binary_jolt_verifier::bitz::prepared::ArithmeticShape;
 use binary_jolt_verifier::domain::BatchedTarget;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use binary_jolt_zk_common::rows::{Event, RowError};
 use binary_jolt_zk_common::{Action, EventId, Sends, F128};
 use binary_jolt_zk_verifier::prime;
 use binary_jolt_zk_verifier::rows::{Plan, Steps};
 use std::borrow::Cow;
+use std::sync::Arc;
 
 #[cfg(test)]
 #[expect(
@@ -73,11 +77,27 @@ pub fn integer_pads(
     Ok(pads)
 }
 
-/// The integer pads of a proof, which mask its prime sends, and the BitZ
-/// schedule of its records.
-pub struct Masks(pub Vec<Vec<u8>>, pub ArithmeticShape);
+/// Commits a hiding auxiliary source's rows on the transcript and returns its root and
+/// answers.
+pub type CommitAuxiliary<'a> = Box<
+    dyn Fn(
+            &AuxHiding,
+            &Arc<[[u64; 4]]>,
+            &mut BinaryJoltTranscript,
+        ) -> Result<WhirCommitment, BinaryJoltProverError>
+        + Sync
+        + 'a,
+>;
 
-impl IntegerMask for Masks {
+/// The integer pads of a proof, which mask its prime sends, the BitZ schedule
+/// of its records and the commitment of a hiding auxiliary source.
+pub struct Masks<'a>(
+    pub Vec<Vec<u8>>,
+    pub ArithmeticShape,
+    pub Option<CommitAuxiliary<'a>>,
+);
+
+impl IntegerMask for Masks<'_> {
     fn arithmetic(&self) -> &ArithmeticShape {
         &self.1
     }
@@ -94,6 +114,19 @@ impl IntegerMask for Masks {
         mut transcript: BinaryJoltTranscript,
     ) -> Result<BatchedTarget<'q>, BinaryJoltVerifierError> {
         prime::batch(fq, shape, body, &mut transcript)
+    }
+
+    fn commit_auxiliary(
+        &self,
+        hiding: &AuxHiding,
+        rows: &Arc<[[u64; 4]]>,
+        transcript: &mut BinaryJoltTranscript,
+    ) -> Result<WhirCommitment, BinaryJoltProverError> {
+        let commit = self.2.as_ref();
+        let commit = commit.ok_or(BinaryJoltVerifierError::HiddenValue {
+            check: "auxiliary commitment",
+        })?;
+        commit(hiding, rows, transcript)
     }
 }
 
