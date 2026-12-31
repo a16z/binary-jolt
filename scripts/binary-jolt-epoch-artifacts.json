@@ -43,43 +43,43 @@
       "path": "crates/binary-jolt-prover/tests/vectors/late-integer-budgeted-prime-sha3.json",
       "stage": "cpu",
       "generator": "CAPTURE_BASE_REV=71ca6bcece9eef26ed890a35dbf2b76781b8923f cargo nextest run --locked --cargo-profile ci -p binary-jolt-prover --features test-utils --test rest --run-ignored only --no-tests=fail -E 'test(=bitz::staged::continuations::budgeted::generate_budgeted_integer_continuation_vectors) | test(=bitz::staged::determinism::generate_late_integer_sha3_proof_vectors)'\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors\"\ncp crates/binary-jolt-prover/tests/vectors/continuation-absence-bitz-budgeted-sha3.json crates/binary-jolt-prover/tests/vectors/late-integer-budgeted-prime-sha3.json \"$REGEN_OUT/crates/binary-jolt-prover/tests/vectors/\"",
-      "sha256": "779203f690659225a69f85d08614f89ce65c713ab75e4b88699e67bb6f2b6fbc"
+      "sha256": "c747d9004aaf1e07007f37981cf419963d2c4d9bb8753091460856cee22a1827"
     },
     {
       "path": "crates/binary-jolt-verifier/tests/vectors/binary_jolt_bitz_planner_vectors.json",
       "stage": "cpu",
       "generator": "python3 -I scripts/binary_jolt_bitz_planner_vectors.py --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-verifier/src/bitz/plan\" \"$REGEN_OUT/crates/binary-jolt-verifier/tests/vectors\"\ncp crates/binary-jolt-verifier/tests/vectors/binary_jolt_bitz_planner_vectors.json \"$REGEN_OUT/crates/binary-jolt-verifier/tests/vectors/binary_jolt_bitz_planner_vectors.json\"\ncp crates/binary-jolt-verifier/src/bitz/plan/tables.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/bitz/plan/tables.rs\"",
-      "sha256": "7d870cdd138a20ffbfaed075f816cf419e608675493f5f05faae07c389c567c2"
+      "sha256": "9d1a9ac667bd0896da46729d3e6e63035b4708441c8f696413acb4071ca73e8d"
     },
     {
       "path": "crates/binary-jolt-verifier/src/bitz/plan/tables.rs",
       "stage": "cpu",
       "generator": "python3 -I scripts/binary_jolt_bitz_planner_vectors.py --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-verifier/src/bitz/plan\" \"$REGEN_OUT/crates/binary-jolt-verifier/tests/vectors\"\ncp crates/binary-jolt-verifier/tests/vectors/binary_jolt_bitz_planner_vectors.json \"$REGEN_OUT/crates/binary-jolt-verifier/tests/vectors/binary_jolt_bitz_planner_vectors.json\"\ncp crates/binary-jolt-verifier/src/bitz/plan/tables.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/bitz/plan/tables.rs\"",
-      "sha256": "e23ef55d9822029c4d04bb6dd62573aea65a1578d3e3114922f3f63c91c75e17"
+      "sha256": "163f043f5b41aa1479a50b2422e475ecfaf9fe5c965d3c4f0050795d090b59a0"
     },
     {
       "path": "crates/binary-jolt-planner/data/family-level-inputs.json",
       "stage": "cpu",
       "generator": "mkdir -p \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\" \"$REGEN_OUT/crates/binary-jolt-planner/data\"\nbash scripts/binary_jolt_family_level_inputs.sh --write \"$REGEN_OUT/crates/binary-jolt-planner/data/family-level-inputs.json\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs\"",
-      "sha256": "f30d2f5010df483cc77172da883bf7a63afd065cc9de9129b378ea6dd149f474"
+      "sha256": "62f15987bf5b084bb2a641060532e3573a075d15d7c587d2e27db90e203f7499"
     },
     {
       "path": "crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs",
       "stage": "cpu",
       "generator": "mkdir -p \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\" \"$REGEN_OUT/crates/binary-jolt-planner/data\"\nbash scripts/binary_jolt_family_level_inputs.sh --write \"$REGEN_OUT/crates/binary-jolt-planner/data/family-level-inputs.json\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/soundness_generated.rs\"",
-      "sha256": "11da25b852cc17384c6c548c5c18f557da29c9368dfc6c378688743ca2ee3b68"
+      "sha256": "1ee7e8fa6080befd6397fb5ad090f58e54b626a6b596928684e593eebc32ec51"
     },
     {
       "path": "scripts/binary_jolt_transcript_policy.json",
       "stage": "cpu",
       "generator": "python3 -B scripts/binary_jolt_transcript_policy.py --write\nmkdir -p \"$REGEN_OUT/scripts\"\ncp scripts/binary_jolt_transcript_policy.json \"$REGEN_OUT/scripts/binary_jolt_transcript_policy.json\"\ncp scripts/binary_jolt_public_positional.json \"$REGEN_OUT/scripts/binary_jolt_public_positional.json\"",
-      "sha256": "33c8892d91594b9b34c571611a68f166ebf9116076c6585b8db075bc7b3f1712"
+      "sha256": "33bead96a2fe59ccd2653172861b3e4f8ba3f00ddd6bd834471d582a9beacad1"
     },
     {
       "path": "scripts/binary_jolt_public_positional.json",
       "stage": "cpu",
       "generator": "python3 -B scripts/binary_jolt_transcript_policy.py --write\nmkdir -p \"$REGEN_OUT/scripts\"\ncp scripts/binary_jolt_transcript_policy.json \"$REGEN_OUT/scripts/binary_jolt_transcript_policy.json\"\ncp scripts/binary_jolt_public_positional.json \"$REGEN_OUT/scripts/binary_jolt_public_positional.json\"",
-      "sha256": "48919ef01f3977555e70e71b9e04e50896f00d2d78ea9608cde2dfab950bf220"
+      "sha256": "0a819afe84b24875692a29c43dda82cc60d2b5b5cff356dac30943a2e7476471"
     },
     {
       "path": "scripts/fixtures/registration_descriptor.json",
@@ -151,7 +151,7 @@
       "path": "crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"\ncp crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs\"\ncp crates/binary-jolt-planner/data/zk-schedule-records.json \"$REGEN_OUT/crates/binary-jolt-planner/data/zk-schedule-records.json\"",
-      "sha256": "22f5eb3d870b55b4deb330357333b260c9e322914d7225313024cf25d806f2d8"
+      "sha256": "7e07d82620b023ef18c11beab84091994a821835c487b9994bccc8c28686d002"
     },
     {
       "path": "crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs",

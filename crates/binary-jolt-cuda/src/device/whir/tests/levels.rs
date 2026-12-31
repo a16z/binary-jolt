@@ -129,7 +129,7 @@ fn device_kept_levels_open_like_cpu_large() {
         for (log_t, sheets, log_rows, levels) in [
             (14, 4, 16, 2),
             (17, 4, 19, 3),
-            (20, 4, 22, 3),
+            (20, 4, 22, 4),
             (22, 4, 24, 4),
         ] {
             let commit_shape = commit_shape(log_rows, suite);

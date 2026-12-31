@@ -105,6 +105,8 @@ pub(super) const AUX_OPEN: &str = "auxiliary WHIR open";
 
 /// Lanes of one level-zero leaf.
 const LANES: usize = 32;
+/// The fewest lanes of a trace leaf: the kernels' narrowest lane group, `k_0 = 3`.
+const MIN_TRACE_LANES: usize = 8;
 const DIGEST_BYTES: u64 = 32;
 const MIN_COMPACT_CYCLES: usize = 1 << 14;
 /// Maximum rows per compact tile (16 MiB compact input, 32 MiB expanded output).

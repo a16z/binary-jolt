@@ -397,9 +397,9 @@ mod tests {
     #[test]
     fn joined_levels_require_affine_folds_after_level_zero() {
         assert!(matches!(joined(16, 13), Some((1, 1, _))));
-        assert!(matches!(joined(19, 1), Some((0, 2, _))));
+        assert!(matches!(joined(18, 1), Some((0, 2, _))));
         // Both tails fold their first level by scalar rounds.
-        assert_eq!(joined(16, 15), None);
-        assert_eq!(joined(12, 1), None);
+        assert_eq!(joined(26, 7), None);
+        assert_eq!(joined(9, 1), None);
     }
 }

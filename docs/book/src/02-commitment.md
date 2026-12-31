@@ -179,6 +179,19 @@ geometry of every level, the number of positions, and the grinding bits of every
 is therefore a public function of the statement. An offline planner generates the schedules and
 certifies every phase error in exact rational arithmetic ([Planners](implementation/planners.md)).
 
+**Level-0 width.** The planner chooses every level's width \\(k_i\\) in its search. Level 0 of a
+trace opening may take any width from \\(\min(3, k_{\max})\\) to \\(k_{\max}\\), the widest
+width up to 5 that leaves room for a Johnson fold round, and the planner keeps the width that gives
+the fewest bytes, then the fewest grinding bits. A small table may admit only one width, such as
+\\(k_0 = 2\\) when \\(\mu = 4\\). The sampled level-0 leaves dominate an opening,
+since level 0 has the most queries and each of its leaves holds \\(2^{k_0}\\) elements. A narrower
+leaf trades a shorter leaf for a deeper tree: going from 5 to 4 adds one tree level, from 5 to 3 adds
+two, and the queries share the upper nodes of their authentication paths. On the release set at
+\\(2^{22}\\) cycles the opening shrinks by about a fifth. The prover pays more encoding work,
+because a level 0 that folds fewer variables leaves a larger message for level 1. The static table
+keeps its fixed width, so program keys do not depend on this choice, and a committed join needs no
+common width at level 0.
+
 **Grinding.** Every phase whose error exceeds \\(2^{-128}\\) has a grinding site that makes up the
 difference ([Transcript](01-transcript.md)). An opening has sites before the bridge challenges,
 before the challenges of each fold round and each closing round, and before each level's positions

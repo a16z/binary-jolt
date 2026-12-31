@@ -1,0 +1,42 @@
+────────────
+ Nextest run ID a49de920-7308-4407-b1a2-8de455d7e8e1 with nextest profile: default
+    Starting 37 tests across 3 binaries
+        PASS [   0.011s] ( 1/37) binary-jolt-zk-common residual::tests::mask_terms_match_direct_evaluation
+        PASS [   0.011s] ( 2/37) binary-jolt-zk-common catalogue::tests::projection_rejects_bad_catalogues
+        PASS [   0.012s] ( 3/37) binary-jolt-zk-common codes::tests::codes_match_the_registry
+        PASS [   0.012s] ( 4/37) binary-jolt-zk-common residual::tests::cube_sum_is_the_weighted_row_sum
+        PASS [   0.017s] ( 5/37) binary-jolt-zk-prover pads::tests::padding_walks_every_planned_step
+        PASS [   0.009s] ( 6/37) binary-jolt-zk-prover residual::tests::covered_coordinates_avoid_zero_and_one
+        PASS [   0.011s] ( 7/37) binary-jolt-zk-prover residual::tests::honest_residual_opens
+        PASS [   0.013s] ( 8/37) binary-jolt-zk-prover pads::tests::sends_take_their_expanded_ordinals
+        PASS [   0.016s] ( 9/37) binary-jolt-zk-prover residual::tests::tampered_residual_fails
+        PASS [   0.011s] (10/37) binary-jolt-zk-prover seed::tests::every_input_separates_streams
+        PASS [   0.015s] (11/37) binary-jolt-zk-prover residual::tests::transcript_follows_the_event_list
+        PASS [   0.012s] (12/37) binary-jolt-zk-prover seed::tests::handles_reach_their_tuples
+        PASS [   0.015s] (13/37) binary-jolt-zk-prover seed::tests::integer_pads_discard_unused_high_bits
+        PASS [   0.013s] (14/37) binary-jolt-zk-prover seed::tests::misuse_is_refused
+        PASS [   0.013s] (15/37) binary-jolt-zk-prover seed::tests::spec_vectors_reproduce
+        PASS [   0.012s] (16/37) binary-jolt-zk-verifier entry::tests::bare_rv64i_opens_its_session
+        PASS [   0.012s] (17/37) binary-jolt-zk-verifier entry::tests::chunk_instances_match_the_spec_bytes
+        PASS [   0.010s] (18/37) binary-jolt-zk-verifier entry::tests::each_field_and_bound_has_its_own_rejection
+        PASS [   0.009s] (19/37) binary-jolt-zk-verifier entry::tests::roots_follow_the_spacing_probe
+        PASS [   0.009s] (20/37) binary-jolt-zk-verifier entry::tests::single_instance_matches_the_spec_vector
+        PASS [   0.008s] (21/37) binary-jolt-zk-verifier entry::tests::single_instance_reads_the_header
+        PASS [   0.011s] (22/37) binary-jolt-zk-verifier entry::tests::sessions_match_the_spec_probes
+        PASS [   0.010s] (23/37) binary-jolt-zk-verifier opening::tests::integer_pad_bits_follow_the_shape_stream
+        PASS [   0.007s] (24/37) binary-jolt-zk-verifier residual::tests::the_difficulties_are_the_law_of_the_sizes
+        PASS [   0.009s] (25/37) binary-jolt-zk-verifier residual::tests::endpoint_send_matches_the_fixture
+        PASS [   0.011s] (26/37) binary-jolt-zk-verifier opening::tests::succinct_weight_matches_dense
+        PASS [   0.016s] (27/37) binary-jolt-zk-verifier entry::tests::truncation_reports_the_start_of_each_field
+        PASS [   0.010s] (28/37) binary-jolt-zk-verifier rows::tests::builder_rejects_injected_indices
+        PASS [   0.014s] (29/37) binary-jolt-zk-verifier rows::tests::a_wrong_advice_terminal_records_a_nonzero_residual
+        PASS [   0.011s] (30/37) binary-jolt-zk-verifier rows::tests::recording_ids_never_wrap
+        PASS [   0.012s] (31/37) binary-jolt-zk-verifier rows::tests::counting_fixes_the_recorded_structure
+        PASS [   0.011s] (32/37) binary-jolt-zk-verifier rows::tests::obligations_come_from_producers
+        PASS [   0.011s] (33/37) binary-jolt-zk-verifier rows::tests::steps_number_the_sends_in_tape_order
+        PASS [   0.010s] (34/37) binary-jolt-zk-verifier rows::tests::tape_forms_match_eager_rows
+        PASS [   0.085s] (35/37) binary-jolt-zk-prover pads::tests::prime_rows_hold_at_the_pads
+        PASS [   0.011s] (36/37) binary-jolt-zk-verifier rows::tests::swapped_definition_is_rejected
+        PASS [   0.011s] (37/37) binary-jolt-zk-verifier tests::admission_projection_matches_the_catalogue
+────────────
+     Summary [   0.089s] 37 tests run: 37 passed, 0 skipped

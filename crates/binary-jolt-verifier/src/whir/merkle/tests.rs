@@ -18,24 +18,24 @@ fn join_reserves_for_exhaustive_entrance() {
         params::{ParameterSet, Queries, Schedule},
     };
 
-    let geometry = BitsGeometry { log_rows: 11 };
+    let geometry = BitsGeometry { log_rows: 9 };
     let static_geometry = StaticGeometry::new(5, 4).unwrap();
     let parameters = ParameterSet::new(1).unwrap();
     let trace = Schedule::nonterminal_trace(geometry, parameters).unwrap();
     let statics = Schedule::static_opening(static_geometry).unwrap();
-    // The certified join at (t, b_s) = (11, 6) opens both entrances exhaustively.
+    // The certified join at (t, b_s) = (9, 6) opens both entrances exhaustively.
     let join = JoinSchedule {
         trace: trace.clone(),
         bridge: trace.parameters().bridge_grind_bits,
         trace_count: 1,
         static_count: 1,
-        tail: Schedule::public_trace(BitsGeometry { log_rows: 7 }, parameters)
+        tail: Schedule::public_trace(BitsGeometry { log_rows: 5 }, parameters)
             .unwrap()
             .into_body(),
         gq: None,
-        gb: GrindBits::new(9),
+        gb: GrindBits::new(7),
         query_count: 0,
-        m: 7,
+        m: 5,
     };
     #[cfg(feature = "test-utils")]
     assert_eq!(
@@ -47,7 +47,7 @@ fn join_reserves_for_exhaustive_entrance() {
     let mut scratch = MerkleScratch::default();
     let [entrance, _] = scratch.reserve_join(&trace, &statics, &join).unwrap();
     assert_eq!(entrance.queries, Queries::All);
-    assert_eq!(scratch.frontier.len(), 512);
+    assert_eq!(scratch.frontier.len(), 128);
 }
 
 // keep: (c) A borrowed leaf frame admits exactly the widths and counts of division.

@@ -257,12 +257,12 @@ fn source_compatibility_checks_each_commitment_field() {
         CommitmentDescriptor {
             mu: 21,
             kind: LevelKind::Johnson,
-            k: 5,
-            c: 16,
-            d: 17,
+            k: 3,
+            c: 18,
+            d: 19,
             commit_samples: 2,
             domain: Domain::Clear,
-            coefficients: 1 << 16,
+            coefficients: 1 << 18,
             carry: 0,
         }
     );

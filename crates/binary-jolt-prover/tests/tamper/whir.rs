@@ -109,9 +109,10 @@ fn forced_join_tampering_and_format_mismatch_reject() {
         .nth(join.trace_count + join.static_count - 2)
         .unwrap();
     changed[root.start] ^= 1;
+    // The sampled entrances grind their common positions before the batch.
     proof_of_work_error(
         rejection(preprocessing.verifier(), &statement, &changed),
-        WhirPhase::Batch,
+        WhirPhase::Positions,
     );
 
     let mut changed = copy(preprocessing.verifier(), &statement, &proof);

@@ -64,12 +64,12 @@ fn commitments(cases: &mut Vec<Value>) {
     // Changing a bare length makes the reader interpret the root's ff02 as a set prefix.
     let exact = [&[255, 5][..], &root].concat();
     let sampled = [exact.as_slice(), &samples].concat();
-    for (bytes, log_rows) in [(&exact, 11), (&sampled, 12)] {
+    for (bytes, log_rows) in [(&exact, 9), (&sampled, 12)] {
         let cm = WhirCommitment::read(bytes, BitsGeometry { log_rows }).unwrap();
         assert_eq!(cm.parameters.id(), 5);
     }
     check("missing_samples", 12, &exact, false);
-    check("unexpected_samples", 11, &sampled, false);
+    check("unexpected_samples", 9, &sampled, false);
     check("truncated_sample", 12, &sampled[..sampled.len() - 1], false);
     check("truncated_root", 1, &exact[..exact.len() - 1], false);
     check("trailing", 1, &[exact.as_slice(), &[0]].concat(), false);

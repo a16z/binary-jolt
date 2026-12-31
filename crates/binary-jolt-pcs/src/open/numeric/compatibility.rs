@@ -341,19 +341,17 @@ fn hex(digest: [u8; 32]) -> String {
 // keep: (d) CPU proof wire and transcript fingerprints
 #[test]
 fn cpu_opening_wire_and_transcript_match_base_schedules() {
-    for &(log_rows, id, expected_wire, expected_transcript) in EPOCH_5 {
+    let fingerprinted = |&(log_rows, id, ..): &(usize, u8, &str, &str)| {
         let (wire, transcript) = fingerprints(log_rows, id).unwrap();
-        assert_eq!(
-            hex(wire),
-            expected_wire,
-            "wire at log_rows={log_rows}, id={id}"
-        );
-        assert_eq!(
-            hex(transcript),
-            expected_transcript,
-            "transcript at log_rows={log_rows}, id={id}"
-        );
-    }
+        (log_rows, id, hex(wire), hex(transcript))
+    };
+    let expected = |&(log_rows, id, wire, transcript): &(usize, u8, &str, &str)| {
+        (log_rows, id, wire.to_owned(), transcript.to_owned())
+    };
+    assert_eq!(
+        EPOCH_5.iter().map(fingerprinted).collect::<Vec<_>>(),
+        EPOCH_5.iter().map(expected).collect::<Vec<_>>()
+    );
 }
 
 // keep: (b) zero-fold Johnson rejected valid samples

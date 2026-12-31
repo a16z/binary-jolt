@@ -175,6 +175,40 @@
         }
       },
       {
+        "id": "A_11_1_commit_answer_0",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "commit_answer",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_commit_answer_1",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "commit_answer",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
         "id": "A_11_1_fold_0",
         "input": {
           "expected": {
@@ -226,35 +260,24 @@
         }
       },
       {
-        "id": "A_11_1_fold_3",
+        "id": "A_11_1_last_overflow_0",
         "input": {
           "expected": {
-            "error": "ClosingIdentityMismatch"
+            "error": "FinalCodeMismatch",
+            "level": 0,
+            "position": 517
           }
         },
-        "op": "fold",
+        "op": "last_overflow",
         "rust": {
           "matched": true,
           "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_11_1_fold_4",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
+            "actual": "83c4735536637089f841dd9fa1a4df9b",
+            "error": "FinalCodeMismatch",
+            "expected": "83c4735536637089f841dd9fa1a4df9a",
+            "level": 0,
+            "name": "open.whir.final.code",
+            "position": 517,
             "stage": "open"
           }
         }
@@ -265,19 +288,19 @@
           "expected": {
             "error": "FinalCodeMismatch",
             "level": 0,
-            "position": 0
+            "position": 1
           }
         },
         "op": "final_value",
         "rust": {
           "matched": true,
           "observed": {
-            "actual": "7688e7d4211ca8093d91e49679effceb",
+            "actual": "cdcd4115b0eb9ef95b95b52c08ecc28e",
             "error": "FinalCodeMismatch",
-            "expected": "7688e7d4211ca8093d91e49679effcea",
+            "expected": "cdcd4115b0eb9ef95b95b52c08ecc28f",
             "level": 0,
             "name": "open.whir.final.code",
-            "position": 0,
+            "position": 1,
             "stage": "open"
           }
         }
@@ -402,6 +425,40 @@
         }
       },
       {
+        "id": "A_11_1_closing_7",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_closing_8",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
         "id": "A_11_1_leaf_0",
         "input": {
           "expected": {
@@ -424,21 +481,17 @@
         "id": "A_11_1_leaf_remove_0",
         "input": {
           "expected": {
-            "at": 12168,
-            "cause": "Truncated",
-            "error": "Wire"
+            "error": "MerkleAuthentication",
+            "level": 0
           }
         },
         "op": "leaf_remove",
         "rust": {
           "matched": true,
           "observed": {
-            "at": 12168,
-            "cause": "Truncated",
-            "error": "Wire",
+            "error": "MerkleAuthentication",
             "level": 0,
-            "name": "decode.truncated",
-            "part": "rows",
+            "name": "open.whir.level.0.authentication",
             "stage": "open"
           }
         }
@@ -447,20 +500,18 @@
         "id": "A_11_1_leaf_insert_0",
         "input": {
           "expected": {
-            "at": 0,
-            "cause": "Length",
-            "error": "Wire"
+            "error": "MerkleAuthentication",
+            "level": 0
           }
         },
         "op": "leaf_insert",
         "rust": {
           "matched": true,
           "observed": {
-            "at": 0,
-            "cause": "Length",
-            "error": "Wire",
-            "name": "decode.length",
-            "stage": "header"
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
           }
         }
       },
@@ -473,6 +524,82 @@
           }
         },
         "op": "leaf_shift",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_sibling_0",
+        "input": {
+          "expected": {
+            "error": "MerkleAuthentication",
+            "level": 0
+          }
+        },
+        "op": "sibling",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_sibling_remove_0",
+        "input": {
+          "expected": {
+            "error": "MerkleAuthentication",
+            "level": 0
+          }
+        },
+        "op": "sibling_remove",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_sibling_insert_0",
+        "input": {
+          "expected": {
+            "error": "MerkleAuthentication",
+            "level": 0
+          }
+        },
+        "op": "sibling_insert",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_sibling_shift_0",
+        "input": {
+          "expected": {
+            "error": "MerkleAuthentication",
+            "level": 0
+          }
+        },
+        "op": "sibling_shift",
         "rust": {
           "matched": true,
           "observed": {
@@ -2379,8 +2506,8 @@
           "expected": {
             "error": "PhaseProofOfWork",
             "level": 0,
-            "phase": "Fold",
-            "round": 3
+            "phase": "Positions",
+            "round": 0
           }
         },
         "op": "whir_pow",
@@ -2389,38 +2516,15 @@
           "observed": {
             "error": "PhaseProofOfWork",
             "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 3,
+            "name": "open.whir.level.0.positions.pow",
+            "phase": "Positions",
+            "round": 0,
             "stage": "open"
           }
         }
       },
       {
         "id": "A_11_1_whir_pow_5",
-        "input": {
-          "expected": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "phase": "Fold",
-            "round": 4
-          }
-        },
-        "op": "whir_pow",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 4,
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_11_1_whir_pow_6",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -2443,7 +2547,7 @@
         }
       },
       {
-        "id": "A_11_1_whir_pow_7",
+        "id": "A_11_1_whir_pow_6",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -2466,7 +2570,7 @@
         }
       },
       {
-        "id": "A_11_1_whir_pow_8",
+        "id": "A_11_1_whir_pow_7",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -2489,7 +2593,7 @@
         }
       },
       {
-        "id": "A_11_1_whir_pow_9",
+        "id": "A_11_1_whir_pow_8",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -2512,7 +2616,7 @@
         }
       },
       {
-        "id": "A_11_1_whir_pow_10",
+        "id": "A_11_1_whir_pow_9",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -2535,7 +2639,7 @@
         }
       },
       {
-        "id": "A_11_1_whir_pow_11",
+        "id": "A_11_1_whir_pow_10",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -2558,7 +2662,7 @@
         }
       },
       {
-        "id": "A_11_1_whir_pow_12",
+        "id": "A_11_1_whir_pow_11",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -2576,6 +2680,52 @@
             "name": "open.whir.level.1.closing.pow",
             "phase": "Closing",
             "round": 6,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_whir_pow_12",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Closing",
+            "round": 7
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.closing.pow",
+            "phase": "Closing",
+            "round": 7,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_whir_pow_13",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Closing",
+            "round": 8
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.closing.pow",
+            "phase": "Closing",
+            "round": 8,
             "stage": "open"
           }
         }
@@ -2611,6 +2761,98 @@
             "error": "Scheme",
             "name": "decode.scheme",
             "stage": "decode"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_count_mismatch_0",
+        "input": {
+          "expected": {
+            "actual": 225,
+            "error": "CountMismatch",
+            "expected": 226,
+            "level": 0,
+            "part": "Leaves"
+          }
+        },
+        "op": "count_mismatch",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "actual": 225,
+            "error": "CountMismatch",
+            "expected": 226,
+            "level": 0,
+            "name": "open.whir.level.0.count.leaves",
+            "part": "Leaves",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_count_grammar_2",
+        "input": {
+          "expected": {
+            "error": "Scheme"
+          }
+        },
+        "op": "count_grammar",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "Scheme",
+            "name": "decode.scheme",
+            "stage": "decode"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_count_mismatch_1",
+        "input": {
+          "expected": {
+            "actual": 389,
+            "error": "CountMismatch",
+            "expected": 390,
+            "level": 0,
+            "part": "Digests"
+          }
+        },
+        "op": "count_mismatch",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "actual": 389,
+            "error": "CountMismatch",
+            "expected": 390,
+            "level": 0,
+            "name": "open.whir.level.0.count.digests",
+            "part": "Digests",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_count_mismatch_2",
+        "input": {
+          "expected": {
+            "actual": 391,
+            "error": "CountMismatch",
+            "expected": 390,
+            "level": 0,
+            "part": "Digests"
+          }
+        },
+        "op": "count_mismatch",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "actual": 391,
+            "error": "CountMismatch",
+            "expected": 390,
+            "level": 0,
+            "name": "open.whir.level.0.count.digests",
+            "part": "Digests",
+            "stage": "open"
           }
         }
       },
@@ -2820,6 +3062,23 @@
       },
       {
         "id": "A_11_1_malformed_nonce_12",
+        "input": {
+          "expected": {
+            "error": "Scheme"
+          }
+        },
+        "op": "malformed_nonce",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "Scheme",
+            "name": "decode.scheme",
+            "stage": "decode"
+          }
+        }
+      },
+      {
+        "id": "A_11_1_malformed_nonce_13",
         "input": {
           "expected": {
             "error": "Scheme"
@@ -3093,58 +3352,24 @@
         }
       },
       {
-        "id": "A_12_1_fold_3",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_12_1_fold_4",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
         "id": "A_12_1_last_overflow_0",
         "input": {
           "expected": {
             "error": "FinalCodeMismatch",
             "level": 0,
-            "position": 256
+            "position": 1038
           }
         },
         "op": "last_overflow",
         "rust": {
           "matched": true,
           "observed": {
-            "actual": "73aa3b11d6a55723c8d9f1403308db5b",
+            "actual": "ad9b21fd3c13a845dcb85c7c403c886d",
             "error": "FinalCodeMismatch",
-            "expected": "73aa3b11d6a55723c8d9f1403308db5a",
+            "expected": "ad9b21fd3c13a845dcb85c7c403c886c",
             "level": 0,
             "name": "open.whir.final.code",
-            "position": 256,
+            "position": 1038,
             "stage": "open"
           }
         }
@@ -3155,19 +3380,19 @@
           "expected": {
             "error": "FinalCodeMismatch",
             "level": 0,
-            "position": 3
+            "position": 10
           }
         },
         "op": "final_value",
         "rust": {
           "matched": true,
           "observed": {
-            "actual": "51bb1ee22c3a13105a9f8a5a2afcff21",
+            "actual": "39374b43b77149738a017ac236058a10",
             "error": "FinalCodeMismatch",
-            "expected": "51bb1ee22c3a13105a9f8a5a2afcff20",
+            "expected": "39374b43b77149738a017ac236058a11",
             "level": 0,
             "name": "open.whir.final.code",
-            "position": 3,
+            "position": 10,
             "stage": "open"
           }
         }
@@ -3309,6 +3534,40 @@
         }
       },
       {
+        "id": "A_12_1_closing_8",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_12_1_closing_9",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
         "id": "A_12_1_leaf_0",
         "input": {
           "expected": {
@@ -3331,21 +3590,17 @@
         "id": "A_12_1_leaf_remove_0",
         "input": {
           "expected": {
-            "at": 125928,
-            "cause": "Truncated",
-            "error": "Wire"
+            "error": "MerkleAuthentication",
+            "level": 0
           }
         },
         "op": "leaf_remove",
         "rust": {
           "matched": true,
           "observed": {
-            "at": 125928,
-            "cause": "Truncated",
-            "error": "Wire",
+            "error": "MerkleAuthentication",
             "level": 0,
-            "name": "decode.truncated",
-            "part": "siblings",
+            "name": "open.whir.level.0.authentication",
             "stage": "open"
           }
         }
@@ -5460,52 +5715,6 @@
           "expected": {
             "error": "PhaseProofOfWork",
             "level": 0,
-            "phase": "Fold",
-            "round": 3
-          }
-        },
-        "op": "whir_pow",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 3,
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_12_1_whir_pow_5",
-        "input": {
-          "expected": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "phase": "Fold",
-            "round": 4
-          }
-        },
-        "op": "whir_pow",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 4,
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_12_1_whir_pow_6",
-        "input": {
-          "expected": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
             "phase": "Positions",
             "round": 0
           }
@@ -5524,7 +5733,7 @@
         }
       },
       {
-        "id": "A_12_1_whir_pow_7",
+        "id": "A_12_1_whir_pow_5",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -5547,7 +5756,7 @@
         }
       },
       {
-        "id": "A_12_1_whir_pow_8",
+        "id": "A_12_1_whir_pow_6",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -5570,7 +5779,7 @@
         }
       },
       {
-        "id": "A_12_1_whir_pow_9",
+        "id": "A_12_1_whir_pow_7",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -5593,7 +5802,7 @@
         }
       },
       {
-        "id": "A_12_1_whir_pow_10",
+        "id": "A_12_1_whir_pow_8",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -5616,7 +5825,7 @@
         }
       },
       {
-        "id": "A_12_1_whir_pow_11",
+        "id": "A_12_1_whir_pow_9",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -5639,7 +5848,7 @@
         }
       },
       {
-        "id": "A_12_1_whir_pow_12",
+        "id": "A_12_1_whir_pow_10",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -5662,7 +5871,7 @@
         }
       },
       {
-        "id": "A_12_1_whir_pow_13",
+        "id": "A_12_1_whir_pow_11",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -5685,7 +5894,7 @@
         }
       },
       {
-        "id": "A_12_1_whir_pow_14",
+        "id": "A_12_1_whir_pow_12",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -5703,6 +5912,52 @@
             "name": "open.whir.level.1.closing.pow",
             "phase": "Closing",
             "round": 7,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_12_1_whir_pow_13",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Closing",
+            "round": 8
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.closing.pow",
+            "phase": "Closing",
+            "round": 8,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_12_1_whir_pow_14",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Closing",
+            "round": 9
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.closing.pow",
+            "phase": "Closing",
+            "round": 9,
             "stage": "open"
           }
         }
@@ -5745,9 +6000,9 @@
         "id": "A_12_1_count_mismatch_0",
         "input": {
           "expected": {
-            "actual": 216,
+            "actual": 231,
             "error": "CountMismatch",
-            "expected": 217,
+            "expected": 232,
             "level": 0,
             "part": "Leaves"
           }
@@ -5756,9 +6011,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 216,
+            "actual": 231,
             "error": "CountMismatch",
-            "expected": 217,
+            "expected": 232,
             "level": 0,
             "name": "open.whir.level.0.count.leaves",
             "part": "Leaves",
@@ -5787,9 +6042,9 @@
         "id": "A_12_1_count_mismatch_1",
         "input": {
           "expected": {
-            "actual": 193,
+            "actual": 587,
             "error": "CountMismatch",
-            "expected": 194,
+            "expected": 588,
             "level": 0,
             "part": "Digests"
           }
@@ -5798,9 +6053,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 193,
+            "actual": 587,
             "error": "CountMismatch",
-            "expected": 194,
+            "expected": 588,
             "level": 0,
             "name": "open.whir.level.0.count.digests",
             "part": "Digests",
@@ -5812,9 +6067,9 @@
         "id": "A_12_1_count_mismatch_2",
         "input": {
           "expected": {
-            "actual": 195,
+            "actual": 589,
             "error": "CountMismatch",
-            "expected": 194,
+            "expected": 588,
             "level": 0,
             "part": "Digests"
           }
@@ -5823,9 +6078,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 195,
+            "actual": 589,
             "error": "CountMismatch",
-            "expected": 194,
+            "expected": 588,
             "level": 0,
             "name": "open.whir.level.0.count.digests",
             "part": "Digests",
@@ -6346,40 +6601,6 @@
         }
       },
       {
-        "id": "B_15_1_fold_3",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "B_15_1_fold_4",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
         "id": "B_15_1_earlier_overflow_0",
         "input": {
           "expected": {
@@ -6450,6 +6671,40 @@
         }
       },
       {
+        "id": "B_15_1_fold_3",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "fold",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "B_15_1_fold_4",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "fold",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
         "id": "B_15_1_fold_5",
         "input": {
           "expected": {
@@ -6484,41 +6739,24 @@
         }
       },
       {
-        "id": "B_15_1_fold_7",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
         "id": "B_15_1_last_overflow_0",
         "input": {
           "expected": {
             "error": "FinalCodeMismatch",
             "level": 1,
-            "position": 263
+            "position": 520
           }
         },
         "op": "last_overflow",
         "rust": {
           "matched": true,
           "observed": {
-            "actual": "bd26e0d9a814439b9cf1be4183a6371b",
+            "actual": "cc6881556a002f96c8ab8cde2fb513de",
             "error": "FinalCodeMismatch",
-            "expected": "bd26e0d9a814439b9cf1be4183a6371a",
+            "expected": "cc6881556a002f96c8ab8cde2fb513df",
             "level": 1,
             "name": "open.whir.final.code",
-            "position": 263,
+            "position": 520,
             "stage": "open"
           }
         }
@@ -6529,19 +6767,19 @@
           "expected": {
             "error": "FinalCodeMismatch",
             "level": 1,
-            "position": 7
+            "position": 34
           }
         },
         "op": "final_value",
         "rust": {
           "matched": true,
           "observed": {
-            "actual": "b63623d013aca4b3517d41b41de63d75",
+            "actual": "f611389aa24eeb3ade24a63d2891b067",
             "error": "FinalCodeMismatch",
-            "expected": "b63623d013aca4b3517d41b41de63d74",
+            "expected": "f611389aa24eeb3ade24a63d2891b066",
             "level": 1,
             "name": "open.whir.final.code",
-            "position": 7,
+            "position": 34,
             "stage": "open"
           }
         }
@@ -6667,6 +6905,23 @@
       },
       {
         "id": "B_15_1_closing_7",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "B_15_1_closing_8",
         "input": {
           "expected": {
             "error": "ClosingIdentityMismatch"
@@ -9282,52 +9537,6 @@
           "expected": {
             "error": "PhaseProofOfWork",
             "level": 0,
-            "phase": "Fold",
-            "round": 3
-          }
-        },
-        "op": "whir_pow",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 3,
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "B_15_1_whir_pow_5",
-        "input": {
-          "expected": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "phase": "Fold",
-            "round": 4
-          }
-        },
-        "op": "whir_pow",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 4,
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "B_15_1_whir_pow_6",
-        "input": {
-          "expected": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
             "phase": "Positions",
             "round": 0
           }
@@ -9346,7 +9555,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_7",
+        "id": "B_15_1_whir_pow_5",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9369,7 +9578,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_8",
+        "id": "B_15_1_whir_pow_6",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9392,7 +9601,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_9",
+        "id": "B_15_1_whir_pow_7",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9415,7 +9624,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_10",
+        "id": "B_15_1_whir_pow_8",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9438,7 +9647,30 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_11",
+        "id": "B_15_1_whir_pow_9",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Fold",
+            "round": 3
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.fold.pow",
+            "phase": "Fold",
+            "round": 3,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "B_15_1_whir_pow_10",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9461,7 +9693,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_12",
+        "id": "B_15_1_whir_pow_11",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9484,7 +9716,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_13",
+        "id": "B_15_1_whir_pow_12",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9507,7 +9739,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_14",
+        "id": "B_15_1_whir_pow_13",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9530,7 +9762,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_15",
+        "id": "B_15_1_whir_pow_14",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9553,7 +9785,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_16",
+        "id": "B_15_1_whir_pow_15",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9576,7 +9808,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_17",
+        "id": "B_15_1_whir_pow_16",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9599,7 +9831,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_18",
+        "id": "B_15_1_whir_pow_17",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9622,7 +9854,7 @@
         }
       },
       {
-        "id": "B_15_1_whir_pow_19",
+        "id": "B_15_1_whir_pow_18",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -9640,6 +9872,29 @@
             "name": "open.whir.level.2.closing.pow",
             "phase": "Closing",
             "round": 7,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "B_15_1_whir_pow_19",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 2,
+            "phase": "Closing",
+            "round": 8
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 2,
+            "name": "open.whir.level.2.closing.pow",
+            "phase": "Closing",
+            "round": 8,
             "stage": "open"
           }
         }
@@ -9682,9 +9937,9 @@
         "id": "B_15_1_count_mismatch_0",
         "input": {
           "expected": {
-            "actual": 235,
+            "actual": 236,
             "error": "CountMismatch",
-            "expected": 236,
+            "expected": 237,
             "level": 0,
             "part": "Leaves"
           }
@@ -9693,9 +9948,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 235,
+            "actual": 236,
             "error": "CountMismatch",
-            "expected": 236,
+            "expected": 237,
             "level": 0,
             "name": "open.whir.level.0.count.leaves",
             "part": "Leaves",
@@ -9724,9 +9979,9 @@
         "id": "B_15_1_count_mismatch_1",
         "input": {
           "expected": {
-            "actual": 784,
+            "actual": 1266,
             "error": "CountMismatch",
-            "expected": 785,
+            "expected": 1267,
             "level": 0,
             "part": "Digests"
           }
@@ -9735,9 +9990,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 784,
+            "actual": 1266,
             "error": "CountMismatch",
-            "expected": 785,
+            "expected": 1267,
             "level": 0,
             "name": "open.whir.level.0.count.digests",
             "part": "Digests",
@@ -9749,9 +10004,9 @@
         "id": "B_15_1_count_mismatch_2",
         "input": {
           "expected": {
-            "actual": 786,
+            "actual": 1268,
             "error": "CountMismatch",
-            "expected": 785,
+            "expected": 1267,
             "level": 0,
             "part": "Digests"
           }
@@ -9760,9 +10015,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 786,
+            "actual": 1268,
             "error": "CountMismatch",
-            "expected": 785,
+            "expected": 1267,
             "level": 0,
             "name": "open.whir.level.0.count.digests",
             "part": "Digests",
@@ -9808,9 +10063,9 @@
         "id": "B_15_1_count_mismatch_3",
         "input": {
           "expected": {
-            "actual": 117,
+            "actual": 78,
             "error": "CountMismatch",
-            "expected": 118,
+            "expected": 79,
             "level": 1,
             "part": "Leaves"
           }
@@ -9819,9 +10074,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 117,
+            "actual": 78,
             "error": "CountMismatch",
-            "expected": 118,
+            "expected": 79,
             "level": 1,
             "name": "open.whir.level.1.count.leaves",
             "part": "Leaves",
@@ -9850,9 +10105,9 @@
         "id": "B_15_1_count_mismatch_4",
         "input": {
           "expected": {
-            "actual": 298,
+            "actual": 374,
             "error": "CountMismatch",
-            "expected": 299,
+            "expected": 375,
             "level": 1,
             "part": "Digests"
           }
@@ -9861,9 +10116,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 298,
+            "actual": 374,
             "error": "CountMismatch",
-            "expected": 299,
+            "expected": 375,
             "level": 1,
             "name": "open.whir.level.1.count.digests",
             "part": "Digests",
@@ -9875,9 +10130,9 @@
         "id": "B_15_1_count_mismatch_5",
         "input": {
           "expected": {
-            "actual": 300,
+            "actual": 376,
             "error": "CountMismatch",
-            "expected": 299,
+            "expected": 375,
             "level": 1,
             "part": "Digests"
           }
@@ -9886,9 +10141,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 300,
+            "actual": 376,
             "error": "CountMismatch",
-            "expected": 299,
+            "expected": 375,
             "level": 1,
             "name": "open.whir.level.1.count.digests",
             "part": "Digests",
@@ -10409,6 +10664,40 @@
         }
       },
       {
+        "id": "A_11_2_commit_answer_0",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "commit_answer",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_commit_answer_1",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "commit_answer",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
         "id": "A_11_2_fold_0",
         "input": {
           "expected": {
@@ -10460,35 +10749,24 @@
         }
       },
       {
-        "id": "A_11_2_fold_3",
+        "id": "A_11_2_last_overflow_0",
         "input": {
           "expected": {
-            "error": "ClosingIdentityMismatch"
+            "error": "FinalCodeMismatch",
+            "level": 0,
+            "position": 517
           }
         },
-        "op": "fold",
+        "op": "last_overflow",
         "rust": {
           "matched": true,
           "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_11_2_fold_4",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
+            "actual": "0ccf66a2c747ac88a0f43918b4617057",
+            "error": "FinalCodeMismatch",
+            "expected": "0ccf66a2c747ac88a0f43918b4617056",
+            "level": 0,
+            "name": "open.whir.final.code",
+            "position": 517,
             "stage": "open"
           }
         }
@@ -10506,9 +10784,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": "9db048c74421c486befa35eb62de4ec8",
+            "actual": "4186a1e662f585be4fda892c1201ac82",
             "error": "FinalCodeMismatch",
-            "expected": "9db048c74421c486befa35eb62de4ec9",
+            "expected": "4186a1e662f585be4fda892c1201ac83",
             "level": 0,
             "name": "open.whir.final.code",
             "position": 0,
@@ -10636,6 +10914,40 @@
         }
       },
       {
+        "id": "A_11_2_closing_7",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_closing_8",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
         "id": "A_11_2_leaf_0",
         "input": {
           "expected": {
@@ -10658,21 +10970,17 @@
         "id": "A_11_2_leaf_remove_0",
         "input": {
           "expected": {
-            "at": 12168,
-            "cause": "Truncated",
-            "error": "Wire"
+            "error": "MerkleAuthentication",
+            "level": 0
           }
         },
         "op": "leaf_remove",
         "rust": {
           "matched": true,
           "observed": {
-            "at": 12168,
-            "cause": "Truncated",
-            "error": "Wire",
+            "error": "MerkleAuthentication",
             "level": 0,
-            "name": "decode.truncated",
-            "part": "rows",
+            "name": "open.whir.level.0.authentication",
             "stage": "open"
           }
         }
@@ -10681,20 +10989,18 @@
         "id": "A_11_2_leaf_insert_0",
         "input": {
           "expected": {
-            "at": 0,
-            "cause": "Length",
-            "error": "Wire"
+            "error": "MerkleAuthentication",
+            "level": 0
           }
         },
         "op": "leaf_insert",
         "rust": {
           "matched": true,
           "observed": {
-            "at": 0,
-            "cause": "Length",
-            "error": "Wire",
-            "name": "decode.length",
-            "stage": "header"
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
           }
         }
       },
@@ -10707,6 +11013,82 @@
           }
         },
         "op": "leaf_shift",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_sibling_0",
+        "input": {
+          "expected": {
+            "error": "MerkleAuthentication",
+            "level": 0
+          }
+        },
+        "op": "sibling",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_sibling_remove_0",
+        "input": {
+          "expected": {
+            "error": "MerkleAuthentication",
+            "level": 0
+          }
+        },
+        "op": "sibling_remove",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_sibling_insert_0",
+        "input": {
+          "expected": {
+            "error": "MerkleAuthentication",
+            "level": 0
+          }
+        },
+        "op": "sibling_insert",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "MerkleAuthentication",
+            "level": 0,
+            "name": "open.whir.level.0.authentication",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_sibling_shift_0",
+        "input": {
+          "expected": {
+            "error": "MerkleAuthentication",
+            "level": 0
+          }
+        },
+        "op": "sibling_shift",
         "rust": {
           "matched": true,
           "observed": {
@@ -12613,8 +12995,8 @@
           "expected": {
             "error": "PhaseProofOfWork",
             "level": 0,
-            "phase": "Fold",
-            "round": 3
+            "phase": "Positions",
+            "round": 0
           }
         },
         "op": "whir_pow",
@@ -12623,38 +13005,15 @@
           "observed": {
             "error": "PhaseProofOfWork",
             "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 3,
+            "name": "open.whir.level.0.positions.pow",
+            "phase": "Positions",
+            "round": 0,
             "stage": "open"
           }
         }
       },
       {
         "id": "A_11_2_whir_pow_5",
-        "input": {
-          "expected": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "phase": "Fold",
-            "round": 4
-          }
-        },
-        "op": "whir_pow",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 4,
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_11_2_whir_pow_6",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -12677,7 +13036,7 @@
         }
       },
       {
-        "id": "A_11_2_whir_pow_7",
+        "id": "A_11_2_whir_pow_6",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -12700,7 +13059,7 @@
         }
       },
       {
-        "id": "A_11_2_whir_pow_8",
+        "id": "A_11_2_whir_pow_7",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -12723,7 +13082,7 @@
         }
       },
       {
-        "id": "A_11_2_whir_pow_9",
+        "id": "A_11_2_whir_pow_8",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -12746,7 +13105,7 @@
         }
       },
       {
-        "id": "A_11_2_whir_pow_10",
+        "id": "A_11_2_whir_pow_9",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -12769,7 +13128,7 @@
         }
       },
       {
-        "id": "A_11_2_whir_pow_11",
+        "id": "A_11_2_whir_pow_10",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -12792,7 +13151,7 @@
         }
       },
       {
-        "id": "A_11_2_whir_pow_12",
+        "id": "A_11_2_whir_pow_11",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -12810,6 +13169,52 @@
             "name": "open.whir.level.1.closing.pow",
             "phase": "Closing",
             "round": 6,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_whir_pow_12",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Closing",
+            "round": 7
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.closing.pow",
+            "phase": "Closing",
+            "round": 7,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_whir_pow_13",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Closing",
+            "round": 8
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.closing.pow",
+            "phase": "Closing",
+            "round": 8,
             "stage": "open"
           }
         }
@@ -12845,6 +13250,98 @@
             "error": "Scheme",
             "name": "decode.scheme",
             "stage": "decode"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_count_mismatch_0",
+        "input": {
+          "expected": {
+            "actual": 227,
+            "error": "CountMismatch",
+            "expected": 228,
+            "level": 0,
+            "part": "Leaves"
+          }
+        },
+        "op": "count_mismatch",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "actual": 227,
+            "error": "CountMismatch",
+            "expected": 228,
+            "level": 0,
+            "name": "open.whir.level.0.count.leaves",
+            "part": "Leaves",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_count_grammar_2",
+        "input": {
+          "expected": {
+            "error": "Scheme"
+          }
+        },
+        "op": "count_grammar",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "Scheme",
+            "name": "decode.scheme",
+            "stage": "decode"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_count_mismatch_1",
+        "input": {
+          "expected": {
+            "actual": 376,
+            "error": "CountMismatch",
+            "expected": 377,
+            "level": 0,
+            "part": "Digests"
+          }
+        },
+        "op": "count_mismatch",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "actual": 376,
+            "error": "CountMismatch",
+            "expected": 377,
+            "level": 0,
+            "name": "open.whir.level.0.count.digests",
+            "part": "Digests",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_count_mismatch_2",
+        "input": {
+          "expected": {
+            "actual": 378,
+            "error": "CountMismatch",
+            "expected": 377,
+            "level": 0,
+            "part": "Digests"
+          }
+        },
+        "op": "count_mismatch",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "actual": 378,
+            "error": "CountMismatch",
+            "expected": 377,
+            "level": 0,
+            "name": "open.whir.level.0.count.digests",
+            "part": "Digests",
+            "stage": "open"
           }
         }
       },
@@ -13054,6 +13551,23 @@
       },
       {
         "id": "A_11_2_malformed_nonce_12",
+        "input": {
+          "expected": {
+            "error": "Scheme"
+          }
+        },
+        "op": "malformed_nonce",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "Scheme",
+            "name": "decode.scheme",
+            "stage": "decode"
+          }
+        }
+      },
+      {
+        "id": "A_11_2_malformed_nonce_13",
         "input": {
           "expected": {
             "error": "Scheme"
@@ -13327,58 +13841,24 @@
         }
       },
       {
-        "id": "A_12_2_fold_3",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_12_2_fold_4",
-        "input": {
-          "expected": {
-            "error": "ClosingIdentityMismatch"
-          }
-        },
-        "op": "fold",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "ClosingIdentityMismatch",
-            "name": "open.whir.closing.identity",
-            "stage": "open"
-          }
-        }
-      },
-      {
         "id": "A_12_2_last_overflow_0",
         "input": {
           "expected": {
             "error": "FinalCodeMismatch",
             "level": 0,
-            "position": 262
+            "position": 1038
           }
         },
         "op": "last_overflow",
         "rust": {
           "matched": true,
           "observed": {
-            "actual": "171e9d63c59dae7eea6f199cc961f689",
+            "actual": "61d89cc4800ab26862f6155a3ce4e94b",
             "error": "FinalCodeMismatch",
-            "expected": "171e9d63c59dae7eea6f199cc961f688",
+            "expected": "61d89cc4800ab26862f6155a3ce4e94a",
             "level": 0,
             "name": "open.whir.final.code",
-            "position": 262,
+            "position": 1038,
             "stage": "open"
           }
         }
@@ -13389,19 +13869,19 @@
           "expected": {
             "error": "FinalCodeMismatch",
             "level": 0,
-            "position": 2
+            "position": 10
           }
         },
         "op": "final_value",
         "rust": {
           "matched": true,
           "observed": {
-            "actual": "74875c23641303a4f185937667a3c62e",
+            "actual": "41a5017e9c5b7b7ec50af7b7f55aa4ab",
             "error": "FinalCodeMismatch",
-            "expected": "74875c23641303a4f185937667a3c62f",
+            "expected": "41a5017e9c5b7b7ec50af7b7f55aa4aa",
             "level": 0,
             "name": "open.whir.final.code",
-            "position": 2,
+            "position": 10,
             "stage": "open"
           }
         }
@@ -13543,6 +14023,40 @@
         }
       },
       {
+        "id": "A_12_2_closing_8",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_12_2_closing_9",
+        "input": {
+          "expected": {
+            "error": "ClosingIdentityMismatch"
+          }
+        },
+        "op": "closing",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "ClosingIdentityMismatch",
+            "name": "open.whir.closing.identity",
+            "stage": "open"
+          }
+        }
+      },
+      {
         "id": "A_12_2_leaf_0",
         "input": {
           "expected": {
@@ -13565,21 +14079,17 @@
         "id": "A_12_2_leaf_remove_0",
         "input": {
           "expected": {
-            "at": 123880,
-            "cause": "Truncated",
-            "error": "Wire"
+            "error": "MerkleAuthentication",
+            "level": 0
           }
         },
         "op": "leaf_remove",
         "rust": {
           "matched": true,
           "observed": {
-            "at": 123880,
-            "cause": "Truncated",
-            "error": "Wire",
+            "error": "MerkleAuthentication",
             "level": 0,
-            "name": "decode.truncated",
-            "part": "siblings",
+            "name": "open.whir.level.0.authentication",
             "stage": "open"
           }
         }
@@ -15694,52 +16204,6 @@
           "expected": {
             "error": "PhaseProofOfWork",
             "level": 0,
-            "phase": "Fold",
-            "round": 3
-          }
-        },
-        "op": "whir_pow",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 3,
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_12_2_whir_pow_5",
-        "input": {
-          "expected": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "phase": "Fold",
-            "round": 4
-          }
-        },
-        "op": "whir_pow",
-        "rust": {
-          "matched": true,
-          "observed": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
-            "name": "open.whir.level.0.fold.pow",
-            "phase": "Fold",
-            "round": 4,
-            "stage": "open"
-          }
-        }
-      },
-      {
-        "id": "A_12_2_whir_pow_6",
-        "input": {
-          "expected": {
-            "error": "PhaseProofOfWork",
-            "level": 0,
             "phase": "Positions",
             "round": 0
           }
@@ -15758,7 +16222,7 @@
         }
       },
       {
-        "id": "A_12_2_whir_pow_7",
+        "id": "A_12_2_whir_pow_5",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -15781,7 +16245,7 @@
         }
       },
       {
-        "id": "A_12_2_whir_pow_8",
+        "id": "A_12_2_whir_pow_6",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -15804,7 +16268,7 @@
         }
       },
       {
-        "id": "A_12_2_whir_pow_9",
+        "id": "A_12_2_whir_pow_7",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -15827,7 +16291,7 @@
         }
       },
       {
-        "id": "A_12_2_whir_pow_10",
+        "id": "A_12_2_whir_pow_8",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -15850,7 +16314,7 @@
         }
       },
       {
-        "id": "A_12_2_whir_pow_11",
+        "id": "A_12_2_whir_pow_9",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -15873,7 +16337,7 @@
         }
       },
       {
-        "id": "A_12_2_whir_pow_12",
+        "id": "A_12_2_whir_pow_10",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -15896,7 +16360,7 @@
         }
       },
       {
-        "id": "A_12_2_whir_pow_13",
+        "id": "A_12_2_whir_pow_11",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -15919,7 +16383,7 @@
         }
       },
       {
-        "id": "A_12_2_whir_pow_14",
+        "id": "A_12_2_whir_pow_12",
         "input": {
           "expected": {
             "error": "PhaseProofOfWork",
@@ -15937,6 +16401,52 @@
             "name": "open.whir.level.1.closing.pow",
             "phase": "Closing",
             "round": 7,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_12_2_whir_pow_13",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Closing",
+            "round": 8
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.closing.pow",
+            "phase": "Closing",
+            "round": 8,
+            "stage": "open"
+          }
+        }
+      },
+      {
+        "id": "A_12_2_whir_pow_14",
+        "input": {
+          "expected": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "phase": "Closing",
+            "round": 9
+          }
+        },
+        "op": "whir_pow",
+        "rust": {
+          "matched": true,
+          "observed": {
+            "error": "PhaseProofOfWork",
+            "level": 1,
+            "name": "open.whir.level.1.closing.pow",
+            "phase": "Closing",
+            "round": 9,
             "stage": "open"
           }
         }
@@ -15979,9 +16489,9 @@
         "id": "A_12_2_count_mismatch_0",
         "input": {
           "expected": {
-            "actual": 212,
+            "actual": 228,
             "error": "CountMismatch",
-            "expected": 213,
+            "expected": 229,
             "level": 0,
             "part": "Leaves"
           }
@@ -15990,9 +16500,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 212,
+            "actual": 228,
             "error": "CountMismatch",
-            "expected": 213,
+            "expected": 229,
             "level": 0,
             "name": "open.whir.level.0.count.leaves",
             "part": "Leaves",
@@ -16021,9 +16531,9 @@
         "id": "A_12_2_count_mismatch_1",
         "input": {
           "expected": {
-            "actual": 199,
+            "actual": 588,
             "error": "CountMismatch",
-            "expected": 200,
+            "expected": 589,
             "level": 0,
             "part": "Digests"
           }
@@ -16032,9 +16542,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 199,
+            "actual": 588,
             "error": "CountMismatch",
-            "expected": 200,
+            "expected": 589,
             "level": 0,
             "name": "open.whir.level.0.count.digests",
             "part": "Digests",
@@ -16046,9 +16556,9 @@
         "id": "A_12_2_count_mismatch_2",
         "input": {
           "expected": {
-            "actual": 201,
+            "actual": 590,
             "error": "CountMismatch",
-            "expected": 200,
+            "expected": 589,
             "level": 0,
             "part": "Digests"
           }
@@ -16057,9 +16567,9 @@
         "rust": {
           "matched": true,
           "observed": {
-            "actual": 201,
+            "actual": 590,
             "error": "CountMismatch",
-            "expected": 200,
+            "expected": 589,
             "level": 0,
             "name": "open.whir.level.0.count.digests",
             "part": "Digests",
@@ -16329,6 +16839,6 @@
   },
   "generator": "bjq-fixtures 0.1.0 (BinaryJoltQed/scripts/fixtures); regenerate, do not edit",
   "provenance": {
-    "values_sha256": "97e14ee25c9946e489c9e8fb52e79a35202f69b326ddd09a21ac9c303d3b6f9b"
+    "values_sha256": "9043456d895815e165de29d264267d080869f07ba778401249006f237b2f87b4"
   }
 }

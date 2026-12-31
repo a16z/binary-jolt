@@ -1,0 +1,39 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+────────────
+ Nextest run ID e76e0725-a25a-44fb-863c-ec9e1c2e57d6 with nextest profile: default
+    Starting 7 tests across 1 binary
+        PASS [   0.036s] (1/7) bjq-fixtures::bin/bjq-fixtures publish::tests::check_accepts_matching_values_with_legacy_or_hashed_provenance
+        PASS [   0.037s] (2/7) bjq-fixtures::bin/bjq-fixtures publish::tests::value_hash_matches_canonical_json_vector
+        PASS [   0.040s] (3/7) bjq-fixtures::bin/bjq-fixtures publish::tests::check_rejects_duplicate_json_keys
+        PASS [   0.039s] (4/7) bjq-fixtures::bin/bjq-fixtures publish::tests::check_rejects_drifted_values_and_tampered_hash
+        PASS [   0.041s] (5/7) bjq-fixtures::bin/bjq-fixtures publish::tests::check_rejects_lean_incompatible_exponents_and_non_string_source
+        FAIL [   0.986s] (6/7) bjq-fixtures::bin/bjq-fixtures whir::rejection::coverage::coverage_requires_each_scheduled_site
+  stdout ───
+
+    running 1 test
+    test whir::rejection::coverage::coverage_requires_each_scheduled_site ... FAILED
+
+    failures:
+
+    failures:
+        whir::rejection::coverage::coverage_requires_each_scheduled_site
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.95s
+
+  stderr ───
+
+    thread 'whir::rejection::coverage::coverage_requires_each_scheduled_site' (6428851) panicked at src/whir/rejection/coverage.rs:351:24:
+    called `Result::unwrap()` on an `Err` value: "unclassified or repeated WHIR site [\"A_11_1\",\"leaf_remove\",{\"level\":0},{\"branch\":\"root mismatch\",\"level\":0,\"symbol\":\"whir/merkle.rs::verify_multiproof_in\"}]"
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        SLOW [> 60.000s] (───) bjq-fixtures::bin/bjq-fixtures whir::whir_vectors_reproduce
+        SLOW [>120.000s] (───) bjq-fixtures::bin/bjq-fixtures whir::whir_vectors_reproduce
+        SLOW [>180.000s] (───) bjq-fixtures::bin/bjq-fixtures whir::whir_vectors_reproduce
+        PASS [ 235.613s] (7/7) bjq-fixtures::bin/bjq-fixtures whir::whir_vectors_reproduce
+────────────
+     Summary [ 235.651s] 7 tests run: 6 passed (1 slow), 1 failed, 0 skipped
+        FAIL [   0.986s] (6/7) bjq-fixtures::bin/bjq-fixtures whir::rejection::coverage::coverage_requires_each_scheduled_site
+error: test run failed

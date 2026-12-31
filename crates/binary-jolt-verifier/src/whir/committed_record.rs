@@ -221,22 +221,22 @@ mod tests {
     #[test]
     fn committed_selection_anchors() {
         let r1_s1 = set(1);
-        let record = lookup(16, 16, r1_s1);
+        let record = lookup(16, 15, r1_s1);
         assert!(matches!(record.choice, CommittedChoice::TwoRecursions(_)));
         assert_eq!(record.source, r1_s1);
-        for (t, b_s, m) in [(22, 21, 17), (32, 21, 23), (32, 29, 25)] {
+        for (t, b_s, trace_count, m) in [(22, 21, 2, 17), (32, 21, 3, 21), (32, 29, 2, 25)] {
             let record = lookup(t, b_s, r1_s1);
             let CommittedChoice::Join(join) = record.choice else {
                 panic!("({t}, {b_s}) selects a slice join")
             };
             assert_eq!(record.source, r1_s1, "({t}, {b_s})");
-            assert_eq!((join.trace_count, join.static_count, join.m), (2, 1, m));
+            assert_eq!((join.trace_count, join.static_count, join.m), (trace_count, 1, m));
         }
     }
 
     /// The table holds one record per parameter set, `t = 1..=32` and
     /// `b_s = 2..=29`, every one decodes against its source and static
-    /// schedules, and 1,234 of the 5,376 select a slice join.
+    /// schedules, and 2,032 of the 5,376 select a slice join.
     // keep: (e) Committed table lookup rejects geometry outside its domain
     #[test]
     fn every_committed_record_decodes() {
@@ -253,7 +253,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!((records, joins), (5_376, 1_234));
+        assert_eq!((records, joins), (5_376, 2_032));
         assert!(CommittedRecord::lookup(BitsGeometry { log_rows: 22 }, 30, set(1)).is_err());
         assert!(CommittedRecord::lookup(BitsGeometry { log_rows: 33 }, 21, set(1)).is_err());
     }

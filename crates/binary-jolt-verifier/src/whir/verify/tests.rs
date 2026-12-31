@@ -333,7 +333,7 @@ fn borrowed_opening_checks_zero_word_and_rejects_tampered_leaf() {
 #[test]
 fn transcript_literal_call_order_small_and_numeric_levels() {
     let round = "B32 B8 S8 D1";
-    for (t, folds, closing, final_bytes) in [(6, 4, 3, 128), (10, 5, 6, 1024), (11, 5, 7, 2048)] {
+    for (t, folds, closing, final_bytes) in [(6, 4, 3, 128), (8, 5, 4, 256), (9, 5, 5, 512)] {
         let expected = format!(
             "B32 B8 S8 D1 {} B{final_bytes} {}",
             vec![round; folds].join(" "),

@@ -12,7 +12,6 @@ use std::collections::HashSet;
 const MERKLE: &str = "whir/merkle.rs::verify_multiproof_in";
 const SCANNER: &str = "whir/wire.rs::WhirOpeningProof::scan_body";
 const HOSTED: &str = "stages/engine.rs::verify";
-const STREAM: &str = "proof/stream.rs::Stream::span";
 
 fn required() -> HashSet<Value> {
     let mut ids = HashSet::new();
@@ -38,7 +37,7 @@ fn required() -> HashSet<Value> {
             ids: &mut ids,
         };
         plan.native(&native);
-        plan.opening(&schedule, log);
+        plan.opening(&schedule);
     }
     ids
 }
@@ -133,7 +132,7 @@ impl Plan<'_> {
         }
     }
 
-    fn opening(&mut self, schedule: &Schedule, log: u8) {
+    fn opening(&mut self, schedule: &Schedule) {
         for site in schedule.grind_sites(true, None) {
             if let OpeningSite::Grind {
                 phase,
@@ -188,11 +187,11 @@ impl Plan<'_> {
             } else if l.overflow_len() != 0 {
                 self.closing("earlier_overflow", &target);
             }
-            self.hints(log, level, l);
+            self.hints(level, l);
         }
     }
 
-    fn hints(&mut self, log: u8, level: usize, l: &Level) {
+    fn hints(&mut self, level: usize, l: &Level) {
         let target = json!({"level":level});
         for op in [
             "root",
@@ -205,31 +204,8 @@ impl Plan<'_> {
             "sibling_insert",
             "sibling_shift",
         ] {
-            // At the PR boundary a row can exhaust the stream or exceed the admission bound.
-            match (log, op) {
-                (11, "leaf_insert") => self.add(
-                    op,
-                    &target,
-                    "proof/execution_header/stream.rs::check_length",
-                    "over bound",
-                    json!({}),
-                ),
-                (11, "leaf_remove") => self.add(
-                    op,
-                    &target,
-                    STREAM,
-                    "rows",
-                    json!({"level":level,"part":"rows"}),
-                ),
-                (12, "leaf_remove") => self.add(
-                    op,
-                    &target,
-                    STREAM,
-                    "siblings",
-                    json!({"level":level,"part":"siblings"}),
-                ),
-                (_, s) if s.starts_with("sibling") && l.queries == Queries::All => (),
-                _ => self.at(op, &target, MERKLE, "root mismatch"),
+            if !(op.starts_with("sibling") && l.queries == Queries::All) {
+                self.at(op, &target, MERKLE, "root mismatch");
             }
         }
         let mut count = |part: &str, branch: &str| {
@@ -354,14 +330,14 @@ fn coverage_requires_each_scheduled_site() {
         .filter(|((_, r), _)| r["rust"]["observed"]["error"] != "Scheme");
     assert!(check(no_decoder)
         .unwrap_err()
-        .starts_with("missing 92 WHIR sites"));
+        .starts_with("missing 96 WHIR sites"));
     let no_later_folds = all.filter(|((p, _), _)| {
         let t = &p["input"]["target"];
         !(p["op"] == "whir_pow" && t["phase"] == "Fold" && t["round"] != 0)
     });
     assert!(check(no_later_folds)
         .unwrap_err()
-        .starts_with("missing 22 WHIR sites"));
+        .starts_with("missing 13 WHIR sites"));
     let mut wrong = sites.clone();
     let slots = wrong
         .as_array_mut()

@@ -108,6 +108,18 @@ and a release review covers one format. A format change invalidates older proofs
 This rules out readers of older formats behind version gates and per-component version numbers. See
 [Formats and epochs](08-formats.md).
 
+**Narrow level-0 leaves in epoch 1.** The trace schedules take the level-0 width that gives the
+fewest bytes, from 3 up to the widest, and they replaced the epoch-1 rows of the six trace sets by
+decision. Set ids, descriptors, program keys and registration digests kept their bytes. Clear proofs
+shrink by 16–29% at \\(2^{16}\\) to \\(2^{22}\\) cycles, verification costs a few percent more and
+proving more, mostly in encoding. A new trace set with the narrow rule would have kept old proofs
+valid, but the set id is part of every release descriptor and registration digest, and keeping the
+release set wide would have left release proofs at the old size. A width of at least 4 keeps most
+of the byte saving for less prover cost, but was not measured end to end. A rule bounded by the
+modelled prove time picks widths erratically, and the model leaves out the initial encoding. A
+narrower static table would change committed program keys, and the committed join does not need a
+common width. See [Commitment](02-commitment.md) and [Formats and epochs](08-formats.md).
+
 **Admission by certificate.** Admission accepts a registration descriptor only if it lies inside an
 offline soundness certificate, as a function of the descriptor's fields. It refuses an
 unsupported descriptor before reading any statement, keeps the planner's search out of the

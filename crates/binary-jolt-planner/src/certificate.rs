@@ -12,7 +12,7 @@ use rayon::prelude::*;
 use thiserror::Error;
 
 use binary_jolt_verifier::bitz::plan::BitzVersion;
-use binary_jolt_verifier::whir::params::LevelKind;
+use binary_jolt_verifier::whir::params::{LevelKind, SetRole};
 
 use crate::bounds::{affine_mca_at, johnson};
 use crate::candidates::Candidates;
@@ -21,7 +21,7 @@ use crate::compose::{
 };
 use crate::emit::{Manifest, ManifestError, RecordedRow};
 use crate::exact::Dyadic;
-use crate::geometry::{level0_layout, LEAF_WIDTH_MAX};
+use crate::geometry::{level0_layout, trace_level0_roots, LEAF_WIDTH_MAX};
 use crate::levels::{final_degree, level_body, Body, Level};
 use crate::phases::{
     closing_bits, entry_phases, fold_phase_errors, positions_error, COMMIT_SAMPLE_ERROR_BITS,
@@ -207,13 +207,16 @@ pub fn verify_row(recorded: &RecordedRow) -> Result<Row, CertificateError> {
     check.ensure(levels.iter().map(|v| v.k).sum::<u32>() + res == mu, || {
         "lane total".into()
     })?;
-    // A private root may take any width up to the leaf cap; `certify_recorded` checks its rate.
-    let layout = level0_layout(mu, r0);
+    // A private root may take any width up to the leaf cap, and a clear trace-set root any
+    // width of `trace_level0_roots`; `certify_recorded` and `check_rates` check their rates.
+    let root = (levels[0].k, levels[0].c, levels[0].d);
     check.ensure(
-        if private {
-            levels[0].k <= LEAF_WIDTH_MAX
-        } else {
-            (levels[0].k, levels[0].c, levels[0].d) == layout
+        match recorded.id {
+            _ if private => levels[0].k <= LEAF_WIDTH_MAX,
+            RowId::Trace { set, .. } if set.role() == SetRole::Trace => {
+                trace_level0_roots(mu, r0).any(|shape| shape == root)
+            }
+            _ => root == level0_layout(mu, r0),
         },
         || "level-0 layout".into(),
     )?;
@@ -710,6 +713,52 @@ mod tests {
         last.c = 0;
         let err = check(&manifest).err().unwrap();
         assert!(err.to_string().contains(": level shape "), "{err}");
+    }
+
+    // keep: (e) only a clear trace-set row may narrow level 0, to `min(3, k_wide)` at its set's rate
+    #[test]
+    fn level0_narrows_only_within_trace_sets() {
+        let mut manifest = parse_manifest(
+            include_str!("../../../scripts/binary_jolt_johnson_schedules.json"),
+            &Candidates::legacy(),
+        )
+        .unwrap();
+        let set = |id| {
+            *Candidates::legacy()
+                .sets()
+                .iter()
+                .find(|s| s.id() == id)
+                .unwrap()
+        };
+        let narrowed = |rows: &[RecordedRow], id, by| {
+            let mut row = find(rows, id).unwrap().clone();
+            assert!(row.levels.len() == 1 && row.levels[0].all, "{id}");
+            let v = &mut row.levels[0];
+            (v.k, v.c, v.d) = (v.k - by, v.c + by, v.d + by);
+            (v.q, v.gf) = (v.n(), vec![1; v.k as usize]);
+            row.closing_g = closing_bits(v.c);
+            verify_row(&row).map(|_| ())
+        };
+        let layout = |result: Result<(), CertificateError>| {
+            result.is_err_and(|e| e.what == "level-0 layout")
+        };
+        let trace = RowId::Trace { t: 5, set: set(2) };
+        assert!(!layout(narrowed(&manifest.traces, trace, 1)));
+        assert!(layout(narrowed(&manifest.traces, trace, 2)));
+        let auxiliary = RowId::Trace { t: 6, set: set(7) };
+        assert!(layout(narrowed(&manifest.auxiliary, auxiliary, 1)));
+        assert!(layout(narrowed(
+            &manifest.statics,
+            RowId::Static { b_s: 5 },
+            1
+        )));
+        let wide = RowId::Trace { t: 22, set: set(5) };
+        let row = manifest.traces.iter_mut().find(|r| r.id == wide).unwrap();
+        row.levels[0].d += 1;
+        assert_eq!(
+            check_trace(&manifest, wide).unwrap_err().what,
+            "level-0 rate"
+        );
     }
 
     // keep: (b) the native composition floor skips auxiliary rows and physical-only row exponents

@@ -1,5 +1,7 @@
 //! Level geometries `(k, c, d)` of an opening.
 
+use binary_jolt_verifier::whir::params::MAX_DOMAIN_VARIABLES;
+
 /// One level's lanes `k`, message variables `c` and domain variables `d`.
 pub type Shape = (u32, u32, u32);
 
@@ -21,6 +23,18 @@ fn level0_lanes(mu: u32, r0: u32) -> u32 {
 pub fn level0_layout(mu: u32, r0: u32) -> Shape {
     let k0 = level0_lanes(mu, r0);
     (k0, mu - k0, mu - k0 + r0)
+}
+
+/// The level-0 shapes a clear row of a trace set may take: every width from `min(3, k_wide)` to
+/// the widest `k_wide` of [`level0_layout`] whose domain fits [`MAX_DOMAIN_VARIABLES`] and leaves
+/// room for a Johnson fold round.
+pub(crate) fn trace_level0_roots(mu: u32, r0: u32) -> impl Iterator<Item = Shape> {
+    let (wide, ..) = level0_layout(mu, r0);
+    (wide.min(3)..=wide)
+        .map(move |k| (k, mu - k, mu - k + r0))
+        .filter(|&(k, c, d)| {
+            d as usize <= MAX_DOMAIN_VARIABLES && (1_u64 << c) + u64::from(k) < 1_u64 << d
+        })
 }
 
 /// Successors satisfying the shrinking domain and codeword hypotheses.

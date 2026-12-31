@@ -131,6 +131,13 @@ def level0_layout(mu, r0):
     return (k0, mu - k0, mu - k0 + r0)
 
 
+def trace_level0_roots(mu, r0):
+    """The level-0 shapes of a clear trace-set row (`geometry.rs::trace_level0_roots`)."""
+    wide = level0_lanes(mu, r0)
+    return [(k, mu - k, mu - k + r0) for k in range(min(3, wide), wide + 1)
+            if mu - k + r0 <= L.MAX_DOMAIN_VARIABLES and (1 << (mu - k)) + k < 1 << (mu - k + r0)]
+
+
 def final_degree(k, c):
     return (1 << c) + k - 1
 
@@ -399,7 +406,11 @@ def verify_row(row):
     res = levels[-1]['c']
     r0 = levels[0]['d'] - levels[0]['c']
     assert sum(v['k'] for v in levels) + res == mu
-    assert (levels[0]['k'], levels[0]['c'], levels[0]['d']) == level0_layout(mu, r0)
+    root = (levels[0]['k'], levels[0]['c'], levels[0]['d'])
+    if role == 'trace' and row.get('set_id') in {p.id for p in L.PARAMETER_SETS}:
+        assert root in trace_level0_roots(mu, r0)
+    else:
+        assert root == level0_layout(mu, r0)
     assert row['closing_g'] == closing_bits(res)
     assert levels[0]['kind'] in ROLES[role]['kinds0']
     for i, v in enumerate(levels):
