@@ -45,7 +45,7 @@ use crate::device::schedule::{
     router_slots::{
         device_gather::gather_scratch_words, DeviceGatherContext, FoldProgram, PrefixInput,
         ResidentGatherPlan, ResidentPrefixTables, RouterSlotsInputs, RouterSlotsProgram, SlotsStep,
-        TraceOrigin,
+        StagedFold, TraceOrigin,
     },
     ScheduleError, TailMode,
 };
@@ -249,10 +249,8 @@ impl SlotsLayout {
                 prefix_members,
                 prefix_pairs,
             )?;
-            let gather_scratch = shape.table::<u64>(
-                gather_scratch_words(bytecode.rows().len()),
-                ROUTER_SLOTS..=ROUTER_SLOTS,
-            )?;
+            let gather_scratch =
+                shape.table::<u64>(gather_scratch_words(), ROUTER_SLOTS..=ROUTER_SLOTS)?;
             (Some(job), Some(gather_scratch))
         };
         Ok(Self {
@@ -312,7 +310,7 @@ impl CudaSession<'_> {
         layout: &SlotsLayout,
         job: &RouterSlotsProgram,
         families: &FamilyDescriptor,
-        bytecode: &Bytecode,
+        fold: &StagedFold<'_>,
         members: &[MixedSlotMember<'_>],
     ) -> Result<ResidentPrefixTables, BinaryJoltProverError> {
         let needs_bigint = members
@@ -356,14 +354,14 @@ impl CudaSession<'_> {
             return stage(None);
         }
         let scratch_id = layout.gather_scratch.ok_or_else(|| device(shape_error()))?;
-        let scratch_words = gather_scratch_words(bytecode.rows().len());
+        let scratch_words = gather_scratch_words();
         self.with_proof_expansion(proof, |trace| {
             let trace = trace.ok_or_else(|| device(shape_error()))?;
             let scratch = ctx
                 .reserve(scratch_id, scratch_words)
                 .map_err(|err| device(err.into()))?;
             let gather_ctx =
-                DeviceGatherContext::new(ctx, &scratch, trace, families.layout(), bytecode)
+                DeviceGatherContext::new(ctx, &scratch, trace, families.layout(), fold)
                     .map_err(device)?;
             stage(Some(&gather_ctx))
         })
@@ -430,8 +428,17 @@ impl CudaSession<'_> {
             } else {
                 None
             };
-            let (job, selected) = if members.is_empty() {
-                (&layout.native, PreparedSlots::Native)
+            let stage = |job: &RouterSlotsProgram| {
+                self.with_router_trace(proof, |trace| {
+                    job.stage_fold(self.context(), trace, &layout.fold)
+                })
+            };
+            let (job, selected, fold) = if members.is_empty() {
+                (
+                    &layout.native,
+                    PreparedSlots::Native,
+                    stage(&layout.native)?,
+                )
             } else if let Some((fields, plan)) = self.take_resident_prefix(proof) {
                 if plan.member_count() != members.len()
                     || members
@@ -443,26 +450,27 @@ impl CudaSession<'_> {
                 let job = layout
                     .select_resident(members.len(), plan.shares())
                     .map_err(device)?;
-                (job, PreparedSlots::Bound(fields, plan))
+                (job, PreparedSlots::Bound(fields, plan), stage(job)?)
             } else {
                 let (mixed, shares) =
                     admit_slots_members(&members, checked.families()).map_err(device)?;
                 let job = layout
                     .select_resident(mixed.len(), shares)
                     .map_err(device)?;
+                let fold = stage(job)?;
                 let tables = self.resident_slot_tables(
                     proof,
                     layout,
                     job,
                     checked.families(),
-                    witness.bytecode(),
+                    &fold,
                     &mixed,
                 )?;
-                (job, PreparedSlots::Resident(tables))
+                (job, PreparedSlots::Resident(tables), fold)
             };
-            Ok((job, selected, crossings))
+            Ok((job, selected, crossings, fold))
         })();
-        let (job, selected, crossings) = match prepared {
+        let (job, selected, crossings, fold) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {
                 kernels
@@ -525,7 +533,7 @@ impl CudaSession<'_> {
                     job.run_resident_input(
                         self.context(),
                         trace,
-                        &layout.fold,
+                        fold,
                         call,
                         (prefix, crossings_ref),
                         || {
