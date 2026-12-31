@@ -399,3 +399,44 @@ fn membership_word_mass_matches_bit_sums() {
         }
     }
 }
+
+// keep: (c) a stripe can skip a slot or share it with a stripe that visited slots in another order
+#[test]
+fn stripe_sums_preserve_slot_order_and_empty_windows() {
+    use super::TILE;
+
+    let live = 4 * TILE;
+    let windows = [(3 * TILE, 12), (0, 14), (live, 12), (0, 12)];
+    let weights = windows.map(|(start, log)| {
+        let point = vec![F128::from_raw(3); log];
+        Omega::tensors(vec![OmegaTensor::word_window(
+            start,
+            point,
+            &[F128::one(); 6],
+        )
+        .unwrap()])
+        .unwrap()
+    });
+    let requests = weights.each_ref().map(|omega| Request {
+        source: 0,
+        shape: SourceShape::Word,
+        omega,
+    });
+    let plan = Projection::new(live, &requests).unwrap();
+    let values = plan
+        .gather(|_, rows, dst| {
+            for (out, i) in dst.iter_mut().zip(rows) {
+                *out = 1 << (i / TILE);
+            }
+            Ok(())
+        })
+        .unwrap();
+    for (tables, (start, log)) in values.iter().zip(windows) {
+        let mut expected = [F128::zero(); WORD_LEN];
+        let point = vec![F128::from_raw(3); log];
+        for i in start..live.min(start + (1 << log)) {
+            expected[i / TILE] += eq_index(&point, i - start).unwrap();
+        }
+        assert_eq!(tables[0][1], expected);
+    }
+}

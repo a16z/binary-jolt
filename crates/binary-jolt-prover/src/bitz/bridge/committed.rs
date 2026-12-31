@@ -257,13 +257,7 @@ impl G2Run {
     }
 
     #[tracing::instrument(skip_all, name = "bitz.bridge.queue_prefix")]
-    pub fn queue_prefix<B: ?Sized, D: DigitWord>(
-        &self,
-        kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
-    ) -> Result<(), BinaryJoltProverError> {
-        if !self.has_gathers() {
-            return Ok(());
-        }
+    pub fn prefix_members(&self) -> Result<[HostMembers; 2], BinaryJoltProverError> {
         let mut integer = Vec::new();
         if let Some(m) = &self.integer {
             integer = Self::gather_members(&m.host, m.registered.gathers())?;
@@ -273,13 +267,16 @@ impl G2Run {
             let gathers = product.registered.gathers();
             products.extend(Self::gather_members(&product.host, gathers)?);
         }
-        for (group, members) in [
-            (MemberGroup::IntegerPrefix, integer),
-            (MemberGroup::ProductPrefix, products),
-        ] {
-            kernels.apply_state(HostMembers { group, members });
-        }
-        Ok(())
+        Ok([
+            HostMembers {
+                group: MemberGroup::IntegerPrefix,
+                members: integer,
+            },
+            HostMembers {
+                group: MemberGroup::ProductPrefix,
+                members: products,
+            },
+        ])
     }
 
     fn gather_members(

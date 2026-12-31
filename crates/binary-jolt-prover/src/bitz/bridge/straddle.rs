@@ -121,9 +121,6 @@ impl FoldState {
             self.delta_sum += tensors[tile].coefficient * sum;
         }
         self.tiles.push((tile, bits));
-        self.banks
-            .iter_mut()
-            .for_each(|b| b.positions.fill([F128::zero(); 16]));
     }
 }
 
@@ -163,13 +160,16 @@ fn fold_tiles(
                 .map(move |start| (tile, start..range.len().min(start + CHUNK)))
         })
         .collect();
-    let mut reduced = chunks
+    let (tiles, delta_sum) = chunks
         .into_par_iter()
         .try_fold(
             || FoldState::new(banks),
             |mut state, (tile, local_range)| {
                 if state.cur_tile != Some(tile) {
-                    state.flush(tensors, delta.as_deref());
+                    if state.cur_tile.is_some() {
+                        state.flush(tensors, delta.as_deref());
+                        state.banks.fill(Bank::default());
+                    }
                     state.cur_tile = Some(tile);
                 }
                 let base = tile_ranges[tile].start;
@@ -215,22 +215,34 @@ fn fold_tiles(
                 Ok::<_, BinaryJoltProverError>(state)
             },
         )
-        .try_reduce(
-            || FoldState::new(banks),
-            |mut left, mut right| {
-                left.flush(tensors, delta.as_deref());
-                right.flush(tensors, delta.as_deref());
-                left.tiles.extend(right.tiles);
-                left.delta_sum += right.delta_sum;
-                Ok(left)
-            },
-        )?;
-    reduced.flush(tensors, delta.as_deref());
+        .map(|result| {
+            result.map(|mut state| {
+                state.flush(tensors, delta.as_deref());
+                (state.tiles, state.delta_sum)
+            })
+        })
+        .try_reduce_with(|(mut left, a), (right, b)| {
+            // Adjacent chunks of one tile contribute to the same three words.
+            let mut rest = right.into_iter();
+            if let (Some((tile, sums)), Some((next, bits))) =
+                (left.last_mut(), rest.as_slice().first())
+            {
+                if tile == next {
+                    for (dst, src) in sums.iter_mut().flatten().zip(bits.iter().flatten()) {
+                        *dst += *src;
+                    }
+                    let _ = rest.next();
+                }
+            }
+            left.extend(rest);
+            Ok((left, a + b))
+        })
+        .ok_or_else(shape)??;
     if delta.is_some() {
-        values[3] = reduced.delta_sum;
+        values[3] = delta_sum;
     }
     let mut sums: TileSums = std::array::from_fn(|_| vec![vec![F128::zero(); 64]; tensors.len()]);
-    for (tile, bits) in reduced.tiles {
+    for (tile, bits) in tiles {
         for (k, col) in bits.into_iter().enumerate() {
             for (dst, src) in sums[k][tile].iter_mut().zip(col) {
                 *dst += src;
