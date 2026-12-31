@@ -32,3 +32,4 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 | [Zero knowledge for BitZ integer arithmetic](zk-bitz.md) | `proposed` | Integer pads, residual zero-check, committed quotient, exponent circuit and capacity-based admission | — |
 | [Private continuations and a zero-knowledge recursion root](zk-continuations.md) | `proposed` | Flat ZK hand-offs, certified profiles and a later ZK root over private non-ZK children | — |
 | [Hiding commitments and joint openings with ZkWhir](zk-whir.md) | `proposed` | Private trace coordinates, affine WHIR, packing, joint openings and ZK schedule certification | — |
+| [Narrower level-0 leaves in clear trace openings](clear-level0-width.md) | `proposed` | Level-0 width search for clear trace schedules, its proof, prover and verifier cost, and the epoch-1 format decision | — |
