@@ -2713,6 +2713,61 @@ pub(super) fn emit_asm_shards(
     Ok((dispatch, shards))
 }
 
+// The descriptor selects the table row, and rcx holds the byte offset. Clobbers r10 and r11.
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_crossing_count(s: &mut String) {
+    writeln!(
+        s,
+        "mov r10,{}\nmov r10,[r10+{OFF_SEG_CENSUS}]\ninc qword ptr [r10+{OFF_CENSUS_STRADDLES}]\n\
+         mov r10,{}\nmov r10d,[r10+12]\nlea r10,[rcx+r10*8]\n\
+         lea r11,[rip+jolt_x86_straddle_domains]\nmovzx r10d,word ptr [r11+r10*2]\n\
+         cmp r10d,{NO_DOMAIN_U32}\njae 2f\n\
+         mov r11,{}\ninc qword ptr [r11+r10*8]\n2:",
+        mem64(OFF_SEG),
+        mem64(OFF_COLD_DESC),
+        mem64(OFF_COUNTS),
+    )
+    .unwrap();
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_crossing_store(s: &mut String) {
+    // Both words must fit the cached writable window before any observation changes.
+    writeln!(
+        s,
+        ".L_cross_store:\nsub r8,{}\njb .L_cold_to_c\nshr r8,3\n\
+         lea rax,[r8+1]\ncmp rax,{}\njae .L_cold_to_c\n\
+         add r8,{}\nlea rax,[r8+1]\ncmp rax,{}\njle 1f\nmov {},rax\n1:\n\
+         lea r9,[r14+r8*8]\nmov eax,r11d",
+        mem64(OFF_STORE_LO_FAST),
+        mem64(OFF_STORE_WORDS_FAST),
+        mem64(OFF_STORE_REL_BIAS),
+        mem64(OFF_MAX_REL),
+        mem64(OFF_MAX_REL),
+    )
+    .unwrap();
+    emit_crossing_count(s);
+
+    // BZHI keeps all bits for SD. The high part shifts by (-8 * offset) mod 64.
+    writeln!(
+        s,
+        "shl eax,3\nmov rdx,-1\nbzhi rax,rdx,rax\nmov rdx,{}\nand rdx,rax\n\
+         shl ecx,3\nshlx r10,rax,rcx\nandn r10,r10,[r9]\nshlx r11,rdx,rcx\nor r10,r11\n\
+         neg ecx\nshrx rax,rax,rcx\nandn r11,rax,[r9+8]\nshrx rdx,rdx,rcx\nor r11,rdx",
+        mem64(OFF_COLD_B),
+    )
+    .unwrap();
+    // Adjacent words may be on different dirty pages or have different address widths.
+    for (word, value) in [(0, "r10"), (1, "r11")] {
+        let slot = format!("[r9+{}]", word * 8);
+        writeln!(s, "lea rax,[r8+{word}]\nxor ecx,ecx").unwrap();
+        emit_sd_preimage(s, &slot, &format!("[r13+{}]", word * 8));
+        emit_sd_update(s, &slot, value);
+        emit_store_census(s, 0);
+    }
+    s.push_str("add r13,16\njmp .L_cold_fast_ret\n");
+}
+
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_dispatch_asm(
     ordinary: &[(usize, &Instruction)],
@@ -3197,8 +3252,6 @@ fn emit_dispatch_asm(
     }
 
     // jolt_x86_cold_access: rax = a, rdx = b, rcx = &X86AccessDesc -> rdx = loaded (or exits on error)
-    // Pure-asm fast paths handle Zicclsm RAM straddle loads, io_regions[0] aligned loads,
-    // and .data/.bss non-straddling stores without spilling to C.
     writeln!(
         s,
         ".globl jolt_x86_cold_access\n.hidden jolt_x86_cold_access\njolt_x86_cold_access:\n\
@@ -3227,24 +3280,16 @@ fn emit_dispatch_asm(
              mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\njbe .L_cold_to_c\n\
              shr r10,3\nlea rax,[r10+1]\ncmp rax,{}\njle 1f\nmov {},rax\n1:\n\
              mov rax,[r14+r10*8]\nmov rdx,[r14+r10*8+8]\n\
-             mov [r13],rax\nmov [r13+8],rdx\nadd r13,16\n\
-             mov r10,{}\nmov r10,[r10+{OFF_SEG_CENSUS}]\ninc qword ptr [r10+{OFF_CENSUS_STRADDLES}]\n\
-             mov r10,{}\nmov r10,[r10+8]\nshr r10,32\nshl r10,3\nadd r10,rcx\n\
-             lea r11,[rip+jolt_x86_straddle_domains]\nmovzx r10d,word ptr [r11+r10*2]\n\
-             cmp r10d,{NO_DOMAIN_U32}\njae 2f\n\
-             mov r11,{}\ninc qword ptr [r11+r10*8]\n2:\n\
-             shl ecx,3\nshrd rax,rdx,cl\nmov rdx,rax\n\
-             jmp .L_cold_extract",
+             mov [r13],rax\nmov [r13+8],rdx\nadd r13,16",
             mem64(OFF_LOAD_LO),
             mem64(OFF_LOAD_SPAN),
             mem64(OFF_LOAD_SPAN),
             mem64(OFF_MAX_REL),
             mem64(OFF_MAX_REL),
-            mem64(OFF_SEG),
-            mem64(OFF_COLD_DESC),
-            mem64(OFF_COUNTS),
         )
         .unwrap();
+        emit_crossing_count(&mut s);
+        s.push_str("shl ecx,3\nshrd rax,rdx,cl\nmov rdx,rax\njmp .L_cold_extract\n");
     }
     // Sub-case L2: io_regions[0] non-straddling load via frame-cached bounds.
     s.push_str(".L_cold_try_io:\n");
@@ -3285,15 +3330,16 @@ fn emit_dispatch_asm(
     )
     .unwrap();
 
-    // Sub-case S1: .data/.bss non-straddling store.
     s.push_str(".L_cold_store:\n");
-    if !allow_misaligned {
-        s.push_str("lea eax,[r11-1]\ntest r8d,eax\njnz .L_cold_to_c\n");
+    if allow_misaligned {
+        s.push_str("mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\nja .L_cross_store\n");
+    } else {
+        s.push_str("lea eax,[r11-1]\ntest r8d,eax\njnz .L_cold_to_c\nmov ecx,r8d\nand ecx,7\n");
     }
+    // Non-crossing store to .data or .bss.
     writeln!(
         s,
-        "mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\nja .L_cold_to_c\n\
-         mov r10,{}\ncmp r8,[r10+{OFF_SEG_DATA_LO}]\njb .L_cold_to_c\n\
+        "mov r10,{}\ncmp r8,[r10+{OFF_SEG_DATA_LO}]\njb .L_cold_to_c\n\
          cmp r8,[r10+{OFF_SEG_DATA_HI}]\njae .L_cold_to_c\n\
          mov rdx,r8\nand rdx,-8\n\
          mov rax,{}\ncmp rdx,[rax+{}]\njb .L_cold_to_c\n\
@@ -3337,7 +3383,10 @@ fn emit_dispatch_asm(
     )
     .unwrap();
 
-    // C fallback for all remaining cold accesses (min_address drops, io tails, straddle stores, faults).
+    if allow_misaligned {
+        emit_crossing_store(&mut s);
+    }
+    // The general handler also updates the cached window after a new minimum address.
     writeln!(
         s,
         ".L_cold_to_c:\n\

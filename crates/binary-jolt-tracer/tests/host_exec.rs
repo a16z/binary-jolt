@@ -249,7 +249,7 @@ fn assert_data(native: &SegmentData, interpreter: &SegmentData) {
     assert_eq!(native.post_words, interpreter.post_words);
 }
 
-// keep: (c) the native RAM window resets at a checkpoint and covers both words of crossing loads.
+// keep: (c) the native RAM window resets at a checkpoint and covers both words of crossing accesses.
 #[test]
 fn native_segment_load_window_matches_interpreter() {
     let mut words = vec![
@@ -323,13 +323,31 @@ fn native_segment_load_window_matches_interpreter() {
         words.push(immediate(0x03, width, 18 + width, 10, 7));
     }
     for width in 0..=3 {
-        for offset in [3, 7, 8] {
+        for offset in 0..=8 {
             words.push(store(width, 4, 10, offset));
             words.push(ld(27, 10, 0));
             words.push(store(width, 0, 10, offset));
             words.push(ld(28, 10, 8));
         }
     }
+    // Cross a fresh dirty-page boundary and read back both neighbors.
+    let memory = MemoryConfig {
+        heap_size: 1 << 17,
+        ..MemoryConfig::default()
+    };
+    let lowest = MemoryLayout::try_new(&memory).unwrap().get_lowest_address();
+    let bias = (RAM_START_ADDRESS - lowest) % (32 * 1024);
+    let displacement = (96 * 1024 - bias - 8) as i32 - (words.len() * 4) as i32;
+    let upper = (displacement + 2048) & !4095;
+    words.extend([
+        upper as u32 | (11 << 7) | 0x17,
+        addi(11, 11, displacement - upper),
+        0x0040_006f,
+        sd(4, 11, 7),
+        ld(26, 11, 0),
+        ld(27, 11, 8),
+        sd(0, 11, 7),
+    ]);
     words.extend([
         addi(25, 10, 8),
         ld(26, 25, -8),
@@ -341,10 +359,7 @@ fn native_segment_load_window_matches_interpreter() {
     ]);
     let fixture = Fixture::from_words(
         &words,
-        MemoryConfig {
-            heap_size: 1 << 16,
-            ..MemoryConfig::default()
-        },
+        memory,
         Configuration::RV64I.with(Addon::Zicclsm),
         vec![],
     );
