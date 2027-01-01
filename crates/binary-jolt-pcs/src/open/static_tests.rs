@@ -528,9 +528,19 @@ fn face_batching() {
 #[test]
 fn shared_level_zero_state() {
     let fixture = Fixture::new(5, 4);
-    let codeword = fixture.state.shared.codeword.as_deref().unwrap().as_ptr();
-    let tree = fixture.state.shared.tree.root().as_ptr();
-    assert!(Arc::ptr_eq(&fixture.rows, &fixture.state.shared.core.rows));
+    let codeword = fixture
+        .state
+        .host()
+        .unwrap()
+        .codeword
+        .as_deref()
+        .unwrap()
+        .as_ptr();
+    let tree = fixture.state.host().unwrap().tree.root().as_ptr();
+    assert!(Arc::ptr_eq(
+        &fixture.rows,
+        &fixture.state.host().unwrap().core.rows
+    ));
     for binding in [b"first".as_slice(), b"second".as_slice()] {
         let mut transcript = Recorded::new(LABEL);
         transcript.append_bytes(binding);
@@ -552,4 +562,23 @@ fn shared_level_zero_state() {
             .unwrap();
         assert_eq!(verifier.state(), transcript.state());
     }
+}
+
+// keep: (a) a device key supplies rows and an expected root but cannot answer host queries.
+#[test]
+fn device_static_requires_backend_authentication() {
+    let f = Fixture::new(5, 4);
+    let device = StaticProverState::for_device(
+        f.geometry,
+        f.state.hash_suite(),
+        f.state.root(),
+        Arc::clone(&f.rows),
+    )
+    .unwrap();
+    assert!(std::ptr::eq(device.rows(), f.state.rows()));
+    assert_eq!(device.root(), f.state.root());
+    assert!(matches!(
+        open_static(&device, &f.request(), &mut Recorded::new(LABEL)),
+        Err(WhirError::MerkleAuthentication { level: 0 })
+    ));
 }

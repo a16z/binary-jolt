@@ -39,6 +39,7 @@ use jolt_kernels::KernelError;
 use jolt_riscv::SourceInstruction;
 use rayon::prelude::{
     IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator,
+    ParallelSliceMut,
 };
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -140,10 +141,8 @@ pub struct ProverStatic<S: BitsCommitmentDriver> {
     pub(crate) routes: RouteCache,
 }
 
-/// A program's bytecode and its column-major view, built together once so a
-/// witness cannot pair a view with another program. Witness constructors take
-/// this handle and never rebuild the view. The CPU provers and a device
-/// preparation read the same view under every configuration.
+/// Decoded bytecode and, for host replay, its column-major view. Device
+/// witnesses require only the decoded program and the packed static table.
 #[derive(Clone, Debug)]
 pub struct StaticBytecode {
     bytecode: Arc<Bytecode>,
@@ -161,9 +160,7 @@ impl StaticBytecode {
         })
     }
 
-    /// Scout-only handle carrying only the decoded bytecode without building
-    /// host trace columns. Must never be used to construct a proving witness.
-    pub(crate) fn scout_only(bytecode: Arc<Bytecode>) -> Self {
+    pub(crate) fn decoded(bytecode: Arc<Bytecode>) -> Self {
         Self {
             bytecode,
             view: None,
@@ -174,9 +171,7 @@ impl StaticBytecode {
         &self.bytecode
     }
 
-    /// The column view of this program, under every configuration. A device
-    /// stage that reads its register column or the `rv64i` trace words checks
-    /// the configuration before it runs.
+    /// The column view for host replay.
     pub(crate) fn view(&self) -> Option<&Arc<BytecodeView<CpuResidency>>> {
         self.view.as_ref()
     }
@@ -276,7 +271,7 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         })
     }
 
-    /// Scout-only static handle: retains the bytecode view and image words
+    /// Scout-only static handle: retains the decoded bytecode and image words
     /// without static commitment rows or opening state.
     pub(crate) fn scout_only(bytecode: StaticBytecode, image: Arc<Vec<(u64, u64)>>) -> Self {
         Self {
@@ -556,10 +551,7 @@ fn commit_static_rows<S: BitsCommitmentDriver>(
     metadata: &ProgramMetadata,
     mut transcript: BinaryJoltTranscript,
 ) -> Result<StaticCommit<S>, ProgramKeyError<SchemeError<S>>> {
-    let rows = fill_static_rows(metadata.geometry, metadata.image_start, image, |rows| {
-        tracing::info_span!("continuation.block.pre.encode_rows")
-            .in_scope(|| encode_static_bytecode(bytecode, rows))
-    })?;
+    let rows = encode_program_rows(bytecode, image, metadata)?;
     let (static_key, state) =
         S::commit_static(setup, suite, metadata.geometry, &rows, &mut transcript)
             .map_err(ProgramKeyError::Commitment)?;
@@ -570,6 +562,17 @@ fn commit_static_rows<S: BitsCommitmentDriver>(
     Ok((static_key, rows, state))
 }
 
+pub(crate) fn encode_program_rows<E>(
+    bytecode: &Bytecode,
+    image: &[(u64, u64)],
+    metadata: &ProgramMetadata,
+) -> Result<Arc<Vec<BitsRow>>, ProgramKeyError<E>> {
+    let _span = tracing::info_span!("continuation.block.pre.encode_rows").entered();
+    fill_static_rows(metadata.geometry, metadata.image_start, image, |rows| {
+        encode_static_bytecode(bytecode, rows)
+    })
+}
+
 fn fill_static_rows<E>(
     geometry: StaticGeometry,
     image_start: u64,
@@ -577,17 +580,26 @@ fn fill_static_rows<E>(
     encode: impl FnOnce(&mut [BitsRow]) -> Result<(), ProgramError>,
 ) -> Result<Arc<Vec<BitsRow>>, ProgramKeyError<E>> {
     let count = 1usize << geometry.table().log_rows;
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(count)
-        .map_err(|_| ProgramKeyError::Allocation)?;
-    rows.resize(count, BitsRow::default());
+    let mut rows = bytemuck::allocation::try_zeroed_vec::<BitsRow>(count)
+        .map_err(|()| ProgramKeyError::Allocation)?;
     encode(&mut rows)?;
-    let image_offset = geometry.face_offset(Face::Image);
-    for &(index, value) in image {
-        // for_image_words bounds this offset below 2^26, which fits usize.
-        let word = (index - image_start) as usize;
-        rows[image_offset + word / ROW_WORDS][word % ROW_WORDS] = value;
-    }
+    const CHUNK_ROWS: usize = 8192;
+    let offset = geometry.face_offset(Face::Image);
+    // Each worker owns complete destination rows, including at sparse image gaps.
+    rows[offset..]
+        .par_chunks_mut(CHUNK_ROWS)
+        .enumerate()
+        .for_each(|(i, chunk)| {
+            let first = image_start + (i * CHUNK_ROWS * ROW_WORDS) as u64;
+            let start = image.partition_point(|&(index, _)| index < first);
+            for &(index, value) in &image[start..] {
+                let word = (index - first) as usize;
+                if word >= chunk.len() * ROW_WORDS {
+                    break;
+                }
+                chunk[word / ROW_WORDS][word % ROW_WORDS] = value;
+            }
+        });
     // Only the small Arc header uses the infallible allocator; moving the Vec
     // retains the one table allocation guarded by try_reserve_exact above.
     Ok(Arc::new(rows))

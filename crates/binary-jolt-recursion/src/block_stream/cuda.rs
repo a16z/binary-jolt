@@ -39,6 +39,7 @@ use std::{
     error::Error,
     fmt::{Display, Formatter, Result as FmtResult},
     panic::{catch_unwind, AssertUnwindSafe},
+    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{channel, sync_channel, Receiver, SyncSender},
@@ -756,27 +757,11 @@ fn run_with_oracles<T>(
     }
 }
 
-fn run_fresh_release_stream<T, S>(
-    request: ProgramRequest<'_>,
+fn admit_device_program(
+    request: &ProgramRequest<'_>,
     admission: &Admission,
-    max_log_words: Option<u8>,
-    release_working: bool,
-    counters: Option<&BaseCounters>,
-    prepare: impl FnOnce(PendingAdviceCommit) -> PipelineResult<(ProverPreprocessing<WhirBits>, S)>,
-    run: impl FnOnce(
-        S,
-        ProgramRequest<'_>,
-        PreparedBlock<'_>,
-        Streaming<'_>,
-        &ReleaseStream<'_>,
-    ) -> PipelineResult<T>,
-) -> PipelineResult<(T, Option<CudaBackend>)> {
-    // The caller joins workers that can themselves need the Rayon pool.
-    check_stream_thread()?;
-    let stream_started = Instant::now();
-    let log_t = request.log_T;
-    let warmup = JoinOnDrop::new(thread::spawn(move || DeviceHandles::for_log_t(0, log_t)));
-    let (scout_program, pending) = tracing::info_span!("continuation.block.pre.admit_program")
+) -> PipelineResult<(BlockProgram, PendingAdviceCommit)> {
+    tracing::info_span!("continuation.block.pre.admit_program")
         .in_scope(|| -> StreamResult<(BlockProgram, _)> {
             let elf = request.program.clone();
             let memory = request.memory;
@@ -818,7 +803,58 @@ fn run_fresh_release_stream<T, S>(
                 pending,
             ))
         })
-        .map_err(|error| -> Box<dyn Error> { error })?;
+        .map_err(|error| -> Box<dyn Error> { error })
+}
+
+pub(crate) fn device_key(
+    pending: PendingAdviceCommit,
+    admission: &Admission,
+    source: &BinaryJoltProgram,
+    directory: Option<&Path>,
+    supplied: Option<&[u8]>,
+) -> PipelineResult<ProverPreprocessing<WhirBits>> {
+    let _span = tracing::info_span!("continuation.block.pre.preprocessing").entered();
+    let cached = directory
+        .map(|dir| {
+            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            {
+                crate::guest::read_scout_key(dir, source, admission, supplied)
+            }
+            #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+            {
+                let _ = (dir, source, supplied);
+                Err::<_, Box<dyn Error>>("unsupported native scout platform".into())
+            }
+        })
+        .transpose()?;
+    pending.finish_device(admission, cached, |geometry, suite, rows| {
+        Ok(binary_jolt_cuda::device::static_program_root(
+            0, geometry, suite, rows,
+        )?)
+    })
+}
+
+fn run_fresh_release_stream<T, S>(
+    request: ProgramRequest<'_>,
+    admission: &Admission,
+    max_log_words: Option<u8>,
+    release_working: bool,
+    counters: Option<&BaseCounters>,
+    setup: impl FnOnce() -> PipelineResult<S>,
+    run: impl FnOnce(
+        S,
+        ProgramRequest<'_>,
+        PreparedBlock<'_>,
+        Streaming<'_>,
+        &ReleaseStream<'_>,
+    ) -> PipelineResult<T>,
+) -> PipelineResult<(T, Option<CudaBackend>)> {
+    // The caller joins workers that can themselves need the Rayon pool.
+    check_stream_thread()?;
+    let stream_started = Instant::now();
+    let log_t = request.log_T;
+    let warmup = JoinOnDrop::new(thread::spawn(move || DeviceHandles::for_log_t(0, log_t)));
+    let (scout_program, pending) = admit_device_program(&request, admission)?;
     let prechecked = (|| -> PipelineResult<_> {
         let layout = MemoryLayout::try_new(&scout_program.memory)?;
         let region = AdviceRegion::new(&layout, u64::try_from(request.advice.len())?)?;
@@ -881,19 +917,23 @@ fn run_fresh_release_stream<T, S>(
             })
         });
         let (first_tx, first_rx) = channel();
-        let mut prestarted = Some(PreStartedScout {
+        let prestarted = Some(PreStartedScout {
             receive: first_rx,
             cancel,
             done: done_rx,
         });
         let run_result = (|| -> PipelineResult<(T, Option<CudaBackend>)> {
-            let (preprocessing, state) = match prepare(pending) {
-                Ok(prepared) => prepared,
-                Err(error) => {
-                    drop((prestarted, warmup, receive));
-                    return Err(error);
-                }
-            };
+            let preprocessing = tracing::info_span!("recursion.base_key").in_scope(|| {
+                device_key(
+                    pending,
+                    admission,
+                    &scout_ref.source,
+                    request.native_scout,
+                    None,
+                )
+            });
+            let state = setup()?;
+            let preprocessing = preprocessing?;
             let program = AdmittedBlockProgram {
                 program: BlockProgram {
                     source: scout_ref.source.clone(),
@@ -909,7 +949,6 @@ fn run_fresh_release_stream<T, S>(
                 .map_err(|_| -> Box<dyn Error> { "CUDA device warmup thread panicked".into() })??;
             let oracles = tracing::info_span!("continuation.block.pre.oracles")
                 .in_scope(|| ReleaseOracles::new(program.preprocessing(), region, max_log_words))?;
-            let prestarted = prestarted.take();
             run_with_oracles(
                 oracles,
                 handles,
@@ -1006,15 +1045,14 @@ impl ProgramRequest<'_> {
         let (value, backend) = if self.replay_cuts.is_some() {
             let log_t = self.log_T;
             let warmup = JoinOnDrop::new(thread::spawn(move || DeviceHandles::for_log_t(0, log_t)));
-            let program =
-                tracing::info_span!("continuation.block.pre.admit_program").in_scope(|| {
-                    AdmittedBlockProgram::admit(
-                        self.program.clone(),
-                        self.memory,
-                        self.configuration,
-                        admission,
-                    )
-                })?;
+            let (mut block, pending) = admit_device_program(&self, admission)?;
+            block.preprocessing =
+                device_key(pending, admission, &block.source, self.native_scout, None)?;
+            let program = AdmittedBlockProgram {
+                program: block,
+                requested_memory: self.memory,
+                configuration: self.configuration,
+            };
             let layout = MemoryLayout::try_new(&program.program.memory)?;
             let region = AdviceRegion::new(&layout, u64::try_from(self.advice.len())?)?;
             let handles = warmup
@@ -1041,7 +1079,7 @@ impl ProgramRequest<'_> {
                 Some(max_log_words),
                 true,
                 None,
-                |pending| Ok((pending.finish(admission)?, ())),
+                || Ok(()),
                 |(), request, prepared, planner, session| {
                     let block = ScoutedBlock {
                         streaming: planner,
@@ -1267,32 +1305,7 @@ pub(crate) fn run_strict_release_stream_with_counters<S>(
         None,
         false,
         counters,
-        |pending| {
-            // The node backend stays on the calling thread. The base key has no
-            // dependency on the node image, including during static commitment.
-            let dispatch = tracing::dispatcher::get_default(Clone::clone);
-            let admission = &release_admission;
-            let mut committed = None;
-            let state = rayon::in_place_scope(|scope| {
-                let result = &mut committed;
-                scope.spawn(move |_| {
-                    *result = Some(catch_unwind(AssertUnwindSafe(|| {
-                        tracing::dispatcher::with_default(&dispatch, || {
-                            let _key = tracing::info_span!("recursion.base_key").entered();
-                            pending.finish(admission)
-                        })
-                    })));
-                });
-                setup()
-            });
-            let committed = committed
-                .ok_or("missing base program commitment")?
-                .map_err(|_| "base key worker panicked");
-            match state {
-                Ok(state) => Ok((committed??, state)),
-                Err(error) => combine_worker_panic(Err(error), committed.map(drop)),
-            }
-        },
+        setup,
         |mut state, request, prepared, planner, session| {
             request.run_stream(
                 Some(prepared),

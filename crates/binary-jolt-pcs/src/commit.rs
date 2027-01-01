@@ -180,21 +180,73 @@ impl<O> BackendProverState<O> {
 /// Immutable program preprocessing shared by every static opening.
 pub struct StaticProverState {
     pub(crate) geometry: StaticGeometry,
-    pub(crate) shared: Arc<RetainedStaticOracle>,
+    oracle: StaticOracle,
+}
+
+enum StaticOracle {
+    Host(Arc<RetainedStaticOracle>),
+    Device {
+        rows: Arc<Vec<[u64; 4]>>,
+        suite: HashSuite,
+        root: Digest,
+    },
 }
 
 impl StaticProverState {
+    /// The device must authenticate these rows against the expected root before
+    /// opening them. A host opening cannot use this state.
+    pub fn for_device(
+        geometry: StaticGeometry,
+        suite: HashSuite,
+        root: Digest,
+        rows: Arc<Vec<[u64; 4]>>,
+    ) -> Result<Self, WhirError> {
+        let expected = 1usize << geometry.table().log_rows;
+        if rows.len() != expected {
+            return Err(WhirError::Shape {
+                part: WhirPart::Rows,
+                expected,
+                actual: rows.len(),
+            });
+        }
+        Ok(Self {
+            geometry,
+            oracle: StaticOracle::Device { rows, suite, root },
+        })
+    }
+
+    pub(crate) fn host(&self) -> Result<&RetainedStaticOracle, WhirError> {
+        match &self.oracle {
+            StaticOracle::Host(oracle) => Ok(oracle),
+            StaticOracle::Device { .. } => Err(WhirError::MerkleAuthentication { level: 0 }),
+        }
+    }
+
     pub fn geometry(&self) -> StaticGeometry {
         self.geometry
     }
     pub fn hash_suite(&self) -> HashSuite {
-        self.shared.core.suite
+        match &self.oracle {
+            StaticOracle::Host(oracle) => oracle.core.suite,
+            StaticOracle::Device { suite, .. } => *suite,
+        }
     }
     pub fn root(&self) -> Digest {
-        *self.shared.tree.root()
+        match &self.oracle {
+            StaticOracle::Host(oracle) => *oracle.tree.root(),
+            StaticOracle::Device { root, .. } => *root,
+        }
     }
     pub fn rows(&self) -> &[[u64; 4]] {
-        &self.shared.core.rows
+        self.shared_rows()
+    }
+
+    /// A backend may reuse an authenticated upload while this allocation is unchanged.
+    pub fn shared_rows(&self) -> &Arc<Vec<[u64; 4]>> {
+        match &self.oracle {
+            StaticOracle::Host(oracle) => &oracle.core.rows,
+            StaticOracle::Device { rows, .. } => rows,
+        }
     }
 }
 
@@ -494,11 +546,11 @@ pub fn commit_static_on<T: FieldTranscript<F128>>(
         key,
         StaticProverState {
             geometry,
-            shared: Arc::new(RetainedStaticOracle {
+            oracle: StaticOracle::Host(Arc::new(RetainedStaticOracle {
                 core,
                 codeword,
                 tree,
-            }),
+            })),
         },
     ))
 }

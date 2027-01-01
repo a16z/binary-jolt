@@ -18,7 +18,7 @@ use std::{
 use binary_jolt_arith::{Addon, Configuration, LOG_T_MAX};
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{continuation::RecordBudget, prover::ProverPreprocessing};
-use binary_jolt_recursion::ETHEREUM_BLOCK_MEMORY;
+use binary_jolt_recursion::{guest::write_scout_key, ETHEREUM_BLOCK_MEMORY};
 use binary_jolt_tracer::{
     transpile::{NativeSegmentOptions, NativeSegmentProgram},
     BinaryJoltProgram,
@@ -35,7 +35,7 @@ use serde_json::json;
 
 const CHUNK_CAP: u32 = 256;
 const USAGE: &str = "build_native_scout --elf ELF --out DIR \
-    [--row production|benchmark] [--suite sha3_256|keccak256] [--log-t N] [--configuration-mask MASK]";
+    [--key-only] [--row production|benchmark] [--suite sha3_256|keccak256] [--log-t N] [--configuration-mask MASK]";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RowKind {
@@ -46,6 +46,7 @@ enum RowKind {
 struct Options {
     elf: PathBuf,
     out: PathBuf,
+    key_only: bool,
     row: RowKind,
     suite: HashSuite,
     log_t: u8,
@@ -54,6 +55,7 @@ struct Options {
 
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, Box<dyn Error>> {
+        let mut key_only = false;
         let mut elf = None;
         let mut out = None;
         let mut row = RowKind::Production;
@@ -62,6 +64,10 @@ impl Options {
         let mut configuration_mask = None;
 
         while let Some(flag) = args.next() {
+            if flag == "--key-only" {
+                key_only = true;
+                continue;
+            }
             let value = args.next().ok_or(USAGE)?;
             match flag.to_str() {
                 Some("--elf") => elf = Some(PathBuf::from(value)),
@@ -106,6 +112,7 @@ impl Options {
         Ok(Self {
             elf,
             out,
+            key_only,
             row,
             suite,
             log_t,
@@ -164,6 +171,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         preprocessing.bytecode().configuration().source_profile(),
         DecodeMode::DataHoles,
     );
+    let key = preprocessing.key().ok_or("missing committed scout key")?;
+    if options.key_only {
+        let bytes = write_scout_key(&options.out, &source, key)?;
+        println!(
+            "{}",
+            json!({"key_bytes": bytes, "key_digest": hex::encode(key.digest())})
+        );
+        return Ok(());
+    }
     let domains = RecordBudget::scout_domains_for(&preprocessing, options.log_t)?;
     let segment_options = NativeSegmentOptions::default();
     let compile_flags = NativeSegmentProgram::compile_flags_for(segment_options);
@@ -177,7 +193,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         segment_options,
     )?;
     let manifest_bytes = fs::metadata(&artifact.manifest_path)?.len();
-    let dir_bytes = artifact.object_bytes.saturating_add(manifest_bytes);
+    let key_bytes = write_scout_key(&options.out, &source, key)?;
+    let dir_bytes = artifact
+        .object_bytes
+        .saturating_add(manifest_bytes)
+        .saturating_add(key_bytes);
     let total_seconds = started.elapsed().as_secs_f64();
 
     let mut out_handle = stdout().lock();
@@ -189,6 +209,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "object_path": artifact.object_path,
             "object_bytes": artifact.object_bytes,
             "manifest_bytes": manifest_bytes,
+            "key_bytes": key_bytes,
             "dir_bytes": dir_bytes,
             "configuration_mask": options.configuration.mask(),
             "log_t": options.log_t,

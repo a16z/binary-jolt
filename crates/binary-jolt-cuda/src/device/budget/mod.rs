@@ -124,8 +124,7 @@ impl Shape {
 
     /// A shape whose arena allocates only explicitly declared tables, without
     /// full proof stage estimates.
-    #[cfg(test)]
-    pub fn tables_only(log_t: u32) -> Self {
+    pub(crate) fn tables_only(log_t: u32) -> Self {
         let mut shape = Self::new(log_t, 1, Vec::new());
         shape.storage = Storage::Oracles;
         shape

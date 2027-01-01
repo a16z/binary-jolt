@@ -205,7 +205,6 @@ impl Guest<ProverPreprocessing<WhirBits>> {
         trap_manifest: &str,
         kind: NodeKind,
         row: &RegistrationDescriptor,
-        key: Option<&[u8]>,
     ) -> GuestResult<(
         Self,
         MemoryConfig,
@@ -214,10 +213,6 @@ impl Guest<ProverPreprocessing<WhirBits>> {
         Admission,
     )> {
         let (guest, admission) = Self::registered_node(elf, kind, row)?;
-        if let Some(key) = key {
-            let _ =
-                ProgramKey::<WhirBits>::from_bytes_descriptor(&(), row.digest(), key, &admission)?;
-        }
         let (scout, pending, admitted) = ProverPreprocessing::prepare_advice_scout(
             elf,
             guest.memory,

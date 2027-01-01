@@ -16,7 +16,7 @@ use binary_jolt_kernels::memory::ports::{
 };
 use binary_jolt_kernels::memory::RamPortEvents;
 use binary_jolt_kernels::source::layout::TraceLayout;
-use binary_jolt_kernels::source::trace::{BytecodeView, TraceShape};
+use binary_jolt_kernels::source::trace::TraceShape;
 use binary_jolt_kernels::source::TraceDecodePlan;
 use binary_jolt_kernels::BinaryJoltKernelError;
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
@@ -211,7 +211,6 @@ pub struct DeviceChunkWitness {
     pub(crate) layout: Layout,
     pub(crate) trace_layout: Arc<TraceLayout>,
     pub(crate) bytecode: StaticBytecode,
-    pub(crate) bytecode_view: Arc<BytecodeView>,
     pub(crate) decode_plan: TraceDecodePlan,
     pub(crate) is_wide: bool,
     pub(crate) cycles: usize,
@@ -415,10 +414,6 @@ impl DeviceChunkWitness {
             });
         }
         let trace_layout = Arc::new(TraceLayout::new(&inputs.layout));
-        let bytecode_view = match inputs.bytecode.view() {
-            Some(view) => Arc::clone(view),
-            None => Arc::new(BytecodeView::host(inputs.bytecode.bytecode())?),
-        };
         let narrow = trace_layout.fields().packed::<u64>().is_ok();
         let decode_plan = if narrow {
             TraceShape::<u64>::new(
@@ -457,7 +452,6 @@ impl DeviceChunkWitness {
             layout: inputs.layout,
             trace_layout,
             bytecode: inputs.bytecode,
-            bytecode_view,
             decode_plan,
             is_wide: !narrow,
             cycles,

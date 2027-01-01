@@ -26,10 +26,10 @@ use super::levels::{KeptLevels, StoredOracle};
 use super::static_rows::StaticSpans;
 use super::stream::{QueryQueue, QueryReads};
 use super::{
-    backend, geometry, grind_on, refuse, rows_offset, run, ArenaLaunch, DeviceFold, Failure,
+    backend, geometry, grind_on, refuse, rows_offset, ArenaLaunch, DeviceFold, Failure,
     FoldedWhirError, RowsClaim, Stream, WhirArena,
 };
-use super::{StaticCache, StaticKey, DIGEST_BYTES};
+use super::{StaticCache, StaticKey};
 use crate::device::context::lock;
 use crate::device::{telemetry, ProofContext};
 
@@ -296,7 +296,7 @@ impl LevelZeroQueries for ResidentLevelZero {
             &self.stream,
             &self.stream.context().device().plan,
             &key,
-            state.rows(),
+            state.shared_rows(),
             arena.rows.offset,
             Some(spans),
         );
@@ -305,30 +305,23 @@ impl LevelZeroQueries for ResidentLevelZero {
             &self.stream,
             arena.rows.offset,
             &key,
-            state.rows(),
+            state.shared_rows(),
         )
         .map_err(backend)?;
-        if matches!(*cache, Some(StaticCache::Staged(_))) {
+        if let Some(StaticCache::Staged(_, rows)) = cache.as_ref() {
             let _span =
                 tracing::info_span!("cuda.whir.static_commit", bytes = arena.rows.bytes).entered();
             StaticCache::invalidate_context(self.stream.context());
-            let launches = arena.encoding().map_err(backend)?;
-            arena.admit(&launches).map_err(backend)?;
-            self.stream
-                .upload(arena.scratch.offset, &layout.bases)
+            let root = spans
+                .commit(&self.stream, &arena.layout, arena.scratch, &layout.bases)
                 .map_err(backend)?;
-            run(&self.stream, &launches)?;
-            let mut root = [0; 4];
-            self.stream
-                .download(arena.tree.end() - DIGEST_BYTES, &mut root)
-                .map_err(backend)?;
-            if root.map(u64::to_le_bytes).as_flattened() != key.root {
+            if root != key.root {
                 *cache = None;
                 StaticCache::invalidate_context(self.stream.context());
                 return refuse(FoldedWhirError::Binding);
             }
-            StaticCache::record_authenticated(&self.stream, spans, &key);
-            *cache = Some(StaticCache::Authenticated(key));
+            StaticCache::record_authenticated(&self.stream, spans, &key, rows.clone());
+            *cache = Some(StaticCache::Authenticated(key, rows.clone()));
         }
         let binding = layout.binding.clone();
         self.other = Some(Box::new(Self {

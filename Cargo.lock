@@ -543,6 +543,7 @@ dependencies = [
  "binary-jolt-transcript",
  "binary-jolt-verifier",
  "btreemap-guest",
+ "bytemuck",
  "common",
  "continuation-guests",
  "ecrecover-guest",

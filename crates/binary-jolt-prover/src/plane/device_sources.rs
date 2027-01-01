@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use binary_jolt_kernels::source::layout::TraceLayout;
-use binary_jolt_kernels::source::trace::{BytecodeView, TraceGeometry, TraceView};
+use binary_jolt_kernels::source::trace::{TraceGeometry, TraceView};
 use binary_jolt_kernels::source::TraceDecodePlan;
 use jolt_field::F128;
 use jolt_kernels::KernelError;
@@ -13,7 +13,7 @@ pub(crate) enum ReplayInput<D: DigitWord> {
     Host(Arc<TraceView<D>>),
     DeviceOnly {
         layout: Arc<TraceLayout>,
-        bytecode: Arc<BytecodeView>,
+        bytecode_rows: usize,
         cycles: usize,
         decode_plan: TraceDecodePlan,
     },
@@ -25,12 +25,6 @@ impl<D: DigitWord> ReplayInput<D> {
             Self::DeviceOnly { .. } => Err(KernelError::InvariantViolation {
                 reason: "resident-only witness has no host replay trace",
             }),
-        }
-    }
-    pub(crate) fn bytecode(&self) -> &Arc<BytecodeView> {
-        match self {
-            Self::Host(trace) => trace.bytecode(),
-            Self::DeviceOnly { bytecode, .. } => bytecode,
         }
     }
 }
@@ -48,7 +42,10 @@ impl<D: DigitWord> TraceGeometry<D> for ReplayInput<D> {
         }
     }
     fn bytecode_rows(&self) -> usize {
-        self.bytecode().rows()
+        match self {
+            Self::Host(trace) => trace.bytecode().rows(),
+            Self::DeviceOnly { bytecode_rows, .. } => *bytecode_rows,
+        }
     }
     fn decode_plan(&self) -> TraceDecodePlan {
         match self {
