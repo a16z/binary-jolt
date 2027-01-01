@@ -47,6 +47,14 @@ use common::jolt_device::MemoryConfig;
 use jolt_program::execution::TraceInputs;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
+fn native_elf() -> Vec<u8> {
+    build_elf64(
+        &[asm::addi(10, 0, 7), asm::jolt_success()],
+        &[],
+        StrtabOrder::GnuLd,
+    )
+}
+
 fn release_mask63_fixture(
     suite: HashSuite,
     policy: DescriptorPolicy,
@@ -59,8 +67,7 @@ fn mask63_fixture(
     admission: &Admission,
     continuations: bool,
 ) -> (ProverPreprocessing<WhirBits>, Statement, u64, u8) {
-    let words = vec![asm::addi(10, 0, 7), asm::jolt_success()];
-    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let elf = native_elf();
     let memory = MemoryConfig {
         max_input_size: 8,
         max_output_size: 8,
@@ -488,6 +495,8 @@ fn strict_release_multicut_differing_descriptors_both_suites() {
 
 #[derive(Clone, Copy)]
 enum Population {
+    Native,
+    P256,
     Original,
     Binary,
     MulOnly,
@@ -498,6 +507,9 @@ enum Population {
 fn build_mask63_elf(population: Population) -> Vec<u8> {
     use binary_jolt_isa::{BigintFlavour, KeccakCall};
 
+    if matches!(population, Population::Native) {
+        return native_elf();
+    }
     let mut words = vec![asm::auipc(10, 2), asm::addi(5, 0, 7), asm::addi(6, 0, 11)];
     for lane in 0..8 {
         words.push(asm::sd(10, 5, lane * 8));
@@ -542,7 +554,12 @@ fn build_mask63_elf(population: Population) -> Vec<u8> {
     for lane in 0..4 {
         words.push(asm::sd(11, 6, lane * 8));
     }
-    words.push(BigintFlavour::from_slot(0, false).unwrap().word());
+    let slot = if matches!(population, Population::P256) {
+        2
+    } else {
+        0
+    };
+    words.push(BigintFlavour::from_slot(slot, false).unwrap().word());
     words.push(KeccakCall::Sha3_256_64.word());
     words.push(asm::jolt_success());
     build_elf64(&words, &[], StrtabOrder::GnuLd)
@@ -608,6 +625,7 @@ struct Occupied {
 }
 
 enum Occupancy {
+    Native,
     Binary,
     Providers,
     Crossings,
@@ -616,14 +634,16 @@ enum Occupancy {
 
 fn occupied(suite: HashSuite, population: Population) -> Occupied {
     let occupancy = match population {
+        Population::Native => Occupancy::Native,
         Population::Original | Population::Binary | Population::BinaryJoint => Occupancy::Binary,
-        Population::Joint | Population::MulOnly => Occupancy::Providers,
+        Population::P256 | Population::Joint | Population::MulOnly => Occupancy::Providers,
     };
     occupied_from_elf(build_mask63_elf(population), suite, occupancy)
 }
 
 fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Occupied {
     let (binary, straddles, providers) = match occupancy {
+        Occupancy::Native => (false, false, false),
         Occupancy::Binary => (true, true, true),
         Occupancy::Providers => (false, false, true),
         Occupancy::Crossings => (false, true, false),
@@ -755,7 +775,10 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
     let memory_layouts = compiled.shape.memory_layouts_for(checked.families());
     assert_eq!(memory_layouts.has_pair_reads(), binary);
     assert_eq!(memory_layouts.has_pair_writes(), binary);
-    assert!(memory_layouts.covers_hosted_ports(&checked));
+    assert_eq!(
+        memory_layouts.covers_hosted_ports(&checked),
+        straddles || providers
+    );
     let families = checked.families().clone();
 
     let scout_domains = RecordBudget::scout_domains_for(&pre, log_t).unwrap();
@@ -924,6 +947,8 @@ fn joint_auxiliary_stream_rejects_tampering() {
 #[test]
 fn scout_mask63_batch_contracts() {
     for population in [
+        Population::Native,
+        Population::P256,
         Population::Binary,
         Population::Joint,
         Population::BinaryJoint,
@@ -938,10 +963,13 @@ fn scout_mask63_batch_contracts() {
         assert!(shape
             .router_layouts_for(checked.families())
             .covers_binary(checked.layout(), !checked.families().binary().is_empty()));
-        assert!(shape
-            .memory_layouts_for(checked.families())
-            .check_hosted_port_capability(&checked)
-            .unwrap());
+        assert_eq!(
+            shape
+                .memory_layouts_for(checked.families())
+                .check_hosted_port_capability(&checked)
+                .unwrap(),
+            !matches!(population, Population::Native)
+        );
 
         let row = case.pre.verifier().registration().unwrap().unwrap();
         let limits = row.record_limits(case.cycles.ilog2() as u8).unwrap();
@@ -986,6 +1014,10 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             if !matches!(population, Population::Binary) {
                 assert!(bitz.auxiliary_whir().is_some());
             }
+            prove_and_check_parity(case, true);
+        }
+        for population in [Population::Native, Population::P256] {
+            let case = occupied(suite, population);
             prove_and_check_parity(case, true);
         }
         let case = occupied(suite, Population::Original);

@@ -1,6 +1,8 @@
 //! Symbolic lowering from `SymbolicPortSpec` into `CompactPortFamilyImage` (`pub_tables`,
 //! initial `fold_state`, `meta`, and per-round fused member programs).
 
+use std::ops::Range;
+
 use binary_jolt_arith::family::capacity::tile_charge;
 use binary_jolt_arith::straddle::{Family as StraddleFamily, WORDS};
 use binary_jolt_kernels::link::RecordProductNode;
@@ -20,12 +22,13 @@ use super::super::super::lower::check_span;
 use super::super::compact::{
     compact_eval_width, meta_words, CompactColDesc, CompactEndpointField, CompactFactorClass,
     CompactFoldJob, CompactMemberProg, CompactMultiChunk, CompactOpcode, CompactSplitEqDesc,
-    CompactWordKind, COMPACT_ACTIVE_COLS_MASK, COMPACT_LANE_DEP_COLS_SHIFT, COMPACT_LANE_MEMBERS,
-    COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX, COMPACT_MAX_FUSED_MEMBERS,
-    COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS, COMPACT_NIBBLE_PATTERNS,
-    COMPACT_NONE, COMPACT_REMAP_COLS, COMPACT_STAGE_PAIRS, COMPACT_STATE_EQ_LANE_OFFSET,
-    COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET,
-    COMPACT_VARY_COLS_SHIFT, COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
+    CompactWordKind, RoundGroup, COMPACT_ACTIVE_COLS_MASK, COMPACT_LANE_DEP_COLS_SHIFT,
+    COMPACT_LANE_MEMBERS, COMPACT_LANE_SAMPLES, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
+    COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS,
+    COMPACT_NIBBLE_PATTERNS, COMPACT_NONE, COMPACT_REMAP_COLS, COMPACT_STAGE_PAIRS,
+    COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET,
+    COMPACT_STATE_TILE_META_OFFSET, COMPACT_VARY_COLS_SHIFT, COMPACT_WORD_LUT_FIELDS,
+    COMPACT_WORD_NIBBLES,
 };
 use super::super::{HostedRecordError, PORT_MAX_DEGREE, PORT_STRIDE};
 use super::lane::{mark_cycle_products, Products};
@@ -201,22 +204,12 @@ pub struct CompactPortMemberImage {
     pub schedule: ScheduledMemberDag,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct RoundGroup {
-    pub first: usize,
-    pub members_at: u32,
-    pub count: u32,
-    pub width: u32,
-    pub columns: u32,
-}
-
 /// Per-family-round fused member table in `meta`.
 #[derive(Clone, Debug)]
 pub struct CompactRoundMembers {
     pub members_at: u32,
     pub num_members: u32,
-    pub max_slots: u32,
-    pub(crate) groups: Vec<RoundGroup>,
+    pub(crate) groups: Range<usize>,
     /// Indexed by family member index `0..M`: `Some((active_mi, width))` if active at this round.
     pub active_slot: Vec<Option<(usize, u32)>>,
 }
@@ -253,6 +246,7 @@ pub struct CompactPortFamilyImage {
     pub claim_poly_offset: u32,
     pub members: Vec<CompactPortMemberImage>,
     pub round_members: Vec<CompactRoundMembers>,
+    pub(crate) groups: Vec<RoundGroup>,
     pub peak_slots: usize,
     pub total_products: usize,
     pub replay: Option<PortReplaySpec>,
@@ -1385,6 +1379,7 @@ impl CompactPortFamilyImage {
         };
         let member_col_bits: Vec<_> = members.iter().map(|m| columns_used(m.schedule)).collect();
         let lane_col_bits: Vec<_> = lane_programs.iter().copied().map(columns_used).collect();
+        let mut groups = Vec::with_capacity(fam_rounds);
         let mut round_members = Vec::with_capacity(fam_rounds);
         for r in 0..fam_rounds {
             let members_at = meta.at()?;
@@ -1466,7 +1461,7 @@ impl CompactPortFamilyImage {
                 && eval_max_width > 8
                 && (2..=3).contains(&active.chunk_by(same_tile).count());
             let mut first = 0;
-            let mut groups = Vec::new();
+            let start = groups.len();
             for group in active.chunk_by(|a, b| !split || same_tile(a, b)) {
                 let columns = if split {
                     let mut bits = [0u64; REMAP_WORDS];
@@ -1481,7 +1476,8 @@ impl CompactPortFamilyImage {
                 };
                 let word_offset = first * meta_words::<CompactMemberProg>();
                 groups.push(RoundGroup {
-                    first,
+                    round: offset(r)?,
+                    slots: offset(max_slots)?,
                     members_at: members_at
                         .checked_add(offset(word_offset)?)
                         .ok_or_else(invalid)?,
@@ -1498,8 +1494,7 @@ impl CompactPortFamilyImage {
             round_members.push(CompactRoundMembers {
                 members_at,
                 num_members: offset(active_mi)?,
-                max_slots: offset(max_slots)?,
-                groups,
+                groups: start..groups.len(),
                 active_slot,
             });
         }
@@ -1545,6 +1540,7 @@ impl CompactPortFamilyImage {
             claim_poly_offset,
             members,
             round_members,
+            groups,
             peak_slots,
             total_products,
             replay: send.replay.cloned(),
