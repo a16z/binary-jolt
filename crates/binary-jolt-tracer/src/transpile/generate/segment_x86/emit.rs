@@ -1555,21 +1555,22 @@ fn emit_load(
             mem64(OFF_LOAD_SPAN),
         )
         .unwrap();
-        if w > 1 || !matches!(rd, RegLoc::Zero) {
-            out.push_str("mov ecx,eax\nand ecx,7\n");
+        if w > 1 {
+            if allow_misaligned {
+                writeln!(
+                    out,
+                    "mov edx,eax\nand edx,7\ncmp edx,{}\nja .L_cold_{id}",
+                    8 - w
+                )
+                .unwrap();
+            } else {
+                writeln!(out, "test al,{}\njnz .L_cold_{id}", w - 1).unwrap();
+            }
         }
-        if w == 2 {
-            if allow_misaligned {
-                writeln!(out, "cmp ecx,6\nja .L_cold_{id}").unwrap();
-            } else {
-                writeln!(out, "test ecx,1\njnz .L_cold_{id}").unwrap();
-            }
-        } else if w == 4 {
-            if allow_misaligned {
-                writeln!(out, "cmp ecx,4\nja .L_cold_{id}").unwrap();
-            } else {
-                writeln!(out, "test ecx,3\njnz .L_cold_{id}").unwrap();
-            }
+        // The addressed value and its tape word share a bounds check. A dependent
+        // guest instruction need not wait for extraction from the aligned word.
+        if !matches!(rd, RegLoc::Zero) {
+            out.push_str("mov rcx,rax\n");
         }
         writeln!(
             out,
@@ -1579,16 +1580,16 @@ fn emit_load(
         )
         .unwrap();
         if !matches!(rd, RegLoc::Zero) {
-            out.push_str("shl ecx,3\nshrx rdx,rdx,rcx\n");
-            match (w, signed) {
-                (1, false) => out.push_str("movzx edx,dl\n"),
-                (1, true) => out.push_str("movsx rdx,dl\n"),
-                (2, false) => out.push_str("movzx edx,dx\n"),
-                (2, true) => out.push_str("movsx rdx,dx\n"),
-                (4, false) => out.push_str("mov edx,edx\n"),
-                (4, true) => out.push_str("movsxd rdx,edx\n"),
+            let load = match (w, signed) {
+                (1, false) => "movzx edx,byte",
+                (1, true) => "movsx rdx,byte",
+                (2, false) => "movzx edx,word",
+                (2, true) => "movsx rdx,word",
+                (4, false) => "mov edx,dword",
+                (4, true) => "movsxd rdx,dword",
                 _ => unreachable!(),
-            }
+            };
+            writeln!(out, "{load} ptr [r14+rcx]").unwrap();
             if !sink_spilled {
                 emit_store_reg(out, rd, "rdx");
             }
@@ -2157,6 +2158,24 @@ fn emit_sd_run(
     writeln!(cold, "jmp .L_rsd_done_{first_id}").unwrap();
 }
 
+// rcx holds the byte PC, including on failure. Rotating a misaligned offset
+// puts its low bits above every valid slot. Entries are relative to the table.
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_table_target(out: &mut String, min_pc: u64, slots: usize, outside: &str) {
+    if let Ok(delta) = i32::try_from(min_pc.wrapping_neg() as i64) {
+        writeln!(out, "lea rax,[rcx{}]", disp(delta)).unwrap();
+    } else {
+        emit_load_imm(out, "rdx", "edx", min_pc);
+        out.push_str("mov rax,rcx\nsub rax,rdx\n");
+    }
+    writeln!(
+        out,
+        "ror rax,2\ncmp rax,{slots}\njae {outside}\n\
+         lea rdx,[rip+jolt_x86_jtab]\nmovsxd rax,dword ptr [rdx+rax*4]\nadd rax,rdx"
+    )
+    .unwrap();
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "codegen state for emitting all x86 asm shards"
@@ -2191,8 +2210,7 @@ pub(super) fn emit_asm_shards(
     } else {
         0
     };
-    let jtab_bounds = (slots > 0 && slots <= MAX_JTAB_SLOTS)
-        .then_some((min_pc, (slots as u64) * INSTRUCTION_BYTES));
+    let use_jtab = slots > 0 && slots <= MAX_JTAB_SLOTS;
 
     let mut shards = Vec::new();
     let mut all_block_pcs: Vec<(u64, usize)> = Vec::with_capacity(blocks.len());
@@ -2582,21 +2600,13 @@ pub(super) fn emit_asm_shards(
                             mem64(OFF_SHADOW_DEPTH),
                         )
                         .unwrap();
-                    } else if let Some((jmin, jspan)) = jtab_bounds {
-                        block_buf.push_str("mov rax,rcx\n");
-                        emit_load_imm(&mut block_buf, "rdx", "edx", jmin);
-                        writeln!(block_buf, "sub rax,rdx\ntest eax,3\njnz .L_jc_out_{index}")
-                            .unwrap();
-                        emit_load_imm(&mut block_buf, "rdx", "edx", jspan);
-                        writeln!(
-                            block_buf,
-                            "cmp rax,rdx\njae .L_jc_out_{index}\n\
-                             lea rdx,[rip+jolt_x86_jtab]\n\
-                             add rdx,rax\n\
-                             movsxd rax,dword ptr [rdx]\n\
-                             add rax,rdx"
-                        )
-                        .unwrap();
+                    } else if use_jtab {
+                        emit_table_target(
+                            &mut block_buf,
+                            min_pc,
+                            slots,
+                            &format!(".L_jc_out_{index}"),
+                        );
                         if rd_u8 == 1 && block_starts.contains_key(&fallthrough) {
                             writeln!(
                                 block_buf,
@@ -2785,19 +2795,8 @@ fn emit_dispatch_asm(
     // jolt_x86_dispatch: rcx = next_pc
     s.push_str(".globl jolt_x86_dispatch\n.hidden jolt_x86_dispatch\njolt_x86_dispatch:\n");
     if use_jtab {
-        let span_bytes = (slots as u64) * INSTRUCTION_BYTES;
-        s.push_str("mov rax,rcx\n");
-        emit_load_imm(&mut s, "rdx", "edx", min_pc);
-        s.push_str("sub rax,rdx\ntest eax,3\njnz jolt_x86_outside_text\n");
-        emit_load_imm(&mut s, "rdx", "edx", span_bytes);
-        s.push_str(
-            "cmp rax,rdx\njae jolt_x86_outside_text\n\
-             lea rdx,[rip+jolt_x86_jtab]\n\
-             add rdx,rax\n\
-             movsxd rax,dword ptr [rdx]\n\
-             add rax,rdx\n\
-             jmp rax\n",
-        );
+        emit_table_target(&mut s, min_pc, slots, "jolt_x86_outside_text");
+        s.push_str("jmp rax\n");
     } else {
         // Sparse binary-search dispatch over sorted (pc, rel_target) entries.
         let count = blocks.len();
@@ -3646,13 +3645,13 @@ fn emit_dispatch_asm(
         s.push_str(".p2align 2\n.globl jolt_x86_jtab\n.hidden jolt_x86_jtab\njolt_x86_jtab:\n");
         for slot in 0..slots {
             if let Some(idx) = slot_entries[slot] {
-                writeln!(s, ".long jolt_b_{idx}-.").unwrap();
+                writeln!(s, ".long jolt_b_{idx}-jolt_x86_jtab").unwrap();
             } else if let Some(idx) = mid_slot_entries[slot] {
-                writeln!(s, ".long jolt_m_{idx}-.").unwrap();
+                writeln!(s, ".long jolt_m_{idx}-jolt_x86_jtab").unwrap();
             } else if is_slow[slot] {
-                s.push_str(".long jolt_x86_slow_step-.\n");
+                s.push_str(".long jolt_x86_slow_step-jolt_x86_jtab\n");
             } else {
-                s.push_str(".long jolt_x86_outside_text-.\n");
+                s.push_str(".long jolt_x86_outside_text-jolt_x86_jtab\n");
             }
         }
     } else if !blocks.is_empty() {
