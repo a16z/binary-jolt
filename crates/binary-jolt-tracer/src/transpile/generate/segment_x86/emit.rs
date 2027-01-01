@@ -2586,9 +2586,7 @@ pub(super) fn emit_asm_shards(
                             block_buf,
                             "cmp rax,rdx\njae .L_jc_out_{index}\n\
                              lea rdx,[rip+jolt_x86_jtab]\n\
-                             add rdx,rax\n\
-                             movsxd rax,dword ptr [rdx]\n\
-                             add rax,rdx"
+                             lea rax,[rdx+rax*2]"
                         )
                         .unwrap();
                         if rd_u8 == 1 && block_starts.contains_key(&fallthrough) {
@@ -2787,9 +2785,7 @@ fn emit_dispatch_asm(
         s.push_str(
             "cmp rax,rdx\njae jolt_x86_outside_text\n\
              lea rdx,[rip+jolt_x86_jtab]\n\
-             add rdx,rax\n\
-             movsxd rax,dword ptr [rdx]\n\
-             add rax,rdx\n\
+             lea rax,[rdx+rax*2]\n\
              jmp rax\n",
         );
     } else {
@@ -3605,8 +3601,6 @@ fn emit_dispatch_asm(
     )
     .unwrap();
 
-    // Emit jump table or sparse lookup table in .rodata.
-    s.push_str(".section .rodata,\"a\",@progbits\n.p2align 3\n");
     if use_jtab {
         let mut mid_pcs = HashSet::new();
         for &(start, end) in blocks {
@@ -3637,19 +3631,23 @@ fn emit_dispatch_asm(
                 pc += INSTRUCTION_BYTES;
             }
         }
-        s.push_str(".p2align 2\n.globl jolt_x86_jtab\n.hidden jolt_x86_jtab\njolt_x86_jtab:\n");
+        // Each four-byte guest slot maps to an eight-byte branch. A short or near
+        // jump fits either way, including slots for holes and interior PCs.
+        s.push_str(".p2align 3\n.globl jolt_x86_jtab\n.hidden jolt_x86_jtab\njolt_x86_jtab:\n");
         for slot in 0..slots {
             if let Some(idx) = slot_entries[slot] {
-                writeln!(s, ".long jolt_b_{idx}-.").unwrap();
+                writeln!(s, "jmp jolt_b_{idx}").unwrap();
             } else if let Some(idx) = mid_slot_entries[slot] {
-                writeln!(s, ".long jolt_m_{idx}-.").unwrap();
+                writeln!(s, "jmp jolt_m_{idx}").unwrap();
             } else if is_slow[slot] {
-                s.push_str(".long jolt_x86_slow_step-.\n");
+                s.push_str("jmp jolt_x86_slow_step\n");
             } else {
-                s.push_str(".long jolt_x86_outside_text-.\n");
+                s.push_str("jmp jolt_x86_outside_text\n");
             }
+            s.push_str(".p2align 3\n");
         }
     } else if !blocks.is_empty() {
+        s.push_str(".section .rodata,\"a\",@progbits\n");
         let mut sorted: Vec<(u64, usize)> = blocks
             .iter()
             .map(|&(start, _)| (ordinary[start].1.address(), ordinary[start].0))
