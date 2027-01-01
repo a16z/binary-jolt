@@ -109,7 +109,7 @@ structure KeccakFlagLink : Type where
   count : F128
 
 /-- **One class's two membership coefficients**: $\gamma_A$ on `Advice`, then $\gamma_I$ on `Imm`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`,
 `crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::MEMBERSHIP_SOURCES` -/
 structure BigintMembershipDraw : Type where
   /-- The coefficient $\gamma_A$ of the `Advice` weight. -/
@@ -124,7 +124,7 @@ the transcript draws one coefficient per native RAM endpoint. Then each class dr
 membership coefficients.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
 `:164-167` (`register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 structure BigintRegistrationDraws : Type where
   /-- The point $\tau$ of each class, in class order. -/
   points : List (List F128)

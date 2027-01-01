@@ -16,7 +16,7 @@ the arithmetic front, in the host stage of the Xbigint registration
 2. **Registration.** The verifier draws one record point per class in the `BigintRegistration`
    phase, checks that every class has port tiles and that every native endpoint names a
    registered class, and draws the gather coefficients: one per native endpoint, then two per
-   class (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`).
+   class (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`).
 
 This file writes both parts as stage exchanges and certifies them. The advice claims have no
 ledger row, and their certificate holds at every error: a run that passes the derivation's check
@@ -150,7 +150,7 @@ at most $1/q$ (`Bigint.prob_gatherCoefficients_le`).
 Why `hValid`: every live record of every class points inside the trace, as
 `Bigint.registrationPoints_checked` asks. `Bigint.decodedClasses_valid` gives it for decoded
 pointers.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem registration_checked (logT : ℕ) (classes : Fin n → ClassRecords O)
     (hValid : ∀ j, ∀ record < (classes j).reduction.live, (classes j).pointer record < 2 ^ logT)
     (advice imm : O.Data → Weight F128) (data : O.Data) {endpoints : ℕ}
@@ -275,7 +275,7 @@ Why each premise:
 * `hPos`: the coefficient vector is not empty. Every registered class adds two coefficients.
 * `hLog`: each class's record exponent is that of some class of the ledger. The phase loss
   covers every such exponent (`Bigint.logRecords_le_registrationLoss`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem registration_checkedAt_rows (records : Ledger.Full.BigintRecords) (logT : ℕ)
     (classes : Fin n → ClassRecords O)
     (hValid : ∀ j, ∀ record < (classes j).reduction.live, (classes j).pointer record < 2 ^ logT)
@@ -319,7 +319,7 @@ premises discharged.
 Why `hRegistered`: the shape registers some class. With no class, Rust places no Xbigint record
 and runs no registration (`Bigint.Skipped`); every registered class adds two coefficients, so the
 coefficient vector is then not empty.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`,
 `crates/binary-jolt-verifier/src/statement/bigint.rs::FamilyDescriptor::place_classes` -/
 theorem registration_checkedAt_shape (s : Spec.Full.Epoch1.Shape)
     (parts : Spec.Full.Epoch1.BigintRecordParts) (lives : Fin 10 → ℕ)

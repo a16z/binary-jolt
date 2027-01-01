@@ -40,7 +40,7 @@ variable (c : RegisteredClass)
 /-- **The class code**: Rust's advice code of the class's instruction, as a raw field element.
 
 How to read it: `Full.Bigint.adviceCode` is `PortCall::advice_code` on an Xbigint call.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`,
 `crates/binary-jolt-isa/src/ports.rs::PortCall::advice_code` -/
 def code : F128 := rawField (Full.Bigint.adviceCode c.call)
 
@@ -48,7 +48,7 @@ def code : F128 := rawField (Full.Bigint.adviceCode c.call)
 call, and the class's code.
 
 How to read it: `reduction` and `pointer` are given. The code is fixed by the flavour.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def classRecords {O : OracleBundle} (reduction : RecordReduction O) (pointer : ℕ → ℕ) :
     ClassRecords O :=
   ⟨reduction, pointer, c.code⟩

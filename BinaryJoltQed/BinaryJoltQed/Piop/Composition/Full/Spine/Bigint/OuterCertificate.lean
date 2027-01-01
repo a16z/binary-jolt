@@ -192,7 +192,7 @@ def MembershipsHold (s : Shape) (i : H.Instance s) (d : (H.Bundle s).Data) : Pro
 /-- **The router's sum closes with the slot gathers**: the residuals of the four Xbigint gathers
 at the registration's draws `reg`, plus the residual `other` of the rest of the router, sum to
 zero. `router.slots` and `router.cycles` check this sum.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def RegistrationCloses (s : Shape) (i : H.Instance s) (f : C.Fronted s) (d : (H.Bundle s).Data)
     (other : F128) (reg : C.Registered s) : Prop :=
   ((C.gathersOf s i f reg).gathers.map fun g => g.residual s.core.logT d).sum + other = 0
@@ -244,7 +244,7 @@ theorem _root_.BinaryJoltQed.Piop.Composition.Full.Spine.gateExchange_keepsData
 
 /-- **The advice claims' check and the registration keep the host's data**: they draw, check
 and return, and send no oracle.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem registrationStep_keepsData (s : Shape) (i : H.Instance s) (f : C.Fronted s)
     (t : H.Transcript s) (r : H.Route s) :
     Integer.KeepsData ((C.registrationStep s i f t).protocol r) := fun _ _ => rfl
@@ -269,7 +269,7 @@ Why each premise: `hValid` is the classes' pointers inside the trace, `hPos` a n
 coefficient vector and `hLog` the classes' exponents in the ledger, as in
 `registration_checkedAt_rows`.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:156-163` (the advice
-claims), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+claims), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem registrationStep_checked {s : Shape} (i : H.Instance s) (f : C.Fronted s)
     (t : H.Transcript s) (r : H.Route s) (d : (H.Bundle s).Data) (other : F128)
     (hValid : ∀ j, ∀ record < (C.classes s i j).reduction.live,

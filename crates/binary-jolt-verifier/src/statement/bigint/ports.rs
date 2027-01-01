@@ -6,13 +6,15 @@
 use super::*;
 use crate::bitz::bigint::{BigintPlacement, BigintPortTiles};
 use crate::stages::memory::read::ports::RamPortFamily;
+use crate::stages::memory::records::bigint_hosts;
 use crate::stages::reduce::ports::{
     ClassId, FlavourLowering, PointerSegment, PointerSegments, PortFamily, PortGeometry,
     PortSegments, Selector, TileTable, WordSegment, WordSource,
 };
 #[cfg(feature = "test-utils")]
 use crate::stages::{memory::read::RamPortFields, reduce::ports::PortContribution};
-use binary_jolt_arith::family::{capacity::ranges, segments::Rect};
+use binary_jolt_arith::family::capacity::ranges;
+use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::integer::placement::indicator_blocks;
 use binary_jolt_isa::{BigintFlavour, PortCall};
 #[cfg(feature = "test-utils")]
@@ -330,6 +332,12 @@ impl FamilyDescriptor {
             .bigint_placement()
             .map_or(&[][..], BigintPlacement::classes);
         let mut classes = placed.iter();
+        // A zero-knowledge row's classes read their activity at their records-host ranks.
+        let hosts = if self.hides_crossings() {
+            bigint_hosts(self.declared_reservations()?.iter())
+        } else {
+            [None; BigintFlavour::COUNT]
+        };
         for (ordinal, family, records) in xbigint_families(plan, records) {
             let class = classes.next().ok_or(DomainError::Geometry)?;
             let tiles = class.ports().ok_or(DomainError::Geometry)?;
@@ -353,14 +361,13 @@ impl FamilyDescriptor {
                 shape,
                 writer,
             };
-            let geometry = port_family(
-                family,
-                port,
-                class.live(),
-                pointer.pointer(),
-                &base,
-                self.layout(),
-            )?;
+            let host = hosts.get(ordinal).copied().flatten();
+            if self.hides_crossings() && host.is_none() {
+                return Err(DomainError::Geometry.into());
+            }
+            let live = (class.live(), host);
+            let geometry =
+                port_family(family, port, live, pointer.pointer(), &base, self.layout())?;
             let rects = std::iter::once(pointer)
                 .chain(tiles.bases())
                 .flat_map(|pointer| pointer.blocks().iter().map(|block| block.rect()))
@@ -383,7 +390,7 @@ impl FamilyDescriptor {
 fn port_family(
     planned: &RamPortFamily,
     port: PortClass,
-    live: u64,
+    (live, host): (u64, Option<u64>),
     pointer: &Pointer,
     base: &Pointer,
     ram: &Layout,
@@ -406,8 +413,11 @@ fn port_family(
     let live = u32::try_from(live).map_err(|_| DomainError::Geometry)?;
     let capacity = u32::try_from(capacity).map_err(|_| DomainError::Geometry)?;
     let ordinal = ClassId::try_from(ordinal).map_err(|_| DomainError::Geometry)?;
-    let selector =
-        TileTable::with_capacity(ordinal, live, capacity).map_err(|_| DomainError::Geometry)?;
+    let selector = match host {
+        Some(host) => TileTable::hosted_class(ordinal, capacity, host),
+        None => TileTable::with_capacity(ordinal, live, capacity),
+    };
+    let selector = selector.map_err(|_| DomainError::Geometry)?;
     Ok(PortFamily {
         lowering: planned.lowering.clone(),
         records,
@@ -525,7 +535,7 @@ impl FamilyDescriptor {
         };
         let base = Pointer::from_widths(ram_widths(layout).collect())
             .map_err(|_| DomainError::Geometry)?;
-        let family = port_family(planned, port, live, pointer, &base, layout)?;
+        let family = port_family(planned, port, (live, None), pointer, &base, layout)?;
         let link = ClassLink::new(flavour, usize::from(height)).ok_or(DomainError::Geometry)?;
         let links = PortLinks {
             flags: Vec::new(),
