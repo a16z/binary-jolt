@@ -35,7 +35,7 @@ use super::*;
 use crate::backend::{CudaResidentRows, ProofBinding};
 use crate::device::execute::{ExecChunkInput, ExecProgram, ExecRecordDomains};
 use crate::device::schedule::ram::ports::{CompactPortLease, Prefix};
-use crate::device::ExpandCapacity;
+use crate::device::{ExpandCapacity, StreamArtifacts};
 use crate::{CudaBackend, CudaError, DeviceExecTarget, MemoryWork};
 use binary_jolt_prover::continuation::RecordBudget;
 use binary_jolt_prover::plane::{DeviceChunkInputs, DeviceChunkWitness};
@@ -238,6 +238,7 @@ impl Probe<'_> {
                     0,
                     0,
                     0,
+                    &mut StreamArtifacts::default(),
                 )
                 .unwrap();
             let prefix = inputs

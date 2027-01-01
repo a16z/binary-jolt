@@ -235,7 +235,12 @@ pub(super) fn records<T>(
     };
     drop(guard);
     let (port_calls, port_pre_words) = unpack_port_sidecars(&raw, &chunk.tape, &chunk.post_words)?;
-    tracing::info_span!("cuda.exec.reclaim.tape").in_scope(|| raw_tape_pool.recycle(chunk.tape));
+    tracing::info_span!(
+        "cuda.exec.reclaim.tape",
+        words = chunk.tape.len(),
+        capacity = chunk.tape.capacity()
+    )
+    .in_scope(|| raw_tape_pool.recycle(chunk.tape));
     let selector_counts = finalize_selector_counts(
         selectors,
         chunk.admitted_rows,

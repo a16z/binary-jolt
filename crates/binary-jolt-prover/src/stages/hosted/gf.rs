@@ -26,6 +26,7 @@ use binary_jolt_verifier::verifier::OuterMember;
 use jolt_field::{Zero, F128};
 use jolt_poly::{GruenSplitEqPolynomial, UnivariatePoly};
 use jolt_sumcheck::{ProveRounds, SumcheckError};
+use rayon::prelude::*;
 use std::array;
 
 type Row = [F128; 4];
@@ -58,48 +59,61 @@ fn device_rows(
     let [x, y, z] = classes.map(|class| roles(class).map_err(BinaryJoltVerifierError::from));
     let terms = [x?, y?, z?];
     let mut ranks = class_ranks(tiles, classes);
-    let mut rows = vec![Row::default(); tiles.live() as usize];
-    let mut cycles = vec![0; rows.len()];
-    // Admission checked cycle order. Scatter directly to the same class ranks as the pointers.
-    for op in ops.iter().filter(|op| op.kind == u8::from(gf)) {
-        let class = usize::from(op.flavour);
+    // Reuse the output cycle vector for the permutation. Every live rank
+    // must be assigned exactly once before parallel readers can use it.
+    let mut cycles = vec![0; tiles.live() as usize];
+    for (index, op) in ops.iter().enumerate() {
+        if op.kind != u8::from(gf) {
+            continue;
+        }
         let rank = ranks
-            .get_mut(class)
+            .get_mut(usize::from(op.flavour))
             .and_then(Iterator::next)
             .ok_or_else(shape)?;
-        let cycle = op.cycle as usize;
-        if cycle >= trace_len {
-            return Err(shape());
-        }
-        let [a, b, p] = terms[class].map(|terms| {
-            let mut value = 0_u128;
-            for &(source, shift) in terms {
-                let word = match source {
-                    SourceId::Rs1Value => op.rs1,
-                    SourceId::Rs2Value => op.rs2,
-                    SourceId::RdPreValue => op.rd_pre,
-                    SourceId::RdOut => op.rd_pre ^ op.inc,
-                    SourceId::Rs1Hi => op.rs1_hi,
-                    SourceId::Rs2Hi => op.rs2_hi,
-                    SourceId::RdPreHi => op.rd_hi_pre,
-                    _ => return Err(shape()),
-                };
-                value ^= u128::from(word) << shift;
-            }
-            Ok(F128::from_raw(value))
-        });
-        let word = table.word(rank).map_err(BinaryJoltVerifierError::from)?;
-        let h = if gf {
-            F128::from_raw(u128::from(word) << 64)
-        } else {
-            pack_h(classes[class], word).map_err(BinaryJoltVerifierError::from)?
-        };
-        rows[rank] = [a?, b?, p?, h];
-        cycles[rank] = cycle;
+        cycles[rank] = index;
     }
     if ranks.iter_mut().any(|r| r.next().is_some()) {
         return Err(shape());
     }
+    let mut rows = vec![Row::default(); cycles.len()];
+    cycles
+        .par_iter_mut()
+        .zip(rows.par_iter_mut())
+        .enumerate()
+        .with_min_len(4096)
+        .try_for_each(|(rank, (index, row))| {
+            let op = &ops[*index];
+            let class = usize::from(op.flavour);
+            *index = op.cycle as usize;
+            if *index >= trace_len {
+                return Err(shape());
+            }
+            let [a, b, p] = terms[class].map(|terms| {
+                let mut value = 0_u128;
+                for &(source, shift) in terms {
+                    let word = match source {
+                        SourceId::Rs1Value => op.rs1,
+                        SourceId::Rs2Value => op.rs2,
+                        SourceId::RdPreValue => op.rd_pre,
+                        SourceId::RdOut => op.rd_pre ^ op.inc,
+                        SourceId::Rs1Hi => op.rs1_hi,
+                        SourceId::Rs2Hi => op.rs2_hi,
+                        SourceId::RdPreHi => op.rd_hi_pre,
+                        _ => return Err(shape()),
+                    };
+                    value ^= u128::from(word) << shift;
+                }
+                Ok(F128::from_raw(value))
+            });
+            let word = table.word(rank).map_err(BinaryJoltVerifierError::from)?;
+            let h = if gf {
+                F128::from_raw(u128::from(word) << 64)
+            } else {
+                pack_h(classes[class], word).map_err(BinaryJoltVerifierError::from)?
+            };
+            *row = [a?, b?, p?, h];
+            Ok(())
+        })?;
     Ok((rows, cycles))
 }
 
@@ -113,6 +127,7 @@ pub(crate) fn prepare(
     let Some(&(first, _)) = products.peek() else {
         return Ok(Vec::new());
     };
+    let _span = tracing::info_span!("rv64i.gf.forms").entered();
     let fam = family.ok_or_else(shape)?;
     let tables = fam.binary_tables();
     let shapes = shapes(checked.families()).map_err(BinaryJoltVerifierError::from)?;

@@ -18,7 +18,7 @@ pub(super) const LENGTH_SHIFT: u32 = 48;
 pub(super) struct TapePool(Arc<Mutex<Vec<u64>>>);
 
 impl TapePool {
-    fn take(&self) -> Vec<u64> {
+    pub(super) fn take(&self) -> Vec<u64> {
         take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 

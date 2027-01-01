@@ -166,7 +166,7 @@ pub(super) fn bank_recipes(
                     rect,
                     discovery,
                     slot_bits: compiled.bank_slot_bits(),
-                    point,
+                    point: point.to_vec(),
                     phi: vec![[F128::zero(); 64]; 1 << compiled.bank_slot_bits()],
                 });
             }
@@ -190,7 +190,7 @@ pub(super) fn device_recipes(
                 banks.push(FamilyBankRecipe {
                     rect,
                     slot_bits: compiled.bank_slot_bits(),
-                    point,
+                    point: point.to_vec(),
                     reads: Vec::new(),
                 });
             }
@@ -210,7 +210,7 @@ fn visit_banks(
         usize,
         Rect,
         Rect,
-        Vec<F128>,
+        &[F128],
         &CompiledRead<'_>,
         (usize, usize),
     ) -> Result<(), BinaryJoltProverError>,
@@ -245,7 +245,7 @@ fn visit_banks(
                     rect.row,
                     rect.log_rows,
                     compiled.bank_slot_bits(),
-                    point.clone(),
+                    point.to_vec(),
                 );
                 let next = bank_ids.len();
                 let bank = *bank_ids.entry(key).or_insert(next);

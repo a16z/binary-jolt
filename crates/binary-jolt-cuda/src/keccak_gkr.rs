@@ -178,8 +178,11 @@ impl KeccakGkrBackend {
         let (embed, ones) = embed_tables(rmfe_embedding());
         let embed: Vec<u8> = embed.iter().flat_map(|e| e.to_le_bytes()).collect();
         driver.upload(buffers.embed, &embed)?;
-        tracing::info_span!("cuda.keccak.witness.upload")
-            .in_scope(|| lanes.upload(&mut driver, buffers.extent))?;
+        tracing::info_span!(
+            "cuda.keccak.witness.upload",
+            states = lanes.counts.iter().sum::<usize>()
+        )
+        .in_scope(|| lanes.upload(&mut driver, buffers.extent))?;
         let _span = tracing::info_span!("cuda.keccak.witness.generate").entered();
         let launch = WitnessLaunch {
             extent: geometry.extent,

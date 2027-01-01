@@ -21,12 +21,12 @@ use binary_jolt_cuda::{
     CudaBackend, DeviceExecTarget, GpuError, MemoryWork, Shape,
 };
 use binary_jolt_prover::{
-    continuation::capacity::CapacityPolicy,
+    continuation::{capacity::CapacityPolicy, reserve_scout_chunk, SCOUT_BATCH_SIZE},
     error::BinaryJoltProverError,
     plane::{DeviceChunkInputs, DeviceChunkWitness},
     prover::prove_device_with_untrusted_advice_in,
 };
-use binary_jolt_tracer::segment::{Segment, SegmentData};
+use binary_jolt_tracer::segment::{Segment, SEGMENT_ROWS};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::{
@@ -42,6 +42,7 @@ use binary_jolt_verifier::{
     whir::WhirBits,
 };
 use jolt_program::execution::TraceInputs;
+use tracing::field::Empty;
 
 use super::{
     ends_with_success, node_rows, BinaryJoltBackend, BinaryJoltProgram, Bytecode, DecodeMode,
@@ -66,7 +67,6 @@ struct Arena {
     advice_log_words: u8,
     expansion: ExpandCapacity,
     families: FamilyDescriptor,
-    exec_program: ExecProgram,
     shape: Shape,
     backend: CudaBackend,
 }
@@ -83,8 +83,8 @@ struct GpuNodePlan {
 pub struct GpuNodeRequest {
     statement: Statement,
     advice: Vec<u8>,
-    segments: Vec<Segment>,
-    data: SegmentData,
+    exec_program: Arc<ExecProgram>,
+    exec_input: ExecChunkInput,
     cycles: usize,
     expanded_rows: usize,
     final_pc: u64,
@@ -200,41 +200,51 @@ impl NodeProver for GpuNodeProver {
             .ok_or("missing prebuilt node scout directory")?;
         let (guest, memory, protected, pending, admission) =
             Guest::prepare_node_scout(&image.elf, &image.traps, kind, &row, key)?;
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let (source, preprocessing) = thread::scope(|scope| -> PipelineResult<_> {
-            let commitment = Builder::new()
-                .name("node-key".into())
-                .spawn_scoped(scope, move || {
-                    tracing::dispatcher::with_default(&dispatch, || pending.finish(&admission))
-                })?;
+        let prepare_source = || -> PipelineResult<NodeSource> {
             // Admission decoded this ELF under the registration's profile. The
             // scout consumes only its source and bytecode, never the pending key.
-            let scout_result = (|| -> PipelineResult<_> {
-                let (mut source, scout) = NodeSource::new(
-                    image.elf,
-                    guest,
-                    memory,
-                    protected,
-                    |elf, image, profile| {
-                        BinaryJoltProgram::from_predecoded_with_mode(
-                            elf,
-                            image,
-                            profile,
-                            DecodeMode::DataHoles,
-                        )
-                    },
-                )?;
-                let load = tracing::info_span!("recursion.node.scout.load")
-                    .in_scope(|| source.load_segment(directory, scout.bytecode()));
-                source.program.join_prebuilt_segment_source()?;
-                load?;
-                Ok(source)
-            })();
-            let key = commitment.join();
-            let source = scout_result?;
-            let preprocessing = key.map_err(|_| "node key worker panicked")??;
-            Ok((source, preprocessing))
-        })?;
+            let (mut source, scout) = NodeSource::new(
+                image.elf,
+                guest,
+                memory,
+                protected,
+                |elf, image, profile| {
+                    BinaryJoltProgram::from_predecoded_with_mode(
+                        elf,
+                        image,
+                        profile,
+                        DecodeMode::DataHoles,
+                    )
+                },
+            )?;
+            let load = tracing::info_span!("recursion.node.scout.load")
+                .in_scope(|| source.load_segment(directory, scout.bytecode()));
+            source.program.join_prebuilt_segment_source()?;
+            load?;
+            Ok(source)
+        };
+        // The commitment uses Rayon. Never block a worker waiting for work
+        // that may need the same pool.
+        let (source, preprocessing) = if rayon::current_thread_index().is_some() {
+            (prepare_source()?, pending.finish(&admission)?)
+        } else {
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            thread::scope(|scope| -> PipelineResult<_> {
+                let commitment =
+                    Builder::new()
+                        .name("node-key".into())
+                        .spawn_scoped(scope, move || {
+                            tracing::dispatcher::with_default(&dispatch, || {
+                                pending.finish(&admission)
+                            })
+                        })?;
+                let source = prepare_source();
+                let key = commitment.join();
+                let source = source?;
+                let preprocessing = key.map_err(|_| "node key worker panicked")??;
+                Ok((source, preprocessing))
+            })?
+        };
         let loaded = HostNode::bind(source, preprocessing, kind, row)?;
         if key.is_some_and(|expected| expected != loaded.key) {
             return Err("node key disagrees with admitted ELF".into());
@@ -251,30 +261,87 @@ impl NodeProver for GpuNodeProver {
         let _ = AdviceRegion::new(&node.source.layout, advice.len() as u64)?;
         let pre = &node.preprocessing;
         let bytecode = pre.bytecode();
+        let scouting = tracing::info_span!(
+            "recursion.node.scout",
+            batches = Empty,
+            segments = Empty,
+            recycled_words = Empty
+        )
+        .entered();
         let mut scout = node.start_segment(TraceInputs::new(
             public.clone(),
             advice.to_vec(),
             Vec::new(),
             node.source.memory,
         ))?;
+        if let Some(slab) = node.exec_programs.take_scout_slab() {
+            let _ = scouting.record("recycled_words", slab.tape.capacity());
+            scout.install_recycled_slab(slab);
+        }
+        let domain_count = node.source.scout_domains.0.count();
+        let domain_types = &node.source.scout_domains.1;
+        let mut counts = [0_u64; RecordType::COUNT];
         let mut segments = Vec::new();
         let mut expanded_rows = 0_usize;
         let mut highest_word = 0_u64;
-        while let Some(seg) = scout.next_segment()? {
-            let seg_rows = usize::try_from(seg.census.rows)?;
-            expanded_rows = expanded_rows
-                .checked_add(seg_rows)
-                .ok_or(NodeRowsError::Overflow)?;
-            if expanded_rows > TRACE_CAP {
-                return Err(NodeRowsError::AboveCap {
-                    rows: expanded_rows,
-                    cap: TRACE_CAP,
-                }
-                .into());
+        let mut batch = vec![Segment::default(); SCOUT_BATCH_SIZE];
+        let mut batches = 0_usize;
+        loop {
+            let remaining = (TRACE_CAP - expanded_rows) / SEGMENT_ROWS;
+            let limit = remaining.clamp(1, SCOUT_BATCH_SIZE);
+            let (produced, _) = scout.next_segments_into(&mut batch[..limit])?;
+            if produced == 0 {
+                break;
             }
-            highest_word = highest_word.max(seg.census.highest_word);
-            segments.push(seg);
+            batches += 1;
+            for &seg in &batch[..produced] {
+                let seg_rows = usize::try_from(seg.census.rows)?;
+                expanded_rows = expanded_rows
+                    .checked_add(seg_rows)
+                    .ok_or(NodeRowsError::Overflow)?;
+                if expanded_rows > TRACE_CAP {
+                    return Err(NodeRowsError::AboveCap {
+                        rows: expanded_rows,
+                        cap: TRACE_CAP,
+                    }
+                    .into());
+                }
+                highest_word = highest_word.max(seg.census.highest_word);
+                // Small guests need no full-chunk allocation. Grow the slab once for production nodes.
+                if segments.len() == (1 << 22) / SEGMENT_ROWS {
+                    reserve_scout_chunk(&mut scout, TRACE_CAP, domain_count);
+                    let _ = segments
+                        .try_reserve((TRACE_CAP / SEGMENT_ROWS).saturating_sub(segments.len()));
+                }
+                let start = usize::try_from(seg.census.record_start)?;
+                let end = start
+                    .checked_add(domain_count)
+                    .ok_or("node segment record count overflow")?;
+                let slice = scout
+                    .data()
+                    .record_counts
+                    .get(start..end)
+                    .ok_or("node segment record counts out of bounds")?;
+                for (dom, &count) in slice.iter().enumerate() {
+                    if count == 0 {
+                        continue;
+                    }
+                    let ty = domain_types
+                        .get(dom)
+                        .copied()
+                        .ok_or("node segment emitted unknown record domain")?;
+                    if matches!(ty, RecordType::Bigint(_)) {
+                        return Err("recursion node trace contains a bigint instruction".into());
+                    }
+                    counts[usize::from(ty.id())] = counts[usize::from(ty.id())]
+                        .checked_add(count)
+                        .ok_or("node record count overflow")?;
+                }
+                segments.push(seg);
+            }
         }
+        let _ = scouting.record("batches", batches);
+        let _ = scouting.record("segments", segments.len());
         if segments.is_empty() {
             return Err("node execution produced zero segments".into());
         }
@@ -285,6 +352,8 @@ impl NodeProver for GpuNodeProver {
                 "node execution failed the SUCCESS halt, public input or advice checks".into(),
             );
         }
+        drop(scouting);
+        let planning = tracing::info_span!("recursion.node.plan").entered();
         let mut device_io = scout.device().clone();
         let region =
             AdviceRegion::new(&node.source.layout, device_io.untrusted_advice.len() as u64)?;
@@ -326,38 +395,13 @@ impl NodeProver for GpuNodeProver {
         let ram_words = 1_usize
             .checked_shl(u32::from(log_K_ram))
             .ok_or(NodeRowsError::Overflow)?;
+        let ram = tracing::info_span!("recursion.node.final_ram", ram_words).entered();
         let mut final_ram = vec![0_u64; ram_words];
         scout.copy_final_ram_into_zeroed(&mut final_ram);
+        drop(ram);
         let data = scout.take_data();
+        drop(scout);
 
-        let domain_count = node.source.scout_domains.0.count();
-        let domain_types = &node.source.scout_domains.1;
-        let mut counts = [0_u64; RecordType::COUNT];
-        for seg in &segments {
-            let start = usize::try_from(seg.census.record_start)?;
-            let end = start
-                .checked_add(domain_count)
-                .ok_or("node segment record count overflow")?;
-            let slice = data
-                .record_counts
-                .get(start..end)
-                .ok_or("node segment record counts out of bounds")?;
-            for (dom, &count) in slice.iter().enumerate() {
-                if count == 0 {
-                    continue;
-                }
-                let ty = domain_types
-                    .get(dom)
-                    .copied()
-                    .ok_or("node segment emitted unknown record domain")?;
-                if matches!(ty, RecordType::Bigint(_)) {
-                    return Err("recursion node trace contains a bigint instruction".into());
-                }
-                counts[usize::from(ty.id())] = counts[usize::from(ty.id())]
-                    .checked_add(count)
-                    .ok_or("node record count overflow")?;
-            }
-        }
         let policy = CapacityPolicy::default();
         let mut entries = Vec::new();
         for (id, count) in counts.into_iter().enumerate() {
@@ -391,7 +435,19 @@ impl NodeProver for GpuNodeProver {
             .checked_shl(checked.families().placement().log_committed_sheets() as u32)
             .ok_or(NodeRowsError::Overflow)?;
         let expansion = ExpandCapacity::for_descriptor(checked.families(), bytecode.rows().len());
-        let shape = Shape::strict_node(pre, &checked, region, expansion).map_err(device)?;
+        let shape = tracing::info_span!(
+            "recursion.node.shape",
+            expanded_rows,
+            cycles,
+            committed_rows
+        )
+        .in_scope(|| {
+            let mut artifacts = node
+                .artifacts
+                .lock()
+                .map_err(|_| device("node planner poisoned"))?;
+            Shape::strict_node(pre, &checked, region, expansion, &mut artifacts).map_err(device)
+        })?;
         let plan = GpuNodePlan {
             program: node.program_digest,
             advice_log_words: region.log_words(),
@@ -400,11 +456,27 @@ impl NodeProver for GpuNodeProver {
             committed_rows,
             shape,
         };
+        drop(planning);
+        let _pack = tracing::info_span!("cuda.exec.pack").entered();
+        let exec_program = node.exec_programs.get(pre, plan.families.layout(), || {
+            Ok(ExecRecordDomains::from_record_domains(
+                &node.source.scout_domains.0,
+            ))
+        })?;
+        let exec_input = ExecChunkInput::from_segment_data(
+            &exec_program,
+            bytecode,
+            &segments,
+            data,
+            cycles,
+            final_pc,
+        )
+        .map_err(device)?;
         Ok(GpuNodeRequest {
             statement,
             advice: advice_bytes,
-            segments,
-            data,
+            exec_program,
+            exec_input,
             cycles,
             expanded_rows,
             final_pc,
@@ -426,8 +498,8 @@ impl NodeProver for GpuNodeProver {
         let GpuNodeRequest {
             statement,
             advice,
-            segments,
-            data,
+            exec_program,
+            exec_input,
             cycles,
             expanded_rows,
             final_pc,
@@ -446,13 +518,8 @@ impl NodeProver for GpuNodeProver {
                 && arena.expansion.holds(plan.expansion)
                 && arena.families == plan.families
         });
+        let binding = tracing::info_span!("recursion.node.bind", matches_arena).entered();
         if !matches_arena {
-            let exec_program = ExecProgram::build_bound(
-                pre,
-                plan.families.layout(),
-                &ExecRecordDomains::from_record_domains(&node.source.scout_domains.0),
-            )
-            .map_err(device)?;
             // Sessions borrow their original shape. Replan the idle backend when one exists.
             let existing = self
                 .arena
@@ -468,13 +535,14 @@ impl NodeProver for GpuNodeProver {
                 advice_log_words: plan.advice_log_words,
                 expansion: plan.expansion,
                 families: plan.families.clone(),
-                exec_program,
                 shape: plan.shape,
                 backend,
             });
         }
         self.next_plan_token = self.next_plan_token.wrapping_add(1).max(1);
         let plan_token = self.next_plan_token;
+        let bytes = exec_input.h2d_breakdown(exec_program.program_bytes());
+        let counts = exec_input.sidecar_counts();
         let wire = {
             let arena = self
                 .arena
@@ -484,23 +552,25 @@ impl NodeProver for GpuNodeProver {
             if !session.stage_image(pre) {
                 return Err(device("could not stage the node image").into());
             }
-            let exec_input = ExecChunkInput::from_segment_data(
-                &arena.exec_program,
-                pre.bytecode(),
-                &segments,
-                data,
-                cycles,
-                final_pc,
-            )
-            .map_err(device)?;
             let target = DeviceExecTarget::single_chunk(
                 plan.program,
                 plan_token,
                 cycles,
                 plan.committed_rows,
             );
-            let exec_out =
-                session.execute_device_segments(pre, target, &arena.exec_program, exec_input)?;
+            drop(binding);
+            let exec_out = tracing::info_span!(
+                "recursion.node.replay",
+                segments = exec_input.segment_count(),
+                h2d_bytes = bytes.total_with_program_bytes(),
+                tape_bytes = bytes.tape_bytes,
+                binary = counts.binary,
+                ports = counts.port,
+                straddles = counts.straddle,
+                m = counts.m,
+            )
+            .in_scope(|| session.execute_device_segments(pre, target, &exec_program, exec_input))?;
+            let assembling = tracing::info_span!("recursion.node.sidecars").entered();
             let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
                 layout: plan.families.layout().clone(),
                 bytecode: pre.shared_bytecode().clone(),
@@ -517,6 +587,7 @@ impl NodeProver for GpuNodeProver {
                 sidecars: exec_out.sidecars,
                 exec_id: Some(exec_out.exec_id),
             })?;
+            drop(assembling);
             let wire = prove_device_with_untrusted_advice_in(
                 pre,
                 &statement,
