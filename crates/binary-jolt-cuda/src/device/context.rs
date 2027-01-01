@@ -1106,6 +1106,20 @@ impl ProofContext {
         self.host_copy(table.lease.index(), dst, src, bytes, MEMCPY_DEVICE_TO_HOST)
     }
 
+    pub(super) fn read_host_vec_at<T: DeviceCopy>(
+        &self,
+        table: &DeviceTable<u64>,
+        byte_offset: usize,
+        count: usize,
+    ) -> Result<Vec<T>, GpuError> {
+        let bytes = byte_len::<T>(count)?;
+        let mut values = Vec::<T>::with_capacity(count);
+        self.read_host_raw_at(table, byte_offset, values.as_mut_ptr().cast(), bytes)?;
+        // SAFETY: the blocking copy filled all count entries. DeviceCopy permits every bit pattern.
+        unsafe { values.set_len(count) };
+        Ok(values)
+    }
+
     pub(crate) fn read_host_bytes_at(
         &self,
         table: &DeviceTable<u64>,
