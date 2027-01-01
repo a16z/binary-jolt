@@ -33,6 +33,18 @@ pub(in crate::transpile) struct X86Source {
     pub shard_asms: Vec<String>,
 }
 
+impl X86Source {
+    pub(super) fn for_capture(mut self, count_only: bool) -> Self {
+        if count_only {
+            self.runtime_c.insert_str(0, "#define JOLT_COUNT_ONLY 1\n");
+            for unit in self.shard_asms.iter_mut().chain([&mut self.dispatch_asm]) {
+                unit.insert_str(0, ".set JOLT_COUNT_ONLY,1\n");
+            }
+        }
+        self
+    }
+}
+
 pub(super) fn generate(
     instructions: &[Instruction],
     entry: u64,

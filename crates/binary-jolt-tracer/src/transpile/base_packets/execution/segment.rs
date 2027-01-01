@@ -131,7 +131,7 @@ impl NativeSegmentProgram {
                 protected_words.clone(),
                 None,
                 Some(CaptureBuild {
-                    abi: CaptureAbi::Segment(plan, domains),
+                    abi: CaptureAbi::Segment(plan, domains, false),
                     optimization,
                     retain_binary: false,
                     hot_regions: &hot_regions,
@@ -141,6 +141,42 @@ impl NativeSegmentProgram {
             )
         })?;
         Ok(Self::bind(program, plan, domains, native, timings))
+    }
+
+    /// Uncached, in-memory counting translation for the two-pass experiment.
+    #[cfg(all(feature = "test-utils", target_arch = "x86_64"))]
+    pub fn compile_counter(
+        program: &BinaryJoltProgram,
+        bytecode: &Bytecode,
+        protected: ProtectedWords,
+        domains: &RecordDomains,
+    ) -> Result<Self, TranspileError> {
+        let plan = bytecode.into();
+        let options = NativeSegmentOptions::default();
+        let optimization = Self::validate_inputs(program, plan, options)?;
+        let native = TranspiledProgram::prepare_execution(
+            program,
+            DecodeMode::DataHoles,
+            plan,
+            Some(protected),
+            None,
+            Some(CaptureBuild {
+                abi: CaptureAbi::Segment(plan, domains, true),
+                optimization,
+                retain_binary: false,
+                hot_regions: &[],
+                native_tuning: options.native_tuning,
+                persist_to: None,
+            }),
+        )?;
+        let timings = native.timings();
+        Ok(Self::bind(
+            program,
+            plan,
+            domains,
+            Arc::new(native),
+            timings,
+        ))
     }
 
     /// Builds a portable prebuilt native scout shared object and its binding manifest
@@ -178,7 +214,7 @@ impl NativeSegmentProgram {
             protected_words,
             None,
             Some(CaptureBuild {
-                abi: CaptureAbi::Segment(plan, domains),
+                abi: CaptureAbi::Segment(plan, domains, false),
                 optimization,
                 retain_binary: false,
                 hot_regions: &hot_regions,
@@ -234,7 +270,7 @@ impl NativeSegmentProgram {
                 protected_words.clone(),
                 Some(object_bytes.as_slice()),
                 Some(CaptureBuild {
-                    abi: CaptureAbi::Segment(plan, domains),
+                    abi: CaptureAbi::Segment(plan, domains, false),
                     optimization,
                     retain_binary: false,
                     hot_regions: &hot_regions,

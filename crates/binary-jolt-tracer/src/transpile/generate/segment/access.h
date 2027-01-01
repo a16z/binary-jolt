@@ -66,7 +66,11 @@ _Static_assert(sizeof(Checkpoint)==288 && sizeof(Census)==568 && sizeof(Segment)
                sizeof(PortRecord)==24, "native segment ABI");
 
 static inline void segment_count(SegmentLog *log, unsigned domain) {
-    if (domain != NO_DOMAIN) ++log->counts[domain];
+    if (domain == NO_DOMAIN) return;
+    ++log->counts[domain];
+#ifdef JOLT_COUNT_ONLY
+    *log->tape++ = domain;
+#endif
 }
 
 static inline unsigned segment_word_width(uint64_t word) {
@@ -84,12 +88,16 @@ static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before
     Census *census = log->census;
     if (word > census->highest_word) census->highest_word = word;
     if (store) {
+#ifndef JOLT_COUNT_ONLY
         log->dirty_marks[word >> SCOUT_PAGE_WORD_SHIFT] = 1;
+#endif
         if (__builtin_expect((before == 0) != (after == 0), 0)) {
             census->nonzero_delta[segment_word_width(word)] += (after != 0) ? 1 : -1;
         }
     }
+#ifndef JOLT_COUNT_ONLY
     *log->tape++ = before;
+#endif
 }
 
 #if defined(__clang__) && defined(__x86_64__) && __has_attribute(preserve_most)

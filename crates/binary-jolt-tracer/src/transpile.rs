@@ -513,7 +513,7 @@ impl TranspiledProgram {
         let build_decoded = || -> Result<_, TranspileError> {
             let fixture = matches!(
                 abi,
-                Some(CaptureAbi::Segment(NativeBasePlan::Fixture(_), _))
+                Some(CaptureAbi::Segment(NativeBasePlan::Fixture(_), ..))
             );
             if is_segment && binary.is_some() && !fixture {
                 let prebuilt = program

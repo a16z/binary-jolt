@@ -314,7 +314,7 @@ fn emit_count(out: &mut String, domain: Option<u8>) {
         let off = i32::from(d) * 8;
         writeln!(
             out,
-            "mov rdx,{}\ninc qword ptr [rdx+{off}]",
+            "mov rdx,{}\ninc qword ptr [rdx+{off}]\n.ifdef JOLT_COUNT_ONLY\nmov qword ptr [r13],{d}\nadd r13,8\n.endif",
             mem64(OFF_COUNTS)
         )
         .unwrap();
@@ -1542,19 +1542,19 @@ fn emit_load(
             RegLoc::Pinned(p) => {
                 writeln!(
                     out,
-                    "mov {},[r14+rax*8]\nmov [r13],{}\nadd r13,8",
+                    "mov {},[r14+rax*8]\n.ifndef JOLT_COUNT_ONLY\nmov [r13],{}\nadd r13,8\n.endif",
                     p.r64, p.r64
                 )
                 .unwrap();
             }
             RegLoc::Spilled(off) => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+                out.push_str("mov rdx,[r14+rax*8]\n.ifndef JOLT_COUNT_ONLY\nmov [r13],rdx\nadd r13,8\n.endif\n");
                 if !sink_spilled {
                     writeln!(out, "mov {},rdx", mem64(off)).unwrap();
                 }
             }
             RegLoc::Zero => {
-                out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+                out.push_str("mov rdx,[r14+rax*8]\n.ifndef JOLT_COUNT_ONLY\nmov [r13],rdx\nadd r13,8\n.endif\n");
             }
         }
     } else {
@@ -1585,7 +1585,7 @@ fn emit_load(
         writeln!(
             out,
             "shr rax,3\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
+             mov rdx,[r14+rax*8]\n.ifndef JOLT_COUNT_ONLY\nmov [r13],rdx\nadd r13,8\n.endif",
             mem64(OFF_MAX_REL),
         )
         .unwrap();
@@ -1647,7 +1647,11 @@ fn emit_load(
 // in rcx across a whole run. Keep each tape write before its possibly aliased SD.
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
-    writeln!(out, "mov rdx,{slot}\nmov {dst},rdx\ncmp rdx,1").unwrap();
+    writeln!(
+        out,
+        "mov rdx,{slot}\n.ifndef JOLT_COUNT_ONLY\nmov {dst},rdx\n.endif\ncmp rdx,1"
+    )
+    .unwrap();
     let value = match src {
         RegLoc::Zero => {
             writeln!(out, "mov qword ptr {slot},0\nadc rcx,-1").unwrap();
@@ -1670,7 +1674,7 @@ fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
 fn emit_store_census(out: &mut String, span_words: u64) {
     writeln!(
         out,
-        "add rax,{}\nmov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
+        "add rax,{}\n.ifndef JOLT_COUNT_ONLY\nmov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
         mem64(OFF_REL_WORD_BIAS),
         mem64(OFF_DIRTY_MARKS),
     )
@@ -1685,7 +1689,7 @@ fn emit_store_census(out: &mut String, span_words: u64) {
     }
     writeln!(
         out,
-        "lzcnt rax,rax\nneg rax\nmov rdx,{}\nadd [rdx+rax*8],rcx",
+        ".endif\nlzcnt rax,rax\nneg rax\nmov rdx,{}\nadd [rdx+rax*8],rcx",
         mem64(OFF_CENSUS_NZ_BASE),
     )
     .unwrap();
@@ -1727,7 +1731,7 @@ fn emit_store(
         )
         .unwrap();
         emit_sd_word(out, "[r14+rax*8]", "[r13]", rs2);
-        out.push_str("add r13,8\n");
+        out.push_str(".ifndef JOLT_COUNT_ONLY\nadd r13,8\n.endif\n");
     } else {
         emit_ea(out, rs1, imm, 0);
         writeln!(
@@ -1753,7 +1757,7 @@ fn emit_store(
         writeln!(
             out,
             "shr rax,3\nadd rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n\
+             mov rdx,[r14+rax*8]\n.ifdef JOLT_COUNT_ONLY\nmovq xmm15,rdx\n.else\nmov [r13],rdx\nadd r13,8\n.endif\n\
              mov {},rax\nshl ecx,3",
             mem64(OFF_STORE_REL_BIAS),
             mem64(OFF_MAX_REL),
@@ -1782,7 +1786,7 @@ fn emit_store(
         writeln!(
             out,
             "mov rax,{}\nmov [r14+rax*8],rdx\ncmp rdx,1\nsbb rcx,rcx\n\
-             cmp qword ptr [r13-8],1\nadc rcx,0",
+             .ifdef JOLT_COUNT_ONLY\nmovq rdx,xmm15\ncmp rdx,1\n.else\ncmp qword ptr [r13-8],1\n.endif\nadc rcx,0",
             mem64(OFF_LOADED),
         )
         .unwrap();
@@ -1876,17 +1880,36 @@ fn emit_ld_run(
         };
         match rd {
             RegLoc::Pinned(p) => {
-                writeln!(out, "mov {},{src}\nmov {dst},{}", p.r64, p.r64).unwrap();
+                writeln!(
+                    out,
+                    "mov {},{src}\n.ifndef JOLT_COUNT_ONLY\nmov {dst},{}\n.endif",
+                    p.r64, p.r64
+                )
+                .unwrap();
             }
             RegLoc::Spilled(off) => {
-                writeln!(out, "mov rdx,{src}\nmov {dst},rdx\nmov {},rdx", mem64(off)).unwrap();
+                writeln!(
+                    out,
+                    "mov rdx,{src}\n.ifndef JOLT_COUNT_ONLY\nmov {dst},rdx\n.endif\nmov {},rdx",
+                    mem64(off)
+                )
+                .unwrap();
             }
             RegLoc::Zero => {
-                writeln!(out, "mov rdx,{src}\nmov {dst},rdx").unwrap();
+                writeln!(
+                    out,
+                    "mov rdx,{src}\n.ifndef JOLT_COUNT_ONLY\nmov {dst},rdx\n.endif"
+                )
+                .unwrap();
             }
         }
     }
-    writeln!(out, "add r13,{}\n.L_rld_done_{first_id}:", run.len() * 8).unwrap();
+    writeln!(
+        out,
+        ".ifndef JOLT_COUNT_ONLY\nadd r13,{}\n.endif\n.L_rld_done_{first_id}:",
+        run.len() * 8
+    )
+    .unwrap();
 
     // Cold max update and per-instruction slow-access fallback.
     let max_src = if span_words != 0 { "rcx" } else { "rax" };
@@ -1995,7 +2018,12 @@ fn emit_sd_run(
         };
         emit_sd_word(out, &slot, &dst, rs2);
     }
-    writeln!(out, "add r13,{}", run.len() * 8).unwrap();
+    writeln!(
+        out,
+        ".ifndef JOLT_COUNT_ONLY\nadd r13,{}\n.endif",
+        run.len() * 8
+    )
+    .unwrap();
     emit_store_census(out, span_words);
     writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
@@ -2846,8 +2874,8 @@ fn emit_dispatch_asm(
              and rax,-8\n\
              add rax,{}\n\
              mov rax,[rax]\n\
-             mov [r13],rax\n\
-             add r13,8\n\
+             .ifndef JOLT_COUNT_ONLY\nmov [r13],rax\n.endif\n\
+             .ifndef JOLT_COUNT_ONLY\nadd r13,8\n.endif\n\
              and edx,7\n\
              shl edx,3\n\
              mov ecx,edx\n\
@@ -2909,9 +2937,9 @@ fn emit_dispatch_asm(
                  1:\n\
                  mov rdx,[r14+rax*8+8]\n\
                  mov rax,[r14+rax*8]\n\
-                 mov [r13],rax\n\
-                 mov [r13+8],rdx\n\
-                 add r13,16\n\
+                 .ifndef JOLT_COUNT_ONLY\nmov [r13],rax\n.endif\n\
+                 .ifndef JOLT_COUNT_ONLY\nmov [r13+8],rdx\n.endif\n\
+                 .ifndef JOLT_COUNT_ONLY\nadd r13,16\n.endif\n\
                  shl ecx,3\n\
                  shrd rax,rdx,cl\n\
                  mov {},rax\n\
@@ -2929,7 +2957,7 @@ fn emit_dispatch_asm(
                  cmp edx,{NO_DOMAIN_U32}\n\
                  jae 2f\n\
                  mov rax,{}\n\
-                 inc qword ptr [rax+rdx*8]\n\
+                 inc qword ptr [rax+rdx*8]\n.ifdef JOLT_COUNT_ONLY\nmov qword ptr [r13],rdx\nadd r13,8\n.endif\n\
                  2:\n\
                  mov rdx,{}\n\
                  {ext}ret",
@@ -2968,8 +2996,8 @@ fn emit_dispatch_asm(
              and rdx,-8\n\
              add rdx,{}\n\
              mov rdx,[rdx]\n\
-             mov [r13],rdx\n\
-             add r13,8",
+             .ifndef JOLT_COUNT_ONLY\nmov [r13],rdx\n.endif\n\
+             .ifndef JOLT_COUNT_ONLY\nadd r13,8\n.endif",
             mem64(OFF_IO0_LO),
             mem64(OFF_IO0_SPAN),
             mem64(OFF_MAX_REL),
@@ -3014,12 +3042,12 @@ fn emit_dispatch_asm(
              mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\njbe .L_cold_to_c\n\
              shr r10,3\nlea rax,[r10+1]\ncmp rax,{}\njle 1f\nmov {},rax\n1:\n\
              mov rax,[r14+r10*8]\nmov rdx,[r14+r10*8+8]\n\
-             mov [r13],rax\nmov [r13+8],rdx\nadd r13,16\n\
+             .ifndef JOLT_COUNT_ONLY\nmov [r13],rax\nmov [r13+8],rdx\nadd r13,16\n.endif\n\
              mov r10,{}\nmov r10,[r10+{OFF_SEG_CENSUS}]\ninc qword ptr [r10+{OFF_CENSUS_STRADDLES}]\n\
              mov r10,{}\nmov r10,[r10+8]\nshr r10,32\nshl r10,3\nadd r10,rcx\n\
              lea r11,[rip+jolt_x86_straddle_domains]\nmovzx r10d,word ptr [r11+r10*2]\n\
              cmp r10d,{NO_DOMAIN_U32}\njae 2f\n\
-             mov r11,{}\ninc qword ptr [r11+r10*8]\n2:\n\
+             mov r11,{}\ninc qword ptr [r11+r10*8]\n.ifdef JOLT_COUNT_ONLY\nmov qword ptr [r13],r10\nadd r13,8\n.endif\n2:\n\
              shl ecx,3\nshrd rax,rdx,cl\nmov rdx,rax\n\
              jmp .L_cold_extract",
             mem64(OFF_LOAD_LO),
@@ -3045,9 +3073,9 @@ fn emit_dispatch_asm(
          cmp {},0\njl .L_cold_to_c\n\
          and rax,-8\n\
          mov r10,{}\nmov rdx,[r10+rax]\n\
-         mov [r13],rdx\nadd r13,8\n\
+         .ifndef JOLT_COUNT_ONLY\nmov [r13],rdx\nadd r13,8\n.endif\n\
          mov r10,{}\nmov eax,dword ptr [r10+8]\ncmp eax,{NO_DOMAIN_U32}\njae 4f\n\
-         mov r10,{}\ninc qword ptr [r10+rax*8]\n4:\n\
+         mov r10,{}\ninc qword ptr [r10+rax*8]\n.ifdef JOLT_COUNT_ONLY\nmov qword ptr [r13],rax\nadd r13,8\n.endif\n4:\n\
          shl ecx,3\nshrx rdx,rdx,rcx\n\
          .L_cold_extract:\n\
          mov rcx,r9\nshr rcx,32\nand ecx,3\n\
@@ -3097,7 +3125,7 @@ fn emit_dispatch_asm(
         s,
         "sub rdx,r9\nshr rdx,3\n\
          mov rax,[rax+{}]\nlea r9,[rax+rdx*8]\n\
-         mov rax,[r9]\nmov [r13],rax\nadd r13,8\n\
+         mov rax,[r9]\n.ifndef JOLT_COUNT_ONLY\nmov [r13],rax\nadd r13,8\n.endif\n\
          cmp r11d,8\njne .L_cold_store_sub\n\
          mov r10,{}\njmp .L_cold_store_wr\n\
          .L_cold_store_sub:\n\
@@ -3107,12 +3135,12 @@ fn emit_dispatch_asm(
          .L_cold_store_wr:\n\
          mov [r9],r10\n\
          mov r11,{}\nadd rdx,[r11+{OFF_SEG_RAM_WORD_BIAS}]\n\
-         mov r9,rdx\nshr r9,12\nmov r11,{}\nmov byte ptr [r11+r9],1\n\
+         .ifndef JOLT_COUNT_ONLY\nmov r9,rdx\nshr r9,12\nmov r11,{}\nmov byte ptr [r11+r9],1\n.endif\n\
          test rax,rax\nsete al\ntest r10,r10\nsete cl\ncmp al,cl\nje 6f\n\
          movzx ecx,cl\nneg rcx\nor rcx,1\n\
          lzcnt r9,rdx\nneg r9\nshl r9,3\nadd r9,{}\nadd qword ptr [r9],rcx\n6:\n\
          mov r10,{}\nmov eax,dword ptr [r10+8]\ncmp eax,{NO_DOMAIN_U32}\njae .L_cold_fast_ret\n\
-         mov r10,{}\ninc qword ptr [r10+rax*8]\njmp .L_cold_fast_ret",
+         mov r10,{}\ninc qword ptr [r10+rax*8]\n.ifdef JOLT_COUNT_ONLY\nmov qword ptr [r13],rax\nadd r13,8\n.endif\njmp .L_cold_fast_ret",
         off.ram,
         mem64(OFF_COLD_B),
         mem64(OFF_COLD_B),
@@ -3195,7 +3223,7 @@ fn emit_dispatch_asm(
          mov rax,{}\nmov ecx,dword ptr [rax+12]\nmov rdx,{}\nmov rdx,[rdx+{OFF_SEG_CALLS}]\n\
          inc qword ptr [rdx+rcx]\n\
          mov ecx,dword ptr [rax+16]\ncmp ecx,{NO_DOMAIN_U32}\njae 1f\n\
-         mov rdx,{}\ninc qword ptr [rdx+rcx*8]\n1:\ndec r12\nret\n\
+         mov rdx,{}\ninc qword ptr [rdx+rcx*8]\n.ifdef JOLT_COUNT_ONLY\nmov qword ptr [r13],rcx\nadd r13,8\n.endif\n1:\ndec r12\nret\n\
          .L_port_err:\nmov rax,{}\nmov rcx,[rax]\nmov eax,4\njmp jolt_x86_exit",
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
