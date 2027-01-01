@@ -5,6 +5,8 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
+use jolt_field::F128;
+
 use crate::device::ffi::{Handle, Status};
 use crate::device::telemetry;
 
@@ -365,6 +367,21 @@ pub struct CompactDictFoldArgs {
     pub has_tile: u32,
 }
 
+/// A column map and padding masks followed by one bit per member and remapped column.
+pub(super) const PLAN_FIELDS: usize =
+    (1024 + COMPACT_MAX_FUSED_MEMBERS * COMPACT_REMAP_COLS / 8) / size_of::<F128>();
+
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub(crate) struct RoundGroup {
+    pub round: u32,
+    pub members_at: u32,
+    pub count: u32,
+    pub width: u32,
+    pub columns: u32,
+    pub slots: u32,
+}
+
 /// `CompactFamilyRoundArgs` in `cuda/device/hosted_records/compact_ports.cuh`.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -391,6 +408,7 @@ pub struct CompactFamilyRoundArgs {
     pub word_lut_offset: u32,
     pub max_slots: u32,
     pub max_active_cols: u32,
+    pub plan: *mut c_void,
 }
 
 /// `CompactMaterializeFold2Args` in `cuda/device/hosted_records/compact_ports.cuh`.
@@ -515,7 +533,7 @@ const _: () = assert!(size_of::<CompactOp>() == 8);
 const _: () = assert!(size_of::<CompactMemberProg>() == 16);
 const _: () = assert!(size_of::<CompactEndpointField>() == 8);
 const _: () = assert!(size_of::<CompactDictFoldArgs>() == 72);
-const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 240);
+const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 248);
 const _: () = assert!(size_of::<CompactMaterializeFold2Args>() == 256);
 const _: () = assert!(size_of::<CompactPushedPrebankArgs>() == 200);
 const _: () = assert!(size_of::<CompactPingPongBindArgs>() == 152);
@@ -525,12 +543,19 @@ mod raw {
     use super::{
         CompactDictFoldArgs, CompactFamilyRoundArgs, CompactMaterializeFold2Args,
         CompactPingPongBindArgs, CompactPushedPrebankArgs, CompactSenderEndpointArgs, Handle,
-        Status,
+        RoundGroup, Status,
     };
 
     extern "C" {
         pub(super) fn bjg_compact_port_dict_fold(
             args: *const CompactDictFoldArgs,
+            stream: Handle,
+        ) -> Status;
+        pub(super) fn bjg_compact_port_prepare(
+            args: *const CompactFamilyRoundArgs,
+            groups: *const RoundGroup,
+            count: usize,
+            plan_bytes: usize,
             stream: Handle,
         ) -> Status;
         pub(super) fn bjg_compact_port_family_round(
@@ -564,6 +589,26 @@ pub unsafe fn launch_compact_port_dict_fold(args: &CompactDictFoldArgs, stream: 
     telemetry::called("bjg_compact_port_dict_fold");
     // SAFETY: forwarded from caller contract; launcher copies `args` by value.
     unsafe { raw::bjg_compact_port_dict_fold(args, stream) }
+}
+
+/// # Safety
+/// The common family tables and one writable plan per group must be leased on `stream`.
+pub(super) unsafe fn prepare_groups(
+    args: &CompactFamilyRoundArgs,
+    groups: &[RoundGroup],
+    stream: Handle,
+) -> Status {
+    telemetry::called("bjg_compact_port_prepare");
+    // SAFETY: the launcher copies the host descriptors before returning.
+    unsafe {
+        raw::bjg_compact_port_prepare(
+            args,
+            groups.as_ptr(),
+            groups.len(),
+            PLAN_FIELDS * size_of::<F128>(),
+            stream,
+        )
+    }
 }
 
 /// Launches `port_family_round` on `stream`.

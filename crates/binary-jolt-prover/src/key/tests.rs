@@ -1,6 +1,9 @@
 #[cfg(feature = "test-utils")]
 use super::derive_from_bytecode_descriptor;
-use super::{derive_program_key, ProgramKeyError, ProgramSource, ProverStatic, StaticBytecode};
+use super::{
+    derive_program_key, encode_static_bytecode, ProgramKeyError, ProgramSource, ProverStatic,
+    StaticBytecode,
+};
 use crate::commitment::transparent::TransparentBits;
 #[cfg(feature = "test-utils")]
 use crate::prover::ProverPreprocessing;
@@ -15,7 +18,7 @@ use binary_jolt_verifier::admission::Admission;
 use binary_jolt_verifier::admission::DescriptorPolicy;
 use binary_jolt_verifier::key::{KeyError, ProgramKey};
 use binary_jolt_verifier::program::ProgramMode;
-use binary_jolt_verifier::program::{describe, ProgramError};
+use binary_jolt_verifier::program::{describe, encode_bytecode, ProgramError};
 use binary_jolt_verifier::whir::{error::WhirError, WhirBits};
 use common::constants::RAM_START_ADDRESS;
 use jolt_riscv::SourceInstruction;
@@ -128,6 +131,23 @@ pub(crate) fn counting_loop() -> (Vec<SourceInstruction>, Vec<(u64, u64)>, Layou
         image,
         Layout::new(4, 5, RAM_START_ADDRESS - 32).unwrap(),
     )
+}
+
+// keep: (d) parallel static rows match the verifier across worker boundaries and leave the image intact.
+#[test]
+fn parallel_static_rows_match_verifier() {
+    let code = instructions(&vec![0x0020_81b3; 4097], 0, Configuration::RV64I);
+    let layout = Layout::new(13, 6, 0).unwrap();
+    let bytecode = Bytecode::preprocess(&code, &layout).unwrap();
+    let mut rows = vec![[u64::MAX; 4]; bytecode.rows().len() + 1];
+    let mut expected = rows.clone();
+    encode_bytecode(&bytecode, &mut expected).unwrap();
+    encode_static_bytecode(&bytecode, &mut rows).unwrap();
+    assert_eq!(rows, expected);
+    assert_eq!(
+        encode_static_bytecode(&bytecode, &mut []),
+        encode_bytecode(&bytecode, &mut [])
+    );
 }
 
 #[test]
