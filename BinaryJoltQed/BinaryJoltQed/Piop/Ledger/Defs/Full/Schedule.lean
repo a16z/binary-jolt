@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Ledger.Defs.Full.Events
 This file lists the epoch-1 verifier's transcript for one single-chunk execution. It covers every
 configuration of the six add-ons M, Zbc, Xgf128, Zicclsm, Xkeccak and Xbigint. The program may be
 public or committed, with or without advice. Each absorb, check, draw and window appears in
-verifier order.
+verifier order, except the phase separator, which `Piop/Ledger/Defs/Epoch1/Events.lean` places.
 
 The schedule extends the one in `Piop/Ledger/Defs/Epoch1/Schedule.lean`. That schedule covers M,
 Zicclsm, the binary products and committed programs. This one adds the Keccak GKR, the Xbigint
@@ -122,8 +122,8 @@ namespace BigintRecords
 
 variable (records : BigintRecords)
 
-/-- The registration: the `BigintRegistration` phase with one record point per class. The plain
-gather coefficients follow, one per endpoint and two per class.
+/-- The registration: the `BigintRegistration` phase with one record point per class. After the
+phase separator, the plain gather coefficients follow, one per endpoint and two per class.
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def registrationEvents : List Event :=
   draw .bigintRegistration (.phase 1)
@@ -348,7 +348,8 @@ def keccakEvents : List Event :=
   | none => []
   | some shape => (if full.sharedTicks then [] else shape.nativeEvents) ++ shape.ramEvents
 
-/-- Spartan's outer Sum-check, as in the epoch-1 schedule with the full front. -/
+/-- Spartan's outer Sum-check, as in the epoch-1 schedule with the full front: the phase separator
+comes between F2 and the mixing coefficients. -/
 def outerEvents : List Event :=
   lift ((full.front.map FrontShape.sparseEvents).getD [] ++
     Epoch1.draw .f2 (.phase 1) [full.base.f2Groups] ++
@@ -469,7 +470,8 @@ def reductionEvents : List Event :=
         full.reductionMembers, [], []⟩ ++
       Epoch1.exit .reduction full.closure)
 
-/-- **The openings.** The trace opening of the epoch-1 schedule runs under the full growth. The
+/-- **The openings.** The trace opening of the epoch-1 schedule runs under the full growth, with
+the phase separator after the coefficients $\delta$ or after a nonempty sheet-fold point. The
 auxiliary opening of the front and the advice opening follow.
 `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
 def openingEvents : List Event :=

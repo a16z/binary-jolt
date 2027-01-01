@@ -202,7 +202,8 @@ impl ProvingBackend for Tap {
         input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
-        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
     }
 
     fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -305,11 +306,12 @@ fn prove(
 fn device_natives_prove_with_cpu_bytes() {
     let (rv64i, m) = (Configuration::RV64I, Configuration::RV64I.with(Addon::M));
     let mask = Configuration::from_mask(63).unwrap();
-    for configuration in [rv64i, m, mask] {
+    // At log_T = 11 the second dictionary spans two warps and includes repeated padding.
+    for (configuration, log_t) in [(rv64i, 7), (m, 7), (mask, 7), (mask, 11)] {
         let program = Program::CountingLoop;
         let (statement, preprocessing, witness, _) = program_words_fixture_with_facts(
             program,
-            7,
+            log_t,
             program.words(),
             3,
             ProgramMode::Committed,
@@ -322,7 +324,7 @@ fn device_natives_prove_with_cpu_bytes() {
             assert_eq!(tap.1.get(), 1, "one native batch");
             assert!(
                 folded == cpu,
-                "{configuration:?}: proof bytes differ from the CPU's"
+                "{configuration:?} at log_T = {log_t}: proof bytes differ from the CPU's"
             );
         };
         check(&preprocessing);

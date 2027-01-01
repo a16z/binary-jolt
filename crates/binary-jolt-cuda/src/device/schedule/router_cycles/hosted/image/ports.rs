@@ -21,9 +21,9 @@ use super::super::{
     HostedCyclesProgram, Relation,
 };
 use super::{
-    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, Source, BUCKETED, CONST_ONE,
-    EMBED, FILL, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE,
-    UNIT_WEIGHTS,
+    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, RankSource, Source,
+    BUCKETED, CONST_ONE, EMBED, FILL, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS,
+    STRADDLE_CODE, UNIT_WEIGHTS,
 };
 use crate::device::schedule::ScheduleError;
 
@@ -75,46 +75,54 @@ fn pack_factored_records(
     point: &[F128],
     calls: &[RankedCall],
     flavours: usize,
+    placed: Option<(Family, usize)>,
 ) -> Result<(u32, u32, F128), ScheduleError> {
-    let fields = calls.len().div_ceil(LANES);
-    let mut indices = vec![F128::zero(); fields];
-    let mut ranks = vec![F128::zero(); fields];
-    indices
-        .par_iter_mut()
-        .zip_eq(ranks.par_iter_mut())
-        .zip_eq(calls.par_chunks(LANES))
-        .enumerate()
-        .with_min_len(FILL)
-        .try_for_each(|(field, ((indices, ranks), chunk))| {
-            // The first call in each field also checks the previous field's last cycle.
-            let mut previous = calls[(field * LANES).saturating_sub(1)].cycle;
-            let mut packed_cycles = 0;
-            let mut packed_ranks = 0;
-            for (lane, call) in chunk.iter().enumerate() {
-                if call.cycle < previous
-                    || call.cycle as usize >= cycles
-                    || call.rank as usize >= 1 << point.len()
-                    || call.rank >> 30 != 0
-                    || usize::from(call.flavour) >= flavours
-                {
-                    return Err(shape_error());
+    let (indices, flags, ranks) = if let Some((family, n)) = placed {
+        let stride = n.next_multiple_of(LANES);
+        let at = image.reserve_map(RankSource::Calls(family as usize), stride * 2)?;
+        (at, 0, narrow(at as usize + stride / LANES)?)
+    } else {
+        let fields = calls.len().div_ceil(LANES);
+        let mut indices = vec![F128::zero(); fields];
+        let mut ranks = vec![F128::zero(); fields];
+        indices
+            .par_iter_mut()
+            .zip_eq(ranks.par_iter_mut())
+            .zip_eq(calls.par_chunks(LANES))
+            .enumerate()
+            .with_min_len(FILL)
+            .try_for_each(|(field, ((indices, ranks), chunk))| {
+                // The first call in each field also checks the previous field's last cycle.
+                let mut previous = calls[(field * LANES).saturating_sub(1)].cycle;
+                let mut packed_cycles = 0;
+                let mut packed_ranks = 0;
+                for (lane, call) in chunk.iter().enumerate() {
+                    if call.cycle < previous
+                        || call.cycle as usize >= cycles
+                        || call.rank as usize >= 1 << point.len()
+                        || call.rank >> 30 != 0
+                        || usize::from(call.flavour) >= flavours
+                    {
+                        return Err(shape_error());
+                    }
+                    previous = call.cycle;
+                    packed_cycles |= u128::from(call.cycle) << (32 * lane);
+                    let rank = call.rank | (u32::from(call.flavour) << 30);
+                    packed_ranks |= u128::from(rank) << (32 * lane);
                 }
-                previous = call.cycle;
-                packed_cycles |= u128::from(call.cycle) << (32 * lane);
-                let rank = call.rank | (u32::from(call.flavour) << 30);
-                packed_ranks |= u128::from(rank) << (32 * lane);
-            }
-            *indices = F128::from_raw(packed_cycles);
-            *ranks = F128::from_raw(packed_ranks);
-            Ok(())
-        })?;
-    let indices = narrow(image.push(Source::Fields(indices.into())))?;
-    let offsets = buckets(bucket_count(cycles, calls.len()), |first| {
-        calls.partition_point(|entry| (entry.cycle as usize) < first)
-    });
-    let flags = if offsets.is_empty() { 0 } else { BUCKETED };
-    let _ = image.push(Source::Fields(offsets.into()));
-    let ranks = narrow(image.push(Source::Fields(ranks.into())))?;
+                *indices = F128::from_raw(packed_cycles);
+                *ranks = F128::from_raw(packed_ranks);
+                Ok(())
+            })?;
+        let indices = narrow(image.push(Source::Fields(indices.into())))?;
+        let offsets = buckets(bucket_count(cycles, calls.len()), |first| {
+            calls.partition_point(|entry| (entry.cycle as usize) < first)
+        });
+        let flags = if offsets.is_empty() { 0 } else { BUCKETED };
+        let _ = image.push(Source::Fields(offsets.into()));
+        let ranks = narrow(image.push(Source::Fields(ranks.into())))?;
+        (indices, flags, ranks)
+    };
     let low = point.len() / 2;
     let eq = image.push(Source::Fields(equality(&point[..low]).into()));
     let _ = image.push(Source::Fields(equality(&point[low..]).into()));
@@ -244,6 +252,7 @@ struct LinkSpec<'a, 'b> {
     point: &'b [F128],
     flavours: usize,
     calls: &'b [RankedCall],
+    placed: Option<(Family, usize, usize)>,
     codes: Option<&'a [F128]>,
     terms: &'b [LinkTerm],
     outputs: &'b [LinkOutput],
@@ -263,6 +272,7 @@ fn compile_link_terms<'a>(
         point,
         flavours,
         calls,
+        placed,
         terms,
         outputs,
         straddle_layout,
@@ -288,7 +298,22 @@ fn compile_link_terms<'a>(
         )),
         None => None,
     };
-    let (indices, flags, meta) = pack_factored_records(&mut image, cycles, point, calls, flavours)?;
+    let live = if let Some((_, ranks, live)) = placed {
+        if !calls.is_empty() || live > ranks || ranks > records || ranks > cycles || flavours != 1 {
+            return Err(shape_error());
+        }
+        live
+    } else {
+        calls.len()
+    };
+    let (indices, flags, meta) = pack_factored_records(
+        &mut image,
+        cycles,
+        point,
+        calls,
+        flavours,
+        placed.map(|(family, n, _)| (family, n)),
+    )?;
 
     // Preserve first-appearance order of distinct sources and sum coefficients per flavour.
     let mut grouped: Vec<(Option<LinkSource>, Vec<F128>)> = Vec::new();
@@ -316,7 +341,7 @@ fn compile_link_terms<'a>(
         projections.push(link_source_descriptor(&mut image, *source, straddle_cells)?);
         projections.push(push_factored_weight(
             &mut image,
-            calls.len(),
+            live,
             indices,
             if flavours == 1 {
                 flags | SHARED_RANK
@@ -342,11 +367,11 @@ fn compile_link_terms<'a>(
             LinkOutput::Weight(slot) if slot < flavours => {
                 let mut unit = vec![F128::zero(); flavours];
                 unit[slot] = F128::one();
-                push_factored_weight(&mut image, calls.len(), indices, flags, meta, &unit)?
+                push_factored_weight(&mut image, live, indices, flags, meta, &unit)?
             }
             // Flag links use `Weight(flavours)` for `count_P(r_3) = Σ_{g live} eq(r_3, σ(g))`.
             LinkOutput::Weight(slot) if slot == flavours => {
-                descriptor(UNIT_WEIGHTS, narrow(calls.len())?, u64::from(indices))
+                descriptor(UNIT_WEIGHTS, narrow(live)?, u64::from(indices))
             }
             LinkOutput::Weight(_) => return Err(shape_error()),
             LinkOutput::Source(source) => {
@@ -431,6 +456,15 @@ impl<'a> HostedCyclesProgram<'a> {
             point: &group.point,
             flavours: group.flavours,
             calls: &group.calls,
+            placed: group
+                .placed
+                .map(|(ranks, live)| {
+                    group
+                        .straddle
+                        .map(|family| (family, ranks, live))
+                        .ok_or_else(shape_error)
+                })
+                .transpose()?,
             terms: &group.terms,
             outputs: &group.outputs,
             straddle_layout: group.straddle.map(|_| layout),

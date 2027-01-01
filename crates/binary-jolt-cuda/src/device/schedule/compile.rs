@@ -28,6 +28,7 @@ pub(super) enum Tag {
     Indices,
     Skip,
     Finish,
+    Word,
 }
 
 // ABI shared with cuda/device/schedule.cuh.
@@ -39,7 +40,7 @@ pub(crate) struct Command {
     pub(super) b: u32,
     pub(super) out: u32,
     limit: u64,
-    words: [u64; 4],
+    pub(super) words: [u64; 4],
 }
 
 const _: () = assert!(size_of::<Command>() == 56);
@@ -152,6 +153,10 @@ impl SchedulePlan {
                     }
                     Tag::Label
                 }
+                Op::AbsorbWord(word) => {
+                    command.words[0] = word;
+                    Tag::Word
+                }
                 Op::Absorb { values, source, .. } => {
                     command.a = FIELDS + values.start;
                     command.b = values.len;
@@ -233,7 +238,6 @@ impl SchedulePlan {
                     Tag::Skip
                 }
                 Op::AbsorbRound { .. }
-                | Op::AbsorbWord(_)
                 | Op::AbsorbBytes(_)
                 | Op::SqueezeFiltered { .. }
                 | Op::InitClaim { .. }
@@ -286,7 +290,7 @@ impl SchedulePlan {
             ..Command::default()
         });
         let storage = declare(commands.len(), slots.0 as usize)?;
-        Ok(Self {
+        let plan = Self {
             command_id: storage.commands,
             data_id: storage.fields,
             commands,
@@ -300,7 +304,69 @@ impl SchedulePlan {
             round_at,
             challenges,
             schedule,
-        })
+        };
+        #[cfg(any(test, all(debug_assertions, feature = "test-utils")))]
+        plan.check_receipt_shape()?;
+        Ok(plan)
+    }
+
+    // Exercise the same input and output codecs on the builder, before a device exists.
+    #[cfg(any(test, all(debug_assertions, feature = "test-utils")))]
+    fn check_receipt_shape(&self) -> Result<(), ScheduleError> {
+        use binary_jolt_transcript::schedule::{EndState, Values};
+
+        let (fields, digests, _) = self.schedule.slot_counts();
+        let values = Values::new(
+            vec![Some(F128::from_raw(0)); fields as usize],
+            vec![[0; 32]; digests as usize],
+        );
+        let data = self.input(&EndState::default(), &values)?;
+        let records = self.receipt(&data)?.records;
+        let mut rounds = records.rounds.iter();
+        let mut words = records.words.iter();
+        let mut digests = records.digests.iter();
+        let mut nonces = records.nonces.iter();
+        let mut computed = records.computed.as_slice();
+        let mut squeezed = records.squeezed.as_slice();
+        for (index, &op) in self.schedule.ops().iter().enumerate() {
+            let fits = match op {
+                Op::AbsorbRound {
+                    form: RoundForm::Plain { degree },
+                    ..
+                } => rounds
+                    .next()
+                    .is_some_and(|round| round.compressed.len() == degree),
+                Op::Absorb {
+                    values,
+                    source: FieldSource::Computed,
+                    ..
+                } => computed.split_off(..values.len as usize).is_some(),
+                Op::Squeeze { into } => squeezed.split_off(..into.len as usize).is_some(),
+                Op::SqueezeIndices { count, .. } => squeezed.split_off(..count as usize).is_some(),
+                Op::AbsorbWord(word) => words.next() == Some(&word),
+                Op::AbsorbDigest { .. } => digests.next().is_some(),
+                Op::Grind { .. } => nonces.next().is_some(),
+                Op::Label(_) | Op::RestartClaim { .. } | Op::Absorb { .. } => true,
+                _ => false,
+            };
+            if !fits {
+                return Err(ScheduleError::at(index, Failure::TableShape));
+            }
+        }
+        if rounds.len()
+            + words.len()
+            + digests.len()
+            + nonces.len()
+            + computed.len()
+            + squeezed.len()
+            != 0
+        {
+            return Err(ScheduleError::at(
+                self.schedule.ops().len(),
+                Failure::TableShape,
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -329,12 +395,12 @@ fn unsupported(op: Op) -> Option<&'static str> {
             encoding: RoundEncoding::PublicWords { .. },
             ..
         } => Some("PublicWords"),
-        Op::AbsorbWord(_) => Some("AbsorbWord"),
         Op::AbsorbBytes(_) => Some("AbsorbBytes"),
         Op::SqueezeFiltered { .. } => Some("SqueezeFiltered"),
         Op::InitClaim { .. } => Some("InitClaim"),
         Op::Compute { .. } => Some("Compute"),
         Op::Label(_)
+        | Op::AbsorbWord(_)
         | Op::Absorb { .. }
         | Op::AbsorbRound { .. }
         | Op::AbsorbDigest { .. }

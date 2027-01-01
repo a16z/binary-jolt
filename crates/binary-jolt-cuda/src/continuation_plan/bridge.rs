@@ -10,7 +10,7 @@ use binary_jolt_verifier::bitz::{
     bridge::{
         bigint::{registration_phase, RegisteredBigint},
         certificate::PointerCertificate,
-        claims::{SourceGather, SourceId},
+        claims::SourceId,
         coverage::{membership_phase, RegisteredCoverage},
         gf::sources,
         ports::{register_port_gathers, OffsetGather, PortGatherEndpoint},
@@ -159,24 +159,13 @@ impl IntegerBridgeCapacity {
             .map(|gather| projected_pairs(&gather.omega))
             .sum::<usize>();
         let live = placement.live() as usize;
-        let cycles = 1_usize << placement.log_t();
-        let sparse_image_fields = gathers
-            .iter()
-            .map(|gather| support_rows(gather, live))
-            // Cycle weights and the pushed reads each store a field and a
-            // packed cycle index per supported record. Indices can share space,
-            // and large sparse weight columns add a bucket index table.
-            .map(|rows| {
-                2 * packed_weights(rows) + HostedCyclesCapacity::bucket_fields(cycles, rows)
-            })
-            .sum::<usize>();
         let reads = integer.read_plan().len();
         let wire_fields = columns + reads;
         // All the source and read projections in the M bridge refer to
         // resident trace or bytecode columns (NativeColumns).
         let input_fields = 3
             + 8 * 256
-            + sparse_image_fields
+            + HostedCyclesCapacity::projected_fields(gathers, live)
             + live.div_ceil(4)
             + 2 * columns
             + reads
@@ -376,29 +365,6 @@ fn pairs(omega: &Omega) -> usize {
 
 fn packed_weights(rows: usize) -> usize {
     rows + rows.div_ceil(4)
-}
-
-fn support_rows(gather: &SourceGather, live: usize) -> usize {
-    let mut ranges: Vec<_> = gather
-        .omega
-        .table_tensors()
-        .iter()
-        .map(|tensor| {
-            let start = tensor.start().min(live);
-            let end = (tensor.start() + (1 << tensor.local_log())).min(live);
-            (start, end)
-        })
-        .collect();
-    ranges.sort_unstable();
-    let mut end = 0;
-    ranges
-        .into_iter()
-        .map(|(start, next)| {
-            let added = next.saturating_sub(start.max(end));
-            end = end.max(next);
-            added
-        })
-        .sum()
 }
 
 // Reuse the endpoint compilers with non-Boolean points. Distinct coordinate

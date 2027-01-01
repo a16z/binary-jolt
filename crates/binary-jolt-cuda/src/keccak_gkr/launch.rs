@@ -53,6 +53,7 @@ pub(super) struct MiddleLaunch {
     pub extent: Extent,
     pub point: Address,
     pub eq_high: Address,
+    pub bit_weights: Address,
     pub out: Address,
 }
 

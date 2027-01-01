@@ -241,7 +241,9 @@ impl<'a> BitsBuilder<'a> {
         };
         if let Some(access) = variant.line_for(self.layout.configuration()).access {
             let relative_address = facts.rs2_value.wrapping_add(row.imm);
-            if u128::from(relative_address) >= (u128::from(WORD_BYTES) << self.layout.log_K_ram()) {
+            if u128::from(relative_address) + u128::from(access.width)
+                > (u128::from(WORD_BYTES) << self.layout.log_K_ram())
+            {
                 return Err(WitnessError::AddressOutsideRam { relative_address });
             }
             if !self.layout.configuration().zicclsm()

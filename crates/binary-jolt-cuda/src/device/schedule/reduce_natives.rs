@@ -7,8 +7,9 @@
 //! reads every factor as a linear form `v0 + X (v0 + v1)` and multiplies the
 //! forms straight into coefficients, so a round needs no interpolation. The
 //! first pass packs the three address sequences. While binding the low
-//! three bits, identical sequences share a weighted product. Round three
-//! restores cycle order and writes bank `a` at an eighth of the cycles.
+//! three bits, identical sequences share a weighted product. When the low
+//! half has at least five bits, round three groups 32 cycles at a time and
+//! round five restores cycle order. Bits keeps cycle order throughout.
 //! Later rounds bind the previous challenge as they read one bank and
 //! write the other. The device reads each draw from the schedule. The host
 //! enqueues the whole batch and reads back only at the batch boundary.
@@ -25,15 +26,13 @@
 //! [`NativesPlan::lowered`]: the same transcript with the 256 column absorbs
 //! coalesced into one message over the same slots, so the device copies the
 //! columns once. That lowering also runs each round's wire absorb inside its
-//! grind launch. At `log T = 26` one run is 101 graph nodes
-//! ([`NativesDeclaration::graph_nodes`]).
+//! grind launch.
 //! A single preparation kernel builds the weighted lookup tables and the
 //! split equality factors for each decoded round after round zero.
 //!
-//! Preparation uploads relation constants and takes either host rows or the
-//! trace's committed device row lease. The caller supplies the rows and the
-//! matching upstream relations and challenges, then replays the receipt on
-//! the recorder's schedule and checks each relation output before using it.
+//! The standalone batch uploads rows and relation constants. The composite
+//! batch borrows committed rows. Both require replay against the recorder's
+//! schedule and a check of each relation output.
 
 use std::ffi::c_void;
 use std::ops::RangeInclusive;
@@ -56,6 +55,7 @@ use binary_jolt_transcript::schedule::{
     BatchClaim, Channel, EndState, Error, ExtractionTranscript, Failure, FieldSource, Op,
     RoundEncoding, RoundForm, Run, Schedule, ValueRange, Values,
 };
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsReductionInputClaims;
 use binary_jolt_verifier::stages::reduce::cycles::{
     BitsReduction, BytecodeReadCycle, ChunkMirror, RamRaProduct,
@@ -63,7 +63,6 @@ use binary_jolt_verifier::stages::reduce::cycles::{
 use jolt_field::F128;
 use jolt_sumcheck::round_pow_bits;
 
-use super::compile::Step;
 use super::outer::{Region, Slots};
 use super::{PreparedSchedule, Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
 use crate::device::ffi::{Handle, SUCCESS};
@@ -160,8 +159,8 @@ pub enum NativesStep {
 
 /// The native batch over `layout`, with private input claims and public
 /// columns, that absorbs the 256 columns `per_absorb` at a time. Slots
-/// `0..MEMBERS` hold the input claims, each absorbed alone, and
-/// `MEMBERS..2 MEMBERS` the batching coefficients, each squeezed alone, in
+/// `0..MEMBERS` hold the input claims, each absorbed alone, and, after the
+/// phase separator, `MEMBERS..2 MEMBERS` the batching coefficients, each squeezed alone, in
 /// declaration order. Round `k` absorbs a private plain wire of exactly the
 /// layout's degree (the verifier's `binary_uniform` width), grinds nonce `k`
 /// at that degree's difficulty and squeezes slot `2 MEMBERS + k`. The columns
@@ -205,7 +204,13 @@ fn batch_schedule(layout: &NativesLayout, per_absorb: u32) -> Result<Schedule, S
             source: FieldSource::Computed,
         });
     let mut builder = Schedule::builder(first + columns, 0, log_t);
-    for op in inputs.chain(coefficients).chain(rounds).chain(terminals) {
+    let separator = Op::AbsorbWord(u64::from_le_bytes(PHASE_SEPARATOR));
+    for op in inputs
+        .chain([separator])
+        .chain(coefficients)
+        .chain(rounds)
+        .chain(terminals)
+    {
         builder.push(op).map_err(failed)?;
     }
     let claim = BatchClaim {
@@ -223,13 +228,10 @@ fn batch_schedule(layout: &NativesLayout, per_absorb: u32) -> Result<Schedule, S
 
 /// One producer op of [`NativesPlan::lowered`] and the step it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlannedStep {
-    /// The op's index in the lowered schedule.
-    pub index: usize,
-    /// The op a step must present to run.
-    pub op: Op,
-    /// What the producer does there.
-    pub step: NativesStep,
+struct PlannedStep {
+    index: usize,
+    op: Op,
+    step: NativesStep,
 }
 
 /// The value-independent map from the native batch's schedule to producer
@@ -319,11 +321,6 @@ impl NativesPlan {
             .ok_or(Failure::TableShape)
     }
 
-    /// Each producer op of [`Self::lowered`] with its step, in op order.
-    pub fn steps(&self) -> &[PlannedStep] {
-        &self.steps
-    }
-
     /// The number of cycle variables.
     pub fn log_t(&self) -> usize {
         self.layout.log_t
@@ -345,6 +342,12 @@ impl NativesPlan {
                 Launch::Group,
                 Launch::Round,
             ],
+            NativesStep::Round { round: 3, .. } if split(self.layout.log_t).0 >= 5 => {
+                &[Launch::Decode, Launch::Bits, Launch::Group, Launch::Round]
+            }
+            NativesStep::Round { round: 4, .. } if split(self.layout.log_t).0 >= 5 => {
+                &[Launch::Equality, Launch::Bits, Launch::Round]
+            }
             NativesStep::Round { round, .. } if round < self.layout.decoded_rounds() => {
                 &[Launch::Decode, Launch::Bits, Launch::Round]
             }
@@ -498,6 +501,8 @@ impl NativesLayout {
         let [a, b] = self.bank_columns().map(|column| column * self.factors());
         // A holds two full Bits legs and two half-length outputs. B holds
         // three codes and a mask per cycle, then weights, slots and IDs per group.
+        // At round three the four unused equality columns of A provide
+        // 256 bytes per 32 cycles for the second dictionary (212 bytes).
         let cycles = 1usize << self.log_t;
         let groups = cycles >> split(self.log_t).0.min(3);
         let group_bytes = 8 * size_of::<F128>() + 9 * size_of::<u32>();
@@ -542,36 +547,12 @@ impl Producer for FoldedNatives<'_> {
     }
 }
 
-/// Kernel nodes of one run of [`NativesPlan::lowered`]. [`TailMode::Auto`]
-/// captures the whole schedule as one graph, so the host submits one launch
-/// and the graph holds all of these nodes. At `log T = 26` the graph has
-/// 101 nodes when all rounds grind.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GraphNodes {
-    /// Interpreter launches: the prologue, each round's challenge draw, and
-    /// the epilogue, which absorbs the columns.
-    pub interpreter: usize,
-    /// Cooperative grind launches, one per round with a positive difficulty,
-    /// each of which absorbs its round's wire first.
-    pub grind: usize,
-    /// Native kernels: setup, round preparation, round reduction, point, columns
-    /// and the copy of the one computed absorb.
-    pub native: usize,
-}
-
-impl GraphNodes {
-    /// All kernel nodes.
-    pub fn total(&self) -> usize {
-        self.interpreter + self.grind + self.native
-    }
-}
-
 /// The native batch of one shape: the plan, which holds the layout its
 /// schedule was checked against, the lowered schedule, and the table regions.
 pub struct NativesDeclaration {
     plan: NativesPlan,
     lowered: SchedulePlan,
-    row_id: Option<TableId<F128>>,
+    row_id: TableId<F128>,
     ids: NativesBufferIds,
 }
 
@@ -598,19 +579,6 @@ impl NativesBufferIds {
             b: shape.table(b, live.clone())?,
             scratch: shape.table(layout.scratch_fields(), live)?,
         })
-    }
-
-    fn prepare(
-        &self,
-        ctx: &ProofContext,
-        layout: &NativesLayout,
-        inputs: &NativesInputs<'_>,
-        rows: &DeviceTable<F128>,
-    ) -> Result<NativesBuffers, ScheduleError> {
-        if !ctx.same_context(&rows.ctx) || !layout.rows_fit(rows.len()) {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        }
-        self.upload_constants(ctx, layout, &constants(layout, inputs)?)
     }
 
     fn upload_constants(
@@ -645,42 +613,16 @@ impl NativesDeclaration {
     /// Checks `schedule` against the native batch over `layout` at the
     /// shape's `log T` ([`NativesPlan::new`]), then declares its five tables,
     /// live over `live`, and lowers [`NativesPlan::lowered`] into `shape`,
-    /// each round's wire absorb inside its grind launch. A layout
-    /// [`NativesLayout::new`] refuses, including one over the bank budget,
-    /// declares nothing, and its caller keeps the CPU stage.
+    /// each round's wire absorb inside its grind launch.
     pub fn new(
         shape: &mut Shape,
         schedule: Schedule,
         layout: &Layout,
         live: RangeInclusive<u32>,
     ) -> Result<Self, ScheduleError> {
-        Self::declare(shape, schedule, layout, live, true)
-    }
-
-    /// Declares the standalone batch for [`Self::prepare_with_resident_rows`].
-    /// The caller declares the committed row table with a lifetime spanning
-    /// this batch.
-    pub fn new_with_resident_rows(
-        shape: &mut Shape,
-        schedule: Schedule,
-        layout: &Layout,
-        live: RangeInclusive<u32>,
-    ) -> Result<Self, ScheduleError> {
-        Self::declare(shape, schedule, layout, live, false)
-    }
-
-    fn declare(
-        shape: &mut Shape,
-        schedule: Schedule,
-        layout: &Layout,
-        live: RangeInclusive<u32>,
-        upload_rows: bool,
-    ) -> Result<Self, ScheduleError> {
         let log_t = shape.log_t() as usize;
         let plan = NativesPlan::new(&schedule, NativesLayout::new(layout, log_t)?)?;
-        let row_id = upload_rows
-            .then(|| shape.table(2 << log_t, live.clone()))
-            .transpose()?;
+        let row_id = shape.table(2 << log_t, live.clone())?;
         let ids = NativesBufferIds::declare(shape, &plan.layout, live)?;
         let lowered = SchedulePlan::with_fused_grinds(shape, plan.lowered.clone())?;
         Ok(Self {
@@ -689,27 +631,6 @@ impl NativesDeclaration {
             row_id,
             ids,
         })
-    }
-
-    /// The checked plan.
-    pub fn plan(&self) -> &NativesPlan {
-        &self.plan
-    }
-
-    /// The kernel nodes of one run of the lowered schedule.
-    pub fn graph_nodes(&self) -> GraphNodes {
-        let mut nodes = GraphNodes::default();
-        for span in &self.lowered.spans {
-            match span.step {
-                Step::Interpret => nodes.interpreter += 1,
-                Step::Grind(_) => nodes.grind += 1,
-                Step::Produce { op, .. } => {
-                    let step = self.plan.step_for(span.ops.start as usize, op);
-                    nodes.native += step.map_or(0, |step| self.plan.kernels(step).len());
-                }
-            }
-        }
-        nodes
     }
 
     /// The row fields and the constants a run uploads: `2^log_t` rows, and
@@ -746,36 +667,10 @@ impl NativesDeclaration {
         inputs: &NativesInputs<'_>,
         rows: &[BitsRow],
     ) -> Result<PreparedNatives<'_>, ScheduleError> {
-        let row_id = self
-            .row_id
-            .ok_or(ScheduleError::at(0, Failure::TableShape))?;
         let [row_values, consts] = self.contents(inputs, rows)?;
-        let rows = DeviceTable::from_host(ctx, row_id, &row_values)?.into_read_only();
+        let rows = DeviceTable::from_host(ctx, self.row_id, &row_values)?.into_read_only();
         let buffers = self.ids.upload_constants(ctx, &self.plan.layout, &consts)?;
-        self.finish_preparation(ctx, PreparedRows::Uploaded(rows), buffers)
-    }
-
-    /// Borrows the committed rows in `ctx` and uploads only the constants and
-    /// schedule. The table holds whole sheets of packed rows, with the native
-    /// sheet's `2^log_t` rows first and two fields per row. The caller supplies
-    /// the rows and the matching upstream relations, as in [`Self::prepare`].
-    pub fn prepare_with_resident_rows<'a>(
-        &'a self,
-        ctx: &ProofContext,
-        inputs: &NativesInputs<'_>,
-        rows: &'a DeviceTable<F128>,
-    ) -> Result<PreparedNatives<'a>, ScheduleError> {
-        let buffers = self.ids.prepare(ctx, &self.plan.layout, inputs, rows)?;
-        self.finish_preparation(ctx, PreparedRows::Resident(rows), buffers)
-    }
-
-    fn finish_preparation<'a>(
-        &'a self,
-        ctx: &ProofContext,
-        rows: PreparedRows<'a>,
-        buffers: NativesBuffers,
-    ) -> Result<PreparedNatives<'a>, ScheduleError> {
-        let _ = NativesCore::new(&self.plan, buffers.regions(rows.table()))?;
+        let _ = NativesCore::new(&self.plan, buffers.regions(&rows))?;
         Ok(PreparedNatives {
             plan: &self.plan,
             schedule: self.lowered.prepare(ctx)?,
@@ -785,31 +680,17 @@ impl NativesDeclaration {
     }
 }
 
-enum PreparedRows<'a> {
-    Uploaded(DeviceTable<F128>),
-    Resident(&'a DeviceTable<F128>),
-}
-
-impl PreparedRows<'_> {
-    fn table(&self) -> &DeviceTable<F128> {
-        match self {
-            Self::Uploaded(rows) => rows,
-            Self::Resident(rows) => rows,
-        }
-    }
-}
-
 /// A prepared native batch with an uploaded schedule and resident inputs.
 pub struct PreparedNatives<'a> {
     plan: &'a NativesPlan,
     schedule: PreparedSchedule<'a>,
-    rows: PreparedRows<'a>,
+    rows: DeviceTable<F128>,
     buffers: NativesBuffers,
 }
 
 impl PreparedNatives<'_> {
     fn producer(&self) -> Result<FoldedNatives<'_>, ScheduleError> {
-        let handles = self.buffers.regions(self.rows.table());
+        let handles = self.buffers.regions(&self.rows);
         Ok(FoldedNatives {
             core: NativesCore::new(self.plan, handles)?,
             inputs: handles.all(),

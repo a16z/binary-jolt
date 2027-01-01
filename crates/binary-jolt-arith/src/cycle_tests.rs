@@ -318,6 +318,25 @@ fn fill_is_stateless_and_reports_first_error() {
 // keep: (e) witness generation rejects malformed accesses
 #[test]
 fn access_errors_and_ignored_facts_are_pinned() {
+    use crate::{Addon, Configuration};
+    let unaligned =
+        Layout::new_with_configuration(4, 4, 0, Configuration::RV64I.with(Addon::Zicclsm)).unwrap();
+    let code = program(&unaligned);
+    let unaligned_builder = BitsBuilder::new(&unaligned, &code).unwrap();
+    let mut last = CycleFacts {
+        rs2_value: 120,
+        ram_word_index: 15,
+        ..cases()[7].0
+    };
+    assert!(unaligned_builder.bits_row(&last).is_ok());
+    last.rs2_value += 1;
+    assert_eq!(
+        unaligned_builder.bits_row(&last),
+        Err(WitnessError::AddressOutsideRam {
+            relative_address: 121
+        })
+    );
+
     let layout = Layout::new(4, 4, 0).unwrap();
     let bytecode = program(&layout);
     let builder = BitsBuilder::new(&layout, &bytecode).unwrap();

@@ -217,7 +217,7 @@ impl<'a> CompiledRead<'a> {
     /// point's top Boolean coordinates into the rectangle: `eq(p, x)` vanishes off `x_i = p_i`
     /// for a Boolean `p_i`, so a bank whose point is Boolean weighs one row and proves as a
     /// collapsed bank.
-    pub(super) fn banks(&self) -> impl Iterator<Item = (Rect, Rect, Vec<F128>)> + '_ {
+    pub(super) fn banks(&self) -> impl Iterator<Item = (Rect, Rect, &[F128])> + '_ {
         let slot_bits = self.bank_slot_bits();
         let point = self.bank_point();
         let kept = self.dynamic_end.map_or_else(
@@ -242,7 +242,7 @@ impl<'a> CompiledRead<'a> {
                     log_rows: log_rows as u32,
                     ..rect
                 },
-                point[..kept].to_vec(),
+                &point[..kept],
             ))
         })
     }

@@ -1,6 +1,8 @@
 //! Family records and their committed placement (`docs/book/src/05-layout.md`).
 
 mod counts;
+mod device;
+pub(crate) use device::DeviceRecords;
 mod keccak_port;
 pub(crate) mod records;
 pub(crate) mod scatter;
@@ -13,23 +15,28 @@ pub(crate) use counts::{exponents_from_counts, FamilyCallCounts};
 
 use crate::error::{BinaryJoltProverError, PrecompileReplayError, PrecompileStream};
 use crate::integer::{IntegerRecords, IntegerWitnessError};
-use crate::plane::{clear_spare_columns, CycleReader, DigitWord, TraceRef, WitnessTrace};
+use crate::plane::{
+    clear_spare_columns, CycleReader, DeviceExecId, DigitWord, PrecompileCycles, TraceRef,
+    WitnessTrace,
+};
 use crate::stages::link::binary::BinaryRecordTable;
 use binary_jolt_arith::bytecode::Mode;
+use binary_jolt_arith::family::binary::{CarrylessRecord, GfRecord};
 #[cfg(feature = "test-utils")]
 use binary_jolt_arith::family::Call;
 use binary_jolt_arith::family::{capacity::RecordType, FamilyError};
 use binary_jolt_arith::integer::{placement::RecordPlacement, MOpcode, Record};
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::records::{ExecutionRecords, KeccakRecord};
-use binary_jolt_arith::{BitsRow, BytecodeRow, Layout, MemoryFamily};
-use binary_jolt_isa::{KeccakCall, PortCall, PortCycle};
+use binary_jolt_arith::{BitsRow, BytecodeRow, Layout, MemoryFamily, Variant};
+use binary_jolt_isa::{BigintFlavour, GfPairWords, KeccakCall, PortCall, PortCycle};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::key::FamilyEntry;
 
 use crate::bitz::piop::BigintRows;
 use crate::prover::bigint::ResidentBigintBridge;
-use crate::stages::link::ports::{straddle::StraddleRead, write_straddle_records, PortRecord};
+use crate::stages::link::ports::straddle::resident_straddle_records;
+use crate::stages::link::ports::{write_straddle_records, StraddleRows};
 use binary_jolt_pcs::advise_large_buffer;
 use binary_jolt_tracer::segment::copy_zeroed_bits;
 use binary_jolt_verifier::bitz::piop::{BigintCounts, BIGINT_CLASSES};
@@ -38,9 +45,251 @@ use binary_jolt_verifier::stages::link::keccak_port::KeccakPortRecord;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
-use scatter::{execute_band_jobs, BandJob};
+use scatter::execute_band_jobs;
+pub use scatter::BandJob;
 use std::fmt::Display;
+use std::mem::{align_of, size_of};
 use std::sync::Arc;
+
+/// Compact M-extension sidecar emitted by the device executor (24 B, align 8).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit CUDA ABI padding checked by the arena judge"
+)]
+pub struct DeviceMOp {
+    pub advice: u64,
+    pub cycle: u32,
+    pub bc_idx: u32,
+    pub opcode: u8,
+    pub _pad: [u8; 7],
+}
+
+/// Compact port-call sidecar emitted by the device executor (48 B, align 8).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DevicePortCall {
+    pub first_addr: [u64; 3],
+    pub cycle: u32,
+    pub pre_off: u32,
+    pub post_start: u32,
+    pub advice_code: u16,
+    pub pre_len: u16,
+    pub post_len: u16,
+    pub port_count: u8,
+    pub pad: [u8; 5],
+}
+
+/// Compact straddle sidecar emitted by the device executor (64 B, align 8).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit CUDA ABI padding checked by the arena judge"
+)]
+pub struct DeviceStraddle {
+    pub ram_index: u64,
+    pub rd_pre: u64,
+    pub inc: u64,
+    pub pre: [u64; 2],
+    pub delta: [u64; 2],
+    pub cycle: u32,
+    pub kind_code: u8,
+    pub offset: u8,
+    pub _pad: [u8; 2],
+}
+
+/// Compact Zbc / Xgf128 sidecar emitted by the device executor (72 B, align 8).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::pub_underscore_fields,
+    reason = "explicit CUDA ABI padding checked by the arena judge"
+)]
+pub struct DeviceBinaryOp {
+    pub rs1: u64,
+    pub rs2: u64,
+    pub rd_pre: u64,
+    pub inc: u64,
+    pub rs1_hi: u64,
+    pub rs2_hi: u64,
+    pub rd_hi_pre: u64,
+    pub rd_hi_post: u64,
+    pub cycle: u32,
+    pub kind: u8,
+    pub flavour: u8,
+    pub _pad: [u8; 2],
+}
+
+/// Per-selector cycle histogram emitted by the device executor (512 B, align 8).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceSelectorCounts {
+    pub counts: [u64; Variant::SELECTOR_ROWS],
+}
+
+impl Default for DeviceSelectorCounts {
+    fn default() -> Self {
+        Self {
+            counts: [0; Variant::SELECTOR_ROWS],
+        }
+    }
+}
+
+const _: () = {
+    assert!(size_of::<DeviceMOp>() == 24 && align_of::<DeviceMOp>() == 8);
+    assert!(size_of::<DevicePortCall>() == 48 && align_of::<DevicePortCall>() == 8);
+    assert!(size_of::<DeviceStraddle>() == 64 && align_of::<DeviceStraddle>() == 8);
+    assert!(size_of::<DeviceBinaryOp>() == 72 && align_of::<DeviceBinaryOp>() == 8);
+    assert!(size_of::<DeviceSelectorCounts>() == 512 && align_of::<DeviceSelectorCounts>() == 8);
+};
+
+/// Integer opcodes are counted by scout domain. The device keeps the actual
+/// records and validates the counts again while scattering the placement.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeviceMRecords(pub [u64; MOpcode::ALL.len()]);
+impl DeviceMRecords {
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(|&n| n == 0)
+    }
+    pub(crate) fn validate(
+        &self,
+        descriptor: &FamilyDescriptor,
+    ) -> Result<(), BinaryJoltProverError> {
+        if descriptor
+            .integer_placement()
+            .map(RecordPlacement::counts)
+            .copied()
+            .unwrap_or_default()
+            != self.0
+        {
+            return Err(failure("resident integer placement count mismatch"));
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceCrossings(pub Box<[u64; RecordType::STRADDLE_CLASSES]>);
+impl Default for DeviceCrossings {
+    fn default() -> Self {
+        Self(Box::new([0; RecordType::STRADDLE_CLASSES]))
+    }
+}
+
+/// Compact executor sidecars for one chunk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeviceSidecars {
+    pub m_ops: DeviceMRecords,
+    /// Counts of Xbigint calls held exclusively by the bound replay arena.
+    pub resident_bigint_counts: [u32; BigintFlavour::COUNT],
+    /// Live prefixes whose checkpoints and output checks belong to replay.
+    pub resident_keccak_counts: [u32; 2],
+    pub port_calls: Vec<DevicePortCall>,
+    pub port_pre_words: Arc<Vec<u64>>,
+    pub straddles: DeviceCrossings,
+    pub binary_ops: Vec<DeviceBinaryOp>,
+    pub selector_counts: DeviceSelectorCounts,
+}
+
+pub(crate) struct DecodedDeviceSidecars {
+    pub(crate) calls: TraceCalls,
+    pub(crate) integer: Option<Arc<IntegerRecords>>,
+    pub(crate) straddle_counts: [u64; RecordType::STRADDLE_CLASSES],
+}
+
+pub(crate) fn decode_device_sidecars(
+    cycles: usize,
+    has_m: bool,
+    inputs: &DeviceRecords,
+    gf_count: usize,
+) -> Result<DecodedDeviceSidecars, BinaryJoltProverError> {
+    let sidecars = &inputs.sidecars;
+    let port_calls = &inputs.calls;
+    if !has_m && !sidecars.m_ops.is_empty() {
+        return Err(failure("device M op on non-M configuration"));
+    }
+    let integer = (has_m && sidecars.m_ops.is_empty()).then(|| {
+        Arc::new(IntegerRecords::from_bucketed(
+            [0; MOpcode::ALL.len() + 1],
+            Vec::new(),
+            Vec::new(),
+        ))
+    });
+    let carryless = sidecars
+        .binary_ops
+        .len()
+        .checked_sub(gf_count)
+        .ok_or_else(|| failure("GF count exceeds device binary operations"))?;
+    let mut records = ExecutionRecords {
+        gf: Vec::with_capacity(gf_count),
+        carryless: Vec::with_capacity(carryless),
+        ..ExecutionRecords::default()
+    };
+    let mut calls = TraceCalls::empty();
+    calls.bigint_counts = sidecars.resident_bigint_counts.map(u64::from);
+    calls.bigint_calls = inputs.resident_bigint;
+    let mut prev_bin = None;
+    for op in &sidecars.binary_ops {
+        let cycle = op.cycle as usize;
+        if cycle >= cycles || prev_bin.is_some_and(|last| last >= cycle) {
+            return Err(failure("device binary op cycle out of order or range"));
+        }
+        prev_bin = Some(cycle);
+        let flavour = usize::from(op.flavour);
+        match op.kind {
+            0 => {
+                records.carryless.push(CarrylessRecord::new(
+                    u64::from(op.cycle),
+                    op.flavour,
+                    op.rs1,
+                    op.rs2,
+                )?);
+                *calls
+                    .carryless
+                    .get_mut(flavour)
+                    .ok_or_else(|| failure("carryless flavour out of range"))? += 1;
+            }
+            1 => {
+                let pair = GfPairWords {
+                    cycle: u64::from(op.cycle),
+                    rs1_hi: op.rs1_hi,
+                    rs2_hi: op.rs2_hi,
+                    rd_hi_pre: op.rd_hi_pre,
+                    rd_hi_post: op.rd_hi_post,
+                };
+                records.gf.push(GfRecord::from_pair(op.flavour, &pair)?);
+                *calls
+                    .gf
+                    .get_mut(flavour)
+                    .ok_or_else(|| failure("GF flavour out of range"))? += 1;
+            }
+            _ => return Err(failure("unknown device binary op kind")),
+        }
+    }
+    if records.gf.len() != gf_count {
+        return Err(failure("GF count differs from device replay"));
+    }
+    let expected = sidecars.resident_keccak_counts;
+    let mut counts = [0_u32; 2];
+    calls.keccak_calls.reserve_exact(port_calls.len());
+    for port in port_calls {
+        let PortCall::Keccak(flavour) = port.call else {
+            return Err(failure("host Xbigint call in replay projection"));
+        };
+        counts[KeccakPartition::of(flavour).index()] += 1;
+        calls.keccak_calls.push((port.cycle, flavour));
+    }
+    if counts != expected {
+        return Err(failure("Keccak replay differs from the scout census"));
+    }
+    calls.records = Arc::new(records);
+    Ok(DecodedDeviceSidecars {
+        calls,
+        integer,
+        straddle_counts: *sidecars.straddles.0,
+    })
+}
 
 /// Allocates a demand-zeroed `Arc<[BitsRow]>` advised for 2 MiB transparent
 /// huge pages before copying `bits` into its prefix in 2 MiB-aligned chunks,
@@ -528,17 +777,82 @@ pub(crate) fn scan_family<D: DigitWord>(
     Ok(calls)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeccakHeader {
+    pub bases: [usize; 3],
+    pub cycle: usize,
+    pub flags: [bool; 2],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum KeccakTable {
+    Host(Arc<[KeccakPortRecord]>),
+    Resident(Arc<[KeccakHeader]>),
+}
+
+#[derive(Clone, Copy)]
+pub enum KeccakRows<'a> {
+    Host(&'a [KeccakPortRecord]),
+    Resident(&'a [KeccakHeader]),
+}
+
+impl<'a> From<&'a [KeccakPortRecord]> for KeccakRows<'a> {
+    fn from(rows: &'a [KeccakPortRecord]) -> Self {
+        Self::Host(rows)
+    }
+}
+
+impl<'a> KeccakRows<'a> {
+    pub(crate) fn host(self) -> Result<&'a [KeccakPortRecord], BinaryJoltProverError> {
+        match self {
+            Self::Host(rows) => Ok(rows),
+            Self::Resident(_) => Err(failure("Keccak checkpoints belong to the device")),
+        }
+    }
+
+    pub(crate) fn len(self) -> usize {
+        match self {
+            Self::Host(rows) => rows.len(),
+            Self::Resident(rows) => rows.len(),
+        }
+    }
+
+    pub(crate) fn live(self) -> usize {
+        match self {
+            Self::Host(rows) => rows
+                .iter()
+                .rposition(|r| r.flags != [false; 2])
+                .map_or(0, |i| i + 1),
+            Self::Resident(rows) => rows.len(),
+        }
+    }
+
+    pub(crate) fn header(self, i: usize) -> KeccakHeader {
+        match self {
+            Self::Host(rows) => KeccakHeader {
+                bases: rows[i].bases,
+                cycle: rows[i].cycle,
+                flags: rows[i].flags,
+            },
+            Self::Resident(rows) => rows[i],
+        }
+    }
+}
+
 /// Binary and Keccak records plus the retained integer advice used by placement.
 #[derive(Clone, Debug, Default)]
 pub struct FamilyWitness {
     binary: Vec<BinaryRecordTable>,
-    /// The `2^{m_K}` Keccak port records of a port key, padded.
-    keccak_port: [Option<Arc<[KeccakPortRecord]>>; 2],
-    pub(crate) straddles: [Arc<Vec<PortRecord>>; 2],
-    pub(crate) straddle_reads: [Arc<Vec<StraddleRead>>; 2],
+    keccak_port: [Option<KeccakTable>; 2],
+    pub(crate) straddles: [StraddleRows; 2],
     pub(crate) straddle_witness: Option<Arc<BinaryJoltWitness>>,
     integer: Option<Arc<IntegerRecords>>,
     bigint: Option<BigintRecordSource>,
+    device_only: bool,
+    device_exec_id: Option<DeviceExecId>,
+
+    device_precompile_cycles: Option<Arc<PrecompileCycles>>,
+    device_records: Option<Arc<DeviceRecords>>,
 }
 
 impl PartialEq for FamilyWitness {
@@ -546,9 +860,12 @@ impl PartialEq for FamilyWitness {
         self.binary == other.binary
             && self.keccak_port == other.keccak_port
             && self.straddles == other.straddles
-            && self.straddle_reads == other.straddle_reads
             && self.integer == other.integer
             && self.bigint == other.bigint
+            && self.device_only == other.device_only
+            && self.device_exec_id == other.device_exec_id
+            && self.device_precompile_cycles == other.device_precompile_cycles
+            && self.device_records == other.device_records
             && match (&self.straddle_witness, &other.straddle_witness) {
                 (Some(a), Some(b)) => a.id.same(&b.id),
                 (None, None) => true,
@@ -558,6 +875,29 @@ impl PartialEq for FamilyWitness {
 }
 
 impl Eq for FamilyWitness {}
+
+/// Claim-bound evidence that a device backend scattered Xbigint advice,
+/// pointer, and delta bands for one execution directly into `committed_rows`
+/// and checked the device fault latch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceBigintClaim {
+    exec_id: DeviceExecId,
+    counts: BigintCounts,
+}
+
+impl DeviceBigintClaim {
+    pub fn new(exec_id: DeviceExecId, counts: BigintCounts) -> Self {
+        Self { exec_id, counts }
+    }
+
+    pub fn exec_id(&self) -> DeviceExecId {
+        self.exec_id
+    }
+
+    pub fn counts(&self) -> &BigintCounts {
+        &self.counts
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ResidentBigintSource {
@@ -627,15 +967,181 @@ pub struct HostBigintView<'a> {
 /// retired witness slabs can be released in parallel without blocking on drops.
 pub(crate) struct DetachedFamilyDrop {
     pub(crate) binary: Vec<BinaryRecordTable>,
-    pub(crate) keccak_port: [Option<Arc<[KeccakPortRecord]>>; 2],
-    pub(crate) straddles: [Arc<Vec<PortRecord>>; 2],
-    pub(crate) straddle_reads: [Arc<Vec<StraddleRead>>; 2],
+    pub(crate) keccak_port: [Option<KeccakTable>; 2],
+    pub(crate) straddles: [StraddleRows; 2],
     pub(crate) integer: Option<Arc<IntegerRecords>>,
     pub(crate) bigint_rows: Option<[BigintRows; BIGINT_CLASSES]>,
     pub(crate) bigint_pointers: Option<[Vec<usize>; BIGINT_CLASSES]>,
 }
 
 impl FamilyWitness {
+    pub fn is_device_only(&self) -> bool {
+        self.device_only
+    }
+
+    pub(crate) fn has_placed_crossings(&self) -> bool {
+        self.straddles.iter().any(StraddleRows::placed)
+    }
+
+    pub(crate) fn device_binary_ops(&self) -> Option<&[DeviceBinaryOp]> {
+        self.device_records
+            .as_ref()
+            .map(|r| r.sidecars.binary_ops.as_slice())
+    }
+
+    pub(crate) fn device_precompile_cycles(&self) -> Option<&Arc<PrecompileCycles>> {
+        self.device_precompile_cycles.as_ref()
+    }
+
+    /// Live prefix of the checked, tail-padded partition for this port stream.
+    pub fn device_keccak_live(&self, partition: KeccakPartition, calls: usize) -> Option<usize> {
+        let records = self.device_records.as_ref()?;
+        if records.calls.len() + records.resident_bigint != calls {
+            return None;
+        }
+        Some(self.keccak_rows(partition)?.live())
+    }
+
+    /// Owned port data for callers that require the ISA representation.
+    pub fn port_calls(&self) -> Option<&[PortCycle]> {
+        self.device_records
+            .as_deref()
+            .map(DeviceRecords::decoded)
+            .or_else(|| {
+                self.bigint_records()
+                    .map(|records| records.witness.port_calls())
+            })
+    }
+
+    pub(crate) fn from_decoded_device_sidecars(
+        descriptor: &FamilyDescriptor,
+        decoded: DecodedDeviceSidecars,
+        resident_bigint: Option<ResidentBigintSource>,
+        precompile_cycles: Arc<PrecompileCycles>,
+        inputs: Arc<DeviceRecords>,
+        device_exec_id: Option<DeviceExecId>,
+    ) -> Result<Option<Self>, BinaryJoltProverError> {
+        inputs.sidecars.m_ops.validate(descriptor)?;
+        if device_exec_id.is_none() {
+            return Err(failure("unbound Keccak checkpoints"));
+        }
+        if inputs.resident_bigint != 0
+            && descriptor.bigint_placement().map(|p| p.counts())
+                != Some(&decoded.calls.bigint_counts)
+        {
+            return Err(failure("unbound resident Xbigint calls"));
+        }
+        if !descriptor.has_live_records() && decoded.straddle_counts.iter().any(|&n| n != 0) {
+            return Err(failure("unbound resident crossings"));
+        }
+        let bigint = descriptor.layout().configuration().xbigint();
+        if !bigint && !descriptor.has_live_records() {
+            return Ok(None);
+        }
+        let has_straddles = descriptor.straddle_records().iter().any(Option::is_some);
+        let (family_res, straddle_res) = rayon::join(
+            || {
+                Self::place(
+                    &decoded.calls,
+                    descriptor,
+                    Some((
+                        inputs.sidecars.resident_keccak_counts,
+                        inputs.sidecars.port_calls.as_slice(),
+                    )),
+                )
+            },
+            || {
+                resident_straddle_records(descriptor, &decoded.straddle_counts)
+                    .map(|rows| has_straddles.then_some(rows))
+            },
+        );
+        let family = family_res?;
+        let live = descriptor.has_bigint_records() || descriptor.has_integer_records();
+        let bigint_source = match resident_bigint {
+            Some(resident) if bigint && live => Some(BigintRecordSource::Resident(resident)),
+            _ => None,
+        };
+        let placed_straddles = straddle_res?;
+        let mut family = match (bigint, decoded.integer) {
+            (true, integer) => Self::with_bigint_source(family, bigint_source, integer),
+            (false, Some(integer)) => family
+                .or_else(|| has_straddles.then(Self::default))
+                .map(|f| f.with_integer_records(integer)),
+            (false, None) => family,
+        };
+        if family.is_none() && (live || has_straddles) {
+            family = Some(Self::default());
+        }
+        if let Some(straddle_rows) = placed_straddles {
+            let family = family
+                .as_mut()
+                .ok_or_else(|| failure("missing straddle family"))?;
+            family.straddles = straddle_rows;
+        }
+        if let Some(family) = family.as_mut() {
+            family.device_only = true;
+            family.device_exec_id = device_exec_id;
+            family.device_precompile_cycles = Some(precompile_cycles);
+            family.device_records = Some(inputs);
+        }
+        Ok(family)
+    }
+
+    /// Checks the retained sparse witnesses against the execution that filled
+    /// the commitment. No device placement can be reused across arena claims.
+    pub fn validate_device_placement(
+        &self,
+        descriptor: &FamilyDescriptor,
+        execution: DeviceExecId,
+        bigint_claim: Option<&DeviceBigintClaim>,
+    ) -> Result<(), BinaryJoltProverError> {
+        if self.device_exec_id != Some(execution) || !self.device_only {
+            return Err(failure("sparse placement belongs to a different execution"));
+        }
+        self.validate_bigint_claim(descriptor, bigint_claim)?;
+        self.device_records
+            .as_ref()
+            .ok_or_else(|| failure("missing device records"))?
+            .sidecars
+            .m_ops
+            .validate(descriptor)?;
+        for family in descriptor.keccak_ports() {
+            let rows = self
+                .keccak_rows(family.shape.partition())
+                .ok_or_else(|| failure("missing Keccak partition records"))?;
+            let KeccakRows::Resident(headers) = rows else {
+                return Err(failure("unbound Keccak records"));
+            };
+            if headers.len() as u64 > family.shape.capacity() {
+                return Err(failure("Keccak replay exceeds placement"));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_bigint_claim(
+        &self,
+        descriptor: &FamilyDescriptor,
+        bigint_claim: Option<&DeviceBigintClaim>,
+    ) -> Result<(), BinaryJoltProverError> {
+        if !descriptor.has_bigint_records() {
+            return Ok(());
+        }
+        let placement = descriptor
+            .bigint_placement()
+            .ok_or_else(|| failure("missing bigint placement"))?;
+        let claim = bigint_claim
+            .ok_or_else(|| failure("missing device bigint scatter claim for Xbigint placement"))?;
+        if claim.counts() != placement.counts()
+            || self
+                .device_exec_id
+                .is_some_and(|expected| claim.exec_id() != expected)
+        {
+            return Err(failure("device bigint scatter claim mismatch"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn detach_for_drop(&mut self) -> DetachedFamilyDrop {
         let _ = self.straddle_witness.take();
         let (bigint_rows, bigint_pointers) = match self.bigint.take() {
@@ -658,7 +1164,6 @@ impl FamilyWitness {
             binary: std::mem::take(&mut self.binary),
             keccak_port: std::mem::take(&mut self.keccak_port),
             straddles: std::mem::take(&mut self.straddles),
-            straddle_reads: std::mem::take(&mut self.straddle_reads),
             integer: self.integer.take(),
             bigint_rows,
             bigint_pointers,
@@ -746,11 +1251,26 @@ impl FamilyWitness {
         &self,
         partition: KeccakPartition,
     ) -> Option<&[KeccakPortRecord]> {
-        self.keccak_port[partition.index()].as_deref()
+        self.keccak_rows(partition)?.host().ok()
+    }
+
+    pub(crate) fn keccak_rows(&self, partition: KeccakPartition) -> Option<KeccakRows<'_>> {
+        Some(match self.keccak_port[partition.index()].as_ref()? {
+            KeccakTable::Host(rows) => KeccakRows::Host(rows),
+            KeccakTable::Resident(headers) => KeccakRows::Resident(headers),
+        })
     }
 
     pub(crate) fn bigint_source(&self) -> Option<&BigintRecordSource> {
         self.bigint.as_ref()
+    }
+
+    /// Drops any device-resident bigint lease synchronously before offloading
+    /// pure host witness buffers to a background retirement thread.
+    pub(crate) fn detach_resident_bigint(&mut self) {
+        if matches!(self.bigint, Some(BigintRecordSource::Resident(_))) {
+            self.bigint = None;
+        }
     }
 
     fn retained_witnesses_mut(&mut self) -> impl Iterator<Item = &mut BinaryJoltWitness> {
@@ -775,6 +1295,11 @@ impl FamilyWitness {
             retained.trace = witness.trace.clone();
             retained.id = witness.id.clone();
         }
+    }
+
+    pub(crate) fn resident_integer(&self) -> Option<&DeviceMRecords> {
+        let ops = &self.device_records.as_ref()?.sidecars.m_ops;
+        (!ops.is_empty()).then_some(ops)
     }
 
     pub(crate) fn integer_records(&self) -> Option<&Arc<IntegerRecords>> {
@@ -805,6 +1330,7 @@ impl FamilyWitness {
         });
         no_integer
             && self.bigint_records().is_none()
+            && !descriptor.has_bigint_records()
             && descriptor.binary().is_empty()
             && descriptor.keccak_ports().is_empty()
             && self.straddles.iter().all(|records| records.is_empty())
@@ -1023,19 +1549,13 @@ impl FamilyWitness {
         self.write_committed_rows(rows, descriptor, rectangles_clear)
     }
 
-    fn write_committed_rows(
-        &self,
-        mut rows: Arc<[BitsRow]>,
-        descriptor: &FamilyDescriptor,
+    fn collect_all_band_jobs<'a>(
+        &'a self,
+        total_rows: usize,
+        descriptor: &'a FamilyDescriptor,
+        shapes: &[BinaryRecordShape],
         rectangles_clear: bool,
-    ) -> Result<Arc<[BitsRow]>, BinaryJoltProverError> {
-        let values = Arc::make_mut(&mut rows);
-        let total_rows = values.len();
-        if !rectangles_clear {
-            self.write_integer_records(values, descriptor, false)?;
-        }
-        let prepare = tracing::info_span!("mext.witness.committed_rows.prepare").entered();
-        let shapes = binary_records::shapes(descriptor).map_err(BinaryJoltVerifierError::from)?;
+    ) -> Result<(Vec<BandJob<'a>>, Vec<usize>), BinaryJoltProverError> {
         let (mut bitz_res, mut bigint_res, mut keccak_res, mut straddle_res) = (
             Ok(Vec::new()),
             Ok(Vec::new()),
@@ -1067,10 +1587,9 @@ impl FamilyWitness {
                             .ok_or_else(|| failure("missing bigint placement"))?;
                         crate::prover::bigint::collect_jobs(total_rows, placement, records, jobs)
                     }
-                    Some(BigintRecordSource::Resident(_)) => Err(failure(
-                        "resident bigint records cannot scatter through host witness",
-                    )),
-                    None => Ok(()),
+                    Some(BigintRecordSource::Resident(_)) | None => {
+                        self.validate_bigint_claim(descriptor, None)
+                    }
                 });
             });
             scope.spawn(|_| {
@@ -1098,7 +1617,7 @@ impl FamilyWitness {
                     });
                 }
             });
-            self.prepare_binary_jobs(total_rows, descriptor, &shapes, rectangles_clear)
+            self.prepare_binary_jobs(total_rows, descriptor, shapes, rectangles_clear)
         });
         let mut jobs = bitz_res?;
         jobs.extend(bigint_res?);
@@ -1106,6 +1625,24 @@ impl FamilyWitness {
         jobs.extend(binary_jobs);
         jobs.extend(keccak_res?);
         jobs.extend(straddle_res?);
+        Ok((jobs, binary_fallback))
+    }
+
+    fn write_committed_rows(
+        &self,
+        mut rows: Arc<[BitsRow]>,
+        descriptor: &FamilyDescriptor,
+        rectangles_clear: bool,
+    ) -> Result<Arc<[BitsRow]>, BinaryJoltProverError> {
+        let values = Arc::make_mut(&mut rows);
+        let total_rows = values.len();
+        if !rectangles_clear {
+            self.write_integer_records(values, descriptor, false)?;
+        }
+        let prepare = tracing::info_span!("mext.witness.committed_rows.prepare").entered();
+        let shapes = binary_records::shapes(descriptor).map_err(BinaryJoltVerifierError::from)?;
+        let (jobs, binary_fallback) =
+            self.collect_all_band_jobs(total_rows, descriptor, &shapes, rectangles_clear)?;
         drop(prepare);
 
         execute_band_jobs(values, &jobs)?;
@@ -1160,10 +1697,10 @@ mod tests {
             binary: Vec::new(),
             keccak_port: [None, None],
             straddles: Default::default(),
-            straddle_reads: Default::default(),
             straddle_witness: Some(Arc::new(witness.clone())),
             integer: None,
             bigint: None,
+            ..FamilyWitness::default()
         };
         assert_eq!(Arc::strong_count(witness.bits()), 2);
 

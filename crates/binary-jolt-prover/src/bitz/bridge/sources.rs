@@ -32,6 +32,7 @@ const MIN_PARALLEL_RECORDS: usize = 1 << 10;
 
 mod columns;
 pub(crate) mod projection;
+pub(crate) use columns::HostColumnValues;
 pub use columns::{ColumnValues, CycleColumnSpec, Fetched, NativeAffine, NativeKind, NativeRead};
 use projection::cycle::{EndpointPlan, FactoredRead, Weights};
 
@@ -48,8 +49,8 @@ impl SourceColumn {
     /// `S(t, r_bit)` at every cycle.
     pub(super) fn lifted(&self, r_bit: &[F128]) -> Result<Vec<F128>, VerifierError> {
         Ok(match self.source.shape() {
-            SourceShape::Word => lift_words(r_bit, &self.values)?,
-            SourceShape::Scalar => scalars(&self.values),
+            SourceShape::Word => lift_words(r_bit, self.values.as_slice()?)?,
+            SourceShape::Scalar => scalars(self.values.as_slice()?),
         })
     }
 }
@@ -167,6 +168,10 @@ impl Pointers {
 
     pub(crate) fn shared_cycles(&self) -> Arc<Vec<usize>> {
         Arc::clone(&self.cycles)
+    }
+
+    pub(crate) fn trace_len(&self) -> usize {
+        self.trace
     }
 
     /// Builds G1's dense index after validating every live pointer.
@@ -365,7 +370,7 @@ pub struct GatherBatch<'a> {
 }
 
 impl<'a> GatherBatch<'a> {
-    pub(super) fn checked(
+    pub(crate) fn checked(
         gathers: &'a [SourceGather],
         columns: &'a [SourceColumn],
         remap: &[usize],
@@ -441,13 +446,13 @@ impl<'a> GatherBatch<'a> {
             }
             if let Some(group) = reflected[source] {
                 let (pairs, fields) = &groups[group];
-                tile.project(fields, range, cycles.iter().map(|&cycle| pairs.row(cycle)));
+                tile.project(fields, range, pairs.gather(cycles));
             } else if let Some(group) = fetched[source].filter(|&g| fetched_groups[g].1.len() >= 2)
             {
                 let (witness, fields) = &fetched_groups[group];
                 tile.project(fields, range, ColumnValues::fetched_rows(witness, cycles));
             } else {
-                column.gather(cycles, tile.column(source, range));
+                column.gather(cycles, tile.column(source, range))?;
             }
             Ok(())
         })
@@ -634,7 +639,7 @@ mod tests {
     fn defining_sum(omega: &Omega, column: &SourceColumn, pointers: &[usize]) -> F128 {
         let mut sum = F128::zero();
         for (record, &cycle) in pointers.iter().enumerate() {
-            let value = column.values[cycle];
+            let value = column.values.word(cycle).unwrap();
             for bit in 0..1 << WORD_BITS {
                 let set = match column.source.shape() {
                     SourceShape::Word => (value >> bit) & 1 == 1,
@@ -752,7 +757,7 @@ mod tests {
                         * high_eq[local / LOW_RECORDS];
                     weight += public * bit_eq[bit];
                     if let Some(&cycle) = cycles.get(record) {
-                        let value = column.values[cycle];
+                        let value = column.values.word(cycle).unwrap();
                         if (value >> bit) & 1 == 1 {
                             expected_gather += public;
                         }
@@ -760,7 +765,7 @@ mod tests {
                 }
                 expected_weights[record] = weight;
                 if let Some(&cycle) = cycles.get(record) {
-                    let value = column.values[cycle];
+                    let value = column.values.word(cycle).unwrap();
                     let source_value = match bits {
                         TableBits::Word => (0..1 << WORD_BITS)
                             .filter(|&bit| (value >> bit) & 1 == 1)
@@ -815,9 +820,11 @@ mod tests {
     #[test]
     fn supplied_sparse_column_mutation_reaches_cycle_sources() {
         let mut column = ColumnValues::sparse(4, vec![(1, 1)]);
-        column[3] = 1;
+        column.as_mut_slice().unwrap()[3] = 1;
         assert_eq!(
-            (0..4).map(|cycle| column.word(cycle)).collect::<Vec<_>>(),
+            (0..4)
+                .map(|cycle| column.word(cycle).unwrap())
+                .collect::<Vec<_>>(),
             vec![0, 1, 0, 1]
         );
         assert!(column.sparse_entries().is_none());

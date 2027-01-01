@@ -16,6 +16,7 @@ use crate::stages::hosted::PrefixExit;
 use crate::sumcheck::RoundEvidence;
 use crate::sumcheck::SlotReduction;
 use binary_jolt_transcript::event::{Action, Message};
+use binary_jolt_transcript::sumcheck::separate_phase;
 use jolt_field::F128;
 #[cfg(any(test, feature = "test-utils", feature = "prover"))]
 use jolt_sumcheck::CompressedSumcheckProof;
@@ -707,6 +708,7 @@ where
     let (inputs, mut claims) = batch.inputs(&mut wire)?;
     let bound = wire.close()?;
     evidence.bind_inputs(&bound);
+    separate_phase(evidence.transcript());
 
     for member in &hosted {
         claims.push(member.input(&inputs, domain)?);

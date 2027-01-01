@@ -8,8 +8,9 @@ windows that one single-chunk execution reaches. Every count follows from the co
 the public dimensions: the native challenges and batching coefficients of each batch, the
 per-round degrees, the BitZ front, the family coefficients of the cycle reduction, and the
 trace opening. A draw that would draw no field element is left out, as Rust leaves out empty
-phases. The prices and coordinate counts in `Piop/Ledger/Defs/Epoch1/Prices.lean` are read off
-this list.
+phases. The phase separator is left out too; `Piop/Ledger/Defs/Epoch1/Events.lean` lists where
+the verifier absorbs it. The prices and coordinate counts in `Piop/Ledger/Defs/Epoch1/Prices.lean`
+are read off this list.
 
 The scope is the M extension, the two Zicclsm crossing families, the GF product of Xgf128 and
 the CL product of Zbc. Keccak and Xbigint draw nothing here. The following inputs stand in for objects
@@ -285,8 +286,8 @@ end ReplayShape
 /-! ### Draw builders -/
 
 /-- The parts of a gather with `claims` coefficients after `head`. The closing gather also
-draws the slot lane pair with the coefficients and then the slot coefficient and the one
-multiplier. The ledger charges these two as a separate part.
+draws the slot lane pair with the coefficients, then, after the phase separator, the slot
+coefficient and the one multiplier. The ledger charges these two as a separate part.
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::binary_gather`,
 `crates/binary-jolt-verifier/src/grinding/phase.rs::PhaseGroups::straddle_gather` -/
 def gatherParts (head : List ChallengeGroup) (claims : ℕ) (closing : Bool) :
@@ -388,9 +389,9 @@ def frontEvents : List Event :=
   | .empty => [.check .noPointer]
   | .reserved _ front => front.events
 
-/-- Spartan's outer Sum-check: the sparse prologue of a reserved M table, F2, one native and
-one hosted batching coefficient per member, $6 + t$ cubic rounds, the terminal check and the
-absorbed $A_z$, $B_z$, $C_z$ with the hosted outputs.
+/-- Spartan's outer Sum-check: the sparse prologue of a reserved M table, F2, then, after the
+phase separator, one native and one hosted batching coefficient per member, $6 + t$ cubic
+rounds, the terminal check and the absorbed $A_z$, $B_z$, $C_z$ with the hosted outputs.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
 def outerEvents : List Event :=
   (shape.front.map FrontShape.sparseEvents).getD [] ++
@@ -399,9 +400,10 @@ def outerEvents : List Event :=
     sumcheck ⟨.outer, .binary, 6 + shape.logT, 3, shape.outerMembers, [], []⟩ ++
     shape.exit .outer
 
-/-- The slot inputs: the M membership point and gather coefficients, each product's gather,
-then each crossing's value point, the check and absorb of its term vector, and its gather. The
-closing gather carries the slot draws; without one they are plain, with one multiplier when M
+/-- The slot inputs: the M membership point and, after the phase separator, its gather
+coefficients; each product's gather; then each crossing's value point, the check and absorb of its
+term vector, and its gather. The closing gather carries the slot draws; without one they are
+plain, with the phase separator between the lane pair and the mix, and with one multiplier when M
 gathers.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
 `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` -/
@@ -529,11 +531,11 @@ def reductionEvents : List Event :=
     sumcheck ⟨.reduction, .binary, shape.logT, shape.reduceDegree, members, [], []⟩ ++
     shape.exit .reduction
 
-/-- The trace opening. After growth: one coefficient $\delta$ per trace column, the coefficient
-$\alpha$, $8 + s$ quadratic rounds over the committed sheets, the 128 absorbed partials and the
-endpoint check that closes the deferred residual. Otherwise: a sheet fold point of `logSheets`
-coordinates, one per bit of the sheet index, and the eight late coordinates $\rho$. The opening
-prices both points.
+/-- The trace opening. After growth: one coefficient $\delta$ per trace column, the phase
+separator, the coefficient $\alpha$, $8 + s$ quadratic rounds over the committed sheets, the 128
+absorbed partials and the endpoint check that closes the deferred residual. Otherwise: a sheet
+fold point of `logSheets` coordinates, one per bit of the sheet index, the phase separator when
+`logSheets` is positive, and the eight late coordinates $\rho$. The opening prices both points.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`,
 `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/

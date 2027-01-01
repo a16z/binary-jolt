@@ -3,8 +3,8 @@ use binary_jolt_arith::{Configuration, TraceExponent};
 use binary_jolt_prover::continuation::capacity::CapacityRule;
 use binary_jolt_prover::{
     continuation::{
-        AssembledChunk, ChunkBuilder, ChunkSealer, DeclarationRule, OverlappedStream, PlannedChunk,
-        RunProfile, StreamChunk,
+        AssembledChunk, ChunkAssembler, ChunkBuilder, ChunkSealer, DeclarationRule,
+        OverlappedStream, PlannedChunk, RunProfile, StreamChunk,
     },
     prover::{ClearSends, ProverPreprocessing, ProvingBackend},
 };
@@ -30,6 +30,8 @@ use crate::{
     PipelineResult,
 };
 
+#[cfg(feature = "test-utils")]
+use super::ChunkCut;
 use super::StreamResult;
 
 /// Select RAM automatically, pin the whole run, or reproduce a heterogeneous schedule.
@@ -82,6 +84,8 @@ pub(crate) struct ChunkPublication<'a> {
     pub(crate) chunks: &'a mut [AcceptedChunk],
     pub(crate) proofs: &'a [ChunkProof],
     pub(crate) last: bool,
+    /// The last cut is assembled but still unsealed when this prefix is published.
+    pub(crate) terminal_count: Option<u32>,
     pub(crate) cpu_prove_seconds: Option<f64>,
     pub(crate) timing: BlockChunkTiming,
 }
@@ -227,9 +231,12 @@ impl BaseCounters {
 
 pub(super) trait CutPlanner: Sync {
     type Plan: Send;
+    type Chunk: Send;
     const BUFFERED_CUTS: usize = 0;
 
-    fn prepare(&self, _plan: &Self::Plan, _chunk: &AssembledChunk) {}
+    fn chunk_statement(chunk: &Self::Chunk) -> &Statement;
+
+    fn prepare(&self, _plan: &Self::Plan, _chunk: &Self::Chunk) {}
 
     fn on_stream_closed(&self) {}
 
@@ -238,16 +245,22 @@ pub(super) trait CutPlanner: Sync {
         preprocessing: &ProverPreprocessing<WhirBits>,
         genesis: &Statement,
         cut: PlannedChunk,
-        assemble: impl FnOnce(PlannedChunk) -> StreamResult<AssembledChunk>,
-    ) -> StreamResult<(Self::Plan, AssembledChunk)>;
+        assembler: &mut ChunkAssembler<'_, WhirBits>,
+        release: &mut dyn FnMut(),
+    ) -> StreamResult<(Self::Plan, Self::Chunk)>;
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "planner push carries plan, stream, sealer, chunk, optional cut census, and counters"
+    )]
     fn push(
         &self,
         plan: Self::Plan,
         preprocessing: &ProverPreprocessing<WhirBits>,
         stream: &mut OverlappedStream,
         sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
-        witness: AssembledChunk,
+        witness: Self::Chunk,
+        #[cfg(feature = "test-utils")] cut: Option<&mut ChunkCut>,
         counters: Option<&BaseCounters>,
     ) -> StreamResult<Option<StreamChunk>>;
 }
@@ -256,15 +269,21 @@ pub(super) struct Fixed;
 
 impl CutPlanner for Fixed {
     type Plan = ();
+    type Chunk = AssembledChunk;
+
+    fn chunk_statement(chunk: &Self::Chunk) -> &Statement {
+        chunk.statement()
+    }
 
     fn plan_and_assemble(
         &self,
         _: &ProverPreprocessing<WhirBits>,
         _: &Statement,
         cut: PlannedChunk,
-        assemble: impl FnOnce(PlannedChunk) -> StreamResult<AssembledChunk>,
+        assembler: &mut ChunkAssembler<'_, WhirBits>,
+        release: &mut dyn FnMut(),
     ) -> StreamResult<((), AssembledChunk)> {
-        Ok(((), assemble(cut)?))
+        Ok(((), assembler.assemble_planned(cut, release)?))
     }
 
     fn push(
@@ -274,8 +293,13 @@ impl CutPlanner for Fixed {
         stream: &mut OverlappedStream,
         sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
         witness: AssembledChunk,
+        #[cfg(feature = "test-utils")] cut: Option<&mut ChunkCut>,
         counters: Option<&BaseCounters>,
     ) -> StreamResult<Option<StreamChunk>> {
+        #[cfg(feature = "test-utils")]
+        if let Some(cut) = cut {
+            cut.count_flags(witness.witness())?;
+        }
         if let Some(counters) = counters {
             counters.record_seal_start();
         }

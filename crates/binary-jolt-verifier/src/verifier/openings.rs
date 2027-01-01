@@ -63,7 +63,7 @@ impl<'wire, T, St, V> Stages<'wire, T, St, V> {
 
 /// The weights `eq(column_point, c)` of the sheet's columns `c`.
 pub(super) fn column_weights(column_point: &[F128]) -> Vec<F128> {
-    let weight = |c| points::eq_bits(column_point, c);
+    let weight = |c| points::eq_bits(column_point, c as u64);
     (0..SHEET_COLUMNS).map(weight).collect()
 }
 

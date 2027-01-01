@@ -1,4 +1,4 @@
-//! Production `ProjectionPlan` / `ResidentProjection` implementation for
+//! Compact family preparation and resident projection for
 //! all `Family::Port` groups inside `RecordBytecodeLayout` (`ram::batch::Batch`).
 
 use std::cell::{Cell, RefCell};
@@ -30,6 +30,8 @@ use binary_jolt_verifier::stages::reduce::ports::{
 use binary_jolt_verifier::statement::CheckedInputs;
 use jolt_field::{Zero, F128};
 use jolt_transcript::{protocol_tag, ProverState};
+use rayon::prelude::*;
+use tracing::Span;
 
 use super::super::super::bigint::view::ResidentBigintPortView;
 use super::super::super::bytecode::projection::{
@@ -45,13 +47,13 @@ use super::compact::{
     compact_partials_fields, launch_compact_port_dict_fold, launch_compact_port_family_round,
     launch_compact_port_materialize_fold2, launch_compact_port_pingpong_bind,
     launch_compact_port_pushed_prebank, launch_compact_port_sender_endpoint, meta_words,
-    CompactBankLayout, CompactColDesc, CompactDictFoldArgs, CompactEndpointField,
+    prepare_groups, CompactBankLayout, CompactColDesc, CompactDictFoldArgs, CompactEndpointField,
     CompactFamilyRoundArgs, CompactFoldJob, CompactMaterializeFold2Args, CompactMemberProg,
     CompactMultiChunk, CompactPingPongBindArgs, CompactPushedPrebankArgs,
     CompactSenderEndpointArgs, CompactSplitEqDesc, PortHeaderKind, PortSourceDesc, PushedOperation,
     COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX, COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS,
     COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS, COMPACT_NONE, COMPACT_STATE_SPLIT_EQ_OFFSET,
-    COMPACT_WORD_LUT_FIELDS,
+    COMPACT_WORD_LUT_FIELDS, PLAN_FIELDS,
 };
 use super::launch::{launch_port_reply, round_blocks, PortReplyArgs};
 use super::lower::{CompactPortFamilyImage, RankLayout};
@@ -330,14 +332,15 @@ impl PortProjectionCapacities {
             .and_then(|v| v.checked_add(functional_cols))
             .ok_or_else(invalid)?;
         let claim_polys = members.checked_mul(PORT_STRIDE).ok_or_else(invalid)?;
+        let rounds = nu + m;
         let fold_state = (COMPACT_STATE_SPLIT_EQ_OFFSET as usize)
             .saturating_add(members)
             .saturating_add(foldable_const_lanes)
             .saturating_add(foldable_dicts)
             .saturating_add(claim_polys)
+            .saturating_add(3 * rounds * PLAN_FIELDS)
             .saturating_add(64);
 
-        let rounds = nu + m;
         let max_cols = witness_cols + pushed_cols + 2 * flavours + 2 * members + 8;
         let multi_chunk_words = meta_words::<CompactMultiChunk>() * (ports + 2) * max_chunks;
         let dag_op_words = dag_terms
@@ -446,7 +449,7 @@ impl PortProjectionCapacities {
             || (image.pub_tables.len() < image.pub_tables_total_len
                 && image.eq_expand_job_count == 0)
             || image.pub_tables_total_len > self.pub_tables
-            || image.fold_state.len() > self.fold_state
+            || image.fold_state.len() + image.groups.len() * PLAN_FIELDS > self.fold_state
             || image.meta.len() > self.meta
             || ba.fields > self.bank_a
             || bb.fields > self.bank_b
@@ -848,18 +851,78 @@ impl PortProjectionPlan {
             }
         }
     }
-}
 
-impl ProjectionPlan for PortProjectionPlan {
-    fn scratch_fields(&self) -> usize {
-        compact_partials_fields(self.group.degrees.len(), COMPACT_PORT_MAX_BLOCKS)
+    pub(crate) fn prepare_batch(
+        sources: Sources<'_>,
+        groups: Vec<(&Self, &[Box<dyn HostedProver>])>,
+    ) -> Result<Vec<Box<dyn ResidentProjection>>, BinaryJoltProverError> {
+        // Keep the device leases and raw descriptors on the submission thread.
+        // Indexed collection preserves the verifier's family order.
+        let mut resolved = Vec::with_capacity(groups.len());
+        let mut jobs = Vec::with_capacity(groups.len());
+        for (plan, members) in groups {
+            let binding = plan
+                .bound_source
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+                .ok_or_else(|| device_err("port projection requires a bound device source"))?;
+            let source = plan.resolve_source(sources, &binding)?;
+            jobs.push((plan, members, source.live));
+            resolved.push(source);
+        }
+        let parent = Span::current();
+        let images: Vec<_> = jobs
+            .into_par_iter()
+            .map(|(plan, members, live)| (plan, plan.lower(&parent, members, live)))
+            .collect();
+        images
+            .into_iter()
+            .zip(resolved)
+            .map(|((plan, image), source)| plan.upload(sources, source, image?))
+            .collect()
     }
 
-    fn prepare<'a>(
-        &'a self,
-        sources: Sources<'a>,
-        members: &'a [Box<dyn HostedProver>],
-    ) -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
+    fn lower(
+        &self,
+        parent: &Span,
+        members: &[Box<dyn HostedProver>],
+        live: usize,
+    ) -> Result<CompactPortFamilyImage, BinaryJoltProverError> {
+        let _span = tracing::info_span!(
+            parent: parent,
+            "cuda.memory.bytecode.record_check.upload.port.lower",
+            family = self.family_id(),
+            kind = ?self.geometry.kind(),
+            live,
+            lane_bits = self.geometry.family.lane_bits(),
+            record_bits = self.geometry.family.records,
+            members = members.len(),
+        )
+        .entered();
+        CompactPortFamilyImage::lower_with_fields(
+            members,
+            &self.group,
+            &self.geometry.family,
+            live,
+            Some(&self.sender_fields),
+        )
+        .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))
+    }
+
+    fn upload(
+        &self,
+        sources: Sources<'_>,
+        resolved: ResolvedSource,
+        image: CompactPortFamilyImage,
+    ) -> Result<Box<dyn ResidentProjection>, BinaryJoltProverError> {
+        let _span = tracing::info_span!(
+            "cuda.memory.bytecode.record_check.upload.port",
+            family = self.family_id(),
+            live = resolved.live,
+            bytes = 16 * (image.pub_tables.len() + image.fold_state.len() + image.meta.len()),
+        )
+        .entered();
         let fault = sources
             .port_fault
             .ok_or_else(|| device_err("missing shared port fault latch in Sources"))?;
@@ -869,32 +932,6 @@ impl ProjectionPlan for PortProjectionPlan {
                 "shared port fault latch belongs to foreign ProofContext",
             ));
         }
-        let binding = self
-            .bound_source
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-            .ok_or_else(|| device_err("port projection requires a bound device source"))?;
-        let resolved = self.resolve_source(sources, &binding)?;
-        let _span = tracing::info_span!(
-            "cuda.memory.bytecode.record_check.upload.port",
-            family = self.family_id(),
-            kind = ?self.geometry.kind(),
-            live = resolved.live,
-            lane_bits = self.geometry.family.lane_bits(),
-            record_bits = self.geometry.family.records,
-            members = members.len(),
-        )
-        .entered();
-        let image = CompactPortFamilyImage::lower_with_fields(
-            members,
-            &self.group,
-            &self.geometry.family,
-            resolved.live,
-            Some(&self.sender_fields),
-        )
-        .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
-
         if image.num_pushed_cols > 0
             && resolved
                 .prefix
@@ -912,8 +949,10 @@ impl ProjectionPlan for PortProjectionPlan {
 
         let to_err = |e: GpuError| BinaryJoltProverError::Device(Box::new(e));
         let fault_ordered = fault.ordered_fields();
-        let fold_state =
-            DeviceTable::from_host(ctx, self.fold_state, &image.fold_state).map_err(to_err)?;
+        let state_fields = image.fold_state.len() + image.groups.len() * PLAN_FIELDS;
+        let fold_state = ctx.reserve(self.fold_state, state_fields).map_err(to_err)?;
+        ctx.write_host(&fold_state, &image.fold_state)
+            .map_err(to_err)?;
         let meta = DeviceTable::from_host(ctx, self.meta, &image.meta)
             .map_err(to_err)?
             .into_read_only();
@@ -978,6 +1017,23 @@ impl ProjectionPlan for PortProjectionPlan {
     }
 }
 
+impl ProjectionPlan for PortProjectionPlan {
+    fn scratch_fields(&self) -> usize {
+        // Trade spare partial rows for the resident plans. Four blocks per SM need 680 on sm_120.
+        compact_partials_fields(self.group.degrees.len(), COMPACT_PORT_MAX_BLOCKS.min(768))
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        sources: Sources<'a>,
+        members: &'a [Box<dyn HostedProver>],
+    ) -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
+        Self::prepare_batch(sources, vec![(self, members)])?
+            .pop()
+            .ok_or_else(|| device_err("missing port projection"))
+    }
+}
+
 impl ProjectionPlan for Arc<PortProjectionPlan> {
     fn scratch_fields(&self) -> usize {
         self.as_ref().scratch_fields()
@@ -1001,7 +1057,7 @@ trait CompactPortExecutor {
     fn pushed_prebank(&self, args: &CompactPushedPrebankArgs) -> i32;
     fn materialize_fold2(&self, args: &CompactMaterializeFold2Args) -> i32;
     fn pingpong_bind(&self, args: &CompactPingPongBindArgs) -> i32;
-    fn family_round(&self, args: &CompactFamilyRoundArgs) -> i32;
+    fn family_round(&self, args: &CompactFamilyRoundArgs, first: bool) -> i32;
     fn port_reply(&self, args: &[PortReplyArgs]) -> i32;
     fn sender_endpoint(&self, args: &CompactSenderEndpointArgs) -> i32;
 }
@@ -1359,10 +1415,15 @@ impl CompactPortDriver {
                     } else {
                         ptr::null()
                     };
-                    for group in &round_info.groups {
-                        let offset =
-                            compact_partials_fields(group.first, blocks) * size_of::<F128>();
-                        let status = exec.family_round(&CompactFamilyRoundArgs {
+                    let mut first = 0;
+                    for index in round_info.groups.clone() {
+                        let group = self.image.groups.get(index).ok_or(Failure::TableShape)?;
+                        let offset = compact_partials_fields(first, blocks) * size_of::<F128>();
+                        let args = CompactFamilyRoundArgs {
+                            plan: bufs.fold_state.wrapping_byte_add(
+                                (self.image.fold_state.len() + index * PLAN_FIELDS)
+                                    * size_of::<F128>(),
+                            ),
                             source,
                             pub_tables: bufs.pub_tables,
                             meta: bufs.meta,
@@ -1383,9 +1444,11 @@ impl CompactPortDriver {
                             max_width: group.width,
                             blocks: blocks as u32,
                             word_lut_offset: self.image.word_lut_offset,
-                            max_slots: round_info.max_slots,
+                            max_slots: group.slots,
                             max_active_cols: group.columns,
-                        });
+                        };
+                        first += group.count as usize;
+                        let status = exec.family_round(&args, index == 0);
                         if status != SUCCESS {
                             return Ok(status);
                         }
@@ -1630,7 +1693,15 @@ impl CompactPortExecutor for DeviceExecutor<'_, '_> {
         unsafe { launch_compact_port_pingpong_bind(args, self.step.stream) }
     }
 
-    fn family_round(&self, args: &CompactFamilyRoundArgs) -> i32 {
+    fn family_round(&self, args: &CompactFamilyRoundArgs, first: bool) -> i32 {
+        if first {
+            let groups = &self.proj.driver.image.groups;
+            // SAFETY: the fold lease includes PLAN_FIELDS per group after the live state.
+            let status = unsafe { prepare_groups(args, groups, self.step.stream) };
+            if status != SUCCESS {
+                return status;
+            }
+        }
         // SAFETY: all tables and `step.scratch` are leased on `step.stream`.
         unsafe { launch_compact_port_family_round(args, self.step.stream) }
     }

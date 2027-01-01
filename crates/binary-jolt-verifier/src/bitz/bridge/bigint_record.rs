@@ -53,6 +53,13 @@ impl BigintRecordReduction {
             .map_or(0, |placed| Self::claim_count_for(placed.pointer(), false))
     }
 
+    /// The fields a zero-knowledge row's activated class sends: every certificate read, then `a(u)`.
+    pub fn hidden_claim_count(placement: &BigintClassPlacement) -> usize {
+        placement.pointer().map_or(0, |placed| {
+            Self::claim_count_for(placed.pointer(), true) + 1
+        })
+    }
+
     /// The direct digits and the combined read, or with `split` every certificate read.
     pub fn claim_count_for(pointer: &Pointer, split: bool) -> usize {
         if split {

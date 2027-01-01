@@ -7,11 +7,12 @@ use binary_jolt_arith::{BitsRow, Layout};
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::reduce::cycles::family::FamilyProver;
+use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::stages::reduce::cycles::family::{
     FamilyMember, TensorClaim, TensorRead, Window,
 };
 use jolt_field::{One, Zero};
-use jolt_transcript::{protocol_tag, TAG_BYTES};
+use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"device family reduction");
 

@@ -22,8 +22,8 @@ use crate::{
     error::{BinaryJoltProverError, CapacityError as ProverCapacityError},
     family::FamilyWitness,
     plane::{
-        BinaryJoltWitness, CycleReader, DigitWord, RelayoutTrace, TraceRef, Witness, WitnessId,
-        WitnessTrace,
+        BinaryJoltWitness, CycleReader, DeviceChunkWitness, DigitWord, RelayoutTrace, TraceRef,
+        Witness, WitnessId, WitnessTrace,
     },
 };
 use binary_jolt_arith::family::capacity::{CapacityError, RecordEntries, RecordType};
@@ -177,7 +177,7 @@ pub struct WitnessAdmission {
     log_K_ram: u8,
     selection: Selection,
     relaid: Option<RelayoutTrace<u64>>,
-    family: Option<(FamilyWitness, Arc<[BitsRow]>)>,
+    family: Option<(FamilyWitness, Option<Arc<[BitsRow]>>)>,
     #[cfg(feature = "test-utils")]
     recoded_from: Option<Layout>,
 }
@@ -358,15 +358,15 @@ impl WitnessAdmission {
                     }
                     _ => family.committed_trace(trace, checked.families())?,
                 };
-                Ok::<_, BinaryJoltProverError>((family, rows))
+                Ok::<_, BinaryJoltProverError>((family, Some(rows)))
             })
             .transpose()?;
         let relaid = match canonical {
             Some(canonical) => Some(canonical),
             None if trace.plane_view().layout() != checked.layout() => {
                 let rows = match &family {
-                    Some((_, rows)) => Arc::clone(rows),
-                    None => trace.native_rows(checked.layout(), witness.cycle_count())?,
+                    Some((_, Some(rows))) => Arc::clone(rows),
+                    _ => trace.native_rows(checked.layout(), witness.cycle_count())?,
                 };
                 trace.with_relayout_rows(checked.layout(), rows)?
             }
@@ -578,27 +578,353 @@ impl WitnessAdmission {
         self.log_K_ram
     }
 
+    /// Admits a device-only witness with optional untrusted genesis advice replay.
+    pub(crate) fn new_device_with_advice<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        advice: Option<&AdviceReplay>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        let purpose = match advice {
+            Some(replay) => IntegerAdmission::Untrusted(replay),
+            None => IntegerAdmission::Full,
+        };
+        Self::admit_device_with_purpose(preprocessing, statement, witness, None, purpose, None)
+    }
+
+    /// Admits a device-only chunk witness from compact sidecars without dense
+    /// host `TraceView` scans or `prepare_base_rows`. Rejects zero-knowledge rows.
+    pub fn admit_device_chunk<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        resident_bigint: Option<ResidentBigintSource>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        Self::admit_device_with_purpose(
+            preprocessing,
+            statement,
+            witness,
+            resident_bigint,
+            IntegerAdmission::Full,
+            None,
+        )
+    }
+
+    pub(crate) fn admit_device_genesis<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        resident_bigint: Option<ResidentBigintSource>,
+        replay: &AdviceReplay,
+        context: &CheckedAdvisedExecution,
+        pool: Option<&ThreadPool>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        if has_continuation_input(statement) {
+            return Err(AdviceError::Admission.into());
+        }
+        let (checked, mut admission) = Self::admit_device_with_purpose(
+            preprocessing,
+            statement,
+            witness,
+            resident_bigint,
+            IntegerAdmission::Untrusted(replay),
+            pool,
+        )?;
+        admission.bind_genesis(replay, context)?;
+        Ok((checked, admission))
+    }
+
+    pub(crate) fn admit_device_resident_genesis<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        resident_bigint: Option<ResidentBigintSource>,
+        context: &CheckedAdvisedExecution,
+        pool: Option<&ThreadPool>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        if has_continuation_input(statement) {
+            return Err(AdviceError::Admission.into());
+        }
+        let (checked, mut admission) = Self::admit_device_with_purpose(
+            preprocessing,
+            statement,
+            witness,
+            resident_bigint,
+            IntegerAdmission::ResidentGenesis(context.identity()),
+            pool,
+        )?;
+        admission.advice_digest = Some(*context.digest());
+        Ok((checked, admission))
+    }
+
+    pub(crate) fn admit_device_imported<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        resident_bigint: Option<ResidentBigintSource>,
+        context: &CheckedAdvisedExecution,
+        pool: Option<&ThreadPool>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        if !has_continuation_input(statement) {
+            return Err(AdviceError::Admission.into());
+        }
+        let (checked, mut admission) = Self::admit_device_with_purpose(
+            preprocessing,
+            statement,
+            witness,
+            resident_bigint,
+            IntegerAdmission::Imported,
+            pool,
+        )?;
+        admission.advice_digest = Some(*context.digest());
+        Ok((checked, admission))
+    }
+
+    pub(crate) fn admit_device_assembled<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        resident_bigint: Option<ResidentBigintSource>,
+        pool: Option<&ThreadPool>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        Self::admit_device_with_purpose(
+            preprocessing,
+            statement,
+            witness,
+            resident_bigint,
+            IntegerAdmission::Full,
+            pool,
+        )
+    }
+
+    fn admit_device_with_purpose<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        resident_bigint: Option<ResidentBigintSource>,
+        purpose: IntegerAdmission<'_>,
+        pool: Option<&ThreadPool>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        let _admit = tracing::info_span!("rv64i.admit.device").entered();
+        let log_K_ram = u8::try_from(witness.layout.log_K_ram()).map_err(|_| {
+            BinaryJoltProverError::RamDimension {
+                log_K_ram: witness.layout.log_K_ram(),
+            }
+        })?;
+        let log_T = witness.trace_exponent()?;
+        let configuration = preprocessing.program().metadata().profile.configuration();
+        let _ = preprocessing
+            .integer_registration()
+            .map_err(BinaryJoltVerifierError::from)?;
+        let gf_count = witness.precompile_cycles.gf_pairs().len();
+        let decoded = tracing::info_span!(
+            "rv64i.admit.decode",
+            gf_count,
+            binary = witness.records.sidecars.binary_ops.len()
+        )
+        .in_scope(|| {
+            family::decode_device_sidecars(
+                witness.cycle_count(),
+                configuration.m(),
+                &witness.records,
+                gf_count,
+            )
+        })?;
+        if let Some(resident) = &resident_bigint {
+            if resident.counts() != decoded.calls.bigint_counts {
+                return Err(shape());
+            }
+        }
+        let calls = decoded.calls.counts();
+        let straddles = if configuration.zicclsm() {
+            decoded.straddle_counts
+        } else {
+            [0; RecordType::STRADDLE_CLASSES]
+        };
+        let arithmetic = BigintHeader {
+            counts: decoded.calls.bigint_counts,
+            integer_counts: witness.records.sidecars.m_ops.0,
+        };
+        let declared = calls
+            .declare(
+                &arithmetic.integer_counts,
+                &arithmetic.counts,
+                &straddles,
+                witness.capacity_policy(),
+            )
+            .map_err(|_| ProverCapacityError::Resource("record profile"))?;
+        let selection = Selection {
+            declared,
+            calls,
+            straddles,
+            arithmetic,
+        };
+        let checked = selection.checked(
+            preprocessing,
+            statement,
+            log_T,
+            log_K_ram,
+            witness.final_pc,
+            purpose.advised(),
+        )?;
+        if checked.is_zero_knowledge() {
+            return Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                "device-only witness does not support zero knowledge",
+            ))
+            .into());
+        }
+        let trace_layout = if witness.is_wide {
+            validate_trace_width::<u128>(checked.layout())?
+        } else {
+            validate_trace_width::<u64>(checked.layout())?
+        };
+        let expected = 1_usize << checked.log_T();
+        let expected_rows = expected << witness.layout.log_sheets();
+        if witness.committed_rows != expected_rows || witness.cycles != expected {
+            return Err(BinaryJoltProverError::RowCount {
+                expected,
+                bits: witness.committed_rows,
+                words: witness.cycles,
+            });
+        }
+        if witness.layout != *checked.layout() {
+            return Err(BinaryJoltProverError::OutputLayoutMismatch);
+        }
+        validate_state_slices(&checked, &witness.initial_registers, &witness.final_ram)?;
+        if !checked.role().has_input() {
+            check_initial_ram(
+                witness.initial_ram.as_slice(),
+                checked.input_words(),
+                preprocessing.image_slice(),
+                purpose,
+            )?;
+        }
+        let hosting = checked.hosting().map_err(BinaryJoltVerifierError::from)?;
+        let _ = check_frontend(&checked, &hosting)?;
+        let families = checked.families();
+        let routes = &preprocessing.statics.routes;
+        if !routes.is_warm(
+            &trace_layout,
+            checked.layout(),
+            families.has_straddle_load(),
+        ) {
+            let _ = routes.route_shapes(
+                &trace_layout,
+                checked.layout(),
+                families.has_straddle_load(),
+            );
+        }
+        let precompile_cycles = Arc::clone(&witness.precompile_cycles);
+        let records = Arc::clone(&witness.records);
+        let build = tracing::info_span!("rv64i.admit.place").entered();
+        let family = run_in_pool(pool, "device witness admission build", || {
+            FamilyWitness::from_decoded_device_sidecars(
+                families,
+                decoded,
+                resident_bigint,
+                precompile_cycles,
+                records,
+                witness.exec_id(),
+            )
+        })??;
+        drop(build);
+        let admission = Self {
+            statement: statement.clone(),
+            advice_digest: None,
+            hidden: None,
+            witness: witness.id.clone(),
+            basis: Basis::of(preprocessing)?,
+            log_K_ram,
+            selection,
+            relaid: None,
+            family: family.map(|f| (f, None)),
+            #[cfg(feature = "test-utils")]
+            recoded_from: None,
+        };
+        Ok((checked, admission))
+    }
+
+    pub(super) fn admits_device<S: BitsCommitmentDriver>(
+        &self,
+        preprocessing: &ProverPreprocessing<S>,
+        statement: &Statement,
+        witness: &DeviceChunkWitness,
+    ) -> Result<bool, BinaryJoltProverError> {
+        Ok(self.hidden.is_none()
+            && self.advice_digest.is_none()
+            && self.witness.same(&witness.id)
+            && self.statement == *statement
+            && self.basis == Basis::of(preprocessing)?)
+    }
+
+    pub(super) fn admits_device_advised<S: BitsCommitmentDriver>(
+        &self,
+        preprocessing: &ProverPreprocessing<S>,
+        statement: &Statement,
+        witness: &DeviceChunkWitness,
+        context: &CheckedAdvisedExecution,
+    ) -> Result<bool, BinaryJoltProverError> {
+        Ok(self.hidden.is_none()
+            && self.advice_digest == Some(*context.digest())
+            && self.witness.same(&witness.id)
+            && self.statement == *statement
+            && self.basis == Basis::of(preprocessing)?)
+    }
+
+    pub(super) fn checked_device<'a, S: BitsCommitmentDriver>(
+        &self,
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &DeviceChunkWitness,
+        advised: bool,
+    ) -> Result<CheckedInputs<'a, S::Scheme>, BinaryJoltProverError> {
+        let _admit = tracing::info_span!("rv64i.admit").entered();
+        let log_T = witness.trace_exponent()?;
+        Ok(self.selection.checked(
+            preprocessing,
+            statement,
+            log_T,
+            self.log_K_ram,
+            witness.final_pc,
+            advised,
+        )?)
+    }
+
+    pub(super) fn device_trace<D: DigitWord>(witness: &DeviceChunkWitness) -> TraceRef<'_, D> {
+        TraceRef::device_only(witness)
+    }
+
+    pub fn family_witness(&self) -> Option<&FamilyWitness> {
+        self.family.as_ref().map(|(family, _)| family)
+    }
+
     #[cfg(feature = "test-utils")]
     pub fn family_for_test(&self) -> Option<(&FamilyWitness, &Arc<[BitsRow]>)> {
-        self.family.as_ref().map(|(family, rows)| (family, rows))
+        self.family
+            .as_ref()
+            .and_then(|(family, rows)| rows.as_ref().map(|rows| (family, rows)))
     }
 
     pub(super) fn family(&self) -> Option<AdmittedFamily<'_>> {
         self.family
             .as_ref()
-            .map(|(family, rows)| (family, Some(rows)))
+            .map(|(family, rows)| (family, rows.as_ref()))
     }
 
     pub(super) fn has_owned_buffers(&self) -> bool {
         self.relaid.is_some() || self.family.is_some()
     }
 
-    pub(crate) fn has_relaid(&self) -> bool {
-        self.relaid.is_some()
+    pub(crate) fn family_rows(&self) -> Option<&Arc<[BitsRow]>> {
+        self.family.as_ref().and_then(|(_, rows)| rows.as_ref())
     }
 
-    pub(crate) fn family_rows(&self) -> Option<&Arc<[BitsRow]>> {
-        self.family.as_ref().map(|(_, rows)| rows)
+    /// Drops any device-resident bigint lease synchronously before offloading
+    /// pure host admission buffers to a background retirement thread.
+    pub(crate) fn detach_resident_bigint(&mut self) {
+        if let Some((family, _)) = &mut self.family {
+            family.detach_resident_bigint();
+        }
     }
 
     pub(crate) fn take_family_payloads(&mut self) -> Option<DetachedFamilyDrop> {
@@ -1059,11 +1385,10 @@ impl<'w> FamilyInputs<'w> {
             (false, Some(integer)) => family.map(|f| f.with_integer_records(Arc::clone(integer))),
             (false, None) => family,
         };
-        if let Some((straddle_rows, straddle_reads)) = placed_straddles {
+        if let Some(straddle_rows) = placed_straddles {
             let family = family.as_mut().ok_or_else(shape)?;
             family.straddle_witness = Some(Arc::new(self.witness.clone()));
             family.straddles = straddle_rows;
-            family.straddle_reads = straddle_reads;
         }
         Ok(family)
     }
@@ -1111,18 +1436,26 @@ fn validate_witness_state<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     witness: &BinaryJoltWitness,
 ) -> Result<(), BinaryJoltProverError> {
+    validate_state_slices(checked, witness.initial_registers(), &witness.final_ram)
+}
+
+fn validate_state_slices<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+    initial_registers: &[u64],
+    final_ram: &[u64],
+) -> Result<(), BinaryJoltProverError> {
     if let Some(registers) = checked.continuation().and_then(Continuation::r_in) {
-        if witness.initial_registers() != registers {
+        if initial_registers != registers {
             return Err(BinaryJoltProverError::InitialRegisters);
         }
-    } else if witness.initial_registers().iter().any(|&word| word != 0) {
+    } else if initial_registers.iter().any(|&word| word != 0) {
         return Err(BinaryJoltProverError::InitialRegisters);
     }
     let expected = 1_usize << checked.log_K_ram();
-    if witness.final_ram.len() != expected {
+    if final_ram.len() != expected {
         return Err(BinaryJoltProverError::FinalRamLength {
             expected,
-            found: witness.final_ram.len(),
+            found: final_ram.len(),
         });
     }
     Ok(())

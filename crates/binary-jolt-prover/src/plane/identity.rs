@@ -39,12 +39,16 @@ impl WitnessId {
         Self::new(self.0.policy.clone())
     }
 
-    fn new(policy: CapacityPolicy) -> Self {
+    pub(crate) fn new(policy: CapacityPolicy) -> Self {
         Self(Arc::new(AdmissionSettings {
             policy,
             #[cfg(test)]
             fetches: FetchCounts::default(),
         }))
+    }
+
+    pub(crate) fn policy(&self) -> &CapacityPolicy {
+        &self.0.policy
     }
 
     #[cfg(test)]

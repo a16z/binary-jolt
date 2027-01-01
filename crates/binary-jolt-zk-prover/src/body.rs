@@ -13,7 +13,7 @@ use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
 use binary_jolt_arith::family::capacity::RecordEntry;
 use binary_jolt_arith::FamilyKind;
-use binary_jolt_pcs::commit::{commit_private_lanes, commit_static_on, PrivateTree, ProverState};
+use binary_jolt_pcs::commit::{commit_lanes, commit_static_on, PrivateTree, ProverState};
 use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::bitz::piop::IntegerMask;
@@ -86,7 +86,7 @@ pub enum BodyError {
     /// The private cells or trace rows overrun the row's trace schedule.
     #[error("the private layout overruns the trace schedule")]
     Layout,
-    /// An Xgf128 or Zbc class holds fewer live records than its capacity;
+    /// An Xgf128, Zbc or Xbigint class holds fewer live records than its capacity;
     /// its family stages read capacity tiles, and no neutral record fills the
     /// rest yet.
     #[error("class {class} holds {live} live records under capacity {capacity}")]
@@ -358,15 +358,15 @@ pub fn prove_changed<S: Sends<F128>>(
         ram.map_err(|_| BodyError::Layout)?,
     );
     let records = checked.records().map_err(BinaryJoltVerifierError::from)?;
-    let binary = |e: &&RecordEntry| {
+    let filled = |e: &&RecordEntry| {
         matches!(
             e.ty().family(),
-            FamilyKind::GfMultiply | FamilyKind::CarrylessMultiply
+            FamilyKind::GfMultiply | FamilyKind::CarrylessMultiply | FamilyKind::Bigint
         )
     };
     if let Some(e) = records
         .iter()
-        .filter(binary)
+        .filter(filled)
         .find(|e| e.count() != Some(e.capacity()))
     {
         let (class, live, capacity) = (e.ty().id(), e.count().unwrap_or(0), e.capacity());
@@ -677,7 +677,7 @@ fn commit_trace<T: PreparedTranscript>(
     transcript.append(&u64::from(set));
     let (main, extras) = (Arc::<[_]>::from(main), Arc::from(extras));
     let schedule = (schedule, row.hash_suite());
-    let commit = commit_private_lanes(geometry, schedule, &main, extras, tree, transcript);
+    let commit = commit_lanes(geometry, schedule, &main, extras, Some(tree), transcript);
     let (commitment, state) = commit?;
     Ok((commitment, state, main))
 }

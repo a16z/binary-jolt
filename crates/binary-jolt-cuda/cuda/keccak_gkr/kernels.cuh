@@ -93,6 +93,7 @@ struct MiddleLaunch {
   Extent extent;
   uint64_t point;
   uint64_t eq_high;
+  uint64_t bit_weights;
   uint64_t out;
 };
 

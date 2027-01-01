@@ -35,15 +35,13 @@ fn separate_site(draw: &RecordedDraw) -> Option<&'static str> {
     {
         return Some("WHIR");
     }
-    if file.ends_with("bitz/bridge/bigint.rs") {
+    const BIGINT: &str = "bitz/bridge/bigint.rs";
+    if file.ends_with(BIGINT) {
         let line = include_str!("../../bitz/bridge/bigint.rs")
             .lines()
             .nth(draw.caller.line() as usize - 1)?;
-        return if line.contains("point_scalars(") {
-            Some("BigintRegistration")
-        } else {
-            line.contains("draw(transcript)").then_some("BigintGather")
-        };
+        return (line.contains("point_scalars(") || line.contains("draw(transcript)"))
+            .then_some(BIGINT);
     }
     [
         "stages/hosted.rs",
@@ -53,7 +51,6 @@ fn separate_site(draw: &RecordedDraw) -> Option<&'static str> {
         "bitz/bridge/gather.rs",
         "bitz/bridge/verify.rs",
         "bitz/bridge/ports.rs",
-        "stages/engine.rs",
         "bitz/leaves.rs",
         "bitz/exponent/gkr.rs",
         "bitz/prime/sampler.rs",
@@ -96,21 +93,41 @@ fn logical_width(phase: &SqueezePhase<'_>) -> Option<usize> {
                 if is_seal(b) || starts_register_reads(a, b)
                     || (!is_ram_protection(a) && is_ram_protection(b))
                     || separate_site(a) != separate_site(b)
-                    // The outer hosted coefficients follow the F2 points in one squeeze.
-                    || (a.caller.file().ends_with("grinding/vector.rs")
-                        && b.caller.file().ends_with("stages/engine.rs"))
                     || (a.caller.file().ends_with("bitz/bridge/reads.rs")
                         && a.caller.file() != b.caller.file())
-                    || (a.caller.file().ends_with("stages/reduce/cycles/columns.rs")
-                        && a.caller != b.caller)
             )
         })
         .map(|index| index + 1)
 }
 
+const COLUMN_MIX: &str = "stages/reduce/cycles/columns.rs";
+const ENGINE: &str = "stages/engine.rs";
+
+/// Rejects a run that joins challenge groups the transcript separates: a
+/// batch's coefficients after another site's draws, and the column deltas and
+/// the coefficient `b` that mixes the claims they derive. A batch's own
+/// coefficients share their run.
+pub(super) fn check_run_boundaries(run: &SqueezePhase<'_>) -> Result<(), Box<dyn Error>> {
+    let engine = |draw: &RecordedDraw| draw.caller.file().ends_with(ENGINE);
+    if (run.draws.windows(2)).any(|pair| matches!(pair, [a, b] if !engine(a) && engine(b))) {
+        return Err("a batch's coefficients share a squeeze run with earlier draws".into());
+    }
+    let mut calls = run
+        .draws
+        .iter()
+        .filter(|draw| draw.caller.file().ends_with(COLUMN_MIX))
+        .map(|draw| draw.caller.line());
+    match calls.next() {
+        Some(first) if calls.any(|line| line != first) => {
+            Err("the column deltas and their coefficient share a squeeze run".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Preserve the logical sites checked against the grind plan when one physical
-/// squeeze run spans several sites. The first site charges the nonce once.
-/// Pricing later sites at zero bits is conservative: they inherit its protection.
+/// squeeze run spans several sites. The first site charges the nonce once, and
+/// [`check_shared_run`] prices the run as a whole.
 pub(super) fn logical_sites(mut phase: SqueezePhase<'_>) -> Vec<SqueezePhase<'_>> {
     let mut sites = Vec::new();
     let inherited_bits = phase.bits;
@@ -125,6 +142,87 @@ pub(super) fn logical_sites(mut phase: SqueezePhase<'_>) -> Vec<SqueezePhase<'_>
     }
     sites.push(phase);
     sites
+}
+
+/// A run that spans several logical sites is priced as one relation: the
+/// summed loss of its sites must be covered by the run's grind. The lane pair
+/// enters the slot claim in the same linear combination as the gather before
+/// it, as the binary and straddle gathers record, and adds no loss.
+pub(super) fn check_shared_run(
+    bits: u32,
+    sites: &[Phase],
+    field: ChallengeSetSize,
+) -> Result<(), Box<dyn Error>> {
+    let names: Vec<_> = sites.iter().map(|site| site.name).collect();
+    let (mut loss, mut specialized, mut previous) = (0u64, 0usize, "");
+    for site in sites {
+        let lane_pair = previous == "BitzGather"
+            && site.name == "relations.rs"
+            && site
+                .groups
+                .iter()
+                .map(|group| group.elements)
+                .sum::<usize>()
+                == 2;
+        match &site.loss {
+            PhaseLoss::Algebraic { price } if !lane_pair => {
+                loss = loss.checked_add(price.loss).ok_or("run loss overflow")?;
+            }
+            PhaseLoss::Algebraic { .. } => {}
+            PhaseLoss::Whir { .. } | PhaseLoss::IntegerPrime { .. } => specialized += 1,
+        }
+        previous = site.name;
+    }
+    if specialized > 1 {
+        return Err(format!("squeeze run {names:?} has {specialized} specialized sites").into());
+    }
+    // A specialized site prices its own run; it may share it only with sites
+    // of no loss, such as the chunk seal.
+    if specialized == 1 {
+        return if loss == 0 {
+            Ok(())
+        } else {
+            Err(format!("squeeze run {names:?} mixes a specialized site with loss {loss}").into())
+        };
+    }
+    let required = grind_bits_for_loss(loss, field, SECURITY_BITS)?;
+    if sites.len() > 1 && required > bits {
+        return Err(format!(
+            "squeeze run {names:?} has loss {loss} and needs {required} bits, but grinds {bits}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The table charges the final binary or straddle gather, which ends with the
+/// lane pair, with the two slot multipliers. Those start the next run, which
+/// [`check_shared_run`] has priced alone; record them with the gather.
+pub(super) fn charge_slots_to_gather(
+    phases: &mut Vec<Phase>,
+    field: ChallengeSetSize,
+) -> Result<(), Box<dyn Error>> {
+    let [.., gather, slots] = phases.as_mut_slice() else {
+        return Ok(());
+    };
+    let lane_pair = gather
+        .groups
+        .last()
+        .map(|group| (gather.name, group.elements));
+    if slots.name != "engine.rs"
+        || slots.squeeze.coordinates != 2
+        || !matches!(lane_pair, Some(("BinaryGather", 7) | ("StraddleGather", 5)))
+    {
+        return Ok(());
+    }
+    gather.groups.push(group(Kind::Linear, 2, 0));
+    gather.squeeze.coordinates += 2;
+    gather.squeeze.bytes += slots.squeeze.bytes;
+    gather.loss = PhaseLoss::Algebraic {
+        price: component_price(&gather.groups, field)?,
+    };
+    let _ = phases.pop();
+    Ok(())
 }
 
 pub(super) fn classify_native<S: BitsCommitmentScheme>(
@@ -273,11 +371,8 @@ pub(super) fn classify_native<S: BitsCommitmentScheme>(
         groups.push(group(Kind::Point, m, 0));
         if slots.is_empty() {
             groups.push(group(Kind::Linear, 5, 0));
-        } else if counts("relations.rs").iter().sum::<usize>() == 2
-            && counts("stages/engine.rs") == [1, 1]
-        {
+        } else if counts("relations.rs").iter().sum::<usize>() == 2 {
             groups.push(group(Kind::Linear, 7, 0));
-            groups.push(group(Kind::Linear, 2, 0));
         } else {
             return Err("unexpected draws after binary gather".into());
         }
@@ -315,12 +410,8 @@ pub(super) fn classify_native<S: BitsCommitmentScheme>(
     } else if has("bitz/bridge/straddle.rs") {
         let width = counts("bitz/bridge/straddle.rs").len();
         match (width, total, phase.bits) {
-            (3, 7, 1)
-                if counts("relations.rs").iter().sum::<usize>() == 2
-                    && counts("stages/engine.rs") == [1, 1] =>
-            {
-                groups.push(group(Kind::Linear, 5, 0));
-                groups.push(group(Kind::Linear, 2, 0));
+            (3, 5, 1) if counts("relations.rs").iter().sum::<usize>() == 2 => {
+                all(Kind::Linear);
                 "StraddleGather"
             }
             (3, 3, 0) => {
@@ -424,7 +515,7 @@ pub(super) fn classify_native<S: BitsCommitmentScheme>(
         groups.push(unmodeled(Kind::Linear, column_reads, classes.len()));
         "BigintRecord"
     } else if has("bitz/bridge/bigint.rs") {
-        // Registration precedes the gather coefficients in the same run.
+        // Registration and the gather coefficients occupy separate runs.
         // A scalar family needs no registration coordinates.
         let classes = checked
             .families()

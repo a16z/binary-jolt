@@ -166,31 +166,38 @@ pub(crate) fn prove<P: NodeProver>(
     observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<ProgramProof> {
     let recursive_entry = Instant::now();
-    let setup = tracing::info_span!("recursion.setup").entered();
+    let validation = tracing::info_span!("recursion.validate").entered();
     if let ChunkSource::Stream(request) | ChunkSource::Profiled(request, _) = &chunks {
         check_chunks(request.chunk_cap as usize)?;
-    }
-    #[cfg(feature = "cuda")]
-    if matches!(chunk_backend, ChunkBackend::Cuda { .. }) {
-        cuda::validate_source(&chunks, admission)?;
     }
     let mut driver = Driver {
         prover,
         observe,
         chunks: Vec::new(),
     };
-    let image = driver.prover.load(
-        guest.image,
-        NodeKind::Upper,
-        node_row.clone(),
-        Some(&guest.key),
-    )?;
-    if guest.key != image.key {
-        return Err("node backend returned a different prebuilt key".into());
-    }
     let node_admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
-    drop(setup);
-    let (root, count, mut driver) = thread::scope(|scope| {
+    drop(validation);
+    let mut image = None;
+    let slot = &mut image;
+    let load = move || {
+        let _setup = tracing::info_span!("recursion.setup").entered();
+        let loaded = driver.prover.load(
+            guest.image,
+            NodeKind::Upper,
+            node_row.clone(),
+            Some(&guest.key),
+        )?;
+        if guest.key != loaded.key {
+            return Err("node backend returned a different prebuilt key".into());
+        }
+        Ok((&*slot.insert(loaded), driver))
+    };
+    let FinishedTree {
+        root,
+        count,
+        chunks,
+        mut observe,
+    } = thread::scope(|scope| {
         prove_stream_and_tree(
             scope,
             recursive_entry,
@@ -198,13 +205,13 @@ pub(crate) fn prove<P: NodeProver>(
             chunk_backend,
             admission,
             &node_admission,
-            &image,
-            driver,
+            load,
         )
     })?;
-    driver.prover.finish()?;
-    drop(image.prepared);
-    let first = driver.chunks.first().ok_or("missing first chunk request")?;
+    let image = image.ok_or("missing node image")?;
+    tracing::info_span!("recursion.drop_image").in_scope(|| drop(image.prepared));
+    let pin = tracing::info_span!("recursion.pin").entered();
+    let first = chunks.first().ok_or("missing first chunk request")?;
     let request = first.parse().map_err(RootError::Request)?;
     let base_row = admission
         .continuation_advice_row(request.configuration)
@@ -216,6 +223,7 @@ pub(crate) fn prove<P: NodeProver>(
         admission,
     )?;
     let base_pin = RootPin::for_key(&base_key);
+    drop(pin);
     let started = Instant::now();
     let verified = verify_root(
         &RootVerification {
@@ -232,11 +240,11 @@ pub(crate) fn prove<P: NodeProver>(
     if verified.chunk_count != count {
         return Err("verified root disagrees with the proved continuation".into());
     }
-    (driver.observe)(ProofEvent::RootVerified {
+    observe(ProofEvent::RootVerified {
         verify_seconds: started.elapsed().as_secs_f64(),
     })?;
     Ok(ProgramProof {
-        chunks: driver.chunks,
+        chunks,
         root,
         interval: verified.interval,
         node_key: image.key,
@@ -244,10 +252,13 @@ pub(crate) fn prove<P: NodeProver>(
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "scoped base-stream and recursion-tree inputs"
-)]
+struct FinishedTree<F> {
+    root: NodeProof,
+    count: u32,
+    chunks: Vec<ChunkRequest>,
+    observe: F,
+}
+
 fn prove_stream_and_tree<
     'scope,
     'env,
@@ -260,26 +271,31 @@ fn prove_stream_and_tree<
     chunk_backend: ChunkBackend,
     admission: &'env Admission,
     node_admission: &'env Admission,
-    image: &'env NodeImage<P::Image>,
-    mut driver: Driver<P, F>,
-) -> PipelineResult<(NodeProof, u32, Driver<P, F>)>
+    load: impl FnOnce() -> PipelineResult<(&'env NodeImage<P::Image>, Driver<P, F>)>,
+) -> PipelineResult<FinishedTree<F>>
 where
     P::Request: 'scope,
+    P::Image: 'env,
 {
-    let mut run = Run {
-        scope,
-        image,
-        base_admission: admission,
-        node_admission,
-        outer_span: Span::current(),
-        chunk_count: None,
-        buffered: false,
-        context: None,
-        preencoded: Vec::new(),
-        chunk_shapes: Vec::new(),
-        advice_worker: AdviceWorker::spawn(scope, admission, node_admission),
-        dag: None,
-        early: None,
+    let outer_span = Span::current();
+    let setup = move || -> PipelineResult<_> {
+        let (image, driver) = load()?;
+        let run = Run {
+            scope,
+            image,
+            base_admission: admission,
+            node_admission,
+            outer_span,
+            chunk_count: None,
+            buffered: false,
+            context: None,
+            preencoded: Vec::new(),
+            chunk_shapes: Vec::new(),
+            advice_worker: AdviceWorker::spawn(scope, admission, node_admission),
+            dag: None,
+            early: None,
+        };
+        Ok((run, driver))
     };
     let base_counters = BaseCounters::new(recursive_entry);
     let base_mode = match &chunks {
@@ -305,60 +321,70 @@ where
         ChunkSource::Stream(stream) | ChunkSource::Profiled(stream, _) => Some(stream.log_T),
         ChunkSource::Export(_) => None,
     };
-    let buffered = {
-        let mut execute = |stream: ProgramRequest<'_>, purpose: StreamPurpose<'_>| {
-            if chunk_backend == ChunkBackend::Cpu && stream.replay_cuts.is_some() {
-                return replay_requests_with_counters(
-                    stream,
-                    admission,
-                    purpose,
-                    Some(&base_counters),
-                    &mut driver.observe,
-                )
-                .map(|requests| Some((requests, false)));
+    let execute = || -> PipelineResult<_> {
+        let (stream, purpose) = match chunks {
+            ChunkSource::Stream(stream) => (stream, StreamPurpose::Recursive),
+            ChunkSource::Profiled(stream, profile) => (stream, StreamPurpose::Profiled(profile)),
+            ChunkSource::Export(directory) => {
+                let (mut run, mut driver) = setup()?;
+                run.buffer(&mut driver, read_export(directory)?, true)?;
+                return Ok((run, driver));
             }
-            let route = chunk_backend.route();
-            let publish = |event: StreamEvent<'_>| match event {
-                StreamEvent::Chunk(chunk) => run.publish(&mut driver, chunk, route),
+        };
+        let route = chunk_backend.route();
+        let publish = |(run, driver): &mut (Run<'scope, 'env, P>, Driver<P, F>),
+                       event: StreamEvent<'_>| {
+            match event {
+                StreamEvent::Chunk(chunk) => {
+                    let _span =
+                        tracing::info_span!("recursion.publish", last = chunk.last).entered();
+                    run.publish(driver, chunk, route)
+                }
                 StreamEvent::Released => (driver.observe)(ProofEvent::BaseStreamReleased),
-            };
-            match chunk_backend {
-                ChunkBackend::Cpu => stream.run_admitted_with_counters(
-                    admission,
-                    purpose,
-                    Some(&base_counters),
-                    publish,
-                )?,
-                #[cfg(feature = "cuda")]
-                ChunkBackend::Cuda { ordinal } => {
-                    let backend = cuda::run_strict_release_stream_with_counters(
-                        ordinal,
+            }
+        };
+        match chunk_backend {
+            ChunkBackend::Cpu => {
+                let mut state = setup()?;
+                if stream.replay_cuts.is_some() {
+                    let (run, driver) = &mut state;
+                    let requests = replay_requests_with_counters(
                         stream,
                         admission,
                         purpose,
                         Some(&base_counters),
-                        publish,
+                        &mut driver.observe,
                     )?;
-                    driver.prover.reuse_cuda_backend(ordinal, backend);
+                    run.buffer(driver, requests, false)?;
+                } else {
+                    stream.run_admitted_with_counters(
+                        admission,
+                        purpose,
+                        Some(&base_counters),
+                        |event| publish(&mut state, event),
+                    )?;
                 }
+                Ok(state)
             }
-            Ok(None)
-        };
-        match chunks {
-            ChunkSource::Stream(stream) => execute(stream, StreamPurpose::Recursive),
-            ChunkSource::Profiled(stream, profile) => {
-                execute(stream, StreamPurpose::Profiled(profile))
+            #[cfg(feature = "cuda")]
+            ChunkBackend::Cuda { ordinal } => {
+                let ((run, mut driver), backend) = cuda::run_strict_release_stream_with_counters(
+                    ordinal,
+                    stream,
+                    admission,
+                    purpose,
+                    Some(&base_counters),
+                    setup,
+                    publish,
+                )?;
+                driver.prover.reuse_cuda_backend(ordinal, backend);
+                Ok((run, driver))
             }
-            ChunkSource::Export(directory) => read_export(directory).map(|r| Some((r, true))),
         }
     };
+    let result = execute();
     base_counters.record_on_span(&base, base_mode);
-    if let Some((requests, validate)) = buffered? {
-        run.prepare(u32::try_from(requests.len())?)?;
-        for request in requests {
-            run.push(&mut driver, request, validate)?;
-        }
-    }
+    let (mut run, mut driver) = result?;
     // Dispatch after the base stream releases its program, sealer, and chunk buffers.
     #[cfg(target_os = "macos")]
     if let Some(log_rows) = base_log.filter(|_| chunk_backend == ChunkBackend::Cpu) {
@@ -367,7 +393,18 @@ where
     drop(base);
     let root = tracing::info_span!("recursion.nodes").in_scope(|| run.dispatch(&mut driver))?;
     let count = run.chunk_count.ok_or("missing recursion schedule")?;
-    Ok((root, count, driver))
+    // No further child advice can be requested. Let the worker exit while the
+    // backend releases its arena, then join before publishing a verified root.
+    run.advice_worker.cancel();
+    let finished = tracing::info_span!("recursion.finish").in_scope(|| driver.prover.finish());
+    tracing::info_span!("recursion.drain_workers").in_scope(|| drop(run));
+    finished?;
+    Ok(FinishedTree {
+        root,
+        count,
+        chunks: driver.chunks,
+        observe: driver.observe,
+    })
 }
 
 // The control supplies the final count, so each verified request can be observed
@@ -424,6 +461,7 @@ fn emit_chunk_event(
     request: &ChunkRequest,
     observe: &mut impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<ChildRowShape> {
+    let _span = tracing::info_span!("recursion.chunk_event", index).entered();
     let proof = chunk.proof(index)?;
     let statement = chunk.statement(index)?;
     let certificate = chunk.certificate(index)?;
@@ -539,14 +577,17 @@ fn plan_leaves(mut chunks: Vec<ChunkBudget>, budget: GroupBudget) -> Result<Plan
     })
 }
 
-fn build_dag(chunks: &[ChunkRequest]) -> PipelineResult<TreeDag> {
+fn build_dag(chunks: &[ChunkRequest], pending_bytes: Option<usize>) -> PipelineResult<TreeDag> {
+    let count = chunks.len() + usize::from(pending_bytes.is_some());
     let flag = env::var("BINARY_JOLT_LEAF_ARITY").ok();
-    if let Some(plan) = WidePlan::new(chunks.len(), flag.as_deref()) {
+    if let Some(plan) = WidePlan::new(count, flag.as_deref()) {
         return TreeDag::from_wide(plan);
     }
     let estimates: Vec<_> = chunks
         .iter()
-        .map(|chunk| estimate_chunk(chunk.request.len()))
+        .map(|chunk| chunk.request.len())
+        .chain(pending_bytes)
+        .map(estimate_chunk)
         .collect();
     Ok(TreeDag::from_plan(plan_leaves(
         estimates,
@@ -584,10 +625,18 @@ impl<'scope, P: NodeProver> Run<'scope, '_, P>
 where
     P::Request: 'scope,
 {
-    fn prepare(&mut self, count: u32) -> PipelineResult<()> {
-        check_chunks(count as usize)?;
-        self.chunk_count = Some(count);
+    fn buffer<F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
+        &mut self,
+        driver: &mut Driver<P, F>,
+        requests: Vec<ChunkRequest>,
+        validate: bool,
+    ) -> PipelineResult<()> {
+        check_chunks(requests.len())?;
+        self.chunk_count = Some(u32::try_from(requests.len())?);
         self.buffered = true;
+        for request in requests {
+            self.push(driver, request, validate)?;
+        }
         Ok(())
     }
 
@@ -597,58 +646,102 @@ where
         mut chunk: ChunkPublication<'_>,
         route: &'static str,
     ) -> PipelineResult<()> {
-        if self.chunk_count.is_some() {
+        if self.dag.is_some() || (self.chunk_count.is_some() && !chunk.last) {
             return Err(PlanError::Order.into());
         }
         let row = self
             .base_admission
             .continuation_advice_row(chunk.configuration)
             .ok_or("missing base descriptor")?;
-        if !chunk.last {
-            for index in self.preencoded.len()..chunk.chunks.len() {
+        let published = chunk.chunks.len();
+        let mut deferred = None;
+        let count = if chunk.last {
+            u32::try_from(published)?
+        } else {
+            for index in self.preencoded.len()..published {
                 let (request, cap) = chunk.encode_invariant(index, row)?;
-                self.advice_worker
-                    .submit_base(index, request.request.clone());
+                // The last two prefix proofs can arrive together. Let the early
+                // leaf verify the newest while the advice worker verifies its sibling.
+                if chunk.terminal_count.is_some() && published > 1 && index + 1 == published {
+                    deferred = Some(index);
+                } else {
+                    self.advice_worker
+                        .submit_base(index, request.request.clone());
+                }
                 self.preencoded.push((request, cap));
             }
-            return Ok(());
-        }
-        let count = u32::try_from(chunk.chunks.len())?;
+            let Some(count) = chunk.terminal_count else {
+                return Ok(());
+            };
+            count
+        };
         check_chunks(count as usize)?;
-        self.chunk_count = Some(count);
-        let last = chunk.chunks.len() - 1;
-        if self.preencoded.len() != last || !driver.chunks.is_empty() {
+        let last = count as usize - 1;
+        if published != last + usize::from(chunk.last) {
             return Err(PlanError::Order.into());
         }
-        let mut requests = Vec::with_capacity(chunk.chunks.len());
-        for (i, (mut req, cap)) in std::mem::take(&mut self.preencoded).into_iter().enumerate() {
-            ChunkPublication::bind_invariant_count(&mut req, i, cap, count)?;
-            requests.push(req);
+        if self.chunk_count.is_none() {
+            if self.preencoded.len() != last || !driver.chunks.is_empty() {
+                return Err(PlanError::Order.into());
+            }
+            self.chunk_count = Some(count);
+            for (i, (mut req, cap)) in std::mem::take(&mut self.preencoded).into_iter().enumerate()
+            {
+                ChunkPublication::bind_invariant_count(&mut req, i, cap, count)?;
+                self.push(driver, req, false)?;
+            }
+        }
+        if self.chunk_count != Some(count) || driver.chunks.len() != last {
+            return Err(PlanError::Order.into());
+        }
+        if !chunk.last {
+            // Estimate only the missing request length. run_dag adopts the work
+            // only if the final plan chooses the same first interval.
+            let previous = driver.chunks.last().ok_or(PlanError::Order)?;
+            if let Ok(predicted) = build_dag(&driver.chunks, Some(previous.request.len())) {
+                self.start_leaf(&driver.chunks, &predicted)?;
+            }
+            if let Some(index) = deferred {
+                if !self.early.as_ref().is_some_and(|e| e.covers(index)) {
+                    self.advice_worker
+                        .submit_base(index, previous.request.clone());
+                }
+            }
+            return Ok(());
         }
         let terminal = chunk.encode_in_scope(last, count, row)?;
         self.advice_worker
             .submit_base(last, terminal.request.clone());
-        requests.push(terminal);
-        for (index, request) in requests.into_iter().enumerate() {
+        self.push(driver, terminal, false)?;
+        for (index, request) in driver.chunks.iter().enumerate() {
             self.chunk_shapes.push(emit_chunk_event(
                 &mut chunk,
                 row,
                 index,
                 route,
-                &request,
+                request,
                 &mut driver.observe,
             )?);
-            self.push(driver, request, false)?;
         }
-        let context = self.context.as_deref().ok_or("missing node context")?;
-        let dag = build_dag(&driver.chunks)?;
-        let first = dag.pick_next_ready().map(|id| dag.interval(id).clone());
+        let dag = build_dag(&driver.chunks, None)?;
+        if self.early.is_none() {
+            self.start_leaf(&driver.chunks, &dag)?;
+        }
         self.dag = Some(dag);
-        self.early = first.and_then(|interval| {
-            spawn_early_leaves::<P>(
+        Ok(())
+    }
+
+    fn start_leaf(&mut self, chunks: &[ChunkRequest], dag: &TreeDag) -> PipelineResult<()> {
+        let context = self.context.as_deref().ok_or("missing node context")?;
+        let Some(id) = dag.pick_next_ready() else {
+            return Ok(());
+        };
+        let interval = dag.interval(id);
+        if interval.end <= chunks.len() {
+            self.early = spawn_early_leaves::<P>(
                 self.scope,
-                interval,
-                &driver.chunks,
+                interval.clone(),
+                chunks,
                 &self.chunk_shapes,
                 context,
                 EarlyContext {
@@ -657,8 +750,8 @@ where
                     base_advice: self.advice_worker.base_cache(),
                     parent_span: self.outer_span.clone(),
                 },
-            )
-        });
+            );
+        }
         Ok(())
     }
 
@@ -698,7 +791,7 @@ where
             for (index, chunk) in driver.chunks.iter().enumerate() {
                 self.advice_worker.submit_base(index, chunk.request.clone());
             }
-            build_dag(&driver.chunks)?
+            build_dag(&driver.chunks, None)?
         } else {
             self.dag.take().ok_or("missing live recursion plan")?
         };
@@ -851,6 +944,8 @@ mod tests {
         for (sizes, ends) in [
             (&[687_881, 865_209, 857_865, 778_345][..], &[4][..]),
             (&[695_505, 860_265, 837_545, 829_569], &[3, 4]),
+            (&[696_945, 868_121, 836_209, 836_209], &[3, 4]),
+            (&[696_945, 868_121, 836_209, 850_993], &[3, 4]),
             (&[688_017, 862_617, 872_329, 873_393, 814_593], &[2, 5]),
             (&[850_000; 5], &[3, 5]),
         ] {

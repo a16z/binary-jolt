@@ -5,7 +5,7 @@
 use super::straddle::StraddleCodes;
 use crate::error::BinaryJoltProverError;
 use crate::plane::{BinaryWitnessView, DigitWord};
-use crate::stages::link::ports::PortRecord;
+use crate::stages::link::ports::StraddleRows;
 use crate::stages::link::words::{LinkNativeSource, LinkNativeTrace};
 use crate::state::BinaryProofState;
 use binary_jolt_arith::straddle::Family;
@@ -46,6 +46,7 @@ pub struct RankedCall {
 
 pub struct RankedLink {
     pub calls: Vec<RankedCall>,
+    pub placed: Option<(usize, usize)>,
     pub point: Vec<F128>,
     pub flavours: usize,
     pub terms: Vec<LinkTerm>,
@@ -82,6 +83,7 @@ impl RankedLink {
         let codes = link.codes(r_bit).map_err(backend)?;
         Ok(Self {
             calls,
+            placed: None,
             point: draw.r_link.clone(),
             flavours: link.flavours.len(),
             terms: link.terms(draw, &codes).map_err(SumcheckError::backend)?,
@@ -94,7 +96,7 @@ impl RankedLink {
         family: Family,
         draw: &LinkDraws,
         rounds: usize,
-        records: &[PortRecord],
+        records: &StraddleRows,
         ranks: &[usize],
         first: bool,
     ) -> Result<Self, SumcheckError<F128>> {
@@ -102,26 +104,52 @@ impl RankedLink {
         let _span = tracing::info_span!(
             "cuda.router_cycles.straddle_ranks",
             padded = records.len(),
-            live = ranks.len()
+            live = if records.placed() {
+                records.live()
+            } else {
+                ranks.len()
+            }
         )
         .entered();
-        let live = records
-            .par_iter()
-            .with_min_len(CHUNK)
-            .filter(|record| record.flavour.is_some())
-            .count();
-        if ranks.len() != live {
-            return Err(missing("straddle rank count disagrees with replay"));
-        }
+        let placed = if records.placed() {
+            if !ranks.is_empty()
+                || records.len()
+                    > (1usize
+                        .checked_shl(draw.u.len() as u32)
+                        .ok_or_else(|| missing("straddle dimension"))?)
+            {
+                return Err(missing("placed straddle dimensions"));
+            }
+            Some((records.len(), records.live()))
+        } else {
+            let (rows, reads) = records
+                .host_slices()
+                .ok_or_else(|| missing("missing host crossing"))?;
+            let live = rows
+                .par_iter()
+                .with_min_len(CHUNK)
+                .filter(|record| record.flavour.is_some())
+                .count();
+            if rows.len() != reads.len() || ranks.len() != live {
+                return Err(missing("straddle rank count disagrees with replay"));
+            }
+            None
+        };
         let mut calls = ranks
             .par_iter()
             .with_min_len(CHUNK)
-            .map(|&rank| {
-                let row = records
-                    .get(rank)
-                    .ok_or_else(|| missing("invalid straddle rank"))?;
+            .enumerate()
+            .map(|(ordinal, &rank)| {
+                if rank >= records.len() || records.ordinal(rank) != Some(ordinal) {
+                    return Err(missing("invalid straddle rank"));
+                }
                 Ok(RankedCall {
-                    cycle: checked_cycle(rounds, row.cycle)?,
+                    cycle: checked_cycle(
+                        rounds,
+                        records
+                            .cycle(rank)
+                            .ok_or_else(|| missing("missing host crossing"))?,
+                    )?,
                     rank: checked_cycle(draw.u.len(), rank)?,
                     flavour: 0,
                 })
@@ -132,6 +160,7 @@ impl RankedLink {
         }
         Ok(Self {
             calls,
+            placed,
             point: draw.u.clone(),
             flavours: 1,
             terms: draw.terms(),
@@ -458,27 +487,27 @@ impl LinkGroup {
         family: Family,
         draw: &LinkDraws,
         rounds: usize,
-        records: &[PortRecord],
+        records: &StraddleRows,
         ranks: &[usize],
         first: bool,
     ) -> Result<Self, SumcheckError<F128>> {
         let eq = EqHalves::new(&draw.u);
-        if ranks.len()
-            != records
-                .iter()
-                .filter(|record| record.flavour.is_some())
-                .count()
-        {
+        if !records.valid_lengths() || ranks.len() != records.active_count() {
             return Err(missing("straddle rank count disagrees with replay"));
         }
         let mut weights = CycleSupport::gather(ranks.len(), 1, |ordinal, pushes| {
             let g = ranks[ordinal];
-            let record = records
-                .get(g)
-                .ok_or_else(|| missing("invalid straddle rank"))?;
+            if g >= records.len() || records.ordinal(g) != Some(ordinal) {
+                return Err(missing("invalid straddle rank"));
+            }
             pushes.push(
                 0,
-                checked_cycle(rounds, record.cycle)?,
+                checked_cycle(
+                    rounds,
+                    records
+                        .cycle(g)
+                        .ok_or_else(|| missing("missing host crossing"))?,
+                )?,
                 eq.at(g).map_err(backend)?,
             );
             Ok::<_, SumcheckError<F128>>(())

@@ -90,6 +90,18 @@ impl<F: OpeningField> SampleWeight<F> {
         );
     }
 
+    /// Adds [`SampleWeight::at`]`(start + i)` to `sums[i]` unreduced, for a
+    /// run inside one low table.
+    pub(crate) fn add_run(&self, start: usize, sums: &mut [<F as WithAccumulator>::Accumulator]) {
+        let (high, low) = (
+            self.high[start >> self.bits],
+            start & ((1 << self.bits) - 1),
+        );
+        for (sum, &low) in sums.iter_mut().zip(&self.low[low..]) {
+            sum.fmadd(high, low);
+        }
+    }
+
     /// Number of indices the weight covers.
     pub(crate) fn len(&self) -> usize {
         self.low.len() * self.high.len()

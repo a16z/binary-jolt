@@ -2,9 +2,7 @@ use binary_jolt_arith::keccak::{KeccakNative, KeccakPartition};
 use binary_jolt_arith::straddle::Family as StraddleFamily;
 use binary_jolt_arith::{Layout, MemoryFamily};
 use binary_jolt_keccak::{Claims as KeccakClaims, Opening as KeccakOpening};
-use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-use binary_jolt_prover::stages::hosted::HostedProver;
-use binary_jolt_prover::stages::reduce::cycles::family::FamilyProver;
+use binary_jolt_prover::stages::reduce::cycles::family::resident_bank_recipes;
 use binary_jolt_verifier::admission::descriptor::Certificate;
 use binary_jolt_verifier::bitz::bigint::reads::advice_claims as bigint_advice_claims;
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
@@ -123,8 +121,8 @@ fn extend_binary(
 /// Lowers the descriptor's symbolic `FamilyProgram` through the verifier claim
 /// builders (`PointerCertificate`, `front::advice_claims`, `bigint::reads::advice_claims`,
 /// `binary::shapes`, `KeccakPortShape::finish_link`, `keccak::Routing::finish`,
-/// `PortClaims::new`, and `FamilyClaims::ordered`) and the same `FamilyProver` +
-/// `FamilyProgram::from_recipes` pipeline that runs at proof time.
+/// `PortClaims::new`, and `FamilyClaims::ordered`) and the same bank recipes
+/// that run at proof time.
 pub(crate) fn placed_reduce_program(
     families: &FamilyDescriptor,
 ) -> Result<FamilyProgram, Rv64iPlanError> {
@@ -467,13 +465,10 @@ pub(crate) fn placed_reduce_program(
 
 impl FamilyProgram {
     pub fn from_resident(member: &FamilyMember, m_only: bool) -> Result<Self, Rv64iPlanError> {
-        let prover = FamilyProver::new_resident(member, m_only)
+        let recipes = tracing::info_span!("mext.reduce_cycles.setup.resident")
+            .in_scope(|| resident_bank_recipes(member, m_only))
             .map_err(|error| Rv64iPlanError::Bridge(error.to_string()))?;
-        let Some(HostedDeviceSpec::FamilyReduction(spec)) = prover.device_spec() else {
-            return Err(Rv64iPlanError::Geometry);
-        };
-        let (drawn, recipes) = spec.recipes().ok_or(Rv64iPlanError::Geometry)?;
-        Self::from_recipes(drawn, recipes).map_err(|_| Rv64iPlanError::Geometry)
+        Self::from_recipes(member, &recipes).map_err(|_| Rv64iPlanError::Geometry)
     }
 }
 

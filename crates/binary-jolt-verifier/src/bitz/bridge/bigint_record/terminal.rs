@@ -170,12 +170,17 @@ impl PointerCertificate {
         Ok(values)
     }
 
-    /// Keep all declared spans even if a digit or the padding multiplier vanishes.
+    /// Keep all declared spans even if a digit or the padding multiplier vanishes. An
+    /// activated class sends its split reads, as a zero-knowledge verifier reads them.
     pub fn bigint_claims(
         &self,
         point: &[F128],
         values: &[F128],
     ) -> Result<Vec<TensorClaim>, VerifierError> {
+        if self.activity.is_some() {
+            let (reads, _) = self.active(values)?;
+            return self.claims_with(&ClearDomain, point, reads, false);
+        }
         self.bigint_claims_with(&ClearDomain, point, values, false)
     }
 

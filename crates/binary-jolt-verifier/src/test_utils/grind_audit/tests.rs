@@ -36,6 +36,60 @@ fn merged_draws_share_one_grind() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+// keep: (e) a run whose sites together lose more than its grind covers fails
+#[test]
+fn shared_run_needs_its_summed_loss() -> Result<(), Box<dyn Error>> {
+    let site = |loss| Phase {
+        name: "site",
+        groups: Vec::new(),
+        bits: 0,
+        loss: PhaseLoss::Algebraic {
+            price: Price {
+                loss,
+                required_bits: 0,
+            },
+        },
+        squeeze: SqueezeCount::default(),
+    };
+    let field = <BinaryJoltTranscript as FieldTranscript<F128>>::challenge_set();
+    let sites = [site(1), site(1)];
+    if native::check_shared_run(0, &sites, field).is_ok() {
+        return Err("two loss-1 sites passed at zero bits".into());
+    }
+    native::check_shared_run(1, &sites, field)
+}
+
+// keep: (e) a tape that joins the column deltas and their coefficient fails the audit
+#[test]
+fn joined_column_mix_run_fails() -> Result<(), Box<dyn Error>> {
+    use crate::stages::reduce::cycles::columns::ColumnMix;
+    use crate::stages::reduce::cycles::family::{FamilyMember, TensorClaim, TensorRead, Window};
+    use binary_jolt_arith::family::segments::Rect;
+    use jolt_field::Zero;
+    use jolt_transcript::ClearDomain;
+
+    let zero = F128::zero();
+    let rect = Rect {
+        column: 0,
+        row: 2,
+        log_columns: 0,
+        log_rows: 1,
+    };
+    let claim = TensorClaim {
+        reads: vec![TensorRead {
+            rect,
+            windows: vec![Window::Eq(vec![zero])],
+            omitted: Vec::new(),
+        }],
+        value: zero,
+    };
+    let member = FamilyMember::draw(vec![claim], 1, 1, 0, &mut recorded_fixture(b"family"))?;
+    let columns = vec![zero; member.trace_columns()];
+    let mut tape = recorded_fixture(b"column-mix");
+    let _ = ColumnMix::draw(&member, &columns, zero, &mut tape, &ClearDomain)?;
+    blanked_separator_fails(&tape)
+}
+
 // keep: (c) the sparse projection merges comparison and wider decoder record suffixes
 #[test]
 fn joint_sparse_domain_keeps_both_record_heights() -> Result<(), Box<dyn Error>> {
@@ -120,8 +174,8 @@ fn m_record_domain_keeps_zero_round_members() -> Result<(), Box<dyn Error>> {
     let hosted = m_record_batches(configuration, 10, 2, Some((8, &pointer)))?;
     if scalar.len() != native.len()
         || scalar.len() >= hosted.len()
-        || scalar.get(2).map(|p| p.absorbed_blocks) != Some(0)
-        || native.get(2).map(|p| p.absorbed_blocks) != Some(0)
+        || scalar.get(2).map(|p| p.absorbed_blocks) != Some(1)
+        || native.get(2).map(|p| p.absorbed_blocks) != Some(1)
         || BinaryPhase::bytecode_mixing(1, 0, true).1
             != BinaryPhase::bytecode_mixing(1, 0, false).1 + 1
         || scalar.last().map(|p| p.absorbed_blocks)
@@ -292,6 +346,7 @@ fn binary_gather_physical_prices() -> Result<(), Box<dyn Error>> {
                     let loss = u64::from(m) + 1 + u64::from(last);
                     let applied = u32::from(bits.ok_or("unprotected binary gather")?.get());
                     let projected = binary_bridge_phases(usize::from(m), last)?;
+                    let projected = projected.first().ok_or("missing projected gather")?;
                     if phase::loss(&groups) != loss
                         || phase::elements(&groups) != usize::from(m) + if last { 9 } else { 5 }
                         || applied != (loss - 1).bit_width().max(1)

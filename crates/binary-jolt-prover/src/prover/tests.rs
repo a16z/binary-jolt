@@ -34,6 +34,8 @@ mod writers;
 // keep: (c) tied singleton tiles in a capacity-three family reduce all four product claims
 #[test]
 fn binary_product_endpoints_match_boolean_sums_at_random_points() {
+    use super::device_witness_tests::extract_device_sidecars;
+    use crate::family::FamilyWitness;
     use crate::stages::hosted::gf;
     use binary_jolt_verifier::bitz::bridge::gf::register;
     use binary_jolt_verifier::points::{eq, eq_index};
@@ -73,6 +75,51 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
         .unwrap()
         .committed_trace(trace, checked.families())
         .unwrap();
+    let (sidecars, post) = extract_device_sidecars(witness);
+    use crate::family::{decode_device_sidecars, DeviceRecords};
+    use crate::plane::{DeviceExecId, PrecompileCycles};
+    let cycles = witness.cycle_count();
+    let inputs = Arc::new(DeviceRecords::new(sidecars, post, cycles).unwrap());
+    let precompile = PrecompileCycles::from_device_sidecars(cycles, &inputs.sidecars).unwrap();
+    let gf_count = precompile.gf_pairs().len();
+    let decoded = decode_device_sidecars(cycles, false, &inputs, gf_count).unwrap();
+    assert!(decode_device_sidecars(cycles, false, &inputs, gf_count + 1).is_err());
+    let device = FamilyWitness::from_decoded_device_sidecars(
+        checked.families(),
+        decoded,
+        None,
+        Arc::new(precompile),
+        inputs,
+        Some(DeviceExecId {
+            plan_token: 1,
+            cut: 0,
+            program: [0; 32],
+            arena_generation: 1,
+        }),
+    )
+    .unwrap();
+    let device_products = gf::prepare(&checked, None, device.as_ref()).unwrap();
+    let dense_products = gf::prepare(&checked, Some(witness), family.as_ref()).unwrap();
+    assert_eq!(device_products.len(), dense_products.len());
+    for ((gpu, kind, native), (cpu, expected, dense)) in
+        device_products.into_iter().zip(dense_products)
+    {
+        assert_eq!(kind, expected);
+        assert_eq!(native.record_cycles, dense.record_cycles);
+        for column in &native.sources {
+            assert_eq!(
+                column.values.is_device_native(),
+                column.source.reflected([0, 1, 2]).is_none()
+            );
+        }
+        let tau = [F128::from_raw(17); 2];
+        let gpu = gpu.member(&tau).unwrap();
+        let cpu = cpu.member(&tau).unwrap();
+        assert_eq!(
+            gpu.outer_product().unwrap().rows,
+            cpu.outer_product().unwrap().rows
+        );
+    }
     let mask = u128::from(u64::MAX);
     let (left, right) = (mask - 2, mask - 4);
     let [a, b, d] = [left | (1 << 64), right | (2 << 64), 7 | (4 << 64)].map(F128::from_raw);
@@ -138,7 +185,7 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
                 assert_eq!(gather.source, column.source);
                 for (rank, &cycle) in native.record_cycles.iter().enumerate() {
                     let record = [0, 1].map(|i| F128::from_raw(((rank >> i) & 1) as u128));
-                    let word = column.values.word(cycle);
+                    let word = column.values.word(cycle).unwrap();
                     for bit in 0..64_u64 {
                         if word >> bit & 1 == 1 {
                             let bits = [0, 1, 2, 3, 4, 5]

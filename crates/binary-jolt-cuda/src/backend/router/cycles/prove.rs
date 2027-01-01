@@ -87,7 +87,7 @@ impl CudaSession<'_> {
         let has_crossings = straddle_records.iter().any(Option::is_some);
         let crossings = if has_crossings {
             let expected_records =
-                [0, 1].map(|i| straddle_records[i].map(|exp| (exp, witness.straddles[i].len())));
+                [0, 1].map(|i| straddle_records[i].map(|exp| (exp, witness.straddles[i].live())));
             let ensured = self.with_router_trace(proof, |trace| {
                 self.ensure_crossing_maps(proof, checked, trace, witness.witness.ram_port_events())
             })?;
@@ -107,7 +107,6 @@ impl CudaSession<'_> {
         };
 
         let (transcript, vectors, out) = transcript;
-        let view = witness.witness;
         let prepared = prepare_router_cycles_device(
             checked,
             kernels,
@@ -183,7 +182,11 @@ impl CudaSession<'_> {
                         }
                         self.take_resident_cycles(proof)
                     };
-                    CyclesLayout::prepare_hosted(self, &programs, resident).map_err(device)
+                    let maps = self.with_router_trace(proof, |trace| {
+                        let mut maps = trace.rank_maps.lock().map_err(|_| shape_error())?;
+                        Ok(std::mem::take(&mut *maps))
+                    })?;
+                    CyclesLayout::prepare_hosted(self, &programs, maps, resident).map_err(device)
                 })
                 .transpose()
         });
@@ -342,10 +345,7 @@ impl CudaSession<'_> {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok::<_, ScheduleError>((run, inputs, terminals))
             };
-            let (mut run, inputs, terminals) =
-                self.with_read_preparation(checked, kernels, view, || {
-                    self.with_router_trace(proof, execute)
-                })?;
+            let (mut run, inputs, terminals) = self.with_router_trace(proof, execute)?;
             if !attached.is_empty() {
                 let links = kernels
                     .session()

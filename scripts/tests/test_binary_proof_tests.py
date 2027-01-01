@@ -154,7 +154,7 @@ class BinaryProofTests(unittest.TestCase):
         result = self.run_suite(["all()"], suite_name="wire")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertFalse(self.calls.exists())
-        self.assertIn("expected 7abb29d8", self.summary.read_text())
+        self.assertIn("expected fc0669d1", self.summary.read_text())
         shutil.copyfile(ROOT / table, self.directory / table)
         result = self.run_suite([f"test(={ROW['test']})"], suite_name="wire")
         self.assertEqual(result.returncode, 1, result.stderr)

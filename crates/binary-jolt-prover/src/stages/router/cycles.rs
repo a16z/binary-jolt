@@ -18,7 +18,7 @@ use crate::plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord};
 use crate::prover::backend::CpuKernels;
 use crate::prover::bigint::ResidentBigintBridge;
 use crate::stages::hosted::{HostedOutcome, HostedRecorder};
-use crate::stages::link::ports::PortRecord;
+use crate::stages::link::ports::StraddleRows;
 use crate::stages::StageProver;
 use crate::state::{BinaryProofState, CycleMembers, HostCycles, PublishGather, TakeCycles};
 use binary_jolt_transcript::event::Sends;
@@ -140,7 +140,7 @@ pub struct LinkWitness<'a> {
     /// The cycles that fetched an `ADVICE` row; read only by flag links.
     pub advice: &'a [usize],
     /// Each straddle family's records, loads then stores.
-    pub straddles: &'a [Arc<Vec<PortRecord>>; 2],
+    pub straddles: &'a [StraddleRows; 2],
     /// Public ranks in replay order, for linear-time sparse cycle support.
     pub straddle_order: [Vec<usize>; 2],
 }

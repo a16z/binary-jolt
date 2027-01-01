@@ -77,10 +77,15 @@ impl CudaDriver {
     }
 
     pub(super) fn upload(&mut self, dst: Address, bytes: &[u8]) -> Result<(), KeccakGkrError> {
+        self.upload_owned(dst, bytes.into())
+    }
+
+    pub(super) fn upload_owned(
+        &mut self,
+        dst: Address,
+        source: Box<[u8]>,
+    ) -> Result<(), KeccakGkrError> {
         self.bind()?;
-        // The copy may read its source after this call returns, so it reads a copy that the
-        // driver keeps until the stream synchronizes, not the caller's slice.
-        let source: Box<[u8]> = bytes.into();
         let (src, len) = (source.as_ptr(), source.len() as u64);
         self.staging.push(source);
         // SAFETY: `src` stays in `staging` until the stream synchronizes; the caller sizes `dst`.

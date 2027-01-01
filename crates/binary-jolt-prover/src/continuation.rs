@@ -43,7 +43,7 @@ pub mod fixture;
 pub mod handoff;
 mod legality;
 #[cfg(not(target_os = "zkvm"))]
-mod port_events;
+pub(crate) mod port_events;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 pub use port_events::port_word_events;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
@@ -55,6 +55,7 @@ mod scout;
 mod seal;
 pub mod stream;
 mod validate;
+pub use crate::plane::DeviceExecId;
 use advice::ChunkAdvice;
 pub use budget::RecordBudget;
 use capacity::{CapacityPolicy, CapacityProfile};
@@ -76,7 +77,11 @@ pub use profile::{
     Declaration, DeclarationRule, EdgeRefusal, ProfileSource, RoleExponents, RunProfile,
 };
 pub use prove::{ChunkProver, OverlappedStream, ProvenChunk, StreamChunk};
-pub use scout::{PlannedChunk, ScoutCutter, ScoutTimings, ScoutedExecution, SkippedChunk};
+pub use scout::{
+    reserve_scout_chunk, DeviceChunkOutput, DevicePlannedChunk, DeviceSegmentFragment,
+    PlannedChunk, ScoutCutter, ScoutTimings, ScoutedExecution, SkippedChunk, StagedDeviceChunk,
+    SCOUT_BATCH_SIZE,
+};
 pub use seal::{
     ChunkSealer, ContinuationSnapshots, ResidentSnapshot, RetirementDropper, SnapshotSlotSide,
 };
@@ -86,8 +91,9 @@ pub use stream::{AsyncStreamPipeline, CertificateWire, CpuStreamError};
 use crate::{
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
+    family::FamilyWitness,
     key::StaticBytecode,
-    plane::{BinaryJoltWitness, CompactIngressInputs, TraceRef, WitnessTrace},
+    plane::{BinaryJoltWitness, DeviceChunkWitness, WitnessTrace},
     prover::{ProverPreprocessing, WitnessAdmission},
 };
 
@@ -106,7 +112,6 @@ struct BuiltChunk<B> {
     witness: BinaryJoltWitness,
     snapshot_out: Option<B>,
     admission: Option<WitnessAdmission>,
-    expand_input: Option<Arc<PrecomputedExpandInput>>,
 }
 
 impl From<BuiltChunk<Snapshot>> for ChunkWitness {
@@ -116,7 +121,6 @@ impl From<BuiltChunk<Snapshot>> for ChunkWitness {
             witness,
             snapshot_out,
             admission,
-            expand_input: _,
         } = chunk;
         Self {
             statement,
@@ -127,72 +131,40 @@ impl From<BuiltChunk<Snapshot>> for ChunkWitness {
     }
 }
 
-/// Constant padding tail matching the device expansion suffix contract.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PrecomputedConstantSuffix {
-    pub start: usize,
-    pub index: u32,
-    pub words: [u64; 8],
+/// An admitted device-only chunk ready for [`ChunkSealer::prove_device_chunk`],
+/// carrying compact sidecars and outgoing snapshot with no dense host `BitsRow` slab.
+pub struct DeviceAssembledChunk {
+    statement: Statement,
+    witness: DeviceChunkWitness,
+    snapshot_out: Option<SealSnapshot>,
+    admission: Option<WitnessAdmission>,
 }
 
-/// Compact device trace-expansion inputs emitted during `trace.expand`, ready
-/// for direct arena-tail DMA or pinned upload without a second CPU replay.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PrecomputedExpandInput {
-    pub checkpoints: Vec<u64>,
-    pub explicit: Vec<u64>,
-    pub tape: Vec<u64>,
-    pub patches: Vec<u64>,
-    pub last_next_pc: u64,
-    pub suffix: Option<PrecomputedConstantSuffix>,
-    pub cycles: usize,
-    pub prefix: usize,
-    pub word_count: usize,
-}
-
-impl PrecomputedExpandInput {
-    pub fn patch_count(&self) -> usize {
-        self.patches.len() / 2
+impl DeviceAssembledChunk {
+    pub fn statement(&self) -> &Statement {
+        &self.statement
     }
 
-    pub fn raw_bytes(&self) -> u64 {
-        let words = self.checkpoints.len() as u64
-            + self.explicit.len() as u64
-            + self.tape.len() as u64
-            + self.patches.len() as u64;
-        words.saturating_mul(mem::size_of::<u64>() as u64)
-    }
-}
-
-/// Owned, `Send` source of an admitted chunk's committed rows and canonical
-/// compact native inputs for background ingress preparation.
-#[derive(Clone, Debug)]
-pub struct CompactIngressSource {
-    witness: BinaryJoltWitness,
-    rows: Arc<[BitsRow]>,
-    has_family: bool,
-}
-
-impl CompactIngressSource {
-    pub fn rows(&self) -> &Arc<[BitsRow]> {
-        &self.rows
+    pub fn witness(&self) -> &DeviceChunkWitness {
+        &self.witness
     }
 
-    pub fn has_family(&self) -> bool {
-        self.has_family
+    pub fn admission(&self) -> Option<&WitnessAdmission> {
+        self.admission.as_ref()
     }
 
-    pub fn compact_inputs(&self) -> Option<CompactIngressInputs<'_>> {
-        let WitnessTrace::Narrow(packed) = &self.witness.trace else {
-            return None;
-        };
-        let trace = TraceRef::new(self.witness.view(), packed);
-        let trace = if self.has_family {
-            trace.with_native_prefix(&self.rows).ok()?
-        } else {
-            trace
-        };
-        trace.compact_ingress_inputs(&self.rows)
+    pub fn family_witness(&self) -> Option<&FamilyWitness> {
+        self.admission
+            .as_ref()
+            .and_then(WitnessAdmission::family_witness)
+    }
+
+    pub fn constant_tail(&self) -> Option<usize> {
+        self.witness.constant_tail()
+    }
+
+    pub fn snapshot_out_generation(&self) -> Option<u64> {
+        self.snapshot_out.as_ref().map(SealSnapshot::generation)
     }
 }
 
@@ -206,10 +178,6 @@ impl AssembledChunk {
 
     pub fn witness(&self) -> &BinaryJoltWitness {
         &self.0.witness
-    }
-
-    pub fn precomputed_expand_input(&self) -> Option<&Arc<PrecomputedExpandInput>> {
-        self.0.expand_input.as_ref()
     }
 
     /// The committed row slab passed to WHIR commit and trace expansion
@@ -238,30 +206,6 @@ impl AssembledChunk {
             .min()
             .filter(|&start| start < self.0.witness.cycle_count())
     }
-
-    /// Returns the admitted committed rows and canonical compact native inputs
-    /// when the chunk did not require layout recoding.
-    pub fn compact_ingress_source(&self) -> Option<CompactIngressSource> {
-        let admission = self.0.admission.as_ref()?;
-        if admission.has_relaid() {
-            return None;
-        }
-        let (rows, has_family) = if let Some(rows) = admission.family_rows() {
-            (Arc::clone(rows), true)
-        } else {
-            if self.0.witness.view().has_family_columns {
-                return None;
-            }
-            (Arc::clone(self.0.witness.bits()), false)
-        };
-        let source = CompactIngressSource {
-            witness: self.0.witness.clone(),
-            rows,
-            has_family,
-        };
-        let _ = source.compact_inputs()?;
-        Some(source)
-    }
 }
 
 impl From<ChunkWitness> for AssembledChunk {
@@ -273,7 +217,6 @@ impl From<ChunkWitness> for AssembledChunk {
                 .snapshot_out
                 .map(|snapshot| SealSnapshot::Host(Box::new(snapshot))),
             admission: chunk.admission,
-            expand_input: None,
         })
     }
 }
@@ -820,19 +763,14 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
             Some((real_cycles, pc_out, identity, snapshot))
         };
         let declared = cut.sizing.and_then(|s| s.declared);
-        let built = self.finish_built(witness, None, declared, r_in, pc_out, outgoing, false)?;
+        let built = self.finish_built(witness, declared, r_in, pc_out, outgoing, false)?;
         successor?;
         Ok(built)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "assembles the final admitted chunk from witness, precomputed expand input, and boundary metadata"
-    )]
     fn finish_built<B>(
         &mut self,
         witness: BinaryJoltWitness,
-        expand_input: Option<Arc<PrecomputedExpandInput>>,
         declared: Option<CapacityProfile>,
         r_in: Vec<u64>,
         pc_out: u64,
@@ -867,7 +805,6 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
             witness,
             snapshot_out: output,
             admission,
-            expand_input,
         })
     }
 
