@@ -14,7 +14,8 @@ use super::super::{access::width, segment::SegmentCodegen};
 use super::step::{access_flags, NO_DOMAIN_U32};
 use crate::transpile::TranspileError;
 
-pub(super) const X86_MAX_BB_LEN: usize = 16;
+// Bound the amount of interpreter work when a checkpoint splits a block.
+pub(super) const X86_MAX_BB_LEN: usize = 8;
 const MAX_JTAB_SLOTS: usize = 4_000_000;
 const BLOCKS_PER_SHARD: usize = 4096;
 
