@@ -274,6 +274,39 @@ pub struct RecordBudget {
     joint_row: Option<RegistrationDescriptor>,
 }
 
+/// The admission scan marks eight counters at a time for both prefix sums.
+#[derive(Clone, Copy)]
+pub(super) struct RecordUpdates {
+    groups: u64,
+    tail: bool,
+}
+
+impl RecordUpdates {
+    fn all(added: &[u64]) -> Self {
+        Self {
+            groups: (1_u64 << (added.len() / 8)) - 1,
+            tail: !added.len().is_multiple_of(8),
+        }
+    }
+
+    pub(super) fn apply(mut self, counts: &mut [u64], added: &[u64]) {
+        let (totals, tail) = counts.as_chunks_mut::<8>();
+        let (groups, rest) = added.as_chunks::<8>();
+        while self.groups != 0 {
+            let i = self.groups.trailing_zeros() as usize;
+            self.groups &= self.groups - 1;
+            for (total, &delta) in totals[i].iter_mut().zip(&groups[i]) {
+                *total += delta;
+            }
+        }
+        if self.tail {
+            for (total, &delta) in tail.iter_mut().zip(rest) {
+                *total += delta;
+            }
+        }
+    }
+}
+
 impl RecordBudget {
     pub(super) fn current_totals(&self) -> (&[u64], u64) {
         (&self.counts, self.m_records)
@@ -721,7 +754,7 @@ impl RecordBudget {
         census: &Census,
         added: &[u64],
         joint: &mut JointBudget,
-    ) -> Option<bool> {
+    ) -> Option<RecordUpdates> {
         if !joint.checked || added.len() != self.counts.len() {
             return None;
         }
@@ -736,7 +769,6 @@ impl RecordBudget {
                 next
             }
         };
-        let mut any_added = false;
         let mut m_added = 0_u64;
         let mut touched_chunks = 0_u64;
         let caps = r.capacities();
@@ -745,7 +777,6 @@ impl RecordBudget {
             if chunk.iter().fold(0_u64, |acc, &v| acc | v) == 0 {
                 continue;
             }
-            any_added = true;
             touched_chunks |= 1_u64 << chunk_idx;
             let base = chunk_idx * 8;
             for (offset, &delta) in chunk.iter().enumerate() {
@@ -766,7 +797,6 @@ impl RecordBudget {
         let tail_base = a_chunks.len() * 8;
         let tail_any = a_tail.iter().fold(0_u64, |acc, &v| acc | v) != 0;
         if tail_any {
-            any_added = true;
             for (offset, &delta) in a_tail.iter().enumerate() {
                 if delta == 0 {
                     continue;
@@ -782,7 +812,7 @@ impl RecordBudget {
                 }
             }
         }
-        if any_added
+        if (touched_chunks != 0 || tail_any)
             && self
                 .m_records
                 .checked_add(m_added)
@@ -796,23 +826,13 @@ impl RecordBudget {
             }
             ram.access = next_ram;
         }
-        if any_added {
-            let (c_chunks, c_tail) = self.counts.as_chunks_mut::<8>();
-            while touched_chunks != 0 {
-                let chunk_idx = touched_chunks.trailing_zeros() as usize;
-                touched_chunks &= touched_chunks - 1;
-                for (count, &delta) in c_chunks[chunk_idx].iter_mut().zip(&a_chunks[chunk_idx]) {
-                    *count += delta;
-                }
-            }
-            if tail_any {
-                for (count, &delta) in c_tail.iter_mut().zip(a_tail) {
-                    *count += delta;
-                }
-            }
-            self.m_records += m_added;
-        }
-        Some(any_added)
+        let updates = RecordUpdates {
+            groups: touched_chunks,
+            tail: tail_any,
+        };
+        updates.apply(&mut self.counts, added);
+        self.m_records += m_added;
+        Some(updates)
     }
 
     pub(super) fn check_added(&self, added: &[u64], stable_bucket: bool) -> Option<u64> {
