@@ -1316,7 +1316,7 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
         }
         hashes.push(call);
     }
-    let decoded = decode_device_sidecars(cycles, false, &compact(&hashes)).unwrap();
+    let decoded = decode_device_sidecars(cycles, false, &compact(&hashes), 0).unwrap();
     assert!(decoded.integer.is_none());
     assert!(decoded.calls.bigint_counts.iter().all(|&n| n == 0));
     let mut sparse = (*compact(&hashes).sidecars).clone();
@@ -1330,12 +1330,12 @@ fn parallel_device_sidecar_builders_match_serial_and_reject_invalid() {
     duplicate.port_pre_words = pre.into();
     assert!(DeviceRecords::new(duplicate, post.clone(), cycles).is_err());
     let mut resident = DeviceRecords::new(sparse, post, cycles).unwrap();
-    let live = decode_device_sidecars(cycles, false, &resident).unwrap();
+    let live = decode_device_sidecars(cycles, false, &resident, 0).unwrap();
     assert_eq!(live.calls.counts().keccak, decoded.calls.counts().keccak);
     assert_eq!(live.calls.bigint_counts[0], 1);
     assert_eq!(resident.decoded(), hashes);
     Arc::make_mut(&mut resident.sidecars).resident_keccak_counts[0] = counts[0] + 1;
-    assert!(decode_device_sidecars(cycles, false, &resident).is_err());
+    assert!(decode_device_sidecars(cycles, false, &resident, 0).is_err());
 
     let indexed = |calls: &[PortCycle]| {
         build_device_ram_ports(cycles, ram_words, &io, &Arc::new(compact(calls)))

@@ -54,18 +54,20 @@ impl<'a> Lanes<'a> {
     ) -> Result<(), KeccakGkrError> {
         // Bound the driver's retained host copies even for multi-GiB uploads.
         const CHUNK: usize = 64 * BLOCK;
-        let mut bytes = Vec::new();
         for (half, count) in self.counts.into_iter().enumerate() {
             for start in (0..count).step_by(CHUNK) {
                 let n = (count - start).min(CHUNK);
-                bytes.clear();
+                let mut bytes = Vec::with_capacity(n * size_of::<State>());
                 bytes.extend(
                     self.parts[half][start..start + n]
                         .iter()
                         .flatten()
                         .flat_map(|w| w.to_le_bytes()),
                 );
-                driver.upload(dst + (start * size_of::<State>()) as u64, &bytes)?;
+                driver.upload_owned(
+                    dst + (start * size_of::<State>()) as u64,
+                    bytes.into_boxed_slice(),
+                )?;
                 driver.synchronize()?;
             }
             dst += (count.div_ceil(BLOCK) * BLOCK * size_of::<State>()) as u64;

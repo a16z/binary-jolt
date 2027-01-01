@@ -202,6 +202,7 @@ pub(crate) fn decode_device_sidecars(
     cycles: usize,
     has_m: bool,
     inputs: &DeviceRecords,
+    gf_count: usize,
 ) -> Result<DecodedDeviceSidecars, BinaryJoltProverError> {
     let sidecars = &inputs.sidecars;
     let port_calls = &inputs.calls;
@@ -215,7 +216,16 @@ pub(crate) fn decode_device_sidecars(
             Vec::new(),
         ))
     });
-    let mut records = ExecutionRecords::default();
+    let carryless = sidecars
+        .binary_ops
+        .len()
+        .checked_sub(gf_count)
+        .ok_or_else(|| failure("GF count exceeds device binary operations"))?;
+    let mut records = ExecutionRecords {
+        gf: Vec::with_capacity(gf_count),
+        carryless: Vec::with_capacity(carryless),
+        ..ExecutionRecords::default()
+    };
     let mut calls = TraceCalls::empty();
     calls.bigint_counts = sidecars.resident_bigint_counts.map(u64::from);
     calls.bigint_calls = inputs.resident_bigint;
@@ -256,6 +266,9 @@ pub(crate) fn decode_device_sidecars(
             }
             _ => return Err(failure("unknown device binary op kind")),
         }
+    }
+    if records.gf.len() != gf_count {
+        return Err(failure("GF count differs from device replay"));
     }
     let expected = sidecars.resident_keccak_counts;
     let mut counts = [0_u32; 2];
