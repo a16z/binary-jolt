@@ -1163,20 +1163,12 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                         };
                                         batch.segments.push((segment, start));
                                     }
-                                    // A task starts at the old prefix. The cutter already
-                                    // computed the next prefix while admitting this segment.
-                                    plan.add_fragment(&segment, entry_row, None, None)?;
-                                    if any_added {
-                                        let (totals, _) = self
-                                            .cutter
-                                            .record_budget()
-                                            .ok_or(ChunkingError::Dimension)?
-                                            .current_totals();
-                                        if totals.len() != plan.counts.len() {
-                                            return Err(ChunkingError::Dimension.into());
-                                        }
-                                        plan.counts.copy_from_slice(totals);
-                                    }
+                                    plan.add_fragment(
+                                        &segment,
+                                        entry_row,
+                                        None,
+                                        any_added.then_some(added),
+                                    )?;
                                     if pending_batch.is_some() && pool.has_ready() {
                                         pool.poll_nonblocking();
                                         if pool.worker_failed || pool.rejected {

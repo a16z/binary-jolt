@@ -152,24 +152,24 @@ impl DynamicRam {
         let (nz_chunks, nz_tail) = nonzero.as_chunks_mut::<8>();
         let (d_chunks, d_tail) = deltas.as_chunks::<8>();
         let mut failed_at = None;
-        for (chunk_idx, (nz_chunk, d_chunk)) in nz_chunks.iter_mut().zip(d_chunks).enumerate() {
+        'outer: for (chunk_idx, (nz_chunk, d_chunk)) in
+            nz_chunks.iter_mut().zip(d_chunks).enumerate()
+        {
             if d_chunk.iter().fold(0_i64, |acc, &v| acc | v) == 0 {
                 continue;
             }
-            // Check all lanes before committing a group, so rollback only visits
-            // complete groups on failure here.
-            let mut next = [0_i64; 8];
-            let mut valid = true;
-            for ((out, &count), &delta) in next.iter_mut().zip(nz_chunk.iter()).zip(d_chunk) {
-                let (sum, overflow) = count.overflowing_add(delta);
-                *out = sum;
-                valid &= delta == 0 || (!overflow && sum >= 0);
+            let base = chunk_idx * 8;
+            for (offset, (count, &delta)) in nz_chunk.iter_mut().zip(d_chunk).enumerate() {
+                if delta == 0 {
+                    continue;
+                }
+                if let Some(total) = count.checked_add(delta).filter(|&n| n >= 0) {
+                    *count = total;
+                } else {
+                    failed_at = Some(base + offset);
+                    break 'outer;
+                }
             }
-            if !valid {
-                failed_at = Some(chunk_idx * 8);
-                break;
-            }
-            *nz_chunk = next;
         }
         if failed_at.is_none() {
             let tail_base = nz_chunks.len() * 8;
