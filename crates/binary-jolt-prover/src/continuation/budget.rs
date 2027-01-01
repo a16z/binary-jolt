@@ -50,7 +50,7 @@ use crate::{
     family::{exponents_from_counts, FamilyCallCounts},
     prover::ProverPreprocessing,
 };
-use binary_jolt_tracer::segment::{Census, RecordDomains, Segment, SegmentError};
+use binary_jolt_tracer::segment::{Census, RecordDomains, SegmentError};
 
 /// A chunk's records in the units its header declares. BitZ uses the class
 /// counts in `m` and `bigint`. The family exponents use `calls` and `straddles`.
@@ -711,34 +711,6 @@ impl RecordBudget {
             if !ram.add_window(census.highest_word, &census.nonzero_delta) {
                 return false;
             }
-        }
-        self.add_counts(added, m_added);
-        true
-    }
-
-    pub(super) fn try_accept_reserved_batch(
-        &mut self,
-        segments: &[Segment],
-        added: &[u64],
-        joint: &mut JointBudget,
-    ) -> bool {
-        if !joint.checked || self.reservation.is_none() {
-            return false;
-        }
-        // Nonnegative record totals bound every prefix under unchanged capacities.
-        // RAM deltas are signed, so validate each transition before committing any.
-        let Some(m_added) = self.check_added(added, true) else {
-            return false;
-        };
-        if let JointRam::Dynamic(ram) = &mut joint.ram {
-            let mut next = (**ram).clone();
-            for segment in segments {
-                let census = &segment.census;
-                if !next.add_window(census.highest_word, &census.nonzero_delta) {
-                    return false;
-                }
-            }
-            **ram = next;
         }
         self.add_counts(added, m_added);
         true
