@@ -42,7 +42,7 @@ use crate::device::table::DeviceCopy;
 use crate::device::whir::snapshot::ContinuationSlots;
 use crate::device::whir::{AuxiliaryWhir, OpeningPlan};
 
-const EXPAND: u32 = 0;
+pub(crate) const EXPAND: u32 = 0;
 pub(crate) const COMMIT: u32 = 1;
 // Populated M proofs expand the trace before the front gathers its records.
 pub(crate) const BITZ_FRONT: u32 = 2;
@@ -121,6 +121,15 @@ impl Shape {
             variable_trace_rows: false,
             tables: PlanBuilder::new(),
         }
+    }
+
+    /// A shape whose arena allocates only explicitly declared tables, without
+    /// full proof stage estimates.
+    #[cfg(test)]
+    pub fn tables_only(log_t: u32) -> Self {
+        let mut shape = Self::new(log_t, 1, Vec::new());
+        shape.storage = Storage::Oracles;
+        shape
     }
 
     /// Runs `declare` on this shape and withdraws every table it declared when

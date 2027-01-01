@@ -360,7 +360,11 @@ fn slot_bound(
         }
         let last = present.iter().rposition(|&live| live);
         let mut run = if last.is_none() && mix_when_empty {
-            Envelope::of(&[BinaryPhase::scheduled(1, 0, 2, 0); 2])
+            // The slot routing batch absorbs the engine's phase separator once.
+            Envelope::of(&[
+                BinaryPhase::scheduled(1, 0, 2, 1),
+                BinaryPhase::scheduled(1, 0, 2, 0),
+            ])
         } else {
             Envelope::of(&[])
         };
@@ -482,7 +486,7 @@ pub(super) fn column_records(
 mod tests {
     use super::*;
 
-    // keep: (b) only the last active gather shares its squeeze with the slot mix
+    // keep: (b) only the last active gather shares its charge with the slot mix
     #[test]
     fn binary_slot_prices_follow_active_families() -> Result<(), Box<dyn Error>> {
         let absent = RecordAxis::from_values([None]);

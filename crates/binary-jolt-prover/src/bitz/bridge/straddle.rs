@@ -11,13 +11,15 @@ use crate::error::BinaryJoltProverError;
 use crate::family::FamilyWitness;
 use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
 use crate::plane::{BinaryJoltPlane, DigitWord};
-use crate::stages::hosted::device::StraddleProjection;
+use crate::stages::hosted::device::{StraddleMap, StraddleProjection};
 use crate::stages::hosted::HostedProver;
-use crate::stages::link::ports::straddle::{live_reads, StraddleRead};
-use crate::stages::link::ports::PortRecord;
+#[cfg(test)]
+use crate::stages::link::ports::straddle::StraddleRead;
+use crate::stages::link::ports::StraddleRows;
 use crate::state::{
     BinaryProofState, GatherSource, HostMembers, MemberGroup, TakeGatherPiece, TakeHostedOutcomes,
 };
+use binary_jolt_arith::Layout;
 use binary_jolt_kernels::router::cycle::{CycleSupport, SparseCycleColumn};
 use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output;
@@ -129,22 +131,18 @@ impl FoldState {
 
 /// One parallel pass over the tiled records sharing one prefix-equality table
 /// and thread-local banks. Retains bit sums per tile for the slot rounds.
-fn fold_tiles(
-    point: &ValuePoint,
-    reads: &[StraddleRead],
-    records: &[PortRecord],
-) -> ResultOf<(Vec<F128>, TileSums)> {
+fn fold_tiles(point: &ValuePoint, records: &StraddleRows) -> ResultOf<(Vec<F128>, TileSums)> {
     const CHUNK: usize = 2048;
     let mut values = vec![F128::default(); 3 + point.slot];
     let tensors = point.terms[0].table_tensors();
-    if reads.len() != records.len()
+    if !records.valid_lengths()
         || point.terms[1..]
             .iter()
             .any(|term| term.term_count() != tensors.len())
     {
         return Err(shape());
     }
-    let (tile_ranges, max_point) = tile_layout(&point.terms[0], reads.len(), None)?;
+    let (tile_ranges, max_point) = tile_layout(&point.terms[0], records.len(), None)?;
     let delta = (point.slot == 1)
         .then(|| equality_table(&point.theta))
         .transpose()
@@ -178,12 +176,12 @@ fn fold_tiles(
                     local_range,
                     F128::one(),
                     |rank, weight| {
-                        let read = &reads[base + rank];
+                        let read = records.read(base + rank).ok_or_else(shape)?;
                         // Each tile is a live prefix followed by neutral reservations.
-                        if read.ordinal.is_some() != records[base + rank].flavour.is_some()
+                        if read.ordinal.is_some() != records.active(base + rank)
                             || read.ordinal.is_some_and(|ordinal| {
-                                ordinal >= reads.len()
-                                    || (rank != 0 && reads[base + rank - 1].ordinal.is_none())
+                                ordinal >= records.len()
+                                    || (rank != 0 && records.ordinal(base + rank - 1).is_none())
                             })
                         {
                             return Err(shape());
@@ -195,7 +193,7 @@ fn fold_tiles(
                             accumulate_nibble_word(&mut state.banks[k].positions, word, weight);
                         }
                         if let Some(delta) = &delta {
-                            let [(_, lanes)] = records[base + rank].words.as_slice() else {
+                            let Some(lanes) = records.delta(base + rank) else {
                                 return Err(shape());
                             };
                             if lanes.len() * 64 > delta.len() {
@@ -237,7 +235,44 @@ fn fold_tiles(
             }
         }
     }
+    finish_values(point, values, sums)
+}
+
+fn placed_values(point: &ValuePoint, bits: &[F128]) -> ResultOf<(Vec<F128>, TileSums)> {
+    let tensors = point.terms[0].table_tensors();
+    let width = 64 * (3 + 2 * point.slot);
+    if point.slot > 1 || bits.len() != tensors.len() * width {
+        return Err(shape());
+    }
+    let mut values = vec![F128::zero(); 3 + point.slot];
+    let delta = (point.slot == 1)
+        .then(|| equality_table(&point.theta))
+        .transpose()
+        .map_err(|_| shape())?;
+    let mut sums: TileSums = std::array::from_fn(|_| Vec::with_capacity(tensors.len()));
+    for (tensor, tile) in tensors.iter().zip(bits.chunks_exact(width)) {
+        for (bank, word) in sums.iter_mut().zip(tile.as_chunks::<64>().0) {
+            bank.push(word.to_vec());
+        }
+        if let Some(eq) = &delta {
+            if eq.len() != 128 {
+                return Err(shape());
+            }
+            values[3] += tensor.coefficient * dot(eq, &tile[3 * 64..]);
+        }
+    }
+    finish_values(point, values, sums)
+}
+
+fn finish_values(
+    point: &ValuePoint,
+    mut values: Vec<F128>,
+    sums: TileSums,
+) -> ResultOf<(Vec<F128>, TileSums)> {
     for (k, term) in point.terms.iter().enumerate() {
+        if term.term_count() != sums[k].len() {
+            return Err(shape());
+        }
         values[k] = term
             .table_tensors()
             .iter()
@@ -271,7 +306,7 @@ fn tables(omega: &Omega, sums: Vec<Vec<F128>>) -> ResultOf<GatherTables> {
 
 fn project_memory(
     registration: &Registration,
-    reads: &[StraddleRead],
+    records: &StraddleRows,
     r_bit: &[F128],
     alpha: F128,
     words: &mut [RamMemoryWord<F128>],
@@ -285,7 +320,7 @@ fn project_memory(
     };
     if provider != other
         || provider != registration.geometry.provider
-        || pairs.len() != live_reads(reads)
+        || pairs.len() != records.live()
         || !tail.is_empty()
         || r_bit.len() != WORD_BITS
         || low.term_count() != high.term_count()
@@ -293,7 +328,7 @@ fn project_memory(
         return Err(shape());
     }
     let m = registration.geometry.records;
-    let (tile_ranges, max_point) = tile_layout(low, reads.len(), Some(m))?;
+    let (tile_ranges, max_point) = tile_layout(low, records.len(), Some(m))?;
     if tile_ranges.is_empty() {
         return Ok(());
     }
@@ -319,7 +354,7 @@ fn project_memory(
             0..range.len(),
             F128::one(),
             |local, weight| {
-                let Some(ordinal) = reads[range.start + local].ordinal else {
+                let Some(ordinal) = records.ordinal(range.start + local) else {
                     return Ok(());
                 };
                 *pairs.get_mut(ordinal).ok_or_else(shape)? = [
@@ -341,6 +376,7 @@ pub(crate) struct Run {
     target: Option<F128>,
     pub bound: Bound,
     pub ram_residual: F128,
+    layout: Option<Layout>,
 }
 
 impl Run {
@@ -350,7 +386,10 @@ impl Run {
     )]
     pub fn queue<S: BitsCommitmentScheme, T: PreparedTranscript, B: ?Sized, D: DigitWord>(
         checked: &CheckedInputs<'_, S>,
-        resident: bool,
+        (resident, mut placed_sums): (
+            bool,
+            impl FnMut(usize, &[OmegaTensor]) -> ResultOf<Vec<F128>>,
+        ),
         family: Option<&FamilyWitness>,
         kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
         transcript: &mut T,
@@ -360,6 +399,7 @@ impl Run {
     ) -> ResultOf<Self> {
         let _span = tracing::info_span!("bitz.bridge.straddle_prefix").entered();
         let mut run = Self {
+            layout: Some(checked.layout().clone()),
             resident,
             ..Self::default()
         };
@@ -378,11 +418,14 @@ impl Run {
                     .writing(|nonce| wire.append("straddle.value", "nonce", &nonce.to_le_bytes())),
             )?;
             let family = family.ok_or_else(shape)?;
-            let (values, [trace, low, high]) = fold_tiles(
-                &point,
-                &family.straddle_reads[point.slot],
-                &family.straddles[point.slot],
-            )?;
+            let rows = &family.straddles[point.slot];
+            let (values, [trace, low, high]) = if rows.placed() {
+                let _ = tile_layout(&point.terms[0], rows.len(), None)?;
+                let sums = placed_sums(point.slot, point.terms[0].table_tensors())?;
+                placed_values(&point, &sums)?
+            } else {
+                fold_tiles(&point, rows)?
+            };
             let sent = sends.send(&straddle_value_event(point.slot).1, &values);
             wire.fields("straddle.value", &sent);
             let mut vectors = vectors
@@ -438,7 +481,6 @@ impl Run {
         let _span = tracing::info_span!("bitz.bridge.straddle_cycles").entered();
         let outcomes = kernels.apply_state(TakeHostedOutcomes(MemberGroup::StraddlePrefix));
         let family = family.ok_or_else(shape)?;
-        let witness = family.straddle_witness.as_deref().ok_or_else(shape)?;
         let r_bit = slot_point.get(..6).ok_or_else(shape)?;
         let first = outcomes.first().ok_or_else(shape)?;
         self.alpha = first.coefficient;
@@ -457,7 +499,14 @@ impl Run {
             .map(|r| r.trace.source)
             .collect();
         let plan = self.registrations.plan();
-        let native = NativeColumns::new(witness, log_t, &sources, plan.reads())?;
+        let native = match family.straddle_witness.as_deref() {
+            Some(witness) => NativeColumns::new(witness, log_t, &sources, plan.reads())?,
+            None if family.is_device_only() => {
+                let layout = self.layout.as_ref().ok_or_else(shape)?;
+                NativeColumns::device(layout, log_t, &sources, plan.reads())?
+            }
+            None => return Err(shape()),
+        };
         let alpha = self.alpha;
         let completion = Arc::new(CycleCompletion::default());
         let mut residual = F128::zero();
@@ -465,7 +514,7 @@ impl Run {
             residual += source.residual();
             self.ram_residual += ram.residual();
         }
-        let (weights, member) = if self.resident {
+        let (weights, member) = if self.resident || family.has_placed_crossings() {
             let mut projections = Vec::with_capacity(sources.len());
             let mut weights = Vec::with_capacity(sources.len());
             for registration in &self.registrations.0 {
@@ -478,7 +527,14 @@ impl Run {
                 projections.push(StraddleProjection {
                     gather: registration.trace.clone(),
                     alpha,
-                    records: Arc::clone(records),
+                    records: if records.placed() {
+                        StraddleMap::Placed {
+                            slot: registration.slot,
+                            ranks: records.len(),
+                        }
+                    } else {
+                        StraddleMap::Host(records.port_records().ok_or_else(shape)?)
+                    },
                 });
                 weights.push(
                     SparseCycleColumn::from_support(log_t, CycleSupport::default())
@@ -535,11 +591,10 @@ impl Run {
             .par_iter()
             .map(|registration| {
                 let records = &family.straddles[registration.slot];
-                let reads = &family.straddle_reads[registration.slot];
-                let live = reads.len();
-                if records.len() != live {
+                if !records.valid_lengths() {
                     return Err(shape());
                 }
+                let live = records.len();
                 let (tile_ranges, max_point) = tile_layout(
                     &registration.trace.omega,
                     live,
@@ -576,13 +631,17 @@ impl Run {
                                     scale,
                                     |local, weight| {
                                         let rank = range.start + local;
-                                        let cycle = records[rank].cycle;
-                                        if cycle >= trace {
+                                        let cycle = records.cycle(rank).ok_or_else(shape)?;
+                                        if cycle >= trace
+                                            || records
+                                                .ordinal(rank)
+                                                .is_some_and(|ordinal| ordinal >= live)
+                                        {
                                             return Err(shape());
                                         }
                                         cyc_out[rank - start] = cycle;
                                         w_out[rank - start] =
-                                            reads[rank].ordinal.map_or(F128::zero(), |_| weight);
+                                            records.ordinal(rank).map_or(F128::zero(), |_| weight);
                                         Ok(())
                                     },
                                 )?;
@@ -601,7 +660,7 @@ impl Run {
                 };
                 let support = if alpha.is_zero() || live == 0 {
                     CycleSupport::default()
-                } else if records.iter().all(|record| record.flavour.is_some()) {
+                } else if records.active_count() == live {
                     gather(&cycles, &unscaled, &tile_ranges)?
                 } else {
                     // Neutral records read no trace row, and each class's live
@@ -609,9 +668,7 @@ impl Run {
                     let (mut live, mut ranges) = (Vec::new(), Vec::new());
                     for range in &tile_ranges {
                         let start = live.len();
-                        let ranks = range
-                            .clone()
-                            .filter(|&rank| records[rank].flavour.is_some());
+                        let ranks = range.clone().filter(|&rank| records.active(rank));
                         live.extend(ranks.map(|rank| (cycles[rank], unscaled[rank])));
                         ranges.push(start..live.len());
                     }
@@ -651,16 +708,16 @@ impl Run {
         let words = &mut memory.words;
         let start = words.len();
         let count = family
-            .straddle_reads
+            .straddles
             .iter()
-            .map(|reads| 2 * live_reads(reads))
+            .map(|reads| 2 * reads.live())
             .sum::<usize>();
         words.resize(start + count, RamMemoryWord::default());
         let mut remaining = &mut words[start..];
         for registration in &self.registrations.0 {
-            let reads = &family.straddle_reads[registration.slot];
+            let reads = &family.straddles[registration.slot];
             let (destination, rest) = remaining
-                .split_at_mut_checked(2 * live_reads(reads))
+                .split_at_mut_checked(2 * reads.live())
                 .ok_or_else(shape)?;
             remaining = rest;
             project_memory(registration, reads, r_bit, self.alpha, destination)?;
@@ -711,6 +768,8 @@ mod tests {
         let mut reads = Vec::new();
         let mut rows = Vec::new();
         let mut expected = vec![F128::default(); 3 + slot];
+        let width = (3 + 2 * slot) * 64;
+        let mut device_sums = vec![F128::zero(); width * logs.len()];
         for (class, &log) in logs.iter().enumerate() {
             let start = reads.len();
             let high = eq_index(&records[log..], start >> log)?;
@@ -726,13 +785,17 @@ mod tests {
                 let source = 1 << ((rank + 43) % 64);
                 let row = straddle_record(kind, class, ordinal, 0, old, source);
                 let weight = eq_index(&records, rank)?;
+                let local = eq_index(&records[..log], rank - start)?;
                 for (i, word) in [source, old[0], old[1]].into_iter().enumerate() {
-                    expected[i] += weight * maps[i][class].table()[word.trailing_zeros() as usize];
+                    let bit = word.trailing_zeros() as usize;
+                    device_sums[class * width + i * 64 + bit] += local;
+                    expected[i] += weight * maps[i][class].table()[bit];
                 }
                 for (_, lanes) in &row.words {
                     for (lane, &word) in lanes.iter().enumerate() {
                         for bit in 0..64 {
                             if word >> bit & 1 != 0 {
+                                device_sums[class * width + (3 + lane) * 64 + bit] += local;
                                 expected[3] += weight * delta[64 * lane + bit];
                             }
                         }
@@ -760,8 +823,12 @@ mod tests {
         let largest = logs[0];
         let scratch = (2 << (largest / 2)) + (2 << largest.div_ceil(2)) - 2;
         TILE_SCRATCH.set(0);
-        let reference = fold_tiles(&point, &reads, &rows)?;
+        let indexed = StraddleRows::host(Arc::new(rows), Arc::new(reads.clone()));
+        let reference = fold_tiles(&point, &indexed)?;
         assert_eq!(reference.0, expected);
+        assert_eq!(placed_values(&point, &device_sums)?, reference);
+        let _ = device_sums.pop();
+        assert!(placed_values(&point, &device_sums).is_err());
         assert_eq!(TILE_SCRATCH.get(), scratch);
 
         let provider = [PortProvider::StraddleLoad, PortProvider::StraddleStore][slot];
@@ -790,7 +857,7 @@ mod tests {
         let r_bit = [element(85); WORD_BITS];
         let mut words = vec![RamMemoryWord::default(); 2 * live];
         TILE_SCRATCH.set(0);
-        project_memory(&registration, &reads, &r_bit, alpha, &mut words)?;
+        project_memory(&registration, &indexed, &r_bit, alpha, &mut words)?;
         assert_eq!(TILE_SCRATCH.get(), scratch);
         for (_, lane, omega) in registration.ram.port_weights() {
             let reference = prefix_weights(omega, m, &r_bit, live)?;

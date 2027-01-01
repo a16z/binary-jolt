@@ -211,7 +211,7 @@ would still leave several of these runs at twice the charged error.
 Three cases keep draws in one run without a separator, and the charges price them as follows. The
 binary membership point and its five coefficients draw in one run, and the verifier charges their
 summed loss, \\(m+1\\), as described above. The native lane pair after the last binary or
-straddle gather enters the slot claim in the same linear combination as the gather and adds no loss.
+straddle gather, or after the M gather when M is the only family, enters the slot claim in the same linear combination as the gather and adds no loss.
 A WHIR or prime-sampling phase carries its own error bound and shares its run only with draws of
 no loss, such as the chunk seal.
 

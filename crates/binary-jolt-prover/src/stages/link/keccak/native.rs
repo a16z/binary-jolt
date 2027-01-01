@@ -1,10 +1,10 @@
 use super::{failure, KeccakProverError};
+use crate::family::KeccakRows;
 use binary_jolt_arith::{keccak::KeccakPartition, records::KeccakRecord, BitLinearMap};
 use binary_jolt_keccak::{Error as ReductionError, ProveError};
 use binary_jolt_kernels::memory::ports::{RamPortEvents, RamPortId, RamPortWord};
 use binary_jolt_verifier::points::{eq_index, equality_table};
 use binary_jolt_verifier::stages::link::binary::descriptor::KeccakRecordShape;
-use binary_jolt_verifier::stages::link::keccak_port::KeccakPortRecord;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
 use jolt_field::{Accumulator, F128Accumulator, One, Zero, F128};
 use rayon::prelude::*;
@@ -13,23 +13,20 @@ use std::borrow::Cow;
 fn read_words(
     partition: KeccakPartition,
     index: usize,
-    record: &KeccakPortRecord,
-    events: &[RamPortWord],
+    records: KeccakRows<'_>,
+    events: impl Iterator<Item = RamPortWord>,
     writer: usize,
     output: &mut [u64],
 ) -> Result<[u64; 25], KeccakProverError> {
     let family = RamPortPlan::keccak_family(partition);
     let [first, second] = partition.flavours();
-    let call = match record.flags {
+    let call = match records.header(index).flags {
         [true, false] => first,
         [false, true] => second,
         _ => return Err(failure("Keccak live record must select one flavour").into()),
     };
     let mut words = [[None; 25]; 3];
-    for event in events
-        .iter()
-        .filter(|event| (event.id.family, event.id.record) == (family, index))
-    {
+    for event in events.filter(|event| (event.id.family, event.id.record) == (family, index)) {
         let entry = words
             .get_mut(event.id.port)
             .and_then(|port| port.get_mut(event.id.lane))
@@ -59,14 +56,18 @@ fn read_words(
             .old()
             .ok_or_else(|| failure("Keccak RamPre word missing"))
     })?;
-    for (lane, (word, &committed)) in output.iter_mut().zip(&record.increment).enumerate() {
+    for (lane, word) in output.iter_mut().enumerate() {
         let access = get(writer, lane)?;
         let pre = access
             .old()
             .ok_or_else(|| failure("Keccak write is missing RamPre"))?;
         let delta = access
             .delta()
-            .filter(|&delta| delta == committed)
+            .filter(|&delta| match records {
+                KeccakRows::Host(rows) => delta == rows[index].increment[lane],
+                // The placement kernel checks every post word against round 24.
+                KeccakRows::Resident(_) => true,
+            })
             .ok_or_else(|| failure("Keccak RAM delta differs from the committed delta"))?;
         *word = pre ^ delta;
     }
@@ -74,7 +75,7 @@ fn read_words(
 }
 
 pub(crate) struct RecordEvaluations<'a> {
-    records: &'a [KeccakPortRecord],
+    records: KeccakRows<'a>,
     pub(super) inputs: Vec<[u64; 25]>,
     ram_output: Vec<F128>,
     point: &'a [F128],
@@ -83,12 +84,12 @@ pub(crate) struct RecordEvaluations<'a> {
 
 impl<'a> RecordEvaluations<'a> {
     pub(super) fn new(
-        records: &'a [KeccakPortRecord],
+        records: KeccakRows<'a>,
         inputs: Vec<[u64; 25]>,
         point: &'a [F128],
     ) -> Result<Self, KeccakProverError> {
-        if inputs.len() > records.len()
-            || records.len() > 1usize.checked_shl(point.len() as u32).unwrap_or(0)
+        let capacity = records.len();
+        if inputs.len() > capacity || capacity > 1usize.checked_shl(point.len() as u32).unwrap_or(0)
         {
             return Err(failure("Keccak record table and point dimensions").into());
         }
@@ -98,7 +99,7 @@ impl<'a> RecordEvaluations<'a> {
             equality_table(point)?
         };
         Ok(Self {
-            records: &records[..inputs.len()],
+            records,
             inputs,
             ram_output: Vec::new(),
             point,
@@ -108,14 +109,11 @@ impl<'a> RecordEvaluations<'a> {
 
     pub(super) fn read(
         partition: KeccakPartition,
-        records: &'a [KeccakPortRecord],
+        records: KeccakRows<'a>,
         events: &RamPortEvents,
         point: &'a [F128],
     ) -> Result<Self, KeccakProverError> {
-        let live = records
-            .iter()
-            .rposition(|record| record.flags.iter().any(|&flag| flag))
-            .map_or(0, |last| last + 1);
+        let live = records.live();
         let (writer, abi) = partition
             .writer()
             .ok_or_else(|| failure("Keccak writer missing"))?;
@@ -129,17 +127,16 @@ impl<'a> RecordEvaluations<'a> {
         let ram_output = table
             .inputs
             .par_iter_mut()
-            .zip(&records[..live])
             .zip(&table.weights[..live])
             .with_min_len(256)
             .enumerate()
-            .try_fold(zero, |mut lanes, (index, ((input, record), &weight))| {
+            .try_fold(zero, |mut lanes, (index, (input, &weight))| {
                 let mut output = [0; 25];
                 *input = read_words(
                     partition,
                     index,
-                    record,
-                    events.at(record.cycle),
+                    records,
+                    events.group_at(records.header(index).cycle).words(),
                     writer,
                     &mut output[..abi.words],
                 )?;
@@ -212,13 +209,12 @@ impl<'a> RecordEvaluations<'a> {
         }
         let weights = self.weights(point)?;
         let zero = || [F128::zero(); 2];
-        Ok(self
-            .records
-            .par_iter()
+        Ok((0..self.inputs.len())
+            .into_par_iter()
             .zip(weights.as_ref())
             .with_min_len(256)
             .fold(zero, |mut flags, (record, &weight)| {
-                for (value, flag) in flags.iter_mut().zip(record.flags) {
+                for (value, flag) in flags.iter_mut().zip(self.records.header(record).flags) {
                     if flag {
                         *value += weight;
                     }
@@ -241,7 +237,7 @@ impl<'a> RecordEvaluations<'a> {
         let lanes = equality_table(&point[6..11])?;
         let weights = self.weights(&point[11..])?;
         let zero = || [[F128Accumulator::default(); 25]; 2];
-        let records = &self.records[..self.inputs.len()];
+        let records = &self.records.host()?[..self.inputs.len()];
         let lane_sums = records
             .par_iter()
             .zip(&self.inputs)

@@ -232,13 +232,13 @@ pub(in crate::bitz::bridge) fn resident_tables(
             .enumerate()
             .map(|(chunk, cycles)| {
                 let mut columns = vec![vec![0_u64; cycles.len()]; sources];
-                let mut cursor = events.cursor(cycles[0]);
+                let mut cursor = events.group_cursor(cycles[0]);
                 let mut present = vec![false; ports];
                 let mut accesses = vec![None; lanes.len()];
                 for (row, &cycle) in cycles.iter().enumerate() {
                     present.fill(false);
                     accesses.fill(None);
-                    for word in cursor(cycle) {
+                    for word in cursor(cycle).words() {
                         let id = word.id;
                         if id.family != family || id.record != chunk * PORT_CHUNK + row {
                             continue;
