@@ -473,11 +473,15 @@ intermediates. Match every read to direct evaluation and check the same weights 
 
 Rulings for the split reads:
 
-- A stage domain declares public digits with `crates/binary-jolt-verifier/src/domain.rs::StageDomain::PUBLIC_DIGIT`,
-  which reads its value as a field element. Only such a domain, the clear domain among them, keeps the
-  combined read: the direct digits and one combined read, 9 sends at the fixture. Every other domain,
-  whatever its value type, sends and opens the split reads. That one capability fixes the sent width,
-  the terminal, the claims and the later reduction's plan, and no caller picks a form.
+- The row's activity picks the layout, and the stage domain does not. A class that the records host
+  activates, one of a zero-knowledge row, sends and opens the split reads. Every other class keeps the
+  combined read: the direct digits and one combined read, 9 sends at the fixture. That one choice fixes
+  the sent width, the terminal, the claims and the later reduction's plan, and no caller picks a form.
+- Only a domain that declares public digits with
+  `crates/binary-jolt-verifier/src/domain.rs::StageDomain::PUBLIC_DIGIT`, which reads its value as a
+  field element, can open the combined read, since it weights each mirror by its digit. When the
+  domain and the row differ, the row governs: a combined read in a domain without public digits is a
+  typed `ProtocolAxisUnimplemented` error, not a silent switch to the split reads.
 - A hiding proof sends the split reads in the certificate's read order: the direct digits, the
   reflected digits in digit order, then `G`. Their claims follow the same order.
 - Each split claim opens its read's own stored weights. The multipliers `β_j D_j` and `dead` enter
@@ -486,7 +490,7 @@ Rulings for the split reads:
   `crates/binary-jolt-verifier/src/stages/link/pointer.rs::mirror_terms`. Each pair `(D_j, β_j e M_j)`
   for the equality factor `e` stays pending. The constant and the `G` terms join the affine target.
 - The later cycle reduction plans the split count, followed by the Xbigint port claims (sent or
-  deferred), as the Xbigint suffix of a domain without public digits.
+  deferred), as the Xbigint suffix of a row with hidden activity.
 - On a zero-knowledge row, `P_B` and `w` use the class capacity, and the activity correction reads
   the class's ranks on the records host. A clear row keeps the live prefix and has no correction.
 
