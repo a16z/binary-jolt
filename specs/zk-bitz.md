@@ -72,8 +72,8 @@ states the proof obligation P4 and does not discharge it.
 - [ ] The shape and transcript tests reproduce the clear counts below for the
   same fixtures, reconcile every ZK byte and pad, and find no raw terminal sum.
   A positive capacity with no live records still runs BitZ, with membership
-  mass zero. The current entry derives capacities from live counts, so no test
-  reaches this case until a statement can reserve an empty class.
+  mass zero. A prover that pins its capacities reserves such a class, and the
+  ZK differential test proves and verifies a MulMod class with no live call.
 - [ ] The algebra test checks the recorded equations against the clear verifier
   and an independent integer calculation through every reduction level. Both
   sides derive identical public weights, challenge order and opening sources.

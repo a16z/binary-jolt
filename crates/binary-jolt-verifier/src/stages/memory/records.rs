@@ -24,6 +24,7 @@ use crate::statement::{CheckedInputs, PointerCells};
 use crate::transcript::absorb_send;
 use crate::whir::lanes::classes_allowance;
 use binary_jolt_arith::family::capacity::{ranges, RecordType, Reservation};
+use binary_jolt_isa::BigintFlavour;
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use binary_jolt_arith::keccak::KeccakPartition;
@@ -106,6 +107,23 @@ pub(crate) fn first_ranks<'c>(
     })
 }
 
+/// The records-host rank of each Bigint class's first record among the hosted `classes`, by
+/// flavour ordinal.
+pub(crate) fn bigint_hosts<'c>(
+    classes: impl IntoIterator<Item = &'c Reservation>,
+) -> [Option<u64>; BigintFlavour::COUNT] {
+    let mut hosts = [None; BigintFlavour::COUNT];
+    for (class, host) in first_ranks(classes) {
+        let RecordType::Bigint(flavour) = class.ty() else {
+            continue;
+        };
+        if let Some(slot) = hosts.get_mut(usize::from(flavour.index())) {
+            *slot = Some(host);
+        }
+    }
+    hosts
+}
+
 /// Activates each Xbigint record reduction of `records` at the host rank of its class's first
 /// record among the hosted `classes`, so that it reads the host's activity at `r_3`.
 pub fn activate_bigint<V: Clone>(
@@ -113,26 +131,25 @@ pub fn activate_bigint<V: Clone>(
     records: &mut [BigintRecordReduction<V>],
     r_3: &[F128],
 ) -> Read<()> {
-    for (class, host) in first_ranks(classes) {
-        let RecordType::Bigint(flavour) = class.ty() else {
+    for (ordinal, host) in bigint_hosts(classes).into_iter().enumerate() {
+        let Some(host) = host else {
             continue;
         };
-        let ordinal = usize::from(flavour.index());
         let record = records.iter_mut().find(|record| record.class() == ordinal);
         record.ok_or(ProofDecodeError::ProofShape)?.activate(host, r_3)?;
     }
     Ok(())
 }
 
-/// The event of a zero-knowledge row's Bigint membership masses, one per class.
-pub fn membership_event() -> EventId<'static> {
+/// The event of a zero-knowledge row's Bigint membership masses, one per each of its `classes`.
+pub fn membership_event(classes: usize) -> EventId<'static> {
     EventId {
         stage: "bigint.membership",
         message: Message::Output,
         member: 0,
         occurrence: 0,
         encoding: Encoding::Vector,
-        width: 1,
+        width: classes,
     }
 }
 
@@ -147,20 +164,11 @@ pub fn membership_runs(
     if classes.is_empty() {
         return Ok(None);
     }
-    let hosts: Vec<_> = first_ranks(classes).collect();
+    let hosts = bigint_hosts(classes);
     let runs = placement.classes().iter().zip(taus).map(|(placed, tau)| {
-        let host = hosts.iter().find_map(|(class, host)| {
-            let RecordType::Bigint(flavour) = class.ty() else {
-                return None;
-            };
-            (usize::from(flavour.index()) == placed.ordinal()).then_some(*host)
-        });
+        let host = hosts.get(placed.ordinal()).copied().flatten();
         let host = host.ok_or(ProofDecodeError::ProofShape)?;
-        let span = |(first, log)| {
-            let (low, scale) = points::dyadic_span(tau, log, first).map_err(|e| failure(STAGE, e))?;
-            Ok((host + first, low.to_vec(), scale))
-        };
-        ranges(placed.capacity()).map(span).collect()
+        points::activity_runs(tau, host, ranges(placed.capacity())).map_err(|e| failure(STAGE, e))
     });
     runs.collect::<Read<_>>().map(Some)
 }
@@ -178,7 +186,7 @@ pub(crate) fn receive_masses<'a, T: FieldTranscript<F128>, D: StageDomain>(
     };
     let sent = channel.stream.vector(runs.len())?;
     absorb_send(&mut channel.transcript, &sent);
-    domain.receive(&membership_event());
+    domain.receive(&membership_event(runs.len()));
     let masses = domain.private_vector(sent)?.values;
     for (mass, runs) in masses.iter().zip(runs) {
         domain.oblige_trace(|_| (mass.clone(), TraceRead::Activity { runs }));

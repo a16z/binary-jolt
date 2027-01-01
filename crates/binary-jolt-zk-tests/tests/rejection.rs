@@ -35,6 +35,7 @@ use binary_jolt_prover::test_programs::{
 use binary_jolt_verifier::admission::descriptor::{ContinuationScope, RegistrationDescriptor};
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdvicePolicy;
+use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError as Error, ProofDecodeError};
 use binary_jolt_verifier::format::FormatError;
 use binary_jolt_verifier::grinding::GrindingError;
@@ -516,4 +517,26 @@ fn kind_8_forged_membership_mass_fails_at_the_joint_opening() {
     let error = verify(&proof, &context, verifier).unwrap_err();
     let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
     assert!(joint_opening, "{error:?}");
+    // The sent mass is obliged to the records host's activity over the class's one rank span.
+    let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
+    let shape = (header.log_T, header.log_K_ram);
+    let front = Front::new(verifier, statement, shape, header.reservations.clone()).unwrap();
+    let recorded = front
+        .rows(&front.plan().unwrap(), &proof, &context)
+        .unwrap();
+    let block = vec![F128::from_raw(0); recorded.relation().num_witness];
+    let obligations = recorded.resolve(&block).unwrap().obligations;
+    let activity = obligations.iter().filter_map(|(id, _, read)| {
+        let TraceRead::Activity { runs } = read else {
+            return None;
+        };
+        Some((&*id.producer().stage, runs.len()))
+    });
+    let activity: Vec<_> = activity.collect();
+    let masses = (activity.iter()).filter(|(stage, _)| *stage == "bigint.membership");
+    assert_eq!(
+        masses.collect::<Vec<_>>(),
+        [&("bigint.membership", 1)],
+        "{activity:?}"
+    );
 }

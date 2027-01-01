@@ -20,7 +20,6 @@ use crate::state::ProofScope;
 use binary_jolt_arith::family::capacity::ranges;
 use binary_jolt_arith::family::pointer::Pointer;
 use binary_jolt_arith::family::segments::Rect;
-use binary_jolt_arith::integer::bigint::BigintClass;
 use binary_jolt_arith::records::BigintCallRecord;
 use binary_jolt_isa::{PortCall, PortCycle};
 #[cfg(feature = "test-utils")]
@@ -912,7 +911,6 @@ pub(super) fn collect_advice_jobs<'a>(
     }
     let filled =
         usize::try_from(if hidden { capacity } else { placement.live() }).map_err(|_| shape())?;
-    let dummy = BigintClass::new(rows.flavour()).dummy();
     let row_stride = rows.stride();
     let all_words = rows.words();
     for group in placement.rects().chunks_exact(spans) {
@@ -930,17 +928,16 @@ pub(super) fn collect_advice_jobs<'a>(
                 .ok_or_else(shape)?;
             let width = 1_usize.checked_shl(log_width).ok_or_else(shape)?;
             let first = first as usize;
-            let live = span_len.min(rows.len().saturating_sub(start_idx));
+            let from = start_idx.min(rows.len());
+            let live = span_len.min(rows.len() - from);
             let live_words = all_words
-                .get(start_idx * row_stride..(start_idx + live) * row_stride)
+                .get(from * row_stride..(from + live) * row_stride)
                 .ok_or_else(shape)?;
             let span_words: Cow<'a, [u64]> = if live == span_len {
                 Cow::Borrowed(live_words)
             } else {
                 let mut words = live_words.to_vec();
-                for _ in live..span_len {
-                    words.extend_from_slice(dummy.logical_words());
-                }
+                BigintRows::append_neutral(rows.flavour(), &mut words, span_len - live);
                 Cow::Owned(words)
             };
             let rows_per_record = 1_usize << log_width.saturating_sub(rect.log_columns);

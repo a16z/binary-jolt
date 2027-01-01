@@ -344,20 +344,22 @@ impl Run {
             }
         }
         let taus = membership_points(placement, (&mut *transcript, vectors))?;
+        let mut masses = None;
         if let Some(send) = send {
-            let masses = placement.classes().iter().zip(&taus);
-            let masses = masses.map(|(placed, tau)| prefix_mass(tau, placed.live() as usize));
-            let masses = masses
+            let sums = placement.classes().iter().zip(&taus);
+            let sums = sums.map(|(placed, tau)| prefix_mass(tau, placed.live() as usize));
+            let sums = sums
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(BinaryJoltVerifierError::from)?;
-            absorb_send(transcript, &send(&masses));
+            absorb_send(transcript, &send(&sums));
+            masses = Some(sums);
         }
         let endpoints = &leaves.bigint_native;
         let registered = RegisteredBigint::with_masses(
             &ClearDomain,
             placement,
             endpoints,
-            (taus, None),
+            (taus, masses.as_deref()),
             transcript,
         )?;
         Ok(Self {

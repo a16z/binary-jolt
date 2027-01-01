@@ -309,7 +309,7 @@ impl<'a> Schedule<'a> {
                 let mut masses = Vec::new();
                 let mut send = |fields: &[F128]| {
                     masses = sends
-                        .send(&records::membership_event(), fields)
+                        .send(&records::membership_event(fields.len()), fields)
                         .into_owned();
                     masses.clone()
                 };

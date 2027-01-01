@@ -20,8 +20,10 @@ use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::admission::Admission;
 use binary_jolt_verifier::admission::DescriptorPolicy;
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
+use binary_jolt_verifier::bitz::bridge::bigint::{
+    membership_points, BigintCycleValues, RegisteredBigint,
+};
 use binary_jolt_verifier::bitz::bridge::bigint::{record_phase, registration_phase};
-use binary_jolt_verifier::bitz::bridge::bigint::{BigintCycleValues, RegisteredBigint};
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
 use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -264,8 +266,9 @@ impl Emitted {
         ])
         .unwrap();
         let mut vectors = VectorProver::for_statement(phases.planned_phases());
+        let taus = membership_points(placement, (&mut t, &mut vectors))?;
         let registered =
-            RegisteredBigint::register(&ClearDomain, placement, &[], (&mut t, &mut vectors))?;
+            RegisteredBigint::with_masses(&ClearDomain, placement, &[], (taus, None), &mut t)?;
         registered.prepare(
             &ClearDomain,
             placement,

@@ -62,16 +62,17 @@ impl Selector {
 }
 
 /// A tiled family's class tiles over its `2^{m_P}` records. A family has one
-/// class until its flavours name their classes, so the tiles of an Xbigint
-/// class are its live prefix `[g < live]`.
+/// class until its flavours name their classes, so the tiles of a clear row's
+/// Xbigint class are its live prefix `[g < live]`; a zero-knowledge row's cover
+/// the class's capacity and select by its private activity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileTable {
     class: ClassId,
     tiles: DyadicTiledTable<ClassId>,
     domain: TileDomain,
     straddle: Option<(Family, DyadicTiledTable<RecordType>)>,
-    /// Under reservations, the records-host rank of each straddle tile's first
-    /// record, where the family reads its private activity
+    /// Under reservations, the records-host rank of each straddle tile's, or
+    /// hosted Xbigint tile's, first record, where the family reads its private activity
     /// (`specs/zk-hidden-shape.md`, "Activity and coverage").
     hosts: Option<Vec<u64>>,
 }

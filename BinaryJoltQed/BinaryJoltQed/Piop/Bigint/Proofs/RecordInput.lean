@@ -76,13 +76,13 @@ def recordSum (data : O.Data) (cycle : Fin R.logT → F128) (bitPoint : Fin word
 
 /-- **The true `Advice` push**: $\gamma_A$ times the record sum of the registered `Advice`
 weight.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def trueAdvice (gather : GatherDraws R) (data : O.Data) (cycle : Fin R.logT → F128)
     (bitPoint : Fin wordBits → F128) : F128 :=
   gather.advice * R.recordSum data cycle bitPoint (R.adviceGatherWeight gather.tau)
 
 /-- **The true `Imm` push**: $\gamma_I$ times the record sum of the registered `Imm` weight.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def trueImm (gather : GatherDraws R) (data : O.Data) (cycle : Fin R.logT → F128)
     (bitPoint : Fin wordBits → F128) : F128 :=
   gather.imm * R.recordSum data cycle bitPoint (R.immGatherWeight gather.tau)

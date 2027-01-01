@@ -6,14 +6,14 @@
 use super::*;
 use crate::bitz::bigint::{BigintPlacement, BigintPortTiles};
 use crate::stages::memory::read::ports::RamPortFamily;
-use crate::stages::memory::records::first_ranks;
+use crate::stages::memory::records::bigint_hosts;
 use crate::stages::reduce::ports::{
     ClassId, FlavourLowering, PointerSegment, PointerSegments, PortFamily, PortGeometry,
     PortSegments, Selector, TileTable, WordSegment, WordSource,
 };
 #[cfg(feature = "test-utils")]
 use crate::stages::{memory::read::RamPortFields, reduce::ports::PortContribution};
-use binary_jolt_arith::family::capacity::{ranges, Declared, RecordType};
+use binary_jolt_arith::family::capacity::ranges;
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::integer::placement::indicator_blocks;
 use binary_jolt_isa::{BigintFlavour, PortCall};
@@ -333,17 +333,10 @@ impl FamilyDescriptor {
             .map_or(&[][..], BigintPlacement::classes);
         let mut classes = placed.iter();
         // A zero-knowledge row's classes read their activity at their records-host ranks.
-        let hosts: Vec<_> = if self.hides_crossings() {
-            let reserved: Vec<_> = self
-                .records()?
-                .iter()
-                .map(|entry| entry.reservation())
-                .collect();
-            first_ranks(&reserved)
-                .map(|(class, host)| (class.ty(), host))
-                .collect()
+        let hosts = if self.hides_crossings() {
+            bigint_hosts(self.declared_reservations()?.iter())
         } else {
-            Vec::new()
+            [None; BigintFlavour::COUNT]
         };
         for (ordinal, family, records) in xbigint_families(plan, records) {
             let class = classes.next().ok_or(DomainError::Geometry)?;
@@ -368,13 +361,7 @@ impl FamilyDescriptor {
                 shape,
                 writer,
             };
-            let flavour = u8::try_from(ordinal)
-                .ok()
-                .and_then(BigintFlavour::from_index);
-            let ty = RecordType::Bigint(flavour.ok_or(DomainError::Geometry)?);
-            let host = hosts
-                .iter()
-                .find_map(|&(class, host)| (class == ty).then_some(host));
+            let host = hosts.get(ordinal).copied().flatten();
             if self.hides_crossings() && host.is_none() {
                 return Err(DomainError::Geometry.into());
             }

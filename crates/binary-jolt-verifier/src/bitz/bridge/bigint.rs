@@ -310,16 +310,6 @@ pub struct RegisteredBigint<V = F128> {
 }
 
 impl<V: Clone> RegisteredBigint<V> {
-    pub fn register<D: StageDomain<Value = V>, T: FieldTranscript<F128>>(
-        domain: &D,
-        placement: &BigintPlacement,
-        endpoints: &[BigintNativeEndpoint<V>],
-        (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-    ) -> Result<Self, BinaryJoltVerifierError> {
-        let taus = membership_points(placement, (transcript, vectors))?;
-        Self::with_masses(domain, placement, endpoints, (taus, None), transcript)
-    }
-
     /// Registers the calls with each class's membership point `τ`. The Advice gather's
     /// target is the class's mass, the public `Σ_(i < live) eq(τ, i)` or a zero-knowledge
     /// row's `hidden` `Σ_i eq(τ, i) a_i` over its activity `a`, and the Imm gather's is the

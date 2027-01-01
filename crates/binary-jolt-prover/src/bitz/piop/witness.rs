@@ -123,12 +123,22 @@ impl BigintRows {
         }
         let mut filled = rows.clone();
         for (rows, placed) in filled.iter_mut().zip(placed) {
-            let dummy = BigintClass::new(rows.flavour).dummy();
-            for _ in rows.len()..placed {
-                rows.words.extend_from_slice(dummy.logical_words());
-            }
+            let dead = placed.saturating_sub(rows.len());
+            Self::append_neutral(rows.flavour, &mut rows.words, dead);
         }
         Ok(Some(filled))
+    }
+
+    /// Appends `count` neutral records of `flavour` to `words`, and builds the neutral record
+    /// only when `count` is positive.
+    pub(crate) fn append_neutral(flavour: BigintFlavour, words: &mut Vec<u64>, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let dummy = BigintClass::new(flavour).dummy();
+        for _ in 0..count {
+            words.extend_from_slice(dummy.logical_words());
+        }
     }
 
     pub fn is_empty(&self) -> bool {

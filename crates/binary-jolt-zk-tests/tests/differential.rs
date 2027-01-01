@@ -23,12 +23,14 @@ use binary_jolt_trace as segment_replay;
 
 use bigint_fixture::{Call, MBlock};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
+use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent};
-use binary_jolt_isa::decode_instruction;
+use binary_jolt_isa::{decode_instruction, BigintFlavour};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::commitment::BitsCommitmentProver;
+use binary_jolt_prover::continuation::capacity::{CapacityPolicy, CapacityProfile};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
@@ -53,7 +55,7 @@ use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::key::ProgramKey;
 use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode, PublicProgram};
-use binary_jolt_verifier::proof::inspect;
+use binary_jolt_verifier::proof::{inspect, shape_header};
 use binary_jolt_verifier::stages::memory::records;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{
@@ -1012,15 +1014,14 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         &BinaryJoltBackend::optimized(),
         Seed::new([7; 32]),
     );
+    dead_records(refused, RecordType::M(MOpcode::MUL), 3, 4);
+}
+
+/// Asserts that `refused` is the refusal of `live` records of class `ty` below its `capacity`.
+fn dead_records<T>(refused: Result<T, BodyError>, ty: RecordType, live: u32, capacity: u32) {
     let dead = |e: &BodyError| {
-        matches!(
-            e,
-            BodyError::DeadRecords {
-                live: 3,
-                capacity: 4,
-                ..
-            }
-        )
+        matches!(*e, BodyError::DeadRecords { class, live: l, capacity: c }
+            if (class, l, c) == (ty.id(), live, capacity))
     };
     assert!(
         refused.as_ref().err().is_some_and(dead),
@@ -1281,48 +1282,82 @@ fn kind_8_proves_a_second_sheet() {
     verify(&proof.unwrap(), &context.unwrap(), verifier).unwrap();
 }
 
-// keep: (a) a kind-8 proof of one to four Xbigint calls verifies: the Bigint schedule runs the
-// BitZ front with its pads and the hiding auxiliary source, then registers the calls' records.
-// Three calls leave a dead rank in their class of capacity four, which holds the zero neutral
-// record. Three InvMod calls are refused: their neutral record's words are nonzero.
+// keep: (a) a kind-8 proof of Xbigint calls verifies: the Bigint schedule runs the BitZ front
+// with its pads and the hiding auxiliary source, then registers the calls' records. One to four
+// MulMod calls, two classes of which one is partial, and pinned capacities with no live record or
+// a wholly dead rank span prove, and dead ranks hold the zero neutral record. A full and a partly
+// filled class of one capacity send the same wire items. InvMod calls below their capacity are
+// refused: their neutral record's words are nonzero.
 #[test]
 fn kind_8_proves_xbigint_calls() {
     let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
     let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
     let backend = BinaryJoltBackend::optimized();
-    for count in 1..=4 {
-        let calls: Vec<_> = (3..3 + count)
-            .map(|x| Call::MulMod(0, [x, 0, 0, 0], [5, 0, 0, 0]))
-            .collect();
+    let mul = |slot, x| Call::MulMod(slot, [x, 0, 0, 0], [5, 0, 0, 0]);
+    let class =
+        |slot, inverse| RecordType::Bigint(BigintFlavour::from_slot(slot, inverse).unwrap());
+    let prove = |calls: &[Call], repetitions, pinned: Option<(RecordType, u32)>| {
         let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
-        let guest = trace(8, &calls, configuration, MBlock::Run(&[]), None, &admission);
+        let guest = trace(
+            8,
+            calls,
+            configuration,
+            MBlock::Run(&[]),
+            repetitions,
+            &admission,
+        );
+        let mut witness = guest.witness;
+        if let Some(pinned) = pinned {
+            // The fixture's one MUL needs its own entry in a pinned profile.
+            let mul = (RecordType::M(MOpcode::MUL), 1);
+            let profile = CapacityProfile::from_capacities([pinned, mul]).unwrap();
+            witness = witness.with_capacity_policy(CapacityPolicy::Profile(profile));
+        }
         let (zk, statement, seed) = (&guest.preprocessing, &guest.statement, Seed::new([7; 32]));
-        let proof = binary_jolt_zk_prover::prove(zk, statement, &guest.witness, &backend, seed);
+        let proof = binary_jolt_zk_prover::prove(zk, statement, &witness, &backend, seed)?;
         let verifier = zk.verifier();
         let digest = verifier.admission().selected_row().digest();
         let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);
-        verify(&proof.unwrap(), &context.unwrap(), verifier).unwrap();
-    }
-    let calls: Vec<_> = (3..6).map(|x| Call::InvMod(0, [x, 0, 0, 0])).collect();
-    let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
-    let guest = trace(8, &calls, configuration, MBlock::Run(&[]), None, &admission);
-    let (zk, statement, seed) = (&guest.preprocessing, &guest.statement, Seed::new([7; 32]));
-    let refused = binary_jolt_zk_prover::prove(zk, statement, &guest.witness, &backend, seed);
-    let dead = |e: &BodyError| {
-        matches!(
-            e,
-            BodyError::DeadRecords {
-                live: 3,
-                capacity: 4,
-                ..
-            }
-        )
+        verify(&proof, &context.unwrap(), verifier).unwrap();
+        Ok::<_, BodyError>(())
     };
-    assert!(
-        refused.as_ref().err().is_some_and(dead),
-        "{:?}",
-        refused.err()
-    );
+    for count in 1..=4 {
+        let calls: Vec<_> = (3..3 + count).map(|x| mul(0, x)).collect();
+        prove(&calls, None, None).unwrap();
+    }
+    prove(&[mul(0, 3), mul(1, 3), mul(1, 4), mul(1, 5)], None, None).unwrap();
+    prove(&[], None, Some((class(0, false), 1))).unwrap();
+    prove(&[], None, Some((class(0, false), 3))).unwrap();
+    // One program runs its call once or three times under capacity 3.
+    let wire = |repetitions| {
+        let pinned = Some((class(0, false), 3));
+        let (proved, mut logs) = capture(|| prove(&[mul(0, 3)], Some(repetitions), pinned));
+        proved.unwrap();
+        // The opening's length depends on which Merkle nodes its random queries share.
+        let items = logs.pop().unwrap().into_iter();
+        let widths = items.map(|i| (i.label != "opening").then_some((i.label, i.range)));
+        widths.collect::<Vec<_>>()
+    };
+    assert_eq!(wire(1), wire(3));
+    let inverse = class(0, true);
+    let one = prove(&[Call::InvMod(0, [3, 0, 0, 0])], None, Some((inverse, 3)));
+    dead_records(one, inverse, 1, 3);
+    let calls: Vec<_> = (3..6).map(|x| Call::InvMod(0, [x, 0, 0, 0])).collect();
+    dead_records(prove(&calls, None, None), inverse, 3, 4);
+}
+
+// keep: (b) after the shape header binds a kind-8 row's reservations, its Xbigint ports rebuild
+// from the capacities alone into the geometry that admission built.
+#[test]
+fn reserved_xbigint_class_rebuilds_its_ports() {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let (verifier, statement) = public_front(configuration, 2, 31);
+    let bigint = Reservation::new(RecordType::from_id(19).unwrap(), 1);
+    let reservations = Reservations::new([bigint.unwrap()]).unwrap();
+    let shape = (TraceExponent::try_from(8_u64).unwrap(), 31);
+    let (_, checked) = shape_header(&verifier, &statement, shape, reservations, None).unwrap();
+    let (_, _, families) = checked.families().staged_ports().unwrap();
+    assert_eq!(&families, checked.port_families());
 }
 
 // keep: (e) the records host's classes are refused at entry above the Classes allowance: at
