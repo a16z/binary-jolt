@@ -14,8 +14,11 @@ use binary_jolt_prover::stages::hosted::device::{
     BigintRecordSpec, BigintRecordTerminal, BinaryRecordSpec, BridgeCertificateSpec,
     HostedDeviceSpec, KeccakLinkSpec,
 };
+use binary_jolt_prover::stages::link::keccak::port_link::link_member_columns;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::hosted::gf;
+use binary_jolt_verifier::stages::link::keccak_port::link::LinkColumn;
+use binary_jolt_verifier::stages::memory::bytecode::verify::Partition;
 use jolt_field::F128;
 use jolt_sumcheck::ProveRounds;
 use jolt_transcript::ClearDomain;
@@ -508,39 +511,89 @@ impl RecordImage {
         }
     }
 
-    // Equal-length hosted windows bind the same draws. Keep one identity map
-    // across members, but leave factors and output indices local to each view.
-    pub(super) fn link_group<'a>(
-        specs: &[KeccakLinkSpec<'a>],
-        degrees: &[Vec<usize>],
+    // Device level zero is the equality table followed by the live wire columns.
+    // Each prefix has one periodic field. Only term coefficients come from the host.
+    pub(super) fn link_group(
+        (wire, checks): &Partition<'_>,
+        live: usize,
         sender: usize,
-        fields: usize,
-    ) -> Result<(Self, InputSlices<'a>), HostedRecordError> {
-        let Some(schedule) = degrees.get(sender) else {
-            return Err(HostedRecordError::Shape("missing link sender"));
-        };
-        if schedule.len() > MAX_ROUNDS || specs.len() != degrees.len() {
-            return Err(HostedRecordError::Shape("link member geometry"));
+    ) -> Result<(Self, InputSlices<'static>), HostedRecordError> {
+        let bad = || HostedRecordError::Shape("invalid resident link group");
+        let (first, degrees, _) = checks.first().ok_or_else(bad)?;
+        let rounds = degrees.len();
+        let domain = 1usize.checked_shl(offset(rounds)?).ok_or_else(bad)?;
+        if rounds > MAX_ROUNDS || live > domain || first.point().len() != rounds {
+            return Err(bad());
         }
-        let mut builder = Builder::new(schedule.len(), None);
-        let mut members = Vec::with_capacity(specs.len());
+        let mut builder = Builder::new(rounds, None);
+        let mut generated = 0;
+        for len in std::iter::once(domain).chain(std::iter::repeat_n(live, wire.len())) {
+            let prefix = offset(generated)?;
+            generated += len + 1;
+            let period = offset(generated - 1)?;
+            builder.add_leaf((0..rounds).collect(), |_| {
+                Ok((
+                    Level {
+                        store: Store::Inputs,
+                        prefix,
+                        len: offset(len)?,
+                        period,
+                        period_len: 1,
+                        indexed: None,
+                    },
+                    LeafShape::dense(rounds, len),
+                ))
+            })?;
+        }
+        let mut members = Vec::with_capacity(checks.len());
         let mut outputs = None;
-        for (i, (spec, degrees)) in specs.iter().zip(degrees).enumerate() {
-            let columns = builder.columns.len();
+        for (i, &(member, degrees, claim)) in checks.iter().enumerate() {
+            let check = member.check();
+            if member.point() != first.point() || check.rounds() != rounds {
+                return Err(bad());
+            }
+            let columns = link_member_columns(member, wire);
+            let start = builder.columns.len();
             let terms = builder.terms.len();
-            let member_outputs = builder.keccak(spec)?;
-            if member_outputs.len() != if i == sender { fields } else { 0 } {
-                return Err(HostedRecordError::Shape("link sender outputs"));
+            for &column in &columns {
+                let leaf = match column {
+                    LinkColumn::Equality => 0,
+                    LinkColumn::Output(output) => {
+                        1 + wire.iter().position(|&v| v == output).ok_or_else(bad)?
+                    }
+                };
+                builder.columns.push(Column {
+                    varies: (1u64 << rounds) - 1,
+                    factors: vec![Factor { leaf, bits: rounds }],
+                });
+            }
+            for term in check.terms() {
+                if term.factors.iter().any(|&index| index >= columns.len()) {
+                    return Err(bad());
+                }
+                builder.terms.push(Term {
+                    coefficient: term.coefficient,
+                    factors: term.factors.clone(),
+                });
             }
             if i == sender {
-                outputs = Some(member_outputs);
+                builder.domain(rounds, |_| Ok(claim))?;
+                outputs = Some(RecordOutputs::Columns(
+                    wire.iter()
+                        .map(|&v| {
+                            offset(
+                                columns
+                                    .iter()
+                                    .position(|&col| col == LinkColumn::Output(v))
+                                    .ok_or_else(bad)?,
+                            )
+                        })
+                        .collect::<Result<_, _>>()?,
+                ));
             }
-            members.push(builder.window(degrees, columns, terms)?);
+            members.push(builder.window(degrees, start, terms)?);
         }
-        builder.encode(
-            members,
-            outputs.ok_or(HostedRecordError::Shape("missing link outputs"))?,
-        )
+        builder.encode(members, outputs.ok_or_else(bad)?, generated)
     }
 
     /// The fields of the uploaded inputs, metadata, folded levels and scratch.
@@ -1035,7 +1088,7 @@ impl<'a> Builder<'a> {
         outputs: RecordOutputs,
     ) -> Result<(RecordImage, InputSlices<'a>), HostedRecordError> {
         let member = self.window(degrees, 0, 0)?;
-        self.encode(vec![member], outputs)
+        self.encode(vec![member], outputs, 0)
     }
 
     fn window(
@@ -1082,6 +1135,7 @@ impl<'a> Builder<'a> {
         mut self,
         members: Vec<MemberWindow>,
         outputs: RecordOutputs,
+        generated: usize,
     ) -> Result<(RecordImage, InputSlices<'a>), HostedRecordError> {
         let rounds = self.rounds;
         let mut meta = Meta::default();
@@ -1100,7 +1154,7 @@ impl<'a> Builder<'a> {
         let mut factor_at = terms_at as usize + TERM_WORDS * self.terms.len();
         for term in &self.terms {
             meta.extend([
-                offset(self.inputs.len)?,
+                offset(generated + self.inputs.len)?,
                 offset(factor_at)?,
                 offset(term.factors.len())?,
                 0,
@@ -1179,7 +1233,7 @@ impl<'a> Builder<'a> {
             RecordOutputs::Indicators { count, .. } => count,
             RecordOutputs::Columns(_) => 0,
         };
-        let _ = offset(self.inputs.len)?;
+        let _ = offset(generated + self.inputs.len)?;
         let expected_caps = MemberShape {
             rounds,
             leaves: self.leaves.iter().map(|leaf| leaf.shape).collect(),
@@ -1200,7 +1254,7 @@ impl<'a> Builder<'a> {
             members,
             singleton_claim: self.singleton_claim,
             inputs: Vec::new(),
-            inputs_len: self.inputs.len,
+            inputs_len: generated + self.inputs.len,
             meta: meta.fields(),
             levels: self.level_fields,
             scratch: scratch_fields(indicators)?,

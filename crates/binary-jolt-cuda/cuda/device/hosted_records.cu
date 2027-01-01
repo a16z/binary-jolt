@@ -42,6 +42,60 @@ inline unsigned grid_rows(uint32_t work) {
 }
 
 // The argument structs mirror `src/device/schedule/hosted_records.rs`.
+#include "../keccak_gkr/records/ranked.cuh"
+
+struct LinkArgs {
+  const uint32_t* headers;
+  const F128* packet;
+  F128* inputs;
+  uint32_t* fault;
+  uint32_t live, rounds, columns, cycle_bits, dead_cycle;
+};
+static_assert(sizeof(LinkArgs) == 56);
+
+// Row live is the one-field period. An empty partition has no header lease.
+__global__ void keccak_columns_kernel(LinkArgs a, F128Mul mul) {
+  const uint32_t domain = 1u << a.rounds;
+  const uint32_t col = blockIdx.y;
+  const uint32_t stride = gridDim.x * blockDim.x;
+  const uint32_t start = blockIdx.x * blockDim.x + threadIdx.x;
+  if (col == 0u) {
+    for (uint32_t g = start; g <= domain; g += stride) {
+      F128 weight{1, 0};
+      for (uint32_t j = 0; j < a.rounds; ++j) {
+        const F128 bit = a.packet[j];
+        weight = mul(weight, F128{bit.lo ^ (1u ^ ((g >> j) & 1u)), bit.hi});
+      }
+      a.inputs[g] = g == domain ? F128{0, 0} : weight;
+    }
+    return;
+  }
+  const F128 desc = a.packet[a.rounds + col - 1u];
+  const uint32_t flag = uint32_t(desc.lo);
+  F128* out = a.inputs + domain + 1u + (col - 1u) * (a.live + 1u);
+  for (uint32_t g = start; g <= a.live; g += stride) {
+    const uint32_t header = g < a.live ? a.headers[4ull * g] : 0u;
+    const uint32_t cycle = g < a.live ? ranked::cycle(header) : a.dead_cycle;
+    const uint32_t flavour = ranked::flavour(header);
+    if (flavour >= 2u || uint64_t(cycle) >= (1ull << a.cycle_bits)) {
+      atomicOr(a.fault, 1u);
+      out[g] = {0, 0};
+    } else if (flag) {
+      out[g] = {uint64_t(g < a.live && flag == flavour + 1u), 0};
+    } else {
+      uint32_t at = uint32_t(desc.lo >> 32);
+      F128 value = a.packet[at++];
+      while (at < desc.hi) {
+        const uint64_t chunk = a.packet[at++].lo;
+        const uint32_t mask = uint32_t(chunk >> 32);
+        value = f128_add(value, a.packet[at + ((cycle >> uint32_t(chunk)) & mask)]);
+        at += mask + 1u;
+      }
+      out[g] = value;
+    }
+  }
+}
+
 struct HostedFoldArgs {
   const F128* inputs;
   const uint32_t* meta;
@@ -564,6 +618,15 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 
 using namespace bjg;
 using namespace bjg::hosted;
+
+extern "C" int bjg_hosted_keccak_columns(const LinkArgs* a, void* stream) {
+  if (!a || !a->packet || !a->inputs || !a->fault || (a->live && !a->headers) ||
+      a->rounds > 30u || a->live > (1u << a->rounds) || a->cycle_bits > 32u ||
+      !a->columns || a->columns >= kMaxGridRows) return cudaErrorInvalidValue;
+  const dim3 grid(grid_for((1u << a->rounds) + 1u), a->columns + 1u);
+  keccak_columns_kernel<<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*a, multiplier());
+  return cudaGetLastError();
+}
 
 extern "C" int bjg_hosted_records_fold(const HostedFoldArgs* a, void* stream) {
   const dim3 grid(grid_for(a->widest), grid_rows(a->jobs));
