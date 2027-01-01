@@ -460,7 +460,14 @@ impl SourceLayout {
                 static_words,
                 pack,
             ),
-            None => upload(ctx, self.static_operands, &pack()),
+            None => {
+                let packed = pack();
+                tracing::info_span!(
+                    "cuda.source.static.upload",
+                    bytes = packed.len() * size_of::<F128>()
+                )
+                .in_scope(|| upload(ctx, self.static_operands, &packed))
+            }
         }
         .map_err(device_error)?;
         let map = self.inc_map(ctx, r_bit)?;
@@ -497,7 +504,10 @@ impl SourceLayout {
             .try_into()
             .map_err(|_| device_error(shape_error()))?;
         let map = BitLinearMap::new(&weights);
-        upload(ctx, self.inc_map, map.tables().as_flattened()).map_err(device_error)
+        let fields = map.tables().as_flattened();
+        tracing::info_span!("cuda.source.map.upload", bytes = size_of_val(fields))
+            .in_scope(|| upload(ctx, self.inc_map, fields))
+            .map_err(device_error)
     }
 }
 
