@@ -6,12 +6,12 @@ use jolt_field::{One, Zero, F128};
 use super::super::launch::{launch_port_reply, PortReplyArgs};
 use super::{
     compact_partials_fields, launch_compact_port_family_round,
-    launch_compact_port_materialize_fold2, launch_compact_port_sender_endpoint, CompactBankLayout,
-    CompactColDesc, CompactEndpointField, CompactFactorClass, CompactFamilyRoundArgs,
-    CompactMaterializeFold2Args, CompactMemberProg, CompactOp, CompactOpcode,
-    CompactSenderEndpointArgs, PortHeaderKind, PortSourceDesc, COMPACT_NONE, COMPACT_PORT_STRIDE,
-    COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET,
-    COMPACT_STATE_TILE_META_OFFSET,
+    launch_compact_port_materialize_fold2, launch_compact_port_sender_endpoint, prepare_groups,
+    CompactBankLayout, CompactColDesc, CompactEndpointField, CompactFactorClass,
+    CompactFamilyRoundArgs, CompactMaterializeFold2Args, CompactMemberProg, CompactOp,
+    CompactOpcode, CompactSenderEndpointArgs, PortHeaderKind, PortSourceDesc, RoundGroup,
+    COMPACT_NONE, COMPACT_PORT_STRIDE, COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET,
+    COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET, PLAN_FIELDS,
 };
 use crate::device::{Device, DeviceTable, GpuError, Shape};
 
@@ -277,13 +277,16 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
         .expect("state and banks");
     let capacity = compact_partials_fields(5, 3);
     let pd = shape.table(capacity, 0..=0).expect("rows");
+    let plan = shape.table(PLAN_FIELDS, 0..=0).expect("plan");
     let fd = shape.table(1, 0..=0).expect("fault");
     let ctx = Device::new(0, &shape)?.begin()?;
     let bank_a = CompactBankLayout::bank_a(M, ROWS, COLS, 0).expect("A");
     let bank_b = CompactBankLayout::bank_b(M, ROWS, COLS, 0).expect("B");
     let mut state: Vec<_> = (0..BANK_START as u64).map(f).collect();
     state[0] = f(71);
-    state.resize(BANK_START + bank_a.fields + bank_b.fields, f(999));
+    let bank_start = BANK_START + bank_a.fields;
+    state.extend((BANK_START..bank_start + bank_b.fields).map(|i| f(i as u64)));
+    let plan = ctx.reserve::<F128>(plan, PLAN_FIELDS)?;
     let data = DeviceTable::from_host(&ctx, sd, &state)?;
     for widths in [
         &[2][..],
@@ -291,7 +294,9 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
         &[1, 2, 3, 5],
         &[1, 2, 3, 6],
         &[1, 2, 3, 4, 2],
+        &[1, 2, 3, 6, 19],
     ] {
+        let banked = widths.last() == Some(&19);
         meta.truncate(members_at);
         for &width in widths {
             let (ops_at, num_ops): (u32, u32) = match width {
@@ -312,7 +317,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
         let len = compact_partials_fields(widths.len(), 3);
         let small = widths.len() == 1;
         let mut cases = vec![None];
-        if !small {
+        if !small && !banked {
             cases.extend([
                 Some((29usize, 2usize, 0, call_header(2, 61))),
                 Some((29, 2, 0, call_header(4, 29))),
@@ -323,7 +328,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             }
         }
         // keep: (e) even an otherwise valid AddCol cannot replace a tagged product tail.
-        let tails = (first == 0 && widths.last() == Some(&6))
+        let tails = (first == 0 && widths.contains(&6))
             .then_some([
                 (CompactOpcode::MulCol, false),
                 (CompactOpcode::AddCol, false),
@@ -378,11 +383,11 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 record_c0: data.device(),
                 partials: out.device_mut(),
                 fault: latch.device_mut().cast(),
-                pairs: 1 << bits,
+                pairs: if banked { 2 } else { 1 << bits },
                 bank_witness_stride: bank_b.witness_stride as u64,
                 bank_pushed_base: 0,
                 bank_pushed_stride: 0,
-                round: 0,
+                round: if banked { 4 } else { 0 },
                 cols_at: 0,
                 num_cols: first + COLS as u32,
                 members_at: members_at as u32,
@@ -392,8 +397,18 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 word_lut_offset: COMPACT_NONE,
                 max_slots: 0,
                 max_active_cols: first + COLS as u32,
+                plan: plan.device_mut(),
+            };
+            let group = RoundGroup {
+                round: args.round,
+                members_at: args.members_at,
+                count: args.num_members,
+                width: args.max_width,
+                slots: args.max_slots,
+                columns: args.max_active_cols,
             };
             let leases = [
+                &plan.lease,
                 &records.lease,
                 &metadata.lease,
                 &data.lease,
@@ -402,7 +417,13 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             ];
             ctx.launch_leases("compact round", leases.into_iter(), |stream| {
                 // SAFETY: all input and output pointers refer to leased device tables.
-                unsafe { launch_compact_port_family_round(&args, stream) }
+                unsafe {
+                    let status = prepare_groups(&args, &[group], stream);
+                    if status != 0 {
+                        return status;
+                    }
+                    launch_compact_port_family_round(&args, stream)
+                }
             })?;
             let reject =
                 fault.is_some() || matches!(tail, Some((CompactOpcode::AddCol, _) | (_, true)));
@@ -416,9 +437,13 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                     .iter()
                     .map(|block| block[0])
                     .sum::<F128>();
-                let expected = (0..1usize << bits)
-                    .map(|g| state[1 + 2 * if g < live { g } else { 0 }])
-                    .sum::<F128>();
+                let expected = if banked {
+                    state[bank_start] + state[bank_start + 2]
+                } else {
+                    (0..1usize << bits)
+                        .map(|g| state[1 + 2 * if g < live { g } else { 0 }])
+                        .sum::<F128>()
+                };
                 assert_eq!(sum, expected, "first {first}, widths {widths:?}");
             }
             if let Some((row, block, ..)) = fault {
