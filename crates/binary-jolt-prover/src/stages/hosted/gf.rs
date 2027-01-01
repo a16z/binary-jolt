@@ -58,24 +58,34 @@ fn device_rows(
     };
     let [x, y, z] = classes.map(|class| roles(class).map_err(BinaryJoltVerifierError::from));
     let terms = [x?, y?, z?];
-    let mut ranks = class_ranks(tiles, classes);
-    // Reuse the output cycle vector for the permutation. Every live rank
-    // must be assigned exactly once before parallel readers can use it.
-    let mut cycles = vec![0; tiles.live() as usize];
-    for (index, op) in ops.iter().enumerate() {
-        if op.kind != u8::from(gf) {
-            continue;
+    let live = tiles.live() as usize;
+    let permutation = || {
+        let mut ranks = class_ranks(tiles, classes);
+        // Reuse the output cycle vector for the permutation. Every live rank
+        // must be assigned exactly once before parallel readers can use it.
+        let mut cycles = vec![0; live];
+        for (index, op) in ops.iter().enumerate() {
+            if op.kind != u8::from(gf) {
+                continue;
+            }
+            let rank = ranks
+                .get_mut(usize::from(op.flavour))
+                .and_then(Iterator::next)
+                .ok_or_else(shape)?;
+            cycles[rank] = index;
         }
-        let rank = ranks
-            .get_mut(usize::from(op.flavour))
-            .and_then(Iterator::next)
-            .ok_or_else(shape)?;
-        cycles[rank] = index;
-    }
-    if ranks.iter_mut().any(|r| r.next().is_some()) {
-        return Err(shape());
-    }
-    let mut rows = vec![Row::default(); cycles.len()];
+        if ranks.iter_mut().any(|r| r.next().is_some()) {
+            return Err(shape());
+        }
+        Ok::<_, BinaryJoltProverError>(cycles)
+    };
+    // First-touch the form pages on the pool while one worker builds the permutation.
+    let (cycles, mut rows) = rayon::join(permutation, || {
+        rayon::iter::repeat_n(Row::default(), live)
+            .with_min_len(4096)
+            .collect::<Vec<_>>()
+    });
+    let mut cycles = cycles?;
     cycles
         .par_iter_mut()
         .zip(rows.par_iter_mut())
