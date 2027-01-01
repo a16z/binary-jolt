@@ -448,19 +448,31 @@ fn materialize_extras_with(
     let chunk = (len / (threads * 8)).clamp(64, 4096).min(len.max(1));
     let mut views = chunk_views(&mut banks, chunk);
     let chunks = len.div_ceil(chunk);
+    let repeated = lift.extra_tail.div_ceil(eq_prefix.len());
     views[..chunks * total]
         .par_chunks_mut(total)
         .enumerate()
         .for_each_init(
             || lift.scratch(),
             |scratch, (index, outputs)| {
-                lift.materialize_extras_chunk(
-                    index * chunk,
-                    eq_prefix,
-                    eq_tile_sums,
-                    outputs,
-                    scratch,
-                );
+                let first = index * chunk;
+                if first >= repeated {
+                    // Binding a constant block preserves its value.
+                    let mut row: Vec<_> = outputs.iter_mut().map(|out| &mut out[..1]).collect();
+                    lift.materialize_extras_chunk(
+                        first,
+                        eq_prefix,
+                        eq_tile_sums,
+                        &mut row,
+                        scratch,
+                    );
+                    for out in outputs {
+                        let value = out[0];
+                        out[1..].fill(value);
+                    }
+                } else {
+                    lift.materialize_extras_chunk(first, eq_prefix, eq_tile_sums, outputs, scratch);
+                }
             },
         );
     banks

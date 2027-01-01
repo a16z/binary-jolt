@@ -96,6 +96,47 @@ fn native_inc_reuse_requires_the_same_generated_column() {
     .native_for(NativeKind::affine(SourceId::RdOut).unwrap(), trace));
 }
 
+// keep: (c) A new packed flag needs its direct value checked on the skipped cycles.
+#[test]
+fn replay_suffix_matches_the_native_columns() {
+    let (_, _, witness) = fixture::program_fixture(Program::ByteCopy, 13);
+    let trace = fixture::narrow(&witness).view();
+    let layout = witness.layout();
+    let start = witness.view().replay_constant_tail.unwrap();
+    assert!(start > 0 && start < witness.cycle_count() / 2);
+    let flags: Vec<_> = (0..layout.columns())
+        .filter(|&bit| matches!(trace.layout().committed(bit), Some((_, 0))))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            layout.should_branch(),
+            layout.jalr_low_bit(),
+            layout.keys_differ()
+        ]
+    );
+    let mut ids = vec![
+        SourceId::ShouldBranch,
+        SourceId::JalrLowBit,
+        SourceId::KeysDiffer,
+        SourceId::Branch,
+        SourceId::Advice,
+        SourceId::Imm,
+    ];
+    for u in 0..layout.pos_ra().len() {
+        let digit = Below::new(u).unwrap();
+        ids.extend([SourceId::Position(digit), SourceId::PositionOneHot(digit)]);
+    }
+    let columns = NativeColumns::new(&witness, 13, &ids, &[]).unwrap();
+    for source in columns.sources {
+        let values = &source.values;
+        assert!(values.repeats_from(start));
+        assert!(!values.repeats_from(start - 1));
+        let value = values.word(start).unwrap();
+        assert!((start..witness.cycle_count()).all(|i| values.word(i).unwrap() == value));
+    }
+}
+
 #[test]
 fn native_bit_aliases_require_the_same_uncached_rows() {
     let (_, _, witness) = fixture::counting_loop();
@@ -109,6 +150,11 @@ fn native_bit_aliases_require_the_same_uncached_rows() {
         witness.layout().keys_differ(),
     ] {
         let native = ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(column)));
+        let start = witness.view().replay_constant_tail.unwrap();
+        assert!(native.repeats_from(start));
+        if let Some(before) = start.checked_sub(1) {
+            assert!(!native.repeats_from(before));
+        }
         assert!(native.same_native_bit(&native.clone(), column));
         let same_rows =
             ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(column)));
@@ -116,6 +162,7 @@ fn native_bit_aliases_require_the_same_uncached_rows() {
         let other_rows =
             ColumnValues::native(&foreign, cycles, NativeKind::read(Read::Column(column)));
         assert!(!native.same_native_bit(&other_rows, column));
+        assert!(!other_rows.repeats_from(0));
         assert!(!native.same_native_bit(&same_rows, column + 1));
         assert!(!native.same_native_bit(
             &ColumnValues::native(&witness, cycles / 2, NativeKind::read(Read::Column(column))),
@@ -132,11 +179,13 @@ fn native_bit_aliases_require_the_same_uncached_rows() {
         );
         assert_ne!(native.word(0).unwrap(), altered.word(0).unwrap());
         assert!(!native.same_native_bit(&altered, column));
+        assert!(!altered.repeats_from(start));
 
         let materialized =
             ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(column)));
         let _ = materialized.as_slice().unwrap();
         assert!(!native.same_native_bit(&materialized, column));
+        assert!(!materialized.repeats_from(start));
         let mut modified =
             ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(column)));
         modified.as_mut_slice().unwrap()[0] ^= 1;
@@ -194,6 +243,10 @@ fn packed_bit_projections_preserve_sheet_word_and_backing_identity() {
     assert!(!projections[0].same_word(&projections[5]));
     assert!(projections[5].same_word(&projections[6]));
     for (index, (&column, projection)) in columns.iter().zip(&projections).enumerate() {
+        assert!(values[index]
+            .sheet_tile(3, cycles - 3)
+            .unwrap()
+            .eq((3..cycles).map(|i| (projection.word(i) >> projection.bit()) & 1)));
         for cycle in 0..cycles {
             let row = &rows[(column / SHEET_COLUMNS) * cycles + cycle];
             assert_eq!(
@@ -224,9 +277,13 @@ fn packed_bit_projections_preserve_sheet_word_and_backing_identity() {
     let cached = ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(0)));
     let _ = cached.as_slice().unwrap();
     assert!(cached.packed_bit(0).is_none());
+    assert!(!cached.repeats_from(cycles));
+    assert!(cached.sheet_tile(0, cycles).is_none());
+    assert!(truncated.sheet_tile(0, cycles).is_none());
     let mut mutated = ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(0)));
     mutated.as_mut_slice().unwrap()[0] ^= 1;
     assert!(mutated.packed_bit(0).is_none());
+    assert!(mutated.sheet_tile(0, cycles).is_none());
     assert!(ColumnValues::from(vec![0; cycles]).packed_bit(0).is_none());
 }
 
@@ -405,6 +462,11 @@ fn native_positions_read_the_linear_pos_digit_and_its_one_hot_word() {
     let columns = NativeColumns::new(&witness, cycles.ilog2() as usize, &sources, &[]).unwrap();
     for (index, chunk) in layout.pos_ra().into_iter().enumerate() {
         let [position, one_hot] = [0, 1].map(|form| &columns.sources[2 * index + form].values);
+        assert!(position.sheet_tile(0, cycles).is_none());
+        assert!(one_hot
+            .sheet_tile(0, cycles)
+            .unwrap()
+            .eq((0..cycles).map(|i| chunk.full(&witness.bits()[rows(chunk) + i]))));
         for cycle in 0..cycles {
             let row = &witness.bits()[rows(chunk) + cycle];
             let linear = (0..chunk.bits()).fold(0, |digit, bit| {

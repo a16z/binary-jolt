@@ -234,11 +234,21 @@ pub(super) fn packed_fold<D: DigitWord>(
     let inc = view.word_column(TraceLayout::inc_word());
     let read = view.word_column(TraceLayout::ram_read_value());
     let counts = &session.straddle_counts;
+    let tail = witness
+        .replay_constant_tail
+        .into_iter()
+        .chain(source.constant_tail())
+        .min()
+        .unwrap_or(source.cycles());
+    let unit = [F128::from_raw(1)];
     high.par_iter().enumerate().try_for_each(|(block, &hi)| {
         let mut loan = pool.take().map_err(KernelError::backend)?;
         let scratch = &mut *loan;
         let start = block * low.len();
-        for (i, &lo) in low.iter().enumerate() {
+        // On a whole block of repeated rows the low equality weights sum to one.
+        // Straddle counts below still use the individual cycle weights.
+        let weights = if start >= tail { &unit[..] } else { &low };
+        for (i, &lo) in weights.iter().enumerate() {
             let cycle = start + i;
             let digits = view.digits()[cycle];
             let get = |field| packed.read(field, digits) as usize;
@@ -387,6 +397,32 @@ fn packed_matches_shared_fold() -> Result<(), Box<dyn Error>> {
             );
         }
     }
+    Ok(())
+}
+
+// keep: (c) A repeated block has unit low weight even if individual straddle counts vary.
+#[cfg(all(test, feature = "test-utils"))]
+#[test]
+fn packed_constant_tail_matches_shared_fold() -> Result<(), Box<dyn Error>> {
+    use crate::witness_fixtures::support::{narrow, program_fixture, Program};
+    use binary_jolt_kernels::router::cycle::CycleSupport;
+    use std::sync::Arc;
+    let (_, _, witness) = program_fixture(Program::ByteCopy, 13);
+    let replay = narrow(&witness);
+    assert!(replay
+        .plane_view()
+        .replay_constant_tail
+        .is_some_and(|start| start <= 4096));
+    let mut session = BinaryProofState::for_witness(replay)?;
+    session.straddle_counts = Arc::new([
+        CycleSupport::from_entries(vec![(4097, F128::from_raw(3)), (8191, F128::from_raw(9))])?,
+        CycleSupport::default(),
+    ]);
+    let shapes = session.router_shapes();
+    let point = std::array::from_fn::<_, 13, _>(|i| F128::from_raw(2 + i as u128));
+    let actual = packed_fold(&mut session, replay.plane_view(), &shapes, &point)?;
+    session.share_fold(replay.plane_view(), &point)?;
+    assert_eq!(actual, session.take_fold(&point)?.folds);
     Ok(())
 }
 

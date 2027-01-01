@@ -110,6 +110,7 @@ fn reflected_tiles_match_direct_word_lifts() {
                 &prepared,
                 (&shapes, &x),
                 log_t,
+                witness.view().replay_constant_tail,
             )
             .unwrap();
             let tables = lifted.source.materialize_tables();
@@ -534,8 +535,15 @@ mod ported {
             counts.rows.load(Ordering::Relaxed),
             counts.cells.load(Ordering::Relaxed),
         );
-        let lifted =
-            super::super::lift(Some(request), None, &prepared, (&shapes, &x), log_t).unwrap();
+        let lifted = super::super::lift(
+            Some(request),
+            None,
+            &prepared,
+            (&shapes, &x),
+            log_t,
+            witness.view().replay_constant_tail,
+        )
+        .unwrap();
         let selectors = state.source.take_selector_group().unwrap();
         let mut cpu =
             RoutersCycleCore::new_deferred(selectors, &shapes, &r_cycle, &x, lifted.source)

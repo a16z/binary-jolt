@@ -308,7 +308,11 @@ fn write_source(
     match source.shape() {
         SourceShape::Word => {
             for (out, word) in out.iter_mut().zip(words) {
-                *out = lift.evaluate(word);
+                *out = if let Ok(byte) = u8::try_from(word) {
+                    lift.tables()[0][usize::from(byte)]
+                } else {
+                    lift.evaluate(word)
+                };
             }
         }
         SourceShape::Scalar => {
@@ -690,6 +694,11 @@ impl AttachedEvaluation {
 
     fn fill(&self, start: usize, lift: &BitLinearMap<F128>, words: WordTile<'_>, out: &mut [F128]) {
         match self {
+            Self::ReadColumn(column, ..)
+                if let Some(values) = column.values.sheet_tile(start, out.len()) =>
+            {
+                write_source(column.source, lift, values, out);
+            }
             Self::NativeWord(word) => out.copy_from_slice(words.word(*word)),
             Self::NativeAffine {
                 word,
@@ -741,6 +750,7 @@ pub(super) fn lift<D: DigitWord>(
     trace: &ValidatedTrace<TraceView<D>>,
     (shapes, x): (&[RouterShape], &[F128]),
     log_t: usize,
+    replay_tail: Option<usize>,
 ) -> Result<AttachedLift, KernelError<F128>> {
     let inc = |word| word == TraceLayout::inc_word();
     if bridge.is_none() && links.is_none() {
@@ -778,7 +788,10 @@ pub(super) fn lift<D: DigitWord>(
     let (link_extras, channels) = match links {
         Some(links) => {
             let banks = links
-                .into_banks((sources.len(), weights.len()))
+                .into_banks(
+                    (sources.len(), weights.len()),
+                    reads.as_ref().map_or(&[], |r| r.words.as_slice()),
+                )
                 .map_err(KernelError::backend)?;
             sources.extend(banks.sources);
             weights.extend(banks.weights);
@@ -787,6 +800,17 @@ pub(super) fn lift<D: DigitWord>(
         }
         None => (None, Vec::new()),
     };
+    // Link columns read current words and digits. Any independent bridge
+    // columns must also repeat from the same cycle. Sparse terms stay separate.
+    let replay_tail = replay_tail.filter(|&start| {
+        deferred
+            .iter()
+            .all(|(column, identity, ..)| match identity {
+                SourceIdentity::NativeWord(_) => true,
+                SourceIdentity::NativeAffine(relation) if relation.read_word().is_some() => true,
+                _ => column.values.repeats_from(start),
+            })
+    });
     let bridge_extras = deferred.len();
     let extras = bridge_extras + link_extras.as_ref().map_or(0, LinkExtras::len);
     let (source, retained) = source_lift_deferred_with(
@@ -835,6 +859,10 @@ pub(super) fn lift<D: DigitWord>(
             })?;
     }
     LinkBanks::connect(channels, published).map_err(BinaryJoltKernelError::from)?;
+    let source = match replay_tail {
+        Some(start) => source.with_constant_extras_from(start),
+        None => source,
+    };
     Ok(AttachedLift {
         source,
         words: retained,

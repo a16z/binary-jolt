@@ -25,6 +25,7 @@ pub struct DeferredCycleLift {
     tiles: Box<dyn CycleLiftTiles>,
     sparse: Vec<SparseLift>,
     tail_start: usize,
+    pub(super) extra_tail: usize,
     tail_shapes: Option<Vec<F128>>,
     pub(crate) cycles: usize,
     pub(crate) shapes: usize,
@@ -60,6 +61,14 @@ impl NativeSkip {
 }
 
 impl DeferredCycleLift {
+    /// The caller guarantees that every extra callback repeats its value from
+    /// this cycle onward. A constant native trace alone does not imply this.
+    #[must_use]
+    pub fn with_constant_extras_from(mut self, start: usize) -> Self {
+        self.extra_tail = start.max(self.tail_start);
+        self
+    }
+
     /// Adds the two weighted scalar sources to a native shape's lift.
     pub fn with_sparse_sources(
         mut self,
@@ -457,6 +466,7 @@ where
         }),
         sparse: Vec::new(),
         tail_start,
+        extra_tail: source.cycles(),
         tail_shapes,
         cycles: source.cycles(),
         shapes: shapes.len(),
@@ -890,6 +900,45 @@ mod tests {
     use binary_jolt_arith::BitLinearMap;
     use jolt_field::F128;
     use std::sync::Arc;
+
+    // keep: (c) A partially repeated block must bind its nonconstant prefix before the constant suffix.
+    #[test]
+    fn partial_extra_block_matches_full_materialization() {
+        use super::super::extras::materialize_extras_banks;
+        let source = SyntheticTrace::new(SynthProfile::AllRows, 14, 16, 37).unwrap();
+        let trace = ValidatedTrace::new(Arc::new(source)).unwrap();
+        let shapes = synthetic_router_shapes().unwrap();
+        let point = vec![F128::from_raw(7); shapes[0].slots()];
+        let tail = 4099;
+        let (mut lift, _) = source_lift_deferred_with(
+            &trace,
+            &shapes,
+            &point,
+            2,
+            |_| {
+                Ok(
+                    move |extra: usize,
+                          start: usize,
+                          _: &BitLinearMap<F128>,
+                          _: WordTile<'_>,
+                          out: &mut [F128]| {
+                        for (cycle, value) in (start..).zip(out) {
+                            *value = F128::from_raw((cycle.min(tail) + extra) as u128);
+                        }
+                    },
+                )
+            },
+            |_| false,
+        )
+        .unwrap();
+        for width in [4, 5, 6] {
+            let point = vec![F128::from_raw(13); width];
+            lift.extra_tail = lift.cycles;
+            let expected = materialize_extras_banks(&lift, &point);
+            lift.extra_tail = tail;
+            assert_eq!(materialize_extras_banks(&lift, &point), expected);
+        }
+    }
 
     #[test]
     fn deferred_native_and_attachment_tiles_match_their_packed_mles() {
