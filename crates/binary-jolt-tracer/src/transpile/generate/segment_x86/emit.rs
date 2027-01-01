@@ -1870,6 +1870,7 @@ fn emit_copy_run(
     tail: &[(usize, &Instruction)],
     segment: &SegmentCodegen,
     regmap: &RegMap,
+    is_native_call: &impl Fn(&Instruction) -> bool,
 ) -> usize {
     if tail.len() < 6 {
         return 0;
@@ -2277,8 +2278,13 @@ pub(super) fn emit_asm_shards(
                 }
 
                 if j >= copy_end && kind == Kind::LD {
-                    copy_end =
-                        j + emit_copy_run(&mut block_buf, &block_slice[j..], segment, regmap);
+                    copy_end = j + emit_copy_run(
+                        &mut block_buf,
+                        &block_slice[j..],
+                        segment,
+                        regmap,
+                        &is_native_call,
+                    );
                 }
 
                 // Coalesce runs of consecutive aligned LD or SD sharing one base register.
