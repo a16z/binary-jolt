@@ -116,7 +116,7 @@ bytes. Clear RV64I proofs shrink by 13–23% at \\(2^{16}\\) to \\(2^{22}\\) cyc
 without proof of work costs 2–7% more, because a narrower level 0 has a deeper tree and leaves a
 larger message for level 1. Width 3 saves another 3–6 points of proof size but costs 11–13% more
 proving at \\(2^{20}\\) and \\(2^{22}\\) cycles and 1.2% more recursion-guest verifier rows,
-where width 4 costs 0.4% fewer. No narrowing keeps proving within 5% of the widest at every size from
+where width 4 needs 0.4% fewer. No narrowing keeps proving within 5% of the widest at every size from
 \\(2^{20}\\) cycles, and the maintainer chose the bound 4 from this measured frontier: the one step
 that keeps most of the saving. A rule bounded
 by modelled work falls back to the widest width at large sizes, because the planner models only the
