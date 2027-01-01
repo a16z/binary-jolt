@@ -183,19 +183,21 @@ pub(super) fn write_step_tables(
                 (rd, rs2)
             };
             let domain = segment.domain(pc).map_or(NO_DOMAIN_U32, u32::from) & 511;
-            let repeats = u32::from(
+            // Control transfers always end a block. Only they need a self-jump flag.
+            let end_or_repeat = if (55..=62).contains(&op) {
                 instruction
                     .try_jolt_instruction_row()
-                    .is_ok_and(|row| row.self_jump_repeats()),
-            );
+                    .is_ok_and(|row| row.self_jump_repeats())
+            } else {
+                is_last
+            };
             let meta = u32::from(op)
                 | (rd << 7)
                 | (rs1 << 12)
                 | (rs2 << 17)
                 | (domain << 22)
-                | (repeats << 31);
-            let site_and_end = (index as u32 & 0x7FFF_FFFF) | (u32::from(is_last) << 31);
-            entries.push((pc, site_and_end, o.imm as i32, meta));
+                | (u32::from(end_or_repeat) << 31);
+            entries.push((pc, index as u32, o.imm as i32, meta));
         }
     }
     entries.sort_unstable_by_key(|&(pc, _, _, _)| pc);
@@ -219,19 +221,37 @@ pub(super) fn write_step_tables(
         writeln!(out, "#define STEP_TEXT_BASE {}", literal(text_base)).unwrap();
         writeln!(out, "#define STEP_PC_IS_U32 1").unwrap();
         writeln!(out, "#define STEP_INST_COUNT {}U", slots).unwrap();
-        out.push_str(
-            "typedef struct { uint32_t site_and_end; int32_t imm; uint32_t meta; } StepInst;\n",
-        );
-        let mut table = vec![(0_u32, 0_i32, STEP_INVALID_META); slots];
-        for (pc, site_and_end, imm, meta) in entries {
+        out.push_str("typedef struct { int32_t imm; uint32_t meta; } StepInst;\n");
+        let mut table = vec![(0_i32, STEP_INVALID_META); slots];
+        let mut sites = Vec::new();
+        for (pc, site, imm, meta) in entries {
             let slot = ((pc - text_base) >> 2) as usize;
-            table[slot] = (site_and_end, imm, meta);
+            table[slot] = (imm, meta);
+            if meta & 127 >= u32::from(STEP_ACCESS) {
+                sites.push((slot as u32, site));
+            }
         }
         out.push_str("static const StepInst step_table[] = {\n");
-        for (site_and_end, imm, meta) in table {
-            writeln!(out, "{{{site_and_end}U,{imm},{meta}U}},").unwrap();
+        for (imm, meta) in table {
+            writeln!(out, "{{{imm},{meta}U}},").unwrap();
         }
         out.push_str("};\n");
+        // A gap in the ELF can break the relation between a PC and its callback index.
+        let bias = sites
+            .first()
+            .map_or(0, |&(slot, site)| site.wrapping_sub(slot));
+        if sites
+            .iter()
+            .all(|&(slot, site)| site.wrapping_sub(slot) == bias)
+        {
+            writeln!(out, "#define STEP_SITE(pos) ((uint32_t)(pos) + {bias}U)").unwrap();
+        } else {
+            out.push_str("static const uint32_t step_sites[STEP_INST_COUNT] = {\n");
+            for (slot, site) in sites {
+                writeln!(out, "[{slot}] = {site}U,").unwrap();
+            }
+            out.push_str("};\n#define STEP_SITE(pos) step_sites[(pos)]\n");
+        }
     } else {
         let (text_base, pc_is_u32) = match (entries.first(), entries.last()) {
             (Some(&(first, _, _, _)), Some(&(last, _, _, _))) => {
@@ -239,29 +259,29 @@ pub(super) fn write_step_tables(
             }
             _ => (0, true),
         };
-        writeln!(out, "#define STEP_DENSE 0").unwrap();
+        out.push_str("#define STEP_DENSE 0\n#define STEP_SITE(pos) step_table[(pos)].site\n");
         writeln!(out, "#define STEP_TEXT_BASE {}", literal(text_base)).unwrap();
         writeln!(out, "#define STEP_PC_IS_U32 {}", u8::from(pc_is_u32)).unwrap();
         writeln!(out, "#define STEP_INST_COUNT {}U", entries.len()).unwrap();
         if pc_is_u32 {
             out.push_str(
-                "typedef struct { uint32_t pc_off; uint32_t site_and_end; int32_t imm; uint32_t meta; } StepInst;\n",
+                "typedef struct { uint32_t pc_off; uint32_t site; int32_t imm; uint32_t meta; } StepInst;\n",
             );
         } else {
             out.push_str(
-                "typedef struct { uint64_t pc_off; uint32_t site_and_end; int32_t imm; uint32_t meta; } StepInst;\n",
+                "typedef struct { uint64_t pc_off; uint32_t site; int32_t imm; uint32_t meta; } StepInst;\n",
             );
         }
         if entries.is_empty() {
             out.push_str("static const StepInst step_table[1] = {{0,0,0,0}};\n");
         } else {
             out.push_str("static const StepInst step_table[] = {\n");
-            for (pc, site_and_end, imm, meta) in entries {
+            for (pc, site, imm, meta) in entries {
                 let off = pc - text_base;
                 if pc_is_u32 {
-                    writeln!(out, "{{{off}U,{site_and_end}U,{imm},{meta}U}},").unwrap();
+                    writeln!(out, "{{{off}U,{site}U,{imm},{meta}U}},").unwrap();
                 } else {
-                    writeln!(out, "{{{},{site_and_end}U,{imm},{meta}U}},", literal(off)).unwrap();
+                    writeln!(out, "{{{},{site}U,{imm},{meta}U}},", literal(off)).unwrap();
                 }
             }
             out.push_str("};\n");
