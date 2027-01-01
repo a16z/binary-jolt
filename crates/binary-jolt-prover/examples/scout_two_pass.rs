@@ -10,6 +10,9 @@ fn main() -> Result<(), &'static str> {
 #[path = "scout_two_pass/run.rs"]
 mod run;
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+use std::error::Error;
+
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+fn main() -> Result<(), Box<dyn Error>> {
     run::measure()
 }
