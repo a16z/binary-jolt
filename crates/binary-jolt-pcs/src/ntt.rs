@@ -12,16 +12,15 @@
 
 #[cfg(feature = "arch")]
 use crate::arch::ntt::{FullTwiddle, PreparedTwiddle};
-use crate::merkle::{MerkleTree, HASH_WINDOW_LOG};
+use crate::merkle::{hash_leaves, MerkleTree, HASH_WINDOW_LOG};
 use crate::parallel::{par_init_chunks_exact_reuse, SliceWriter};
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::whir::code::{Domain, DomainTable};
 use binary_jolt_verifier::whir::error::{checked_product, try_vec, WhirError, WhirPart};
 use binary_jolt_verifier::whir::field::{pack, OpeningElement, OpeningField};
-use binary_jolt_verifier::whir::merkle::Digest;
+use binary_jolt_verifier::whir::merkle::{Digest, TreeTag};
 use jolt_field::{Zero, F128};
 use rayon::prelude::*;
-use std::any::TypeId;
 use std::ops::Range;
 
 mod fused;
@@ -62,7 +61,31 @@ pub struct Encoder<'a, F: OpeningField = OpeningElement> {
     table: &'a DomainTable<F>,
     suite: HashSuite,
     geometry: EncoderGeometry<F>,
+    tag: Option<LeafTag<'a, F>>,
 }
+
+/// The leaf identity of a private tree: each leaf hashes `tree`'s prefix for
+/// its position before its lanes, then its value of `appended`, the base-mask
+/// codeword, when the tree is its schedule's last.
+#[derive(Clone, Copy, Debug)]
+struct LeafTag<'a, F> {
+    tree: &'a TreeTag,
+    appended: Option<&'a [F]>,
+}
+/// Grows the leaf scratch `bytes` to the product of `dims`, reserving it
+/// fallibly; a later batch reuses it.
+fn scratch(bytes: &mut Vec<u8>, dims: &[usize]) -> Result<(), WhirError> {
+    let len = checked_product(WhirPart::Leaves, dims)?;
+    let more = len.saturating_sub(bytes.len());
+    bytes
+        .try_reserve_exact(more)
+        .map_err(|_| WhirError::Allocation {
+            part: WhirPart::Leaves,
+        })?;
+    bytes.resize(len.max(bytes.len()), 0);
+    Ok(())
+}
+
 impl<'a, F: OpeningField> Encoder<'a, F> {
     /// Accepts power-of-two lane counts and a subdomain covered by `table`.
     pub fn new(
@@ -76,6 +99,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
             table,
             suite: HashSuite::default(),
             geometry: EncoderGeometry::clear(c, d, lanes)?,
+            tag: None,
         })
     }
 
@@ -86,6 +110,68 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
     /// The same encoder, hashing its leaves under `suite`.
     pub fn with_hash_suite(self, suite: HashSuite) -> Self {
         Self { suite, ..self }
+    }
+
+    /// The same encoder, hashing the leaves of the private tree `tree`, whose
+    /// appended codeword has one value per position.
+    pub(crate) fn tagged<'b>(
+        &self,
+        tree: &'b TreeTag,
+        appended: Option<&'b [F]>,
+    ) -> Result<Encoder<'b, F>, WhirError>
+    where
+        'a: 'b,
+    {
+        if let Some(appended) = appended.filter(|a| a.len() != self.code_positions()) {
+            return Err(WhirError::Shape {
+                part: WhirPart::Leaves,
+                expected: self.code_positions(),
+                actual: appended.len(),
+            });
+        }
+        let tag = Some(LeafTag { tree, appended });
+        Ok(Encoder { tag, ..*self })
+    }
+
+    /// Hashes the leaves of the positions from `first` held in `data`, with
+    /// `bytes` as scratch.
+    fn hash_positions(
+        &self,
+        first: usize,
+        data: &[F],
+        outputs: &mut SliceWriter<'_, Digest>,
+        bytes: &mut Vec<u8>,
+    ) -> Result<(), WhirError> {
+        let lanes = self.lanes();
+        let Some(LeafTag { tree, appended }) = self.tag else {
+            #[cfg(feature = "arch")]
+            if let Some(data) = crate::arch::as_f128_slice(data) {
+                return crate::arch::hash_f128_leaves(self.suite, data, lanes, outputs);
+            }
+            scratch(bytes, &[16, lanes, F::NUM_BYTES])?;
+            return MerkleTree::hash_canonical_into(self.suite, data, lanes, outputs, bytes);
+        };
+        let prefix = 8 * tree.prefix(0).count();
+        let values = lanes + usize::from(appended.is_some());
+        let leaf = prefix + checked_product(WhirPart::Leaves, &[values, F::NUM_BYTES])?;
+        scratch(bytes, &[16, leaf])?;
+        outputs.chunks(16, |batch, outputs| {
+            let bytes = &mut bytes[..outputs.len() * leaf];
+            for (i, out) in bytes.chunks_exact_mut(leaf).enumerate() {
+                let local = batch * 16 + i;
+                let position = first + local;
+                let (head, tail) = out.split_at_mut(prefix);
+                for (lane, bytes) in tree.prefix(position).zip(head.as_chunks_mut::<8>().0) {
+                    bytes.copy_from_slice(&lane.to_le_bytes());
+                }
+                let leaf = data[local * lanes..(local + 1) * lanes].iter();
+                let leaf = leaf.chain(appended.map(|values| &values[position]));
+                for (value, bytes) in leaf.zip(tail.chunks_exact_mut(F::NUM_BYTES)) {
+                    value.to_bytes_le(bytes);
+                }
+            }
+            hash_leaves(self.suite, bytes, leaf, outputs)
+        })
     }
 
     /// The suite of the leaf digests.
@@ -341,19 +427,10 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                     low_delta,
                 );
             }
-            if let Some(leaves) = leaves {
-                #[cfg(feature = "arch")]
-                if let Some(f128_data) = crate::arch::as_f128_slice(data) {
-                    return crate::arch::hash_f128_leaves(self.suite, f128_data, lanes, leaves);
-                }
-                let bytes_len = checked_product(WhirPart::Leaves, &[16, lanes, F::NUM_BYTES])?;
-                let mut bytes = try_vec(WhirPart::Leaves, bytes_len)?;
-                bytes.resize(bytes_len, 0);
-                return MerkleTree::hash_canonical_into(
-                    self.suite, data, lanes, leaves, &mut bytes,
-                );
-            }
-            return Ok(());
+            return match leaves {
+                Some(leaves) => self.hash_positions(0, data, leaves, &mut Vec::new()),
+                None => Ok(()),
+            };
         }
         let local_layers = self.local_layers_for(lanes, remaining);
         self.split_forward(data, lanes, remaining, local_layers, leaves)
@@ -406,56 +483,15 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
                 |window, data, outputs| {
                     #[cfg(feature = "test-utils")]
                     let _hash_work = hash_work.enter();
-                    let is_f128 =
-                        cfg!(feature = "arch") && TypeId::of::<F>() == TypeId::of::<F128>();
-                    let mut bytes = if is_f128 {
-                        Vec::new()
-                    } else {
-                        let bytes_len =
-                            checked_product(WhirPart::Leaves, &[16, lanes, F::NUM_BYTES])?;
-                        let mut bytes = try_vec(WhirPart::Leaves, bytes_len)?;
-                        bytes.resize(bytes_len, 0);
-                        bytes
-                    };
-                    let mut complete = |data: &[F], outputs: &mut SliceWriter<'_, Digest>| {
-                        #[cfg(feature = "arch")]
-                        if let Some(f128_data) = crate::arch::as_f128_slice(data) {
-                            return crate::arch::hash_f128_leaves(
-                                self.suite, f128_data, lanes, outputs,
-                            );
-                        }
-                        MerkleTree::hash_canonical_into(
-                            self.suite, data, lanes, outputs, &mut bytes,
-                        )
-                    };
-                    if local_layers <= HASH_WINDOW_LOG {
-                        for (local, block) in data.chunks_mut(window_positions * lanes).enumerate()
-                        {
-                            let base = window * hash_positions + local * window_positions;
-                            self.local_layers(block, lanes, base, local_layers, low_delta);
-                        }
-                        complete(data, outputs)
-                    } else {
-                        outputs.zip_chunks(
-                            data,
-                            window_positions * lanes,
-                            window_positions,
-                            |local, data, leaves| {
-                                self.complete_local_layers(
-                                    EncodingWindow {
-                                        data,
-                                        leaves,
-                                        base: window * hash_positions + local * window_positions,
-                                    },
-                                    lanes,
-                                    local_layers,
-                                    0,
-                                    low_delta,
-                                    &mut complete,
-                                )
-                            },
-                        )
-                    }
+                    self.complete_window_leaves(
+                        data,
+                        outputs,
+                        window * hash_positions,
+                        window_positions,
+                        local_layers,
+                        0,
+                        low_delta,
+                    )
                 },
             )
         } else {
@@ -476,7 +512,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
         remaining: usize,
         skip_layers: usize,
         low_delta: F,
-        complete: &mut impl FnMut(&[F], &mut SliceWriter<'_, Digest>) -> Result<(), WhirError>,
+        complete: &mut impl FnMut(usize, &[F], &mut SliceWriter<'_, Digest>) -> Result<(), WhirError>,
     ) -> Result<(), WhirError> {
         let EncodingWindow { data, leaves, base } = window;
         // Feed the entire radix-4 tile to the hash kernels so even the last
@@ -490,7 +526,7 @@ impl<'a, F: OpeningField> Encoder<'a, F> {
             positions >> skip_layers,
             |child, data, leaves| {
                 self.local_layers(data, lanes, base + child * positions, tile_log, low_delta);
-                complete(data, leaves)
+                complete(base + child * positions, data, leaves)
             },
         )
     }
@@ -846,6 +882,7 @@ impl<'a> Encoder<'a, F128> {
             table,
             suite,
             geometry,
+            tag: None,
         })
     }
 

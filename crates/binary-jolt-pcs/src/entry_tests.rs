@@ -6,7 +6,7 @@
 
 use super::enter_private_level;
 use crate::base::bind_base;
-use crate::commit::{commit_private_lanes, commit_static, PrivateTree};
+use crate::commit::{commit_lanes, commit_static, PrivateTree};
 use crate::open::test_support::{packed_rows, Recorded, RecordedExt, Words};
 use crate::open::{open_private, FreshLevel};
 use crate::rounds::RoundState;
@@ -166,12 +166,12 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
             };
             let (schedule, extras) = (schedule.clone(), extras.clone().into());
             let mut prover = initial.fork();
-            let committed = commit_private_lanes(
+            let committed = commit_lanes(
                 geometry,
                 (schedule, HashSuite::default()),
                 &words,
                 extras,
-                tree,
+                Some(tree),
                 &mut prover,
             );
             (committed.unwrap(), prover)
@@ -521,12 +521,12 @@ fn an_admitted_private_row_opens_through_the_stream() {
     };
     let (mut prover, geometry) = (initial.fork(), BitsGeometry { log_rows });
     let extras = vec![F128::zero(); lanes.values() - (2 << log_rows)].into();
-    let commit = commit_private_lanes(
+    let commit = commit_lanes(
         geometry,
         (copy, row.hash_suite()),
         &words,
         extras,
-        tree,
+        Some(tree),
         &mut prover,
     );
     let (commitment, committed) = commit.unwrap();
@@ -623,12 +623,12 @@ fn private_sources_and_the_static_table_open_through_one_join() {
             base_mask: None,
         };
         let (geometry, at) = (BitsGeometry { log_rows: 11 }, (schedule.clone(), suite));
-        let committed = commit_private_lanes(
+        let committed = commit_lanes(
             geometry,
             at,
             &words,
             extras.clone().into(),
-            tree,
+            Some(tree),
             &mut prover,
         );
         let (commitment, state) = committed.unwrap();

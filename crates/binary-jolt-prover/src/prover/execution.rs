@@ -24,6 +24,7 @@ pub(crate) mod bridged;
 enum JointRequest<'a> {
     Prepared(&'a IntegerSlot),
     Bigint(&'a BigintRecords),
+    Device,
 }
 
 /// One proof's finalization and the selection it was attached with: its source
@@ -123,6 +124,40 @@ impl ProofExecution {
         }
     }
 
+    pub(super) fn prove_bigint_device<T: PreparedTranscript, B: ProvingBackend>(
+        checked: &CheckedInputs<'_, impl BitsCommitmentScheme>,
+        proving: &B,
+        (transcript, wire, sends): (&mut T, &mut Wire, &mut B::Sink),
+        #[cfg(not(target_os = "zkvm"))] chains: ChainInput<'_, '_>,
+    ) -> Result<IntegerRun, BinaryJoltProverError> {
+        #[cfg(not(target_os = "zkvm"))]
+        {
+            Self::prove_front(
+                checked,
+                JointRequest::Device,
+                checked.bigint_plan(),
+                checked.bigint_auxiliary(),
+                proving,
+                (transcript, wire, sends),
+                chains,
+            )
+        }
+        #[cfg(target_os = "zkvm")]
+        {
+            let run = proving
+                .front::<_, T, u64>(FrontOp::ProveBitz {
+                    checked,
+                    input: BitzInput::Device,
+                    transcript,
+                    wire,
+                    sends,
+                })?
+                .into_integer_run()?;
+            run.validate_front(checked.bigint_plan(), checked.bigint_auxiliary())?;
+            Ok(run)
+        }
+    }
+
     #[cfg(not(target_os = "zkvm"))]
     fn check_chain_input(
         admitted_shared: bool,
@@ -167,12 +202,14 @@ impl ProofExecution {
                 rows: &records.rows,
                 witness: &records.witness,
             },
+            JointRequest::Device => SharedBitzSource::Device,
         };
         let input = match (source, chains.as_mut()) {
             (SharedBitzSource::Prepared(slot), None) => BitzInput::Prepared(slot),
             (SharedBitzSource::Bigint { rows, witness }, None) => {
                 BitzInput::Bigint { rows, witness }
             }
+            (SharedBitzSource::Device, None) => BitzInput::Device,
             (source, Some(chain)) => BitzInput::Shared(SharedBitzAdapter::new(source, Some(chain))),
         };
         let run = proving

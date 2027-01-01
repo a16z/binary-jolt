@@ -10,7 +10,7 @@ use thiserror::Error;
 use crate::backend::bitz::{BitzError, BitzLayouts};
 use crate::backend::{JointBatch, MemoryLayouts, ReduceLayouts, RouterLayouts};
 use crate::device::advice::AdviceLayout;
-use crate::device::expand::{ExpandLayout, StreamInputs};
+use crate::device::expand::StreamInputs;
 use crate::device::plan::TableId;
 use crate::device::schedule::router_cycles::ResidentProgram;
 use crate::device::schedule::ScheduleError;
@@ -125,10 +125,6 @@ impl Shape {
                 .flatten()
         })?;
         Some(StreamInputs::new(program.shared_rows(), program.origin()))
-    }
-
-    pub(crate) fn expand_layout_for(&self, _families: &FamilyDescriptor) -> Option<&ExpandLayout> {
-        self.expand_layout()
     }
 
     pub(crate) fn has_bitz_layouts(&self) -> bool {

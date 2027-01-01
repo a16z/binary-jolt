@@ -212,7 +212,7 @@ fn membership_columns_check_their_pointers_and_read_fetched_rows() {
     for (cycle, row) in witness.bits()[..cycles].iter().enumerate() {
         let fetched = witness.layout().bytecode_index(row) as usize;
         assert_eq!(
-            imm.values.word(cycle),
+            imm.values.word(cycle).unwrap(),
             witness.bytecode().rows()[fetched].imm
         );
     }

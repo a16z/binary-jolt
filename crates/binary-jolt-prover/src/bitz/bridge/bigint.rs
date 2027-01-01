@@ -516,16 +516,10 @@ impl Run {
                         pointers.live(),
                     )
                     .map_err(error)?;
-                    inner += weights
-                        .into_iter()
-                        .enumerate()
-                        .map(|(record, weight)| {
-                            weight
-                                * source
-                                    .source
-                                    .embed_scalar(source.values.word(pointers.cycle(record)))
-                        })
-                        .sum::<F128>();
+                    for (record, weight) in weights.into_iter().enumerate() {
+                        let word = source.values.word(pointers.cycle(record)).map_err(error)?;
+                        inner += weight * source.source.embed_scalar(word);
+                    }
                 }
                 tables.push(Self::tag_factor(inner));
             } else {

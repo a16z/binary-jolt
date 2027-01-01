@@ -21,6 +21,13 @@ pub struct BackendHooks<'a> {
 pub enum BackendQuery<'a, 'c, S: BitsCommitmentScheme> {
     /// Checks configuration support before any proof work on the device.
     CheckConfiguration(Configuration),
+    #[cfg(not(target_os = "zkvm"))]
+    CrossingBitSums {
+        checked: &'a CheckedInputs<'c, S>,
+        proof: ProofScope,
+        slot: usize,
+        tiles: &'a [OmegaTensor],
+    },
     /// Returns `true` when this backend lowers hosted port families symbolically
     /// on device and reads `memory.read` from compact device port prefixes.
     HasResidentPorts {
@@ -53,27 +60,28 @@ pub enum QueryOut {
     Unit,
     Bool(bool),
     Promoted(Option<ResidentBigintSource>),
+    CrossingBitSums(Vec<F128>),
 }
 
 impl QueryOut {
     pub fn into_unit(self) -> Result<(), BinaryJoltProverError> {
         match self {
             Self::Unit => Ok(()),
-            Self::Bool(_) | Self::Promoted(_) => Err(shape()),
+            Self::Bool(_) | Self::Promoted(_) | Self::CrossingBitSums(_) => Err(shape()),
         }
     }
 
     pub fn into_bool(self) -> Result<bool, BinaryJoltProverError> {
         match self {
             Self::Bool(value) => Ok(value),
-            Self::Unit | Self::Promoted(_) => Err(shape()),
+            Self::Unit | Self::Promoted(_) | Self::CrossingBitSums(_) => Err(shape()),
         }
     }
 
     pub fn into_promoted(self) -> Result<Option<ResidentBigintSource>, BinaryJoltProverError> {
         match self {
             Self::Promoted(value) => Ok(value),
-            Self::Unit | Self::Bool(_) => Err(shape()),
+            Self::Unit | Self::Bool(_) | Self::CrossingBitSums(_) => Err(shape()),
         }
     }
 }
@@ -82,12 +90,23 @@ impl QueryOut {
 pub struct TraceCommitInput<'a, 'c, S: BitsCommitmentProver, D: DigitWord> {
     pub checked: &'a CheckedInputs<'c, S>,
     pub commit: TraceCommit<'a, S>,
-    pub rows: &'a Arc<[BitsRow]>,
-    pub compact: Option<CompactIngressInputs<'a>>,
-    pub rects: &'a [Rect],
-    pub reader: Option<CycleReader<'a, D>>,
+    pub(crate) trace: TraceRef<'a, D>,
+    pub proof: ProofScope,
+    pub family: Option<&'a FamilyWitness>,
     /// Release regenerable CPU codeword storage when proving a continuation chunk.
     pub defer: bool,
+}
+
+impl<'a, S: BitsCommitmentProver, D: DigitWord> TraceCommitInput<'a, '_, S, D> {
+    pub fn witness(&self) -> BinaryWitnessView<'a> {
+        self.trace.plane_view()
+    }
+
+    pub fn host_rows(&self) -> Result<&'a Arc<[BitsRow]>, PcsDispatchError> {
+        self.witness().bits.host().map_err(|error| {
+            PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into())))
+        })
+    }
 }
 
 /// Genesis advice operations dispatched through [`ProvingBackend::advice`].
@@ -228,7 +247,7 @@ pub enum FrontOp<
     /// Emits routed messages, native Keccak GKR, and split targets on the stream.
     #[cfg(not(target_os = "zkvm"))]
     KeccakPortShards {
-        partitions: &'a [PortPartition<'a>],
+        partitions: &'a [ShardPartition<'a>],
         events: &'a RamPortEvents,
         transcript: &'a mut T,
         vectors: &'a mut VectorProver,
@@ -680,6 +699,7 @@ pub enum SharedBitzSource<'a> {
         rows: &'a [BigintRows],
         witness: &'a BinaryJoltWitness,
     },
+    Device,
 }
 
 /// Scoped adapter pairing an arithmetic source with an optional shared-tick
@@ -748,6 +768,7 @@ impl<'a> SharedBitzAdapter<'a> {
         (mut wire, sends): Stream<'_>,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         match (self.source, self.chain) {
+            (SharedBitzSource::Device, _) => Err(shape()),
             (SharedBitzSource::Prepared(slot), Some(chain)) => {
                 let prepared = checked.prepared_integer()?;
                 chain.with_chain(&mut |keccak, vectors| {
@@ -817,4 +838,6 @@ pub enum BitzInput<'a> {
     /// Keccak chain cursor.
     #[cfg(not(target_os = "zkvm"))]
     Shared(SharedBitzAdapter<'a>),
+    /// Device-resident strict BitZ front without host witness tables.
+    Device,
 }

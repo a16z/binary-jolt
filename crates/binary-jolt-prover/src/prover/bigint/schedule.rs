@@ -96,10 +96,13 @@ impl<'a> Schedule<'a> {
             hosted: records::classes(checked)?,
             run: None,
         };
-        let Some(source) = family
+        let source = family
             .as_deref()
-            .and_then(|family| family.witness.bigint_source())
-        else {
+            .and_then(|family| family.witness.bigint_source());
+        let device_only = family
+            .as_deref()
+            .is_some_and(|family| family.witness.is_device_only());
+        if source.is_none() && !(device_only && checked.bigint_plan().is_some()) {
             if checked.layout().configuration().xbigint() {
                 proving
                     .front::<_, _, u64>(FrontOp::PrepareBigintResident {
@@ -112,7 +115,7 @@ impl<'a> Schedule<'a> {
                     .into_unit()?;
             }
             return Ok((integer, schedule));
-        };
+        }
         if checked.bigint_plan().is_none() {
             proving
                 .front::<_, _, u64>(FrontOp::PrepareBigintResident {
@@ -217,8 +220,28 @@ impl<'a> Schedule<'a> {
                     })?
                     .into_integer_run()?
             }
+        } else if device_only {
+            if schedule.families.has_bigint_records() {
+                return Err(shape());
+            }
+            proving
+                .front::<_, _, u64>(FrontOp::PrepareBigintResident {
+                    checked,
+                    proof,
+                    active_cycles,
+                    family: family_witness,
+                    transcript,
+                })?
+                .into_unit()?;
+            ProofExecution::prove_bigint_device(
+                checked,
+                proving,
+                (transcript, wire, sends),
+                #[cfg(not(target_os = "zkvm"))]
+                chain.as_deref_mut().map(|chain| (chain, &mut *vectors)),
+            )?
         } else {
-            let BigintRecordSource::Host(records) = source else {
+            let Some(BigintRecordSource::Host(records)) = source else {
                 return Err(shape());
             };
             proving
@@ -276,7 +299,7 @@ impl<'a> Schedule<'a> {
                     },
                 )?)
             } else {
-                let BigintRecordSource::Host(records) = source else {
+                let Some(BigintRecordSource::Host(records)) = source else {
                     return Err(shape());
                 };
                 proving

@@ -665,18 +665,6 @@ pub struct PortProjection {
     pub bit: Vec<F128>,
 }
 
-impl PortBinding<'_> {
-    pub fn projection(&self, proof: ProofScope) -> Result<PortProjection, ScheduleError> {
-        let slot = self.0.state.lock().map_err(|_| invalid())?;
-        match slot.as_ref() {
-            Some((scope, Binding::Ready { projection, .. })) if *scope == proof => {
-                Ok(projection.as_ref().clone())
-            }
-            _ => Err(invalid()),
-        }
-    }
-}
-
 fn rules(plan: &RamPortPlan, families: &PortFamilies) -> Result<Vec<[u32; 8]>, ScheduleError> {
     if plan.families().len() != families.families().len() {
         return Err(invalid());
@@ -759,11 +747,6 @@ fn append_rules(
     Ok(())
 }
 
-/// Keeps one proof's resident port tables live through its memory stages.
-#[must_use]
-#[derive(Debug)]
-pub struct PortBinding<'a>(&'a Layout);
-
 type PortState = Mutex<Option<(ProofScope, Binding)>>;
 type CompactPortState = Mutex<Option<CompactState>>;
 
@@ -789,15 +772,6 @@ impl Drop for CompactPortLease {
         if let Ok(mut slot) = self.0.lock() {
             *slot = None;
         }
-    }
-}
-
-impl Drop for PortBinding<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut slot) = self.0.state.lock() {
-            *slot = None;
-        }
-        self.0.clear_compact_ingress();
     }
 }
 

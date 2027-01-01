@@ -754,15 +754,18 @@ impl CudaSession<'_> {
         &self,
         cut: u32,
         snapshot: SnapshotIdentity,
-    ) -> Option<DeviceTable<[u64; 4]>> {
+    ) -> Result<DeviceTable<[u64; 4]>, BinaryJoltProverError> {
         let owner = self.oracles.unwrap_or(self);
         let lease = owner
             .snapshots
             .resolve_unique(Some((cut, SnapshotSide::Incoming)), snapshot)
             .or_else(|_| owner.snapshots.resolve_unique(None, snapshot))
-            .ok()?;
+            .map_err(device)?;
         let oracle = lock(&lease.oracle);
-        oracle.as_ref().map(FoldedSnapshot::rows_table)
+        oracle
+            .as_ref()
+            .ok_or_else(|| device(MissingSnapshotLease))
+            .map(FoldedSnapshot::rows_table)
     }
 
     fn evaluate_unique_columns(

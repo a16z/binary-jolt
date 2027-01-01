@@ -441,7 +441,7 @@ impl<D: DigitWord> FactTable<D> {
             FactOp::Plain => {}
             FactOp::Access { width } => {
                 let relative_address = fact.rs2_value.wrapping_add(entry.imm);
-                if u128::from(relative_address) >= self.ram_address_limit {
+                if u128::from(relative_address) + u128::from(width) > self.ram_address_limit {
                     return Err(CycleError {
                         cycle,
                         error: WitnessError::AddressOutsideRam { relative_address },

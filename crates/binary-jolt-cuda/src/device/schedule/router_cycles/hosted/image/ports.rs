@@ -21,9 +21,9 @@ use super::super::{
     HostedCyclesProgram, Relation,
 };
 use super::{
-    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, Source, BUCKETED, CONST_ONE,
-    EMBED, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE,
-    UNIT_WEIGHTS,
+    bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, RankSource, Source,
+    BUCKETED, CONST_ONE, EMBED, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS,
+    STRADDLE_CODE, UNIT_WEIGHTS,
 };
 use crate::device::schedule::ScheduleError;
 
@@ -74,6 +74,7 @@ fn pack_factored_records(
     cycles: usize,
     point: &[F128],
     calls: &[RankedCall],
+    placed: Option<(Family, usize)>,
 ) -> Result<(u32, u32, F128), ScheduleError> {
     let pack = |value: fn(&RankedCall) -> u32| {
         let fields: Vec<_> = calls
@@ -86,13 +87,21 @@ fn pack_factored_records(
             .collect();
         Source::Fields(fields.into())
     };
-    let indices = narrow(image.push(pack(|entry| entry.cycle)))?;
-    let offsets = buckets(bucket_count(cycles, calls.len()), |first| {
-        calls.partition_point(|entry| (entry.cycle as usize) < first)
-    });
-    let flags = if offsets.is_empty() { 0 } else { BUCKETED };
-    let _ = image.push(Source::Fields(offsets.into()));
-    let ranks = narrow(image.push(pack(|entry| entry.rank | (u32::from(entry.flavour) << 30))))?;
+    let (indices, flags, ranks) = if let Some((family, n)) = placed {
+        let stride = n.next_multiple_of(LANES);
+        let at = image.reserve_map(RankSource::Calls(family as usize), stride * 2)?;
+        (at, 0, narrow(at as usize + stride / LANES)?)
+    } else {
+        let indices = narrow(image.push(pack(|entry| entry.cycle)))?;
+        let offsets = buckets(bucket_count(cycles, calls.len()), |first| {
+            calls.partition_point(|entry| (entry.cycle as usize) < first)
+        });
+        let flags = if offsets.is_empty() { 0 } else { BUCKETED };
+        let _ = image.push(Source::Fields(offsets.into()));
+        let ranks =
+            narrow(image.push(pack(|entry| entry.rank | (u32::from(entry.flavour) << 30))))?;
+        (indices, flags, ranks)
+    };
     let low = point.len() / 2;
     let eq = image.push(Source::Fields(equality(&point[..low]).into()));
     let _ = image.push(Source::Fields(equality(&point[low..]).into()));
@@ -222,6 +231,7 @@ struct LinkSpec<'a, 'b> {
     point: &'b [F128],
     flavours: usize,
     calls: &'b [RankedCall],
+    placed: Option<(Family, usize, usize)>,
     codes: Option<&'a [F128]>,
     terms: &'b [LinkTerm],
     outputs: &'b [LinkOutput],
@@ -241,6 +251,7 @@ fn compile_link_terms<'a>(
         point,
         flavours,
         calls,
+        placed,
         terms,
         outputs,
         straddle_layout,
@@ -277,7 +288,21 @@ fn compile_link_terms<'a>(
         )),
         None => None,
     };
-    let (indices, flags, meta) = pack_factored_records(&mut image, cycles, point, calls)?;
+    let live = if let Some((_, ranks, live)) = placed {
+        if !calls.is_empty() || live > ranks || ranks > records || ranks > cycles || flavours != 1 {
+            return Err(shape_error());
+        }
+        live
+    } else {
+        calls.len()
+    };
+    let (indices, flags, meta) = pack_factored_records(
+        &mut image,
+        cycles,
+        point,
+        calls,
+        placed.map(|(family, n, _)| (family, n)),
+    )?;
 
     // Preserve first-appearance order of distinct sources and sum coefficients per flavour.
     let mut grouped: Vec<(Option<LinkSource>, Vec<F128>)> = Vec::new();
@@ -305,7 +330,7 @@ fn compile_link_terms<'a>(
         projections.push(link_source_descriptor(&mut image, *source, straddle_cells)?);
         projections.push(push_factored_weight(
             &mut image,
-            calls.len(),
+            live,
             indices,
             if flavours == 1 {
                 flags | SHARED_RANK
@@ -331,11 +356,11 @@ fn compile_link_terms<'a>(
             LinkOutput::Weight(slot) if slot < flavours => {
                 let mut unit = vec![F128::zero(); flavours];
                 unit[slot] = F128::one();
-                push_factored_weight(&mut image, calls.len(), indices, flags, meta, &unit)?
+                push_factored_weight(&mut image, live, indices, flags, meta, &unit)?
             }
             // Flag links use `Weight(flavours)` for `count_P(r_3) = Σ_{g live} eq(r_3, σ(g))`.
             LinkOutput::Weight(slot) if slot == flavours => {
-                descriptor(UNIT_WEIGHTS, narrow(calls.len())?, u64::from(indices))
+                descriptor(UNIT_WEIGHTS, narrow(live)?, u64::from(indices))
             }
             LinkOutput::Weight(_) => return Err(shape_error()),
             LinkOutput::Source(source) => {
@@ -420,6 +445,15 @@ impl<'a> HostedCyclesProgram<'a> {
             point: &group.point,
             flavours: group.flavours,
             calls: &group.calls,
+            placed: group
+                .placed
+                .map(|(ranks, live)| {
+                    group
+                        .straddle
+                        .map(|family| (family, ranks, live))
+                        .ok_or_else(shape_error)
+                })
+                .transpose()?,
             terms: &group.terms,
             outputs: &group.outputs,
             straddle_layout: group.straddle.map(|_| layout),
