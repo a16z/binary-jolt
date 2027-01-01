@@ -600,8 +600,6 @@ fn fill_static_rows<E>(
                 chunk[word / ROW_WORDS][word % ROW_WORDS] = value;
             }
         });
-    // Only the small Arc header uses the infallible allocator; moving the Vec
-    // retains the one table allocation guarded by try_reserve_exact above.
     Ok(Arc::new(rows))
 }
 

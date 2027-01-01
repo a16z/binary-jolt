@@ -171,6 +171,8 @@ fn prebuilt_node_scout_binds_guest() {
         .is_err());
     let damaged = scout_tempdir();
     let _ = fs::copy(dir.join("manifest"), damaged.path().join("manifest")).unwrap();
+    let key_name = format!("key-{}.bin", hex::encode(node.row.digest().0));
+    let _ = fs::copy(dir.join(&key_name), damaged.path().join(&key_name)).unwrap();
     let object = damaged.path().join("scout.so");
     fs::write(&object, b"truncated").unwrap();
     fs::set_permissions(object, Permissions::from_mode(0o600)).unwrap();
