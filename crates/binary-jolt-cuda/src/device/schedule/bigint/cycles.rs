@@ -451,6 +451,15 @@ impl BigintCyclesLayout {
             config_fields: config_len,
         })
     }
+
+    /// Total declared bytes for this shared Xbigint cycle layout.
+    pub fn total_bytes(&self) -> usize {
+        let f128_fields = 2 * NUM_SOURCES * (self.bank_a_stride + self.bank_b_stride)
+            + self.split_eq_fields
+            + self.partials_fields
+            + self.config_fields;
+        f128_fields * size_of::<F128>() + 2 * size_of::<u32>()
+    }
 }
 
 /// Host metadata for one placed Xbigint class staged into [`BigintCyclesGroup`].
