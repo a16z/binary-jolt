@@ -25,6 +25,7 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 
 | Spec | Status | Scope | Supersession |
 |---|---|---|---|
+| [Exchange two 256-bit words with Xmem](xmem-swap.md) | `proposed` | One increment shared by two four-word writes in a single CPU row | — |
 | [Zero knowledge for Binary Jolt](zk-overview.md) | `proposed` | Entry point for ZK mode, public statement, combined hiding requirement, proof obligations and release gates | |
 | [Zero-knowledge formats and admission in epoch 1](zk-formats.md) | `proposed` | ZK proof and parameter identifiers, admission, sessions, BitZ planning and clear proof compatibility | — |
 | [One-time pads and a residual zero-check for Binary Jolt](zk-pads-and-residual.md) | `proposed` | Stage sends, recorded verifier checks and the linear opening for zero knowledge | — |
