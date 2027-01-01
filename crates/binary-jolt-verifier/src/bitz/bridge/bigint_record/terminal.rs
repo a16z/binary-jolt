@@ -46,15 +46,16 @@ impl PointerCertificate {
     /// `a(u)` sent after the reads.
     pub fn activate(&mut self, host: u64, cycle: &[F128]) -> Result<(), VerifierError> {
         let origin = eq_index(cycle, 0).map_err(|e| failure(e.to_string()))?;
+        let activity = Activity::new(host, origin)?;
         let capacity = usize::try_from(self.rects.ranks());
         self.live = capacity.map_err(|_| failure("bigint capacity overflow"))?;
-        self.activity = Some(Activity { host, origin });
+        self.activity = Some(activity);
         Ok(())
     }
 
     /// `eq(r, 0)` of an activated class.
     pub fn origin(&self) -> Option<F128> {
-        self.activity.map(|activity| activity.origin)
+        self.activity.map(Activity::origin)
     }
 
     /// The sent reads and, under activity, the trailing `a(u)`.
@@ -71,7 +72,7 @@ impl PointerCertificate {
         &self,
         point: &[F128],
     ) -> Result<Option<ActivityRuns>, VerifierError> {
-        let Some(Activity { host, .. }) = self.activity else {
+        let Some(host) = self.activity.map(Activity::host) else {
             return Ok(None);
         };
         let runs = self.rects.rank_spans().map(|(first, log)| {
