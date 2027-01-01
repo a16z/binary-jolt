@@ -266,6 +266,19 @@ fn native_segment_load_window_matches_interpreter() {
         ld(5, 10, 512),
     ];
     let counted_load = RAM_START_ADDRESS + 4 * (words.len() as u64 - 1);
+    // Read one live input before overwriting it, then observe both results in the tape.
+    words.extend([
+        addi(23, 0, 7),
+        0x0040_006f,
+        immediate(0x13, 1, 24, 23, 3),
+        addi(23, 23, -3),
+        (24 << 20) | (23 << 15) | (25 << 7) | 0x33, // add x25, x23, x24
+        addi(24, 25, 1),
+        sd(24, 10, 72),
+        sd(23, 10, 88),
+        ld(25, 10, 72),
+        ld(26, 10, 88),
+    ]);
     // Overlap in both directions, then force a crossing load in the same shape.
     for (src, dst, reverse) in [(0, 8, false), (8, 0, true), (1, 0, false)] {
         words.push(if reverse { sd(0, 10, 64) } else { sd(4, 10, 0) });

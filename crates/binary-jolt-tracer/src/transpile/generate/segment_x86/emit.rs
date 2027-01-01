@@ -2167,6 +2167,101 @@ fn emit_sd_run(
     writeln!(cold, "jmp .L_rsd_done_{first_id}").unwrap();
 }
 
+// These instructions use only RAX for scratch. Counters and native calls need RDX or RCX.
+fn has_free_scratch(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::LUI
+            | Kind::AUIPC
+            | Kind::ADDI
+            | Kind::ADD
+            | Kind::SUB
+            | Kind::AND
+            | Kind::OR
+            | Kind::XOR
+            | Kind::ANDI
+            | Kind::ORI
+            | Kind::XORI
+            | Kind::SLLI
+            | Kind::SRLI
+            | Kind::SRAI
+    )
+}
+
+fn emit_alu_run(out: &mut String, run: &[(usize, &Instruction)], regmap: &RegMap) {
+    let mut inputs = [false; 32];
+    let mut written = [false; 32];
+    let mut saved = [0_usize; 32];
+    for &(_, inst) in run {
+        let o = inst.source_instruction().row().operands;
+        for r in [o.rs1, o.rs2].into_iter().flatten() {
+            if matches!(regmap.loc(r), RegLoc::Spilled(_)) {
+                let i = usize::from(r);
+                if written[i] || inputs[i] {
+                    saved[i] += 1;
+                } else {
+                    inputs[i] = true;
+                }
+            }
+        }
+        let rd = o.rd.unwrap_or(0);
+        if matches!(regmap.loc(rd), RegLoc::Spilled(_)) {
+            let i = usize::from(rd);
+            saved[i] += usize::from(written[i]);
+            written[i] = true;
+        }
+    }
+
+    let mut local = RegMap { locs: regmap.locs };
+    let mut stores = [None; 2];
+    let scratch = [
+        PhysReg {
+            r64: "rcx",
+            r32: "ecx",
+            r16: "cx",
+            r8: "cl",
+        },
+        PhysReg {
+            r64: "rdx",
+            r32: "edx",
+            r16: "dx",
+            r8: "dl",
+        },
+    ];
+    for (store, reg) in stores.iter_mut().zip(scratch) {
+        let Some(i) = (1..32).filter(|&i| saved[i] != 0).max_by_key(|&i| saved[i]) else {
+            break;
+        };
+        saved[i] = 0;
+        if inputs[i] {
+            emit_load_reg(out, reg.r64, reg.r32, regmap.locs[i]);
+        }
+        if written[i] {
+            *store = Some((regmap.locs[i], reg.r64));
+        }
+        local.locs[i] = RegLoc::Pinned(reg);
+    }
+
+    for &(index, inst) in run {
+        let source = inst.source_instruction();
+        let o = source.row().operands;
+        let emitted = emit_alu(
+            out,
+            source.kind(),
+            inst.address(),
+            local.loc(o.rd.unwrap_or(0)),
+            local.loc(o.rs1.unwrap_or(0)),
+            local.loc(o.rs2.unwrap_or(0)),
+            o.imm as i64,
+            index,
+        );
+        debug_assert!(emitted);
+    }
+    for (slot, reg) in stores.into_iter().flatten() {
+        emit_store_reg(out, slot, reg);
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "codegen state for emitting all x86 asm shards"
@@ -2284,6 +2379,38 @@ pub(super) fn emit_asm_shards(
                     .unwrap();
                     emit_load_imm(&mut cold, "rcx", "ecx", pc);
                     cold.push_str("jmp jolt_x86_slow_step\n");
+                }
+
+                if j >= copy_end
+                    && has_free_scratch(kind)
+                    && domain.is_none()
+                    && !is_native_call(instruction)
+                {
+                    let mut k = j + 1;
+                    while k < block_len {
+                        let (_, next) = block_slice[k];
+                        if !has_free_scratch(next.source_instruction().kind())
+                            || mid_entries.contains_key(&next.address())
+                            || segment.domain(next.address()).is_some()
+                            || is_native_call(next)
+                        {
+                            break;
+                        }
+                        k += 1;
+                    }
+                    if k > j + 1 {
+                        emit_alu_run(&mut block_buf, &block_slice[j..k], regmap);
+                        j = k;
+                        if j == block_len {
+                            let next_pc = block_slice[j - 1]
+                                .1
+                                .address()
+                                .wrapping_add(INSTRUCTION_BYTES);
+                            writeln!(block_buf, "sub r12,{block_len}").unwrap();
+                            emit_edge(&mut block_buf, next_pc, next_block_pc, block_starts);
+                        }
+                        continue;
+                    }
                 }
 
                 if j >= copy_end && kind == Kind::LD {
