@@ -299,6 +299,12 @@ fn native_segment_load_window_matches_interpreter() {
         sd(6, 11, 0),
         sd(5, 11, 8),
     ]);
+    // Keep distinct register values across the checkpoint, preserving the base and store value.
+    for rd in 1..=31 {
+        if !matches!(rd, 4 | 10) {
+            words.push(addi(rd, 0, rd as i32));
+        }
+    }
     // Force the checkpoint decoder through signed loads, x0 and crossing stores.
     words.resize(SEGMENT_ROWS - 6, addi(0, 0, 0));
     words.extend([
