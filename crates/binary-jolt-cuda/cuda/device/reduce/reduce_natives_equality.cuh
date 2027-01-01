@@ -12,6 +12,7 @@ struct EqualityCarry {
 static_assert(sizeof(EqualityCarry) == 2 * sizeof(F128));
 
 __device__ __forceinline__ unsigned group_bits(const Args& a) {
+  if (a.round >= 3 && a.lo_bits >= 5) return 5;
   return a.lo_bits < 3 ? a.lo_bits : 3;
 }
 
@@ -21,6 +22,8 @@ __device__ __forceinline__ unsigned equality_low_bits(const Args& a) {
 }
 
 __host__ __device__ inline uint64_t equality_entries(const Args& a) {
+  // R3 also produces three upper tables of 2^(lo_bits - 5) entries.
+  if (a.round == 3 && a.lo_bits >= 5) return uint64_t(3) << (a.lo_bits - 5);
   const unsigned next = a.round + 1;
   return next <= a.lo_bits ? uint64_t(1) << (a.lo_bits - next)
                            : uint64_t(3) << (a.log_t - next);
@@ -69,7 +72,7 @@ __device__ __forceinline__ void prepare_equality(const Args& a, F128Mul mul) {
     const unsigned q = threadIdx.x;
     const F128* const point = points + q * a.log_t;
     F128 bound_eq{1, 0};
-    F128 nonzero = zero(), carry{1, 0}, entry{1, 0};
+    F128 nonzero = zero(), carry{1, 0}, entry{1, 0}, local{1, 0};
     for (unsigned k = 0; k < bound; ++k) {
       const F128 r = *a.draws[k], coordinate = point[k];
       const F128 factor = one_plus(f128_add(coordinate, r));
@@ -78,6 +81,8 @@ __device__ __forceinline__ void prepare_equality(const Args& a, F128Mul mul) {
         nonzero = f128_add(mul(nonzero, factor), mul(carry, mul(r, one_plus(coordinate))));
         carry = mul(carry, mul(one_plus(r), coordinate));
         entry = mul(entry, one_plus(r));
+        // The dictionary already includes the prefix bound at its creation.
+        if (group_bits(a) == 5 && k >= 3) local = mul(local, one_plus(r));
       }
     }
     const F128 coordinate = point[bound];
@@ -93,7 +98,7 @@ __device__ __forceinline__ void prepare_equality(const Args& a, F128Mul mul) {
         out->previous = mul(previous[1], equality_tail(point, bound + 1, bound + 1 + low_bits,
                                                        width - 1, mul));
         out->entry = mul(entry, scaled[kScaledFolds + 3]);
-        a.scratch[kColumns + 33] = entry;
+        a.scratch[kColumns + 33] = group_bits(a) == 5 ? local : entry;
       }
     } else if (q == 1) {
       equality_scale(coefficients.bytecode4, bytecode, coordinate, mul);
@@ -129,7 +134,7 @@ __device__ __forceinline__ void prepare_equality(const Args& a, F128Mul mul) {
       out.bytecode3[0] = f128_add(out.bytecode3[0], mul(q3_previous, previous[1]));
     }
   }
-  if (bound == 0 && group_bits(a)) {
+  if ((bound == 0 && group_bits(a)) || (bound == 3 && group_bits(a) == 5)) {
     const unsigned n = 1u << (a.lo_bits - group_bits(a));
     for (unsigned i = global_thread(); i < 3 * n; i += grid_stride())
       a.scratch[kPoint + i] = equality_tail(points + (i / n) * a.log_t, group_bits(a),
