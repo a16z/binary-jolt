@@ -1421,17 +1421,11 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     plan.add_fragment(&segment, entry_row, None, Some(counts))?;
                     continue;
                 }
+                let active_bytes = scout.data().heap_bytes();
                 let (tail, remainder, remaining_records) = {
                     let publish_started = Instant::now();
-                    let spare = chunk_slab_rx.try_recv().ok();
-                    info_span!(
-                        "continuation.scout.boundary_slab",
-                        chunk = self.cutter.index,
-                        spare_bytes = spare.as_ref().map_or(0, SegmentData::heap_bytes),
-                        active_bytes = scout.data().heap_bytes()
-                    )
-                    .in_scope(|| {});
-                    let (mut data, mut versions) = scout.take_boundary_data_reusing(spare);
+                    let (mut data, mut versions) =
+                        scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
                     chunk_slab.add(&data);
                     let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
                     let first_cut = tail.checkpoints.len() as u64;
@@ -1504,7 +1498,16 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         scout.install_recycled_slab(spare);
                     }
                 }
+                let spare_bytes = scout.data().heap_bytes();
                 peak_slab.reserve_on(&mut scout, count);
+                info_span!(
+                    "continuation.scout.boundary_slab",
+                    chunk = self.cutter.index,
+                    active_bytes,
+                    spare_bytes,
+                    reserved_bytes = scout.data().heap_bytes()
+                )
+                .in_scope(|| {});
                 if let Ok(mut recycled) = offsets_rx.try_recv() {
                     recycled.clear();
                     if plan.fragment_record_offsets.is_empty() {
