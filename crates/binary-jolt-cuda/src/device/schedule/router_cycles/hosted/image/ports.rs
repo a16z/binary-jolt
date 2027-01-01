@@ -483,7 +483,7 @@ impl<'a> HostedCyclesProgram<'a> {
 fn reject_invalid_ranked_link() {
     let accepts = |calls: &[RankedCall]| {
         let mut image = Builder::new(8, Vec::new(), 1);
-        pack_factored_records(&mut image, 8, &[F128::zero(); 3], calls, 1).is_ok()
+        pack_factored_records(&mut image, 8, &[F128::zero(); 3], calls, 1, None).is_ok()
     };
     let mut calls = [RankedCall {
         cycle: 3,
