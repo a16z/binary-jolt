@@ -146,7 +146,7 @@ impl SlabCounts {
         }
     }
 
-    fn prefault(self) -> SegmentData {
+    fn prefault(self, worker_limit: usize) -> SegmentData {
         let mut slab = SegmentData::default();
         // First touch must not queue behind static key construction on the Rayon pool.
         fn touch<T: Copy>(buffer: &mut Vec<T>, target: usize, value: T) {
@@ -160,12 +160,17 @@ impl SlabCounts {
                 }
             }
         }
+        let workers = max_worker_threads()
+            .saturating_sub(1)
+            .clamp(2, worker_limit);
+        let split = workers > 4;
+        let tape_workers = workers - 1 - usize::from(split);
         thread::scope(|scope| {
             if slab.tape.try_reserve_exact(self.tape).is_ok() {
                 for part in slab
                     .tape
                     .spare_capacity_mut()
-                    .chunks_mut(self.tape.div_ceil(3))
+                    .chunks_mut(self.tape.div_ceil(tape_workers))
                 {
                     let _ = Builder::new().spawn_scoped(scope, move || {
                         for page in part.iter_mut().step_by(4096 / size_of::<u64>()) {
@@ -174,22 +179,29 @@ impl SlabCounts {
                     });
                 }
             }
-            touch(&mut slab.record_counts, self.record_counts, 0);
+            let mut touch_records = || {
+                touch(&mut slab.record_counts, self.record_counts, 0);
+                touch(
+                    &mut slab.ports,
+                    self.ports,
+                    PortRecord {
+                        cycle: 0,
+                        post_start: 0,
+                        post_count: 0,
+                    },
+                );
+            };
+            if split {
+                let _ = Builder::new().spawn_scoped(scope, touch_records);
+            } else {
+                touch_records();
+            }
             touch(
                 &mut slab.checkpoints,
                 self.checkpoints,
                 Checkpoint::default(),
             );
             touch(&mut slab.post_words, self.post_words, 0);
-            touch(
-                &mut slab.ports,
-                self.ports,
-                PortRecord {
-                    cycle: 0,
-                    post_start: 0,
-                    post_count: 0,
-                },
-            );
         });
         slab
     }
@@ -956,16 +968,11 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 .cutter
                 .memory_limit
                 .is_none_or(|bytes| bytes >= 4 << 30);
+        // Only the first slab is on the startup path. Successors share cores with replay.
         let first_slab =
-            warm.then(|| Builder::new().spawn_scoped(scope, move || initial.prefault()));
+            warm.then(|| Builder::new().spawn_scoped(scope, move || initial.prefault(7)));
         let domains = self.record_domains()?;
         let mut scout = start(domains, &mem::take(&mut self.initial_ram))?;
-        if let Some(Ok(handle)) = first_slab {
-            let _wait = info_span!("trace.scout.slab_wait").entered();
-            if let Ok(slab) = handle.join() {
-                scout.install_recycled_slab(slab);
-            }
-        }
         if self.cutter.has_run_profile() {
             return self.forward(scout, check_halt, consume, count);
         }
@@ -992,17 +999,11 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             slab_recycle: Some(chunk_slab_tx),
             offsets_recycle: Some(offsets_tx),
         };
+        let reserve = self.cutter.cycles >= (1 << 22);
         let (mut peak_fragments, mut peak_offsets) = (0, 0);
-        if self.cutter.cycles >= (1 << 22) {
+        if reserve {
             peak_fragments = segments + 16;
             peak_offsets = segments.div_ceil(SEGMENTS_PER_TASK).saturating_mul(count);
-            scout.reserve_slab(
-                initial.tape,
-                initial.checkpoints,
-                initial.ports,
-                initial.post_words,
-                initial.record_counts,
-            );
             plan.fragments.reserve(peak_fragments);
             plan.fragment_record_offsets.reserve(peak_offsets);
         }
@@ -1017,6 +1018,21 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             #[cfg(test)]
             self.probe_test_hook.as_ref(),
         );
+        if let Some(Ok(handle)) = first_slab {
+            let _wait = info_span!("trace.scout.slab_wait").entered();
+            if let Ok(slab) = handle.join() {
+                scout.install_recycled_slab(slab);
+            }
+        }
+        if reserve {
+            scout.reserve_slab(
+                initial.tape,
+                initial.checkpoints,
+                initial.ports,
+                initial.post_words,
+                initial.record_counts,
+            );
+        }
         let mut probe_error: Option<ChunkingError> = None;
         let mut pending_batch: Option<PendingBatch> = None;
         let mut spare_batch: Option<PendingBatch> = None;
@@ -1050,7 +1066,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         }
                         Err(_) => {
                             let _ = Builder::new().spawn_scoped(scope, move || {
-                                let _ = tx.try_send(initial.prefault());
+                                let _ = tx.try_send(initial.prefault(4));
                             });
                         }
                     }
