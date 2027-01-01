@@ -1493,6 +1493,16 @@ fn peephole_block(block: &str, out: &mut String) {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_max_word(out: &mut String, word: &str) {
+    writeln!(
+        out,
+        "cmp {word},{0}\njle 1f\nmov {0},{word}\n1:",
+        mem64(OFF_MAX_REL)
+    )
+    .unwrap();
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "all static instruction facts for one load"
@@ -1521,13 +1531,12 @@ fn emit_load(
         emit_ea(out, rs1, imm, 0);
         writeln!(
             out,
-            "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             cmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:",
+            "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}",
             mem64(OFF_LOAD_LO),
             mem64(OFF_LOAD_WORDS),
-            mem64(OFF_MAX_REL),
         )
         .unwrap();
+        emit_max_word(out, "rax");
         match rd {
             RegLoc::Pinned(p) => {
                 writeln!(
@@ -1572,13 +1581,9 @@ fn emit_load(
                 writeln!(out, "test ecx,3\njnz .L_cold_{id}").unwrap();
             }
         }
-        writeln!(
-            out,
-            "shr rax,3\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
+        out.push_str("shr rax,3\n");
+        emit_max_word(out, "rax");
+        out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
         if !matches!(rd, RegLoc::Zero) {
             out.push_str("shl ecx,3\nshrx rdx,rdx,rcx\n");
             match (w, signed) {
@@ -1602,13 +1607,7 @@ fn emit_load(
     }
 
     // Cold stubs in `.text.unlikely` and descriptor in `.rodata`.
-    writeln!(
-        cold,
-        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
-         .L_cold_{id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_cold_{id}:").unwrap();
     emit_load_reg(cold, "rax", "eax", rs1);
     if domain.is_none() {
         let helper = cold_load_helper(kind);
@@ -1718,14 +1717,14 @@ fn emit_store(
         writeln!(
             out,
             "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             add rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             xor ecx,ecx",
+             add rax,{}",
             mem64(OFF_STORE_LO_FAST),
             mem64(OFF_STORE_WORDS_FAST),
             mem64(OFF_STORE_REL_BIAS),
-            mem64(OFF_MAX_REL),
         )
         .unwrap();
+        emit_max_word(out, "rax");
+        out.push_str("xor ecx,ecx\n");
         emit_sd_word(out, "[r14+rax*8]", "[r13]", rs2);
         out.push_str("add r13,8\n");
     } else {
@@ -1750,13 +1749,11 @@ fn emit_store(
                 writeln!(out, "test ecx,3\njnz .L_cold_{id}").unwrap();
             }
         }
+        writeln!(out, "shr rax,3\nadd rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
+        emit_max_word(out, "rax");
         writeln!(
             out,
-            "shr rax,3\nadd rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n\
-             mov {},rax\nshl ecx,3",
-            mem64(OFF_STORE_REL_BIAS),
-            mem64(OFF_MAX_REL),
+            "mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\nmov {},rax\nshl ecx,3",
             mem64(OFF_LOADED),
         )
         .unwrap();
@@ -1791,13 +1788,7 @@ fn emit_store(
     emit_count(out, domain);
     writeln!(out, ".L_adone_{id}:").unwrap();
 
-    writeln!(
-        cold,
-        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
-         .L_cold_{id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_cold_{id}:").unwrap();
     emit_load_reg(cold, "rax", "eax", rs1);
     emit_load_reg(cold, "rdx", "edx", rs2);
     writeln!(
@@ -1982,26 +1973,8 @@ fn emit_ld_run(
         OFF_LOAD_WORDS,
         &format!(".L_rld_cold_{first_id}"),
     );
-    if span_words != 0 {
-        writeln!(
-            out,
-            "cmp rcx,{}\njg .L_rld_max_{first_id}",
-            mem64(OFF_MAX_REL)
-        )
-        .unwrap();
-    } else {
-        writeln!(
-            out,
-            "cmp rax,{}\njg .L_rld_max_{first_id}",
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
-    }
-    writeln!(
-        out,
-        ".L_rld_amax_{first_id}:\nlea rax,[r14+rax*8]\n.L_rld_body_{first_id}:"
-    )
-    .unwrap();
+    emit_max_word(out, if span_words == 0 { "rax" } else { "rcx" });
+    writeln!(out, "lea rax,[r14+rax*8]\n.L_rld_body_{first_id}:").unwrap();
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -2031,15 +2004,7 @@ fn emit_ld_run(
     }
     writeln!(out, "add r13,{}\n.L_rld_done_{first_id}:", run.len() * 8).unwrap();
 
-    // Cold max update and per-instruction slow-access fallback.
-    let max_src = if span_words != 0 { "rcx" } else { "rax" };
-    writeln!(
-        cold,
-        ".L_rld_max_{first_id}:\nmov {},{max_src}\njmp .L_rld_amax_{first_id}\n\
-         .L_rld_cold_{first_id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_rld_cold_{first_id}:").unwrap();
     // All offsets are multiples of eight, so a crossing run shares one
     // byte offset. Loads to x0 can select a different straddle domain.
     let class = |inst: &Instruction| {
@@ -2139,21 +2104,12 @@ fn emit_sd_run(
         &format!(".L_rsd_cold_{first_id}"),
     );
     if span_words != 0 {
-        writeln!(
-            out,
-            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njg .L_rsd_max_{first_id}",
-            mem64(OFF_MAX_REL)
-        )
-        .unwrap();
+        writeln!(out, "lea rcx,[rax+{span_words}]").unwrap();
+        emit_max_word(out, "rcx");
     } else {
-        writeln!(
-            out,
-            "cmp rax,{}\njg .L_rsd_max_{first_id}",
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
+        emit_max_word(out, "rax");
     }
-    writeln!(out, ".L_rsd_amax_{first_id}:\nxor ecx,ecx").unwrap();
+    out.push_str("xor ecx,ecx\n");
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -2175,15 +2131,7 @@ fn emit_sd_run(
     emit_store_census(out, span_words);
     writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
-    // Cold max update and per-instruction slow-access fallback.
-    let max_src = if span_words != 0 { "rcx" } else { "rax" };
-    writeln!(
-        cold,
-        ".L_rsd_max_{first_id}:\nmov {},{max_src}\njmp .L_rsd_amax_{first_id}\n\
-         .L_rsd_cold_{first_id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_rsd_cold_{first_id}:").unwrap();
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rs2 = regmap.loc(o.rs2.unwrap_or(0));
