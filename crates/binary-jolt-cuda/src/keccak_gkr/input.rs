@@ -4,7 +4,6 @@ use binary_jolt_keccak::Shape;
 use jolt_field::F128;
 
 use super::cuda::CudaDriver;
-use super::launch::Address;
 use super::{Groups, KeccakGkrBackend, KeccakGkrError, BLOCK, LANES};
 use crate::device::{bytes_of, DeviceTable};
 
@@ -49,23 +48,19 @@ impl<'a> Lanes<'a> {
 
     pub(super) fn upload(
         &self,
-        driver: &mut CudaDriver,
-        mut dst: Address,
+        arena: &DeviceTable<u8>,
+        mut offset: usize,
     ) -> Result<(), KeccakGkrError> {
         const _: () = assert!(cfg!(target_endian = "little"));
-        const CHUNK: usize = 256 * BLOCK;
-        for (half, count) in self.counts.into_iter().enumerate() {
-            for start in (0..count).step_by(CHUNK) {
-                let n = (count - start).min(CHUNK);
-                // Bound retained staging for large inputs. The opening read
-                // retires the last pair of uploads.
-                if start != 0 {
-                    driver.synchronize()?;
-                }
-                let source = bytes_of(self.parts[half][start..start + n].as_flattened());
-                driver.upload(dst + (start * size_of::<State>()) as u64, source)?;
+        // The context owns the pinned staging until DMA completes and orders
+        // the witness kernel after both transfers, including copy-stream writes.
+        for part in self.parts {
+            if !part.is_empty() {
+                arena
+                    .ctx
+                    .write_host_at(arena, offset, bytes_of(part.as_flattened()))?;
+                offset += part.len().next_multiple_of(BLOCK) * size_of::<State>();
             }
-            dst += (count.div_ceil(BLOCK) * BLOCK * size_of::<State>()) as u64;
         }
         Ok(())
     }

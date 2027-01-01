@@ -870,10 +870,6 @@ extern "C" int bjk_cuda_zero(uint64_t stream, uint64_t dst, uint64_t bytes) {
   return int(cudaMemsetAsync(reinterpret_cast<void*>(dst), 0, bytes, stream_of(stream)));
 }
 
-extern "C" int bjk_cuda_synchronize(uint64_t stream) {
-  return int(cudaStreamSynchronize(stream_of(stream)));
-}
-
 extern "C" int bjk_cuda_witness(uint64_t stream, const WitnessLaunch* l) {
   witness_kernel<<<l->extent.groups.stored, BLOCK, 0, stream_of(stream)>>>(*l);
   return status();

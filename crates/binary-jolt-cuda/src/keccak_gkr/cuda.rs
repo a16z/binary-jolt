@@ -15,7 +15,6 @@ unsafe extern "C" {
     fn bjk_cuda_upload(stream: u64, dst: u64, src: *const c_void, bytes: u64) -> i32;
     fn bjk_cuda_download(stream: u64, dst: *mut c_void, src: u64, bytes: u64) -> i32;
     fn bjk_cuda_zero(stream: u64, dst: u64, bytes: u64) -> i32;
-    fn bjk_cuda_synchronize(stream: u64) -> i32;
     fn bjk_cuda_witness(stream: u64, launch: *const WitnessLaunch) -> i32;
     fn bjk_cuda_walk(stream: u64, launch: *const WalkLaunch) -> i32;
     fn bjk_cuda_eq(stream: u64, launch: *const EqLaunch) -> i32;
@@ -77,15 +76,8 @@ impl CudaDriver {
     }
 
     pub(super) fn upload(&mut self, dst: Address, bytes: &[u8]) -> Result<(), KeccakGkrError> {
-        self.upload_owned(dst, bytes.into())
-    }
-
-    pub(super) fn upload_owned(
-        &mut self,
-        dst: Address,
-        source: Box<[u8]>,
-    ) -> Result<(), KeccakGkrError> {
         self.bind()?;
+        let source: Box<[u8]> = bytes.into();
         let (src, len) = (source.as_ptr(), source.len() as u64);
         self.staging.push(source);
         // SAFETY: `src` stays in `staging` until the stream synchronizes; the caller sizes `dst`.
@@ -140,17 +132,6 @@ impl CudaDriver {
             }
         };
         check("kernel launch", status)
-    }
-
-    pub(super) fn synchronize(&mut self) -> Result<(), KeccakGkrError> {
-        self.bind()?;
-        telemetry::called("cudaStreamSynchronize");
-        // SAFETY: waits on the context's compute stream; no memory is touched.
-        check("cudaStreamSynchronize", unsafe {
-            bjk_cuda_synchronize(self.stream())
-        })?;
-        self.staging.clear();
-        Ok(())
     }
 
     pub(super) fn shared_tick_init(

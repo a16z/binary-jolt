@@ -18,6 +18,7 @@ use jolt_field::F128;
 
 use crate::device::encoding::limbs;
 use crate::device::keccak::{Buffers, Groups, BLOCK, BLOCK_WORDS, FIELD_BYTES, LANES};
+use crate::device::GpuError;
 use cuda::CudaDriver;
 use input::{partition_counts, Lanes};
 use launch::{
@@ -35,6 +36,8 @@ const MAX_ARENA_BYTES: usize = 31 << 30;
 /// A failed device call, or a backend call the GKR driver does not make.
 #[derive(Debug, thiserror::Error)]
 pub enum KeccakGkrError {
+    #[error("Keccak GKR witness upload failed: {0}")]
+    Upload(#[from] GpuError),
     #[error("Keccak GKR {operation} failed with CUDA status {status}")]
     Driver {
         operation: &'static str,
@@ -150,7 +153,7 @@ impl KeccakGkrBackend {
         point: &[F128],
     ) -> Result<Self, KeccakGkrError> {
         let mut geometry = Geometry::new(lanes.shape, lanes.counts)?;
-        let (_, bytes) = geometry.layout(0)?;
+        let (offsets, bytes) = geometry.layout(0)?;
         if bytes > MAX_ARENA_BYTES {
             return Err(KeccakGkrError::Budget(bytes));
         }
@@ -175,7 +178,7 @@ impl KeccakGkrBackend {
             log_instances = lanes.shape.n_log(),
             states = lanes.counts.iter().sum::<usize>()
         )
-        .in_scope(|| lanes.upload(&mut driver, buffers.extent))?;
+        .in_scope(|| lanes.upload(driver.arena(), offsets.extent as usize))?;
         let _span = tracing::info_span!("cuda.keccak.witness.generate").entered();
         let launch = WitnessLaunch {
             extent: geometry.extent,
