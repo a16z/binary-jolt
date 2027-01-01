@@ -123,6 +123,10 @@ const MAX_STANDALONE_FACTORS: usize = BANK_BYTES_PER_CYCLE / 6;
 
 const THREADS: u64 = 256;
 
+// A capped Bits grid must preserve the low half of each pair index.
+// Uncapped grids visit each pair only once.
+const _: () = assert!((MAX_BLOCKS as u64 * THREADS).is_multiple_of(1 << (MAX_ROUNDS / 2)));
+
 /// Scratch fields a run at `log_t` owns. `log_t` is a checked
 /// [`NativesLayout::log_t`], below [`MAX_ROUNDS`].
 fn scratch_fields(log_t: usize) -> usize {

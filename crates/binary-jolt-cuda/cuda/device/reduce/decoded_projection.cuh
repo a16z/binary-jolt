@@ -58,7 +58,11 @@ __global__ void bits_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
   if (Round == 0 || (Round == 3 && dict.owners)) dict.clear();
   const uint64_t n = uint64_t(1) << a.log_t;
-  F128 sums[3] = {};
+  // A grid step changes only the high equality index. Factor the common
+  // low coordinates out of both endpoints before forming the quadratic.
+  const unsigned low = equality_low_bits(a);
+  const unsigned middle = Round < group_bits(a) ? a.lo_bits - group_bits(a) : 0;
+  F128Accumulator weighted[2][2];
   for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
     if constexpr (Round == 0) {
       pack_row(a, dict, 2 * i);
@@ -82,9 +86,25 @@ __global__ void bits_kernel(const __grid_constant__ Args a, F128Mul mul) {
       F128* dst = a.dst + offset + leg * stride;
       dst[bank_index(2 * i, stride)] = x;
       dst[bank_index(2 * i + 1, stride)] = y;
-      F128 e0, e1;
-      equality_pair(a, 2 * leg, i, mul, e0, e1);
-      add_quadratic(sums, e0, e1, x, y, mul);
+      const F128 upper = equality_high_at(a, 2 * leg, i >> (low + middle));
+      weighted[leg][0].add(upper, x, mul.zero);
+      weighted[leg][1].add(upper, y, mul.zero);
+    }
+  }
+  F128 sums[3] = {};
+  if (global_thread() < a.pairs) {
+    const EqualityLow& eq = equality_low(a)[global_thread() & ((1u << low) - 1)];
+#pragma unroll
+    for (unsigned leg = 0; leg < 2; ++leg) {
+      const F128* lower = leg ? eq.bits5 : eq.bits3;
+      F128 x = weighted[leg][0].reduce(), y = weighted[leg][1].reduce();
+      if (middle) {
+        const unsigned index = (global_thread() >> low) & ((1u << middle) - 1);
+        const F128 weight = a.scratch[kPoint + ((2 * leg) << middle) + index];
+        x = mul(weight, x);
+        y = mul(weight, y);
+      }
+      add_quadratic(sums, lower[0], lower[1], x, y, mul);
     }
   }
   if (grid_xor<3>(sums, scratch_at(a.scratch, kCounter))) {

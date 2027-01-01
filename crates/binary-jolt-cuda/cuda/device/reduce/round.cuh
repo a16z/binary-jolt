@@ -31,7 +31,7 @@ __device__ __forceinline__ void fold_digit(const Args& a, unsigned f, uint64_t t
 template <RoundKind Kind>
 __device__ __forceinline__ void digit_pair(const Args& a, const Dictionary& dict, unsigned side,
                                             unsigned c, unsigned shift, uint64_t i, uint64_t t,
-                                            uint2 ranks, F128 r, F128Mul mul, F128 (&mirror)[3],
+                                            uint2 ranks, F128 r, F128Mul mul, F128Accumulator (&mirror)[3],
                                             F128& x, F128& y) {
   const unsigned f = kLeading + c;
   const unsigned flip = kLeading + a.chunks + mirror_index(a, c);
@@ -48,7 +48,9 @@ __device__ __forceinline__ void digit_pair(const Args& a, const Dictionary& dict
   store_digit<Kind>(a, f, t, x, y);
   if (certified(a, c)) {
     store_digit<Kind>(a, flip, t, u, v);
-    add_quadratic(mirror, x, y, u, v, mul);
+    mirror[0].add(x, u, mul.zero);
+    mirror[1].add(y, v, mul.zero);
+    mirror[2].add(f128_add(x, y), f128_add(u, v), mul.zero);
   }
 }
 
@@ -79,7 +81,8 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
         i = (uint64_t(g) << low) | (t & ((1u << low) - 1));
         weights = dict.at(pass, g);
       }
-      F128 mirror[3] = {};
+      // Each mirror evaluation is linear in the unreduced digit products.
+      F128Accumulator products[3];
 #pragma unroll 1
       for (unsigned side = pass; side < (separate ? pass + 1 : 3u); ++side) {
         const unsigned begin = side == 0 ? 0 : side == 1 ? a.bytecode : a.bytecode + a.ram;
@@ -99,13 +102,14 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
 #pragma unroll 1
         for (unsigned c = begin; c < end; ++c) {
           F128 x, y;
-          digit_pair<Kind>(a, dict, side, c, shift, i, t, ranks, r, mul, mirror, x, y);
+          digit_pair<Kind>(a, dict, side, c, shift, i, t, ranks, r, mul, products, x, y);
           if (side < 2) address.push(x, y, mul);
           shift += a.widths[c];
         }
         if (side < 2) address.finish(acc, high, mul);
       }
 
+      F128 mirror[3] = {products[0].reduce(), products[1].reduce(), products[2].reduce()};
       F128 e0, e1;
       if constexpr (separate) {
         equality_pair(a, 0, i, mul, e0, e1, weights);
