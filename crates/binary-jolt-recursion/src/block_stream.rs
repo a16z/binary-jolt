@@ -4,7 +4,9 @@ use binary_jolt_arith::Configuration;
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        capacity::CapacityProfile, ChunkAssembler, ChunkBuilder, PlannedChunk, ScoutedExecution,
+        capacity::CapacityProfile,
+        scheduler::{self, Task},
+        ChunkAssembler, ChunkBuilder, PlannedChunk, ScoutedExecution,
     },
     prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
@@ -37,7 +39,7 @@ use std::{
     cell::RefCell,
     error::Error,
     path::Path,
-    sync::mpsc::{sync_channel, Receiver},
+    sync::mpsc::{channel, Receiver},
     thread,
     time::{Duration, Instant},
 };
@@ -196,14 +198,8 @@ pub struct AdmittedBlockProgram {
 }
 
 #[cfg(feature = "cuda")]
-struct FirstCut {
-    cut: PlannedChunk,
-    rest: Receiver<PlannedChunk>,
-}
-
-#[cfg(feature = "cuda")]
 pub(super) struct PreStartedScout {
-    receive: Receiver<StreamResult<FirstCut>>,
+    receive: Receiver<StreamResult<PlannedChunk>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
@@ -832,7 +828,7 @@ struct BlockSource<'a> {
 }
 
 fn receive_plans(
-    receive: &Receiver<PlannedChunk>,
+    receive: &Receiver<StreamResult<PlannedChunk>>,
     mut assemble: impl FnMut(PlannedChunk) -> StreamResult<()>,
 ) -> StreamResult<()> {
     loop {
@@ -840,6 +836,7 @@ fn receive_plans(
         let Ok(cut) = receive.recv() else {
             return Ok(());
         };
+        let cut = cut?;
         let _ = wait.record("chunk", cut.index());
         drop(wait);
         assemble(cut)?;
@@ -1023,14 +1020,9 @@ impl BlockSource<'_> {
             // The running scout already owns the extent census and its copy of genesis RAM.
             let (_, mut assembler) = builder.into_stages();
             drop(start);
-            let first = tracing::info_span!("continuation.block.plan_wait", chunk = 0)
-                .in_scope(|| prestarted.receive.recv());
-            // If the scout stopped before its first cut, collect its error from the join.
-            if let Ok(result) = first {
-                let FirstCut { cut, rest } = result?;
-                assemble(&mut assembler, cut, &mut || {})?;
-                receive_plans(&rest, |cut| assemble(&mut assembler, cut, &mut || {}))?;
-            }
+            receive_plans(&prestarted.receive, |cut| {
+                assemble(&mut assembler, cut, &mut || {})
+            })?;
             tracing::info_span!("continuation.block.trace_join")
                 .in_scope(|| prestarted.done.recv())
                 .map_err(|_| "block scout panicked")??;
@@ -1041,10 +1033,10 @@ impl BlockSource<'_> {
         let panic_context = WorkerPanicContext::current();
         // Buffered cuts own immutable RAM versions. Only the rendezvous path
         // holds the scout at the boundary until the assembler releases RAM.
-        let (send, receive) = sync_channel::<PlannedChunk>(P::BUFFERED_CUTS);
-        let (release_ram, wait_ram) = sync_channel(0);
+        let (send, receive) = channel::<StreamResult<PlannedChunk>>();
+        let (release_ram, wait_ram) = channel();
         thread::scope(|scope| {
-            let trace = scope.spawn(move || {
+            let trace = scheduler::spawn(scope, Task::Scout, move || {
                 panic_context.in_scope(|| {
                     tracing::dispatcher::with_default(&dispatch, || {
                         let _span = tracing::info_span!(
@@ -1079,8 +1071,8 @@ impl BlockSource<'_> {
                                     start_ns = monotonic_ns()
                                 )
                                 .in_scope(|| {
-                                    send.send(cut).map_err(|_| "chunk assembler stopped")?;
-                                    if P::BUFFERED_CUTS == 0 {
+                                    send.send(Ok(cut)).map_err(|_| "chunk assembler stopped")?;
+                                    if !P::OWNS_RAM {
                                         wait_ram.recv().map_err(|_| "chunk assembler stopped")?;
                                     }
                                     Ok::<_, &'static str>(())
@@ -1090,10 +1082,10 @@ impl BlockSource<'_> {
                         )
                     })
                 })
-            });
+            })?;
             let expanded = receive_plans(&receive, |cut| {
                 assemble(&mut assembler, cut, &mut || {
-                    if P::BUFFERED_CUTS == 0 {
+                    if !P::OWNS_RAM {
                         let _ = release_ram.send(());
                     }
                 })

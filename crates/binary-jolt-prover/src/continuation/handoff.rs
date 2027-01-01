@@ -1,8 +1,5 @@
-use std::{
-    sync::{mpsc::sync_channel, Barrier},
-    thread,
-};
-use tracing::field::Empty;
+use super::scheduler;
+use std::sync::{mpsc::channel, Barrier};
 
 /// Run a blocking producer one item ahead of the consumer. The producer
 /// prepares item `i + 1` while the consumer handles item `i`, then blocks in
@@ -13,34 +10,23 @@ pub fn run<T: Send, R: Send, E: From<&'static str> + Send>(
     produce: impl FnOnce(&mut dyn FnMut(T) -> Result<(), E>) -> Result<R, E> + Send,
     mut consume: impl FnMut(T) -> Result<(), E>,
 ) -> Result<R, E> {
-    thread::scope(|scope| {
-        let (send, receive) = sync_channel(0);
-        let worker = tracing::info_span!("continuation.block.handoff_spawn").in_scope(|| {
-            scope.spawn(move || {
-                produce(&mut |item| {
-                    send.send(item)
-                        .map_err(|_| E::from("proof consumer stopped"))
-                })
+    // CPU benchmark callers reuse their only writable slab as soon as
+    // the consumer takes ownership. Device cuts have immutable RAM versions.
+    let (taken, wait) = channel();
+    scheduler::stream(
+        move |send| {
+            produce(&mut |item| {
+                send(item)?;
+                wait.recv().map_err(|_| E::from("proof consumer stopped"))
             })
-        });
-        let consumed = (move || {
-            for chunk in 0_usize.. {
-                let wait =
-                    tracing::info_span!("continuation.block.witness_wait", chunk = Empty).entered();
-                let Ok(item) = receive.recv() else {
-                    break;
-                };
-                let _ = wait.record("chunk", chunk);
-                drop(wait);
-                consume(item)?;
-            }
-            Ok::<(), E>(())
-        })();
-        let produced =
-            tracing::info_span!("continuation.block.handoff_join").in_scope(|| worker.join());
-        consumed?;
-        produced.map_err(|_| "trace producer panicked")?
-    })
+        },
+        move |item| {
+            taken
+                .send(())
+                .map_err(|_| E::from("proof producer stopped"))?;
+            consume(item)
+        },
+    )
 }
 
 /// Wait for leaf destruction queued by completed CPU proof work. Call from the
@@ -51,7 +37,7 @@ pub fn retire_cpu() -> Result<(), &'static str> {
     }
     // External `spawn` jobs enter Rayon's FIFO injector. Once this marker runs,
     // every earlier injected drop has been claimed, but may still be executing.
-    let (done, wait) = sync_channel(1);
+    let (done, wait) = channel();
     rayon::spawn(move || {
         let _ = done.send(());
     });

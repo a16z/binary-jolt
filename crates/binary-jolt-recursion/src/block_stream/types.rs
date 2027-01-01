@@ -232,7 +232,7 @@ impl BaseCounters {
 pub(super) trait CutPlanner: Sync {
     type Plan: Send;
     type Chunk: Send;
-    const BUFFERED_CUTS: usize = 0;
+    const OWNS_RAM: bool = false;
 
     fn chunk_statement(chunk: &Self::Chunk) -> &Statement;
 

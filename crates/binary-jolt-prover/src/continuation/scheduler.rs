@@ -1,0 +1,279 @@
+//! A block owns one set of resource queues. A producer submits a ready closure
+//! with its inputs by value or borrow. Its return value is the completion edge.
+//! CUDA jobs run on the session owner, even when another thread makes them ready.
+
+use std::{
+    cell::RefCell,
+    cmp::Reverse,
+    collections::BTreeSet,
+    io,
+    panic::{catch_unwind, AssertUnwindSafe},
+    sync::{mpsc::channel, Arc, Condvar, Mutex, PoisonError},
+    thread::{self, Builder, JoinHandle, Scope, ScopedJoinHandle},
+    time::Instant,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Task {
+    Coordinate,
+    Context,
+    Layout,
+    Decode,
+    NativeLoad,
+    Genesis,
+    BaseKey,
+    NodeKey,
+    Scout,
+    Prefault,
+    Probe,
+    CutPlan,
+    WitnessPack,
+    Seal,
+    SnapshotInit,
+    Certificate,
+    ChildVerify,
+    ChildAdvice,
+    NodePrepare,
+    NodeProof,
+    Root,
+    Retire,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Resource {
+    Scout,
+    Cpu,
+    Gpu,
+    Copy,
+    Coordinator,
+}
+
+impl Task {
+    fn resource(self) -> Resource {
+        match self {
+            Self::Coordinate => Resource::Coordinator,
+            Self::Scout => Resource::Scout,
+            Self::Context | Self::Seal | Self::NodeProof => Resource::Gpu,
+            Self::Certificate | Self::SnapshotInit => Resource::Copy,
+            _ => Resource::Cpu,
+        }
+    }
+
+    // The successor is the longest remaining chain in one cut and one
+    // tree level. A repeated cut or parent adds the same suffix to its inputs.
+    fn edge(self) -> (&'static str, &'static str, Option<Self>) {
+        match self {
+            Self::Coordinate => ("events", "completion", None),
+            Self::Context => ("device", "handles", Some(Self::CutPlan)),
+            Self::Layout => ("elf", "layout", Some(Self::Genesis)),
+            Self::Decode => ("elf", "program", Some(Self::NativeLoad)),
+            Self::NativeLoad => ("program,domains", "executable", Some(Self::Scout)),
+            Self::Genesis => ("layout,program", "initial_ram", Some(Self::Scout)),
+            Self::BaseKey => ("program", "preprocessing", Some(Self::CutPlan)),
+            Self::NodeKey => ("node_elf", "node_image", Some(Self::NodePrepare)),
+            Self::Prefault => ("capacity", "slab", Some(Self::Scout)),
+            Self::Scout => ("executable,initial_ram", "segments", Some(Self::Probe)),
+            Self::Probe => ("segments", "cut", Some(Self::CutPlan)),
+            Self::SnapshotInit => ("cut", "snapshot_slots", Some(Self::Seal)),
+            Self::CutPlan => ("cut,preprocessing,handles", "plan", Some(Self::Seal)),
+            Self::WitnessPack => ("cut,ram", "witness", Some(Self::Seal)),
+            Self::Seal => ("plan,witness,predecessor", "proof", Some(Self::Certificate)),
+            Self::Certificate => ("snapshot,request", "certificate", Some(Self::ChildVerify)),
+            Self::ChildVerify => ("proof,statement", "receipt", Some(Self::ChildAdvice)),
+            Self::ChildAdvice => ("child,admission", "advice", Some(Self::NodePrepare)),
+            Self::NodePrepare => ("advice,node_image", "request", Some(Self::NodeProof)),
+            Self::NodeProof => ("request,arena", "node_frame", Some(Self::Root)),
+            Self::Root => ("root_frame,statement", "verified_root", None),
+            Self::Retire => ("released", "recycled", None),
+        }
+    }
+
+    fn priority(self) -> u8 {
+        u8::from(self != Self::Retire) + self.edge().2.map_or(0, Self::priority)
+    }
+}
+
+type Order = (Reverse<u8>, u64);
+
+#[derive(Default)]
+struct Queue {
+    active: usize,
+    ready: BTreeSet<Order>,
+}
+
+#[derive(Default)]
+struct State {
+    next: u64,
+    queues: [Queue; 5],
+}
+
+#[derive(Default)]
+struct Schedule {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+thread_local! {
+    static CURRENT: RefCell<Arc<Schedule>> = RefCell::default();
+}
+
+struct Ticket {
+    schedule: Arc<Schedule>,
+    task: Task,
+    order: Order,
+    ready: Instant,
+}
+
+impl Ticket {
+    fn new(task: Task) -> Self {
+        let schedule = CURRENT.with_borrow(Arc::clone);
+        let mut state = schedule
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let order = (Reverse(task.priority()), state.next);
+        state.next += 1;
+        let _ = state.queues[task.resource() as usize].ready.insert(order);
+        drop(state);
+        Self {
+            schedule,
+            task,
+            order,
+            ready: Instant::now(),
+        }
+    }
+
+    fn execute<T>(self, work: impl FnOnce() -> T) -> T {
+        let resource = self.task.resource();
+        let slots = match resource {
+            Resource::Cpu => thread::available_parallelism()
+                .map_or(2, usize::from)
+                .max(2),
+            Resource::Coordinator => usize::MAX,
+            _ => 1,
+        };
+        let mut state = self
+            .schedule
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        loop {
+            let queue = &mut state.queues[resource as usize];
+            if queue.active < slots && queue.ready.first() == Some(&self.order) {
+                let _ = queue.ready.pop_first();
+                queue.active += 1;
+                break;
+            }
+            state = self
+                .schedule
+                .changed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(state);
+        if slots > 1 {
+            self.schedule.changed.notify_all();
+        }
+        let (inputs, output, _) = self.task.edge();
+        let _span = tracing::info_span!("block.task", task = ?self.task, ?resource, inputs, output,
+            id = self.order.1, remaining = self.order.0.0, queued_us = self.ready.elapsed().as_micros() as u64).entered();
+        work()
+    }
+
+    fn worker<T>(self, work: impl FnOnce() -> T + Send) -> impl FnOnce() -> T + Send {
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        move || {
+            let _ = CURRENT.replace(Arc::clone(&self.schedule));
+            tracing::dispatcher::with_default(&dispatch, || self.execute(work))
+        }
+    }
+}
+
+// On spawn failure the closure is dropped before it starts. In that case
+// remove the reservation instead of releasing an active resource.
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let mut state = self
+            .schedule
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let queue = &mut state.queues[self.task.resource() as usize];
+        if !queue.ready.remove(&self.order) {
+            queue.active -= 1;
+        }
+        drop(state);
+        self.schedule.changed.notify_all();
+    }
+}
+
+pub fn run<T>(task: Task, work: impl FnOnce() -> T) -> T {
+    Ticket::new(task).execute(work)
+}
+
+fn builder(task: Task) -> Builder {
+    Builder::new()
+        .name(format!("block-{task:?}"))
+        .stack_size(16 << 20)
+}
+
+pub fn spawn<'scope, 'env, T: Send + 'scope>(
+    scope: &'scope Scope<'scope, 'env>,
+    task: Task,
+    work: impl FnOnce() -> T + Send + 'scope,
+) -> io::Result<ScopedJoinHandle<'scope, T>> {
+    builder(task).spawn_scoped(scope, Ticket::new(task).worker(work))
+}
+
+pub fn submit<T: Send + 'static>(
+    task: Task,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> io::Result<JoinHandle<T>> {
+    builder(task).spawn(Ticket::new(task).worker(work))
+}
+
+pub fn join<A: Send, B, E>(
+    left: (Task, &'static str, impl FnOnce() -> Result<A, E> + Send),
+    right: (Task, &'static str, impl FnOnce() -> Result<B, E>),
+) -> Result<(A, B), E>
+where
+    E: From<io::Error> + From<&'static str> + Send,
+{
+    thread::scope(|scope| {
+        let job = spawn(scope, left.0, left.2)?;
+        let b = catch_unwind(AssertUnwindSafe(|| run(right.0, right.2)))
+            .unwrap_or_else(|_| Err(right.1.into()));
+        let a = job.join().unwrap_or_else(|_| Err(left.1.into()));
+        Ok((a?, b?))
+    })
+}
+
+/// Transfer completed work to the session owner in order. Drop the receiver
+/// before joining the producer, including on callback failure and unwind.
+pub fn stream<T: Send, R: Send, E: From<&'static str> + Send>(
+    produce: impl FnOnce(&mut dyn FnMut(T) -> Result<(), E>) -> Result<R, E> + Send,
+    mut consume: impl FnMut(T) -> Result<(), E>,
+) -> Result<R, E> {
+    thread::scope(|scope| {
+        let (send, receive) = channel();
+        let producer = spawn(scope, Task::Coordinate, move || {
+            produce(&mut |item| {
+                send.send(item)
+                    .map_err(|_| E::from("proof consumer stopped"))
+            })
+        })
+        .map_err(|_| E::from("could not start block production"))?;
+        let consumed = (move || {
+            for chunk in 0_usize.. {
+                let item = tracing::info_span!("continuation.block.witness_wait", chunk)
+                    .in_scope(|| receive.recv());
+                let Ok(item) = item else { break };
+                consume(item)?;
+            }
+            Ok::<(), E>(())
+        })();
+        let produced = producer.join();
+        consumed?;
+        produced.map_err(|_| "trace producer panicked")?
+    })
+}

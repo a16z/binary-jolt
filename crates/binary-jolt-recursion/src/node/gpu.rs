@@ -2,7 +2,7 @@ use std::{
     iter, mem,
     path::{Path, PathBuf},
     sync::Arc,
-    thread::{self, Builder},
+    thread,
 };
 
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
@@ -21,7 +21,12 @@ use binary_jolt_cuda::{
     CudaBackend, DeviceExecTarget, GpuError, MemoryWork, Shape,
 };
 use binary_jolt_prover::{
-    continuation::{capacity::CapacityPolicy, reserve_scout_chunk, SCOUT_BATCH_SIZE},
+    continuation::{
+        capacity::CapacityPolicy,
+        reserve_scout_chunk,
+        scheduler::{self, Task},
+        SCOUT_BATCH_SIZE,
+    },
     error::BinaryJoltProverError,
     plane::{DeviceChunkInputs, DeviceChunkWitness},
     prover::prove_device_with_untrusted_advice_in,
@@ -228,17 +233,10 @@ impl NodeProver for GpuNodeProver {
         let (source, preprocessing) = if rayon::current_thread_index().is_some() {
             (prepare_source()?, pending.finish(&admission)?)
         } else {
-            let dispatch = tracing::dispatcher::get_default(Clone::clone);
             thread::scope(|scope| -> PipelineResult<_> {
                 let commitment =
-                    Builder::new()
-                        .name("node-key".into())
-                        .spawn_scoped(scope, move || {
-                            tracing::dispatcher::with_default(&dispatch, || {
-                                pending.finish(&admission)
-                            })
-                        })?;
-                let source = prepare_source();
+                    scheduler::spawn(scope, Task::NodeKey, move || pending.finish(&admission))?;
+                let source = scheduler::run(Task::NativeLoad, prepare_source);
                 let key = commitment.join();
                 let source = source?;
                 let preprocessing = key.map_err(|_| "node key worker panicked")??;

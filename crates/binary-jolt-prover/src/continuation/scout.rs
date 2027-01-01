@@ -1,5 +1,6 @@
 //! Executable continuation planning and expansion.
 
+use super::scheduler::{self, Task};
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::{
@@ -13,10 +14,10 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError},
+        mpsc::{channel, Receiver, Sender, TryRecvError},
         Arc, Condvar, Mutex, PoisonError,
     },
-    thread::{self, available_parallelism, Builder, JoinHandle, Scope},
+    thread::{self, available_parallelism, JoinHandle, Scope},
     time::Instant,
 };
 
@@ -174,7 +175,7 @@ impl SlabCounts {
                     .spare_capacity_mut()
                     .chunks_mut(self.tape.div_ceil(3))
                 {
-                    let _ = Builder::new().spawn_scoped(scope, move || {
+                    let _ = scheduler::spawn(scope, Task::Prefault, move || {
                         for page in part.iter_mut().step_by(4096 / size_of::<u64>()) {
                             let _ = page.write(0);
                         }
@@ -329,12 +330,30 @@ pub struct PlannedChunk {
     fragments: Vec<PlannedFragment>,
     fragment_record_offsets: Vec<u64>,
     data: SegmentData,
-    slab_recycle: Option<SyncSender<SegmentData>>,
-    offsets_recycle: Option<SyncSender<Vec<u64>>>,
+    slab_recycle: Option<Arc<Spare<SegmentData>>>,
+    offsets_recycle: Option<Arc<Spare<Vec<u64>>>>,
     classes: RecordClasses,
     log_K_ram: u8,
     boundary_replays: usize,
     timings: ScoutTimings,
+}
+
+// Recycling is opportunistic. Never wait for a consumer to return storage.
+#[derive(Default)]
+struct Spare<T>(Mutex<Option<T>>);
+
+impl<T> Spare<T> {
+    fn put(&self, value: T) {
+        if let Ok(mut spare) = self.0.try_lock() {
+            if spare.is_none() {
+                *spare = Some(value);
+            }
+        }
+    }
+
+    fn take(&self) -> Option<T> {
+        self.0.try_lock().ok()?.take()
+    }
 }
 
 impl Drop for PlannedChunk {
@@ -348,7 +367,7 @@ impl Drop for PlannedChunk {
             let mut offsets = mem::take(&mut self.fragment_record_offsets);
             if offsets.capacity() != 0 {
                 offsets.clear();
-                let _ = tx.try_send(offsets);
+                tx.put(offsets);
             }
         }
     }
@@ -965,7 +984,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 .memory_limit
                 .is_none_or(|bytes| bytes >= 4 << 30);
         let first_slab =
-            warm.then(|| Builder::new().spawn_scoped(scope, move || initial.prefault()));
+            warm.then(|| scheduler::spawn(scope, Task::Coordinate, move || initial.prefault()));
         let domains = self.record_domains()?;
         let mut scout = start(domains, &mem::take(&mut self.initial_ram))?;
         if let Some(Ok(handle)) = first_slab {
@@ -978,9 +997,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             return self.forward(scout, check_halt, consume, count);
         }
         let classes = budget.classes();
-        let (chunk_slab_tx, chunk_slab_rx) = sync_channel::<SegmentData>(2);
+        let chunk_slab_rx = Arc::new(Spare::default());
         let mut prefetch_successor = warm;
-        let (offsets_tx, offsets_rx) = sync_channel::<Vec<u64>>(2);
+        let offsets_rx = Arc::new(Spare::default());
         let cut_state_started = Instant::now();
         let start_checkpoint = scout.cut_state().checkpoint;
         let mut timings = ScoutTimings {
@@ -997,8 +1016,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             boundary_replays: 0,
             counts: vec![0; count],
             classes,
-            slab_recycle: Some(chunk_slab_tx),
-            offsets_recycle: Some(offsets_tx),
+            slab_recycle: Some(Arc::clone(&chunk_slab_rx)),
+            offsets_recycle: Some(Arc::clone(&offsets_rx)),
         };
         let (mut peak_fragments, mut peak_offsets) = (0, 0);
         if self.cutter.cycles >= (1 << 22) {
@@ -1043,8 +1062,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             {
                 prefetch_successor = false;
                 if let Some(tx) = plan.slab_recycle.clone() {
-                    let _ = Builder::new().spawn_scoped(scope, move || {
-                        let _ = tx.try_send(initial.prefault());
+                    let _ = scheduler::spawn(scope, Task::Coordinate, move || {
+                        tx.put(initial.prefault());
                     });
                 }
             }
@@ -1434,7 +1453,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 let (tail, remainder, remaining_records) = {
                     let publish_started = Instant::now();
                     let (mut data, mut versions) =
-                        scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
+                        scout.take_boundary_data_reusing(chunk_slab_rx.take());
                     chunk_slab.add(&data);
                     let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
                     let first_cut = tail.checkpoints.len() as u64;
@@ -1503,7 +1522,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     (tail, remainder, remaining_records)
                 };
                 if scout.data().tape.capacity() == 0 {
-                    if let Ok(spare) = chunk_slab_rx.try_recv() {
+                    if let Some(spare) = chunk_slab_rx.take() {
                         scout.install_recycled_slab(spare);
                     }
                 }
@@ -1517,7 +1536,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     reserved_bytes = scout.data().heap_bytes()
                 )
                 .in_scope(|| {});
-                if let Ok(mut recycled) = offsets_rx.try_recv() {
+                if let Some(mut recycled) = offsets_rx.take() {
                     recycled.clear();
                     if plan.fragment_record_offsets.is_empty() {
                         plan.fragment_record_offsets = recycled;
@@ -1636,8 +1655,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         last_has_refusal: bool,
         scout: &mut Scout,
         plan: &mut ExecutionPlan,
-        chunk_slab_rx: &Receiver<SegmentData>,
-        offsets_rx: &Receiver<Vec<u64>>,
+        chunk_slab_rx: &Spare<SegmentData>,
+        offsets_rx: &Spare<Vec<u64>>,
         chunk_slab: &mut SlabCounts,
         peak_slab: &mut SlabCounts,
         peak_fragments: &mut usize,
@@ -1658,8 +1677,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let slab_post_origin = scout.post_origin();
         let batch_end_cursor = scout.cursor();
         let keep_going = {
-            let (data, mut versions) =
-                scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
+            let (data, mut versions) = scout.take_boundary_data_reusing(chunk_slab_rx.take());
             chunk_slab.add(&data);
             let slab = Arc::new(data);
             for fragment in &mut plan.fragments {
@@ -1792,7 +1810,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         keep_going = false;
                         break;
                     }
-                    if let Ok(mut recycled) = offsets_rx.try_recv() {
+                    if let Some(mut recycled) = offsets_rx.take() {
                         recycled.clear();
                         if plan.fragment_record_offsets.is_empty() {
                             plan.fragment_record_offsets = recycled;
@@ -1838,7 +1856,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             keep_going
         };
         if scout.data().tape.capacity() == 0 {
-            if let Ok(spare) = chunk_slab_rx.try_recv() {
+            if let Some(spare) = chunk_slab_rx.take() {
                 scout.install_recycled_slab(spare);
             }
         }
@@ -2055,7 +2073,7 @@ impl ScoutProbePool {
             let io = Arc::clone(&io);
             #[cfg(test)]
             let panic_jobs = hook.map(|hook| Arc::clone(&hook.panic_jobs));
-            let Ok(handle) = Builder::new().name("scout-probe".into()).spawn(move || {
+            let Ok(handle) = scheduler::submit(Task::Coordinate, move || {
                 RecordPlacement::with_selection_cache(true, || {
                     let mut replay_state = expander.replay_state();
                     loop {
@@ -2426,8 +2444,8 @@ struct ExecutionPlan {
     boundary_replays: usize,
     counts: Vec<u64>,
     classes: RecordClasses,
-    slab_recycle: Option<SyncSender<SegmentData>>,
-    offsets_recycle: Option<SyncSender<Vec<u64>>>,
+    slab_recycle: Option<Arc<Spare<SegmentData>>>,
+    offsets_recycle: Option<Arc<Spare<Vec<u64>>>>,
 }
 
 impl ExecutionPlan {
@@ -2854,101 +2872,96 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                     let worker_dispatch = dispatch.clone();
                     let initial_ram_ref = &initial_ram_slot;
                     thread::scope(|scope| {
-                        let (ram_tx, ram_rx) = sync_channel::<(Arc<Vec<u64>>, Vec<(u64, u64)>)>(1);
+                        let (ram_tx, ram_rx) = channel::<(Arc<Vec<u64>>, Vec<(u64, u64)>)>();
                         let spawned = if allow_deferred_spawn {
-                            Builder::new()
-                                .name("chunk0-expand".into())
-                                .stack_size(16 << 20)
-                                .spawn_scoped(scope, move || {
-                                    if let Some(initial_ram) = initial_ram_ref
-                                        .lock()
-                                        .unwrap_or_else(PoisonError::into_inner)
-                                        .take()
-                                    {
-                                        request.initial_ram = initial_ram;
+                            scheduler::spawn(scope, Task::WitnessPack, move || {
+                                if let Some(initial_ram) = initial_ram_ref
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .take()
+                                {
+                                    request.initial_ram = initial_ram;
+                                }
+                                let run_worker = move || match plan.expand(request, None) {
+                                    Err(error) => {
+                                        drop(ram_rx);
+                                        MainOutcome::ExpandErr(error)
                                     }
-                                    let run_worker = move || match plan.expand(request, None) {
-                                        Err(error) => {
-                                            drop(ram_rx);
-                                            MainOutcome::ExpandErr(error)
-                                        }
-                                        Ok(expanded) => {
-                                            let Ok((final_ram, sparse)) = ram_rx.recv() else {
-                                                return MainOutcome::RamChannelClosed(
-                                                    expanded.witness.initial_ram,
-                                                );
-                                            };
-                                            let actual_end = sparse
-                                                .last()
-                                                .map_or(0, |&(index, _)| index as usize + 1);
-                                            let initial_ram_backup =
-                                                Arc::clone(&expanded.witness.initial_ram);
-                                            let placeholder =
-                                                match placeholder_snapshot_identity(actual_end) {
-                                                    Ok(placeholder) => placeholder,
-                                                    Err(error) => {
-                                                        return MainOutcome::AdmitErr {
-                                                            error,
-                                                            initial_ram: initial_ram_backup,
-                                                        };
-                                                    }
-                                                };
-                                            let mut witness = expanded.witness;
-                                            witness.final_ram = final_ram;
-                                            if let Some(profile) = declared {
-                                                witness = witness.with_capacity_policy(
-                                                    CapacityPolicy::Profile(profile),
-                                                );
-                                            }
-                                            let r_out = witness.final_registers().to_vec();
-                                            let mut statement = base_statement.clone();
-                                            statement.continuation = Some(match snapshot_in {
-                                                None => Continuation::First {
-                                                    pc_in: entry_pc,
-                                                    t_c: admitted_rows,
-                                                    pc_out,
-                                                    r_out: r_out.clone(),
-                                                    snapshot_out: placeholder,
-                                                },
-                                                Some(snapshot_in) => Continuation::Middle {
-                                                    pc_in: entry_pc,
-                                                    c: chunk_index as u32,
-                                                    t_c: admitted_rows,
-                                                    pc_out,
-                                                    r_in: initial_registers.to_vec(),
-                                                    r_out: r_out.clone(),
-                                                    snapshot_in,
-                                                    snapshot_out: placeholder,
-                                                },
-                                            });
-                                            match admit_chunk0(admit_mode, &statement, witness) {
-                                                Ok((witness, admission, defer_admit)) => {
-                                                    MainOutcome::Admitted(Box::new(
-                                                        AdmittedChunk0 {
-                                                            statement,
-                                                            witness,
-                                                            admission,
-                                                            r_out,
-                                                            sparse,
-                                                            defer_admit,
-                                                        },
-                                                    ))
+                                    Ok(expanded) => {
+                                        let Ok((final_ram, sparse)) = ram_rx.recv() else {
+                                            return MainOutcome::RamChannelClosed(
+                                                expanded.witness.initial_ram,
+                                            );
+                                        };
+                                        let actual_end = sparse
+                                            .last()
+                                            .map_or(0, |&(index, _)| index as usize + 1);
+                                        let initial_ram_backup =
+                                            Arc::clone(&expanded.witness.initial_ram);
+                                        let placeholder =
+                                            match placeholder_snapshot_identity(actual_end) {
+                                                Ok(placeholder) => placeholder,
+                                                Err(error) => {
+                                                    return MainOutcome::AdmitErr {
+                                                        error,
+                                                        initial_ram: initial_ram_backup,
+                                                    };
                                                 }
-                                                Err(error) => MainOutcome::AdmitErr {
-                                                    error,
-                                                    initial_ram: initial_ram_backup,
-                                                },
+                                            };
+                                        let mut witness = expanded.witness;
+                                        witness.final_ram = final_ram;
+                                        if let Some(profile) = declared {
+                                            witness = witness.with_capacity_policy(
+                                                CapacityPolicy::Profile(profile),
+                                            );
+                                        }
+                                        let r_out = witness.final_registers().to_vec();
+                                        let mut statement = base_statement.clone();
+                                        statement.continuation = Some(match snapshot_in {
+                                            None => Continuation::First {
+                                                pc_in: entry_pc,
+                                                t_c: admitted_rows,
+                                                pc_out,
+                                                r_out: r_out.clone(),
+                                                snapshot_out: placeholder,
+                                            },
+                                            Some(snapshot_in) => Continuation::Middle {
+                                                pc_in: entry_pc,
+                                                c: chunk_index as u32,
+                                                t_c: admitted_rows,
+                                                pc_out,
+                                                r_in: initial_registers.to_vec(),
+                                                r_out: r_out.clone(),
+                                                snapshot_in,
+                                                snapshot_out: placeholder,
+                                            },
+                                        });
+                                        match admit_chunk0(admit_mode, &statement, witness) {
+                                            Ok((witness, admission, defer_admit)) => {
+                                                MainOutcome::Admitted(Box::new(AdmittedChunk0 {
+                                                    statement,
+                                                    witness,
+                                                    admission,
+                                                    r_out,
+                                                    sparse,
+                                                    defer_admit,
+                                                }))
                                             }
+                                            Err(error) => MainOutcome::AdmitErr {
+                                                error,
+                                                initial_ram: initial_ram_backup,
+                                            },
                                         }
-                                    };
-                                    tracing::dispatcher::with_default(&worker_dispatch, || {
-                                        if in_rayon {
-                                            ram_pool.install(run_worker)
-                                        } else {
-                                            run_worker()
-                                        }
-                                    })
+                                    }
+                                };
+                                tracing::dispatcher::with_default(&worker_dispatch, || {
+                                    if in_rayon {
+                                        ram_pool.install(run_worker)
+                                    } else {
+                                        run_worker()
+                                    }
                                 })
+                            })
                         } else {
                             Err(IoError::other(
                                 "injected deferred chunk-0 thread spawn failure",

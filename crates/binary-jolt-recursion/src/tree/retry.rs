@@ -74,7 +74,6 @@ pub(super) struct DagJob {
     pub(super) interval: Range<usize>,
     pub(super) retry: bool,
     pub(super) children: Vec<Output>,
-    pub(super) can_split: bool,
 }
 
 enum DagKind {
@@ -297,8 +296,8 @@ impl TreeDag {
         self.nodes[id].state = DagState::InFlight;
         let interval = self.nodes[id].interval.clone();
         let retry = self.nodes[id].retry;
-        let (children, can_split) = match &self.nodes[id].kind {
-            DagKind::Base { .. } => (Vec::new(), interval.len() >= 2),
+        let children = match &self.nodes[id].kind {
+            DagKind::Base { .. } => Vec::new(),
             DagKind::Join { children } => {
                 let ids = children.clone();
                 let mut outputs = Vec::with_capacity(ids.len());
@@ -309,14 +308,13 @@ impl TreeDag {
                     };
                     outputs.push(output);
                 }
-                (outputs, true)
+                outputs
             }
         };
         Ok(DagJob {
             interval,
             retry,
             children,
-            can_split,
         })
     }
 
@@ -1112,8 +1110,7 @@ mod tests {
                 context,
                 base_admission: &admission,
                 node_admission: &admission,
-                advice_worker: None,
-                chunk_shapes: &[],
+                advice_tasks: None,
             };
             let children = [0..1, 1..2, 2..3]
                 .into_iter()

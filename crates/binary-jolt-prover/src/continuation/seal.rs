@@ -1,7 +1,9 @@
 use super::{
     advice::ChunkAdvice,
     certificate::{CertificateInput, ChunkReceipt, PendingCertificate},
-    resources, AssembledChunk, BuiltChunk, CertificateWorker, ChunkWitness, ChunkingError,
+    resources,
+    scheduler::{self, Task},
+    AssembledChunk, BuiltChunk, CertificateWorker, ChunkWitness, ChunkingError,
     DeviceAssembledChunk, PendingChunk, ProvenChunk, SkippedChunk,
 };
 use crate::{
@@ -20,7 +22,6 @@ use crate::{
     },
 };
 use binary_jolt_arith::{records::ExecutionRecords, SHEET_COLUMNS};
-use binary_jolt_isa::PortCycle;
 use binary_jolt_kernels::memory::ports::{RamPortBuffers, RamPortWord};
 use binary_jolt_pcs::{release_large_byte_slabs, snapshot::Snapshot, ReleaseSlab};
 use binary_jolt_tracer::segment::ColumnBuffers;
@@ -37,12 +38,10 @@ use binary_jolt_verifier::{
 };
 use jolt_field::F128;
 use std::collections::VecDeque;
+use std::io::{Error as IoError, Result as IoResult};
 use std::mem::size_of;
-use std::sync::{
-    mpsc::{channel, Sender},
-    Arc, Mutex, PoisonError, Weak,
-};
-use std::thread::{self, Builder, JoinHandle};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::thread::JoinHandle;
 
 struct PendingSeal {
     index: usize,
@@ -293,31 +292,6 @@ impl Drop for RetiredWitness {
     }
 }
 
-fn drop_port_calls(mut calls: Arc<[PortCycle]>) {
-    const PAR_THRESHOLD: usize = 4096;
-    const MAX_WORKERS: usize = 4;
-    if let Some(slice) = Arc::get_mut(&mut calls) {
-        if slice.len() >= PAR_THRESHOLD {
-            let workers = thread::available_parallelism()
-                .map_or(1, usize::from)
-                .min(MAX_WORKERS);
-            if workers > 1 {
-                let chunk = slice.len().div_ceil(workers);
-                thread::scope(|scope| {
-                    for part in slice.chunks_mut(chunk) {
-                        let _ = scope.spawn(move || {
-                            for call in part {
-                                call.ports = Vec::new();
-                            }
-                        });
-                    }
-                });
-            }
-        }
-    }
-    drop(calls);
-}
-
 fn release_retired_witness(mut retired: RetiredWitness) {
     let _span = tracing::info_span!("rv64i.witness_drop", chunk = retired.chunk).entered();
     let (mut admission, mut witness) = match retired.payload.take() {
@@ -398,96 +372,112 @@ fn release_retired_witness(mut retired: RetiredWitness) {
         ),
     };
 
-    thread::scope(|scope| {
-        let _ = scope.spawn(move || {
-            drop_port_calls(port_calls);
-            drop((keccak_port, bigint_rows, precompile_cycles));
-        });
-
-        let mut slabs: Vec<ReleaseSlab<'_>> = Vec::with_capacity(32);
-        if let Some(cols) = &mut cols {
-            for word in &mut cols.words {
-                slabs.push(ReleaseSlab::from_u64(word.as_mut_slice()));
-            }
-            slabs.push(ReleaseSlab::from_u64(cols.digits.as_mut_slice()));
+    drop((port_calls, keccak_port, bigint_rows, precompile_cycles));
+    let mut slabs: Vec<ReleaseSlab<'_>> = Vec::with_capacity(32);
+    if let Some(cols) = &mut cols {
+        for word in &mut cols.words {
+            slabs.push(ReleaseSlab::from_u64(word.as_mut_slice()));
         }
-        if let Some(ram) = Arc::get_mut(&mut final_ram) {
-            slabs.push(ReleaseSlab::from_u64(ram.as_mut_slice()));
+        slabs.push(ReleaseSlab::from_u64(cols.digits.as_mut_slice()));
+    }
+    if let Some(ram) = Arc::get_mut(&mut final_ram) {
+        slabs.push(ReleaseSlab::from_u64(ram.as_mut_slice()));
+    }
+    if let Some(rows) = Arc::get_mut(&mut bits) {
+        slabs.push(ReleaseSlab::from_rows(rows));
+    }
+    if let Some(buffers) = &mut port_buffers {
+        slabs.push(ReleaseSlab::from_cleared_vec(&mut buffers.starts));
+        slabs.push(ReleaseSlab::from_cleared_vec(&mut buffers.words));
+    }
+    if let Some(initial) = &mut owned_initial_ram {
+        slabs.push(ReleaseSlab::from_cleared_vec(initial));
+    }
+    if let Some((cycles, advice)) = &mut owned_integer {
+        slabs.push(ReleaseSlab::from_cleared_vec(cycles));
+        slabs.push(ReleaseSlab::from_cleared_vec(advice));
+    }
+    for vec in owned_straddles.iter_mut().flatten() {
+        slabs.push(ReleaseSlab::from_cleared_vec(vec));
+    }
+    for vec in owned_straddle_reads.iter_mut().flatten() {
+        slabs.push(ReleaseSlab::from_cleared_vec(vec));
+    }
+    for table in &mut owned_binary {
+        for group in &mut table.groups {
+            slabs.push(ReleaseSlab::from_cleared_vec(group.bits_mut()));
         }
-        if let Some(rows) = Arc::get_mut(&mut bits) {
-            slabs.push(ReleaseSlab::from_rows(rows));
-        }
-        if let Some(buffers) = &mut port_buffers {
-            slabs.push(ReleaseSlab::from_cleared_vec(&mut buffers.starts));
-            slabs.push(ReleaseSlab::from_cleared_vec(&mut buffers.words));
-        }
-        if let Some(initial) = &mut owned_initial_ram {
-            slabs.push(ReleaseSlab::from_cleared_vec(initial));
-        }
-        if let Some((cycles, advice)) = &mut owned_integer {
-            slabs.push(ReleaseSlab::from_cleared_vec(cycles));
-            slabs.push(ReleaseSlab::from_cleared_vec(advice));
-        }
-        for vec in owned_straddles.iter_mut().flatten() {
+    }
+    if let Some(records) = &mut owned_precompile {
+        slabs.push(ReleaseSlab::from_cleared_vec(&mut records.bigint));
+        slabs.push(ReleaseSlab::from_cleared_vec(&mut records.keccak));
+        slabs.push(ReleaseSlab::from_cleared_vec(&mut records.gf));
+        slabs.push(ReleaseSlab::from_cleared_vec(&mut records.carryless));
+    }
+    if let Some(pointers) = &mut bigint_pointers {
+        for vec in pointers {
             slabs.push(ReleaseSlab::from_cleared_vec(vec));
         }
-        for vec in owned_straddle_reads.iter_mut().flatten() {
-            slabs.push(ReleaseSlab::from_cleared_vec(vec));
-        }
-        for table in &mut owned_binary {
-            for group in &mut table.groups {
-                slabs.push(ReleaseSlab::from_cleared_vec(group.bits_mut()));
-            }
-        }
-        if let Some(records) = &mut owned_precompile {
-            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.bigint));
-            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.keccak));
-            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.gf));
-            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.carryless));
-        }
-        if let Some(pointers) = &mut bigint_pointers {
-            for vec in pointers {
-                slabs.push(ReleaseSlab::from_cleared_vec(vec));
-            }
-        }
-        release_large_byte_slabs(&mut slabs);
-        drop(slabs);
-        drop((
-            cols,
-            bits,
-            final_ram,
-            port_buffers,
-            owned_initial_ram,
-            owned_integer,
-            owned_straddles,
-            owned_straddle_reads,
-            owned_binary,
-            owned_precompile,
-            bigint_pointers,
-        ));
-    });
+    }
+    release_large_byte_slabs(&mut slabs);
+    drop(slabs);
+    drop((
+        cols,
+        bits,
+        final_ram,
+        port_buffers,
+        owned_initial_ram,
+        owned_integer,
+        owned_straddles,
+        owned_straddle_reads,
+        owned_binary,
+        owned_precompile,
+        bigint_pointers,
+    ));
 }
 
-/// Request-scoped background worker that releases unrecycled terminal/abandoned
-/// witness slabs off the seal thread and joins before the block request returns.
-pub struct RetirementDropper {
-    sender: Option<Sender<RetiredWitness>>,
-    worker: Option<JoinHandle<()>>,
+/// Tasks can own a device lease or host memory long after a cut has returned.
+/// Close submission before joining so a concurrent slot drop cannot escape the request.
+pub(super) struct ChunkTasks(Mutex<Option<Vec<JoinHandle<()>>>>);
+
+impl ChunkTasks {
+    pub(super) fn new() -> Self {
+        Self(Mutex::new(Some(Vec::new())))
+    }
+
+    pub(super) fn submit(&self, task: Task, work: impl FnOnce() + Send + 'static) -> IoResult<()> {
+        let mut jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let handles = jobs
+            .as_mut()
+            .ok_or_else(|| IoError::other("chunk tasks closed"))?;
+        handles.retain(|handle| !handle.is_finished());
+        handles.push(scheduler::submit(task, work)?);
+        Ok(())
+    }
+
+    pub(super) fn drain(&self) {
+        let jobs = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        for handle in jobs.into_iter().flatten() {
+            let _ = handle.join();
+        }
+    }
 }
+
+type Retire = Arc<dyn Fn(RetiredWitness) + Send + Sync>;
+
+/// Dropping this guard joins the block's outstanding witness releases.
+pub struct RetirementDropper(Arc<ChunkTasks>);
 
 impl Drop for RetirementDropper {
     fn drop(&mut self) {
-        drop(self.sender.take());
-        if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
-        }
+        self.0.drain();
     }
 }
 
 pub(super) struct RetirementSlot {
     capacity: usize,
     pending: Mutex<VecDeque<RetiredWitness>>,
-    dropper: Mutex<Option<Sender<RetiredWitness>>>,
+    dropper: Mutex<Option<Retire>>,
 }
 
 impl Default for RetirementSlot {
@@ -506,16 +496,14 @@ impl Drop for RetirementSlot {
         if pending.is_empty() {
             return;
         }
-        let sender = self
+        if let Some(retire) = self
             .dropper
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        for retired in pending {
-            if let Some(tx) = &sender {
-                let _ = tx.send(retired);
-            } else {
-                drop(retired);
+            .take()
+        {
+            for retired in pending {
+                retire(retired);
             }
         }
     }
@@ -547,8 +535,8 @@ impl RetirementSlot {
             .pop_back()
     }
 
-    fn set_dropper(&self, tx: Sender<RetiredWitness>) {
-        *self.dropper.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
+    fn set_dropper(&self, retire: Retire) {
+        *self.dropper.lock().unwrap_or_else(PoisonError::into_inner) = Some(retire);
     }
 
     pub(super) fn recycle(&self) -> Option<RecycledChunkBuffers> {
@@ -631,7 +619,7 @@ fn retirement_slot() -> (Weak<RetirementSlot>, impl Fn() + Send + 'static) {
 impl RetiredWitness {
     fn release(
         slot: Option<&Weak<RetirementSlot>>,
-        dropper: Option<&Sender<RetiredWitness>>,
+        dropper: Option<&Retire>,
         chunk: usize,
         admission: WitnessAdmission,
         witness: BinaryJoltWitness,
@@ -646,8 +634,8 @@ impl RetiredWitness {
             };
             retired = overflow;
         }
-        if let Some(tx) = dropper {
-            let _ = tx.send(retired);
+        if let Some(retire) = dropper {
+            retire(retired);
         }
     }
 }
@@ -694,7 +682,7 @@ pub struct ChunkSealer<
     proving: &'a B,
     state: SealState,
     retirement: Weak<RetirementSlot>,
-    dropper: Option<Sender<RetiredWitness>>,
+    dropper: Option<Retire>,
     pub(super) advice: Option<ChunkAdvice>,
 }
 
@@ -725,35 +713,21 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         }
     }
 
-    /// Spawns a request-scoped background thread to release unrecycled retired
-    /// witness slabs off the seal thread. Dropping the returned handle joins it.
+    /// Schedules unrecycled witness releases until the returned guard is dropped.
     pub fn spawn_dropper(&mut self) -> Result<RetirementDropper, ChunkingError> {
-        if cfg!(any(target_os = "zkvm", feature = "continuation-heap")) {
-            return Ok(RetirementDropper {
-                sender: None,
-                worker: None,
+        let jobs = Arc::new(ChunkTasks::new());
+        if !cfg!(any(target_os = "zkvm", feature = "continuation-heap")) {
+            let tasks = Arc::clone(&jobs);
+            let retire: Retire = Arc::new(move |retired| {
+                // On submission failure the closure drops its witness inline.
+                let _ = tasks.submit(Task::Retire, move || release_retired_witness(retired));
             });
+            if let Some(slot) = self.retirement.upgrade() {
+                slot.set_dropper(Arc::clone(&retire));
+            }
+            self.dropper = Some(retire);
         }
-        let (tx, rx) = channel::<RetiredWitness>();
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let handle = Builder::new()
-            .name("witness-drop".into())
-            .spawn(move || {
-                tracing::dispatcher::with_default(&dispatch, || {
-                    while let Ok(retired) = rx.recv() {
-                        release_retired_witness(retired);
-                    }
-                });
-            })
-            .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))?;
-        if let Some(slot) = self.retirement.upgrade() {
-            slot.set_dropper(tx.clone());
-        }
-        self.dropper = Some(tx.clone());
-        Ok(RetirementDropper {
-            sender: Some(tx),
-            worker: Some(handle),
-        })
+        Ok(RetirementDropper(jobs))
     }
 
     /// Call the returned function on the assembly thread after each blocking
@@ -767,8 +741,8 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
 
     pub(super) fn recycle_columns(&mut self, capacity: usize) -> Arc<RetirementSlot> {
         let slot = Arc::new(RetirementSlot::with_capacity(capacity));
-        if let Some(tx) = self.dropper.clone() {
-            slot.set_dropper(tx);
+        if let Some(retire) = self.dropper.clone() {
+            slot.set_dropper(retire);
         }
         self.register_retirement(Arc::downgrade(&slot));
         slot
@@ -993,12 +967,14 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                     .advice
                     .as_ref()
                     .map(|advice| advice.execution.context().as_ref());
-                verify(VerifyRequest::chunk_bytes(
-                    preprocessing.verifier(),
-                    &chunk.statement,
-                    &chunk.proof,
-                    Chunk(common),
-                ))
+                scheduler::run(Task::ChildVerify, || {
+                    verify(VerifyRequest::chunk_bytes(
+                        preprocessing.verifier(),
+                        &chunk.statement,
+                        &chunk.proof,
+                        Chunk(common),
+                    ))
+                })
             })
             .map_err(BinaryJoltProverError::from)?;
         self.publish(
@@ -1245,8 +1221,8 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
             (proof, admission)
         };
         admission.detach_resident_bigint();
-        if let Some(tx) = self.dropper.as_ref() {
-            let _ = tx.send(RetiredWitness {
+        if let Some(retire) = self.dropper.as_ref() {
+            retire(RetiredWitness {
                 chunk: index,
                 payload: Some(RetiredPayload::Device(Box::new((admission, witness)))),
             });
@@ -1276,7 +1252,8 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         snapshot.begin_retirement();
         match worker {
             Some(worker) => worker.submit(snapshot, input),
-            None => input.open(snapshot).map(PendingCertificate::Ready),
+            None => scheduler::run(Task::Certificate, || input.open(snapshot))
+                .map(PendingCertificate::Ready),
         }
     }
 }
@@ -1284,7 +1261,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
 #[cfg(test)]
 mod tests {
     use super::{RetiredWitness, RetirementSlot};
-    use std::sync::mpsc::channel;
+    use std::sync::{mpsc::channel, Arc};
 
     // keep: (b) two-slot retirement retains two spares without evicting and drains all on drop
     #[test]
@@ -1306,7 +1283,9 @@ mod tests {
         assert!(slot.take().is_none());
 
         let (tx, rx) = channel();
-        slot.set_dropper(tx);
+        slot.set_dropper(Arc::new(move |retired| {
+            let _ = tx.send(retired);
+        }));
         assert!(slot.push(empty(3)).is_none());
         assert!(slot.push(empty(4)).is_none());
         drop(slot);

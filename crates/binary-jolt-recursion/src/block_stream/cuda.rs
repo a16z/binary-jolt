@@ -12,6 +12,7 @@ use binary_jolt_cuda::{
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
+        scheduler::{self, Task},
         ChunkAssembler, ChunkSealer, ChunkingError, OverlappedStream, PlannedChunk, RecordBudget,
         ScoutTimings, StagedDeviceChunk, StreamChunk,
     },
@@ -31,8 +32,6 @@ use common::jolt_device::MemoryLayout;
 use libc::{clock_gettime, timespec, CLOCK_THREAD_CPUTIME_ID};
 #[cfg(feature = "test-utils")]
 use serde_json::Value;
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-use std::sync::mpsc::Sender;
 use std::{
     any::Any,
     cell::Cell,
@@ -41,10 +40,10 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{channel, sync_channel, Receiver, SyncSender},
+        mpsc::{channel, Receiver, Sender},
         Arc, Mutex, PoisonError,
     },
-    thread::{self, Builder, JoinHandle},
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -52,35 +51,15 @@ use std::{
 use super::ChunkCut;
 use super::{
     check_guest_layout, check_stream_thread, monotonic_ns, AdmittedBlockProgram, BaseCounters,
-    BlockProgram, BlockSource, CutPlanner, FirstCut, PreStartedScout, PreparedBlock,
-    PreparedProgram, ProgramRequest, RamPlan, ScoutSource, ScoutWorkerPanic, StreamEvent,
-    StreamPurpose, StreamResult,
+    BlockProgram, BlockSource, CutPlanner, PreStartedScout, PreparedBlock, PreparedProgram,
+    ProgramRequest, RamPlan, ScoutSource, ScoutWorkerPanic, StreamEvent, StreamPurpose,
+    StreamResult,
 };
 #[cfg(feature = "test-utils")]
 use super::{BlockChunkTiming, BlockChunkWire, ScoutedBlock};
 use crate::{tree::check_chunks, PipelineResult};
 
 const STREAM_MAX_SNAPSHOT_LOG_WORDS: u8 = 25;
-
-fn run_scoped_pair<A, B>(
-    background_panic: &'static str,
-    foreground_panic: &'static str,
-    background: impl FnOnce() -> StreamResult<A> + Send,
-    foreground: impl FnOnce() -> StreamResult<B>,
-) -> StreamResult<(A, B)>
-where
-    A: Send,
-{
-    thread::scope(|scope| {
-        let handle = Builder::new().spawn_scoped(scope, background)?;
-        let fg = catch_unwind(AssertUnwindSafe(foreground))
-            .unwrap_or_else(|_| Err(foreground_panic.into()));
-        let bg = handle
-            .join()
-            .unwrap_or_else(|_| Err(background_panic.into()));
-        Ok((bg?, fg?))
-    })
-}
 
 struct JoinOnDrop<T>(Option<JoinHandle<T>>);
 
@@ -239,6 +218,7 @@ impl CutSpec {
 }
 
 struct PendingPlan {
+    index: usize,
     result: Receiver<StreamResult<WorkingCut>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     release: Option<Sender<()>>,
@@ -248,7 +228,7 @@ pub(super) struct Streaming<'a> {
     session: &'a ReleaseStream<'a>,
     trace: TraceExponent,
     exec_programs: Arc<ExecProgramCache>,
-    first: Mutex<Option<PendingPlan>>,
+    plans: Option<Mutex<Receiver<PendingPlan>>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     hold_plan_until_assemble: bool,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -261,7 +241,7 @@ impl<'a> Streaming<'a> {
             session,
             trace,
             exec_programs: Arc::default(),
-            first: Mutex::new(None),
+            plans: None,
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -308,7 +288,7 @@ pub(super) struct PreparedCut {
 impl CutPlanner for Streaming<'_> {
     type Plan = WorkingCut;
     type Chunk = PreparedCut;
-    const BUFFERED_CUTS: usize = 1;
+    const OWNS_RAM: bool = true;
 
     fn chunk_statement(chunk: &Self::Chunk) -> &Statement {
         chunk.staged.statement()
@@ -348,44 +328,42 @@ impl CutPlanner for Streaming<'_> {
                 input,
             })
         };
-        if cut.index() == 0 {
-            let pending = self
-                .first
+        if let Some(plans) = &self.plans {
+            let pending = plans
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .take();
-            if let Some(pending) = pending {
-                let witness = catch_unwind(AssertUnwindSafe(|| assemble(cut)))
-                    .unwrap_or_else(|_| Err("chunk assembly panicked".into()));
-                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                drop(pending.release);
-                let plan = tracing::info_span!("continuation.cut.join_plan", chunk = index)
-                    .in_scope(|| pending.result.recv())
-                    .map_err(|_| "cut planning thread panicked")??;
-                return Ok((plan, witness?));
+                .recv()
+                .map_err(|_| "missing cut plan")?;
+            if pending.index != index {
+                return Err("out-of-order cut plan".into());
             }
+            let witness = catch_unwind(AssertUnwindSafe(|| {
+                scheduler::run(Task::WitnessPack, || assemble(cut))
+            }))
+            .unwrap_or_else(|_| Err("chunk assembly panicked".into()));
+            #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+            drop(pending.release);
+            let plan = tracing::info_span!("continuation.cut.join_plan", chunk = index)
+                .in_scope(|| pending.result.recv())
+                .map_err(|_| "cut planning thread panicked")??;
+            return Ok((plan, witness?));
         }
         let spec = CutSpec::reserve(self.session, preprocessing, genesis, self.trace, &cut)?;
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
         #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
         let (release_plan, wait) = self.hold_plan_until_assemble.then(channel::<()>).unzip();
-        run_scoped_pair(
-            "cut planning thread panicked",
-            "chunk assembly panicked",
-            move || {
+        scheduler::join(
+            (Task::CutPlan, "cut planning thread panicked", move || {
                 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
                 if let Some(rx) = wait {
                     let _ = rx.recv();
                 }
-                tracing::dispatcher::with_default(&dispatch, || {
-                    spec.compile(self.session, preprocessing, self.trace)
-                })
-            },
-            move || {
+                spec.compile(self.session, preprocessing, self.trace)
+            }),
+            (Task::WitnessPack, "chunk assembly panicked", move || {
                 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
                 let _release_plan = release_plan;
                 assemble(cut)
-            },
+            }),
         )
     }
 
@@ -497,14 +475,14 @@ pub(super) struct PrestartedScoutInput<'a> {
 ))]
 pub(super) fn run_prestarted_scout(
     input: PrestartedScoutInput<'_>,
-    send: SyncSender<PlannedChunk>,
+    send: Sender<PlannedChunk>,
 ) -> StreamResult<()> {
     run_prestarted_scout_checked(input, send, None, &ExecProgramCache::default()).0
 }
 
 fn run_prestarted_scout_checked(
     input: PrestartedScoutInput<'_>,
-    send: SyncSender<PlannedChunk>,
+    send: Sender<PlannedChunk>,
     counters: Option<&BaseCounters>,
     programs: &ExecProgramCache,
 ) -> (StreamResult<()>, Option<&'static str>) {
@@ -539,7 +517,7 @@ fn run_prestarted_scout_checked(
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
         let loader = &source;
-        let prepare = Builder::new().spawn_scoped(scope, move || {
+        let prepare = scheduler::spawn(scope, Task::NativeLoad, move || {
             panic_context.in_scope(|| {
                 tracing::dispatcher::with_default(&dispatch, || {
                     let domains = tracing::info_span!("continuation.block.pre.exec_domains")
@@ -549,9 +527,10 @@ fn run_prestarted_scout_checked(
                 })
             })
         })?;
-        let builder = ram
-            .builder(preprocessing, genesis, log_t, parameters)?
-            .with_scout_advice(advice, chunk_cap)?;
+        let builder = scheduler::run(Task::Genesis, || {
+            ram.builder(preprocessing, genesis, log_t, parameters)?
+                .with_scout_advice(advice, chunk_cap)
+        })?;
         let cutter = builder
             .into_scout_cutter()?
             .with_cancel(Arc::clone(&cancel));
@@ -802,18 +781,22 @@ fn run_fresh_release_stream<T, S>(
     check_stream_thread()?;
     let stream_started = Instant::now();
     let log_t = request.log_T;
-    let warmup = JoinOnDrop::new(thread::spawn(move || DeviceHandles::for_log_t(0, log_t)));
+    let warmup = JoinOnDrop::new(scheduler::submit(Task::Context, move || {
+        DeviceHandles::for_log_t(0, log_t)
+    })?);
     let (scout_program, pending) = tracing::info_span!("continuation.block.pre.admit_program")
         .in_scope(|| -> StreamResult<(BlockProgram, _)> {
             let elf = request.program.clone();
             let memory = request.memory;
             let ((), (scout, pending, admitted)) = {
                 let elf_ref = &elf;
-                run_scoped_pair(
-                    "guest layout check thread panicked",
-                    "advice scout preparation panicked",
-                    move || check_guest_layout(elf_ref, memory),
-                    || {
+                scheduler::join(
+                    (
+                        Task::Layout,
+                        "guest layout check thread panicked",
+                        move || check_guest_layout(elf_ref, memory),
+                    ),
+                    (Task::Decode, "advice scout preparation panicked", || {
                         ProverPreprocessing::<WhirBits>::prepare_advice_scout(
                             elf_ref,
                             memory,
@@ -823,7 +806,7 @@ fn run_fresh_release_stream<T, S>(
                             admission,
                         )
                         .map_err(Into::into)
-                    },
+                    }),
                 )?
             };
             let _span = tracing::info_span!("continuation.block.pre.program").entered();
@@ -879,7 +862,7 @@ fn run_fresh_release_stream<T, S>(
         }
     };
     thread::scope(|scope| {
-        let (send, receive) = sync_channel::<PlannedChunk>(Streaming::BUFFERED_CUTS);
+        let (send, receive) = channel::<PlannedChunk>();
         let (done_tx, done_rx) = channel::<StreamResult<()>>();
         let cancel = Arc::new(AtomicBool::new(false));
         let scout_ref = &scout_program;
@@ -899,7 +882,7 @@ fn run_fresh_release_stream<T, S>(
         let panic_context = WorkerPanicContext::current();
         let programs = Arc::new(ExecProgramCache::default());
         let scout_programs = Arc::clone(&programs);
-        let scout_handle = scope.spawn(move || {
+        let scout_handle = scheduler::spawn(scope, Task::Scout, move || {
             panic_context.in_scope(|| {
                 tracing::dispatcher::with_default(&dispatch, || {
                     let (result, worker_panic) =
@@ -908,10 +891,10 @@ fn run_fresh_release_stream<T, S>(
                     worker_panic
                 })
             })
-        });
-        let (first_tx, first_rx) = channel();
+        })?;
+        let (cuts, planned) = channel();
         let mut prestarted = Some(PreStartedScout {
-            receive: first_rx,
+            receive: planned,
             cancel,
             done: done_rx,
         });
@@ -952,49 +935,59 @@ fn run_fresh_release_stream<T, S>(
                     };
                     let preprocessing = program.preprocessing();
                     let genesis = &genesis;
-                    let dispatch = tracing::dispatcher::get_default(Clone::clone);
-                    let (plan_tx, result) = channel();
+                    let (plans, pending) = channel();
+                    planner.plans = Some(Mutex::new(pending));
                     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                    let (release, wait) =
-                        planner.hold_plan_until_assemble.then(channel::<()>).unzip();
-                    planner.first = Mutex::new(Some(PendingPlan {
-                        result,
-                        #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                        release,
-                    }));
+                    let hold = planner.hold_plan_until_assemble;
                     thread::scope(|scope| {
-                        let worker = Builder::new().name("first-cut-plan".into()).spawn_scoped(
-                            scope,
-                            move || {
-                                tracing::dispatcher::with_default(&dispatch, || {
-                                    let Ok(cut) = receive.recv() else { return };
-                                    let spec = match CutSpec::reserve(
-                                        session,
-                                        preprocessing,
-                                        genesis,
-                                        trace,
-                                        &cut,
-                                    ) {
-                                        Ok(spec) => spec,
-                                        Err(error) => {
-                                            let _ = first_tx.send(Err(error));
-                                            return;
-                                        }
-                                    };
-                                    // Transfer the only receiver with the first cut. No later cut can
-                                    // overtake it or keep a cancelled scout blocked on a full queue.
-                                    if first_tx.send(Ok(FirstCut { cut, rest: receive })).is_err() {
-                                        return;
+                        let worker = scheduler::spawn(scope, Task::Coordinate, move || {
+                            for cut in receive {
+                                let index = cut.index();
+                                let spec = match CutSpec::reserve(
+                                    session,
+                                    preprocessing,
+                                    genesis,
+                                    trace,
+                                    &cut,
+                                ) {
+                                    Ok(spec) => spec,
+                                    Err(error) => {
+                                        let _ = cuts.send(Err(error));
+                                        break;
                                     }
-                                    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                                    if let Some(rx) = wait {
-                                        let _ = rx.recv();
-                                    }
-                                    let _ =
-                                        plan_tx.send(spec.compile(session, preprocessing, trace));
+                                };
+                                let (plan_tx, result) = channel();
+                                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+                                let (release, wait) = hold.then(channel::<()>).unzip();
+                                if plans
+                                    .send(PendingPlan {
+                                        index,
+                                        result,
+                                        #[cfg(all(
+                                            test,
+                                            feature = "cuda",
+                                            feature = "test-utils"
+                                        ))]
+                                        release,
+                                    })
+                                    .is_err()
+                                    || cuts.send(Ok(cut)).is_err()
+                                {
+                                    break;
+                                }
+                                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+                                if let Some(rx) = wait {
+                                    let _ = rx.recv();
+                                }
+                                let plan = scheduler::run(Task::CutPlan, || {
+                                    spec.compile(session, preprocessing, trace)
                                 });
-                            },
-                        )?;
+                                let failed = plan.is_err();
+                                if plan_tx.send(plan).is_err() || failed {
+                                    break;
+                                }
+                            }
+                        })?;
                         let output = run(state, request, prepared, planner, session);
                         worker.join().map_err(|_| "cut planning thread panicked")?;
                         output
@@ -1035,7 +1028,9 @@ impl ProgramRequest<'_> {
     ) -> PipelineResult<T> {
         let (value, backend) = if self.replay_cuts.is_some() {
             let log_t = self.log_T;
-            let warmup = JoinOnDrop::new(thread::spawn(move || DeviceHandles::for_log_t(0, log_t)));
+            let warmup = JoinOnDrop::new(scheduler::submit(Task::Context, move || {
+                DeviceHandles::for_log_t(0, log_t)
+            })?);
             let program =
                 tracing::info_span!("continuation.block.pre.admit_program").in_scope(|| {
                     AdmittedBlockProgram::admit(
@@ -1071,7 +1066,12 @@ impl ProgramRequest<'_> {
                 Some(max_log_words),
                 true,
                 None,
-                |pending| Ok((pending.finish(admission)?, ())),
+                |pending| {
+                    Ok((
+                        scheduler::run(Task::BaseKey, || pending.finish(admission))?,
+                        (),
+                    ))
+                },
                 |(), request, prepared, planner, session| {
                     let block = ScoutedBlock {
                         streaming: planner,
@@ -1300,28 +1300,19 @@ pub(crate) fn run_strict_release_stream_with_counters<S>(
         |pending| {
             // The node backend stays on the calling thread. The base key has no
             // dependency on the node image, including during static commitment.
-            let dispatch = tracing::dispatcher::get_default(Clone::clone);
-            let admission = &release_admission;
-            let mut committed = None;
-            let state = rayon::in_place_scope(|scope| {
-                let result = &mut committed;
-                scope.spawn(move |_| {
-                    *result = Some(catch_unwind(AssertUnwindSafe(|| {
-                        tracing::dispatcher::with_default(&dispatch, || {
-                            let _key = tracing::info_span!("recursion.base_key").entered();
-                            pending.finish(admission)
-                        })
-                    })));
-                });
-                setup()
-            });
-            let committed = committed
-                .ok_or("missing base program commitment")?
-                .map_err(|_| "base key worker panicked");
-            match state {
-                Ok(state) => Ok((committed??, state)),
-                Err(error) => combine_worker_panic(Err(error), committed.map(drop)),
-            }
+            thread::scope(|scope| {
+                let admission = &release_admission;
+                let committed = scheduler::spawn(scope, Task::BaseKey, move || {
+                    let _key = tracing::info_span!("recursion.base_key").entered();
+                    pending.finish(admission)
+                })?;
+                let state = setup();
+                let committed = committed.join().map_err(|_| "base key worker panicked");
+                match state {
+                    Ok(state) => Ok((committed??, state)),
+                    Err(error) => combine_worker_panic(Err(error), committed.map(drop)),
+                }
+            })
         },
         |mut state, request, prepared, planner, session| {
             request.run_stream(
@@ -1362,7 +1353,7 @@ pub(crate) fn run_strict_release_stream_with_counters<S>(
 
 #[cfg(test)]
 mod tests {
-    use super::{finish_fresh_release_stream, run_scoped_pair, StreamResult};
+    use super::{finish_fresh_release_stream, scheduler, StreamResult, Task};
     use std::{
         sync::{
             atomic::{AtomicBool, Ordering},
@@ -1429,18 +1420,16 @@ mod tests {
     fn scoped_pair_converts_panics_after_worker_cleanup() {
         let barrier = Barrier::new(2);
         let worker_finished = AtomicBool::new(false);
-        let result = run_scoped_pair(
-            "bg panicked",
-            "fg panicked",
-            || {
+        let result = scheduler::join(
+            (Task::Layout, "bg panicked", || {
                 let _ = barrier.wait();
                 worker_finished.store(true, Ordering::Release);
                 Ok(())
-            },
-            || -> StreamResult<()> {
+            }),
+            (Task::Decode, "fg panicked", || -> StreamResult<()> {
                 let _ = barrier.wait();
                 panic!("injected foreground panic");
-            },
+            }),
         );
         assert!(worker_finished.load(Ordering::Acquire));
         assert_eq!(
@@ -1448,11 +1437,13 @@ mod tests {
             Some("fg panicked")
         );
 
-        let both = run_scoped_pair(
-            "bg panicked",
-            "fg panicked",
-            || -> StreamResult<()> { panic!("injected background panic") },
-            || -> StreamResult<()> { panic!("injected foreground panic") },
+        let both = scheduler::join(
+            (Task::Layout, "bg panicked", || -> StreamResult<()> {
+                panic!("injected background panic")
+            }),
+            (Task::Decode, "fg panicked", || -> StreamResult<()> {
+                panic!("injected foreground panic")
+            }),
         );
         assert_eq!(
             both.err().map(|error| error.to_string()).as_deref(),
