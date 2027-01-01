@@ -1685,7 +1685,7 @@ fn emit_store_census(out: &mut String, span_words: u64) {
     }
     writeln!(
         out,
-        "lzcnt rax,rax\nneg rax\nmov rdx,{}\nadd [rdx+rax*8],rcx",
+        "test rcx,rcx\njz 9f\nlzcnt rax,rax\nneg rax\nmov rdx,{}\nadd [rdx+rax*8],rcx\n9:",
         mem64(OFF_CENSUS_NZ_BASE),
     )
     .unwrap();
