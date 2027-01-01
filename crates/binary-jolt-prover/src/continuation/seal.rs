@@ -1,28 +1,28 @@
 use super::{
     advice::ChunkAdvice,
     certificate::{CertificateInput, ChunkReceipt, PendingCertificate},
-    resources,
-    scout::{
-        ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
-        MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
-    },
-    AssembledChunk, BuiltChunk, CertificateWorker, ChunkWitness, ChunkingError, PendingChunk,
-    PrecomputedExpandInput, ProvenChunk, SkippedChunk,
+    resources, AssembledChunk, BuiltChunk, CertificateWorker, ChunkWitness, ChunkingError,
+    DeviceAssembledChunk, PendingChunk, ProvenChunk, SkippedChunk,
 };
 use crate::{
     backend::BinaryJoltBackend,
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
+    family::DetachedFamilyDrop,
+    integer::IntegerRecords,
     optimized::source::SourcePreparation,
-    plane::{BinaryJoltWitness, WitnessTrace},
+    plane::{BinaryJoltWitness, DeviceChunkWitness, WitnessTrace},
     prover::{
-        prove_admitted_imported_owned, prove_admitted_with_advice_owned, prove_cpu_owned,
-        CpuBackend, ProverPreprocessing, ProvingBackend, WitnessAdmission,
+        advice::ImportedAdvice, prove_admitted_imported_owned, prove_admitted_with_advice_owned,
+        prove_cpu_owned, prove_device_admitted_in, prove_device_genesis_in,
+        prove_device_imported_in, CpuBackend, ProverPreprocessing, ProvingBackend,
+        WitnessAdmission,
     },
 };
-use binary_jolt_arith::{records::ExecutionRecords, BitsRow, SHEET_COLUMNS};
+use binary_jolt_arith::{records::ExecutionRecords, SHEET_COLUMNS};
+use binary_jolt_isa::PortCycle;
 use binary_jolt_kernels::memory::ports::{RamPortBuffers, RamPortWord};
-use binary_jolt_pcs::{release_large_slabs, snapshot::Snapshot};
+use binary_jolt_pcs::{release_large_byte_slabs, snapshot::Snapshot, ReleaseSlab};
 use binary_jolt_tracer::segment::ColumnBuffers;
 use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_verifier::snapshot::{SnapshotCertificate, SnapshotRequest};
@@ -42,7 +42,7 @@ use std::sync::{
     mpsc::{channel, Sender},
     Arc, Mutex, PoisonError, Weak,
 };
-use std::thread::{Builder, JoinHandle};
+use std::thread::{self, Builder, JoinHandle};
 
 struct PendingSeal {
     index: usize,
@@ -271,32 +271,67 @@ pub(super) struct RecycledChunkBuffers {
     pub(super) port_starts: Vec<(usize, usize)>,
     pub(super) port_words: Vec<RamPortWord>,
     pub(super) precompile_records: Option<ExecutionRecords>,
-    pub(super) expand_scratch: ExpandInputScratch,
+}
+
+enum RetiredPayload {
+    Host(Box<(WitnessAdmission, BinaryJoltWitness)>),
+    Device(Box<(WitnessAdmission, DeviceChunkWitness)>),
 }
 
 struct RetiredWitness {
     chunk: usize,
-    buffers: Option<(WitnessAdmission, BinaryJoltWitness)>,
-    expand_input: Option<Arc<PrecomputedExpandInput>>,
+    payload: Option<RetiredPayload>,
 }
 
 impl Drop for RetiredWitness {
     fn drop(&mut self) {
-        let buffers = self.buffers.take();
-        let expand_input = self.expand_input.take();
-        if buffers.is_some() || expand_input.is_some() {
+        let payload = self.payload.take();
+        if payload.is_some() {
             tracing::info_span!("rv64i.witness_drop", chunk = self.chunk)
-                .in_scope(|| drop((buffers, expand_input)));
+                .in_scope(|| drop(payload));
         }
     }
 }
 
-fn release_retired_witness(mut retired: Box<RetiredWitness>) {
+fn drop_port_calls(mut calls: Arc<[PortCycle]>) {
+    const PAR_THRESHOLD: usize = 4096;
+    const MAX_WORKERS: usize = 4;
+    if let Some(slice) = Arc::get_mut(&mut calls) {
+        if slice.len() >= PAR_THRESHOLD {
+            let workers = thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(MAX_WORKERS);
+            if workers > 1 {
+                let chunk = slice.len().div_ceil(workers);
+                thread::scope(|scope| {
+                    for part in slice.chunks_mut(chunk) {
+                        let _ = scope.spawn(move || {
+                            for call in part {
+                                call.ports = Vec::new();
+                            }
+                        });
+                    }
+                });
+            }
+        }
+    }
+    drop(calls);
+}
+
+fn release_retired_witness(mut retired: RetiredWitness) {
     let _span = tracing::info_span!("rv64i.witness_drop", chunk = retired.chunk).entered();
-    let expand_input = retired.expand_input.take();
-    let Some((admission, witness)) = retired.buffers.take() else {
-        drop(expand_input);
-        return;
+    let (mut admission, mut witness) = match retired.payload.take() {
+        None => return,
+        Some(RetiredPayload::Host(pair)) => *pair,
+        Some(RetiredPayload::Device(pair)) => {
+            let (admission, witness) = *pair;
+            let mut final_ram = Arc::clone(&witness.final_ram);
+            drop((admission, witness));
+            if let Some(ram) = Arc::get_mut(&mut final_ram) {
+                release_large_byte_slabs(&mut [ReleaseSlab::from_u64(ram.as_mut_slice())]);
+            }
+            return;
+        }
     };
     let columns = match &witness.trace {
         WitnessTrace::Narrow(packed) => packed.trace.column_identity().upgrade(),
@@ -304,39 +339,139 @@ fn release_retired_witness(mut retired: Box<RetiredWitness>) {
     };
     let mut bits = Arc::clone(witness.bits());
     let mut final_ram = Arc::clone(&witness.final_ram);
+    let initial_ram = std::mem::replace(&mut witness.initial_ram, Arc::new(Vec::new()));
+    let ram_ports = std::mem::take(&mut witness.ram_ports);
+    let port_calls = std::mem::replace(&mut witness.port_calls, Arc::from([]));
+    let precompile_records = witness.precompile_records.take();
+    let precompile_cycles = match &mut witness.trace {
+        WitnessTrace::Narrow(packed) => packed.precompile_cycles.take(),
+        WitnessTrace::Wide(packed) => packed.precompile_cycles.take(),
+    };
+    let family = admission.take_family_payloads();
     drop(admission);
     drop(witness);
+
     let mut cols = columns.and_then(|c| Arc::try_unwrap(c).ok());
-    let mut owned_expand = expand_input.and_then(|input| Arc::try_unwrap(input).ok());
-    let mut u64_slabs: Vec<&mut [u64]> = Vec::with_capacity(12);
-    if let Some(cols) = &mut cols {
-        for word in &mut cols.words {
-            u64_slabs.push(word.as_mut_slice());
+    let mut port_buffers = ram_ports.try_into_buffers();
+    let mut owned_initial_ram = Arc::try_unwrap(initial_ram).ok();
+    let mut owned_precompile = precompile_records.and_then(|r| Arc::try_unwrap(r).ok());
+
+    let (
+        mut owned_binary,
+        keccak_port,
+        mut owned_straddles,
+        mut owned_straddle_reads,
+        mut owned_integer,
+        bigint_rows,
+        mut bigint_pointers,
+    ) = match family {
+        Some(DetachedFamilyDrop {
+            binary,
+            keccak_port,
+            straddles,
+            integer,
+            bigint_rows,
+            bigint_pointers,
+        }) => {
+            let [(loads, load_reads), (stores, store_reads)] =
+                straddles.map(|s| s.into_host_buffers());
+            (
+                binary,
+                keccak_port,
+                [loads, stores],
+                [load_reads, store_reads],
+                integer
+                    .and_then(|i| Arc::try_unwrap(i).ok())
+                    .map(IntegerRecords::into_vecs),
+                bigint_rows,
+                bigint_pointers,
+            )
         }
-        u64_slabs.push(cols.digits.as_mut_slice());
-    }
-    if let Some(ram) = Arc::get_mut(&mut final_ram) {
-        u64_slabs.push(ram.as_mut_slice());
-    }
-    if let Some(expand) = &mut owned_expand {
-        u64_slabs.push(expand.checkpoints.as_mut_slice());
-        u64_slabs.push(expand.explicit.as_mut_slice());
-        u64_slabs.push(expand.tape.as_mut_slice());
-        u64_slabs.push(expand.patches.as_mut_slice());
-    }
-    let mut row_slabs: Vec<&mut [BitsRow]> = Vec::with_capacity(1);
-    if let Some(rows) = Arc::get_mut(&mut bits) {
-        row_slabs.push(rows);
-    }
-    release_large_slabs(&mut u64_slabs, &mut row_slabs);
-    drop((u64_slabs, row_slabs));
-    drop((cols, bits, final_ram, owned_expand));
+        None => (
+            Vec::new(),
+            [None, None],
+            [None, None],
+            [None, None],
+            None,
+            None,
+            None,
+        ),
+    };
+
+    thread::scope(|scope| {
+        let _ = scope.spawn(move || {
+            drop_port_calls(port_calls);
+            drop((keccak_port, bigint_rows, precompile_cycles));
+        });
+
+        let mut slabs: Vec<ReleaseSlab<'_>> = Vec::with_capacity(32);
+        if let Some(cols) = &mut cols {
+            for word in &mut cols.words {
+                slabs.push(ReleaseSlab::from_u64(word.as_mut_slice()));
+            }
+            slabs.push(ReleaseSlab::from_u64(cols.digits.as_mut_slice()));
+        }
+        if let Some(ram) = Arc::get_mut(&mut final_ram) {
+            slabs.push(ReleaseSlab::from_u64(ram.as_mut_slice()));
+        }
+        if let Some(rows) = Arc::get_mut(&mut bits) {
+            slabs.push(ReleaseSlab::from_rows(rows));
+        }
+        if let Some(buffers) = &mut port_buffers {
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut buffers.starts));
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut buffers.words));
+        }
+        if let Some(initial) = &mut owned_initial_ram {
+            slabs.push(ReleaseSlab::from_cleared_vec(initial));
+        }
+        if let Some((cycles, advice)) = &mut owned_integer {
+            slabs.push(ReleaseSlab::from_cleared_vec(cycles));
+            slabs.push(ReleaseSlab::from_cleared_vec(advice));
+        }
+        for vec in owned_straddles.iter_mut().flatten() {
+            slabs.push(ReleaseSlab::from_cleared_vec(vec));
+        }
+        for vec in owned_straddle_reads.iter_mut().flatten() {
+            slabs.push(ReleaseSlab::from_cleared_vec(vec));
+        }
+        for table in &mut owned_binary {
+            for group in &mut table.groups {
+                slabs.push(ReleaseSlab::from_cleared_vec(group.bits_mut()));
+            }
+        }
+        if let Some(records) = &mut owned_precompile {
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.bigint));
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.keccak));
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.gf));
+            slabs.push(ReleaseSlab::from_cleared_vec(&mut records.carryless));
+        }
+        if let Some(pointers) = &mut bigint_pointers {
+            for vec in pointers {
+                slabs.push(ReleaseSlab::from_cleared_vec(vec));
+            }
+        }
+        release_large_byte_slabs(&mut slabs);
+        drop(slabs);
+        drop((
+            cols,
+            bits,
+            final_ram,
+            port_buffers,
+            owned_initial_ram,
+            owned_integer,
+            owned_straddles,
+            owned_straddle_reads,
+            owned_binary,
+            owned_precompile,
+            bigint_pointers,
+        ));
+    });
 }
 
 /// Request-scoped background worker that releases unrecycled terminal/abandoned
 /// witness slabs off the seal thread and joins before the block request returns.
 pub struct RetirementDropper {
-    sender: Option<Sender<Box<RetiredWitness>>>,
+    sender: Option<Sender<RetiredWitness>>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -351,8 +486,8 @@ impl Drop for RetirementDropper {
 
 pub(super) struct RetirementSlot {
     capacity: usize,
-    pending: Mutex<VecDeque<Box<RetiredWitness>>>,
-    dropper: Mutex<Option<Sender<Box<RetiredWitness>>>>,
+    pending: Mutex<VecDeque<RetiredWitness>>,
+    dropper: Mutex<Option<Sender<RetiredWitness>>>,
 }
 
 impl Default for RetirementSlot {
@@ -398,28 +533,30 @@ impl RetirementSlot {
     fn push(&self, retired: RetiredWitness) -> Option<RetiredWitness> {
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         if pending.len() < self.capacity {
-            pending.push_back(Box::new(retired));
+            pending.push_back(retired);
             None
         } else {
             Some(retired)
         }
     }
 
-    fn take(&self) -> Option<Box<RetiredWitness>> {
+    fn take(&self) -> Option<RetiredWitness> {
         self.pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pop_back()
     }
 
-    fn set_dropper(&self, tx: Sender<Box<RetiredWitness>>) {
+    fn set_dropper(&self, tx: Sender<RetiredWitness>) {
         *self.dropper.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
     }
 
     pub(super) fn recycle(&self) -> Option<RecycledChunkBuffers> {
-        let mut retired = self.take()?;
-        let expand_input = retired.expand_input.take();
-        let (_, witness) = retired.buffers.as_ref()?;
+        let retired = self.take()?;
+        let Some(RetiredPayload::Host(pair)) = retired.payload.as_ref() else {
+            return None;
+        };
+        let (_, witness) = pair.as_ref();
         let WitnessTrace::Narrow(packed) = &witness.trace else {
             return None;
         };
@@ -431,18 +568,6 @@ impl RetirementSlot {
         let precompile_records = witness.precompile_records.clone();
         // Admission and its family witnesses can share these allocations.
         drop(retired);
-        let expand_scratch = expand_input
-            .and_then(|input| Arc::try_unwrap(input).ok())
-            .map(|input| {
-                ExpandInputScratch::from_precomputed(
-                    input,
-                    MAX_RECYCLE_EXPAND_CHECKPOINTS,
-                    MAX_RECYCLE_EXPAND_EXPLICIT,
-                    MAX_RECYCLE_EXPAND_TAPE,
-                    MAX_RECYCLE_EXPAND_PATCHES,
-                )
-            })
-            .unwrap_or_default();
         let columns = Arc::try_unwrap(columns).ok()?;
         let final_ram = Arc::try_unwrap(final_ram)
             .ok()
@@ -494,7 +619,6 @@ impl RetirementSlot {
             port_starts,
             port_words,
             precompile_records,
-            expand_scratch,
         })
     }
 }
@@ -507,16 +631,14 @@ fn retirement_slot() -> (Weak<RetirementSlot>, impl Fn() + Send + 'static) {
 impl RetiredWitness {
     fn release(
         slot: Option<&Weak<RetirementSlot>>,
-        dropper: Option<&Sender<Box<RetiredWitness>>>,
+        dropper: Option<&Sender<RetiredWitness>>,
         chunk: usize,
         admission: WitnessAdmission,
         witness: BinaryJoltWitness,
-        expand_input: Option<Arc<PrecomputedExpandInput>>,
     ) {
         let mut retired = Self {
             chunk,
-            buffers: Some((admission, witness)),
-            expand_input,
+            payload: Some(RetiredPayload::Host(Box::new((admission, witness)))),
         };
         if let Some(slot) = slot.and_then(Weak::upgrade) {
             let Some(overflow) = slot.push(retired) else {
@@ -525,7 +647,7 @@ impl RetiredWitness {
             retired = overflow;
         }
         if let Some(tx) = dropper {
-            let _ = tx.send(Box::new(retired));
+            let _ = tx.send(retired);
         }
     }
 }
@@ -541,7 +663,7 @@ fn retired_witness_is_bounded_and_released_on_disconnect() -> Result<(), BinaryJ
         let (statement, pp, witness) = program_fixture(Program::CountingLoop, 6);
         let (_, admission) = WitnessAdmission::new(&pp, &statement, &witness)?;
         let ram = Arc::downgrade(&witness.final_ram);
-        RetiredWitness::release(target, None, chunk, admission, witness, None);
+        RetiredWitness::release(target, None, chunk, admission, witness);
         Ok::<_, BinaryJoltProverError>(ram)
     };
     let first = release(Some(&slot), 0)?;
@@ -572,7 +694,7 @@ pub struct ChunkSealer<
     proving: &'a B,
     state: SealState,
     retirement: Weak<RetirementSlot>,
-    dropper: Option<Sender<Box<RetiredWitness>>>,
+    dropper: Option<Sender<RetiredWitness>>,
     pub(super) advice: Option<ChunkAdvice>,
 }
 
@@ -612,7 +734,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                 worker: None,
             });
         }
-        let (tx, rx) = channel::<Box<RetiredWitness>>();
+        let (tx, rx) = channel::<RetiredWitness>();
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let handle = Builder::new()
             .name("witness-drop".into())
@@ -714,6 +836,25 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         self.seal_built(chunk.0, worker)
     }
 
+    /// Seals an assembled device-only chunk and optionally overlaps its certificate.
+    pub fn prove_device_chunk(
+        &mut self,
+        mut chunk: DeviceAssembledChunk,
+        worker: Option<&CertificateWorker>,
+    ) -> Result<PendingChunk, ChunkingError> {
+        let (index, mut pending) = self.take_next(&chunk.statement, chunk.snapshot_out.as_ref())?;
+        let _seal = tracing::info_span!("continuation.seal", chunk = index).entered();
+        let _span = tracing::info_span!("continuation.prove.total", chunk = index).entered();
+        if let Some(previous) = &mut pending {
+            previous.snapshot.defer_host_codeword();
+        }
+        if let Some(snapshot) = &mut chunk.snapshot_out {
+            snapshot.defer_host_codeword();
+        }
+        let (chunk, snapshot_out) = self.prove_device_body(index, chunk)?;
+        self.verify_and_publish(index, chunk, pending, snapshot_out, worker)
+    }
+
     fn take_next(
         &mut self,
         statement: &Statement,
@@ -794,7 +935,6 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
             mut snapshot_out,
             witness,
             admission,
-            expand_input: _,
         } = chunk;
         drop(pending);
         if let Some(snapshot) = &mut snapshot_out {
@@ -910,7 +1050,6 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
             witness,
             snapshot_out,
             admission,
-            expand_input,
         } = chunk;
         let preprocessing = self.preprocessing;
         let backend = self.backend;
@@ -919,7 +1058,7 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         let slot = resident.then_some(&self.retirement);
         let dropper = self.dropper.as_ref();
         let retire = |admission, witness| {
-            RetiredWitness::release(slot, dropper, index, admission, witness, expand_input);
+            RetiredWitness::release(slot, dropper, index, admission, witness);
         };
         let proof = match &mut self.advice {
             Some(advice) => {
@@ -982,6 +1121,139 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         Ok((ChunkProof { statement, proof }, snapshot_out))
     }
 
+    fn prove_device_body(
+        &mut self,
+        index: usize,
+        chunk: DeviceAssembledChunk,
+    ) -> Result<(ChunkProof, Option<SealSnapshot>), ChunkingError> {
+        let DeviceAssembledChunk {
+            statement,
+            witness,
+            snapshot_out,
+            admission,
+        } = chunk;
+        let preprocessing = self.preprocessing;
+        let backend = self.backend;
+        let proving = self.proving;
+        let (proof, mut admission) = if let Some(advice) = &mut self.advice {
+            let common = Arc::clone(advice.execution.context());
+            if index >= common.n_max() as usize
+                || (snapshot_out.is_some() && index + 1 >= common.n_max() as usize)
+            {
+                return Err(ChunkingError::Dimension);
+            }
+            if index == 0 {
+                let source = advice
+                    .source
+                    .take()
+                    .ok_or(ChunkingError::UnsupportedExecution)?;
+                let genesis = source
+                    .genesis(Arc::clone(&common))
+                    .map_err(BinaryJoltProverError::from)?;
+                let admission = match admission {
+                    Some(admission) => admission,
+                    None => match genesis.replay() {
+                        Some(replay) => {
+                            WitnessAdmission::admit_device_genesis(
+                                preprocessing,
+                                &statement,
+                                &witness,
+                                None,
+                                replay,
+                                &common,
+                                None,
+                            )?
+                            .1
+                        }
+                        None => {
+                            WitnessAdmission::admit_device_resident_genesis(
+                                preprocessing,
+                                &statement,
+                                &witness,
+                                None,
+                                &common,
+                                None,
+                            )?
+                            .1
+                        }
+                    },
+                };
+                let proof = prove_device_genesis_in(
+                    preprocessing,
+                    &statement,
+                    &witness,
+                    &admission,
+                    &common,
+                    backend,
+                    proving,
+                    self.parameters,
+                    genesis,
+                    |_| {},
+                )?;
+                (proof, admission)
+            } else {
+                if advice.source.is_some() || advice.replay.is_some() {
+                    return Err(ChunkingError::UnsupportedExecution);
+                }
+                let admission = match admission {
+                    Some(admission) => admission,
+                    None => {
+                        WitnessAdmission::admit_device_imported(
+                            preprocessing,
+                            &statement,
+                            &witness,
+                            None,
+                            &common,
+                            None,
+                        )?
+                        .1
+                    }
+                };
+                let imported = ImportedAdvice::new(Arc::clone(&common));
+                let proof = prove_device_imported_in(
+                    preprocessing,
+                    &statement,
+                    &witness,
+                    &admission,
+                    &common,
+                    backend,
+                    proving,
+                    self.parameters,
+                    imported,
+                    |_| {},
+                )?;
+                (proof, admission)
+            }
+        } else {
+            let admission = match admission {
+                Some(admission) => admission,
+                None => {
+                    WitnessAdmission::admit_device_chunk(preprocessing, &statement, &witness, None)?
+                        .1
+                }
+            };
+            let proof = prove_device_admitted_in(
+                preprocessing,
+                &statement,
+                &witness,
+                &admission,
+                backend,
+                proving,
+                self.parameters,
+                |_| {},
+            )?;
+            (proof, admission)
+        };
+        admission.detach_resident_bigint();
+        if let Some(tx) = self.dropper.as_ref() {
+            let _ = tx.send(RetiredWitness {
+                chunk: index,
+                payload: Some(RetiredPayload::Device(Box::new((admission, witness)))),
+            });
+        }
+        Ok((ChunkProof { statement, proof }, snapshot_out))
+    }
+
     fn prove_seam(
         &self,
         cut: u32,
@@ -1019,8 +1291,7 @@ mod tests {
     fn retirement_slot_capacity_retains_two_spares_and_bounds_overflow() {
         let empty = |chunk| RetiredWitness {
             chunk,
-            buffers: None,
-            expand_input: None,
+            payload: None,
         };
         let default_slot = RetirementSlot::default();
         assert!(default_slot.push(empty(0)).is_none());

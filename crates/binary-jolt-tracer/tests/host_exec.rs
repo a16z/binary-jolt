@@ -302,14 +302,16 @@ fn native_segment_scout_parity() {
             }
         }
         assert_eq!(tape_offset, fragment.exit.tape_cursor);
-        assert!(native
-            .undo()
-            .iter()
-            .map(|undo| (
-                undo.word,
-                undo.tape_index as u64 + native.data().tape_origin
-            ))
-            .eq(undo));
+        let stores = native.replay_stores(&segment).unwrap();
+        assert_eq!(stores, interpreter.replay_stores(&segment).unwrap());
+        assert!(stores
+            .into_iter()
+            .eq(undo.into_iter().map(|(word, cursor)| {
+                (
+                    word,
+                    fragment.tape[(cursor - fragment.entry.tape_cursor) as usize],
+                )
+            })));
 
         if segments == 0 {
             assert_eq!(end, SEGMENT_ROWS);

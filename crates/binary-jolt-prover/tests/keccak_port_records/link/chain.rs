@@ -7,7 +7,7 @@ use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryJoltPlane, BinaryJoltWitness, TraceRef, WitnessTraceRef};
 use binary_jolt_prover::prover::backend::PortPartition;
-use binary_jolt_prover::prover::{CpuBackend, ProverPreprocessing};
+use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_prover::stages::link::keccak::framework::KeccakChain;
 use binary_jolt_prover::stages::{memory, router, spartan};
 use binary_jolt_prover::state::BinaryProofState;
@@ -170,7 +170,6 @@ impl Host {
             }],
             &early.traced.events,
             (&mut prover, &mut vectors),
-            &CpuBackend,
         )
         .unwrap();
         let (r_bit, r_3) = (link.r_bit, link.r_3);

@@ -4,6 +4,7 @@
 
 use std::ffi::c_int;
 
+use super::super::super::address::ReadPoints;
 use super::super::super::input::{RamInitial, RamRanges, RamTrace};
 use super::*;
 use crate::device::schedule::{Producer, SchedulePlan, TailMode};
@@ -21,10 +22,17 @@ struct Uploaded {
     tables: Vec<DeviceTable<F128>>,
 }
 
-fn upload<R>(case: &Case<R>, schedule: &Schedule, checked: &[usize]) -> Uploaded {
+fn upload<R>(
+    case: &Case<R>,
+    schedule: &Schedule,
+    checked: &[usize],
+    scratch: &[usize],
+) -> Uploaded {
     let mut shape = Shape::new(0, 1, Vec::new());
     let ids: Vec<_> = (case.contents.iter())
-        .map(|values| shape.table::<F128>(values.len(), 0..=0).unwrap())
+        .map(Vec::len)
+        .chain(scratch.iter().copied())
+        .map(|len| shape.table::<F128>(len, 0..=0).unwrap())
         .collect();
     let plan = SchedulePlan::new(&mut shape, schedule.clone()).unwrap();
     let ctx = Device::new(0, &shape).unwrap().begin().unwrap();
@@ -38,6 +46,31 @@ fn upload<R>(case: &Case<R>, schedule: &Schedule, checked: &[usize]) -> Uploaded
         ids,
         tables,
     }
+}
+
+fn upload_read<R>(case: &Case<R>, schedule: &Schedule, checked: &[usize]) -> Uploaded {
+    let point = &case.contents[4];
+    let full = point_fields(point.len());
+    let register_fields = full + suffix_fields(point.len()).unwrap();
+    let uploaded = upload(
+        case,
+        schedule,
+        checked,
+        &[point.len(), register_fields, full],
+    );
+    let ctx = &uploaded.ctx;
+    let extra = &uploaded.ids[case.contents.len()..];
+    // The read kernel expands both columns together, even for a standalone RAM member.
+    ReadPoints {
+        cycle: &uploaded.tables[4],
+        cycle_eq: &uploaded.tables[5],
+        registers: &DeviceTable::from_host(ctx, extra[0], point).unwrap(),
+        register_eq: &ctx.reserve(extra[1], register_fields).unwrap(),
+        output: None,
+    }
+    .expand(ctx, &ctx.reserve(extra[2], full).unwrap())
+    .unwrap();
+    uploaded
 }
 
 /// Runs `producer` on the device per round, twice back to back, and asserts
@@ -87,11 +120,20 @@ fn cycle_tables<'a>(
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_output_rounds_match_the_cpu_core() {
-    for (bits, window) in [(1, 0..2), (5, 3..17), (7, 0..128), (16, 4093..40_000)] {
+    for (bits, window) in [
+        (1, 0..2),
+        (2, 0..1),
+        (3, 7..8),
+        (4, 7..9),
+        (5, 3..17),
+        (7, 0..128),
+        (16, 4093..40_000),
+        (21, 2_097_151..2_097_152),
+    ] {
         let case = output_case(bits, window.clone(), bits as u64);
         let schedule = schedule(case.member, false);
         let plan = RamPlan::new(&schedule, case.member).unwrap();
-        let uploaded = upload(&case, &schedule, &[]);
+        let uploaded = upload_read(&case, &schedule, &[]);
         let t = &uploaded.tables;
         let tables = OutputTables {
             a: [&t[0], &t[1]],
@@ -119,7 +161,7 @@ fn device_cycle_rounds_match_the_cpu_core() {
         let case = cycle_case(&fixture);
         let schedule = schedule(case.member, false);
         let plan = RamPlan::new(&schedule, case.member).unwrap();
-        let uploaded = upload(&case, &schedule, &[7, 9, 11]);
+        let uploaded = upload_read(&case, &schedule, &[7, 9, 11]);
         let (ctx, ids) = (&uploaded.ctx, &uploaded.ids);
         let stores = &fixture.trace.stores;
         let trace = RamTrace::upload(ctx, ids[7], &fixture.addresses(), stores, bits, log_t);
@@ -141,7 +183,7 @@ fn device_cycle_rounds_trap_on_a_wide_address() {
     let case = cycle_case(&fixture);
     let schedule = schedule(case.member, false);
     let plan = RamPlan::new(&schedule, case.member).unwrap();
-    let uploaded = upload(&case, &schedule, &[7, 9, 11]);
+    let uploaded = upload_read(&case, &schedule, &[7, 9, 11]);
     let (ctx, ids) = (&uploaded.ctx, &uploaded.ids);
     let wide = DeviceTable::from_host(ctx, ids[7], &pack_words(&[0, 1 << bits, 2, 3])).unwrap();
     let trace = RamTrace::unchecked(wide.into_read_only(), bits, log_t);
@@ -182,24 +224,38 @@ fn device_value_rounds_match_the_cpu_core() {
         let case = value_case(&fixture, protection, log_t as u64);
         let schedule = schedule(case.member, false);
         let plan = RamPlan::new(&schedule, case.member).unwrap();
-        let uploaded = upload(&case, &schedule, &[9]);
+        let fields = value::suffix_fields(log_t).unwrap();
+        let weights_len = point_fields(bits);
+        let uploaded = upload(&case, &schedule, &[8], &[fields, fields, weights_len]);
         let (ctx, ids) = (&uploaded.ctx, &uploaded.ids);
         let stores = &fixture.trace.stores;
-        let trace = RamTrace::upload(ctx, ids[9], &fixture.addresses(), stores, bits, log_t);
+        let trace = RamTrace::upload(ctx, ids[8], &fixture.addresses(), stores, bits, log_t);
         let trace = trace.unwrap();
         let t = &uploaded.tables;
+        let suffix = ctx.reserve(ids[12], fields).unwrap();
+        let register_lt = ctx.reserve(ids[13], fields).unwrap();
+        let weights = ctx.reserve(ids[14], weights_len).unwrap();
+        let windows = ValueSetup {
+            cycle: &t[6],
+            address: &t[10],
+            suffix: &suffix,
+            register_lt: &register_lt,
+            weights: &weights,
+        }
+        .launch(ctx, bits)
+        .unwrap();
         let tables = ValueTables {
             a: [&t[0], &t[1], &t[2]],
             b: [&t[3], &t[4], &t[5]],
             r_cycle: &t[6],
-            suffix: &t[7],
-            params: &t[8],
+            suffix: &suffix,
+            params: &t[7],
             trace: &trace,
-            inc: &t[9],
-            weights: &t[10],
-            scratch: &t[11],
+            inc: &t[8],
+            weights: &weights,
+            scratch: &t[9],
         };
-        let producer = FoldedValue::new(&plan, tables, case.windows.clone()).unwrap();
+        let producer = FoldedValue::new(&plan, tables, windows).unwrap();
         assert_device_run(case, &schedule, &uploaded, &producer);
     }
 }

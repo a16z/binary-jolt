@@ -114,14 +114,23 @@ impl<D: StageDomain> Batch<D> for Toy<'_> {
 
 /// Serves its fields in order and reduces the rounds to the claim at the zero
 /// point, or to the stated value at the point with every coordinate `r`.
+/// Without `binds_inputs` it binds no input, as for a batch whose input claims
+/// all derive from earlier challenges.
 struct Scripted {
     transcript: RecordedTranscript,
     fields: Vec<F128>,
     reduced: Option<(F128, F128)>,
+    binds_inputs: bool,
 }
 
 impl Evidence<ClearDomain> for Scripted {
     type Transcript = RecordedTranscript;
+
+    fn bind_inputs(&mut self, fields: &[F128]) {
+        if self.binds_inputs {
+            append_output_values(&mut self.transcript, fields);
+        }
+    }
 
     fn transcript(&mut self) -> &mut RecordedTranscript {
         &mut self.transcript
@@ -235,6 +244,7 @@ fn an_extra_native_term_fails_before_the_hosted_terminals() {
         transcript: recorded_fixture(b"weight-split"),
         fields: vec![F128::zero(); 2],
         reduced: None,
+        binds_inputs: true,
     };
     let result = verify(
         Instance::new(&toy).unwrap(),
@@ -271,7 +281,7 @@ fn structured_replay_failure_is_the_reduction_error() {
         Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed {
             stage,
             reason,
-        })) if stage == "memory.image" && reason == "round 0: proof of work rejected"
+        })) if stage == "memory.image" && reason == "round 1: proof of work rejected"
     ));
 }
 
@@ -315,30 +325,43 @@ impl Hosted<ClearDomain, F128, Vec<F128>> for Fixed {
     }
 }
 
+/// The input claims `a` and `b` of [`verify_pair`] and the `value` its rounds
+/// reduce to at the point one.
+fn pair_claims() -> [F128; 3] {
+    [0xabc, 0xdef, 0x123].map(F128::from_raw)
+}
+
+/// Verifies the batch of `first` with claim `a` and `second` with claim `b`
+/// after one ordinary draw, and returns its endpoints and transcript.
+fn verify_pair(
+    first: &Fixed,
+    second: &Fixed,
+    binds_inputs: bool,
+) -> Read<(Vec<Endpoint<F128>>, RecordedTranscript)> {
+    let [a, b, value] = pair_claims();
+    let rounds = HostSchedule::standalone(&[&[1], &[]])
+        .unwrap()
+        .into_schedule();
+    let members = vec![(first as _, a, 0), (second as _, b, 0)];
+    let batch = HostedOnly::new("test", &rounds, members);
+    let mut evidence = Scripted {
+        transcript: recorded_fixture(b"pair"),
+        fields: Vec::new(),
+        reduced: Some((F128::one(), value)),
+        binds_inputs,
+    };
+    let _: F128 = evidence.transcript.challenge().unwrap();
+    let checked = verify(Instance::new(&batch)?, &mut evidence, &mut ClearDomain)?;
+    Ok((checked.endpoints, evidence.transcript))
+}
+
 // keep: (e) a deferring scalar's residual is the reduced value less the other
 // weighted terms, also where its idle factor `1 - r` makes its weight zero; a
 // false term of another member moves it, and a second deferral is rejected
 #[test]
 fn a_deferring_member_receives_its_weighted_share_as_residual() {
-    let (a, b, value) = (
-        F128::from_raw(0xabc),
-        F128::from_raw(0xdef),
-        F128::from_raw(0x123),
-    );
-    let rounds = HostSchedule::standalone(&[&[1], &[]])
-        .unwrap()
-        .into_schedule();
-    let check = |first: &Fixed, second: &Fixed| {
-        let members = vec![(first as _, a, 0), (second as _, b, 0)];
-        let batch = HostedOnly::new("test", &rounds, members);
-        let mut evidence = Scripted {
-            transcript: recorded_fixture(b"defer"),
-            fields: Vec::new(),
-            reduced: Some((F128::one(), value)),
-        };
-        let checked = verify(Instance::new(&batch)?, &mut evidence, &mut ClearDomain)?;
-        Ok::<_, BinaryJoltVerifierError>(checked.endpoints)
-    };
+    let [a, b, value] = pair_claims();
+    let check = |first: &Fixed, second: &Fixed| Read::Ok(verify_pair(first, second, true)?.0);
     let endpoints = check(&Fixed(a, false, &[1]), &Fixed(b, true, &[])).unwrap();
     assert_eq!(endpoints[0].point, [F128::one()]);
     assert_eq!(endpoints[0].residual, None);
@@ -347,6 +370,15 @@ fn a_deferring_member_receives_its_weighted_share_as_residual() {
     let moved = check(&Fixed(a + F128::one(), false, &[1]), &Fixed(b, true, &[])).unwrap();
     assert_ne!(moved[1].residual, endpoints[1].residual);
     assert!(check(&Fixed(a, true, &[1]), &Fixed(b, true, &[])).is_err());
+}
+
+// keep: (e) batch coefficients that join an earlier site's draws in one squeeze run fail the audit
+#[cfg(feature = "test-utils")]
+#[test]
+fn coefficients_after_another_sites_draw_need_the_separator() {
+    let [a, b, _] = pair_claims();
+    let (_, tape) = verify_pair(&Fixed(a, false, &[1]), &Fixed(b, true, &[]), false).unwrap();
+    crate::test_utils::grind_audit::blanked_separator_fails(&tape).unwrap();
 }
 
 // keep: (c) a scalar beside a 255-round member idles through every round, and beside a

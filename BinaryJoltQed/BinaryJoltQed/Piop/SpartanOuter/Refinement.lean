@@ -248,7 +248,8 @@ theorem spartanOuter_decision_agreement : SpartanOuterDecisionAgreement := by
   simp only [List.all_eq_true, hDecision, hResult, replayOutput, factorTriple,
     Vector.toArray_toList]
   unfold run
-  simp only [FS.runReplay_bind, absorbMsg, hPoint, hCoefficient, hRounds]
+  simp only [FS.runReplay_bind, FS.runReplay_separatePhase, absorbMsg, hPoint, hCoefficient,
+    hRounds]
   split <;> rfl
 
 /-- **An accepting replay splits into its three groups of draws.** If replaying
@@ -275,7 +276,7 @@ theorem run_replay_draws {admitted : Admitted} {input : In}
           .ok ((expected draws.β draws.τ draws.rounds message.values, draws.rounds),
             unusedChallenges) := by
   unfold run at hReplay
-  simp only [FS.runReplay_bind, absorbMsg] at hReplay
+  simp only [FS.runReplay_bind, FS.runReplay_separatePhase, absorbMsg] at hReplay
   split at hReplay
   · rename_i pointDraw afterPoint hPoint
     obtain ⟨τ, schedule⟩ := pointDraw

@@ -28,8 +28,9 @@ use binary_jolt_verifier::whir::sample::PaddedSamples;
 use binary_jolt_verifier::whir::wire::{
     JoinEntrance, WhirLevelMessage, WhirLevelProof, WhirOpeningProof,
 };
-use jolt_field::{Zero, F128};
+use jolt_field::{One, Zero, F128};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
+use rayon::prelude::*;
 use std::sync::Arc;
 
 /// A later private level's tree and fresh fields: its two sample pads, then
@@ -310,10 +311,12 @@ fn joined<T: FieldTranscript<F128> + ProverTranscript>(
     }
     let entering = drawn.iter().zip(join.lanes()).zip(join.slots());
     let entering: Vec<_> = entering
-        .map(|((positions, &lanes), &slots)| Queries {
+        .zip(join.entrances())
+        .map(|(((positions, &lanes), &slots), level)| Queries {
             lanes,
             positions,
             slots,
+            code_log: level.d,
         })
         .collect();
     let header = (ParameterSet::UNPREFIXED, suite, None);
@@ -470,12 +473,20 @@ fn bind_root<T: FieldTranscript<F128>>(
         .iter()
         .try_for_each(|overflow| append_elements(transcript, overflow))?;
     let pads = PaddedSamples::draw(transcript, lanes.prefix())?;
-    let weighed = values.iter().zip(0..lanes.prefix().get() + 2);
+    let weighed = usize::try_from(lanes.prefix().get() + 2).unwrap_or(usize::MAX);
+    let weighed = values.get(..weighed).unwrap_or(values);
     let answer = |j| {
-        weighed
-            .clone()
-            .map(|(&v, t)| pads.weight(j, t) * v)
-            .sum::<F128>()
+        let chunks = weighed.par_chunks(1 << 16).enumerate();
+        let chunk = |(c, values): (usize, &[F128])| {
+            let mut weights = vec![F128::zero(); values.len()];
+            pads.add_run(j, F128::one(), (c << 16) as u64, &mut weights);
+            weights
+                .iter()
+                .zip(values)
+                .map(|(&w, &v)| w * v)
+                .sum::<F128>()
+        };
+        chunks.map(chunk).sum::<F128>()
     };
     let answers = [answer(0), answer(1)];
     append_elements(transcript, &answers)?;

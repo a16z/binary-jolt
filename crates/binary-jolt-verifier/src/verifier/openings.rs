@@ -14,6 +14,7 @@ use crate::commitment::{
 use crate::continuation::{self, Requests};
 use crate::domain::{StageDomain, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
+use crate::grinding::private_column_loss;
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
 use crate::points;
@@ -61,13 +62,17 @@ impl<'wire, T, St, V> Stages<'wire, T, St, V> {
 }
 
 /// The weights `eq(column_point, c)` of the sheet's columns `c`.
-fn column_weights(column_point: &[F128]) -> Vec<F128> {
-    let weight = |c| points::eq_bits(column_point, c);
+pub(super) fn column_weights(column_point: &[F128]) -> Vec<F128> {
+    let weight = |c| points::eq_bits(column_point, c as u64);
     (0..SHEET_COLUMNS).map(weight).collect()
 }
 
 /// The read claim `Σ_c weights[c]·columns[c]` on `domain`.
-fn read_claim<D: StageDomain>(domain: &D, columns: &[D::Value], weights: &[F128]) -> D::Value {
+pub(super) fn read_claim<D: StageDomain>(
+    domain: &D,
+    columns: &[D::Value],
+    weights: &[F128],
+) -> D::Value {
     let zero = domain.constant(F128::zero());
     (columns.iter().zip(weights)).fold(zero, |sum, (column, &weight)| {
         domain.add_scaled(&sum, column, weight)
@@ -153,6 +158,10 @@ pub(super) fn finish_stages<
             columns: claim.columns,
         }
     } else {
+        if checked.is_zero_knowledge() {
+            let loss = private_column_loss(checked.layout().log_sheets());
+            memory_prefix::grind_group(&mut channel, ("open", loss))?;
+        }
         let folded = SheetFold::fold(
             checked.layout(),
             &columns,

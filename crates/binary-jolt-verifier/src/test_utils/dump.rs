@@ -15,6 +15,7 @@ use crate::{
         WhirBits,
     },
 };
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use jolt_field::F128;
 use jolt_transcript::RecordedGrind;
 use std::{
@@ -364,7 +365,9 @@ impl Recorder {
         let tag = ProtocolTag::ALL
             .into_iter()
             .find(|tag| bytes == tag.bytes());
-        let name = if bytes.len() == 8 {
+        let name = if bytes == PHASE_SEPARATOR {
+            "separator"
+        } else if bytes.len() == 8 {
             "nonce"
         } else if tag.is_some() && self.message == "input" {
             "tag"

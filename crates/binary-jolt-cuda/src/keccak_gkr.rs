@@ -1,51 +1,37 @@
 //! The device keeps one sliced state per segment. It seeds the committed
 //! boundaries once, walks forward to the first pre-chi layer, then inverts
 //! one round per layer and recovers the boundaries for the final opening.
-//! The transcript drives each operation through [`ProverBackend`].
+//! The transcript drives each operation through `ProverBackend`.
 
 mod arena;
-#[cfg(feature = "cuda")]
 #[expect(unsafe_code, reason = "the CUDA runtime FFI")]
 mod cuda;
 mod input;
-#[cfg(feature = "cuda")]
 mod launch;
-#[cfg(feature = "cuda")]
 mod layer;
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 mod tests;
 
-#[cfg(not(feature = "cuda"))]
-use std::convert::Infallible;
-
-use binary_jolt_keccak::{LayerChallenge, ProverBackend, RoundEvaluations, Shape, Witness};
+use binary_jolt_arith::records::KeccakRecord;
+use binary_jolt_keccak::{rmfe_embedding, LayerChallenge, ProverBackend, RoundEvaluations, Shape};
 use jolt_field::F128;
 
-use input::partition_counts;
-#[cfg(feature = "cuda")]
+use crate::device::keccak::{Buffers, Groups, BLOCK, BLOCK_WORDS, FIELD_BYTES, LANES};
+use cuda::CudaDriver;
+use input::{partition_counts, Lanes};
+use launch::{
+    Address, BuildLaunch, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
+    ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
+};
 pub(crate) use launch::{
     SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS, SHARED_MAX_Y_VARS,
     SHARED_RECEIPT_BYTES, SHARED_RECEIPT_CHALLENGES_OFFSET, SHARED_RECEIPT_SELECTOR_OFFSET,
 };
-#[cfg(feature = "cuda")]
-use {
-    crate::device::keccak::{Buffers, BLOCK_WORDS, FIELD_BYTES},
-    binary_jolt_arith::records::KeccakRecord,
-    binary_jolt_keccak::rmfe_embedding,
-    cuda::CudaDriver,
-    input::Lanes,
-    launch::{
-        Address, BuildLaunch, Driver, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch,
-        MiddleLaunch, ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
-    },
-    layer::{
-        bytes_field, constants, embed_tables, field_bytes, nibble_table, power_table, Skips, BITS,
-        POINTS, PRODUCT_BITS, SKIP,
-    },
+use layer::{
+    bytes_field, constants, embed_tables, field_bytes, nibble_table, power_table, Skips, BITS,
+    POINTS, PRODUCT_BITS, SKIP,
 };
 
-use crate::device::keccak::{Groups, BLOCK, LANES};
-#[cfg(feature = "cuda")]
 const MAX_ARENA_BYTES: usize = 31 << 30;
 
 /// A failed device call, or a backend call the GKR driver does not make.
@@ -76,34 +62,12 @@ pub enum KeccakGkrError {
     },
 }
 
-/// The permutations a backend proves.
-#[derive(Clone, Copy)]
-pub enum KeccakGkrInputs<'a> {
-    /// A generated witness; only its 25 input lanes are uploaded.
-    Witness(&'a Witness),
-    /// Input states, padded with all-zero inputs to the shape.
-    Permutations {
-        shape: Shape,
-        inputs: &'a [[u64; LANES]],
-    },
-    /// Pre-permutation states in the admitted joint shape. A lone partition
-    /// starts at zero. When both are declared Sponge starts at N/2.
-    /// `Some(&[])` preserves a declared but empty corner.
-    Partitions {
-        shape: Shape,
-        short: Option<&'a [[u64; LANES]]>,
-        sponge: Option<&'a [[u64; LANES]]>,
-    },
-}
-
-#[cfg(feature = "cuda")]
 struct Geometry {
     shape: Shape,
     extent: Extent,
     y_vars: usize,
 }
 
-#[cfg(feature = "cuda")]
 impl Geometry {
     fn blocks(&self) -> usize {
         self.shape.n() / BLOCK
@@ -125,7 +89,6 @@ impl Geometry {
 }
 
 /// The table rounds after the skip rounds: `rows` live rows in `rows[current]`.
-#[cfg(feature = "cuda")]
 #[derive(Clone, Copy)]
 struct Table {
     bound: usize,
@@ -135,7 +98,6 @@ struct Table {
     sums_ready: bool,
 }
 
-#[cfg(feature = "cuda")]
 enum Stage {
     Products,
     Skip {
@@ -150,10 +112,8 @@ enum Stage {
     Table(Table),
 }
 
-#[cfg(feature = "cuda")]
 pub(crate) struct DeviceTickTable(Option<Table>);
 
-#[cfg(feature = "cuda")]
 struct Layer {
     step: usize,
     point: Vec<F128>,
@@ -163,13 +123,12 @@ struct Layer {
 
 /// The Keccak GKR prover backend over resident device tables.
 ///
-/// The driver holds the arena lease or its own allocation until the backend drops. A layer call
+/// The driver holds the arena lease until the backend drops. A layer call
 /// that fails after it starts writing device buffers drops the layer, so later calls cannot
 /// pair its host state with partly overwritten buffers. A failed in-place walk can also
 /// invalidate the witness. In that case the caller must construct a new backend.
-#[cfg(feature = "cuda")]
 pub struct KeccakGkrBackend {
-    driver: Box<dyn Driver>,
+    driver: CudaDriver,
     geometry: Geometry,
     buffers: Buffers,
     ones: u32,
@@ -178,18 +137,10 @@ pub struct KeccakGkrBackend {
     position: Option<u32>,
 }
 
-/// Uninhabited placeholder without the `cuda` feature for `arena_bytes` and trait bounds.
-#[cfg(not(feature = "cuda"))]
-pub struct KeccakGkrBackend {
-    _uninhabited: Infallible,
-}
-
-#[cfg(feature = "cuda")]
 fn u32_of(value: usize) -> Result<u32, KeccakGkrError> {
     u32::try_from(value).map_err(|_| KeccakGkrError::Size(value))
 }
 
-#[cfg(feature = "cuda")]
 fn check_length(what: &'static str, expected: usize, actual: usize) -> Result<(), KeccakGkrError> {
     if expected == actual {
         Ok(())
@@ -202,66 +153,50 @@ fn check_length(what: &'static str, expected: usize, actual: usize) -> Result<()
     }
 }
 
-#[cfg(feature = "cuda")]
 impl KeccakGkrBackend {
-    /// Seeds the segment boundaries on CUDA device `device` and allocates every layer buffer.
-    ///
-    /// # Errors
-    /// Rejects invalid partition sizes, an oversized arena, or a failed device operation.
-    pub fn cuda(device: i32, inputs: KeccakGkrInputs<'_>) -> Result<Self, KeccakGkrError> {
-        Self::new(Box::new(CudaDriver::open(device)?), inputs)
-    }
-
-    fn new(driver: Box<dyn Driver>, inputs: KeccakGkrInputs<'_>) -> Result<Self, KeccakGkrError> {
-        Self::seed(driver, inputs, None)
-    }
-
     fn seed(
-        mut driver: Box<dyn Driver>,
-        inputs: KeccakGkrInputs<'_>,
-        point: Option<&[F128]>,
+        mut driver: CudaDriver,
+        lanes: Lanes<'_>,
+        point: &[F128],
     ) -> Result<Self, KeccakGkrError> {
-        let lanes = Lanes::new(inputs)?;
         let mut geometry = Geometry::new(lanes.shape, lanes.counts)?;
         let (_, bytes) = geometry.layout(0)?;
         if bytes > MAX_ARENA_BYTES {
             return Err(KeccakGkrError::Budget(bytes));
         }
-        let base = if let Some(table) = driver.arena() {
-            if bytes > table.len() {
-                return Err(KeccakGkrError::Length {
-                    what: "planned arena bytes",
-                    expected: bytes,
-                    actual: table.len(),
-                });
-            }
-            table.device_mut().addr() as Address
-        } else {
-            tracing::info_span!("cuda.keccak.allocate", bytes).in_scope(|| driver.alloc(bytes))?
-        };
+        let table = driver.arena();
+        if bytes > table.len() {
+            return Err(KeccakGkrError::Length {
+                what: "planned arena bytes",
+                expected: bytes,
+                actual: table.len(),
+            });
+        }
+        let base = table.device_mut().addr() as Address;
         let (buffers, _) = geometry.layout(base)?;
         geometry.extent.words = buffers.extent;
         let (embed, ones) = embed_tables(rmfe_embedding());
         let embed: Vec<u8> = embed.iter().flat_map(|e| e.to_le_bytes()).collect();
         driver.upload(buffers.embed, &embed)?;
-        tracing::info_span!("cuda.keccak.witness.upload")
-            .in_scope(|| lanes.upload(&mut *driver, buffers.extent))?;
+        tracing::info_span!(
+            "cuda.keccak.witness.upload",
+            states = lanes.counts.iter().sum::<usize>()
+        )
+        .in_scope(|| lanes.upload(&mut driver, buffers.extent))?;
         let _span = tracing::info_span!("cuda.keccak.witness.generate").entered();
-        let mut launch = WitnessLaunch::new(geometry.extent, lanes.counts);
-        if let Some(point) = point {
-            launch.point = buffers.opening_point;
-            launch.outputs = buffers.opening;
-            launch.low = u32_of(point.len())?;
-            // Keep one immutable padding vector and accumulate the live deltas in each corner.
-            let dead: [F128; LANES] =
-                std::array::from_fn(|i| F128::from_raw(KeccakRecord::DEAD_OUTPUT[i].into()));
-            driver.upload(launch.point, &field_bytes(point))?;
-            driver.upload(launch.outputs, &field_bytes([dead; 3].as_flattened()))?;
-        }
+        let launch = WitnessLaunch {
+            extent: geometry.extent,
+            counts: lanes.counts.map(|n| n as u64),
+            point: buffers.opening_point,
+            outputs: buffers.opening,
+            low: u32_of(point.len())?,
+        };
+        // Keep one immutable padding vector and accumulate the live deltas in each corner.
+        let dead: [F128; LANES] =
+            std::array::from_fn(|i| F128::from_raw(KeccakRecord::DEAD_OUTPUT[i].into()));
+        driver.upload(launch.point, &field_bytes(point))?;
+        driver.upload(launch.outputs, &field_bytes([dead; 3].as_flattened()))?;
         driver.launch(&Launch::Witness(launch))?;
-        if point.is_none() {
-            driver.synchronize()?;
-        }
         Ok(Self {
             driver,
             geometry,
@@ -313,6 +248,10 @@ impl KeccakGkrBackend {
     fn opening(&mut self, width: usize) -> Result<Vec<F128>, KeccakGkrError> {
         let active = LANES * self.geometry.segments() * width;
         let lanes = self.download_field(self.buffers.opening, active)?;
+        Ok(self.pad_lanes(&lanes, width))
+    }
+
+    fn pad_lanes(&self, lanes: &[F128], width: usize) -> Vec<F128> {
         let mut values = vec![F128::default(); width << self.geometry.shape.slot_log()];
         for (dst, src) in values
             .chunks_exact_mut(32 * width)
@@ -320,7 +259,45 @@ impl KeccakGkrBackend {
         {
             dst[..src.len()].copy_from_slice(src);
         }
-        Ok(values)
+        values
+    }
+
+    /// Reuse the input-fold scratch to return all split openings with one fence.
+    pub(crate) fn weighted_words(
+        &mut self,
+        queries: &[(&[F128], &[F128; 64])],
+    ) -> Result<Vec<Vec<F128>>, KeccakGkrError> {
+        let n_log = self.geometry.shape.n_log();
+        let active = LANES * self.geometry.segments();
+        if !(1..=4).contains(&queries.len()) {
+            return Err(KeccakGkrError::Partitions);
+        }
+        let (point, eq, out) = (
+            self.buffers.opening_point,
+            self.buffers.opening_eq,
+            self.buffers.opening,
+        );
+        self.walk(0)?;
+        self.driver
+            .zero(out, active * queries.len() * FIELD_BYTES)?;
+        for (index, &(instance, bits)) in queries.iter().enumerate() {
+            check_length("instance point", n_log, instance.len())?;
+            self.upload_field(point, instance)?;
+            self.upload_field(self.buffers.weights, bits)?;
+            self.eq_tables(point, eq, n_log, 6, 6, BLOCK_WORDS as u32)?;
+            self.driver.launch(&Launch::Middle(MiddleLaunch {
+                extent: self.geometry.extent,
+                point,
+                eq_high: eq,
+                bit_weights: self.buffers.weights,
+                out: out + (index * active * FIELD_BYTES) as u64,
+            }))?;
+        }
+        let lanes = self.download_field(out, active * queries.len())?;
+        Ok(lanes
+            .chunks_exact(active)
+            .map(|block| self.pad_lanes(block, 1))
+            .collect())
     }
 
     fn eq_tables(
@@ -379,10 +356,7 @@ impl KeccakGkrBackend {
         self.driver.zero(self.buffers.out, POINTS * FIELD_BYTES)?;
         self.driver.launch(&launch)?;
         if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
-            if !self.can_device_tick()
-                || self.geometry.y_vars <= SKIP
-                || self.geometry.y_vars > SHARED_MAX_Y_VARS
-            {
+            if self.geometry.y_vars <= SKIP || self.geometry.y_vars > SHARED_MAX_Y_VARS {
                 return Err(KeccakGkrError::Order("prepare_layer"));
             }
             layer.stage = Stage::DeviceTicked {
@@ -502,10 +476,6 @@ impl KeccakGkrBackend {
         self.ticked_layers = mask;
     }
 
-    pub(crate) fn can_device_tick(&self) -> bool {
-        self.driver.arena().is_some()
-    }
-
     pub(crate) fn shared_tick_state_addr(&self) -> Address {
         self.buffers.shared_tick
     }
@@ -602,7 +572,6 @@ impl KeccakGkrBackend {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl ProverBackend for KeccakGkrBackend {
     type Error = KeccakGkrError;
 
@@ -612,25 +581,10 @@ impl ProverBackend for KeccakGkrBackend {
 
     fn middle_words(&mut self, instance: &[F128]) -> Result<Vec<F128>, Self::Error> {
         let _span = tracing::info_span!("cuda.keccak.middle_words").entered();
-        let n_log = self.geometry.shape.n_log();
-        check_length("instance point", n_log, instance.len())?;
-        let (point, eq, out) = (
-            self.buffers.opening_point,
-            self.buffers.opening_eq,
-            self.buffers.opening,
-        );
-        self.walk(0)?;
-        self.upload_field(point, instance)?;
-        self.eq_tables(point, eq, n_log, 6, 6, BLOCK_WORDS as u32)?;
-        self.driver
-            .zero(out, LANES * self.geometry.segments() * FIELD_BYTES)?;
-        self.driver.launch(&Launch::Middle(MiddleLaunch {
-            extent: self.geometry.extent,
-            point,
-            eq_high: eq,
-            out,
-        }))?;
-        self.opening(1)
+        let basis = std::array::from_fn(|i| F128::from_raw(1_u128 << i));
+        self.weighted_words(&[(instance, &basis)])?
+            .pop()
+            .ok_or(KeccakGkrError::Order("middle opening"))
     }
 
     fn products(
@@ -759,42 +713,5 @@ impl ProverBackend for KeccakGkrBackend {
             out,
         }))?;
         self.opening(16 * 64)
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-impl ProverBackend for KeccakGkrBackend {
-    type Error = KeccakGkrError;
-
-    fn shape(&self) -> Shape {
-        match self._uninhabited {}
-    }
-
-    fn middle_words(&mut self, _: &[F128]) -> Result<Vec<F128>, Self::Error> {
-        match self._uninhabited {}
-    }
-
-    fn products(&mut self, _: usize, _: &[F128], _: &[F128]) -> Result<[F128; 47], Self::Error> {
-        match self._uninhabited {}
-    }
-
-    fn prepare_layer(&mut self, _: usize, _: LayerChallenge) -> Result<(), Self::Error> {
-        match self._uninhabited {}
-    }
-
-    fn round(&mut self, _: &[F128]) -> Result<RoundEvaluations, Self::Error> {
-        match self._uninhabited {}
-    }
-
-    fn bind(&mut self, _: F128) -> Result<(), Self::Error> {
-        match self._uninhabited {}
-    }
-
-    fn finish_layer(&mut self) -> Result<Vec<F128>, Self::Error> {
-        match self._uninhabited {}
-    }
-
-    fn fold_inputs(&mut self, _: &[F128]) -> Result<Vec<F128>, Self::Error> {
-        match self._uninhabited {}
     }
 }

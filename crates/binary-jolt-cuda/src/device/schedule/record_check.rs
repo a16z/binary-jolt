@@ -16,8 +16,6 @@ use super::ram::batch::{BoundMember, LocalStep, Projection};
 use super::ScheduleError;
 use crate::bitz::certificate::launch::{CertificateArgs, Operation};
 use crate::bitz::certificate::ScheduledPacket;
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
 use crate::device::plan::SCRATCH_PARTIALS;
 use crate::device::{DeviceTable, ProofContext, Shape, TableId};
@@ -354,7 +352,6 @@ impl RecordTables<'_> {
 }
 
 fn launch(args: &ScheduledCertificate, op: ScheduledOp, stream: Handle) -> Status {
-    #[cfg(feature = "cuda")]
     {
         extern "C" {
             fn bjg_record_check(
@@ -367,10 +364,5 @@ fn launch(args: &ScheduledCertificate, op: ScheduledOp, stream: Handle) -> Statu
         // SAFETY: the producer resolves its inputs through graph leases and
         // checks the round and output ranges against the record geometry.
         unsafe { bjg_record_check(args, op, stream) }
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (args, op, stream);
-        ERROR_NO_DEVICE
     }
 }

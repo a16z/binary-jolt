@@ -10,6 +10,7 @@ use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::prover::wire_log;
 use binary_jolt_prover::prover::{prove, prove_with_transcript};
 use binary_jolt_prover::stages::link::ports::prove_reduce_ports;
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_verifier::admission::Admission;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::{PhaseNonces, VectorProver, VectorVerifier};
@@ -465,7 +466,8 @@ fn whole_proof(key: &Key, binary: bool, ports: bool) -> ((usize, usize), String)
     let events = verifier.events();
     if !ports {
         // Between the commitment and the transparent opening, only fresh wire
-        // messages enter the transcript, in order, including grinding nonces.
+        // messages and phase separators enter the transcript, in order,
+        // including grinding nonces.
         let range = |label| {
             logs[0]
                 .iter()
@@ -479,7 +481,7 @@ fn whole_proof(key: &Key, binary: bool, ports: bool) -> ((usize, usize), String)
         let absorbed = events[start..]
             .iter()
             .filter_map(|event| match event {
-                TranscriptEvent::Absorb(bytes) => Some(bytes),
+                TranscriptEvent::Absorb(bytes) if *bytes != PHASE_SEPARATOR => Some(bytes),
                 _ => None,
             })
             .flatten();
@@ -545,22 +547,22 @@ const EPOCH_1_DIGESTS: [(ProgramMode, bool, &str); 4] = [
     (
         ProgramMode::Public,
         false,
-        "e7e53f01810d6c063abdcb2868fba570c0f3593f0d5d7388517fc0d077b64cb8",
+        "c3c3ed379c78cb0588d9fc848af48ccab26f0843d684500127579ae1941b299b",
     ),
     (
         ProgramMode::Public,
         true,
-        "cf78449f8527a0bef5de325ac17b65de433e819a74eca3425e18c156fa0d6881",
+        "1d2e334cccdeeefc63674988381816bc5e34ed590fa3e3693fac6fbf8d22f23d",
     ),
     (
         ProgramMode::Committed,
         false,
-        "6e9d4766e6af672be7c53919f98dffe886f10a537df42b0271121b9762c72fce",
+        "8a0d890d08d428dd8a39a171c805bb7272259669b298c2bb923df71a865829ee",
     ),
     (
         ProgramMode::Committed,
         true,
-        "9b4e3a4089f02cf73631b07cbeab3a5b205d15d7d1d6446958ac6990e16028e2",
+        "b2eb8e7a7fa4b3da3711389642b557ecc67cdefb7efdd81eb7848ed273e89c13",
     ),
 ];
 

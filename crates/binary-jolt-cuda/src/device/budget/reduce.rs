@@ -2,9 +2,7 @@ use binary_jolt_arith::keccak::{KeccakNative, KeccakPartition};
 use binary_jolt_arith::straddle::Family as StraddleFamily;
 use binary_jolt_arith::{Layout, MemoryFamily};
 use binary_jolt_keccak::{Claims as KeccakClaims, Opening as KeccakOpening};
-use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-use binary_jolt_prover::stages::hosted::HostedProver;
-use binary_jolt_prover::stages::reduce::cycles::family::FamilyProver;
+use binary_jolt_prover::stages::reduce::cycles::family::resident_bank_recipes;
 use binary_jolt_verifier::admission::descriptor::Certificate;
 use binary_jolt_verifier::bitz::bigint::reads::advice_claims as bigint_advice_claims;
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
@@ -33,7 +31,7 @@ use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::ClearDomain;
 
-use super::{Refusal, Rv64iPlanError, Shape, REDUCE_CYCLES};
+use super::{BudgetError, Rv64iPlanError, Shape, REDUCE_CYCLES};
 use crate::backend::ReduceLayouts;
 use crate::continuation_plan::bridge::arithmetic_endpoints_with;
 use crate::device::schedule::reduce_family::{FamilyCapacity, FamilyProgram};
@@ -123,8 +121,8 @@ fn extend_binary(
 /// Lowers the descriptor's symbolic `FamilyProgram` through the verifier claim
 /// builders (`PointerCertificate`, `front::advice_claims`, `bigint::reads::advice_claims`,
 /// `binary::shapes`, `KeccakPortShape::finish_link`, `keccak::Routing::finish`,
-/// `PortClaims::new`, and `FamilyClaims::ordered`) and the same `FamilyProver` +
-/// `FamilyProgram::from_recipes` pipeline that runs at proof time.
+/// `PortClaims::new`, and `FamilyClaims::ordered`) and the same bank recipes
+/// that run at proof time.
 pub(crate) fn placed_reduce_program(
     families: &FamilyDescriptor,
 ) -> Result<FamilyProgram, Rv64iPlanError> {
@@ -351,7 +349,7 @@ pub(crate) fn placed_reduce_program(
             let log_records = BigintRecordReduction::planned_degrees(class)
                 .map_err(BinaryJoltVerifierError::from)?
                 .len();
-            let live = u32::try_from(class.live()).map_err(|_| Refusal::Overflow)?;
+            let live = u32::try_from(class.live()).map_err(|_| BudgetError::Overflow)?;
             let draws = MirrorCoefficients::affine_draws(placed.pointer().widths());
             let cert = PointerCertificate::bigint(
                 placed.pointer(),
@@ -467,13 +465,10 @@ pub(crate) fn placed_reduce_program(
 
 impl FamilyProgram {
     pub fn from_resident(member: &FamilyMember, m_only: bool) -> Result<Self, Rv64iPlanError> {
-        let prover = FamilyProver::new_resident(member, m_only)
+        let recipes = tracing::info_span!("mext.reduce_cycles.setup.resident")
+            .in_scope(|| resident_bank_recipes(member, m_only))
             .map_err(|error| Rv64iPlanError::Bridge(error.to_string()))?;
-        let Some(HostedDeviceSpec::FamilyReduction(spec)) = prover.device_spec() else {
-            return Err(Rv64iPlanError::Geometry);
-        };
-        let (drawn, recipes) = spec.recipes().ok_or(Rv64iPlanError::Geometry)?;
-        Self::from_recipes(drawn, recipes).map_err(|_| Rv64iPlanError::Geometry)
+        Self::from_recipes(member, &recipes).map_err(|_| Rv64iPlanError::Geometry)
     }
 }
 
@@ -513,172 +508,5 @@ impl Shape {
 
     pub(crate) fn reduce_layouts(&self) -> &ReduceLayouts {
         &self.reduce
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
-
-    use super::*;
-    use crate::device::schedule::reduce_family::FamilyDeclaration;
-    use binary_jolt_arith::integer::MOpcode;
-    use binary_jolt_arith::{Addon, Configuration, FamilyKind};
-    use binary_jolt_verifier::key::FamilyEntry;
-    use binary_jolt_verifier::stages::reduce::cycles::family::Window;
-
-    // keep: (b) Boolean record points and empty advice must fit the mixed M declaration.
-    #[test]
-    fn mixed_m_zero_record_point_fits_declared_capacity() {
-        check_mixed_draw(false);
-        check_mixed_draw(true);
-    }
-
-    fn check_mixed_draw(empty_advice: bool) {
-        let config = Configuration::RV64I.with(Addon::M).with(Addon::Zbc);
-        assert_eq!(config.mask(), 5);
-        let (bytecode, ram) = if empty_advice { (18, 19) } else { (8, 12) };
-        let layout = Layout::new_with_configuration(bytecode, ram, 0, config).unwrap();
-        let entries = FamilyEntry::of(config);
-        let exponents: Vec<u8> = FamilyEntry::exponent_slots(&entries)
-            .map(|(entry, _)| match FamilyKind::from_code(entry.kind) {
-                Some(FamilyKind::CarrylessMultiply) => 8,
-                _ => 0,
-            })
-            .collect();
-        let counts = MOpcode::ALL.map(|op| match op {
-            MOpcode::MUL if empty_advice => 2,
-            MOpcode::DIVU if empty_advice => 1,
-            MOpcode::MUL => 1024,
-            _ => 0,
-        });
-        let families = FamilyDescriptor::new(&layout, 16, &entries, &exponents)
-            .unwrap()
-            .with_integer_counts(&counts)
-            .unwrap();
-        let declared = placed_reduce_capacity(&families, None).unwrap();
-        let sheets = families.placement().committed_sheets() as u32;
-        let mut shape = Shape::new(16, sheets, Vec::new());
-        let decl = FamilyDeclaration::new(&mut shape, declared, 0..=0).unwrap();
-        let row_fields = (1_usize << (16 + families.placement().log_committed_sheets())) * 2;
-
-        let prepared = PreparedInteger::for_record_census(&families).unwrap();
-        let prepared = prepared.unwrap();
-        let arithmetic = prepared.arithmetic().unwrap();
-        let levels = arithmetic.plan().schedule.levels.as_slice();
-        let row_log = levels[0].rows().trailing_zeros() as usize;
-        let low_log = row_log.saturating_sub(8).min(10);
-        let bit_cols = 8_usize.saturating_sub(row_log);
-        let rec_end = bit_cols + 10 - low_log;
-        let placement = families.integer_placement().unwrap();
-        let log_records = placement.log_records().unwrap() as usize;
-        let cert_draws = PointerCertificate::planned_read_count(placement) - 1;
-
-        for all_dynamic_zero in [false, true] {
-            let mut cursor = PointCursor::new(100);
-            let mut transcript =
-                BinaryJoltTranscript::new_with_seed(&[7; 32].into(), &1_u64, [0; 32]);
-            let mut opening_drawn = false;
-            let opening = |len| {
-                let mut point = cursor.point(len);
-                if !opening_drawn {
-                    opening_drawn = true;
-                    if empty_advice {
-                        assert!(row_log <= 8);
-                        point[8 - row_log] = F128::one();
-                    } else {
-                        point[bit_cols..rec_end].fill(F128::zero());
-                    }
-                }
-                point
-            };
-            let (normalized, _) =
-                arithmetic_endpoints_with(arithmetic, &mut transcript, opening).unwrap();
-            let advice = front_advice_claims(placement, &normalized).unwrap();
-            if !empty_advice {
-                assert!(advice.iter().flat_map(|c| &c.reads).any(|read| {
-                    let point = match read.windows.last() {
-                        Some(Window::Eq(p)) => p.as_slice(),
-                        Some(Window::SharedEq(p)) => p.as_slice(),
-                        _ => return false,
-                    };
-                    point.len() >= 6 && point.iter().all(Zero::is_zero)
-                }));
-            }
-            let mut claims = FamilyClaims::default();
-            let r_bit = cursor.point(6);
-            let r_3 = cursor.point(16);
-            let r_5 = cursor.point(16);
-            let cert_point = if all_dynamic_zero {
-                vec![F128::zero(); log_records]
-            } else {
-                cursor.point(log_records)
-            };
-            let cert = PointerCertificate::new(
-                placement,
-                &r_3,
-                cursor.point(log_records),
-                &cursor.point(cert_draws),
-            )
-            .unwrap();
-            let integer_claims = cert
-                .claims(&cert_point, &vec![F128::zero(); cert.read_count()])
-                .unwrap();
-            claims.extend_integer(placement, integer_claims).unwrap();
-            claims.extend_integer_advice(advice).unwrap();
-
-            extend_binary(
-                &mut claims,
-                &families,
-                (&r_bit, &r_3, &r_5),
-                &mut cursor,
-                |cursor, rounds| {
-                    if all_dynamic_zero {
-                        vec![F128::zero(); rounds]
-                    } else {
-                        cursor.point(rounds)
-                    }
-                },
-            )
-            .unwrap();
-
-            let member = FamilyMember::draw(
-                claims.ordered(),
-                16,
-                families.placement().log_committed_sheets(),
-                families.layout().log_sheets(),
-                &mut transcript,
-            )
-            .unwrap();
-            let prover = FamilyProver::new_resident(&member, false).unwrap();
-            let HostedDeviceSpec::FamilyReduction(spec) = prover.device_spec().unwrap() else {
-                unreachable!("expected family reduction device spec");
-            };
-            let (drawn, recipes) = spec.recipes().unwrap();
-            if empty_advice {
-                assert_eq!(drawn.claims(), member.claims());
-                assert_eq!(drawn.gammas(), member.gammas());
-                let placeholder = drawn.claims().iter().position(|claim| {
-                    let [read] = claim.reads.as_slice() else {
-                        return false;
-                    };
-                    matches!(
-                        read.windows.as_slice(),
-                        [Window::Table(t), Window::Vertex(_)] if t.as_slice() == [F128::zero()]
-                    )
-                });
-                let id = placeholder.unwrap();
-                assert!(recipes.iter().all(|bank| !bank.reads.contains(&(id, 0))));
-            }
-            let real = FamilyProgram::from_recipes(drawn, recipes).unwrap();
-            let real_cap = FamilyCapacity::for_program(&real);
-            assert!(decl.admits(&real, row_fields));
-            assert!(decl.program(drawn, recipes, row_fields).is_some());
-            assert!(real_cap.job_fields <= declared.job_fields);
-            assert!(real_cap.const_fields <= declared.const_fields);
-            assert!(real_cap.work_fields <= declared.work_fields);
-            assert!(real.dense_fields() <= declared.const_fields);
-            assert!(real.consts().len() <= declared.const_fields + declared.job_fields);
-        }
     }
 }

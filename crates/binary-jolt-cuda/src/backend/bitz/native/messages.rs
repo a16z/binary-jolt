@@ -2,15 +2,10 @@
 //! owns both transcript replays, including all nonce and residue checks.
 
 use binary_jolt_integer::Modulus;
-#[cfg(feature = "cuda")]
 use binary_jolt_kernels::round::eq::eq_table;
-#[cfg(feature = "cuda")]
 pub(super) use binary_jolt_prover::bitz::exponent::Messages as ForestWriter;
-#[cfg(feature = "cuda")]
 use binary_jolt_prover::bitz::exponent::Stream;
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::{event::ClearSends, schedule::Output};
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::exponent::{
     batch::{BatchLayer, ARITY_LOG},
     bind_terminal_partials,
@@ -18,7 +13,6 @@ use binary_jolt_verifier::bitz::exponent::{
     proof::ExponentSend,
     terminal_root, Terminal,
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::{absorb, bind_derived_clear_hook, Fields128};
 use binary_jolt_verifier::{
     bitz::{
@@ -38,7 +32,6 @@ use binary_jolt_verifier::{
     transcript::BinaryJoltTranscript,
 };
 use jolt_field::F128;
-#[cfg(feature = "cuda")]
 use jolt_transcript::{ClearDomain, FieldTranscript, PrivateChannel, Transcript};
 
 use crate::backend::bitz::{device_error, BitzError};
@@ -219,7 +212,6 @@ pub(super) fn forest(
 
 /// Replays the `Op::Roots` output prefix into `transcript` and `ProofWriter`,
 /// returning the initial layer-0 `(point, claim)` verified against `terminal_root`.
-#[cfg(feature = "cuda")]
 pub(super) fn forest_head(
     transcript: &mut BinaryJoltTranscript,
     plan: &BitzPlan,
@@ -276,7 +268,6 @@ pub(super) fn forest_head(
 
 /// Replays one standalone (unshared) BitZ layer emitted by `ForestWriter` into
 /// `transcript` and `writer`, returning the next `(point, claim)`.
-#[cfg(feature = "cuda")]
 pub(super) fn forest_unshared_layer(
     transcript: &mut BinaryJoltTranscript,
     batch: Batch<'_>,
@@ -338,7 +329,6 @@ pub(super) fn forest_unshared_layer(
 /// Closes a shared-tick BitZ forest from the `Op::Compile` / `Op::Normalize`
 /// output suffix (`leaves` + `splits`), verifying the bottom-layer leaf identity,
 /// binding leaves and splits into `transcript`, and building `ArithmeticProof` + `BoundLeaves`.
-#[cfg(feature = "cuda")]
 #[expect(
     clippy::too_many_arguments,
     reason = "closes shared-tick forest with verified endpoint, output suffix, partials, and front"

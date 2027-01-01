@@ -109,5 +109,5 @@ supplies its own inputs, advice and expected output.
 The tracer is `SourceTracerBackend` in `binary-jolt-tracer`, and the adapter is the `adapt`
 function of `binary-jolt-trace`. The `continuation` module of `binary-jolt-prover` holds the chunk
 planner `ChunkBuilder`, its scout front end `ScoutCutter` and the chunk prover `ChunkProver`.
-In `binary-jolt-recursion`, `ProgramRequest::prove_with_backend_wire_admitted` borrows an
-`AdmittedBlockProgram` for the duration of one flat proof stream.
+In `binary-jolt-recursion`, `ProgramRequest::prove_with_backend_markers_admitted` accepts a
+reference to an `AdmittedBlockProgram` for the duration of one flat proof stream.

@@ -19,6 +19,7 @@ use binary_jolt_prover::stages::link::cycle_ports::{
     PortCycleColumns, PortLinkProver, PortLinkRecord,
 };
 use binary_jolt_prover::stages::link::ports::PortFamilyWitness;
+use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::admission::Admission;
 use binary_jolt_verifier::admission::DescriptorPolicy;
@@ -606,7 +607,11 @@ fn protected_mixed_key_follows_the_core_transcript() {
         .count();
     let at = start + parameters;
     let end = assert_inputs(&staged, &router, &draws, &events, at);
-    let mixing = &events[end..2 * end - at];
+    assert_eq!(
+        events.get(end),
+        Some(&TranscriptEvent::Absorb(PHASE_SEPARATOR.to_vec()))
+    );
+    let mixing = &events[end + 1..=2 * end - at];
     assert!(mixing
         .iter()
         .all(|event| matches!(event, TranscriptEvent::Challenges(v) if v.len() == 1)));

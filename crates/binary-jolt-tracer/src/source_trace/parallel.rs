@@ -692,11 +692,7 @@ impl SourceExecution {
         let mut idle = Vec::new();
         let limit = 2 * rayon::current_num_threads();
         let mut start = Arc::new(ReplayCheckpoint::initial(self));
-        let mut dirty = DirtyPages::new(
-            start
-                .ram_words
-                .div_ceil(PAGE_WORDS as usize * u64::BITS as usize),
-        );
+        let mut dirty = DirtyPages::new(start.ram_words.div_ceil(PAGE_WORDS as usize));
         #[cfg(test)]
         let hook = self.schedule_hook.clone();
         rayon::in_place_scope(|scope| {
@@ -819,8 +815,8 @@ impl SourceExecution {
                 if !more {
                     break Ok((count, window));
                 }
-                let end = Arc::new(start.advance(self, &dirty.pages));
-                dirty.clear();
+                let pages = dirty.take();
+                let end = Arc::new(start.advance(self, &pages));
                 Replay {
                     index: issued,
                     start,

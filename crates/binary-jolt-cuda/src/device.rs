@@ -4,8 +4,8 @@ pub(crate) mod advice;
 mod budget;
 mod context;
 pub(crate) mod encoding;
-pub mod engine;
 mod error;
+pub mod execute;
 mod expand;
 mod ffi;
 pub(crate) mod image;
@@ -16,49 +16,39 @@ mod plan;
 pub mod schedule;
 mod table;
 pub mod telemetry;
-#[cfg(not(feature = "cuda"))]
-pub(crate) use ffi::unlinked as resident_unlinked;
-#[cfg(feature = "cuda")]
+#[cfg(feature = "test-utils")]
+pub(crate) use ffi::vram::mark as mark_vram;
 pub(crate) use telemetry::called as count_launch;
-#[cfg(feature = "cuda")]
 pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-pub(crate) use budget::{family_prefix_shares, StreamArtifacts, BITZ_FRONT};
+pub(crate) use budget::{family_prefix_shares, BITZ_FRONT, EXPAND, ORACLE_UPLOAD_BYTES};
 pub use budget::{
-    fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
-    StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
-    RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
+    fits, BudgetError, ContinuationPlanError, ExpandRefusal, Rv64iPlanError, Shape,
+    StreamArtifacts, StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES,
+    MAX_CHECKPOINTS_PER_CUT, RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
 };
 pub(crate) use budget::{
     MEMORY_BYTECODE, MEMORY_READ, MEMORY_VALUE, OUTER, ROUTER_CYCLES, ROUTER_SLOTS,
 };
-#[cfg(all(test, feature = "cuda"))]
-pub(crate) use budget::{OPEN, REDUCE_CYCLES};
 pub use context::ProofContext;
 pub(crate) use context::RegionLease;
 pub use error::{CudaFault, GpuError, OpError};
-#[cfg(all(test, feature = "cuda"))]
-pub(crate) use expand::CpuWords;
-pub(crate) use expand::{
-    expand, ConstantSuffix, EarlyPrebuildSlot, ExpandSource, HostScratch, ProgramStatics,
-    RamDigest, ReadPortScratch, StreamInputs,
-};
+pub(crate) use expand::{ConstantSuffix, RankMaps, StreamInputs, TraceOrigin, TraceRows};
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;
-#[cfg(feature = "cuda")]
 pub(crate) use ffi::{
     binary_jolt_m_records_launch, binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch,
 };
-pub(crate) use ffi::{Handle, Status, SUCCESS};
+pub(crate) use ffi::{
+    binary_jolt_x_scatter_bands_launch, cuda_set_device, Handle, Status, SUCCESS,
+};
 pub use ops::{add, bind, bind_round, eq, mul, round, split_eq, sum, Scalar};
 pub use plan::{ArenaPlan, PlanError, Region, TableId};
 pub(crate) use plan::{StaticInput, ALIGN};
 #[cfg(any(test, feature = "test-utils"))]
 use schedule::receipts::VramSummary;
-#[cfg(all(test, feature = "cuda"))]
-pub(crate) use table::bytes_of;
 pub use table::{DeviceCopy, DeviceTable};
 pub use telemetry::DeviceTelemetry;
 pub use upload::{PinnedUpload, StagedUpload};
@@ -66,11 +56,11 @@ pub use upload::{PinnedUpload, StagedUpload};
 /// Running device memory peaks captured when the isolated VRAM audit is active.
 #[cfg(any(test, feature = "test-utils"))]
 pub fn vram_summary() -> Option<VramSummary> {
-    #[cfg(all(feature = "cuda", feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     {
         ffi::vram::summary()
     }
-    #[cfg(not(all(feature = "cuda", feature = "test-utils")))]
+    #[cfg(not(feature = "test-utils"))]
     {
         None
     }
@@ -82,15 +72,13 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-#[cfg(feature = "cuda")]
-use ffi::cuda_stream_synchronize;
 use ffi::{
     cuda_device_get_attribute, cuda_device_get_stream_priority_range, cuda_event_create_with_flags,
     cuda_event_destroy, cuda_free, cuda_free_host, cuda_get_last_error, cuda_host_alloc,
-    cuda_malloc, cuda_mem_get_info, cuda_set_device, cuda_stream_create_with_priority,
-    cuda_stream_destroy, DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR,
-    DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT,
-    ERROR_MEMORY_ALLOCATION, EVENT_DISABLE_TIMING, HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING,
+    cuda_malloc, cuda_mem_get_info, cuda_stream_create_with_priority, cuda_stream_destroy,
+    DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR,
+    DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, ERROR_MEMORY_ALLOCATION, EVENT_DISABLE_TIMING,
+    HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING,
 };
 use upload::UploadLock;
 use whir::static_rows::{plan_preserves_spans, AuthenticatedStatic};
@@ -108,8 +96,6 @@ pub struct DeviceHandles {
     before_copy: Handle,
     uploads: [UploadSlot; 2],
     upload_bytes: [usize; 2],
-    #[cfg(feature = "cuda")]
-    staging: IngressStaging,
 }
 
 // SAFETY: CUDA owns the objects behind these handles and allows transferring
@@ -118,10 +104,6 @@ unsafe impl Send for DeviceHandles {}
 
 impl DeviceHandles {
     fn has_handles(&self) -> bool {
-        #[cfg(feature = "cuda")]
-        if self.staging.has_handles() {
-            return true;
-        }
         !self.compute.is_null()
             || !self.copy.is_null()
             || !self.before_copy.is_null()
@@ -135,11 +117,7 @@ impl DeviceHandles {
     /// pre-allocates streams, events, and zeroed pinned upload slabs sized for
     /// a `2^log_t`-cycle trace.
     pub fn for_log_t(ordinal: usize, _log_t: u8) -> Result<Self, GpuError> {
-        let ordinal = if cfg!(feature = "cuda") {
-            c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?
-        } else {
-            0
-        };
+        let ordinal = c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?;
         let module_loading = ffi::module_loading_mode();
         let context = tracing::info_span!(
             "continuation.block.pre.context",
@@ -161,16 +139,12 @@ impl DeviceHandles {
             before_copy: ptr::null_mut(),
             uploads: [UploadSlot::default(), UploadSlot::default()],
             upload_bytes: [0, 0],
-            #[cfg(feature = "cuda")]
-            staging: IngressStaging::default(),
         };
         // SAFETY: all out parameters are writable; `DeviceHandles::drop` frees
         // any partial allocations if a subsequent setup call fails.
         unsafe {
             let _span = tracing::info_span!("continuation.block.pre.streams").entered();
-            let (least_priority, greatest_priority) = stream_priorities()?;
-            #[cfg(not(feature = "cuda"))]
-            let _ = least_priority;
+            let (_, greatest_priority) = stream_priorities()?;
             setup(
                 "cudaStreamCreateWithPriority",
                 cuda_stream_create_with_priority(
@@ -201,46 +175,6 @@ impl DeviceHandles {
                 slot.host = alloc_upload_slot(PREALLOC_UPLOAD_SLAB_BYTES)?;
                 handles.upload_bytes[index] = PREALLOC_UPLOAD_SLAB_BYTES;
             }
-            #[cfg(feature = "cuda")]
-            {
-                setup(
-                    "cudaStreamCreateWithPriority",
-                    cuda_stream_create_with_priority(
-                        &raw mut handles.staging.stream,
-                        STREAM_NON_BLOCKING,
-                        least_priority,
-                    ),
-                )?;
-                setup(
-                    "cudaEventCreateWithFlags",
-                    cuda_event_create_with_flags(
-                        &raw mut handles.staging.done,
-                        EVENT_DISABLE_TIMING,
-                    ),
-                )?;
-                setup(
-                    "cudaEventCreateWithFlags",
-                    cuda_event_create_with_flags(
-                        &raw mut handles.staging.after_reduce,
-                        EVENT_DISABLE_TIMING,
-                    ),
-                )?;
-                setup(
-                    "cudaEventCreateWithFlags",
-                    cuda_event_create_with_flags(
-                        &raw mut handles.staging.after_expand,
-                        EVENT_DISABLE_TIMING,
-                    ),
-                )?;
-                for slot in &mut handles.staging.slots {
-                    setup(
-                        "cudaEventCreateWithFlags",
-                        cuda_event_create_with_flags(&raw mut slot.done, EVENT_DISABLE_TIMING),
-                    )?;
-                    slot.host = alloc_upload_slot(INGRESS_STAGING_SLOT_BYTES)?;
-                }
-                handles.staging.slot_bytes = INGRESS_STAGING_SLOT_BYTES;
-            }
         }
         Ok(handles)
     }
@@ -255,10 +189,6 @@ impl Drop for DeviceHandles {
         // never moved into a `DeviceInner`.
         unsafe {
             let _ = cuda_set_device(self.ordinal);
-            #[cfg(feature = "cuda")]
-            {
-                let _ = self.staging.destroy_checked();
-            }
             for slot in &mut self.uploads {
                 if !slot.done.is_null() {
                     let _ = cuda_event_destroy(slot.done);
@@ -289,6 +219,9 @@ impl Drop for DeviceHandles {
 pub(crate) const UPLOAD_SLOT_CAP_BYTES: usize = 16 << 20;
 /// Maximum bytes for the compute-stream WHIR staging sub-slab in slot 0.
 const WHIR_TRANSFER_CAP_BYTES: usize = 16 << 20;
+/// Compute-stream WHIR staging sub-slab for standalone oracle devices
+/// (advice commit/open and snapshot column evaluation).
+const ORACLE_WHIR_TRANSFER_BYTES: usize = 512 << 10;
 /// Pinned slab size pre-allocated per slot in [`DeviceHandles`] (64 MiB total).
 const PREALLOC_UPLOAD_SLAB_BYTES: usize = 32 << 20;
 
@@ -334,7 +267,6 @@ pub(crate) struct DeviceInner {
     pub plan: ArenaPlan,
     pub arena: Handle,
     arena_capacity: usize,
-    #[cfg(feature = "cuda")]
     arena_generation: u64,
     pub compute: Handle,
     pub copy: Handle,
@@ -345,8 +277,6 @@ pub(crate) struct DeviceInner {
     upload_next: UploadLock,
     pub uploads: [UploadSlot; 2],
     upload_capacities: [usize; 2],
-    #[cfg(feature = "cuda")]
-    pub staging: IngressStaging,
     pub whir_transfer_bytes: usize,
     pub(in crate::device) static_whir: Mutex<Option<AuthenticatedStatic>>,
 }
@@ -355,137 +285,6 @@ pub(crate) struct DeviceInner {
 pub(crate) struct UploadSlot {
     pub host: Handle,
     pub done: Handle,
-}
-
-#[cfg(feature = "cuda")]
-pub(crate) const INGRESS_STAGING_SLOT_BYTES: usize = 16 << 20;
-
-/// Dedicated stream, events, and pinned double buffer for pipelined
-/// cross-chunk compact ingress into the dead arena tail.
-#[cfg(feature = "cuda")]
-#[derive(Debug, Default)]
-pub(crate) struct IngressStaging {
-    pub stream: Handle,
-    pub done: Handle,
-    pub after_reduce: Handle,
-    pub after_expand: Handle,
-    pub slots: [UploadSlot; 2],
-    pub slot_bytes: usize,
-}
-
-#[cfg(feature = "cuda")]
-impl IngressStaging {
-    pub(crate) fn is_ready(&self) -> bool {
-        !self.stream.is_null()
-            && !self.done.is_null()
-            && !self.after_reduce.is_null()
-            && !self.after_expand.is_null()
-            && self.slot_bytes != 0
-            && self
-                .slots
-                .iter()
-                .all(|slot| !slot.host.is_null() && !slot.done.is_null())
-    }
-
-    fn has_handles(&self) -> bool {
-        !self.stream.is_null()
-            || !self.done.is_null()
-            || !self.after_reduce.is_null()
-            || !self.after_expand.is_null()
-            || self
-                .slots
-                .iter()
-                .any(|slot| !slot.done.is_null() || !slot.host.is_null())
-    }
-
-    fn take(&mut self) -> Self {
-        Self {
-            stream: mem::replace(&mut self.stream, ptr::null_mut()),
-            done: mem::replace(&mut self.done, ptr::null_mut()),
-            after_reduce: mem::replace(&mut self.after_reduce, ptr::null_mut()),
-            after_expand: mem::replace(&mut self.after_expand, ptr::null_mut()),
-            slots: [
-                UploadSlot {
-                    host: mem::replace(&mut self.slots[0].host, ptr::null_mut()),
-                    done: mem::replace(&mut self.slots[0].done, ptr::null_mut()),
-                },
-                UploadSlot {
-                    host: mem::replace(&mut self.slots[1].host, ptr::null_mut()),
-                    done: mem::replace(&mut self.slots[1].done, ptr::null_mut()),
-                },
-            ],
-            slot_bytes: mem::replace(&mut self.slot_bytes, 0),
-        }
-    }
-
-    /// Destroys every allocated staging handle, returning `(drained, first_error)`.
-    /// Always checks any non-null staging stream independently of `active`, and
-    /// withholds pinned staging slabs whenever staging synchronization fails.
-    /// Caller must have selected the owning device on the current thread.
-    unsafe fn destroy_checked(&mut self) -> (bool, Option<GpuError>) {
-        let mut first_error = None;
-        let mut drained = true;
-        if !self.stream.is_null() {
-            // SAFETY: caller selected the owning device; synchronize the staging stream
-            // independently of `active` before freeing staging slabs or the arena.
-            let status = unsafe { cuda_stream_synchronize(self.stream) };
-            if status != SUCCESS {
-                drained = false;
-                let _ = first_error
-                    .get_or_insert_with(|| GpuError::from_status("cudaStreamSynchronize", status));
-            }
-        }
-        for slot in &mut self.slots {
-            if !slot.done.is_null() {
-                // SAFETY: handle was allocated on the selected device.
-                let status = unsafe { cuda_event_destroy(slot.done) };
-                slot.done = ptr::null_mut();
-                if status != SUCCESS {
-                    let _ = first_error
-                        .get_or_insert_with(|| GpuError::from_status("cudaEventDestroy", status));
-                }
-            }
-            if !slot.host.is_null() {
-                if drained {
-                    // SAFETY: staging stream is drained when `drained` is true.
-                    let status = unsafe { cuda_free_host(slot.host) };
-                    slot.host = ptr::null_mut();
-                    if status != SUCCESS {
-                        let _ = first_error
-                            .get_or_insert_with(|| GpuError::from_status("cudaFreeHost", status));
-                    }
-                } else {
-                    slot.host = ptr::null_mut();
-                }
-            }
-        }
-        for event in [
-            &mut self.after_expand,
-            &mut self.after_reduce,
-            &mut self.done,
-        ] {
-            if !event.is_null() {
-                // SAFETY: handle was allocated on the selected device.
-                let status = unsafe { cuda_event_destroy(*event) };
-                *event = ptr::null_mut();
-                if status != SUCCESS {
-                    let _ = first_error
-                        .get_or_insert_with(|| GpuError::from_status("cudaEventDestroy", status));
-                }
-            }
-        }
-        if !self.stream.is_null() {
-            // SAFETY: handle was allocated on the selected device.
-            let status = unsafe { cuda_stream_destroy(self.stream) };
-            self.stream = ptr::null_mut();
-            if status != SUCCESS {
-                let _ = first_error
-                    .get_or_insert_with(|| GpuError::from_status("cudaStreamDestroy", status));
-            }
-        }
-        self.slot_bytes = 0;
-        (drained, first_error)
-    }
 }
 
 // SAFETY: CUDA owns the objects behind these handles and allows their use on
@@ -618,18 +417,11 @@ impl Device {
         let needed_uploads = upload_slab_bytes(&device.plan, device.whir_transfer_bytes)?;
         // SAFETY: `device.arena` is writable on `ordinal`.
         device.arena_capacity = unsafe { allocate_arena(&mut device.arena, bytes, min_capacity)? };
-        #[cfg(feature = "cuda")]
-        {
-            device.arena_generation = 1;
-        }
+        device.arena_generation = 1;
 
         device.compute = mem::replace(&mut handles.compute, ptr::null_mut());
         device.copy = mem::replace(&mut handles.copy, ptr::null_mut());
         device.before_copy = mem::replace(&mut handles.before_copy, ptr::null_mut());
-        #[cfg(feature = "cuda")]
-        {
-            device.staging = handles.staging.take();
-        }
         for (index, slot) in device.uploads.iter_mut().enumerate() {
             slot.done = mem::replace(&mut handles.uploads[index].done, ptr::null_mut());
             let needed = needed_uploads[index];
@@ -660,11 +452,7 @@ impl Device {
         ordinal: usize,
         plan: impl FnOnce() -> Result<ArenaPlan, GpuError>,
     ) -> Result<Self, GpuError> {
-        let ordinal = if cfg!(feature = "cuda") {
-            c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?
-        } else {
-            0
-        };
+        let ordinal = c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?;
         let module_loading = ffi::module_loading_mode();
         let context = tracing::info_span!(
             "continuation.block.pre.context",
@@ -685,10 +473,7 @@ impl Device {
         // every successful allocation, including on partial setup failure.
         unsafe {
             device.arena_capacity = allocate_arena(&mut device.arena, bytes, 0)?;
-            #[cfg(feature = "cuda")]
-            {
-                device.arena_generation = 1;
-            }
+            device.arena_generation = 1;
             let _span = tracing::info_span!("continuation.block.pre.streams").entered();
             let (_, greatest_priority) = stream_priorities()?;
             setup(
@@ -782,16 +567,6 @@ impl Device {
                 tracing::info_span!("continuation.block.pre.arena_alloc", bytes = needed_arena)
                     .entered();
             if !inner.arena.is_null() {
-                #[cfg(feature = "cuda")]
-                if !inner.staging.stream.is_null() {
-                    // SAFETY: drain any staging copy before freeing the arena.
-                    let status = unsafe { cuda_stream_synchronize(inner.staging.stream) };
-                    if status != SUCCESS {
-                        let error = GpuError::from_status("cudaStreamSynchronize", status);
-                        inner.record_fault(error.clone());
-                        return Err(error);
-                    }
-                }
                 // SAFETY: `inner` is uniquely owned and idle; free before growing.
                 let status = unsafe { cuda_free(inner.arena) };
                 inner.arena = ptr::null_mut();
@@ -807,10 +582,7 @@ impl Device {
                 cuda_malloc(&raw mut inner.arena, needed_arena)
             })?;
             inner.arena_capacity = needed_arena;
-            #[cfg(feature = "cuda")]
-            {
-                inner.arena_generation = inner.arena_generation.wrapping_add(1);
-            }
+            inner.arena_generation = inner.arena_generation.wrapping_add(1);
         }
         for (index, (slot, needed)) in inner.uploads.iter_mut().zip(needed_uploads).enumerate() {
             if needed > inner.upload_capacities[index] {
@@ -847,7 +619,7 @@ impl Device {
         self.inner.arena_capacity() as u64
     }
 
-    #[cfg(feature = "cuda")]
+    #[cfg(test)]
     pub(crate) fn arena_generation(&self) -> u64 {
         self.inner.arena_generation()
     }
@@ -867,7 +639,7 @@ pub(crate) fn select_in_place_plan(
     if plan.bytes() <= limit {
         return Ok(plan);
     }
-    Err(Refusal::Exceeds {
+    Err(BudgetError::Exceeds {
         peak: plan.bytes(),
         capacity: limit,
     }
@@ -888,14 +660,17 @@ fn upload_slab_bytes(plan: &ArenaPlan, whir_transfer: usize) -> Result<[usize; 2
 }
 
 fn whir_transfer_bytes(plan: &ArenaPlan) -> usize {
-    // Standalone advice and snapshots store codewords in typed slot tables.
-    if plan.whir_schedule.is_some()
-        || plan
-            .regions()
-            .iter()
-            .any(|(region, _)| matches!(region.name, CODEWORD | AUX_CODEWORD) && region.bytes != 0)
+    // Working trace arenas declare CODEWORD or AUX_CODEWORD regions; standalone
+    // advice and snapshot oracle devices store codewords in typed slot tables
+    // and only transfer small WHIR query/fold payloads on the compute stream.
+    if plan
+        .regions()
+        .iter()
+        .any(|(region, _)| matches!(region.name, CODEWORD | AUX_CODEWORD) && region.bytes != 0)
     {
         upload_slot_bytes(plan).clamp(256 << 10, WHIR_TRANSFER_CAP_BYTES)
+    } else if plan.whir_schedule.is_some() {
+        upload_slot_bytes(plan).clamp(256 << 10, ORACLE_WHIR_TRANSFER_BYTES)
     } else {
         0
     }
@@ -912,7 +687,6 @@ impl DeviceInner {
             plan,
             arena: ptr::null_mut(),
             arena_capacity: 0,
-            #[cfg(feature = "cuda")]
             arena_generation: 0,
             compute: ptr::null_mut(),
             copy: ptr::null_mut(),
@@ -923,8 +697,6 @@ impl DeviceInner {
             upload_next: UploadLock::default(),
             uploads: [UploadSlot::default(), UploadSlot::default()],
             upload_capacities: [0, 0],
-            #[cfg(feature = "cuda")]
-            staging: IngressStaging::default(),
             whir_transfer_bytes,
             static_whir: Mutex::new(None),
         }
@@ -960,7 +732,6 @@ impl DeviceInner {
         self.arena_capacity
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn arena_generation(&self) -> u64 {
         self.arena_generation
     }
@@ -983,16 +754,9 @@ impl DeviceInner {
 }
 
 /// Decides whether device teardown may free pinned upload slabs and the device
-/// arena after checking device selection, compute/copy `active`, and staging
-/// stream synchronization.
-const fn release_free_policy(
-    active: bool,
-    selected_ok: bool,
-    staging_drained: bool,
-) -> (bool, bool) {
-    let free_uploads = !active && selected_ok;
-    let free_arena = !active && selected_ok && staging_drained;
-    (free_uploads, free_arena)
+/// arena after checking device selection and compute/copy `active`.
+const fn release_free_policy(active: bool, selected_ok: bool) -> bool {
+    !active && selected_ok
 }
 
 impl DeviceInner {
@@ -1004,12 +768,7 @@ impl DeviceInner {
         self.invalidate_static_whir();
         let mut first_error = self.fault();
         let active = self.active.load(Ordering::Acquire);
-        #[cfg(feature = "cuda")]
-        let has_staging = self.staging.has_handles();
-        #[cfg(not(feature = "cuda"))]
-        let has_staging = false;
-        let has_handles = has_staging
-            || !self.arena.is_null()
+        let has_handles = !self.arena.is_null()
             || !self.compute.is_null()
             || !self.copy.is_null()
             || !self.before_copy.is_null()
@@ -1019,25 +778,14 @@ impl DeviceInner {
                 .any(|slot| !slot.done.is_null() || !slot.host.is_null());
         if has_handles {
             // SAFETY: non-null handles came from CUDA on this device. No context
-            // or staging token can still access the resources.
+            // can still access the resources.
             unsafe {
                 let selected = cuda_set_device(self.ordinal);
                 if selected != SUCCESS {
                     let _ = first_error
                         .get_or_insert_with(|| GpuError::from_status("cudaSetDevice", selected));
                 }
-                #[cfg(feature = "cuda")]
-                let staging_drained = {
-                    let (drained, error) = self.staging.destroy_checked();
-                    if let Some(error) = error {
-                        let _ = first_error.get_or_insert(error);
-                    }
-                    drained
-                };
-                #[cfg(not(feature = "cuda"))]
-                let staging_drained = true;
-                let (free_uploads, free_arena) =
-                    release_free_policy(active, selected == SUCCESS, staging_drained);
+                let free_resources = release_free_policy(active, selected == SUCCESS);
                 for slot in &mut self.uploads {
                     if !slot.done.is_null() {
                         let status = cuda_event_destroy(slot.done);
@@ -1050,7 +798,7 @@ impl DeviceInner {
                     }
                     // Unfenced compute/copy DMA or failed selection leaves pinned slabs in use.
                     if !slot.host.is_null() {
-                        if free_uploads {
+                        if free_resources {
                             let status = cuda_free_host(slot.host);
                             slot.host = ptr::null_mut();
                             if status != SUCCESS {
@@ -1091,7 +839,7 @@ impl DeviceInner {
                     }
                 }
                 if !self.arena.is_null() {
-                    if free_arena {
+                    if free_resources {
                         let status = cuda_free(self.arena);
                         self.arena = ptr::null_mut();
                         if status != SUCCESS {
@@ -1218,29 +966,14 @@ mod capability_tests {
     }
 }
 
-#[cfg(all(test, not(feature = "cuda")))]
-mod tests {
+#[cfg(test)]
+mod arena_tests {
     use super::{
-        fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, Device, DeviceHandles,
-        GpuError, Shape, PREALLOC_UPLOAD_SLAB_BYTES,
+        fits, upload_slab_bytes, upload_slot_bytes, whir_transfer_bytes, BudgetError, Device,
+        DeviceInner, GpuError, Shape, ORACLE_UPLOAD_BYTES, ORACLE_WHIR_TRANSFER_BYTES,
+        PREALLOC_UPLOAD_SLAB_BYTES,
     };
-
-    // keep: (a) featureless builds expose the constructor and report no CUDA device
-    #[test]
-    fn stub_reports_no_device() {
-        let shape = Shape::new(26, 1, Vec::new());
-        for ordinal in [0, usize::MAX] {
-            assert!(matches!(
-                Device::new(ordinal, &shape),
-                Err(GpuError::NoDevice(_))
-            ));
-            assert!(matches!(
-                DeviceHandles::for_log_t(ordinal, 26),
-                Err(GpuError::NoDevice(_))
-            ));
-        }
-        assert_eq!(PREALLOC_UPLOAD_SLAB_BYTES, 32 << 20);
-    }
+    use std::sync::Arc;
 
     // keep: (c) T26 committed WHIR pinned slabs fit within the 64 MiB pre-allocated slabs
     #[test]
@@ -1268,5 +1001,40 @@ mod tests {
         assert!(slot0 <= PREALLOC_UPLOAD_SLAB_BYTES);
         assert!(slot1 <= PREALLOC_UPLOAD_SLAB_BYTES);
         assert_eq!(upload_slot_bytes(&plan), 16 << 20);
+
+        let snapshot_plan = fits(&Shape::release_snapshot_slot(25).unwrap()).unwrap();
+        let snapshot_transfer = whir_transfer_bytes(&snapshot_plan);
+        assert_eq!(upload_slot_bytes(&snapshot_plan), ORACLE_UPLOAD_BYTES);
+        assert_eq!(snapshot_transfer, ORACLE_WHIR_TRANSFER_BYTES);
+        assert_eq!(
+            upload_slab_bytes(&snapshot_plan, snapshot_transfer).unwrap(),
+            [
+                ORACLE_UPLOAD_BYTES + ORACLE_WHIR_TRANSFER_BYTES,
+                ORACLE_UPLOAD_BYTES,
+            ]
+        );
+    }
+
+    // keep: (a) refusing an oversized cut must leave the parked arena intact
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "both fixture plans fit individually")]
+    fn oversized_cut_preserves_parked_arena() {
+        let (small, large) = (Shape::new(8, 2, Vec::new()), Shape::new(10, 4, Vec::new()));
+        let (small_plan, large_plan) = (fits(&small).unwrap(), fits(&large).unwrap());
+        let mut inner = DeviceInner::empty(0, 0, small_plan.clone());
+        inner.arena = std::ptr::dangling_mut();
+        inner.arena_capacity = usize::try_from(small_plan.bytes()).unwrap();
+        inner.released = true;
+        let mut device = Device {
+            inner: Arc::new(inner),
+        };
+        let state = |d: &Device| (d.inner.arena, d.inner.arena_capacity, d.inner.plan.id);
+        let before = state(&device);
+        assert!(matches!(
+            device.replan_in_place(&large, large_plan.clone(), small_plan.bytes()),
+            Err(GpuError::Budget(BudgetError::Exceeds { peak, capacity }))
+                if peak == large_plan.bytes() && capacity == small_plan.bytes()
+        ));
+        assert_eq!(state(&device), before);
     }
 }

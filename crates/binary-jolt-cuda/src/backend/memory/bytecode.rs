@@ -2,11 +2,10 @@ mod records;
 
 use std::error::Error as StdError;
 
-use binary_jolt_arith::BitsRow;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::DigitWord;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
-use binary_jolt_prover::prover::{ClearSends, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels};
 use binary_jolt_prover::state::{Host, ProofScope, PublishHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{EndState, Failure, Output as WireOutput};
 use binary_jolt_transcript::LaneKeccak;
@@ -29,11 +28,10 @@ pub(super) use records::RecordBytecodeLayout;
 
 use super::CudaSession;
 use crate::device::schedule::bytecode::{
-    receipt, replay_plain, BytecodeJob, BytecodeLayout, Translation,
+    receipt, replay_plain, BytecodeJob, BytecodeLayout, DeviceBytecode, Translation,
 };
 use crate::device::telemetry::{self, Phase};
-use crate::device::ExpandedTrace;
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 const BATCH: &str = "memory.bytecode";
 
@@ -75,7 +73,7 @@ impl Drop for ReleasePortsOnExit<'_, '_> {
     fn drop(&mut self) {
         self.session.release_compact_ports(self.families);
         // reduce.cycles can reuse the staged Xbigint tables immediately after bytecode.
-        self.session.release_bigint_resident(self.proof);
+        self.session.clear_attached_bigint(Some(self.proof));
     }
 }
 
@@ -115,7 +113,7 @@ where
     let bytecode = inputs.witness.bytecode();
     let hosting = checked.hosting().map_err(BinaryJoltVerifierError::from)?;
     let hosted = hosting.members(RoundBatch::Bytecode).next().is_some();
-    let missing = || device(CapabilityMiss::Stage { stage: BATCH });
+    let missing = || device(CudaError::Stage { stage: BATCH });
     let layout = {
         let _span = tracing::info_span!("cuda.memory.bytecode.match").entered();
         match layout.filter(|layout| layout.holds_geometry(checked.log_T(), bytecode.rows().len()))
@@ -150,6 +148,42 @@ where
     };
     let translation = Translation::new(checked, &admitted, &challenges)?;
     telemetry::phase(Phase::Drawn);
+    let job = tracing::info_span!("cuda.memory.bytecode.prepare")
+        .in_scope(|| {
+            let job = BytecodeJob::new_resident(
+                layout,
+                &admitted.batch,
+                &admitted.claims,
+                &challenges,
+                bytecode,
+            )?;
+            if hosted {
+                Ok(job)
+            } else {
+                job.for_plan(&translation)
+            }
+        })
+        .map_err(device)?;
+    let uploaded = session.with_proof_expansion(proof, |trace| {
+        let trace = trace.ok_or_else(missing)?;
+        if let Some((cache, origin)) = trace
+            .rows()
+            .and_then(|rows| Some((rows.stream.as_deref()?, &rows.origin)))
+        {
+            if origin.layout.configuration() != bytecode.configuration()
+                || &cache
+                    .origin(&origin.layout, bytecode.rows())
+                    .map_err(device)?
+                    != origin
+            {
+                return Err(missing());
+            }
+        }
+        let rows = kernels.session().encoded_bytecode().ok_or_else(missing)?;
+        layout
+            .upload_resident(&job, session.context(), trace, rows, hosted)
+            .map_err(device)
+    })?;
     let before_host = records.map(|_| replay_verifier(transcript.integer_prover_transcript()));
     let members = {
         let _span = tracing::info_span!("cuda.memory.bytecode.host").entered();
@@ -164,36 +198,17 @@ where
         return Err(device(ReceiptError::Shape));
     }
     let committed = checked.preprocessing().key().is_some();
-    let rows = kernels
-        .session()
-        .encoded_bytecode()
-        .filter(|rows| rows.len() == bytecode.rows().len())
-        .ok_or_else(missing)?;
     let ((_, claims, points), hosted) = session.with_proof_expansion(proof, |trace| {
         let trace = trace
             .filter(|trace| layout.holds_trace(session.context(), trace))
             .ok_or_else(missing)?;
-        let job = tracing::info_span!("cuda.memory.bytecode.prepare")
-            .in_scope(|| {
-                let cache = trace
-                    .rows()
-                    .and_then(|rows| Some((rows.stream.as_deref()?, &rows.origin)));
-                BytecodeJob::new_resident(
-                    &admitted.batch,
-                    &admitted.claims,
-                    &challenges,
-                    bytecode,
-                    cache,
-                )
-            })
-            .map_err(device)?;
         let transcript = transcript.integer_prover_transcript();
         if let Some(records) = records {
             let (proof, point, terminals) = records.fold(
                 session,
-                layout,
+                uploaded,
                 &job,
-                (trace, rows),
+                trace,
                 (
                     proof,
                     &inputs,
@@ -208,10 +223,8 @@ where
             Ok((proof, Some((point, terminals))))
         } else {
             fold(
-                session,
-                layout,
-                job,
-                (trace, rows),
+                uploaded,
+                &job,
                 (&admitted, &challenges, &translation),
                 (transcript, out, &mut *sends),
                 checked,
@@ -243,10 +256,8 @@ where
 }
 
 fn fold<S: BitsCommitmentScheme>(
-    session: &CudaSession<'_>,
-    layout: &BytecodeLayout,
-    job: BytecodeJob,
-    (trace, rows): (&ExpandedTrace, &[BitsRow]),
+    uploaded: DeviceBytecode<'_>,
+    job: &BytecodeJob,
     (admitted, challenges, translation): (
         &Inputs,
         &MemoryBytecodeBatchChallenges<F128>,
@@ -260,15 +271,8 @@ fn fold<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
 ) -> Result<Folded, BinaryJoltProverError> {
     let committed = checked.preprocessing().key().is_some();
-    let job = job.for_plan(translation).map_err(device)?;
     let capture = |t: &ProverState<LaneKeccak>| EndState::capture(t).map_err(ReceiptError::Capture);
     let start = capture(transcript).map_err(device)?;
-    let uploaded = {
-        let _span = tracing::info_span!("cuda.memory.bytecode.upload").entered();
-        layout
-            .upload_resident(&job, session.context(), trace, rows, false)
-            .map_err(device)?
-    };
     let run = {
         let _span = tracing::info_span!("cuda.memory.bytecode.run").entered();
         uploaded.run(&start).map_err(device)?
@@ -276,7 +280,7 @@ fn fold<S: BitsCommitmentScheme>(
     let _span = tracing::info_span!("cuda.memory.bytecode.replay").entered();
     let mut verifier = replay_verifier(transcript);
     let (reduced, fields) =
-        replay_plain(&job, translation, &run, (transcript, out, sends)).map_err(device)?;
+        replay_plain(job, translation, &run, (transcript, out, sends)).map_err(device)?;
     let (proof, ..) =
         receipt(&run, &reduced.point, committed).ok_or_else(|| device(ReceiptError::Shape))?;
     let mut evidence = Decoded::hosted(BATCH, &mut verifier, &proof.rounds, fields);

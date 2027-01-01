@@ -16,14 +16,14 @@ use std::{
         mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError},
         Arc, Condvar, Mutex, PoisonError,
     },
-    thread::{self, available_parallelism, Builder, JoinHandle},
+    thread::{self, available_parallelism, Builder, JoinHandle, Scope},
     time::Instant,
 };
 
 use binary_jolt_arith::{
-    integer::MOpcode,
+    integer::{placement::RecordPlacement, MOpcode},
     straddle::{Pair, StraddleCycle},
-    Bytecode, CycleFacts, Variant, WORD_BYTES,
+    Bytecode, CycleFacts, Layout, Variant, WORD_BYTES,
 };
 use binary_jolt_isa::{PortWords, SecondWord, SourceTraceRow};
 use binary_jolt_pcs::{advise_large_buffer, release_large_slabs, snapshot::Snapshot};
@@ -32,6 +32,7 @@ use binary_jolt_tracer::segment::{
     Scout, Segment, SegmentData, SegmentStart, SEGMENT_ROWS,
 };
 use binary_jolt_verifier::{
+    admission::descriptor::DomainError,
     advice::CheckedAdvisedExecution,
     continuation::Continuation,
     error::BinaryJoltVerifierError,
@@ -55,27 +56,21 @@ use super::{
     check_execution_header,
     cut::{CutterBatchSnapshot, PortRam},
     legality::chunk_role,
-    placeholder_snapshot_identity,
+    padding_fact, placeholder_snapshot_identity,
     port_events::PortEvent,
     resources, set_statement_snapshot_out, AssembledChunk, BuiltChunk, ChunkAssembler,
-    ChunkBuilder, ChunkCaps, ChunkCutter, ChunkEnd, ChunkingError, CutChunk, EdgeQuery, PlannedCut,
-    PrecomputedExpandInput, RecycledChunkBuffers, ResidentSnapshot, SealSnapshot,
+    ChunkBuilder, ChunkCaps, ChunkCutter, ChunkEnd, ChunkingError, CutChunk, DeviceAssembledChunk,
+    EdgeQuery, PlannedCut, RecycledChunkBuffers, ResidentSnapshot, SealSnapshot,
 };
 use crate::{
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
+    family::{DeviceSidecars, ResidentBigintSource},
     key::StaticBytecode,
-    plane::BinaryJoltWitness,
+    plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness, DeviceExecId, SharedWords},
     prover::{advice::AdviceReplay, ProverPreprocessing, WitnessAdmission},
 };
-use expand::{
-    Chunk0StreamConfig, Chunk0StreamExpander, ExpandTableCache, Expansion, PendingPreExpandedChunk,
-    STREAM_BATCH_SEGMENTS,
-};
-pub(in crate::continuation) use expand::{
-    ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
-    MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
-};
+use expand::{ExpandTableCache, Expansion, SEGMENTS_PER_TASK};
 
 mod expand;
 mod forward;
@@ -94,7 +89,6 @@ pub struct ScoutCutter<'a, S: BitsCommitmentProver> {
     bytecode: &'a Bytecode,
     panic: bool,
     initial_ram: Vec<(u64, u64)>,
-    stream_chunk0: bool,
     cancel: Option<Arc<AtomicBool>>,
     #[cfg(test)]
     probe_test_hook: Option<ProbeTestHook>,
@@ -114,7 +108,6 @@ pub struct ScoutTimings {
     pub try_seg_ms: f64,
     pub boundary_ms: f64,
     pub publish_ms: f64,
-    pub stream_ms: f64,
     pub segments: usize,
     pub boundary_replays: usize,
 }
@@ -128,15 +121,84 @@ struct SlabCounts {
     record_counts: usize,
 }
 
+pub const SCOUT_BATCH_SIZE: usize = 32;
+// Worst-case per-batch reservation headroom (matching NativeSegmentSession::run_batch).
+const BATCH_TAPE_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 50;
+const BATCH_PORTS_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1);
+const BATCH_POST_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 25;
+
+/// Reserve the same batch headroom for a single unsplit execution as for a stream cut.
+pub fn reserve_scout_chunk(scout: &mut Scout, cycles: usize, domains: usize) {
+    SlabCounts::initial(cycles / SEGMENT_ROWS, domains).reserve(scout);
+}
+
 impl SlabCounts {
-    fn of(data: &SegmentData) -> Self {
+    fn initial(segments: usize, domains: usize) -> Self {
         Self {
-            tape: data.tape.len(),
-            checkpoints: data.checkpoints.len(),
-            ports: data.ports.len(),
-            post_words: data.post_words.len(),
-            record_counts: data.record_counts.len(),
+            tape: segments.saturating_mul(600).min(42_000_000) + BATCH_TAPE_HEADROOM,
+            checkpoints: segments + SCOUT_BATCH_SIZE,
+            ports: segments.saturating_mul(6).min(524_288) + BATCH_PORTS_HEADROOM,
+            post_words: segments.saturating_mul(48).min(4_194_304) + BATCH_POST_HEADROOM,
+            record_counts: (segments + 64).saturating_mul(domains),
         }
+    }
+
+    fn reserve(self, scout: &mut Scout) {
+        scout.reserve_slab(
+            self.tape,
+            self.checkpoints,
+            self.ports,
+            self.post_words,
+            self.record_counts,
+        );
+    }
+
+    fn prefault(self) -> SegmentData {
+        let mut slab = SegmentData::default();
+        // First touch must not queue behind static key construction on the Rayon pool.
+        fn touch<T: Copy>(buffer: &mut Vec<T>, target: usize, value: T) {
+            if buffer.try_reserve_exact(target).is_ok() {
+                for page in buffer
+                    .spare_capacity_mut()
+                    .iter_mut()
+                    .step_by(4096 / size_of::<T>())
+                {
+                    let _ = page.write(value);
+                }
+            }
+        }
+        thread::scope(|scope| {
+            if slab.tape.try_reserve_exact(self.tape).is_ok() {
+                for part in slab
+                    .tape
+                    .spare_capacity_mut()
+                    .chunks_mut(self.tape.div_ceil(3))
+                {
+                    let _ = Builder::new().spawn_scoped(scope, move || {
+                        for page in part.iter_mut().step_by(4096 / size_of::<u64>()) {
+                            let _ = page.write(0);
+                        }
+                    });
+                }
+            }
+            touch(&mut slab.record_counts, self.record_counts, 0);
+            touch(
+                &mut slab.checkpoints,
+                self.checkpoints,
+                Checkpoint::default(),
+            );
+            touch(&mut slab.post_words, self.post_words, 0);
+            touch(
+                &mut slab.ports,
+                self.ports,
+                PortRecord {
+                    cycle: 0,
+                    post_start: 0,
+                    post_count: 0,
+                },
+            );
+        });
+        slab
     }
 
     fn add(&mut self, data: &SegmentData) {
@@ -156,26 +218,46 @@ impl SlabCounts {
     }
 
     fn reserve_on(self, scout: &mut Scout, domains: usize) {
-        let pad = |n: usize| n.saturating_add(n / 4);
+        let data = scout.data();
+        let target = |peak: usize, cap: usize, extra: usize| {
+            let needed = peak.saturating_add(extra);
+            if cap >= needed {
+                cap
+            } else {
+                peak.saturating_add(peak / 4).saturating_add(extra)
+            }
+        };
+        let ports_floor = self.checkpoints.saturating_mul(6).min(524_288);
+        let post_floor = self.checkpoints.saturating_mul(48).min(4_194_304);
         scout.reserve_slab(
-            pad(self.tape).saturating_add(65_536),
-            self.checkpoints.saturating_add(16),
-            pad(self.ports).saturating_add(2_048),
-            pad(self.post_words).saturating_add(32_768),
-            pad(self.record_counts).saturating_add(domains.saturating_mul(64)),
+            target(self.tape, data.tape.capacity(), BATCH_TAPE_HEADROOM),
+            self.checkpoints
+                .saturating_add(SCOUT_BATCH_SIZE)
+                .max(data.checkpoints.capacity()),
+            target(
+                self.ports.max(ports_floor),
+                data.ports.capacity(),
+                BATCH_PORTS_HEADROOM,
+            ),
+            target(
+                self.post_words.max(post_floor),
+                data.post_words.capacity(),
+                BATCH_POST_HEADROOM,
+            ),
+            target(
+                self.record_counts,
+                data.record_counts.capacity(),
+                domains.saturating_mul(SCOUT_BATCH_SIZE),
+            ),
         );
     }
 }
 
 /// Samples per-segment phase timings after an exact prefix so hot scout loops
-/// avoid four `clock_gettime` calls per 1,024-row segment.
+/// avoid per-segment `clock_gettime` calls while timing batched native runs directly.
 #[derive(Default)]
 struct SegmentSampler {
     next_exact_ms: f64,
-    next_sampled_ms: f64,
-    next_sampled: usize,
-    next_total: usize,
-    next_countdown: usize,
     try_exact_ms: f64,
     try_sampled_ms: f64,
     try_sampled: usize,
@@ -188,30 +270,12 @@ impl SegmentSampler {
     // Prime stride avoids aliasing with power-of-two batch and streaming boundaries.
     const STRIDE: usize = 67;
 
-    fn start_next(&mut self) -> Option<Instant> {
-        let idx = self.next_total;
-        self.next_total += 1;
-        if idx < Self::EXACT_PREFIX {
-            return Some(Instant::now());
-        }
-        if self.next_countdown == 0 {
-            self.next_countdown = Self::STRIDE - 1;
-            return Some(Instant::now());
-        }
-        self.next_countdown -= 1;
-        None
+    fn start_next() -> Instant {
+        Instant::now()
     }
 
-    fn end_next(&mut self, started: Option<Instant>) {
-        if let Some(started) = started {
-            let ms = started.elapsed().as_secs_f64() * 1e3;
-            if self.next_total <= Self::EXACT_PREFIX {
-                self.next_exact_ms += ms;
-            } else {
-                self.next_sampled_ms += ms;
-                self.next_sampled += 1;
-            }
-        }
+    fn end_next(&mut self, started: Instant) {
+        self.next_exact_ms += started.elapsed().as_secs_f64() * 1e3;
     }
 
     fn start_try(&mut self) -> Option<Instant> {
@@ -241,13 +305,7 @@ impl SegmentSampler {
     }
 
     fn flush_into(&mut self, timings: &mut ScoutTimings) {
-        let next_tail = self.next_total.saturating_sub(Self::EXACT_PREFIX);
-        let next_est = if self.next_sampled > 0 {
-            self.next_sampled_ms * (next_tail as f64 / self.next_sampled as f64)
-        } else {
-            0.0
-        };
-        timings.next_seg_ms += self.next_exact_ms + next_est;
+        timings.next_seg_ms += self.next_exact_ms;
 
         let try_tail = self.try_total.saturating_sub(Self::EXACT_PREFIX);
         let try_est = if self.try_sampled > 0 {
@@ -276,7 +334,6 @@ pub struct PlannedChunk {
     classes: RecordClasses,
     log_K_ram: u8,
     boundary_replays: usize,
-    preexpanded: Option<PendingPreExpandedChunk>,
     timings: ScoutTimings,
 }
 
@@ -307,7 +364,13 @@ pub struct SkippedChunk {
     pub(super) snapshot: Option<SealSnapshot>,
 }
 
+enum FragmentCounts {
+    Slab(usize),
+    Boundary(Box<[u64]>),
+}
+
 struct PlannedFragment {
+    counts: FragmentCounts,
     data: Option<Arc<SegmentData>>,
     split: Option<Box<[ReplayCursor; 2]>>,
     entry: u64,
@@ -410,6 +473,364 @@ impl PlannedChunk {
             log_K_ram: self.log_K_ram,
         }
     }
+
+    pub fn end_word_zero(&self) -> u64 {
+        self.end.word_zero
+    }
+
+    pub fn padding_fact(&self, bytecode: &Bytecode) -> Result<CycleFacts, ChunkingError> {
+        padding_fact(bytecode, self.cut.ending, self.end.pc)
+    }
+
+    pub fn record_counts(&self) -> &[u64] {
+        &self.cut.record_counts
+    }
+
+    pub fn fragment_record_offsets(&self) -> &[u64] {
+        &self.fragment_record_offsets
+    }
+
+    pub fn fragment_count(&self) -> usize {
+        self.fragments.len()
+    }
+
+    pub fn fragment(&self, index: usize) -> Result<Fragment<'_>, ChunkingError> {
+        self.fragments
+            .get(index)
+            .ok_or(ChunkingError::Dimension)?
+            .fragment(&self.data)
+    }
+
+    /// Transfers this planned chunk's segments and boundary state for device
+    /// execution without running host `expand_columns`.
+    pub fn into_device_segments(self) -> DevicePlannedChunk {
+        DevicePlannedChunk(self)
+    }
+}
+
+/// One planned fragment and its per-domain record counts.
+pub struct DeviceSegmentFragment<'a> {
+    pub output_offset: usize,
+    pub fragment: Fragment<'a>,
+    pub record_counts: &'a [u64],
+}
+
+static NEXT_DEVICE_PLAN_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+/// Compact executor outputs passed to [`StagedDeviceChunk::finish`].
+pub struct DeviceChunkOutput {
+    pub exec_id: DeviceExecId,
+    pub sidecars: DeviceSidecars,
+    /// Flattened port `post_words` slice indexed by [`crate::family::DevicePortCall::post_start`].
+    pub post_words: Vec<u64>,
+    pub resident_bigint: Option<ResidentBigintSource>,
+}
+
+enum DeviceAdmissionMode {
+    Skip,
+    Plain,
+    Genesis {
+        replay: AdviceReplay,
+        context: Arc<CheckedAdvisedExecution>,
+    },
+    ResidentGenesis {
+        context: Arc<CheckedAdvisedExecution>,
+    },
+    Imported {
+        context: Arc<CheckedAdvisedExecution>,
+    },
+}
+
+/// A planned chunk whose boundary RAM copy and outgoing snapshot commit have
+/// already finished on the producer thread, ready to execute segments on the
+/// device and complete assembly via [`Self::finish`].
+pub struct StagedDeviceChunk {
+    index: usize,
+    cut: u32,
+    plan_token: u64,
+    program_digest: [u8; 32],
+    plan: Option<DevicePlannedChunk>,
+    layout: Layout,
+    cycles: usize,
+    committed_rows: usize,
+    admitted_rows: usize,
+    constant_tail: Option<usize>,
+    padding_selector: Option<usize>,
+    final_pc: u64,
+    capacity_policy: CapacityPolicy,
+    initial_ram: SharedWords,
+    initial_registers: Vec<u64>,
+    final_registers: Vec<u64>,
+    final_ram: Arc<Vec<u64>>,
+    io: MemoryLayout,
+    statement: Statement,
+    snapshot_out: Option<SealSnapshot>,
+    admission_mode: DeviceAdmissionMode,
+}
+
+impl Drop for StagedDeviceChunk {
+    fn drop(&mut self) {
+        if let Some(snapshot) = self.snapshot_out.take() {
+            snapshot.cancel();
+        }
+    }
+}
+
+impl StagedDeviceChunk {
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    pub fn cut_index(&self) -> u32 {
+        self.cut
+    }
+
+    pub fn plan_token(&self) -> u64 {
+        self.plan_token
+    }
+
+    pub fn program_digest(&self) -> [u8; 32] {
+        self.program_digest
+    }
+
+    pub fn plan(&self) -> Result<&DevicePlannedChunk, ChunkingError> {
+        self.plan.as_ref().ok_or(ChunkingError::Dimension)
+    }
+
+    /// Drops and recycles the chunk's planned `SegmentData` buffer once the
+    /// caller has packed it into a device executor input.
+    pub fn release_plan(&mut self) {
+        drop(self.plan.take());
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    pub fn cycles(&self) -> usize {
+        self.cycles
+    }
+
+    pub fn committed_rows(&self) -> usize {
+        self.committed_rows
+    }
+
+    pub fn statement(&self) -> &Statement {
+        &self.statement
+    }
+
+    /// Recycles the chunk's `SegmentData` buffer and builds the admitted
+    /// [`DeviceAssembledChunk`] from compact device executor sidecars.
+    pub fn finish<S: BitsCommitmentProver>(
+        mut self,
+        preprocessing: &ProverPreprocessing<S>,
+        output: DeviceChunkOutput,
+    ) -> Result<DeviceAssembledChunk, ChunkingError> {
+        let _span = info_span!("continuation.chunk.device.finish", chunk = self.index).entered();
+        drop(self.plan.take());
+        let program_digest = *preprocessing.program().binding_digest();
+        if output.exec_id.plan_token != self.plan_token
+            || output.exec_id.cut != self.cut
+            || output.exec_id.program != self.program_digest
+            || output.exec_id.program != program_digest
+        {
+            return Err(ChunkingError::Dimension);
+        }
+        let mut sidecars = output.sidecars;
+        if let Some(selector) = self.padding_selector {
+            let sel_sum: u64 = sidecars.selector_counts.counts.iter().sum();
+            if sel_sum == self.admitted_rows as u64 {
+                let slot = sidecars
+                    .selector_counts
+                    .counts
+                    .get_mut(selector)
+                    .ok_or(ChunkingError::Dimension)?;
+                *slot += (self.cycles - self.admitted_rows) as u64;
+            } else if sel_sum != self.cycles as u64 {
+                return Err(ChunkingError::Dimension);
+            }
+        }
+        let witness = DeviceChunkWitness::from_device_sidecars(DeviceChunkInputs {
+            layout: self.layout.clone(),
+            bytecode: preprocessing.shared_bytecode().clone(),
+            cycles: self.cycles,
+            constant_tail: self.constant_tail,
+            initial_ram: Arc::clone(&self.initial_ram),
+            initial_registers: mem::take(&mut self.initial_registers),
+            final_registers: mem::take(&mut self.final_registers),
+            final_ram: Arc::clone(&self.final_ram),
+            final_pc: self.final_pc,
+            capacity_policy: self.capacity_policy.clone(),
+            post_words: output.post_words,
+            io: self.io.clone(),
+            sidecars,
+            exec_id: Some(output.exec_id),
+        })?;
+        let admission_mode = mem::replace(&mut self.admission_mode, DeviceAdmissionMode::Skip);
+        let admission = match admission_mode {
+            DeviceAdmissionMode::Skip => None,
+            DeviceAdmissionMode::Plain => Some(
+                WitnessAdmission::admit_device_assembled(
+                    preprocessing,
+                    &self.statement,
+                    &witness,
+                    output.resident_bigint,
+                    None,
+                )?
+                .1,
+            ),
+            DeviceAdmissionMode::Genesis { replay, context } => Some(
+                WitnessAdmission::admit_device_genesis(
+                    preprocessing,
+                    &self.statement,
+                    &witness,
+                    output.resident_bigint,
+                    &replay,
+                    &context,
+                    None,
+                )?
+                .1,
+            ),
+            DeviceAdmissionMode::ResidentGenesis { context } => Some(
+                WitnessAdmission::admit_device_resident_genesis(
+                    preprocessing,
+                    &self.statement,
+                    &witness,
+                    output.resident_bigint,
+                    &context,
+                    None,
+                )?
+                .1,
+            ),
+            DeviceAdmissionMode::Imported { context } => Some(
+                WitnessAdmission::admit_device_imported(
+                    preprocessing,
+                    &self.statement,
+                    &witness,
+                    output.resident_bigint,
+                    &context,
+                    None,
+                )?
+                .1,
+            ),
+        };
+        let statement = self.statement.clone();
+        let snapshot_out = self.snapshot_out.take();
+        Ok(DeviceAssembledChunk {
+            statement,
+            witness,
+            snapshot_out,
+            admission,
+        })
+    }
+}
+
+/// A planned chunk detached for device execution; dropping recycles its
+/// `SegmentData` and record-offset buffers back to the scout.
+pub struct DevicePlannedChunk(PlannedChunk);
+
+impl DevicePlannedChunk {
+    pub fn index(&self) -> usize {
+        self.0.index()
+    }
+
+    pub fn admitted_rows(&self) -> usize {
+        self.0.admitted_rows()
+    }
+
+    pub fn is_terminal(&self) -> bool {
+        self.0.is_terminal()
+    }
+
+    pub fn declared_profile(&self) -> Option<&CapacityProfile> {
+        self.0.declared_profile()
+    }
+
+    pub fn geometry(&self) -> PlannedCut {
+        self.0.geometry()
+    }
+
+    pub fn snapshot_out_log_words(&self) -> Result<Option<u8>, ChunkingError> {
+        self.0.snapshot_out_log_words()
+    }
+
+    pub fn m_record_counts(&self) -> Result<[usize; MOpcode::ALL.len()], ChunkingError> {
+        self.0.m_record_counts()
+    }
+
+    pub fn family_descriptor<S: BitsCommitmentProver>(
+        &self,
+        preprocessing: &ProverPreprocessing<S>,
+        statement: &Statement,
+        log_T: TraceExponent,
+    ) -> Result<FamilyDescriptor, ChunkingError> {
+        self.0.family_descriptor(preprocessing, statement, log_T)
+    }
+
+    pub fn start_pc(&self) -> u64 {
+        self.0.start.pc
+    }
+
+    pub fn end_pc(&self) -> u64 {
+        self.0.end.pc
+    }
+
+    pub fn end_word_zero(&self) -> u64 {
+        self.0.end.word_zero
+    }
+
+    pub fn start_registers(&self) -> &[u64; 32] {
+        &self.0.start.registers
+    }
+
+    pub fn end_registers(&self) -> &[u64; 32] {
+        &self.0.end.registers
+    }
+
+    pub fn bulk_data(&self) -> &SegmentData {
+        &self.0.data
+    }
+
+    pub fn record_counts(&self) -> &[u64] {
+        &self.0.cut.record_counts
+    }
+
+    pub fn fragment_record_offsets(&self) -> &[u64] {
+        &self.0.fragment_record_offsets
+    }
+
+    pub fn fragment_count(&self) -> usize {
+        self.0.fragments.len()
+    }
+
+    pub fn fragment(&self, index: usize) -> Result<DeviceSegmentFragment<'_>, ChunkingError> {
+        let planned = self
+            .0
+            .fragments
+            .get(index)
+            .ok_or(ChunkingError::Dimension)?;
+        let stride = self.0.cut.record_counts.len();
+        let record_counts = match &planned.counts {
+            FragmentCounts::Slab(start) => self
+                .0
+                .data
+                .record_counts
+                .get(*start..)
+                .and_then(|tail| tail.get(..stride)),
+            FragmentCounts::Boundary(counts) => (counts.len() == stride).then_some(counts.as_ref()),
+        }
+        .ok_or(ChunkingError::Dimension)?;
+        Ok(DeviceSegmentFragment {
+            output_offset: planned.output_offset,
+            fragment: planned.fragment(&self.0.data)?,
+            record_counts,
+        })
+    }
+
+    /// Exact padding row used for cycles `admitted_rows .. cycles`.
+    pub fn padding_fact(&self, bytecode: &Bytecode) -> Result<CycleFacts, ChunkingError> {
+        padding_fact(bytecode, self.0.cut.ending, self.0.end.pc)
+    }
 }
 
 impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
@@ -440,7 +861,6 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
             bytecode: self.assembly.preprocessing.bytecode(),
             panic: self.assembly.statement.device.panic,
             initial_ram: self.assembly.initial_ram,
-            stream_chunk0: false,
             cancel: None,
             #[cfg(test)]
             probe_test_hook: None,
@@ -457,7 +877,6 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
             bytecode: self.assembly.preprocessing.bytecode(),
             panic: self.assembly.statement.device.panic,
             initial_ram: self.assembly.initial_ram.clone(),
-            stream_chunk0: false,
             cancel: None,
             #[cfg(test)]
             probe_test_hook: None,
@@ -486,14 +905,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         self.cutter.record_domains()
     }
 
-    /// Expands chunk-0 segments incrementally on idle Rayon workers while the
-    /// scout runs on the calling thread.
-    #[must_use]
-    pub fn with_chunk0_streaming(mut self) -> Self {
-        self.stream_chunk0 = true;
-        self
-    }
-
     /// Stops scouting between segments once `cancel` is observed true.
     #[must_use]
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
@@ -516,7 +927,22 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
 
     /// Runs the scout on the calling thread and delivers completed plans in order.
     pub fn plan_execution<E>(
+        self,
+        start: impl FnOnce(RecordDomains, &[(u64, u64)]) -> Result<Scout, E>,
+        check_halt: impl FnOnce(&Scout) -> Result<(), E>,
+        consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
+    ) -> Result<Option<ScoutedExecution>, E>
+    where
+        E: From<ChunkingError>,
+    {
+        RecordPlacement::with_selection_cache(true, || {
+            thread::scope(|scope| self.plan_execution_cached(scope, start, check_halt, consume))
+        })
+    }
+
+    fn plan_execution_cached<'scope, E>(
         mut self,
+        scope: &'scope Scope<'scope, '_>,
         start: impl FnOnce(RecordDomains, &[(u64, u64)]) -> Result<Scout, E>,
         check_halt: impl FnOnce(&Scout) -> Result<(), E>,
         mut consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
@@ -524,19 +950,36 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
     where
         E: From<ChunkingError>,
     {
+        let budget = self
+            .cutter
+            .record_budget()
+            .ok_or(ChunkingError::Dimension)?;
+        let count = budget.domain_count();
+        let segments = self.cutter.cycles / SEGMENT_ROWS;
+        let initial = SlabCounts::initial(segments, count);
+        let warm = !self.cutter.has_run_profile()
+            && self.cutter.cycles >= (1 << 25)
+            && initial.record_counts <= (1 << 23)
+            && self
+                .cutter
+                .memory_limit
+                .is_none_or(|bytes| bytes >= 4 << 30);
+        let first_slab =
+            warm.then(|| Builder::new().spawn_scoped(scope, move || initial.prefault()));
         let domains = self.record_domains()?;
-        let count = domains.count();
         let mut scout = start(domains, &mem::take(&mut self.initial_ram))?;
+        if let Some(Ok(handle)) = first_slab {
+            let _wait = info_span!("trace.scout.slab_wait").entered();
+            if let Ok(slab) = handle.join() {
+                scout.install_recycled_slab(slab);
+            }
+        }
         if self.cutter.has_run_profile() {
             return self.forward(scout, check_halt, consume, count);
         }
-        let classes = self
-            .cutter
-            .record_budget()
-            .ok_or(ChunkingError::Dimension)?
-            .classes();
+        let classes = budget.classes();
         let (chunk_slab_tx, chunk_slab_rx) = sync_channel::<SegmentData>(2);
-        let (stream_slab_tx, stream_slab_rx) = sync_channel::<SegmentData>(2);
+        let mut next_prefetch = 0;
         let (offsets_tx, offsets_rx) = sync_channel::<Vec<u64>>(2);
         let cut_state_started = Instant::now();
         let start_checkpoint = scout.cut_state().checkpoint;
@@ -557,65 +1000,14 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             slab_recycle: Some(chunk_slab_tx),
             offsets_recycle: Some(offsets_tx),
         };
-        let disable_chunk0_stream =
-            env::var_os("BINARY_JOLT_DISABLE_CHUNK0_STREAM").is_some_and(|value| value == "1");
-        let mut chunk0_expander = (self.stream_chunk0
-            && !disable_chunk0_stream
-            && self.cutter.index == 0
-            && plan.start.row == 0)
-            .then(|| {
-                Chunk0StreamExpander::new(Box::new(Chunk0StreamConfig {
-                    bytecode: self.cutter.preprocessing.shared_bytecode().clone(),
-                    io: self.cutter.statement.device.memory_layout.clone(),
-                    cycles: self.cutter.cycles,
-                    log_K_bytecode: self.bytecode.log_K(),
-                    lowest_address: self.bytecode.lowest_address(),
-                    configuration: self.bytecode.configuration(),
-                    classes,
-                    stride: count,
-                    expander: plan.expander.clone(),
-                    expand_cache: Arc::clone(&plan.expand_cache),
-                    slab_recycle: Some(stream_slab_tx),
-                    verifier: S::probe_verifier(self.cutter.preprocessing.verifier()),
-                    genesis: Box::new(self.cutter.statement.clone()),
-                    log_T: self.cutter.log_T,
-                }))
-            });
-        let (mut peak_fragments, mut peak_offsets) = if self.cutter.cycles >= (1 << 22) {
-            let segments = self.cutter.cycles / SEGMENT_ROWS;
-            (segments.saturating_add(16), segments.saturating_mul(count))
-        } else {
-            (0, 0)
-        };
-        if chunk0_expander.is_some() {
-            scout.reserve_slab(
-                STREAM_BATCH_SEGMENTS.saturating_mul(512),
-                STREAM_BATCH_SEGMENTS.saturating_add(4),
-                256,
-                512,
-                STREAM_BATCH_SEGMENTS.saturating_mul(count),
-            );
-            plan.fragments.reserve(STREAM_BATCH_SEGMENTS);
-            plan.fragment_record_offsets
-                .reserve(STREAM_BATCH_SEGMENTS.saturating_mul(count));
-        } else if self.cutter.cycles >= (1 << 22) {
-            let segments = self.cutter.cycles / SEGMENT_ROWS;
-            scout.reserve_slab(
-                segments
-                    .saturating_mul(512)
-                    .min(36_000_000)
-                    .saturating_add(65_536),
-                segments.saturating_add(16),
-                8_192,
-                65_536,
-                segments
-                    .saturating_mul(count)
-                    .saturating_add(count.saturating_mul(64)),
-            );
+        let (mut peak_fragments, mut peak_offsets) = (0, 0);
+        if self.cutter.cycles >= (1 << 22) {
+            peak_fragments = segments + 16;
+            peak_offsets = segments.div_ceil(SEGMENTS_PER_TASK).saturating_mul(count);
+            initial.reserve(&mut scout);
             plan.fragments.reserve(peak_fragments);
             plan.fragment_record_offsets.reserve(peak_offsets);
         }
-        let mut chunk0_highest_word = 0_u64;
         let mut chunk_slab = SlabCounts::default();
         let mut peak_slab = SlabCounts::default();
         let mut straddles = 0;
@@ -632,7 +1024,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let mut spare_batch: Option<PendingBatch> = None;
         let mut chunk_span =
             Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
-        let mut segment = Segment::default();
+        let mut batch_segments = vec![Segment::default(); SCOUT_BATCH_SIZE];
         // Resolve earlier speculative cuts before reporting a later segment error.
         let segment_result = loop {
             if self
@@ -645,197 +1037,350 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 return Ok(None);
             }
-            let seg_started = sampler.start_next();
-            let next_segment = scout.next_segment_into(&mut segment);
-            sampler.end_next(seg_started);
-            match next_segment {
-                Ok(true) => {}
-                Ok(false) => break Ok(()),
-                Err(error) => break Err(error),
+            // One slab can be in replay while a second is queued and a third is
+            // being written. Only fault a successor when no reader has returned one.
+            if warm
+                && next_prefetch < 2
+                && self.cutter.index == next_prefetch
+                && self.cutter.row_count() >= (1 << 24)
+            {
+                next_prefetch += 1;
+                if let Some(tx) = plan.slab_recycle.clone() {
+                    match chunk_slab_rx.try_recv() {
+                        Ok(slab) => {
+                            let _ = tx.try_send(slab);
+                        }
+                        Err(_) => {
+                            let _ = Builder::new().spawn_scoped(scope, move || {
+                                let _ = tx.try_send(initial.prefault());
+                            });
+                        }
+                    }
+                }
             }
-            let seg_start = scout.segment_start();
-            timings.segments += 1;
-            straddles += segment.census.straddles;
-            let census = &segment.census;
-            if self.cutter.index == 0 {
-                chunk0_highest_word = chunk0_highest_word.max(census.highest_word);
-            }
-            let from =
-                usize::try_from(census.record_start).map_err(|_| ChunkingError::Dimension)?;
-            let entry_row = scout.data().checkpoints[segment.entry as usize].row;
-            let Some(to) = from.checked_add(count) else {
-                return Err(ChunkingError::Dimension.into());
-            };
-
-            if probe_pool.is_some()
+            let batch_cap = if probe_pool.is_some()
                 && scout.pending_refusal().is_none()
                 && self.cutter.can_defer_joint_checks()
             {
-                let mut rejected_batch: Option<PendingBatch> = None;
-                let mut pool_failed = false;
-                let mut deferred_handled = false;
-                let mut try_started: Option<Instant> = None;
-                if let Some(pool) = probe_pool.as_mut() {
-                    if pending_batch
-                        .as_ref()
-                        .is_some_and(|batch| batch.segments.len() >= MAX_PENDING_SEGMENTS)
-                    {
-                        let drain_started = Instant::now();
-                        let status = pool.drain_blocking();
-                        timings.try_seg_ms += drain_started.elapsed().as_secs_f64() * 1e3;
-                        match status {
-                            DrainStatus::Admitted => {
-                                spare_batch = pending_batch.take();
-                                scout.set_retain_undo(false);
-                            }
-                            status @ (DrainStatus::Rejected | DrainStatus::WorkerFailed) => {
-                                pool_failed = status == DrainStatus::WorkerFailed;
-                                let Some(mut batch) = pending_batch.take() else {
-                                    return Err(ChunkingError::Dimension.into());
-                                };
-                                let Some(start) = seg_start else {
-                                    return Err(ChunkingError::Dimension.into());
-                                };
-                                batch.segments.push((segment, start));
-                                rejected_batch = Some(batch);
-                            }
-                        }
-                    }
-                    if rejected_batch.is_none() {
-                        try_started = sampler.start_try();
-                        let Some(added) = scout.data().record_counts.get(from..to) else {
-                            return Err(ChunkingError::Dimension.into());
-                        };
-                        match self.cutter.classify_deferred_segment(census, added) {
-                            DeferredSegment::FastAccepted { any_added } => {
-                                if let Some(batch) = pending_batch.as_mut() {
+                let rem_rows = self
+                    .cutter
+                    .row_limit()
+                    .saturating_sub(self.cutter.row_count());
+                (rem_rows / SEGMENT_ROWS).clamp(1, SCOUT_BATCH_SIZE)
+            } else {
+                1
+            };
+            let seg_started = SegmentSampler::start_next();
+            let next_batch = scout.next_segments_into(&mut batch_segments[..batch_cap]);
+            sampler.end_next(seg_started);
+            let (produced, base_start) = match next_batch {
+                Ok((0, _)) => break Ok(()),
+                Ok(batch) => batch,
+                Err(error) => break Err(error),
+            };
+            for i in 0..produced {
+                let segment = batch_segments[i];
+                let seg_start = base_start.map(|start| SegmentStart {
+                    entry: start.entry + i as u64,
+                    ..start
+                });
+                let is_last_in_batch = i + 1 == produced;
+                let seg_has_refusal = is_last_in_batch && scout.pending_refusal().is_some();
+                timings.segments += 1;
+                straddles += segment.census.straddles;
+                let census = &segment.census;
+                let from =
+                    usize::try_from(census.record_start).map_err(|_| ChunkingError::Dimension)?;
+                let entry_row = scout.data().checkpoints[segment.entry as usize].row;
+                let Some(to) = from.checked_add(count) else {
+                    return Err(ChunkingError::Dimension.into());
+                };
+
+                if probe_pool.is_some() && !seg_has_refusal && self.cutter.can_defer_joint_checks()
+                {
+                    let mut rejected_batch: Option<PendingBatch> = None;
+                    let mut pool_failed = false;
+                    let mut deferred_handled = false;
+                    let mut try_started: Option<Instant> = None;
+                    if let Some(pool) = probe_pool.as_mut() {
+                        if pending_batch
+                            .as_ref()
+                            .is_some_and(|batch| batch.segments.len() >= MAX_PENDING_SEGMENTS)
+                        {
+                            let drain_started = Instant::now();
+                            let status = pool.drain_blocking();
+                            timings.try_seg_ms += drain_started.elapsed().as_secs_f64() * 1e3;
+                            match status {
+                                DrainStatus::Admitted => {
+                                    spare_batch = pending_batch.take();
+                                }
+                                status @ (DrainStatus::Rejected | DrainStatus::WorkerFailed) => {
+                                    pool_failed = status == DrainStatus::WorkerFailed;
+                                    let Some(mut batch) = pending_batch.take() else {
+                                        return Err(ChunkingError::Dimension.into());
+                                    };
                                     let Some(start) = seg_start else {
                                         return Err(ChunkingError::Dimension.into());
                                     };
                                     batch.segments.push((segment, start));
+                                    rejected_batch = Some(batch);
                                 }
-                                plan.add_fragment(
-                                    &segment,
-                                    entry_row,
-                                    None,
-                                    any_added.then_some(added),
-                                )?;
-                                if pending_batch.is_some()
-                                    && (pool.has_ready()
-                                        || (self.cutter.index == 0
-                                            && plan.fragments.len() >= STREAM_BATCH_SEGMENTS))
-                                {
-                                    pool.poll_nonblocking();
-                                    if pool.worker_failed || pool.rejected {
+                            }
+                        }
+                        if rejected_batch.is_none() {
+                            try_started = sampler.start_try();
+                            let Some(added) = scout.data().record_counts.get(from..to) else {
+                                return Err(ChunkingError::Dimension.into());
+                            };
+                            match self.cutter.classify_deferred_segment(census, added) {
+                                DeferredSegment::FastAccepted { any_added } => {
+                                    if let Some(batch) = pending_batch.as_mut() {
+                                        let Some(start) = seg_start else {
+                                            return Err(ChunkingError::Dimension.into());
+                                        };
+                                        batch.segments.push((segment, start));
+                                    }
+                                    plan.add_fragment(
+                                        &segment,
+                                        entry_row,
+                                        None,
+                                        any_added.then_some(added),
+                                    )?;
+                                    if pending_batch.is_some() && pool.has_ready() {
+                                        pool.poll_nonblocking();
+                                        if pool.worker_failed || pool.rejected {
+                                            sampler.end_try(try_started.take());
+                                            let drain_started = Instant::now();
+                                            pool_failed =
+                                                pool.drain_blocking() == DrainStatus::WorkerFailed;
+                                            timings.try_seg_ms +=
+                                                drain_started.elapsed().as_secs_f64() * 1e3;
+                                            rejected_batch = pending_batch.take();
+                                        } else if pool.is_idle() {
+                                            spare_batch = pending_batch.take();
+                                        }
+                                    }
+                                    deferred_handled = rejected_batch.is_none();
+                                }
+                                DeferredSegment::NeedProbes {
+                                    joint,
+                                    probes,
+                                    m_added,
+                                } => {
+                                    let Some(start) = seg_start else {
+                                        return Err(ChunkingError::Dimension.into());
+                                    };
+                                    if pending_batch.is_none() {
+                                        pending_batch = Some(PendingBatch::capture_reusing(
+                                            &self.cutter,
+                                            &plan,
+                                            spare_batch.take(),
+                                        ));
+                                    }
+                                    if let Some(batch) = pending_batch.as_mut() {
+                                        batch.segments.push((segment, start));
+                                    }
+                                    if !self.cutter.commit_deferred_segment(census, added, m_added)
+                                    {
+                                        return Err(ChunkingError::Dimension.into());
+                                    }
+                                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                                    pool.submit_probes(joint, probes);
+                                    deferred_handled = true;
+                                }
+                                DeferredSegment::NeedReplay { state, m_added } => {
+                                    let Some(start) = seg_start else {
+                                        return Err(ChunkingError::Dimension.into());
+                                    };
+                                    let job =
+                                        build_replay_job(&segment, scout.data(), entry_row, state)?;
+                                    if pending_batch.is_none() {
+                                        pending_batch = Some(PendingBatch::capture_reusing(
+                                            &self.cutter,
+                                            &plan,
+                                            spare_batch.take(),
+                                        ));
+                                    }
+                                    if let Some(batch) = pending_batch.as_mut() {
+                                        batch.segments.push((segment, start));
+                                    }
+                                    if !self.cutter.commit_deferred_segment(census, added, m_added)
+                                    {
+                                        return Err(ChunkingError::Dimension.into());
+                                    }
+                                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                                    pool.submit_replay(job);
+                                    deferred_handled = true;
+                                }
+                                DeferredSegment::SyncRequired => {
+                                    if pending_batch.is_some() {
                                         sampler.end_try(try_started.take());
                                         let drain_started = Instant::now();
-                                        pool_failed =
-                                            pool.drain_blocking() == DrainStatus::WorkerFailed;
+                                        let status = pool.drain_blocking();
                                         timings.try_seg_ms +=
                                             drain_started.elapsed().as_secs_f64() * 1e3;
-                                        rejected_batch = pending_batch.take();
-                                    } else if pool.is_idle() {
-                                        spare_batch = pending_batch.take();
-                                        scout.set_retain_undo(false);
-                                        scout.clear_undo();
-                                    }
-                                }
-                                deferred_handled = rejected_batch.is_none();
-                            }
-                            DeferredSegment::NeedProbes {
-                                joint,
-                                probes,
-                                m_added,
-                            } => {
-                                let Some(start) = seg_start else {
-                                    return Err(ChunkingError::Dimension.into());
-                                };
-                                if pending_batch.is_none() {
-                                    pending_batch = Some(PendingBatch::capture_reusing(
-                                        &self.cutter,
-                                        &plan,
-                                        spare_batch.take(),
-                                    ));
-                                }
-                                if let Some(batch) = pending_batch.as_mut() {
-                                    batch.segments.push((segment, start));
-                                }
-                                if !self.cutter.commit_deferred_segment(census, added, m_added) {
-                                    return Err(ChunkingError::Dimension.into());
-                                }
-                                plan.add_fragment(&segment, entry_row, None, Some(added))?;
-                                scout.set_retain_undo(true);
-                                pool.submit_probes(joint, probes);
-                                deferred_handled = true;
-                            }
-                            DeferredSegment::NeedReplay { state, m_added } => {
-                                let Some(start) = seg_start else {
-                                    return Err(ChunkingError::Dimension.into());
-                                };
-                                let job =
-                                    build_replay_job(&segment, scout.data(), entry_row, state)?;
-                                if pending_batch.is_none() {
-                                    pending_batch = Some(PendingBatch::capture_reusing(
-                                        &self.cutter,
-                                        &plan,
-                                        spare_batch.take(),
-                                    ));
-                                }
-                                if let Some(batch) = pending_batch.as_mut() {
-                                    batch.segments.push((segment, start));
-                                }
-                                if !self.cutter.commit_deferred_segment(census, added, m_added) {
-                                    return Err(ChunkingError::Dimension.into());
-                                }
-                                plan.add_fragment(&segment, entry_row, None, Some(added))?;
-                                scout.set_retain_undo(true);
-                                pool.submit_replay(job);
-                                deferred_handled = true;
-                            }
-                            DeferredSegment::SyncRequired => {
-                                if pending_batch.is_some() {
-                                    sampler.end_try(try_started.take());
-                                    let drain_started = Instant::now();
-                                    let status = pool.drain_blocking();
-                                    timings.try_seg_ms +=
-                                        drain_started.elapsed().as_secs_f64() * 1e3;
-                                    match status {
-                                        DrainStatus::Admitted => {
-                                            // Keep `undo` intact for `segment`'s synchronous cut;
-                                            // stop retaining for subsequent segments.
-                                            spare_batch = pending_batch.take();
-                                            scout.set_retain_undo(false);
-                                        }
-                                        status @ (DrainStatus::Rejected
-                                        | DrainStatus::WorkerFailed) => {
-                                            pool_failed = status == DrainStatus::WorkerFailed;
-                                            let Some(mut batch) = pending_batch.take() else {
-                                                return Err(ChunkingError::Dimension.into());
-                                            };
-                                            let Some(start) = seg_start else {
-                                                return Err(ChunkingError::Dimension.into());
-                                            };
-                                            batch.segments.push((segment, start));
-                                            rejected_batch = Some(batch);
+                                        match status {
+                                            DrainStatus::Admitted => {
+                                                spare_batch = pending_batch.take();
+                                            }
+                                            status @ (DrainStatus::Rejected
+                                            | DrainStatus::WorkerFailed) => {
+                                                pool_failed = status == DrainStatus::WorkerFailed;
+                                                let Some(mut batch) = pending_batch.take() else {
+                                                    return Err(ChunkingError::Dimension.into());
+                                                };
+                                                let Some(start) = seg_start else {
+                                                    return Err(ChunkingError::Dimension.into());
+                                                };
+                                                batch.segments.push((segment, start));
+                                                rejected_batch = Some(batch);
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    if pool_failed {
+                        shutdown_failed_pool(&mut probe_pool, &mut probe_error);
+                    }
+                    sampler.end_try(try_started);
+                    if let Some(mut batch) = rejected_batch {
+                        for (j, &seg) in batch_segments[(i + 1)..produced].iter().enumerate() {
+                            timings.segments += 1;
+                            straddles += seg.census.straddles;
+                            let start = base_start
+                                .map(|s| SegmentStart {
+                                    entry: s.entry + (i + 1 + j) as u64,
+                                    ..s
+                                })
+                                .ok_or(ChunkingError::Dimension)?;
+                            batch.segments.push((seg, start));
+                        }
+                        let keep_going = self.replay_rejected_batch(
+                            batch,
+                            count,
+                            scout.pending_refusal().is_some(),
+                            &mut scout,
+                            &mut plan,
+                            &chunk_slab_rx,
+                            &offsets_rx,
+                            &mut chunk_slab,
+                            &mut peak_slab,
+                            &mut peak_fragments,
+                            &mut peak_offsets,
+                            &mut timings,
+                            &mut sampler,
+                            &mut chunk_span,
+                            &mut consume,
+                        )?;
+                        if let Some(err) = probe_error.take() {
+                            return Err(err.into());
+                        }
+                        if !keep_going {
+                            if let Some(pool) = probe_pool.take() {
+                                pool.shutdown()?;
+                            }
+                            return Ok(None);
+                        }
+                        break;
+                    }
+                    if deferred_handled {
+                        continue;
+                    }
+                } else if pending_batch.is_some() {
+                    let try_started = Instant::now();
+                    let status = probe_pool.as_mut().map(ScoutProbePool::drain_blocking);
+                    timings.try_seg_ms += try_started.elapsed().as_secs_f64() * 1e3;
+                    if let Some(status) = status {
+                        match status {
+                            DrainStatus::Admitted => {
+                                spare_batch = pending_batch.take();
+                            }
+                            DrainStatus::Rejected | DrainStatus::WorkerFailed => {
+                                if status == DrainStatus::WorkerFailed {
+                                    shutdown_failed_pool(&mut probe_pool, &mut probe_error);
+                                }
+                                let mut batch =
+                                    pending_batch.take().ok_or(ChunkingError::Dimension)?;
+                                for (j, &seg) in batch_segments[i..produced].iter().enumerate() {
+                                    if j > 0 {
+                                        timings.segments += 1;
+                                        straddles += seg.census.straddles;
+                                    }
+                                    let start = base_start
+                                        .map(|s| SegmentStart {
+                                            entry: s.entry + (i + j) as u64,
+                                            ..s
+                                        })
+                                        .ok_or(ChunkingError::Dimension)?;
+                                    batch.segments.push((seg, start));
+                                }
+                                let keep_going = self.replay_rejected_batch(
+                                    batch,
+                                    count,
+                                    scout.pending_refusal().is_some(),
+                                    &mut scout,
+                                    &mut plan,
+                                    &chunk_slab_rx,
+                                    &offsets_rx,
+                                    &mut chunk_slab,
+                                    &mut peak_slab,
+                                    &mut peak_fragments,
+                                    &mut peak_offsets,
+                                    &mut timings,
+                                    &mut sampler,
+                                    &mut chunk_span,
+                                    &mut consume,
+                                )?;
+                                if let Some(err) = probe_error.take() {
+                                    return Err(err.into());
+                                }
+                                if !keep_going {
+                                    if let Some(pool) = probe_pool.take() {
+                                        pool.shutdown()?;
+                                    }
+                                    return Ok(None);
+                                }
+                                break;
+                            }
+                        }
+                    }
                 }
-                if pool_failed {
-                    shutdown_failed_pool(&mut probe_pool, &mut probe_error);
+
+                let Some(added) = scout.data().record_counts.get(from..to) else {
+                    return Err(ChunkingError::Dimension.into());
+                };
+                let try_started = sampler.start_try();
+                if !seg_has_refusal && self.cutter.try_segment(census, added) {
+                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                    sampler.end_try(try_started);
+                    continue;
                 }
                 sampler.end_try(try_started);
-                if let Some(batch) = rejected_batch {
+
+                if !is_last_in_batch {
+                    let mut batch =
+                        PendingBatch::capture_reusing(&self.cutter, &plan, spare_batch.take());
+                    for (j, &seg) in batch_segments[i..produced].iter().enumerate() {
+                        if j > 0 {
+                            timings.segments += 1;
+                            straddles += seg.census.straddles;
+                        }
+                        let start = base_start
+                            .map(|s| SegmentStart {
+                                entry: s.entry + (i + j) as u64,
+                                ..s
+                            })
+                            .ok_or(ChunkingError::Dimension)?;
+                        batch.segments.push((seg, start));
+                    }
                     let keep_going = self.replay_rejected_batch(
                         batch,
                         count,
-                        false,
+                        scout.pending_refusal().is_some(),
                         &mut scout,
                         &mut plan,
-                        &mut chunk0_expander,
                         &chunk_slab_rx,
                         &offsets_rx,
                         &mut chunk_slab,
@@ -847,369 +1392,161 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         &mut chunk_span,
                         &mut consume,
                     )?;
-                    if let Some(err) = probe_error.take() {
-                        return Err(err.into());
-                    }
                     if !keep_going {
                         if let Some(pool) = probe_pool.take() {
                             pool.shutdown()?;
                         }
                         return Ok(None);
                     }
-                    continue;
+                    break;
                 }
-                if deferred_handled {
-                    if pending_batch.is_none()
-                        && self.cutter.index == 0
-                        && plan.fragments.len() >= STREAM_BATCH_SEGMENTS
-                    {
-                        if let Some(expander) = chunk0_expander.as_mut() {
-                            let ram = self
-                                .cutter
-                                .current_log_K_ram()
-                                .unwrap_or(0)
-                                .max(chunk0_highest_word.bit_width() as u8);
-                            if expander.is_active() || expander.can_start(ram) {
-                                let stream_started = Instant::now();
-                                let end_row = usize::try_from(
-                                    scout
-                                        .checkpoint()
-                                        .row
-                                        .checked_sub(plan.start.row)
-                                        .ok_or(ChunkingError::Dimension)?,
-                                )
-                                .map_err(|_| ChunkingError::Dimension)?;
-                                let end_offsets = plan.classes.offsets(&plan.counts)?;
-                                let slab = Arc::new(
-                                    scout.take_segment_slab_reusing(stream_slab_rx.try_recv().ok()),
-                                );
-                                let batch_slab = SlabCounts::of(&slab);
-                                chunk_slab.add(&slab);
-                                batch_slab.reserve_on(&mut scout, count);
-                                let fragments = mem::replace(
-                                    &mut plan.fragments,
-                                    Vec::with_capacity(STREAM_BATCH_SEGMENTS),
-                                );
-                                let offsets = mem::replace(
-                                    &mut plan.fragment_record_offsets,
-                                    Vec::with_capacity(STREAM_BATCH_SEGMENTS.saturating_mul(count)),
-                                );
-                                expander.push_batch(
-                                    fragments,
-                                    offsets,
-                                    slab,
-                                    end_row,
-                                    &end_offsets,
-                                    ram,
-                                    self.cutter.current_census(),
-                                )?;
-                                timings.stream_ms += stream_started.elapsed().as_secs_f64() * 1e3;
-                            }
-                        }
-                    }
-                    continue;
-                }
-            } else if pending_batch.is_some() {
-                let try_started = Instant::now();
-                let status = probe_pool.as_mut().map(ScoutProbePool::drain_blocking);
-                timings.try_seg_ms += try_started.elapsed().as_secs_f64() * 1e3;
-                if let Some(status) = status {
-                    match status {
-                        DrainStatus::Admitted => {
-                            spare_batch = pending_batch.take();
-                            scout.set_retain_undo(false);
-                        }
-                        DrainStatus::Rejected | DrainStatus::WorkerFailed => {
-                            if status == DrainStatus::WorkerFailed {
-                                shutdown_failed_pool(&mut probe_pool, &mut probe_error);
-                            }
-                            let mut batch = pending_batch.take().ok_or(ChunkingError::Dimension)?;
-                            let start = seg_start.ok_or(ChunkingError::Dimension)?;
-                            batch.segments.push((segment, start));
-                            let last_has_refusal = scout.pending_refusal().is_some();
-                            let keep_going = self.replay_rejected_batch(
-                                batch,
-                                count,
-                                last_has_refusal,
-                                &mut scout,
-                                &mut plan,
-                                &mut chunk0_expander,
-                                &chunk_slab_rx,
-                                &offsets_rx,
-                                &mut chunk_slab,
-                                &mut peak_slab,
-                                &mut peak_fragments,
-                                &mut peak_offsets,
-                                &mut timings,
-                                &mut sampler,
-                                &mut chunk_span,
-                                &mut consume,
-                            )?;
-                            if let Some(err) = probe_error.take() {
-                                return Err(err.into());
-                            }
-                            if !keep_going {
-                                if let Some(pool) = probe_pool.take() {
-                                    pool.shutdown()?;
-                                }
-                                return Ok(None);
-                            }
-                            continue;
-                        }
-                    }
-                }
-            }
 
-            let Some(added) = scout.data().record_counts.get(from..to) else {
-                return Err(ChunkingError::Dimension.into());
-            };
-            let try_started = sampler.start_try();
-            if scout.pending_refusal().is_none() && self.cutter.try_segment(census, added) {
-                plan.add_fragment(&segment, entry_row, None, Some(added))?;
-                sampler.end_try(try_started);
-                if self.cutter.index == 0 && plan.fragments.len() >= STREAM_BATCH_SEGMENTS {
-                    if let Some(expander) = chunk0_expander.as_mut() {
-                        let ram = self
-                            .cutter
-                            .current_log_K_ram()
-                            .unwrap_or(0)
-                            .max(chunk0_highest_word.bit_width() as u8);
-                        if expander.is_active() || expander.can_start(ram) {
-                            let stream_started = Instant::now();
-                            let end_row = usize::try_from(
-                                scout
-                                    .checkpoint()
-                                    .row
-                                    .checked_sub(plan.start.row)
-                                    .ok_or(ChunkingError::Dimension)?,
-                            )
-                            .map_err(|_| ChunkingError::Dimension)?;
-                            let end_offsets = plan.classes.offsets(&plan.counts)?;
-                            let slab = Arc::new(
-                                scout.take_segment_slab_reusing(stream_slab_rx.try_recv().ok()),
-                            );
-                            let batch_slab = SlabCounts::of(&slab);
-                            chunk_slab.add(&slab);
-                            batch_slab.reserve_on(&mut scout, count);
-                            let fragments = mem::replace(
-                                &mut plan.fragments,
-                                Vec::with_capacity(STREAM_BATCH_SEGMENTS),
-                            );
-                            let offsets = mem::replace(
-                                &mut plan.fragment_record_offsets,
-                                Vec::with_capacity(STREAM_BATCH_SEGMENTS.saturating_mul(count)),
-                            );
-                            expander.push_batch(
-                                fragments,
-                                offsets,
-                                slab,
-                                end_row,
-                                &end_offsets,
-                                ram,
-                                self.cutter.current_census(),
-                            )?;
-                            timings.stream_ms += stream_started.elapsed().as_secs_f64() * 1e3;
-                        }
-                    }
-                }
-                continue;
-            }
-            sampler.end_try(try_started);
-
-            let cut_span = info_span!("trace.cut", chunk = self.cutter.index).entered();
-            let boundary_started = Instant::now();
-            let mut cuts = Vec::new();
-            let mut cycle = usize::try_from(entry_row).map_err(|_| ChunkingError::Dimension)?;
-            let mut chunk_start = plan.start.row;
-            plan.boundary_replays += 1;
-            timings.boundary_replays += 1;
-            let replayed = scout
-                .replay_boundary(&segment, |row, replay| {
-                    let (fact, straddle) = lower(self.bytecode, cycle, &row.row, row.second_word)?;
-                    cycle += 1;
-                    let event = row.port.map(PortEvent::Call).or(straddle);
-                    if let Some(mut cut) = self.cutter.push_source(fact, event.as_ref())? {
-                        let end = u64::try_from(cut.admitted_rows())
-                            .ok()
-                            .and_then(|rows| chunk_start.checked_add(rows))
-                            .ok_or(ChunkingError::Dimension)?;
-                        chunk_start = end;
-                        let end = replay.cut_at(end)?;
-                        let successor = mem::replace(&mut cut.successor, Ok(()));
-                        cuts.push((cut, end));
-                        successor?;
-                    }
-                    Ok::<_, ChunkingError>(())
-                })
-                .map_err(ChunkingError::from)?;
-            timings.boundary_ms += boundary_started.elapsed().as_secs_f64() * 1e3;
-            if cuts.is_empty() {
-                drop(cut_span);
-                replayed?;
-                let counts = scout
-                    .data()
-                    .record_counts
-                    .get(from..)
-                    .ok_or(ChunkingError::Dimension)?;
-                plan.add_fragment(&segment, entry_row, None, Some(counts))?;
-                if self.cutter.index == 0
-                    && scout.pending_refusal().is_none()
-                    && plan.fragments.len() >= STREAM_BATCH_SEGMENTS
-                {
-                    if let Some(expander) = chunk0_expander.as_mut() {
-                        let ram = self
-                            .cutter
-                            .current_log_K_ram()
-                            .unwrap_or(0)
-                            .max(chunk0_highest_word.bit_width() as u8);
-                        if expander.is_active() || expander.can_start(ram) {
-                            let stream_started = Instant::now();
-                            let end_row = usize::try_from(
-                                scout
-                                    .checkpoint()
-                                    .row
-                                    .checked_sub(plan.start.row)
-                                    .ok_or(ChunkingError::Dimension)?,
-                            )
-                            .map_err(|_| ChunkingError::Dimension)?;
-                            let end_offsets = plan.classes.offsets(&plan.counts)?;
-                            let slab = Arc::new(
-                                scout.take_segment_slab_reusing(stream_slab_rx.try_recv().ok()),
-                            );
-                            let batch_slab = SlabCounts::of(&slab);
-                            chunk_slab.add(&slab);
-                            batch_slab.reserve_on(&mut scout, count);
-                            let fragments = mem::replace(
-                                &mut plan.fragments,
-                                Vec::with_capacity(STREAM_BATCH_SEGMENTS),
-                            );
-                            let offsets = mem::replace(
-                                &mut plan.fragment_record_offsets,
-                                Vec::with_capacity(STREAM_BATCH_SEGMENTS.saturating_mul(count)),
-                            );
-                            expander.push_batch(
-                                fragments,
-                                offsets,
-                                slab,
-                                end_row,
-                                &end_offsets,
-                                ram,
-                                self.cutter.current_census(),
-                            )?;
-                            timings.stream_ms += stream_started.elapsed().as_secs_f64() * 1e3;
-                        }
-                    }
-                }
-                continue;
-            }
-            let (tail, remainder, remaining_records) = {
-                let publish_started = Instant::now();
-                let (mut data, mut versions) =
-                    scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
-                chunk_slab.add(&data);
-                let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
-                let first_cut = tail.checkpoints.len() as u64;
-                tail.checkpoints
-                    .extend(cuts.iter().map(|(_, end)| *end.checkpoint()));
-                let mut remaining_records = tail.record_counts.clone();
-                let tail = Arc::new(tail);
-                timings.publish_ms += publish_started.elapsed().as_secs_f64() * 1e3;
-                drop(cut_span);
-                drop(chunk_span.take());
-                let last_chunk_slab = mem::take(&mut chunk_slab);
-                peak_slab.max_with(last_chunk_slab);
-                for ((cut, end), exit) in cuts.into_iter().zip(first_cut..) {
-                    let entry_row = tail.checkpoints[remainder.entry as usize].row;
-                    let port_end = end
-                        .port_cursor()
-                        .checked_sub(segment.port_start)
-                        .ok_or(ChunkingError::Dimension)?;
-                    if end.checkpoint().row > entry_row {
-                        let added: Vec<_> = cut
-                            .record_counts
-                            .iter()
-                            .zip(&plan.counts)
-                            .map(|(total, prefix)| {
-                                total.checked_sub(*prefix).ok_or(ChunkingError::Dimension)
-                            })
-                            .collect::<Result<_, _>>()?;
-                        for (remaining, added) in remaining_records.iter_mut().zip(&added) {
-                            *remaining = remaining
-                                .checked_sub(*added)
+                let cut_span = info_span!("trace.cut", chunk = self.cutter.index).entered();
+                let boundary_started = Instant::now();
+                let mut cuts = Vec::new();
+                let mut cycle = usize::try_from(entry_row).map_err(|_| ChunkingError::Dimension)?;
+                let mut chunk_start = plan.start.row;
+                plan.boundary_replays += 1;
+                timings.boundary_replays += 1;
+                let replayed = scout
+                    .replay_boundary(&segment, |row, replay| {
+                        let (fact, straddle) =
+                            lower(self.bytecode, cycle, &row.row, row.second_word)?;
+                        cycle += 1;
+                        let event = row.port.map(PortEvent::Call).or(straddle);
+                        if let Some(mut cut) = self.cutter.push_source(fact, event.as_ref())? {
+                            let end = u64::try_from(cut.admitted_rows())
+                                .ok()
+                                .and_then(|rows| chunk_start.checked_add(rows))
                                 .ok_or(ChunkingError::Dimension)?;
+                            chunk_start = end;
+                            let end = replay.cut_at(end)?;
+                            let successor = mem::replace(&mut cut.successor, Ok(()));
+                            cuts.push((cut, end));
+                            successor?;
                         }
-                        let fragment = Segment {
-                            exit,
-                            port_end,
-                            ..remainder
-                        };
-                        plan.add_fragment(&fragment, entry_row, Some(&tail), Some(&added))?;
+                        Ok::<_, ChunkingError>(())
+                    })
+                    .map_err(ChunkingError::from)?;
+                timings.boundary_ms += boundary_started.elapsed().as_secs_f64() * 1e3;
+                if cuts.is_empty() {
+                    drop(cut_span);
+                    replayed?;
+                    let counts = scout
+                        .data()
+                        .record_counts
+                        .get(from..)
+                        .ok_or(ChunkingError::Dimension)?;
+                    plan.add_fragment(&segment, entry_row, None, Some(counts))?;
+                    continue;
+                }
+                let (tail, remainder, remaining_records) = {
+                    let publish_started = Instant::now();
+                    let (mut data, mut versions) =
+                        scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
+                    chunk_slab.add(&data);
+                    let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
+                    let first_cut = tail.checkpoints.len() as u64;
+                    tail.checkpoints
+                        .extend(cuts.iter().map(|(_, end)| *end.checkpoint()));
+                    let mut remaining_records = tail.record_counts.clone();
+                    let tail = Arc::new(tail);
+                    timings.publish_ms += publish_started.elapsed().as_secs_f64() * 1e3;
+                    drop(cut_span);
+                    drop(chunk_span.take());
+                    let last_chunk_slab = mem::take(&mut chunk_slab);
+                    peak_slab.max_with(last_chunk_slab);
+                    for ((cut, end), exit) in cuts.into_iter().zip(first_cut..) {
+                        let entry_row = tail.checkpoints[remainder.entry as usize].row;
+                        let port_end = end
+                            .port_cursor()
+                            .checked_sub(segment.port_start)
+                            .ok_or(ChunkingError::Dimension)?;
+                        if end.checkpoint().row > entry_row {
+                            let added: Vec<_> = cut
+                                .record_counts
+                                .iter()
+                                .zip(&plan.counts)
+                                .map(|(total, prefix)| {
+                                    total.checked_sub(*prefix).ok_or(ChunkingError::Dimension)
+                                })
+                                .collect::<Result<_, _>>()?;
+                            for (remaining, added) in remaining_records.iter_mut().zip(&added) {
+                                *remaining = remaining
+                                    .checked_sub(*added)
+                                    .ok_or(ChunkingError::Dimension)?;
+                            }
+                            let fragment = Segment {
+                                exit,
+                                port_end,
+                                ..remainder
+                            };
+                            plan.add_fragment(&fragment, entry_row, Some(&tail), Some(&added))?;
+                        }
+                        remainder.entry = exit;
+                        remainder.port_start = port_end;
+                        let pub_cut_started = Instant::now();
+                        let end = info_span!("trace.cut.publish", chunk = cut.index)
+                            .in_scope(|| versions.publish(&end, &tail))
+                            .map_err(ChunkingError::from)?;
+                        let ram = ChunkRam::Boundary(Image::new(end.ram)?);
+                        let cut_data = mem::take(&mut data);
+                        timings.publish_ms += pub_cut_started.elapsed().as_secs_f64() * 1e3;
+                        peak_fragments = peak_fragments.max(plan.fragments.len());
+                        peak_offsets = peak_offsets.max(plan.fragment_record_offsets.len());
+                        sampler.flush_into(&mut timings);
+                        let chunk_timings = mem::take(&mut timings);
+                        if !consume(plan.cut_with_timings(
+                            cut,
+                            &end.checkpoint,
+                            ram,
+                            cut_data,
+                            chunk_timings,
+                        )?)? {
+                            if let Some(pool) = probe_pool.take() {
+                                pool.shutdown()?;
+                            }
+                            return Ok(None);
+                        }
                     }
-                    remainder.entry = exit;
-                    remainder.port_start = port_end;
-                    let pub_cut_started = Instant::now();
-                    let end = info_span!("trace.cut.publish", chunk = cut.index)
-                        .in_scope(|| versions.publish(&end, &tail.tape))
-                        .map_err(ChunkingError::from)?;
-                    let ram = ChunkRam::Boundary(Image::new(end.ram)?);
-                    let cut_data = mem::take(&mut data);
-                    timings.publish_ms += pub_cut_started.elapsed().as_secs_f64() * 1e3;
-                    let stream_finish_started = Instant::now();
-                    let (chunk_data, preexpanded) = finish_chunk0_stream(
-                        &mut chunk0_expander,
-                        &mut plan,
-                        &cut,
-                        &end.checkpoint,
-                        cut_data,
+                    (tail, remainder, remaining_records)
+                };
+                if scout.data().tape.capacity() == 0 {
+                    if let Ok(spare) = chunk_slab_rx.try_recv() {
+                        scout.install_recycled_slab(spare);
+                    }
+                }
+                peak_slab.reserve_on(&mut scout, count);
+                if let Ok(mut recycled) = offsets_rx.try_recv() {
+                    recycled.clear();
+                    if plan.fragment_record_offsets.is_empty() {
+                        plan.fragment_record_offsets = recycled;
+                    }
+                }
+                plan.fragments
+                    .reserve(peak_fragments.saturating_sub(plan.fragments.len()));
+                plan.fragment_record_offsets
+                    .reserve(peak_offsets.saturating_sub(plan.fragment_record_offsets.len()));
+                replayed?;
+                chunk_span = Some(
+                    info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered(),
+                );
+                if remainder.entry != remainder.exit
+                    && tail.checkpoints[remainder.entry as usize].row
+                        < tail.checkpoints[remainder.exit as usize].row
+                {
+                    plan.add_fragment(
+                        &remainder,
+                        tail.checkpoints[remainder.entry as usize].row,
+                        Some(&tail),
+                        Some(&remaining_records),
                     )?;
-                    timings.stream_ms += stream_finish_started.elapsed().as_secs_f64() * 1e3;
-                    peak_fragments = peak_fragments.max(plan.fragments.len());
-                    peak_offsets = peak_offsets.max(plan.fragment_record_offsets.len());
-                    sampler.flush_into(&mut timings);
-                    let chunk_timings = mem::take(&mut timings);
-                    if !consume(plan.cut_with_preexpanded(
-                        cut,
-                        &end.checkpoint,
-                        ram,
-                        chunk_data,
-                        preexpanded,
-                        chunk_timings,
-                    )?)? {
-                        if let Some(pool) = probe_pool.take() {
-                            pool.shutdown()?;
-                        }
-                        return Ok(None);
-                    }
-                }
-                (tail, remainder, remaining_records)
-            };
-            if let Ok(spare) = chunk_slab_rx.try_recv() {
-                scout.install_recycled_slab(spare);
-            }
-            peak_slab.reserve_on(&mut scout, count);
-            if let Ok(mut recycled) = offsets_rx.try_recv() {
-                recycled.clear();
-                if plan.fragment_record_offsets.is_empty() {
-                    plan.fragment_record_offsets = recycled;
                 }
             }
-            plan.fragments
-                .reserve(peak_fragments.saturating_sub(plan.fragments.len()));
-            plan.fragment_record_offsets
-                .reserve(peak_offsets.saturating_sub(plan.fragment_record_offsets.len()));
-            replayed?;
-            chunk_span =
-                Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
-            if remainder.entry != remainder.exit
-                && tail.checkpoints[remainder.entry as usize].row
-                    < tail.checkpoints[remainder.exit as usize].row
-            {
-                plan.add_fragment(
-                    &remainder,
-                    tail.checkpoints[remainder.entry as usize].row,
-                    Some(&tail),
-                    Some(&remaining_records),
-                )?;
+            if let Some(pool) = probe_pool.as_mut() {
+                // A sparse ladder crossing may require a complete placement search.
+                // Publish it in this native batch so later segments hide that work.
+                pool.flush_staged();
             }
         };
         if let (Some(pool), Some(batch)) = (probe_pool.as_mut(), pending_batch) {
@@ -1217,10 +1554,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             let status = pool.drain_blocking();
             timings.try_seg_ms += try_started.elapsed().as_secs_f64() * 1e3;
             match status {
-                DrainStatus::Admitted => {
-                    scout.set_retain_undo(false);
-                    scout.clear_undo();
-                }
+                DrainStatus::Admitted => {}
                 DrainStatus::Rejected | DrainStatus::WorkerFailed => {
                     if status == DrainStatus::WorkerFailed {
                         shutdown_failed_pool(&mut probe_pool, &mut probe_error);
@@ -1231,7 +1565,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         false,
                         &mut scout,
                         &mut plan,
-                        &mut chunk0_expander,
                         &chunk_slab_rx,
                         &offsets_rx,
                         &mut chunk_slab,
@@ -1274,18 +1607,13 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let data = scout.take_data();
         timings.publish_ms += publish_started.elapsed().as_secs_f64() * 1e3;
         drop(finish);
-        let stream_started = Instant::now();
-        let (chunk_data, preexpanded) =
-            finish_chunk0_stream(&mut chunk0_expander, &mut plan, &cut, &end, data)?;
-        timings.stream_ms += stream_started.elapsed().as_secs_f64() * 1e3;
         sampler.flush_into(&mut timings);
         let chunk_timings = mem::take(&mut timings);
-        if !consume(plan.cut_with_preexpanded(
+        if !consume(plan.cut_with_timings(
             cut,
             &end,
             ChunkRam::Terminal(Box::new(scout)),
-            chunk_data,
-            preexpanded,
+            data,
             chunk_timings,
         )?)? {
             return Ok(None);
@@ -1308,7 +1636,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         last_has_refusal: bool,
         scout: &mut Scout,
         plan: &mut ExecutionPlan,
-        chunk0_expander: &mut Option<Chunk0StreamExpander>,
         chunk_slab_rx: &Receiver<SegmentData>,
         offsets_rx: &Receiver<Vec<u64>>,
         chunk_slab: &mut SlabCounts,
@@ -1330,7 +1657,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let slab_port_origin = scout.port_origin();
         let slab_post_origin = scout.post_origin();
         let batch_end_cursor = scout.cursor();
-        scout.set_retain_undo(false);
         let keep_going = {
             let (data, mut versions) =
                 scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
@@ -1448,29 +1774,19 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     port_start = port_end;
                     let pub_cut_started = Instant::now();
                     let end = info_span!("trace.cut.publish", chunk = cut.index)
-                        .in_scope(|| versions.publish(&end, &slab.tape))
+                        .in_scope(|| versions.publish(&end, &slab))
                         .map_err(ChunkingError::from)?;
                     let ram = ChunkRam::Boundary(Image::new(end.ram)?);
                     timings.publish_ms += pub_cut_started.elapsed().as_secs_f64() * 1e3;
-                    let stream_finish_started = Instant::now();
-                    let (chunk_data, preexpanded) = finish_chunk0_stream(
-                        chunk0_expander,
-                        plan,
-                        &cut,
-                        &end.checkpoint,
-                        SegmentData::default(),
-                    )?;
-                    timings.stream_ms += stream_finish_started.elapsed().as_secs_f64() * 1e3;
                     *peak_fragments = (*peak_fragments).max(plan.fragments.len());
                     *peak_offsets = (*peak_offsets).max(plan.fragment_record_offsets.len());
                     sampler.flush_into(timings);
                     let chunk_timings = mem::take(timings);
-                    if !consume(plan.cut_with_preexpanded(
+                    if !consume(plan.cut_with_timings(
                         cut,
                         &end.checkpoint,
                         ram,
-                        chunk_data,
-                        preexpanded,
+                        SegmentData::default(),
                         chunk_timings,
                     )?)? {
                         keep_going = false;
@@ -1521,9 +1837,10 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             }
             keep_going
         };
-        scout.clear_undo();
-        if let Ok(spare) = chunk_slab_rx.try_recv() {
-            scout.install_recycled_slab(spare);
+        if scout.data().tape.capacity() == 0 {
+            if let Ok(spare) = chunk_slab_rx.try_recv() {
+                scout.install_recycled_slab(spare);
+            }
         }
         peak_slab.reserve_on(scout, count);
         Ok(keep_going)
@@ -1531,7 +1848,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
 }
 
 const DEFAULT_SCOUT_PROBE_THREADS: usize = 4;
-const MAX_PENDING_SEGMENTS: usize = 4096;
+const MAX_PENDING_SEGMENTS: usize = 32_768;
 
 fn max_worker_threads() -> usize {
     available_parallelism().map_or(1, NonZeroUsize::get)
@@ -1585,8 +1902,8 @@ impl Drop for ProbeJobGuard<'_> {
                     .queue
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
-                guard.0.clear();
-                guard.1 = true;
+                guard.jobs.clear();
+                guard.stop = true;
             }
             self.shared.notify.notify_all();
             let _ = self.tx.send(ProbeOutcome::WorkerPanicked);
@@ -1636,7 +1953,10 @@ impl PendingBatch {
                 old.segments.clear();
                 (old.counts, old.segments)
             }
-            None => (Vec::new(), Vec::new()),
+            None => (
+                Vec::with_capacity(plan.counts.len()),
+                Vec::with_capacity(MAX_PENDING_SEGMENTS + SCOUT_BATCH_SIZE),
+            ),
         };
         counts.extend_from_slice(&plan.counts);
         Self {
@@ -1667,8 +1987,14 @@ struct SegmentReplayJob {
     state: Box<(RecordBudget, JointBudget)>,
 }
 
+struct ProbeQueue {
+    jobs: VecDeque<ProbeWork>,
+    stop: bool,
+    waiting: usize,
+}
+
 struct ProbeShared {
-    queue: Mutex<(VecDeque<ProbeWork>, bool)>,
+    queue: Mutex<ProbeQueue>,
     notify: Condvar,
     done: AtomicU64,
 }
@@ -1677,6 +2003,7 @@ struct ScoutProbePool {
     shared: Arc<ProbeShared>,
     results: Receiver<ProbeOutcome>,
     workers: Vec<JoinHandle<()>>,
+    staged: Vec<ProbeWork>,
     dispatched: u64,
     completed: u64,
     rejected: bool,
@@ -1709,7 +2036,11 @@ impl ScoutProbePool {
             verifiers.push(S::probe_verifier(verifier)?);
         }
         let shared = Arc::new(ProbeShared {
-            queue: Mutex::new((VecDeque::new(), false)),
+            queue: Mutex::new(ProbeQueue {
+                jobs: VecDeque::new(),
+                stop: false,
+                waiting: 0,
+            }),
             notify: Condvar::new(),
             done: AtomicU64::new(0),
         });
@@ -1725,54 +2056,61 @@ impl ScoutProbePool {
             #[cfg(test)]
             let panic_jobs = hook.map(|hook| Arc::clone(&hook.panic_jobs));
             let Ok(handle) = Builder::new().name("scout-probe".into()).spawn(move || {
-                let mut replay_state = expander.replay_state();
-                loop {
-                    let work = {
-                        let mut guard = shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
-                        loop {
-                            if let Some(work) = guard.0.pop_front() {
-                                break work;
+                RecordPlacement::with_selection_cache(true, || {
+                    let mut replay_state = expander.replay_state();
+                    loop {
+                        let work = {
+                            let mut guard =
+                                shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
+                            loop {
+                                if let Some(work) = guard.jobs.pop_front() {
+                                    break work;
+                                }
+                                if guard.stop {
+                                    return;
+                                }
+                                guard.waiting += 1;
+                                guard = shared
+                                    .notify
+                                    .wait(guard)
+                                    .unwrap_or_else(PoisonError::into_inner);
+                                guard.waiting -= 1;
                             }
-                            if guard.1 {
-                                return;
+                        };
+                        let job_guard = ProbeJobGuard {
+                            shared: &shared,
+                            tx: &result_tx,
+                            completed: false,
+                        };
+                        #[cfg(test)]
+                        if let Some(remaining) = panic_jobs.as_ref() {
+                            let inject = remaining
+                                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                                    n.checked_sub(1)
+                                })
+                                .is_ok();
+                            assert!(!inject, "injected probe worker panic");
+                        }
+                        let ok = match work {
+                            ProbeWork::Probes { joint, probes } => {
+                                probes.into_iter().all(|(census, ram)| {
+                                    joint.admits_exact_for(&worker_verifier, &census, Some(ram))
+                                })
                             }
-                            guard = shared
-                                .notify
-                                .wait(guard)
-                                .unwrap_or_else(PoisonError::into_inner);
+                            ProbeWork::Replay(mut job) => verify_replay_job(
+                                &worker_verifier,
+                                &expander,
+                                &mut replay_state,
+                                &bytecode,
+                                &io,
+                                &mut job,
+                            ),
+                        };
+                        if !job_guard.finish(ok) {
+                            return;
                         }
-                    };
-                    let job_guard = ProbeJobGuard {
-                        shared: &shared,
-                        tx: &result_tx,
-                        completed: false,
-                    };
-                    #[cfg(test)]
-                    if let Some(remaining) = panic_jobs.as_ref() {
-                        let inject = remaining
-                            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
-                            .is_ok();
-                        assert!(!inject, "injected probe worker panic");
                     }
-                    let ok = match work {
-                        ProbeWork::Probes { joint, probes } => {
-                            probes.into_iter().all(|(census, ram)| {
-                                joint.admits_exact_for(&worker_verifier, &census, Some(ram))
-                            })
-                        }
-                        ProbeWork::Replay(mut job) => verify_replay_job(
-                            &worker_verifier,
-                            &expander,
-                            &mut replay_state,
-                            &bytecode,
-                            &io,
-                            &mut job,
-                        ),
-                    };
-                    if !job_guard.finish(ok) {
-                        return;
-                    }
-                }
+                });
             }) else {
                 break;
             };
@@ -1785,6 +2123,7 @@ impl ScoutProbePool {
             shared,
             results,
             workers,
+            staged: Vec::with_capacity(SCOUT_BATCH_SIZE),
             dispatched: 0,
             completed: 0,
             rejected: false,
@@ -1793,16 +2132,29 @@ impl ScoutProbePool {
     }
 
     fn submit_work(&mut self, work: ProbeWork) {
-        {
+        self.staged.push(work);
+        self.dispatched += 1;
+    }
+
+    fn flush_staged(&mut self) {
+        if self.staged.is_empty() {
+            return;
+        }
+        let count = self.staged.len();
+        let wake = {
             let mut guard = self
                 .shared
                 .queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            guard.0.push_back(work);
+            guard.jobs.extend(self.staged.drain(..));
+            guard.waiting.min(count)
+        };
+        if wake == 1 {
+            self.shared.notify.notify_one();
+        } else if wake > 1 {
+            self.shared.notify.notify_all();
         }
-        self.shared.notify.notify_one();
-        self.dispatched += 1;
     }
 
     fn submit_probes(&mut self, joint: Box<JointBudget>, probes: Vec<(ChunkCensus, u8)>) {
@@ -1843,10 +2195,23 @@ impl ScoutProbePool {
     }
 
     fn drain_blocking(&mut self) -> DrainStatus {
+        let _wait = info_span!(
+            "trace.scout.probe_wait",
+            pending = self.dispatched - self.completed
+        )
+        .entered();
         if self.worker_failed {
+            self.staged.clear();
             self.completed = self.dispatched;
             self.rejected = false;
             return DrainStatus::WorkerFailed;
+        }
+        if self.rejected {
+            let dropped = self.staged.len() as u64;
+            self.staged.clear();
+            self.dispatched -= dropped;
+        } else {
+            self.flush_staged();
         }
         while self.completed < self.dispatched {
             match self.results.recv() {
@@ -1882,8 +2247,8 @@ impl ScoutProbePool {
                 .queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            guard.0.clear();
-            guard.1 = true;
+            guard.jobs.clear();
+            guard.stop = true;
         }
         self.shared.notify.notify_all();
     }
@@ -2079,7 +2444,19 @@ impl ExecutionPlan {
         else {
             return Err(ChunkingError::Dimension);
         };
+        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+            self.fragment_record_offsets.extend_from_slice(&self.counts);
+        }
+        let source = if data.is_some() {
+            FragmentCounts::Boundary(counts.ok_or(ChunkingError::Dimension)?.into())
+        } else {
+            FragmentCounts::Slab(
+                usize::try_from(fragment.census.record_start)
+                    .map_err(|_| ChunkingError::Dimension)?,
+            )
+        };
         self.fragments.push(PlannedFragment {
+            counts: source,
             data: data.cloned(),
             split: None,
             entry: fragment.entry,
@@ -2087,10 +2464,18 @@ impl ExecutionPlan {
             ports: fragment.port_start..fragment.port_end,
             output_offset,
         });
-        self.fragment_record_offsets.extend_from_slice(&self.counts);
         if let Some(counts) = counts {
-            for (total, segment) in self.counts.iter_mut().zip(counts) {
-                *total += segment;
+            let (total_chunks, total_tail) = self.counts.as_chunks_mut::<8>();
+            let (seg_chunks, seg_tail) = counts.as_chunks::<8>();
+            for (tc, sc) in total_chunks.iter_mut().zip(seg_chunks) {
+                if sc.iter().fold(0_u64, |acc, &v| acc | v) != 0 {
+                    for (t, &s) in tc.iter_mut().zip(sc) {
+                        *t += s;
+                    }
+                }
+            }
+            for (t, &s) in total_tail.iter_mut().zip(seg_tail) {
+                *t += s;
             }
         }
         Ok(())
@@ -2111,7 +2496,11 @@ impl ExecutionPlan {
         else {
             return Err(ChunkingError::Dimension);
         };
+        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+            self.fragment_record_offsets.extend_from_slice(&self.counts);
+        }
         self.fragments.push(PlannedFragment {
+            counts: FragmentCounts::Boundary(counts.into()),
             data: Some(data),
             split: Some(split),
             entry: 0,
@@ -2119,7 +2508,6 @@ impl ExecutionPlan {
             ports,
             output_offset,
         });
-        self.fragment_record_offsets.extend_from_slice(&self.counts);
         for (total, segment) in self.counts.iter_mut().zip(counts) {
             *total += segment;
         }
@@ -2133,16 +2521,15 @@ impl ExecutionPlan {
         ram: ChunkRam,
         data: SegmentData,
     ) -> Result<PlannedChunk, ChunkingError> {
-        self.cut_with_preexpanded(cut, end, ram, data, None, ScoutTimings::default())
+        self.cut_with_timings(cut, end, ram, data, ScoutTimings::default())
     }
 
-    fn cut_with_preexpanded(
+    fn cut_with_timings(
         &mut self,
         cut: CutChunk,
         end: &Checkpoint,
         ram: ChunkRam,
         data: SegmentData,
-        preexpanded: Option<PendingPreExpandedChunk>,
         timings: ScoutTimings,
     ) -> Result<PlannedChunk, ChunkingError> {
         let log_K_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
@@ -2162,45 +2549,9 @@ impl ExecutionPlan {
             fragment_record_offsets: mem::take(&mut self.fragment_record_offsets),
             log_K_ram,
             boundary_replays: mem::take(&mut self.boundary_replays),
-            preexpanded,
             timings,
         })
     }
-}
-
-fn finish_chunk0_stream(
-    expander: &mut Option<Chunk0StreamExpander>,
-    plan: &mut ExecutionPlan,
-    cut: &CutChunk,
-    end: &Checkpoint,
-    data: SegmentData,
-) -> Result<(SegmentData, Option<PendingPreExpandedChunk>), ChunkingError> {
-    if cut.index != 0 {
-        return Ok((data, None));
-    }
-    let Some(active) = expander.take() else {
-        return Ok((data, None));
-    };
-    if !active.is_active() {
-        return Ok((data, None));
-    }
-    let final_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
-    let totals = plan.classes.offsets(&cut.record_counts)?;
-    let fragments = mem::take(&mut plan.fragments);
-    let offsets = mem::take(&mut plan.fragment_record_offsets);
-    let preexpanded = active.submit_finish(
-        fragments,
-        offsets,
-        Box::new(data),
-        cut.admitted_rows(),
-        cut.ending,
-        end.pc,
-        end.word_zero,
-        &totals,
-        final_ram,
-        cut.census.map(Box::new),
-    )?;
-    Ok((SegmentData::default(), preexpanded))
 }
 
 impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
@@ -2264,7 +2615,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             port_starts,
             port_words,
             precompile_records,
-            expand_scratch,
         ) = if let Some(RecycledChunkBuffers {
             columns,
             final_ram,
@@ -2272,7 +2622,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             port_starts,
             port_words,
             precompile_records,
-            expand_scratch,
         }) = self.retirement.as_ref().and_then(|slot| slot.recycle())
         {
             (
@@ -2282,18 +2631,9 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                 port_starts,
                 port_words,
                 precompile_records,
-                expand_scratch,
             )
         } else {
-            (
-                None,
-                None,
-                None,
-                Vec::new(),
-                Vec::new(),
-                None,
-                ExpandInputScratch::default(),
-            )
+            (None, None, None, Vec::new(), Vec::new(), None)
         };
         // Expand directly at the admitted family layout when admitting so admission skips recoding.
         let layout = if self.admit {
@@ -2429,7 +2769,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             port_starts,
             port_words,
             precompile_records,
-            expand_scratch,
             record_precompiles,
             layout,
             bytecode: self.preprocessing.shared_bytecode().clone(),
@@ -2439,7 +2778,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             initial_registers: self.registers.clone(),
             final_ram,
             final_ram_words: words,
-            defer_relayout: self.should_admit_chunk(index),
         };
         let built = match boundary {
             BoundaryMode::DeferredChunk0 {
@@ -2462,7 +2800,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                 struct AdmittedChunk0 {
                     statement: Statement,
                     witness: BinaryJoltWitness,
-                    expand_input: Option<Arc<PrecomputedExpandInput>>,
                     admission: Option<WitnessAdmission>,
                     r_out: Vec<u64>,
                     sparse: Vec<(u64, u64)>,
@@ -2557,7 +2894,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                                     }
                                                 };
                                             let mut witness = expanded.witness;
-                                            let expand_input = expanded.expand_input;
                                             witness.final_ram = final_ram;
                                             if let Some(profile) = declared {
                                                 witness = witness.with_capacity_policy(
@@ -2591,7 +2927,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                                         AdmittedChunk0 {
                                                             statement,
                                                             witness,
-                                                            expand_input,
                                                             admission,
                                                             r_out,
                                                             sparse,
@@ -2764,7 +3099,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                 let AdmittedChunk0 {
                                     mut statement,
                                     witness,
-                                    expand_input,
                                     admission,
                                     r_out,
                                     sparse,
@@ -2810,7 +3144,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                     witness,
                                     snapshot_out: Some(SealSnapshot::Resident(resident)),
                                     admission,
-                                    expand_input,
                                 }
                             }
                             MainOutcome::AdmitErr { error, initial_ram } => {
@@ -2841,7 +3174,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                 let r_in = mem::take(&mut self.registers);
                 self.finish_built(
                     expanded.witness,
-                    expanded.expand_input,
                     declared,
                     r_in,
                     pc_out,
@@ -2852,22 +3184,213 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             BoundaryMode::Terminal => {
                 let expanded = plan.expand(request, self.expansion_pool.as_ref())?;
                 let r_in = mem::take(&mut self.registers);
-                self.finish_built(
-                    expanded.witness,
-                    expanded.expand_input,
-                    declared,
-                    r_in,
-                    pc_out,
-                    None,
-                    true,
-                )?
+                self.finish_built(expanded.witness, declared, r_in, pc_out, None, true)?
             }
         };
         Ok(AssembledChunk(built))
     }
 
-    /// Advances the chunk boundary without proving the plan. Any pending
-    /// expansion must succeed before the assembler advances.
+    /// Copies boundary RAM, commits any outgoing resident snapshot, advances
+    /// chunk-boundary state on the producer thread, and keeps the segment data
+    /// attached so the sealer thread can execute segments on the device and
+    /// finalize with [`StagedDeviceChunk::finish`].
+    pub fn prepare_device_planned(
+        &mut self,
+        plan: DevicePlannedChunk,
+        ram_released: impl FnOnce(),
+    ) -> Result<StagedDeviceChunk, ChunkingError> {
+        if self.failed {
+            return Err(ChunkingError::Dimension);
+        }
+        self.failed = true;
+        let staged = self.prepare_device_planned_inner(plan.0, ram_released)?;
+        self.failed = false;
+        Ok(staged)
+    }
+
+    fn prepare_device_planned_inner(
+        &mut self,
+        mut plan: PlannedChunk,
+        ram_released: impl FnOnce(),
+    ) -> Result<StagedDeviceChunk, ChunkingError> {
+        let index = plan.index();
+        let cut = u32::try_from(index).map_err(|_| ChunkingError::Dimension)?;
+        let plan_token = NEXT_DEVICE_PLAN_TOKEN.fetch_add(1, Ordering::Relaxed);
+        let program_digest = *self.preprocessing.program().binding_digest();
+        let _span = info_span!("continuation.chunk.device", chunk = index).entered();
+        let (checked, families) = self.preflight_plan(&plan)?;
+        if checked.is_zero_knowledge() {
+            return Err(
+                BinaryJoltProverError::from(BinaryJoltVerifierError::Descriptor(
+                    DomainError::Context("device-only witness does not support zero knowledge"),
+                ))
+                .into(),
+            );
+        }
+        let layout = families.layout().clone();
+        let committed_rows = 1_usize
+            .checked_shl(
+                u32::try_from(families.placement().log_rows())
+                    .map_err(|_| ChunkingError::Dimension)?,
+            )
+            .ok_or(ChunkingError::Dimension)?;
+        let words = BinaryJoltWitness::ram_words(&layout)?;
+        let pc_out = plan.end.pc;
+        let admitted_rows = plan.admitted_rows();
+        let cycles = self.log_T.cycles();
+        if admitted_rows > cycles {
+            return Err(ChunkingError::Dimension);
+        }
+        let mut final_pc = pc_out;
+        let constant_tail = (admitted_rows < cycles).then_some(admitted_rows);
+        let padding_selector = if admitted_rows < cycles {
+            let filler = padding_fact(self.preprocessing.bytecode(), plan.cut.ending, pc_out)?;
+            final_pc = filler.next_pc;
+            let row = self
+                .preprocessing
+                .bytecode()
+                .rows()
+                .get(filler.bytecode_index as usize)
+                .ok_or(ChunkingError::Dimension)?;
+            let variant = row.variant.ok_or(ChunkingError::Dimension)?;
+            let selector = layout
+                .configuration()
+                .selector(variant)
+                .ok_or(ChunkingError::Dimension)?;
+            Some(selector)
+        } else {
+            None
+        };
+        let declared = plan.cut.sizing.as_mut().and_then(|s| s.declared.take());
+        let capacity_policy =
+            declared.map_or_else(CapacityPolicy::default, CapacityPolicy::Profile);
+        let end_registers = plan.end.registers;
+        let (final_ram, outgoing, next_initial_ram) =
+            match plan.ram.take().ok_or(ChunkingError::Dimension)? {
+                ChunkRam::Boundary(ram) => {
+                    ram_released();
+                    let (final_ram, sparse) = self.run_in_expansion_pool(move || {
+                        let mut final_ram = take_zeroed_ram(None, words);
+                        let mut sparse = Vec::new();
+                        info_span!("continuation.snapshot.sparse_image").in_scope(|| {
+                            ram.copy_into_zeroed_and_sparse_reusing(&mut final_ram, &mut sparse)
+                        })?;
+                        drop(ram);
+                        Ok::<_, ChunkingError>((final_ram, sparse))
+                    })?;
+                    let end = sparse.last().map_or(0, |&(idx, _)| idx as usize + 1);
+                    let Some(snapshots) = self.snapshots else {
+                        return Err(BinaryJoltProverError::from(
+                            BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                                "device chunk boundary requires a resident snapshot provider",
+                            )),
+                        )
+                        .into());
+                    };
+                    let cut = u32::try_from(self.index).map_err(|_| ChunkingError::Dimension)?;
+                    let resident = info_span!("continuation.snapshot.total")
+                        .in_scope(|| snapshots.commit_for_cut(cut, &final_ram, end))?;
+                    let (identity, snapshot) =
+                        (resident.identity(), SealSnapshot::Resident(resident));
+                    resources::record_sparse(&sparse);
+                    (
+                        Arc::new(final_ram),
+                        Some((admitted_rows as u64, pc_out, identity, snapshot)),
+                        Some(sparse),
+                    )
+                }
+                ChunkRam::Terminal(scout) => {
+                    let final_ram = self.run_in_expansion_pool(move || {
+                        let mut final_ram = take_zeroed_ram(None, words);
+                        scout.copy_final_ram_into_zeroed(&mut final_ram);
+                        drop(scout);
+                        final_ram
+                    });
+                    ram_released();
+                    (Arc::new(final_ram), None, None)
+                }
+            };
+        let initial_ram = Arc::new(mem::take(&mut self.initial_ram));
+        let r_in = mem::take(&mut self.registers);
+        let final_registers: Vec<u64> = std::iter::once(0)
+            .chain(end_registers)
+            .take(r_in.len())
+            .collect();
+        let (chunk_statement, snapshot_out) =
+            self.build_boundary(r_in.clone(), &final_registers, outgoing);
+        let admission_mode = if !self.should_admit_chunk(index) {
+            if let Some(advice) = &mut self.advice {
+                drop(advice.replay.take());
+                drop(advice.source.take());
+            }
+            DeviceAdmissionMode::Skip
+        } else {
+            match &mut self.advice {
+                Some(advice) if index == 0 => {
+                    drop(advice.source.take());
+                    let context = Arc::clone(advice.execution.context());
+                    match advice.replay.take() {
+                        Some(replay) => DeviceAdmissionMode::Genesis { replay, context },
+                        None if advice.resident_genesis => {
+                            DeviceAdmissionMode::ResidentGenesis { context }
+                        }
+                        None => {
+                            if let Some(snapshot) = snapshot_out {
+                                snapshot.cancel();
+                            }
+                            return Err(ChunkingError::Dimension);
+                        }
+                    }
+                }
+                Some(advice) => {
+                    drop(advice.replay.take());
+                    drop(advice.source.take());
+                    DeviceAdmissionMode::Imported {
+                        context: Arc::clone(advice.execution.context()),
+                    }
+                }
+                None => DeviceAdmissionMode::Plain,
+            }
+        };
+        if let Some(sparse) = next_initial_ram {
+            self.initial_ram = sparse;
+        }
+        if let Some(snapshot_out) = chunk_statement
+            .continuation
+            .as_ref()
+            .and_then(Continuation::snapshot_out)
+        {
+            self.snapshot_in = Some(*snapshot_out);
+        }
+        self.registers.clone_from(&final_registers);
+        self.entry_pc = pc_out;
+        self.index += 1;
+        Ok(StagedDeviceChunk {
+            index,
+            cut,
+            plan_token,
+            program_digest,
+            plan: Some(DevicePlannedChunk(plan)),
+            layout,
+            cycles,
+            committed_rows,
+            admitted_rows,
+            constant_tail,
+            padding_selector,
+            final_pc,
+            capacity_policy,
+            initial_ram,
+            initial_registers: r_in,
+            final_registers,
+            final_ram,
+            io: self.statement.device.memory_layout.clone(),
+            statement: chunk_statement,
+            snapshot_out,
+            admission_mode,
+        })
+    }
+
+    /// Advances the chunk boundary without proving the plan.
     pub fn skip_planned(&mut self, plan: PlannedChunk) -> Result<SkippedChunk, ChunkingError> {
         if self.failed {
             return Err(ChunkingError::Dimension);
@@ -2878,10 +3401,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         Ok(skipped)
     }
 
-    fn skip_planned_inner(
-        &mut self,
-        mut plan: PlannedChunk,
-    ) -> Result<SkippedChunk, ChunkingError> {
+    fn skip_planned_inner(&mut self, plan: PlannedChunk) -> Result<SkippedChunk, ChunkingError> {
         let index = plan.index();
         if index != self.index || self.advice.is_some() {
             return Err(ChunkingError::Dimension);
@@ -2892,9 +3412,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             .take(self.registers.len())
             .collect();
         let _ = self.preflight_plan(&plan)?;
-        if let Some(pending) = plan.preexpanded.take() {
-            let _ = pending.join()?;
-        }
         let outgoing = if let Some(ChunkRam::Boundary(ram)) = &plan.ram {
             let mut sparse = Vec::new();
             let (identity, snapshot) = rayon::in_place_scope(|scope| {
@@ -3244,11 +3761,7 @@ mod tests {
 )]
 mod stream_finish_tests {
     use std::{
-        mem,
-        sync::{
-            mpsc::{channel, sync_channel},
-            Arc, Barrier, Mutex,
-        },
+        sync::{mpsc::channel, Barrier, Mutex},
         thread,
         time::Duration,
     };
@@ -3256,7 +3769,7 @@ mod stream_finish_tests {
     use binary_jolt_arith::{Addon, Configuration, TraceExponent};
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_trace::preprocess_with_configuration;
-    use binary_jolt_tracer::{segment::SegmentData, BinaryJoltProgram, SourceTracerBackend};
+    use binary_jolt_tracer::{BinaryJoltProgram, SourceTracerBackend};
     use binary_jolt_verifier::{
         admission::{descriptor::rows, Admission, DescriptorPolicy},
         program::{MachineConfig, ProgramMode},
@@ -3267,19 +3780,14 @@ mod stream_finish_tests {
     use jolt_program::execution::TraceInputs;
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-    use super::{
-        Chunk0StreamConfig, Chunk0StreamExpander, ChunkBuilder, ChunkEnd, ChunkingError,
-        STREAM_BATCH_SEGMENTS,
-    };
+    use super::{ChunkBuilder, ChunkingError};
     use crate::{prover::ProverPreprocessing, witness_fixtures::asm};
 
-    // keep: (b) stream finish runs on the stream worker without blocking on a saturated global pool
+    // keep: (b) the first published cut must assemble even with a saturated global pool
     #[test]
     fn stream_finish_completes_under_saturated_global_pool_watchdog() {
-        assert_eq!(STREAM_BATCH_SEGMENTS, 2048);
-
         let cfg = Configuration::RV64I.with(Addon::M);
-        // RV64M `divu x5, x5, x5` ensures IntegerBuffers::merge processes a non-empty bucket.
+        // RV64M `divu x5, x5, x5` ensures assembly finishes a non-empty M bucket.
         const DIVU_X5_X5_X5: u32 = 0x0252_d2b3;
         let mut words = Vec::with_capacity(36);
         words.push(asm::addi(5, 0, 7));
@@ -3325,7 +3833,6 @@ mod stream_finish_tests {
             .unwrap()
             .into_scout_cutter()
             .unwrap();
-        let stride = cutter.record_domains().unwrap().count();
         let mut chunk0 = None;
         let planned = cutter
             .plan_execution(
@@ -3343,7 +3850,7 @@ mod stream_finish_tests {
             )
             .unwrap();
         assert!(planned.is_none());
-        let mut plan = chunk0.unwrap();
+        let plan = chunk0.unwrap();
         assert_eq!(plan.index(), 0);
         assert_eq!(plan.admitted_rows(), log_t.cycles());
         assert_ne!(
@@ -3352,68 +3859,27 @@ mod stream_finish_tests {
         );
 
         let admitted_rows = plan.admitted_rows();
-        let log_k_ram = plan.log_K_ram;
         let end_pc = plan.end.pc;
-        let end_word_zero = plan.end.word_zero;
-        let totals = plan.classes.offsets(&plan.cut.record_counts).unwrap();
-        let (recycle_tx, recycle_rx) = sync_channel::<SegmentData>(1);
-        let mut expander = Chunk0StreamExpander::new(Box::new(Chunk0StreamConfig {
-            bytecode: prep.shared_bytecode().clone(),
-            io: stmt.device.memory_layout.clone(),
-            cycles: log_t.cycles(),
-            log_K_bytecode: prep.bytecode().log_K(),
-            lowest_address: prep.bytecode().lowest_address(),
-            configuration: prep.bytecode().configuration(),
-            classes: plan.classes,
-            stride,
-            expander: plan.expander.clone(),
-            expand_cache: Arc::clone(&plan.expand_cache),
-            slab_recycle: Some(recycle_tx),
-            verifier: None,
-            genesis: Box::new(stmt.clone()),
-            log_T: log_t,
-        }));
-        expander
-            .push_batch(
-                mem::take(&mut plan.fragments),
-                mem::take(&mut plan.fragment_record_offsets),
-                Arc::new(mem::take(&mut plan.data)),
-                admitted_rows,
-                &totals,
-                log_k_ram,
-                None,
-            )
-            .unwrap();
-        let _ = recycle_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("chunk0 batch expansion timed out");
-
+        let expected_m = plan.m_record_counts().unwrap();
         let (done_tx, done_rx) = channel();
         let driver = thread::spawn(move || {
             let workers = rayon::current_num_threads();
             let entered = Barrier::new(workers);
             let finished = Barrier::new(workers);
-            let expander = Mutex::new(Some(expander));
+            let (_, assembler) = ChunkBuilder::new(&prep, &stmt, log_t, None, &params)
+                .unwrap()
+                .into_scout_stages()
+                .unwrap();
+            let cut = Mutex::new(Some((assembler, plan)));
             let outcomes = rayon::broadcast(|ctx| {
                 let _ = entered.wait();
                 let ok = if ctx.index() == 0 {
-                    let exp = expander.lock().unwrap().take().unwrap();
-                    let pending = exp
-                        .submit_finish(
-                            Vec::new(),
-                            Vec::new(),
-                            Box::new(SegmentData::default()),
-                            admitted_rows,
-                            ChunkEnd::Cut,
-                            end_pc,
-                            end_word_zero,
-                            &totals,
-                            log_k_ram,
-                            None,
-                        )
-                        .unwrap()
-                        .unwrap();
-                    let _pre = pending.join().unwrap();
+                    let (mut assembler, plan) = cut.lock().unwrap().take().unwrap();
+                    let assembled = assembler.assemble_planned(plan, || {}).unwrap();
+                    let witness = assembled.witness();
+                    assert_eq!(witness.cycle_count(), admitted_rows);
+                    assert_eq!(witness.final_pc(), end_pc);
+                    assert_eq!(witness.integer_records().unwrap().counts(), expected_m);
                     true
                 } else {
                     false

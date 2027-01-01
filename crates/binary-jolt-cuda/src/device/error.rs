@@ -3,7 +3,7 @@
 
 use thiserror::Error;
 
-use crate::device::budget::Refusal;
+use crate::device::budget::BudgetError;
 use crate::device::ffi::{self, Status, ERROR_INSUFFICIENT_DRIVER, ERROR_NO_DEVICE};
 
 /// A CUDA runtime call that returned an error status.
@@ -41,7 +41,7 @@ pub enum GpuError {
     #[error("device {ordinal} already has a live proof context")]
     Busy { ordinal: usize },
     #[error(transparent)]
-    Refused(#[from] Refusal),
+    Budget(#[from] BudgetError),
     #[error(transparent)]
     Op(#[from] OpError),
 }

@@ -328,9 +328,9 @@ in local rank order.
   Boolean borrow `b_(h+1) = (1 − x_h)y_h + (1 + x_h + y_h)b_h`. Require
   `a_(i+1)(1 − b_log_T) = 0`. Thus adjacent live ranks have strictly increasing cycles. Beyond
   the class use zero for the next activity and pointer. The recurrence still runs at the last rank.
-  The crossing classes share one host (Records below): there only the next activity is zero at
-  a class's last rank, and the next pointer is the first pointer of the following class, or zero
-  after the last class.
+  The Keccak, crossing and Xbigint classes share one host (Records below). There only the next activity
+  is zero at a class's last rank. The next pointer crosses the boundary: it is the first pointer
+  of the following class, or zero after the last class.
 
 The existing trace and family hosts check the following links over the entire reservation.
 
@@ -487,8 +487,8 @@ Rulings for the split reads:
   for the equality factor `e` stays pending. The constant and the `G` terms join the affine target.
 - The later cycle reduction plans the split count, followed by the Xbigint port claims (sent or
   deferred), as the Xbigint suffix of a domain without public digits.
-- Until the capacity prefix lands, `P_B` and `w` use the live prefix, and the activity correction
-  is absent.
+- On a zero-knowledge row, `P_B` and `w` use the class capacity, and the activity correction reads
+  the class's ranks on the records host. A clear row keeps the live prefix and has no correction.
 
 #### Private halt and advice
 
@@ -606,6 +606,8 @@ before packing. This equality enforces the bound without modular length arithmet
 
 #### Shape columns and check order
 
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
+
 A **host** here runs one sum-check or a scalar check with no rounds. Let `t = log_T` and
 `n = log_K_bytecode`. Derive the following flags from the admitted role. Genesis initializes
 RAM and registers. Only a terminal role checks public output. An **input** or **output** side
@@ -696,8 +698,9 @@ entries that the public role, variant or capacities exclude.
 Each host with private exit lanes sends **one vector** in the listed lane order. Its width
 counts binary field elements. An empty exit has no send, label or event ordinal. Use
 [S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding) for framing.
-Write `[condition]` for its public indicator. For a record class let `F_c` count its Keccak
-flag lanes (zero for other families) and `G_c` its packed payload groups below.
+Write `[condition]` for its public indicator. For the records host let `F` count its Keccak
+flag lanes, one per Short flavour when any Keccak class is reserved and zero otherwise, and `G`
+the packed payload groups of its classes below.
 
 | Host and window | Individual degree | Exit width | Ordered terminal reads and opening sources |
 |---|---|---|---|
@@ -705,7 +708,7 @@ flag lanes (zero for other families) and `G_c` its packed payload groups below.
 | Endpoint, before `memory.bytecode` | No rounds | `64 [input] + 64 + n + [output]` | Incoming PC bits if present, `f,h` from the trace, then `e(r_3)` if outgoing |
 | Endpoint lookup, `n` rounds | 2 | `[committed program]` | The role's static `H` at the final point. In public mode derive it locally. Reuse `h,f`. |
 | Cycles, `t` rounds | `max(3,n+1)` | `2 [p present] + 2 [d present] + [e present] + n + 1` | In role column order read each current column followed by its shift for `p,d` only. Then read `x` from trace bytecode indicators and the packed trace increment. Reuse `h`. |
-| Records, one host over every positive `B_c` in ID order, `log₂ A_t` rounds for the crossing classes | 3 | `2 + F_c + 3t + G_c` | `a,a⁺`, flags in flavour order, current pointer bits, next pointer bits, `b_1,...,b_t`, then stored payload groups. Activity and borrows use the new bits. Flags, pointers and payloads use the original record cells. |
+| Records, one host over every positive `B_c` in ID order, `log₂ A_t` rounds for the Keccak, crossing and Xbigint classes | 3 | `2 + F + 3t + G` | `a,a⁺`, flags in flavour order, current pointer bits, next pointer bits, `b_1,...,b_t`, then stored payload groups. Activity and borrows use the new bits. Flags, pointers and payloads use the original record cells. |
 | Advice, only for advised genesis, `log₂ A` rounds | 3 | 3 | `z,z⁺` from the new trace bits, then the packed byte from the advice commitment |
 | Hash variant, one Keccak batch per present side in local order | S2 Keccak schedule for the admitted depth | 0 additional exit lanes | Hash reads below. The linear links add no rounds. |
 
@@ -783,7 +786,7 @@ The following lists fix the equation and source order. A bit check on `v` means 
   the next pointer bits `x_h⁺` and the borrows `b_1..b_t` in that order, with `b_0 = 0` and
   `b_(h+1)` the borrow out of pointer bit `h` of `x − x⁺`. With a Keccak class the group adds
   four coefficients, `c₀, …, c_(6+3t)`, and the exit adds the flags `s_0, s_1` after `a⁺`.
-  The Keccak classes have the lowest IDs, so their ranks come first, and the sum
+  The Keccak classes have the lowest hosted IDs, so their ranks come first, and the sum
   check reads `K (s_0 + s_1 + a) = 0` for the public indicator `K` of those ranks, which the
   verifier evaluates at the final point. Flag `f` is pointer bit `t + f` of the record's
   flag cell, and other ranks have no flag cells. Every lane is zero from rank

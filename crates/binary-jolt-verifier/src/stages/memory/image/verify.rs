@@ -7,10 +7,12 @@ use super::{
 };
 use crate::commitment::{BitsCommitmentScheme, Face, FaceClaim};
 use crate::error::BinaryJoltVerifierError;
+use crate::grinding::private_column_loss;
 use crate::points::PointsError;
 use crate::proof::stream::ProofChannel;
 #[cfg(any(test, feature = "test-utils"))]
 use crate::proof::ImageBatchProof;
+use crate::stages::memory::prefix::grind_group;
 use crate::stages::memory::read::Output as MemoryReadBatchOutput;
 use crate::stages::router::slots::Output as RouterSlotsBatchOutput;
 use crate::domain::{affine, StageDomain, Sum};
@@ -207,6 +209,9 @@ pub fn verify_stream<S: BitsCommitmentScheme, T: FieldTranscript<F128>, D: Stage
         points,
         ..
     } = engine::verify(Instance::new(&inputs)?, channel, domain)?;
+    if checked.is_zero_knowledge() {
+        grind_group(channel, ("memory.image", private_column_loss(0)))?;
+    }
     finish(&mut channel.transcript, image, inputs.points, columns, points)
 }
 

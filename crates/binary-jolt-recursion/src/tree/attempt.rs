@@ -35,7 +35,7 @@ use crate::{
     recursion_union::{blob, Child, ADMISSION, FRAME},
 };
 
-/// Cap queued off-thread advice jobs (at most 16 raw chunk/frame copies in flight).
+/// Cap queued off-thread advice jobs (at most 16 payloads in flight).
 const MAX_ADVICE_AHEAD: usize = 16;
 const BASE_TAG: u64 = 1;
 const RECURSIVE_TAG: u64 = 2;
@@ -97,6 +97,7 @@ pub(super) fn compute_base_child_advice(
     request_bytes: &[u8],
     base_admission: &Admission,
 ) -> Result<CachedChildAdvice, u64> {
+    let _span = tracing::info_span!("recursion.child_advice", kind = "base").entered();
     if base_admission.policy().continuation == ContinuationPolicy::RequireCertified {
         return Err(ADMISSION);
     }
@@ -136,6 +137,7 @@ fn compute_recursive_child_advice(
     frame_bytes: &[u8],
     node_admission: &Admission,
 ) -> Result<CachedChildAdvice, u64> {
+    let _span = tracing::info_span!("recursion.child_advice", kind = "recursive").entered();
     let child = Child::parse(frame_bytes)?;
     let mut obs = None;
     let ((), advice) = record_verifier_advice(ChildKind::Recursive, FRAME, || {
@@ -181,6 +183,17 @@ impl BaseAdviceCache {
         }
     }
 
+    fn prepare_tail(&self, index: usize, body: &[u8], admission: &Admission) {
+        let unqueued = self
+            .slots
+            .lock()
+            .is_ok_and(|slots| slots.get(index).is_none_or(Option::is_none));
+        if unqueued && !self.is_stopped() && !self.is_panicked() {
+            let result = compute_base_child_advice(body, admission).map(Arc::new);
+            self.insert(index, ChildAdvice::Resolved(Some(result)));
+        }
+    }
+
     pub(super) fn get(&self, index: usize) -> AdviceLookup {
         let Ok(slots) = self.slots.lock() else {
             return AdviceLookup::Disconnected;
@@ -219,7 +232,7 @@ fn join_or_unwind<T>(handle: Option<ScopedJoinHandle<'_, T>>) {
     }
 }
 
-type AdviceJob = (bool, Vec<u8>, SyncSender<AdviceResult>);
+type AdviceJob = (bool, Arc<Vec<u8>>, SyncSender<AdviceResult>);
 
 /// Single background worker pre-computing base and recursive child advice off the critical path.
 pub(super) struct AdviceWorker<'scope> {
@@ -289,20 +302,20 @@ impl<'scope> AdviceWorker<'scope> {
         }
     }
 
-    fn submit(&self, is_base: bool, bytes: Vec<u8>) -> Option<ChildAdvice> {
+    fn submit(&self, is_base: bool, bytes: Arc<Vec<u8>>) -> Option<ChildAdvice> {
         let (reply, rx) = mpsc::sync_channel(1);
         self.tx.as_ref()?.try_send((is_base, bytes, reply)).ok()?;
         Some(ChildAdvice::Pending(rx))
     }
 
-    pub(super) fn submit_base(&self, index: usize, request: Vec<u8>) {
-        if let Some(advice) = self.submit(true, request) {
+    pub(super) fn submit_base(&self, index: usize, request: impl Into<Arc<Vec<u8>>>) {
+        if let Some(advice) = self.submit(true, request.into()) {
             self.cache.insert(index, advice);
         }
     }
 
     pub(super) fn submit_recursive(&self, frame: Vec<u8>) -> Option<ChildAdvice> {
-        self.submit(false, frame)
+        self.submit(false, Arc::new(frame))
     }
 
     pub(super) fn base_cache(&self) -> Arc<BaseAdviceCache> {
@@ -528,6 +541,10 @@ pub(super) struct EarlyStart<'scope, R> {
 }
 
 impl<R> EarlyStart<'_, R> {
+    pub(super) fn covers(&self, index: usize) -> bool {
+        self.first.interval.contains(&index)
+    }
+
     pub(super) fn cancel(&self) {
         self.first.cancel();
         if let Some((_, spec)) = self.spec.as_ref() {
@@ -609,7 +626,7 @@ where
         .then(|| P::prepare_ahead(None))
         .flatten()?;
     let spawn_one = |name: &str, job: DagJob| {
-        let requests: Vec<Vec<u8>> = chunks
+        let requests: Vec<_> = chunks
             .get(job.interval.clone())?
             .iter()
             .map(|c| c.request.clone())
@@ -623,7 +640,12 @@ where
             ctx.parent_span.clone(),
             prepare_fn,
             move |a, _| {
-                let refs: Vec<&[u8]> = requests.iter().map(Vec::as_slice).collect();
+                // All queued slots exist before spawn. Resolve the unqueued tail
+                // before waiting on earlier children, then frame in interval order.
+                if let Some((index, body)) = a.interval.clone().next_back().zip(requests.last()) {
+                    advice.prepare_tail(index, body, ctx.base_admission);
+                }
+                let refs: Vec<&[u8]> = requests.iter().map(|bytes| bytes.as_slice()).collect();
                 pack_base_slice(&refs, ctx.base_admission, Some(&advice), &owned_ctx, a)
             },
         )
@@ -728,21 +750,37 @@ fn pack_input<I>(
     attempt.group = Some(NodeChildren::new(ChildKind::Recursive, len)?);
     let mut entries = Vec::with_capacity(len);
     for (i, child) in nodes.iter_mut().enumerate() {
-        entries.push(resolve_advice(
-            child.resolve_advice(),
-            shared.base_advice,
-            || compute_recursive_child_advice(&child.proof.frame, shared.node_admission),
-        )?);
+        let cached = tracing::info_span!(
+            "recursion.node.input.receive",
+            start = child.proof.interval.start,
+            end = child.proof.interval.end,
+            frame_bytes = child.proof.frame.len(),
+            queued = child.advice.is_some()
+        )
+        .in_scope(|| child.resolve_advice());
+        entries.push(resolve_advice(cached, shared.base_advice, || {
+            compute_recursive_child_advice(&child.proof.frame, shared.node_admission)
+        })?);
         bodies[i] = child.proof.frame.as_slice();
         attempt.child_intervals[i] = [child.proof.interval.start, child.proof.interval.end];
     }
-    frame_cached_advice(
-        ChildKind::Recursive,
-        &bodies[..len],
-        &entries,
-        shared.context,
-        attempt,
+    tracing::info_span!(
+        "recursion.node.input.frame",
+        children = len,
+        advice_bytes = entries
+            .iter()
+            .map(|entry| entry.verifier_advice.len())
+            .sum::<usize>()
     )
+    .in_scope(|| {
+        frame_cached_advice(
+            ChildKind::Recursive,
+            &bodies[..len],
+            &entries,
+            shared.context,
+            attempt,
+        )
+    })
 }
 
 fn prepare_with_span<P: NodeProver>(
@@ -923,7 +961,12 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     tracing::info_span!("recursion.node", start = iv.start, end = iv.end, retry);
                 let work = match pending {
                     Ok(Pending(_, _, _, handle)) => {
-                        let mut w = handle.join()?;
+                        let mut w = tracing::info_span!(
+                            "recursion.node.wait",
+                            start = iv.start,
+                            end = iv.end
+                        )
+                        .in_scope(|| handle.join())?;
                         w.attempt.retry = retry;
                         w
                     }
@@ -976,9 +1019,13 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     }
                     attempt.route = Some(prover.route());
                     let prove_start = Instant::now();
-                    let proof = prover
-                        .dispatch(shared.image, request)
-                        .map_err(|e| ("prove", e as Box<dyn Error>))?;
+                    let proof = tracing::info_span!(
+                        "recursion.node.dispatch",
+                        start = iv.start,
+                        end = iv.end
+                    )
+                    .in_scope(|| prover.dispatch(shared.image, request))
+                    .map_err(|e| ("prove", e as Box<dyn Error>))?;
                     attempt.prove_seconds = Some(prove_start.elapsed().as_secs_f64());
                     attempt.proof_bytes = P::proof_bytes(&proof);
                     let verify_start = Instant::now();
@@ -1274,7 +1321,7 @@ mod tests {
     }
 
     struct PackedImage {
-        chunk_requests: Vec<Vec<u8>>,
+        chunk_requests: Vec<Arc<Vec<u8>>>,
         left_ports: Vec<Port>,
         frames: ValidChildFrame,
         live: Arc<AtomicUsize>,
@@ -1647,6 +1694,37 @@ mod tests {
             },
         )?;
         assert_eq!(cached_input.advice, direct_bytes);
+        thread::scope(|scope| -> PipelineResult<()> {
+            let worker = AdviceWorker::spawn(scope, &base_admission, &node_admission);
+            for (index, body) in base_bodies[..3].iter().enumerate() {
+                worker.submit_base(index, body.to_vec());
+            }
+            let cache = worker.base_cache();
+            cache.prepare_tail(3, base_bodies[3], &base_admission);
+            let mut attempt = NodeAttempt {
+                interval: 0..4,
+                ..NodeAttempt::default()
+            };
+            let packed = pack_base_slice(
+                &base_bodies,
+                &base_admission,
+                Some(&cache),
+                b"ctx",
+                &mut attempt,
+            )
+            .map_err(|error| -> Box<dyn Error> { error })?;
+            assert_eq!(packed.advice, direct_bytes);
+            cache.prepare_tail(4, &[], &base_admission);
+            let mut invalid = NodeAttempt {
+                interval: 4..5,
+                ..NodeAttempt::default()
+            };
+            assert!(
+                pack_base_slice(&[&[]], &base_admission, Some(&cache), b"ctx", &mut invalid)
+                    .is_err()
+            );
+            Ok(())
+        })?;
         assert_eq!(cached_attempt.child_keys, direct_child_keys);
         assert_eq!(cached_attempt.plan_keys, direct_plan_keys);
         assert!(cached_attempt.distinct_plan_keys.is_some());
@@ -1690,7 +1768,7 @@ mod tests {
 
         // Verify early base-leaf adoption reuses prepared work and cancellation releases cleanly.
         let left_ports = base_left_ports(&chunks)?;
-        let chunk_requests: Vec<Vec<u8>> = chunks.iter().map(|c| c.request.clone()).collect();
+        let chunk_requests: Vec<Arc<Vec<u8>>> = chunks.iter().map(|c| c.request.clone()).collect();
         let image = PackedImage {
             chunk_requests: chunk_requests.clone(),
             left_ports,
@@ -1797,7 +1875,7 @@ mod tests {
         let node_admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
         let mut chunks = base_chunks(5, &base_row, &base_admission)?;
         let left_ports = base_left_ports(&chunks)?;
-        let chunk_requests: Vec<Vec<u8>> = chunks.iter().map(|c| c.request.clone()).collect();
+        let chunk_requests: Vec<Arc<Vec<u8>>> = chunks.iter().map(|c| c.request.clone()).collect();
         let heavy = ChildRowShape {
             log_T: 26,
             proof_bytes: 580_000,
@@ -1820,9 +1898,16 @@ mod tests {
             super::super::plan_leaves(budgets, super::super::base_group_budget())
         };
 
-        for (overflow, expected_nodes, expected_full) in [
-            (Some(2..5), vec![(0, 2), (2, 3), (3, 5), (2, 5), (0, 5)], 2),
-            (None, vec![(0, 2), (2, 5), (0, 5)], 1),
+        for (first, overflow, expected_nodes, expected_full) in [
+            (
+                0..2,
+                Some(2..5),
+                vec![(0, 2), (2, 3), (3, 5), (2, 5), (0, 5)],
+                2,
+            ),
+            (0..2, None, vec![(0, 2), (2, 5), (0, 5)], 1),
+            // A different terminal request size can change the first leaf.
+            (0..3, None, vec![(0, 2), (2, 5), (0, 5)], 2),
         ] {
             let image = PackedImage {
                 chunk_requests: chunk_requests.clone(),
@@ -1845,9 +1930,9 @@ mod tests {
                 }
                 let early = spawn_early_leaves::<PackedDagProver>(
                     scope,
-                    0..2,
+                    first.clone(),
                     &chunks,
-                    &shapes,
+                    if first.end == 3 { &[] } else { &shapes },
                     b"ctx",
                     EarlyContext {
                         image: &image,

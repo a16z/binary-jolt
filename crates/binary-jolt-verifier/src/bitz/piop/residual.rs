@@ -30,6 +30,10 @@ pub const RESIDUAL_SLOTS: usize = 12;
 pub const RESIDUAL_LOSS: u64 = 2;
 /// The soundness loss of `theta`: the batch of five rows has degree four.
 pub const BATCH_LOSS: u64 = 4;
+/// The most bytes the residual sends: two residues and a nonce per round, then the two
+/// endpoints and the nonce before `theta`.
+pub const RESIDUAL_WIRE_BYTES: u64 =
+    (16 * (2 * RESIDUAL_ROUNDS + 2) + 8 * (RESIDUAL_ROUNDS + 1)) as u64;
 
 /// The outer terminal the residual checks.
 pub(super) struct Terminal<'a, 'q, V> {

@@ -1,4 +1,3 @@
-mod events;
 mod fold;
 mod ingress;
 
@@ -7,7 +6,6 @@ use std::ops::{Range, RangeInclusive};
 use binary_jolt_arith::Layout;
 use binary_jolt_kernels::round::eq::eq_table;
 use binary_jolt_kernels::source::layout::TraceLayout;
-use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord, InitialRam};
 use binary_jolt_prover::prover::backend::MemoryReadInputs;
@@ -36,7 +34,11 @@ use jolt_field::{Zero, F128};
 use jolt_sumcheck::BatchPrelude;
 use jolt_transcript::{ClearDomain, ProverState};
 
-pub(in crate::backend) use self::events::ReadPorts;
+use crate::device::schedule::ram::ports::PortLease;
+#[derive(Debug, Default)]
+pub(in crate::backend) struct ReadPorts {
+    pub(in crate::backend::memory) lease: Option<PortLease>,
+}
 use self::ingress::Ingress;
 use super::composite::{
     bank_ids, capture, device_error, reserve_banks, run_sent, shape_error, upload, SourceLayout,
@@ -44,7 +46,7 @@ use super::composite::{
 };
 use super::registers::{gf_capacity, BankLayout, Banks};
 use super::CudaSession;
-use crate::device::schedule::ram::address::{AddressLayout, AddressTables, MAX_RANGES};
+use crate::device::schedule::ram::address::{AddressLayout, AddressTables, ReadPoints, MAX_RANGES};
 use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep, Member};
 use crate::device::schedule::ram::cycle::{chunk_fields, cycle_member, CycleTables};
 use crate::device::schedule::ram::joint::{validate, Provider as ReadMember};
@@ -59,8 +61,8 @@ use crate::device::schedule::ram::{
     SCRATCH_FIELDS,
 };
 use crate::device::schedule::registers::{
-    paired_read_constants, read_constants, read_equality, Member as RegisterMember, MemberPlan,
-    PairedReadSizes, PairedReadTables, PairedRegistersRead, ReadSizes, ReadTables, RegistersRead,
+    paired_read_constants, read_constants, Member as RegisterMember, MemberPlan, PairedReadSizes,
+    PairedReadTables, PairedRegistersRead, ReadSizes, ReadTables, RegistersRead,
 };
 use crate::device::schedule::ScheduleError;
 use crate::device::telemetry::{self, Phase, Producer, Stage};
@@ -179,19 +181,19 @@ impl PairLayout {
         point: &[F128],
         address_bits: usize,
     ) -> Result<PairTables, BinaryJoltProverError> {
-        let (eq, windows) = ram::suffix_equality(point);
+        let fields = ram::suffix_fields(point.len()).map_err(device_error)?;
         Ok(PairTables {
             a: reserve_banks(ctx, self.a, self.banks[0]).map_err(device_error)?,
             b: reserve_banks(ctx, self.b, self.banks[1]).map_err(device_error)?,
             point: upload(ctx, self.point, point).map_err(device_error)?,
-            eq: upload(ctx, self.eq, &eq).map_err(device_error)?,
+            eq: ctx.reserve(self.eq, fields).map_err(device_error)?,
             scratch: ctx
                 .reserve(self.scratch, SCRATCH_FIELDS)
                 .map_err(device_error)?,
             weights: ctx
                 .reserve(self.weights, ram::point_fields(address_bits))
                 .map_err(device_error)?,
-            windows,
+            windows: ram::suffix_windows(point.len()),
         })
     }
 }
@@ -229,7 +231,7 @@ pub(super) struct ReadLayout {
 impl Shape {
     /// Declares the occupied scan for this cut. Prefix capacity counts contracted
     /// fields, independent of the number of live calls.
-    pub fn memory_read_with_ports<S: BitsCommitmentProver>(
+    pub fn memory_read_with_ports<S: BitsCommitmentScheme>(
         &mut self,
         checked: &CheckedInputs<'_, S>,
         counts: RamPortCounts,
@@ -417,34 +419,36 @@ impl ReadLayout {
     ) -> Result<RamInitial, BinaryJoltProverError> {
         let ctx = session.context();
         let _prepare = tracing::info_span!("cuda.memory.read.ram_initial").entered();
-        let resident_snapshot = if cfg!(feature = "cuda") && !initial.is_empty() {
-            checked.continuation().and_then(|cont| {
-                let &snapshot_in = cont.snapshot_in()?;
-                let snapshot_rows = session.incoming_snapshot_rows(cont.index(), snapshot_in)?;
-                let expected_len = initial.len();
-                let word_count = (snapshot_rows.len() as u64).checked_mul(4)?;
-                if !(1..=32).contains(&self.ram_bits) {
-                    return None;
+        if !initial.is_empty() {
+            if let Some(cont) = checked.continuation() {
+                if let Some(&snapshot_in) = cont.snapshot_in() {
+                    let snapshot_rows =
+                        session.incoming_snapshot_rows(cont.index(), snapshot_in)?;
+                    let expected_len = initial.len();
+                    let word_count = (snapshot_rows.len() as u64)
+                        .checked_mul(4)
+                        .ok_or_else(|| device_error(shape_error()))?;
+                    if !(1..=32).contains(&self.ram_bits) {
+                        return Err(device_error(shape_error()));
+                    }
+                    let limit = 1_u64 << self.ram_bits;
+                    if !ctx.same_ordinal(&snapshot_rows.ctx)
+                        || word_count == 0
+                        || word_count > limit
+                        || (expected_len as u64) > word_count
+                    {
+                        return Err(device_error(shape_error()));
+                    }
+                    return RamInitial::compact_from_snapshot(
+                        ctx,
+                        self.initial,
+                        self.ram_bits,
+                        snapshot_rows,
+                        expected_len,
+                    )
+                    .map_err(device_error);
                 }
-                let limit = 1_u64 << self.ram_bits;
-                (ctx.same_ordinal(&snapshot_rows.ctx)
-                    && word_count > 0
-                    && word_count <= limit
-                    && (expected_len as u64) <= word_count)
-                    .then_some((snapshot_rows, expected_len))
-            })
-        } else {
-            None
-        };
-        if let Some((snapshot_rows, expected_len)) = resident_snapshot {
-            return RamInitial::compact_from_snapshot(
-                ctx,
-                self.initial,
-                self.ram_bits,
-                snapshot_rows,
-                expected_len,
-            )
-            .map_err(device_error);
+            }
         }
         let cache = if checked.continuation().is_none() {
             session.stream.as_deref()
@@ -456,16 +460,7 @@ impl ReadLayout {
             Producer::HostPreparation("ram.initial"),
             || match cache {
                 Some(cache) => cache
-                    .ram_initial(
-                        ctx,
-                        self.initial,
-                        self.ram_bits,
-                        initial,
-                        session
-                            .binding
-                            .as_ref()
-                            .and_then(|binding| binding.ram_ports.lock().ok()?.digest.take()),
-                    )
+                    .ram_initial(ctx, self.initial, self.ram_bits, initial)
                     .map_err(device_error),
                 None => StreamInputs::stage_ram_initial(ctx, self.initial, self.ram_bits, initial)
                     .map_err(device_error),
@@ -628,7 +623,7 @@ struct ReadRoute<'a> {
     ports: Option<(&'a PortLayout, PreparedBuild<'a>)>,
 }
 
-fn paired_source<S: BitsCommitmentProver>(
+fn paired_source<S: BitsCommitmentScheme>(
     session: &CudaSession<'_>,
     ports: &PortLayout,
     checked: &CheckedInputs<'_, S>,
@@ -648,7 +643,7 @@ fn paired_source<S: BitsCommitmentProver>(
 
 // Only an occupied Read needs a matching Value. Its lift is already fixed by
 // router.slots, so the resident scan can start before the first memory draw.
-fn admit<'a, S: BitsCommitmentProver>(
+fn admit<'a, S: BitsCommitmentScheme>(
     session: &'a CudaSession<'_>,
     layout: &'a ReadLayout,
     checked: &CheckedInputs<'_, S>,
@@ -698,7 +693,7 @@ pub(super) fn prove_read<S, T, D>(
     _sends: &mut ClearSends,
 ) -> Result<Output, BinaryJoltProverError>
 where
-    S: BitsCommitmentProver,
+    S: BitsCommitmentScheme,
     T: PreparedTranscript,
     D: DigitWord,
 {
@@ -803,5 +798,5 @@ where
     Err(session.fail_device_stage(BATCH))
 }
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(all(test, feature = "test-utils"))]
 mod tests;

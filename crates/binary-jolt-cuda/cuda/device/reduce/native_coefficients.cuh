@@ -1,5 +1,20 @@
 #pragma once
 
+// Compile-time indices keep both coefficient arrays in registers on sm_120.
+template <int K, int Cap>
+__device__ __forceinline__ void update(F128 (&p)[Cap + 1], int deg, F128 c0, F128 delta,
+                                       F128Mul mul) {
+  if (K == deg + 1) {
+    p[K] = mul(delta, p[K - 1]);
+  } else if (K <= deg) {
+    F128Accumulator sum;
+    sum.add(delta, p[K - 1], mul.zero);
+    sum.add(c0, p[K], mul.zero);
+    p[K] = sum.reduce();
+  }
+  if constexpr (K > 1) update<K - 1, Cap>(p, deg, c0, delta, mul);
+}
+
 template <int Cap>
 __device__ __forceinline__ void times_linear(F128 (&p)[Cap + 1], int deg, F128 c0, F128 delta,
                                              F128Mul mul) {
@@ -8,41 +23,16 @@ __device__ __forceinline__ void times_linear(F128 (&p)[Cap + 1], int deg, F128 c
     p[1] = delta;
     return;
   }
-  if constexpr (Cap >= 2) {
-    if (deg == 1) {
-      const F128 p0 = mul(c0, p[0]);
-      const F128 p2 = mul(delta, p[1]);
-      p[1] = f128_add(mul(f128_add(p[0], p[1]), f128_add(c0, delta)), f128_add(p0, p2));
-      p[0] = p0;
-      p[2] = p2;
-      return;
-    }
+  if (deg == 1) {
+    const F128 p0 = mul(c0, p[0]);
+    const F128 p2 = mul(delta, p[1]);
+    p[1] = f128_add(mul(f128_add(p[0], p[1]), f128_add(c0, delta)), f128_add(p0, p2));
+    p[0] = p0;
+    p[2] = p2;
+    return;
   }
-  if constexpr (Cap == 3) {
-    p[3] = mul(delta, p[2]);
-    F128Accumulator s2;
-    s2.add(delta, p[1], mul.zero);
-    s2.add(c0, p[2], mul.zero);
-    p[2] = s2.reduce();
-    F128Accumulator s1;
-    s1.add(delta, p[0], mul.zero);
-    s1.add(c0, p[1], mul.zero);
-    p[1] = s1.reduce();
-    p[0] = mul(c0, p[0]);
-  } else if constexpr (Cap > 3) {
-#pragma unroll
-    for (int k = Cap; k >= 1; --k) {
-      if (k == deg + 1) {
-        p[k] = mul(delta, p[k - 1]);
-      } else if (k <= deg) {
-        F128Accumulator sum;
-        sum.add(delta, p[k - 1], mul.zero);
-        sum.add(c0, p[k], mul.zero);
-        p[k] = sum.reduce();
-      }
-    }
-    p[0] = mul(c0, p[0]);
-  }
+  update<Cap, Cap>(p, deg, c0, delta, mul);
+  p[0] = mul(c0, p[0]);
 }
 
 template <int J, int N>
@@ -66,6 +56,13 @@ __device__ __forceinline__ void stream_single(
     stream_single<J + 1, N, HalfA>(a, deg_a, has_scale, scale, mul, acc, high);
 }
 
+template <int I, int Last, int J, int HalfA, int HalfB>
+__device__ __forceinline__ void convolution(F128Accumulator& sum, const F128 (&a)[HalfA + 1],
+                                            const F128 (&b)[HalfB + 1], int deg_b, F128Mul mul) {
+  if (J - I <= deg_b) sum.add(a[I], b[J - I], mul.zero);
+  if constexpr (I < Last) convolution<I + 1, Last, J, HalfA, HalfB>(sum, a, b, deg_b, mul);
+}
+
 template <int J, int N, int HalfA, int HalfB>
 __device__ __forceinline__ void stream_product(
     const F128 (&a)[HalfA + 1], const F128 (&b)[HalfB + 1], int deg_b, int total, F128Mul mul,
@@ -74,14 +71,17 @@ __device__ __forceinline__ void stream_product(
     F128Accumulator sum;
     constexpr int i_lo = J > HalfB ? J - HalfB : 0;
     constexpr int i_hi = J < HalfA ? J : HalfA;
-#pragma unroll
-    for (int i = i_lo; i <= i_hi; ++i) {
-      if (J - i <= deg_b) sum.add(a[i], b[J - i], mul.zero);
-    }
+    convolution<i_lo, i_hi, J, HalfA, HalfB>(sum, a, b, deg_b, mul);
     accumulate_coeff<J, N>(sum.reduce(), acc, high);
   }
   if constexpr (J + 1 < N)
     stream_product<J + 1, N, HalfA, HalfB>(a, b, deg_b, total, mul, acc, high);
+}
+
+template <int I, int Cap>
+__device__ __forceinline__ void rescale(F128 (&p)[Cap + 1], int degree, F128 factor, F128Mul mul) {
+  if (I <= degree) p[I] = mul(p[I], factor);
+  if constexpr (I > 0) rescale<I - 1, Cap>(p, degree, factor, mul);
 }
 
 // Holds a side's linear factors as two half-degree register polynomials A and B
@@ -144,24 +144,11 @@ struct Address {
     // B only receives factors once A has reached kHalfA.
     if (nonzero(one_plus(scale))) {
       if (deg_b < kHalfA) {
-#pragma unroll
-        for (int k = 0; k <= kHalfB; ++k)
-          if (k <= deg_b) b[k] = mul(b[k], scale);
+        rescale<kHalfB, kHalfB>(b, deg_b, scale, mul);
       } else {
-#pragma unroll
-        for (int k = 0; k <= kHalfA; ++k) a[k] = mul(a[k], scale);
+        rescale<kHalfA, kHalfA>(a, kHalfA, scale, mul);
       }
     }
     stream_product<0, N, kHalfA, kHalfB>(a, b, deg_b, kHalfA + deg_b, mul, acc, high);
   }
-};
-
-template <int N, bool Balanced>
-struct SideState {
-  Address<N> address;
-};
-
-template <>
-struct SideState<kLow, false> {
-  F128 p[kLow];
 };

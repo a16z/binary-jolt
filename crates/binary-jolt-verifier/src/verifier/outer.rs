@@ -317,7 +317,7 @@ mod tests {
         proof::stream::Stream,
         transcript::{recorded_fixture, RecordedTranscript},
     };
-    use binary_jolt_transcript::sumcheck::append_scheduled_round;
+    use binary_jolt_transcript::sumcheck::{append_scheduled_round, separate_phase};
     use jolt_sumcheck::grind_round;
     use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain, Transcript};
     use std::cell::Cell;
@@ -337,6 +337,7 @@ mod tests {
         .unwrap();
         let _challenges = batch.draw_challenges(&mut prover).unwrap();
         let zero = F128::default();
+        separate_phase(&mut prover);
         let _weight = prover.challenge().unwrap();
         for round in 0..7 {
             bytes.extend([0; 48]);

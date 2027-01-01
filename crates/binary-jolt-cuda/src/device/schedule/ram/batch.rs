@@ -141,7 +141,7 @@ impl Batch {
                     });
                     outputs += len;
                 }
-                Op::Absorb { .. } | Op::Label(_) | Op::Grind { .. } => {}
+                Op::Absorb { .. } | Op::Label(_) | Op::AbsorbWord(_) | Op::Grind { .. } => {}
                 _ => return Err(refuse(index)),
             }
         }
@@ -291,10 +291,6 @@ impl Producer for Composite<'_, '_> {
         Ok(())
     }
 
-    fn auto_stream_rounds(&self, rounds: usize) -> Option<usize> {
-        Some(rounds)
-    }
-
     fn enqueue(&self, step: ProducerStep<'_>) -> Result<(Status, u8), Failure> {
         let batch = self.batch;
         let planned = batch
@@ -308,19 +304,12 @@ impl Producer for Composite<'_, '_> {
         let bytes = size_of::<F128>();
         match planned {
             Step::Round { round, degree } => {
-                // Limit the direct writer to the first `BATCH_MAX_JOBS` members so it always
-                // initializes `out` before the first `add_round` flush; otherwise the first
-                // flush initializes `out` (`overwrite = 1`) and later flushes accumulate.
-                let direct_idx = batch
-                    .members
-                    .iter()
-                    .take(BATCH_MAX_JOBS)
-                    .position(|member| {
-                        round >= member.offset
-                            && round < member.end()
-                            && member.degrees[round - member.offset] == degree
-                            && (round + 1 < member.end() || member.end() == batch.challenges.len())
-                    });
+                let direct_idx = batch.members.iter().position(|member| {
+                    round >= member.offset
+                        && round < member.end()
+                        && member.degrees[round - member.offset] == degree
+                        && (round + 1 < member.end() || member.end() == batch.challenges.len())
+                });
                 let previous_opt = round
                     .checked_sub(1)
                     .map(|idx| Slots::<&DeviceTable<F128>>::draw(&step, batch.challenges[idx]))
@@ -384,15 +373,13 @@ impl Producer for Composite<'_, '_> {
                     }
                 }
 
-                // Emit active members and collect every non-direct member's round slot to sum.
-                let mut add = BatchAddArgs::new(out, degree, direct_idx.is_none());
+                // A family may emit all its replies together at the last active member.
+                // Finish every family before the first addition reads its slots.
                 for (index, (geometry, member)) in
                     batch.members.iter().zip(self.members).enumerate()
                 {
                     let base = work.wrapping_byte_add(index * batch.stride * bytes);
-                    let width = if round < geometry.offset || round >= geometry.end() {
-                        1
-                    } else {
+                    if round >= geometry.offset && round < geometry.end() {
                         let weight = base.wrapping_byte_add((batch.stride - 1) * bytes);
                         let coefficient =
                             Slots::<&DeviceTable<F128>>::draw(&step, batch.coefficients[index])?;
@@ -415,9 +402,17 @@ impl Producer for Composite<'_, '_> {
                         if width != geometry.degrees[local] {
                             return Err(Failure::RoundWidth);
                         }
-                        width
-                    };
+                    }
+                }
+                let mut add = BatchAddArgs::new(out, degree, direct_idx.is_none());
+                for (index, geometry) in batch.members.iter().enumerate() {
                     if direct_idx != Some(index) {
+                        let base = work.wrapping_byte_add(index * batch.stride * bytes);
+                        let width = round
+                            .checked_sub(geometry.offset)
+                            .and_then(|local| geometry.degrees.get(local))
+                            .copied()
+                            .unwrap_or(1);
                         add.push(base.cast_const(), width);
                         if add.count as usize == BATCH_MAX_JOBS {
                             let status = add_round(&add, stream);

@@ -4,8 +4,8 @@ pub(crate) mod ports;
 #[cfg(not(target_os = "zkvm"))]
 pub mod straddle;
 use crate::recorder::{ClaimRecorder, Steps, StreamRecorder};
-pub use links::PortLinkRecord;
 use links::LinkCells;
+pub use links::PortLinkRecord;
 
 use crate::backend::{delegate_kernels, BinaryJoltBackend};
 use crate::error::BinaryJoltProverError;
@@ -17,8 +17,8 @@ use crate::optimized::routers::{
 use crate::plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord};
 use crate::prover::backend::CpuKernels;
 use crate::prover::bigint::ResidentBigintBridge;
-use crate::stages::link::ports::PortRecord;
 use crate::stages::hosted::{HostedOutcome, HostedRecorder};
+use crate::stages::link::ports::StraddleRows;
 use crate::stages::StageProver;
 use crate::state::{BinaryProofState, CycleMembers, HostCycles, PublishGather, TakeCycles};
 use binary_jolt_transcript::event::Sends;
@@ -40,9 +40,9 @@ use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutpu
 use binary_jolt_verifier::stages::spartan::lane::Output as SpartanOuterBatchOutput;
 use binary_jolt_verifier::statement::CheckedInputs;
 use jolt_field::{JoltField, F128};
-use jolt_protocol_traits::claims::OutputClaims;
 use jolt_kernels::KernelContext;
 use jolt_kernels::{KernelSlots, PrepareKernelWithPlane};
+use jolt_protocol_traits::claims::OutputClaims;
 use jolt_sumcheck::SequentialRounds;
 use jolt_transcript::{FieldTranscript, ProverTranscript};
 use std::sync::Arc;
@@ -140,7 +140,7 @@ pub struct LinkWitness<'a> {
     /// The cycles that fetched an `ADVICE` row; read only by flag links.
     pub advice: &'a [usize],
     /// Each straddle family's records, loads then stores.
-    pub straddles: &'a [Arc<Vec<PortRecord>>; 2],
+    pub straddles: &'a [StraddleRows; 2],
     /// Public ranks in replay order, for linear-time sparse cycle support.
     pub straddle_order: [Vec<usize>; 2],
 }
@@ -219,7 +219,13 @@ impl PreparedRouterCycles {
         let configuration = checked.layout().configuration();
         let (families, links) = (checked.families(), checked.port_links());
         let gather = reads.and_then(GatherReads::widths);
-        Ok(CyclesShape::new(batch, families, links, configuration, gather)?)
+        Ok(CyclesShape::new(
+            batch,
+            families,
+            links,
+            configuration,
+            gather,
+        )?)
     }
 
     /// The shape of the `queued` members, whose identities must equal its
@@ -279,7 +285,10 @@ impl PreparedRouterCycles {
     ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
         let queued = kernels.apply_state(TakeCycles);
         let shape = self.queued_shape(checked, &queued, false)?;
-        let events = shape.plan(&self.batch, checked.log_T())?.events().collect::<Vec<_>>();
+        let events = shape
+            .plan(&self.batch, checked.log_T())?
+            .events()
+            .collect::<Vec<_>>();
         let widths = shape.widths().collect();
         let (members, reads) = queued.into_members();
         let mut steps = Steps::new(STAGE, events);
@@ -332,6 +341,56 @@ pub fn prepare_router_cycles<
     router_slots: &RouterSlotsBatchOutput,
     witness: Option<LinkWitness<'_>>,
 ) -> Result<PreparedRouterCycles, BinaryJoltProverError> {
+    prepare_with_links(
+        checked,
+        kernels,
+        transcript,
+        spartan_outer,
+        router_slots,
+        (witness, LinkExecution::Host),
+    )
+}
+
+/// Queues links whose initial claims are produced by the device round-zero reductions.
+pub fn prepare_router_cycles_device<
+    D: DigitWord,
+    S: BitsCommitmentScheme,
+    T: FieldTranscript<F128> + ProverTranscript,
+>(
+    checked: &CheckedInputs<'_, S>,
+    kernels: &mut CpuKernels<'_, D>,
+    transcript: (&mut T, &mut impl VectorChallenges<T>),
+    spartan_outer: &SpartanOuterBatchOutput,
+    router_slots: &RouterSlotsBatchOutput,
+    witness: Option<LinkWitness<'_>>,
+) -> Result<PreparedRouterCycles, BinaryJoltProverError> {
+    prepare_with_links(
+        checked,
+        kernels,
+        transcript,
+        spartan_outer,
+        router_slots,
+        (witness, LinkExecution::Device),
+    )
+}
+
+enum LinkExecution {
+    Host,
+    Device,
+}
+
+fn prepare_with_links<
+    D: DigitWord,
+    S: BitsCommitmentScheme,
+    T: FieldTranscript<F128> + ProverTranscript,
+>(
+    checked: &CheckedInputs<'_, S>,
+    kernels: &mut CpuKernels<'_, D>,
+    transcript: (&mut T, &mut impl VectorChallenges<T>),
+    spartan_outer: &SpartanOuterBatchOutput,
+    router_slots: &RouterSlotsBatchOutput,
+    (witness, execution): (Option<LinkWitness<'_>>, LinkExecution),
+) -> Result<PreparedRouterCycles, BinaryJoltProverError> {
     let (transcript, vectors) = transcript;
     let Inputs {
         batch,
@@ -343,10 +402,6 @@ pub fn prepare_router_cycles<
     let links = checked.port_links();
     let has_straddles = straddle::admitted(checked);
     let mut straddles = None;
-    // Port links and admitted straddle links read the same cycle cells.
-    // On a device-resident witness without host `bits`/`host_replay_trace`,
-    // `LinkCells::new_or_device` still registers all port/straddle `LinkGroup`s
-    // and `RegisterCycleLinks` for GPU compilation without touching host rows.
     let mut attached = None;
     let mut records = Vec::new();
     if let Some(link) = witness.filter(|_| !links.is_empty() || has_straddles) {
@@ -354,7 +409,11 @@ pub fn prepare_router_cycles<
             straddles = Some((link.straddles, link.straddle_order));
         }
         let r_bit = router_slots.x.get(..6).ok_or_else(straddle::shape)?;
-        let cells = LinkCells::new_or_device(checked, (kernels.session(), link.witness), r_bit)?;
+        let host = match execution {
+            LinkExecution::Host => Some(kernels.session()),
+            LinkExecution::Device => None,
+        };
+        let cells = LinkCells::new_or_device(checked, (host, link.witness), r_bit)?;
         let advice = if links.is_empty() {
             &[][..]
         } else {
@@ -421,7 +480,10 @@ impl PreparedRouterCycles {
         let queued = kernels.apply_state(TakeCycles);
         // A structured caller queues the gather only when it proves one.
         let shape = self.queued_shape(checked, &queued, true)?;
-        let steps = shape.plan(&self.batch, checked.log_T())?.events().collect::<Vec<_>>();
+        let steps = shape
+            .plan(&self.batch, checked.log_T())?
+            .events()
+            .collect::<Vec<_>>();
         let widths = shape.widths().collect();
         let (members, reads) = queued.into_members();
         let self_checks = kernels.session().prover_self_checks();
@@ -452,7 +514,10 @@ impl PreparedRouterCycles {
         self,
         checked: &CheckedInputs<'_, S>,
         kernels: &mut CpuKernels<'_, D>,
-        (claims, points): (RouterCyclesBatchOutputClaims<F128>, RouterCyclesBatchOutputPoints<F128>),
+        (claims, points): (
+            RouterCyclesBatchOutputClaims<F128>,
+            RouterCyclesBatchOutputPoints<F128>,
+        ),
         (outcomes, reads): (Vec<HostedOutcome>, Option<GatherReads>),
     ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
         let links = checked.port_links();
@@ -505,7 +570,5 @@ impl PreparedRouterCycles {
         Ok((values, output))
     }
 }
-
-pub use prepare_router_cycles as prepare_router_cycles_device;
 
 binary_jolt_verifier::router_cycles_batch_sumchecks_members!(delegate_kernels stage=router_cycles,);

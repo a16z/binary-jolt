@@ -587,9 +587,29 @@ every bit of the region that the pad block does not read. Before it draws
 the auxiliary coefficients, the verifier registers each pad-bit claim as a
 deferred read of the private trace, which the trace's one joint opening
 proves with the other reads. The prover writes each pad's bits into
-`J_bits`. Until the hiding auxiliary commitment lands, the verifier keeps the
-auxiliary partials hidden and refuses a proof whose replay ends with an
-auxiliary claim.
+`J_bits`. The prover commits the auxiliary input as a private source with
+its own pads and sample answers. The verifier registers the claim on the
+hosted auxiliary partials as a deferred read of that source, which the
+chunk's joint opening proves with the trace's reads
+([S3, Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)).
+Until P6's sampled rows give the auxiliary geometry, the experimental route
+commits it on
+`crates/binary-jolt-verifier/src/whir/synthetic_schedule.rs::Schedule::private_source`
+with the larger of the root's packed variables and
+`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::ADVICE_MU`, in two
+Johnson levels with no soundness claim. Its padding runs cover the cells past
+the root's live bits. Its padding draws use the advice grinding sites, which
+have zero difficulty on BitZ rows. That holds only under the experimental
+policy: P6's sampled rows set these sites. Three widths differ here. The
+logical reduction width is the root's partial and quotient bits. The
+experimental commitment width is `max(log_rows + 1, ADVICE_MU)` packed
+variables. The priced width is the step-4 exponent
+`a = max(a_0, ceil(log2(128P+r)))`. On an Xbigint row the Bigint schedule
+runs this front itself. Each Bigint record class that the records host checks
+sends its split reads and then its activity `a(u)`. With `d` direct digits and
+`m` required mirrors, the class sends `d + m + 2` fields in place of the clear
+`d + 1`. The clear byte bound already counts those `d + 1` fields, so the stage
+allowance adds only the `m + 1` extra fields.
 
 #### Committed quotient and binary opening
 
@@ -950,7 +970,11 @@ from [S7, Epoch rule and decoding order, Commitment framing](zk-formats.md#epoch
   transition once inside that price, including its predecessor overflow.
   Never add a standalone commitment charge for a transition.
 
-Compare rational prices without rounding. Use the corresponding maximum
+Compare rational prices without rounding, except that each path of an
+auxiliary price rounds up to a multiple of `2^-128` bytes as
+[S3, Bytes, replay and grinding](zk-whir.md#bytes-replay-and-grinding)
+states. That rounding only overstates a price, and equal rounded prices
+break ties by the later fields of the key. Use the corresponding maximum
 closing size for admission. Extend
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::Score` and
 `crates/binary-jolt-verifier/src/bitz/plan/schedule.rs::cost` as follows.
@@ -979,22 +1003,29 @@ reads the table as follows.
 - `S` counts the pieces of `X0`, then `X1..Xf`, `P0..Ph` and `K`: the `X0` pieces plus `D+2`.
   The `X0` piece count comes from S4 and is an input until S4 exists.
 - `a = max(a_0, ceil(log2(128P+r)))` is the first trial capacity of step 4. `P` counts the
-  committed partial columns of both blocks, and `a_0` is the least auxiliary bit capacity
-  exponent that S3 supports. `a_0` is an input until S3 exists.
+  committed partial columns of both blocks, and `a_0` is the least capacity exponent among
+  S3's auxiliary rows (`crates/binary-jolt-planner/src/row.rs::RowId`, `PrivateAuxiliary`).
+  The planner searches those rows from S3's starting limit 17
+  (`crates/binary-jolt-planner/src/search.rs::AUXILIARY_FROM`), and the first supported
+  capacity can be larger. `ceil(log2(128P+r))` stays a lower bound.
 - The GKR row exponent `d` is the least even exponent that covers every forest: the largest
   nonterminal row exponent and `ceil(log2(R+r))` for the merged column. `c` is the largest
   nonterminal column exponent, `v = ceil(log2(2D+1))`, and the layer count is `d/2`.
 - `J` and `T_e` are request inputs, the same for every tuple of a request. A constant `J` is a
   temporary input until the S7 event replay exists, and `T_e` until the sparse checks exist.
-- Until step 4 exists, the caller orders by the provisional key, the key without `score`, `B`,
-  `Z` and the S3 rank. It prunes witness lists and keeps the least provisional key for each
-  value of `r_max`, both stops, both list lengths, `c`, `d/2` and `a`. Both reductions are exact
-  only for the provisional key. Step 4 also reads the partial count `P`, which the sizing in
-  [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection) uses. Step 4
-  must therefore select again with `P` in the grouping key and must not take these reduced
-  candidates as final. For example, at 512 MULW records with floor 17 and `Y = [8,8,8,8,8,8]`, the
-  witness lists `[8,8,8,8,8,8,9]` and `[8,9,8,8,8,8,8]` share the class and the work, but `P` is
-  632 or 508, which leaves 391 or 515 whole padding cells and needs 9 or 10 draws.
+- Step 4 reads each tuple's auxiliary row from S3's rows at its capacity `a`: the least
+  `(score, B, Z, rank)` over that capacity's rates. A tuple drops out when S3 has no row at
+  `a`. Version 1 prices each row at the most padding draws its capacity can need, the padding
+  runs of a one-bit extent, so `B` and `Z` depend on `P` only through `a`. The selector keeps
+  the least key for each value of `r_max`, both stops, both list lengths, `c`, `d/2` and `a`,
+  and prunes witness lists by work and the thresholds of `P` where `a` changes. Within such a
+  class the score grows with work alone, so both reductions are exact for the full key and `P`
+  stays out of the grouping key. Pricing the exact draws would need `P` in that key: at 512
+  MULW records with floor 17 and `Y = [8,8,8,8,8,8]`, the witness lists `[8,8,8,8,8,8,9]` and
+  `[8,9,8,8,8,8,8]` share the class and the work, but `P` is 632 or 508, which leaves 391 or
+  515 whole padding cells and needs 9 or 10 draws.
+- `B` is the row's own closing price until S7 frames the wire bytes outside the opening and S3
+  prices the joint closing with the trace and the other sources.
 - The shortened key describes this selector only. The selector does not check the record law.
   Its caller
   `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::RegistrationDescriptor::bitz_zk_schedule`
@@ -1008,10 +1039,11 @@ of its integer reservations with `bitz_zk_schedule`.
 - The selected candidate replaces the clear schedule's prime source, sampler work, work and pad
   levels. The sites, expected grind, bytes and exponentiations remain the clear schedule's
   estimates.
-- The auxiliary root is P6's root for the selected chain, not the provisional pricing. Step 3
-  prices every candidate at the provisional capacity exponent `a = max(17, ceil(log2(128P+r)))`,
-  but the committed root has the chain's own capacity. For one MUL on Xbigint the priced
-  exponent is 17 and the root's is 13.
+- The auxiliary root is P6's root for the selected chain, not S3's priced row. Step 4 prices
+  every candidate at `a = max(a_0, ceil(log2(128P+r)))`, but the committed root has the chain's
+  own capacity. For one MUL on Xbigint the priced
+  exponent is 17 and the root's is 13. The 13 describes the root's logical layout, before the
+  experimental commitment floor of [Reduction to one column](#reduction-to-one-column).
 - Prime replay meters work against the selector's work cap (160,000 with Xbigint), not the
   clear cap.
 - The entry reprices the clear byte bound from the rebuilt arithmetic, and on an M+Xbigint row

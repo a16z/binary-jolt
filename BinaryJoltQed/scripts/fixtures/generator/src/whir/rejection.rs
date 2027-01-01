@@ -96,7 +96,7 @@ fn key(stage: &'static str, name: &'static str, index: usize) -> Key {
 
 fn wire_bytes((k, value): &(Key, Item)) -> &[u8] {
     match value {
-        Item::Absorb { bytes, tag: None } => bytes,
+        Item::Absorb { bytes, tag: None } if k.name != "separator" => bytes,
         Item::Bytes(bytes) if matches!(k.name, "whir.leaves" | "whir.siblings") => bytes,
         _ => &[],
     }

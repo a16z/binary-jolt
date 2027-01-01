@@ -245,16 +245,7 @@ impl DeviceTelemetry {
     }
 }
 
-/// Counts one call of the runtime or launcher `symbol`: `cudaGraphLaunch` is a
-/// launch, and every `bjg_*`, `bje_*`, and `binary_jolt_launch_*` launcher is a launch,
-/// or a captured launcher call when this thread is [`capturing`].
-#[cfg_attr(
-    not(any(feature = "cuda", test)),
-    expect(
-        dead_code,
-        reason = "only cuda launches and telemetry unit tests record calls"
-    )
-)]
+/// Counts runtime calls and distinguishes captured kernel launches from direct launches.
 pub(crate) fn called(symbol: &str) {
     if matches!(
         symbol,
@@ -272,10 +263,7 @@ pub(crate) fn called(symbol: &str) {
     }
     let (graph_launch, captured) = if symbol == "cudaGraphLaunch" {
         (true, false)
-    } else if symbol.starts_with("bjg_")
-        || symbol.starts_with("bje_")
-        || symbol.starts_with("binary_jolt_launch_")
-    {
+    } else if symbol.starts_with("bjg_") || symbol.starts_with("binary_jolt_launch_") {
         (false, CAPTURING.get())
     } else {
         return;
@@ -327,7 +315,6 @@ pub(crate) fn copied(kind: i32, bytes: usize) {
 /// Attributes H2D bytes already counted in process-wide `H2D_BYTES` on a
 /// background staging thread to the current thread's local observation without
 /// double-counting the process counter.
-#[cfg(any(feature = "cuda", test))]
 pub(crate) fn attribute_local_h2d(bytes: u64) {
     if bytes != 0 {
         DeviceTelemetry {
@@ -875,7 +862,7 @@ pub(crate) fn child<R, E: Debug>(
 mod tests {
     use super::{
         called, capturing, child, copied, decline, graph_executed, observe, phase, DeviceTelemetry,
-        Execution, Observation, Outcome, Phase, Producer, ProofExecution, Route, Stage, CAPTURING,
+        Observation, Outcome, Phase, Producer, ProofExecution, Stage, CAPTURING,
         MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE,
     };
     use std::collections::BTreeMap;
@@ -885,31 +872,6 @@ mod tests {
     use tracing::span::{Attributes, Id};
     use tracing::Subscriber;
     use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
-
-    impl Execution {
-        pub(crate) fn for_test(
-            stage: Stage,
-            producer: Producer,
-            phase: Phase,
-            attempted: Route,
-            outcome: Outcome,
-            traffic: DeviceTelemetry,
-            waits: u64,
-        ) -> Self {
-            Self {
-                stage,
-                producer,
-                phase,
-                attempted,
-                outcome,
-                traffic,
-                waits,
-                error: None,
-                prior: DeviceTelemetry::default(),
-                ns: None,
-            }
-        }
-    }
 
     // keep: (b) the audit samples thread-local counters for both spans and whole proofs.
     #[test]
@@ -1060,7 +1022,7 @@ mod tests {
         let events = tracing::subscriber::with_default(subscriber, || {
             called("cudaStreamSynchronize");
             let (_, mut events) = observe(Stage::Ingress, Producer::Batch, || {
-                called("bjg_ingress_expand_tile_packed");
+                called("bjg_execute_segments");
                 Ok::<_, ()>(())
             });
             called("cudaGraphInstantiateWithFlags");
@@ -1185,7 +1147,7 @@ mod tests {
         const STAGED_BYTES: u64 = 1 << 30;
         let global_before = DeviceTelemetry::now().h2d_bytes;
         let (_, events) = observe(Stage::Ingress, Producer::Batch, || {
-            called("bjg_ingress_expand_tile_packed");
+            called("bjg_execute_segments");
             super::attribute_local_h2d(STAGED_BYTES);
             Ok::<_, ()>(())
         });

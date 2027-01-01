@@ -11,7 +11,9 @@ use crate::{
     provenance::guest_provenance,
 };
 use binary_jolt_arith::Configuration;
-use binary_jolt_isa::{decode_elf_with_mode, DecodeMode, Profile};
+use binary_jolt_isa::{decode_elf_with_mode, AdmittedAdviceElf, DecodeMode, Profile};
+#[cfg(feature = "cuda")]
+use binary_jolt_prover::prover::PendingAdviceCommit;
 use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_trace::{preprocess_with_configuration, Program};
 use binary_jolt_tracer::SourceTracerBackend;
@@ -151,6 +153,31 @@ impl Guest<ProverPreprocessing<WhirBits>> {
         row: &RegistrationDescriptor,
         key: Option<&[u8]>,
     ) -> GuestResult<(Self, MemoryConfig, ProtectedWords)> {
+        let (guest, admission) = Self::registered_node(elf, kind, row)?;
+        let mode = DecodeMode::DataHoles;
+        let (preprocessing, admitted) = match key {
+            Some(key) => {
+                let key = ProgramKey::from_bytes_descriptor(&(), row.digest(), key, &admission)?;
+                ProverPreprocessing::from_advice_key(elf, guest.memory, mode, (), key, &admission)?
+            }
+            None => ProverPreprocessing::new_advice_descriptor(
+                elf,
+                guest.memory,
+                mode,
+                (),
+                false,
+                guest.configuration,
+                &admission,
+            )?,
+        };
+        Self::checked_image(elf, trap_manifest, guest, preprocessing, admitted)
+    }
+
+    fn registered_node(
+        elf: &[u8],
+        kind: NodeKind,
+        row: &RegistrationDescriptor,
+    ) -> GuestResult<(LinkedGuest, Admission)> {
         let configuration = row.fields().configuration;
         let guest = LinkedGuest::parse(elf)?;
         if guest.configuration != configuration {
@@ -169,22 +196,49 @@ impl Guest<ProverPreprocessing<WhirBits>> {
             return Err("node ELF disagrees with its registration".into());
         }
         let admission = Admission::admit(DescriptorPolicy::release(), &row.encode())?;
+        Ok((guest, admission))
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn prepare_node_scout(
+        elf: &[u8],
+        trap_manifest: &str,
+        kind: NodeKind,
+        row: &RegistrationDescriptor,
+        key: Option<&[u8]>,
+    ) -> GuestResult<(
+        Self,
+        MemoryConfig,
+        ProtectedWords,
+        PendingAdviceCommit,
+        Admission,
+    )> {
+        let (guest, admission) = Self::registered_node(elf, kind, row)?;
+        if let Some(key) = key {
+            let _ =
+                ProgramKey::<WhirBits>::from_bytes_descriptor(&(), row.digest(), key, &admission)?;
+        }
+        let (scout, pending, admitted) = ProverPreprocessing::prepare_advice_scout(
+            elf,
+            guest.memory,
+            DecodeMode::DataHoles,
+            false,
+            guest.configuration,
+            &admission,
+        )?;
+        let (guest, memory, protected) =
+            Self::checked_image(elf, trap_manifest, guest, scout, admitted)?;
+        Ok((guest, memory, protected, pending, admission))
+    }
+
+    fn checked_image(
+        elf: &[u8],
+        trap_manifest: &str,
+        guest: LinkedGuest,
+        preprocessing: ProverPreprocessing<WhirBits>,
+        admitted: AdmittedAdviceElf,
+    ) -> GuestResult<(Self, MemoryConfig, ProtectedWords)> {
         let mode = DecodeMode::DataHoles;
-        let (preprocessing, admitted) = match key {
-            Some(key) => {
-                let key = ProgramKey::from_bytes_descriptor(&(), row.digest(), key, &admission)?;
-                ProverPreprocessing::from_advice_key(elf, guest.memory, mode, (), key, &admission)?
-            }
-            None => ProverPreprocessing::new_advice_descriptor(
-                elf,
-                guest.memory,
-                mode,
-                (),
-                false,
-                configuration,
-                &admission,
-            )?,
-        };
         let (decoded, memory, protected) = admitted.into_parts();
         let holes = check_provenance(elf, &decoded, trap_manifest)?;
         let layout = guest.layout(&memory)?;

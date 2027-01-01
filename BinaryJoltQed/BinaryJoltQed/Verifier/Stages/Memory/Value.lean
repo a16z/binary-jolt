@@ -193,6 +193,7 @@ def run (adm : Admitted) (i : In adm.logKRam adm.logT) (m : Msg adm.logT) :
   let γf ← challenge
   let inR := i.registersVal
   let inM := ramInput i image γv γf
+  separatePhase
   let βR ← challenge
   let βM ← challenge
   let (c, r₅) ← rounds adm.logT 4 (βR * inR + βM * inM) m.rounds m.nonces
@@ -323,6 +324,7 @@ theorem run_replay {adm : Admitted} {i : In adm.logKRam adm.logT} {m : Msg adm.l
   unfold run at h
   obtain ⟨γv, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨γf, _, -, h⟩ := runReplay_bind_ok h
+  obtain ⟨_, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨βR, _, -, h⟩ := runReplay_bind_ok h
   obtain ⟨βM, cs₄, -, h⟩ := runReplay_bind_ok h
   obtain ⟨⟨c', xs⟩, cs₅, hr, h⟩ := runReplay_bind_ok h

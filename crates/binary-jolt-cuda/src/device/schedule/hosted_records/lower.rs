@@ -275,16 +275,32 @@ pub struct Jobs {
 
 enum InputSpan<'a> {
     Slice(&'a [F128]),
+    Product(&'a [[F128; 4]], usize),
     Owned(Vec<F128>),
     Scalar(F128),
 }
 
 impl InputSpan<'_> {
-    fn as_slice(&self) -> &[F128] {
+    fn len(&self) -> usize {
         match self {
-            Self::Slice(slice) => slice,
-            Self::Owned(vec) => vec,
-            Self::Scalar(value) => std::slice::from_ref(value),
+            Self::Slice(slice) => slice.len(),
+            Self::Product(rows, _) => rows.len(),
+            Self::Owned(vec) => vec.len(),
+            Self::Scalar(_) => 1,
+        }
+    }
+
+    fn copy_into(&self, off: usize, dst: &mut [F128]) {
+        let range = off..off + dst.len();
+        match self {
+            Self::Slice(slice) => dst.copy_from_slice(&slice[range]),
+            Self::Owned(vec) => dst.copy_from_slice(&vec[range]),
+            Self::Scalar(value) => dst.fill(*value),
+            Self::Product(rows, column) => {
+                for (out, row) in dst.iter_mut().zip(&rows[range]) {
+                    *out = row[*column];
+                }
+            }
         }
     }
 }
@@ -297,7 +313,7 @@ pub(super) struct InputSlices<'a> {
 
 impl<'a> InputSlices<'a> {
     fn push(&mut self, span: InputSpan<'a>) {
-        let len = span.as_slice().len();
+        let len = span.len();
         if len != 0 {
             self.spans.push((self.len, span));
             self.len += len;
@@ -326,11 +342,10 @@ impl<'a> InputSlices<'a> {
         let mut pos = first;
         while !dst.is_empty() {
             let (start, span) = &self.spans[idx];
-            let src = span.as_slice();
             let off = pos - start;
-            let take = (src.len() - off).min(dst.len());
+            let take = (span.len() - off).min(dst.len());
             let (head, tail) = dst.split_at_mut(take);
-            head.copy_from_slice(&src[off..off + take]);
+            span.copy_into(off, head);
             dst = tail;
             pos += take;
             idx += 1;
@@ -344,17 +359,25 @@ impl<'a> InputSlices<'a> {
     }
 }
 
-/// The device image of one hosted record member. The word offsets address
+#[derive(Debug)]
+pub(super) struct MemberWindow {
+    pub degrees: Vec<usize>,
+    pub width: usize,
+    pub view_offset: u32,
+    pub columns: u32,
+    pub term_offset: u32,
+    pub terms: u32,
+}
+
+/// The device image of hosted members sharing the same round challenges. The word offsets address
 /// [`Self::meta`], four little-endian `u32` words per field. Lowering checks
 /// that the whole metadata in words, the end of any index bytes in byte units
 /// and the uploaded fields stay addressable by the kernels' `u32` offsets.
 #[derive(Debug)]
 pub struct RecordImage {
     pub(super) rounds: usize,
-    pub(super) degrees: Vec<usize>,
+    pub(super) members: Vec<MemberWindow>,
     pub(super) singleton_claim: Option<F128>,
-    /// Coefficients each round message has before padding to its degree.
-    pub(super) width: usize,
     pub(super) inputs: Vec<F128>,
     pub(super) inputs_len: usize,
     pub(super) meta: Vec<F128>,
@@ -364,7 +387,6 @@ pub struct RecordImage {
     /// Column views per round, then the endpoint views.
     pub(super) views: Vec<u32>,
     pub(super) terms_at: u32,
-    pub(super) terms: u32,
     /// The folds each round's challenge performs.
     pub(super) jobs: Vec<Jobs>,
     pub(super) outputs: RecordOutputs,
@@ -410,8 +432,7 @@ impl RecordImage {
         })?;
         builder.equality(tau)?;
         for column in 0..4 {
-            let prefix = rows.iter().map(|row| row[column]).collect();
-            builder.full_span(column, InputSpan::Owned(prefix), ZERO)?;
+            builder.full_span(column, InputSpan::Product(rows, column), ZERO)?;
         }
         for factors in [vec![0, 1, 2], vec![0, 3], vec![0, 4]] {
             builder.term(F128::from_raw(1), factors)?;
@@ -501,6 +522,41 @@ impl RecordImage {
         }
     }
 
+    // Equal-length hosted windows bind the same draws. Keep one identity map
+    // across members, but leave factors and output indices local to each view.
+    pub(super) fn link_group<'a>(
+        specs: &[KeccakLinkSpec<'a>],
+        degrees: &[Vec<usize>],
+        sender: usize,
+        fields: usize,
+    ) -> Result<(Self, InputSlices<'a>), HostedRecordError> {
+        let Some(schedule) = degrees.get(sender) else {
+            return Err(HostedRecordError::Shape("missing link sender"));
+        };
+        if schedule.len() > MAX_ROUNDS || specs.len() != degrees.len() {
+            return Err(HostedRecordError::Shape("link member geometry"));
+        }
+        let mut builder = Builder::new(schedule.len(), None);
+        let mut members = Vec::with_capacity(specs.len());
+        let mut outputs = None;
+        for (i, (spec, degrees)) in specs.iter().zip(degrees).enumerate() {
+            let columns = builder.columns.len();
+            let terms = builder.terms.len();
+            let member_outputs = builder.keccak(spec)?;
+            if member_outputs.len() != if i == sender { fields } else { 0 } {
+                return Err(HostedRecordError::Shape("link sender outputs"));
+            }
+            if i == sender {
+                outputs = Some(member_outputs);
+            }
+            members.push(builder.window(degrees, columns, terms)?);
+        }
+        builder.encode(
+            members,
+            outputs.ok_or(HostedRecordError::Shape("missing link outputs"))?,
+        )
+    }
+
     /// The fields of the uploaded inputs, metadata, folded levels and scratch.
     pub fn fields(&self) -> [usize; 4] {
         [
@@ -526,7 +582,7 @@ impl RecordImage {
     }
 
     pub fn degrees(&self) -> &[usize] {
-        &self.degrees
+        &self.members[0].degrees
     }
 
     pub fn outputs(&self) -> &RecordOutputs {
@@ -687,6 +743,7 @@ impl<'a> Builder<'a> {
     fn keccak(&mut self, spec: &KeccakLinkSpec<'a>) -> Result<RecordOutputs, HostedRecordError> {
         let kernel: &RecordKernel = spec.kernel;
         self.domain(kernel.num_rounds(), |_| Ok(kernel.initial_sum()))?;
+        let first = self.columns.len();
         for column in kernel.device_columns() {
             match column {
                 // A full column carries no variable scope, so the image treats
@@ -725,12 +782,19 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+        let columns = self.columns.len() - first;
         for term in kernel.device_terms() {
-            self.term(term.coefficient, term.factors.clone())?;
+            if term.factors.iter().any(|&column| column >= columns) {
+                return Err(HostedRecordError::Shape("a link factor outside the member"));
+            }
+            self.terms.push(Term {
+                coefficient: term.coefficient,
+                factors: term.factors.clone(),
+            });
         }
         let outputs = (spec.outputs.iter())
             .map(|&column| {
-                (column < self.columns.len())
+                (column < columns)
                     .then(|| offset(column))
                     .ok_or(HostedRecordError::Shape("an output outside the columns"))?
             })
@@ -911,8 +975,8 @@ impl<'a> Builder<'a> {
         period: InputSpan<'a>,
         vars: usize,
     ) -> Result<(Level, LeafShape), HostedRecordError> {
-        let prefix_len = prefix.as_slice().len();
-        let period_len = period.as_slice().len();
+        let prefix_len = prefix.len();
+        let period_len = period.len();
         if prefix_len > 1 << vars || !period_len.is_power_of_two() || period_len > 1 << vars {
             return Err(HostedRecordError::Shape("a level exceeds its domain"));
         }
@@ -980,17 +1044,31 @@ impl<'a> Builder<'a> {
     }
 
     fn finish_parts(
-        mut self,
+        self,
         degrees: &[usize],
         outputs: RecordOutputs,
     ) -> Result<(RecordImage, InputSlices<'a>), HostedRecordError> {
-        let rounds = self.rounds;
+        let member = self.window(degrees, 0, 0)?;
+        self.encode(vec![member], outputs)
+    }
+
+    fn window(
+        &self,
+        degrees: &[usize],
+        first_column: usize,
+        first_term: usize,
+    ) -> Result<MemberWindow, HostedRecordError> {
+        if degrees.len() != self.rounds {
+            return Err(HostedRecordError::Shape("degrees miss the rounds"));
+        }
+        let terms = &self.terms[first_term..];
+        let columns = &self.columns[first_column..];
         let mut width = 1;
         for (round, &degree) in degrees.iter().enumerate() {
-            let needed = (self.terms.iter())
+            let needed = (terms.iter())
                 .map(|term| {
                     (term.factors.iter())
-                        .filter(|&&column| self.columns[column].varies >> round & 1 != 0)
+                        .filter(|&&column| columns[column].varies >> round & 1 != 0)
                         .count()
                 })
                 .max()
@@ -1004,6 +1082,22 @@ impl<'a> Builder<'a> {
             }
             width = width.max(needed + 1);
         }
+        Ok(MemberWindow {
+            degrees: degrees.to_vec(),
+            width,
+            view_offset: offset(first_column * VIEW_WORDS)?,
+            columns: offset(columns.len())?,
+            term_offset: offset(first_term * TERM_WORDS)?,
+            terms: offset(terms.len())?,
+        })
+    }
+
+    fn encode(
+        mut self,
+        members: Vec<MemberWindow>,
+        outputs: RecordOutputs,
+    ) -> Result<(RecordImage, InputSlices<'a>), HostedRecordError> {
+        let rounds = self.rounds;
         let mut meta = Meta::default();
         let level_at = meta.at()?;
         for level in &self.levels {
@@ -1117,9 +1211,8 @@ impl<'a> Builder<'a> {
         .caps()?;
         let image = RecordImage {
             rounds,
-            degrees: degrees.to_vec(),
+            members,
             singleton_claim: self.singleton_claim,
-            width,
             inputs: Vec::new(),
             inputs_len: self.inputs.len,
             meta: meta.fields(),
@@ -1128,7 +1221,6 @@ impl<'a> Builder<'a> {
             level_at,
             views,
             terms_at,
-            terms: offset(self.terms.len())?,
             jobs,
             outputs,
             outputs_at,

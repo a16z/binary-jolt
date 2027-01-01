@@ -26,8 +26,8 @@ For each run the test:
 * runs Spartan outer and `router/slots` as `Tests/Verifier/Stages/RouterSlots.lean` does, from
   the state after the commitment absorb, and keeps their outputs and the state after them;
 * runs `Cycles.run` on the duplex with `Events.runVerifiedLog`, on the `router/slots` folds and point $x$
-  and the cycle point $r_1$ of the Spartan outer output: the run must accept, its $23 + 4t$ events
-  must be Rust's from the first $\beta$ draw on, its last event must absorb the section's last 16
+  and the cycle point $r_1$ of the Spartan outer output: the run must accept, its $24 + 4t$ events
+  must be Rust's from the phase separator on, its last event must absorb the section's last 16
   bytes, and Rust's next event must absorb the `Output` nonce of the `memory.read.phase` section;
 * replays the rest of Rust's events from the state after the stage, which must reach Rust's final
   state;
@@ -48,8 +48,9 @@ For each run the test:
   `round k: proof of work rejected` at the first round $k$ whose check fails. The difficulty is
   three bits (`roundPowBits 5`), so a check accepts exactly when the low three bits of the squeezed
   word are zero (`crates/jolt-transcript/src/pow.rs::SpongePow::accepts`): deterministic for a given
-  run. The Lean run must reject it with `grindRejected`: its events must be Rust's five draws, the
-  absorb of round 0 must differ, and the last event must be the failing proof of work.
+  run. The Lean run must reject it with `grindRejected`: its events must be Rust's phase separator
+  and five draws, the absorb of round 0 must differ, and the last event must be the failing proof
+  of work.
   The failing round depends on the run, and the test accepts a failure in any round. Every
   tampered run fails a proof-of-work check.
 
@@ -118,8 +119,8 @@ def checkRun (record : Json) (run : Json) : Except String Unit := do
   let (_, d') ← match res with
     | .ok x => pure x
     | .error e => throw s!"log_T {logT}: the stage rejects: {repr e}"
-  unless clog.size = 23 + 4 * adm.logT do
-    throw s!"log_T {logT}: the stage has {clog.size} events, not {23 + 4 * adm.logT}"
+  unless clog.size = 24 + 4 * adm.logT do
+    throw s!"log_T {logT}: the stage has {clog.size} events, not {24 + 4 * adm.logT}"
   unless clog == events.extract first (first + clog.size) do
     throw s!"log_T {logT}: the stage's events differ from Rust's"
   let (phase, _) ← sectionRange run "memory.read.phase"
@@ -143,7 +144,7 @@ def checkRun (record : Json) (run : Json) : Except String Unit := do
   let (res, rlog) := (runVerifiedLog (Cycles.run adm ci (← message adm round run)) before).val
   unless res matches .error (.transcript .grindRejected) do
     throw s!"log_T {logT}: the tampered round is not rejected by a proof of work"
-  unless rlog.extract 0 5 == clog.extract 0 5 ∧ rlog[5]? != clog[5]? ∧
+  unless rlog.extract 0 6 == clog.extract 0 6 ∧ rlog[6]? != clog[6]? ∧
       rlog.back? == some (.squeeze 8) do
     throw s!"log_T {logT}: the tampered round is rejected after other events than expected"
 

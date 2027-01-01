@@ -3,7 +3,6 @@ use super::*;
 pub(super) struct Program;
 
 impl Program {
-    #[cfg(feature = "cuda")]
     pub(super) fn decoder(
         width: u64,
         weights: &DecoderWeights,

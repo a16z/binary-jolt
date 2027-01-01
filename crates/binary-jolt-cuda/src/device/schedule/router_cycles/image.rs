@@ -33,7 +33,7 @@ pub const MAX_WORDS: usize = 8;
 /// Per-cycle digit columns the image may read.
 pub const MAX_DIGITS: usize = 32;
 /// Entries of the eight byte tables at the front of the image.
-const BYTE_ENTRIES: usize = 8 * 256;
+pub(super) const BYTE_ENTRIES: usize = 8 * 256;
 /// Marks a factor that no role coefficient scales.
 pub(crate) const UNSCALED: u32 = 255;
 
@@ -102,7 +102,8 @@ pub(crate) struct ImageArgs {
     pub additive: u32,
     pub selectors: [u32; MAX_DIGITS],
     pub inc_word: u32,
-    pub pad: u32,
+    /// Shapes whose per-bytecode-row contribution can be nonzero.
+    pub row_sources: u32,
 }
 
 const _: () = assert!(
@@ -185,7 +186,7 @@ impl ProgramBytecode {
 /// declaration serves every proof.
 pub(crate) struct ResidentProgram {
     pub(super) bytecode: Arc<ProgramBytecode>,
-    pub(super) input: Option<TableId<F128>>,
+    pub(super) input: TableId<F128>,
 }
 
 impl Debug for ResidentProgram {
@@ -193,32 +194,6 @@ impl Debug for ResidentProgram {
         f.debug_struct("ResidentProgram")
             .field("rows", &self.bytecode.rows.len())
             .finish_non_exhaustive()
-    }
-}
-
-#[cfg(all(test, feature = "cuda"))]
-impl ResidentProgram {
-    /// `lift` and `plan` name the digit columns the images will read.
-    pub(crate) fn new(
-        lift: &LiftPlan,
-        plan: &RouterRoundPlan,
-        layout: &TraceLayout,
-        rows: &[BytecodeRow],
-    ) -> Result<Self, ImageError> {
-        Ok(Self {
-            bytecode: Arc::new(ProgramBytecode::new(lift, plan, layout, rows)?),
-            input: None,
-        })
-    }
-
-    pub(crate) fn declare(
-        shape: &mut Shape,
-        lift: &LiftPlan,
-        plan: &RouterRoundPlan,
-        layout: &TraceLayout,
-        rows: &[BytecodeRow],
-    ) -> Result<Arc<Self>, ScheduleError> {
-        Self::declare_with_artifacts(shape, lift, plan, layout, rows, None)
     }
 }
 
@@ -247,11 +222,11 @@ impl ResidentProgram {
             None => Arc::new(ProgramBytecode::new(lift, plan, layout, rows).map_err(|_| refuse())?),
         };
         let slot = shape.router_programs().count();
-        let input = Some(shape.static_input(
+        let input = shape.static_input(
             StaticInput::RouterWords(slot),
             rows.len().checked_mul(3).ok_or_else(refuse)?,
             ROUTER_CYCLES..=ROUTER_CYCLES,
-        )?);
+        )?;
         Ok(Arc::new(Self { bytecode, input }))
     }
 
@@ -302,19 +277,6 @@ impl RouterCyclesImage {
         )
     }
 
-    /// Compiles only the static bytecode and layout metadata. The run reads
-    /// dynamic selector digits, flags and word openings from the leased trace.
-    #[cfg(all(test, feature = "cuda"))]
-    pub(crate) fn compile_resident(
-        lift: &LiftPlan,
-        plan: &RouterRoundPlan,
-        additive: bool,
-        layout: &TraceLayout,
-        program: &Arc<ResidentProgram>,
-    ) -> Result<Self, ImageError> {
-        Self::compile_resident_with_counts(lift, plan, additive, layout, program, None)
-    }
-
     /// Compiles static bytecode, layout metadata, and optional placed straddle
     /// count weights `[λ_L, λ_S]` from `variant_count_weights(x)`.
     pub(crate) fn compile_resident_with_counts(
@@ -344,10 +306,7 @@ impl RouterCyclesImage {
             additive,
             layout.trace_words(),
             bytecode.len(),
-            program
-                .input
-                .is_none()
-                .then_some(|word: usize, row: usize| bytecode_words(&bytecode[row])[word]),
+            None::<fn(usize, usize) -> u64>,
         )?;
         if image.digit_columns != *digit_columns {
             return Err(ImageError::Selector(
@@ -361,40 +320,24 @@ impl RouterCyclesImage {
             image.args.count_weights = image.values.len() as u64;
             image.values.extend(weights);
         }
-        if program.input.is_some() {
-            // The device fills the two K-row sections and the variant terminal recipe.
-            for shape in lift.shapes() {
-                image.values.push(shape.constant);
-                let mut coefficients = [ZERO; TraceLayout::BYTECODE_WORDS];
-                for (&word, &value) in lift.bytecode_words().iter().zip(&shape.bytecode) {
-                    coefficients[word] += value;
-                }
-                image.values.extend(coefficients);
+        image.args.row_sources = image
+            .args
+            .digit_shapes
+            .iter()
+            .fold(0, |mask, bits| mask | bits);
+        for (s, shape) in lift.shapes().iter().enumerate() {
+            if shape.constant != ZERO || shape.bytecode.iter().any(|&v| v != ZERO) {
+                image.args.row_sources |= 1 << s;
             }
-            image.args.rows = image.values.len() as u64;
-            image.args.endpoints = image.args.rows + (SHAPES * bytecode.len()) as u64;
-        } else {
-            image.args.endpoints = image.values.len() as u64;
-            image
-                .values
-                .push(lift.shapes()[image.args.sources[0] as usize].constant);
-            extend_rows::<ENDPOINT_FIELDS>(&mut image.values, bytecode.len(), |at| {
-                let row = &bytecode[at];
-                let [a, b, c, d] = bytecode_words(row).map(|word| lift.lift().evaluate(word));
-                let digits = u128::from(selectors.row_digits[at]);
-                let flags =
-                    u128::from(row.exit) | (u128::from(row.variant == Some(Variant::ADVICE)) << 1);
-                [a, b, c, d, F128::from_raw(digits | (flags << 64))]
-            });
+            image.values.push(shape.constant);
             let mut coefficients = [ZERO; TraceLayout::BYTECODE_WORDS];
-            let variant = &lift.shapes()[image.args.sources[0] as usize];
-            for (&word, &value) in lift.bytecode_words().iter().zip(&variant.bytecode) {
-                if let Some(coefficient) = coefficients.get_mut(word) {
-                    *coefficient = value;
-                }
+            for (&word, &value) in lift.bytecode_words().iter().zip(&shape.bytecode) {
+                coefficients[word] += value;
             }
             image.values.extend(coefficients);
         }
+        image.args.rows = image.values.len() as u64;
+        image.args.endpoints = image.args.rows + (SHAPES * bytecode.len()) as u64;
         image.opening_factors = [
             (Factor::Variant, layout.variant()),
             (Factor::ShiftKind, layout.shift_kind()),
@@ -587,11 +530,7 @@ impl RouterCyclesImage {
     }
 
     pub(crate) fn device_fields(&self) -> usize {
-        if self
-            .resident
-            .as_ref()
-            .is_some_and(|program| program.input.is_some())
-        {
+        if self.resident.is_some() {
             self.values.len()
                 + self.args.row_count as usize * (SHAPES + ENDPOINT_FIELDS)
                 + ENDPOINT_FIELDS
