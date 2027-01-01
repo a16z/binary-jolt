@@ -15,28 +15,24 @@ impl ProofExecution {
                 let placement = checked.families().integer_placement().ok_or(
                     BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape),
                 )?;
-                let host_records = || {
-                    slot.records.as_ref().ok_or_else(|| {
-                        ProverError::from(KernelError::InvariantViolation {
-                            reason: "host integer proof has no host records",
-                        })
+                let records = slot.records.as_deref();
+                if records.is_none() && !family.is_some_and(|input| input.witness.is_device_only())
+                {
+                    return Err(ProverError::from(KernelError::InvariantViolation {
+                        reason: "host integer proof has no host records",
                     })
-                };
+                    .into());
+                }
                 let witness = integer_bridge_witness(slot, family);
                 if placement.pointer().is_none() {
                     return G2Run::register(
-                        host_records()?,
+                        records,
                         placement,
                         Vec::new(),
                         None,
                         (transcript, vectors),
                     );
                 }
-                let witness = witness.ok_or_else(|| {
-                    ProverError::from(KernelError::InvariantViolation {
-                        reason: "integer class columns have no trace witness",
-                    })
-                })?;
                 let endpoints = integer_run
                     .map(|run| {
                         Ok::<_, BinaryJoltProverError>(run.host_normalized()?.native.as_slice())
@@ -56,7 +52,16 @@ impl ProofExecution {
                     })
                     .transpose()?;
                 let reads = read_plan.map_or(&[][..], |plan| plan.reads());
-                let columns = NativeColumns::new(witness, checked.log_T(), &sources, reads)?;
+                let columns = if let Some(witness) = witness {
+                    NativeColumns::new(witness, checked.log_T(), &sources, reads)?
+                } else if family.is_some_and(|input| input.witness.is_device_only()) {
+                    NativeColumns::device(checked.layout(), checked.log_T(), &sources, reads)?
+                } else {
+                    return Err(ProverError::from(KernelError::InvariantViolation {
+                        reason: "integer class columns have no trace witness",
+                    })
+                    .into());
+                };
                 let arithmetic =
                     endpoints
                         .zip(read_plan)
@@ -66,7 +71,7 @@ impl ProofExecution {
                             read_plan,
                         });
                 G2Run::register(
-                    host_records()?,
+                    records,
                     placement,
                     columns.sources,
                     arithmetic,

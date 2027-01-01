@@ -31,6 +31,7 @@ binary-jolt-kernels = { path = "../binary-jolt-kernels" }
 binary-jolt-keccak = { path = "../binary-jolt-keccak", default-features = false }
 binary-jolt-pcs.workspace = true
 binary-jolt-prover = { path = "../binary-jolt-prover", default-features = false }
+binary-jolt-tracer.workspace = true
 binary-jolt-transcript = { workspace = true, features = [
   "prover-grinding",
   "schedule",
@@ -65,6 +66,7 @@ common.workspace = true
 jolt-program = { workspace = true, features = ["image"] }
 jolt-transcript = { workspace = true, features = ["transcript-keccak"] }
 tracer = { workspace = true, features = ["std", "test-utils"] }
+tracing-subscriber.workspace = true
 
 [build-dependencies]
 binary-jolt-isa = { workspace = true, features = ["image"] }

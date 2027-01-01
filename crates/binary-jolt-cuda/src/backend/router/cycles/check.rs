@@ -95,8 +95,8 @@ fn gather<D: DigitWord>(
     let mut start = 0;
     let mut sum = F128::zero();
     for (i, (group, end)) in groups.zip(ends).enumerate() {
-        let count = group.pushed_reads.len() + group.straddles.len();
-        let weights = wire.split_off(..count).ok_or_else(shape_error)?;
+        let weights = group.take_weights(&mut wire).ok_or_else(shape_error)?;
+        let count = weights.len();
         let len = end.checked_sub(start).ok_or_else(shape_error)?;
         let reads = wire.split_off(..len).ok_or_else(shape_error)?;
         let high = wire

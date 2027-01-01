@@ -1,8 +1,8 @@
 //! Proof publication for a continuation stream.
 
 use super::{
-    handoff, AssembledChunk, CertificateWorker, ChunkSealer, ChunkingError, PendingChunk,
-    ProvenChunk,
+    handoff, AssembledChunk, CertificateWorker, ChunkSealer, ChunkingError, DeviceAssembledChunk,
+    PendingChunk, ProvenChunk,
 };
 use crate::commitment::BitsCommitmentProver;
 use crate::prover::ProvingBackend;
@@ -49,6 +49,23 @@ impl<S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSealer<
         worker: &mut CertificateWorker,
     ) -> Result<PendingChunk, ChunkingError> {
         match self.prove_assembled(chunk, Some(worker)) {
+            Ok(pending) => Ok(pending),
+            Err(error) => {
+                self.close();
+                worker.cancel_and_drain();
+                Err(error)
+            }
+        }
+    }
+
+    /// Seals the next device-only chunk while overlapping its incoming certificate
+    /// on `worker`, cancelling and draining the worker on any sealing error.
+    pub fn prove_device_overlapped(
+        &mut self,
+        chunk: DeviceAssembledChunk,
+        worker: &mut CertificateWorker,
+    ) -> Result<PendingChunk, ChunkingError> {
+        match self.prove_device_chunk(chunk, Some(worker)) {
             Ok(pending) => Ok(pending),
             Err(error) => {
                 self.close();

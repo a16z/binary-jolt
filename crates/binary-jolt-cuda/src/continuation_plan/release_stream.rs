@@ -10,10 +10,8 @@ use std::{
     thread::{Builder, JoinHandle},
 };
 
-use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::Configuration;
-use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandInput};
-use binary_jolt_prover::{continuation::AssembledChunk, prover::ProverPreprocessing};
+use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_verifier::{
     admission::{
         descriptor::{rows, DescriptorDigest},
@@ -30,10 +28,6 @@ use binary_jolt_verifier::{
 };
 
 use super::{trace_commits, AdvisedCut};
-use crate::device::{
-    whir::{PendingIngress, ReduceGate, StagedIngressTarget},
-    DeviceInner,
-};
 use crate::{
     backend::continuation::finish_snapshot_contexts,
     capability::{strict_release_configuration_capability, RELEASE_CONFIGURATION},
@@ -41,8 +35,7 @@ use crate::{
         device_free_bytes, whir, ArenaPlan, CudaFault, DeviceHandles, ExpandCapacity,
         StreamArtifacts, StreamInputs, ALIGN, DEVICE_BYTES,
     },
-    fits, virtual_operand_capability, BudgetError, ContinuationPlanError, CudaBackend, CudaError,
-    CudaSession, GpuError, Shape,
+    fits, BudgetError, ContinuationPlanError, CudaBackend, CudaError, CudaSession, GpuError, Shape,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -111,7 +104,6 @@ struct CutPlanKey {
 pub(crate) struct CompiledCut {
     pub(crate) shape: Shape,
     pub(crate) arena: ArenaPlan,
-    rects: Vec<Rect>,
 }
 
 #[derive(Debug, Default)]
@@ -260,11 +252,7 @@ fn compile_working(
     if commits.iter().any(|commit| !whir::admits(&arena, commit)) {
         return Err(CudaError::Continuation.into());
     }
-    Ok(CompiledCut {
-        shape,
-        arena,
-        rects: cut.families.placement().rects().to_vec(),
-    })
+    Ok(CompiledCut { shape, arena })
 }
 
 /// Request-local advice and seam storage, independent of the working trace.
@@ -300,7 +288,6 @@ impl ReleaseOracles {
             lifetime: WorkingLifetime::ThroughNodes,
             pending_release: BackgroundTask::default(),
             snapshot_init: BackgroundTask::default(),
-            staging: IngressStagingSlot::default(),
             working: Mutex::new(WorkingArena::Handles(handles)),
             plans: Mutex::default(),
             oracles: self.backend.session(&self.shape)?,
@@ -313,141 +300,6 @@ impl ReleaseOracles {
     /// survived past stream teardown and that the oracle device drained cleanly.
     pub fn finish(self) -> Result<(), GpuError> {
         self.backend.finish_idle()
-    }
-}
-
-struct ActiveArena {
-    chunk: usize,
-    device: Arc<DeviceInner>,
-    plan_bytes: u64,
-    open_high_water: u64,
-    gate: Arc<ReduceGate>,
-    prior_expand: Option<Arc<ReduceGate>>,
-}
-
-#[derive(Default)]
-struct StagingState {
-    active: Option<ActiveArena>,
-    pending: Option<PendingIngress>,
-}
-
-#[derive(Default)]
-struct IngressStagingSlot(Mutex<StagingState>);
-
-impl IngressStagingSlot {
-    fn install_active(&self, active: ActiveArena) {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(prev) = state.active.replace(active) {
-            prev.gate.cancel();
-            if let Some(expand) = prev.prior_expand {
-                expand.cancel();
-            }
-        }
-    }
-
-    fn finish_active(&self, ok: bool) -> Option<PendingIngress> {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(active) = state.active.take() {
-            if ok {
-                active.gate.mark_uncontended();
-                active.gate.cancel_if_waiting();
-                if let Some(expand) = active.prior_expand {
-                    expand.cancel_if_waiting();
-                }
-            } else {
-                active.gate.cancel();
-                if let Some(expand) = active.prior_expand {
-                    expand.cancel();
-                }
-            }
-        }
-        if ok {
-            None
-        } else {
-            state.pending.take()
-        }
-    }
-
-    fn take_pending(&self, cancel_active: bool) -> Option<PendingIngress> {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if cancel_active {
-            if let Some(active) = state.active.take() {
-                active.gate.cancel();
-                if let Some(expand) = active.prior_expand {
-                    expand.cancel();
-                }
-            }
-        }
-        state.pending.take()
-    }
-
-    fn spawn_if_matching(
-        &self,
-        cut: &WorkingCut,
-        source: CompactIngressSource,
-        expand: Option<Arc<PrecomputedExpandInput>>,
-    ) {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.pending.is_some() {
-            return;
-        }
-        let Some(active) = state.active.as_ref() else {
-            return;
-        };
-        // Growing the arena invalidates every upload into the old allocation.
-        if active.chunk.checked_add(1) != Some(cut.index)
-            || cut.compiled.arena.bytes() > active.device.arena_capacity() as u64
-        {
-            return;
-        }
-        let rects = if source.has_family() {
-            cut.compiled.rects.clone()
-        } else {
-            Vec::new()
-        };
-        let target = StagedIngressTarget {
-            chunk: cut.index,
-            device: Arc::clone(&active.device),
-            plan_bytes: active.plan_bytes,
-            open_high_water: active.open_high_water,
-            gate: Arc::clone(&active.gate),
-            prior_expand: active.prior_expand.clone(),
-        };
-        state.pending = whir::spawn_staged_ingress(
-            target,
-            source,
-            expand,
-            rects,
-            cut.compiled.arena.upload_bytes(),
-        );
-    }
-}
-
-impl Drop for IngressStagingSlot {
-    fn drop(&mut self) {
-        drop(self.take_pending(true));
-    }
-}
-
-struct ActiveArenaGuard<'a> {
-    slot: &'a IngressStagingSlot,
-    ok: bool,
-}
-
-impl<'a> ActiveArenaGuard<'a> {
-    fn new(slot: &'a IngressStagingSlot, active: ActiveArena) -> Self {
-        slot.install_active(active);
-        Self { slot, ok: false }
-    }
-
-    fn mark_ok(&mut self) {
-        self.ok = true;
-    }
-}
-
-impl Drop for ActiveArenaGuard<'_> {
-    fn drop(&mut self) {
-        drop(self.slot.finish_active(self.ok));
     }
 }
 
@@ -558,10 +410,9 @@ impl Drop for BackgroundTask {
 pub struct ReleaseStream<'a> {
     lifetime: WorkingLifetime,
     // Join background teardown and snapshot-init workers before dropping
-    // `staging`, `working`, or `oracles`.
+    // `working` or `oracles`.
     pending_release: BackgroundTask,
     snapshot_init: BackgroundTask,
-    staging: IngressStagingSlot,
     working: Mutex<WorkingArena>,
     plans: Mutex<CutPlanCache>,
     oracles: CudaSession<'a>,
@@ -616,21 +467,6 @@ pub struct WorkingCut {
     inputs: Option<Arc<StreamInputs>>,
 }
 
-impl WorkingCut {
-    /// Install single-pass replay inputs emitted during `trace.expand`.
-    /// Returns `false` if a scout input was missing or rejected so the caller
-    /// skips background ingress staging before commit surfaces the typed error.
-    pub fn prepare_expansion(&self, chunk: &AssembledChunk) -> bool {
-        let (Some(inputs), Some(layout)) = (&self.inputs, self.compiled.shape.expand_layout())
-        else {
-            return true;
-        };
-        inputs
-            .install_scout_chunk(layout, self.compiled.arena.upload_bytes(), chunk)
-            .is_ok()
-    }
-}
-
 impl ReleaseStream<'_> {
     /// Release the working arena when no node prover needs it after the stream.
     #[must_use]
@@ -651,7 +487,6 @@ impl ReleaseStream<'_> {
         if let Err(error) = self.snapshot_init.join("cudaSnapshotInit") {
             self.pending_release.record_error(error);
         }
-        drop(self.staging.take_pending(true));
         let working_backend = if self.lifetime == WorkingLifetime::Chunks {
             let mut working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
             if matches!(&*working, WorkingArena::Parked(_)) {
@@ -668,7 +503,6 @@ impl ReleaseStream<'_> {
         } else {
             None
         };
-        self.oracles.clear_early_prebuild();
         let snapshot_contexts = self.oracles.snapshots().take_rotating_contexts();
         if working_backend.is_some() || !snapshot_contexts.is_empty() {
             self.pending_release
@@ -708,13 +542,10 @@ impl ReleaseStream<'_> {
         let Self {
             pending_release,
             snapshot_init,
-            staging,
             working,
             oracles,
             ..
         } = self;
-        drop(staging);
-        oracles.clear_early_prebuild();
         let mut first_error = snapshot_init.finish("cudaSnapshotInit").err();
         if let Err(error) = pending_release.finish("cudaStreamTeardown") {
             let _ = first_error.get_or_insert(error);
@@ -761,7 +592,6 @@ impl ReleaseStream<'_> {
     }
 
     fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
-        virtual_operand_capability(&cut.families)?;
         if let Some(words) = cut.snapshot.filter(|&n| n > self.max_log_words) {
             return Err(format!(
                 "snapshot exponent {words} exceeds the streaming limit {}",
@@ -796,8 +626,7 @@ impl ReleaseStream<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .plan_working(preprocessing, log_t, index, role, cut, oracle_bytes)?;
-        let inputs = self.oracles.working_inputs(&compiled.shape);
-        let _ = self.oracles.early_prebuild_slot();
+        let inputs = CudaSession::working_inputs(&compiled.shape);
         Ok(WorkingCut {
             index,
             role,
@@ -805,24 +634,6 @@ impl ReleaseStream<'_> {
             oracle_bytes,
             inputs,
         })
-    }
-
-    /// Packs and DMAs `chunk`'s compact ingress into the dead tail of the
-    /// preceding cut's working arena while that cut finishes on the device.
-    pub fn prepare_ingress(&self, cut: &WorkingCut, chunk: &AssembledChunk) {
-        let _ = (cut, chunk);
-        {
-            if cut.index == 0 {
-                return;
-            }
-            if let Some(source) = chunk.compact_ingress_source() {
-                self.staging.spawn_if_matching(
-                    cut,
-                    source,
-                    chunk.precomputed_expand_input().cloned(),
-                );
-            }
-        }
     }
 
     /// Retain the working allocation only after a successful seal and session teardown.
@@ -853,23 +664,6 @@ impl ReleaseStream<'_> {
                 }
                 .into());
             }
-        };
-        let (staged, prior_generation) = {
-            let staged = match self.staging.take_pending(false) {
-                Some(pending) => match pending.join() {
-                    Ok(staged) => staged,
-                    Err(error) => {
-                        let _ = working.close_live(live);
-                        return Err(error.into());
-                    }
-                },
-                None => None,
-            };
-            let prior_generation = match &live {
-                LiveWorking::Parked(backend) => Some(backend.arena_generation()),
-                LiveWorking::Handles(_) => None,
-            };
-            (staged, prior_generation)
         };
         let oracle_budget = match self.oracle_budget(cut.role) {
             Ok(budget) => budget,
@@ -937,33 +731,6 @@ impl ReleaseStream<'_> {
             if !session.stage_image(preprocessing) {
                 return CutRun::StageImage;
             }
-            let expand_gate = {
-                // Discard staging unless the parked arena kept the same allocation generation.
-                let staged = staged.filter(|_| {
-                    prior_generation.is_some_and(|prior| backend.arena_generation() == prior)
-                });
-                let expand_gate = (staged.is_some() && cut.role.has_output())
-                    .then(|| Arc::new(ReduceGate::new()));
-                session.set_staged_ingress(staged, expand_gate.clone());
-                expand_gate
-            };
-            let active_guard = if cut.role.has_output() {
-                let gate = Arc::new(ReduceGate::new());
-                session.set_reduce_gate(Some(Arc::clone(&gate)));
-                Some(ActiveArenaGuard::new(
-                    &self.staging,
-                    ActiveArena {
-                        chunk: cut.index,
-                        device: session.context().device_inner(),
-                        plan_bytes: backend.arena_bytes(),
-                        open_high_water: backend.open_high_water(),
-                        gate,
-                        prior_expand: expand_gate,
-                    },
-                ))
-            } else {
-                None
-            };
             drop(setup);
             // All non-single roles reserve the same snapshot rotation, even on a smaller cut.
             let capacity = session.context().arena_capacity();
@@ -979,11 +746,6 @@ impl ReleaseStream<'_> {
             .entered();
             let result = seal(&session);
             drop(arenas);
-            if let Some(mut guard) = active_guard {
-                if result.is_ok() {
-                    guard.mark_ok();
-                }
-            }
             let _teardown =
                 tracing::info_span!("continuation.cut.teardown", chunk = cut.index).entered();
             let context = session.context().clone();
@@ -999,7 +761,6 @@ impl ReleaseStream<'_> {
                 Ok(result)
             }
             CutRun::Ran { result, finish } => {
-                drop(self.staging.take_pending(true));
                 let released = backend.finish_idle();
                 if let Err(error) = finish {
                     working.record_fault(&error);
@@ -1012,13 +773,11 @@ impl ReleaseStream<'_> {
                 Ok(result)
             }
             CutRun::SessionFault(error) => {
-                drop(self.staging.take_pending(true));
                 working.record_fault(&error);
                 let _ = backend.finish_idle();
                 Err(error.into())
             }
             CutRun::StageImage => {
-                drop(self.staging.take_pending(true));
                 if let Err(error) = backend.finish_idle() {
                     working.record_fault(&error);
                     return Err(error.into());

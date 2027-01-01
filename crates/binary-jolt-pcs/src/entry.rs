@@ -3,11 +3,12 @@
 //! site, draws the entry challenges and adds the sample and mask weights they
 //! scale.
 
+use crate::induce::SparseWeights;
 use crate::ntt::{Encoder, EncoderGeometry};
 use crate::sample::{SampleWeight, LOW_BITS};
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::whir::challenge::draw_element;
+use binary_jolt_verifier::whir::challenge::{draw_element, ClaimCoefficients};
 use binary_jolt_verifier::whir::code::DomainTable;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::lanes::{LaneDimensions, Slots, SourceLanes};
@@ -15,7 +16,7 @@ use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero};
 use binary_jolt_verifier::whir::merkle::check_positions;
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::sample::PaddedSamples;
-use jolt_field::{Accumulator, WithAccumulator, Zero, F128};
+use jolt_field::{Accumulator, WithAccumulator, F128};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
 use rayon::prelude::*;
 
@@ -220,7 +221,7 @@ fn add_queries(
     queries: &[Queries<'_>],
     lambda: F128,
 ) -> Result<(), WhirError> {
-    let mut scale = lambda;
+    let mut coefficients = ClaimCoefficients::new(lambda);
     for Queries {
         lanes,
         positions,
@@ -232,16 +233,7 @@ fn add_queries(
         let table = DomainTable::for_domain(lanes.domain(), lanes.transform_log(), *code_log)?;
         let geometry = EncoderGeometry::new(len, 0, 1, 1 << code_log)?;
         let encoder = Encoder::for_geometry(&table, geometry, HashSuite::default())?;
-        let mut domain = vec![F128::zero(); encoder.code_positions()];
-        for &x in *positions {
-            *domain.get_mut(x).ok_or(WhirError::Shape {
-                part: WhirPart::Leaves,
-                expected: encoder.code_positions(),
-                actual: x,
-            })? = scale;
-            scale *= lambda;
-        }
-        let functional = encoder.transpose_sparse(domain, positions)?;
+        let functional = SparseWeights::new(encoder, positions)?.transpose(&mut coefficients)?;
         let (main, extra) = functional.split_at(slots.message.min(len));
         for (start, run) in [(slots.main, main), (slots.extra, extra)] {
             let rows = start
@@ -258,9 +250,9 @@ fn add_queries(
     Ok(())
 }
 
-/// Adds `Σ_h f_h(from + t)` to `rows[t]`, one low-table block of rows at a
-/// time so that each functional's tables stay in cache across the block.
-fn add_functionals(rows: &mut [F128], from: usize, functionals: &[SampleWeight]) {
+/// Adds `Σ_h f_h(t)` to `rows[t]`, one low-table block of rows at a time so
+/// that each functional's tables stay in cache across the block.
+fn add_functionals(rows: &mut [F128], functionals: &[SampleWeight]) {
     const BLOCK: usize = 1 << LOW_BITS;
     rows.par_chunks_mut(BLOCK)
         .enumerate()
@@ -268,7 +260,7 @@ fn add_functionals(rows: &mut [F128], from: usize, functionals: &[SampleWeight])
             let mut sums = [<F128 as WithAccumulator>::Accumulator::default(); BLOCK];
             let sums = &mut sums[..rows.len()];
             for functional in functionals {
-                functional.add_run(from + i * BLOCK, sums);
+                functional.add_run(i * BLOCK, sums);
             }
             for (w, sum) in rows.iter_mut().zip(sums) {
                 *w += sum.reduce();
@@ -301,7 +293,7 @@ fn add_samples(
         }
         scale *= gamma;
     }
-    add_functionals(main, 0, &functionals);
+    add_functionals(main, &functionals);
     Ok(())
 }
 

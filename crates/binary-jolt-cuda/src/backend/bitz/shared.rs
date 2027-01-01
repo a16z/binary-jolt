@@ -11,6 +11,7 @@ use crate::keccak_gkr::{
 use binary_jolt_keccak::{LayerChallenge, ProveError, ProverBackend, RoundEvaluations, Shape};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
+use binary_jolt_prover::stages::link::keccak::port_link::DeviceBoundary;
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
@@ -281,6 +282,22 @@ impl<'a> Kernels<'a> {
             },
             lanes,
         ))
+    }
+}
+
+impl DeviceBoundary for Kernels<'_> {
+    fn boundary_words(
+        &mut self,
+        queries: &[(&[F128], &[F128; 64])],
+    ) -> Result<Vec<Vec<F128>>, ProveError> {
+        if self.completion.is_none() {
+            return Err(ProveError::Device);
+        }
+        self.state
+            .borrow_mut()
+            .device
+            .weighted_words(queries)
+            .map_err(|_| ProveError::Device)
     }
 }
 

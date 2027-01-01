@@ -60,7 +60,8 @@ fn keccak_split_targets_match_dense_bits_with_padded_lanes_and_crossing_words() 
         }
         let (canonical, _) = shape.permute_boundary(&native).unwrap();
         let point = native[..9].to_vec();
-        let tables = RecordEvaluations::new(&records, inputs.clone(), &point).unwrap();
+        let tables =
+            RecordEvaluations::new(records.as_slice().into(), inputs.clone(), &point).unwrap();
         let targets = tables.boundary(&shape, &native).unwrap();
         for (view, value) in targets.into_iter().enumerate() {
             let claim = TensorClaim {
