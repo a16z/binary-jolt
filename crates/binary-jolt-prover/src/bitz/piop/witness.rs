@@ -100,6 +100,47 @@ impl BigintRows {
         self.words.len() / self.stride()
     }
 
+    /// Each class's rows, then the neutral record up to the records that a zero-knowledge
+    /// row's `layout` places for it (the class's capacity), or `None` when every class is full.
+    /// A clear row keeps its rows: its dead suffix stays zero.
+    pub(crate) fn reserved(
+        layout: &IntegerLayout,
+        rows: &[Self; BIGINT_CLASSES],
+    ) -> Result<Option<[Self; BIGINT_CLASSES]>, ProverError> {
+        let mut placed = [0_usize; BIGINT_CLASSES];
+        for block in layout.blocks() {
+            if let ClassKind::Bigint(class) = block.kind {
+                let records = usize::try_from(block.records).map_err(|_| ProverError::Shape)?;
+                *placed.get_mut(class.ordinal()).ok_or(ProverError::Shape)? += records;
+            }
+        }
+        if rows
+            .iter()
+            .zip(placed)
+            .all(|(rows, placed)| rows.len() >= placed)
+        {
+            return Ok(None);
+        }
+        let mut filled = rows.clone();
+        for (rows, placed) in filled.iter_mut().zip(placed) {
+            let dead = placed.saturating_sub(rows.len());
+            Self::append_neutral(rows.flavour, &mut rows.words, dead);
+        }
+        Ok(Some(filled))
+    }
+
+    /// Appends `count` neutral records of `flavour` to `words`, and builds the neutral record
+    /// only when `count` is positive.
+    pub(crate) fn append_neutral(flavour: BigintFlavour, words: &mut Vec<u64>, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let dummy = BigintClass::new(flavour).dummy();
+        for _ in 0..count {
+            words.extend_from_slice(dummy.logical_words());
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.words.is_empty()
     }

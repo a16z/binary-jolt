@@ -166,7 +166,7 @@ fn group_records<'a>(
 /// from the witness's traced port calls without allocating intermediate [`PortRecord`]s.
 pub(super) fn collect_witness_jobs<'a>(
     total_rows: usize,
-    placement: &'a BigintPlacement,
+    (placement, hidden): (&'a BigintPlacement, bool),
     records: &'a BigintRecords,
     jobs: &mut Vec<BandJob<'a>>,
 ) -> Result<(), BinaryJoltProverError> {
@@ -209,12 +209,13 @@ pub(super) fn collect_witness_jobs<'a>(
         }
     }
     let lowest = records.witness.layout.lowest_address();
+    let placement = (placement, hidden);
     collect_class_jobs_from_grouped(total_rows, placement, &records.rows, grouped, lowest, jobs)
 }
 
 fn collect_class_jobs_from_grouped<'a>(
     total_rows: usize,
-    placement: &'a BigintPlacement,
+    (placement, hidden): (&'a BigintPlacement, bool),
     all_rows: &'a [BigintRows; BIGINT_CLASSES],
     grouped: [Vec<&'a PortCycle>; BIGINT_CLASSES],
     lowest: u64,
@@ -231,7 +232,8 @@ fn collect_class_jobs_from_grouped<'a>(
                 .and_then(Option::take)
                 .ok_or_else(shape)?,
         );
-        collect_class_call_jobs(total_rows, class, tiles, rows, class_calls, lowest, jobs)?;
+        collect_advice_jobs(total_rows, class, (rows, hidden), jobs)?;
+        collect_class_call_jobs(total_rows, class, tiles, class_calls, lowest, jobs)?;
     }
     Ok(())
 }
@@ -240,13 +242,11 @@ fn collect_class_call_jobs<'a>(
     total_rows: usize,
     class: &'a BigintClassPlacement,
     tiles: &'a BigintPortTiles,
-    rows: &'a BigintRows,
     calls: Arc<Vec<&'a PortCycle>>,
     lowest: u64,
     jobs: &mut Vec<BandJob<'a>>,
 ) -> Result<(), BinaryJoltProverError> {
     let calls_len = calls.len();
-    collect_advice_jobs(total_rows, class, rows, jobs)?;
     let cycle = class.pointer().ok_or_else(shape)?;
     let cycle_words: Vec<u64> = calls.iter().map(|call| call.cycle as u64).collect();
     collect_pointer_jobs(

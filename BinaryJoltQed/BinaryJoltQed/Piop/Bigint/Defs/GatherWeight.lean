@@ -9,7 +9,7 @@ says which tensors the verifier registers, so the membership weight is no longer
 
 ## What Rust registers
 
-`RegisteredBigint::register` draws one registration point $\tau$ per class in the
+`RegisteredBigint::with_masses` draws one registration point $\tau$ per class in the
 `BigintRegistration` phase. For each class it builds two weights with `membership_weights`:
 $\mathrm{eq}(\tau, i)\, \mathrm{eq}(0, b)$ for the `Advice` source and
 $\mathrm{eq}(\tau, i)\, X^b$ for the `Imm` source. Here $i$ is a record and $b$ a word bit.
@@ -30,7 +30,7 @@ The `Advice` scalar is $\mu_A \gamma_A \prod_j (1 - r_j)$. The `Imm` scalar is $
 
 Rust items and their Lean names:
 
-* `RegisteredBigint::register`: `GatherDraws`, `RecordReduction.adviceGatherWeight`,
+* `RegisteredBigint::with_masses`: `GatherDraws`, `RecordReduction.adviceGatherWeight`,
   `RecordReduction.immGatherWeight`.
 * `RegisteredBigint::prepare`: `RecordReduction.registeredWeight`.
 * `OmegaTensor::membership_factor`: `packingProduct`,
@@ -61,7 +61,7 @@ open Binary (bitZeroAt)
 How to read the fields: `tau` is the class's point from the `BigintRegistration` phase. Its
 length is the class's record exponent. `advice` and `imm` are the class's two gather
 coefficients $\gamma_A$ and $\gamma_I$, drawn in this order after the endpoint coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 structure GatherDraws {O : OracleBundle} (R : RecordReduction O) where
   /-- The registration point $\tau$ of the class. -/
   tau : Fin R.logRecords → F128
@@ -109,7 +109,7 @@ the two registered weights mixed by the gather and pushed coefficients.
 
 How to read it: `gather` holds $\tau$, $\gamma_A$ and $\gamma_I$. `draws.advice` and
 `draws.imm` are the pushed coefficients $\mu_A$ and $\mu_I$.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::prepare` -/
 def registeredWeight (gather : GatherDraws R) (draws : ClassDraws R) : Weight F128 :=
   fun record bit =>

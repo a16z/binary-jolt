@@ -133,10 +133,14 @@ impl PortFamily {
 
     /// The `η`s after the ports' of the payloads that a neutral record holds
     /// at zero under private activity: the base in `PortBounds`, then per
-    /// increment word `LinkWeights`'s `[ℓ < 1]` and whole-lane terms.
+    /// increment word `LinkWeights`'s `[ℓ < 1]` and whole-lane terms. Only a
+    /// straddle family has record-only members that read a neutral record; an
+    /// Xbigint family gates every member by its activity.
     fn neutral_etas(&self) -> usize {
         match &self.selector {
-            Selector::Tiles(tiles) if tiles.activity() => 1 + 2 * self.increment_words().count(),
+            Selector::Tiles(tiles) if tiles.activity() && self.lowering.straddle_family().is_some() => {
+                1 + 2 * self.increment_words().count()
+            }
             Selector::Tiles(_) | Selector::Flags => 0,
         }
     }

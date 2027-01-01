@@ -281,7 +281,7 @@ def BigintRecordDraws.classDraws (d : BigintRecordDraws) (hWell : d.WellFormed)
   mirror := listVector _ hMirror
 
 /-- **Class `j`'s registration draws**: its point $\tau$ and its two membership coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def BigintRegistrationDraws.gatherDraws (d : BigintRegistrationDraws) (j : ℕ)
     (hPoint : j < d.points.length) (hMember : j < d.membership.length)
     (R : Piop.Bigint.RecordReduction O) (hTau : (d.points.get ⟨j, hPoint⟩).length = R.logRecords) :
