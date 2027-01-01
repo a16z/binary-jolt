@@ -8,7 +8,7 @@ use binary_jolt_prover::{
     continuation::{AdmittedCut, PlannedCut},
     error::CapacityError,
 };
-use binary_jolt_trace::preprocess_with_configuration;
+use binary_jolt_trace::{preprocess_with_configuration, StraddleCycle};
 use binary_jolt_verifier::{
     advice::AdvicePolicy,
     hash_suite::HashSuite,
@@ -79,6 +79,7 @@ struct Case {
     log_t: TraceExponent,
     facts: Vec<CycleFacts>,
     ports: Vec<PortCycle>,
+    straddles: Vec<StraddleCycle>,
     source: BinaryJoltProgram,
     memory: MemoryConfig,
 }
@@ -95,6 +96,7 @@ impl Case {
             log_t,
             facts: e.facts,
             ports: Vec::new(),
+            straddles: Vec::new(),
             source: e.source,
             memory: e.memory,
         }
@@ -109,6 +111,7 @@ impl Case {
             log_t: f.log_t,
             facts: f.facts,
             ports: Vec::new(),
+            straddles: Vec::new(),
             source: f.source,
             memory: f.memory,
         }
@@ -128,6 +131,7 @@ impl Case {
             log_t: f.log_t,
             facts: f.facts,
             ports: f.ports,
+            straddles: Vec::new(),
             source: f.source,
             memory: f.memory,
         }
@@ -180,6 +184,7 @@ impl Case {
             log_t,
             facts,
             ports: output.trace.ports,
+            straddles: output.trace.straddles,
             source: BinaryJoltProgram::from_elf_bytes_with_profile(
                 elf,
                 configuration.source_profile(),
@@ -212,7 +217,7 @@ impl Case {
 
     fn builder(&self, caps: ChunkCaps) -> Result<ChunkBuilder<'_, WhirBits>, ChunkingError> {
         let mut builder = self.uncapped().with_caps(caps)?;
-        builder.queue_port_calls(&self.ports)?;
+        builder.queue_ports(&self.ports, &self.straddles)?;
         Ok(builder)
     }
 
@@ -761,5 +766,36 @@ fn split_keccak_chunks_match_serial() {
         .collect_chunks(&case.facts)
         .unwrap();
     assert_eq!(chunks.len(), 2);
+    assert_chunks_match_serial(&chunks, &serial.chunks);
+}
+
+// keep: (c) sparse records in a long execution expand to the serial witness
+#[test]
+fn sparse_keccak_and_crossing_loads_match_serial() {
+    let mut words = keccak_pointers(0x8000);
+    words.extend([
+        asm::addi(13, 0, 200),
+        asm::ld(15, 10, 1),
+        KeccakCall::KeccakFXor.word(),
+        asm::addi(14, 0, 256),
+        asm::addi(14, 14, -1),
+        asm::bne(14, 0, -4),
+        asm::addi(13, 13, -1),
+        asm::bne(13, 0, -24),
+        asm::jolt_success(),
+    ]);
+    let case = Case::traced(&words, KECCAK, TraceExponent::literal::<17>());
+    let tracer = SourceTracerBackend::for_bytecode(case.p.bytecode(), DecodeMode::Strict);
+    let inputs = TraceInputs::new(Vec::new(), Vec::new(), Vec::new(), case.memory);
+    let chunks = expand_chunks(case.uncapped(), &tracer, &case.source, inputs, |scout| {
+        assert_eq!(scout.device(), &case.statement.device);
+    });
+    let serial = case
+        .builder(UNCAPPED)
+        .unwrap()
+        .with_validated_trace(&case.facts)
+        .unwrap()
+        .collect_chunks(&case.facts)
+        .unwrap();
     assert_chunks_match_serial(&chunks, &serial.chunks);
 }
