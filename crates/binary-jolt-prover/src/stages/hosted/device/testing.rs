@@ -58,7 +58,9 @@ pub(crate) fn observe<'a>(outer: bool, members: impl IntoIterator<Item = &'a dyn
                     Some(
                         HostedDeviceSpec::BridgeCertificate(_) | HostedDeviceSpec::RecordCheck(_),
                     ) => "BridgeCertificate",
-                    Some(HostedDeviceSpec::KeccakLink(_)) => "KeccakLink",
+                    Some(
+                        HostedDeviceSpec::KeccakLink(_) | HostedDeviceSpec::ResidentKeccakLink(..),
+                    ) => "KeccakLink",
                     Some(HostedDeviceSpec::BigintRecord(_)) => "BigintRecord",
                     Some(HostedDeviceSpec::BinaryRecord(_)) => "BinaryRecord",
                     Some(HostedDeviceSpec::Port(_)) => "Port",

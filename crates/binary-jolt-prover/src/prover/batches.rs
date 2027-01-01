@@ -616,11 +616,21 @@ fn prove_from_outer<
                             _wire: &mut Wire,
                             _sends: &mut E| {
                 #[cfg(not(target_os = "zkvm"))]
+                let resident_ports = proving
+                    .query(BackendQuery::HasResidentPorts {
+                        checked,
+                        proof: kernels.session().proof_scope(),
+                    })?
+                    .into_bool()?;
+                #[cfg(not(target_os = "zkvm"))]
                 if let Some(chain) = keccak_chain.as_mut() {
+                    let shares = resident_ports
+                        .then(|| chain.resident_addresses(keccak_link))
+                        .transpose()?;
                     chain.prepare_host_stream(
                         keccak_link,
                         (r_bit, router_cycles_output.r_3()),
-                        None,
+                        shares.as_deref(),
                         (_transcript, &mut vectors, _wire, _sends),
                         kernels,
                     )?;
@@ -660,13 +670,6 @@ fn prove_from_outer<
                 };
                 #[cfg(not(target_os = "zkvm"))]
                 let port_vector_cp = vectors.checkpoint();
-                #[cfg(not(target_os = "zkvm"))]
-                let resident_ports = proving
-                    .query(BackendQuery::HasResidentPorts {
-                        checked,
-                        proof: kernels.session().proof_scope(),
-                    })?
-                    .into_bool()?;
                 #[cfg(not(target_os = "zkvm"))]
                 if let Some(prepared) = ports::prepare(
                     checked,

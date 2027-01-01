@@ -54,6 +54,7 @@ pub enum HostedDeviceSpec<'a> {
     BridgeCertificate(BridgeCertificateSpec<'a>),
     RecordCheck(RecordCheckSpec<'a>),
     KeccakLink(KeccakLinkSpec<'a>),
+    ResidentKeccakLink(&'a LinkMember, &'a ResidentKeccakInputs),
     BigintRecord(BigintRecordSpec<'a>),
     BinaryRecord(BinaryRecordSpec<'a>),
     Port(PortSpec<'a>),
@@ -172,6 +173,16 @@ pub struct DevicePrefixGatherSpec<'a> {
 pub struct CertificateFactor {
     pub values: Vec<F128>,
     pub default: F128,
+}
+
+/// One partition's verifier reads shared by all its early device members.
+pub struct ResidentKeccakInputs {
+    pub partition: KeccakPartition,
+    pub live: usize,
+    pub cycle_bits: usize,
+    pub dead_cycle: usize,
+    pub wire: Vec<KeccakLinkOutput>,
+    pub reads: Vec<Option<DigitRead>>,
 }
 
 pub struct KeccakLinkSpec<'a> {

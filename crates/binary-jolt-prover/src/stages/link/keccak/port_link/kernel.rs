@@ -1,7 +1,7 @@
 //! The early members' compact shared tables and their hosted provers.
 
 use crate::family::{KeccakHeader, KeccakRows};
-use crate::stages::hosted::device::{HostedDeviceSpec, KeccakLinkSpec};
+use crate::stages::hosted::device::{HostedDeviceSpec, KeccakLinkSpec, ResidentKeccakInputs};
 use crate::stages::hosted::HostedProver;
 use crate::stages::link::ports::DigitRead;
 use crate::stages::link::RecordPrepareError;
@@ -23,17 +23,18 @@ use jolt_sumcheck::{ProveRounds, SumcheckError};
 use jolt_utils::unsafe_allocate_zero_vec;
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
+use std::sync::Arc;
 
 /// Live records per worker task when building the output prefixes.
 const RECORD_BLOCK: usize = 512;
 
-enum CompiledOutput {
+pub(super) enum CompiledOutput {
     Flag(usize),
     Cycle(DigitRead),
 }
 
 impl CompiledOutput {
-    fn new(
+    pub(super) fn new(
         output: LinkOutput,
         read: Option<&AuxRead>,
         layout: &PointerLayout,
@@ -345,13 +346,15 @@ impl HostedProver for LinkProver {
 /// Only the transcript prelude runs on the host. The resident projection supplies
 /// all rounds and GroupFlags outputs from the authenticated headers.
 pub(super) struct ResidentLink {
-    pub(super) member: Member,
+    pub(super) member: LinkMember,
+    pub(super) degrees: Vec<usize>,
+    pub(super) inputs: Arc<ResidentKeccakInputs>,
     pub(super) input: F128,
 }
 
 impl ProveRounds<F128> for ResidentLink {
     fn num_rounds(&self) -> usize {
-        self.member.degrees.len()
+        self.degrees.len()
     }
 
     fn prove_round(
@@ -378,11 +381,22 @@ impl HostedProver for ResidentLink {
     }
 
     fn bytecode_member(&self) -> Option<Member> {
-        Some(self.member.clone())
+        Some(Member {
+            family: Family::Keccak(self.inputs.partition),
+            relation: Some(self.member.check().relation()),
+            degrees: self.degrees.clone(),
+        })
+    }
+
+    fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
+        Some(HostedDeviceSpec::ResidentKeccakLink(
+            &self.member,
+            &self.inputs,
+        ))
     }
 
     fn degrees(&self) -> &[usize] {
-        &self.member.degrees
+        &self.degrees
     }
 
     fn input_claim(&self) -> F128 {
