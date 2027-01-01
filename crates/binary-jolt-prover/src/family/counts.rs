@@ -1,6 +1,7 @@
 use super::*;
 use crate::continuation::capacity::CapacityPolicy;
-use crate::stages::link::ports::straddle::live_reads;
+use crate::stages::link::ports::straddle::{live_reads, StraddleRead};
+use crate::stages::link::ports::PortRecord;
 use binary_jolt_arith::family::capacity::{CapacityError, RecordEntries, RecordEntry};
 use binary_jolt_arith::{keccak::KeccakPartition, FamilyKind};
 use binary_jolt_kernels::memory::ports::RamPortError;
@@ -13,11 +14,11 @@ use std::num::NonZeroU32;
 impl FamilyWitness {
     pub(crate) fn straddle_counts(&self) -> Result<[CycleSupport; 2], KernelError<F128>> {
         let [load, store] = &self.straddles;
-        let [load_reads, store_reads] = &self.straddle_reads;
-        let (load, store) = rayon::join(
-            || count_slice(load, load_reads),
-            || count_slice(store, store_reads),
-        );
+        let count = |rows: &StraddleRows| match rows.host_slices() {
+            Some((records, reads)) => count_slice(records, reads),
+            None => Err(KernelError::backend(RamPortError::Shape)),
+        };
+        let (load, store) = rayon::join(|| count(load), || count(store));
         Ok([load?, store?])
     }
 }

@@ -1,3 +1,4 @@
+use super::super::failure;
 use crate::bitz::bridge::native::ReflectedPairs;
 use crate::plane::{BinaryJoltWitness, DigitWord, WitnessReader, WitnessTrace};
 use crate::public_tables::{advice_imm, fetched_advice, fetched_branch, fetched_imm};
@@ -7,8 +8,8 @@ use binary_jolt_kernels::source::trace::TraceView;
 use binary_jolt_verifier::bitz::bridge::claims::{AffineSource, SourceId};
 use binary_jolt_verifier::bitz::bridge::reads::Read;
 use jolt_field::F128;
+use jolt_verifier::VerifierError;
 use rayon::prelude::*;
-use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, OnceLock};
 
 /// A bridge column backed by its original trace, or by caller-supplied values.
@@ -22,6 +23,48 @@ enum Storage {
     Native(Arc<NativeColumn>),
     Sparse(Arc<SparseColumn>),
     Reflected(Arc<ReflectedColumn>),
+    DeviceNative { cycles: usize, kind: NativeKind },
+}
+
+/// Host-only column backing where `Storage::DeviceNative` is unrepresentable.
+#[derive(Clone, Debug)]
+pub(crate) struct HostColumnValues(HostStorage);
+
+#[derive(Clone, Debug)]
+enum HostStorage {
+    Dense(Arc<Vec<u64>>),
+    Native(Arc<NativeColumn>),
+    Sparse(Arc<SparseColumn>),
+    Reflected(Arc<ReflectedColumn>),
+}
+
+impl HostColumnValues {
+    pub(crate) fn word(&self, cycle: usize) -> u64 {
+        match &self.0 {
+            HostStorage::Dense(values) => values[cycle],
+            HostStorage::Reflected(column) => column.dense.get().map_or_else(
+                || column.pairs.row(cycle)[column.field],
+                |values| values[cycle],
+            ),
+            HostStorage::Native(column) => column.word(cycle),
+            HostStorage::Sparse(column) => column.word(cycle),
+        }
+    }
+
+    pub(crate) fn reflected(&self) -> Option<(&Arc<ReflectedPairs>, usize)> {
+        let HostStorage::Reflected(column) = &self.0 else {
+            return None;
+        };
+        column
+            .dense
+            .get()
+            .is_none()
+            .then_some((&column.pairs, column.field))
+    }
+}
+
+fn device_native_error() -> VerifierError {
+    failure("device-only native column has no host rows")
 }
 
 #[derive(Clone, Debug)]
@@ -399,6 +442,10 @@ impl ColumnValues {
                 cycles: column.cycles,
                 kind: column.kind,
             },
+            Storage::DeviceNative { cycles, kind } => CycleColumnSpec::Native {
+                cycles: *cycles,
+                kind: *kind,
+            },
         }
     }
 
@@ -420,6 +467,7 @@ impl ColumnValues {
                 .dense
                 .get()
                 .map_or(0, |values| values.capacity() * size_of::<u64>()),
+            Storage::DeviceNative { .. } => 0,
         }
     }
 
@@ -567,12 +615,37 @@ impl ColumnValues {
         })))
     }
 
+    pub(crate) fn device_native(cycles: usize, kind: NativeKind) -> Self {
+        Self(Storage::DeviceNative { cycles, kind })
+    }
+
+    pub(crate) fn is_device_native(&self) -> bool {
+        matches!(self.0, Storage::DeviceNative { .. })
+    }
+
+    pub(crate) fn try_host(&self) -> Result<HostColumnValues, VerifierError> {
+        match &self.0 {
+            Storage::Dense(values) => Ok(HostColumnValues(HostStorage::Dense(Arc::clone(values)))),
+            Storage::Native(column) => {
+                Ok(HostColumnValues(HostStorage::Native(Arc::clone(column))))
+            }
+            Storage::Sparse(column) => {
+                Ok(HostColumnValues(HostStorage::Sparse(Arc::clone(column))))
+            }
+            Storage::Reflected(column) => {
+                Ok(HostColumnValues(HostStorage::Reflected(Arc::clone(column))))
+            }
+            Storage::DeviceNative { .. } => Err(device_native_error()),
+        }
+    }
+
     pub fn len(&self) -> usize {
         match &self.0 {
             Storage::Dense(values) => values.len(),
             Storage::Reflected(column) => column.pairs.cycles,
             Storage::Native(column) => column.cycles,
             Storage::Sparse(column) => column.cycles,
+            Storage::DeviceNative { cycles, .. } => *cycles,
         }
     }
 
@@ -619,7 +692,11 @@ impl ColumnValues {
         })
     }
 
-    pub(super) fn gather(&self, cycles: &[usize], outputs: &mut [u64]) {
+    pub(crate) fn gather(
+        &self,
+        cycles: &[usize],
+        outputs: &mut [u64],
+    ) -> Result<(), VerifierError> {
         let pairs = outputs.iter_mut().zip(cycles);
         if let Storage::Native(column) = &self.0 {
             if column.dense.get().is_some() || matches!(column.kind, NativeKind::Word(_)) {
@@ -627,14 +704,14 @@ impl ColumnValues {
                 for (out, &cycle) in pairs {
                     *out = words[cycle];
                 }
-                return;
+                return Ok(());
             }
             if let NativeKind::Read(NativeRead::Bit(bit)) = column.kind {
                 if let Some(projection) = self.packed_bit(bit) {
                     for (out, &cycle) in pairs {
                         *out = (projection.word(cycle) >> projection.bit()) & 1;
                     }
-                    return;
+                    return Ok(());
                 }
             }
             if let NativeKind::Fetched(field) = column.kind {
@@ -646,7 +723,7 @@ impl ColumnValues {
                     {
                         *out = row[slot];
                     }
-                    return;
+                    return Ok(());
                 }
             }
             // Only canonical rows retain the replayed increment after family placement.
@@ -660,25 +737,73 @@ impl ColumnValues {
                     for (out, &cycle) in pairs {
                         *out = affine.packed_word(native[cycle], increments[cycle]);
                     }
-                    return;
+                    return Ok(());
                 }
             }
         }
+        let host = self.try_host()?;
         for (out, &cycle) in pairs {
-            *out = self.word(cycle);
+            *out = host.word(cycle);
         }
+        Ok(())
     }
 
     /// Reads one cycle without expanding a trace-backed derived column.
-    pub(crate) fn word(&self, cycle: usize) -> u64 {
+    pub(crate) fn word(&self, cycle: usize) -> Result<u64, VerifierError> {
         match &self.0 {
-            Storage::Dense(values) => values[cycle],
-            Storage::Reflected(column) => column.dense.get().map_or_else(
+            Storage::Dense(values) => Ok(values[cycle]),
+            Storage::Reflected(column) => Ok(column.dense.get().map_or_else(
                 || column.pairs.row(cycle)[column.field],
                 |values| values[cycle],
-            ),
-            Storage::Native(column) => column.word(cycle),
-            Storage::Sparse(column) => column.word(cycle),
+            )),
+            Storage::Native(column) => Ok(column.word(cycle)),
+            Storage::Sparse(column) => Ok(column.word(cycle)),
+            Storage::DeviceNative { .. } => Err(device_native_error()),
+        }
+    }
+
+    /// Materializes a host-backed column slice, returning an error on device-only columns.
+    pub(crate) fn as_slice(&self) -> Result<&[u64], VerifierError> {
+        match &self.0 {
+            Storage::Dense(values) => Ok(values),
+            Storage::Reflected(column) => Ok(column.as_slice()),
+            Storage::Native(column) => Ok(column.as_slice()),
+            Storage::Sparse(column) => Ok(column.as_slice()),
+            Storage::DeviceNative { .. } => Err(device_native_error()),
+        }
+    }
+
+    #[cfg(test)]
+    #[expect(
+        clippy::expect_used,
+        reason = "exclusive cache access follows initialization in this test helper"
+    )]
+    pub(crate) fn as_mut_slice(&mut self) -> Result<&mut [u64], VerifierError> {
+        match &mut self.0 {
+            Storage::Dense(values) => Ok(Arc::make_mut(values).as_mut_slice()),
+            Storage::Reflected(column) => {
+                let column = Arc::make_mut(column);
+                let _ = column.as_slice();
+                Ok(column.dense.get_mut().expect("initialized reflected cache"))
+            }
+            Storage::Native(column) => {
+                let column = Arc::make_mut(column);
+                if column.dense.get().is_none() {
+                    let values: Vec<_> =
+                        (0..column.cycles).map(|cycle| column.word(cycle)).collect();
+                    column.dense = OnceLock::from(values);
+                }
+                Ok(column.dense.get_mut().expect("initialized column cache"))
+            }
+            Storage::Sparse(column) => {
+                let column = Arc::make_mut(column);
+                if column.dense.get().is_none() {
+                    let values = column.as_slice().to_vec();
+                    column.dense = OnceLock::from(values);
+                }
+                Ok(column.dense.get_mut().expect("initialized sparse cache"))
+            }
+            Storage::DeviceNative { .. } => Err(device_native_error()),
         }
     }
 }
@@ -695,56 +820,22 @@ impl FromIterator<u64> for ColumnValues {
     }
 }
 
-impl Deref for ColumnValues {
-    type Target = [u64];
-
-    fn deref(&self) -> &Self::Target {
-        match &self.0 {
-            Storage::Dense(values) => values,
-            Storage::Reflected(column) => column.as_slice(),
-            Storage::Native(column) => column.as_slice(),
-            Storage::Sparse(column) => column.as_slice(),
-        }
-    }
-}
-
-impl DerefMut for ColumnValues {
-    #[expect(
-        clippy::expect_used,
-        reason = "exclusive cache access follows initialization in this function"
-    )]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        match &mut self.0 {
-            Storage::Dense(values) => Arc::make_mut(values).as_mut_slice(),
-            Storage::Reflected(column) => {
-                let column = Arc::make_mut(column);
-                let _ = column.as_slice();
-                column.dense.get_mut().expect("initialized reflected cache")
-            }
-            Storage::Native(column) => {
-                let column = Arc::make_mut(column);
-                if column.dense.get().is_none() {
-                    let values: Vec<_> =
-                        (0..column.cycles).map(|cycle| column.word(cycle)).collect();
-                    column.dense = OnceLock::from(values);
-                }
-                column.dense.get_mut().expect("initialized column cache")
-            }
-            Storage::Sparse(column) => {
-                let column = Arc::make_mut(column);
-                if column.dense.get().is_none() {
-                    let values = column.as_slice().to_vec();
-                    column.dense = OnceLock::from(values);
-                }
-                column.dense.get_mut().expect("initialized sparse cache")
-            }
-        }
-    }
-}
-
 impl PartialEq for ColumnValues {
     fn eq(&self, other: &Self) -> bool {
-        self[..] == other[..]
+        match (&self.0, &other.0) {
+            (
+                Storage::DeviceNative {
+                    cycles: c1,
+                    kind: k1,
+                },
+                Storage::DeviceNative {
+                    cycles: c2,
+                    kind: k2,
+                },
+            ) => c1 == c2 && k1 == k2,
+            (Storage::DeviceNative { .. }, _) | (_, Storage::DeviceNative { .. }) => false,
+            _ => self.as_slice().ok() == other.as_slice().ok(),
+        }
     }
 }
 

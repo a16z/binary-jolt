@@ -449,6 +449,11 @@ impl RecordBudget {
         Ok(budget.scout_record_domains(rows)?)
     }
 
+    /// Record types assigned to the dense domains `0..self.domain_types().len()`.
+    pub fn domain_types(&self) -> &[RecordType] {
+        &self.domain_types
+    }
+
     pub(super) fn domain_count(&self) -> usize {
         self.counts.len()
     }

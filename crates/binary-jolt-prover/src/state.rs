@@ -42,7 +42,6 @@ use binary_jolt_verifier::bitz::bridge::ports::OwnedPortPrefix;
 use binary_jolt_verifier::grinding::{PhaseNonces, PlannedPhase};
 #[cfg(any(test, feature = "test-utils"))]
 use binary_jolt_verifier::public::routes::RouteTensors;
-use binary_jolt_verifier::stages::link::keccak_port::link::KeccakPortLinkDraw;
 use binary_jolt_verifier::stages::router::cycles::ports::PortLinkValues;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{JoltField, F128};
@@ -114,8 +113,6 @@ pub struct PortReplayState {
     pub prefix: Option<OwnedPortPrefix>,
     pub values: PortLinkValues,
     pub keccak_addresses: Vec<F128>,
-    pub keccak_draws: Vec<KeccakPortLinkDraw>,
-    pub keccak_headers: Vec<Vec<[u32; 4]>>,
     pub nonces: PhaseNonces,
     pub plan: Vec<PlannedPhase>,
     transcript: BinaryJoltTranscript,
@@ -140,22 +137,10 @@ impl PortReplayState {
             prefix,
             values,
             keccak_addresses,
-            keccak_draws: Vec::new(),
-            keccak_headers: Vec::new(),
             nonces,
             plan,
             transcript: clone_duplex_transcript(transcript),
         }
-    }
-
-    pub fn with_peer_draws(
-        mut self,
-        keccak_draws: Vec<KeccakPortLinkDraw>,
-        keccak_headers: Vec<Vec<[u32; 4]>>,
-    ) -> Self {
-        self.keccak_draws = keccak_draws;
-        self.keccak_headers = keccak_headers;
-        self
     }
 
     pub fn clone_transcript(&self) -> BinaryJoltTranscript {

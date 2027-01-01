@@ -10,7 +10,7 @@ use super::test_support::{challenge_tape, packed_rows, Claim, Recorded, Recorded
 use super::{open_stream, open_with_schedule, WireOutput as Output};
 use crate::backend::CommitPlan;
 use crate::commit::{
-    commit_private_lanes, commit_with_extras, commit_with_schedule, CommitMessage, PrivateTree,
+    commit_lanes, commit_with_extras, commit_with_schedule, CommitMessage, PrivateTree,
 };
 use crate::ntt::EncoderGeometry;
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
@@ -241,12 +241,12 @@ fn private_lanes_follow_the_layout_law() {
     let one = counted(4, &[(3, 2, 6)], &[0], Queries::Count(1)).with_private_lanes(0);
     let rows = Words(5).rows(4);
     let extras = Words(6).elements(4 * 8).into();
-    let request = commit_private_lanes(
+    let request = commit_lanes(
         BitsGeometry { log_rows: 4 },
         (one.unwrap(), HashSuite::default()),
         &rows,
         extras,
-        zero_tag(),
+        Some(zero_tag()),
         &mut Recorded::new(b"one"),
     );
     let expected = WhirError::Shape {
@@ -329,12 +329,12 @@ fn private_trees_tag_their_leaves_and_bundle_the_base_mask() {
             };
             let extras = extras.clone().into();
             let transcript = &mut Recorded::new(b"tagged");
-            commit_private_lanes(
+            commit_lanes(
                 geometry,
                 (schedule.clone(), HashSuite::default()),
                 &rows,
                 extras,
-                tree,
+                Some(tree),
                 transcript,
             )
         };
@@ -467,12 +467,12 @@ fn private_commitments_pad_their_samples_and_openings_refuse_them() {
     let pads = [a, b, a, b, j00, j01, j10, j11];
     let commit = |pads: &[F128]| {
         let extras = extras.clone().into();
-        commit_private_lanes(
+        commit_lanes(
             geometry,
             (private.clone(), HashSuite::default()),
             &rows,
             extras,
-            zero_tag(),
+            Some(zero_tag()),
             &mut scripted(pads),
         )
     };

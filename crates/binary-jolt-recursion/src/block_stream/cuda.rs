@@ -1,18 +1,19 @@
-use binary_jolt_arith::{Configuration, TraceExponent};
+use binary_jolt_arith::{Configuration, Layout, TraceExponent};
 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 use binary_jolt_cuda::device::telemetry::ProofExecution;
 #[cfg(feature = "test-utils")]
 use binary_jolt_cuda::CudaSession;
 use binary_jolt_cuda::{
     continuation_plan::{AdvisedCut, ReleaseOracles, ReleaseStream, WorkingCut},
+    device::execute::{ExecChunkInput, ExecProgram, ExecRecordDomains},
     strict_release_configuration_capability, ContinuationPlanError, CudaBackend, CudaError,
     DeviceHandles, MemoryWork,
 };
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        AssembledChunk, ChunkSealer, ChunkingError, OverlappedStream, PlannedChunk, ScoutTimings,
-        StreamChunk,
+        ChunkAssembler, ChunkSealer, ChunkingError, OverlappedStream, PlannedChunk, RecordBudget,
+        ScoutTimings, StagedDeviceChunk, StreamChunk,
     },
     error::BinaryJoltProverError,
     prover::{ClearSends, ProverPreprocessing, ProvingBackend},
@@ -47,6 +48,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "test-utils")]
+use super::ChunkCut;
 use super::{
     check_guest_layout, monotonic_ns, AdmittedBlockProgram, BaseCounters, BlockProgram,
     BlockSource, CutPlanner, FirstCut, PreStartedScout, PreparedBlock, PreparedProgram,
@@ -128,6 +131,12 @@ impl Error for ReleaseStreamError {
     }
 }
 
+#[derive(Default)]
+struct ExecProgramCache {
+    domains: Option<ExecRecordDomains>,
+    programs: Vec<([u8; 32], Layout, Arc<ExecProgram>)>,
+}
+
 struct CutSpec {
     index: usize,
     role: Role,
@@ -195,6 +204,7 @@ struct PendingPlan {
 pub(super) struct Streaming<'a> {
     session: &'a ReleaseStream<'a>,
     trace: TraceExponent,
+    exec_programs: Mutex<ExecProgramCache>,
     first: Mutex<Option<PendingPlan>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     hold_plan_until_assemble: bool,
@@ -207,12 +217,45 @@ impl<'a> Streaming<'a> {
         Self {
             session,
             trace,
+            exec_programs: Mutex::new(ExecProgramCache::default()),
             first: Mutex::new(None),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             executions: Mutex::new(Vec::new()),
         }
+    }
+
+    fn exec_program(
+        &self,
+        preprocessing: &ProverPreprocessing<WhirBits>,
+        layout: &Layout,
+    ) -> StreamResult<Arc<ExecProgram>> {
+        let digest = *preprocessing.program().binding_digest();
+        let mut cache = self
+            .exec_programs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, _, existing)) = cache
+            .programs
+            .iter()
+            .find(|(d, l, _)| *d == digest && l == layout)
+        {
+            return Ok(Arc::clone(existing));
+        }
+        let domains = if let Some(domains) = &cache.domains {
+            domains
+        } else {
+            let raw = RecordBudget::scout_domains_for(preprocessing, self.trace.get())?;
+            cache
+                .domains
+                .insert(ExecRecordDomains::from_record_domains(&raw))
+        };
+        let built = Arc::new(ExecProgram::build_bound(preprocessing, layout, domains)?);
+        cache
+            .programs
+            .push((digest, layout.clone(), Arc::clone(&built)));
+        Ok(built)
     }
 
     #[cfg(feature = "test-utils")]
@@ -245,14 +288,19 @@ impl<'a> Streaming<'a> {
     }
 }
 
+pub(super) struct PreparedCut {
+    staged: StagedDeviceChunk,
+    program: Arc<ExecProgram>,
+    input: ExecChunkInput,
+}
+
 impl CutPlanner for Streaming<'_> {
     type Plan = WorkingCut;
+    type Chunk = PreparedCut;
     const BUFFERED_CUTS: usize = 1;
 
-    fn prepare(&self, plan: &WorkingCut, chunk: &AssembledChunk) {
-        if plan.prepare_expansion(chunk) {
-            self.session.prepare_ingress(plan, chunk);
-        }
+    fn chunk_statement(chunk: &Self::Chunk) -> &Statement {
+        chunk.staged.statement()
     }
 
     fn on_stream_closed(&self) {
@@ -264,8 +312,28 @@ impl CutPlanner for Streaming<'_> {
         preprocessing: &ProverPreprocessing<WhirBits>,
         genesis: &Statement,
         cut: PlannedChunk,
-        assemble: impl FnOnce(PlannedChunk) -> StreamResult<AssembledChunk>,
-    ) -> StreamResult<(WorkingCut, AssembledChunk)> {
+        assembler: &mut ChunkAssembler<'_, WhirBits>,
+        release: &mut dyn FnMut(),
+    ) -> StreamResult<(WorkingCut, PreparedCut)> {
+        let index = cut.index();
+        let assemble = |cut: PlannedChunk| -> StreamResult<PreparedCut> {
+            let mut staged =
+                assembler.prepare_device_planned(cut.into_device_segments(), release)?;
+            let program = self.exec_program(preprocessing, staged.layout())?;
+            let _pack = tracing::info_span!("cuda.exec.pack", chunk = index).entered();
+            let input = ExecChunkInput::from_device_planned(
+                &program,
+                preprocessing.bytecode(),
+                staged.plan()?,
+                staged.cycles(),
+            )?;
+            staged.release_plan();
+            Ok(PreparedCut {
+                staged,
+                program,
+                input,
+            })
+        };
         if cut.index() == 0 {
             let pending = self
                 .first
@@ -287,7 +355,7 @@ impl CutPlanner for Streaming<'_> {
         let spec = CutSpec::reserve(self.session, preprocessing, genesis, self.trace, &cut)?;
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-        let (release, wait) = self.hold_plan_until_assemble.then(channel::<()>).unzip();
+        let (release_plan, wait) = self.hold_plan_until_assemble.then(channel::<()>).unzip();
         run_scoped_pair(
             "cut planning thread panicked",
             "chunk assembly panicked",
@@ -302,7 +370,7 @@ impl CutPlanner for Streaming<'_> {
             },
             move || {
                 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                let _release = release;
+                let _release_plan = release_plan;
                 assemble(cut)
             },
         )
@@ -314,10 +382,15 @@ impl CutPlanner for Streaming<'_> {
         preprocessing: &ProverPreprocessing<WhirBits>,
         stream: &mut OverlappedStream,
         sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
-        witness: AssembledChunk,
+        PreparedCut {
+            staged,
+            program,
+            input,
+        }: PreparedCut,
+        #[cfg(feature = "test-utils")] cut: Option<&mut ChunkCut>,
         counters: Option<&BaseCounters>,
     ) -> StreamResult<Option<StreamChunk>> {
-        let has_input = witness
+        let has_input = staged
             .statement()
             .continuation
             .as_ref()
@@ -326,7 +399,15 @@ impl CutPlanner for Streaming<'_> {
             if let Some(counters) = counters {
                 counters.record_seal_start();
             }
-            let ready = sealer.with_cut_backend(session, |cut| stream.push(cut, witness))?;
+            let output =
+                session.execute_device_segments(preprocessing, &staged, &program, input)?;
+            let assembled = staged.finish(preprocessing, output)?;
+            #[cfg(feature = "test-utils")]
+            if let Some(cut) = cut {
+                cut.count_port_flags(assembled.witness().port_kinds())?;
+            }
+            let ready =
+                sealer.with_cut_backend(session, |cut| stream.push_device(cut, assembled))?;
             let (completions, work, fallbacks) = (
                 session.strict_release_completions(),
                 session.memory_work(),
@@ -494,7 +575,6 @@ pub(super) fn run_prestarted_scout_checked(
                 total_timings.try_seg_ms += timings.try_seg_ms;
                 total_timings.boundary_ms += timings.boundary_ms;
                 total_timings.publish_ms += timings.publish_ms;
-                total_timings.stream_ms += timings.stream_ms;
                 total_timings.segments += timings.segments;
                 total_timings.boundary_replays += timings.boundary_replays;
                 let (chunk_idx, chunk_rows, total_rows, is_last) = (
@@ -529,7 +609,6 @@ pub(super) fn run_prestarted_scout_checked(
                     try_seg_ms = timings.try_seg_ms,
                     boundary_ms = timings.boundary_ms,
                     publish_ms = timings.publish_ms,
-                    stream_ms = timings.stream_ms,
                     segments = timings.segments,
                     boundary_replays = timings.boundary_replays,
                     cycles_per_sec = chunk_cps,
@@ -556,7 +635,6 @@ pub(super) fn run_prestarted_scout_checked(
                         try_seg_ms = total_timings.try_seg_ms,
                         boundary_ms = total_timings.boundary_ms,
                         publish_ms = total_timings.publish_ms,
-                        stream_ms = total_timings.stream_ms,
                         segments = total_timings.segments,
                         boundary_replays = total_timings.boundary_replays,
                         cycles_per_sec = total_cps,

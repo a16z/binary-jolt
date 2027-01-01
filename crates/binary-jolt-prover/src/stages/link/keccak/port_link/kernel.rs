@@ -1,5 +1,6 @@
 //! The early members' compact shared tables and their hosted provers.
 
+use crate::family::{KeccakHeader, KeccakRows};
 use crate::stages::hosted::device::{HostedDeviceSpec, KeccakLinkSpec};
 use crate::stages::hosted::HostedProver;
 use crate::stages::link::ports::DigitRead;
@@ -12,7 +13,7 @@ use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::link::keccak_port::link::{
     LinkColumn, LinkMember, LinkOutput, STAGE,
 };
-use binary_jolt_verifier::stages::link::keccak_port::{KeccakPortRecord, KeccakPortShape};
+use binary_jolt_verifier::stages::link::keccak_port::KeccakPortShape;
 use binary_jolt_verifier::stages::link::pointer::{AuxRead, PointerLayout};
 use binary_jolt_verifier::stages::link::record::RecordRelation;
 use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member};
@@ -55,7 +56,7 @@ impl CompiledOutput {
     }
 
     #[inline]
-    fn value(&self, record: &KeccakPortRecord) -> F128 {
+    fn value(&self, record: &KeccakHeader) -> F128 {
         match self {
             Self::Flag(flag) => {
                 if record.flags.get(*flag).copied().unwrap_or(false) {
@@ -97,7 +98,7 @@ impl LinkTables {
     /// only the records up to the last live one.
     pub(super) fn new(
         shape: &KeccakPortShape,
-        records: &[KeccakPortRecord],
+        records: KeccakRows<'_>,
         reads: Vec<Option<AuxRead>>,
         r_link: &[F128],
     ) -> Result<Self, RecordPrepareError> {
@@ -112,10 +113,13 @@ impl LinkTables {
             return Err(prepare_error("r_link spans the record bits"));
         }
         let dead = shape.dead();
-        let live = records.iter().rposition(|record| record != dead);
-        let live = records
-            .get(..live.map_or(0, |last| last + 1))
-            .unwrap_or_default();
+        let live = match records {
+            KeccakRows::Host(rows) => rows
+                .iter()
+                .rposition(|record| record != dead)
+                .map_or(0, |i| i + 1),
+            KeccakRows::Resident(rows) => rows.len(),
+        };
         let layout = shape.cycle_layout();
         let cycle_bits = layout.bits();
         let wire = shape.link_outputs();
@@ -130,9 +134,9 @@ impl LinkTables {
             .collect::<Result<Vec<_>, _>>()?;
         let mut prefixes: Vec<Vec<F128>> = columns
             .iter()
-            .map(|_| unsafe_allocate_zero_vec(live.len()))
+            .map(|_| unsafe_allocate_zero_vec(live))
             .collect();
-        let mut blocks: Vec<Vec<&mut [F128]>> = (0..live.len().div_ceil(RECORD_BLOCK))
+        let mut blocks: Vec<Vec<&mut [F128]>> = (0..live.div_ceil(RECORD_BLOCK))
             .map(|_| Vec::with_capacity(columns.len()))
             .collect();
         for prefix in &mut prefixes {
@@ -140,19 +144,22 @@ impl LinkTables {
                 block.push(slots);
             }
         }
-        (blocks.into_par_iter().zip(live.par_chunks(RECORD_BLOCK))).try_for_each(
-            |(block, records)| {
-                if records.iter().any(|record| record.cycle >> cycle_bits != 0) {
-                    return Err(prepare_error("a cycle index outside its layout"));
-                }
-                for (slots, column) in block.into_iter().zip(&columns) {
-                    for (slot, record) in slots.iter_mut().zip(records) {
-                        *slot = column.value(record);
+        blocks
+            .into_par_iter()
+            .enumerate()
+            .try_for_each(|(index, mut block)| {
+                let start = index * RECORD_BLOCK;
+                for i in 0..(live - start).min(RECORD_BLOCK) {
+                    let row = records.header(start + i);
+                    if row.cycle >> cycle_bits != 0 {
+                        return Err(prepare_error("a cycle index outside its layout"));
+                    }
+                    for (slots, column) in block.iter_mut().zip(&columns) {
+                        slots[i] = column.value(&row);
                     }
                 }
                 Ok::<_, RecordPrepareError>(())
-            },
-        )?;
+            })?;
         if dead.cycle >> cycle_bits != 0 {
             return Err(prepare_error("a dead cycle index outside its layout"));
         }
@@ -160,7 +167,11 @@ impl LinkTables {
             .into_iter()
             .zip(prefixes)
             .map(|(column, prefix)| {
-                let pad = column.value(dead);
+                let pad = column.value(&KeccakHeader {
+                    cycle: dead.cycle,
+                    flags: dead.flags,
+                    bases: dead.bases,
+                });
                 Ok(SharedRecordTable::new(record_bits, prefix, vec![pad])?)
             })
             .collect::<Result<_, RecordPrepareError>>()?;
