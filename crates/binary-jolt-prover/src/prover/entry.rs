@@ -373,10 +373,6 @@ fn prove_device_advised_in<S: BitsCommitmentProver>(
     )
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "checked device proof inputs and the proving backend"
-)]
 /// The device-only witness proves clear rows only.
 pub(crate) fn device_witness_mode(hiding: HidingMode) -> Result<(), BinaryJoltVerifierError> {
     match hiding {
@@ -387,6 +383,10 @@ pub(crate) fn device_witness_mode(hiding: HidingMode) -> Result<(), BinaryJoltVe
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "checked device proof inputs and the proving backend"
+)]
 fn prove_device_checked<S: BitsCommitmentProver>(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S>,
