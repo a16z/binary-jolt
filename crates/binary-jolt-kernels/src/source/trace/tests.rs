@@ -3,14 +3,19 @@ use super::{
     CycleSource, DigitWord, HostTraceColumns, TraceBuffers, TraceBuildError, TraceColumn,
     TraceShape, TraceView,
 };
+use crate::memory::{row_weight_tables, CycleWeights, RowWeight};
+use crate::packed::scatter::ScatterPlan;
 use crate::residency::CpuResidency;
 use crate::source::layout::TraceLayout;
+use crate::source::{PrepareRequest, SourceError, ValidatedTrace};
 use binary_jolt_arith::{
     Addon, Bytecode, BytecodeRow, Configuration, KindSelector, Layout, LoweringInstruction, Mode,
     Variant,
 };
+use jolt_field::F128;
 use jolt_program::image::decode::decode_instruction;
 use jolt_riscv::RV64IMAC_JOLT;
+use rayon::prelude::*;
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -634,6 +639,89 @@ fn chunks_partition_the_columns() {
             found: 7
         })
     );
+}
+
+// keep: (e) a wrong row digit in a suffix or one intervening cycle fails at its first occurrence
+#[test]
+fn packed_validation_checks_first_repeated_digit() {
+    let layout = Layout::new(1, 1, 0).unwrap();
+    for bad in [0, 16383, 16384, 32767] {
+        let mut host = columns::<u64>(1 << 15);
+        host.digits.fill((Variant::ADD.index() as u64) << 11);
+        let end = if bad % 2 == 0 {
+            host.digits.len()
+        } else {
+            bad + 1
+        };
+        host.digits[bad..end].fill((Variant::SD.index() as u64) << 11);
+        let mut trace = build(&layout, host, view(&layout)).unwrap();
+        trace.set_constant_tail(Some(0));
+        let trace = Arc::new(trace);
+        let err = ValidatedTrace::validate_packed(Arc::clone(&trace), PrepareRequest::default())
+            .unwrap_err();
+        assert!(matches!(err,SourceError::RowDigit{cycle,..} if cycle == bad));
+        assert_eq!(err, ValidatedTrace::new(trace).unwrap_err());
+    }
+}
+
+// keep: (c) reuse of packed slots preserves each cycle and shifted weight at chunk boundaries
+#[test]
+fn packed_weights_match_the_uncompressed_scatter() {
+    fn check<D: DigitWord>() {
+        let layout = Layout::new(1, 1, 0).unwrap();
+        let cycles = 1 << 15;
+        let point: Vec<_> = (0..15).map(|i| F128::from_raw(23 + i)).collect();
+        let scale = Some(F128::from_raw(17));
+        let requests = [
+            (RowWeight::Eq(&point), None),
+            (RowWeight::Next(&point), scale),
+            (RowWeight::Previous(&point, 3), scale),
+            (RowWeight::Previous(&point, usize::MAX), None),
+        ];
+        let weights = requests.map(|(w, s)| {
+            match s {
+                Some(a) => CycleWeights::scaled(cycles, w, a),
+                None => CycleWeights::new(cycles, w),
+            }
+            .unwrap()
+        });
+        for start in [0, 1, 4095, 4096, 4097, 16384, cycles - 1, cycles] {
+            let mut host = columns::<D>(cycles);
+            host.digits[start..].fill(D::from_u64(1));
+            let trace = Arc::new(build(&layout, host, view(&layout)).unwrap());
+            let (valid, _) =
+                ValidatedTrace::validate_packed(Arc::clone(&trace), PrepareRequest::default())
+                    .unwrap();
+            assert_eq!(
+                valid.digit_cycles(),
+                if start == cycles { 1 } else { start + 1 }
+            );
+            let plan = ScatterPlan::new(Arc::new(valid)).unwrap();
+            let mut expected: [Vec<F128>; 4] =
+                std::array::from_fn(|_| vec![F128::from_raw(0); plan.bytecode_rows()]);
+            let value = |i| std::array::from_fn(|j| weights[j].value(i));
+            for i in 0..cycles {
+                for (col, v) in expected.iter_mut().zip(value(i)) {
+                    col[trace.bytecode_index(i)] += v;
+                }
+            }
+            assert_eq!(row_weight_tables(&plan, requests).unwrap(), expected);
+            assert_eq!(plan.scatter(value), expected);
+            let mut buffer = vec![F128::from_raw(0); cycles];
+            plan.emission_chunks(&mut buffer)
+                .unwrap()
+                .for_each(|(range, slots, out)| {
+                    for (i, slot) in range.zip(slots) {
+                        out[usize::from(*slot)] = value(i)[0];
+                    }
+                });
+            let mut rows = vec![F128::from_raw(0); plan.bytecode_rows()];
+            plan.apply_buffer(&buffer, &mut rows).unwrap();
+            assert_eq!(rows, expected[0]);
+        }
+    }
+    check::<u64>();
+    check::<u128>();
 }
 
 /// Layout `(1, 1)`: bytecode index bit 0, RAM index bit 1, position bits

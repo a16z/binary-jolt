@@ -26,7 +26,11 @@ impl CycleTables<'_> {
         let end =
             first + self.writes[first..].partition_point(|&(cycle, _)| cycle < start + ra.len());
         let writes = &self.writes[first..end];
-        if writes.is_empty() {
+        if writes.is_empty() && self.memory.zero_reads(start, ra.len()) {
+            ra.fill(self.zero_weight);
+            values.fill(ZERO);
+            ZERO
+        } else if writes.is_empty() {
             self.fill_loop::<false>(start, writes, ra, values)
         } else {
             self.fill_loop::<true>(start, writes, ra, values)

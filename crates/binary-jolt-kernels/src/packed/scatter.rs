@@ -77,6 +77,7 @@ struct Segment {
 /// per range. Construction checks these bounds and representable capacities.
 pub struct ScatterPlan<S: CycleSource> {
     _trace: Arc<ValidatedTrace<S>>,
+    suffix: Option<(usize, usize)>,
     slots: Vec<u16>,
     row_offsets: Vec<u16>,
     cycle_offsets: Vec<u16>,
@@ -126,9 +127,15 @@ impl<S: CycleSource> ScatterPlan<S> {
         check_storage::<F128>(rows, "output")?;
         let range_shift = rows.ilog2().saturating_sub(8);
         let range_len = 1 << range_shift;
-        let mut slots = vec![0_u16; cycles];
-        let mut row_offsets = vec![0_u16; cycles];
-        let mut cycle_offsets = vec![0_u16; cycles];
+        // Whole chunks of one repeated packed digit have identical permutations.
+        // Share their last stored chunk, keeping weight buffers in logical order.
+        let start = (trace.digit_cycles() - 1).next_multiple_of(chunk_len);
+        let suffix = (trace.digit_cycles() < cycles && start < cycles)
+            .then(|| (start, source.bytecode_index(start)));
+        let stored = suffix.map_or(cycles, |(start, _)| start + chunk_len);
+        let mut slots = vec![0_u16; stored];
+        let mut row_offsets = vec![0_u16; stored];
+        let mut cycle_offsets = vec![0_u16; stored];
         let mut segments = vec![Segment::default(); chunks * RANGES];
         let mut prefixes = vec![[0_u32; RANGES]; chunks];
         let mut digit_snapshot = (cycles <= DIGIT_SNAPSHOT_MAX_CYCLES
@@ -176,6 +183,11 @@ impl<S: CycleSource> ScatterPlan<S> {
                     },
                 );
         }
+        if stored < cycles {
+            let chunks_used = stored / chunk_len;
+            let last = prefixes[chunks_used - 1];
+            prefixes[chunks_used..].fill(last);
+        }
         segments
             .par_chunks_mut(chunks)
             .enumerate()
@@ -190,6 +202,7 @@ impl<S: CycleSource> ScatterPlan<S> {
             });
         Ok(Self {
             _trace: trace,
+            suffix,
             slots,
             row_offsets,
             cycle_offsets,
@@ -328,10 +341,11 @@ impl<S: CycleSource> ScatterPlan<S> {
     ) {
         for (chunk, segment) in segments.iter().enumerate() {
             let start = chunk * self.chunk_len + segment.start as usize;
-            let end = start + segment.len as usize;
-            for (&row, &weight) in self.row_offsets[start..end]
+            let slot = self.slot_base(chunk) + segment.start as usize;
+            let len = segment.len as usize;
+            for (&row, &weight) in self.row_offsets[slot..slot + len]
                 .iter()
-                .zip(&weights[start..end])
+                .zip(&weights[start..start + len])
             {
                 if let Some(output) = usize::from(row)
                     .checked_sub(first_row)
@@ -353,9 +367,36 @@ impl<S: CycleSource> ScatterPlan<S> {
     ) -> [Vec<F128>; N] {
         let mut outputs: [Vec<F128>; N] =
             std::array::from_fn(|_| unsafe_allocate_zero_vec(self.rows));
-        self.reduce(outputs.each_mut().map(Vec::as_mut_slice), |_, cycle| {
-            weights(cycle)
-        });
+        self.reduce(
+            self.cycles,
+            outputs.each_mut().map(Vec::as_mut_slice),
+            |_, cycle| weights(cycle),
+        );
+        outputs
+    }
+
+    /// The checked digit suffix sends every cycle to one bytecode row.
+    /// Keep the boundary chunk intact and sum all remaining weights once.
+    pub(crate) fn scatter_with_suffix<const N: usize>(
+        &self,
+        weights: impl Fn(usize) -> [F128; N] + Sync,
+        suffix: impl FnOnce(usize) -> [F128; N],
+    ) -> [Vec<F128>; N] {
+        let Some((start, row)) = self.suffix else {
+            return self.scatter(weights);
+        };
+        let mut outputs: [Vec<F128>; N] =
+            std::array::from_fn(|_| unsafe_allocate_zero_vec(self.rows));
+        if start > 0 {
+            self.reduce(
+                start,
+                outputs.each_mut().map(Vec::as_mut_slice),
+                |_, cycle| weights(cycle),
+            );
+        }
+        for (out, weight) in outputs.iter_mut().zip(suffix(start)) {
+            out[row] += weight;
+        }
         outputs
     }
 
@@ -382,15 +423,21 @@ impl<S: CycleSource> ScatterPlan<S> {
         Ok(())
     }
 
+    #[inline]
+    fn slot_base(&self, chunk: usize) -> usize {
+        (chunk * self.chunk_len).min(self.slots.len() - self.chunk_len)
+    }
+
     fn chunks<'a>(
         &'a self,
         weights: &'a mut [F128],
     ) -> impl IndexedParallelIterator<Item = EmissionChunk<'a>> + 'a {
-        self.slots
-            .par_chunks(self.chunk_len)
-            .zip(weights.par_chunks_mut(self.chunk_len))
+        weights
+            .par_chunks_mut(self.chunk_len)
             .enumerate()
-            .map(move |(chunk, (slots, weights))| {
+            .map(move |(chunk, weights)| {
+                let offset = self.slot_base(chunk);
+                let slots = &self.slots[offset..offset + self.chunk_len];
                 let start = chunk * self.chunk_len;
                 (start..start + self.chunk_len, slots, weights)
             })
@@ -407,16 +454,19 @@ impl<S: CycleSource> ScatterPlan<S> {
     /// `2 * workers * N` range lengths.
     fn reduce<const N: usize>(
         &self,
+        prefix: usize,
         outputs: [&mut [F128]; N],
         value: impl Fn(usize, usize) -> [F128; N] + Sync,
     ) {
         let chunks = self.cycles / self.chunk_len;
         let workers = rayon::current_num_threads();
-        let part_slots = self.cycles.div_ceil(2 * workers);
+        let part_slots = prefix.div_ceil(2 * workers);
         split_rows(outputs, self.range_len)
             .into_par_iter()
             .zip(self.segments.par_chunks(chunks))
             .for_each(|(mut outputs, segments)| {
+                let chunks = prefix / self.chunk_len;
+                let segments = &segments[..chunks];
                 let slots = segments
                     .iter()
                     .map(|segment| segment.len as usize)
@@ -471,11 +521,12 @@ impl<S: CycleSource> ScatterPlan<S> {
         for (chunk, segment) in (first_chunk..).zip(segments) {
             let base = chunk * self.chunk_len;
             let start = base + segment.start as usize;
-            let end = start + segment.len as usize;
-            for (slot, (&row, &cycle)) in (start..end).zip(
-                self.row_offsets[start..end]
+            let offset = self.slot_base(chunk) + segment.start as usize;
+            let end = offset + segment.len as usize;
+            for (slot, (&row, &cycle)) in (start..).zip(
+                self.row_offsets[offset..end]
                     .iter()
-                    .zip(&self.cycle_offsets[start..end]),
+                    .zip(&self.cycle_offsets[offset..end]),
             ) {
                 let row = usize::from(row);
                 for (output, weight) in outputs

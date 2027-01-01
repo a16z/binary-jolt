@@ -10,7 +10,7 @@ pub use ports::RamPortEvents;
 
 use crate::packed::scatter::ScatterPlan;
 use crate::par::{CycleChunks, ParError};
-use crate::round::eq::eq_table;
+use crate::round::eq::{eq_table, tail_eq_weight};
 use crate::source::{CycleSource, OptionalGroup, PresentGroup, ValidatedTrace};
 use binary_jolt_arith::{BitLinearMap, Configuration};
 use jolt_field::{Accumulator, F128Accumulator, F128};
@@ -229,6 +229,19 @@ impl MemoryTrace {
             .map_err(|memory| MemoryError::InUse {
                 handles: Arc::strong_count(&memory) - 1,
             })
+    }
+
+    /// All native accesses in the interval read address zero. Port accesses
+    /// are independent and must be handled by the caller.
+    pub(crate) fn zero_reads(&self, start: usize, len: usize) -> bool {
+        fn zero(bytes: &[u8]) -> bool {
+            let (blocks, rest) = bytes.as_chunks::<128>();
+            blocks.iter().all(|block| *block == [0; 128]) && rest.iter().all(|&b| b == 0)
+        }
+        let width = self.ram.columns().len();
+        let end = start + len;
+        zero(&self.ram.bytes()[start * width..end * width])
+            && zero(&self.register_store.store.bytes()[start..end])
     }
 
     /// The caller reads only cycles below `cycles()`.
@@ -458,9 +471,23 @@ pub fn row_weights<S: CycleSource>(
     plan: &ScatterPlan<S>,
     weight: RowWeight<'_>,
 ) -> Result<Vec<F128>, MemoryError> {
-    let weights = CycleWeights::new(plan.cycles(), weight)?;
-    let [table] = plan.scatter(|cycle| [weights.value(cycle)]);
+    let [table] = row_weight_tables(plan, [(weight, None)])?;
     Ok(table)
+}
+
+/// Accumulate scaled or shifted cycle equality weights by bytecode row.
+pub fn row_weight_tables<S: CycleSource, const N: usize>(
+    plan: &ScatterPlan<S>,
+    points: [(RowWeight<'_>, Option<F128>); N],
+) -> Result<[Vec<F128>; N], MemoryError> {
+    let weights = points
+        .into_iter()
+        .map(|(weight, scale)| CycleWeights::build(plan.cycles(), weight, scale))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(plan.scatter_with_suffix(
+        |i| std::array::from_fn(|j| weights[j].value(i)),
+        |start| std::array::from_fn(|j| weights[j].suffix_sum(start)),
+    ))
 }
 
 /// One row weight per cycle from two half equality tables.
@@ -520,6 +547,17 @@ impl CycleWeights {
             back,
             ahead,
         })
+    }
+
+    fn suffix_sum(&self, start: usize) -> F128 {
+        // Translate [start,T) by the read offset, clipping both ends to [0,T].
+        let clip = |i: usize| {
+            i.saturating_add(self.ahead)
+                .saturating_sub(self.back)
+                .min(self.cycles)
+        };
+        let tail = |i| tail_eq_weight(&self.low, &self.high, clip(i));
+        tail(start) + tail(self.cycles)
     }
 
     /// The weight of `cycle`, zero when its shifted cycle leaves the trace.

@@ -468,28 +468,6 @@ pub(super) fn detect_fold_tail<S: CycleSource>(
     }
 }
 
-/// Computes `Σ_{j = tail_start}^{cycles - 1} high[j / low.len()] * low[j % low.len()]`
-/// in `O(low.len() + high.len())` additions.
-pub(super) fn tail_eq_weight(low: &[F128], high: &[F128], tail_start: usize) -> F128 {
-    let low_len = low.len();
-    let first_block = tail_start / low_len;
-    let partial_off = tail_start % low_len;
-    let mut weight = ZERO;
-    let full_start = if partial_off != 0 {
-        let rem: F128 = low[partial_off..].iter().copied().sum();
-        weight += high[first_block] * rem;
-        first_block + 1
-    } else {
-        first_block
-    };
-    if full_start < high.len() {
-        let low_sum: F128 = low.iter().copied().sum();
-        let high_sum: F128 = high[full_start..].iter().copied().sum();
-        weight += high_sum * low_sum;
-    }
-    weight
-}
-
 #[cfg(test)]
 mod tests {
     use super::{decode_offset, encode_offset, CycleArena};

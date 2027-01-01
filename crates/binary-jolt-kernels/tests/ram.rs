@@ -279,6 +279,15 @@ fn boundary_shapes_match_dense_sums() {
         (tail(13), options(12, 4096)),
         (reads_only, options(2, 3)),
         (
+            Fixture::edited(14, 2, |accesses| {
+                accesses.addresses.fill(0);
+                accesses.stores.fill(false);
+                accesses.stores[4095] = true;
+                accesses.addresses[8192] = 1;
+            }),
+            options(1, 512),
+        ),
+        (
             Fixture::edited(5, 4, |accesses| accesses.stores.fill(true)),
             options(2, 3),
         ),

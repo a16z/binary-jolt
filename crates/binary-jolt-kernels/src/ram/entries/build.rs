@@ -11,6 +11,9 @@ use std::ops::Range;
 
 /// An entry of the walk, or a change to the open run of zero-address cycles.
 enum Event {
+    ZeroChunk {
+        start: usize,
+    },
     PortRead {
         address: usize,
         weight: F128,
@@ -68,6 +71,10 @@ impl Walk<'_> {
             let chunk_end = chunk + self.chunk_len;
             let mut open = false;
             if !PORTS || next_port >= chunk_end {
+                if self.memory.zero_reads(chunk, self.chunk_len) {
+                    event(Event::ZeroChunk { start: chunk });
+                    continue;
+                }
                 for cycle in chunk..chunk_end {
                     let address = self.memory.index(cycle);
                     let store = self.memory.register_store.store(cycle);
@@ -198,6 +205,13 @@ impl Entries {
                 let low_mask = low.len() - 1;
                 let low_bits = eq.low_bits();
                 let chunk_is_block = walk.chunk_len == low.len();
+                // The low table sums to one on every complete block.
+                let chunk_weight = |start: usize| -> F128 {
+                    high[(start >> low_bits)..((start + walk.chunk_len) >> low_bits)]
+                        .iter()
+                        .copied()
+                        .sum()
+                };
                 let single_final_group = later.len() == 1 && later[0].counts.len() == 1;
                 let mut run_cursor = 0usize;
                 let mut run_hi = 0usize;
@@ -209,6 +223,15 @@ impl Entries {
                     let mut high_val = ZERO;
                     let mut last_hi = usize::MAX;
                     walk.visit::<PORTS>(range, |event| match event {
+                        Event::ZeroChunk { start } => {
+                            sinks[first.slot(0)].push_single_final(
+                                0,
+                                chunk_weight(start),
+                                None,
+                                &mut next_entry,
+                                &mut next_store,
+                            );
+                        }
                         Event::PortRead { address, weight } => {
                             sinks[first.slot(address >> first.shift)].push_single_final(
                                 address,
@@ -282,6 +305,9 @@ impl Entries {
                     later[0].counts[0] = [next_entry, next_store];
                 } else {
                     walk.visit::<PORTS>(range, |event| match event {
+                        Event::ZeroChunk { start } => {
+                            sinks[first.slot(0)].push(0, chunk_weight(start), None, &mut later);
+                        }
                         Event::PortRead { address, weight } => {
                             sinks[first.slot(address >> first.shift)]
                                 .push(address, weight, None, &mut later);
@@ -507,6 +533,7 @@ impl<'a> Walk<'a> {
                     total += 1;
                 };
                 self.visit::<PORTS>(range, |event| match event {
+                    Event::ZeroChunk { .. } => record(0, false),
                     Event::PortRead { address, .. } => record(address, false),
                     Event::Native { address, store, .. } => record(address, store),
                     Event::PortWrite { address, .. } => record(address, true),

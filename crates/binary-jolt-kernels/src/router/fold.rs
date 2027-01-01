@@ -9,9 +9,9 @@ use crate::packed::buckets::{BucketPlacement, ByteBuckets, DigitHistogram, Nibbl
 use crate::packed::pool::ScratchPool;
 use crate::packed::scatter::ScatterPlan;
 use crate::par::CycleChunks;
-use crate::round::eq::eq_table;
+use crate::round::eq::{eq_table, tail_eq_weight};
 use crate::source::{CycleSource, RowDigits, ValidatedTrace};
-use arena::{detect_fold_tail, tail_eq_weight, ArenaLayout, ArenaPool, CycleArena};
+use arena::{detect_fold_tail, ArenaLayout, ArenaPool, CycleArena};
 use buckets::{
     bucket_gathered_words, bucket_row_words, bucket_words, gather_plan, FastShape, RowWord, PERIOD,
 };
@@ -165,7 +165,10 @@ pub fn fold_pass<S: CycleSource>(
     } else {
         let low_bits = geometry.low_bits();
         let low_mask = low.len() - 1;
-        let [ra_fold] = plan.scatter(|cycle| [high[cycle >> low_bits] * low[cycle & low_mask]]);
+        let [ra_fold] = plan.scatter_with_suffix(
+            |cycle| [high[cycle >> low_bits] * low[cycle & low_mask]],
+            |start| [tail_eq_weight(&low, &high, start)],
+        );
         ra_fold
     };
     drop(arena);

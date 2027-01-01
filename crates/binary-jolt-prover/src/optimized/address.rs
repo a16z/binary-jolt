@@ -12,7 +12,7 @@ use jolt_kernels::{
 };
 use jolt_poly::UnivariatePoly;
 
-use binary_jolt_kernels::memory::{CycleWeights, MemoryError, RowWeight};
+use binary_jolt_kernels::memory::{row_weight_tables, CycleWeights, MemoryError, RowWeight};
 use binary_jolt_kernels::packed::scatter::ScatterPlan;
 use binary_jolt_kernels::pair_sum::{BytecodePairs, PairSelector};
 use binary_jolt_kernels::round::eq::eq_table;
@@ -49,14 +49,13 @@ pub(super) fn scatter_weights<D: DigitWord, const N: usize>(
             .iter()
             .any(|(point, _)| point.len() != cycles.ilog2() as usize)
     {
-        let weights = points
-            .into_iter()
-            .map(|(point, scale)| match scale {
-                Some(scale) => CycleWeights::scaled(cycles, RowWeight::Next(point), scale),
-                None => CycleWeights::new(cycles, RowWeight::Eq(point)),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok(plan.scatter(|cycle| std::array::from_fn(|i| weights[i].value(cycle))));
+        return row_weight_tables(
+            plan,
+            points.map(|(point, scale)| match scale {
+                Some(scale) => (RowWeight::Next(point), Some(scale)),
+                None => (RowWeight::Eq(point), None),
+            }),
+        );
     }
 
     let view = trace.as_slice();

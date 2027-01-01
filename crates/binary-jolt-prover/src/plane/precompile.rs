@@ -497,11 +497,11 @@ impl BinaryJoltWitness {
         let (precompile_cycles, replay_constant_tail) = match &self.trace {
             WitnessTrace::Narrow(witness) => (
                 witness.precompile_cycles.as_deref(),
-                witness.replay_constant_tail,
+                witness.constant_tail(),
             ),
             WitnessTrace::Wide(witness) => (
                 witness.precompile_cycles.as_deref(),
-                witness.replay_constant_tail,
+                witness.constant_tail(),
             ),
         };
         let cycles = self.cycle_count();

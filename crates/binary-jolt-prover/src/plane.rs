@@ -177,6 +177,16 @@ pub(crate) struct Witness<D: DigitWord> {
 }
 
 impl<D: DigitWord> Witness<D> {
+    /// Replay can detect repetition before the producer's padding boundary.
+    /// Both guarantees cover only current words and packed digits.
+    fn constant_tail(&self) -> Option<usize> {
+        self.replay_constant_tail
+            .into_iter()
+            .chain(self.trace.constant_tail())
+            .min()
+            .filter(|&start| start < self.trace.cycles())
+    }
+
     /// Checks replayed columns against `layout` and the static bytecode view.
     pub(crate) fn new(
         layout: Arc<TraceLayout>,

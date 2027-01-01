@@ -190,7 +190,7 @@ fn replay_finds_constant_suffix_across_chunks_and_checks_final_successor() {
             .unwrap();
         for (next_pc, expected) in [(4, boundary), (8, geometry.len() - 1)] {
             facts.last_mut().unwrap().next_pc = next_pc;
-            let witness = pool
+            let mut witness = pool
                 .install(|| {
                     BinaryJoltWitness::from_facts(
                         layout.clone(),
@@ -209,6 +209,12 @@ fn replay_finds_constant_suffix_across_chunks_and_checks_final_successor() {
             assert_eq!(reader.bytecode_index(boundary - 1), Some(0));
             assert_eq!(reader.bytecode_index(boundary), Some(1));
             assert_eq!(reader.bytecode_index(geometry.len()), None);
+            witness.trace.set_constant_tail(expected).unwrap();
+            let WitnessTrace::Narrow(native) = &mut witness.trace else {
+                unreachable!()
+            };
+            native.replay_constant_tail = None;
+            assert_eq!(witness.view().replay_constant_tail, Some(expected));
         }
     }
 }
