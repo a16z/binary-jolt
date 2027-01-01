@@ -25,8 +25,6 @@ constexpr unsigned kMaxRounds = 32;
 constexpr unsigned kMirrorChunks = 26;
 constexpr int kMaxDegree = 13;
 constexpr int kCoefficients = kMaxDegree + 1;
-// The bits and mirror members reach coefficients `0..kLow` only.
-constexpr int kLow = 4;
 constexpr unsigned kChunkTable = 64;
 constexpr unsigned kNibbles = 64;
 constexpr unsigned kNibbleTable = kNibbles * 16;
@@ -243,7 +241,6 @@ __device__ __forceinline__ void read_equality(const Args& a, unsigned f, uint64_
 }
 
 #include "reduce/native_coefficients.cuh"
-#include "reduce/groups.cuh"
 
 // Accumulate the evaluations at 0, 1 and infinity.
 __device__ __forceinline__ void add_quadratic(F128 (&acc)[3], F128 a0, F128 a1, F128 b0, F128 b1,
@@ -264,6 +261,8 @@ __device__ __forceinline__ void cubic(F128 q0, F128 q1, F128 q2, F128 a0, F128 a
   out[1] = f128_add(f128_add(out[0], at_one), f128_add(out[2], out[3]));
 }
 
+#include "reduce/digit_products.cuh"
+#include "reduce/groups.cuh"
 #include "reduce/decoded_projection.cuh"
 #include "reduce/round.cuh"
 #include "reduce/reduce_natives_columns.cuh"
@@ -372,20 +371,25 @@ extern "C" int bjg_natives_group(const Args* args, void* stream) {
   return cudaGetLastError();
 }
 
+template <int N, natives::RoundKind Kind>
+int launch_round(const Args& a, cudaStream_t stream) {
+  constexpr unsigned bytes = natives::Address<N>::Rows * kBlockThreads * sizeof(F128);
+  if constexpr (bytes > 48 * 1024) {
+    const auto status = cudaFuncSetAttribute(natives::round_kernel<Kind, N>,
+                                             cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);
+    if (status != cudaSuccess) return status;
+  }
+  natives::round_kernel<Kind, N><<<a.blocks, kBlockThreads, bytes, stream>>>(a, multiplier());
+  return cudaGetLastError();
+}
+
 template <int N>
 int launch_native_round(const Args& a, cudaStream_t stream) {
   using natives::RoundKind;
-  using natives::round_kernel;
-  const dim3 blocks = a.blocks;
-  if (a.decoded)
-    round_kernel<RoundKind::Decode, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (a.round == 4 && a.lo_bits >= 5)
-    round_kernel<RoundKind::Compact, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (a.round == 5 && a.lo_bits >= 5)
-    round_kernel<RoundKind::Gather, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else
-    round_kernel<RoundKind::Dense, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  return cudaGetLastError();
+  if (a.decoded) return launch_round<N, RoundKind::Decode>(a, stream);
+  if (a.round == 4 && a.lo_bits >= 5) return launch_round<N, RoundKind::Compact>(a, stream);
+  if (a.round == 5 && a.lo_bits >= 5) return launch_round<N, RoundKind::Gather>(a, stream);
+  return launch_round<N, RoundKind::Dense>(a, stream);
 }
 
 extern "C" int bjg_natives_bits(const Args* args, void* stream) {

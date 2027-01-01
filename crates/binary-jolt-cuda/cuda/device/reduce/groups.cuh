@@ -141,6 +141,7 @@ __device__ __forceinline__ unsigned representative(const Args& a, const Dictiona
 
 __global__ void group_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
+  if (a.round == 0) prepare_digit_products(a, mul);
   const unsigned bits = group_bits(a);
   const auto* carry = reinterpret_cast<const EqualityCarry*>(equality_scratch(a));
   // Both the stride and any group count above a warp are multiples of 32.
