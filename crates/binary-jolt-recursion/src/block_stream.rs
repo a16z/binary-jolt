@@ -808,6 +808,12 @@ impl<'a> ScoutSource<'a> {
     }
 }
 
+enum PreparedScout {
+    Interpreter,
+    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+    Prebuilt(Box<NativeSegmentProgram>, Duration),
+}
+
 struct NativeScoutStatus {
     used_native: bool,
     reason: &'static str,
@@ -857,7 +863,8 @@ impl BlockSource<'_> {
     }
 
     fn start(&self, domains: RecordDomains, image: &[(u64, u64)]) -> StreamResult<Scout> {
-        let (scout, status) = self.start_with_mode(domains, image)?;
+        let program = self.prepare_scout(&domains)?;
+        let (scout, status) = self.start_prepared(program, domains, image)?;
         tracing::info_span!(
             "continuation.block.pre.native_scout",
             used_native = status.used_native,
@@ -869,13 +876,54 @@ impl BlockSource<'_> {
         Ok(scout)
     }
 
-    fn start_with_mode(
+    fn prepare_scout(&self, domains: &RecordDomains) -> StreamResult<PreparedScout> {
+        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        let _ = domains;
+        match self.native_scout {
+            ScoutSource::Interpreter => Ok(PreparedScout::Interpreter),
+            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            ScoutSource::PrebuiltDir(dir) => {
+                let load_started = Instant::now();
+                let program = tracing::info_span!("continuation.native_scout.load")
+                    .in_scope(|| {
+                        NativeSegmentProgram::load_prebuilt_dir(
+                            dir,
+                            self.source,
+                            DecodeMode::DataHoles,
+                            self.preprocessing.bytecode(),
+                            Some(self.protected.clone()),
+                            domains,
+                            NativeSegmentOptions::default(),
+                        )
+                    })
+                    .map_err(|error| -> Box<dyn Error + Send + Sync> {
+                        match error {
+                            TranspileError::WorkerPanicked(reason) => {
+                                Box::new(ScoutWorkerPanic(reason))
+                            }
+                            other => Box::new(other),
+                        }
+                    })?;
+                Ok(PreparedScout::Prebuilt(
+                    Box::new(program),
+                    load_started.elapsed(),
+                ))
+            }
+            #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+            ScoutSource::PrebuiltDir(_) => Err(
+                "prebuilt native scout is only supported on unix x86_64 and aarch64 targets".into(),
+            ),
+        }
+    }
+
+    fn start_prepared(
         &self,
+        prepared: PreparedScout,
         domains: RecordDomains,
         image: &[(u64, u64)],
     ) -> StreamResult<(Scout, NativeScoutStatus)> {
-        match self.native_scout {
-            ScoutSource::Interpreter => {
+        match prepared {
+            PreparedScout::Interpreter => {
                 let interp_started = Instant::now();
                 let scout = self.tracer().start_interpreter_scout(
                     self.source,
@@ -895,30 +943,10 @@ impl BlockSource<'_> {
                 ))
             }
             #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-            ScoutSource::PrebuiltDir(dir) => {
-                let load_started = Instant::now();
-                let program = tracing::info_span!("continuation.native_scout.load")
-                    .in_scope(|| {
-                        NativeSegmentProgram::load_prebuilt_dir(
-                            dir,
-                            self.source,
-                            DecodeMode::DataHoles,
-                            self.preprocessing.bytecode(),
-                            Some(self.protected.clone()),
-                            &domains,
-                            NativeSegmentOptions::default(),
-                        )
-                    })
-                    .map_err(|error| -> Box<dyn Error + Send + Sync> {
-                        match error {
-                            TranspileError::WorkerPanicked(reason) => {
-                                Box::new(ScoutWorkerPanic(reason))
-                            }
-                            other => Box::new(other),
-                        }
-                    })?;
+            PreparedScout::Prebuilt(program, loaded) => {
+                let started = Instant::now();
                 let scout = program.start_with_ram(self.inputs(), Some(image))?;
-                let load_ms = load_started.elapsed().as_secs_f64() * 1e3;
+                let load_ms = (loaded + started.elapsed()).as_secs_f64() * 1e3;
                 Ok((
                     scout,
                     NativeScoutStatus {
@@ -929,10 +957,6 @@ impl BlockSource<'_> {
                     },
                 ))
             }
-            #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
-            ScoutSource::PrebuiltDir(_) => Err(
-                "prebuilt native scout is only supported on unix x86_64 and aarch64 targets".into(),
-            ),
         }
     }
 

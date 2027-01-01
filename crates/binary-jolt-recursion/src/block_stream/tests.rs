@@ -1107,23 +1107,30 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
             )
             .unwrap();
         let parameters = program.preprocessing.registered_parameters()?;
+        let (send, receive) = sync_channel(base_request.chunk_cap as usize);
+        let run = |dir, send| {
+            super::cuda::run_prestarted_scout(
+                PrestartedScoutInput {
+                    scout: &program,
+                    genesis: &genesis,
+                    parameters: &parameters,
+                    advice: base_request.advice,
+                    ram: base_request.ram,
+                    chunk_cap: base_request.chunk_cap,
+                    log_t: base_request.log_T,
+                    native_scout: ScoutSource::PrebuiltDir(dir),
+                    stream_started: Instant::now(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                },
+                send,
+            )
+        };
+        run(scout_dir.path(), send).unwrap();
+        let cuts: Vec<_> = receive.into_iter().map(|cut| cut.index()).collect();
+        assert_eq!(cuts, (0..native_wire.len()).collect::<Vec<_>>());
+
         let (send, _receive) = sync_channel(16);
-        let prestarted_err = super::cuda::run_prestarted_scout(
-            PrestartedScoutInput {
-                scout: &program,
-                genesis: &genesis,
-                parameters: &parameters,
-                advice: base_request.advice,
-                ram: base_request.ram,
-                chunk_cap: base_request.chunk_cap,
-                log_t: base_request.log_T,
-                native_scout: ScoutSource::PrebuiltDir(tampered_dir.path()),
-                stream_started: Instant::now(),
-                cancel: Arc::new(AtomicBool::new(false)),
-            },
-            send,
-        )
-        .unwrap_err();
+        let prestarted_err = run(tampered_dir.path(), send).unwrap_err();
         assert!(
             prestarted_err.to_string().contains("SHA-256 mismatch"),
             "unexpected error: {prestarted_err}"
