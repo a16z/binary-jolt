@@ -5,6 +5,7 @@ use super::{
 };
 use crate::bitz::piop::IntegerMask;
 use binary_jolt_verifier::advice::AdviceError;
+use binary_jolt_verifier::statement::Visibility;
 
 /// Prove a standalone execution with a kind-5 header. The verifier must
 /// supply the integer declarations separately through `VerifyRequest::staged`.
@@ -78,7 +79,8 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
         Some(mask) => checked.with_arithmetic(mask.arithmetic().clone())?,
         None => checked,
     };
-    if checked.layout().configuration().xbigint() && !checked.is_zero_knowledge() {
+    let activity = checked.shape().policy.activity;
+    if checked.layout().configuration().xbigint() && activity == Visibility::Public {
         let unsupported = DomainError::Context("configuration");
         return Err(BinaryJoltVerifierError::Descriptor(unsupported).into());
     }

@@ -9,7 +9,7 @@ use crate::error::BinaryJoltVerifierError;
 use crate::points;
 use crate::proof::stream::{Channel, Source};
 use crate::stages::memory::prefix::grind_group;
-use crate::statement::CheckedInputs;
+use crate::statement::{CheckedInputs, Halt};
 use crate::transcript::absorb_send;
 use binary_jolt_arith::TraceExponent;
 use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered};
@@ -109,7 +109,7 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     channel: &mut Channel<'a, impl Source<'a>, impl FieldTranscript<F128>>,
     domain: &mut D,
 ) -> Read<()> {
-    if !checked.is_zero_knowledge() {
+    if let Halt::Padded { .. } = checked.shape().halt {
         return Ok(());
     }
     let stall = |point: &[F128], shift| TraceRead::Cycle { column: 0, point: point.to_vec(), shift };

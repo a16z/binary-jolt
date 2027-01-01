@@ -7,6 +7,7 @@ pub mod reduction;
 use reduction::{AdviceReductionError, AdviceReductionProof};
 
 use crate::hash_suite::SUB_PROTOCOL_SUITE;
+use crate::statement::Visibility;
 use crate::{
     admission::{
         descriptor::{DomainContext, DomainError, RegistrationDescriptor},
@@ -93,23 +94,22 @@ pub struct AdviceRegion {
 
 impl AdviceRegion {
     pub fn new(layout: &MemoryLayout, byte_length: u64) -> Result<Self, AdviceError> {
-        Self::sized(layout, byte_length, false)
+        Self::sized(layout, byte_length, Visibility::Public)
     }
 
-    /// The region of `byte_length` bytes of advice, sized by capacity when `by_capacity`.
+    /// The region of `byte_length` bytes of advice, sized by capacity when the length is hidden.
     fn sized(
         layout: &MemoryLayout,
         byte_length: u64,
-        by_capacity: bool,
+        length: Visibility,
     ) -> Result<Self, AdviceError> {
         let capacity_bytes = layout.max_untrusted_advice_size;
         if byte_length == 0 || byte_length > capacity_bytes {
             return Err(AdviceError::Region);
         }
-        let byte_length = if by_capacity {
-            capacity_bytes
-        } else {
-            byte_length
+        let byte_length = match length {
+            Visibility::Public => byte_length,
+            Visibility::Hidden => capacity_bytes,
         };
         let start_word = layout
             .remapped_word_address(layout.untrusted_advice_start)
@@ -141,7 +141,7 @@ impl AdviceRegion {
         row: &RegistrationDescriptor,
         byte_length: u64,
     ) -> Result<Self, AdviceError> {
-        Self::sized(layout, byte_length, row.is_zero_knowledge())
+        Self::sized(layout, byte_length, row.policy().advice)
     }
 
     pub(crate) fn aligned_capacity_words(

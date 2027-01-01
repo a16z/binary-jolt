@@ -18,6 +18,7 @@ use records::{Declarations, Flags, NativeRecords};
 mod opening;
 mod ports;
 pub(crate) mod registration;
+mod shape;
 pub(crate) mod straddle;
 use registration::IntegerRegistration;
 pub use registration::{
@@ -25,6 +26,7 @@ pub use registration::{
     PinnedIntegerRecipe, PinnedIntegerShape,
 };
 pub(crate) use registration::{IntegerHeader, RegisteredRecords};
+pub use shape::{Cut, Halt, HidingMode, Policy, Shape, Visibility};
 pub use straddle::PointerCells;
 
 use crate::admission::descriptor::RegistrationDescriptor;
@@ -925,6 +927,18 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         self.admitted_registration = row;
     }
 
+    /// The row policy of the admitted row and the checked values that it names.
+    pub fn shape(&self) -> Shape {
+        let row = self.admitted_registration.as_ref();
+        let policy = row.map_or(Policy::CLEAR, RegistrationDescriptor::policy);
+        Shape::new(
+            policy,
+            (self.role(), self.continuation()),
+            self.final_pc,
+            self.families.log_T,
+        )
+    }
+
     /// The validated bit-column and RAM geometry shared by the family relations.
     pub fn layout(&self) -> &Layout {
         &self.layout
@@ -981,11 +995,6 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
     /// zero-knowledge row only the prover reads it; its verifier checks the private endpoint.
     pub fn final_pc(&self) -> u64 {
         self.final_pc
-    }
-
-    /// Whether the admitted row is a zero-knowledge row.
-    pub fn is_zero_knowledge(&self) -> bool {
-        (self.admitted_registration.as_ref()).is_some_and(RegistrationDescriptor::is_zero_knowledge)
     }
 
     /// The family descriptor `commit` binds, with the validated exponents.

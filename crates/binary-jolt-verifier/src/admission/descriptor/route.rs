@@ -8,6 +8,9 @@ use crate::admission::AdmissionError;
 #[cfg(any(test, feature = "test-utils"))]
 use crate::bitz::plan::{zk_schedule, BitzVersion, IntegerShape, ZkInputs, ZkSchedule};
 #[cfg(any(test, feature = "test-utils"))]
+use crate::statement::HidingMode;
+use crate::statement::Policy;
+#[cfg(any(test, feature = "test-utils"))]
 use crate::whir::lanes::PRICED_ADVICE_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,8 +149,13 @@ impl RegistrationDescriptor {
         self.fields.permits_chunk_roles()
     }
 
-    pub fn is_zero_knowledge(&self) -> bool {
-        self.fields.commitment_backend == ZK_BACKEND
+    /// The row policy that the backend fixes: backend 3 hides every execution field.
+    pub fn policy(&self) -> Policy {
+        if self.fields.commitment_backend == ZK_BACKEND {
+            Policy::HIDDEN
+        } else {
+            Policy::CLEAR
+        }
     }
 
     /// The BitZ schedule of one proof of this admitted ZK row at a trace exponent it admits:
@@ -161,7 +169,7 @@ impl RegistrationDescriptor {
         let log_T = usize::from(shape.log_T);
         let scheduled =
             self.route == Some(Route::Single) && contains(self.fields.sizes.trace_bits, log_T);
-        if !self.is_zero_knowledge() || !scheduled {
+        if self.policy().hiding == HidingMode::Clear || !scheduled {
             return Err(AdmissionError::RouteUndefined);
         }
         self.validate_reserved_counts(&shape.counts, shape.log_T)?;

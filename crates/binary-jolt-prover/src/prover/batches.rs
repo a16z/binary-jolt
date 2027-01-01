@@ -27,6 +27,7 @@ use binary_jolt_verifier::stages::memory::bytecode::verify::{endpoint_bits, exch
 use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyClaims, TensorClaim};
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::stages::reduce::ports::LateInputs;
+use binary_jolt_verifier::statement::{Halt, HidingMode};
 use jolt_prover::ProverError;
 use jolt_transcript::ClearDomain;
 mod cut;
@@ -575,7 +576,7 @@ fn prove_from_outer<
     #[cfg(not(target_os = "zkvm"))]
     let mut prepared_ports = None;
     let mut endpoint = None;
-    let stall_column = (checked.is_zero_knowledge())
+    let stall_column = matches!(checked.shape().halt, Halt::Hidden)
         .then(|| stall::column(checked, witness.layout(), witness.host_bits()?))
         .transpose()?;
     let stall_read = (stall_column.as_deref())
@@ -987,7 +988,7 @@ fn prove_from_outer<
     let trace = if let Some(claim) = &column_reduction {
         claim.opening()
     } else {
-        if checked.is_zero_knowledge() {
+        if checked.shape().policy.hiding == HidingMode::Hiding {
             let loss = private_column_loss(checked.layout().log_sheets());
             lookup::grind("open", (loss, 0), (&mut transcript, &mut wire))?;
         }

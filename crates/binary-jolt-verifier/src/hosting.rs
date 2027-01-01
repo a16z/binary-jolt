@@ -31,7 +31,7 @@ use crate::stages::reduce::cycles::family::FAMILY_DEGREE;
 use crate::stages::reduce::ports::PortSchedule;
 use crate::stages::router::cycles::straddle::StraddleDraws;
 use crate::stages::router::cycles::CyclesShape;
-use crate::statement::FamilyDescriptor;
+use crate::statement::{FamilyDescriptor, Visibility};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::{KeccakNative, KeccakPartition};
 use jolt_field::F128;
@@ -326,7 +326,9 @@ impl Hosting {
         &mut self,
         classes: impl IntoIterator<Item = &'a BigintClassPlacement>,
     ) -> Result<(), ProofDecodeError> {
-        let groups = classes.into_iter().map(|class| Group::bigint(class, false));
+        let groups = classes
+            .into_iter()
+            .map(|class| Group::bigint(class, Visibility::Public));
         self.place_groups(groups.collect::<Result<_, _>>()?);
         Ok(())
     }

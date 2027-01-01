@@ -46,7 +46,7 @@ use binary_jolt_verifier::{
     hosting::Hosting,
     proof::check_frontend,
     snapshot::SnapshotIdentity,
-    statement::{CheckedInputs, FamilyDescriptor, Statement},
+    statement::{CheckedInputs, FamilyDescriptor, Statement, Visibility},
 };
 use rayon::{
     prelude::{IndexedParallelIterator, ParallelIterator, ParallelSlice},
@@ -283,7 +283,8 @@ impl WitnessAdmission {
         advice: HiddenAdvice,
     ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
         let row = preprocessing.verifier().admission().selected_row();
-        let advised = row.is_zero_knowledge() && row.route() == Some(Route::SingleAdvice);
+        let hidden = row.policy().advice == Visibility::Hidden;
+        let advised = hidden && row.route() == Some(Route::SingleAdvice);
         if !advised || !advice.fits(&statement.device.memory_layout) {
             let scope = DomainError::Context("hidden advice");
             return Err(BinaryJoltVerifierError::Descriptor(scope).into());

@@ -29,7 +29,7 @@ use binary_jolt_verifier::stages::memory::image::{
 use binary_jolt_verifier::stages::engine::{Batch, Instance};
 use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
 use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
-use binary_jolt_verifier::statement::CheckedInputs;
+use binary_jolt_verifier::statement::{CheckedInputs, HidingMode};
 use jolt_field::{JoltField, F128};
 use jolt_kernels::{
     KernelContext, KernelError, KernelSlots, PrepareKernelWithPlane, ProverInputs, SumcheckKernel,
@@ -172,8 +172,8 @@ where
         transcript,
         self_checks,
     )?;
-    let nonces =
-        column_nonces(checked.is_zero_knowledge(), transcript).map_err(ProverError::from)?;
+    let hiding = checked.shape().policy.hiding == HidingMode::Hiding;
+    let nonces = column_nonces(hiding, transcript).map_err(ProverError::from)?;
     let output = verify::finish(
         transcript,
         ram_initial_image,
