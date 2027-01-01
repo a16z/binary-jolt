@@ -5,11 +5,9 @@ mod slots;
 use std::sync::atomic::Ordering;
 use std::sync::PoisonError;
 
-use binary_jolt_arith::straddle::Family;
 #[cfg(feature = "test-utils")]
 use binary_jolt_arith::Bytecode;
 use binary_jolt_arith::Layout;
-use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::event::Action;
@@ -23,12 +21,11 @@ use jolt_field::F128;
 use jolt_sumcheck::SumcheckError;
 use jolt_transcript::{protocol_tag, ProverState};
 
-use crate::device::schedule::router_cycles::bridge::{BridgeProjectionLayout, CompactBridgeLayout};
 use crate::device::schedule::router_slots::{
     CrossingUploadLayout, ResidentPrefixTables, TraceOrigin,
 };
 use crate::device::schedule::ScheduleError;
-use crate::device::ExpandedTrace;
+use crate::device::{ExpandedTrace, TableId};
 use crate::CudaSession;
 #[cfg(feature = "test-utils")]
 use crate::Shape;
@@ -40,13 +37,22 @@ pub(crate) use slots::SlotsLayout;
 const SLOTS: usize = 5;
 const CYCLES: usize = 6;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CrossingPrefix {
+    pub(crate) calls: TableId<u32>,
+    pub(crate) words: TableId<u64>,
+    pub(crate) factors: TableId<F128>,
+    pub(crate) sums: TableId<F128>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct RouterLayouts {
+    pub(crate) crossing_prefix: [Option<CrossingPrefix>; 2],
+    pub(crate) crossing_cycles: [Option<(TableId<u32>, usize)>; 2],
+    pub(crate) integer_cycles: Option<TableId<u32>>,
     pub(crate) slots: Option<SlotsLayout>,
     pub(crate) cycles: Option<CyclesLayout>,
     pub(crate) crossings: Option<CrossingUploadLayout>,
-    pub(crate) bridge_projection: Option<BridgeProjectionLayout>,
-    pub(crate) bridge_compact: Option<CompactBridgeLayout>,
 }
 
 #[cfg(feature = "test-utils")]
@@ -66,28 +72,6 @@ impl RouterLayouts {
             .as_ref()
             .is_some_and(|cycles| cycles.origin.layout == *layout && cycles.binary == occupied)
     }
-}
-
-pub(super) fn straddle_dimensions_from_ports(
-    declared: [Option<usize>; 2],
-    ram_ports: &RamPortEvents,
-) -> [Option<(usize, usize)>; 2] {
-    let mut counts = [0_usize; 2];
-    let load_id = Family::StraddleLoad.ram_port_id();
-    let store_id = Family::StraddleStore.ram_port_id();
-    for (_, words) in ram_ports.records() {
-        for word in words {
-            if word.id.lane != 0 {
-                continue;
-            }
-            if word.id.family == load_id {
-                counts[0] += 1;
-            } else if word.id.family == store_id {
-                counts[1] += 1;
-            }
-        }
-    }
-    [0, 1].map(|i| declared[i].map(|exp| (exp, counts[i])))
 }
 
 impl CudaSession<'_> {
@@ -162,7 +146,7 @@ impl CudaSession<'_> {
     }
 
     /// Rechecks ownership under the same lock that protects the graph's reads.
-    fn with_router_trace<R>(
+    pub(super) fn with_router_trace<R>(
         &self,
         proof: ProofScope,
         run: impl FnOnce(&ExpandedTrace) -> Result<R, ScheduleError>,

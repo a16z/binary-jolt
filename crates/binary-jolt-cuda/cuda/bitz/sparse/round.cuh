@@ -26,11 +26,6 @@ SPARSE_HD Packed pack(const Args& a, const Member& m, U index) {
     return comparison(m) ? comparison_pack(a, m, index) : decoder_pack(a, m, index);
 }
 
-SPARSE_HD Endpoint padding(const Args& a, const Member& m, U index, U depth) {
-    if (comparison(m)) return comparison_expand(a, m, comparison_pack(a, m, m.live));
-    return decoder_dummy(a, m, index, depth);
-}
-
 template <U Cols>
 SPARSE_HD void store_folded_n(const Args& a, const Member& m, U index, U depth, const Endpoint& row) {
     F128* out = row_address(a, m, index, depth);
@@ -74,79 +69,9 @@ SPARSE_HD Endpoint restricted_dec(const Args& a, const Member& m, U index, U dep
     return out;
 }
 
-SPARSE_HD Endpoint load(const Args& a, const Member& m, U index, U depth) {
-    return comparison(m) ? load_cmp(a, m, index, depth, history(a, m)) : load_dec(a, m, index, depth);
-}
-
 SPARSE_HD Endpoint restricted(const Args& a, const Member& m, U index, U depth) {
     return comparison(m) ? restricted_cmp(a, m, index, depth, history(a, m))
                          : restricted_dec(a, m, index, depth);
-}
-
-SPARSE_HD Endpoint packed_row(const Args& a, const Member& m, U index) {
-    const Packed packed = pack(a, m, index);
-    *reinterpret_cast<Packed*>(row_address(a, m, index, 0)) = packed;
-    return expand(a, m, packed);
-}
-
-SPARSE_HD void store_folded(const Args& a, const Member& m, U index, U depth, const Endpoint& row) {
-    if (comparison(m)) store_folded_n<8>(a, m, index, depth, row);
-    else store_folded_n<4>(a, m, index, depth, row);
-}
-
-SPARSE_HD void prepare_item(const Args& a, const Member& m, U item) {
-    if (comparison(m)) {
-        if (a.round == m.bit_rounds + PositionRounds && item < ComparisonPreparation)
-            comparison_prepare(a, m, item);
-    } else if (a.round >= m.bit_rounds && a.round <= m.bit_rounds + PositionRounds) {
-        decoder_prepare(a, m, item);
-    }
-}
-
-template <bool ComparisonPosition = true>
-SPARSE_HD void round_item(const Args& a, const Member& m, U item, F128 (&sums)[Nodes]) {
-    if (a.round < m.bit_rounds + 6) {
-        if (comparison(m)) {
-            if (a.round < PositionRounds) {
-                constexpr unsigned parts = Threads / 64;
-                const unsigned suffixes = 64u >> (a.round + 1);
-                const unsigned active_parts = suffixes < parts ? suffixes : parts;
-                if (item < 64 * active_parts)
-                    comparison_prefix<false>(a, m, item % 64, sums, item / 64, active_parts);
-            } else if constexpr (ComparisonPosition) {
-                if (item < 64) comparison_prefix(a, m, item, sums);
-            }
-        } else if (item < m.live) {
-            decoder_prefix(a, m, item, sums);
-        }
-        return;
-    }
-    const U start = record_start(m);
-    if (a.round < start) return;
-    const U depth = a.round - start;
-    const U live = active(m, depth);
-    const U pairs = (live + 1) / 2;
-    if (item >= pairs) return;
-    const U first = 2 * item;
-    const bool has_high = first + 1 < live;
-    Endpoint low, high;
-    if (depth == 0) {
-        low = packed_row(a, m, first);
-        high = has_high ? packed_row(a, m, first + 1) : padding(a, m, first + 1, depth);
-    } else {
-        // The two folded rows read four disjoint parents before either lower
-        // address is overwritten. At depth one a comparison uses both packed slots.
-        low = restricted(a, m, first, depth);
-        high = has_high ? restricted(a, m, first + 1, depth) : padding(a, m, first + 1, depth);
-        store_folded(a, m, first, depth, low);
-        if (has_high) store_folded(a, m, first + 1, depth, high);
-    }
-    if (comparison(m)) {
-        comparison_body(a, m, item, low, high, sums);
-        if (item == 0) comparison_tail(a, m, pairs, sums);
-    } else {
-        decoder_body(a, m, low, high, sums);
-    }
 }
 
 SPARSE_HD void finish_member(const Args& a, const Member& m, F128* out) {

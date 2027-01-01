@@ -9,11 +9,11 @@ use super::*;
 use crate::bitz::bridge::native::ReflectedPairs;
 use crate::bitz::bridge::sources::projection::cycle::DeferredCycleWeights;
 use crate::bitz::bridge::sources::{
-    Fetched, NativeAffine, NativeKind, ReadColumn, ReadColumns, SourceColumn,
+    Fetched, HostColumnValues, NativeAffine, NativeKind, ReadColumn, ReadColumns, SourceColumn,
 };
 use crate::plane::BinaryJoltWitness;
 use crate::public_tables::advice_imm;
-use crate::stages::hosted::device::{CycleProjectionSpec, CycleTermsSpec};
+use crate::stages::hosted::device::{CycleProjectionSpec, CycleTermsSpec, ProjectionCycles};
 use binary_jolt_arith::BitLinearMap;
 use binary_jolt_kernels::router::claims::{
     claims_pass_with_grouped_reads, GroupedReads, PackedReadGroup, PackedReadMask,
@@ -101,11 +101,15 @@ impl CycleCompletion {
     }
 }
 
+pub(crate) enum CycleMap {
+    Host(Arc<Vec<usize>>, DeferredCycleWeights),
+    Integer(usize),
+}
+
 pub(crate) struct CycleProjectionData {
     pub gathers: Vec<SourceGather>,
     pub alphas: Vec<F128>,
-    pub record_cycles: Arc<Vec<usize>>,
-    pub deferred: DeferredCycleWeights,
+    pub cycles: CycleMap,
 }
 
 impl CycleProjectionData {
@@ -113,14 +117,22 @@ impl CycleProjectionData {
         CycleProjectionSpec {
             gathers: &self.gathers,
             alphas: &self.alphas,
-            record_cycles: &self.record_cycles,
+            record_cycles: match &self.cycles {
+                CycleMap::Host(rows, _) => ProjectionCycles::Host(rows),
+                CycleMap::Integer(live) => ProjectionCycles::Integer(*live),
+            },
         }
     }
 
     fn materialize(self) -> Result<Vec<(usize, SparseCycleColumn)>, KernelError<F128>> {
-        self.deferred
-            .materialize(&self.record_cycles)
-            .map_err(KernelError::backend)
+        match self.cycles {
+            CycleMap::Host(rows, deferred) => {
+                deferred.materialize(&rows).map_err(KernelError::backend)
+            }
+            CycleMap::Integer(_) => Err(KernelError::InvariantViolation {
+                reason: "resident rank maps require device projection",
+            }),
+        }
     }
 }
 
@@ -208,17 +220,6 @@ impl<D: DigitWord> BinaryProofState<D> {
         })
     }
 
-    /// The bridge's mapped-gather projection inputs before the router core takes them.
-    pub fn device_cycle_projection(&self) -> Option<CycleProjectionSpec<'_>> {
-        let CycleState::Registered(terms) = &self.cycle else {
-            return None;
-        };
-        match terms.projection.as_ref()?.registrations.as_slice() {
-            [Some(proj)] => Some(proj.as_spec()),
-            _ => None,
-        }
-    }
-
     /// The bridge's mapped-gather projections across all joined registrations,
     /// together with any unprojected sparse cycle weights sharing this batch.
     pub fn device_cycle_projections(&self) -> Option<DeviceCycleProjections<'_>> {
@@ -237,7 +238,6 @@ pub(super) struct AttachedReads {
 
 pub(super) struct AttachedLift {
     pub(super) source: DeferredCycleLift,
-    pub(super) bridge_tail: Option<usize>,
     pub(super) words: RetainedWordLifts,
     pub(super) terms: Option<CycleAttachments>,
     pub(super) reads: Option<AttachedReads>,
@@ -250,7 +250,7 @@ enum AttachedEvaluation {
         read: usize,
         relation: NativeAffine,
     },
-    ReadColumn(SourceColumn),
+    ReadColumn(SourceColumn, HostColumnValues),
     /// The Advice or Imm output of one row projection over `witness`: the
     /// pair's `lead` extra fetches each tile row, and the other reads it back.
     Fetched {
@@ -267,7 +267,7 @@ impl AttachedEvaluation {
     fn share_fetched_rows(extras: &mut [Self]) {
         let fetched = |field: Fetched| {
             extras.iter().position(|extra| {
-                matches!(extra, Self::ReadColumn(column)
+                matches!(extra, Self::ReadColumn(column, _)
                     if column.values.fetched().is_some_and(|(own, _)| own == field))
             })
         };
@@ -275,7 +275,7 @@ impl AttachedEvaluation {
             return;
         };
         let witness = |index: usize| match &extras[index] {
-            Self::ReadColumn(column) => column.values.fetched().map(|(_, w)| Arc::clone(w)),
+            Self::ReadColumn(column, _) => column.values.fetched().map(|(_, w)| Arc::clone(w)),
             _ => None,
         };
         let (Some(witness), Some(other)) = (witness(advice), witness(imm)) else {
@@ -285,7 +285,7 @@ impl AttachedEvaluation {
             return;
         }
         for (index, field) in [(advice, 0), (imm, 1)] {
-            if let Self::ReadColumn(column) = &extras[index] {
+            if let Self::ReadColumn(column, _) = &extras[index] {
                 extras[index] = Self::Fetched {
                     column: column.clone(),
                     witness: Arc::clone(&witness),
@@ -548,7 +548,9 @@ impl RegisterCycleTerms {
             }
         }
         if let Some(proj) = &mut other_projection {
-            proj.deferred.remap_slots(&slots);
+            if let CycleMap::Host(_, deferred) = &mut proj.cycles {
+                deferred.remap_slots(&slots);
+            }
         }
         joined.registrations.push(other_projection);
         joined.meta.push((other_unprojected, other_separate));
@@ -626,8 +628,16 @@ impl RegisterCycleTerms {
             tracing::info!(name: "router.cycles.attachment_source", column, source = ?source.source);
         }
         let deferred = (self.columns.into_iter().zip(identity.sources).zip(&sources))
-            .filter_map(|(column, prepared)| prepared.is_none().then_some(column))
-            .collect();
+            .filter_map(|((column, identity), prepared)| {
+                prepared.is_none().then(|| {
+                    column
+                        .values
+                        .try_host()
+                        .map(|host| (column, identity, host))
+                        .map_err(KernelError::backend)
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(BridgeBanks {
             deferred,
             sources,
@@ -645,7 +655,7 @@ impl RegisterCycleTerms {
 /// The bridge's banks: its deferred columns with their identities, every
 /// column's sparse source, and the terms pairing sources with weights.
 struct BridgeBanks {
-    deferred: Vec<(SourceColumn, SourceIdentity)>,
+    deferred: Vec<(SourceColumn, SourceIdentity, HostColumnValues)>,
     sources: Vec<Option<SparseCycleColumn>>,
     weights: Vec<SparseCycleColumn>,
     group: AttachmentGroup,
@@ -655,7 +665,7 @@ struct BridgeBanks {
 impl AttachedEvaluation {
     /// Resolves each deferred column against the tile's `native_words`.
     fn resolve(
-        deferred: Vec<(SourceColumn, SourceIdentity)>,
+        deferred: Vec<(SourceColumn, SourceIdentity, HostColumnValues)>,
         native_words: &[usize],
     ) -> Result<Vec<Self>, RouterError> {
         let native_slot = |word| {
@@ -665,7 +675,7 @@ impl AttachedEvaluation {
         };
         let mut extras = deferred
             .into_iter()
-            .map(|(column, source)| match source {
+            .map(|(column, source, host)| match source {
                 SourceIdentity::NativeWord(word) => Ok(Self::NativeWord(native_slot(word)?)),
                 SourceIdentity::NativeAffine(relation) => match relation.read_word() {
                     Some(read) => Ok(Self::NativeAffine {
@@ -673,9 +683,9 @@ impl AttachedEvaluation {
                         read: native_slot(read)?,
                         relation,
                     }),
-                    None => Ok(Self::ReadColumn(column)),
+                    None => Ok(Self::ReadColumn(column, host)),
                 },
-                SourceIdentity::Independent { .. } => Ok(Self::ReadColumn(column)),
+                SourceIdentity::Independent { .. } => Ok(Self::ReadColumn(column, host)),
             })
             .collect::<Result<Vec<_>, RouterError>>()?;
         Self::share_fetched_rows(&mut extras);
@@ -700,14 +710,14 @@ impl AttachedEvaluation {
                     *out = relation.evaluate(native, read);
                 }
             }
-            Self::ReadColumn(column) => {
-                if let Some((pairs, field)) = column.values.reflected() {
+            Self::ReadColumn(column, host) => {
+                if let Some((pairs, field)) = host.reflected() {
                     REFLECTED_TILE.with_borrow_mut(|tile| {
                         let rows = tile.rows(pairs, start, out.len());
                         write_source(column.source, lift, rows.iter().map(|row| row[field]), out);
                     });
                 } else {
-                    let values = (start..).map(|cycle| column.values.word(cycle));
+                    let values = (start..).map(|cycle| host.word(cycle));
                     write_source(column.source, lift, values, out);
                 }
             }
@@ -740,6 +750,7 @@ pub(super) fn lift<D: DigitWord>(
     trace: &ValidatedTrace<TraceView<D>>,
     (shapes, x): (&[RouterShape], &[F128]),
     log_t: usize,
+    replay_tail: Option<usize>,
 ) -> Result<AttachedLift, KernelError<F128>> {
     let inc = |word| word == TraceLayout::inc_word();
     if bridge.is_none() && links.is_none() {
@@ -748,7 +759,6 @@ pub(super) fn lift<D: DigitWord>(
         return Ok(AttachedLift {
             source,
             words,
-            bridge_tail: None,
             terms: None,
             reads: None,
         });
@@ -790,13 +800,17 @@ pub(super) fn lift<D: DigitWord>(
         }
         None => (None, Vec::new()),
     };
-    let bridge_tail = deferred
-        .iter()
-        .try_fold(0, |start, (column, identity, ..)| match identity {
-            SourceIdentity::NativeWord(_) => Some(start),
-            SourceIdentity::NativeAffine(relation) if relation.read_word().is_some() => Some(start),
-            _ => column.values.repeated_from().map(|tail| start.max(tail)),
-        });
+    // Link columns read current words and digits. Any independent bridge
+    // columns must also repeat from the same cycle. Sparse terms stay separate.
+    let replay_tail = replay_tail.filter(|&start| {
+        deferred
+            .iter()
+            .all(|(column, identity, ..)| match identity {
+                SourceIdentity::NativeWord(_) => true,
+                SourceIdentity::NativeAffine(relation) if relation.read_word().is_some() => true,
+                _ => column.values.repeats_from(start),
+            })
+    });
     let bridge_extras = deferred.len();
     let extras = bridge_extras + link_extras.as_ref().map_or(0, LinkExtras::len);
     let (source, retained) = source_lift_deferred_with(
@@ -845,10 +859,13 @@ pub(super) fn lift<D: DigitWord>(
             })?;
     }
     LinkBanks::connect(channels, published).map_err(BinaryJoltKernelError::from)?;
+    let source = match replay_tail {
+        Some(start) => source.with_constant_extras_from(start),
+        None => source,
+    };
     Ok(AttachedLift {
         source,
         words: retained,
-        bridge_tail,
         terms: Some(attachments),
         reads,
     })
@@ -970,6 +987,21 @@ impl<D: DigitWord> HostLifts<D> {
                 .iter()
                 .map(|masks| PackedReadGroup { masks })
                 .collect();
+            let independent_reads: Vec<_> = independent
+                .iter()
+                .map(|&read| {
+                    let column = &attached.reads.columns[read];
+                    if matches!(column.read, Read::Inc) && native_inc[read] {
+                        Ok((column.read, None))
+                    } else {
+                        column
+                            .values
+                            .try_host()
+                            .map(|host| (column.read, Some(host)))
+                            .map_err(SumcheckError::backend)
+                    }
+                })
+                .collect::<Result<_, _>>()?;
             let extracted = claims_pass_with_grouped_reads(
                 &trace,
                 &lifts,
@@ -977,16 +1009,13 @@ impl<D: DigitWord> HostLifts<D> {
                 &plan,
                 cycle_point,
                 &GroupedReads {
-                    reads: &|index: usize, cycle: usize| {
-                        let read = independent[index];
-                        let column = &attached.reads.columns[read];
-                        match column.read {
-                            Read::Inc if native_inc[read] => inc[cycle],
-                            Read::Inc => lifts.lift_word(column.values.word(cycle)),
-                            Read::Column(_) => {
-                                F128::from_raw(u128::from(column.values.word(cycle) & 1))
-                            }
+                    reads: &|index: usize, cycle: usize| match &independent_reads[index] {
+                        (Read::Inc, None) => inc[cycle],
+                        (Read::Inc, Some(host)) => lifts.lift_word(host.word(cycle)),
+                        (Read::Column(_), Some(host)) => {
+                            F128::from_raw(u128::from(host.word(cycle) & 1))
                         }
+                        (Read::Column(_), None) => F128::from_raw(0),
                     },
                     read_count: independent.len(),
                     groups: &groups,

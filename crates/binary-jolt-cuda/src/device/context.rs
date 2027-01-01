@@ -1,7 +1,5 @@
 //! Proof-scoped region leases and CUDA submission ordering.
 
-#[cfg(feature = "cuda")]
-mod ingress;
 mod transfer;
 mod upload;
 
@@ -16,19 +14,17 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use jolt_field::F128;
 
 use crate::device::error::{CudaFault, GpuError, OpError};
-#[cfg(feature = "cuda")]
-use crate::device::ffi::MEMCPY_DEVICE_TO_DEVICE;
 use crate::device::ffi::{
     cuda_event_record, cuda_event_synchronize, cuda_graph_exec_destroy, cuda_graph_launch,
     cuda_memcpy, cuda_memcpy_async, cuda_memset_async, cuda_set_device, cuda_stream_synchronize,
-    cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_HOST,
-    MEMCPY_HOST_TO_DEVICE, SUCCESS,
+    cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_DEVICE,
+    MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, SUCCESS,
 };
 use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIALS};
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
 use crate::device::telemetry;
 use crate::device::whir::WhirWorkspace;
-use crate::device::DeviceInner;
+use crate::device::{DeviceInner, ORACLE_UPLOAD_BYTES};
 
 pub(in crate::device) use upload::STAGE_CHUNK_BYTES;
 
@@ -53,9 +49,8 @@ const MAX_CACHED_GRAPHS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CachedStep {
-    Interpret(Option<u32>),
+    Interpret,
     Grind(u32),
-    DenseRound,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,7 +60,6 @@ pub(crate) struct GraphCacheKey {
     pub(crate) round_at: u32,
     pub(crate) multiprocessors: u32,
     pub(crate) spans: Vec<(u32, u32, CachedStep)>,
-    pub(crate) dense: Option<(u64, [usize; 7])>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +70,6 @@ struct DeviceOwner {
     compute_addr: usize,
     copy_addr: usize,
     before_copy_addr: usize,
-    #[cfg(feature = "cuda")]
     arena_generation: u64,
 }
 
@@ -89,7 +82,6 @@ impl DeviceOwner {
             compute_addr: device.compute.addr(),
             copy_addr: device.copy.addr(),
             before_copy_addr: device.before_copy.addr(),
-            #[cfg(feature = "cuda")]
             arena_generation: device.arena_generation(),
         }
     }
@@ -424,7 +416,6 @@ impl Submission {
     /// `base..base + total_bytes` must lie inside the device arena, its first
     /// `seed_bytes` must already be queued on `device.copy`, and the caller must
     /// hold `device.upload_next`.
-    #[cfg(feature = "cuda")]
     unsafe fn enqueue_copy_d2d_repeat(
         &mut self,
         device: &DeviceInner,
@@ -558,25 +549,6 @@ impl<T: DeviceCopy> DeviceTable<T> {
 impl ProofContext {
     pub(crate) fn arena_capacity(&self) -> u64 {
         self.device().arena_capacity as u64
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn device_inner(&self) -> Arc<DeviceInner> {
-        Arc::clone(&self.inner.device)
-    }
-
-    /// Records the post-reduce event on `device.compute` so an asynchronous
-    /// cross-chunk ingress copy may enter the arena tail once `REDUCE_CYCLES` finishes.
-    #[cfg(feature = "cuda")]
-    pub(crate) fn record_after_reduce(&self) -> Result<(), GpuError> {
-        self.selected(|device, state| {
-            if device.staging.after_reduce.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `after_reduce` and `compute` belong to the selected device.
-            let status = unsafe { cuda_event_record(device.staging.after_reduce, device.compute) };
-            state.check("cudaEventRecord", status)
-        })
     }
 
     pub(crate) fn new(device: Arc<DeviceInner>) -> Result<Self, GpuError> {
@@ -761,7 +733,7 @@ impl ProofContext {
         let exec: Handle = ptr::with_exposed_provenance_mut(entry.exec);
         let captured_launches = entry.captured_launches;
         bucket.entries.push(entry);
-        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        #[cfg(feature = "test-utils")]
         super::ffi::vram::mark("reuse", stream.addr(), exec.addr(), 0);
         // SAFETY: holding `cache` keeps `exec` alive in this device's bucket
         // through `cudaGraphLaunch`; caller holds exclusive stream submission.
@@ -995,7 +967,7 @@ impl ProofContext {
         }
         if !device.uploads[0].host.is_null()
             && !device.uploads[1].host.is_null()
-            && device.upload_slot_bytes() >= STAGE_CHUNK_BYTES
+            && device.upload_slot_bytes() >= ORACLE_UPLOAD_BYTES
         {
             let arena_offset = dest
                 .addr()
@@ -1015,6 +987,134 @@ impl ProofContext {
         )
     }
 
+    pub(crate) fn zero_bytes_at(
+        &self,
+        table: &DeviceTable<u64>,
+        byte_offset: usize,
+        bytes: usize,
+    ) -> Result<(), GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let table_bytes = byte_len::<u64>(table.len())?;
+        let end = byte_offset.checked_add(bytes).ok_or(OpError::Address)?;
+        if end > table_bytes {
+            return Err(OpError::Capacity {
+                needed: end,
+                capacity: table_bytes,
+            }
+            .into());
+        }
+        let index = writable_index(table)?;
+        if bytes == 0 {
+            return lock(&self.inner.state).healthy();
+        }
+        let dest = table.device_mut().wrapping_byte_add(byte_offset);
+        self.selected(|device, state| {
+            let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
+            self.wait_for_copy(state, std::iter::once(index))?;
+            // SAFETY: `table` exclusively owns `[dest..dest + bytes)` while live.
+            let status = unsafe { cuda_memset_async(dest, 0, bytes, device.compute) };
+            state.check("cudaMemsetAsync", status)?;
+            state.compute_tail = serial;
+            state.uses[index].compute = serial;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn write_host_bytes_at(
+        &self,
+        table: &DeviceTable<u64>,
+        byte_offset: usize,
+        src: &[u8],
+    ) -> Result<(), GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let table_bytes = byte_len::<u64>(table.len())?;
+        let end = byte_offset.checked_add(src.len()).ok_or(OpError::Address)?;
+        if end > table_bytes {
+            return Err(OpError::Capacity {
+                needed: end,
+                capacity: table_bytes,
+            }
+            .into());
+        }
+        let index = writable_index(table)?;
+        let bytes = src.len();
+        if bytes == 0 {
+            return lock(&self.inner.state).healthy();
+        }
+        let dest = table.device_mut().wrapping_byte_add(byte_offset);
+        let device = self.device();
+        if bytes <= device.whir_transfer_bytes && !device.uploads[0].host.is_null() {
+            return self.selected(|device, state| {
+                let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
+                self.wait_for_copy(state, std::iter::once(index))?;
+                // SAFETY: `src` spans `bytes` readable bytes and `table` owns `[dest..dest + bytes)`.
+                unsafe { state.upload_raw(device, dest, src.as_ptr().cast(), bytes)? };
+                state.compute_tail = serial;
+                state.uses[index].compute = serial;
+                Ok(())
+            });
+        }
+        if !device.uploads[0].host.is_null()
+            && !device.uploads[1].host.is_null()
+            && device.upload_slot_bytes() >= STAGE_CHUNK_BYTES
+        {
+            let arena_offset = dest
+                .addr()
+                .checked_sub(device.arena.addr())
+                .ok_or(OpError::Address)?;
+            // SAFETY: `src` spans `bytes` readable bytes and `table` owns `[dest..dest + bytes)` in `device.arena`.
+            return unsafe {
+                self.stage_raw_table_at(index, arena_offset as u64, src.as_ptr().cast(), bytes)
+            };
+        }
+        self.host_copy(
+            index,
+            dest,
+            src.as_ptr().cast(),
+            bytes,
+            MEMCPY_HOST_TO_DEVICE,
+        )
+    }
+
+    fn read_host_raw_at(
+        &self,
+        table: &DeviceTable<u64>,
+        byte_offset: usize,
+        dst: Handle,
+        bytes: usize,
+    ) -> Result<(), GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let table_bytes = byte_len::<u64>(table.len())?;
+        let end = byte_offset.checked_add(bytes).ok_or(OpError::Address)?;
+        if end > table_bytes {
+            return Err(OpError::Capacity {
+                needed: end,
+                capacity: table_bytes,
+            }
+            .into());
+        }
+        if bytes == 0 {
+            return lock(&self.inner.state).healthy();
+        }
+        let src = table.device().wrapping_byte_add(byte_offset);
+        self.host_copy(table.lease.index(), dst, src, bytes, MEMCPY_DEVICE_TO_HOST)
+    }
+
+    pub(crate) fn read_host_bytes_at(
+        &self,
+        table: &DeviceTable<u64>,
+        byte_offset: usize,
+        dst: &mut [u8],
+    ) -> Result<(), GpuError> {
+        self.read_host_raw_at(table, byte_offset, dst.as_mut_ptr().cast(), dst.len())
+    }
+
     pub(crate) fn read_host<T>(
         &self,
         table: &DeviceTable<T>,
@@ -1027,6 +1127,26 @@ impl ProofContext {
             byte_len::<T>(values.len())?,
             MEMCPY_DEVICE_TO_HOST,
         )
+    }
+
+    pub(crate) fn fill_table_byte<T>(
+        &self,
+        table: &DeviceTable<T>,
+        value: u8,
+    ) -> Result<(), GpuError> {
+        if !self.same_context(&table.ctx) {
+            return Err(OpError::ForeignTable.into());
+        }
+        let _ = writable_index(table)?;
+        let bytes = byte_len::<T>(table.len())?;
+        if bytes == 0 {
+            return lock(&self.inner.state).healthy();
+        }
+        let dest = table.device_mut();
+        self.launch_leases("cudaMemsetAsync", std::iter::once(&table.lease), |stream| {
+            // SAFETY: `table` owns `dest..dest + bytes` exclusively on this context's compute stream.
+            unsafe { cuda_memset_async(dest, i32::from(value), bytes, stream) }
+        })
     }
 
     /// Queues query replies before later writes reuse their device banks. The
@@ -1287,29 +1407,6 @@ impl Drop for ContextInner {
             self.device.record_fault(GpuError::Busy {
                 ordinal: self.device.ordinal as usize,
             });
-        }
-    }
-}
-
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-mod unsubmitted {
-    use super::{Arc, ContextInner, DeviceInner, Mutex, ProofContext, Submission};
-    use crate::device::budget::{fits, Refusal};
-    use crate::device::Shape;
-
-    impl ProofContext {
-        /// A context over an unallocated device plan that leases `shape`'s
-        /// regions and submits nothing, for host tests of checks before
-        /// submission.
-        pub(crate) fn unsubmitted(shape: &Shape) -> Result<Self, Refusal> {
-            let device = Arc::new(DeviceInner::empty(0, 0, fits(shape)?));
-            Ok(Self {
-                inner: Arc::new(ContextInner {
-                    state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
-                    whir: Arc::default(),
-                    device,
-                }),
-            })
         }
     }
 }

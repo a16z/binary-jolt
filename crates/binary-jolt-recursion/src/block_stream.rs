@@ -4,7 +4,7 @@ use binary_jolt_arith::Configuration;
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        capacity::CapacityProfile, AssembledChunk, ChunkBuilder, PlannedChunk, ScoutedExecution,
+        capacity::CapacityProfile, ChunkAssembler, ChunkBuilder, PlannedChunk, ScoutedExecution,
     },
     prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
@@ -24,32 +24,31 @@ use common::{
 use jolt_program::execution::TraceInputs;
 use serde_json::Value;
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 use std::fmt::{Display, Formatter, Result as FmtResult};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc::Receiver,
     Arc,
 };
 use std::{
     cell::RefCell,
     error::Error,
     path::Path,
-    sync::mpsc::sync_channel,
+    sync::mpsc::{sync_channel, Receiver},
     thread,
     time::{Duration, Instant},
 };
 use tracing::field::Empty;
 
 use crate::{guest::fixture::FixtureExecution, tree::check_chunks, PipelineResult};
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 pub(crate) mod cuda;
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub use cuda::ReleaseStreamError;
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 use cuda::Streaming;
 mod cuts;
 pub use cuts::{ChunkCut, CutRefusal};
@@ -75,17 +74,24 @@ pub use types::{BlockChunkTiming, BlockChunkWire, ChunkProfile, RamPlan};
 use types::{CutPlanner, Fixed};
 
 type StreamResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
-type PreparedChunk<P> = (AssembledChunk, ChunkCut, Option<CapacityProfile>, P);
+type PreparedChunk<P, C> = (C, ChunkCut, Option<CapacityProfile>, P);
+
+fn check_stream_thread() -> PipelineResult<()> {
+    if rayon::current_thread_index().is_some() {
+        return Err("the CPU continuation stream must run outside Rayon workers".into());
+    }
+    Ok(())
+}
 
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 #[derive(Debug)]
 pub(super) struct ScoutWorkerPanic(pub(super) &'static str);
 
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 impl Display for ScoutWorkerPanic {
@@ -95,7 +101,7 @@ impl Display for ScoutWorkerPanic {
 }
 
 #[cfg(any(
-    feature = "cuda-plan",
+    feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 impl Error for ScoutWorkerPanic {}
@@ -189,25 +195,30 @@ pub struct AdmittedBlockProgram {
     configuration: Configuration,
 }
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
+struct FirstCut {
+    cut: PlannedChunk,
+    rest: Receiver<PlannedChunk>,
+}
+
+#[cfg(feature = "cuda")]
 pub(super) struct PreStartedScout {
-    pub(super) receive: Option<Receiver<PlannedChunk>>,
+    receive: Receiver<StreamResult<FirstCut>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
 
-#[cfg(feature = "cuda-plan")]
+#[cfg(feature = "cuda")]
 impl Drop for PreStartedScout {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
-        drop(self.receive.take());
     }
 }
 
 pub(super) enum PreparedProgram<'a> {
     Owned(Box<AdmittedBlockProgram>),
     #[cfg_attr(
-        not(feature = "cuda-plan"),
+        not(feature = "cuda"),
         expect(dead_code, reason = "only used by the CUDA release stream pre-scout")
     )]
     Borrowed(&'a AdmittedBlockProgram),
@@ -215,7 +226,7 @@ pub(super) enum PreparedProgram<'a> {
 
 pub(super) struct PreparedBlock<'a> {
     pub(super) admitted: PreparedProgram<'a>,
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     pub(super) prestarted: Option<PreStartedScout>,
 }
 
@@ -223,7 +234,7 @@ impl PreparedBlock<'static> {
     fn owned(admitted: AdmittedBlockProgram) -> Self {
         Self {
             admitted: PreparedProgram::Owned(Box::new(admitted)),
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             prestarted: None,
         }
     }
@@ -237,14 +248,14 @@ struct ScoutResult {
 
 /// The original request owns the inputs and borrows the same advice and RAM
 /// schedule through live streaming assembly.
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub struct ScoutedBlock<'a> {
     request: ProgramRequest<'a>,
     prepared: PreparedBlock<'a>,
     streaming: Streaming<'a>,
 }
 
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 impl ScoutedBlock<'_> {
     #[expect(
         clippy::too_many_arguments,
@@ -471,7 +482,7 @@ impl ProgramRequest<'_> {
             .builder(&program.preprocessing, &genesis, log_T, &parameters)
             .map_err(|error| -> Box<dyn Error> { error })?
             .with_untrusted_advice(advice, chunk_cap)?;
-        let (cutter, _) = builder.into_scout_stages()?;
+        let cutter = builder.into_scout_cutter()?;
         drop(setup);
         let require_output = !genesis.device.outputs.is_empty();
         let _span = tracing::info_span!("continuation.block.pre.scout").entered();
@@ -631,9 +642,7 @@ impl ProgramRequest<'_> {
         mut observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
         mut emit_marker: impl FnMut(Value) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
-        if rayon::current_thread_index().is_some() {
-            return Err("the CPU continuation stream must run outside Rayon workers".into());
-        }
+        check_stream_thread()?;
         let mut marker_sink = |row: Value| emit_marker(row).map_err(|error| error.to_string());
         prove_inner(
             self,
@@ -703,9 +712,7 @@ impl ProgramRequest<'_> {
         counters: Option<&BaseCounters>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
-        if rayon::current_thread_index().is_some() {
-            return Err("the CPU continuation stream must run outside Rayon workers".into());
-        }
+        check_stream_thread()?;
         prove_inner(
             self,
             prepared,
@@ -818,6 +825,21 @@ struct BlockSource<'a> {
     native_scout: ScoutSource<'a>,
 }
 
+fn receive_plans(
+    receive: &Receiver<PlannedChunk>,
+    mut assemble: impl FnMut(PlannedChunk) -> StreamResult<()>,
+) -> StreamResult<()> {
+    loop {
+        let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty).entered();
+        let Ok(cut) = receive.recv() else {
+            return Ok(());
+        };
+        let _ = wait.record("chunk", cut.index());
+        drop(wait);
+        assemble(cut)?;
+    }
+}
+
 impl BlockSource<'_> {
     fn tracer(&self) -> SourceTracerBackend {
         let bytecode = self.preprocessing.bytecode();
@@ -923,13 +945,12 @@ impl BlockSource<'_> {
         builder: ChunkBuilder<'_, WhirBits>,
         start: impl FnOnce(&Self, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
         planner: &P,
-        #[cfg(feature = "cuda-plan")] prestarted: Option<PreStartedScout>,
+        #[cfg(feature = "cuda")] prestarted: Option<PreStartedScout>,
         purpose: StreamPurpose<'_>,
         expected: Option<&[ChunkCut]>,
         counters: Option<&BaseCounters>,
-        publish: &mut dyn FnMut(PreparedChunk<P::Plan>) -> StreamResult<()>,
+        publish: &mut dyn FnMut(PreparedChunk<P::Plan, P::Chunk>) -> StreamResult<()>,
     ) -> StreamResult<()> {
-        let (cutter, mut assembler) = builder.into_scout_stages()?;
         let profiled = matches!(purpose, StreamPurpose::Profiled(_));
         let (execution, recursive) = match purpose {
             StreamPurpose::Flat(execution) => (execution, false),
@@ -937,7 +958,10 @@ impl BlockSource<'_> {
         };
         let (preprocessing, genesis) = (self.preprocessing, self.genesis);
         let assembly = tracing::info_span!("continuation.block.assemble");
-        let mut assemble = |cut: PlannedChunk, release: &mut dyn FnMut()| -> StreamResult<()> {
+        let mut assemble = |assembler: &mut ChunkAssembler<'_, WhirBits>,
+                            cut: PlannedChunk,
+                            release: &mut dyn FnMut()|
+         -> StreamResult<()> {
             let active = assembly.enter();
             let chunk = tracing::info_span!(
                 "continuation.block.assemble_chunk",
@@ -961,9 +985,7 @@ impl BlockSource<'_> {
                 .into());
             }
             let (plan, witness) =
-                planner.plan_and_assemble(preprocessing, genesis, cut, |cut| {
-                    assembler.assemble_planned(cut, release).map_err(Into::into)
-                })?;
+                planner.plan_and_assemble(preprocessing, genesis, cut, assembler, release)?;
             let (plan, witness) = assembler.run_in_expansion_pool(|| {
                 planner.prepare(&plan, &witness);
                 (plan, witness)
@@ -972,41 +994,25 @@ impl BlockSource<'_> {
             drop(active);
             publish((witness, geometry, declared, plan))
         };
-        #[cfg(feature = "cuda-plan")]
-        if let Some(mut prestarted) = prestarted {
-            drop(cutter);
+        #[cfg(feature = "cuda")]
+        if let Some(prestarted) = prestarted {
+            // The running scout already owns the extent census and its copy of genesis RAM.
+            let (_, mut assembler) = builder.into_stages();
             drop(start);
-            let expanded = (|| -> StreamResult<()> {
-                let Some(receive) = prestarted.receive.as_ref() else {
-                    return Err("missing prestarted scout channel".into());
-                };
-                loop {
-                    let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty)
-                        .entered();
-                    let Ok(cut) = receive.recv() else {
-                        break;
-                    };
-                    let _ = wait.record("chunk", cut.index());
-                    drop(wait);
-                    assemble(cut, &mut || {})?;
-                }
-                Ok(())
-            })();
-            if expanded.is_err() {
-                prestarted.cancel.store(true, Ordering::Release);
+            let first = tracing::info_span!("continuation.block.plan_wait", chunk = 0)
+                .in_scope(|| prestarted.receive.recv());
+            // If the scout stopped before its first cut, collect its error from the join.
+            if let Ok(result) = first {
+                let FirstCut { cut, rest } = result?;
+                assemble(&mut assembler, cut, &mut || {})?;
+                receive_plans(&rest, |cut| assemble(&mut assembler, cut, &mut || {}))?;
             }
-            drop(prestarted.receive.take());
-            expanded?;
             tracing::info_span!("continuation.block.trace_join")
                 .in_scope(|| prestarted.done.recv())
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
-        let cutter = if !profiled && expected.is_none() {
-            cutter.with_chunk0_streaming()
-        } else {
-            cutter
-        };
+        let (cutter, mut assembler) = builder.into_scout_stages()?;
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
         // Buffered cuts own immutable RAM versions. Only the rendezvous path
@@ -1061,23 +1067,15 @@ impl BlockSource<'_> {
                     })
                 })
             });
-            let expanded = (move || -> StreamResult<()> {
-                loop {
-                    let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty)
-                        .entered();
-                    let Ok(cut) = receive.recv() else {
-                        break;
-                    };
-                    let _ = wait.record("chunk", cut.index());
-                    drop(wait);
-                    assemble(cut, &mut || {
-                        if P::BUFFERED_CUTS == 0 {
-                            let _ = release_ram.send(());
-                        }
-                    })?;
-                }
-                Ok(())
-            })();
+            let expanded = receive_plans(&receive, |cut| {
+                assemble(&mut assembler, cut, &mut || {
+                    if P::BUFFERED_CUTS == 0 {
+                        let _ = release_ram.send(());
+                    }
+                })
+            });
+            // Unblock either scout rendezvous before joining on an assembly error.
+            drop((receive, release_ram));
             let traced =
                 tracing::info_span!("continuation.block.trace_join").in_scope(|| trace.join());
             expanded?;

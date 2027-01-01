@@ -9,7 +9,6 @@ use crate::bitz::plan::{PrimeSource, MAX_PRIME_PHASE_BLOCKS};
 use crate::bitz::{prepared::ArithmeticShape, prime};
 use crate::commitment::{BitsCommitmentScheme, BitsGeometry};
 use crate::continuation::Role;
-use crate::grinding::RoundBatch;
 use crate::proof::{inspect, stream::Stream, Header, LinkPresence};
 use crate::statement::CheckedInputs;
 use crate::transcript::{BinaryJoltTranscript, RecordedTranscript};
@@ -469,8 +468,8 @@ impl MixedPhaseInventory {
             "{role:?}"
         );
         if let Some(growth) = &self.growth {
-            assert_eq!(growth.squeeze_bytes, 4_112, "{role:?} growth");
-            assert_eq!(growth.squeeze_bytes.div_ceil(LANE_RATE_BYTES), 33);
+            assert_eq!(growth.squeeze_bytes, 4_096, "{role:?} growth");
+            assert_eq!(growth.squeeze_bytes.div_ceil(LANE_RATE_BYTES), 32);
         }
         let [family_claims] = <[usize; 1]>::try_from(family_claim_counts).unwrap();
         let family = self.family_coefficients.as_ref().unwrap();
@@ -485,12 +484,8 @@ impl MixedPhaseInventory {
         } else {
             0
         };
-        // With no intervening claim, the four native and one family batching
-        // coefficients extend the same squeeze.
-        let hosting = checked.hosting().unwrap();
-        let family_draws = 4
-            + hosting.members(RoundBatch::Reduction).count()
-            + family_claims
+        // The batching coefficients follow the phase separator in their own run.
+        let family_draws = family_claims
             + static_point
             + (5 + usize::from(checked.port_links().inc_owner(links).is_some()) + 1)
             + straddle_draws
@@ -519,12 +514,7 @@ impl MixedPhaseInventory {
         let parameters = checked.port_families().schedule().parameters;
         assert_eq!(self.ports.len(), usize::from(parameters != 0));
         if let Some(ports) = self.ports.first() {
-            let mixing = 1 + hosting.members(RoundBatch::Bytecode).count();
-            assert_eq!(
-                ports.field_draws,
-                parameters + mixing,
-                "{role:?} port parameters and mixing"
-            );
+            assert_eq!(ports.field_draws, parameters, "{role:?} port parameters");
             assert!(matches!(ports.raw_squeeze_bytes, 0 | 8));
         }
         // The 32-block limit for other phases is a fixture observation.
@@ -881,21 +871,6 @@ mod tests {
                 max_phase_blocks: 1,
                 squeeze_blocks: 2,
             }
-        );
-    }
-
-    // keep: (d) the batching draw immediately follows all 256 growth coefficients
-    #[test]
-    fn literal_field_vectors_exceed_ten_squeeze_blocks() {
-        let inventory = DuplexEventInventory::from_events(&[
-            TranscriptEvent::Challenges(vec![F128::zero(); 256]),
-            TranscriptEvent::Challenges(vec![F128::zero()]),
-        ])
-        .unwrap();
-        assert_eq!((inventory.phases.len(), inventory.field_draws), (1, 257));
-        assert_eq!(
-            (inventory.max_phase_bytes, inventory.max_phase_blocks),
-            (4112, 33)
         );
     }
 

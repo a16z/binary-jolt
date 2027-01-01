@@ -161,9 +161,9 @@ fn rd_out_is_rd_pre_plus_the_increment() {
 
     let log_T = usize::from(prepared.witness.trace_exponent().unwrap().get());
     let columns = NativeColumns::new(witness, log_T, &sources, plan.reads()).unwrap();
-    let out = &columns.sources[0].values;
-    let pre = &columns.sources[1].values;
-    let inc = &columns.reads.columns[0].values;
+    let out = columns.sources[0].values.as_slice().unwrap();
+    let pre = columns.sources[1].values.as_slice().unwrap();
+    let inc = columns.reads.columns[0].values.as_slice().unwrap();
     assert!(inc.iter().any(|&inc| inc != 0));
     assert!(out
         .iter()

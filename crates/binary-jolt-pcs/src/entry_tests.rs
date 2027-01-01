@@ -6,7 +6,7 @@
 
 use super::enter_private_level;
 use crate::base::bind_base;
-use crate::commit::{commit_private_lanes, commit_static, PrivateTree};
+use crate::commit::{commit_lanes, commit_static, PrivateTree};
 use crate::open::test_support::{packed_rows, Recorded, RecordedExt, Words};
 use crate::open::{open_private, FreshLevel};
 use crate::rounds::RoundState;
@@ -16,7 +16,7 @@ use binary_jolt_verifier::admission::wire_bound::{BackendWireBound, JoinWireBoun
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry, StaticGeometry};
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::points::eq_index;
+use binary_jolt_verifier::points::{add_row_entry, eq_index};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::whir::base::BaseClose;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
@@ -29,6 +29,7 @@ use binary_jolt_verifier::whir::wire::{JoinEntrance, WhirLevelMessage, WhirOpeni
 use binary_jolt_verifier::whir::{WhirBits, WhirStaticState};
 use jolt_field::{Field, One, Ring, Zero, F128};
 use std::cell::Cell;
+use std::ops::Range;
 use std::sync::Arc;
 
 const FOLD_BITS: u32 = 2;
@@ -165,12 +166,12 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
             };
             let (schedule, extras) = (schedule.clone(), extras.clone().into());
             let mut prover = initial.fork();
-            let committed = commit_private_lanes(
+            let committed = commit_lanes(
                 geometry,
                 (schedule, HashSuite::default()),
                 &words,
                 extras,
-                tree,
+                Some(tree),
                 &mut prover,
             );
             (committed.unwrap(), prover)
@@ -312,9 +313,17 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
                     let at = |t| eq_index(q, t).unwrap();
                     Ok(main.map(|(t, &w)| w * at(t)).sum::<F128>() + eta * at(0))
                 };
+                let weigh = move |fold: &[F128], rows: Range<u64>| {
+                    let mut sums = vec![F128::zero(); rows.clone().count()];
+                    for (t, &w) in (l << c..).zip(carried) {
+                        add_row_entry(&mut sums, rows.start, fold, t as u64, w);
+                    }
+                    Ok(sums)
+                };
                 PrivateClaim {
                     sigma: inner(&start, &message) + eta * message[0],
-                    carried,
+                    carried: (carried.len(), weigh),
+                    runs: Vec::new(),
                     main: bridge,
                 }
             };
@@ -512,12 +521,12 @@ fn an_admitted_private_row_opens_through_the_stream() {
     };
     let (mut prover, geometry) = (initial.fork(), BitsGeometry { log_rows });
     let extras = vec![F128::zero(); lanes.values() - (2 << log_rows)].into();
-    let commit = commit_private_lanes(
+    let commit = commit_lanes(
         geometry,
         (copy, row.hash_suite()),
         &words,
         extras,
-        tree,
+        Some(tree),
         &mut prover,
     );
     let (commitment, committed) = commit.unwrap();
@@ -540,7 +549,7 @@ fn an_admitted_private_row_opens_through_the_stream() {
         formed.set(formed.get() + 1);
         JointClaim {
             sigma: (w + eta) * value,
-            weights: vec![packed(eta)],
+            weights: vec![Box::new(packed(eta))],
         }
     };
     let verify = |bytes: &[u8]| {
@@ -614,12 +623,12 @@ fn private_sources_and_the_static_table_open_through_one_join() {
             base_mask: None,
         };
         let (geometry, at) = (BitsGeometry { log_rows: 11 }, (schedule.clone(), suite));
-        let committed = commit_private_lanes(
+        let committed = commit_lanes(
             geometry,
             at,
             &words,
             extras.clone().into(),
-            tree,
+            Some(tree),
             &mut prover,
         );
         let (commitment, state) = committed.unwrap();
@@ -702,6 +711,7 @@ fn private_sources_and_the_static_table_open_through_one_join() {
                 .zip(&messages)
                 .map(|(w, z)| inner(w, z))
                 .sum();
+            let weights = weights.into_iter().map(|w| Box::new(w) as _).collect();
             JointClaim { sigma, weights }
         };
         let mut stream = Stream::new(bytes, 0);

@@ -216,7 +216,7 @@ impl RamTrace {
     }
 
     /// A trace whose contents nobody checked, to exercise the device's trap.
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     pub(super) fn unchecked(table: DeviceTable<F128>, address_bits: usize, log_t: usize) -> Self {
         Self {
             table,
@@ -268,9 +268,9 @@ impl Drop for SnapshotGuard {
             SnapshotWait::Unfenced => self.ctx.wait_compute(None),
             SnapshotWait::Serial(serial) => self.ctx.wait_compute(Some(serial)),
         };
-        #[cfg(all(test, feature = "cuda"))]
+        #[cfg(test)]
         tests::observe_guard_drop(synchronized);
-        #[cfg(not(all(test, feature = "cuda")))]
+        #[cfg(not(test))]
         let _ = synchronized;
     }
 }
@@ -462,7 +462,7 @@ impl RamRanges {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::error::Error;

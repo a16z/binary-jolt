@@ -6,7 +6,11 @@ mod incremental;
 use super::capacity::{piece_exponents, spans, RecordTable};
 use super::pointer::packed::pareto_pointer_frontier;
 use super::pointer::{Pointer, PointerError};
-use super::segments::{segment_area, Placement, SegmentError, SegmentOrder, Site, MAX_LOG_ROWS};
+#[cfg(not(target_os = "zkvm"))]
+use super::segments::FreeRects;
+use super::segments::{
+    segment_area, Placement, Rect, SegmentError, SegmentOrder, Site, MAX_LOG_ROWS,
+};
 #[cfg(target_os = "zkvm")]
 use crate::integer::placement::RecordPlacement;
 use crate::layout::{balanced_widths, chunk_count_candidates};
@@ -146,6 +150,52 @@ struct PrefixCost {
 }
 
 impl PrefixCost {
+    #[cfg(not(target_os = "zkvm"))]
+    fn checked_from(prefix: &[PrefixEntry], ram_bits: usize) -> Option<Self> {
+        let mut cost = Self::default();
+        for entry in prefix {
+            match *entry {
+                PrefixEntry::Segment(s) => {
+                    let cells = 1u64.checked_shl(s.exponent)?;
+                    cost.fixed = cost.fixed.checked_add(cells)?;
+                }
+                PrefixEntry::PackedRamTable(table) => {
+                    cost.ranks = cost.ranks.checked_add(u64::from(table.ranks()))?;
+                }
+                PrefixEntry::PackedRam { capacity_log } => {
+                    let cells = 1u64.checked_shl(capacity_log)?;
+                    cost.ranks = cost.ranks.checked_add(cells)?;
+                }
+                PrefixEntry::RamBlock {
+                    capacity_log,
+                    block,
+                } => {
+                    let ranks = cost.blocks.get_mut(..ram_bits)?.get_mut(block)?;
+                    let cells = 1u64.checked_shl(capacity_log)?;
+                    *ranks = ranks.checked_add(cells)?;
+                }
+            }
+        }
+        Some(cost)
+    }
+
+    #[cfg(not(target_os = "zkvm"))]
+    fn checked_area(&self, widths: &[u8]) -> Option<u64> {
+        let cells = packed_cells(widths)?;
+        let mut total = self.fixed.checked_add(self.ranks.checked_mul(cells)?)?;
+        for (&ranks, log) in self
+            .blocks
+            .iter()
+            .zip(block_widths(widths.iter().copied().map(u32::from)))
+        {
+            if ranks != 0 {
+                let width = 1u64.checked_shl(log)?;
+                total = total.checked_add(ranks.checked_mul(width)?)?;
+            }
+        }
+        (total != u64::MAX).then_some(total)
+    }
+
     fn area(&self, widths: &[u8]) -> Option<u64> {
         let cells = packed_cells(widths)?;
         let mut area = self.fixed.saturating_add(self.ranks.saturating_mul(cells));
@@ -282,8 +332,10 @@ fn fixed_area(families: &[FamilySegments<'_>]) -> u64 {
 /// columns, unless that needs more committed sheets.
 #[derive(Default)]
 struct PlacementInput {
-    largest: Option<SegmentOrder>,
-    leading: Option<SegmentOrder>,
+    largest: SegmentOrder,
+    largest_valid: bool,
+    leading: SegmentOrder,
+    leading_valid: bool,
     segments: Vec<Segment>,
     word_checks: Vec<(usize, u32)>,
 }
@@ -296,8 +348,8 @@ impl PlacementInput {
     }
 
     fn reset<'a>(&mut self, choices: impl Iterator<Item = Choice<'a>> + Clone) {
-        self.largest = None;
-        self.leading = None;
+        self.largest_valid = false;
+        self.leading_valid = false;
         let segments = &mut self.segments;
         let word_checks = &mut self.word_checks;
         segments.clear();
@@ -324,41 +376,78 @@ impl PlacementInput {
         }
     }
 
+    fn ensure_largest(&mut self) {
+        if !self.largest_valid {
+            self.largest.reset_from_exponents(
+                self.segments.len(),
+                self.segments.iter().map(|s| s.exponent),
+            );
+            self.largest_valid = true;
+        }
+    }
+
+    fn ensure_leading(&mut self) {
+        if !self.leading_valid {
+            self.leading.reset_with_leading(
+                self.segments.len(),
+                self.segments.iter().map(|s| s.exponent),
+                &self.word_checks,
+            );
+            self.leading_valid = true;
+        }
+    }
+
     #[expect(
         clippy::indexing_slicing,
         reason = "word positions are recorded in the placement's original segment order"
     )]
-    fn aligned(&self, placement: &Placement) -> bool {
+    fn aligned_rects(&self, rects: &[Rect]) -> bool {
         self.word_checks
             .iter()
-            .all(|&(index, word)| placement.rects()[index].log_columns >= word)
+            .all(|&(index, word)| rects[index].log_columns >= word)
+    }
+
+    fn aligned(&self, placement: &Placement) -> bool {
+        self.aligned_rects(placement.rects())
     }
 
     fn place(&mut self, site: &Site) -> Option<Placement> {
-        let order = self.largest.get_or_insert_with(|| {
-            SegmentOrder::from_exponents(
-                self.segments.len(),
-                self.segments.iter().map(|s| s.exponent),
-            )
-        });
-        let largest = site.place_in_order(order).ok()?;
+        self.ensure_largest();
+        let largest = site.place_in_order(&self.largest).ok()?;
         if self.aligned(&largest) {
             return Some(largest);
         }
-        let leading = self.leading.get_or_insert_with(|| {
-            SegmentOrder::with_leading(
-                self.segments.len(),
-                self.segments.iter().map(|s| s.exponent),
-                &self.word_checks,
-            )
-        });
-        site.place_in_order(leading)
+        self.ensure_leading();
+        site.place_in_order(&self.leading)
             .ok()
             .filter(|placement| {
                 self.aligned(placement)
                     && placement.committed_sheets() <= largest.committed_sheets()
             })
             .or(Some(largest))
+    }
+
+    #[cfg(not(target_os = "zkvm"))]
+    fn place_into(
+        &mut self,
+        site: &Site,
+        free: &mut FreeRects,
+        rects: &mut Vec<Rect>,
+        alt_rects: &mut Vec<Rect>,
+    ) -> Option<(usize, usize)> {
+        self.ensure_largest();
+        let largest = site.place_in_order_into(&self.largest, free, rects).ok()?;
+        if self.aligned_rects(rects) {
+            return Some(largest);
+        }
+        self.ensure_leading();
+        if let Ok(leading) = site.place_in_order_into(&self.leading, free, alt_rects) {
+            if self.aligned_rects(alt_rects) && leading.0 <= largest.0 {
+                std::mem::swap(rects, alt_rects);
+                return Some(leading);
+            }
+        }
+        Some(largest)
     }
 
     #[expect(
@@ -371,15 +460,38 @@ impl PlacementInput {
         used: usize,
         log_t: TraceExponent,
     ) -> Result<ControlFlow<u32, Placement>, SegmentError> {
-        let order = self.largest.get_or_insert_with(|| {
-            SegmentOrder::from_exponents(
-                self.segments.len(),
-                self.segments.iter().map(|s| s.exponent),
-            )
-        });
+        self.ensure_largest();
         let end = used.next_multiple_of(u64::BITS as usize);
         let trace_rows = 1u64 << log_t.get();
-        site.place_until(order, |rect, indices| {
+        site.place_until(&self.largest, |rect, indices| {
+            if rect.row < trace_rows
+                && rect.column < end
+                && indices.iter().any(|&j| self.segments[j].packed_read)
+            {
+                ControlFlow::Break(rect.log_rows + rect.log_columns)
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+    }
+
+    #[cfg(not(target_os = "zkvm"))]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the allocator returns original indices into the input's segment flags"
+    )]
+    fn place_unmixed_into(
+        &mut self,
+        site: &Site,
+        used: usize,
+        log_t: TraceExponent,
+        free: &mut FreeRects,
+        rects: &mut Vec<Rect>,
+    ) -> Result<ControlFlow<u32, (usize, usize)>, SegmentError> {
+        self.ensure_largest();
+        let end = used.next_multiple_of(u64::BITS as usize);
+        let trace_rows = 1u64 << log_t.get();
+        site.place_until_into(&self.largest, free, rects, |rect, indices| {
             if rect.row < trace_rows
                 && rect.column < end
                 && indices.iter().any(|&j| self.segments[j].packed_read)
@@ -392,11 +504,15 @@ impl PlacementInput {
     }
 
     fn mixed_words(&self, layout: &Layout, placement: &Placement, log_t: TraceExponent) -> usize {
+        self.mixed_words_rects(layout, placement.rects(), log_t)
+    }
+
+    fn mixed_words_rects(&self, layout: &Layout, rects: &[Rect], log_t: TraceExponent) -> usize {
         let trace_rows = 1u64 << log_t.get();
         let mut rects = self
             .segments
             .iter()
-            .zip(placement.rects())
+            .zip(rects)
             .filter(|(segment, rect)| segment.packed_read && rect.row < trace_rows);
         if layout.log_sheets() == 0 {
             let used = layout.used_columns();
@@ -904,6 +1020,33 @@ impl UnifiedPlan {
     ) -> Option<Self> {
         input.reset(choices.iter().copied());
         let placement = input.place(site)?;
+        Some(Self::new(
+            self.layout.clone(),
+            placement,
+            choices,
+            log_t,
+            input,
+        ))
+    }
+
+    #[cfg(not(target_os = "zkvm"))]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "borrows caller scratch buffers to avoid per-probe allocations"
+    )]
+    fn replace_on_with(
+        &self,
+        log_t: TraceExponent,
+        site: &Site,
+        choices: &[Choice],
+        input: &mut PlacementInput,
+        free: &mut FreeRects,
+        rects: &mut Vec<Rect>,
+        alt_rects: &mut Vec<Rect>,
+    ) -> Option<Self> {
+        input.reset(choices.iter().copied());
+        let (log_committed_sheets, log_rows) = input.place_into(site, free, rects, alt_rects)?;
+        let placement = Placement::from_parts(log_committed_sheets, log_rows, rects.clone());
         Some(Self::new(
             self.layout.clone(),
             placement,

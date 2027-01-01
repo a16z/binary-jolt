@@ -13,7 +13,6 @@ pub(crate) enum PackError {
     Program,
     #[error("invalid device record pack geometry")]
     LaunchGeometry,
-    #[cfg(feature = "cuda")]
     #[error("device record pack rejected inputs with flags {flags:#x}")]
     KernelFlags { flags: u32 },
 }

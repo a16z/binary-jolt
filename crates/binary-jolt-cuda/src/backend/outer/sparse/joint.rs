@@ -49,7 +49,6 @@ use crate::device::schedule::outer::{FoldedOuter, FoldedOuterRows, ProductRounds
 use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep, Member};
 use crate::device::schedule::{ScheduleError, SchedulePlan};
 use crate::device::{DeviceTable, ProofContext, Shape, TableId, OUTER};
-#[cfg(feature = "cuda")]
 use {
     super::{interpolate, Args, FactorPlan, MemberShape, Program, NODES, TABLES},
     crate::bitz::aux_reduce::records_projection::PlacedM,
@@ -59,7 +58,6 @@ use {
     binary_jolt_verifier::transcript::PreparedTranscript,
     std::ffi::c_void,
 };
-#[cfg(feature = "cuda")]
 #[expect(
     unsafe_code,
     reason = "sparse members bind the checked scratch and row leases"
@@ -336,7 +334,6 @@ pub(super) struct Decoder {
     values: [F128; 2],
 }
 
-#[cfg(feature = "cuda")]
 impl Decoder {
     pub(super) fn new(member: &MemberShape, pieces: &[BoundPiece]) -> Result<Self, BitzError> {
         use binary_jolt_verifier::bitz::{
@@ -385,7 +382,6 @@ impl Debug for JointOuter {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl JointOuter {
     pub(in crate::backend) fn bind(
         &self,
@@ -910,20 +906,11 @@ impl ResidentMember<'_> {
                 {
                     return Err(Failure::TableShape);
                 }
-                #[cfg(feature = "cuda")]
-                {
-                    self.emit(rows.reader(), terminal, slots, step)
-                }
-                #[cfg(not(feature = "cuda"))]
-                {
-                    let _ = (slots, step);
-                    Err(Failure::Sink)
-                }
+                self.emit(rows.reader(), terminal, slots, step)
             }),
         }
     }
 
-    #[cfg(feature = "cuda")]
     #[expect(
         unsafe_code,
         reason = "all pointers reference the bound joint schedule and member leases"
@@ -1055,10 +1042,8 @@ impl ResidentMember<'_> {
     }
 }
 
-#[cfg(feature = "cuda")]
 type Matrix = [[[u64; 2]; NODES]; NODES];
 
-#[cfg(feature = "cuda")]
 fn matrix(degree: usize) -> Result<&'static Matrix, Failure> {
     use std::sync::OnceLock;
     static MATRICES: [OnceLock<Matrix>; NODES] = [const { OnceLock::new() }; NODES];
@@ -1082,6 +1067,3 @@ fn matrix(degree: usize) -> Result<&'static Matrix, Failure> {
             result
         }))
 }
-
-#[cfg(all(test, feature = "test-utils", feature = "cuda"))]
-mod tests;

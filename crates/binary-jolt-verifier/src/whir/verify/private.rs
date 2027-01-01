@@ -4,13 +4,14 @@
 
 use super::body::ordered::Messages;
 use super::*;
-use crate::points::equality_table;
+use crate::points::{add_row_entry, row_zeros, shifted_rows, shifted_sum, PointsError};
 use crate::whir::code::coordinates;
 use crate::whir::fold::LeafFold;
 use crate::whir::lanes::{PrivateJoin, SourceLanes};
 use crate::whir::mask::{absorb_claim, draw_nonzero};
 use crate::whir::merkle::{HintScratch, MerkleScratch};
 use crate::whir::private_leaves::{private_leaf_values, LevelFold, TaggedRoot};
+use crate::whir::sample::Run;
 use std::cell::OnceCell;
 
 /// A private trace commitment bound on the masked schedule of its admitted row
@@ -23,11 +24,76 @@ pub struct PrivateTrace {
     tags: Vec<TreeTag>,
 }
 
+/// A source's packing weight `w` on its level 0's flat coefficients, by its value at a
+/// point over the first `main` and over the rest.
+pub trait SourceWeight {
+    /// The coefficients `t < weighed()` that `w` may weigh.
+    fn weighed(&self) -> usize;
+    /// `Σ_(t < main) w[t]·eq(point, offset + t)`. A coordinate past `u64::MAX` is a
+    /// typed error.
+    fn main(
+        &self,
+        main: usize,
+        point: &[OpeningElement],
+        offset: u64,
+    ) -> Result<OpeningElement, PointsError>;
+    /// `Σ_(t ≥ main) w[t]·eq(fold, (offset + t) mod 2^|fold|)` on each row
+    /// `(offset + t) >> |fold|` in `rows`, from `rows.start`. Rows past memory and a
+    /// coordinate past `u64::MAX` are typed errors.
+    fn rest(
+        &self,
+        main: usize,
+        fold: &[OpeningElement],
+        rows: Range<u64>,
+        offset: u64,
+    ) -> Result<Vec<OpeningElement>, PointsError>;
+}
+
+/// A dense weight, for tests.
+#[cfg(any(test, feature = "test-utils"))]
+impl SourceWeight for Vec<OpeningElement> {
+    fn weighed(&self) -> usize {
+        self.len()
+    }
+
+    fn main(
+        &self,
+        main: usize,
+        point: &[OpeningElement],
+        offset: u64,
+    ) -> Result<OpeningElement, PointsError> {
+        crate::points::reach(offset, main.min(self.len()) as u64)?;
+        let mut sum = [OpeningElement::zero()];
+        for (t, &w) in (0..).zip(self).take(main) {
+            add_row_entry(&mut sum, 0, point, offset + t, w);
+        }
+        let [sum] = sum;
+        Ok(sum)
+    }
+
+    fn rest(
+        &self,
+        main: usize,
+        fold: &[OpeningElement],
+        rows: Range<u64>,
+        offset: u64,
+    ) -> Result<Vec<OpeningElement>, PointsError> {
+        if main < self.len() {
+            crate::points::reach(offset, self.len() as u64)?;
+        }
+        let mut sums = row_zeros(&rows, offset)?;
+        for (t, &w) in (0..).zip(self).skip(main) {
+            add_row_entry(&mut sums, rows.start, fold, offset + t, w);
+        }
+        Ok(sums)
+    }
+}
+
 /// The packing claim of a private opening: its target `σ` and each source's
 /// weight on its level 0's first `N` flat coefficients, in source order.
-pub struct JointClaim {
+pub struct JointClaim<'a> {
     pub sigma: OpeningElement,
-    pub weights: Vec<Vec<OpeningElement>>,
+    pub weights: Vec<Box<dyn SourceWeight + 'a>>,
 }
 
 impl PrivateTrace {
@@ -49,14 +115,30 @@ impl PrivateTrace {
         commitment: &WhirCommitment,
         transcript: &mut T,
     ) -> Result<Self, WhirError> {
+        WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
+        let state = Self::bind(suite, schedule, commitment, transcript)?;
+        Ok(Self { state, tags })
+    }
+
+    /// [`Self::commit`] before the caller knows the tags, which [`Self::tagged`] adds.
+    pub fn bind<T: FieldTranscript<F128>>(
+        suite: HashSuite,
+        schedule: Schedule,
+        commitment: &WhirCommitment,
+        transcript: &mut T,
+    ) -> Result<WhirVerifierState, WhirError> {
         if !schedule.masked() {
             return Err(WhirError::InvalidSchedule { level: 0 });
         }
-        WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
         let geometry = Self::geometry(&schedule);
         let context = OracleContext::Geometry(schedule);
-        let state =
-            WhirBits::commit_with_context(suite, geometry, context, commitment, transcript)?;
+        WhirBits::commit_with_context(suite, geometry, context, commitment, transcript)
+    }
+
+    /// The bound `state` with one tag per level.
+    pub fn tagged(state: WhirVerifierState, tags: Vec<TreeTag>) -> Result<Self, WhirError> {
+        let levels = state.context.schedule().levels().len();
+        WhirCommitment::check_length(WhirPart::Levels, levels, tags.len())?;
         Ok(Self { state, tags })
     }
 
@@ -66,11 +148,11 @@ impl PrivateTrace {
     /// entrance of `join` and then its tail, whose trees carry the tags. The
     /// join's static source, if any, is the key's static table. The caller
     /// checks that the section ends after the opening.
-    pub fn open<T: FieldTranscript<F128>>(
+    pub fn open<'a, T: FieldTranscript<F128>>(
         mut sources: Vec<Self>,
         join: Option<(&PrivateJoin, &[TreeTag], Option<&WhirStaticState>)>,
         stream: &mut Stream<'_>,
-        packing: impl FnOnce(OpeningElement) -> JointClaim,
+        packing: impl FnOnce(OpeningElement) -> JointClaim<'a>,
         transcript: &mut T,
     ) -> Result<(), WhirError> {
         let invalid = WhirError::InvalidSchedule { level: 0 };
@@ -85,25 +167,27 @@ impl PrivateTrace {
         let held = OnceCell::new();
         let claim = |eta| {
             let JointClaim { sigma, mut weights } = packing(eta);
-            let one = weights.pop().filter(|_| weights.is_empty());
-            let w: &Vec<_> = held.get_or_init(|| one.unwrap_or_default());
+            let weight = held.get_or_init(|| weights.pop().filter(|_| weights.is_empty()));
+            let carried = weight
+                .as_ref()
+                .map_or(0, |w| w.weighed().saturating_sub(main));
             PrivateClaim {
                 sigma,
-                carried: w.get(main..).unwrap_or_default(),
-                main: move |q: &[OpeningElement]| main_weight(q, w.get(..main)),
+                carried: (carried, move |fold: &[OpeningElement], rows| {
+                    let rest = weight.as_ref().map(|w| w.rest(main, fold, rows, 0));
+                    rest.unwrap_or(Ok(Vec::new()))
+                        .map_err(WhirError::PointEvaluation)
+                }),
+                runs: Vec::new(),
+                main: move |q: &[OpeningElement]| {
+                    let weight = weight.as_ref().ok_or(WhirError::ClosingIdentityMismatch)?;
+                    weight.main(main, q, 0).map_err(WhirError::PointEvaluation)
+                },
             }
         };
         let evidence = Evidence::Stream(stream);
         WhirBits::verify_private_opening(trace.state, evidence, &trace.tags, claim, transcript)
     }
-}
-
-/// `⟨eq(q), w⟩` over the main coordinates.
-fn main_weight(q: &[OpeningElement], w: Option<&[OpeningElement]>) -> Result<F128, WhirError> {
-    let eq = equality_table(q).map_err(WhirError::PointEvaluation)?;
-    let w = w.filter(|w| w.len() == eq.len());
-    let w = w.ok_or(WhirError::ClosingIdentityMismatch)?;
-    Ok(eq.iter().zip(w).map(|(&e, &w)| e * w).sum())
 }
 
 /// The synchronized entrance of `sources` and `statics` into the tail of
@@ -112,11 +196,11 @@ fn main_weight(q: &[OpeningElement], w: Option<&[OpeningElement]>) -> Result<F12
 /// folded weight and query at its [`Slots`](crate::whir::lanes::Slots), with
 /// zero on the padding. The static table enters without samples, mask or
 /// overflow, and folds by the rounds' `a` on the clear domain.
-fn joined<T: FieldTranscript<F128>>(
+fn joined<'a, T: FieldTranscript<F128>>(
     sources: Vec<PrivateTrace>,
     (join, tags, statics): (&PrivateJoin, &[TreeTag], Option<&WhirStaticState>),
     stream: &mut Stream<'_>,
-    packing: impl FnOnce(OpeningElement) -> JointClaim,
+    packing: impl FnOnce(OpeningElement) -> JointClaim<'a>,
     transcript: &mut T,
 ) -> Result<(), WhirError> {
     let (invalid, tail, sites) = (
@@ -154,10 +238,7 @@ fn joined<T: FieldTranscript<F128>>(
     };
     let nonce = messages.nonce(sites.bridge)?;
     check_site(transcript, sites.bridge, nonce, WhirPhase::Bridge, 0, 0)?;
-    let JointClaim {
-        mut sigma,
-        mut weights,
-    } = packing(draw_element(transcript)?);
+    let JointClaim { mut sigma, weights } = packing(draw_element(transcript)?);
     WhirCommitment::check_length(WhirPart::LaneValues, entering.len(), weights.len())?;
     let mut masks = Vec::with_capacity(join.masks());
     for _ in 0..join.masks() {
@@ -168,33 +249,50 @@ fn joined<T: FieldTranscript<F128>>(
     let nonce = messages.nonce(sites.entry)?;
     check_site(transcript, sites.entry, nonce, WhirPhase::Batch, 0, 0)?;
     let mut masks = masks.into_iter();
-    for (((state, _), weight), lanes) in entering.iter().zip(&mut weights).zip(join.lanes()) {
-        let prefix = lanes.weighed();
-        if weight.len() > prefix {
+    // Each source's flat main `l·K`, its samples' scales, and its weights past `main` other
+    // than its packing weight: the samples' runs and the pad and mask cells.
+    let mut entered = Vec::with_capacity(entering.len());
+    for (((state, _), weight), (lanes, slots)) in entering
+        .iter()
+        .zip(&weights)
+        .zip(join.lanes().iter().zip(join.slots()))
+    {
+        let (prefix, main) = (
+            lanes.weighed(),
+            slots.message * (lanes.values() / lanes.coefficients()),
+        );
+        if weight.weighed().max(main) > prefix {
             return Err(WhirError::Shape {
                 part: WhirPart::LaneValues,
                 expected: prefix,
-                actual: weight.len(),
+                actual: weight.weighed().max(main),
             });
         }
-        weight.resize(lanes.values(), OpeningElement::zero());
-        let Some(source) = lanes.private() else {
-            continue;
-        };
-        let (pads, mask) = state.pads().zip(masks.next()).ok_or(invalid.clone())?;
-        let (gamma, epsilon) = (draw_element(transcript)?, draw_nonzero(transcript)?);
-        let mut scale = gamma;
-        for (j, &(_, y)) in state.samples.iter().enumerate() {
-            sigma += scale * y;
-            for (t, w) in (0..).zip(weight.iter_mut().take(prefix + 2)) {
-                *w += scale * pads.weight(j, t);
+        let (mut scales, mut runs, mut cells) = (Vec::new(), Vec::new(), Vec::new());
+        if let Some(source) = lanes.private() {
+            let (pads, mask) = state.pads().zip(masks.next()).ok_or(invalid.clone())?;
+            let (gamma, epsilon) = (draw_element(transcript)?, draw_nonzero(transcript)?);
+            let mut scale = gamma;
+            for (j, &(_, y)) in state.samples.iter().enumerate() {
+                sigma += scale * y;
+                if prefix + 2 > lanes.values() {
+                    return Err(invalid);
+                }
+                let (sample, pad) = pads.tail(j, scale, main as u64);
+                runs.extend(sample);
+                cells.extend(pad);
+                scales.push((scale, pads.factors(j, main.trailing_zeros() as usize)));
+                scale *= gamma;
             }
-            scale *= gamma;
+            sigma += epsilon * mask;
+            for (t, omega) in source.mask().entries() {
+                if !(main..lanes.values()).contains(&t) {
+                    return Err(invalid);
+                }
+                cells.push((t as u64, epsilon * omega));
+            }
         }
-        sigma += epsilon * mask;
-        for (t, omega) in source.mask().entries() {
-            *weight.get_mut(t).ok_or(invalid.clone())? += epsilon * omega;
-        }
+        entered.push((main, scales, runs, cells));
     }
     let mut rounds = Vec::with_capacity(sites.rounds.len());
     for (j, &bits) in sites.rounds.iter().enumerate() {
@@ -276,19 +374,49 @@ fn joined<T: FieldTranscript<F128>>(
         queries.push((positions, values));
     }
     let q: Vec<_> = rounds.iter().map(FoldChallenges::a).collect();
-    let eq = equality_table(&q).map_err(WhirError::PointEvaluation)?;
+    let k = q.len();
     let size = usize::try_from(first.prefix().get()).map_err(|_| invalid.clone())?;
-    let mut joint = vec![OpeningElement::zero(); size];
-    for ((weight, slots), source) in weights.iter().zip(join.slots()).zip(join.lanes()) {
-        for (r, row) in weight
-            .chunks(eq.len())
-            .take(source.coefficients())
-            .enumerate()
-        {
-            let folded = row.iter().zip(&eq).map(|(&w, &e)| w * e).sum::<F128>();
-            *joint.get_mut(slots.row(r)).ok_or(invalid.clone())? += folded;
-        }
+    let tail_main = first.main();
+    // A source's extra row `r` folds to tail row `r + extra − message`, so its flat
+    // coordinate `t` lies at `t + (extra − message)·2^k` on the point `q ‖ p`.
+    let mut shifts = Vec::with_capacity(entered.len());
+    for (slots, source) in join.slots().iter().zip(join.lanes()) {
+        let rows = source.coefficients().saturating_sub(slots.message);
+        let fits = slots.extra >= tail_main && slots.extra + rows <= size;
+        let shift = slots.extra.checked_sub(slots.message).filter(|_| fits);
+        let shift = if rows == 0 { Some(0) } else { shift };
+        shifts.push((shift.ok_or(invalid.clone())? as u64) << k);
     }
+    let carried = |fold: &[OpeningElement], rows: Range<u64>| {
+        let point: Vec<_> = q.iter().chain(fold).copied().collect();
+        let mut sums = row_zeros(&rows, 0).map_err(WhirError::PointEvaluation)?;
+        let add = |sums: &mut [OpeningElement], values: Result<Vec<_>, _>, scale| {
+            let values = values.map_err(WhirError::PointEvaluation)?;
+            if values.len() != sums.len() {
+                return Err(invalid.clone());
+            }
+            for (sum, value) in sums.iter_mut().zip(values) {
+                *sum += scale * value;
+            }
+            Ok(())
+        };
+        let shifted = |t: u64, shift| t.checked_add(shift).ok_or(invalid.clone());
+        for ((weight, (main, _, runs, cells)), &shift) in weights.iter().zip(&entered).zip(&shifts)
+        {
+            let rest = weight.rest(*main, &point, rows.clone(), shift);
+            add(&mut sums, rest, OpeningElement::one())?;
+            for run in runs {
+                run.check()?;
+                let at = shifted(run.at, shift)?;
+                let run_sums = shifted_rows(&point, rows.clone(), at, &run.factors, run.len);
+                add(&mut sums, run_sums, run.scale)?;
+            }
+            for &(t, w) in cells {
+                add_row_entry(&mut sums, rows.start, &point, shifted(t, shift)?, w);
+            }
+        }
+        Ok(sums)
+    };
     let state = WhirVerifierState {
         geometry: PrivateTrace::geometry(tail),
         suite,
@@ -302,43 +430,58 @@ fn joined<T: FieldTranscript<F128>>(
     let (entry, lambda) = Entry::draw_after(&state, transcript, mask, true)?;
     let lambda = lambda.ok_or(invalid.clone())?;
     let mut scale = lambda;
-    let scattered = queries.iter().zip(join.slots()).zip(join.lanes());
-    for (((positions, values), slots), source) in scattered {
+    let (mut scaled, mut runs) = (Vec::with_capacity(queries.len()), Vec::new());
+    for (((positions, values), slots), source) in queries.iter().zip(join.slots()).zip(join.lanes())
+    {
         for (&x, &value) in positions.iter().zip(values) {
             sigma += scale * value;
-            for (t, weight) in query_weights(x, source)?.into_iter().enumerate() {
-                *joint.get_mut(slots.row(t)).ok_or(invalid.clone())? += scale * weight;
+            let mut w = [OpeningElement::zero(); 32];
+            let w = w
+                .get_mut(..source.transform_log())
+                .ok_or(WhirError::ClosingIdentityMismatch)?;
+            coordinates(source.domain(), x, w)?;
+            let extra = slots.message as u64..source.coefficients().max(slots.message) as u64;
+            for mut run in Run::basis(w, scale, extra) {
+                let at = usize::try_from(run.at).map(|t| slots.row(t) as u64);
+                run.at = at.map_err(|_| invalid.clone())?;
+                if run.at.saturating_add(run.len) > size as u64 {
+                    return Err(invalid);
+                }
+                runs.push(run);
             }
+            let c = slots.message.trailing_zeros() as usize;
+            let one = OpeningElement::one();
+            scaled.push((
+                scale,
+                *slots,
+                w.iter().take(c).map(|&w| [one, w]).collect::<Vec<_>>(),
+            ));
             scale *= lambda;
         }
     }
-    let main = first.main();
     let claim = PrivateClaim {
         sigma,
-        carried: joint.get(main..).unwrap_or_default(),
-        main: |q: &[OpeningElement]| main_weight(q, joint.get(..main)),
+        carried: (size.saturating_sub(tail_main), carried),
+        runs,
+        main: |p: &[OpeningElement]| {
+            let point: Vec<_> = q.iter().chain(p).copied().collect();
+            let mut main = OpeningElement::zero();
+            for ((weight, (flat, samples, ..)), slots) in
+                weights.iter().zip(&entered).zip(join.slots())
+            {
+                let offset = (slots.main as u64) << k;
+                main += weight
+                    .main(*flat, &point, offset)
+                    .map_err(WhirError::PointEvaluation)?;
+                for (scale, factors) in samples {
+                    main += *scale * shifted_sum(&point, offset, factors, *flat as u64);
+                }
+            }
+            for (scale, slots, factors) in &scaled {
+                main += *scale * shifted_sum(p, slots.main as u64, factors, slots.message as u64);
+            }
+            Ok(main)
+        },
     };
     body.run_private(transcript, entry, claim, tags)
-}
-
-/// `X_t(x)` on the `D` coefficients `t` of a source with `queried`'s lanes.
-fn query_weights(x: usize, queried: &SourceLanes) -> Result<Vec<OpeningElement>, WhirError> {
-    let mut w = [OpeningElement::zero(); 32];
-    let w = w
-        .get_mut(..queried.transform_log())
-        .ok_or(WhirError::ClosingIdentityMismatch)?;
-    coordinates(queried.domain(), x, w)?;
-    let mut weights = vec![OpeningElement::one(); queried.coefficients()];
-    for t in 1..weights.len() {
-        let (low, bit) = (t & (t - 1), t.trailing_zeros() as usize);
-        let factor = w
-            .get(bit)
-            .copied()
-            .ok_or(WhirError::ClosingIdentityMismatch)?;
-        let below = weights.get(low).copied().unwrap_or_default();
-        *weights
-            .get_mut(t)
-            .ok_or(WhirError::ClosingIdentityMismatch)? = below * factor;
-    }
-    Ok(weights)
 }

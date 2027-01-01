@@ -30,7 +30,7 @@ use binary_jolt_verifier::{
         error::{checked_product, WhirError, WhirPart},
         join_schedule::Selection,
         lanes::Lanes,
-        merkle::{hash_tagged_leaf, Digest, TreeTag},
+        merkle::{Digest, TreeTag},
         params::{OracleContext, ParameterSet, Schedule, TraceOpening},
         sample::PaddedSamples,
         wire::WhirCommitment,
@@ -240,7 +240,7 @@ pub fn commit_with_extras(
         geometry.code_log(),
     )?;
     let encoder = Encoder::for_geometry(&table, geometry, suite)?;
-    encode_on_host(&encoder, message, extras, &mut |_| {})
+    encode_on_host(&encoder, message, extras, None, &mut |_| {})
 }
 
 /// The transcript must bind the geometry before this call.
@@ -483,8 +483,8 @@ pub fn commit_static_on<T: FieldTranscript<F128>>(
                 let tree = encode_tree_only_on_host(&encoder, rows, skip, &mut |_| {})?;
                 Ok((*tree.root(), (None, tree)))
             } else {
-                let (codeword, tree) =
-                    encode_on_host(&encoder, CommitMessage::Packed(rows), &[], &mut |_| {})?;
+                let message = CommitMessage::Packed(rows);
+                let (codeword, tree) = encode_on_host(&encoder, message, &[], None, &mut |_| {})?;
                 Ok((*tree.root(), (Some(codeword), tree)))
             }
         },
@@ -523,22 +523,11 @@ pub fn commit_with_schedule<T: FieldTranscript<F128>>(
     )
 }
 
-/// `commit_with_schedule` for a schedule whose lanes are private:
-/// `extras` holds each lane's coefficients past its message, in the
-/// encoder's position-major order after the rows, and `tree` tags the leaves,
-/// which `suite` hashes.
-pub fn commit_private_lanes<T: FieldTranscript<F128>>(
-    geometry: BitsGeometry,
-    schedule: (Schedule, HashSuite),
-    rows: &Arc<[[u64; 4]]>,
-    extras: Arc<[F128]>,
-    tree: PrivateTree,
-    transcript: &mut T,
-) -> Result<(WhirCommitment, ProverState), WhirError> {
-    commit_lanes(geometry, schedule, rows, extras, Some(tree), transcript)
-}
-
-fn commit_lanes<T: FieldTranscript<F128>>(
+/// `commit_with_schedule` for a schedule whose lanes are clear or, with
+/// `tree`, private: `extras` holds each lane's coefficients past its message,
+/// in the encoder's position-major order after the rows, and `tree` tags the
+/// leaves, which `suite` hashes.
+pub fn commit_lanes<T: FieldTranscript<F128>>(
     geometry: BitsGeometry,
     (schedule, suite): (Schedule, HashSuite),
     rows: &Arc<[[u64; 4]]>,
@@ -594,13 +583,8 @@ pub(crate) fn commit_private_level(
     let table = DomainTable::for_domain(Domain::Shifted, log, code)?;
     let encoder = Encoder::for_geometry(&table, geometry, suite)?;
     let (message, extras) = values.split_at(main * width);
-    encode_private_on_host(
-        &encoder,
-        CommitMessage::Native(message),
-        extras,
-        tree,
-        &mut |_| {},
-    )
+    let message = CommitMessage::Native(message);
+    encode_on_host(&encoder, message, extras, Some(tree), &mut |_| {})
 }
 
 /// The leaf identity of a private tree and, when that tree is its
@@ -740,55 +724,33 @@ impl<O: FnMut(Event)> CommitCommands for HostBackend<'_, O> {
     ) -> Result<HostOracle, PcsExecutionError<Infallible>> {
         let (encoder, message) = (request.encoder()?, CommitMessage::Packed(request.rows()?));
         let observer = &mut *self.observer.borrow_mut();
-        let (codeword, tree) = match self.tree {
-            Some(tree) => {
-                encode_private_on_host(&encoder, message, request.extras(), tree, observer)
-            }
-            None => encode_on_host(&encoder, message, request.extras(), observer),
-        }?;
+        let (codeword, tree) =
+            encode_on_host(&encoder, message, request.extras(), self.tree, observer)?;
         Ok(HostOracle::new(codeword, tree.into_nodes()))
     }
 }
 
-fn encode_private_on_host(
+/// Encodes and hashes a level-0 codeword, with the leaves of `tree` when it
+/// is private: a last tree's leaves append the base mask's codeword.
+fn encode_on_host(
     encoder: &Encoder<'_, F128>,
     message: CommitMessage<'_>,
     extras: &[F128],
-    tree: &PrivateTree,
+    tree: Option<&PrivateTree>,
     observer: &mut impl FnMut(Event),
 ) -> Result<(Vec<F128>, MerkleTree), WhirError> {
-    let (codeword, appended) = measure::run(observer, Phase::LevelZeroEncode, || {
+    let (codeword, builder) = measure::run(observer, Phase::LevelZeroEncode, || {
+        let Some(tree) = tree else {
+            return encoder.encode_with_tree(message, extras);
+        };
         let appended = tree.base_mask.as_deref().map(|mask| {
             let single = encoder.single_lane()?;
             let (head, tail) = mask.split_at(single.message_len().min(mask.len()));
             single.encode_padded(CommitMessage::Native(head), tail)
         });
         let appended = appended.transpose()?;
-        Ok::<_, WhirError>((encoder.encode_padded(message, extras)?, appended))
-    })?;
-    let (lanes, suite) = (encoder.lanes(), encoder.hash_suite());
-    let tree = measure::run(observer, Phase::LevelZeroTree, || {
-        MerkleTree::from_leaves(suite, encoder.code_positions(), |position| {
-            let leaf = codeword[position * lanes..(position + 1) * lanes].iter();
-            let leaf = leaf.chain(appended.as_ref().map(|values| &values[position]));
-            let lanes = leaf.flat_map(|value| {
-                let raw = value.to_raw();
-                [raw as u64, (raw >> 64) as u64]
-            });
-            hash_tagged_leaf(suite, &tree.tag, position, lanes)
-        })
-    })?;
-    Ok((codeword, tree))
-}
-
-fn encode_on_host(
-    encoder: &Encoder<'_, F128>,
-    message: CommitMessage<'_>,
-    extras: &[F128],
-    observer: &mut impl FnMut(Event),
-) -> Result<(Vec<F128>, MerkleTree), WhirError> {
-    let (codeword, builder) = measure::run(observer, Phase::LevelZeroEncode, || {
-        encoder.encode_with_tree(message, extras)
+        let tagged = encoder.tagged(&tree.tag, appended.as_deref())?;
+        tagged.encode_with_tree(message, extras)
     })?;
     let tree = measure::run(observer, Phase::LevelZeroTree, || {
         builder.finish(encoder.hash_suite())

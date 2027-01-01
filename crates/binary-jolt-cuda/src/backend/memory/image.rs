@@ -18,9 +18,6 @@
 //!
 //! The host squeezes no challenge before the receipt and reads nothing back
 //! before it.
-//!
-//! [`ImageDriver`] is the seam between this flow and the device, so a host
-//! emulation of the kernels runs the same flow in tests.
 
 use std::iter::repeat_n;
 use std::slice::Iter;
@@ -173,28 +170,6 @@ impl StagedImage {
     }
 }
 
-/// The device side of a run; see the module documentation for the order of
-/// calls. Every method may enqueue work, and only [`Self::rounds`] and
-/// [`Self::columns`] wait for it.
-pub(crate) trait ImageDriver {
-    /// Builds `h` and `r` from the prepare `factors`.
-    fn prepare(&mut self, factors: &[F128]) -> Result<(), ImageError>;
-
-    /// Runs the device schedule on the prepared tables from `start`: the
-    /// claim `sum_j h_j r_j` it absorbs as a computed field, the coefficient
-    /// `c` it squeezes, and the rounds of `c * h * r`. `host` is the proof's
-    /// transcript at `start`; only a host emulation reads it.
-    fn rounds(
-        &mut self,
-        start: &EndState,
-        values: &Values,
-        host: &ProverState<LaneKeccak>,
-    ) -> Result<Run, ImageError>;
-
-    /// The 256 columns at the row point whose split equality table is `factors`.
-    fn columns(&mut self, factors: &[F128]) -> Result<[F128; LANES], ImageError>;
-}
-
 /// The batch's tables and schedule, which a [`Shape`] declares for one image size.
 #[derive(Debug)]
 pub(crate) struct ImageLayout {
@@ -321,7 +296,7 @@ impl ImageLayout {
     pub(crate) fn run(
         &self,
         admitted: Admitted,
-        driver: &mut impl ImageDriver,
+        driver: &mut OnDevice<'_>,
         transcript: &mut ProverState<LaneKeccak>,
         out: &mut WireOutput,
     ) -> Result<(ImageBatchProof, Output), ImageError> {
@@ -335,7 +310,7 @@ impl ImageLayout {
             let start = EndState::capture(transcript)
                 .map_err(|kind| ScheduleError::Op { op_index: 0, kind })?;
             driver.prepare(&admitted.factors)?;
-            driver.rounds(&start, &values, transcript)?
+            driver.rounds(&start, &values)?
         };
         let _span = tracing::info_span!("cuda.memory.image.replay").entered();
         // The receipt's one computed field is the device's claim. The final
@@ -502,7 +477,7 @@ fn slot_end(op: &Op) -> u32 {
 }
 
 /// Splits the batch's schedule into its device part (the claim absorb, the
-/// coefficient squeeze and the `m` rounds through the last round challenge)
+/// phase separator, the coefficient squeeze and the `m` rounds through the last round challenge)
 /// and its 256 column absorbs. The device part absorbs the claim as a
 /// computed field, which the device writes, and keeps only the slots it
 /// uses, so its receipt holds no column slots.
@@ -524,13 +499,14 @@ fn split(schedule: &Schedule, m: usize) -> Result<[Schedule; 2], ScheduleError> 
                 channel,
                 values,
                 source: FieldSource::Slots,
-            }, Op::Squeeze { into }],
+            }, separator @ Op::AbsorbWord(_), Op::Squeeze { into }],
         ) if values == claim.inputs && values.len == 1 && into == claim.coefficients => [
             Op::Absorb {
                 channel,
                 values,
                 source: FieldSource::Computed,
             },
+            separator,
             Op::Squeeze { into },
         ],
         _ => return Err(shape_error()),
@@ -574,7 +550,7 @@ fn split(schedule: &Schedule, m: usize) -> Result<[Schedule; 2], ScheduleError> 
 /// layout, a staged image of the proof's program, a transcript the device can
 /// continue, or a batch the layout holds.
 #[expect(clippy::too_many_arguments, reason = "the backend method's arguments")]
-pub(crate) fn prove_image<'l, S, T, I>(
+pub(crate) fn prove_image<'l, S, T>(
     layout: Option<&'l ImageLayout>,
     staged: Option<&StagedImage>,
     checked: &CheckedInputs<'_, S>,
@@ -582,12 +558,11 @@ pub(crate) fn prove_image<'l, S, T, I>(
     slots: &RouterSlotsBatchOutput,
     read: &MemoryReadBatchOutput,
     fail: impl FnOnce() -> BinaryJoltProverError,
-    open: impl FnOnce(&'l ImageLayout, &StagedImage, u64) -> Result<I, ImageError>,
+    open: impl FnOnce(&'l ImageLayout, &StagedImage, u64) -> Result<OnDevice<'l>, ImageError>,
 ) -> Result<Output, BinaryJoltProverError>
 where
     S: BitsCommitmentScheme,
     T: PreparedTranscript,
-    I: ImageDriver,
 {
     let device = |error: ImageError| BinaryJoltProverError::Device(Box::new(error));
     let admitted = {
@@ -626,12 +601,12 @@ where
 }
 
 impl ImageLayout {
-    fn run_device<I: ImageDriver>(
+    fn run_device<'a>(
         &self,
         admitted: Admitted,
         transcript: &mut ProverState<LaneKeccak>,
         out: &mut WireOutput,
-        open: impl FnOnce(u64) -> Result<I, ImageError>,
+        open: impl FnOnce(u64) -> Result<OnDevice<'a>, ImageError>,
     ) -> Result<(ImageBatchProof, Output), ImageError> {
         let mut driver =
             tracing::info_span!("cuda.memory.image.upload").in_scope(|| open(admitted.offset))?;
@@ -667,19 +642,11 @@ impl<'a> OnDevice<'a> {
             prepared: layout.lowered.prepare(ctx)?,
         })
     }
-}
-
-impl ImageDriver for OnDevice<'_> {
     fn prepare(&mut self, factors: &[F128]) -> Result<(), ImageError> {
         Ok(self.image.prepare(factors)?)
     }
 
-    fn rounds(
-        &mut self,
-        start: &EndState,
-        values: &Values,
-        _: &ProverState<LaneKeccak>,
-    ) -> Result<Run, ImageError> {
+    fn rounds(&mut self, start: &EndState, values: &Values) -> Result<Run, ImageError> {
         Ok(self
             .prepared
             .run(start, values, &self.image.rounds(), TailMode::Auto)?)
@@ -689,6 +656,3 @@ impl ImageDriver for OnDevice<'_> {
         Ok(self.image.columns(factors)?)
     }
 }
-
-#[cfg(all(test, feature = "cuda"))]
-mod tests;

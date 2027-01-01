@@ -5,10 +5,9 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
+use jolt_field::F128;
+
 use crate::device::ffi::{Handle, Status};
-#[cfg(feature = "cuda")]
 use crate::device::telemetry;
 
 include!(concat!(env!("OUT_DIR"), "/port_limits.rs"));
@@ -31,12 +30,9 @@ pub const COMPACT_ACTIVE_COLS_MASK: u32 = 0x1ff;
 pub const COMPACT_VARY_COLS_SHIFT: u32 = 9;
 /// Bit shift for encoded lane-dependent column count (`lane_dep + 1`) in `max_active_cols`.
 pub const COMPACT_LANE_DEP_COLS_SHIFT: u32 = 18;
-/// High-bit flag in `max_active_cols` enabling `s = 1` sample elimination (`p(1) = claim ^ p(0)`).
-pub const COMPACT_FLAG_SKIP_SAMPLE_ONE: u32 = 1u32 << 31;
-
-/// Number of evaluated sample points for `width` when `skip_one` omits `x = 1`.
-pub const fn compact_eval_width(width: u32, skip_one: bool) -> u32 {
-    if skip_one && width >= 2 {
+/// The reply reconstructs the value at one from the claim and the value at zero.
+pub const fn compact_eval_width(width: u32) -> u32 {
+    if width >= 2 {
         width - 1
     } else {
         width
@@ -144,6 +140,7 @@ pub enum CompactFactorClass {
     Flag = 7,
     Word = 8,
     RankWeight = 9,
+    LaneProduct = 10,
 }
 
 /// Word witness sub-kind shared with `CompactWordKind` in `compact_ports.cuh`.
@@ -179,6 +176,8 @@ pub struct PortSourceDesc {
     pub words: *const u64,
     pub prefix: *const c_void,
     pub prefix_fields: u64,
+    pub windows: *mut c_void,
+    pub window_fields: u64,
     pub header_kind: u32,
     pub live: u32,
     pub capacity: u32,
@@ -368,6 +367,21 @@ pub struct CompactDictFoldArgs {
     pub has_tile: u32,
 }
 
+/// A column map and padding masks followed by one bit per member and remapped column.
+pub(super) const PLAN_FIELDS: usize =
+    (1024 + COMPACT_MAX_FUSED_MEMBERS * COMPACT_REMAP_COLS / 8) / size_of::<F128>();
+
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub(crate) struct RoundGroup {
+    pub round: u32,
+    pub members_at: u32,
+    pub count: u32,
+    pub width: u32,
+    pub columns: u32,
+    pub slots: u32,
+}
+
 /// `CompactFamilyRoundArgs` in `cuda/device/hosted_records/compact_ports.cuh`.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -394,6 +408,7 @@ pub struct CompactFamilyRoundArgs {
     pub word_lut_offset: u32,
     pub max_slots: u32,
     pub max_active_cols: u32,
+    pub plan: *mut c_void,
 }
 
 /// `CompactMaterializeFold2Args` in `cuda/device/hosted_records/compact_ports.cuh`.
@@ -427,6 +442,15 @@ pub struct CompactMaterializeFold2Args {
     pub src_pushed_steps: u32,
 }
 
+/// Lifetimes of the two temporary banks before the witness materialization.
+#[derive(Clone, Copy, Debug)]
+#[repr(u32)]
+pub enum PushedOperation {
+    Generate,
+    Fold,
+    Windows,
+}
+
 /// `CompactPushedPrebankArgs` in `cuda/device/hosted_records/compact_ports.cuh`.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -445,7 +469,7 @@ pub struct CompactPushedPrebankArgs {
     pub pushed_cols_at: u32,
     pub num_pushed_cols: u32,
     pub round: u32,
-    pub is_fold: u32,
+    pub operation: PushedOperation,
 }
 
 /// `CompactPingPongBindArgs` in `cuda/device/hosted_records/compact_ports.cuh`.
@@ -500,7 +524,7 @@ pub struct CompactSenderEndpointArgs {
     pub num_fields: u32,
 }
 
-const _: () = assert!(size_of::<PortSourceDesc>() == 96);
+const _: () = assert!(size_of::<PortSourceDesc>() == 112);
 const _: () = assert!(size_of::<CompactColDesc>() == 32);
 const _: () = assert!(size_of::<CompactMultiChunk>() == 8);
 const _: () = assert!(size_of::<CompactFoldJob>() == 16);
@@ -509,23 +533,29 @@ const _: () = assert!(size_of::<CompactOp>() == 8);
 const _: () = assert!(size_of::<CompactMemberProg>() == 16);
 const _: () = assert!(size_of::<CompactEndpointField>() == 8);
 const _: () = assert!(size_of::<CompactDictFoldArgs>() == 72);
-const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 224);
-const _: () = assert!(size_of::<CompactMaterializeFold2Args>() == 240);
-const _: () = assert!(size_of::<CompactPushedPrebankArgs>() == 184);
+const _: () = assert!(size_of::<CompactFamilyRoundArgs>() == 248);
+const _: () = assert!(size_of::<CompactMaterializeFold2Args>() == 256);
+const _: () = assert!(size_of::<CompactPushedPrebankArgs>() == 200);
 const _: () = assert!(size_of::<CompactPingPongBindArgs>() == 152);
 const _: () = assert!(size_of::<CompactSenderEndpointArgs>() == 96);
 
-#[cfg(feature = "cuda")]
 mod raw {
     use super::{
         CompactDictFoldArgs, CompactFamilyRoundArgs, CompactMaterializeFold2Args,
         CompactPingPongBindArgs, CompactPushedPrebankArgs, CompactSenderEndpointArgs, Handle,
-        Status,
+        RoundGroup, Status,
     };
 
     extern "C" {
         pub(super) fn bjg_compact_port_dict_fold(
             args: *const CompactDictFoldArgs,
+            stream: Handle,
+        ) -> Status;
+        pub(super) fn bjg_compact_port_prepare(
+            args: *const CompactFamilyRoundArgs,
+            groups: *const RoundGroup,
+            count: usize,
+            plan_bytes: usize,
             stream: Handle,
         ) -> Status;
         pub(super) fn bjg_compact_port_family_round(
@@ -555,27 +585,36 @@ mod raw {
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_dict_fold(args: &CompactDictFoldArgs, stream: Handle) -> Status {
     telemetry::called("bjg_compact_port_dict_fold");
     // SAFETY: forwarded from caller contract; launcher copies `args` by value.
     unsafe { raw::bjg_compact_port_dict_fold(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
 /// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_dict_fold(_: &CompactDictFoldArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
+/// The common family tables and one writable plan per group must be leased on `stream`.
+pub(super) unsafe fn prepare_groups(
+    args: &CompactFamilyRoundArgs,
+    groups: &[RoundGroup],
+    stream: Handle,
+) -> Status {
+    telemetry::called("bjg_compact_port_prepare");
+    // SAFETY: the launcher copies the host descriptors before returning.
+    unsafe {
+        raw::bjg_compact_port_prepare(
+            args,
+            groups.as_ptr(),
+            groups.len(),
+            PLAN_FIELDS * size_of::<F128>(),
+            stream,
+        )
+    }
 }
 
 /// Launches `port_family_round` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_family_round(
     args: &CompactFamilyRoundArgs,
     stream: Handle,
@@ -585,20 +624,10 @@ pub unsafe fn launch_compact_port_family_round(
     unsafe { raw::bjg_compact_port_family_round(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_family_round(_: &CompactFamilyRoundArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_materialize_fold2` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_materialize_fold2(
     args: &CompactMaterializeFold2Args,
     stream: Handle,
@@ -608,23 +637,10 @@ pub unsafe fn launch_compact_port_materialize_fold2(
     unsafe { raw::bjg_compact_port_materialize_fold2(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_materialize_fold2(
-    _: &CompactMaterializeFold2Args,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_pingpong_bind` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_pingpong_bind(
     args: &CompactPingPongBindArgs,
     stream: Handle,
@@ -634,20 +650,10 @@ pub unsafe fn launch_compact_port_pingpong_bind(
     unsafe { raw::bjg_compact_port_pingpong_bind(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_pingpong_bind(_: &CompactPingPongBindArgs, _: Handle) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_sender_endpoint` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_sender_endpoint(
     args: &CompactSenderEndpointArgs,
     stream: Handle,
@@ -657,23 +663,10 @@ pub unsafe fn launch_compact_port_sender_endpoint(
     unsafe { raw::bjg_compact_port_sender_endpoint(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_sender_endpoint(
-    _: &CompactSenderEndpointArgs,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
-}
-
 /// Launches `port_pushed_prebank` on `stream`.
 ///
 /// # Safety
 /// Every device pointer in `args` must remain valid for the duration of the launch on `stream`.
-#[cfg(feature = "cuda")]
 pub unsafe fn launch_compact_port_pushed_prebank(
     args: &CompactPushedPrebankArgs,
     stream: Handle,
@@ -683,18 +676,6 @@ pub unsafe fn launch_compact_port_pushed_prebank(
     unsafe { raw::bjg_compact_port_pushed_prebank(args, stream) }
 }
 
-/// Without CUDA returns `ERROR_NO_DEVICE`.
-///
-/// # Safety
-/// Same signature as the CUDA launcher.
-#[cfg(not(feature = "cuda"))]
-pub unsafe fn launch_compact_port_pushed_prebank(
-    _: &CompactPushedPrebankArgs,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
-}
-
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+#[cfg(test)]
 #[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
-pub(super) mod tests;
+pub(in crate::device::schedule::hosted_records) mod tests;

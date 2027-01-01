@@ -356,21 +356,17 @@ impl<D: DigitWord> PreparedCycle<D> {
         let plan = session.source.plan()?;
         let variant_terms = VariantTerms::new(variant_shape, layout, x)?;
         let links = session.links.attached.take();
-        let lifted = attached::lift(terms, links, &trace, (&shapes, x), r_1.len())?;
+        let replay_tail = witness
+            .replay_constant_tail
+            .filter(|_| witness.canonical_rows);
+        let lifted = attached::lift(terms, links, &trace, (&shapes, x), r_1.len(), replay_tail)?;
         check_inc_lift(&lifted.words)?;
         let straddle = StraddleCounts {
             columns: Arc::clone(&session.straddle_counts),
             present: session.straddle_present,
         };
-        // Link sources use current trace words and digits. Independent bridge
-        // columns also need their own guarantee, and sparse terms stay separate.
-        let source = match (witness.replay_constant_tail, lifted.bridge_tail) {
-            (Some(tail), Some(bridge)) if witness.canonical_rows => {
-                lifted.source.with_constant_extras_from(tail.max(bridge))
-            }
-            _ => lifted.source,
-        };
-        let source = source
+        let source = lifted
+            .source
             .with_sparse_sources(
                 Router::Variant.index(),
                 Arc::clone(&straddle.columns),

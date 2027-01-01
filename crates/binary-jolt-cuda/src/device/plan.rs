@@ -11,7 +11,7 @@ use std::sync::Arc;
 use jolt_field::F128;
 use thiserror::Error;
 
-use crate::device::budget::{DEVICE_BYTES, OPEN};
+use crate::device::budget::DEVICE_BYTES;
 use crate::device::schedule::ScheduleStorage;
 use crate::device::table::DeviceCopy;
 use crate::device::whir::{
@@ -70,7 +70,6 @@ pub(crate) enum StaticInput {
     RouterWords(usize),
     ReduceFamily,
     Bytecode,
-    CompactRows,
     RamInitial,
 }
 
@@ -167,7 +166,6 @@ pub struct ArenaPlan {
     pub(super) whir_openings: Vec<Arc<OpeningPlan>>,
     pub(super) trace_log_rows: Vec<usize>,
     bytes: u64,
-    open_high_water: u64,
     upload_bytes: usize,
     whir_readback_ends: [usize; 3],
     reservations: Vec<(Region, u64)>,
@@ -384,18 +382,6 @@ impl PlanBuilder {
             _ => pack(false).ok_or(PlanError::Overflow)?,
         };
 
-        // Every region read or written during `OPEN` lives in the common group
-        // (`variant.is_none()`) with `last >= OPEN`.
-        let open_high_water = align_up(
-            requests
-                .iter()
-                .zip(&ranges)
-                .filter(|(req, _)| req.variant.is_none() && req.bytes != 0 && req.last >= OPEN)
-                .map(|(_, &(_, stop))| stop)
-                .max()
-                .unwrap_or(SCRATCH_BYTES),
-        )
-        .ok_or(PlanError::Overflow)?;
         let (table_ranges, reservation_ranges) = ranges.split_at(self.requests.len());
         let tables = self
             .requests
@@ -427,35 +413,12 @@ impl PlanBuilder {
             whir_openings: Vec::new(),
             trace_log_rows: Vec::new(),
             bytes,
-            open_high_water,
             upload_bytes,
             whir_readback_ends: [trace, aux_end, total],
             reservations,
             committed_rows: None,
             variable_trace_rows: false,
         })
-    }
-
-    #[cfg(test)]
-    pub(super) fn assert_disjoint(&self, plan: &ArenaPlan) {
-        assert!(plan.tables.len() >= self.requests.len());
-        let tables = self.requests.iter().zip(&plan.tables);
-        let regions = plan.reservations.iter();
-        let placements = tables
-            .map(|(request, table)| (*request, table.offset))
-            .chain(regions.map(|(region, offset)| (Request::from(region), *offset)))
-            .filter(|(request, _)| request.bytes != 0)
-            .collect::<Vec<_>>();
-        for (i, &(a, start)) in placements.iter().enumerate() {
-            assert_eq!(start % ALIGN, 0);
-            assert!(start >= SCRATCH_BYTES && start + a.bytes <= plan.bytes());
-            for &(b, other) in &placements[..i] {
-                let same_cut = a.variant.is_none() || b.variant.is_none() || a.variant == b.variant;
-                if same_cut && a.meets(b) {
-                    assert!(start + a.bytes <= other || other + b.bytes <= start);
-                }
-            }
-        }
     }
 }
 
@@ -530,13 +493,6 @@ impl ArenaPlan {
     /// Arena bytes the plan needs, including the reduction scratch.
     pub fn bytes(&self) -> u64 {
         self.bytes
-    }
-
-    /// Highest aligned byte offset in the common arena group that stays live
-    /// into `OPEN` (stage 10). Bytes at or above this offset are dead after
-    /// `REDUCE_CYCLES` finishes on `device.compute`.
-    pub fn open_high_water(&self) -> u64 {
-        self.open_high_water
     }
 
     /// Capacity of one checkpoint and value-tape slot, shared by host and device.

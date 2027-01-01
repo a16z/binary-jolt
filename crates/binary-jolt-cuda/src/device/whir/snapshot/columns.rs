@@ -71,7 +71,6 @@ pub(in crate::device::whir) fn evaluate_resident_sheet(
     )
 }
 
-#[cfg(feature = "cuda")]
 fn run_column_pass(
     ctx: &ProofContext,
     label: &'static str,
@@ -151,21 +150,4 @@ fn run_column_pass(
     }))
 }
 
-#[cfg(not(feature = "cuda"))]
-fn run_column_pass(
-    _: &ProofContext,
-    label: &'static str,
-    _: u64,
-    _: usize,
-    _: Span,
-    _: bool,
-    _: &[F128],
-) -> Result<[F128; SHEET_COLUMNS], FoldedWhirError> {
-    use crate::device::ffi::ERROR_NO_DEVICE;
-    use crate::device::GpuError;
-
-    Err(GpuError::from_status(label, ERROR_NO_DEVICE).into())
-}
-
-#[cfg(feature = "cuda")]
 mod native;

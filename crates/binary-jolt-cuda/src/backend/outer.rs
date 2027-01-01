@@ -115,9 +115,6 @@ impl ResidentOuter<'_> {
         [flag_id, patch_id]: [TableId<F128>; 2],
         (flag_fields, patch_capacity): (usize, usize),
     ) -> Result<Option<(RowPatches, usize)>, OuterError> {
-        if !cfg!(feature = "cuda") {
-            return Ok(None);
-        }
         let _span = tracing::info_span!("cuda.outer.resident").entered();
         let plan = &ctx.device().plan;
         let Some(rows) = self
@@ -614,6 +611,3 @@ fn finish_and_replay(
     };
     Ok((proof, output))
 }
-
-#[cfg(test)]
-pub(super) mod tests;

@@ -1,18 +1,15 @@
 use super::compiled;
-use binary_jolt_kernels::memory::RamPortEvents;
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
-    commitment::BitsCommitmentProver,
+    commitment::{BitsCommitmentProver, PcsDispatchError},
+    error::BinaryJoltProverError,
     optimized::source::SourcePreparation,
+    plane::DigitWord,
     prover::{backend::*, prove_admitted_in},
-    stages::link::keccak::port_link::PortPartition,
-    state::ProofScope,
 };
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::{
-    commitment::BitsCommitmentScheme, grinding::VectorProver, program::ProgramMode,
-    stages::link::keccak::Proof as KeccakNativeProof, statement::CheckedInputs,
-    transcript::PreparedTranscript,
+    commitment::BitsCommitmentScheme, program::ProgramMode, transcript::PreparedTranscript,
 };
 use rayon::ThreadPoolBuilder;
 use std::{
@@ -29,28 +26,36 @@ struct CountingShards(AtomicUsize);
 impl ProvingBackend for CountingShards {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn keccak_port_shards_stream<T: PreparedTranscript>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        partitions: &[PortPartition<'_>],
-        events: &RamPortEvents,
-        channels: (&mut T, &mut VectorProver),
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
+    }
+
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
         wire: &mut Output,
-        sends: &mut Self::Sink,
-    ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
-        let _ = self.0.fetch_add(1, Ordering::Relaxed);
-        prove_link_shards_stream(partitions, events, channels, (wire, sends))
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
+    }
+
+    fn front<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+        &self,
+        op: FrontOp<'_, '_, '_, S, T, D, Self::Sink>,
+    ) -> Result<FrontOut, BinaryJoltProverError> {
+        if matches!(op, FrontOp::KeccakPortShards { .. }) {
+            let _ = self.0.fetch_add(1, Ordering::Relaxed);
+        }
+        CpuBackend.front(op)
     }
 }
 
@@ -80,24 +85,38 @@ struct ResidentHashPreparation(AtomicBool);
 impl ProvingBackend for ResidentHashPreparation {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn has_resident_ports<S: BitsCommitmentScheme>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        _checked: &CheckedInputs<'_, S>,
-        _proof: ProofScope,
-    ) -> bool {
-        self.0.swap(false, Ordering::Relaxed)
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
+    }
+
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut Output,
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
+    }
+
+    fn query<S: BitsCommitmentScheme>(
+        &self,
+        op: BackendQuery<'_, '_, S>,
+    ) -> Result<QueryOut, BinaryJoltProverError> {
+        match op {
+            BackendQuery::HasResidentPorts { .. } => {
+                Ok(QueryOut::Bool(self.0.swap(false, Ordering::Relaxed)))
+            }
+            other => CpuBackend.query(other),
+        }
     }
 }
 

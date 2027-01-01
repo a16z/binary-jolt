@@ -68,22 +68,30 @@ pub enum RowId {
     },
     /// A planner-only private (zero-knowledge) trace candidate at logical size `t` on
     /// `2^sheets` committed sheets with `carry` fields after the trace at level 0, the carry
-    /// of `mode`, on the first trace set's rate and shrink `(1, 2)`. It names no verifier
-    /// set.
+    /// of `mode` and, when `keccak`, of a configuration with Xkeccak, on the first trace set's
+    /// rate and shrink `(1, 2)`. It names no verifier set.
     Private {
         t: u32,
         carry: u64,
         mode: CarryMode,
         sheets: u32,
+        keccak: bool,
+    },
+    /// A planner-only private BitZ auxiliary source of `2^a` bits at rate `2^-rate` and
+    /// shrink 1, with its data at main bit zero and no carry. It names no verifier set.
+    PrivateAuxiliary {
+        a: u32,
+        rate: u32,
     },
 }
 
 impl RowId {
     pub fn role(self) -> Role {
         match self {
-            RowId::Trace { .. } | RowId::AuxiliaryPricing { .. } | RowId::Private { .. } => {
-                Role::Trace
-            }
+            RowId::Trace { .. }
+            | RowId::AuxiliaryPricing { .. }
+            | RowId::Private { .. }
+            | RowId::PrivateAuxiliary { .. } => Role::Trace,
             RowId::Static { .. } => Role::Static,
             RowId::Snapshot { .. } => Role::Snapshot,
         }
@@ -96,7 +104,7 @@ impl RowId {
             RowId::Trace { set, .. } if set.role() == SetRole::Auxiliary => "auxiliary",
             RowId::Trace { .. } => "traces",
             RowId::AuxiliaryPricing { .. } => "auxiliary_pricing",
-            RowId::Private { .. } => "private",
+            RowId::Private { .. } | RowId::PrivateAuxiliary { .. } => "private",
             RowId::Static { .. } => "statics",
             RowId::Snapshot { .. } => "snapshots",
         }
@@ -108,6 +116,7 @@ impl RowId {
         match self {
             RowId::Trace { t, .. } | RowId::AuxiliaryPricing { t, .. } => t + 1,
             RowId::Private { t, sheets, .. } => private_trace_mu(t + sheets),
+            RowId::PrivateAuxiliary { a, .. } => a - 7,
             RowId::Static { b_s } => b_s + 1,
             RowId::Snapshot { s } => s + 1,
         }
@@ -124,13 +133,18 @@ impl Display for RowId {
                 carry,
                 mode,
                 sheets,
+                keccak,
             } => {
                 write!(f, "private {} trace t={t} carry={carry}", mode.name())?;
-                match sheets {
-                    0 => Ok(()),
-                    _ => write!(f, " sheets=2^{sheets}"),
+                if *sheets > 0 {
+                    write!(f, " sheets=2^{sheets}")?;
+                }
+                match keccak {
+                    false => Ok(()),
+                    true => write!(f, " keccak"),
                 }
             }
+            RowId::PrivateAuxiliary { a, rate } => write!(f, "private auxiliary a={a} r{rate}-s1"),
             RowId::Static { b_s } => write!(f, "static b_s={b_s}"),
             RowId::Snapshot { s } => write!(f, "snapshot s={s}"),
         }

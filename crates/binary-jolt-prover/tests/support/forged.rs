@@ -24,7 +24,7 @@ use binary_jolt_arith::{BytecodeColumn, SHEET_COLUMNS};
 use binary_jolt_kernels::link::PendingFolds;
 use binary_jolt_kernels::memory::{CycleWeights, RowWeight};
 use binary_jolt_kernels::pair_sum::{BytecodePairs, PairSelector};
-use binary_jolt_prover::commitment::BitsCommitmentProver;
+use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::lane::SpartanOuterLanePrepare;
 use binary_jolt_prover::optimized::mirror::ChunkMirrorPrepare;
@@ -34,8 +34,8 @@ use binary_jolt_prover::optimized::tail::{
 use binary_jolt_prover::optimized::val::{RamValEvaluationPrepare, RegistersValEvaluationPrepare};
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::{
-    CpuKernels, MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs, ProvingBackend,
-    ReduceCyclesInputs,
+    commit_cpu_trace, open_cpu_trace, BatchOp, BatchOut, CpuKernels, LinearTraceRequest,
+    MemoryBytecodeInputs, MemoryValueInputs, ProvingBackend, ReduceCyclesInputs, TraceCommitInput,
 };
 use binary_jolt_prover::prover::CpuBackend;
 use binary_jolt_prover::public_tables::bytecode_tables;
@@ -49,22 +49,13 @@ use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
-use binary_jolt_verifier::proof::BitsColumns;
 use binary_jolt_verifier::public::bytecode::{packed_bytecode_columns, HaltSuccessor};
 use binary_jolt_verifier::stages::memory::bytecode::verify::Group;
-use binary_jolt_verifier::stages::memory::bytecode::Output as MemoryBytecodeBatchOutput;
-use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
-use binary_jolt_verifier::stages::memory::value::{
-    MemoryValueBatchOutputClaims, Output as MemoryValueBatchOutput, ValueClaims,
-};
+use binary_jolt_verifier::stages::memory::value::{MemoryValueBatchOutputClaims, ValueClaims};
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::stages::reduce::cycles::verify::ReductionShape;
-use binary_jolt_verifier::stages::reduce::cycles::{
-    Output as ReduceCyclesBatchOutput, ReduceCyclesBatchOutputClaims,
-};
-use binary_jolt_verifier::stages::spartan::lane::{
-    Output as SpartanOuterBatchOutput, SpartanLaneBatchInputClaims,
-};
+use binary_jolt_verifier::stages::reduce::cycles::ReduceCyclesBatchOutputClaims;
+use binary_jolt_verifier::stages::spartan::lane::SpartanLaneBatchInputClaims;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::{One, Zero, F128};
@@ -432,7 +423,7 @@ fn emit_forged_outer<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWor
     Ok(())
 }
 
-fn emit_forged_memory_value<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+fn emit_forged_memory_value<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
     checked: &CheckedInputs<'_, S>,
     kernels: &mut CpuKernels<'_, D>,
     (transcript, wire): (&mut T, &mut Wire),
@@ -832,111 +823,107 @@ fn emit_forged_reduce_cycles<S: BitsCommitmentScheme, T: PreparedTranscript, D: 
 impl ProvingBackend for ForgedBackend {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn outer_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        witness: BinaryWitnessView<'_>,
+        input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
-        vectors: &mut VectorProver,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
+    }
+
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
         wire: &mut Wire,
-        sends: &mut Self::Sink,
-    ) -> Result<SpartanOuterBatchOutput, BinaryJoltProverError> {
-        if !self.is_target(ForgedStage::Outer) {
-            return CpuBackend
-                .outer_stream(checked, kernels, witness, transcript, vectors, wire, sends);
-        }
-        emit_forged_outer(checked, kernels, witness, transcript, vectors, wire)?;
-        Err(self.capture(wire))
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
     }
 
-    fn memory_read_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+    fn prove_batch<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut VectorProver, &mut Wire),
-        inputs: MemoryReadInputs<'_>,
-        sends: &mut Self::Sink,
-    ) -> Result<MemoryReadBatchOutput, BinaryJoltProverError> {
-        if !self.is_target(ForgedStage::MemoryRead) {
-            return CpuBackend.memory_read_stream(checked, kernels, channels, inputs, sends);
+        op: BatchOp<'_, '_, '_, S, T, D, Self::Sink>,
+    ) -> Result<BatchOut, BinaryJoltProverError> {
+        match op {
+            BatchOp::Outer {
+                checked,
+                kernels,
+                witness,
+                transcript,
+                vectors,
+                wire,
+                sends: _,
+            } if self.is_target(ForgedStage::Outer) => {
+                emit_forged_outer(checked, kernels, witness, transcript, vectors, wire)?;
+                Err(self.capture(wire))
+            }
+            BatchOp::MemoryRead {
+                checked,
+                kernels,
+                transcript,
+                vectors,
+                wire,
+                inputs,
+                sends: _,
+            } if self.is_target(ForgedStage::MemoryRead) => {
+                standalone::emit_forged_memory_read(
+                    checked,
+                    kernels,
+                    (transcript, vectors, wire),
+                    inputs,
+                )?;
+                Err(self.capture(wire))
+            }
+            BatchOp::MemoryValue {
+                checked,
+                kernels,
+                transcript,
+                wire,
+                inputs,
+                sends: _,
+            } if self.is_target(ForgedStage::MemoryValue) => {
+                emit_forged_memory_value(checked, kernels, (transcript, wire), inputs)?;
+                Err(self.capture(wire))
+            }
+            BatchOp::MemoryBytecode {
+                checked,
+                kernels,
+                transcript,
+                wire,
+                inputs,
+                host,
+                sends: _,
+            } if self.is_target(ForgedStage::MemoryBytecode) => {
+                emit_forged_memory_bytecode(checked, kernels, (transcript, wire), inputs, host)?;
+                Err(self.capture(wire))
+            }
+            BatchOp::ReduceCycles {
+                checked,
+                kernels,
+                transcript,
+                wire,
+                inputs,
+                families,
+                host,
+                sends,
+            } if self.is_target(ForgedStage::ReduceCycles) => {
+                emit_forged_reduce_cycles(
+                    checked,
+                    kernels,
+                    (transcript, &mut *wire),
+                    inputs,
+                    families,
+                    host,
+                    sends,
+                )?;
+                Err(self.capture(wire))
+            }
+            other => CpuBackend.prove_batch(other),
         }
-        let (transcript, vectors, wire) = channels;
-        standalone::emit_forged_memory_read(checked, kernels, (transcript, vectors, wire), inputs)?;
-        Err(self.capture(wire))
-    }
-
-    fn memory_value_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut Wire),
-        inputs: MemoryValueInputs<'_>,
-        sends: &mut Self::Sink,
-    ) -> Result<MemoryValueBatchOutput, BinaryJoltProverError> {
-        if !self.is_target(ForgedStage::MemoryValue) {
-            return CpuBackend.memory_value_stream(checked, kernels, channels, inputs, sends);
-        }
-        let (transcript, wire) = channels;
-        emit_forged_memory_value(checked, kernels, (transcript, wire), inputs)?;
-        Err(self.capture(wire))
-    }
-
-    fn memory_bytecode_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut Wire),
-        inputs: MemoryBytecodeInputs<'_>,
-        host: impl FnOnce(
-            &mut T,
-            &mut CpuKernels<'_, D>,
-            &mut Wire,
-            &mut Self::Sink,
-        ) -> Result<(), BinaryJoltProverError>,
-        sends: &mut Self::Sink,
-    ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
-        if !self.is_target(ForgedStage::MemoryBytecode) {
-            return CpuBackend
-                .memory_bytecode_stream(checked, kernels, channels, inputs, host, sends);
-        }
-        let (transcript, wire) = channels;
-        emit_forged_memory_bytecode(checked, kernels, (transcript, wire), inputs, host)?;
-        Err(self.capture(wire))
-    }
-
-    fn reduce_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut Wire),
-        inputs: ReduceCyclesInputs<'_>,
-        families: impl FnOnce(&mut T) -> Result<Vec<TensorClaim>, BinaryJoltProverError>,
-        host: impl FnOnce(
-            Vec<TensorClaim>,
-            &mut T,
-            &mut CpuKernels<'_, D>,
-        ) -> Result<(), BinaryJoltProverError>,
-        sends: &mut Self::Sink,
-    ) -> Result<(BitsColumns, ReduceCyclesBatchOutput), BinaryJoltProverError> {
-        if !self.is_target(ForgedStage::ReduceCycles) {
-            return CpuBackend
-                .reduce_cycles_stream(checked, kernels, channels, inputs, families, host, sends);
-        }
-        let (transcript, wire) = channels;
-        let channels = (transcript, &mut *wire);
-        emit_forged_reduce_cycles(checked, kernels, channels, inputs, families, host, sends)?;
-        Err(self.capture(wire))
     }
 }

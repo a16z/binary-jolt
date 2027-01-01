@@ -8,7 +8,6 @@ use std::mem::size_of;
 use std::ptr;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use binary_jolt_arith::MemoryFamily;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
@@ -21,24 +20,17 @@ use binary_jolt_verifier::bitz::bridge::certificate::PointerRelation;
 use binary_jolt_verifier::bitz::bridge::weights::Omega;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::equality_table;
-use binary_jolt_verifier::stages::link::keccak::RoutedClaims;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
-use binary_jolt_verifier::stages::link::record::RecordRelation;
-use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
-use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
-use binary_jolt_verifier::stages::reduce::ports::{PortClaims, PortEndpoint, PortGeometry};
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::ClearDomain;
 
 use super::view::ResidentBigintPortView;
 use super::{
-    dispatch_kernel, launch_committed_indicators, launch_project_indicator, BigintBlockDesc,
-    BigintCommittedIndicatorArgs, BigintProductTerm, BigintProjectIndicatorArgs,
-    BigintScheduleError, MAX_RECORD_BITS, MAX_SUMCHECK_DEGREE, MAX_SUMCHECK_FACTORS,
+    dispatch_kernel, launch_project_indicator, BigintBlockDesc, BigintProductTerm,
+    BigintProjectIndicatorArgs, BigintScheduleError, MAX_RECORD_BITS, MAX_SUMCHECK_DEGREE,
+    MAX_SUMCHECK_FACTORS,
 };
 use crate::device::ffi::Handle;
-#[cfg(all(test, feature = "cuda"))]
-use crate::device::ffi::SUCCESS;
 use crate::device::plan::SCRATCH_PARTIALS;
 use crate::device::schedule::bytecode::projection::{
     Family, Group, Operation, Piece, ProjectionPlan, ResidentProjection, Sources, Step,
@@ -210,72 +202,6 @@ fn pointer_blocks(pointer: &BigintPointer) -> Result<Vec<BigintBlockDesc>, Sched
             })
         })
         .collect()
-}
-
-/// Evaluates resident committed indicator MLEs directly from `committed` (`BitsRow = [u64; 4]`
-/// packed as 2 `F128`s per row) at `point` (supporting singleton `point.is_empty()`).
-pub fn eval_committed_indicators(
-    ctx: &ProofContext,
-    committed: &DeviceTable<F128>,
-    reduction: &BigintRecordReduction,
-    point: Option<&DeviceTable<F128>>,
-    blocks_id: TableId<F128>,
-    out_id: TableId<F128>,
-) -> Result<Vec<F128>, BigintScheduleError> {
-    let log_records = reduction.shape().log_records();
-    let records = 1usize << log_records;
-    let indicator_count = reduction.pointer().pointer().committed_bits();
-    if !committed.len().is_multiple_of(2)
-        || log_records > MAX_RECORD_BITS
-        || (log_records == 0 && point.is_some_and(|p| !p.is_empty()))
-        || (log_records != 0 && point.is_none_or(|p| p.len() != log_records))
-        || !ctx.same_context(&committed.ctx)
-        || point.is_some_and(|p| !ctx.same_context(&p.ctx))
-    {
-        return Err(BigintScheduleError::Shape(
-            "invalid committed indicator dimensions or context",
-        ));
-    }
-    let blocks = pointer_blocks(reduction.pointer())?;
-    let mut packed_blocks = Vec::with_capacity((blocks.len() * BLOCK_DESC_FIELDS).max(1));
-    push_blocks(&mut packed_blocks, &blocks);
-    let blocks_table = DeviceTable::from_host(ctx, blocks_id, &packed_blocks)?;
-    let out = ctx.reserve(out_id, indicator_count.max(1))?;
-    let mut point_ptrs = [ptr::null::<c_void>(); MAX_RECORD_BITS];
-    if let Some(point_table) = point {
-        for (b, slot) in point_ptrs.iter_mut().take(log_records).enumerate() {
-            *slot = checked_device_ptr::<F128>(point_table, b, 1)
-                .map_err(|f| ScheduleError::at(0, f))?
-                .cast();
-        }
-    }
-    let args = BigintCommittedIndicatorArgs {
-        committed_words: committed.device().cast(),
-        blocks: blocks_table.device().cast(),
-        out: out.device_mut().cast(),
-        committed_rows: (committed.len() / 2) as u64,
-        block_count: blocks.len() as u32,
-        records: records as u32,
-        indicator_count: indicator_count as u32,
-        record_bits: log_records as u32,
-        point: point_ptrs,
-    };
-    let mut tables = vec![committed.clone(), blocks_table.clone(), out.clone()];
-    if let Some(point_table) = point {
-        tables.push(point_table.clone());
-    }
-    dispatch_kernel(
-        ctx,
-        "bjg_bigint_committed_indicators",
-        tables.iter(),
-        |stream| {
-            // SAFETY: all tables belong to `ctx`, match validated lengths, and are ordered on `stream`.
-            unsafe { launch_committed_indicators(&args, stream) }
-        },
-    )?;
-    let mut values = out.to_host()?;
-    values.truncate(indicator_count);
-    Ok(values)
 }
 
 #[derive(Clone)]
@@ -544,17 +470,6 @@ impl BigintRecordProjectionPlan {
 
     pub fn class(&self) -> usize {
         self.class
-    }
-
-    #[cfg(all(test, feature = "cuda"))]
-    pub(super) fn prepare_for_test<'a>(
-        &'a self,
-        ctx: &'a ProofContext,
-        expected_proof: Option<ProofScope>,
-        committed: &'a DeviceTable<F128>,
-        members: &'a [Box<dyn HostedProver>],
-    ) -> Result<PreparedBigintRecord<'a>, BinaryJoltProverError> {
-        self.prepare_inner(ctx, expected_proof, committed, members)
     }
 
     fn prepare_inner<'a>(
@@ -856,133 +771,6 @@ impl PreparedBigintRecord<'_> {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
-impl PreparedBigintRecord<'_> {
-    fn dispatch_test_step(
-        &self,
-        ctx: &ProofContext,
-        name: &'static str,
-        tables: &[DeviceTable<F128>],
-        challenges: Option<&DeviceTable<F128>>,
-        run: impl FnOnce(
-            [*const c_void; 2],
-            &dyn Fn(usize) -> Result<*const c_void, Failure>,
-            *mut c_void,
-        ) -> Result<i32, Failure>,
-    ) -> Result<(), BigintScheduleError> {
-        let mut inner_err = None;
-        let challenge_ptr = |b| {
-            let ch = challenges.ok_or(Failure::UnsetValue)?;
-            checked_device_ptr::<F128>(ch, b, 1)
-                .map(|p| p.cast())
-                .map_err(|_| Failure::UnsetValue)
-        };
-        let banks = [self.banks[0].device(), self.banks[1].device()];
-        dispatch_kernel(ctx, name, tables.iter(), |stream| {
-            match run(banks, &challenge_ptr, stream) {
-                Ok(status) => status,
-                Err(fail) => {
-                    inner_err = Some(fail);
-                    SUCCESS
-                }
-            }
-        })?;
-        inner_err.map_or(Ok(()), |fail| Err(ScheduleError::at(0, fail).into()))
-    }
-
-    pub(super) fn run_round_for_test(
-        &self,
-        ctx: &ProofContext,
-        round: usize,
-        degree: u8,
-        challenges: Option<&DeviceTable<F128>>,
-        coeff: &DeviceTable<F128>,
-        out_id: TableId<F128>,
-    ) -> Result<Vec<F128>, BigintScheduleError> {
-        if coeff.len() != 1
-            || !ctx.same_context(&coeff.ctx)
-            || challenges.is_some_and(|c| !ctx.same_context(&c.ctx))
-        {
-            return Err(BigintScheduleError::Shape(
-                "invalid device round test table context or length",
-            ));
-        }
-        let out = ctx.reserve(out_id, usize::from(degree) + 1)?;
-        let mut tables = vec![
-            self.meta.clone(),
-            self.banks[0].clone(),
-            self.banks[1].clone(),
-            coeff.clone(),
-            out.clone(),
-        ];
-        tables.extend(challenges.cloned());
-        self.dispatch_test_step(
-            ctx,
-            "bjg_bigint_sumcheck_round",
-            &tables,
-            challenges,
-            |banks, ch, stream| {
-                self.exec_round(
-                    banks,
-                    self.meta.device(),
-                    round,
-                    degree,
-                    ch,
-                    coeff.device(),
-                    ctx.scratch(),
-                    out.device_mut(),
-                    stream,
-                )
-            },
-        )?;
-        Ok(out.to_host()?)
-    }
-
-    pub(super) fn run_outputs_for_test(
-        &self,
-        ctx: &ProofContext,
-        challenges: Option<&DeviceTable<F128>>,
-        out_id: TableId<F128>,
-    ) -> Result<Vec<F128>, BigintScheduleError> {
-        let expected_len = self.plan.log_records;
-        if (expected_len == 0 && challenges.is_some_and(|c| !c.is_empty()))
-            || (expected_len != 0 && challenges.is_none_or(|c| c.len() != expected_len))
-            || challenges.is_some_and(|c| !ctx.same_context(&c.ctx))
-        {
-            return Err(BigintScheduleError::Shape(
-                "invalid device output challenge table length or context",
-            ));
-        }
-        let out = ctx.reserve(out_id, self.plan.fields.max(1))?;
-        let mut tables = vec![
-            self.banks[0].clone(),
-            self.banks[1].clone(),
-            self.meta.clone(),
-            out.clone(),
-        ];
-        tables.extend(challenges.cloned());
-        self.dispatch_test_step(
-            ctx,
-            "bjg_bigint_sumcheck_outputs",
-            &tables,
-            challenges,
-            |banks, ch, stream| {
-                self.exec_outputs(
-                    banks,
-                    self.meta.device(),
-                    self.plan.fields,
-                    ch,
-                    out.device_mut(),
-                    stream,
-                )
-            },
-        )?;
-        let mut vals = out.to_host()?;
-        vals.truncate(self.plan.fields);
-        Ok(vals)
-    }
-}
-
 impl ResidentProjection for PreparedBigintRecord<'_> {
     fn inputs(&self) -> Vec<&DeviceTable<F128>> {
         vec![self.committed, &self.meta, &self.banks[0], &self.banks[1]]
@@ -1020,26 +808,6 @@ impl ResidentProjection for PreparedBigintRecord<'_> {
     fn piece(&self) -> Result<Piece<'_>, BinaryJoltProverError> {
         Ok(Piece::Bigint(&self.reduction))
     }
-}
-
-/// Expected ordered member relations for one Xbigint port family in Bytecode:
-/// the family's members (`PortAccess`, `PortWrite`, `PortBounds`, `PortOneHot`),
-/// followed by `LinkAddr` and `LinkWeights` when linked.
-pub fn expected_bigint_port_relations(
-    geometry: &PortGeometry,
-    linked: bool,
-) -> Result<Vec<RecordRelation>, BigintScheduleError> {
-    if geometry.kind() != Ok(MemoryFamily::Bigint) {
-        return Err(BigintScheduleError::Shape(
-            "expected MemoryFamily::Bigint port geometry",
-        ));
-    }
-    let mut relations = geometry.family.members();
-    if linked {
-        relations.push(RecordRelation::LinkAddr);
-        relations.push(RecordRelation::LinkWeights);
-    }
-    Ok(relations)
 }
 
 /// Proof-time binding handles for all declared resident Xbigint record and port
@@ -1130,50 +898,4 @@ impl BigintBytecodePlans {
         }
         Ok(())
     }
-}
-
-/// Closes Xbigint advice/bridge/record endpoints together with port endpoints through the
-/// verifier's `BigintRecordReduction::claims`, `PortClaims::new`, and `PortClaims::join`.
-/// Keeps the increment column claim separate, preserves segment order and separate bit/lane
-/// windows, and omits the zero-length record window at singleton.
-pub struct ClosedBigintClaims {
-    pub keccak: Option<RoutedClaims>,
-    pub bigint: Option<Vec<TensorClaim>>,
-    pub increment: Option<BitsColumnClaim<F128>>,
-}
-
-pub fn close_bigint_claims(
-    advice_claims: Vec<TensorClaim>,
-    record_reductions: &[(&BigintRecordReduction, &[F128], &[F128])],
-    port_families: &[PortGeometry],
-    port_endpoints: Vec<PortEndpoint>,
-    keccak_prefix: Option<RoutedClaims>,
-    increment: Option<BitsColumnClaim<F128>>,
-) -> Result<ClosedBigintClaims, BigintScheduleError> {
-    let mut bigint_claims = advice_claims;
-    for &(reduction, point, indicators) in record_reductions {
-        if point.len() != reduction.degrees().len() {
-            return Err(BigintScheduleError::Shape(
-                "bigint record endpoint dimension disagrees with reduction",
-            ));
-        }
-        bigint_claims.extend(
-            reduction
-                .claims(point, indicators)
-                .map_err(BinaryJoltVerifierError::from)?,
-        );
-    }
-    let mut port_claims =
-        PortClaims::new(port_families, port_endpoints).map_err(BinaryJoltVerifierError::from)?;
-    let (keccak, bigint) = port_claims
-        .join(
-            keccak_prefix,
-            (!bigint_claims.is_empty()).then_some(bigint_claims),
-        )
-        .map_err(BinaryJoltVerifierError::from)?;
-    Ok(ClosedBigintClaims {
-        keccak,
-        bigint,
-        increment,
-    })
 }

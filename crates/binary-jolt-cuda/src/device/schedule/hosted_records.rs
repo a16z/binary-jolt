@@ -24,7 +24,7 @@ use std::mem::size_of;
 use std::ops::RangeInclusive;
 use std::ptr;
 
-use lower::VIEW_WORDS;
+use lower::MemberWindow;
 
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::stages::hosted::device::{DeviceCompletion, DeviceMemberTerminal};
@@ -43,7 +43,6 @@ use super::outer::{disjoint, Region, Slots, Table};
 use super::{PreparedSchedule, Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::{DeviceTable, GpuError, PinnedUpload, PlanError, ProofContext, Shape, TableId};
-use crate::error::CapabilityMiss;
 
 /// Block partials a round writes, [`MAX_WIDTH`] fields each.
 pub const MAX_BLOCKS: usize = 1024;
@@ -56,8 +55,6 @@ const GROUP: usize = 8;
 /// Why a hosted member has no device image.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum HostedRecordError {
-    #[error(transparent)]
-    Capability(#[from] CapabilityMiss),
     #[error("the hosted member is not a record member")]
     Unsupported,
     #[error("hosted record shape: {0}")]
@@ -74,8 +71,8 @@ pub enum HostedRecordError {
 
 /// The schedule of a standalone batch with one hosted member of these round
 /// degrees and `outputs` output claims, as `prove_standalone` absorbs it:
-/// the input claim, the batching coefficient as draw 0, then round `k`'s
-/// message followed by draw `k + 1`, then the output claims.
+/// the input claim, the phase separator, the batching coefficient as draw 0,
+/// then round `k`'s message followed by draw `k + 1`, then the output claims.
 pub fn standalone_schedule(degrees: &[usize], outputs: usize) -> Result<Schedule, ScheduleError> {
     let shape = |_| ScheduleError::at(0, Failure::TableShape);
     let rounds = degree_schedule(degrees).map_err(shape)?;
@@ -128,14 +125,14 @@ impl RecordPlan {
     /// Checks that `schedule` is exactly the batch [`standalone_schedule`]
     /// records for `image`'s declared degrees and outputs, the one source of
     /// truth for its ops, slots and widths, and maps its producer ops to
-    /// steps. In that schedule the one input claim is absorbed first, draw 0
-    /// fills the batch claim's one coefficient slot, round `k` at its declared
+    /// steps. In that schedule the one input claim is absorbed first, then the
+    /// phase separator, draw 0 fills the batch claim's one coefficient slot, round `k` at its declared
     /// degree is followed by its grind and draw `k + 1`, and the
     /// computed absorbs after the last draw carry exactly the image's outputs.
     /// Any other op, including a query-index squeeze, is refused.
     pub fn new(schedule: &Schedule, image: &RecordImage) -> Result<Self, ScheduleError> {
         let outputs = image.outputs.len();
-        let recorded = standalone_schedule(&image.degrees, outputs)?;
+        let recorded = standalone_schedule(image.degrees(), outputs)?;
         if let Some(index) = first_difference(schedule, &recorded) {
             return Err(ScheduleError::at(index, Failure::TableShape));
         }
@@ -158,6 +155,7 @@ impl RecordPlan {
                     shape(!absorbed && draws == 0 && values == claim.inputs)?;
                     absorbed = true;
                 }
+                Op::AbsorbWord(_) => shape(absorbed && draws == 0)?,
                 Op::Squeeze { into } => {
                     let coefficient = draws != 0 || into == claim.coefficients;
                     shape(absorbed && into.len == 1 && draws == rounds && coefficient)?;
@@ -174,7 +172,7 @@ impl RecordPlan {
                     shape(
                         round as usize == rounds
                             && draws == rounds + 1
-                            && image.degrees.get(rounds) == Some(&degree)
+                            && image.degrees().get(rounds) == Some(&degree)
                             && degree <= usize::from(u8::MAX),
                     )?;
                     steps.push((
@@ -211,7 +209,7 @@ impl RecordPlan {
         (rounds == image.rounds && draws == rounds + 1 && written == outputs)
             .then(|| Self {
                 rounds,
-                degrees: image.degrees.clone(),
+                degrees: image.degrees().to_vec(),
                 outputs,
                 steps,
                 ops,
@@ -240,7 +238,7 @@ impl RecordPlan {
     /// output count.
     fn binds(&self, image: &RecordImage) -> bool {
         self.rounds == image.rounds
-            && self.degrees == image.degrees
+            && self.degrees == image.degrees()
             && self.outputs == image.outputs.len()
     }
 }
@@ -500,7 +498,6 @@ pub(crate) trait Kernels {
 
 macro_rules! launchers {
     ($($symbol:literal => fn $name:ident($args:ty);)*) => {
-        #[cfg(feature = "cuda")]
         mod raw {
             use super::*;
             extern "C" {
@@ -511,7 +508,6 @@ macro_rules! launchers {
             }
         }
         $(
-            #[cfg(feature = "cuda")]
             unsafe fn $name(
                 args: &$args,
                 stream: $crate::device::ffi::Handle,
@@ -519,13 +515,6 @@ macro_rules! launchers {
                 $crate::device::telemetry::called($symbol);
                 // SAFETY: forwarded from the caller; the launcher copies `args`.
                 unsafe { raw::$name(std::ptr::from_ref(args), stream) }
-            }
-            #[cfg(not(feature = "cuda"))]
-            unsafe fn $name(
-                _: &$args,
-                _: $crate::device::ffi::Handle,
-            ) -> $crate::device::ffi::Status {
-                $crate::device::ffi::ERROR_NO_DEVICE
             }
         )*
     };
@@ -571,6 +560,8 @@ pub(crate) struct RecordCore<'a, T> {
     plan: Option<&'a RecordPlan>,
     image: &'a RecordImage,
     tables: RecordRegions<T>,
+    member: &'a MemberWindow,
+    first_member: bool,
 }
 
 impl<'a, T: Table> RecordCore<'a, T> {
@@ -593,10 +584,24 @@ impl<'a, T: Table> RecordCore<'a, T> {
         image: &'a RecordImage,
         tables: RecordRegions<T>,
     ) -> Result<Self, ScheduleError> {
+        Self::for_member(image, tables, 0)
+    }
+
+    fn for_member(
+        image: &'a RecordImage,
+        tables: RecordRegions<T>,
+        index: usize,
+    ) -> Result<Self, ScheduleError> {
+        let member = image
+            .members
+            .get(index)
+            .ok_or(ScheduleError::at(0, Failure::TableShape))?;
         tables
             .fit(image)
             .then_some(Self {
                 plan: None,
+                member,
+                first_member: index == 0,
                 image,
                 tables,
             })
@@ -633,7 +638,7 @@ impl<'a, T: Table> RecordCore<'a, T> {
         };
         match planned {
             RecordStep::Round { round, degree } => {
-                if self.image.degrees.get(round) != Some(&degree) {
+                if self.member.degrees.get(round) != Some(&degree) {
                     return Err(Failure::TableShape);
                 }
                 self.round(step, kernels, &leased, round, degree)
@@ -690,7 +695,9 @@ impl<'a, T: Table> RecordCore<'a, T> {
         degree: usize,
     ) -> Result<(i32, u8), Failure> {
         let image = self.image;
-        let fold = match round.checked_sub(1) {
+        // The batch visits equal-length members in order on the same stream.
+        // Only the sender emits the terminal, including the last fold.
+        let fold = match round.checked_sub(1).filter(|_| self.first_member) {
             Some(bound) => self.fold(step, leased, bound)?,
             None => None,
         };
@@ -698,8 +705,8 @@ impl<'a, T: Table> RecordCore<'a, T> {
         let blocks = pairs
             .div_ceil(THREADS as u64)
             .min(ROUND_LAUNCH_MAX_BLOCKS as u64) as u32;
-        let width = image.width.min(degree + 1) as u32;
-        let num_cols = (image.views[round + 1] - image.views[round]) / VIEW_WORDS as u32;
+        let width = self.member.width.min(degree + 1) as u32;
+        let num_cols = self.member.columns;
         let (out, stream) = step.destination();
         let fuse_fold = blocks == 1 && fold.is_some();
         let (challenge, fold_jobs_at, fold_jobs, fold_widest) = match (&fold, fuse_fold) {
@@ -716,9 +723,9 @@ impl<'a, T: Table> RecordCore<'a, T> {
             challenge,
             pairs,
             level_at: image.level_at,
-            view_at: image.views[round],
-            terms_at: image.terms_at,
-            terms: image.terms,
+            view_at: image.views[round] + self.member.view_offset,
+            terms_at: image.terms_at + self.member.term_offset,
+            terms: self.member.terms,
             width,
             degree: degree as u32,
             blocks,
@@ -771,7 +778,7 @@ impl<'a, T: Table> RecordCore<'a, T> {
             out,
             challenge,
             level_at: image.level_at,
-            view_at: image.views[image.rounds],
+            view_at: image.views[image.rounds] + self.member.view_offset,
             columns_at: image.outputs_at + first as u32,
             len: len as u32,
             fold_jobs_at,
@@ -943,7 +950,7 @@ impl RecordProgram {
         let records = &run.records;
         let rounds = self.image.rounds;
         let messages = records.rounds.len() == rounds
-            && (records.rounds.iter().zip(&self.image.degrees))
+            && (records.rounds.iter().zip(self.image.degrees()))
                 .all(|(message, &degree)| message.compressed.len() == degree);
         let exact = messages
             && records.squeezed.len() == rounds + 1

@@ -14,11 +14,7 @@
 #include <cstdint>
 #include "resident_words.cuh"
 
-#ifdef __CUDACC__
 #define BJC_LOOKUP_FN __host__ __device__ __forceinline__
-#else
-#define BJC_LOOKUP_FN inline
-#endif
 
 // Round 0's four byte tables of `high`.
 constexpr uint32_t ROW_LOOKUP_FIELDS = 1024;

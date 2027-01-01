@@ -40,6 +40,8 @@ pub enum TraceRead {
     },
     /// The packed increment word `Inc` at `point`.
     Increment { point: Vec<F128> },
+    /// Bit `bit` of the shape stream's Endpoint range, the bits of `f` then of `h`.
+    Endpoint { bit: u64 },
     /// `Σ_i eq(point, i) v_(i + shift)` over the `len` bits `v` of the shape
     /// stream's Classes range from its bit `start`, zero from `v_len` on and,
     /// when shifted, at each class start in `breaks`.
@@ -85,6 +87,11 @@ pub enum TraceRead {
     },
     /// The advice source's bytes `Σ_x eq(point, x)·byte_x`, each byte packed on the raw basis.
     AdviceBytes { point: Vec<F128> },
+    /// The BitZ auxiliary source's tensor evaluation at `row_point` and `column_point`.
+    Auxiliary {
+        row_point: Vec<F128>,
+        column_point: Vec<F128>,
+    },
 }
 
 /// Runs of the records host's activity: first rank, point and scale.

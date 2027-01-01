@@ -6,6 +6,7 @@ use crate::grinding::GrindBits;
 use crate::whir::error::{try_vec, WhirError, WhirPart};
 use crate::whir::join_schedule::JoinSchedule;
 use crate::whir::lanes::{FinalizerSites, JoinSites, PrivateJoin};
+use crate::whir::params::MAX_DOMAIN_VARIABLES;
 
 fn cap_grinding(site: Option<GrindBits>, cap: GrindBits) -> Option<GrindBits> {
     site.map(|bits| if bits.get() > cap.get() { cap } else { bits })
@@ -150,18 +151,16 @@ impl Schedule {
 }
 
 impl Schedule {
-    /// The join that the experimental policy gives a private trace on this schedule and a
-    /// key's static table of `mu_s ≥ 5` variables, both at the trace's width, carrying no
-    /// soundness claim: the tail takes this schedule's later levels and sites on the least
-    /// power of two of main rows over both messages, and the static table enters with the
-    /// trace's level-0 query count when it fits, every position otherwise.
-    ///
-    /// An `advice` source enters third, after the static table, and the tail carries its
-    /// extra rows after the trace's.
-    pub fn committed_join(
+    /// The join that the experimental policy gives a private trace on this schedule, any
+    /// key's static table of `mu_s ≥ 5` variables at the trace's width, and the private
+    /// `sources` after them, carrying no soundness claim: the tail takes this schedule's later
+    /// levels and sites on the least power of two of main rows over every message and carries
+    /// the sources' extra rows after the trace's, and the static table enters with the trace's
+    /// level-0 query count when it fits, every position otherwise.
+    pub fn private_join(
         &self,
-        mu_s: usize,
-        advice: Option<&Schedule>,
+        mu_s: Option<usize>,
+        sources: &[Schedule],
     ) -> Result<PrivateJoin, WhirError> {
         let invalid = WhirError::InvalidSchedule { level: 0 };
         let (Lanes::Private { entry, base, .. }, Some((first, later))) =
@@ -170,14 +169,20 @@ impl Schedule {
             return Err(invalid);
         };
         let lanes = self.private_level(0)?.ok_or(invalid.clone())?;
-        let advised = advice.map(|advice| advice.private_level(0)).transpose()?;
-        let advised = advised
-            .map(|lanes| lanes.ok_or(invalid.clone()))
-            .transpose()?;
-        let static_c = mu_s.checked_sub(first.k).ok_or(invalid.clone())?;
-        let messages = (1usize << first.c).checked_add(1 << static_c);
-        let message = advised.map_or(0, |advice| advice.coefficients() - advice.extra());
-        let messages = messages.and_then(|m| m.checked_add(message));
+        let joined = sources.iter().map(|source| source.private_level(0));
+        let joined = joined.collect::<Result<Option<Vec<_>>, _>>()?;
+        let joined = joined.ok_or(invalid.clone())?;
+        let static_c = mu_s.map(|mu_s| mu_s.checked_sub(first.k).ok_or(invalid.clone()));
+        let static_c = static_c.transpose()?;
+        let cells = |c: usize| 1usize.checked_shl(u32::try_from(c).ok()?);
+        let statics = static_c.map_or(Some(0), cells).ok_or(invalid.clone())?;
+        let prefix = cells(first.c).and_then(|cells| cells.checked_add(statics));
+        let mut messages = joined
+            .iter()
+            .map(|lanes| lanes.coefficients().checked_sub(lanes.extra()));
+        let messages = messages.try_fold(prefix.ok_or(invalid.clone())?, |sum, cells| {
+            sum.checked_add(cells?)
+        });
         let main = messages.and_then(usize::checked_next_power_of_two);
         let top = main.ok_or(invalid.clone())?.trailing_zeros() as usize;
         let mut mu = top;
@@ -199,7 +204,9 @@ impl Schedule {
         );
         let mut closing = vec![head; mu.saturating_sub(1)];
         closing.push(last);
-        let carry = lanes.extra() + advised.map_or(0, |advice| advice.extra());
+        let mut carry = joined.iter().map(|lanes| lanes.extra());
+        let carry = carry.try_fold(lanes.extra(), usize::checked_add);
+        let carry = carry.ok_or(invalid.clone())?;
         let finalizer = FinalizerSites::default();
         let tail = Self {
             mu: top,
@@ -219,31 +226,35 @@ impl Schedule {
             },
         };
         tail.check_lanes()?;
-        let queries = match first.queries {
-            Queries::Count(q) if u64::from(q) < 1 << (static_c + 3) => first.queries,
-            Queries::Count(_) | Queries::All => Queries::All,
-        };
-        let statics = Self::static_entrance(mu_s, first.k, queries, None)?;
+        let statics = mu_s.zip(static_c).map(|(mu_s, static_c)| {
+            let queries = match first.queries {
+                Queries::Count(q) if static_c + 3 >= 32 || q < 1 << (static_c + 3) => first.queries,
+                Queries::Count(_) | Queries::All => Queries::All,
+            };
+            Self::static_entrance(mu_s, first.k, queries, None)
+        });
         let sites = JoinSites {
             bridge: self.parameters.bridge_grind_bits,
             entry,
             rounds: first.fold_grind_bits.clone(),
         };
-        let sources = [self.clone(), statics].into_iter().chain(advice.cloned());
-        PrivateJoin::new(sources.collect(), sites, tail)
+        let head = [Ok(self.clone())].into_iter().chain(statics);
+        let sources = head.chain(sources.iter().cloned().map(Ok));
+        PrivateJoin::new(sources.collect::<Result<_, _>>()?, sites, tail)
     }
 
-    /// The private advice source that the experimental policy joins to this trace
-    /// schedule, carrying no soundness claim: [`Self::ADVICE_MU`] packed variables in two
-    /// Johnson levels, the first folding the trace's level-0 `k` with its queries.
-    pub fn private_advice(&self) -> Result<Self, WhirError> {
+    /// A private source of `mu` packed variables, such as the advice source of
+    /// [`Self::ADVICE_MU`], that the experimental policy joins to this trace schedule,
+    /// carrying no soundness claim: two Johnson levels, the first folding the trace's level-0
+    /// `k` with its queries.
+    pub fn private_source(&self, mu: usize) -> Result<Self, WhirError> {
         let first = self.levels.first();
         let first = first.ok_or(WhirError::InvalidSchedule { level: 0 })?;
-        let c = Self::ADVICE_MU.checked_sub(first.k + 3);
+        // Level 0's domain has `c + 7` variables.
+        let c = first.k.checked_add(3).and_then(|k| mu.checked_sub(k));
+        let c = c.filter(|&c| c <= MAX_DOMAIN_VARIABLES - 7);
         let c = c.ok_or(WhirError::InvalidSchedule { level: 0 })?;
-        let geometry = BitsGeometry {
-            log_rows: Self::ADVICE_MU - 1,
-        };
+        let geometry = BitsGeometry { log_rows: mu - 1 };
         let levels = [
             (first.k, c + 3, c + 7, first.queries, None),
             (3, c, c + 6, Queries::Count(64), None),

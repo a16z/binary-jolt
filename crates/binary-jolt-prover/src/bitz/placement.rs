@@ -110,7 +110,7 @@ pub(crate) fn write_retained_cleared(
     write_retained_with_clear(rows, placement, records, true)
 }
 
-fn validate_retained(
+pub(crate) fn validate_retained(
     total_rows: usize,
     placement: &RecordPlacement,
     records: &IntegerRecords,

@@ -24,12 +24,13 @@ pub enum RamRequestError {
     PortEncoding,
 }
 
-/// A proof requirement the device session cannot satisfy. Arena capacity
-/// failures are reported separately during budget admission.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-pub enum CapabilityMiss {
-    #[error("configuration {configuration}; the device cannot prove shared BitZ and Keccak ticks")]
-    SharedChainTicks { configuration: Configuration },
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum CudaError {
+    #[error(transparent)]
+    Geometry(#[from] GeometryError),
+    /// A launch dimension does not fit the kernel's 32-bit parameters.
+    #[error("launch dimension exceeds the kernel's parameter range")]
+    LaunchGeometry,
     #[error("the session has no matching continuation plan")]
     Continuation,
     #[error("the device plan cannot execute {stage}")]
@@ -46,17 +47,6 @@ pub enum CapabilityMiss {
         "hosted ports at memory.bytecode require the resident memory.read compact port layout"
     )]
     HostedPortReadLayout,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
-pub enum CudaError {
-    #[error(transparent)]
-    Geometry(#[from] GeometryError),
-    /// A launch dimension does not fit the kernel's 32-bit parameters.
-    #[error("launch dimension exceeds the kernel's parameter range")]
-    LaunchGeometry,
-    #[error("{0}")]
-    Capability(#[from] CapabilityMiss),
     #[error(transparent)]
     Ram(#[from] RamRequestError),
 }

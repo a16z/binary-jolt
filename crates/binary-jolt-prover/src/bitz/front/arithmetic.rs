@@ -2,20 +2,26 @@
 
 use super::*;
 use crate::bitz::piop::{IntegerMask, Proved};
+use crate::prover::backend::FrontOp;
 use binary_jolt_integer::{LeasePool, ProofPrime, Residue};
 use binary_jolt_transcript::public_replica;
 use binary_jolt_verifier::bitz::{piop::IntegerPads, tensor::CoefficientTensor};
+use binary_jolt_verifier::whir::WhirBits;
 
 impl AuxiliaryCommitted {
     pub fn send(&self, source: &AuxSource, out: &mut Output) -> Result<(), BinaryJoltProverError> {
-        let bytes = match self {
-            Self::Cpu(commitment, _)
-            | Self::Resident { commitment, .. }
-            | Self::Device { commitment, .. } => commitment,
+        let commitment = match self {
+            Self::Cpu(bytes, _)
+            | Self::Resident {
+                commitment: bytes, ..
+            }
+            | Self::Device {
+                commitment: bytes, ..
+            } => WhirCommitment::read_for(bytes, source.geometry(), AuxSource::OPENING)
+                .filter(|root| root.parameters == source.parameters())
+                .ok_or_else(shape)?,
+            Self::Hidden { commitment, .. } => commitment.clone(),
         };
-        let commitment = WhirCommitment::read_for(bytes, source.geometry(), AuxSource::OPENING)
-            .filter(|root| root.parameters == source.parameters())
-            .ok_or_else(shape)?;
         out.append("bitz.auxiliary", "digest", &commitment.root);
         if !commitment.samples.is_empty() {
             out.fields("bitz.auxiliary.samples", &commitment.samples);
@@ -63,24 +69,6 @@ impl IntegerRun {
         out.send("bitz.exponent", &proof.exponent);
         out.fields("bitz.splits", &proof.splits);
         Ok(())
-    }
-
-    pub(crate) fn prove_with_backend<T: PreparedTranscript>(
-        slot: &IntegerSlot,
-        prepared: &PreparedInteger,
-        proving: &(impl ProvingBackend + ?Sized),
-        transcript: &mut T,
-        #[cfg(not(target_os = "zkvm"))] chains: ChainInput<'_, '_>,
-    ) -> Result<Self, BinaryJoltProverError> {
-        Self::prove_with_backend_stream(
-            slot,
-            prepared,
-            proving,
-            transcript,
-            (None, &mut ClearSends),
-            #[cfg(not(target_os = "zkvm"))]
-            chains,
-        )
     }
 
     pub(crate) fn prove_with_backend_stream<T: PreparedTranscript>(
@@ -200,26 +188,6 @@ impl IntegerRun {
             |compiled, tables| Self::splits(compiled, &witness, tables),
             proving,
             (transcript, output),
-            #[cfg(not(target_os = "zkvm"))]
-            chains,
-        )
-    }
-
-    pub(crate) fn prove_bigint_with_backend<S: BitsCommitmentScheme, T: PreparedTranscript>(
-        checked: &CheckedInputs<'_, S>,
-        rows: &[BigintRows; BIGINT_CLASSES],
-        witness: &BinaryJoltWitness,
-        proving: &(impl ProvingBackend + ?Sized),
-        transcript: &mut T,
-        #[cfg(not(target_os = "zkvm"))] chains: ChainInput<'_, '_>,
-    ) -> Result<Self, BinaryJoltProverError> {
-        Self::prove_bigint_with_backend_stream(
-            checked,
-            rows,
-            witness,
-            proving,
-            transcript,
-            (None, &mut ClearSends),
             #[cfg(not(target_os = "zkvm"))]
             chains,
         )
@@ -358,7 +326,7 @@ impl IntegerRun {
         #[cfg(not(target_os = "zkvm"))] chains: ChainInput<'_, '_>,
     ) -> Result<Self, BinaryJoltProverError> {
         let layout = logical.layout();
-        let mask = match (plan.schedule.levels.pads(), proving.integer_mask()) {
+        let mask = match (plan.schedule.levels.pads(), proving.hooks().integer_mask) {
             (None, None) => None,
             (Some((_, pads)), Some(mask)) => Some((pads, mask)),
             _ => return Err(shape()),
@@ -405,8 +373,22 @@ impl IntegerRun {
                 let committed = source
                     .map(|source| {
                         let rows = tables.rows().ok_or_else(shape)?;
-                        let committed = tracing::info_span!("bitz.auxiliary_commit")
-                            .in_scope(|| proving.commit_bitz_auxiliary(source, rows, transcript))?;
+                        let committed = if let Some(hiding) = source.hiding_source() {
+                            let (_, mask) = mask.ok_or_else(shape)?;
+                            let native = transcript.integer_prover_transcript();
+                            let commitment = mask.commit_auxiliary(hiding, &rows, native)?;
+                            AuxiliaryCommitted::Hidden { commitment, rows }
+                        } else {
+                            tracing::info_span!("bitz.auxiliary_commit").in_scope(|| {
+                                proving
+                                    .front::<WhirBits, T, u64>(FrontOp::CommitBitzAuxiliary {
+                                        source,
+                                        rows,
+                                        transcript,
+                                    })?
+                                    .into_auxiliary_committed()
+                            })?
+                        };
                         if let Some(out) = output.as_deref_mut() {
                             committed.send(source, out)?;
                         }
@@ -518,6 +500,7 @@ fn pad_table(block: &IntegerPads, pads: &[Vec<u8>]) -> Option<Vec<u64>> {
 mod tests {
     use super::*;
     use binary_jolt_arith::{Addon, Configuration, Layout};
+    use binary_jolt_transcript::event::ClearSends;
     use binary_jolt_transcript::LaneKeccak;
     use binary_jolt_verifier::{
         bitz::front::verify_prepared_stream,

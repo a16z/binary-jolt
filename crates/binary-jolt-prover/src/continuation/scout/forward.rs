@@ -10,8 +10,9 @@ use binary_jolt_tracer::segment::{
 
 use super::{
     info_span, lower, mem, split_last_segment, Arc, BitsCommitmentProver, Bytecode, ChunkEnd,
-    ChunkRam, ChunkingError, CutChunk, ExecutionPlan, ExpandTableCache, HaltSuccessor, Image,
-    PlannedChunk, PlannedFragment, PortEvent, Scout, ScoutCutter, ScoutedExecution, SegmentData,
+    ChunkRam, ChunkingError, CutChunk, ExecutionPlan, ExpandTableCache, FragmentCounts,
+    HaltSuccessor, Image, PlannedChunk, PlannedFragment, PortEvent, Scout, ScoutCutter,
+    ScoutedExecution, SegmentData, SEGMENTS_PER_TASK,
 };
 
 struct Slab {
@@ -190,7 +191,13 @@ impl Forward {
             let offset = (self.position.checkpoint.row - self.plan.start.row) as usize;
             let exit = slab.exit;
             let ports = slab.port(&self.position)?..slab.port(&exit)?;
+            if self.plan.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+                self.plan
+                    .fragment_record_offsets
+                    .extend_from_slice(&self.plan.counts);
+            }
             self.plan.fragments.push(PlannedFragment {
+                counts: FragmentCounts::Boundary(slab.counts.clone().into_boxed_slice()),
                 data: Some(Arc::clone(&slab.data)),
                 entry: 0,
                 exit: 1,
@@ -199,9 +206,6 @@ impl Forward {
                 ports,
                 output_offset: offset,
             });
-            self.plan
-                .fragment_record_offsets
-                .extend_from_slice(&self.plan.counts);
             for (total, remaining) in self.plan.counts.iter_mut().zip(&slab.counts) {
                 *total = total
                     .checked_add(*remaining)
@@ -220,7 +224,7 @@ impl Forward {
         candidate: Option<&ReplayCursor>,
         terminal: Option<Box<Scout>>,
         bulk_data: SegmentData,
-        live: Option<(&mut BoundaryVersions<'_>, u64, &[u64])>,
+        live: Option<(&mut BoundaryVersions<'_>, u64, &SegmentData)>,
     ) -> Result<(PlannedChunk, usize), ChunkingError> {
         let rows = cut.admitted_rows();
         if cut.record_counts.len() != self.plan.counts.len() {
@@ -277,9 +281,9 @@ impl Forward {
                 slab.interior(self.position, bytecode, &cut, offset, &self.image)?
             };
             if !complete && use_live && candidate.is_none() {
-                if let Some((versions, _, tape)) = live.as_mut() {
+                if let Some((versions, _, data)) = live.as_mut() {
                     let state = versions
-                        .publish_cursor(&exit, tape)
+                        .publish_cursor(&exit, data)
                         .map_err(ChunkingError::from)?;
                     exit.checkpoint.word_zero =
                         state.ram.words_from(0).first().copied().unwrap_or(0);
@@ -295,7 +299,22 @@ impl Forward {
                 return Err(ChunkingError::Dimension);
             }
             let ports = slab.port(&self.position)?..slab.port(&exit)?;
+            if self.plan.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+                self.plan
+                    .fragment_record_offsets
+                    .extend_from_slice(&self.plan.counts);
+            }
+            let counts = if complete {
+                slab.counts.clone().into_boxed_slice()
+            } else {
+                cut.record_counts
+                    .iter()
+                    .zip(&self.plan.counts)
+                    .map(|(end, start)| end.checked_sub(*start).ok_or(ChunkingError::Dimension))
+                    .collect::<Result<Box<[_]>, _>>()?
+            };
             self.plan.fragments.push(PlannedFragment {
+                counts: FragmentCounts::Boundary(counts),
                 data: Some(Arc::clone(&slab.data)),
                 entry: 0,
                 exit: 1,
@@ -304,9 +323,6 @@ impl Forward {
                 ports,
                 output_offset: offset,
             });
-            self.plan
-                .fragment_record_offsets
-                .extend_from_slice(&self.plan.counts);
             for ((total, remaining), target) in self
                 .plan
                 .counts
@@ -345,9 +361,9 @@ impl Forward {
                 if let Some(image) = published_ram {
                     ChunkRam::Boundary(image)
                 } else if use_live {
-                    let (versions, _, tape) = live.ok_or(ChunkingError::Dimension)?;
+                    let (versions, _, data) = live.ok_or(ChunkingError::Dimension)?;
                     let state = versions
-                        .publish_cursor(&self.position, tape)
+                        .publish_cursor(&self.position, data)
                         .map_err(ChunkingError::from)?;
                     let image = Image::new(state.ram)?;
                     self.image = image.clone();
@@ -448,7 +464,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         cursor.as_ref(),
                         None,
                         bulk_data,
-                        Some((&mut versions, start.checkpoint.row, &tail_data.tape)),
+                        Some((&mut versions, start.checkpoint.row, &tail_data)),
                     )
                 })?;
             self.cutter.add_publication(plan.admitted_rows(), pages);
@@ -466,7 +482,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 && cand.checkpoint.row > forward.image_row
             {
                 let state = versions
-                    .publish_cursor(&cand, &tail_data.tape)
+                    .publish_cursor(&cand, &tail_data)
                     .map_err(ChunkingError::from)?;
                 forward.image = Image::new(state.ram)?;
                 forward.image_row = cand.checkpoint.row;

@@ -157,7 +157,7 @@ pub struct FamilyProver {
 type Groups = Vec<(SourceSchedule, Vec<BankRecipe>)>;
 
 struct Drawn {
-    member: FamilyMember,
+    member: Arc<FamilyMember>,
     geometry: BankGeometry,
     recipes: Vec<FamilyBankRecipe>,
     reference: OnceLock<Result<Groups, BinaryJoltProverError>>,
@@ -212,25 +212,7 @@ impl FamilyProver {
         rows: Arc<[BitsRow]>,
         m_only: bool,
     ) -> Result<Self, BinaryJoltProverError> {
-        let _span = tracing::info_span!("mext.reduce_cycles.setup").entered();
-        check_rows(member, &rows)?;
-        let geometry = if m_only {
-            BankGeometry::MOnly
-        } else {
-            BankGeometry::Device
-        };
-        let recipes = device_recipes(member, geometry)?;
-        Ok(Self {
-            degrees: member.degrees(),
-            claim: member.input_claim(),
-            state: FamilyState::Drawn(Box::new(Drawn {
-                member: member.clone(),
-                geometry,
-                recipes,
-                reference: OnceLock::new(),
-            })),
-            rows: Some(rows),
-        })
+        Self::from_drawn(Arc::new(member.clone()), Some(rows), m_only)
     }
 
     /// Keeps the drawn member and device bank recipes without host committed rows.
@@ -240,23 +222,35 @@ impl FamilyProver {
         member: &FamilyMember,
         m_only: bool,
     ) -> Result<Self, BinaryJoltProverError> {
-        let _span = tracing::info_span!("mext.reduce_cycles.setup.resident").entered();
-        let geometry = if m_only {
-            BankGeometry::MOnly
+        Self::from_drawn(Arc::new(member.clone()), None, m_only)
+    }
+
+    pub(crate) fn from_drawn(
+        member: Arc<FamilyMember>,
+        rows: Option<Arc<[BitsRow]>>,
+        m_only: bool,
+    ) -> Result<Self, BinaryJoltProverError> {
+        let _span = if rows.is_some() {
+            tracing::info_span!("mext.reduce_cycles.setup")
         } else {
-            BankGeometry::Device
-        };
-        let recipes = device_recipes(member, geometry)?;
+            tracing::info_span!("mext.reduce_cycles.setup.resident")
+        }
+        .entered();
+        if let Some(rows) = &rows {
+            check_rows(&member, rows)?;
+        }
+        let geometry = device_geometry(m_only);
+        let recipes = device_recipes(&member, geometry)?;
         Ok(Self {
             degrees: member.degrees(),
             claim: member.input_claim(),
             state: FamilyState::Drawn(Box::new(Drawn {
-                member: member.clone(),
+                member,
                 geometry,
                 recipes,
                 reference: OnceLock::new(),
             })),
-            rows: None,
+            rows,
         })
     }
 
@@ -556,7 +550,23 @@ pub fn with_device_bank_geometry<R>(
 pub fn device_bank_recipes(
     member: &FamilyMember,
 ) -> Result<Vec<FamilyBankRecipe>, BinaryJoltProverError> {
-    device_recipes(member, BankGeometry::Device)
+    resident_bank_recipes(member, false)
+}
+
+fn device_geometry(m_only: bool) -> BankGeometry {
+    if m_only {
+        BankGeometry::MOnly
+    } else {
+        BankGeometry::Device
+    }
+}
+
+/// Compiles the same bank recipes as a resident proof without retaining the drawn member.
+pub fn resident_bank_recipes(
+    member: &FamilyMember,
+    m_only: bool,
+) -> Result<Vec<FamilyBankRecipe>, BinaryJoltProverError> {
+    device_recipes(member, device_geometry(m_only))
 }
 
 /// Compiles the reachable M-only banks for a single proof or a continuation cut without committed rows.
@@ -663,7 +673,10 @@ pub fn prove_columns<T: FieldTranscript<F128> + ProverTranscript>(
 }
 
 /// The mixing input is derived. Send only the scheduled rounds and partials.
-#[expect(clippy::too_many_arguments, reason = "the column phase takes the sink last")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the column phase takes the sink last"
+)]
 pub fn prove_columns_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>(
     member: &FamilyMember,
     rows: &[BitsRow],
@@ -687,7 +700,10 @@ pub fn prove_columns_stream<T: FieldTranscript<F128> + ProverTranscript, E: Send
     )
 }
 
-#[expect(clippy::too_many_arguments, reason = "the column phase takes the sink last")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the column phase takes the sink last"
+)]
 pub fn prove_column_values_stream<T: FieldTranscript<F128> + ProverTranscript, E: Sends<F128>>(
     member: &FamilyMember,
     point: &[F128],

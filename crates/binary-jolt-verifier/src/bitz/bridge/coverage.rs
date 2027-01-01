@@ -25,6 +25,7 @@ use crate::stages::router::cycles::ports::{check_port_advice_coverage, PortClass
 use crate::transcript::Fields128;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
+use binary_jolt_transcript::sumcheck::separate_phase;
 use jolt_field::{Zero, F128};
 #[cfg(any(test, feature = "prover"))]
 use jolt_transcript::ClearDomain;
@@ -110,6 +111,8 @@ impl<V: Clone> RegisteredCoverage<V> {
                 })
                 .ok_or_else(|| failure("M gather size overflow"))?;
             let membership = draw_membership(placement, log_records, (transcript, vectors))?;
+            // The gather multipliers scale claims at the membership point.
+            separate_phase(transcript);
             let lift = |claim: VirtualBitClaim| {
                 claim.try_map(|v| Ok::<_, BinaryJoltVerifierError>(domain.constant(v)))
             };

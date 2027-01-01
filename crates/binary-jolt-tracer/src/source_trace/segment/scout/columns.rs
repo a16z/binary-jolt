@@ -2,14 +2,13 @@ use std::{
     alloc::{alloc_zeroed, Layout},
     mem::{self, MaybeUninit},
     ptr::NonNull,
-    slice,
     sync::Arc,
 };
 
 use binary_jolt_arith::{layout::TRACE_ROW_WORDS, BitsRow, LOG_T_MAX, MAX_LOG_SHEETS};
 use rayon::prelude::{
-    IndexedParallelIterator, IntoParallelIterator, IntoParallelRefIterator,
-    IntoParallelRefMutIterator, ParallelIterator, ParallelSlice, ParallelSliceMut,
+    IndexedParallelIterator, IntoParallelIterator, ParallelIterator, ParallelSlice,
+    ParallelSliceMut,
 };
 
 use super::{FragmentExpander, SegmentError};
@@ -175,187 +174,6 @@ impl<D: Copy> ColumnRows<'_, D> {
 }
 
 pub type ColumnBuffers<D> = ([Vec<u64>; TRACE_ROW_WORDS], Vec<D>, Arc<[BitsRow]>);
-
-/// Incremental column buffer that writes disjoint contiguous row batches in
-/// parallel across Rayon workers and finalizes with optional tail padding.
-pub struct StreamingColumns<D> {
-    words: [Vec<u64>; TRACE_ROW_WORDS],
-    digits: Vec<D>,
-    bits: Arc<[MaybeUninit<BitsRow>]>,
-    cycles: usize,
-    sheets: usize,
-    written: usize,
-}
-
-impl<D: Copy + Send + Sync> StreamingColumns<D> {
-    pub fn new(cycles: usize, sheets: usize) -> Result<Self, SegmentError> {
-        if cycles > 1 << LOG_T_MAX || !(1..=SHEETS).contains(&sheets) {
-            return Err(SegmentError::Geometry);
-        }
-        let total_bits = cycles.checked_mul(sheets).ok_or(SegmentError::Geometry)?;
-        let mut bits = Arc::<[BitsRow]>::new_uninit_slice(total_bits);
-        if let Some(slots) = Arc::get_mut(&mut bits) {
-            advise_hugepage(slots);
-        }
-        let mut words: [Vec<u64>; TRACE_ROW_WORDS] = std::array::from_fn(|_| Vec::new());
-        for column in &mut words {
-            *column = zeroed_word_capacity(cycles)?;
-        }
-        let mut digits = Vec::new();
-        digits
-            .try_reserve_exact(cycles)
-            .map_err(|_| SegmentError::Geometry)?;
-        advise_hugepage(digits.spare_capacity_mut());
-        Ok(Self {
-            words,
-            digits,
-            bits,
-            cycles,
-            sheets,
-            written: 0,
-        })
-    }
-
-    pub const fn written(&self) -> usize {
-        self.written
-    }
-
-    pub const fn cycles(&self) -> usize {
-        self.cycles
-    }
-
-    pub fn write_batch<T, R, E>(
-        &mut self,
-        tasks: Vec<(usize, T)>,
-        write: impl Fn(T, &mut ColumnRows<'_, D>) -> Result<R, E> + Send + Sync,
-    ) -> Result<Vec<R>, E>
-    where
-        T: Send,
-        R: Send,
-        E: From<SegmentError> + Send,
-    {
-        let batch_rows = tasks
-            .iter()
-            .try_fold(0_usize, |total, (count, _)| total.checked_add(*count))
-            .ok_or(SegmentError::Geometry)?;
-        let start = self.written;
-        let end = start
-            .checked_add(batch_rows)
-            .ok_or(SegmentError::Geometry)?;
-        if end > self.cycles {
-            return Err(SegmentError::Geometry.into());
-        }
-        if batch_rows == 0 {
-            return Ok(Vec::new());
-        }
-        let mut out = ColumnRows {
-            words: self
-                .words
-                .each_mut()
-                .map(|column| &mut column.spare_capacity_mut()[start..end]),
-            digits: &mut self.digits.spare_capacity_mut()[start..end],
-            bits: std::array::from_fn(|_| &mut [][..]),
-            sheets: self.sheets,
-            written: 0,
-        };
-        let mut unassigned = Arc::get_mut(&mut self.bits).ok_or(SegmentError::Geometry)?;
-        for sheet in &mut out.bits[..self.sheets] {
-            let (full, rest) = unassigned.split_at_mut(self.cycles);
-            *sheet = &mut full[start..end];
-            unassigned = rest;
-        }
-        let tasks = tasks
-            .into_iter()
-            .map(|(count, task)| Ok((task, out.take(count)?)))
-            .collect::<Result<Vec<_>, E>>()?;
-        let results = tasks
-            .into_par_iter()
-            .map(|(task, mut rows)| {
-                let result = write(task, &mut rows)?;
-                if rows.written != rows.digits.len() {
-                    return Err(SegmentError::Geometry.into());
-                }
-                Ok(result)
-            })
-            .collect::<Result<Vec<_>, E>>()?;
-        self.written = end;
-        Ok(results)
-    }
-
-    pub fn repack_written_single_sheet(
-        &mut self,
-        inc_col: usize,
-        repack: impl Fn(&mut D, u64, &mut BitsRow) + Send + Sync,
-    ) -> Result<(), SegmentError> {
-        if self.sheets != 1 || inc_col >= TRACE_ROW_WORDS {
-            return Err(SegmentError::Geometry);
-        }
-        let n = self.written;
-        if n == 0 {
-            return Ok(());
-        }
-        let bits_uninit = Arc::get_mut(&mut self.bits).ok_or(SegmentError::Geometry)?;
-        // SAFETY: `write_batch` advances `self.written` only after every task
-        // initializes its entire disjoint sub-slice of `words`, `digits`, and `bits`.
-        // The three allocations are disjoint, and `MaybeUninit<BitsRow>` has the
-        // same layout as `BitsRow`.
-        let (digits, inc, bits) = unsafe {
-            (
-                slice::from_raw_parts_mut(self.digits.as_mut_ptr(), n),
-                slice::from_raw_parts(self.words[inc_col].as_ptr(), n),
-                slice::from_raw_parts_mut(bits_uninit.as_mut_ptr().cast::<BitsRow>(), n),
-            )
-        };
-        digits
-            .par_iter_mut()
-            .zip(inc.par_iter())
-            .zip(bits.par_iter_mut())
-            .for_each(|((digit, &inc_word), bits_row)| repack(digit, inc_word, bits_row));
-        Ok(())
-    }
-
-    pub fn finish(
-        mut self,
-        padding: Option<([u64; TRACE_ROW_WORDS], D, [BitsRow; SHEETS])>,
-    ) -> Result<ColumnBuffers<D>, SegmentError> {
-        if self.written < self.cycles {
-            let Some((pad_words, pad_digit, pad_bits)) = padding else {
-                return Err(SegmentError::Geometry);
-            };
-            let fills = pad_words.map(|value| (value != 0).then_some(value));
-            let start = self.written;
-            let end = self.cycles;
-            let mut tail = ColumnRows {
-                words: self
-                    .words
-                    .each_mut()
-                    .map(|column| &mut column.spare_capacity_mut()[start..end]),
-                digits: &mut self.digits.spare_capacity_mut()[start..end],
-                bits: std::array::from_fn(|_| &mut [][..]),
-                sheets: self.sheets,
-                written: 0,
-            };
-            let mut unassigned = Arc::get_mut(&mut self.bits).ok_or(SegmentError::Geometry)?;
-            for sheet in &mut tail.bits[..self.sheets] {
-                let (full, rest) = unassigned.split_at_mut(self.cycles);
-                *sheet = &mut full[start..end];
-                unassigned = rest;
-            }
-            tail.pad(fills, pad_digit, pad_bits);
-        }
-        // SAFETY: `0..self.written` was initialized by `write_batch`, and
-        // `self.written..self.cycles` was initialized by `pad` (with zero-value
-        // word columns already zeroed by `zeroed_word_capacity`).
-        let bits = unsafe {
-            for column in &mut self.words {
-                column.set_len(self.cycles);
-            }
-            self.digits.set_len(self.cycles);
-            self.bits.assume_init()
-        };
-        Ok((self.words, self.digits, bits))
-    }
-}
 
 fn zeroed_word_capacity(cycles: usize) -> Result<Vec<u64>, SegmentError> {
     let layout = Layout::array::<u64>(cycles).map_err(|_| SegmentError::Geometry)?;

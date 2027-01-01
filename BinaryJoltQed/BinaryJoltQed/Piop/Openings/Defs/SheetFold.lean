@@ -5,8 +5,9 @@ import BinaryJoltQed.Verifier.Commitment.Interface
 # Direct trace opening after the native phases
 
 The input columns have already been absorbed. Each scalar draw halves the table,
-starting at the highest sheet bit. The eight column coordinates come last.
-The program stops at the trace request, before the commitment proof.
+starting at the highest sheet bit. With at least one scalar, the phase separator follows them.
+The eight column coordinates come last. The program stops at the trace request, before the
+commitment proof.
 -/
 
 namespace BinaryJoltQed.Piop.Openings.SheetFold
@@ -60,6 +61,12 @@ def rounds : (s : ℕ) → (Fin (2 ^ (8 + s)) → F128) →
   | s + 1, values, k => .draw 1 fun v =>
       rounds s (halve v[0] values) fun π => k (Fin.cons v[0] π)
 
+/-- Absorb the phase separator after the scalar draws, so that the column coordinates start a new
+squeeze run. One sheet draws no scalar and absorbs nothing.
+`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new` -/
+def separate (s : ℕ) (next : FS Error BitsOpening) : FS Error BitsOpening :=
+  if s = 0 then next else .absorb phaseWord next
+
 /-- Rust's no-growth branch. The phase check precedes the length check. There is
 no Open tag before the scalar draws or the final vector draw.
 `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
@@ -69,7 +76,7 @@ def run (cursor : Cursor) (s : ℕ) (cycle : Fin t → F128) (columns : Array F1
   if cursor.failed || cursor.next != cursor.planned then .fail .planNotExhausted
   else if h : columns.size = 2 ^ (8 + s) then
     rounds s (fun i => columns[i.val]'(h.symm ▸ i.isLt)) fun π folded =>
-      .draw 8 fun ρ => .pure (request cycle (π ∘ Fin.rev) ρ.get folded)
+      separate s (.draw 8 fun ρ => .pure (request cycle (π ∘ Fin.rev) ρ.get folded))
   else .fail .columnCount
 
 end BinaryJoltQed.Piop.Openings.SheetFold

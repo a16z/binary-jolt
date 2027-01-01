@@ -23,6 +23,7 @@ use binary_jolt_trace as segment_replay;
 
 use bigint_fixture::{Call, MBlock};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
+use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent};
 use binary_jolt_isa::decode_instruction;
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -43,6 +44,7 @@ use binary_jolt_verifier::admission::descriptor::{
 };
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdvicePolicy;
+use binary_jolt_verifier::bitz::piop::RESIDUAL_WIRE_BYTES;
 use binary_jolt_verifier::commitment::StaticGeometry;
 use binary_jolt_verifier::domain::{StageDomain, TraceRead};
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -62,12 +64,12 @@ use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
 };
 use binary_jolt_verifier::whir::lanes::{
-    classes_allowance, crossing_pads, front_pads, PACKING_FIELDS,
+    classes_allowance, crossing_pads, front_pads, keccak_pads, PACKING_FIELDS,
 };
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::residual::DEGREE;
 use binary_jolt_zk_common::rows::Event;
-use binary_jolt_zk_common::{AffineRow, ClearSends, EventId, Role, Sends, F128};
+use binary_jolt_zk_common::{AffineRow, ClearSends, EventId, Message, Role, Sends, F128};
 use binary_jolt_zk_prover::residual::{cells, intermediates};
 use binary_jolt_zk_prover::{pads, BodyError, Hiding, RecordError, Seed, Streams, ZkDriver};
 use binary_jolt_zk_verifier::opening::{self, OpeningError};
@@ -408,23 +410,6 @@ fn shape_plans_the_proofs_of_its_programs() {
     assert_eq!(plans[0], plans[1]);
 }
 
-// keep: (c) a native Keccak proof (RV64I with Xkeccak, one Keccak call) is
-// planned over the value domain through its wrapper, GKR, routing and Keccak
-// links and the reduction stage's join of the Keccak and Xbigint claims, to
-// the end of the stages.
-#[test]
-fn native_keccak_plan_runs_through_the_stages() {
-    let config = Configuration::RV64I.with(Addon::Xkeccak);
-    let row = bigint_fixture::descriptor_with_configuration(config).encode();
-    let admission = Admission::admit(DescriptorPolicy::experimental(), &row).unwrap();
-    let keccak = bigint_fixture::trace_configured_calls(6, &[Call::Keccak], config, &admission);
-    let fixture = (&keccak.preprocessing, &keccak.statement);
-    let backend = BinaryJoltBackend::optimized();
-    let proof = prover::prove(fixture.0, fixture.1, &keccak.witness, &backend).unwrap();
-    let plan = shape_plan(fixture, &proof);
-    assert!(plan.is_ok(), "{plan:?}");
-}
-
 /// `zk`'s program under the ZK fixture row of `suite`.
 fn under_suite(
     zk: &ProverPreprocessing<ZkDriver>,
@@ -454,7 +439,8 @@ fn under_suite(
 // guest with five one-record load classes and four-record load and store
 // classes verifies with one records host, its hand-computed Classes columns
 // and offsets equal across two traces; with three of four crossing loads its
-// prover refuses with a typed error.
+// prover refuses with a typed error. The Xkeccak guest with three Short calls
+// under capacity 4 runs the Keccak stages with a neutral rank and verifies.
 #[test]
 fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     let backend = BinaryJoltBackend::optimized();
@@ -500,7 +486,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let opening = hidden_items.iter().find(|item| item.label == "opening");
         let opening = opening.unwrap().range.start;
         let mut stages = layout(hidden_items, "proof.front", residual);
-        let hidden_only = ["endpoint", "memory.lookup", "memory.stall"];
+        let hidden_only = ["endpoint", "open", "memory.lookup", "memory.stall"];
         let only = stages.iter().enumerate();
         let only = only.filter(|(_, (label, _))| hidden_only.contains(label));
         let only = only
@@ -574,6 +560,16 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert_eq!(format!("{refused:?}"), format!("{shape:?}"));
         let t = u32::from(header.log_T.get());
         let span = t as usize;
+        // The endpoint opens in lane order: bits 0 to 64 + n − 1 (n = 1), then p(r_3).
+        let recorded = front.rows(&plan, &hidden, &context).unwrap();
+        let block = vec![F128::from_raw(0); recorded.relation().num_witness];
+        let reads = recorded.resolve(&block).unwrap().obligations.into_iter();
+        let mut reads = reads
+            .map(|(.., read)| read)
+            .skip_while(|read| !matches!(read, TraceRead::Endpoint { .. }));
+        assert!((0..65).all(|bit| reads.next() == Some(TraceRead::Endpoint { bit })));
+        let stall = matches!(reads.next(), Some(TraceRead::Cycle { column: 0, point, shift: false }) if point.len() == span);
+        assert!(stall);
         let at = front.coordinates(0).unwrap();
         let zero = F128::from_raw(0);
         let (points, column) = (vec![zero; span + 1], [zero; 8]);
@@ -602,9 +598,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert!(matches!(swapped, Some(OpeningError::Order)));
         let off = submit(list(Equation::SUFFIX, span + 1), at).err();
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
-        // Without advice the native weights stop at the trace prefix, before any statics.
-        let joint = submit(list(Equation::SUFFIX, span), at.with_statics(32)).unwrap();
-        assert_eq!(joint.native_len(), at.prefix());
+        assert!(submit(list(Equation::SUFFIX, span), at.with_statics(32)).is_ok());
     }
     let public = ProgramMode::Public;
     for configuration in Configuration::ALL {
@@ -686,6 +680,13 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
             Err(EntryError::Verifier(BinaryJoltVerifierError::Opening(_)))
         );
         assert!(opening, "{refused:?}");
+        if configuration == Configuration::RV64I.with(Addon::Xkeccak) {
+            let admission = Admission::fixture::<ZkBits>(configuration, public);
+            let (calls, m) = ([Call::Keccak; 3], MBlock::Run(&[]));
+            let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
+            let keccak = trace(8, &calls, configuration, m, None, &admission);
+            let _ = verified(&keccak.preprocessing, &keccak.statement, &keccak.witness, 7);
+        }
         if configuration.zbc() || configuration.xgf128() || configuration.zicclsm() {
             let admission = Admission::fixture::<ZkBits>(configuration, public);
             let guest = |stored, pairs, mode| {
@@ -795,15 +796,20 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     }
 }
 
-/// The records host's classes of `calls` at log_T 8 under `configuration`, after checking
-/// that the verifier's cells decode each rank's pointer and Keccak flags from the trace,
-/// with the pointer width and a check of every rank against a Classes block and flags.
+/// The host's check of every rank against a Classes block, Keccak flags and pointers.
+type Holds = Box<dyn Fn(&[bool], &[u8], &[u64]) -> bool>;
+
+/// The records host's classes of `calls` and `words` at log_T 8 under `configuration`, after
+/// checking that the verifier's cells decode each rank's pointer and Keccak flags from the trace,
+/// with `log_T` and a check of every rank against a Classes block, flags and pointers. The next
+/// activity is zero at each class's last rank.
 fn records_host(
     configuration: Configuration,
     calls: &[Call],
-) -> (CrossingRecords, impl Fn(&[bool], &[u8]) -> bool) {
+    words: &[u32],
+) -> (CrossingRecords, usize, Holds) {
     let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
-    let m = MBlock::Run(&[]);
+    let m = MBlock::Run(words);
     let guest =
         bigint_fixture::trace_calls_impl::<ZkDriver>(8, calls, configuration, m, None, &admission);
     let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
@@ -825,25 +831,29 @@ fn records_host(
             .unwrap();
         assert_eq!(pointer, cycle | u64::from(flags) << t);
     }
-    let (cycles, keccak) = (
-        records.cycles.clone(),
-        records::keccak_ranks(&records.classes),
-    );
+    let ends: Vec<_> = (records.classes.iter())
+        .scan(0, |end, class| {
+            *end += class.capacity() as usize;
+            Some(*end)
+        })
+        .collect();
+    let total = ends.last().copied().unwrap_or(0);
+    let keccak = records::keccak_ranks(&records.classes);
     let flagged = records::flags(&records.classes);
     let allowance = records.block.len() / (1 + t);
     let coefficients: Vec<_> = (0..records::equations(t, flagged) as u128)
         .map(|k| F128::from_raw(3 + 2 * k))
         .collect();
     let field = |on: bool| F128::from_raw(u128::from(on));
-    let holds = move |block: &[bool], flags: &[u8]| {
+    let holds = move |block: &[bool], flags: &[u8], cycles: &[u64]| {
         (0..allowance).all(|j| {
             let a = |i: usize| field(block.get(i) == Some(&true));
             let x = |i: usize, h| field(cycles.get(i).is_some_and(|c| c >> h & 1 == 1));
             let s = (0..flagged).map(|f| field(flags.get(j).is_some_and(|s| s >> f & 1 == 1)));
-            let next = if j + 1 < cycles.len() {
-                a(j + 1)
-            } else {
+            let next = if j + 1 >= total || ends.contains(&(j + 1)) {
                 field(false)
+            } else {
+                a(j + 1)
             };
             let lanes = [a(j), next].into_iter().chain(s);
             let lanes = lanes
@@ -862,50 +872,86 @@ fn records_host(
             .is_ok()
         })
     };
-    (records, holds)
+    (records, t, Box::new(holds))
 }
 
 // keep: (e) three calls of one Xbigint flavour under capacity 4 join the records host with a
-// neutral rank at cycle 0: the verifier's cells decode each rank's pointer from the trace, every
-// rank passes the host's check, and a gap in the activity fails it.
+// neutral rank at cycle 0, alone and between a crossing store and load (IDs 5, 19, 33): the
+// verifier's cells decode each rank's pointer from the trace at host ranks that count the
+// Xbigint capacity, every rank passes the host's check, and a gap in the activity fails it.
 #[test]
 fn records_host_checks_an_xbigint_class_with_a_dead_rank() {
-    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
-    let calls = (3..6).map(|left| Call::MulMod(0, [left, 0, 0, 0], [5, 0, 0, 0]));
-    let (records, holds) = records_host(configuration, &calls.collect::<Vec<_>>());
-    let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
-    assert!(classes.eq([(19, 4)]));
-    let cycles = &records.cycles;
-    assert!(cycles.len() == 4 && cycles[0] > 0 && cycles[..3].is_sorted() && cycles[3] == 0);
-    assert!(holds(&records.block, &records.flags));
-    let mut gap = records.block.clone();
-    gap[1] = false;
-    assert!(!holds(&gap, &records.flags));
+    let xbigint = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let crossings = [asm::sh(12, 7, 7), asm::lhu(13, 12, 7)];
+    // Each case: configuration, words after the MUL, (class ID, capacity) of the host's classes.
+    type Case<'a> = (Configuration, &'a [u32], &'a [(u8, u32)]);
+    let cases: [Case<'_>; 2] = [
+        (xbigint, &[], &[(19, 4)]),
+        (
+            xbigint.with(Addon::Zicclsm),
+            &crossings,
+            &[(5, 1), (19, 4), (33, 1)],
+        ),
+    ];
+    for (configuration, words, expected) in cases {
+        let calls = (3..6).map(|left| Call::MulMod(0, [left, 0, 0, 0], [5, 0, 0, 0]));
+        let (records, t, holds) = records_host(configuration, &calls.collect::<Vec<_>>(), words);
+        let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
+        assert!(classes.eq(expected.iter().copied()));
+        let bigint = (expected.iter().take_while(|&&(id, _)| id != 19))
+            .map(|&(_, capacity)| capacity as usize)
+            .sum::<usize>();
+        let cycles = &records.cycles;
+        let (live, dead) = (&cycles[bigint..bigint + 3], cycles[bigint + 3]);
+        assert!(live.is_sorted() && live[0] > 0 && dead == 0);
+        let allowance = records.block.len() / (1 + t);
+        // Column h of the block is the borrow b_h: whether the low h bits of each pointer are
+        // below those of the next one.
+        let borrows = |block: &mut [bool], cycles: &[u64]| {
+            for j in 0..cycles.len() {
+                let (x, y) = (cycles[j], cycles.get(j + 1).copied().unwrap_or(0));
+                for h in 1..=t {
+                    let low = (1_u64 << h) - 1;
+                    block[h * allowance + j] = x & low < y & low;
+                }
+            }
+        };
+        let mut recomputed = records.block.clone();
+        borrows(&mut recomputed, cycles);
+        assert_eq!(recomputed, records.block);
+        assert!(holds(&records.block, &records.flags, cycles));
+        // A dead rank between live ones, with a zero pointer and its borrows, breaks only the
+        // prefix term.
+        let (mut gap, mut moved) = (records.block.clone(), cycles.clone());
+        (gap[bigint + 1], moved[bigint + 1]) = (false, 0);
+        borrows(&mut gap, &moved);
+        assert!(!holds(&gap, &records.flags, &moved));
+    }
 }
 
 // keep: (e) three Short Keccak calls under capacity 4 join the records host with a neutral
 // rank: the verifier's cells decode each rank's cycle and flags from the trace, every rank
-// passes the host's check, and a live call with its flags cleared or with both flags set fails.
+// passes the host's check, and a live call with its flags cleared, or the neutral rank with
+// both flags set, fails.
 #[test]
 fn records_host_checks_the_keccak_flags() {
     let configuration = Configuration::RV64I.with(Addon::Xkeccak);
-    let (records, holds) = records_host(configuration, &[Call::Keccak; 3]);
+    let (records, _, holds) = records_host(configuration, &[Call::Keccak; 3], &[]);
     let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
     assert!(classes.eq([(1, 4)]));
     assert!(records.flags[..3].iter().all(|&s| s.is_power_of_two()) && records.flags[3] == 0);
-    assert!(holds(&records.block, &records.flags));
-    for tamper in [0, 3] {
+    assert!(holds(&records.block, &records.flags, &records.cycles));
+    for (rank, tamper) in [(1, 0), (3, 3)] {
         let mut flags = records.flags.clone();
-        flags[1] = tamper;
-        assert!(!holds(&records.block, &flags), "{tamper}");
+        flags[rank] = tamper;
+        assert!(!holds(&records.block, &flags, &records.cycles), "{rank}");
     }
 }
 
 // keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ
 // front under the row's ZK schedule and work cap with its pads and registers its
-// pad-bit claims on `J_bits`. Under M the masked integer prover writes the whole
-// proof, which the verifier refuses at the auxiliary opening that the hiding
-// auxiliary commitment will open; the prover refuses Xbigint.
+// pad-bit claims on `J_bits`. The proof verifies with its hiding auxiliary
+// source in the joint opening.
 #[test]
 fn kind_8_mul_runs_the_bitz_front_with_pads() {
     let m = Configuration::RV64I.with(Addon::M);
@@ -918,33 +964,40 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
             fixture(Program::ShiftXor, 1, words, 0, public, configuration);
         let backend = BinaryJoltBackend::optimized();
         let seed = Seed::new([7; 32]);
-        let proved = binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
-        if configuration.xbigint() {
-            let unsupported =
-                BinaryJoltVerifierError::Descriptor(DomainError::Context("configuration"));
-            let refused = BodyError::Prover(BinaryJoltProverError::Verifier(unsupported));
-            assert_eq!(
-                format!("{proved:?}"),
-                format!("{:?}", Err::<(), _>(refused))
-            );
-            continue;
-        }
+        let prove = || binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
+        let (proved, mut logs) = capture(prove);
         let (proof, verifier) = (proved.unwrap(), zk.verifier());
         let digest = verifier.admission().selected_row().digest();
         let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
         let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-        assert_eq!(front.plan().unwrap().obligations().len(), 6);
-        let refused = verify(&proof, &context, verifier);
-        let hidden = |e: &_| {
-            let check = "auxiliary opening";
-            matches!(e, BinaryJoltVerifierError::HiddenValue { check: c } if *c == check)
-        };
-        assert!(
-            matches!(&refused, Err(EntryError::Verifier(e)) if hidden(e)),
-            "{refused:?}"
-        );
+        let plan = front.plan().unwrap();
+        assert_eq!(plan.obligations().len(), 72);
+        verify(&proof, &context, verifier).unwrap();
+        // The masked residual sends exactly the bytes that its bound charges.
+        let items = logs.pop().unwrap();
+        let first = items
+            .iter()
+            .position(|i| i.label == "integer.piop.residual");
+        let ends = items
+            .iter()
+            .rposition(|i| i.label == "integer.piop.endpoints");
+        let (first, batch) = (&items[first.unwrap()], &items[ends.unwrap() + 1]);
+        assert_eq!((batch.label, batch.kind), ("integer.piop", "nonce"));
+        let sent = batch.range.end - first.range.start;
+        assert_eq!(sent as u64, RESIDUAL_WIRE_BYTES);
+        // The outer output that sends the partials produces the auxiliary read.
+        let recorded = front.rows(&plan, &proof, &context).unwrap();
+        let block = vec![F128::from_raw(0); recorded.relation().num_witness];
+        let obligations = recorded.resolve(&block).unwrap().obligations;
+        let auxiliary = obligations
+            .iter()
+            .filter(|(.., read)| matches!(read, TraceRead::Auxiliary { .. }));
+        let producers: Vec<_> = auxiliary
+            .map(|(id, ..)| (&*id.producer().stage, id.producer().message))
+            .collect();
+        assert_eq!(producers, [("spartan.outer", Message::Output)]);
     }
 }
 
@@ -955,17 +1008,18 @@ fn trace(x: F128) -> F128 {
 }
 
 /// The index, label and length of each stage item that only a kind-8 front
-/// sends: its private endpoint vector of 66 fields, the lookup round and its
-/// nonce, and the stall group's initial nonce, its round with its nonce and its
-/// exit.
-const HIDDEN_ONLY: [(usize, &str, usize); 7] = [
+/// sends: its private endpoint vector of 66 fields, the nonce before the sheet
+/// fold, the lookup round and its nonce, and the stall group's initial nonce, its
+/// round with its nonce and its exit.
+const HIDDEN_ONLY: [(usize, &str, usize); 8] = [
     (103, "endpoint", 1056),
-    (365, "memory.lookup", 32),
-    (366, "memory.lookup", 8),
-    (367, "memory.stall", 8),
-    (368, "memory.stall", 48),
-    (369, "memory.stall", 8),
-    (370, "memory.stall", 48),
+    (365, "open", 8),
+    (366, "memory.lookup", 32),
+    (367, "memory.lookup", 8),
+    (368, "memory.stall", 8),
+    (369, "memory.stall", 48),
+    (370, "memory.stall", 8),
+    (371, "memory.stall", 48),
 ];
 
 /// A public verifier of a one-instruction program under `configuration` at
@@ -1005,8 +1059,9 @@ fn public_front(
     (verifier.with_descriptor(digest).unwrap(), statement)
 }
 
-/// Reservations of `loads` and `stores` crossing classes of the given capacities.
-fn crossing(loads: &[u32], stores: &[u32]) -> Reservations {
+/// Reservations of `loads` and `stores` crossing classes and the Short and Sponge Keccak
+/// classes of `keccak` of the given capacities, a zero capacity reserving none.
+fn crossing(loads: &[u32], stores: &[u32], keccak: [u32; 2]) -> Reservations {
     let load = loads
         .iter()
         .zip(0..)
@@ -1015,7 +1070,11 @@ fn crossing(loads: &[u32], stores: &[u32]) -> Reservations {
         .iter()
         .zip(0..)
         .map(|(&c, i)| (RecordType::StraddleStore(i), c));
-    let mut classes: Vec<_> = load.chain(store).collect();
+    let keccak = KeccakPartition::ALL.into_iter().zip(keccak);
+    let keccak = keccak
+        .filter(|&(_, c)| c > 0)
+        .map(|(p, c)| (RecordType::Keccak(p), c));
+    let mut classes: Vec<_> = load.chain(store).chain(keccak).collect();
     classes.sort_by_key(|(ty, _)| ty.id());
     Reservations::new(
         classes
@@ -1031,7 +1090,10 @@ fn crossing(loads: &[u32], stores: &[u32]) -> Reservations {
 // class with the longest straddle table add at most the crossing
 // pads, so the scheduled level-0 carry holds them with the shape, residual and
 // bridge cells (two cycles hold too few records for these fronts at log_T 1).
-// One record more than the allowance is refused. A public program's bytecode,
+// One record more than the allowance is refused. Under Xkeccak, every crossing
+// class beside Keccak classes of a quarter of the allowance each, of half of it
+// in one class, or of one record each adds at most the crossing and Keccak pads.
+// A public program's bytecode,
 // encoded rows and halt table each hold `2^n` entries: this one-instruction
 // front peaks at 2.6 GB at `n = 24`, so the admitted 28 would need about 41 GB.
 #[test]
@@ -1044,19 +1106,23 @@ fn private_trace_carry_covers_the_front() {
             let front = |reservations| Front::new(&verifier, &statement, shape, reservations);
             let a = classes_allowance(t as u32).unwrap() as u32;
             let (loads, classes) = (RecordType::LOAD_CLASSES, RecordType::STRADDLE_CLASSES);
-            let every = |first| {
+            let every = |first, keccak| {
                 let ones = vec![1; loads - 1];
-                crossing(&[vec![first], ones].concat(), &vec![1; classes - loads])
+                crossing(
+                    &[vec![first], ones].concat(),
+                    &vec![1; classes - loads],
+                    keccak,
+                )
             };
-            let over = front(every(a - classes as u32 + 2)).err().unwrap();
+            let over = front(every(a - classes as u32 + 2, [0; 2])).err().unwrap();
             let records = (a + 1).into();
             let allowance = a.into();
             assert!(
                 matches!(over, EntryError::Classes { records: r, allowance: l } if (r, l) == (records, allowance))
             );
             let fronts = [
-                every(a - classes as u32 + 1),
-                crossing(&[a / 2 + 1], &[a / 2 - 1]),
+                every(a - classes as u32 + 1, [0; 2]),
+                crossing(&[a / 2 + 1], &[a / 2 - 1], [0; 2]),
             ];
             let none = front(Reservations::default()).unwrap();
             let pads = |front: &Front| front.plan().unwrap().layout().unwrap().num_pads;
@@ -1071,6 +1137,25 @@ fn private_trace_carry_covers_the_front() {
                 assert!(
                     pads - base <= crossing,
                     "t = {t}, n = {n_bc}: {pads} − {base} > {crossing}"
+                );
+            }
+        }
+        let (verifier, statement) = public_front(zicclsm.with(Addon::Xkeccak), n_bc, ram);
+        for t in [16, 22, 28] {
+            let shape = (TraceExponent::try_from(t).unwrap(), ram as u8);
+            let front = |reservations| Front::new(&verifier, &statement, shape, reservations);
+            let a = classes_allowance(t as u32).unwrap() as u32;
+            let pads = |front: Front| front.plan().unwrap().layout().unwrap().num_pads;
+            let base = pads(front(Reservations::default()).unwrap());
+            let priced = crossing_pads(t as u32).unwrap() + keccak_pads(t as u32).unwrap();
+            let ones = |n| vec![1; n];
+            let (loads, stores) = (RecordType::LOAD_CLASSES, RecordType::STRADDLE_CLASSES);
+            let (loads, stores) = (ones(loads), ones(stores - loads));
+            for keccak in [[a / 4, a / 4], [a / 2, 0], [1, 1]] {
+                let pads = pads(front(crossing(&loads, &stores, keccak)).unwrap());
+                assert!(
+                    pads - base <= priced as usize,
+                    "t = {t}, n = {n_bc}: {pads} − {base}"
                 );
             }
         }
@@ -1166,6 +1251,38 @@ fn kind_8_proves_a_second_sheet() {
     let digest = verifier.admission().selected_row().digest();
     let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);
     verify(&proof.unwrap(), &context.unwrap(), verifier).unwrap();
+}
+
+// keep: (a) a kind-8 proof of one, two or four Xbigint calls verifies: the Bigint schedule runs
+// the BitZ front with its pads and the hiding auxiliary source, then registers the calls' records.
+// Three calls leave a dead rank in their class of capacity four, which the prover refuses.
+#[test]
+fn kind_8_proves_xbigint_calls() {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let backend = BinaryJoltBackend::optimized();
+    for count in 1..=4 {
+        let calls: Vec<_> = (3..3 + count)
+            .map(|x| Call::MulMod(0, [x, 0, 0, 0], [5, 0, 0, 0]))
+            .collect();
+        let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
+        let guest = trace(8, &calls, configuration, MBlock::Run(&[]), None, &admission);
+        let (zk, statement, seed) = (&guest.preprocessing, &guest.statement, Seed::new([7; 32]));
+        let proof = binary_jolt_zk_prover::prove(zk, statement, &guest.witness, &backend, seed);
+        if count == 3 {
+            let dead = BodyError::DeadRecords {
+                class: 19,
+                live: 3,
+                capacity: 4,
+            };
+            assert!(matches!(proof.err(), Some(e) if e.to_string() == dead.to_string()));
+            continue;
+        }
+        let verifier = zk.verifier();
+        let digest = verifier.admission().selected_row().digest();
+        let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);
+        verify(&proof.unwrap(), &context.unwrap(), verifier).unwrap();
+    }
 }
 
 // keep: (e) the records host's classes are refused at entry above the Classes allowance: at

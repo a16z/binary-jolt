@@ -1,12 +1,10 @@
 //! With the `cuda` feature: finds the CUDA toolkit, requires release 13.3 or newer,
 //! compiles a `clmad` probe and CUDA sources for `sm_120` (plus `compute_120` PTX)
 //! into a static library, and links it and the static CUDA runtime.
-//! Default builds generate round and record headers without a CUDA toolkit.
+//! Without the `cuda` feature, the crate compiles as an empty shell.
 
 #[path = "../binary-jolt-integer/src/field/recipe.rs"]
 mod affine_recipe;
-#[path = "build/engine_codegen.rs"]
-mod engine_codegen;
 #[path = "build/nvcc_cache.rs"]
 mod nvcc_cache;
 #[path = "build/record_codegen.rs"]
@@ -623,7 +621,9 @@ fn port_limits(out: &Path) -> Result<(), Box<dyn Error>> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=build/engine_codegen.rs");
+    if env::var_os("CARGO_FEATURE_CUDA").is_none() {
+        return Ok(());
+    }
     println!("cargo:rerun-if-changed=build/nvcc_cache.rs");
     println!("cargo:rerun-if-changed=build/record_codegen.rs");
     println!("cargo:rerun-if-changed=build/round_codegen.rs");
@@ -664,10 +664,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     port_limits(&out)?;
     round_codegen::generate(&out)?;
     record_codegen::generate(&out)?;
-    engine_codegen::generate(&out)?;
-    if env::var_os("CARGO_FEATURE_CUDA").is_none() {
-        return Ok(());
-    }
     let os = env::var("CARGO_CFG_TARGET_OS")?;
     if os != "linux" {
         return Err(fail(format!(

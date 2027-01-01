@@ -9,13 +9,13 @@ mod rounds;
 
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
-    commitment::BitsCommitmentProver,
+    commitment::{BitsCommitmentProver, PcsDispatchError},
     error::BinaryJoltProverError,
     optimized::source::SourcePreparation,
     plane::{BinaryJoltPlane, BinaryWitnessView, DigitWord},
     prover::{
-        prove_admitted_in, prove_with_transcript, ClearSends, CpuBackend, CpuKernels,
-        ProvingBackend,
+        commit_cpu_trace, open_cpu_trace, prove_admitted_in, prove_with_transcript, BatchOp,
+        BatchOut, ClearSends, CpuBackend, LinearTraceRequest, ProvingBackend, TraceCommitInput,
     },
     recorder::{ClaimRecorder, Steps},
     stages::hosted::HostedRecorder,
@@ -30,14 +30,13 @@ use binary_jolt_transcript::{
     },
 };
 use binary_jolt_verifier::grinding::PhaseTable;
-use binary_jolt_verifier::stages::spartan::lane::{verify::LaneValues, Output, SpartanOuter};
+use binary_jolt_verifier::stages::spartan::lane::{verify::LaneValues, SpartanOuter};
 use binary_jolt_verifier::verifier::ByteAdmission;
 use binary_jolt_verifier::verifier::Single;
 use binary_jolt_verifier::{
     commitment::BitsCommitmentScheme,
     grinding::VectorProver,
     stages::spartan::lane::{verify, SpartanLaneBatchInputClaims, SpartanLaneBatchSumchecks},
-    statement::CheckedInputs,
     transcript::{PreparedTranscript, RecordedTranscript},
     verifier::{verify as verify_proof, VerifyRequest},
 };
@@ -168,7 +167,7 @@ fn spartan_outer_schedule_matches_production() {
         squeeze_pos: expected.squeeze_pos,
     };
     assert_eq!(run.end_state, end_state, "receipt state at op {count}");
-    assert_eq!((count, end - start), (41, 52), "spartan.outer ops and events");
+    assert_eq!((count, end - start), (42, 53), "spartan.outer ops and events");
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -201,33 +200,39 @@ enum TrackingBackend {
 impl ProvingBackend for TrackingBackend {
     type Sink = ClearSends;
     type Oracle<P: BitsCommitmentProver> = P::DispatchState;
-    type Resident = ();
 
-    fn from_host_state<P: BitsCommitmentProver>(state: P::DispatchState) -> P::DispatchState {
-        state
-    }
-
-    fn host_state<P: BitsCommitmentProver>(
-        state: P::DispatchState,
-    ) -> Result<P::DispatchState, P::DispatchState> {
-        Ok(state)
-    }
-
-    fn outer_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        witness: BinaryWitnessView<'_>,
+        input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
-        vectors: &mut VectorProver,
+    ) -> Result<(S::Commitment, S::DispatchState), PcsDispatchError> {
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
+    }
+
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: S::DispatchState,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
         wire: &mut Wire,
-        sends: &mut Self::Sink,
-    ) -> Result<Output, BinaryJoltProverError> {
-        match self {
-            Self::Refuse => return Err(BinaryJoltProverError::Register { register: 0xEE }),
-            Self::Cpu(ran_outer) => ran_outer.set(true),
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
+    }
+
+    fn prove_batch<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
+        &self,
+        op: BatchOp<'_, '_, '_, S, T, D, Self::Sink>,
+    ) -> Result<BatchOut, BinaryJoltProverError> {
+        if matches!(op, BatchOp::Outer { .. }) {
+            match self {
+                Self::Refuse => return Err(BinaryJoltProverError::Register { register: 0xEE }),
+                Self::Cpu(ran_outer) => ran_outer.set(true),
+            }
         }
-        CpuBackend.outer_stream(checked, kernels, witness, transcript, vectors, wire, sends)
+        CpuBackend.prove_batch(op)
     }
 }
 

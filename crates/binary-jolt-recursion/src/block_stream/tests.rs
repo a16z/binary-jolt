@@ -710,7 +710,7 @@ fn prove_public_block(
             builder,
             |source, domains, image| source.start(domains, image),
             &Fixed,
-            #[cfg(feature = "cuda-plan")]
+            #[cfg(feature = "cuda")]
             None,
             StreamPurpose::Flat(None),
             None,
@@ -928,6 +928,7 @@ fn block_stream_preserves_cut_before_noninvertible_bigint() {
 fn check_streaming_seam(
     check: impl FnOnce(ProgramRequest<'_>, &Admission) -> PipelineResult<()>,
 ) -> PipelineResult<()> {
+    const LOG_CUDA_T: u8 = 14;
     let configuration = RV64IM_ALL_XBIGINT;
     let row = rows::scoped_eth_block_for(configuration, HashSuite::Sha3_256)?;
     let admission = Admission::admit(DescriptorPolicy::release(), &row.encode())?;
@@ -935,11 +936,15 @@ fn check_streaming_seam(
     let mut guest = BlockGuest::new();
     let layout = MemoryLayout::try_new(&guest.memory)?;
     guest.address(10, layout.untrusted_advice_start);
-    guest.words.push(asm::ld(6, 10, 0));
-    guest.pad_to(4096);
-    guest.words.push(0x0263_03b3); // mul x7, x6, x6
+    guest.words.extend([
+        asm::ld(6, 10, 0),
+        asm::lui(11, 2),
+        asm::addi(11, 11, -1),
+        asm::bne(11, 0, -4),
+        0x0263_03b3, // mul x7, x6, x6
+    ]);
     guest.observe_register(7, 36);
-    let request = guest.request(configuration, 12, &advice);
+    let request = guest.request(configuration, LOG_CUDA_T, &advice);
     check(request, &admission)
 }
 
@@ -957,6 +962,45 @@ fn streaming_release_survives_delayed_first_cut_plan() -> PipelineResult<()> {
     check_streaming_seam(super::cuda::check_seam_with_late_plan)
 }
 
+// keep: (d) device-executed mask-63 seam matches CPU bytes across Xbigint, Keccak, Zbc, Xgf128, straddles, and M-only tail
+#[cfg(all(feature = "test-utils", feature = "cuda"))]
+#[test]
+fn streaming_release_mixed_families_match_cpu_across_seam() -> PipelineResult<()> {
+    let configuration = RV64IM_ALL_XBIGINT;
+    let row = rows::scoped_eth_block_for(configuration, HashSuite::Sha3_256)?;
+    let admission = Admission::admit(DescriptorPolicy::release(), &row.encode())?;
+    let advice = 6_u64.to_le_bytes();
+    let mut guest = BlockGuest::new();
+    let layout = MemoryLayout::try_new(&guest.memory)?;
+    guest.address(10, layout.untrusted_advice_start);
+    guest.words.push(asm::ld(6, 10, 0));
+    guest.address(10, RAM_START_ADDRESS + 0x10000);
+    guest.words.extend([
+        asm::addi(11, 10, 64),
+        asm::addi(12, 10, 128),
+        asm::addi(5, 0, 19),
+        asm::sd(10, 5, 0),
+        asm::sd(11, 6, 0),
+        BigintFlavour::from_slot(0, false).unwrap().word(),
+        KeccakCall::Sha3_256_64.word(),
+        0x0262_83b3, // mul x7, x5, x6
+        0x0263_d4b3, // divu x9, x7, x6
+        0x0a62_9833, // clmul x16, x5, x6
+        0xc062_090b, // fmul128 x18, x4, x6
+        asm::sd(10, 7, 263),
+        asm::ld(21, 10, 263),
+    ]);
+    guest.pad_to(4096);
+    guest.words.extend([
+        0x0263_03b3, // mul x7, x6, x6 (M-only in chunk 1)
+        asm::sd(10, 7, 271),
+        asm::ld(22, 10, 271),
+    ]);
+    guest.observe_register(22, 36);
+    let request = guest.request(configuration, 12, &advice);
+    super::cuda::check_seam(request, &admission)
+}
+
 // keep: (e) prebuilt native scout matches interpreter proof bytes and fails closed on missing or tampered objects
 #[cfg(all(
     feature = "test-utils",
@@ -969,6 +1013,7 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
     use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram};
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
+    use tempfile::Builder;
 
     let row = rows::continuation_advice_benchmark(RV64IM_ZICCLSM_XKECCAK)?;
     let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
@@ -986,7 +1031,12 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
     )
     .unwrap();
     let domains = RecordBudget::scout_domains_for(&program.preprocessing, LOG_T)?;
-    let scout_dir = tempfile::tempdir()?;
+    let scout_tempdir = || {
+        Builder::new()
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir()
+    };
+    let scout_dir = scout_tempdir()?;
     let artifact = NativeSegmentProgram::build_prebuilt_dir(
         scout_dir.path(),
         &program.source,
@@ -1027,7 +1077,7 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
         "unexpected error: {missing_err}"
     );
 
-    let tampered_dir = tempfile::tempdir()?;
+    let tampered_dir = scout_tempdir()?;
     let tampered_manifest = tampered_dir.path().join("manifest");
     let _ = fs::copy(&artifact.manifest_path, &tampered_manifest)?;
     fs::set_permissions(&tampered_manifest, Permissions::from_mode(0o644))?;
@@ -1049,7 +1099,7 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
         "unexpected error: {tampered_err}"
     );
 
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     {
         use std::sync::mpsc::sync_channel;
         use std::time::Instant;

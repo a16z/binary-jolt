@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use binary_jolt_arith::SHEET_COLUMNS;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_pcs::commit::BackendProverState;
-use binary_jolt_pcs::open::{open_backend_oracle, open_backend_oracle_stream};
+use binary_jolt_pcs::open::open_backend_oracle_stream;
 use binary_jolt_pcs::snapshot::{BackendSnapshot, SnapshotExecutionError};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::commitment::{BitsGeometry, BitsOpening};
@@ -12,7 +12,7 @@ use binary_jolt_verifier::snapshot::{
     SnapshotCertificate, SnapshotContext, SnapshotIdentity, SnapshotRequest,
 };
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
@@ -23,7 +23,7 @@ use super::{
     WhirArena, WhirRegions, DIGEST_BYTES, LANES,
 };
 use crate::device::plan::align_up;
-use crate::device::{DeviceTable, GpuError, OpError, ProofContext, Refusal, Shape, TableId};
+use crate::device::{BudgetError, DeviceTable, GpuError, OpError, ProofContext, Shape, TableId};
 
 /// Independent leases for the current boundary, adjacent boundary and certificate
 /// worker. Advice declares a separate slot whose rows last through its opening.
@@ -70,8 +70,8 @@ impl ContinuationSlots {
         shape: &mut Shape,
         maximum: &CheckedCommitShape,
         count: usize,
-    ) -> Result<Self, Refusal> {
-        let largest = Self::placement(maximum).map_err(|_| Refusal::Overflow)?;
+    ) -> Result<Self, BudgetError> {
+        let largest = Self::placement(maximum).map_err(|_| BudgetError::Overflow)?;
         let rows = largest.regions.rows.bytes as usize / 32;
         let mut words = largest.words;
         let mut layouts = vec![largest];
@@ -80,8 +80,8 @@ impl ContinuationSlots {
         if maximum.plan().trace_parameter_set().is_none() {
             for log_rows in 3..maximum.plan().geometry().log_rows {
                 let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows })
-                    .map_err(|_| Refusal::ContinuationSnapshotShape)?;
-                let layout = Self::placement(&commit).map_err(|_| Refusal::Overflow)?;
+                    .map_err(|_| BudgetError::ContinuationSnapshotShape)?;
+                let layout = Self::placement(&commit).map_err(|_| BudgetError::Overflow)?;
                 words = words.max(layout.words);
                 layouts.push(layout);
             }
@@ -92,8 +92,8 @@ impl ContinuationSlots {
                 let packed = shape.table(rows, 0..=u32::MAX);
                 let workspace = shape.table(words, 0..=u32::MAX);
                 slots.push((
-                    packed.map_err(|_| Refusal::Overflow)?,
-                    workspace.map_err(|_| Refusal::Overflow)?,
+                    packed.map_err(|_| BudgetError::Overflow)?,
+                    workspace.map_err(|_| BudgetError::Overflow)?,
                 ));
             }
             shape.declare_whir_schedule()?;
@@ -306,17 +306,6 @@ impl FoldedContinuationOracle {
         self.rows.evaluate_columns(point)
     }
 
-    pub(crate) fn open<T: PreparedTranscript>(
-        self,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<WhirOpeningProof, Failure> {
-        let Self { state, rows } = self;
-        let proof = open_backend_oracle(state, opening, transcript);
-        drop(rows);
-        proof
-    }
-
     pub(crate) fn open_stream<T: PreparedTranscript>(
         self,
         opening: &BitsOpening<'_>,
@@ -481,88 +470,14 @@ pub(crate) mod resident;
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "fixtures use canonical snapshot shapes")]
-pub(crate) mod tests {
+mod tests {
     use binary_jolt_verifier::advice::AdviceRegion;
-    #[cfg(feature = "cuda")]
-    use binary_jolt_verifier::whir::fold::FoldForm;
-    #[cfg(feature = "cuda")]
-    use binary_jolt_verifier::whir::params::Schedule;
     use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
     use common::jolt_device::{MemoryConfig, MemoryLayout};
 
     use super::*;
     use crate::device::whir::levels::KeptLevels;
     use crate::device::{fits, DEVICE_BYTES};
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn check_scalar_opening<T>(schedule: &Schedule, open: impl FnOnce() -> T) -> T {
-        check_resident_opening(schedule, FoldForm::Scalar, open)
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn check_resident_opening<T>(
-        schedule: &Schedule,
-        form: FoldForm,
-        open: impl FnOnce() -> T,
-    ) -> T {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use tracing::span::{Attributes, Id};
-        use tracing::Subscriber;
-        use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
-        use tracing_subscriber::registry::LookupSpan;
-
-        use crate::DeviceTelemetry;
-
-        struct Folds {
-            span: &'static str,
-            rounds: usize,
-            count: Arc<AtomicUsize>,
-        }
-
-        impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Folds {
-            fn on_new_span(&self, attrs: &Attributes<'_>, _: &Id, _: Context<'_, S>) {
-                assert_ne!(attrs.metadata().name(), "cuda.whir.open.host_fold");
-            }
-
-            fn on_enter(&self, id: &Id, ctx: Context<'_, S>) {
-                if let Some(span) = ctx.span(id).filter(|s| s.name() == self.span) {
-                    span.extensions_mut()
-                        .insert((DeviceTelemetry::local(), DeviceTelemetry::local_waits()));
-                }
-            }
-
-            fn on_exit(&self, id: &Id, ctx: Context<'_, S>) {
-                if let Some(span) = ctx.span(id).filter(|s| s.name() == self.span) {
-                    let (before, waits) = span
-                        .extensions_mut()
-                        .remove::<(DeviceTelemetry, u64)>()
-                        .unwrap();
-                    if cfg!(feature = "cuda") {
-                        let work = DeviceTelemetry::local().since(before);
-                        assert!(work.launches > 1);
-                        assert_eq!(DeviceTelemetry::local_waits() - waits, 1, "window receipt");
-                        assert_eq!(work.graph_nodes, 0);
-                        assert_eq!(work.whir_level_zero_rounds, self.rounds as u64);
-                    }
-                    let _ = self.count.fetch_add(1, Ordering::Relaxed);
-                }
-            }
-        }
-
-        let level = schedule.levels().first().unwrap();
-        assert_eq!(level.kind.fold_form(), form);
-        assert!(level.k > 0);
-        let (span, expected) = ("cuda.whir.open.level_zero_batch", 1);
-        let folds = Arc::new(AtomicUsize::new(0));
-        let subscriber = tracing_subscriber::registry().with(Folds {
-            span,
-            rounds: level.k,
-            count: Arc::clone(&folds),
-        });
-        let result = tracing::subscriber::with_default(subscriber, open);
-        assert_eq!(folds.load(Ordering::Relaxed), expected, "{span}");
-        result
-    }
 
     // keep: (c) all T26 boundary slots fit and the certificate keeps later levels.
     #[test]

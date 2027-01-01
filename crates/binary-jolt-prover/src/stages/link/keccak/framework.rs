@@ -1,14 +1,16 @@
 //! Shared shard declarations and CPU orchestration for Keccak port records and native shard reductions.
 
 use super::port_link::{
-    address_share, drawn_provers, finish_link, open_link_stream, prove_link_shards_with,
-    resident_link_provers, DeviceShards, PortPartition, ShardBackend, ShardDraws,
+    address_from_rows, drawn_provers, finish_link, open_link_stream, prove_link_shards,
+    prove_link_shards_with, resident_link_provers, DeviceBoundary, DeviceShards, PortPartition,
+    ShardBackend, ShardDraws, ShardPartition,
 };
 use super::{failure, KeccakProverError};
 use crate::bitz::exponent::{lent, Messages};
 use crate::error::BinaryJoltProverError;
+use crate::family::KeccakRows;
 use crate::plane::{BinaryJoltPlane, DigitWord};
-use crate::prover::ProvingBackend;
+use crate::prover::backend::{FrontOp, ProvingBackend};
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, TakeHostedOutcomes};
 use binary_jolt_keccak::{ProveError, ProverBackend, ProvingClaim, Shape};
 use binary_jolt_kernels::memory::RamPortEvents;
@@ -30,6 +32,7 @@ use binary_jolt_verifier::stages::link::keccak_port::link::{
 };
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
+use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::F128;
 use jolt_kernels::KernelContext;
 use jolt_transcript::{ClearDomain, FieldTranscript};
@@ -103,7 +106,7 @@ struct HostDraw {
 }
 
 struct PartitionHost<'a> {
-    partition: PortPartition<'a>,
+    partition: ShardPartition<'a>,
     draw: Option<HostDraw>,
     completed: Option<(KeccakPortRecordProof, Vec<TensorClaim>)>,
 }
@@ -352,22 +355,21 @@ impl<'a> KeccakChain<'a> {
         partitions: Vec<PortPartition<'a>>,
         events: &'a RamPortEvents,
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-        proving: &impl ProvingBackend,
     ) -> Result<Self, BinaryJoltProverError> {
         let mut chain = Self::new(partitions, events, Chains::new(None, None))?;
-        chain.prove_native((transcript, vectors), proving)?;
+        chain.prove_native((transcript, vectors))?;
         Ok(chain)
     }
 
     pub(crate) fn new(
-        partitions: Vec<PortPartition<'a>>,
+        partitions: Vec<ShardPartition<'a, impl Into<KeccakRows<'a>>>>,
         events: &'a RamPortEvents,
         plan: Chains<'a>,
     ) -> Result<Self, BinaryJoltProverError> {
         let partitions = partitions
             .into_iter()
             .map(|partition| PartitionHost {
-                partition,
+                partition: partition.view(),
                 draw: None,
                 completed: None,
             })
@@ -401,15 +403,14 @@ impl<'a> KeccakChain<'a> {
     pub(crate) fn prove_native<T: PreparedTranscript>(
         &mut self,
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-        proving: &impl ProvingBackend,
     ) -> Result<(), BinaryJoltProverError> {
         if self.native.is_none() {
             let partitions = self
                 .partitions
                 .iter()
-                .map(|host| host.partition)
-                .collect::<Vec<_>>();
-            self.native = Some(proving.keccak_port_shards(
+                .map(|host| host.partition.host())
+                .collect::<Result<Vec<_>, _>>()?;
+            self.native = Some(prove_link_shards(
                 &partitions,
                 self.events,
                 (transcript, vectors),
@@ -420,7 +421,7 @@ impl<'a> KeccakChain<'a> {
 
     pub fn prove_native_stream<T: PreparedTranscript, B: ProvingBackend>(
         &mut self,
-        channels: (&mut T, &mut VectorProver),
+        (transcript, vectors): (&mut T, &mut VectorProver),
         proving: &B,
         wire: &mut Output,
         sends: &mut B::Sink,
@@ -431,13 +432,18 @@ impl<'a> KeccakChain<'a> {
                 .iter()
                 .map(|host| host.partition)
                 .collect::<Vec<_>>();
-            self.native = Some(proving.keccak_port_shards_stream(
-                &partitions,
-                self.events,
-                channels,
-                wire,
-                sends,
-            )?);
+            self.native = Some(
+                proving
+                    .front::<WhirBits, T, u64>(FrontOp::KeccakPortShards {
+                        partitions: &partitions,
+                        events: self.events,
+                        transcript,
+                        vectors,
+                        wire,
+                        sends,
+                    })?
+                    .into_keccak_shards()?,
+            );
         }
         Ok(())
     }
@@ -493,7 +499,7 @@ impl<'a> KeccakChain<'a> {
     }
 
     /// Use the supplied device kernels for both the shared and the standalone layers.
-    pub fn prove_ticked_device<B: ProverBackend<Error = ProveError>, R>(
+    pub fn prove_ticked_device<B: DeviceBoundary, R>(
         &mut self,
         channels: (&mut BinaryJoltTranscript, &mut VectorProver),
         stream: (&mut Output, &mut dyn Sends<F128>),
@@ -588,11 +594,8 @@ impl<'a> KeccakChain<'a> {
     pub(crate) fn gather_providers(&self) -> impl Iterator<Item = (PortGeometry, Vec<usize>)> + '_ {
         self.partitions.iter().map(|host| {
             let partition = host.partition;
-            let calls = partition
-                .records
-                .iter()
-                .take_while(|record| record.flags.into_iter().any(|flag| flag))
-                .map(|record| record.cycle)
+            let calls = (0..partition.records.live())
+                .map(|i| partition.records.header(i).cycle)
                 .collect();
             (partition.shape.gather_geometry(), calls)
         })
@@ -656,7 +659,7 @@ impl<'a> KeccakChain<'a> {
             if link.r_bit != r_bit || link.r_3 != r_3 {
                 return Err(failure("Keccak early link at other points"));
             }
-            let PortPartition {
+            let ShardPartition {
                 shape,
                 geometry,
                 records,
@@ -670,7 +673,7 @@ impl<'a> KeccakChain<'a> {
             } else {
                 let family = &geometry.port().family;
                 let late = late_link(family, link.draw).map_err(BinaryJoltVerifierError::from)?;
-                address_share(family, records, &late, r_bit)?
+                address_from_rows(family, records, &late, r_bit)?
             };
             let draw = open(shape, address)?;
             let partition_members = if resident.is_some() {
@@ -694,38 +697,6 @@ impl<'a> KeccakChain<'a> {
             .iter()
             .filter_map(|host| host.draw.as_ref())
             .map(|draw| draw.address)
-            .collect()
-    }
-
-    /// The early Keccak link draws bound so far, in partition order.
-    pub(crate) fn bound_draws(&self) -> Vec<KeccakPortLinkDraw> {
-        self.partitions
-            .iter()
-            .filter_map(|host| host.draw.as_ref())
-            .map(|draw| draw.draw.clone())
-            .collect()
-    }
-
-    /// Packed `[cycle_flags, bases[0], bases[1], bases[2]]` headers for every
-    /// live Keccak record, grouped by partition in canonical order.
-    pub(crate) fn bound_headers(&self) -> Vec<Vec<[u32; 4]>> {
-        self.partitions
-            .iter()
-            .map(|host| {
-                host.partition
-                    .records
-                    .iter()
-                    .filter_map(|r| {
-                        let cycle_flags = r.header_cycle_flags()?;
-                        Some([
-                            cycle_flags,
-                            r.bases[0] as u32,
-                            r.bases[1] as u32,
-                            r.bases[2] as u32,
-                        ])
-                    })
-                    .collect()
-            })
             .collect()
     }
 
