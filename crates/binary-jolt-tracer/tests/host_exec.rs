@@ -332,6 +332,7 @@ fn native_segment_load_window_matches_interpreter() {
     }
     // Cross a fresh dirty-page boundary and read back both neighbors.
     let memory = MemoryConfig {
+        program_size: Some(0),
         heap_size: 1 << 17,
         ..MemoryConfig::default()
     };
