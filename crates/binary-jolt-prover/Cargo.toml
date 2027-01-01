@@ -192,3 +192,7 @@ required-features = ["test-utils"]
 [[example]]
 name = "floor_scorecard"
 required-features = ["test-utils", "profiling"]
+
+[[example]]
+name = "scout_two_pass"
+required-features = ["test-utils"]

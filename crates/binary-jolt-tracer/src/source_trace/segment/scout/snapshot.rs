@@ -16,7 +16,7 @@ impl Scout {
     /// materialized prefix, sharing unchanged pages with the last checkpoint.
     pub fn snapshot_native(&self, previous: &mut RamVersion) -> (NativeSnapshot, usize) {
         const N: usize = PAGE_WORDS as usize;
-        const ZERO: [u64; N] = [0; N];
+        static ZERO: [u64; N] = [0; N];
         let (words, touched) = self.execution.cpu.ram.data.flat_parts();
         let ram = &words[..touched];
         let mut changed = Vec::new();
