@@ -2,7 +2,7 @@
 
 use super::adversarial::point;
 use super::adversarial::Fixture;
-use super::{gf, BinaryRecordShape, BinaryRecordTable};
+use super::{gf, BinaryRecordGroup, BinaryRecordShape, BinaryRecordTable};
 use crate::stages::hosted::prove_standalone;
 use binary_jolt_arith::family::binary::{CarrylessRecord, GfRecord};
 use binary_jolt_arith::family::capacity::RecordType;
@@ -14,6 +14,7 @@ use binary_jolt_verifier::points;
 use binary_jolt_verifier::stages::engine::{Hosted, HostedOnly};
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::link::binary::gf::RecordReduction;
+use binary_jolt_verifier::stages::link::binary::BinaryRead;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
 use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::CompressedSumcheckProof;
@@ -230,4 +231,47 @@ fn gf_records_follow_public_class_tiles_with_canonical_padding() {
     }
     let relabelled = DyadicTiledTable::from_counts(&order, &[1, 5, 0]).unwrap();
     assert!(BinaryRecordTable::gf_tiled(&calls, shape, &relabelled).is_err());
+}
+
+// keep: (c) packed reads agree with the scalar functional on malformed digits and padded rows
+#[test]
+fn pointer_columns_preserve_all_committed_bits() {
+    for width in [8, 64, 128, 256] {
+        for zero in [vec![], vec![2, width - 1]] {
+            let mut group = BinaryRecordGroup::new(width, 8).unwrap();
+            for rank in 0..8 {
+                for &column in &zero {
+                    group.set(rank, column, true).unwrap();
+                }
+            }
+            assert_eq!(gf::pointer_end(&group, 3, &zero), 3);
+            for rank in [0, 5] {
+                for column in (0..width).step_by(3) {
+                    group.set(rank, column, true).unwrap();
+                }
+            }
+            let end = gf::pointer_end(&group, 3, &zero);
+            assert_eq!(end, 6);
+            let read = BinaryRead {
+                group: 1,
+                weights: point(width, 47),
+                constant: F128::one(),
+            };
+            let column = gf::pointer_column(&group, &read, end, &zero).unwrap();
+            let view = column.device_view();
+            for rank in 0..8 {
+                let row = (0..width)
+                    .map(|i| {
+                        if group.bit(rank, i).unwrap() {
+                            F128::one()
+                        } else {
+                            F128::zero()
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let actual = view.prefix.get(rank).copied().unwrap_or(view.tail);
+                assert_eq!(actual, read.evaluate(&row).unwrap());
+            }
+        }
+    }
 }

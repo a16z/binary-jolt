@@ -1,3 +1,5 @@
+#[cfg(feature = "cuda")]
+use std::sync::Mutex;
 use std::{error::Error, ops::Range, sync::Arc, time::Instant};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use std::{sync::OnceLock, thread::Builder as ThreadBuilder};
@@ -8,7 +10,7 @@ use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::Mode;
 use binary_jolt_arith::{Bytecode, TraceExponent};
 #[cfg(feature = "cuda")]
-use binary_jolt_cuda::CudaBackend;
+use binary_jolt_cuda::{device::StreamArtifacts, CudaBackend};
 #[cfg(any(
     feature = "cuda",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
@@ -17,12 +19,6 @@ use binary_jolt_isa::DecodeMode;
 #[cfg(feature = "scoped-eth")]
 use binary_jolt_isa::PortCall;
 use binary_jolt_isa::Profile;
-#[cfg(any(
-    test,
-    feature = "scoped-eth",
-    not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
-))]
-use binary_jolt_isa::SourceExecutionError;
 use binary_jolt_kernels::source::layout::TraceLayout;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::RecordBudget;
@@ -70,12 +66,6 @@ use binary_jolt_verifier::{
 };
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 use common::protected_words::ProtectedWords;
-#[cfg(any(
-    test,
-    feature = "scoped-eth",
-    not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))
-))]
-use jolt_program::execution::TraceError;
 use jolt_program::execution::{TraceInputs, TraceOutput};
 use jolt_program::image::Rv64ProgramImage;
 #[cfg(feature = "scoped-eth")]
@@ -91,6 +81,8 @@ use scoped::Observation;
 #[cfg(feature = "scoped-eth")]
 pub(crate) use scoped::ScopedNodeGeometry;
 
+#[cfg(feature = "cuda")]
+use crate::block_stream::cuda::ExecProgramCache;
 #[cfg(feature = "scoped-eth")]
 use crate::guest::fixture::ObservedCounts;
 use crate::{
@@ -104,18 +96,25 @@ use crate::{
 #[cfg(feature = "cuda")]
 pub(crate) mod gpu;
 
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+type NativeProgram = Result<NativeNodeProgram, Arc<TranspileError>>;
+
 pub struct HostNode {
     source: NodeSource,
     preprocessing: ProverPreprocessing<WhirBits>,
     row: RegistrationDescriptor,
     kind: NodeKind,
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    native: Arc<OnceLock<Result<NativeNodeProgram, String>>>,
+    native: Arc<OnceLock<NativeProgram>>,
     image: Vec<(u64, u64)>,
     bytecode_bits: u8,
     entry_pc: u64,
     #[cfg(feature = "cuda")]
     program_digest: [u8; 32],
+    #[cfg(feature = "cuda")]
+    exec_programs: ExecProgramCache,
+    #[cfg(feature = "cuda")]
+    artifacts: Mutex<StreamArtifacts>,
     key: Vec<u8>,
 }
 
@@ -450,6 +449,10 @@ impl HostNode {
             entry_pc,
             #[cfg(feature = "cuda")]
             program_digest,
+            #[cfg(feature = "cuda")]
+            exec_programs: Default::default(),
+            #[cfg(feature = "cuda")]
+            artifacts: Mutex::default(),
         };
         Ok(NodeImage {
             prepared,
@@ -491,7 +494,7 @@ impl HostNode {
     }
 
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    fn native_compiler(&self) -> impl FnOnce() -> Result<NativeNodeProgram, String> + 'static {
+    fn native_compiler(&self) -> impl FnOnce() -> NativeProgram + 'static {
         let program = Arc::clone(&self.source.program);
         let bytecode = self.preprocessing.shared_bytecode().clone();
         let protected = self.source.protected.clone();
@@ -502,16 +505,8 @@ impl HostNode {
                 DecodeMode::DataHoles,
                 Some(protected),
             )
-            .map_err(|error| error.to_string())
+            .map_err(Arc::new)
         }
-    }
-
-    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    fn native_program(&self) -> NodeResult<&NativeNodeProgram> {
-        self.native
-            .get_or_init(|| self.native_compiler()())
-            .as_ref()
-            .map_err(|error| error.clone().into())
     }
 
     #[cfg(feature = "scoped-eth")]
@@ -540,7 +535,7 @@ impl HostNode {
         capture_witness: bool,
         max_rows: usize,
         #[cfg(feature = "scoped-eth")] observation: Observation<'_>,
-        mut phase: impl FnMut(&'static str, f64),
+        phase: impl FnMut(&'static str, f64),
     ) -> NodeResult<PreparedNodeTrace<KeccakTrace>> {
         let public = self
             .source
@@ -561,19 +556,10 @@ impl HostNode {
                     max_rows,
                     started,
                     observation,
-                    &mut phase,
+                    phase,
                 );
             }
-            let native = self.native_program()?;
-            self.prepare_trace_native(
-                native,
-                public,
-                advice,
-                capture_witness,
-                max_rows,
-                started,
-                &mut phase,
-            )
+            self.prepare_trace_native(public, advice, capture_witness, max_rows, started, phase)
         }
         #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
         self.prepare_trace_interpreted(
@@ -584,18 +570,13 @@ impl HostNode {
             started,
             #[cfg(feature = "scoped-eth")]
             observation,
-            &mut phase,
+            phase,
         )
     }
 
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "shared native trace entry preserves exact prepare_trace checks"
-    )]
     fn prepare_trace_native(
         &self,
-        native: &NativeNodeProgram,
         public: Vec<u8>,
         advice: &[u8],
         capture_witness: bool,
@@ -604,6 +585,11 @@ impl HostNode {
         mut phase: impl FnMut(&'static str, f64),
     ) -> NodeResult<PreparedNodeTrace<KeccakTrace>> {
         let bytecode = self.preprocessing.bytecode();
+        let native = self
+            .native
+            .get_or_init(|| self.native_compiler()())
+            .as_ref()
+            .map_err(Arc::clone)?;
         let (execution, m_counts, final_pc) = native
             .execute_keccak_replay_bound(
                 TraceInputs::new(
@@ -661,7 +647,7 @@ impl HostNode {
         feature = "scoped-eth",
         expect(
             clippy::too_many_arguments,
-            reason = "scoped observation shares exact prepare_trace parameters and hooks"
+            reason = "the scoped census needs observation hooks in addition to the trace inputs"
         )
     )]
     fn prepare_trace_interpreted(
@@ -674,6 +660,9 @@ impl HostNode {
         #[cfg(feature = "scoped-eth")] observation: Observation<'_>,
         mut phase: impl FnMut(&'static str, f64),
     ) -> NodeResult<PreparedNodeTrace<KeccakTrace>> {
+        use binary_jolt_isa::SourceExecutionError;
+        use jolt_program::execution::TraceError;
+
         const ROW_BOUND: &str = "recursion node exceeds the CPU trace bound";
         let mut trace = KeccakTrace::default();
         let mut final_pc = self.entry_pc;
@@ -997,8 +986,7 @@ impl HostNode {
         let _ = AdviceRegion::new(&self.source.layout, advice.len() as u64)?;
         let started = Instant::now();
         let trace = if use_native {
-            let native = self.native_program()?;
-            self.prepare_trace_native(native, public, advice, true, max_rows, started, |_, _| {})?
+            self.prepare_trace_native(public, advice, true, max_rows, started, |_, _| {})?
         } else {
             self.prepare_trace_interpreted(
                 public,

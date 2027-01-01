@@ -633,7 +633,9 @@ __device__ __forceinline__ local::PositionPair shared_load_pos_pair(const Shared
 
 __global__ void __launch_bounds__(256)
 shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
-  __shared__ uint32_t s_abort;
+  // Without a reduction, thread 0 can finish the claim check before other warps read the entry status.
+  __shared__ uint32_t s_entry_status;
+  __shared__ uint32_t s_claim_status;
   __shared__ uint64_t s_words[10];
   __shared__ F128 s_rho;
   const uint32_t t = threadIdx.x;
@@ -643,10 +645,10 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
       state->receipt.bitz_fault = bf;
       if (!state->receipt.status) state->receipt.status = 0x53000001u;
     }
-    s_abort = state->receipt.status;
+    s_entry_status = state->receipt.status;
   }
   __syncthreads();
-  if (s_abort) return;
+  if (s_entry_status) return;
 
   const auto& plan = state->plan;
   const uint32_t b = plan.bitz_rounds;
@@ -745,7 +747,7 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
     for (uint32_t j = 1; j <= deg; ++j) sum = bjc::f128_add(sum, batched[j]);
     if (sum.lo != state->running_claim.lo || sum.hi != state->running_claim.hi) {
       state->receipt.status = 0x53000100u + round;
-      s_abort = state->receipt.status;
+      s_claim_status = state->receipt.status;
     } else {
       state->receipt.round_msgs[round][0] = batched[0];
       s_words[0] = batched[0].lo;
@@ -755,11 +757,11 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
         s_words[2 * (j - 1)] = batched[j].lo;
         s_words[2 * (j - 1) + 1] = batched[j].hi;
       }
-      s_abort = 0;
+      s_claim_status = 0;
     }
   }
   __syncthreads();
-  if (s_abort) return;
+  if (s_claim_status) return;
 
   absorb(state->duplex, s_words, 2 * deg);
   if (!shared_tick_grind(state->duplex, plan.round_bits[round], plan.round_bounds[round],

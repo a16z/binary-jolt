@@ -101,12 +101,12 @@ fn main() -> PipelineResult<()> {
         {
             let prover =
                 GpuNodeProver::default().with_prebuilt_scout(args.node_guest.join("scout"));
-            return run_recursive(ChunkBackend::cuda(0), args, prover);
+            return run_recursive(started, ChunkBackend::cuda(0), args, prover);
         }
         #[cfg(not(feature = "cuda"))]
         return Err("prove_block --cuda requires building with --features cuda".into());
     }
-    run_recursive(ChunkBackend::Cpu, args, CpuNodeProver)
+    run_recursive(started, ChunkBackend::Cpu, args, CpuNodeProver)
 }
 
 fn try_build_node_guest(args: &[OsString], started: Instant) -> PipelineResult<bool> {
@@ -176,6 +176,7 @@ fn load_recursive_guest(
 }
 
 fn run_recursive(
+    main_start: Instant,
     chunk_backend: ChunkBackend,
     args: Args,
     prover: impl NodeProver,
@@ -273,7 +274,9 @@ fn run_recursive(
     });
     let profiler = SpanProfiler::install()?;
     let started = Instant::now();
-    let guest = load_recursive_guest(&args.node_guest, scope.chunk_cap, &args, &events, &mut run)?;
+    let guest = info_span!("recursion.load_guest").in_scope(|| {
+        load_recursive_guest(&args.node_guest, scope.chunk_cap, &args, &events, &mut run)
+    })?;
     let mut nodes = 0usize;
     let mut observed = Vec::new();
     let result = prove_program_with_backends(
@@ -368,6 +371,7 @@ fn run_recursive(
     fs::write(output.join("root.frame"), &root.root.frame)?;
     let mut summary = json!({
         "kind": "block", "root_verified": true, "nodes": nodes,
+        "pre_prove_ms": started.duration_since(main_start).as_secs_f64() * 1e3,
         "retained_scout": false,
         "chunk_route": chunk_route, "node_route": node_route,
         "threads": rayon::current_num_threads(),
