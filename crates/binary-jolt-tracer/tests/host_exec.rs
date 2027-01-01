@@ -271,6 +271,8 @@ fn native_segment_load_window_matches_interpreter() {
         ld(0, 10, 81),
         immediate(0x03, 5, 8, 10, 87),
         store(2, 8, 10, 82),
+        ld(8, 10, 82),
+        0x0040_006f, // jal x0, +4 returns the aligned run to native block entry.
         ld(6, 10, 8),
         ld(7, 10, 0),
         ld(0, 10, 8),
@@ -311,8 +313,8 @@ fn native_segment_load_window_matches_interpreter() {
     );
     let domains = RecordDomains::new(
         vec![(counted_load, Some(1))],
-        [0; RecordType::STRADDLE_CLASSES],
-        2,
+        std::array::from_fn(|i| 2 + i as u8),
+        2 + RecordType::STRADDLE_CLASSES,
     )
     .unwrap();
     let (mut interpreter, mut native) = fixture.scouts(domains, &[]);
