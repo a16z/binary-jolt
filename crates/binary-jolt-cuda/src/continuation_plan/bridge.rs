@@ -8,7 +8,7 @@ use binary_jolt_arith::FamilyKind;
 use binary_jolt_verifier::bitz::{
     bigint::BigintPlacement,
     bridge::{
-        bigint::{registration_phase, RegisteredBigint},
+        bigint::{membership_points, registration_phase, RegisteredBigint},
         certificate::PointerCertificate,
         claims::SourceId,
         coverage::{membership_phase, RegisteredCoverage},
@@ -126,11 +126,14 @@ impl IntegerBridgeCapacity {
         if let Some((placement, _)) = bigint {
             let phases = PhaseTable::for_phases([registration_phase(placement)])?;
             let mut vectors = VectorProver::for_statement(phases.planned_phases());
-            let registered = RegisteredBigint::register(
+            let taus = membership_points(placement, (&mut transcript, &mut vectors))?;
+            let endpoints = &normalized.bigint_native;
+            let registered = RegisteredBigint::with_masses(
                 &ClearDomain,
                 placement,
-                &normalized.bigint_native,
-                (&mut transcript, &mut vectors),
+                endpoints,
+                (taus, None),
+                &mut transcript,
             )?;
             capacity.add_offsets(registered.gathers());
         }

@@ -10,6 +10,7 @@
 //! one coordinate only in characteristic 2. The `JoltField` bound does not
 //! enforce that; the protocol instantiates every helper at `F128`.
 
+use crate::domain::ActivityRuns;
 use crate::field::add_product;
 use crate::ids::Router;
 use crate::public::routes::Factor;
@@ -127,6 +128,20 @@ pub(crate) fn dyadic_span<F: JoltField>(
             actual: point.len(),
         })?;
     Ok((low, eq_index(high, (first >> log) as usize)?))
+}
+
+/// A class's activity at `point` as runs of the records host's activity, one per rank span
+/// `(first, log)` of the class, whose first rank is the host's `host`.
+pub(crate) fn activity_runs(
+    point: &[F128],
+    host: u64,
+    spans: impl IntoIterator<Item = (u64, u32)>,
+) -> Result<ActivityRuns, PointsError> {
+    let run = |(first, log)| {
+        let (low, scale) = dyadic_span(point, log, first)?;
+        Ok((host + first, low.to_vec(), scale))
+    };
+    spans.into_iter().map(run).collect()
 }
 
 /// `eq(point, index)` for an `index` below `2^point.len()`.

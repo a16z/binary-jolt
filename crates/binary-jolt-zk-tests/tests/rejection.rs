@@ -5,9 +5,25 @@
     reason = "a panic is how a test fails"
 )]
 
+#[expect(
+    dead_code,
+    reason = "the shared guest builders serve the prover's tests"
+)]
+#[path = "../../binary-jolt-prover/tests/support/bigint_fixture.rs"]
+mod bigint_fixture;
+#[expect(
+    dead_code,
+    reason = "the shared guest builders serve the prover's tests"
+)]
+#[path = "../../binary-jolt-prover/tests/support/binary_multiply.rs"]
+mod binary_fixture;
+use binary_jolt_trace as segment_replay;
+
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Mutex;
+
+use bigint_fixture::{Call, MBlock};
 
 use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -19,6 +35,7 @@ use binary_jolt_prover::test_programs::{
 use binary_jolt_verifier::admission::descriptor::{ContinuationScope, RegistrationDescriptor};
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdvicePolicy;
+use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError as Error, ProofDecodeError};
 use binary_jolt_verifier::format::FormatError;
 use binary_jolt_verifier::grinding::GrindingError;
@@ -471,4 +488,55 @@ fn kind_8_changed_auxiliary_rows_fail_at_the_joint_opening() {
     let error = verify(&proof, &context, verifier).unwrap_err();
     let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
     assert!(joint_opening, "{error:?}");
+}
+
+// keep: (e) a kind-8 proof of three MulMod calls, one rank below their class's capacity, whose
+// prover sends a membership mass one above the honest one fails at the joint opening.
+#[test]
+fn kind_8_forged_membership_mass_fails_at_the_joint_opening() {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let calls: Vec<_> = (3..6)
+        .map(|x| Call::MulMod(0, [x, 0, 0, 0], [5, 0, 0, 0]))
+        .collect();
+    let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
+    let guest = trace(8, &calls, configuration, MBlock::Run(&[]), None, &admission);
+    let (zk, statement) = (&guest.preprocessing, &guest.statement);
+    let mut change = Change {
+        at: ("bigint.membership", Message::Output, 0),
+        field: 0,
+        hit: false,
+    };
+    let changes: Changes<_> = (&mut change, zero_traces, |_| {});
+    let (backend, secret) = (BinaryJoltBackend::optimized(), (Seed::new([7; 32]), None));
+    let proof = prove_changed(zk, statement, &guest.witness, &backend, secret, changes).unwrap();
+    assert!(change.hit);
+    let verifier = zk.verifier();
+    let digest = verifier.admission().selected_row().digest();
+    let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0).unwrap();
+    let error = verify(&proof, &context, verifier).unwrap_err();
+    let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
+    assert!(joint_opening, "{error:?}");
+    // The sent mass is obliged to the records host's activity over the class's one rank span.
+    let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
+    let shape = (header.log_T, header.log_K_ram);
+    let front = Front::new(verifier, statement, shape, header.reservations.clone()).unwrap();
+    let recorded = front
+        .rows(&front.plan().unwrap(), &proof, &context)
+        .unwrap();
+    let block = vec![F128::from_raw(0); recorded.relation().num_witness];
+    let obligations = recorded.resolve(&block).unwrap().obligations;
+    let activity = obligations.iter().filter_map(|(id, _, read)| {
+        let TraceRead::Activity { runs } = read else {
+            return None;
+        };
+        Some((&*id.producer().stage, runs.len()))
+    });
+    let activity: Vec<_> = activity.collect();
+    let masses = (activity.iter()).filter(|(stage, _)| *stage == "bigint.membership");
+    assert_eq!(
+        masses.collect::<Vec<_>>(),
+        [&("bigint.membership", 1)],
+        "{activity:?}"
+    );
 }

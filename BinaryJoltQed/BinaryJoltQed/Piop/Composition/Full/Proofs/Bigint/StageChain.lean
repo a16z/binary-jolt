@@ -22,7 +22,7 @@ All paths are under `crates/binary-jolt-verifier/src/`.
    record point per class. Then one coefficient per native endpoint, then two per class for
    the membership gathers. It checks that every class has port tiles.
    `verifier/commitments/stream.rs::read_body`, `:164-167`, `bitz/bridge/bigint.rs:296`
-   (`RegisteredBigint::register`), draws at `bitz/bridge/bigint.rs:302`, `:350` and `:367`.
+   (`RegisteredBigint::with_masses`), draws at `bitz/bridge/bigint.rs:302`, `:350` and `:367`.
 4. **Sparse prologue** (host: `spartan.outer`). The outer batch hosts the front's sparse
    prologue. Its draws are the outer batch's.
    `verifier/commitments/stream.rs::outer_stream`.
@@ -279,7 +279,7 @@ def rust : BigintPart → String
   | adviceClaims =>
     "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :156"
   | registration =>
-    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register, :296"
+    "crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses, :296"
   | sparsePrologue =>
     "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :186"
   | slotGathers => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :222"

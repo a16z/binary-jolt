@@ -346,6 +346,15 @@ impl FamilyDescriptor {
         }
     }
 
+    /// The declared capacities under either declaration form.
+    pub(crate) fn declared_reservations(&self) -> Result<Cow<'_, Reservations>, ProofDecodeError> {
+        #[cfg(any(test, feature = "shape-replay"))]
+        if let Some(reserved) = self.reservations() {
+            return Ok(Cow::Borrowed(reserved));
+        }
+        Ok(Cow::Owned(self.records()?.reservations()))
+    }
+
     fn clear_declarations(&self) -> Option<&RecordEntries> {
         let clear = self.declarations.as_ref().map(Declarations::clear);
         clear.and_then(Result::ok).map(Arc::as_ref)
@@ -460,11 +469,7 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
 
     /// The declared capacities, under either declaration form.
     pub fn declared_capacities(&self) -> Result<Cow<'_, Reservations>, ProofDecodeError> {
-        #[cfg(any(test, feature = "shape-replay"))]
-        if let Some(reserved) = self.families.reservations() {
-            return Ok(Cow::Borrowed(reserved));
-        }
-        Ok(Cow::Owned(self.records()?.reservations()))
+        self.families.declared_reservations()
     }
 
     /// The declarations under either form: clear entries with their live

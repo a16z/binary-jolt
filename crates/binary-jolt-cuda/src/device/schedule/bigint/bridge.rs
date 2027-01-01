@@ -24,7 +24,7 @@ use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_verifier::bitz::bigint::BigintPlacement;
 use binary_jolt_verifier::bitz::bridge::bigint::{
-    increment_claim, BigintBridgeProof, BigintCycleValues, RegisteredBigint,
+    increment_claim, membership_points, BigintBridgeProof, BigintCycleValues, RegisteredBigint,
 };
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
 use binary_jolt_verifier::bitz::bridge::claims::{PendingCycleClaim, SourceId};
@@ -2021,8 +2021,14 @@ impl ResidentBigintBridge for ResidentBridge {
             )));
         }
         let endpoints = &leaves.bigint_native;
-        let registered =
-            RegisteredBigint::register(&ClearDomain, placement, endpoints, (transcript, vectors))?;
+        let taus = membership_points(placement, (&mut *transcript, &mut *vectors))?;
+        let registered = RegisteredBigint::with_masses(
+            &ClearDomain,
+            placement,
+            endpoints,
+            (taus, None),
+            transcript,
+        )?;
         if let Some(session) = &session {
             session
                 .record_gathers(registered.gathers())

@@ -119,7 +119,7 @@ front's result claims a value for a weighted sum of RAM words; it is true when i
 the RAM pairing of its weights minus its value, vanishes. The registration adds each endpoint,
 at its own coefficient, to the `RamPre` or `RamPost` gather.
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::BigintNativeEndpoint`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def EndpointsTrue (s : Shape) (i : H.Instance s) (f : C.Fronted s) (d : (H.Bundle s).Data) :
     Prop :=
   ∀ e ∈ C.endpoints s i f, e.residual (C.sources s) d = 0
