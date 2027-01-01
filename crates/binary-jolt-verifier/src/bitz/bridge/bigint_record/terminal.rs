@@ -508,8 +508,7 @@ mod tests {
                                 F128::from_raw(u128::from(bit));
                         }
                         let reads = certificate.relation.reads().map(|r| r.evaluate(&folded));
-                        let reads = reads.collect::<Result<Vec<_>, _>>().unwrap();
-                        let mut values = active.bigint_outputs(&vertex, &reads).unwrap();
+                        let mut values = reads.collect::<Result<Vec<_>, _>>().unwrap();
                         let dead = rank == live as usize && dead_active;
                         values.push(F128::from_raw(u128::from(rank < live as usize || dead)));
                         active
