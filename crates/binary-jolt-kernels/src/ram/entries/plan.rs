@@ -101,6 +101,28 @@ pub(super) struct Sink<'a> {
     pub(super) cursor: usize,
     pub(super) store_cursor: usize,
 }
+
+/// The final phase has one group. In a two-phase port trace, consecutive
+/// entries in the same source group share a route. A run with any number
+/// of updates also has just one store route.
+pub(super) struct FinalEntries<const PORTS: bool> {
+    pub(super) count: u32,
+    shift: usize,
+    previous: usize,
+    has_store: bool,
+}
+
+impl<const PORTS: bool> FinalEntries<PORTS> {
+    pub(super) fn new(shift: usize) -> Self {
+        Self {
+            count: 0,
+            shift,
+            previous: usize::MAX,
+            has_store: false,
+        }
+    }
+}
+
 impl Sink<'_> {
     pub(super) fn split(self, entries: usize, stores: usize, later: usize) -> (Self, Self) {
         let (weights, weights_tail) = self.weights.split_at_mut(entries);
@@ -136,29 +158,32 @@ impl Sink<'_> {
     /// Appends an entry when there is exactly one later phase with one group,
     /// using register-resident entry and store counters instead of `Cursors`.
     #[inline(always)]
-    pub(super) fn push_single_final(
+    pub(super) fn push_single_final<const PORTS: bool>(
         &mut self,
         address: usize,
         weight: F128,
         increment: Option<F128>,
-        next_entry: &mut u32,
+        next_entry: &mut FinalEntries<PORTS>,
         next_store: &mut u32,
     ) {
         let slot = self.cursor;
         self.cursor = slot + 1;
         self.weights[slot] = weight;
         self.addresses[slot] = address as u32;
-        let route = *next_entry;
-        *next_entry = route.wrapping_add(1);
-        self.routes[slot] = route;
+        let group = address >> next_entry.shift;
+        let same = PORTS && group == next_entry.previous;
+        next_entry.previous = group;
+        next_entry.has_store &= same;
+        next_entry.count = next_entry.count.wrapping_add(u32::from(!same));
+        self.routes[slot] = next_entry.count.wrapping_sub(1);
         if let Some(increment) = increment {
             let store_slot = self.store_cursor;
             self.store_cursor = store_slot + 1;
             self.stores[slot] = 1;
             self.increments[store_slot] = increment;
-            let store_route = *next_store;
-            *next_store = store_route.wrapping_add(1);
-            self.store_routes[store_slot] = store_route;
+            *next_store = next_store.wrapping_add(u32::from(!next_entry.has_store));
+            next_entry.has_store = true;
+            self.store_routes[store_slot] = next_store.wrapping_sub(1);
         } else {
             self.stores[slot] = 0;
         }

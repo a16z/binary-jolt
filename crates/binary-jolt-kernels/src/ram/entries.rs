@@ -6,10 +6,10 @@
 mod build;
 mod plan;
 
-use super::{retire_address_data, RamError};
+use super::{retire_address_data, RamError, ZERO};
 use crate::par::CycleChunks;
 use crate::round::eq::eq_table;
-use jolt_field::F128;
+use jolt_field::{Accumulator, F128Accumulator, F128};
 use jolt_utils::unsafe_allocate_zero_vec;
 use plan::{Plan, Sink};
 use rayon::prelude::*;
@@ -25,7 +25,8 @@ pub(super) struct Group {
 /// Entries bound through the earlier phases and ordered for the current one.
 /// Each later phase has a plan, and each entry and store a route per later
 /// phase: its slot inside its `(range, group)` interval there. Construction
-/// assigns the routes in cycle order, so a repartition is one scatter.
+/// assigns routes in cycle order. Consecutive entries with the same final
+/// address may share a route when there are just two phases.
 pub(super) struct Entries {
     pub(super) weights: Vec<F128>,
     pub(super) addresses: Vec<u32>,
@@ -40,6 +41,8 @@ pub(super) struct Entries {
     /// The current phase's plan, then each later phase's.
     plans: Vec<Plan>,
     pub(super) protection: Vec<(u32, F128)>,
+    /// Within-run products by projected address, only in the final phase.
+    diagonal: Vec<F128>,
     /// The previous phase's columns, which the next repartition overwrites.
     spare: Option<Columns>,
 }
@@ -135,6 +138,73 @@ impl CycleEq {
 }
 
 impl Entries {
+    /// The route visits a single projected address. Keep all ordered pairs
+    /// inside the run as the coefficient of its squared selector. Other
+    /// runs see only the two totals, in the same chronological order.
+    #[inline(never)]
+    fn project_final(
+        &self,
+        sink: &mut Sink<'_>,
+        entries: Range<usize>,
+        stores: Range<usize>,
+        bound: &[F128],
+    ) -> F128 {
+        let mut i = entries.start;
+        let mut j = stores.start;
+        let mut diagonal = F128Accumulator::default();
+        while i < entries.end {
+            let key = self.addresses[i];
+            let route = self.routes[i];
+            let slot = route as usize;
+            let prev = j;
+            let mut value = ZERO;
+            let mut delta = ZERO;
+            loop {
+                let a = self.addresses[i] as usize;
+                let w = bound[a & (bound.len() - 1)];
+                let read = self.weights[i] * w;
+                value += read;
+                if prev != j {
+                    diagonal.fmadd(delta, read);
+                }
+                if self.stores[i] != 0 {
+                    delta += self.increments[j] * w;
+                    j += 1;
+                }
+                i += 1;
+                if i == entries.end || self.routes[i] != route {
+                    break;
+                }
+            }
+            sink.weights[slot] = value;
+            sink.addresses[slot] = key;
+            sink.stores[slot] = u8::from(j != prev);
+            if j != prev {
+                sink.increments[self.store_routes[prev] as usize] = delta;
+            }
+        }
+        debug_assert_eq!(j, stores.end);
+        diagonal.reduce()
+    }
+
+    pub(super) fn run_terms(&mut self, bind: Option<F128>) -> [F128; 2] {
+        let c = &mut self.diagonal;
+        if c.is_empty() {
+            return [ZERO; 2];
+        }
+        if let Some(r) = bind {
+            // For a square, the high and low factors are r^2 and 1+r^2.
+            crate::simd::fold(c, r * r);
+            c.truncate(c.len() / 2);
+        }
+        let (mut left, mut right) = (ZERO, ZERO);
+        for &[x, y] in c.as_chunks::<2>().0 {
+            left += x;
+            right += y;
+        }
+        [left, left + right]
+    }
+
     /// The current phase's groups in address order.
     pub(super) fn groups(&self) -> &[Group] {
         &self.plans[0].groups
@@ -145,30 +215,34 @@ impl Entries {
         (self.plans[0].shift - start, self.plans.len() == 1)
     }
 
-    /// Moves to the next phase, binding the current one, whose eq table over
-    /// its challenges is `bound`.
+    /// Binds the current phase and returns whether consecutive entries
+    /// were combined while moving into the last phase.
     #[inline(never)]
-    pub(super) fn repartition(&mut self, bound: &[F128], log_t: usize) {
+    pub(super) fn repartition(&mut self, bound: &[F128], log_t: usize) -> bool {
         let previous = self.plans.remove(0);
         let start = previous.shift - bound.len().ilog2() as usize;
         let bound_mask = bound.len() - 1;
         let later = self.plans.len();
         let carried = later - 1;
         let plan = &self.plans[0];
+        let [entries, stores] = plan.totals();
+        let combined = entries < self.weights.len();
+        debug_assert!(!combined || (start == 0 && self.spare.is_none() && later == 1));
         let mut columns = match self.spare.take() {
             Some(mut spare) => {
                 spare.routes.truncate(self.weights.len() * carried);
                 spare.store_routes.truncate(self.increments.len() * carried);
                 spare
             }
-            None => Columns::new(self.weights.len(), self.increments.len(), carried),
+            None => Columns::new(entries, stores, carried),
         };
         let shift = plan.shift - previous.shift;
         let mut sinks = columns.sinks(plan, carried);
-        sinks
+        let parts: Vec<_> = sinks
             .par_chunks_mut(plan.groups.len())
             .enumerate()
-            .for_each(|(range, sinks)| {
+            .map(|(range, sinks)| {
+                let mut corrections = Vec::new();
                 let single_target = plan.groups.len() == 1;
                 for (source, group) in previous.groups.iter().enumerate() {
                     let (entries, stores) = previous.interval(source, range);
@@ -180,6 +254,13 @@ impl Entries {
                     } else {
                         &mut sinks[plan.slot(group.number >> shift)]
                     };
+                    if combined {
+                        corrections.push((
+                            group.number,
+                            self.project_final(sink, entries, stores, bound),
+                        ));
+                        continue;
+                    }
                     let mut store = stores.start;
                     match (later, carried) {
                         (1, 0) => {
@@ -251,8 +332,19 @@ impl Entries {
                         }
                     }
                 }
-            });
+                corrections
+            })
+            .collect();
         drop(sinks);
+        if combined {
+            self.diagonal = vec![ZERO; 1 << shift];
+            for part in parts {
+                for (i, x) in part {
+                    self.diagonal[i] += x;
+                }
+            }
+        }
+
         let old = Columns {
             weights: std::mem::replace(&mut self.weights, columns.weights),
             addresses: std::mem::replace(&mut self.addresses, columns.addresses),
@@ -266,5 +358,6 @@ impl Entries {
         } else {
             retire_address_data(log_t, old);
         }
+        combined
     }
 }

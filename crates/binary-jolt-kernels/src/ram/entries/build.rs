@@ -1,4 +1,4 @@
-use super::plan::{Cursors, Plan};
+use super::plan::{Cursors, FinalEntries, Plan};
 use super::{Columns, CycleEq, Entries};
 use crate::memory::ports::RamPortEntry;
 use crate::memory::MemoryTrace;
@@ -204,7 +204,7 @@ impl Entries {
                 let mut run_lo = ZERO;
                 let mut run_acc = ZERO;
                 if single_final_group {
-                    let mut next_entry = 0_u32;
+                    let mut next_entry = FinalEntries::<PORTS>::new(first.shift);
                     let mut next_store = 0_u32;
                     let mut high_val = ZERO;
                     let mut last_hi = usize::MAX;
@@ -279,7 +279,7 @@ impl Entries {
                             };
                         }
                     });
-                    later[0].counts[0] = [next_entry, next_store];
+                    later[0].counts[0] = [next_entry.count, next_store];
                 } else {
                     walk.visit::<PORTS>(range, |event| match event {
                         Event::PortRead { address, weight } => {
@@ -358,6 +358,7 @@ impl Entries {
             store_routes: columns.store_routes,
             plans,
             protection: Vec::new(),
+            diagonal: Vec::new(),
             spare: None,
         };
         if protect {
