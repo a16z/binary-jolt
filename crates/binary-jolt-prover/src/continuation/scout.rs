@@ -1,6 +1,6 @@
 //! Executable continuation planning and expansion.
 
-use super::scheduler::{self, Task};
+use super::scheduler::{self, Capacity, Lease, Task};
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::{
@@ -320,7 +320,7 @@ impl SegmentSampler {
 }
 
 pub struct PlannedChunk {
-    queued: Option<scheduler::Lease>,
+    queued: Option<Lease>,
     cut: CutChunk,
     start: Checkpoint,
     end: Checkpoint,
@@ -401,7 +401,7 @@ struct PlannedFragment {
 impl PlannedChunk {
     /// Charge the segment log and both indexes until the packer releases them.
     #[doc(hidden)]
-    pub fn queue(&mut self, capacity: &Arc<scheduler::Capacity>) {
+    pub fn queue(&mut self, capacity: &Arc<Capacity>) {
         let bytes = self.data.heap_bytes()
             + self.fragments.capacity() * size_of::<PlannedFragment>()
             + self.fragment_record_offsets.capacity() * size_of::<u64>();

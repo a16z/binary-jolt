@@ -6,7 +6,7 @@ use std::{
     cell::RefCell,
     cmp::Reverse,
     collections::BTreeSet,
-    io,
+    io::{Error as IoError, Result as IoResult},
     marker::PhantomData,
     panic::{catch_unwind, AssertUnwindSafe},
     rc::Rc,
@@ -308,14 +308,14 @@ pub fn spawn<'scope, 'env, T: Send + 'scope>(
     scope: &'scope Scope<'scope, 'env>,
     task: Task,
     work: impl FnOnce() -> T + Send + 'scope,
-) -> io::Result<ScopedJoinHandle<'scope, T>> {
+) -> IoResult<ScopedJoinHandle<'scope, T>> {
     builder(task).spawn_scoped(scope, Ticket::new(task).worker(work))
 }
 
 pub fn submit<T: Send + 'static>(
     task: Task,
     work: impl FnOnce() -> T + Send + 'static,
-) -> io::Result<JoinHandle<T>> {
+) -> IoResult<JoinHandle<T>> {
     builder(task).spawn(Ticket::new(task).worker(work))
 }
 
@@ -324,7 +324,7 @@ pub fn join<A: Send, B, E>(
     right: (Task, &'static str, impl FnOnce() -> Result<B, E>),
 ) -> Result<(A, B), E>
 where
-    E: From<io::Error> + From<&'static str> + Send,
+    E: From<IoError> + From<&'static str> + Send,
 {
     thread::scope(|scope| {
         let job = spawn(scope, left.0, left.2)?;
@@ -367,7 +367,7 @@ pub fn stream<T: Send, R: Send, E: From<&'static str> + Send>(
 
 #[cfg(test)]
 mod tests {
-    use super::{block, run, spawn, stream, Capacity, Task};
+    use super::{block, run, spawn, stream, Capacity, IoError, IoResult, Task};
     use std::{sync::mpsc::channel, thread};
 
     // keep: (c) outgoing snapshots remain live until the successor has sealed.
@@ -415,7 +415,7 @@ mod tests {
 
     // keep: (c) the longest ready chain runs first and equal priorities preserve submission order.
     #[test]
-    fn copy_queue_orders_ready_work() -> std::io::Result<()> {
+    fn copy_queue_orders_ready_work() -> IoResult<()> {
         let _block = block();
         let (tx, rx) = channel();
         thread::scope(|scope| {
@@ -430,7 +430,7 @@ mod tests {
                         let _ = tx.send(id);
                     })?;
                 }
-                Ok::<_, std::io::Error>(())
+                Ok::<_, IoError>(())
             })
         })?;
         drop(tx);
