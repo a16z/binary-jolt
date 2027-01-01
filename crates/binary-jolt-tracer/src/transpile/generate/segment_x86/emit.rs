@@ -1329,8 +1329,6 @@ fn emit_binary_multiply(
 
 fn cold_load_helper(kind: Kind) -> &'static str {
     match kind {
-        Kind::LBU => "jolt_x86_cold_load_lbu",
-        Kind::LB => "jolt_x86_cold_load_lb",
         Kind::LHU => "jolt_x86_cold_load_lhu",
         Kind::LH => "jolt_x86_cold_load_lh",
         Kind::LWU => "jolt_x86_cold_load_lwu",
@@ -1557,8 +1555,11 @@ fn emit_load(
             mem64(OFF_LOAD_SPAN),
         )
         .unwrap();
-        if w > 1 || !matches!(rd, RegLoc::Zero) {
+        if w > 1 {
             out.push_str("mov ecx,eax\nand ecx,7\n");
+        } else if !matches!(rd, RegLoc::Zero) {
+            // SHRX uses only six bits. Both window bases are word aligned.
+            out.push_str("mov ecx,eax\n");
         }
         if w == 2 {
             if allow_misaligned {
@@ -1575,7 +1576,11 @@ fn emit_load(
         }
         out.push_str("shr rax,3\n");
         emit_max_word(out, "rax");
-        out.push_str("mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n");
+        out.push_str("mov rdx,[r14+rax*8]\n");
+        if w == 1 && domain.is_none() {
+            writeln!(out, ".L_byte_{id}:").unwrap();
+        }
+        out.push_str("mov [r13],rdx\nadd r13,8\n");
         if !matches!(rd, RegLoc::Zero) {
             out.push_str("shl ecx,3\nshrx rdx,rdx,rcx\n");
             match (w, signed) {
@@ -1600,8 +1605,22 @@ fn emit_load(
 
     // Cold stubs in `.text.unlikely` and descriptor in `.rodata`.
     writeln!(cold, ".L_cold_{id}:").unwrap();
+    if w == 1 && domain.is_none() {
+        // The cached advice span excludes partial words. Until a RAM access
+        // establishes a higher maximum the general path must observe the word.
+        writeln!(
+            cold,
+            "add rax,{}\nsub rax,{}\ncmp rax,{}\njae 1f\ntest r15,r15\njs 1f\n\
+             mov ecx,eax\nand rax,-8\nadd rax,{}\nmov rdx,[rax]\njmp .L_byte_{id}\n1:",
+            mem64(OFF_LOAD_LO),
+            mem64(OFF_IO0_LO),
+            mem64(OFF_IO0_SPAN),
+            mem64(OFF_IO0_PTR),
+        )
+        .unwrap();
+    }
     emit_load_reg(cold, "rax", "eax", rs1);
-    if domain.is_none() {
+    if w > 1 && domain.is_none() {
         let helper = cold_load_helper(kind);
         writeln!(cold, "lea rcx,[rip+.L_desc_{id}]\ncall {helper}").unwrap();
     } else {
@@ -3018,12 +3037,7 @@ fn emit_dispatch_asm(
 
     // Specialized zero-spill cold load helpers for `domain.is_none()` loads.
     // Use only scratch regs (`rax`, `rcx`, `rdx`) for L1 Zicclsm RAM straddles and L2 `io_regions[0]`.
-    s.push_str(
-        ".L_cl_fb:\n\
-         xor edx,edx\n\
-         jmp jolt_x86_cold_access\n\
-         .L_cl_fb_saved:\n",
-    );
+    s.push_str(".L_cl_fb_saved:\n");
     writeln!(
         s,
         "mov rax,{}\nmov rcx,{}\nxor edx,edx\njmp jolt_x86_cold_access",
@@ -3031,37 +3045,6 @@ fn emit_dispatch_asm(
         mem64(OFF_COLD_DESC),
     )
     .unwrap();
-    for (name, ext) in [("lbu", "movzx edx,dl"), ("lb", "movsx rdx,dl")] {
-        writeln!(
-            s,
-            ".globl jolt_x86_cold_load_{name}\n\
-             .hidden jolt_x86_cold_load_{name}\n\
-             jolt_x86_cold_load_{name}:\n\
-             movsxd rdx,dword ptr [rcx+24]\n\
-             add rdx,rax\n\
-             sub rdx,{}\n\
-             cmp rdx,{}\n\
-             jae .L_cl_fb\n\
-             cmp r15,0\n\
-             jl .L_cl_fb\n\
-             mov rax,rdx\n\
-             and rax,-8\n\
-             add rax,{}\n\
-             mov rax,[rax]\n\
-             mov [r13],rax\n\
-             add r13,8\n\
-             and edx,7\n\
-             shl edx,3\n\
-             mov ecx,edx\n\
-             shrx rdx,rax,rcx\n\
-             {ext}\n\
-             ret",
-            mem64(OFF_IO0_LO),
-            mem64(OFF_IO0_SPAN),
-            mem64(OFF_IO0_PTR),
-        )
-        .unwrap();
-    }
     for (name, w, ext) in [
         ("lhu", 2_u32, "movzx edx,dx\n"),
         ("lh", 2_u32, "movsx rdx,dx\n"),
