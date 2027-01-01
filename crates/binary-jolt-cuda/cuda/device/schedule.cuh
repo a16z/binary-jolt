@@ -6,7 +6,7 @@
 
 namespace bjg {
 
-enum Op : uint32_t { Label, Absorb, Round, Digest, Grind, Squeeze, Indices, Skip, Finish };
+enum Op : uint32_t { Label, Absorb, Round, Digest, Grind, Squeeze, Indices, Skip, Finish, Word };
 enum Failure : uint64_t { Nonce = 1, RoundWidth = 3 };
 
 // These layouts match the Rust launch arguments.
@@ -18,24 +18,6 @@ struct Command {
 };
 static_assert(sizeof(Command) == 56);
 static_assert(alignof(Command) == 8 && offsetof(Command, limit) == 16 && offsetof(Command, words) == 24);
-
-struct DenseTail {
-  const F128 *left, *right;
-  struct Pair { F128 *left, *right; } halves[2];
-  uint64_t n;
-  const F128* challenge;
-
-  __host__ __device__ RoundBind advance() {
-    const RoundBind bind = {challenge, 0, 0, halves[0].left, halves[0].right};
-    left = bind.left;
-    right = bind.right;
-    n = (n + 1) / 2;
-    halves[0] = halves[1];
-    halves[1] = {bind.left, bind.right};
-    return bind;
-  }
-};
-static_assert(sizeof(DenseTail) == 64);
 
 constexpr uint32_t kAbsent = UINT32_MAX;
 
@@ -56,6 +38,9 @@ __device__ void execute_op(const Command& op, uint32_t index, F128* data, Sponge
   switch (op.tag) {
     case Label:
       if (t < 32) sponge_absorb(sponge, op.words, 4);
+      break;
+    case Word:
+      if (t < 32) sponge_absorb(sponge, op.words, 1);
       break;
     case Absorb: {
       const F128* message = data + op.a;
@@ -128,26 +113,13 @@ __device__ void execute_op(const Command& op, uint32_t index, F128* data, Sponge
 }
 
 __global__ void run_schedule(const Command* ops, uint32_t begin, uint32_t end, F128* data,
-                             Sponge* sponge, F128* wire, uint32_t native_width,
-                             DenseTail dense, F128Mul mul) {
+                             Sponge* sponge, const F128* wire, uint32_t native_width) {
   if (begin == 0) init_sponge(*sponge, data);
   if (__syncthreads_or(threadIdx.x == 0 && data[0].lo != 0)) return;
   for (uint32_t i = begin; i < end; ++i) {
     const Command& op = ops[i];
-    if (op.tag == Round && dense.left != nullptr) {
-      native_width = 2;
-      const DenseTail before = dense;
-      const Quadratic round = dense.challenge == nullptr
-          ? accumulate_round(dense.left, dense.right, dense.n, mul)
-          : accumulate_bound_round(before.left, before.right, before.n, dense.advance(), mul);
-      F128 sums[3] = {round.at_zero.reduce(), round.at_one.reduce(), round.leading.reduce()};
-      block_reduce(sums);
-      if (threadIdx.x == 0) round.write(sums, mul, wire, true);
-      __syncthreads();
-    }
     execute_op(op, i, data, *sponge, wire, native_width);
     if (__syncthreads_or(threadIdx.x == 0 && data[0].lo != 0)) return;
-    if (op.tag == Squeeze && op.limit != 0) dense.challenge = data + op.out;
   }
 }
 
@@ -266,25 +238,10 @@ void grind_schedule(const Command* ops, uint32_t begin, uint32_t index, F128* da
 
 using namespace bjg;
 
-extern "C" int bjg_round(const void*, const void*, uint64_t, const RoundBind*, void*, uint64_t,
-                         void*, void*, bool, const void*);
-
-extern "C" int bjg_schedule_round(DenseTail* dense, void* scratch, uint64_t partials,
-                                  void* out, void* stream) {
-  const DenseTail before = *dense;
-  RoundBind binding;
-  if (before.challenge != nullptr) binding = dense->advance();
-  return bjg_round(before.left, before.right, before.n,
-      before.challenge == nullptr ? nullptr : &binding, scratch, partials, out, stream, true,
-      nullptr);
-}
-
 extern "C" int bjg_schedule(const Command* ops, uint32_t begin, uint32_t end, F128* data,
-                            Sponge* sponge, F128* round, uint32_t native_width,
-                            const DenseTail* dense, void* stream) {
+                            Sponge* sponge, F128* round, uint32_t native_width, void* stream) {
   run_schedule<<<1, kBlockThreads, 0, cudaStream_t(stream)>>>(
-      ops, begin, end, data, sponge, round, native_width,
-      dense != nullptr ? *dense : DenseTail{}, multiplier());
+      ops, begin, end, data, sponge, round, native_width);
   return cudaGetLastError();
 }
 

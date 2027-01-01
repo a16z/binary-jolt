@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::device::schedule::outer::equality;
-use binary_jolt_arith::{BitsRow, Bytecode, Configuration, Layout};
+use binary_jolt_arith::{BitsRow, Configuration, Layout};
 use binary_jolt_kernels::memory::{CycleWeights, RowWeight};
 use binary_jolt_kernels::pair_sum::{BytecodePairs, PairSelector};
 use binary_jolt_transcript::schedule::{run_host, OpSink, ProducerInputs, RoundMessage};
@@ -14,8 +14,6 @@ use jolt_field::Zero;
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::ProveRounds;
 use jolt_transcript::{protocol_tag, TAG_BYTES};
-
-mod records;
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"folded memory bytecode");
 
@@ -44,17 +42,57 @@ fn schedule(log_k: usize, configuration: Configuration) -> BytecodeSchedule {
     BytecodeSchedule::new(&batch, &claims, &challenges).unwrap()
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct SyntheticTables {
+    public: Vec<F128>,
+    pub(super) indices: Option<Vec<F128>>,
+    eq: Vec<F128>,
+    rows: Vec<F128>,
+}
+
+impl SyntheticTables {
+    pub(super) fn values(&self, role: usize) -> Option<&[F128]> {
+        match role {
+            0 => Some(&self.public),
+            INDEX_ROLE => self.indices.as_deref(),
+            5 => Some(&self.eq),
+            STATIC_ROWS_ROLE if self.indices.is_some() => Some(&self.rows),
+            _ => None,
+        }
+    }
+
+    pub(super) fn fit(&self, geometry: Geometry) -> bool {
+        self.public.len() == geometry.fields()[0]
+            && self.eq.len() == geometry.eq_fields()
+            && match &self.indices {
+                Some(indices) => {
+                    indices.len() == geometry.index_fields()
+                        && self.rows.len() == geometry.fields()[STATIC_ROWS_ROLE]
+                }
+                None => self.rows.is_empty(),
+            }
+    }
+}
+
 /// Random inputs at `geometry`, with the dense `R` tables the scatter must
 /// produce and the native sum they give.
 struct Fixture {
-    inputs: BytecodeInputs,
+    geometry: Geometry,
+    scalars: Scalars,
+    tables: SyntheticTables,
     weights: [Vec<F128>; PAIRS],
     words: Vec<BitsRow>,
     claim: F128,
 }
 
+enum IndexPattern {
+    Mixed,
+    Repeated,
+    Distinct,
+}
+
 impl Fixture {
-    fn new(geometry: Geometry, seed: u64) -> Self {
+    fn new(geometry: Geometry, seed: u64, pattern: IndexPattern) -> Self {
         let (cycles, rows) = (geometry.cycles(), geometry.rows());
         let point = |k: u64| -> Vec<F128> {
             (0..geometry.log_t() as u64)
@@ -67,7 +105,13 @@ impl Fixture {
             0..3 => rows - 1,
             _ => (field(seed ^ t as u64).to_raw() as usize) % rows,
         };
-        let cycle_rows: Vec<_> = (0..cycles).map(|t| index(t) as u32).collect();
+        let cycle_rows: Vec<_> = (0..cycles)
+            .map(|t| match pattern {
+                IndexPattern::Mixed => index(t) as u32,
+                IndexPattern::Repeated => (rows - 1) as u32,
+                IndexPattern::Distinct => t as u32,
+            })
+            .collect();
         let public: Vec<_> = (0..(PUBLIC_COLUMNS * rows) as u64)
             .map(|k| field(seed << 32 | 1 << 31 | k))
             .collect();
@@ -116,8 +160,7 @@ impl Fixture {
                 .map(|chunk| F128::from_raw(fold(chunk)))
                 .collect()
         };
-        let inputs = BytecodeInputs {
-            geometry,
+        let tables = SyntheticTables {
             public,
             indices: Some(pack(
                 cycle_rows.iter().map(|&r| u128::from(r)).collect(),
@@ -125,30 +168,36 @@ impl Fixture {
             )),
             eq,
             rows: pack(words.iter().flatten().map(|&w| u128::from(w)).collect(), 64),
-            scalars,
         };
         Self {
-            inputs,
+            geometry,
+            scalars,
+            tables,
             weights,
             words,
             claim,
         }
     }
 
-    fn job(&self, plan: &BytecodePlan) -> BytecodeJob {
-        BytecodeJob::assemble(plan.clone(), self.inputs.clone(), self.claim, None).unwrap()
+    fn job(&self, plan: BytecodePlan, tables: SyntheticTables) -> BytecodeJob {
+        let inputs = BytecodeInputs {
+            geometry: self.geometry,
+            scalars: self.scalars,
+            tables: PublicTables::Synthetic(tables),
+        };
+        BytecodeJob::assemble(plan, inputs, self.claim).unwrap()
     }
 
     /// The CPU's pair-sum core over the dense tables.
     fn host(&self) -> Host {
-        let rows = self.inputs.geometry.rows();
-        let column = |c: usize| self.inputs.public[c * rows..(c + 1) * rows].to_vec();
+        let rows = self.geometry.rows();
+        let column = |c: usize| self.tables.public[c * rows..(c + 1) * rows].to_vec();
         let pairs = (0..PAIRS)
             .map(|p| (column(p), self.weights[p].clone()))
             .collect();
         let selector = PairSelector {
-            index: self.inputs.scalars.final_index,
-            factor: self.inputs.scalars.kappa,
+            index: self.scalars.final_index,
+            factor: self.scalars.kappa,
         };
         Host {
             pairs: BytecodePairs::new(pairs, column(PAIRS), selector).unwrap(),
@@ -207,61 +256,6 @@ impl OpSink for Host {
     }
 }
 
-fn compact_fixture(
-    log_k: usize,
-) -> (
-    Bytecode,
-    MemoryBytecodeBatchSumchecks<F128>,
-    MemoryBytecodeBatchInputClaims<F128>,
-    MemoryBytecodeBatchChallenges<F128>,
-) {
-    use binary_jolt_isa::decode_instruction;
-    use binary_jolt_verifier::public::routes::SHORT_VARIABLES;
-    use binary_jolt_verifier::stages::memory::bytecode::{BytecodeReadAddress, BytecodeReadPoints};
-
-    let log_t = 6;
-    let configuration = Configuration::from_mask(63).unwrap();
-    let layout = Layout::new_with_configuration(log_k, 20, 0, configuration).unwrap();
-    let profile = configuration.source_profile();
-    let base = 0x1_0000_1000;
-    let instructions = [0xfff1_8293, 0x0231_8333]
-        .into_iter()
-        .enumerate()
-        .map(|(i, word)| decode_instruction(word, base + (i * 4) as u64, false, &profile).unwrap())
-        .collect::<Vec<_>>();
-    let bytecode = Bytecode::preprocess(&instructions, &layout).unwrap();
-    let point = |n, seed| (0..n).map(|i| field(seed + i as u64)).collect::<Vec<_>>();
-    let points = BytecodeReadPoints::configured(
-        configuration,
-        &point(SHORT_VARIABLES, 1),
-        point(configuration.log_register_count(), 101),
-        point(log_t, 201),
-        point(log_t, 301),
-        point(log_t, 401),
-    )
-    .unwrap();
-    let batch = MemoryBytecodeBatchSumchecks {
-        bytecode_read_address: BytecodeReadAddress::new(
-            base,
-            log_k,
-            points,
-            base,
-            Some(base),
-            configuration,
-            bytecode.extent(),
-        )
-        .unwrap(),
-    };
-    let challenges = batch.draw_challenges(&mut tape()).unwrap();
-    let claims = MemoryBytecodeBatchInputClaims {
-        bytecode_read_address: BytecodeReadAddressInputClaims {
-            exit: challenges.bytecode_read_address.exit.map(|_| F128::zero()),
-            ..Default::default()
-        },
-    };
-    (bytecode, batch, claims, challenges)
-}
-
 mod device {
     use super::*;
     use crate::device::{Device, DeviceTable, ExpandedTrace};
@@ -271,18 +265,20 @@ mod device {
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
     fn device_runs_match_the_cpu_pair_sums() {
-        for (log_t, log_k, seed) in [
-            (1, 1, 1),
-            (5, 1, 21),
-            (6, 3, 3),
-            (8, 6, 5),
-            (12, 9, 11),
-            (16, 12, 13),
+        for (log_t, log_k, seed, pattern) in [
+            (1, 1, 1, IndexPattern::Mixed),
+            (8, 8, 7, IndexPattern::Repeated),
+            (8, 8, 9, IndexPattern::Distinct),
+            (5, 1, 21, IndexPattern::Mixed),
+            (6, 3, 3, IndexPattern::Mixed),
+            (8, 6, 5, IndexPattern::Mixed),
+            (12, 9, 11, IndexPattern::Mixed),
+            (16, 12, 13, IndexPattern::Mixed),
         ] {
             let schedule = schedule(log_k, Configuration::RV64I).schedule;
             let plan = BytecodePlan::new(&schedule, log_k).unwrap();
-            let fixture = Fixture::new(Geometry::new(log_t, log_k).unwrap(), seed);
-            let job = fixture.job(&plan);
+            let fixture = Fixture::new(Geometry::new(log_t, log_k).unwrap(), seed, pattern);
+            let job = fixture.job(plan.clone(), fixture.tables.clone());
             let host = run_host(
                 &schedule,
                 &mut tape(),
@@ -307,16 +303,16 @@ mod device {
             drop(uploaded);
             assert_eq!(run, host.unwrap(), "log T {log_t}, log K {log_k}");
             if let Some((index_id, layout)) = resident {
-                let mut inputs = fixture.inputs.clone();
-                let packed = inputs.indices.take().unwrap();
-                inputs.rows.clear();
+                let mut tables = fixture.tables.clone();
+                let packed = tables.indices.take().unwrap();
+                tables.rows.clear();
                 let indices = packed
                     .iter()
                     .flat_map(|f| (0..4).map(move |i| (f.to_raw() >> (32 * i)) as u32))
                     .collect::<Vec<_>>();
                 let index = DeviceTable::from_host(&ctx, index_id, &indices).unwrap();
                 let trace = ExpandedTrace::from_tables(Vec::new(), index);
-                let job = BytecodeJob::assemble(plan, inputs, fixture.claim, None).unwrap();
+                let job = fixture.job(plan, tables);
                 let uploaded = layout
                     .upload_resident(&job, &ctx, &trace, &fixture.words, false)
                     .unwrap();
@@ -324,41 +320,5 @@ mod device {
                 assert_eq!(uploaded.run(&start).unwrap(), run);
             }
         }
-        compact_resident_matches_dense();
-    }
-
-    fn compact_resident_matches_dense() {
-        use binary_jolt_verifier::program::encode_bytecode;
-
-        let (bytecode, batch, claims, challenges) = compact_fixture(14);
-        let log_t = batch.bytecode_read_address.public_points().r_3.len();
-        let log_k = bytecode.log_K();
-        let indices = (0..1 << log_t).map(|i| i % 2).collect::<Vec<_>>();
-        let dense = BytecodeJob::new(&batch, &claims, &challenges, &bytecode, &indices).unwrap();
-        let compact =
-            BytecodeJob::new_resident(&batch, &claims, &challenges, &bytecode, None).unwrap();
-        assert!(compact.compact_public().is_some());
-        let mut rows = vec![BitsRow::default(); 1 << log_k];
-        encode_bytecode(&bytecode, &mut rows).unwrap();
-        let mut shape = Shape::new(log_t as u32, 1, Vec::new());
-        let dense_layout =
-            BytecodeLayout::declare(&mut shape, dense.plan(), dense.geometry(), 0..=0).unwrap();
-        let index = shape.table::<u32>(indices.len(), 1..=1).unwrap();
-        let compact_layout = BytecodeLayout::declare_resident(&mut shape, log_k, 1..=1).unwrap();
-        let ctx = Device::new(0, &shape).unwrap().begin().unwrap();
-        let start = EndState::capture(&tape()).unwrap();
-        let cpu_checked = dense_layout
-            .upload(&dense, &ctx)
-            .unwrap()
-            .run(&start)
-            .unwrap();
-        let index = DeviceTable::from_host(&ctx, index, &indices).unwrap();
-        let trace = ExpandedTrace::from_tables(Vec::new(), index);
-        let staged = compact_layout
-            .upload_resident(&compact, &ctx, &trace, &rows, false)
-            .unwrap();
-        assert_eq!(staged.launches().unwrap(), 4 * log_k + 3);
-        assert_eq!(staged.run(&start).unwrap(), cpu_checked);
-        assert!(staged.run(&start).is_err());
     }
 }

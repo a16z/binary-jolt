@@ -19,7 +19,7 @@ from proof_test_results import TestCase, report_results
 # table's hash before nextest and requires a passing result for the test, whatever discovery found.
 BASELINE_SUITE = "wire"
 BASELINE_TABLE = "crates/binary-jolt-prover/tests/proof_golden/compatibility.golden"
-BASELINE_SHA256 = "7abb29d860b35e111a5387cd5da9fd736a32c31dc3c513f12ed86761c0c355b4"
+BASELINE_SHA256 = "fc0669d16bbff72986a1dc0742071468a8211d0f2a214e46fd04131391fa6a25"
 BASELINE_TEST = ("binary-jolt-prover::proof_golden", "compatibility::registered_bytes")
 
 

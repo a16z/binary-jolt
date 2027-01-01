@@ -9,9 +9,11 @@ use crate::bitz::piop::{IntegerPads, RESIDUAL_SLOTS};
 use crate::bitz::plan::{BitzVersion, IntegerClass, NONTERMINAL_R_MIN};
 use crate::commitment::StaticGeometry;
 use crate::grinding::GrindBits;
+use crate::stages::link::binary::descriptor::KeccakRecordShape;
 use crate::stages::memory::records;
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
+use binary_jolt_keccak::Shape;
 
 /// What each level's lanes hold besides their messages, and on which domain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -122,12 +124,11 @@ pub fn padding_runs(log_rows: u32, mu: u32, stream_bits: u64) -> Option<Vec<Padd
 /// advised private trace rows price its [`advice_padding_runs`].
 pub const LEAST_ADVICE_BYTES: u64 = 8;
 
-/// The nonempty padding runs of an advice source of `capacity` bytes on its main block of
-/// `2^ADVICE_MU` cells (`specs/zk-whir.md`, "Physical padding"), from the source's start
-/// in increasing bit address: the unused high bits of the last cell that the capacity
-/// fills, then the whole cells after it.
-pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
-    let bits = capacity.checked_mul(8)?;
+/// The nonempty padding runs of a source whose `bits` data bits start at main bit zero on a
+/// main block of `2^mu` cells (`specs/zk-whir.md`, "Physical padding"), in increasing bit
+/// address: the unused high bits of the last cell that the data fills, then the whole cells
+/// after it.
+pub fn source_padding_runs(bits: u64, mu: u32) -> Option<Vec<PaddingRun>> {
     let cells = bits.div_ceil(128);
     let partial = PaddingRun {
         bits: true,
@@ -137,10 +138,25 @@ pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
     let whole = PaddingRun {
         bits: false,
         start: cells,
-        len: (1u64 << Schedule::ADVICE_MU).checked_sub(cells)?,
+        len: 1u64.checked_shl(mu)?.checked_sub(cells)?,
     };
     let runs = [partial, whole].into_iter().filter(|run| run.len > 0);
     Some(runs.collect())
+}
+
+/// The padding runs of an advice source of `capacity` bytes on its main block of
+/// `2^ADVICE_MU` cells.
+pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
+    source_padding_runs(
+        capacity.checked_mul(8)?,
+        Schedule::ADVICE_MU.try_into().ok()?,
+    )
+}
+
+/// The padding runs that a BitZ auxiliary row prices on a main block of `2^mu` cells: those
+/// of a one-bit extent, which draw the most of each kind at any extent the block holds.
+pub fn priced_auxiliary_runs(mu: u32) -> Option<Vec<PaddingRun>> {
+    source_padding_runs(1, mu)
 }
 
 /// The padding runs that a private trace row of `mode` prices at `log_T` on `2^log_sheets`
@@ -517,7 +533,7 @@ pub fn committed_pads(m: usize, d_bc: usize) -> Option<u64> {
     Some(515 + 2 * m + 4 * u64::from(d_bc >= 2))
 }
 
-/// `A_t`, the crossing records that a private trace row at `log_T` prices:
+/// `A_t`, the Keccak, crossing and Xbigint records that a private trace row at `log_T` prices:
 /// `2^(log_T − 4)`, and at least the least power of two that admits one record
 /// per crossing class (`specs/zk-whir.md`, "Ordinary layout").
 pub fn classes_allowance(log_T: u32) -> Option<u64> {
@@ -535,7 +551,7 @@ pub fn classes_allowance(log_T: u32) -> Option<u64> {
 /// `log_K_bytecode ≥ 1` rounds, and [`ACTIVITY_PADS`] (`specs/zk-whir.md`, "Ordinary layout").
 pub fn crossing_pads(log_T: u32) -> Option<u64> {
     let t = u64::from(log_T);
-    let host = u64::try_from(records::pads(usize::try_from(log_T).ok()?)?).ok()?;
+    let host = u64::try_from(records::pads(usize::try_from(log_T).ok()?, 0)?).ok()?;
     let r = u64::from(classes_allowance(log_T)?.ilog2()) + 1;
     let digits = t.div_ceil(4) + u64::try_from(MAX_LOG_K_RAM.div_ceil(4)).ok()?;
     let stages = 13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1);
@@ -545,6 +561,27 @@ pub fn crossing_pads(log_T: u32) -> Option<u64> {
 /// The pads that the straddle family hosts add when they read the records host's private
 /// activity in place of their public tiles, with both straddle kinds present.
 pub const ACTIVITY_PADS: u64 = 11;
+
+/// The most pads that the Keccak classes of a private front at `log_T` add to the
+/// [`crossing_pads`] (`specs/zk-whir.md`, "Ordinary layout"): the records host's flag lanes,
+/// the GKR proof of a batch of at most [`classes_allowance`] permutations, at least
+/// `Shape::MIN_LOG_INSTANCES`, and `1100 + 16 log_T` for the other Keccak stages of both
+/// partitions (the bytecode batch, output lanes, splits and router sends, with their slots
+/// and residual cells, and a second committed sheet's `open.columns`). That last term bounds
+/// the counted plans of public fronts up to `log_T = 28` and bytecode exponent 24, with Keccak
+/// classes alone or beside every crossing class and full Zbc and Xgf128 classes, by at least
+/// 130 cells.
+pub fn keccak_pads(log_T: u32) -> Option<u64> {
+    let t = usize::try_from(log_T).ok()?;
+    let flags = records::pads(t, records::flag_width(true))? - records::pads(t, 0)?;
+    let instances = usize::try_from(classes_allowance(log_T)?.ilog2()).ok()?;
+    let shape = Shape::new(
+        instances.max(Shape::MIN_LOG_INSTANCES),
+        KeccakRecordShape::GKR_DEPTH,
+    );
+    let gkr = u64::try_from(flags + shape.ok()?.proof_len()).ok()?;
+    gkr.checked_add(1100 + 16 * u64::from(log_T))
+}
 
 /// The first bit of the Classes range in the shape stream of a public Single:
 /// after the endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p`
@@ -567,7 +604,7 @@ pub fn advice_cells(capacity: u64) -> Option<u64> {
 
 /// `W`, the shape bits of a public Single without advice: the Classes range
 /// of `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`].
-/// The reserved crossing classes fill a prefix of each column. A BitZ front's
+/// The reserved Keccak, crossing and Xbigint classes fill a prefix of each column. A BitZ front's
 /// integer pad bits `J_bits` follow these bits separately and are not counted here;
 /// the BitZ rows price them with [`bitz_pad_bits`].
 pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
@@ -637,13 +674,19 @@ pub fn bitz_pad_bits(log_T: u32) -> Option<u64> {
 
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
 /// exponent [`PRICED_BYTECODE_EXPONENT`], and on a BitZ row the [`bitz_pad_bits`] after
-/// them, plus the committed and advice cells of `mode`.
-pub fn private_trace_carry(log_T: u32, mode: CarryMode) -> Option<u64> {
+/// them, plus the committed and advice cells of `mode` and, on a row of a configuration with
+/// Xkeccak, the [`keccak_pads`].
+pub fn private_trace_carry(log_T: u32, mode: CarryMode, keccak: bool) -> Option<u64> {
     let mut shape_bits = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
     if matches!(mode, CarryMode::BitzPublic | CarryMode::BitzCommitted) {
         shape_bits = shape_bits.checked_add(bitz_pad_bits(log_T)?)?;
     }
     let carry = private_carry(log_T, shape_bits)?;
+    let carry = if keccak {
+        carry.checked_add(keccak_pads(log_T)?)?
+    } else {
+        carry
+    };
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
     match mode {

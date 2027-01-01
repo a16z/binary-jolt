@@ -3,10 +3,7 @@
 
 use std::ffi::c_void;
 
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
-#[cfg(feature = "cuda")]
 use crate::device::telemetry;
 
 /// Address coordinates a launch reads: six for a 64-register file.
@@ -16,18 +13,6 @@ pub(crate) const MAX_CYCLE_BITS: usize = 32;
 
 type In = *const c_void;
 type Out = *mut c_void;
-
-#[repr(C)]
-pub(crate) struct DeltasArgs {
-    pub(crate) operands: In,
-    pub(crate) inc: In,
-    pub(crate) initial: In,
-    pub(crate) checkpoints: Out,
-    pub(crate) chunks: u64,
-    pub(crate) chunk_len: u64,
-    pub(crate) bits: u32,
-    pub(crate) reserved: u32,
-}
 
 #[repr(C)]
 pub(crate) struct PrefixArgs {
@@ -41,11 +26,12 @@ pub(crate) struct PrefixArgs {
 pub(crate) struct ScanArgs {
     pub(crate) operands: In,
     pub(crate) inc: In,
-    pub(crate) checkpoints: In,
+    pub(crate) checkpoints: Out,
     pub(crate) eq: In,
     pub(crate) coefficients: In,
     pub(crate) partials: Out,
     pub(crate) eq_c: Out,
+    pub(crate) totals: Out,
     pub(crate) bound: [In; MAX_ADDRESS_BITS],
     pub(crate) chunks: u64,
     pub(crate) chunk_len: u64,
@@ -350,9 +336,8 @@ pub(crate) struct PairedValueTerminalArgs {
     pub(crate) len: u32,
 }
 
-const _: () = assert!(size_of::<DeltasArgs>() == 56);
 const _: () = assert!(size_of::<PrefixArgs>() == 24);
-const _: () = assert!(size_of::<ScanArgs>() == 144);
+const _: () = assert!(size_of::<ScanArgs>() == 152);
 const _: () = assert!(size_of::<AddressMessageArgs>() == 32);
 const _: () = assert!(size_of::<PackedAddressMessageArgs>() == 56);
 const _: () = assert!(size_of::<DecodeArgs>() == 168);
@@ -394,7 +379,6 @@ pub(super) use launch_seq;
 
 macro_rules! launchers {
     ($($name:ident($args:ty);)*) => {
-        #[cfg(feature = "cuda")]
         mod raw {
             use super::*;
             extern "C" {
@@ -402,22 +386,16 @@ macro_rules! launchers {
             }
         }
         $(
-            #[cfg(feature = "cuda")]
             pub(super) unsafe fn $name(args: &$args, stream: Handle) -> Status {
                 telemetry::called(stringify!($name));
                 // SAFETY: forwarded from the caller; the launcher copies `args` by value.
                 unsafe { raw::$name(args, stream) }
-            }
-            #[cfg(not(feature = "cuda"))]
-            pub(super) unsafe fn $name(_: &$args, _: Handle) -> Status {
-                ERROR_NO_DEVICE
             }
         )*
     };
 }
 
 launchers! {
-    bjg_registers_deltas(DeltasArgs);
     bjg_registers_prefix(PrefixArgs);
     bjg_registers_scan(ScanArgs);
     bjg_registers_address_message(AddressMessageArgs);

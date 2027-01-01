@@ -28,6 +28,7 @@ pub(super) enum Tag {
     Indices,
     Skip,
     Finish,
+    Word,
 }
 
 // ABI shared with cuda/device/schedule.cuh.
@@ -39,7 +40,7 @@ pub(crate) struct Command {
     pub(super) b: u32,
     pub(super) out: u32,
     limit: u64,
-    words: [u64; 4],
+    pub(super) words: [u64; 4],
 }
 
 const _: () = assert!(size_of::<Command>() == 56);
@@ -50,7 +51,7 @@ unsafe impl DeviceCopy for Command {}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Step {
-    Interpret(Option<u32>),
+    Interpret,
     Produce { op: Op, draws: usize },
     Grind(u32),
 }
@@ -84,8 +85,8 @@ impl SchedulePlan {
     /// Lowers like [`Self::new`], except that each positive grind first runs
     /// the interpreter ops since the previous launch boundary, such as the
     /// round wire it follows. Its one cooperative launch then replaces an
-    /// interpreter launch and a grind launch. A grind after a pending dense
-    /// challenge binding keeps the separate interpreter launch that carries it.
+    /// interpreter launch and a grind launch. Keep the interpreter boundary
+    /// after a round challenge draw.
     pub(super) fn with_fused_grinds(
         shape: &mut Shape,
         schedule: Schedule,
@@ -136,9 +137,10 @@ impl SchedulePlan {
             .and_then(|end| end.checked_add(1))
             .ok_or(ScheduleError::at(end, Failure::TableShape))?;
         let (mut commands, mut spans) = (Vec::new(), Vec::new());
-        let (mut rounds, mut required, mut written) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut required, mut written) = (Vec::new(), Vec::new());
         let mut begin = 0;
-        let (mut last_grind, mut last_computed, mut binding) = (None, None, None);
+        let (mut has_grind, mut has_producer, mut has_round) = (false, false, false);
+        let mut drew_challenge = false;
         let mut pending = false;
         let mut challenges = Vec::new();
         for (index, op) in schedule.ops().iter().copied().enumerate() {
@@ -150,6 +152,10 @@ impl SchedulePlan {
                         *word = u64::from_le_bytes(*bytes);
                     }
                     Tag::Label
+                }
+                Op::AbsorbWord(word) => {
+                    command.words[0] = word;
+                    Tag::Word
                 }
                 Op::Absorb { values, source, .. } => {
                     command.a = FIELDS + values.start;
@@ -179,6 +185,7 @@ impl SchedulePlan {
                         .ok_or(ScheduleError::at(index, Failure::TableShape))?;
                     command.a = slots.take(record_len, index)?;
                     command.b = width;
+                    has_round = true;
                     pending = true;
                     boundary = Some(Step::Produce {
                         op,
@@ -213,10 +220,7 @@ impl SchedulePlan {
                             .try_reserve(into.len as usize)
                             .map_err(|_| ScheduleError::at(index, Failure::TableShape))?;
                         challenges.extend(command.out..command.out + into.len);
-                        command.limit = u64::from(take(&mut pending));
-                        if command.limit != 0 {
-                            binding = Some(command.out);
-                        }
+                        drew_challenge |= take(&mut pending);
                         mark(&mut written, into.start..into.start + into.len);
                     }
                     Tag::Squeeze
@@ -234,7 +238,6 @@ impl SchedulePlan {
                     Tag::Skip
                 }
                 Op::AbsorbRound { .. }
-                | Op::AbsorbWord(_)
                 | Op::AbsorbBytes(_)
                 | Op::SqueezeFiltered { .. }
                 | Op::InitClaim { .. }
@@ -248,22 +251,16 @@ impl SchedulePlan {
             let index = index as u32;
             if let Some(boundary) = boundary {
                 let grind = matches!(boundary, Step::Grind(_));
-                if begin < index && !(fuse_grinds && grind && binding.is_none()) {
+                if begin < index && !(fuse_grinds && grind && !drew_challenge) {
                     spans.push(Span {
                         ops: begin..index,
-                        step: Step::Interpret(binding.take()),
+                        step: Step::Interpret,
                     });
+                    drew_challenge = false;
                     begin = index;
                 }
-                match boundary {
-                    Step::Grind(_) => last_grind = Some(spans.len()),
-                    Step::Produce {
-                        op: Op::AbsorbRound { .. },
-                        ..
-                    } => rounds.push(spans.len()),
-                    Step::Produce { .. } => last_computed = Some(spans.len()),
-                    Step::Interpret(_) => {}
-                }
+                has_grind |= grind;
+                has_producer |= matches!(boundary, Step::Produce { .. });
                 let ops = begin..index + u32::from(grind);
                 begin = ops.end;
                 spans.push(Span {
@@ -276,9 +273,9 @@ impl SchedulePlan {
         }
         spans.push(Span {
             ops: begin..finish,
-            step: Step::Interpret(binding),
+            step: Step::Interpret,
         });
-        let staging = if rounds.is_empty() { 0 } else { ROUND_WORDS };
+        let staging = if has_round { ROUND_WORDS } else { 0 };
         let round_at = slots.take(staging, end)?;
         let end_at = slots.take(END_WORDS as u32, commands.len())?;
         // Finish writes this region only after every claim has been processed.
@@ -293,22 +290,83 @@ impl SchedulePlan {
             ..Command::default()
         });
         let storage = declare(commands.len(), slots.0 as usize)?;
-        Ok(Self {
+        let plan = Self {
             command_id: storage.commands,
             data_id: storage.fields,
             commands,
             spans,
             required,
-            rounds,
             digests,
-            last_grind,
-            last_computed,
+            has_grind,
+            has_producer,
             data_len: slots.0 as usize,
             digests_at,
             round_at,
             challenges,
             schedule,
-        })
+        };
+        #[cfg(any(test, all(debug_assertions, feature = "test-utils")))]
+        plan.check_receipt_shape()?;
+        Ok(plan)
+    }
+
+    // Exercise the same input and output codecs on the builder, before a device exists.
+    #[cfg(any(test, all(debug_assertions, feature = "test-utils")))]
+    fn check_receipt_shape(&self) -> Result<(), ScheduleError> {
+        use binary_jolt_transcript::schedule::{EndState, Values};
+
+        let (fields, digests, _) = self.schedule.slot_counts();
+        let values = Values::new(
+            vec![Some(F128::from_raw(0)); fields as usize],
+            vec![[0; 32]; digests as usize],
+        );
+        let data = self.input(&EndState::default(), &values)?;
+        let records = self.receipt(&data)?.records;
+        let mut rounds = records.rounds.iter();
+        let mut words = records.words.iter();
+        let mut digests = records.digests.iter();
+        let mut nonces = records.nonces.iter();
+        let mut computed = records.computed.as_slice();
+        let mut squeezed = records.squeezed.as_slice();
+        for (index, &op) in self.schedule.ops().iter().enumerate() {
+            let fits = match op {
+                Op::AbsorbRound {
+                    form: RoundForm::Plain { degree },
+                    ..
+                } => rounds
+                    .next()
+                    .is_some_and(|round| round.compressed.len() == degree),
+                Op::Absorb {
+                    values,
+                    source: FieldSource::Computed,
+                    ..
+                } => computed.split_off(..values.len as usize).is_some(),
+                Op::Squeeze { into } => squeezed.split_off(..into.len as usize).is_some(),
+                Op::SqueezeIndices { count, .. } => squeezed.split_off(..count as usize).is_some(),
+                Op::AbsorbWord(word) => words.next() == Some(&word),
+                Op::AbsorbDigest { .. } => digests.next().is_some(),
+                Op::Grind { .. } => nonces.next().is_some(),
+                Op::Label(_) | Op::RestartClaim { .. } | Op::Absorb { .. } => true,
+                _ => false,
+            };
+            if !fits {
+                return Err(ScheduleError::at(index, Failure::TableShape));
+            }
+        }
+        if rounds.len()
+            + words.len()
+            + digests.len()
+            + nonces.len()
+            + computed.len()
+            + squeezed.len()
+            != 0
+        {
+            return Err(ScheduleError::at(
+                self.schedule.ops().len(),
+                Failure::TableShape,
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -337,12 +395,12 @@ fn unsupported(op: Op) -> Option<&'static str> {
             encoding: RoundEncoding::PublicWords { .. },
             ..
         } => Some("PublicWords"),
-        Op::AbsorbWord(_) => Some("AbsorbWord"),
         Op::AbsorbBytes(_) => Some("AbsorbBytes"),
         Op::SqueezeFiltered { .. } => Some("SqueezeFiltered"),
         Op::InitClaim { .. } => Some("InitClaim"),
         Op::Compute { .. } => Some("Compute"),
         Op::Label(_)
+        | Op::AbsorbWord(_)
         | Op::Absorb { .. }
         | Op::AbsorbRound { .. }
         | Op::AbsorbDigest { .. }

@@ -182,6 +182,7 @@ fn row_json(row: &Row) -> Json {
             carry,
             mode,
             sheets,
+            keccak,
         } => {
             fields.extend([
                 ("t", int(t)),
@@ -189,9 +190,17 @@ fn row_json(row: &Row) -> Json {
                 ("mode", Json::Str(mode.name().into())),
                 ("set_id", int(ZK_TRACE_SET)),
             ]);
-            // A one-sheet row omits its sheets, so its record keeps its earlier form.
+            // A one-sheet row omits its sheets and a row without Keccak pads its flag, so its
+            // record keeps its earlier form.
             fields.extend((sheets > 0).then(|| ("sheets", int(sheets))));
+            fields.extend(keccak.then_some(("keccak", Json::Bool(true))));
         }
+        RowId::PrivateAuxiliary { a, rate } => fields.extend([
+            ("a", int(a)),
+            ("rate", int(rate)),
+            ("shrink", int(1u32)),
+            ("set_id", int(ZK_TRACE_SET)),
+        ]),
     }
     Json::Object(fields)
 }
@@ -383,11 +392,25 @@ pub(crate) fn parse_row(
 ) -> Result<RecordedRow, ManifestError> {
     let sets = candidates.sets();
     let role = Role::parse(text(value, "role")?).ok_or_else(|| bad("unknown role"))?;
+    let zk_set = |value: &Value| {
+        let known = Some(uint(value, "set_id")?) == candidates.zk_set().map(u64::from);
+        known
+            .then_some(())
+            .ok_or_else(|| bad("unknown parameter set"))
+    };
     let id = match role {
-        Role::Trace if value.get("carry").is_some() => {
-            if Some(uint(value, "set_id")?) != candidates.zk_set().map(u64::from) {
-                return Err(bad("unknown parameter set"));
+        Role::Trace if value.get("a").is_some() => {
+            zk_set(value)?;
+            if small(value, "shrink")? != 1 {
+                return Err(bad("an auxiliary row with shrink other than 1"));
             }
+            RowId::PrivateAuxiliary {
+                a: small(value, "a")?,
+                rate: small(value, "rate")?,
+            }
+        }
+        Role::Trace if value.get("carry").is_some() => {
+            zk_set(value)?;
             let mode = text(value, "mode")?;
             RowId::Private {
                 t: small(value, "t")?,
@@ -398,6 +421,11 @@ pub(crate) fn parse_row(
                 sheets: match value.get("sheets") {
                     None => 0,
                     Some(_) => small(value, "sheets")?,
+                },
+                keccak: match value.get("keccak") {
+                    None => false,
+                    Some(Value::Bool(true)) => true,
+                    Some(_) => return Err(bad("keccak is not true")),
                 },
             }
         }
@@ -446,7 +474,7 @@ pub(crate) fn parse_row(
         bytes: pair(value, "bytes")?,
         seconds: pair(value, "seconds")?,
         model_picoseconds: match (id, field(value, "model_picoseconds")?) {
-            (RowId::Private { .. }, Value::Null) => None,
+            (RowId::Private { .. } | RowId::PrivateAuxiliary { .. }, Value::Null) => None,
             (_, ps) => Some(
                 ps.as_u64()
                     .map(u128::from)
@@ -457,6 +485,7 @@ pub(crate) fn parse_row(
     };
     let carry = match id {
         RowId::Private { carry, .. } => Some(carry),
+        RowId::PrivateAuxiliary { .. } => Some(0),
         _ => None,
     };
     // Only a private row's last level records a base pair, checked after every field.

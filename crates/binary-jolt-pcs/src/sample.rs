@@ -10,7 +10,7 @@ use binary_jolt_verifier::whir::error::{try_vec, WhirError, WhirPart};
 use binary_jolt_verifier::whir::field::OpeningField;
 use binary_jolt_verifier::whir::params::OOD_SAMPLES;
 use binary_jolt_verifier::whir::sample::{sample_coordinates, PaddedSamples};
-use jolt_field::{Accumulator, WithAccumulator, F128};
+use jolt_field::{Accumulator, One, WithAccumulator, Zero, F128};
 use rayon::prelude::*;
 
 type ProductAccumulator = <F128 as WithAccumulator>::Accumulator;
@@ -88,6 +88,18 @@ impl<F: OpeningField> SampleWeight<F> {
             self.high[t >> self.bits],
             self.low[t & ((1 << self.bits) - 1)],
         );
+    }
+
+    /// Adds [`SampleWeight::at`]`(start + i)` to `sums[i]` unreduced, for a
+    /// run inside one low table.
+    pub(crate) fn add_run(&self, start: usize, sums: &mut [<F as WithAccumulator>::Accumulator]) {
+        let (high, low) = (
+            self.high[start >> self.bits],
+            start & ((1 << self.bits) - 1),
+        );
+        for (sum, &low) in sums.iter_mut().zip(&self.low[low..]) {
+            sum.fmadd(high, low);
+        }
     }
 
     /// Number of indices the weight covers.
@@ -474,7 +486,7 @@ pub(crate) fn row_answers(rows: &[[u64; 4]], points: &[F128]) -> Result<Vec<F128
 
 /// Adds to each main-block answer `main[j]` the weights of the flat
 /// coefficients from `start = l·K`, `extras` in flat order: the carried fields
-/// and the two pads of [`PaddedSamples::weight`]. Masks, seeds and slack have
+/// and the two pads of [`PaddedSamples::add_run`]. Masks, seeds and slack have
 /// no weight.
 pub(crate) fn padded_answers(
     mut main: Vec<F128>,
@@ -486,10 +498,15 @@ pub(crate) fn padded_answers(
     let weighed = extras
         .len()
         .min(usize::try_from(weighed).unwrap_or(usize::MAX));
+    let mut weights = vec![F128::zero(); weighed];
     for (j, answer) in main.iter_mut().enumerate() {
-        for (t, &value) in (start..).zip(extras.iter().take(weighed)) {
-            *answer += pads.weight(j, t) * value;
-        }
+        weights.fill(F128::zero());
+        pads.add_run(j, F128::one(), start, &mut weights);
+        *answer += weights
+            .iter()
+            .zip(extras)
+            .map(|(&w, &v)| w * v)
+            .sum::<F128>();
     }
     main
 }

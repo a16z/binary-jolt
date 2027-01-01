@@ -15,8 +15,8 @@ use binary_jolt_prover::prover::bigint::{
     BigintRegistrationProvenance, ResidentBigintBridge, ResidentBigintFinished, ResidentBigintRun,
 };
 use binary_jolt_prover::stages::hosted::device::{
-    BridgeGatherSpec, HostedDeviceSpec, ResidentBigintCycleSpec, ResidentBigintPrefixSpec,
-    ResidentBigintRecordSpec,
+    BridgeGatherSpec, DevicePrefixGatherSpec, HostedDeviceSpec, ResidentBigintCycleSpec,
+    ResidentBigintPrefixSpec, ResidentBigintRecordSpec,
 };
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::router::cycles::PreparedRouterCycles;
@@ -44,13 +44,9 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::points::{eq_index, equality_table};
 use binary_jolt_verifier::proof::RouterCycleValues;
-use binary_jolt_verifier::stages::link::record::RecordRelation;
 use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member};
 use binary_jolt_verifier::stages::memory::read::ports::RamMemoryRead;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
-use binary_jolt_verifier::stages::reduce::ports::{
-    member_targets, FamilyBound, FamilyDraws, PortFamily,
-};
 use binary_jolt_verifier::stages::router::cycles::ports::{
     check_port_advice_coverage, ClassLink, ClassLinkDraw,
 };
@@ -69,225 +65,20 @@ use super::cycles::{
 use super::registration::{BigintRegistrationReceipt, CursorToken, RegistrationGate};
 use super::view::ResidentBigintPortView;
 use super::{
-    dispatch_kernel, launch_prefix_bit_sums, launch_prefix_sums, launch_ram_claims,
-    BigintPrefixArgs, BigintPrefixBitSumsArgs, BigintPrefixBitSumsJob, BigintRamClaimsArgs,
+    dispatch_kernel, launch_prefix_bit_sums, BigintPrefixBitSumsArgs, BigintPrefixBitSumsJob,
     BigintScheduleError, PREFIX_BIT_SUMS_DELTA_FLAG, PREFIX_BIT_SUMS_LEN,
     PREFIX_BIT_SUMS_MAX_BATCH,
 };
 use crate::backend::{ResidentCycleAttachment, ResidentCycleKind};
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
 use crate::device::schedule::ram::ports::Prefix;
+use crate::device::schedule::router_slots::device_gather::{
+    launch_device_gathers, plan_device_gather, DeviceGatherContext, PlannedDeviceGather,
+};
 use crate::device::schedule::router_slots::{validate_gather, ResidentPrefixTables};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ProofContext, Shape, TableId};
 use crate::CudaSession;
-
-/// Device output of evaluating one Xbigint class's prefix sums at `r_bit`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BigintPrefixOutputs {
-    pub ordinal: usize,
-    pub c_mem: F128,
-    pub c_delta: F128,
-}
-
-/// Device output of evaluating one Xbigint class's RAM port claims.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BigintRamClaimOutputs {
-    pub ordinal: usize,
-    pub ra_unfolded: F128,
-    pub ra: F128,
-    pub wa_r5: F128,
-    pub wa_r4: F128,
-    pub c_delta: F128,
-    pub write_target: F128,
-}
-
-/// Evaluates one class's `(c_mem_c, c_{Δ,c})` on device directly from Z2's `headers`,
-/// pre-call `old` words (preserving old writer words even on reader/writer alias),
-/// writer `deltas`, and Z2's compact `Prefix` packet.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "device context, active identity/invocation binding, Z2 view, prefix packet, and output"
-)]
-pub fn eval_class_prefix(
-    ctx: &ProofContext,
-    expected_identity: HistoryIdentity,
-    expected_invocation: u64,
-    view: &ResidentBigintPortView,
-    prefix_table: &DeviceTable<F128>,
-    slot: usize,
-    r_bit: &DeviceTable<F128>,
-    out_id: TableId<F128>,
-) -> Result<BigintPrefixOutputs, BigintScheduleError> {
-    view.verify_binding(expected_identity, expected_invocation)?;
-    let old = view.old().ok_or(BigintScheduleError::Shape(
-        "prefix evaluation requires pre-call old words from Z2",
-    ))?;
-    if r_bit.len() != 6
-        || !ctx.same_context(&view.headers().ctx)
-        || !ctx.same_context(&prefix_table.ctx)
-        || !ctx.same_context(&r_bit.ctx)
-    {
-        return Err(BigintScheduleError::Shape(
-            "prefix inputs have mismatched context or r_bit length",
-        ));
-    }
-    let out = ctx.reserve(out_id, 2)?;
-    let identity = view.identity();
-    let args = BigintPrefixArgs {
-        headers: view.headers().device().cast(),
-        old_words: old.device().cast(),
-        deltas: view.deltas().device().cast(),
-        prefix: prefix_table.device().cast(),
-        r_bit: r_bit.device().cast(),
-        fault: view.fault().device().cast_mut().cast(),
-        out: out.device_mut().cast(),
-        prefix_fields: prefix_table.len() as u64,
-        live: view.live() as u32,
-        slot: slot as u32,
-        ports: view.port_count() as u32,
-        words: view.words() as u32,
-        writer: view.writer() as u32,
-        record_bits: view.record_log() as u32,
-        log_t: identity.log_t,
-        address_bits: identity.address_bits,
-        expected_flavour: u32::from(view.flavour().index()),
-        reserved: 0,
-    };
-    let tables = [
-        view.headers().ordered_fields(),
-        old.ordered_fields(),
-        view.deltas().ordered_fields(),
-        prefix_table.clone(),
-        r_bit.clone(),
-        out.clone(),
-        view.fault().ordered_fields(),
-    ];
-    dispatch_kernel(ctx, "bjg_bigint_prefix_sums", tables.iter(), |stream| {
-        // SAFETY: all tables belong to `ctx`, match validated lengths, and are ordered on `stream`.
-        unsafe { launch_prefix_sums(&args, stream) }
-    })?;
-    view.verify_binding(expected_identity, expected_invocation)?;
-    let values = out.to_host()?;
-    Ok(BigintPrefixOutputs {
-        ordinal: view.ordinal(),
-        c_mem: values[0],
-        c_delta: values[1],
-    })
-}
-
-/// Evaluates one class's RAM port claims (`RA(a_ram, r4)`, `WA(a_ram, b, r5)`,
-/// `WA(a_ram, b, r4)`, `c_{Δ,c}`) on device directly from Z2's retained `headers` + `deltas`
-/// + `Prefix`, and folds the `PortWrite` target through the verifier's `member_targets`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "device context, binding, Z2 view, RAM challenge tables, family draws, and output"
-)]
-pub fn eval_class_ram_claims(
-    ctx: &ProofContext,
-    expected_identity: HistoryIdentity,
-    expected_invocation: u64,
-    view: &ResidentBigintPortView,
-    family: &PortFamily,
-    draws: &FamilyDraws,
-    prefix_table: &DeviceTable<F128>,
-    slot: usize,
-    r_bit: &DeviceTable<F128>,
-    a_ram: &DeviceTable<F128>,
-    r_4: &DeviceTable<F128>,
-    r_5: &DeviceTable<F128>,
-    virtual_fold: F128,
-    out_id: TableId<F128>,
-) -> Result<BigintRamClaimOutputs, BigintScheduleError> {
-    view.verify_binding(expected_identity, expected_invocation)?;
-    let identity = view.identity();
-    let log_t = identity.log_t as usize;
-    let addr_bits = identity.address_bits as usize;
-    if r_bit.len() != 6
-        || a_ram.len() != addr_bits
-        || r_4.len() != log_t
-        || r_5.len() != log_t
-        || !ctx.same_context(&view.headers().ctx)
-        || !ctx.same_context(&prefix_table.ctx)
-        || !ctx.same_context(&r_bit.ctx)
-        || !ctx.same_context(&a_ram.ctx)
-        || !ctx.same_context(&r_4.ctx)
-        || !ctx.same_context(&r_5.ctx)
-    {
-        return Err(BigintScheduleError::Shape(
-            "RAM claim inputs have mismatched lengths or context",
-        ));
-    }
-    let out = ctx.reserve(out_id, 4)?;
-    let args = BigintRamClaimsArgs {
-        headers: view.headers().device().cast(),
-        deltas: view.deltas().device().cast(),
-        prefix: prefix_table.device().cast(),
-        r_bit: r_bit.device().cast(),
-        a_ram: a_ram.device().cast(),
-        r_4: r_4.device().cast(),
-        r_5: r_5.device().cast(),
-        fault: view.fault().device().cast_mut().cast(),
-        out: out.device_mut().cast(),
-        prefix_fields: prefix_table.len() as u64,
-        live: view.live() as u32,
-        slot: slot as u32,
-        ports: view.port_count() as u32,
-        words: view.words() as u32,
-        writer: view.writer() as u32,
-        record_bits: view.record_log() as u32,
-        log_t: identity.log_t,
-        address_bits: identity.address_bits,
-        expected_flavour: u32::from(view.flavour().index()),
-        reserved: 0,
-    };
-    let tables = [
-        view.headers().ordered_fields(),
-        view.deltas().ordered_fields(),
-        prefix_table.clone(),
-        r_bit.clone(),
-        a_ram.clone(),
-        r_4.clone(),
-        r_5.clone(),
-        out.clone(),
-        view.fault().ordered_fields(),
-    ];
-    dispatch_kernel(ctx, "bjg_bigint_ram_claims", tables.iter(), |stream| {
-        // SAFETY: all tables belong to `ctx`, match validated lengths, and are ordered on `stream`.
-        unsafe { launch_ram_claims(&args, stream) }
-    })?;
-    view.verify_binding(expected_identity, expected_invocation)?;
-    let values = out.to_host()?;
-    let ra_unfolded = values[0];
-    let wa_r5 = values[1];
-    let wa_r4 = values[2];
-    let c_delta = values[3];
-    let ra = virtual_fold * ra_unfolded;
-    let bound = FamilyBound {
-        access: Some(ra),
-        written: Some(wa_r5),
-        protected: draws.mu.map(|_| wa_r4),
-        residual: draws.mu_prime.map(|_| c_delta),
-        ..FamilyBound::default()
-    };
-    let targets = member_targets(family, draws, &bound, &ClearDomain)
-        .map_err(BinaryJoltVerifierError::from)?;
-    let write_target = family
-        .members()
-        .into_iter()
-        .zip(targets)
-        .find_map(|(rel, target)| (rel == RecordRelation::PortWrite).then_some(target))
-        .unwrap_or_else(F128::zero);
-    Ok(BigintRamClaimOutputs {
-        ordinal: view.ordinal(),
-        ra_unfolded,
-        ra,
-        wa_r5,
-        wa_r4,
-        c_delta,
-        write_target,
-    })
-}
 
 /// Builds Z2's compact `Prefix` packet from a registered Xbigint bridge and any Keccak
 /// `PortPrefix`, joining them through the verifier's `PortPrefix::join`.
@@ -548,7 +339,7 @@ impl ClassLinkScratchLayout {
 
 /// Declared device arena slots for staging one ported Xbigint class's
 /// `FamilyHistory::Bigint` (`headers`, `old`, `deltas`, `fault`) into a
-/// [`ResidentBigintPortView`] when promoting a host witness onto a strict session.
+/// [`ResidentBigintPortView`] from the executor’s resident port records.
 #[derive(Clone, Copy, Debug)]
 pub struct StagedBigintViewSlots {
     pub ordinal: usize,
@@ -584,10 +375,12 @@ impl BigintPortLayout {
 }
 
 /// One member in a mixed `router.slots` prefix batch combining resident Xbigint
-/// prefix gathers with host-provided `BridgeGatherSpec` (Keccak / integer M) gathers.
+/// prefix gathers with host-provided `BridgeGatherSpec` (Keccak) and
+/// device-native `DevicePrefixGatherSpec` (integer M) gathers.
 pub enum MixedSlotMember<'a> {
     ResidentBigint { gather_index: usize },
     HostGather(BridgeGatherSpec<'a>),
+    DeviceGather(DevicePrefixGatherSpec<'a>),
 }
 
 impl MixedSlotMember<'_> {
@@ -610,6 +403,9 @@ impl MixedSlotMember<'_> {
                             "mixed prefix gather cannot publish host outputs",
                         ));
                     }
+                }
+                Self::DeviceGather(spec) => {
+                    let _ = plan_device_gather(spec)?;
                 }
             }
         }
@@ -798,6 +594,19 @@ impl ResidentBigintSession {
         members: &[MixedSlotMember<'_>],
         expected_shares: usize,
     ) -> Result<(), BigintScheduleError> {
+        self.stage_slots_mixed_with_device_gather(session, layout, members, expected_shares, None)
+    }
+
+    /// Stages a mixed `router.slots` prefix batch that may also include
+    /// device-native M prefix gathers accumulated directly into `fields_dev`.
+    pub(crate) fn stage_slots_mixed_with_device_gather(
+        &self,
+        session: &CudaSession<'_>,
+        layout: &BigintPortLayout,
+        members: &[MixedSlotMember<'_>],
+        expected_shares: usize,
+        device_gather: Option<&DeviceGatherContext<'_>>,
+    ) -> Result<(), BigintScheduleError> {
         let gathers = self
             .gathers
             .lock()
@@ -855,6 +664,8 @@ impl ResidentBigintSession {
         let mut all_pairs: Vec<(usize, PrefixPair)> = Vec::new();
         let mut member_ranges: Vec<(usize, usize)> = Vec::with_capacity(expected_members);
         let mut member_shares: Vec<Vec<(usize, usize)>> = Vec::with_capacity(expected_members);
+        let mut device_gathers: Vec<(usize, &DevicePrefixGatherSpec<'_>, PlannedDeviceGather<'_>)> =
+            Vec::new();
         let mut weight_groups: Vec<WeightGroup<'_>> = Vec::new();
         let mut prefixes: Vec<(&[F128], usize)> = Vec::new();
         let mut bound_views = vec![false; views.len()];
@@ -1115,6 +926,19 @@ impl ResidentBigintSession {
                     member_ranges.push((start, end));
                     member_shares.push(shares);
                 }
+                MixedSlotMember::DeviceGather(spec) => {
+                    let planned = plan_device_gather(spec)?;
+                    for &left in &planned.pairs {
+                        all_pairs.push((
+                            member_idx,
+                            (F128::one(), left, [F128::zero(); PREFIX_BIT_SUMS_LEN]),
+                        ));
+                    }
+                    let end = all_pairs.len();
+                    member_ranges.push((start, end));
+                    member_shares.push(Vec::new());
+                    device_gathers.push((start, spec, planned));
+                }
             }
         }
         if member_shares
@@ -1221,6 +1045,19 @@ impl ResidentBigintSession {
             return Err(BigintScheduleError::Shape("prefix field count mismatch"));
         }
         ctx.write_host(&fields_dev, &fields)?;
+        if !device_gathers.is_empty() {
+            let gather_ctx = device_gather.ok_or(BigintScheduleError::Shape(
+                "missing device gather context for mixed router.slots prefix",
+            ))?;
+            launch_device_gathers(
+                ctx,
+                gather_ctx,
+                &fields_dev,
+                header_fields,
+                pair_stride,
+                &device_gathers,
+            )?;
+        }
         let mut weights: Vec<F128> = Vec::new();
         let mut batch_jobs: Vec<BigintPrefixBitSumsJob> = Vec::new();
         for group in weight_groups {

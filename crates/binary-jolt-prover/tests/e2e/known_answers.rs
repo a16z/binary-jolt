@@ -135,31 +135,31 @@ fn committed_stages_known_answer() {
         [
             (
                 "spartan.outer",
-                "fb898fde529ed33e9d26169ed262847ea08b038d9f7551eaa6098e86b143501b",
+                "6a3feae68bc47f9fffb4968bde0ad784b6e61aa182bf6720b35bcdcb609b0b81",
             ),
             (
                 "router.slots",
-                "5e380ad9b56639febe469dd02593e30e095be574cde0d023ccd8545d1a3e058f",
+                "a16b2d13c896119c74dfe8e7f34284d66ba1922f3eeb12f1056fa567ef140b20",
             ),
             (
                 "router.cycles",
-                "006a098054b80f4720c7eb3637b3d867b2fd109b58b3e8727da7405878b5a2fe",
+                "4163862cd176f353db16f880417ddc0269ebaa0e13f26802ba2533b326197265",
             ),
             (
                 "memory.read",
-                "97a2b82ad85d112995d5bef1e6fc17e1371db8e358aae9d439e891e2032672ac",
+                "60aa03c39cbd27803dcd4c5a9cff0deae891ad0d99781824f93a29f1b97678e9",
             ),
             (
                 "memory.value",
-                "97219be4ae137d3bc8839072a6125bc9cfc14408f7a77ab7bdd2a4579b9a1d05",
+                "2be2a27bb543df6a443f5c1cdad4a1f62e4f3e2b80d8f1931139650d1ec2536c",
             ),
             (
                 "memory.bytecode",
-                "f27f74f613490365218c2386fc241b342f508c7e7fc03716a62afe386d56b493",
+                "0a9aadea26e5c08c5c3e484bfd08139a55d2062b4551107026d03f62dcae9401",
             ),
             (
                 "reduce.cycles",
-                "b09dc683540fbd1b86d7e96f1dd3fdcbbfb69e7de40149acacaaf383996a69ef",
+                "c2178c3611b1fd57790545621300807e4273a7a3b039657b1313a167e43d5595",
             ),
         ],
     );
@@ -183,31 +183,31 @@ fn public_stages_with_empty_families_known_answer() {
         [
             (
                 "spartan.outer",
-                "f83dcb0eeb28d2b0db4f5129ff1476d690a31043f6fa71f3fa1913adeaa3949b",
+                "3f24e8cf7831971e536cf0f049a04ee656f3539ab988bfa523727323866b54c7",
             ),
             (
                 "router.slots",
-                "db8ecc2ea0dfde927c91c3d597c264ec7f5967727ede6caeb634e1c7df89cdbf",
+                "a06309de01b2506b0bf1483d3a0a32fe5837c1a161a65570cb3d7b3ffbd38045",
             ),
             (
                 "router.cycles",
-                "d1065c7eccbabe00df1eec16cd83cc851f659ad64101f57b8f39e67d80980b0e",
+                "39f886cc46aa6c3b2487472ec13d9fa02874863ed9804fd7ff07d6e5f96b6bc4",
             ),
             (
                 "memory.read",
-                "8dc7780b81be85a86364e381eadde9dd182849d65cf28d50224331570a86e2d2",
+                "6f8fa339fa0f3b08f1df2c3c9b23152bb33cc68b43c9b37384f180187ae07a3f",
             ),
             (
                 "memory.value",
-                "638e66e9aef551d6f6620d8c0558291d2a4b61c159098cb80975c4291fe1fec9",
+                "2ec249d00a802533b12f07570cb0907834fcfb6959b91d51c476dbc93b2b95e0",
             ),
             (
                 "memory.bytecode",
-                "c5c02d59815edf0d3d5905e93044e0d27753b12de3a56cc8137a95d622906ac1",
+                "9b0095c58209edac6b56999b0e95dffde095a17ed6a46f2c7ed730b037c1a2ba",
             ),
             (
                 "reduce.cycles",
-                "d7c58af3a64fe4651980d19fc08169cad01b28cef2823f7f5932184d2bdca23b",
+                "3d9cccc621cc89c491f9898fb2b02f53efe8e9e322138296038ff3d2170fd85c",
             ),
         ],
     );
@@ -237,27 +237,27 @@ fn bytecode_address_bindings_known_answer() {
             binding(
                 zero,
                 [true, false, false],
-                "5dc245ed53eb3fe560c21722f4f2ba9ea3bc156d2a4e4e1ed17d6035c8fd8d40",
+                "3cab24e2c76470073d576c279adcbd64c985939d6f364c16dea6bb262ddfe972",
             ),
             binding(
                 one,
                 [false, true, false],
-                "f37a52f4c37e86a25a391d727eeb511c13128a6b5b767f367d7d92f6de978b97",
+                "9ef2f86152a89ab7d8130d4ba0494562220a38c94cf5f86ed4d95927f094cc56",
             ),
             binding(
                 zero,
                 [false, false, true],
-                "0b487cc652351ff79fb513cab5124b98d5f7f53795ac6d42d85831bb4d945357",
+                "f4d23c717246b8b6e84ace3751811195045f3b9c4d4a3dd13558a7da1163852d",
             ),
             binding(
                 one,
                 [true; 3],
-                "b16d0cbe3e8283fc0d23488699b8ed6545592a7e25517329cc7a9c33bce9f5fa",
+                "3d87c3f39af1b4b32feb38fa8f3d3ae6c3f6cfffeb9a9a85642f17b8118c1e97",
             ),
             binding(
                 None,
                 [true, true, false],
-                "7fa35ab3a3e18d244bd6567a3ef9c80bed5165f1866a95a79135ce701f15fa0b",
+                "9a5a4e030efef98485d53550af5a494cfba49d5d326913cd71ea390dfac5aece",
             ),
         ],
     );
@@ -267,7 +267,7 @@ fn bytecode_address_bindings_known_answer() {
         &[binding(
             None,
             [false; 3],
-            "20d400067f1c264b36ff48814554d76fbcda8dc73f626f6f77ecba5ab4789927",
+            "316a54c7598c8132ebe090ea427a749ca0751b6425a0034325c028fb0ae8b5ed",
         )],
     );
 }

@@ -1,10 +1,10 @@
 //! Occupied straddle links hosted in `router.cycles`.
 
-use super::links::LinkGroup;
+use super::links::{LinkGroup, RankedLink};
 use crate::error::BinaryJoltProverError;
 use crate::optimized::routers::links::LinkCycleTerms;
 use crate::stages::hosted::{HostedOutcome, HostedProver};
-use crate::stages::link::ports::PortRecord;
+use crate::stages::link::ports::StraddleRows;
 use binary_jolt_arith::straddle::{kind_code, Family};
 use binary_jolt_arith::{AccessKind, Configuration, Variant};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -15,7 +15,6 @@ use binary_jolt_verifier::stages::router::cycles::straddle::{
 use binary_jolt_verifier::stages::router::cycles::CycleMember;
 use binary_jolt_verifier::statement::CheckedInputs;
 use jolt_field::{Zero, F128};
-use std::sync::Arc;
 
 type Prepared = (
     (StraddleDraws, [Option<StraddleFamilyValues>; 2]),
@@ -68,7 +67,7 @@ impl StraddleCodes {
 
 /// Prepares the occupied straddle links from the drawn straddle challenges.
 pub(super) fn prepare(
-    (records, mut attached): (&[Arc<Vec<PortRecord>>; 2], Option<&mut LinkCycleTerms>),
+    (records, mut attached): (&[StraddleRows; 2], Option<&mut LinkCycleTerms>),
     order: &[Vec<usize>; 2],
     draws: StraddleDraws,
 ) -> Result<Prepared, BinaryJoltProverError> {
@@ -83,15 +82,15 @@ pub(super) fn prepare(
             continue;
         };
         let attached = attached.as_deref_mut().ok_or_else(shape)?;
-        let member = LinkGroup::straddle(
-            family,
-            link,
-            attached.rounds(),
-            rows,
-            ranks,
-            members.is_empty(),
-        )
-        .and_then(|group| attached.host(group))
+        let rounds = attached.rounds();
+        let first = members.is_empty();
+        let member = if attached.is_device() {
+            RankedLink::straddle(family, link, rounds, rows, ranks, first)
+                .map(|group| attached.register_ranked(group))
+        } else {
+            LinkGroup::straddle(family, link, rounds, rows, ranks, first)
+                .and_then(|group| attached.host(group))
+        }
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
         *values = Some(StraddleFamilyValues {
             count: F128::zero(),

@@ -21,11 +21,13 @@ mod zerocheck;
 pub use kernels::{BoundTables, Kernels};
 pub use witness::{logical_words, BigintRows, Witness};
 
+use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_integer::{LeasePool, ProofPrime, Residue};
 use binary_jolt_kernels::fold::DenseFoldError;
 use binary_jolt_kernels::packed::PackedError;
 use binary_jolt_transcript::schedule::Output;
+use binary_jolt_verifier::bitz::auxiliary::AuxHiding;
 use binary_jolt_verifier::bitz::piop::{
     batched_claim, block_weights, draw_bits, require_lease, sample, IntegerLayout, IntegerPads,
     LayoutError, LogicalBitQuery, OuterChallenges, PiopError, PiopProof, SumcheckWire, Support,
@@ -35,6 +37,7 @@ use binary_jolt_verifier::bitz::prepared::ArithmeticShape;
 use binary_jolt_verifier::domain::BatchedTarget;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::transcript::{absorb, BinaryJoltTranscript, Integers128};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_poly::{Point, UnivariatePoly};
 use jolt_sumcheck::{
     prove_single_with, PaddingError, ProveRounds, ProverRoundChannel, SingleFormat, SingleInstance,
@@ -42,6 +45,7 @@ use jolt_sumcheck::{
 };
 use jolt_transcript::{ClearDomain, FieldTranscript, PrivateChannel, ProverTranscript};
 use std::borrow::Cow;
+use std::sync::Arc;
 use thiserror::Error;
 
 use crate::bitz::witness::PackedLogical;
@@ -170,6 +174,16 @@ pub trait IntegerMask: Sync {
         body: &[u8],
         transcript: BinaryJoltTranscript,
     ) -> Result<BatchedTarget<'q>, BinaryJoltVerifierError>;
+
+    /// Commits the auxiliary `rows` as the `hiding` source on `transcript`
+    /// (`specs/zk-bitz.md`, "Commitments and draws"), keeping its state for the
+    /// joint opening, and returns the root and answers.
+    fn commit_auxiliary(
+        &self,
+        hiding: &AuxHiding,
+        rows: &Arc<[[u64; 4]]>,
+        transcript: &mut BinaryJoltTranscript,
+    ) -> Result<WhirCommitment, BinaryJoltProverError>;
 }
 
 pub(crate) fn prove_packed<'q, T>(

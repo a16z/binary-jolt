@@ -7,17 +7,17 @@ use std::sync::Arc;
 use binary_jolt_arith::ROW_WORDS;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::{AdviceCommitmentState, AdviceReductionRequest};
-use binary_jolt_verifier::advice::{reduction::AdviceReductionProof, AdviceRegion};
+use binary_jolt_verifier::advice::AdviceRegion;
 use binary_jolt_verifier::commitment::BitsOpening;
 use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 
 use crate::backend::{CudaSession, WireOutput};
 use crate::device::advice::AdviceDeviceError;
 use crate::device::whir::snapshot::FoldedContinuationOracle;
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 mod tests;
 
 fn device(error: impl StdError + Send + Sync + 'static) -> BinaryJoltProverError {
@@ -62,31 +62,6 @@ impl CudaSession<'_> {
         Ok((commitment, AdviceCommitmentState::Device(Box::new(advice))))
     }
 
-    pub(in crate::backend) fn reduce_session_advice<T: PreparedTranscript>(
-        &self,
-        state: &AdviceCommitmentState,
-        expected_generation: Option<u64>,
-        request: AdviceReductionRequest<'_>,
-        transcript: &mut T,
-    ) -> Result<(AdviceReductionProof, ColumnsClaim), BinaryJoltProverError> {
-        let AdviceCommitmentState::Device(state) = state else {
-            return Err(self.fail_device_stage("advice.reduce"));
-        };
-        let advice = state
-            .downcast_ref::<ResidentAdvice>()
-            .filter(|advice| {
-                advice.region == request.region && advice.matches(self, expected_generation)
-            })
-            .ok_or_else(|| device(AdviceDeviceError::Binding))?;
-        let layout = self
-            .shape
-            .advice_layout()
-            .ok_or_else(|| device(AdviceDeviceError::Binding))?;
-        layout
-            .reduce(&self.context, &advice.oracle, request, transcript, None)
-            .map_err(device)
-    }
-
     pub(in crate::backend) fn reduce_session_advice_stream<T: PreparedTranscript>(
         &self,
         state: &AdviceCommitmentState,
@@ -109,34 +84,8 @@ impl CudaSession<'_> {
             .advice_layout()
             .ok_or_else(|| device(AdviceDeviceError::Binding))?;
         layout
-            .reduce(
-                &self.context,
-                &advice.oracle,
-                request,
-                transcript,
-                Some(wire),
-            )
-            .map(|(proof, claim)| (proof.evaluation, claim))
+            .reduce(&self.context, &advice.oracle, request, transcript, wire)
             .map_err(device)
-    }
-
-    pub(in crate::backend) fn open_session_advice<T: PreparedTranscript>(
-        &self,
-        state: AdviceCommitmentState,
-        expected_generation: Option<u64>,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<WhirOpeningProof, BinaryJoltProverError> {
-        let AdviceCommitmentState::Device(state) = state else {
-            return Err(self.fail_device_stage("advice.open"));
-        };
-        let advice = state
-            .downcast::<ResidentAdvice>()
-            .map_err(|_| device(AdviceDeviceError::Binding))?;
-        if !advice.matches(self, expected_generation) {
-            return Err(device(AdviceDeviceError::Binding));
-        }
-        advice.oracle.open(opening, transcript).map_err(device)
     }
 
     pub(in crate::backend) fn open_session_advice_stream<T: PreparedTranscript>(

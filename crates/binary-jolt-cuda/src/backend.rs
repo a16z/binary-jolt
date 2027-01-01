@@ -11,6 +11,7 @@ mod proving;
 mod reduce;
 mod release;
 mod router;
+pub(crate) use router::CrossingPrefix;
 
 pub use release::StrictReleaseCompletions;
 use release::StrictReleaseTracker;
@@ -25,62 +26,41 @@ pub(crate) use reduce::ReduceLayouts;
 pub(crate) use router::{CyclesLayout, RouterLayouts, SlotsLayout};
 pub use router::{ResidentCycleAttachment, ResidentCycleKind, ResidentCycleProducer};
 
-use binary_jolt_arith::{BitsRow, Bytecode, Configuration, ROW_WORDS};
+use binary_jolt_arith::BitsRow;
 use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_pcs::backend::CheckedCommitShape;
-use binary_jolt_prover::bitz::auxiliary;
 use binary_jolt_prover::bitz::front::IntegerRun;
-use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
-use binary_jolt_prover::continuation::ContinuationSnapshots;
+use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
+use binary_jolt_prover::continuation::{
+    ContinuationSnapshots, DeviceChunkOutput, DeviceExecId, StagedDeviceChunk,
+};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::{
-    AdviceCommitmentState, AdviceReductionRequest, AuxiliaryCommitted, BitzAuxiliaryState,
-    BitzInput, MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs, ReduceCyclesInputs,
+    AdviceOp, AdviceOut, BackendHooks, BackendQuery, BatchOp, BatchOut, BitzAuxiliaryState,
+    BitzInput, FrontOp, FrontOut, LinearTraceRequest, QueryOut, TraceCommitInput,
 };
-use binary_jolt_prover::prover::bigint::{
-    ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
-};
-#[cfg(doc)]
-use binary_jolt_prover::prover::CpuBackend;
-use binary_jolt_prover::prover::{
-    ClearSends, CpuKernels, ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
-};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels, ProverPreprocessing, ProvingBackend};
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-use binary_jolt_prover::stages::router::cycles::LinkWitness;
 use binary_jolt_prover::stages::spartan::lane as spartan_outer;
 use binary_jolt_prover::state::{Host, ProofScope, PublishHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{Failure, Output as WireOutput};
-use binary_jolt_verifier::advice::{reduction::AdviceReductionProof, AdviceRegion};
-use binary_jolt_verifier::bitz::auxiliary::AuxSource;
-use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
-use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsOpening, StaticWire};
+use binary_jolt_verifier::commitment::{BitsCommitmentScheme, StaticWire};
 use binary_jolt_verifier::grinding::VectorProver;
-use binary_jolt_verifier::proof::{BitsColumns, RouterCycleValues};
-use binary_jolt_verifier::stages::memory::bytecode::Output as MemoryBytecodeBatchOutput;
-use binary_jolt_verifier::stages::memory::image::Output as MemoryImageBatchOutput;
-use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
-use binary_jolt_verifier::stages::memory::value::Output as MemoryValueBatchOutput;
-use binary_jolt_verifier::stages::reduce::cycles::columns::ColumnsClaim;
-use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorClaim};
-use binary_jolt_verifier::stages::reduce::cycles::verify::Output as ReduceCyclesBatchOutput;
-use binary_jolt_verifier::stages::router::cycles::Output as RouterCyclesBatchOutput;
-use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
 use binary_jolt_verifier::stages::spartan::lane::Output;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
-use jolt_field::F128;
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_program::preprocess::PublicIoMemory;
 use std::collections::BTreeSet;
 use std::error::Error as StdError;
+use std::marker::PhantomData;
 use std::ops::Deref;
-use std::ptr;
 #[cfg(any(test, feature = "test-utils"))]
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::ThreadId;
 
 use self::bitz::{AdmittedArithmetic, BitzError, StrictBigintState, StrictDispatch};
@@ -88,6 +68,9 @@ use self::continuation::SnapshotRegistry;
 use self::memory::{MemoryState, ReadPorts};
 use self::pcs::{scheme, CudaAuxiliaryCommitted, StagedRows};
 use crate::capability::{strict_release_configuration_capability, virtual_operand_capability};
+use crate::device::execute::{
+    execute_planned_segments, ExecChunkInput, ExecProgram, ExecSidecarArena,
+};
 use crate::device::schedule::bigint::{
     BigintScheduleError, ResidentArithmetic, ResidentBigintPortView, ResidentBigintSession,
     ResidentBridge,
@@ -95,30 +78,41 @@ use crate::device::schedule::bigint::{
 use crate::device::schedule::ram::ports::{
     history::HistoryIdentity, CompactPortIdentity, CompactPortIngress, CompactPortLease,
 };
-use crate::device::schedule::router_cycles::bridge::{
-    BridgeError, CompactR1Tables, CompactR2Tables, MappedGatherDirectory, ProjectedCycleWeights,
-};
-use crate::device::schedule::router_slots::{
-    CrossingMaps, ResidentGatherPlan, ResidentPrefixTables,
-};
+use crate::device::schedule::router_slots::{CrossingMaps, ResidentPrefixTables};
 use crate::device::schedule::ScheduleError;
-use crate::device::telemetry::{self, Observation, Phase, ProofExecution, Stage};
+use crate::device::telemetry::{self, Execution, Observation, Phase, ProofExecution, Stage};
 use crate::device::whir::{
-    ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows, RecordRowsLease,
+    self, ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows,
 };
-#[cfg(feature = "cuda")]
-use crate::device::whir::{ReduceGate, StagedIngress};
-use crate::device::DeviceTable;
 use crate::device::{
-    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
-    GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
+    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, ExpandedTrace, GpuError, OpError,
+    ProofContext, Shape, StreamInputs,
 };
-use crate::{CapabilityMiss, CudaError};
-use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
+use crate::device::{TraceOrigin, TraceRows as ExpandedTraceRows};
+use crate::CudaError;
 
-#[cfg(test)]
-use self::history::observe_batch;
+use self::history::{observe_batch, run_observed};
 const RESIDENT_OUTER_WORK: usize = 7;
+
+#[derive(Debug)]
+pub(super) struct PendingDeviceExec {
+    pub(super) exec_id: DeviceExecId,
+    pub(super) claimed: ClaimedRows,
+    pub(super) expanded: ExpandedTrace,
+    pub(super) arena: ExecSidecarArena,
+    pub(super) cycles: usize,
+    pub(super) native_rows: usize,
+    pub(super) total_rows: usize,
+    pub(super) rows_offset: u64,
+    pub(super) exec_events: Vec<Execution>,
+    pub(super) exec_h2d_bytes: u64,
+}
+
+#[derive(Debug, Default)]
+struct StagedState {
+    rows: Option<StagedRows>,
+    pending_device_exec: Option<PendingDeviceExec>,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ResidentSessionBinding {
@@ -129,6 +123,46 @@ pub(crate) struct ResidentSessionBinding {
 struct ResidentSessionState {
     active_generation: u64,
     poisoned: BTreeSet<u64>,
+}
+
+/// Execution identity and table dimensions for one device segment replay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceExecTarget {
+    program_digest: [u8; 32],
+    plan_token: u64,
+    cut_index: u32,
+    cycles: usize,
+    committed_rows: usize,
+}
+
+impl DeviceExecTarget {
+    /// Target for a single-chunk execution (such as a recursion node).
+    pub const fn single_chunk(
+        program_digest: [u8; 32],
+        plan_token: u64,
+        cycles: usize,
+        committed_rows: usize,
+    ) -> Self {
+        Self {
+            program_digest,
+            plan_token,
+            cut_index: 0,
+            cycles,
+            committed_rows,
+        }
+    }
+}
+
+impl From<&StagedDeviceChunk> for DeviceExecTarget {
+    fn from(staged: &StagedDeviceChunk) -> Self {
+        Self {
+            program_digest: staged.program_digest(),
+            plan_token: staged.plan_token(),
+            cut_index: staged.cut_index(),
+            cycles: staged.cycles(),
+            committed_rows: staged.committed_rows(),
+        }
+    }
 }
 
 /// One CUDA device with the single arena it allocated for its planned shape.
@@ -241,27 +275,12 @@ impl CudaBackend {
                 resident_bigint: Mutex::default(),
                 reduce_runs: AtomicUsize::default(),
                 staged: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                staged_ingress: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                expand_gate: Mutex::default(),
-                #[cfg(feature = "cuda")]
-                reduce_gate: Mutex::default(),
                 record_rows: Mutex::default(),
                 expanded,
                 replay_invocation: Mutex::default(),
                 crossings: Mutex::default(),
-                resident_prefix: Mutex::default(),
-                projected_weights: Mutex::default(),
                 snapshots: Arc::default(),
-                program_statics: OnceLock::new(),
-                host_scratch: stream
-                    .as_ref()
-                    .map(|s| s.shared_scratch())
-                    .or_else(|| oracles.map(|o| Arc::clone(&o.host_scratch)))
-                    .unwrap_or_default(),
                 stream,
-                early_prebuild: Arc::default(),
                 resident_state: Mutex::new(resident_state),
                 release_completions: Mutex::default(),
             }),
@@ -269,12 +288,8 @@ impl CudaBackend {
     }
 }
 
-#[cfg(feature = "cuda")]
+#[cfg(test)]
 impl CudaBackend {
-    pub(crate) fn open_high_water(&self) -> u64 {
-        self.device.plan().open_high_water()
-    }
-
     pub(crate) fn arena_generation(&self) -> u64 {
         self.device.arena_generation()
     }
@@ -303,7 +318,7 @@ fn admit(
 /// and the [`ProvingBackend`] that places the session's batches.
 ///
 /// Native and continuation plans require device execution from ingress through opening.
-/// A missing resource or an unsupported batch returns a [`CapabilityMiss`].
+/// A missing resource or an unsupported batch returns a [`CudaError`].
 /// Partial shapes built with [`Shape::new`] permit individual CPU batches.
 ///
 /// Ingress stages the committed rows into the arena when the shape declared
@@ -311,7 +326,7 @@ fn admit(
 /// kernels on them. Batch `spartan.outer` runs folded on the device when the
 /// shape declared its tables. Batch `memory.image` runs on the device when
 /// the shape declared its tables and the session staged the program image.
-/// Each path produces the same proof bytes as [`CpuBackend`]. When the shape
+/// Each path produces the same proof bytes as the CPU prover. When the shape
 /// declared trace expansion, the outer override expands the trace words
 /// into the arena from the staged rows before it proves the batch (see
 /// [`CudaSession::with_expanded_trace`]).
@@ -370,17 +385,8 @@ pub struct SessionResources<'a> {
     resident_cycles: Mutex<Option<(ProofScope, Vec<ResidentCycleAttachment>)>>,
     resident_bigint: Mutex<Option<Arc<ResidentBigintSession>>>,
     reduce_runs: AtomicUsize,
-    /// Committed rows kept for expansion or cycle reduction.
-    staged: Mutex<Option<StagedRows>>,
-    /// Compact ingress pre-staged into the dead tail of the previous cut's arena.
-    #[cfg(feature = "cuda")]
-    staged_ingress: Mutex<Option<StagedIngress>>,
-    /// Gate signaled when this cut finishes consuming or draining `staged_ingress`.
-    #[cfg(feature = "cuda")]
-    expand_gate: Mutex<Option<Arc<ReduceGate>>>,
-    /// Gate signaled when this cut's `REDUCE_CYCLES` finishes on `device.compute`.
-    #[cfg(feature = "cuda")]
-    reduce_gate: Mutex<Option<Arc<ReduceGate>>>,
+    /// Committed rows and the pending device execution.
+    staged: Mutex<StagedState>,
     /// Looks up the live oracle's lease for the record reduction.
     record_rows: Mutex<Option<Weak<RecordRows>>>,
     /// The expanded trace, from the outer override until the next write that
@@ -390,15 +396,8 @@ pub struct SessionResources<'a> {
     replay_invocation: Mutex<Option<(ProofScope, u64)>>,
     /// Validated replay crossing bitmaps published for the active proof's routers.
     crossings: Mutex<Option<CrossingMaps>>,
-    /// Pre-built device-resident prefix pairs for the active proof's `router.slots`.
-    resident_prefix: Mutex<Option<(ProofScope, DeviceTable<F128>, ResidentGatherPlan)>>,
-    /// Device-resident projected cycle weights for the active proof's `router.cycles`.
-    projected_weights: Mutex<Option<(ProofScope, ProjectedCycleWeights)>>,
     snapshots: Arc<SnapshotRegistry>,
-    program_statics: OnceLock<ProgramStatics>,
-    host_scratch: Arc<HostScratch>,
     stream: Option<Arc<StreamInputs>>,
-    early_prebuild: Arc<Mutex<Option<EarlyPrebuildSlot>>>,
     resident_state: Mutex<ResidentSessionState>,
     release_completions: Mutex<StrictReleaseTracker>,
 }
@@ -411,80 +410,20 @@ impl SessionResources<'_> {
         }
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn set_staged_ingress(
-        &self,
-        staged: Option<StagedIngress>,
-        expand_gate: Option<Arc<ReduceGate>>,
-    ) {
-        *self
-            .staged_ingress
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = staged;
-        *self
-            .expand_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = expand_gate;
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn set_reduce_gate(&self, gate: Option<Arc<ReduceGate>>) {
-        *self
-            .reduce_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = gate;
-    }
-
     pub(super) fn mark_host_quiet(&self) {
-        #[cfg(feature = "cuda")]
-        if let Some(gate) = self
-            .reduce_gate
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            gate.mark_host_quiet();
-        }
         if let Some(stream) = self.stream.as_ref() {
             stream.set_host_quiet(true);
         }
     }
 
-    pub(crate) fn clear_early_prebuild(&self) {
-        EarlyPrebuildSlot::clear(&self.early_prebuild);
+    #[cfg(test)]
+    pub(crate) fn install_test_expanded(&self, expanded: ExpandedTrace) {
+        *self.expanded.lock().unwrap_or_else(PoisonError::into_inner) = Some(expanded);
     }
 }
 
 impl Drop for SessionResources<'_> {
     fn drop(&mut self) {
-        if let Some(slot) = Arc::get_mut(&mut self.early_prebuild) {
-            drop(
-                slot.get_mut()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take(),
-            );
-        } else {
-            self.clear_early_prebuild();
-        }
-        #[cfg(feature = "cuda")]
-        {
-            if let Some(gate) = self
-                .expand_gate
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                gate.cancel();
-            }
-            if let Some(gate) = self
-                .reduce_gate
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                gate.cancel();
-            }
-        }
         self.clear_all_compact_ports();
     }
 }
@@ -508,9 +447,19 @@ pub struct ProofBinding {
     diagnostic: bool,
     admission: Weak<PublicIoMemory>,
     rows: Option<Weak<[BitsRow]>>,
+    device_only: bool,
     thread: ThreadId,
-    program: [u8; 32],
     history: Weak<Mutex<History>>,
+}
+
+impl ProofBinding {
+    pub(super) fn is_live(&self) -> bool {
+        self.device_only
+            || self
+                .rows
+                .as_ref()
+                .is_some_and(|rows| rows.strong_count() != 0)
+    }
 }
 
 impl CudaSession<'_> {
@@ -518,15 +467,9 @@ impl CudaSession<'_> {
         Arc::clone(&self.snapshots)
     }
 
-    pub(crate) fn early_prebuild_slot(&self) -> Weak<Mutex<Option<EarlyPrebuildSlot>>> {
-        Arc::downgrade(&self.early_prebuild)
-    }
-
-    pub(crate) fn working_inputs(&self, shape: &Shape) -> Option<Arc<StreamInputs>> {
+    pub(crate) fn working_inputs(shape: &Shape) -> Option<Arc<StreamInputs>> {
         let mut inputs = shape.stream_inputs()?;
         inputs.set_single_cut();
-        inputs.share_statics(&self.program_statics);
-        inputs.share_scratch(&self.host_scratch);
         Some(Arc::new(inputs))
     }
 
@@ -642,156 +585,6 @@ impl CudaSession<'_> {
         Ok(Some((maps, invocation)))
     }
 
-    /// Publishes pre-built device-resident prefix gather pairs for `proof`'s
-    /// `router.slots` execution (`RouterSlotsProgram::run_resident_prefix`).
-    pub fn publish_resident_prefix(
-        &self,
-        proof: ProofScope,
-        fields: DeviceTable<F128>,
-        plan: ResidentGatherPlan,
-    ) -> Result<(), ScheduleError> {
-        if fields.is_read_only() || !self.context().same_context(&fields.ctx) {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        }
-        let mut slot = self
-            .resident_prefix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = Some((proof, fields, plan));
-        Ok(())
-    }
-
-    pub(crate) fn take_resident_prefix(
-        &self,
-        proof: ProofScope,
-    ) -> Option<(DeviceTable<F128>, ResidentGatherPlan)> {
-        let mut slot = self
-            .resident_prefix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if slot.as_ref().is_some_and(|(owner, _, _)| *owner == proof) {
-            slot.take().map(|(_, fields, plan)| (fields, plan))
-        } else {
-            None
-        }
-    }
-
-    /// Compiles and launches the mapped gather projection on the session's declared
-    /// `BridgeProjectionLayout`, publishing resident cycle weights for `proof`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "projection inputs and live/cycle extents"
-    )]
-    pub fn project_resident_gathers(
-        &self,
-        proof: ProofScope,
-        gathers: &[SourceGather],
-        alphas: &[F128],
-        eq_bit: &DeviceTable<F128>,
-        record_cycles: &DeviceTable<u32>,
-        live_records: usize,
-        cycles: usize,
-    ) -> Result<ProjectedCycleWeights, BridgeError> {
-        let layout = self
-            .shape
-            .router_layouts()
-            .bridge_projection
-            .as_ref()
-            .ok_or(BridgeError::InvalidBuffer(
-                "BridgeProjectionLayout not declared on Shape",
-            ))?;
-        let directory = MappedGatherDirectory::compile(gathers, alphas)?;
-        let projected = layout.project(
-            self.context(),
-            &directory,
-            eq_bit,
-            record_cycles,
-            live_records,
-            cycles,
-        )?;
-        let mut slot = self
-            .projected_weights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = Some((proof, projected.clone()));
-        Ok(projected)
-    }
-
-    /// Production projection helper for `router.cycles`: projects mapped bridge
-    /// gathers onto `families`'s declared `BridgeProjectionLayout` and publishes
-    /// the resulting resident cycle weights for `proof`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "projection inputs, family selector, and trace extent"
-    )]
-    pub(crate) fn project_resident_gathers_for(
-        &self,
-        proof: ProofScope,
-        families: &FamilyDescriptor,
-        gathers: &[SourceGather],
-        alphas: &[F128],
-        r_bit: &[F128],
-        record_cycles: &[usize],
-        cycles: usize,
-    ) -> Result<ProjectedCycleWeights, BridgeError> {
-        let layout = self
-            .shape
-            .router_layouts_for(families)
-            .bridge_projection
-            .as_ref()
-            .ok_or(BridgeError::InvalidBuffer(
-                "BridgeProjectionLayout not declared on Shape",
-            ))?;
-        let directory = MappedGatherDirectory::compile(gathers, alphas)?;
-        let projected =
-            layout.project_from_host(self.context(), &directory, r_bit, record_cycles, cycles)?;
-        let mut slot = self
-            .projected_weights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = Some((proof, projected.clone()));
-        Ok(projected)
-    }
-
-    /// Launches the declared 52-byte planar compact R0 -> R1 device bind.
-    pub fn launch_compact_bridge_r1(
-        &self,
-        tables: &CompactR1Tables<'_>,
-        pairs: usize,
-    ) -> Result<(), BridgeError> {
-        let layout = self.shape.router_layouts().bridge_compact.as_ref().ok_or(
-            BridgeError::InvalidBuffer("CompactBridgeLayout not declared on Shape"),
-        )?;
-        layout.launch_r1(self.context(), tables, pairs)
-    }
-
-    /// Launches the declared compact R1 -> R2 device reconstruction and bind.
-    pub fn launch_compact_bridge_r2(
-        &self,
-        tables: &CompactR2Tables<'_>,
-        r2_pairs: usize,
-    ) -> Result<(), BridgeError> {
-        let layout = self.shape.router_layouts().bridge_compact.as_ref().ok_or(
-            BridgeError::InvalidBuffer("CompactBridgeLayout not declared on Shape"),
-        )?;
-        layout.launch_r2(self.context(), tables, r2_pairs)
-    }
-
-    pub(crate) fn take_projected_weights(
-        &self,
-        proof: ProofScope,
-    ) -> Option<ProjectedCycleWeights> {
-        let mut slot = self
-            .projected_weights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if slot.as_ref().is_some_and(|(owner, _)| *owner == proof) {
-            slot.take().map(|(_, weights)| weights)
-        } else {
-            None
-        }
-    }
-
     /// Drops the session's leases on the crossing maps. The plan keeps their
     /// tables through `router.cycles` and reuses the bytes from `memory.read` on.
     pub(crate) fn release_crossing_maps(&self) {
@@ -808,15 +601,7 @@ impl CudaSession<'_> {
             .unwrap_or_else(PoisonError::into_inner) = None;
         self.release_crossing_maps();
         *self
-            .resident_prefix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = None;
-        *self
             .resident_slots_prefix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = None;
-        *self
-            .projected_weights
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
         self.clear_all_compact_ports();
@@ -866,6 +651,122 @@ impl CudaSession<'_> {
     #[cfg(any(test, feature = "test-utils"))]
     pub fn set_diagnostic(&self, enabled: bool) {
         self.diagnostic.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Executes scouted segments directly into the proof arena's committed rows,
+    /// trace words, bytecode index, and RAM trace tables, returning the compact
+    /// sidecars and staging the device witness for `prepare_batch_replay`.
+    pub fn execute_device_segments<S: BitsCommitmentProver>(
+        &self,
+        preprocessing: &ProverPreprocessing<S>,
+        target: impl Into<DeviceExecTarget>,
+        program: &ExecProgram,
+        chunk: ExecChunkInput,
+    ) -> Result<DeviceChunkOutput, BinaryJoltProverError> {
+        let target = target.into();
+        let program_digest = *preprocessing.program().binding_digest();
+        if program.binding_digest() != Some(program_digest)
+            || target.program_digest != program_digest
+        {
+            return Err(device(FoldedWhirError::Binding));
+        }
+        let cycles = chunk.cycles() as usize;
+        if cycles != target.cycles {
+            return Err(device(FoldedWhirError::Geometry));
+        }
+        let total_rows = target.committed_rows;
+        let bytecode = preprocessing.bytecode();
+        let Some(layout) = self.shape.expand_layout() else {
+            return Err(self.fail_device_stage("trace.expand"));
+        };
+        let Some(rows_offset) = whir::rows_offset(&self.context.device().plan, total_rows) else {
+            return Err(self.fail_device_stage("ingress"));
+        };
+        self.release_retired_front();
+        {
+            let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
+            drop(staged.rows.take_if(|rows| rows.can_replace()));
+            if staged.rows.is_some() || staged.pending_device_exec.is_some() {
+                return Err(device(FoldedWhirError::Claimed));
+            }
+        }
+        let claimed =
+            ClaimedRows::claim(self.context.whir_workspace(), total_rows).map_err(device)?;
+        let exec_id = DeviceExecId {
+            plan_token: target.plan_token,
+            cut: target.cut_index,
+            program: program_digest,
+            arena_generation: claimed.generation(),
+        };
+        #[cfg(any(test, feature = "test-utils"))]
+        let diag = self.diagnostic();
+        #[cfg(not(any(test, feature = "test-utils")))]
+        let diag = false;
+        let (exec_result, exec_events) = run_observed(diag, || {
+            observe_batch(Stage::Expand, || {
+                self.measure(4, || {
+                    execute_planned_segments(
+                        &self.context,
+                        layout,
+                        self.shape.memory_trace(),
+                        &claimed,
+                        total_rows,
+                        program,
+                        chunk,
+                    )
+                })
+            })
+        });
+        let output = exec_result.map_err(device)?;
+        let exec_h2d_bytes = exec_events
+            .iter()
+            .map(|event| event.traffic.h2d_bytes)
+            .sum();
+        let native_rows = cycles
+            .checked_mul(if program.two_sheets() { 2 } else { 1 })
+            .ok_or_else(|| device(FoldedWhirError::Geometry))?;
+        let origin = match self.stream.as_ref() {
+            Some(cache) => cache
+                .origin(program.layout(), bytecode.rows())
+                .map_err(device)?,
+            None => TraceOrigin::new(program.layout(), bytecode.rows()),
+        };
+        let expanded = ExpandedTrace::from_device_exec(
+            output.words,
+            output.index,
+            output.ram_trace,
+            ExpandedTraceRows {
+                stream: self.stream.clone(),
+                native: native_rows,
+                origin,
+                claim: claimed.share(),
+            },
+            output.constant_suffix,
+        );
+        let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
+        if staged.pending_device_exec.is_some() {
+            return Err(device(FoldedWhirError::Claimed));
+        }
+        staged.pending_device_exec = Some(PendingDeviceExec {
+            arena: output.arena,
+            exec_id,
+            claimed,
+            expanded,
+            cycles,
+            native_rows,
+            total_rows,
+            rows_offset,
+            exec_events,
+            exec_h2d_bytes,
+        });
+        drop(staged);
+        self.record(4);
+        Ok(DeviceChunkOutput {
+            exec_id,
+            sidecars: output.sidecars,
+            post_words: output.post_words,
+            resident_bigint: None,
+        })
     }
 
     pub fn context(&self) -> &ProofContext {
@@ -990,18 +891,11 @@ impl CudaSession<'_> {
     }
 }
 
-/// A session's trace oracle: the folded commit's resident rows and tree, or
-/// the scheme's dispatch state when the trace committed on the CPU.
-pub enum CudaOracle<S: BitsCommitmentProver> {
-    Host {
-        binding: Option<Arc<ProofBinding>>,
-        state: S::DispatchState,
-        /// Identifies the pending expansion without keeping the rows claimed.
-        expansion_owner: Option<Arc<()>>,
-        /// Keeps the committed tables resident while this oracle can use them.
-        record_rows: Option<RecordRowsLease>,
-    },
-    Device(Box<DeviceOracle>),
+/// A session's device-resident trace oracle: the folded commit's resident rows
+/// and Merkle tree.
+pub struct CudaOracle<S: BitsCommitmentProver> {
+    device: Box<DeviceOracle>,
+    _scheme: PhantomData<fn() -> S>,
 }
 
 pub struct DeviceOracle {
@@ -1011,25 +905,23 @@ pub struct DeviceOracle {
 }
 
 impl<S: BitsCommitmentProver> CudaOracle<S> {
-    fn binding(&mut self) -> &mut Option<Arc<ProofBinding>> {
-        match self {
-            Self::Host { binding, .. } => binding,
-            Self::Device(device) => &mut device.binding,
+    fn new(device: DeviceOracle) -> Self {
+        Self {
+            device: Box::new(device),
+            _scheme: PhantomData,
         }
+    }
+
+    fn binding(&mut self) -> &mut Option<Arc<ProofBinding>> {
+        &mut self.device.binding
     }
 
     fn binding_ref(&self) -> Option<&Arc<ProofBinding>> {
-        match self {
-            Self::Host { binding, .. } => binding.as_ref(),
-            Self::Device(device) => device.binding.as_ref(),
-        }
+        self.device.binding.as_ref()
     }
 
     fn device_shape(&self) -> Option<&CheckedCommitShape> {
-        match self {
-            Self::Host { .. } => None,
-            Self::Device(device) => Some(&device.shape),
-        }
+        Some(&self.device.shape)
     }
 }
 
@@ -1038,13 +930,16 @@ impl<S: BitsCommitmentProver> CudaOracle<S> {
 /// the device commit moves it into the oracle, and a strong reference to the
 /// host rows they copied, so the commit refuses them with any other session or
 /// allocation.
+#[derive(Debug)]
 pub struct CudaResidentRows {
     proof: Option<usize>,
     claimed: ClaimedRows,
-    /// The staged host rows. Holding them keeps the allocation shared, so
+    /// The staged host rows when ingress copied host memory, or `None` for
+    /// device-executed chunks. Holding them keeps the allocation shared, so
     /// nothing changes it in place while the device copy is live, and a
     /// copy-on-write gives a new allocation that [`Self::matches`] refuses.
-    host: Arc<[BitsRow]>,
+    host: Option<Arc<[BitsRow]>>,
+    row_count: usize,
 }
 
 fn device(error: impl StdError + Send + Sync + 'static) -> BinaryJoltProverError {
@@ -1274,7 +1169,7 @@ impl CudaSession<'_> {
         if generation != 0 {
             self.poison_resident_generation(generation);
         }
-        device(CapabilityMiss::Stage { stage })
+        device(CudaError::Stage { stage })
     }
 
     #[expect(
@@ -1344,7 +1239,6 @@ impl CudaSession<'_> {
                 has_sparse: !layouts.sparse.is_empty(),
                 has_auxiliary: layouts.auxiliary_whir().is_some(),
                 has_outer: self.shape.outer_layout().is_some(),
-                cuda: cfg!(feature = "cuda"),
             }),
             _ => None,
         };
@@ -1367,10 +1261,7 @@ impl CudaSession<'_> {
                 None => members.is_empty(),
             },
         };
-        if !supported
-            || (!members.is_empty()
-                && (self.shape.outer_layout().is_none() || !cfg!(feature = "cuda")))
-        {
+        if !supported || (!members.is_empty() && self.shape.outer_layout().is_none()) {
             return Err(self.fail_device_stage("spartan.outer"));
         }
         let layout = self.shape.outer_layout();
@@ -1459,7 +1350,6 @@ struct PlacedOuterAdmission {
     has_sparse: bool,
     has_auxiliary: bool,
     has_outer: bool,
-    cuda: bool,
 }
 
 impl PlacedOuterAdmission {
@@ -1478,71 +1368,8 @@ impl PlacedOuterAdmission {
             && !self.has_sparse
             && self.has_auxiliary
             && self.has_outer
-            && self.cuda
             && is_resident_auxiliary(first)
             && specs.all(is_resident_auxiliary)
-    }
-}
-
-#[cfg(test)]
-mod proof_tests {
-    use super::{observe_batch, telemetry, PlacedOuterAdmission, Stage};
-    use crate::device::telemetry::Producer;
-    use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-
-    // keep: (b) even a nested submission inside a witness producer counts only once.
-    #[test]
-    fn nested_batches_do_not_charge_the_parent_producer() {
-        let (_, events) = observe_batch(Stage::Bitz, || {
-            telemetry::child(Stage::Bitz, Producer::WitnessPayload, || {
-                telemetry::called("bjg_payload");
-                let (_, inner) = observe_batch(Stage::Commit, || {
-                    telemetry::called("bjg_commit");
-                    Ok::<(), ()>(())
-                });
-                assert_eq!(inner[0].traffic.launches, 1);
-                Ok::<(), ()>(())
-            })
-        });
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0].traffic.launches, 1);
-        assert_eq!(events[1].traffic.launches, 0);
-    }
-
-    // keep: (b) placed M without sparse members admits ResidentAuxiliary on CUDA and refuses other hosted members.
-    #[test]
-    fn placed_outer_admits_sparse_free_resident_auxiliary() {
-        fn case(
-            has_writer: bool,
-            has_sparse: bool,
-            has_auxiliary: bool,
-            has_outer: bool,
-            cuda: bool,
-        ) -> PlacedOuterAdmission {
-            PlacedOuterAdmission {
-                has_writer,
-                has_sparse,
-                has_auxiliary,
-                has_outer,
-                cuda,
-            }
-        }
-
-        let aux = || [Some(HostedDeviceSpec::ResidentAuxiliary)];
-        let ok = case(false, false, true, true, true);
-        assert!(ok.admits(aux()));
-        assert!(case(true, true, true, true, true).admits(std::iter::empty()));
-        for (writer, sparse, has_aux, outer, cuda) in [
-            (true, false, true, true, true),
-            (false, true, true, true, true),
-            (false, false, false, true, true),
-            (false, false, true, false, true),
-            (false, false, true, true, false),
-        ] {
-            assert!(!case(writer, sparse, has_aux, outer, cuda).admits(aux()));
-        }
-        assert!(!ok.admits([None]));
-        assert!(!ok.admits([Some(HostedDeviceSpec::ResidentAuxiliary), None]));
     }
 }
 

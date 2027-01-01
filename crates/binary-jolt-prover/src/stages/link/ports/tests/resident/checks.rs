@@ -6,11 +6,11 @@ fn mixed_port_rounds() {
     for (suite, digest) in [
         (
             HashSuite::Sha3_256,
-            "d4eec732d30e972ed23d60687aa3c304053994a8c97f4920af35d5876ab18e61",
+            "66cbc765709d80f6950f2c398c67237e86bf2ba942c78d9c8003662ef752d86e",
         ),
         (
             HashSuite::Keccak256,
-            "3fb99d26bbf1d932d0af62df8b46f2614adfc1a90302ea0c9dd05061112fb22b",
+            "41044801a6e8579b1a9b24fa0c0016cd94200da6f4911fae8642b56c7f9d2cf8",
         ),
     ] {
         let mut fixtures = vec![sponge(8)];
@@ -31,27 +31,27 @@ fn optional_port_families() {
         (
             vec![sponge(6)],
             true,
-            "94b584fc18dc0df40e881ff5c74177b0698e1dcab920adb7ce3ac49870def3d8",
+            "80d9275acbf8df91f82e46a508dc9d6914f2c2ee3e62113818851950221617a3",
         ),
         (
             vec![sponge(7), class(0, 7, 3), class(1, 7, 3)],
             false,
-            "8d0802d13e93a45690a245d64edf6c8b16eeea037caa5cb222ff696875ad7217",
+            "596ca3aaecbd9925c3e787ea8d0f76c51c0320526c70d4a7d138c3fde901b8bf",
         ),
         (
             vec![crossing(Family::StraddleLoad, 1)],
             false,
-            "b371babd1bc7dd53dc02031430b6be5bf241ea3ef5c1ecdba1cda9e1c35f6a0f",
+            "9ea6e4522d6cfa6fc6665642b4ff0f641b033d89d4dad8bfe3dd1969f9bc8028",
         ),
         (
             vec![crossing(Family::StraddleStore, 1)],
             true,
-            "0c5941508aa71eb58fd9baa3190caccbe8a66133b96156358b5827c2b5795fd0",
+            "ade133082327929f0bf4f24b624816e56672547bc9ad42135e43245de888f44b",
         ),
         (
             crossings(),
             false,
-            "ba2079fba05dce5c6cb9dd8b0ae02ac8b670f4ce55e05d1f0da60c32fe4d7586",
+            "581e2c1168731b5f9a6d338458cc44e86bf91b467c73f1fae096cd01dce6b8d7",
         ),
     ] {
         let batch = cases(fixtures, protected, HashSuite::Sha3_256);

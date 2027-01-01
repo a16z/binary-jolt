@@ -6,7 +6,7 @@ use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::device::{
     missing_completion, CycleOutputSpec, DeviceCompletion, HostedDeviceSpec, NativeCyclesSpec,
-    ResidentBigintCycleSpec, ResidentJoinPosition,
+    ResidentBigintCycleSpec, ResidentJoinPosition, StraddleProjection,
 };
 use crate::stages::hosted::HostedProver;
 use crate::state::{BinaryProofState, CycleMembers, HostCycles};
@@ -239,6 +239,7 @@ impl HostedProver for JoinedResidentCycles {
 }
 
 enum PushedEndpoints {
+    Straddles(Vec<StraddleProjection>),
     Host {
         reads: Vec<PushedRead>,
         batch: Option<Arc<EndpointBatch>>,
@@ -263,6 +264,21 @@ impl NativeCycles {
                 batch,
             },
             scalars,
+        )
+    }
+
+    pub(super) fn straddles(
+        completion: Arc<CycleCompletion>,
+        rounds: usize,
+        input: F128,
+        projections: Vec<StraddleProjection>,
+    ) -> Self {
+        Self::new_inner(
+            completion,
+            rounds,
+            input,
+            PushedEndpoints::Straddles(projections),
+            Vec::new(),
         )
     }
 
@@ -431,9 +447,17 @@ impl HostedProver for NativeCycles {
 }
 
 impl CycleOutput {
+    fn weight_count(&self) -> usize {
+        match &self.pushed {
+            PushedEndpoints::Host { reads, batch } => {
+                batch.as_ref().map_or(reads.len(), |b| b.reads())
+            }
+            PushedEndpoints::Straddles(projections) => projections.len(),
+        }
+    }
+
     fn wire_len(&self, ordered_reads: usize) -> usize {
-        let PushedEndpoints::Host { reads, .. } = &self.pushed;
-        reads.len() + ordered_reads + self.scalars.len() + self.coverage.len()
+        self.weight_count() + ordered_reads + self.scalars.len() + self.coverage.len()
     }
 
     fn device_cache<'a>(
@@ -441,9 +465,11 @@ impl CycleOutput {
         wire: &'a [F128],
         coverage: &mut impl Iterator<Item = F128>,
     ) -> Result<Option<DeviceCycleCache<'a>>, SumcheckError<F128>> {
-        let PushedEndpoints::Host { reads, batch } = &self.pushed;
+        let PushedEndpoints::Host { batch, .. } = &self.pushed else {
+            return Ok(None);
+        };
         let pushed = wire
-            .get(..reads.len())
+            .get(..self.weight_count())
             .ok_or_else(|| missing_completion("pushed cycle reads"))?;
         match (batch, batch.as_ref().and_then(|_| coverage.next())) {
             (None, None) => Ok(None),
@@ -455,13 +481,22 @@ impl CycleOutput {
     }
 
     fn device_spec(&self) -> CycleOutputSpec<'_> {
-        let PushedEndpoints::Host { reads, batch } = &self.pushed;
+        let (pushed_reads, straddles, cached_coverage_cycles) = match &self.pushed {
+            PushedEndpoints::Host { reads, batch } => (
+                reads.as_slice(),
+                &[][..],
+                batch.as_ref().and_then(|batch| batch.cycles()),
+            ),
+            PushedEndpoints::Straddles(projections) => (&[][..], projections.as_slice(), None),
+        };
         CycleOutputSpec {
-            pushed_reads: reads,
+            weight_count: self.weight_count(),
+            pushed_reads,
+            straddles,
             weight_openings: &[],
             scalar_slots: &self.scalars,
             coverage: &self.coverage,
-            cached_coverage_cycles: batch.as_ref().map(|batch| batch.cycles()),
+            cached_coverage_cycles,
         }
     }
 
@@ -472,6 +507,9 @@ impl CycleOutput {
     ) -> Result<Vec<F128>, SumcheckError<F128>> {
         let claims = completion.claims()?;
         let mut outputs = match &self.pushed {
+            PushedEndpoints::Straddles(_) => {
+                return Err(missing_completion("device straddle endpoints"))
+            }
             PushedEndpoints::Host {
                 reads,
                 batch: Some(batch),
@@ -584,6 +622,80 @@ mod device_tests {
             return Err("expected a native cycle outcome".into());
         };
         assert_eq!(outcome.output_claims, expected.reads);
+        use crate::stages::hosted::device::StraddleMap;
+        use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
+        let projections = [SourceId::RdOut, SourceId::RdPreValue]
+            .into_iter()
+            .enumerate()
+            .map(|(slot, source)| StraddleProjection {
+                gather: SourceGather {
+                    source,
+                    omega: Default::default(),
+                    value: evaluation,
+                },
+                alpha: F128::one(),
+                records: StraddleMap::Placed { slot, ranks: 4 },
+            })
+            .collect();
+        let placed = NativeCycles::straddles(Arc::default(), point.len(), F128::one(), projections);
+        let completion = || DeviceCompletion::NativeCycles {
+            coverage: Vec::new(),
+        };
+        assert!(placed
+            .complete_groups(&[evaluation], completion(), false)
+            .is_err());
+        assert!(placed
+            .complete_groups(
+                &[evaluation, coverage],
+                DeviceCompletion::NativeCycles {
+                    coverage: vec![coverage]
+                },
+                false
+            )
+            .is_err());
+        let placed_outcomes = device_outcomes(
+            vec![Box::new(placed)],
+            &point,
+            vec![DeviceMemberTerminal {
+                coefficient: F128::one(),
+                final_claim: F128::one(),
+                output_claims: vec![evaluation, coverage],
+                completion: completion(),
+            }],
+            None,
+        )?;
+        assert_eq!(placed_outcomes[0].output_claims, [evaluation, coverage]);
+        let resident = Arc::new(EndpointBatch::resident(1));
+        let member = NativeCycles::new(
+            Arc::default(),
+            point.len(),
+            F128::one(),
+            Vec::new(),
+            Some(Arc::clone(&resident)),
+            Vec::new(),
+        );
+        let done = || DeviceCompletion::NativeCycles {
+            coverage: vec![coverage],
+        };
+        assert!(member.complete_groups(&[], done(), false).is_err());
+        let Some(HostedDeviceSpec::NativeCycles(spec)) = member.device_spec() else {
+            return Err("missing resident cycle descriptor".into());
+        };
+        let wire = [evaluation];
+        let mut rest = wire.as_slice();
+        let pushed = spec
+            .first
+            .take_weights(&mut rest)
+            .ok_or("resident gather exceeds wire")?;
+        assert_eq!(pushed, expected.reads);
+        assert_eq!(rest, []);
+        member.complete_groups(&wire, done(), false)?;
+        let actual = resident
+            .completed()
+            .ok_or("missing resident endpoint cache")?
+            .map_err(|e| failure(e.to_string()))?;
+        assert_eq!(actual.reads, expected.reads);
+        assert_eq!(actual.coverage, expected.coverage);
         Ok(())
     }
 

@@ -372,7 +372,8 @@ pub fn bigint_bridge_ceiling(
             pushed: lane.1.max(port.1),
         });
     }
-    let gather = (gather != 0).then(|| BinaryPhase::scheduled(1, 0, gather, 0));
+    // The Xbigint registration absorbs the phase separator before the gather.
+    let gather = (gather != 0).then(|| BinaryPhase::scheduled(1, 0, gather, 1));
     Ok([
         gather.into_iter().collect(),
         record.price()?.into_iter().collect(),

@@ -161,14 +161,18 @@ DEVICE_TRACE_FN unsigned event_class(const Launch& a, U idx, uint32_t& pointer) 
   return cls;
 }
 
-DEVICE_TRACE_FN bool derive_logical(const Launch& a, unsigned cls, const U* ev, U logical[kMaxLogicalWords]) {
+DEVICE_TRACE_FN bool derive_logical_from_view(const U mod[4],
+                                              uint8_t is_inv,
+                                              uint8_t slack_shift,
+                                              U excess_mask,
+                                              const U* old_words,
+                                              const U* deltas,
+                                              U logical[kMaxLogicalWords]) {
   for (unsigned i = 0; i < kMaxLogicalWords; ++i) logical[i] = 0;
-  const U* mod = a.class_moduli[cls];
-  const U* deltas = ev + 3;
   U c_new[4], slack[4], prod[8], q[5], rem[4];
-  if (a.class_is_inv[cls]) {
-    const U* b = ev + 7;
-    const U* c_old = ev + 11;
+  if (is_inv) {
+    const U* b = old_words;
+    const U* c_old = old_words + 4;
     for (unsigned k = 0; k < 4; ++k) c_new[k] = c_old[k] ^ deltas[k];
     if (!compute_slack(mod, c_new, slack)) return false;
     mul_256(c_new, b, prod);
@@ -180,11 +184,11 @@ DEVICE_TRACE_FN bool derive_logical(const Launch& a, unsigned cls, const U* ev, 
       logical[8 + k] = slack[k];
       logical[12 + k] = q[k];
     }
-    return (logical[15] & a.class_excess_mask[cls]) == 0;
+    return (logical[15] & excess_mask) == 0;
   }
-  const U* lhs = ev + 7;
-  const U* rhs = ev + 11;
-  const U* c_old = ev + 15;
+  const U* lhs = old_words;
+  const U* rhs = old_words + 4;
+  const U* c_old = old_words + 8;
   for (unsigned k = 0; k < 4; ++k) c_new[k] = c_old[k] ^ deltas[k];
   if (!compute_slack(mod, c_new, slack)) return false;
   mul_256(lhs, rhs, prod);
@@ -198,7 +202,7 @@ DEVICE_TRACE_FN bool derive_logical(const Launch& a, unsigned cls, const U* ev, 
     logical[8 + k] = c_new[k];
     logical[12 + k] = slack[k];
   }
-  const unsigned s = a.class_slack_shift[cls];
+  const unsigned s = slack_shift;
   if (s == 0) {
     for (unsigned k = 0; k < 5; ++k) logical[16 + k] = q[k];
   } else {
@@ -209,7 +213,18 @@ DEVICE_TRACE_FN bool derive_logical(const Launch& a, unsigned cls, const U* ev, 
     }
     logical[20] = q[4] >> s;
   }
-  return (logical[20] & a.class_excess_mask[cls]) == 0;
+  return (logical[20] & excess_mask) == 0;
+}
+
+DEVICE_TRACE_FN bool derive_logical(const Launch& a, unsigned cls, const U* ev, U logical[kMaxLogicalWords]) {
+  return derive_logical_from_view(
+      a.class_moduli[cls],
+      a.class_is_inv[cls],
+      a.class_slack_shift[cls],
+      a.class_excess_mask[cls],
+      ev + 7,
+      ev + 3,
+      logical);
 }
 
 DEVICE_TRACE_FN void write_event(const Launch& a, U idx, unsigned cls, uint32_t pointer, U dst) {
@@ -357,6 +372,311 @@ extern "C" int binary_jolt_x_ingress_launch(const Launch* args, void* stream) {
   if (tiles) x_ingress_census<<<unsigned(tiles), kTile, 0, s>>>(*args);
   x_ingress_prefix<<<1, 32, 0, s>>>(*args, tiles);
   if (tiles) x_ingress_scatter<<<unsigned(tiles), kTile, 0, s>>>(*args);
+  return int(cudaGetLastError());
+}
+
+struct AdviceRectDesc {
+  U row;
+  uint32_t start;
+  uint32_t end;
+  uint32_t first_bit;
+  uint32_t width;
+  uint16_t column;
+  uint16_t log_columns;
+  uint32_t pad;
+};
+static_assert(sizeof(AdviceRectDesc) == 32, "x_ingress::AdviceRectDesc ABI");
+
+struct PtrBlockDesc {
+  U row;
+  uint32_t start;
+  uint32_t end;
+  uint32_t col_first;
+  uint32_t col_end;
+  uint16_t column;
+  uint16_t log_columns;
+  uint16_t digit_start;
+  uint8_t digit_count;
+  uint8_t source_slot;
+};
+static_assert(sizeof(PtrBlockDesc) == 32, "x_ingress::PtrBlockDesc ABI");
+
+struct PtrDigitDesc {
+  uint32_t shift;
+  uint32_t mask;
+  uint32_t ind_start;
+  uint32_t pad;
+};
+static_assert(sizeof(PtrDigitDesc) == 16, "x_ingress::PtrDigitDesc ABI");
+
+struct DeltaSpanDesc {
+  U row;
+  uint32_t start;
+  uint32_t end;
+  uint16_t column;
+  uint16_t log_columns;
+  uint32_t lane_shift;
+  uint32_t pad0;
+  uint32_t pad1;
+};
+static_assert(sizeof(DeltaSpanDesc) == 32, "x_ingress::DeltaSpanDesc ABI");
+
+struct ScatterClassArgs {
+  U committed_rows;
+  U headers;
+  U old_words;
+  U deltas;
+  U fault;
+  U advice_rects;
+  U ptr_blocks;
+  U ptr_digits;
+  U delta_spans;
+  U total_rows;
+  U excess_mask;
+  U mod[4];
+  U source_max[4];
+  uint32_t live;
+  uint32_t old_stride;
+  uint32_t words;
+  uint32_t advice_count;
+  uint32_t ptr_block_count;
+  uint32_t delta_span_count;
+  uint32_t failure_bit;
+  uint8_t is_inv;
+  uint8_t slack_shift;
+  uint8_t expected_flavour;
+  uint8_t accessors;
+};
+static_assert(sizeof(ScatterClassArgs) == 184, "x_ingress::ScatterClassArgs ABI");
+
+DEVICE_TRACE_FN bool or_committed_word(U* committed_rows,
+                                       U total_rows,
+                                       U row,
+                                       unsigned word_col,
+                                       U mask) {
+  if (row >= total_rows || word_col >= 4u) return false;
+  if (mask != 0) {
+    atomicOr(reinterpret_cast<unsigned long long*>(committed_rows + row * 4u + word_col),
+             static_cast<unsigned long long>(mask));
+  }
+  return true;
+}
+
+__global__ void x_scatter_class_kernel(ScatterClassArgs a) {
+  const uint32_t g = blockIdx.x * kTile + threadIdx.x;
+  if (g >= a.live) return;
+  const bool stride_ok =
+      (a.is_inv != 0 && a.accessors == 2u && a.old_stride == 8u) ||
+      (a.is_inv == 0 && a.accessors == 3u && a.old_stride == 12u);
+  if (!a.committed_rows || !a.headers || !a.old_words || !a.deltas || a.words != 4u || !stride_ok ||
+      (a.advice_count != 0 && !a.advice_rects) ||
+      (a.ptr_block_count != 0 && (!a.ptr_blocks || !a.ptr_digits)) ||
+      (a.delta_span_count != 0 && !a.delta_spans)) {
+    latch_fail(a.fault, a.failure_bit);
+    return;
+  }
+  const uint32_t* h = reinterpret_cast<const uint32_t*>(a.headers) + U(g) * 4u;
+  const unsigned flavour = unsigned(h[0] >> 26);
+  const U cycle = U(h[0] & 0x03ffffffu);
+  if (flavour != unsigned(a.expected_flavour) || cycle >= a.source_max[0]) {
+    latch_fail(a.fault, a.failure_bit);
+    return;
+  }
+  for (unsigned p = 0; p < a.accessors; ++p) {
+    if (U(h[1u + p]) >= a.source_max[1u + p]) {
+      latch_fail(a.fault, a.failure_bit);
+      return;
+    }
+  }
+  if (a.accessors == 2u && h[3] != 0u) {
+    latch_fail(a.fault, a.failure_bit);
+    return;
+  }
+  const U* old_w = reinterpret_cast<const U*>(a.old_words) + U(g) * U(a.old_stride);
+  const U* delta_w = reinterpret_cast<const U*>(a.deltas) + U(g) * 4u;
+  U logical[kMaxLogicalWords];
+  if (!derive_logical_from_view(
+          a.mod, a.is_inv, a.slack_shift, a.excess_mask, old_w, delta_w, logical)) {
+    latch_fail(a.fault, a.failure_bit);
+    return;
+  }
+
+  U* committed = reinterpret_cast<U*>(a.committed_rows);
+  const AdviceRectDesc* advice = reinterpret_cast<const AdviceRectDesc*>(a.advice_rects);
+  for (uint32_t ri = 0; ri < a.advice_count; ++ri) {
+    const AdviceRectDesc r = advice[ri];
+    if (g < r.start || g >= r.end) continue;
+    if (r.log_columns > 8u || unsigned(r.column) + (1u << r.log_columns) > 256u) {
+      latch_fail(a.fault, a.failure_bit);
+      return;
+    }
+    const U local_idx = U(g - r.start);
+    const U offset = local_idx * U(r.width);
+    const U col_mask = (U(1) << r.log_columns) - 1u;
+    if (r.log_columns >= 6u && (r.first_bit & 63u) == 0u && (r.width & 63u) == 0u &&
+        (r.column & 63u) == 0u) {
+      for (uint32_t bit = 0; bit < r.width; bit += 64u) {
+        const unsigned src_word = (r.first_bit + bit) >> 6;
+        if (src_word >= kMaxLogicalWords) {
+          latch_fail(a.fault, a.failure_bit);
+          return;
+        }
+        const U val = logical[src_word];
+        if (val == 0u) continue;
+        const U pos = offset + U(bit);
+        const U row = r.row + (pos >> r.log_columns);
+        const unsigned col = unsigned(r.column) + unsigned(pos & col_mask);
+        if (!or_committed_word(committed, a.total_rows, row, col >> 6, val)) {
+          latch_fail(a.fault, a.failure_bit);
+          return;
+        }
+      }
+    } else if (r.log_columns < 6u && (r.first_bit & 63u) == 0u && (r.width & 63u) == 0u &&
+               ((r.column & 63u) + (1u << r.log_columns) <= 64u)) {
+      const unsigned cols = 1u << r.log_columns;
+      const U mask = (U(1) << cols) - 1u;
+      const unsigned rows_per_word = 64u / cols;
+      const unsigned word_col = unsigned(r.column) >> 6;
+      const unsigned bit_shift = unsigned(r.column) & 63u;
+      for (uint32_t bit = 0; bit < r.width; bit += 64u) {
+        const unsigned src_word = (r.first_bit + bit) >> 6;
+        if (src_word >= kMaxLogicalWords) {
+          latch_fail(a.fault, a.failure_bit);
+          return;
+        }
+        U rest = logical[src_word];
+        if (rest == 0u) continue;
+        const U row_base = r.row + ((offset + U(bit)) >> r.log_columns);
+        for (unsigned k = 0; k < rows_per_word && rest != 0u; ++k) {
+          const U chunk = rest & mask;
+          if (chunk != 0u &&
+              !or_committed_word(committed, a.total_rows, row_base + U(k), word_col, chunk << bit_shift)) {
+            latch_fail(a.fault, a.failure_bit);
+            return;
+          }
+          rest >>= cols;
+        }
+      }
+    } else {
+      for (uint32_t bit = 0; bit < r.width; ++bit) {
+        const unsigned src_bit = r.first_bit + bit;
+        const unsigned src_word = src_bit >> 6;
+        if (src_word >= kMaxLogicalWords) {
+          latch_fail(a.fault, a.failure_bit);
+          return;
+        }
+        if (((logical[src_word] >> (src_bit & 63u)) & U(1)) == 0u) continue;
+        const U pos = offset + U(bit);
+        const U row = r.row + (pos >> r.log_columns);
+        const unsigned col = unsigned(r.column) + unsigned(pos & col_mask);
+        if (!or_committed_word(committed, a.total_rows, row, col >> 6, U(1) << (col & 63u))) {
+          latch_fail(a.fault, a.failure_bit);
+          return;
+        }
+      }
+    }
+  }
+
+  const PtrBlockDesc* blocks = reinterpret_cast<const PtrBlockDesc*>(a.ptr_blocks);
+  const PtrDigitDesc* digits = reinterpret_cast<const PtrDigitDesc*>(a.ptr_digits);
+  for (uint32_t bi = 0; bi < a.ptr_block_count; ++bi) {
+    const PtrBlockDesc b = blocks[bi];
+    if (g < b.start || g >= b.end) continue;
+    if (b.log_columns > 8u || unsigned(b.column) + (1u << b.log_columns) > 256u ||
+        b.source_slot > a.accessors || b.col_end <= b.col_first) {
+      latch_fail(a.fault, a.failure_bit);
+      return;
+    }
+    const U value = b.source_slot == 0u ? cycle : U(h[b.source_slot]);
+    const U local_idx = U(g - b.start);
+    const U stride = U(b.col_end - b.col_first);
+    const U base_offset = local_idx * stride;
+    const U col_mask = (U(1) << b.log_columns) - 1u;
+    for (unsigned di = 0; di < b.digit_count; ++di) {
+      const PtrDigitDesc d = digits[unsigned(b.digit_start) + di];
+      const U digit = (value >> d.shift) & U(d.mask);
+      if (digit == 0u) continue;
+      const U indicator = U(d.ind_start) + digit - 1u;
+      if (indicator >= U(b.col_first) && indicator < U(b.col_end)) {
+        const U pos = base_offset + (indicator - U(b.col_first));
+        const U row = b.row + (pos >> b.log_columns);
+        const unsigned col = unsigned(b.column) + unsigned(pos & col_mask);
+        if (!or_committed_word(committed, a.total_rows, row, col >> 6, U(1) << (col & 63u))) {
+          latch_fail(a.fault, a.failure_bit);
+          return;
+        }
+      }
+    }
+  }
+
+  const DeltaSpanDesc* spans = reinterpret_cast<const DeltaSpanDesc*>(a.delta_spans);
+  for (uint32_t si = 0; si < a.delta_span_count; ++si) {
+    const DeltaSpanDesc ds = spans[si];
+    if (g < ds.start || g >= ds.end) continue;
+    if (ds.log_columns > 8u || unsigned(ds.column) + (1u << ds.log_columns) > 256u) {
+      latch_fail(a.fault, a.failure_bit);
+      return;
+    }
+    const U local_idx = U(g - ds.start);
+    const U first = local_idx << ds.lane_shift;
+    const U col_mask = (U(1) << ds.log_columns) - 1u;
+    if (ds.log_columns >= 6u && (ds.column & 63u) == 0u) {
+      for (unsigned lane = 0; lane < 4u; ++lane) {
+        const U word = delta_w[lane];
+        if (word == 0u) continue;
+        const U pos = first + (U(lane) << 6);
+        const U row = ds.row + (pos >> ds.log_columns);
+        const unsigned col = unsigned(ds.column) + unsigned(pos & col_mask);
+        if (!or_committed_word(committed, a.total_rows, row, col >> 6, word)) {
+          latch_fail(a.fault, a.failure_bit);
+          return;
+        }
+      }
+    } else if (ds.log_columns < 6u && ((ds.column & 63u) + (1u << ds.log_columns) <= 64u)) {
+      const unsigned cols = 1u << ds.log_columns;
+      const U mask = (U(1) << cols) - 1u;
+      const unsigned rows_per_word = 64u / cols;
+      const unsigned word_col = unsigned(ds.column) >> 6;
+      const unsigned bit_shift = unsigned(ds.column) & 63u;
+      for (unsigned lane = 0; lane < 4u; ++lane) {
+        U rest = delta_w[lane];
+        if (rest == 0u) continue;
+        const U row_base = ds.row + ((first + (U(lane) << 6)) >> ds.log_columns);
+        for (unsigned k = 0; k < rows_per_word && rest != 0u; ++k) {
+          const U chunk = rest & mask;
+          if (chunk != 0u &&
+              !or_committed_word(committed, a.total_rows, row_base + U(k), word_col, chunk << bit_shift)) {
+            latch_fail(a.fault, a.failure_bit);
+            return;
+          }
+          rest >>= cols;
+        }
+      }
+    } else {
+      for (unsigned lane = 0; lane < 4u; ++lane) {
+        const U word = delta_w[lane];
+        if (word == 0u) continue;
+        for (unsigned bit = 0; bit < 64u; ++bit) {
+          if (((word >> bit) & U(1)) == 0u) continue;
+          const U pos = first + (U(lane) << 6) + U(bit);
+          const U row = ds.row + (pos >> ds.log_columns);
+          const unsigned col = unsigned(ds.column) + unsigned(pos & col_mask);
+          if (!or_committed_word(committed, a.total_rows, row, col >> 6, U(1) << (col & 63u))) {
+            latch_fail(a.fault, a.failure_bit);
+            return;
+          }
+        }
+      }
+    }
+  }
+}
+
+extern "C" int binary_jolt_x_scatter_bands_launch(const ScatterClassArgs* args, void* stream) {
+  if (!args) return int(cudaErrorInvalidValue);
+  if (args->live == 0u) return int(cudaSuccess);
+  auto s = reinterpret_cast<cudaStream_t>(stream);
+  const unsigned blocks = (args->live + kTile - 1u) / kTile;
+  x_scatter_class_kernel<<<blocks, kTile, 0, s>>>(*args);
   return int(cudaGetLastError());
 }
 

@@ -64,7 +64,7 @@ fn reflected_tiles_match_direct_word_lifts() {
         for (field, column) in sources.iter().enumerate() {
             assert!(Arc::ptr_eq(shared, column.values.reflected().unwrap().0));
             for (cycle, row) in words.iter().enumerate() {
-                assert_eq!(column.values.word(cycle), row[field]);
+                assert_eq!(column.values.word(cycle).unwrap(), row[field]);
             }
         }
         for bit in [Some(1_u64), Some(63), None] {
@@ -110,6 +110,7 @@ fn reflected_tiles_match_direct_word_lifts() {
                 &prepared,
                 (&shapes, &x),
                 log_t,
+                witness.view().replay_constant_tail,
             )
             .unwrap();
             let tables = lifted.source.materialize_tables();
@@ -195,13 +196,13 @@ fn independent_bit_reads_and_word_labelled_bits_are_not_aliases() {
             .map(|column| ReadColumn {
                 read: column.read,
                 values: (0..witness.cycle_count())
-                    .map(|cycle| column.values.word(cycle))
+                    .map(|cycle| column.values.word(cycle).unwrap())
                     .collect(),
             })
             .collect(),
         order: vec![1, 0, 1],
     };
-    independent.columns[0].values[0] ^= 1;
+    independent.columns[0].values.as_mut_slice().unwrap()[0] ^= 1;
     let reads = ReadExtraction::new(
         independent,
         &native.sources,
@@ -281,7 +282,7 @@ fn exact_increment_recovery_matches_the_defining_sum_at_multiple_points() {
             equality
                 .iter()
                 .enumerate()
-                .map(|(cycle, &weight)| weight * lift.evaluate(values.word(cycle)))
+                .map(|(cycle, &weight)| weight * lift.evaluate(values.word(cycle).unwrap()))
                 .sum()
         };
         let folded: Vec<_> = native
@@ -325,11 +326,15 @@ fn increment_recovery_rejects_supplied_cached_mutated_and_foreign_projections() 
                 &mut source.values
             };
             match mutation {
-                0 => *values = (0..cycles).map(|cycle| values.word(cycle)).collect(),
-                1 => {
-                    let _ = values.to_vec();
+                0 => {
+                    *values = (0..cycles)
+                        .map(|cycle| values.word(cycle).unwrap())
+                        .collect();
                 }
-                2 => values[0] ^= 1,
+                1 => {
+                    let _ = values.as_slice().unwrap();
+                }
+                2 => values.as_mut_slice().unwrap()[0] ^= 1,
                 3 => {
                     *values = if change_read {
                         other.reads.columns[0].values.clone()
@@ -530,8 +535,15 @@ mod ported {
             counts.rows.load(Ordering::Relaxed),
             counts.cells.load(Ordering::Relaxed),
         );
-        let lifted =
-            super::super::lift(Some(request), None, &prepared, (&shapes, &x), log_t).unwrap();
+        let lifted = super::super::lift(
+            Some(request),
+            None,
+            &prepared,
+            (&shapes, &x),
+            log_t,
+            witness.view().replay_constant_tail,
+        )
+        .unwrap();
         let selectors = state.source.take_selector_group().unwrap();
         let mut cpu =
             RoutersCycleCore::new_deferred(selectors, &shapes, &r_cycle, &x, lifted.source)

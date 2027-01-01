@@ -11,6 +11,7 @@
 //! bit `b_(h+1)` and `b_(h+1) + (1 + x_h) y_h + (1 + x_h + y_h) b_h`, then
 //! `a⁺(1 + b_t)`.
 
+use crate::bitz::bridge::bigint_record::BigintRecordReduction;
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -41,11 +42,15 @@ pub const fn lanes(t: usize, flags: usize) -> usize {
     2 + flags + 3 * t
 }
 
-/// The Keccak flag lanes `F` of `classes`: one per flavour of a partition when any
-/// Keccak class is reserved (`KeccakPartition::flavours`), else none.
-pub fn flags(classes: &[Reservation]) -> usize {
-    let keccak = classes.iter().any(|class| matches!(class.ty(), RecordType::Keccak(_)));
+/// The Keccak flag lanes `F`: one per flavour of a partition (`KeccakPartition::flavours`)
+/// when the row reserves a Keccak class, else none.
+pub const fn flag_width(keccak: bool) -> usize {
     if keccak { KeccakPartition::Short.flavours().len() } else { 0 }
+}
+
+/// The Keccak flag lanes `F` of `classes`.
+pub fn flags(classes: &[Reservation]) -> usize {
+    flag_width(classes.iter().any(|class| matches!(class.ty(), RecordType::Keccak(_))))
 }
 
 /// The coefficients `c_0, …` in equation order: the bit `a`, the prefix, the `F` flag bits
@@ -60,10 +65,10 @@ pub fn rounds(log_T: usize) -> Option<usize> {
     usize::try_from(allowance.ilog2()).ok()
 }
 
-/// The private fields that the host adds at `log_T` without a Keccak class: its exit
+/// The private fields that the host adds at `log_T` with `flags` flag lanes: its exit
 /// lanes and the `DEGREE` fields of each round.
-pub fn pads(log_T: usize) -> Option<usize> {
-    rounds(log_T)?.checked_mul(DEGREE)?.checked_add(lanes(log_T, 0))
+pub fn pads(log_T: usize, flags: usize) -> Option<usize> {
+    rounds(log_T)?.checked_mul(DEGREE)?.checked_add(lanes(log_T, flags))
 }
 
 /// The loss of the initial group: `τ` of `variables` coordinates and the
@@ -83,8 +88,53 @@ pub fn classes<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<
 }
 
 /// Whether the records host checks the activity and order of class `ty`.
-pub(crate) fn hosted(ty: RecordType) -> bool {
+pub fn hosted(ty: RecordType) -> bool {
     ty.straddle_index().is_some() || matches!(ty, RecordType::Bigint(_) | RecordType::Keccak(_))
+}
+
+/// Each hosted class of `classes` with the host rank of its first record: the
+/// capacities of the hosted classes before it, in increasing ID order.
+pub(crate) fn first_ranks<'c>(
+    classes: impl IntoIterator<Item = &'c Reservation>,
+) -> impl Iterator<Item = (&'c Reservation, u64)> {
+    let hosted = classes.into_iter().filter(|class| hosted(class.ty()));
+    hosted.scan(0, |first, class| {
+        let start = *first;
+        *first += u64::from(class.capacity());
+        Some((class, start))
+    })
+}
+
+/// Activates each Xbigint record reduction of `records` at the host rank of its class's first
+/// record among the hosted `classes`, so that it reads the host's activity at `r_3`.
+pub fn activate_bigint<V: Clone>(
+    classes: &[Reservation],
+    records: &mut [BigintRecordReduction<V>],
+    r_3: &[F128],
+) -> Read<()> {
+    for (class, host) in first_ranks(classes) {
+        let RecordType::Bigint(flavour) = class.ty() else {
+            continue;
+        };
+        let ordinal = usize::from(flavour.index());
+        let record = records.iter_mut().find(|record| record.class() == ordinal);
+        record.ok_or(ProofDecodeError::ProofShape)?.activate(host, r_3)?;
+    }
+    Ok(())
+}
+
+/// The bytes that a zero-knowledge row's Bigint classes send above their clear outputs: each
+/// sends its split reads and `a(u)` in place of the digits and the combined read.
+pub fn bigint_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Option<usize> {
+    if !checked.is_zero_knowledge() {
+        return Some(0);
+    }
+    let classes = checked.families().bigint_placement().map_or(&[][..], |p| p.classes());
+    classes.iter().try_fold(0usize, |bytes, class| {
+        let hidden = BigintRecordReduction::hidden_claim_count(class);
+        let extra = hidden.checked_sub(BigintRecordReduction::planned_claim_count(class))?;
+        bytes.checked_add(extra.checked_mul(16)?)
+    })
 }
 
 /// The most bytes that the host sends at `log_T` when `classes` is not empty:
@@ -165,13 +215,8 @@ fn reads<'r>(
     cells: &'r Arc<PointerCells>,
     rho: &'r [F128],
 ) -> impl Iterator<Item = TraceRead> + 'r {
-    let mut starts: Vec<u64> = (classes.iter())
-        .scan(0, |end, class| {
-            *end += u64::from(class.capacity());
-            Some(*end)
-        })
-        .collect();
-    let len = starts.pop().unwrap_or(0);
+    let starts: Vec<u64> = first_ranks(classes).map(|(_, first)| first).skip(1).collect();
+    let len = classes.iter().map(|class| u64::from(class.capacity())).sum();
     let run = move |column: u64, shift, breaks| TraceRead::Classes {
         start: column << rho.len(),
         len,
@@ -207,7 +252,7 @@ pub fn check<D: StageDomain>(
     claim: &D::Value,
 ) -> Read<()> {
     let shape = || BinaryJoltVerifierError::from(ProofDecodeError::ProofShape);
-    let flags = keccak.map_or(0, |_| KeccakPartition::Short.flavours().len());
+    let flags = flag_width(keccak.is_some());
     if lanes.len() != self::lanes(t, flags) || coefficients.len() != equations(t, flags) {
         return Err(shape());
     }
@@ -268,7 +313,7 @@ mod tests {
     #[test]
     fn the_final_check_rejects_each_broken_record() {
         let t = 2;
-        let coefficients: Vec<_> = (0..3 + 3 * t as u128).map(|k| F128::from_raw(3 + 2 * k)).collect();
+        let coefficients: Vec<_> = (0..equations(t, 0) as u128).map(|k| F128::from_raw(3 + 2 * k)).collect();
         let run = |lanes: [u128; 8]| {
             let lanes = lanes.map(F128::from_raw);
             let mut domain = Counted::default();

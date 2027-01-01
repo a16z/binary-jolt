@@ -66,11 +66,11 @@ in version 1.
 
 ### Acceptance Criteria
 
-- [ ] **(a, d) Downstream driver.** Keep
-  `crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i` passing.
-  It already proves a public and a committed counting loop through a downstream
-  driver whose scheme delegates to clear WHIR. Run the same loop through the
-  `ZkWhir` driver and build that verifier alone for host and guest.
+- [ ] **(a, d) Scheme selection.** Prove a public and a committed counting loop
+  under kind 8 and reject a truncated proof in `binary-jolt-zk-tests`. These cases
+  replace the downstream driver test, which [the integration spec](zk-integration.md)
+  retires with `BitsCommitmentDriver` once the verifier's `WhirBits` serves backend 3.
+  Build the ZK verifier alone for host and guest.
   Check the dependency graph on normal, build and dev edges. Compare the
   zero-extra adapter with the clear prover byte for byte, from key generation
   through the last squeeze.
@@ -219,7 +219,7 @@ These planner prices include a variable nonce model. The execution stream
 uses fixed-width nonces and inferred counts (computed from source in the
 mask-placement experiment).
 
-**Ordinary layout (unreviewed outside analysis).** The recertification experiment reproduced the table
+**Ordinary layout (unreviewed outside analysis).** [A ZK trace carry computed from the declared front](zk-front-carry.md) supersedes the fixed prices in this paragraph: one row per `log_T` and program kind priced at the largest exponents, the 571 committed and 355 advised cells, the allowance `R = 70` and the public, BitZ and committed trace carry formulas. The closed forms for `G + I` and the committed and advised pads remain as checks on the count. The recertification experiment reproduced the table
 below from the layout formulas and the planner's own bound functions.
 The ordinary examples use the clear one-sheet main dimensions and
 793, 829 and 865 public pads at `log_T` 20, 22 and 24, from the census
@@ -319,6 +319,8 @@ ceiling and publish the measured peaks.
 
 ### Architecture
 
+[Zero knowledge as a mode of each component](zk-integration.md) amends this section. Where the two disagree, that spec wins.
+
 The admitted descriptor selects the scheme. The prover cannot select a
 different verifier by changing a proof byte.
 
@@ -358,7 +360,7 @@ public shape + candidate geometry
   `ZkWhir` driver implements that trait without changes to preprocessing or
   the staged runner, keep the clear adapter, and expose any further shared
   row and backend operations through `binary-jolt-pcs`. No existing crate
-  depends on a ZK crate.
+  depends on a ZK crate, except the benchmark edge that [S1, Crates and dependencies](zk-overview.md#crates-and-dependencies) allows.
 
 Protocol dimensions below are design requirements unless labelled as
 estimates or measurements. Existing widths and packing conventions come
@@ -370,6 +372,8 @@ pattern used by S2. The joint entrance and repeated-use extension below
 require additional arguments.
 
 #### Public layout and one offset function
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 A **cell** holds one native field element or 128 packed bits. Number bits
 from zero, least significant first. Let `T` be the cycle capacity and `P_C`
@@ -460,16 +464,22 @@ following coefficient sequence after the main block.
   `W = 64 + n_bc + T + (1+t) A_t`, and `J_bits = 0` without arithmetic, with `n_bc = log_K_bytecode`
   and the Classes allowance `A_t = max(2^(t−4), 64)`.
   The Classes range of `(1+t) A_t` bits follows the stall bits. It holds the columns
-  `a, b_1, …, b_t` of `A_t` bits each, and the reserved Zicclsm crossing classes fill the
-  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero. Until
-  Xgf128 and Zbc classes join the records host, the sum `Σ_c B_c` runs over the crossing
-  classes only.
+  `a, b_1, …, b_t` of `A_t` bits each, and the reserved Keccak, Zicclsm crossing and Xbigint
+  classes fill the first `Σ_c B_c` bits of each column in increasing global ID; the rest is
+  zero. Until Xgf128 and Zbc classes join the records host, the sum `Σ_c B_c` runs over the
+  Keccak, crossing and Xbigint classes only.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and Keccak capacities count toward
-  `Σ_c B_c`. The carry law does not price the Keccak stages or the host's two Keccak flag
-  lanes yet, so a Keccak front can exceed the level-0 carry, which the shared plan refuses
-  as below: at `log_T = 6` one Short call needs 2,129 of the 1,451 scheduled cells. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
+  `Σ_c B_c`. A configuration with Xkeccak takes its own private trace rows, keyed by
+  carry mode, sheets and a Keccak flag, whose level-0 carry adds
+  `crates/binary-jolt-verifier/src/whir/lanes.rs::keccak_pads(log_T)` to `G`: the pads of
+  the host's two Keccak flag lanes, the GKR proof of one batch of `max(A_t, 2^9)`
+  permutations, and `1100 + 16 log_T` cells for the other Keccak stages of both
+  partitions. That last term bounds the counted plans of public fronts up to
+  `log_T = 28` and `n_bc = 24`, with Keccak classes alone or beside every crossing class
+  and full Zbc and Xgf128 classes, by at least 130 cells. The term depends only on the
+  descriptor's configuration and `log_T`, and rows without Xkeccak keep their schedules. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
   which release admission refuses. It admits Xgf128 and Zbc classes, which stay
   outside the Classes range and the records host for now: their family stages read the
   capacity tiles, and the prover refuses a class whose live count is below its capacity
@@ -494,8 +504,8 @@ following coefficient sequence after the main block.
   stages with both straddle kinds present, `13 d_c + 146 + t + (d_c + d_b) r + 2(r − 1)`
   with `d_c = ceil(t/4)` cycle digits, `d_b = 8` base digits at `log_K_ram = 32` and
   `r = log₂ A_t + 1` straddle table rounds, and 11 more for the straddle family hosts,
-  which read the host's private activity in place of their public tiles. Every configuration outside BitZ shares the RV64I row: without
-  reservations, Xgf128, Xkeccak or both add one send pad to `G`, which `R` covers.
+  which read the host's private activity in place of their public tiles. Every configuration outside BitZ and Xkeccak shares the RV64I
+  row: without reservations, Xgf128 adds one send pad to `G`, which `R` covers.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
   padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I
   maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
@@ -534,6 +544,8 @@ case bypasses the private layout entirely.
 
 #### Sizing and schedule selection
 
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
+
 Run the counting verifier of [S4, Pad region sizing](zk-hidden-shape.md#pad-region-sizing)
 on each candidate geometry, before committing. Fix configuration, suite,
 mode, role, program geometry, capacities, placement, model, arithmetic
@@ -564,8 +576,9 @@ the smaller tail needs. Otherwise the catalogue holds one row for each `t ≥ 16
 runs over the main block past `2^(t+2)` clear cells, and the certificate composes the row
 with the public front ends at `t + s`, as it composes the clear row of that row exponent.
 No row prices `s ≥ 2` with `t + s > 16`, and the entry refuses such a placement with a
-typed error before any draw. For example, 2^15 Xbigint records at `log_T` 16 take four
-sheets. In a measurement, `2^16` Xgf128 records at `log_T` 16 and 20 and a mixed Xgf128,
+typed error before any draw. For example, 2^15 Xbigint records at `log_T` 16 would take
+four sheets, but the entry refuses them first because they exceed the Classes allowance
+`A_t = 2^12`. In a measurement, `2^16` Xgf128 records at `log_T` 16 and 20 and a mixed Xgf128,
 Zbc and crossing front at `log_T` 20 took at most two. `P_C` follows from the public
 reservations through the clear placement rule, so both sides select the table from the
 statement, as they select the carry mode. The opening reads the committed columns at a row
@@ -587,8 +600,9 @@ For BitZ intersect the catalogue at each candidate capacity with
 [S5, Planner and admission](zk-bitz.md#planner-and-admission). Import
 its starting bit exponent, rate limits and initial symbol byte cap.
 Count any extra mask lane against that cap. Reject a missing rate or
-bound. Return the exact rational opening price, symbol bytes and unique
-rank to S5.
+bound. Return the opening price, symbol bytes and unique rank to S5,
+the price rounded as [Bytes, replay and grinding](#bytes-replay-and-grinding)
+states for auxiliary prices.
 S5 compares different arithmetic chains. S3 compares closings for a fixed
 candidate.
 
@@ -1055,8 +1069,11 @@ The final weight on a packed region at point `z` is
 by summing the public tensor or tile contributions at their physical
 indices. Keep the native term on its own coefficients. Never commute
 `d_k` with a field-valued fold. Charge the actual evaluation algorithm,
-including any dense scan. The verifier evaluates the main weight's extension
-by a dense scan over level 0's main coordinates. P3 must justify the combined correlated forms
+including any dense scan. For the packing weights, the verifier scans
+neither level 0's main coordinates nor its carried fields densely: it evaluates each
+packing weight's pieces in product form, at the main point and on the last-level rows
+that the carried fields fold onto. A sample weight that spans few coordinates per row,
+as when a lone source folds only three bits, still expands densely. P3 must justify the combined correlated forms
 and the two-half and arbitrary-span implementation. The paper treats
 a hidden target explicitly. Its independent-pad hiding hypothesis alone
 does not establish this joint case. The proposed independent-challenge
@@ -1296,8 +1313,9 @@ common round's `a`, and its leaves authenticate under the clear rule at
 level 0 with no tag.
 
 Until generated joined-site records come with the joint certificate, a
-committed row derives its join's sites from its trace schedule
-(`crates/binary-jolt-verifier/src/whir/synthetic_schedule.rs::Schedule::committed_join`).
+committed row, an advised row or a BitZ row derives its join's sites from its
+trace schedule
+(`crates/binary-jolt-verifier/src/whir/synthetic_schedule.rs::Schedule::private_join`).
 The join's bridge, entry and round sites are the trace's level-0 bridge,
 entry and fold sites. The tail's entry is the trace's first transition, so
 the tail's later sites are the trace's later sites. The experimental policy
@@ -1417,6 +1435,8 @@ route use one fixed committed node profile over private clear children,
 with its own bounds, certificate and P8 review.
 
 #### Catalogue and certification
+
+[A ZK trace carry computed from the declared front](zk-front-carry.md) amends this section. Where the two disagree, that spec wins.
 
 Use [S7, Identifiers and ownership](zk-formats.md#identifiers-and-ownership)
 and [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators).
@@ -1670,7 +1690,12 @@ Compute the joint closing price as a rational before rounding. For each
 sampled root let `P(s)=(1−s/n)^Q`. Expected distinct leaves and sibling
 digests follow from `crates/binary-jolt-planner/src/cost.rs::query_bytes`
 (computed from source). Retain the fraction before that
-function's final ceiling for S5's ranking. To reproduce the recertification experiment's byte
+function's final ceiling for S5's ranking. For an auxiliary price, round
+each path up to a multiple of `2^-128` bytes, as
+`crates/binary-jolt-planner/src/cost.rs::Wire::path` does on the private wire. A difference
+below `2^-128` bytes carries no meaning in a byte count, and the rounding
+only overstates a price. Equal rounded prices break ties by the rank
+order below. To reproduce the recertification experiment's byte
 table only, round up the combined leaf and sibling cost per level
 before subtracting the clear price.
 
@@ -1931,7 +1956,7 @@ already run over
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body` runs over
 `crates/binary-jolt-verifier/src/domain.rs::StageDomain`, and
 `crates/binary-jolt-pcs/src/ntt/geometry.rs::EncoderGeometry` describes the
-encoder with extra coefficients. Check that the ZK driver and verifier use
+encoder with extra coefficients. Until [the integration spec](zk-integration.md) retires the driver, check that the ZK driver and verifier use
 these without a public unchecked acceptance path. Preserve the existing clear adapters.
 Implement the following changes behind mode-neutral interfaces.
 

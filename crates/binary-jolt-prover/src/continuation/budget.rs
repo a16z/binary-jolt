@@ -449,6 +449,15 @@ impl RecordBudget {
         Ok(budget.scout_record_domains(rows)?)
     }
 
+    /// Record types assigned to the dense domains `0..self.domain_types().len()`.
+    pub fn domain_types(&self) -> &[RecordType] {
+        &self.domain_types
+    }
+
+    pub(super) fn domain_count(&self) -> usize {
+        self.counts.len()
+    }
+
     /// Builds the scout's domain table from the bytecode used to create this budget.
     pub fn scout_record_domains(
         &self,
@@ -472,7 +481,7 @@ impl RecordBudget {
             starts,
             self.straddle_domains
                 .map(|domain| self.straddle_start_domain(domain) as u8),
-            self.counts.len(),
+            self.domain_count(),
         )
     }
 
@@ -713,7 +722,7 @@ impl RecordBudget {
         added: &[u64],
         joint: &mut JointBudget,
     ) -> Option<bool> {
-        if !joint.checked {
+        if !joint.checked || added.len() != self.counts.len() {
             return None;
         }
         let r = self.reservation.as_ref()?;
@@ -727,34 +736,59 @@ impl RecordBudget {
                 next
             }
         };
-        let any_added = added.iter().fold(0_u64, |acc, &v| acc | v) != 0;
+        let mut any_added = false;
         let mut m_added = 0_u64;
-        if any_added {
-            for (domain, ((&count, &limit), &delta)) in self
-                .counts
-                .iter()
-                .zip(&self.limits.domains)
-                .zip(added)
-                .enumerate()
-            {
+        let mut touched_chunks = 0_u64;
+        let caps = r.capacities();
+        let (a_chunks, a_tail) = added.as_chunks::<8>();
+        for (chunk_idx, chunk) in a_chunks.iter().enumerate() {
+            if chunk.iter().fold(0_u64, |acc, &v| acc | v) == 0 {
+                continue;
+            }
+            any_added = true;
+            touched_chunks |= 1_u64 << chunk_idx;
+            let base = chunk_idx * 8;
+            for (offset, &delta) in chunk.iter().enumerate() {
                 if delta == 0 {
                     continue;
                 }
-                let total = count.checked_add(delta)?;
-                if total > r.capacity(domain) || total > limit {
+                let domain = base + offset;
+                let cap = caps.get(domain).copied().map_or(0, u64::from);
+                let total = self.counts[domain].checked_add(delta)?;
+                if total > cap || total > self.limits.domains[domain] {
                     return None;
                 }
                 if self.is_m(domain) {
                     m_added = m_added.checked_add(delta)?;
                 }
             }
-            if self
+        }
+        let tail_base = a_chunks.len() * 8;
+        let tail_any = a_tail.iter().fold(0_u64, |acc, &v| acc | v) != 0;
+        if tail_any {
+            any_added = true;
+            for (offset, &delta) in a_tail.iter().enumerate() {
+                if delta == 0 {
+                    continue;
+                }
+                let domain = tail_base + offset;
+                let cap = caps.get(domain).copied().map_or(0, u64::from);
+                let total = self.counts[domain].checked_add(delta)?;
+                if total > cap || total > self.limits.domains[domain] {
+                    return None;
+                }
+                if self.is_m(domain) {
+                    m_added = m_added.checked_add(delta)?;
+                }
+            }
+        }
+        if any_added
+            && self
                 .m_records
                 .checked_add(m_added)
                 .is_none_or(|total| total > self.limits.m_records)
-            {
-                return None;
-            }
+        {
+            return None;
         }
         if let JointRam::Dynamic(ram) = &mut joint.ram {
             if !ram.apply_delta(&census.nonzero_delta) {
@@ -763,8 +797,18 @@ impl RecordBudget {
             ram.access = next_ram;
         }
         if any_added {
-            for (count, &delta) in self.counts.iter_mut().zip(added) {
-                *count += delta;
+            let (c_chunks, c_tail) = self.counts.as_chunks_mut::<8>();
+            while touched_chunks != 0 {
+                let chunk_idx = touched_chunks.trailing_zeros() as usize;
+                touched_chunks &= touched_chunks - 1;
+                for (count, &delta) in c_chunks[chunk_idx].iter_mut().zip(&a_chunks[chunk_idx]) {
+                    *count += delta;
+                }
+            }
+            if tail_any {
+                for (count, &delta) in c_tail.iter_mut().zip(a_tail) {
+                    *count += delta;
+                }
             }
             self.m_records += m_added;
         }
@@ -1019,10 +1063,6 @@ pub(super) struct JointBudget {
 }
 
 impl JointBudget {
-    pub(super) fn current_ram_exponent(&self) -> Option<u8> {
-        self.ram.exponent()
-    }
-
     pub(super) fn pin_first(&mut self, exponent: u8) {
         self.ram = JointRam::Pinned(Some(exponent));
         self.exact_declared = None;

@@ -18,6 +18,11 @@ mod access;
 mod base;
 mod dispatch;
 mod segment;
+#[cfg(target_arch = "x86_64")]
+mod segment_x86;
+
+#[cfg(target_arch = "x86_64")]
+pub(super) use segment_x86::X86Source;
 
 use access::{expanded_access, miss_helper, node_access, straddle_completion, width, word_access};
 use base::write_base_preamble;
@@ -36,6 +41,8 @@ const BASE_MEMORY: &str = include_str!("generate/base_memory.c");
 pub(super) struct Source {
     pub text: String,
     pub shards: Option<Shards>,
+    #[cfg(target_arch = "x86_64")]
+    pub x86: Option<X86Source>,
 }
 
 pub(super) struct Shards {
@@ -98,10 +105,29 @@ fn literal(value: u64) -> String {
 pub(super) fn generate(
     instructions: &[Instruction],
     entry: u64,
+    elf_bytes: &[u8],
     straddles: Option<&StraddleRows>,
     execution_plan: Option<&InstructionTable>,
     capture: Option<CaptureAbi<'_>>,
 ) -> Result<Source, TranspileError> {
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = elf_bytes;
+    #[cfg(target_arch = "x86_64")]
+    if let (Some(table), Some(CaptureAbi::Segment(plan, domains))) = (execution_plan, capture) {
+        return Ok(Source {
+            text: String::new(),
+            shards: None,
+            x86: Some(segment_x86::generate(
+                instructions,
+                entry,
+                elf_bytes,
+                straddles.is_some(),
+                table,
+                plan,
+                domains,
+            )?),
+        });
+    }
     let segment = match capture {
         Some(CaptureAbi::Segment(_, domains)) => Some(SegmentCodegen::new(domains)),
         _ => None,
@@ -326,6 +352,8 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
     Ok(Source {
         text: output,
         shards,
+        #[cfg(target_arch = "x86_64")]
+        x86: None,
     })
 }
 
@@ -493,7 +521,6 @@ fn write_functions<'a>(
     }
     let has_multi_block = seg_blocks.iter().any(|&(start, end)| end - start > 1);
     let seg_has_mem = seg_has_loads || seg_has_stores || seg_has_ports;
-    let seg_has_undo = seg_has_stores || seg_has_ports;
     let seg_has_segment = seg_has_mem || seg_has_counts;
     let halts: Vec<_> = ordinary
         .iter()
@@ -608,9 +635,6 @@ fn write_functions<'a>(
                      uint64_t *ram=node->ram;\
                      uint64_t *tape=segment->tape;\n",
                 );
-            }
-            if seg_has_undo {
-                output.push_str("Undo *undo=segment->undo;\n");
             }
             output.push_str("int status=0; uint64_t ip=s->pc,a=0,b=0,next=0;");
             if seg_has_loads || seg_has_stores {
@@ -815,9 +839,9 @@ fn write_functions<'a>(
                             writeln!(
                                 output,
                                 "{{const uint64_t bases[3]={{s->x[10],s->x[11],s->x[12]}};\
-                                 segment->tape=tape;segment->undo=undo;\
+                                 segment->tape=tape;\
                                  const int port_rc=jolt_segment_port(&base_mem,{pc_lit},base->source_row-rem,bases,{});\
-                                 ram=node->ram;tape=segment->tape;undo=segment->undo;\
+                                 ram=node->ram;tape=segment->tape;\
                                  if(__builtin_expect(port_rc!=0,0)){{ip={pc_lit};RETURN(4);}}\
                                  ++segment->calls->{call_field};}}",
                                 call.advice_code(),
@@ -1190,11 +1214,10 @@ fn write_functions<'a>(
             output.push_str("node->next=words;node->ram=ram;node->min_address=min_address;node->max_address=max_address;");
         }
         if segment.is_some() {
-            let flush = match (seg_has_mem, seg_has_undo) {
-                (true, true) => "segment->tape=tape;segment->undo=undo;",
-                (true, false) => "segment->tape=tape;",
-                (false, true) => "segment->undo=undo;",
-                (false, false) => "",
+            let flush = if seg_has_mem {
+                "segment->tape=tape;"
+            } else {
+                ""
             };
             writeln!(output, "{flush}s->count=rem;s->pc=ip;return status;").unwrap();
             if has_multi_block {

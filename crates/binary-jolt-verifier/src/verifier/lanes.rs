@@ -21,6 +21,7 @@ use crate::{
     error::{BinaryJoltVerifierError, ProofDecodeError},
     ids::OpeningId,
     proof::RouterCycleValues,
+    stages::memory::records,
     stages::{
         engine::{self, Batch, Checked, Evidence, Hosted, Instance, Members, PrefixResult, Wire},
         reduce::cycles::bits_reduction::BitsColumnClaim,
@@ -742,6 +743,7 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
                 .with(&mut channel.stream, &mut channel.transcript, |t, v| {
                     registered.prepare(&*domain, placement, cycle, r_bit, r_3, (t, v))
                 })?;
+            records::activate_bigint(&records::classes(checked)?, &mut bigint, r_3)?;
             let inc = cycle.inc.clone();
             let claim = increment_claim(&*domain, inc, families, r_bit, &mut channel.transcript)?;
             columns = merge_columns(domain, columns, claim);

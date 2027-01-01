@@ -2,30 +2,30 @@ use std::fmt::{Debug, Formatter, Result as FmtResult};
 
 use binary_jolt_pcs::backend::{CheckedCommitShape, PcsExecutionError};
 use binary_jolt_pcs::commit::BackendProverState;
-use binary_jolt_pcs::open::{open_backend_oracle, open_backend_oracle_stream};
+use binary_jolt_pcs::open::open_backend_oracle_stream;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 use binary_jolt_verifier::commitment::BitsOpening;
 use binary_jolt_verifier::hash_suite::SUB_PROTOCOL_SUITE;
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
 use super::{
     bytes, commit_state, FoldedWhirError, ResidentLevelZero, Span, Stream, WhirArena, LANES,
 };
-use crate::device::{DeviceTable, ProofContext, Refusal, TableId};
+use crate::device::{BudgetError, DeviceTable, ProofContext, TableId};
 
 pub(in crate::device) fn auxiliary_shape(
     source: &AuxSource,
-) -> Result<CheckedCommitShape, Refusal> {
+) -> Result<CheckedCommitShape, BudgetError> {
     let shape =
         CheckedCommitShape::trace(source.geometry(), source.parameters(), AuxSource::OPENING)
-            .map_err(|_| Refusal::AuxiliaryWhirShape)?
+            .map_err(|_| BudgetError::AuxiliaryWhirShape)?
             .with_hash_suite(SUB_PROTOCOL_SUITE);
     if shape.plan().lanes() > LANES {
-        return Err(Refusal::AuxiliaryWhirShape);
+        return Err(BudgetError::AuxiliaryWhirShape);
     }
     Ok(shape)
 }
@@ -64,11 +64,6 @@ impl AuxiliaryWhir {
         &self.source == source
     }
 
-    #[cfg(test)]
-    pub(super) fn row_slot(&self) -> TableId<[u64; 4]> {
-        self.rows
-    }
-
     /// Acquires the slot for a producer. The row lease excludes reuse until
     /// the last row handle or oracle is dropped, independently of the trace.
     pub fn reserve(&self, ctx: &ProofContext) -> Result<AuxiliaryRows, FoldedWhirError> {
@@ -100,7 +95,6 @@ pub struct AuxiliaryRows {
 }
 
 impl AuxiliaryRows {
-    #[cfg(feature = "cuda")]
     pub(crate) fn table(&self) -> &DeviceTable<[u64; 4]> {
         &self.rows
     }
@@ -152,18 +146,6 @@ impl FoldedAuxiliaryOracle {
     }
 
     /// Opens the auxiliary oracle and releases the slot even if opening fails.
-    pub fn open<T: PreparedTranscript>(
-        self,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<WhirOpeningProof, PcsExecutionError<FoldedWhirError>> {
-        let _span = tracing::info_span!("cuda.whir.auxiliary.open").entered();
-        let Self { state, rows } = self;
-        let result = open_backend_oracle(state, opening, transcript);
-        drop(rows);
-        result
-    }
-
     pub(crate) fn open_stream<T: PreparedTranscript>(
         self,
         opening: &BitsOpening<'_>,

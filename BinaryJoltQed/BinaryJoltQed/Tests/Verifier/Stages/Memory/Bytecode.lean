@@ -31,7 +31,7 @@ For each run the test:
 * reads the message with `Read.readSection`: $b$ rounds, each its coefficients followed by its
   canonical nonce, and the address claim, which must fill the `memory.bytecode` section after
   `memory.value`;
-* runs `Bytecode.run` on the duplex with `Events.runVerifiedLog`: it must accept, its $19 + 4b$ events
+* runs `Bytecode.run` on the duplex with `Events.runVerifiedLog`: it must accept, its $20 + 4b$ events
   must be Rust's, the last of them the absorb of the address claim before Rust's next draw, and replaying the rest of Rust's events from the state after it must reach Rust's
   final state. Rust accepts every honest proof, so its `check_public_halt` passed, and Lean's
   `haltCheck` must accept too;
@@ -39,8 +39,9 @@ For each run the test:
   `outputMismatch 6` after Rust's events up to the address-claim absorb;
 * XORs the first byte of round 0 with the smallest nonzero mask that makes a round's proof of work
   fail in transcript replay. For `byte_copy` at $t = 6$, the mask must cause a failure in round 0.
-  The events must be Rust's 18 draws, and the absorb of round 0 must differ. The stage must reject
-  with `grindRejected` at the predicted round, whose last event is the eight-byte squeeze;
+  The events must be Rust's 17 draws, phase separator and $\beta$ draw, and the absorb of round 0
+  must differ. The stage must reject with `grindRejected` at the predicted round, whose last event
+  is the eight-byte squeeze;
 * moves the final PC back one row (`final_pc - 4`) in the header and admits again: `haltCheck`
   must reject the new final row, and the run must fail with `finalPcNotHalt` before any event.
   The test runs only the stage on it: in Rust the changed header also changes the transcript
@@ -177,7 +178,7 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
       let k := (List.range slog.size).find? fun k => slog[k]? != events[first + k]?
       throw s!"log_T {logT}: the stage rejects: {repr e}; {slog.size} events, first difference \
         {k}: {repr (k.bind (slog[·]?))} against {repr (k.bind (events[first + ·]?))}"
-  let size := 19 + 4 * adm.logKBytecode
+  let size := 20 + 4 * adm.logKBytecode
   unless slog.size = size do throw s!"log_T {logT}: the stage has {slog.size} events, not {size}"
   unless slog == events.extract first (first + size) do
     throw s!"log_T {logT}: the stage's events differ from Rust's"
@@ -196,7 +197,7 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
   unless alog == slog.extract 0 (size - 1) do
     throw s!"log_T {logT}: the tampered address claim is rejected after other events than Rust's"
   let mut beforeRounds := before
-  for e in slog.extract 0 18 do
+  for e in slog.extract 0 19 do
     beforeRounds ← e.replay beforeRounds
   let chooseTamper : Except String (ByteArray × Nat) := do
     for mask in [1:256] do
@@ -207,11 +208,11 @@ def checkRun (name : String) (record : Json) (run : Json) : Except String Unit :
     throw s!"log_T {logT}: no round-0 byte tamper fails at the required proof-of-work site"
   let (round, badRound) ← chooseTamper
   let (res, rlog) := (runVerifiedLog (Bytecode.run adm i (← message adm round run)) before).val
-  unless rlog.extract 0 18 == slog.extract 0 18 ∧ rlog[18]? != slog[18]? do
+  unless rlog.extract 0 19 == slog.extract 0 19 ∧ rlog[19]? != slog[19]? do
     throw s!"log_T {logT}: the tampered round does not change the absorb of round 0"
   unless (res matches .error (.transcript .grindRejected)) ∧ rlog.back? == some (.squeeze 8) do
     throw s!"log_T {logT}: the tampered round is not rejected by a proof of work"
-  unless rlog.size = 21 + 4 * badRound do
+  unless rlog.size = 22 + 4 * badRound do
     throw s!"log_T {logT}: the tampered coefficients do not fail at round {badRound}"
   -- The final PC one row back: the halt check fails before any event.
   let adm' ← admitted (← statement record) { h with finalPc := h.finalPc - 4 }

@@ -39,6 +39,7 @@ use crate::{
     statement::{records::Entries, CheckedInputs},
     transcript::SessionTranscript,
     verifier::{
+        openings::{column_weights, read_claim},
         outer::{verify_outer_stream, OuterShape},
         reduce::in_batch,
         PrefixContinuation,
@@ -473,7 +474,18 @@ fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
             let partials = partials.clone().try_into();
             let partials = partials.map_err(|_| FrontError::Shape)?;
             let pending = committed.into_pending(&endpoint.point, partials);
-            Some(pending.map_err(FrontError::from)?)
+            let pending = pending.map_err(FrontError::from)?;
+            // The outer output that sent the partials is the claim's producer.
+            let claim = pending.claim();
+            domain.oblige_trace(|domain| {
+                let weights = column_weights(&claim.column_point);
+                let read = TraceRead::Auxiliary {
+                    row_point: claim.row_point.clone(),
+                    column_point: claim.column_point.clone(),
+                };
+                (read_claim(domain, &claim.columns, &weights), read)
+            });
+            Some(pending)
         }
         None => None,
     };

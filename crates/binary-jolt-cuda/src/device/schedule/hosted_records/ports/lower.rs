@@ -2,6 +2,7 @@
 //! compact factored device representation for `cuda/device/hosted_records/compact_ports.{cu,cuh}`.
 
 mod image;
+mod lane;
 pub mod schedule;
 
 pub(super) use image::RankLayout;

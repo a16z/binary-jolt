@@ -4,7 +4,7 @@ mod continuation_census;
 #[path = "keccak/mod.rs"]
 mod continuation_keccak;
 #[cfg(feature = "nvtx")]
-#[path = "../nvtx.rs"]
+#[path = "../../../src/profiling/nvtx.rs"]
 mod nvtx;
 #[path = "../continuation_recursion.rs"]
 mod recursion;

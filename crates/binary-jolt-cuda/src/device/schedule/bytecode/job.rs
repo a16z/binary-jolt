@@ -15,25 +15,20 @@ use jolt_field::F128;
 
 use super::super::ram::batch::{BoundMember, LocalStep};
 use super::super::{PreparedSchedule, Producer, ProducerStep, SchedulePlan, TailMode};
-use super::host_public::{CompactPublic, COMPACT_THRESHOLD};
+use super::inputs::PublicTables;
 use super::{
-    BytecodeCore, BytecodeInputs, BytecodePlan, BytecodeRegions, BytecodeSchedule, Cuda, Geometry,
+    BytecodeCore, BytecodeInputs, BytecodePlan, BytecodeRegions, BytecodeSchedule, Geometry,
     Scalars, ScheduleError, Tagged, Translation, INDEX_ROLE, OUTPUTS,
 };
-use crate::device::expand::TraceOrigin;
-use crate::device::{
-    DeviceTable, ExpandedTrace, ProofContext, Shape, StaticInput, StreamInputs, TableId,
-};
+use crate::device::{DeviceTable, ExpandedTrace, ProofContext, Shape, TableId};
 
-const BANK_A_ROLE: usize = 2;
+const SCRATCH_ROLE: usize = 7;
 pub(super) const STATIC_ROWS_ROLE: usize = 6;
 
 /// Source of job identities; each job takes the next one.
 static JOBS: AtomicU64 = AtomicU64::new(0);
 
-/// A folded `memory.bytecode` job. [`Self::new`] derives every table, scalar
-/// and the schedule from one batch and one program, so nothing in a job can
-/// come from another job.
+/// A folded `memory.bytecode` job bound to one program and batch.
 #[derive(Debug)]
 pub struct BytecodeJob {
     id: u64,
@@ -41,76 +36,38 @@ pub struct BytecodeJob {
     inputs: BytecodeInputs,
     input_claim: F128,
     claims: Values,
-    compact: Option<CompactPublic>,
 }
 
 impl BytecodeJob {
-    /// Records the batch's schedule and checks it against the canonical
-    /// one-member batch, then builds the public weights and static rows from
-    /// `bytecode` and the scatter tables from `cycles`, each cycle's bytecode
-    /// row. Refuses a cycle or row count that is not the relation's and a row
-    /// index or final index outside the bytecode.
-    pub fn new(
-        batch: &MemoryBytecodeBatchSumchecks<F128>,
-        claims: &MemoryBytecodeBatchInputClaims<F128>,
-        challenges: &MemoryBytecodeBatchChallenges<F128>,
-        bytecode: &Bytecode,
-        cycles: &[u32],
-    ) -> Result<Self, ScheduleError> {
-        let schedule = BytecodeSchedule::new(batch, claims, challenges)?;
-        let inputs = BytecodeInputs::new(batch, challenges, bytecode, Some(cycles), false)?;
-        let plan = BytecodePlan::new(&schedule.schedule, inputs.geometry.log_k())?;
-        Self::assemble(plan, inputs, schedule.input_claim, None)
-    }
-
     /// Uses the session's expanded indices and the prover's pre-encoded static rows.
     pub(crate) fn new_resident(
+        layout: &BytecodeLayout,
         batch: &MemoryBytecodeBatchSumchecks<F128>,
         claims: &MemoryBytecodeBatchInputClaims<F128>,
         challenges: &MemoryBytecodeBatchChallenges<F128>,
         bytecode: &Bytecode,
-        cache: Option<(&StreamInputs, &TraceOrigin)>,
     ) -> Result<Self, ScheduleError> {
         let schedule = BytecodeSchedule::new(batch, claims, challenges)?;
-        let compact = CompactPublic::build(
-            bytecode,
-            &batch.bytecode_read_address,
-            &challenges.bytecode_read_address,
-            cache,
-        )?;
-        let inputs = BytecodeInputs::new(batch, challenges, bytecode, None, compact.is_some())?;
-        let plan = BytecodePlan::new(&schedule.schedule, inputs.geometry.log_k())?;
-        Self::assemble(plan, inputs, schedule.input_claim, compact)
+        let inputs = BytecodeInputs::new(batch, challenges, bytecode)?;
+        if inputs.geometry != layout.geometry || &schedule.schedule != layout.plan.canonical() {
+            return Err(ScheduleError::at(0, Failure::TableShape));
+        }
+        Self::assemble(layout.plan.clone(), inputs, schedule.input_claim)
     }
 
-    /// A job over host-built `inputs`, with a fresh identity.
     pub(super) fn assemble(
         plan: BytecodePlan,
         inputs: BytecodeInputs,
         input_claim: F128,
-        compact: Option<CompactPublic>,
     ) -> Result<Self, ScheduleError> {
         let geometry = inputs.geometry;
         let valid = plan.log_k() == geometry.log_k()
             && inputs.scalars.final_index < geometry.rows()
-            && inputs.eq.len() == geometry.eq_fields()
-            && match &compact {
-                Some(compact) => {
-                    inputs.indices.is_none()
-                        && inputs.public.is_empty()
-                        && compact.fits(geometry.rows(), geometry.fields()[BANK_A_ROLE])
-                }
-                None => inputs.public.len() == geometry.fields()[0],
-            }
-            && if inputs.indices.is_none() {
-                inputs.rows.is_empty()
-            } else {
-                inputs.rows.len() == geometry.fields()[6]
-            }
-            && inputs
-                .indices
-                .as_ref()
-                .is_none_or(|indices| indices.len() == geometry.index_fields());
+            && match &inputs.tables {
+                PublicTables::Device(_) => true,
+                #[cfg(test)]
+                PublicTables::Synthetic(tables) => tables.fit(geometry),
+            };
         let slots = plan.lowered().slot_counts().0;
         let mut claims = Values::new(
             (0..slots).map(|slot| (slot == 0).then_some(input_claim)),
@@ -131,13 +88,12 @@ impl BytecodeJob {
                 inputs,
                 input_claim,
                 claims,
-                compact,
             })
             .ok_or(ScheduleError::at(0, Failure::TableShape))
     }
 
-    pub(super) fn compact_public(&self) -> Option<&CompactPublic> {
-        self.compact.as_ref()
+    pub(super) fn public(&self) -> &PublicTables {
+        &self.inputs.tables
     }
 
     pub(crate) fn id(&self) -> u64 {
@@ -172,27 +128,13 @@ impl BytecodeJob {
         self.input_claim
     }
 
-    /// Stages each table through `make`, which gets the table's role in
-    /// [`BytecodeRegions`] order, its length, and its contents, or `None` for a
-    /// table the run writes before it reads or gets from the expanded trace.
-    pub(super) fn stage<T, E>(
+    fn stage<T, E>(
         &self,
-        mut make: impl FnMut(usize, usize, Option<&[F128]>) -> Result<T, E>,
+        mut make: impl FnMut(usize, usize) -> Result<T, E>,
     ) -> Result<BytecodeRegions<Tagged<T>>, E> {
-        let inputs = &self.inputs;
-        let fields = inputs.geometry.fields();
-        let contents = [
-            self.compact.is_none().then_some(inputs.public.as_slice()),
-            None,
-            None,
-            None,
-            inputs.indices.as_deref(),
-            Some(inputs.eq.as_slice()),
-            inputs.indices.as_ref().map(|_| inputs.rows.as_slice()),
-            None,
-        ];
+        let fields = self.geometry().fields();
         let [a, b, c, d, e, f, g, h] = std::array::from_fn(|role| {
-            let table = make(role, fields[role], contents[role])?;
+            let table = make(role, fields[role])?;
             Ok(Tagged {
                 table,
                 job: self.id,
@@ -212,7 +154,6 @@ pub struct BytecodeLayout {
     plan: BytecodePlan,
     geometry: Geometry,
     ids: [Option<TableId<F128>>; 8],
-    compact_rows: Option<TableId<F128>>,
     lowered: SchedulePlan,
 }
 
@@ -221,8 +162,8 @@ impl BytecodeLayout {
         self.geometry.log_k()
     }
 
-    /// Declares the tables live over `live` and lowers [`BytecodePlan::lowered`].
-    pub fn declare(
+    #[cfg(test)]
+    pub(super) fn declare(
         shape: &mut Shape,
         plan: &BytecodePlan,
         geometry: Geometry,
@@ -254,29 +195,21 @@ impl BytecodeLayout {
         if plan.log_k() != geometry.log_k() {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
-        let (ids, compact_rows, lowered) = shape.declare_or_withdraw(|shape| {
-            let compact_rows = (resident && geometry.rows() >= COMPACT_THRESHOLD)
-                .then(|| {
-                    shape.static_input(StaticInput::CompactRows, 2 * geometry.rows(), live.clone())
-                })
-                .transpose()?;
+        let (ids, lowered) = shape.declare_or_withdraw(|shape| {
             let ids = geometry.declare(shape, live, resident)?;
             let lowered = SchedulePlan::new(shape, plan.lowered().clone())?;
-            Ok::<_, ScheduleError>((ids, compact_rows, lowered))
+            Ok::<_, ScheduleError>((ids, lowered))
         })?;
         Ok(Self {
             plan: plan.clone(),
             geometry,
             ids,
-            compact_rows,
             lowered,
         })
     }
 
-    /// Uploads `job`'s inputs, reserves the tables its run writes and uploads
-    /// the lowered commands. Refuses a job of another plan or geometry before
-    /// any upload.
-    pub fn upload<'a>(
+    #[cfg(test)]
+    pub(super) fn upload<'a>(
         &'a self,
         job: &'a BytecodeJob,
         ctx: &ProofContext,
@@ -299,7 +232,7 @@ impl BytecodeLayout {
         &'a self,
         job: &'a BytecodeJob,
         ctx: &ProofContext,
-        trace: &'a ExpandedTrace,
+        trace: &ExpandedTrace,
         rows: &[BitsRow],
         hosted: bool,
     ) -> Result<DeviceBytecode<'a>, ScheduleError> {
@@ -330,7 +263,11 @@ impl BytecodeLayout {
         if job.plan != self.plan
             || job.geometry() != self.geometry
             || self.ids[INDEX_ROLE].is_none() != resident.is_some()
-            || job.inputs.indices.is_none() != resident.is_some()
+            || match job.public() {
+                PublicTables::Device(_) => resident.is_none(),
+                #[cfg(test)]
+                PublicTables::Synthetic(tables) => tables.indices.is_none() != resident.is_some(),
+            }
         {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
@@ -338,57 +275,46 @@ impl BytecodeLayout {
             .map(|(index, rows, trace)| (index, (rows, trace)))
             .unzip();
         let cache = statics.and_then(|(_, trace)| trace.rows()?.stream.as_deref());
-        let compact_rows = job
-            .compact_public()
-            .map(|compact| {
-                let id = self
-                    .compact_rows
-                    .ok_or(ScheduleError::at(0, Failure::TableShape))?;
-                let fields = &compact.rows.fields;
-                if let Some(cache) = cache {
-                    return Ok::<_, ScheduleError>(cache.fields(ctx, id, fields.len(), fields)?);
+        let tables = job.stage(|role, len| {
+            #[cfg(test)]
+            if let (PublicTables::Synthetic(tables), Some(id)) = (job.public(), self.ids[role]) {
+                if let Some(values) = tables.values(role) {
+                    return Ok(DeviceTable::from_host(ctx, id, values)?.into_read_only());
                 }
-                let table = ctx.reserve(id, fields.len())?;
-                ctx.stage_table(&table, fields)?;
-                Ok(table.into_read_only())
-            })
-            .transpose()?;
-        let tables = job.stage(|role, len, values| match (self.ids[role], values) {
-            (Some(id), Some(values)) => {
-                Ok(DeviceTable::from_host(ctx, id, values)?.into_read_only())
             }
-            (Some(id), None) if role == STATIC_ROWS_ROLE => {
-                let (rows, _) = statics.ok_or(ScheduleError::at(0, Failure::TableShape))?;
-                if let Some(cache) = cache {
-                    return Ok(cache.fields(ctx, id, len, rows)?);
+            match self.ids[role] {
+                Some(id) if role == STATIC_ROWS_ROLE => {
+                    let (rows, _) = statics.ok_or(ScheduleError::at(0, Failure::TableShape))?;
+                    if let Some(cache) = cache {
+                        return Ok(cache.fields(ctx, id, len, rows)?);
+                    }
+                    let table = ctx.reserve(id, len)?;
+                    ctx.stage_table(&table, rows)?;
+                    Ok(table.into_read_only())
                 }
-                let table = ctx.reserve(id, len)?;
-                ctx.stage_table(&table, rows)?;
-                Ok(table.into_read_only())
-            }
-            (Some(id), None) if role != INDEX_ROLE => {
-                let table = ctx.reserve(id, len)?;
-                if role == BANK_A_ROLE {
-                    if let Some(compact) = job.compact_public() {
-                        // Round 0 reads the fresh LUTs before round 1 writes bank A.
+                Some(id) if role != INDEX_ROLE => {
+                    let table = ctx.reserve(id, len)?;
+                    // The public kernel consumes the LUT before scatter resets the counter.
+                    if let (SCRATCH_ROLE, PublicTables::Device(compact)) = (role, job.public()) {
                         ctx.write_host(&table, &compact.lut)?;
                     }
+                    Ok(table)
                 }
-                Ok(table)
+                None if role == INDEX_ROLE => index
+                    .take()
+                    .ok_or(ScheduleError::at(0, Failure::TableShape)),
+                _ => Err(ScheduleError::at(0, Failure::TableShape)),
             }
-            (None, None) if role == INDEX_ROLE => index
-                .take()
-                .ok_or(ScheduleError::at(0, Failure::TableShape)),
-            _ => Err(ScheduleError::at(0, Failure::TableShape)),
         })?;
         let prepared = standalone.then(|| self.lowered.prepare(ctx)).transpose()?;
-        Ok(DeviceBytecode {
+        let uploaded = DeviceBytecode {
             job,
             tables,
-            compact_rows,
             prepared,
             compact_used: AtomicBool::new(false),
-        })
+        };
+        uploaded.producer()?.core.initialize(ctx)?;
+        Ok(uploaded)
     }
 }
 
@@ -396,7 +322,6 @@ impl BytecodeLayout {
 pub struct DeviceBytecode<'a> {
     job: &'a BytecodeJob,
     tables: BytecodeRegions<Tagged<DeviceTable<F128>>>,
-    compact_rows: Option<DeviceTable<F128>>,
     prepared: Option<PreparedSchedule<'a>>,
     compact_used: AtomicBool,
 }
@@ -408,12 +333,8 @@ impl DeviceBytecode<'_> {
             job: tagged.job,
             role: tagged.role,
         }));
-        let mut inputs = tables.into_array().map(|tagged| tagged.table).to_vec();
-        let mut core = BytecodeCore::new(self.job, tables, self.job.plan.lowered())?;
-        if let Some(rows) = &self.compact_rows {
-            inputs.push(rows);
-            core.compact_rows = Some(rows);
-        }
+        let inputs = tables.into_array().map(|tagged| tagged.table).to_vec();
+        let core = BytecodeCore::new(self.job, tables, self.job.plan.lowered())?;
         Ok(FoldedBytecode { core, inputs })
     }
 
@@ -436,9 +357,9 @@ impl DeviceBytecode<'_> {
         self.prepared.as_ref().ok_or(ScheduleError::ForeignSchedule)
     }
 
-    // The first bind overwrites the fresh LUTs in bank A.
+    // The reduction overwrites the LUT in scratch.
     fn claim_compact(&self) -> Result<(), Failure> {
-        if self.job.compact.is_some() && self.compact_used.swap(true, Ordering::Relaxed) {
+        if self.compact_used.swap(true, Ordering::Relaxed) {
             return Err(Failure::TableShape);
         }
         Ok(())
@@ -453,12 +374,12 @@ impl DeviceBytecode<'_> {
                     if round == 0 {
                         self.claim_compact()?;
                     }
-                    core.round(slots, &Cuda, round)
+                    core.round(slots, round)
                 }
                 LocalStep::Outputs {
                     first: 0,
                     len: OUTPUTS,
-                } => core.output(slots, &Cuda),
+                } => core.output(slots),
                 _ => Err(Failure::TableShape),
             }),
         })
@@ -478,6 +399,6 @@ impl Producer for FoldedBytecode<'_> {
     }
 
     fn enqueue(&self, step: ProducerStep<'_>) -> Result<(i32, u8), Failure> {
-        self.core.enqueue(&step, &Cuda)
+        self.core.enqueue(&step)
     }
 }

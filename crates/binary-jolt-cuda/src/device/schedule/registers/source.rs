@@ -3,8 +3,6 @@ use std::ffi::c_void;
 use binary_jolt_transcript::schedule::Failure;
 use jolt_field::F128;
 
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ProofContext, TableId};
@@ -121,7 +119,6 @@ pub(crate) fn gather_operands(
         "bjg_memory_gather_operands",
         [&lease, statics, &out].into_iter(),
         |stream| {
-            #[cfg(feature = "cuda")]
             crate::device::telemetry::called("bjg_memory_gather_operands");
             // SAFETY: the launch tracks all three uses. The kernel bounds
             // each fetch by rows and zeros padding without reading its index.
@@ -156,7 +153,6 @@ pub(crate) fn lift_inc(
         "bjg_memory_lift_inc",
         [&lease, map, &out].into_iter(),
         |stream| {
-            #[cfg(feature = "cuda")]
             crate::device::telemetry::called("bjg_memory_lift_inc");
             // SAFETY: the launch tracks each table use. The map has one entry
             // per byte value at each position and out has one field per word.
@@ -174,7 +170,6 @@ pub(crate) fn lift_inc(
     Ok(out.into_read_only())
 }
 
-#[cfg(feature = "cuda")]
 extern "C" {
     fn bjg_memory_gather_operands(
         index: *const u32,
@@ -193,28 +188,4 @@ extern "C" {
         cycles: u64,
         stream: Handle,
     ) -> Status;
-}
-
-#[cfg(not(feature = "cuda"))]
-unsafe fn bjg_memory_gather_operands(
-    _: *const u32,
-    _: *const c_void,
-    _: Handle,
-    _: u64,
-    _: u64,
-    _: u64,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
-}
-
-#[cfg(not(feature = "cuda"))]
-unsafe fn bjg_memory_lift_inc(
-    _: *const u64,
-    _: *const c_void,
-    _: Handle,
-    _: u64,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
 }

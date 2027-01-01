@@ -3,16 +3,20 @@
 //! site, draws the entry challenges and adds the sample and mask weights they
 //! scale.
 
-use crate::sample::SampleWeight;
+use crate::induce::SparseWeights;
+use crate::ntt::{Encoder, EncoderGeometry};
+use crate::sample::{SampleWeight, LOW_BITS};
 use binary_jolt_verifier::grinding::GrindBits;
-use binary_jolt_verifier::whir::challenge::draw_element;
+use binary_jolt_verifier::hash_suite::HashSuite;
+use binary_jolt_verifier::whir::challenge::{draw_element, ClaimCoefficients};
+use binary_jolt_verifier::whir::code::DomainTable;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::lanes::{LaneDimensions, Slots, SourceLanes};
 use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero};
 use binary_jolt_verifier::whir::merkle::check_positions;
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::sample::PaddedSamples;
-use jolt_field::F128;
+use jolt_field::{Accumulator, WithAccumulator, F128};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
 use rayon::prelude::*;
 
@@ -32,7 +36,7 @@ pub struct PrivateEntry {
 /// `ε`, and adds `Σ_h λ^(h+1)·X_t(x_h) + γ·s_1 + γ²·s_2 + ε·ω` to the weight,
 /// where `x_h` are the `positions` drawn on level `i − 1`, `X_t(x_h)` weighs
 /// its `D` coefficients and `s_j` is sample `j`'s functional
-/// ([`PaddedSamples::weight`]). A private level is Johnson, so its samples are
+/// ([`PaddedSamples::add_run`]). A private level is Johnson, so its samples are
 /// required. The samples, both slices and the positions must match the
 /// schedule before anything is bound.
 pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
@@ -47,7 +51,7 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
         .private_level(i)?
         .ok_or(WhirError::InvalidSchedule { level: i })?;
     let previous = previous_level(schedule, i, &lanes, positions)?;
-    let queries = previous.map(|lanes| {
+    let queries = previous.map(|(lanes, code_log)| {
         let slots = Slots {
             message: lanes.coefficients(),
             main: 0,
@@ -57,6 +61,7 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
             lanes: SourceLanes::Private(lanes),
             positions,
             slots,
+            code_log,
         }]
     });
     let site = (lanes, schedule.batch_grind_bits(i));
@@ -64,12 +69,13 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
     enter(transcript, site, (message, weight), samples, queries)
 }
 
-/// A predecessor's positions on its tree, whose `D` coefficients the next
-/// level holds at `slots`.
+/// A predecessor's ascending positions on its tree of `2^code_log` leaves,
+/// whose `D` coefficients the next level holds at `slots`.
 pub(crate) struct Queries<'a> {
     pub(crate) lanes: SourceLanes,
     pub(crate) positions: &'a [usize],
     pub(crate) slots: Slots,
+    pub(crate) code_log: usize,
 }
 
 /// Enters the level 0 of a join's tail: as [`enter_private_level`], with the
@@ -157,7 +163,7 @@ pub(crate) fn weigh<T: FieldTranscript<F128>>(
     Ok((gamma, epsilon))
 }
 
-/// Level `i − 1`'s lanes, after checking that its `D` is level `i`'s sampled
+/// Level `i − 1`'s lanes and code log, after checking that its `D` is level `i`'s sampled
 /// prefix and that `positions` is a draw on its tree: at most as many as it
 /// draws, distinct, ascending and inside its domain. Level 0 has no
 /// predecessor and takes no positions.
@@ -166,7 +172,7 @@ fn previous_level(
     i: usize,
     lanes: &LaneDimensions,
     positions: &[usize],
-) -> Result<Option<LaneDimensions>, WhirError> {
+) -> Result<Option<(LaneDimensions, usize)>, WhirError> {
     let shape = |expected, actual| WhirError::Shape {
         part: WhirPart::Leaves,
         expected,
@@ -191,7 +197,7 @@ fn previous_level(
         return Err(shape(capacity, positions.len()));
     }
     check_positions(level.d, positions, WhirError::Positions { level: j })?;
-    Ok(Some(previous))
+    Ok(Some((previous, level.d)))
 }
 
 /// Answers a grind site at difficulty `bits` with its nonce, if positive.
@@ -208,45 +214,58 @@ pub(crate) fn grind<T: ProverTranscript>(
 }
 
 /// Adds `λ^(h+1)·X_t(x_h)` for the `h`-th position `x_h` of `queries` in
-/// order, on each predecessor's `D` coefficients at its slots.
+/// order, on each predecessor's `D` coefficients at its slots: one sparse
+/// transpose of the predecessor's one-lane code per source.
 fn add_queries(
     weight: &mut [F128],
     queries: &[Queries<'_>],
     lambda: F128,
 ) -> Result<(), WhirError> {
-    let mut scale = lambda;
+    let mut coefficients = ClaimCoefficients::new(lambda);
     for Queries {
         lanes,
         positions,
         slots,
+        code_log,
     } in queries
     {
         let (len, actual) = (lanes.coefficients(), weight.len());
-        let message = slots.message.min(len);
-        let runs = [
-            (slots.main, 0, message),
-            (slots.extra, message, len - message),
-        ];
-        for &x in *positions {
-            let functional =
-                SampleWeight::new(lanes.domain().point(x)?, scale, lanes.transform_log())?;
-            for (start, from, n) in runs {
-                let rows = start
-                    .checked_add(n)
-                    .and_then(|end| weight.get_mut(start..end));
-                let rows = rows.ok_or(WhirError::Shape {
-                    part: WhirPart::LaneValues,
-                    expected: start.saturating_add(n),
-                    actual,
-                })?;
-                rows.par_iter_mut()
-                    .enumerate()
-                    .for_each(|(t, w)| *w += functional.at(from + t));
-            }
-            scale *= lambda;
+        let table = DomainTable::for_domain(lanes.domain(), lanes.transform_log(), *code_log)?;
+        let geometry = EncoderGeometry::new(len, 0, 1, 1 << code_log)?;
+        let encoder = Encoder::for_geometry(&table, geometry, HashSuite::default())?;
+        let functional = SparseWeights::new(encoder, positions)?.transpose(&mut coefficients)?;
+        let (main, extra) = functional.split_at(slots.message.min(len));
+        for (start, run) in [(slots.main, main), (slots.extra, extra)] {
+            let rows = start
+                .checked_add(run.len())
+                .and_then(|end| weight.get_mut(start..end));
+            let rows = rows.ok_or(WhirError::Shape {
+                part: WhirPart::LaneValues,
+                expected: start.saturating_add(run.len()),
+                actual,
+            })?;
+            rows.par_iter_mut().zip(run).for_each(|(w, &f)| *w += f);
         }
     }
     Ok(())
+}
+
+/// Adds `Σ_h f_h(t)` to `rows[t]`, one low-table block of rows at a time so
+/// that each functional's tables stay in cache across the block.
+fn add_functionals(rows: &mut [F128], functionals: &[SampleWeight]) {
+    const BLOCK: usize = 1 << LOW_BITS;
+    rows.par_chunks_mut(BLOCK)
+        .enumerate()
+        .for_each(|(i, rows)| {
+            let mut sums = [<F128 as WithAccumulator>::Accumulator::default(); BLOCK];
+            let sums = &mut sums[..rows.len()];
+            for functional in functionals {
+                functional.add_run(i * BLOCK, sums);
+            }
+            for (w, sum) in rows.iter_mut().zip(sums) {
+                *w += sum.reduce();
+            }
+        });
 }
 
 /// Adds `γ^(j+1)` times sample `j`'s functional: `X_t(z_j)` on the flat
@@ -266,16 +285,15 @@ fn add_samples(
     let pads = pads.get_mut(..2).ok_or(shape)?;
     let variables = prefix.next_power_of_two().trailing_zeros() as usize;
     let mut scale = gamma;
+    let mut functionals = Vec::with_capacity(2);
     for (z, row) in samples.points().into_iter().zip(samples.matrix()) {
-        let functional = SampleWeight::new(z, scale, variables)?;
-        main.par_iter_mut()
-            .enumerate()
-            .for_each(|(t, w)| *w += functional.at(t));
+        functionals.push(SampleWeight::new(z, scale, variables)?);
         for (pad, entry) in pads.iter_mut().zip(row) {
             *pad += scale * entry;
         }
         scale *= gamma;
     }
+    add_functionals(main, &functionals);
     Ok(())
 }
 

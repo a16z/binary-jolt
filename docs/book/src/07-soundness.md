@@ -132,9 +132,10 @@ terms by the same field element.
 For each binary family the verifier draws an \\(m\\)-coordinate membership point and
 five independent coefficients \\(\lambda_c\\) for the two operands, the virtual product
 term and the two membership claims. With no intervening prover message these draws
-form one phase of loss \\(m+1\\). If slot routing follows directly, the same phase includes
-the lane challenges and slot multipliers. The gather then contains products
-\\(\alpha\lambda_c\\), raising the bound to \\((m+2)/2^{128}\\). A nonce for the next
+form one phase of loss \\(m+1\\). If slot routing follows directly, the same squeeze includes
+the lane challenges. The slot multipliers draw in their own run after a separator, but they
+scale the gather, which then contains products \\(\alpha\lambda_c\\). The verifier charges
+the gather and the multipliers together, at \\((m+2)/2^{128}\\). A nonce for the next
 binary family or a straddling access separates the earlier gather from slot routing.
 The verifier checks at least one grind bit for each binary gather, even when \\(m=0\\),
 so a singleton always starts a new phase.
@@ -142,9 +143,10 @@ so a singleton always starts a new phase.
 A straddling access uses a record point of dimension \\(m\\) and six more coordinates
 for a load or seven for a store. Its value check costs at most \\((m+7)/2^{128}\\).
 The verifier charges this point once per occupied load or store family before slot routing.
-The last family's three gather coefficients share a squeeze with the slot challenges.
-The slot multiplier scales the gather, so their product has degree two. The verifier
-charges \\(2/2^{128}\\) for that phase and checks a one-bit nonce after the term values.
+The last family's three gather coefficients share a squeeze with the slot lane challenges,
+and the slot multipliers follow in their own run after a separator. The slot multiplier
+scales the gather, so their product has degree two. The verifier charges \\(2/2^{128}\\)
+for the gather and the multipliers together and checks a one-bit nonce after the term values.
 When both families are present, the store value-point nonce separates the load gather
 from this phase. The load gather alone has loss one.
 The levels below apply to the audited routes and do not certify replacement proof bodies.
@@ -194,13 +196,33 @@ the summed losses of the groups that enter that relation, and its error is at mo
 \\(2^{128}\\). The lemma "phase loss" in [Appendix D](appendix/proof-supplements.md) proves the rule
 and states the conditions each use must meet.
 
+A group whose relation depends on an earlier group's draws therefore starts a phase of its own: the
+transcript absorbs a fixed separator word before it. Every sum-check batch absorbs the separator
+after its input claims and before its batching coefficients, because a batch whose input claims are
+derived from earlier challenges binds no input of its own. The column mix absorbs it after the column
+weights and before its batching coefficient, the integer registration and coverage absorb it after
+their membership points and before their gather multipliers, and a two-sheet fold absorbs it before
+the column point. The separator is public, so it adds no proof bytes, and each phase keeps its
+charge. Without it, such a batch's coefficients would continue the previous run, and one permutation
+call would decide both roots of a false claim, at twice the charged error. Grinding one more bit at
+each such run would add a nonce to the proof, and a rule that charges each rate block separately
+would still leave several of these runs at twice the charged error.
+
+Three cases keep draws in one run without a separator, and the charges price them as follows. The
+binary membership point and its five coefficients draw in one run, and the verifier charges their
+summed loss, \\(m+1\\), as described above. The native lane pair after the last binary or
+straddle gather, or after the M gather when M is the only family, enters the slot claim in the same linear combination as the gather and adds no loss.
+A WHIR or prime-sampling phase carries its own error bound and shares its run only with draws of
+no loss, such as the chunk seal.
+
 The alternatives were to price each site by hand, which missed family phases that draw several
 coordinates, to sum all group losses in a phase, or to take the largest sum over connected groups. A
 sum can cross a power of two and add a bit. For a point of 5 coordinates in one relation, a point of
 7 in another and a linear group in both, the rule gives loss 8 (3 bits), while both sums give 13 (4
 bits). The rule needs no independence between relations. A missing relation in a group's list would
 be unsound, while an extra one only raises the loss, and a replay audit checks every squeeze phase
-of a proof against the rule.
+of a proof against the rule. Where one run spans several sites, the audit charges the run with their
+summed loss and fails when its grind does not cover it.
 
 **Malleability.** The prover returns the least passing nonce, so honest proof bytes are a function
 of the statement and the witness. The verifier accepts any passing nonce in range. At most sites a

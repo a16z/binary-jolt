@@ -28,7 +28,9 @@ mod version;
 use serde::{Deserialize, Serialize};
 
 pub use arith::Ratio;
-pub use aux::{AuxRoot, ExpectedBytes};
+#[cfg(any(test, feature = "test-utils"))]
+pub use aux::AuxiliaryRow;
+pub use aux::{aux_rates, AuxRoot, ExpectedBytes};
 pub use catalog::{ClassDescriptor, IntegerClass, BIGINT_CLASSES};
 pub use geometry::{
     AuxLayout, AuxTable, Layer, Level, Levels, TreeShape, LOG_N_LIMIT, NONTERMINAL_R_MIN,

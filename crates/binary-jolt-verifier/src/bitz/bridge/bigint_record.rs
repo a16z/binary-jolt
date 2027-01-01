@@ -6,7 +6,7 @@ use super::failure;
 use super::records::RecordShape;
 use super::weights::{Omega, WORD_BITS};
 use crate::bitz::bigint::{pointer::BigintPointer, BigintClassPlacement};
-use crate::domain::{StageDomain, Sum};
+use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{GroupKind, PhaseDraws, PhaseGroups};
 use crate::stages::link::pointer::MirrorCoefficients;
@@ -51,6 +51,13 @@ impl BigintRecordReduction {
         placement
             .pointer()
             .map_or(0, |placed| Self::claim_count_for(placed.pointer(), false))
+    }
+
+    /// The fields a zero-knowledge row's activated class sends: every certificate read, then `a(u)`.
+    pub fn hidden_claim_count(placement: &BigintClassPlacement) -> usize {
+        placement.pointer().map_or(0, |placed| {
+            Self::claim_count_for(placed.pointer(), true) + 1
+        })
     }
 
     /// The direct digits and the combined read, or with `split` every certificate read.
@@ -224,10 +231,17 @@ impl<V: Clone> BigintRecordReduction<V> {
         self.class
     }
 
-    /// The fields a domain `D` sends: split unless `D` has public digits.
+    /// The fields a domain `D` sends: split unless `D` has public digits, then `a(u)` under
+    /// activity.
     pub fn read_count<D: StageDomain<Value = V>>(&self) -> usize {
         let split = D::PUBLIC_DIGIT.is_none();
-        BigintRecordReduction::claim_count_for(self.pointer.pointer(), split)
+        let activity = usize::from(self.certificate.origin().is_some());
+        BigintRecordReduction::claim_count_for(self.pointer.pointer(), split) + activity
+    }
+
+    /// Weights the class by its capacity and reads the records host's activity from `host`.
+    pub fn activate(&mut self, host: u64, cycle: &[F128]) -> Result<(), VerifierError> {
+        self.certificate.activate(host, cycle)
     }
 
     /// Direct, mirrored and padding reads for the certificate's internal products.
@@ -285,7 +299,8 @@ impl<V: Clone> BigintRecordReduction<V> {
         self.terminal_outputs(point, &folded)
     }
 
-    /// `weight·Π_u D_u + eq(τ, point)·OneHot_P` over the sent reads.
+    /// `weight·Π_u D_u + eq(τ, point)·OneHot_P` over the sent reads, plus
+    /// `eq(r,0)·weight·(1 − a)` for the trailing `a(u)` of an activated class.
     pub fn terminal<D: StageDomain<Value = V>>(
         &self,
         values: &[V],
@@ -300,15 +315,23 @@ impl<V: Clone> BigintRecordReduction<V> {
             .bigint_terminal(point, values, weight, domain)
     }
 
+    /// The reads' claims; `a(u)` opens as runs of the records host's activity.
     pub(crate) fn verifier_claims<D: StageDomain<Value = V>>(
         &self,
-        domain: &D,
+        domain: &mut D,
         point: &[F128],
         values: &[V],
     ) -> Result<Vec<TensorClaim<V>>, BinaryJoltVerifierError> {
-        Ok(self
+        let claims = self
             .certificate
-            .bigint_claims_with(domain, point, values, true)?)
+            .bigint_claims_with(&*domain, point, values, true)?;
+        if let (Some(runs), Some(activity)) =
+            (self.certificate.activity_runs(point)?, values.last())
+        {
+            let activity = activity.clone();
+            domain.oblige_trace(|_| (activity, TraceRead::Activity { runs }));
+        }
+        Ok(claims)
     }
 }
 

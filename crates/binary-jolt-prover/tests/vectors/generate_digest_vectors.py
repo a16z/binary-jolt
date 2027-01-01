@@ -35,6 +35,8 @@ IMAGE_WORDS = (len(COUNTING_LOOP[1]) + 1) // 2
 # StaticGeometry::for_image_words: at least LOG_ROW_WORDS = 2.
 LOG_IMAGE_WORDS = max((IMAGE_WORDS - 1).bit_length(), 2)
 FINAL_PC = PC + 4 * (len(COUNTING_LOOP[0]) - 1)
+# The fixed absorb that starts a new squeeze run before a batch's coefficients.
+SEPARATOR = ['absorb', list(b'bj/phase')]
 
 # Protocol batch inventory at (t,b,a,m)=(6,3,5,2): rounds, stored width, outputs, round bits.
 BATCHES = [
@@ -140,8 +142,9 @@ def stream_wire(registration, events, ends, nonces):
         if name in ('spartan.outer', 'memory.read'):
             wire.extend(grind(previous_end))
         elif name == 'memory.image':
-            # The sole transmitted native input precedes its batching coefficient.
-            assert start == previous_end + 2 and events[previous_end + 1][0] == 'challenges'
+            # The sole transmitted native input and the separator precede its batching coefficient.
+            assert start == previous_end + 3 and events[previous_end + 1] == SEPARATOR
+            assert events[previous_end + 2][0] == 'challenges'
             wire.extend(message(previous_end, 16))
         for index in range(start, end - outputs, 4):
             wire.extend(message(index, 16 * width))
@@ -171,11 +174,13 @@ def replay(key_digest, registration):
     ends = tape['batch_ends']
     assert len(ends) == 8 and ends == sorted(set(ends))
     events = tape['events']
-    # The bytecode batch draws 17 scalars and one batching coefficient.
+    # The bytecode batch draws 17 scalars, absorbs the separator and draws one
+    # batching coefficient.
     bytecode_start = ends[6] - 257 - 4 * LOG_K_BYTECODE
-    assert bytecode_start == ends[5] + 18
+    window = events[ends[5]:bytecode_start]
+    assert bytecode_start == ends[5] + 19 and window[17] == SEPARATOR
     assert all(kind == 'challenges' and len(value) == 16
-               for kind, value in events[ends[5]:bytecode_start])
+               for kind, value in window[:17] + window[18:])
     states = []
     absorbed, squeezed = 0, 0
     nonces = []

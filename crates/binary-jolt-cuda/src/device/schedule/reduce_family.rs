@@ -35,12 +35,9 @@ use program::EQ_LO_BITS;
 use recipes::RecipeLayout;
 
 use binary_jolt_transcript::schedule::{
-    replay, EndState, Failure, FieldSource, Mismatch, Op, ReducedClaim, RoundForm, Run, Schedule,
-    ValueRange, Values,
+    EndState, Failure, FieldSource, Op, RoundForm, Run, Schedule, ValueRange, Values,
 };
-use binary_jolt_transcript::LaneKeccak;
 use jolt_field::F128;
-use jolt_transcript::ProverState;
 
 use super::compile::Step;
 use super::outer::{disjoint, Region, Slots, Table};
@@ -145,7 +142,7 @@ impl FamilyPlan {
     pub fn check(&self, schedule: &SchedulePlan) -> Result<(), ScheduleError> {
         let mut produced = schedule.spans.iter().filter_map(|span| match span.step {
             Step::Produce { op, draws } => Some((span.ops.start as usize, op, draws)),
-            Step::Interpret(_) | Step::Grind(_) => None,
+            Step::Interpret | Step::Grind(_) => None,
         });
         for (round, (&index, &op)) in self.rounds.iter().zip(&self.ops).enumerate() {
             match produced.next() {
@@ -671,13 +668,6 @@ impl<'a> ReduceFamily<'a> {
             self.schedule.run(start, values, &Checked(self), mode)
         })?
     }
-
-    /// The compute launches the host submits for the batch.
-    pub fn launches(&self, mode: TailMode) -> Result<usize, ScheduleError> {
-        self.core.preflight(self.schedule.plan, || {
-            self.schedule.launches(&Checked(self), mode)
-        })?
-    }
 }
 
 /// The producer of a run whose schedule [`ReduceFamily`] has checked. Nothing
@@ -694,19 +684,5 @@ impl Producer for Checked<'_, '_> {
     }
 }
 
-/// Replays a family receipt against the proof's compressed round fields, in
-/// round order. The member absorbs no computed field.
-pub fn replay_family(
-    schedule: &Schedule,
-    transcript: &mut ProverState<LaneKeccak>,
-    values: &mut Values,
-    run: &Run,
-    wire: &[F128],
-) -> Result<Option<ReducedClaim>, Mismatch> {
-    replay(schedule, transcript, values, run, wire, |_, _| {
-        Err(Failure::UnsetValue)
-    })
-}
-
 #[cfg(test)]
-pub(in crate::device::schedule) mod tests;
+mod tests;

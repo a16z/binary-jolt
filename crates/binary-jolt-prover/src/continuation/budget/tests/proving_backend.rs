@@ -1,10 +1,18 @@
 use super::*;
 #[cfg(feature = "test-utils")]
 use crate::continuation::ChunkSealer;
-use crate::prover::{ClearSends, CpuBackend, ProvingBackend, TraceRows};
-use crate::{backend::BinaryJoltBackend, commitment::BitsCommitmentProver};
-use crate::{continuation::ProvenChunk, error::BinaryJoltProverError};
-use binary_jolt_verifier::{commitment::BitsCommitmentScheme as Scheme, statement::CheckedInputs};
+use crate::continuation::ProvenChunk;
+use crate::prover::{
+    commit_cpu_trace, open_cpu_trace, ClearSends, CpuBackend, LinearTraceRequest, ProvingBackend,
+    TraceCommitInput,
+};
+use crate::{
+    backend::BinaryJoltBackend,
+    commitment::{BitsCommitmentProver, PcsDispatchError},
+    plane::DigitWord,
+};
+use binary_jolt_transcript::schedule::Output as WireOutput;
+use binary_jolt_verifier::transcript::PreparedTranscript;
 use std::cell::Cell;
 
 // keep: (b) the by-value CPU path skipped WHIR codeword deferral for continuation chunks
@@ -49,27 +57,33 @@ fn cpu_defers_whir_once_per_continuation_commit() {
 }
 
 type State<S> = <S as BitsCommitmentProver>::DispatchState;
-type Ingress<'a> = Result<TraceRows<'a>, BinaryJoltProverError>;
 struct CountingBackend(Cell<(usize, usize)>);
 
 impl ProvingBackend for CountingBackend {
     type Sink = ClearSends;
     type Oracle<S: BitsCommitmentProver> = State<S>;
-    type Resident = ();
 
-    #[rustfmt::skip]
-    fn from_host_state<S: BitsCommitmentProver>(state: State<S>) -> State<S> { state }
-    #[rustfmt::skip]
-    fn host_state<S: BitsCommitmentProver>(state: State<S>) -> Result<State<S>, State<S>> { Ok(state) }
-
-    fn ingress<'a, S: Scheme>(&self, _: &CheckedInputs<'_, S>, rows: TraceRows<'a>) -> Ingress<'a> {
-        self.0.update(|(ingress, deferred)| (ingress + 1, deferred));
-        Ok(rows)
+    fn commit_trace<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
+        &self,
+        input: TraceCommitInput<'_, '_, S, D>,
+        transcript: &mut T,
+    ) -> Result<(S::Commitment, State<S>), PcsDispatchError> {
+        self.0
+            .update(|(commits, deferred)| (commits + 1, deferred + usize::from(input.defer)));
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
     }
 
-    fn defer_trace<S: BitsCommitmentProver>(&self, oracle: State<S>) -> State<S> {
-        self.0.update(|(ingress, deferred)| (ingress, deferred + 1));
-        CpuBackend.defer_trace::<S>(oracle)
+    fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
+        &self,
+        setup: &S::ProverSetup,
+        oracle: State<S>,
+        request: LinearTraceRequest<'_, '_, S>,
+        transcript: &mut T,
+        wire: &mut WireOutput,
+        _: &mut Self::Sink,
+    ) -> Result<(), PcsDispatchError> {
+        open_cpu_trace(setup, oracle, request, transcript, wire)
     }
 }
 

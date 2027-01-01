@@ -52,10 +52,10 @@ use crate::device::schedule::bigint::{
 use crate::device::schedule::router_slots::ResidentPrefixTables;
 use crate::device::schedule::{bytecode::BytecodeLayout, ScheduleError};
 use crate::device::{
-    family_prefix_shares, telemetry::Stage, DeviceTelemetry, Shape, BITZ_FRONT, MEMORY_BYTECODE,
+    family_prefix_shares, telemetry::Stage, DeviceTelemetry, Shape, EXPAND, MEMORY_BYTECODE,
     ROUTER_CYCLES, ROUTER_SLOTS,
 };
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 pub(super) fn replay_verifier(transcript: &BinaryJoltTranscript) -> BinaryJoltTranscript {
     bytecode::replay_verifier(transcript)
@@ -131,7 +131,7 @@ impl MemoryLayouts {
     pub(crate) fn check_hosted_port_capability<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
-    ) -> Result<bool, CapabilityMiss> {
+    ) -> Result<bool, CudaError> {
         let bytecode_ports = self
             .record_bytecode
             .as_ref()
@@ -140,7 +140,7 @@ impl MemoryLayouts {
             return Ok(false);
         }
         if !self.covers_compact_port_read(checked) {
-            return Err(CapabilityMiss::HostedPortReadLayout);
+            return Err(CudaError::HostedPortReadLayout);
         }
         Ok(true)
     }
@@ -268,11 +268,11 @@ impl Shape {
                         .max(1);
                     let words = tiles.words().max(1);
                     let accessors = tiles.bases().len().max(1);
-                    let headers = shape.table::<u32>(live * 4, BITZ_FRONT..=MEMORY_BYTECODE)?;
-                    let old = shape
-                        .table::<u64>(live * accessors * words, BITZ_FRONT..=MEMORY_BYTECODE)?;
-                    let deltas = shape.table::<u64>(live * words, BITZ_FRONT..=MEMORY_BYTECODE)?;
-                    let fault = shape.table::<u32>(2, BITZ_FRONT..=MEMORY_BYTECODE)?;
+                    let headers = shape.table::<u32>(live * 4, EXPAND..=MEMORY_BYTECODE)?;
+                    let old =
+                        shape.table::<u64>(live * accessors * words, EXPAND..=MEMORY_BYTECODE)?;
+                    let deltas = shape.table::<u64>(live * words, EXPAND..=MEMORY_BYTECODE)?;
+                    let fault = shape.table::<u32>(2, EXPAND..=MEMORY_BYTECODE)?;
                     staged_views.push(StagedBigintViewSlots {
                         ordinal: class.ordinal(),
                         headers,
@@ -379,22 +379,6 @@ impl CudaSession<'_> {
         MemoryWork::default()
     }
 
-    /// The telemetry each memory batch's override added so far.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn memory_telemetry(&self) -> MemoryTelemetry {
-        let [read, image, value, bytecode] = *self
-            .memory
-            .telemetry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        MemoryTelemetry {
-            read,
-            image,
-            value,
-            bytecode,
-        }
-    }
-
     /// Runs `body`, adds its telemetry delta to memory batch `index`, and
     /// counts a device run when it succeeds.
     fn measure_memory<R>(
@@ -406,6 +390,15 @@ impl CudaSession<'_> {
         let before = DeviceTelemetry::local();
         let result = self.track(stage, body);
         let delta = DeviceTelemetry::local().since(before);
+        if index == BYTECODE {
+            let _ = tracing::info_span!(
+                "cuda.memory.bytecode.telemetry",
+                direct_launches = delta.direct_launches(),
+                blocking_syncs = delta.blocking_syncs,
+                h2d_bytes = delta.h2d_bytes,
+                d2h_bytes = delta.d2h_bytes,
+            );
+        }
         {
             let mut telemetry = self
                 .memory
@@ -420,7 +413,7 @@ impl CudaSession<'_> {
     }
 
     pub(super) fn prove_memory_read<
-        S: BitsCommitmentProver,
+        S: BitsCommitmentScheme,
         T: PreparedTranscript,
         D: DigitWord,
     >(
@@ -496,7 +489,7 @@ impl CudaSession<'_> {
     }
 
     pub(super) fn prove_memory_value<
-        S: BitsCommitmentProver,
+        S: BitsCommitmentScheme,
         T: PreparedTranscript,
         D: DigitWord,
     >(

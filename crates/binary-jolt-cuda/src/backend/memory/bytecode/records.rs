@@ -1,17 +1,16 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use binary_jolt_arith::{BitsRow, MemoryFamily};
+use binary_jolt_arith::MemoryFamily;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
 use binary_jolt_prover::prover::ClearSends;
-use binary_jolt_prover::stages::hosted::device::{
-    DeviceMemberTerminal, HostedDeviceSpec, RecordCheckSpec,
-};
+use binary_jolt_prover::stages::hosted::device::{DeviceMemberTerminal, HostedDeviceSpec};
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::memory::bytecode::queued_match;
 use binary_jolt_prover::state::{PortReplayState, ProofScope};
 use binary_jolt_transcript::schedule::EndState;
+use binary_jolt_verifier::bitz::bridge::coverage::RecordReduction;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::hosting::Hosting;
 use binary_jolt_verifier::proof::BatchProof;
@@ -34,16 +33,16 @@ use crate::device::schedule::bytecode::projection::{
     bind, hosted_groups, hosted_groups_for, Family, Group, Piece, ProjectionPlan,
     ResidentProjection, Sources,
 };
-use crate::device::schedule::bytecode::{receipt_values, BytecodeJob, BytecodeLayout, Translation};
-use crate::device::schedule::hosted_records::ports::{
-    interpolation_table, PortProjectionPlan, PortSourceBinding,
+use crate::device::schedule::bytecode::{
+    receipt_values, BytecodeJob, BytecodeLayout, DeviceBytecode, Translation,
 };
+use crate::device::schedule::hosted_records::ports::{PortProjectionPlan, PortSourceBinding};
 use crate::device::schedule::hosted_records::projection::HostedRecordProjectionPlan;
 use crate::device::schedule::ram::batch::Batch;
 use crate::device::schedule::record_check::{RecordLayout, RecordTables};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ExpandedTrace, Shape, TableId, MEMORY_BYTECODE};
-use crate::CapabilityMiss;
+use crate::CudaError;
 
 #[derive(Debug)]
 pub(in crate::backend::memory) struct RecordBytecodeLayout {
@@ -52,7 +51,6 @@ pub(in crate::backend::memory) struct RecordBytecodeLayout {
     descriptor: Box<FamilyDescriptor>,
     groups: Vec<Planned>,
     scratch: Option<(TableId<F128>, usize)>,
-    port_interpolation: Option<(TableId<F128>, Vec<F128>)>,
     port_fault: Option<TableId<u32>>,
 }
 
@@ -81,7 +79,7 @@ impl Drop for BoundPortSourcesGuard {
 }
 
 enum Prepared<'a> {
-    Integer(RecordTables<'a>, RecordCheckSpec<'a>),
+    Integer(RecordTables<'a>, &'a RecordReduction),
     Projection(Box<dyn ResidentProjection + 'a>),
 }
 
@@ -100,7 +98,13 @@ impl RecordBytecodeLayout {
         let mut widths = Vec::new();
         let mut scratch = 0;
         let mut groups = Vec::new();
+        let mut has_ports = false;
         for (group, producer) in plans {
+            let port = matches!(producer, Producer::Port(_));
+            if port != matches!(group.family, Family::Port { .. }) || (has_ports && !port) {
+                return Err(shape_error());
+            }
+            has_ports |= port;
             let first = widths.len();
             widths.extend(group.widths());
             match &producer {
@@ -126,16 +130,6 @@ impl RecordBytecodeLayout {
                     .map(|id| (id, scratch))
             })
             .transpose()?;
-        let has_ports = groups
-            .iter()
-            .any(|plan| matches!(plan.group.family, Family::Port { .. }));
-        let port_interpolation = has_ports
-            .then(|| {
-                let data = interpolation_table().map_err(|_| shape_error())?;
-                let id = shape.table(data.len(), MEMORY_BYTECODE..=MEMORY_BYTECODE)?;
-                Ok::<_, ScheduleError>((id, data))
-            })
-            .transpose()?;
         // Allocate four u32 words (256-B arena aligned) so `ordered_fields()` has length 1.
         let port_fault = has_ports
             .then(|| shape.table::<u32>(4, MEMORY_BYTECODE..=MEMORY_BYTECODE))
@@ -152,7 +146,6 @@ impl RecordBytecodeLayout {
             descriptor,
             groups,
             scratch,
-            port_interpolation,
             port_fault,
         })
     }
@@ -205,6 +198,9 @@ impl RecordBytecodeLayout {
                     (Family::IntegerM, Some(HostedDeviceSpec::RecordCheck(spec))) => {
                         member.input_claim() == spec.reduction.input_claim()
                     }
+                    (Family::IntegerM, Some(HostedDeviceSpec::ResidentRecordCheck(spec))) => {
+                        member.input_claim() == spec.reduction.input_claim()
+                    }
                     (Family::Keccak(partition), Some(HostedDeviceSpec::KeccakLink(spec))) => {
                         spec.partition == Some(partition)
                             && spec.outputs.len() == if sends { group.fields } else { 0 }
@@ -254,9 +250,9 @@ impl RecordBytecodeLayout {
     pub(super) fn fold<S: BitsCommitmentScheme>(
         &self,
         session: &CudaSession<'_>,
-        layout: &BytecodeLayout,
+        native_tables: DeviceBytecode<'_>,
         job: &BytecodeJob,
-        (trace, bytecode_rows): (&ExpandedTrace, &[BitsRow]),
+        trace: &ExpandedTrace,
         (proof, upstream, before_host, port_replay): (
             ProofScope,
             &MemoryBytecodeInputs<'_>,
@@ -288,14 +284,6 @@ impl RecordBytecodeLayout {
             Some(rows) => session.committed_record_rows(&rows.claim, integer_rows)?,
             None => None,
         };
-        let port_interpolation = self
-            .port_interpolation
-            .as_ref()
-            .map(|(id, data)| {
-                DeviceTable::from_host(ctx, *id, data).map(DeviceTable::into_read_only)
-            })
-            .transpose()
-            .map_err(device)?;
         let port_fault = self
             .port_fault
             .map(|id| DeviceTable::from_host(ctx, id, &[0u32; 4]))
@@ -339,7 +327,7 @@ impl RecordBytecodeLayout {
                         .map_err(device)?;
                     bound_ports_guard.0.push(Arc::clone(port_plan));
                 } else if !port_plan.has_bound_source_for_proof(proof) {
-                    return Err(device(CapabilityMiss::HostedPortReadLayout));
+                    return Err(device(CudaError::HostedPortReadLayout));
                 }
             }
         }
@@ -351,36 +339,48 @@ impl RecordBytecodeLayout {
             upstream,
             before_host,
             port_replay,
-            port_interpolation: port_interpolation.as_ref(),
             port_fault: port_fault.as_ref(),
             port_prefix: port_prefix.as_ref(),
         };
-        let (native_tables, prepared) = {
+        let prepared = {
             let _span = tracing::info_span!("cuda.memory.bytecode.record_check.upload").entered();
             let mut prepared = Vec::with_capacity(self.groups.len());
+            let mut ports = Vec::new();
             for plan in &self.groups {
                 let group = queued.get(plan.range.clone()).ok_or_else(malformed)?;
                 prepared.push(match &plan.producer {
                     Producer::Integer(layout) => {
-                        let Some(HostedDeviceSpec::RecordCheck(spec)) =
-                            group.first().and_then(|m| m.device_spec())
-                        else {
-                            return Err(malformed());
-                        };
                         let rows = record_rows.as_ref().ok_or_else(malformed)?;
-                        let tables = layout.prepare(ctx, &spec, rows).map_err(device)?;
-                        Prepared::Integer(tables, spec)
+                        match group.first().and_then(|m| m.device_spec()) {
+                            Some(HostedDeviceSpec::RecordCheck(spec)) => {
+                                let tables = layout.prepare(ctx, &spec, rows).map_err(device)?;
+                                Prepared::Integer(tables, spec.reduction)
+                            }
+                            Some(HostedDeviceSpec::ResidentRecordCheck(spec)) => {
+                                let tables = layout
+                                    .prepare_resident(ctx, spec.reduction, rows, spec.row_count)
+                                    .map_err(device)?;
+                                Prepared::Integer(tables, spec.reduction)
+                            }
+                            _ => return Err(malformed()),
+                        }
                     }
-                    Producer::Port(plan) => Prepared::Projection(plan.prepare(sources, group)?),
+                    Producer::Port(plan) => {
+                        ports.push((plan.as_ref(), group));
+                        continue;
+                    }
                     Producer::Projection(plan) => {
                         Prepared::Projection(plan.prepare(sources, group)?)
                     }
                 });
             }
-            let native = layout
-                .upload_resident(job, ctx, trace, bytecode_rows, true)
-                .map_err(device)?;
-            (native, prepared)
+            // Declaration requires all port groups to form one suffix.
+            prepared.extend(
+                PortProjectionPlan::prepare_batch(sources, ports)?
+                    .into_iter()
+                    .map(Prepared::Projection),
+            );
+            prepared
         };
         let inputs = queued.iter().map(|m| m.input_claim()).collect::<Vec<_>>();
         let mut slots = self
@@ -435,8 +435,8 @@ impl RecordBytecodeLayout {
             let wire = self.schedule.outputs(sender, &slots).map_err(device)?;
             fields.extend_from_slice(wire);
             let projection = match producer {
-                Prepared::Integer(_, spec) => {
-                    senders.push(Box::new(&spec.reduction));
+                Prepared::Integer(_, reduction) => {
+                    senders.push(Box::new(reduction));
                     continue;
                 }
                 Prepared::Projection(projection) => projection,
@@ -529,7 +529,7 @@ impl Shape {
                 .memory_layouts()
                 .covers_compact_port_read_descriptor(descriptor, ports)
         {
-            return Err(CapabilityMiss::HostedPortReadLayout.into());
+            return Err(CudaError::HostedPortReadLayout.into());
         }
         let mut bigint_record_plans = Vec::new();
         let mut bigint_port_plans = Vec::new();
@@ -538,13 +538,9 @@ impl Shape {
             |slots| &mut slots.record_bytecode,
             |shape| {
                 let mut plans = Vec::with_capacity(groups.len());
-                let mut saw_port = false;
                 for group in &groups {
                     match group.family {
                         Family::IntegerM => {
-                            if saw_port {
-                                return Err(shape_error());
-                            }
                             let layout = RecordLayout::declare(
                                 shape,
                                 descriptor.integer_placement().ok_or_else(shape_error)?,
@@ -553,9 +549,6 @@ impl Shape {
                             plans.push((group.clone(), Producer::Integer(layout)));
                         }
                         Family::Keccak(_) | Family::Binary { .. } => {
-                            if saw_port {
-                                return Err(shape_error());
-                            }
                             let projection = HostedRecordProjectionPlan::declare(
                                 shape,
                                 group,
@@ -565,9 +558,6 @@ impl Shape {
                             plans.push((group.clone(), Producer::Projection(Box::new(projection))));
                         }
                         Family::BigintRecord { class } => {
-                            if saw_port {
-                                return Err(shape_error());
-                            }
                             let placement =
                                 descriptor.bigint_placement().ok_or_else(shape_error)?;
                             let class_placement = placement
@@ -585,7 +575,6 @@ impl Shape {
                             plans.push((group.clone(), Producer::Projection(Box::new(plan))));
                         }
                         Family::Port { id } => {
-                            saw_port = true;
                             let (prefix_slot, geometry) = ports
                                 .families()
                                 .iter()

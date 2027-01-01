@@ -21,6 +21,7 @@ impl<'a> NativePrefix<'a> {
 pub(crate) enum WitnessBits<'a> {
     Host(&'a Arc<[BitsRow]>),
     NativePrefix(NativePrefix<'a>),
+    DeviceOnly { rows: usize },
 }
 impl<'a> WitnessBits<'a> {
     /// Retains storage ownership; native readers use `host_rows`.
@@ -28,24 +29,32 @@ impl<'a> WitnessBits<'a> {
         match self {
             Self::Host(rows) => Ok(rows),
             Self::NativePrefix(prefix) => Ok(prefix.backing),
+            Self::DeviceOnly { .. } => Err(KernelError::InvariantViolation {
+                reason: "device-only witness bits have no host backing",
+            }),
         }
     }
-    pub(super) fn host_rows(self) -> Result<&'a [BitsRow], KernelError<F128>> {
+    pub(crate) fn host_rows(self) -> Result<&'a [BitsRow], KernelError<F128>> {
         match self {
             Self::Host(rows) => Ok(rows),
             Self::NativePrefix(prefix) => Ok(prefix.rows),
+            Self::DeviceOnly { .. } => Err(KernelError::InvariantViolation {
+                reason: "device-only witness bits have no host rows",
+            }),
         }
     }
     pub(crate) fn len(self) -> usize {
         match self {
             Self::Host(rows) => rows.len(),
             Self::NativePrefix(prefix) => prefix.rows.len(),
+            Self::DeviceOnly { rows } => rows,
         }
     }
     pub(crate) fn get(self, index: usize) -> Option<&'a BitsRow> {
         match self {
             Self::Host(rows) => rows.get(index),
             Self::NativePrefix(prefix) => prefix.rows.get(index),
+            Self::DeviceOnly { .. } => None,
         }
     }
 }
@@ -54,6 +63,9 @@ impl<'a> WitnessBits<'a> {
 pub(crate) enum OwnedWitnessBits {
     Host {
         backing: Arc<[BitsRow]>,
+        rows: usize,
+    },
+    DeviceOnly {
         rows: usize,
     },
 }
@@ -68,6 +80,7 @@ impl OwnedWitnessBits {
                 backing: Arc::clone(prefix.backing()),
                 rows: bits.len(),
             },
+            WitnessBits::DeviceOnly { rows } => Self::DeviceOnly { rows },
         }
     }
     pub(crate) fn matches(&self, bits: WitnessBits<'_>) -> bool {
@@ -77,6 +90,11 @@ impl OwnedWitnessBits {
             }
             (Self::Host { backing, rows }, WitnessBits::NativePrefix(prefix)) => {
                 *rows == bits.len() && Arc::ptr_eq(backing, prefix.backing())
+            }
+            (Self::DeviceOnly { rows }, WitnessBits::DeviceOnly { rows: other }) => *rows == other,
+            (Self::Host { .. }, WitnessBits::DeviceOnly { .. })
+            | (Self::DeviceOnly { .. }, WitnessBits::Host(_) | WitnessBits::NativePrefix(_)) => {
+                false
             }
         }
     }

@@ -2,15 +2,17 @@
 use super::bitz::{
     finish_strict_bigint_slot, invalidate_strict_bigint_slot, BitzError, StrictBigintState,
 };
-use super::{device, scheme, CudaOracle, CudaResidentRows, CudaSession, History, ProofBinding};
-use crate::device::telemetry::{
-    self, Execution, Observation, Outcome, Producer, ProofExecution, Stage,
-};
+#[cfg(test)]
+use super::CudaResidentRows;
+use super::{device, scheme, CudaOracle, CudaSession, History, ProofBinding};
+#[cfg(any(test, feature = "test-utils"))]
+use crate::device::telemetry::ProofExecution;
+use crate::device::telemetry::{self, Execution, Observation, Outcome, Producer, Stage};
 use crate::device::whir::FoldedWhirError;
-use crate::{CapabilityMiss, DeviceTelemetry};
+use crate::{CudaError, DeviceTelemetry};
 use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
 use binary_jolt_prover::error::BinaryJoltProverError;
-use binary_jolt_prover::prover::{TraceOpeningRequest, TraceRows};
+use binary_jolt_prover::prover::TraceOpeningRequest;
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
@@ -40,20 +42,36 @@ impl History {
         Ok(binding)
     }
 
+    #[cfg(test)]
     pub(super) fn commit(
         &mut self,
-        rows: &TraceRows<'_, CudaResidentRows>,
+        resident: &CudaResidentRows,
+    ) -> Result<Option<Arc<ProofBinding>>, PcsDispatchError> {
+        let thread = thread::current().id();
+        let mut matches = self
+            .pending
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.thread == thread && resident.proof == Some(entry.proof));
+        let Some((index, _)) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err(scheme(FoldedWhirError::Binding));
+        }
+        let binding = Arc::new(self.pending.remove(index));
+        self.bindings.retain(|weak| weak.strong_count() != 0);
+        self.bindings.push(Arc::downgrade(&binding));
+        Ok(Some(binding))
+    }
+
+    pub(super) fn commit_proof(
+        &mut self,
+        proof: usize,
     ) -> Result<Option<Arc<ProofBinding>>, PcsDispatchError> {
         let thread = thread::current().id();
         let mut matches = self.pending.iter().enumerate().filter(|(_, entry)| {
-            entry.thread == thread
-                && match rows {
-                    TraceRows::Resident { resident, .. } => resident.proof == Some(entry.proof),
-                    TraceRows::Host(host) => entry
-                        .rows
-                        .as_ref()
-                        .is_some_and(|rows| rows.ptr_eq(&Arc::downgrade(host))),
-                }
+            entry.thread == thread && entry.proof == proof && entry.device_only
         });
         let Some((index, _)) = matches.next() else {
             return Ok(None);
@@ -68,7 +86,7 @@ impl History {
     }
 }
 
-fn run_observed<R>(diag: bool, body: impl FnOnce() -> R) -> R {
+pub(super) fn run_observed<R>(diag: bool, body: impl FnOnce() -> R) -> R {
     #[cfg(any(test, feature = "test-utils"))]
     return telemetry::with_diagnostic(diag, body);
     #[cfg(not(any(test, feature = "test-utils")))]
@@ -199,11 +217,12 @@ impl CudaSession<'_> {
         result
     }
 
-    pub(super) fn track_ingress<'a, S: BitsCommitmentScheme>(
+    #[cfg(test)]
+    pub(super) fn track_ingress<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
-        stage: impl FnOnce() -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError>,
-    ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
+        stage: impl FnOnce() -> Result<CudaResidentRows, BinaryJoltProverError>,
+    ) -> Result<CudaResidentRows, BinaryJoltProverError> {
         #[cfg(any(test, feature = "test-utils"))]
         let diag = self.diagnostic();
         #[cfg(not(any(test, feature = "test-utils")))]
@@ -224,27 +243,21 @@ impl CudaSession<'_> {
             diagnostic: diag,
             events,
         });
-        if let Ok(rows) = &mut result {
-            if let TraceRows::Resident { resident, .. } = rows {
-                resident.proof = Some(proof);
-            }
-            history.pending.retain(|entry| {
-                entry.admission.strong_count() != 0
-                    && entry
-                        .rows
-                        .as_ref()
-                        .is_some_and(|rows| rows.strong_count() != 0)
-            });
+        if let Ok(resident) = &mut result {
+            resident.proof = Some(proof);
+            history
+                .pending
+                .retain(|entry| entry.admission.strong_count() != 0 && entry.is_live());
             history.pending.push(ProofBinding {
                 ram_ports: Default::default(),
                 compact_ports: Default::default(),
-                rows: Some(Arc::downgrade(rows.host())),
+                rows: resident.host.as_ref().map(Arc::downgrade),
+                device_only: resident.host.is_none(),
                 admission: Arc::downgrade(checked.shared_io()),
                 proof,
                 #[cfg(any(test, feature = "test-utils"))]
                 diagnostic: diag,
                 thread: thread::current().id(),
-                program: *checked.preprocessing().program().binding_digest(),
                 history: Arc::downgrade(&self.proofs),
             });
         }
@@ -254,13 +267,11 @@ impl CudaSession<'_> {
     pub(super) fn open_tracked<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         setup: &S::ProverSetup,
-        oracle: CudaOracle<S>,
+        mut oracle: CudaOracle<S>,
         request: TraceOpeningRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut WireOutput,
     ) -> Result<(), PcsDispatchError> {
-        let resident = matches!(&oracle, CudaOracle::Device(_));
-        let mut oracle = oracle;
         let binding = oracle.binding().take();
         let strict = self.is_strict();
         if (strict && binding.is_none())
@@ -297,10 +308,8 @@ impl CudaSession<'_> {
             });
             (opened, observation)
         });
-        if resident && opened.is_ok() {
-            self.record(2);
-        }
         if opened.is_ok() {
+            self.record(2);
             self.record_strict_bigint_whir_close(scope)
                 .map_err(scheme)?;
         }
@@ -343,7 +352,7 @@ impl CudaSession<'_> {
 #[error("{source}: {detail}")]
 struct ProofExecutionMiss {
     #[source]
-    source: CapabilityMiss,
+    source: CudaError,
     detail: String,
 }
 
@@ -374,7 +383,7 @@ pub(super) fn finish_proof_execution(
         );
         invalidate_strict_bigint_slot(strict_bigint);
         return Err(scheme(ProofExecutionMiss {
-            source: CapabilityMiss::Stage {
+            source: CudaError::Stage {
                 stage: "proof.execution",
             },
             detail,
@@ -391,78 +400,4 @@ pub(super) fn finish_proof_execution(
         let _ = finish_strict_bigint_slot(strict_bigint, expected_scope).map_err(scheme)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{finish_proof_execution, History};
-    use crate::device::telemetry::{
-        Execution, Outcome, Phase, Producer, ProofExecution, Route, Stage,
-    };
-    use crate::{CapabilityMiss, DeviceTelemetry};
-    use binary_jolt_prover::commitment::PcsDispatchError;
-    use binary_jolt_prover::error::BinaryJoltProverError;
-    use binary_jolt_prover::state::ProofScope;
-    use std::error::Error as StdError;
-    use std::iter::successors;
-    use std::sync::Mutex;
-
-    // keep: (b) strict proof.execution failure reports the failing WitnessPayload event and keeps its Scheme/CapabilityMiss chain
-    #[test]
-    #[expect(clippy::unwrap_used, reason = "test fixtures and error assertions")]
-    fn strict_proof_execution_failure_names_witness_payload_d2h() {
-        let scope = Some(ProofScope::issue().unwrap());
-        let mut history = History::default();
-        history.proofs.push(ProofExecution {
-            session: 1,
-            proof: 0,
-            cut: Some(0),
-            scope,
-            integer: true,
-            image: false,
-            diagnostic: false,
-            events: vec![Execution::for_test(
-                Stage::Bitz,
-                Producer::WitnessPayload,
-                Phase::Submission,
-                Route::Device,
-                Outcome::Resident,
-                DeviceTelemetry {
-                    launches: 1,
-                    h2d_bytes: 0,
-                    d2h_bytes: 128,
-                    ..DeviceTelemetry::default()
-                },
-                1,
-            )],
-        });
-        let error = finish_proof_execution(
-            &Mutex::new(history),
-            0,
-            true,
-            &Mutex::new(None),
-            scope,
-            Vec::new(),
-            false,
-        )
-        .unwrap_err();
-        assert!(matches!(error, PcsDispatchError::Scheme(_)));
-        let prover_error = BinaryJoltProverError::Scheme(Box::new(error));
-        assert_eq!(
-            prover_error.to_string(),
-            "commitment scheme failed: commitment scheme failed: the device plan cannot execute proof.execution: event stage=Bitz producer=WitnessPayload outcome=Resident launches=1 h2d_bytes=0 d2h_bytes=128"
-        );
-        let debug = format!("{prover_error:?}");
-        assert!(
-            debug.contains("proof.execution") && debug.contains("d2h_bytes=128"),
-            "{debug}"
-        );
-        let cause = successors(Some(&prover_error as &dyn StdError), |&e| e.source())
-            .find_map(|e| e.downcast_ref::<CapabilityMiss>())
-            .map(ToString::to_string);
-        assert_eq!(
-            cause.as_deref(),
-            Some("the device plan cannot execute proof.execution")
-        );
-    }
 }

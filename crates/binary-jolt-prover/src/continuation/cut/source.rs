@@ -40,13 +40,6 @@ impl<S: BitsCommitmentProver> ChunkCutter<'_, S> {
         self.state = State::Open;
     }
 
-    pub(in crate::continuation) fn current_census(&self) -> Option<Box<ChunkCensus>> {
-        self.budget
-            .as_ref()
-            .and_then(|budget| budget.checked_chunk_counts(&[]).ok())
-            .map(Box::new)
-    }
-
     pub(in crate::continuation) fn classify_deferred_segment(
         &mut self,
         census: &Census,

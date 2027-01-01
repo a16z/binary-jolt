@@ -1,30 +1,33 @@
 //! Zero-knowledge BitZ candidates (`specs/zk-bitz.md`, "Planner and admission"): steps 1 to 3
-//! with the scaled work of "Scaled work". Step 4 does not exist yet, so neither do the key's
-//! score, bytes `B`, symbols `Z` and S3 rank, and [`zk_schedule`] orders by its other fields.
+//! with the scaled work of "Scaled work", and step 4's score, bytes `B`, symbols `Z` and S3
+//! rank from the certified auxiliary rows at each tuple's capacity.
 
 use std::collections::BTreeMap;
 
 use binary_jolt_arith::integer::MOpcode;
 
+use super::super::aux::{AuxiliaryRow, ExpectedBytes};
 use super::super::catalog::IntegerClass;
 use super::super::geometry::{ceil_log2, merged_rows, Level, Levels, PadBlock, PARTIAL_ROW_LOG};
 use super::super::layout::Present;
 use super::super::prime::{Charge, PrimeSource, ZkSites};
 use super::super::{check_trace_length, present_records, schedule_request, IntegerShape};
+use super::{cost, Pricing, Schedule, ScheduleRequest};
 use super::{expected_charge, fq_sends, weigh, BitzVersion, Counts, FqSites, PlanError};
-use super::{Pricing, Schedule, ScheduleRequest};
+use crate::admission::descriptor::ZK_AUXILIARY_ROWS;
 use crate::bitz::piop::{IntegerPads, RESIDUAL_ROUNDS};
 use crate::bitz::plan::AuxRoot;
 
-/// The counts of the zero-knowledge price that no Rust code derives yet.
+/// The inputs of the zero-knowledge price: S3's auxiliary rows and the counts that no Rust
+/// code derives yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ZkInputs {
     /// The work cap in units: provisionally 160,000 with Xbigint and 262,144 without.
     pub work_cap: u64,
     /// `J`, the verifier permutations of the S7 event-table replay.
     pub permutations: u64,
-    /// The least auxiliary bit capacity exponent that S3 supports.
-    pub aux_floor: u8,
+    /// S3's certified auxiliary rows in rank order; the least capacity among them is `a_0`.
+    pub auxiliary: &'static [AuxiliaryRow],
     /// The pieces of `X0`: `leaves/compile/sizes.rs::original_sizes` under S4 capacities.
     pub witness_pieces: u64,
     /// `T_e`, the sparse endpoint values.
@@ -51,19 +54,28 @@ pub struct ZkCandidate {
     pub r: u8,
     /// The auxiliary bit capacity exponent `a`.
     pub aux_log_capacity: u8,
+    /// The S3 rank of the auxiliary row at `a` that the key selects.
+    pub aux_rank: usize,
+    /// `B`: the closing bytes of that row. The S7 wire bytes outside the opening are not
+    /// counted yet.
+    pub bytes: ExpectedBytes,
+    /// `Z`, that row's initial auxiliary symbol bytes.
+    pub symbol_bytes: u64,
+    pub score: ExpectedBytes,
     /// `U_s`, zero at a fixed prime.
     pub sampler_work: u64,
     pub work: u64,
 }
 
 impl ZkInputs {
-    /// The spec's selector-vector stubs (`a = 17`, `J = 100`, four `X0` pieces, no sparse
-    /// endpoints) under [`BitzVersion::zk_work_cap`], until S3, S4 and S7 derive them.
+    /// The generated auxiliary rows and the spec's selector-vector stubs (`J = 100`, four
+    /// `X0` pieces, no sparse endpoints) under [`BitzVersion::zk_work_cap`], until S4 and S7
+    /// derive them.
     pub const fn provisional(version: &BitzVersion) -> Self {
         Self {
             work_cap: version.zk_work_cap(),
             permutations: 100,
-            aux_floor: 17,
+            auxiliary: ZK_AUXILIARY_ROWS,
             witness_pieces: 4,
             sparse_endpoints: 0,
         }
@@ -226,41 +238,25 @@ impl ZkRequest {
         inputs: &ZkInputs,
         prune: bool,
     ) -> Result<Vec<ZkCandidate>, PlanError> {
-        let pricing = Pricing::new(&version.weights)?;
-        let cap = weigh(pricing.scale, inputs.work_cap)?;
-        let fixed = self.fixed_work(inputs, &pricing)?;
+        let pricer = Pricer::new(self, version, inputs)?;
+        let pricing = &pricer.pricing;
         let mut best = BTreeMap::new();
         for bucket in self.buckets(version)? {
             let sampler_work = expected_charge(bucket.source, version)?;
-            let fixed = fixed
-                .checked_add(weigh(pricing.scale, sampler_work)?)
-                .ok_or(PlanError::Overflow)?;
             let (r_max, pad) = (bucket.r_max, bucket.pad);
-            let pads = Chain::block(pad.start, pad.least_split, r_max, &pricing, None)?;
+            let pads = Chain::block(pad.start, pad.least_split, r_max, pricing, None)?;
             let partials: Vec<u64> = pads.iter().map(|y| y.partials).collect();
             let pruned = prune.then_some(partials.as_slice());
-            let witness = Chain::block(self.request.log_N, 0, r_max, &pricing, pruned)?;
+            let witness = Chain::block(self.request.log_N, 0, r_max, pricing, pruned)?;
             for x in &witness {
                 for y in &pads {
                     let r = merged_rows(x.splits.stop, y.splits.stop)?;
                     if x.max_row.max(y.max_row).max(r) != r_max {
                         continue;
                     }
-                    let (scaled, shape) = tuple_work(x, y, r, version, inputs, &pricing)?;
-                    let scaled = scaled.checked_add(fixed).ok_or(PlanError::Overflow)?;
-                    if scaled > cap {
+                    let priced = pricer.price(&bucket, sampler_work, (x, y), r)?;
+                    let Some((shape, candidate)) = priced else {
                         continue;
-                    }
-                    let candidate = ZkCandidate {
-                        r_max,
-                        source: bucket.source,
-                        charge: bucket.charge.clone(),
-                        witness: x.splits.clone(),
-                        pad: y.splits.clone(),
-                        r,
-                        aux_log_capacity: shape.a,
-                        sampler_work,
-                        work: pricing.units(scaled)?,
                     };
                     let class = (r_max, shape, x.splits.stop, y.splits.stop);
                     let slot = best.entry(class).or_insert_with(|| candidate.clone());
@@ -300,14 +296,130 @@ impl ZkRequest {
     }
 }
 
+/// The prices a request's tuples share.
+struct Pricer<'a> {
+    version: &'a BitzVersion,
+    inputs: &'a ZkInputs,
+    pricing: Pricing,
+    fixed: u128,
+    /// `a_0`, the least capacity of the auxiliary rows.
+    floor: u8,
+}
+
+impl<'a> Pricer<'a> {
+    fn new(
+        request: &ZkRequest,
+        version: &'a BitzVersion,
+        inputs: &'a ZkInputs,
+    ) -> Result<Self, PlanError> {
+        let pricing = Pricing::new(&version.weights)?;
+        let floor = inputs.auxiliary.iter().map(|row| row.log_capacity).min();
+        Ok(Self {
+            version,
+            inputs,
+            pricing,
+            fixed: request.fixed_work(inputs, &pricing)?,
+            floor: floor.ok_or(PlanError::NoSchedule)?,
+        })
+    }
+
+    /// The tuple `(x, y)` of `bucket` merged at `2^r` rows with `sampler_work`, and its
+    /// [`Shape`]; `None` above the work cap or without an auxiliary row at its capacity.
+    fn price(
+        &self,
+        bucket: &Bucket,
+        sampler_work: u64,
+        (x, y): (&Chain, &Chain),
+        r: u8,
+    ) -> Result<Option<(Shape, ZkCandidate)>, PlanError> {
+        let (version, inputs, pricing) = (self.version, self.inputs, &self.pricing);
+        let (scaled, shape) = tuple_work(x, y, r, (version, self.floor), inputs, pricing)?;
+        let Some(scaled) = fit(scaled, self.fixed, sampler_work, inputs.work_cap, pricing)? else {
+            return Ok(None);
+        };
+        let work = pricing.units(scaled)?;
+        let levels = u8::try_from(x.splits.rows.len() + y.splits.rows.len() + 1);
+        let levels = levels.map_err(|_| PlanError::Overflow)?;
+        let scored = closing(inputs.auxiliary, shape.a, (work, levels), version)?;
+        let Some((score, aux_rank, row)) = scored else {
+            return Ok(None);
+        };
+        Ok(Some((
+            shape,
+            ZkCandidate {
+                r_max: bucket.r_max,
+                source: bucket.source,
+                charge: bucket.charge.clone(),
+                witness: x.splits.clone(),
+                pad: y.splits.clone(),
+                r,
+                aux_log_capacity: shape.a,
+                aux_rank,
+                bytes: row.closing,
+                symbol_bytes: row.symbol_bytes,
+                score,
+                sampler_work,
+                work,
+            },
+        )))
+    }
+}
+
 impl ZkCandidate {
-    /// The key of `specs/zk-bitz.md` without its step 4 fields. One `r_max` has one source,
-    /// so the source ordinal never decides.
+    /// The key of `specs/zk-bitz.md`. One `r_max` has one source, so the source ordinal never
+    /// decides.
     fn key(&self) -> impl Ord + '_ {
         let (x, y) = (&self.witness.rows, &self.pad.rows);
-        let key = (self.work, &self.charge, x.len() + y.len());
-        (key, x.len(), x, y.len(), y, self.r, self.r_max)
+        let head = (
+            self.score,
+            self.bytes,
+            self.work,
+            &self.charge,
+            self.symbol_bytes,
+        );
+        let key = (head, x.len() + y.len(), x.len(), x, y.len(), y);
+        (key, self.r, self.r_max, self.aux_rank)
     }
+}
+
+/// A tuple's scaled work with the sampler's, or `None` above the work cap of `cap` units.
+fn fit(
+    tuple: u128,
+    fixed: u128,
+    sampler_work: u64,
+    cap: u64,
+    pricing: &Pricing,
+) -> Result<Option<u128>, PlanError> {
+    let sampler = weigh(pricing.scale, sampler_work)?;
+    let scaled = tuple
+        .checked_add(fixed)
+        .and_then(|w| w.checked_add(sampler));
+    let scaled = scaled.ok_or(PlanError::Overflow)?;
+    Ok((scaled <= weigh(pricing.scale, cap)?).then_some(scaled))
+}
+
+/// The score of a tuple of `work` units and `D + 1` levels, its S3 rank and the auxiliary
+/// row it closes with: the least `(score, B, Z, rank)` among the rows at capacity `a`, the
+/// score the clear [`cost`]. `None` when S3 has no row at `a`.
+fn closing(
+    rows: &[AuxiliaryRow],
+    a: u8,
+    (work, levels): (u64, u8),
+    version: &BitzVersion,
+) -> Result<Option<(ExpectedBytes, usize, AuxiliaryRow)>, PlanError> {
+    let mut scored = Vec::new();
+    for (rank, row) in rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.log_capacity == a)
+    {
+        let score = cost(version, row.closing, work, levels, row.symbol_bytes)?;
+        scored.push((score, rank, *row));
+    }
+    let order = |(score, rank, row): &(ExpectedBytes, usize, AuxiliaryRow)| {
+        (*score, row.closing, row.symbol_bytes, *rank)
+    };
+    Ok(scored.into_iter().min_by_key(order))
 }
 
 /// One block's split list with the scaled work of its splits, its committed partial columns,
@@ -466,12 +578,14 @@ struct Shape {
 }
 
 /// The scaled work a tuple adds to its blocks' splits, and its shape: the merged column, the
-/// GKR of both blocks, and the split values, gammas and host rounds.
+/// GKR of both blocks, and the split values, gammas and host rounds. The auxiliary capacity
+/// exponent is `a = max(a_0, ceil(log2(128 P + r)))`, with `floor` the least capacity `a_0`
+/// of S3's rows.
 fn tuple_work(
     x: &Chain,
     y: &Chain,
     r: u8,
-    version: &BitzVersion,
+    (version, floor): (&BitzVersion, u8),
     inputs: &ZkInputs,
     pricing: &Pricing,
 ) -> Result<(u128, Shape), PlanError> {
@@ -491,7 +605,7 @@ fn tuple_work(
         .checked_add(y.partials)
         .ok_or(PlanError::Overflow)?;
     let bits = u128::from(partials) * 128 + u128::from(r);
-    let a = inputs.aux_floor.max(ceil_log2(bits)?);
+    let a = floor.max(ceil_log2(bits)?);
     // Split values are the pieces of `X0`, then `X1..Xf`, `P0..Ph` and `K`: `D + 2` more.
     // `D + 1` gammas, two products per host round and 128 hosted partials follow.
     let gkr = version.gkr_round_h[1]
@@ -579,7 +693,7 @@ mod tests {
         });
         // The small vectors also go through the offline entry: M only, InvMod only and mixed.
         if log_N <= 14 {
-            assert!(zk_schedule(&shape, &base, &OPEN).unwrap().is_some());
+            assert!(zk_schedule(&shape, &base, &open(0..64)).unwrap().is_some());
         }
         match plan {
             Ok(plan) => (log_N, Some(plan.unwrap().schedule.work)),
@@ -703,17 +817,26 @@ mod tests {
         }
     }
 
-    const OPEN: ZkInputs = ZkInputs {
-        work_cap: u64::MAX,
-        permutations: 0,
-        aux_floor: 0,
-        witness_pieces: 1,
-        sparse_endpoints: 0,
-    };
+    /// Uncapped inputs with injected auxiliary rows at `capacities`, priced unevenly in `a`.
+    fn open(capacities: impl Iterator<Item = u8>) -> ZkInputs {
+        let row = |log_capacity: u8| AuxiliaryRow {
+            log_capacity,
+            rate_log: 1,
+            closing: ExpectedBytes::new(u64::from(log_capacity % 5) << 12, 0),
+            symbol_bytes: u64::from(log_capacity) << 20,
+        };
+        ZkInputs {
+            work_cap: u64::MAX,
+            permutations: 0,
+            auxiliary: Box::leak(capacities.map(row).collect()),
+            witness_pieces: 1,
+            sparse_endpoints: 0,
+        }
+    }
 
     // keep: (c) The block frontiers select what every split list selects, ties included, at
-    // fixed and sampled sources and beside a bucket the grind limit rejects. The unpruned
-    // lists are every row sequence of step 2.
+    // fixed and sampled sources, beside a bucket the grind limit rejects and over auxiliary
+    // rows with gaps, which no candidate uses. The unpruned lists are every row sequence.
     #[test]
     fn priced_frontier_matches_exhaustive_selection() {
         // Every sequence of row exponents up to the row limit, kept when each split shrinks
@@ -781,12 +904,13 @@ mod tests {
             [(7, 0, 64), (10, 2, 4_096), (10, 2, 128), (14, 4, 64)]
         {
             let zk = request(log_N, log_records, defect_bits);
-            for aux_floor in [0, 17] {
+            for floor in [0, 17] {
                 for version in [BitzVersion::DEFAULT, BitzVersion::XBIGINT] {
-                    let inputs = ZkInputs { aux_floor, ..OPEN };
+                    let inputs = open((floor..64).filter(|a| a % 3 != 1));
                     let all =
                         |inputs: &ZkInputs, prune| zk.candidates(&version, inputs, prune).unwrap();
                     let exhaustive = all(&inputs, false);
+                    assert!(exhaustive.iter().all(|c| c.aux_log_capacity % 3 != 1));
                     assert_eq!(all(&inputs, true), exhaustive, "{log_N} {log_records}");
                     let tight = ZkInputs {
                         work_cap: exhaustive[0].work,
@@ -806,10 +930,10 @@ mod tests {
         let mut version = BitzVersion::XBIGINT;
         version.weights.h.den = 0;
         let shape = IntegerShape::secp256k1_mulmod(1, 1);
-        let refusal = zk_schedule(&shape, &version, &OPEN);
+        let refusal = zk_schedule(&shape, &version, &open(0..64));
         assert!(matches!(refusal, Err(PlanError::InvalidVersion(_))));
         let long = IntegerShape::secp256k1_mulmod(1, 64);
-        let refusal = zk_schedule(&long, &BitzVersion::XBIGINT, &OPEN);
+        let refusal = zk_schedule(&long, &BitzVersion::XBIGINT, &open(0..64));
         assert!(matches!(
             refusal,
             Err(PlanError::TraceExponentTooLarge { log_T: 64 })
@@ -818,17 +942,20 @@ mod tests {
         let mut version = BitzVersion::XBIGINT;
         version.r_log_cap = 9;
         let request = ZkRequest::new(&reserved(&wide, &version).unwrap(), &version).unwrap();
-        let candidates = request.candidates(&version, &OPEN, true).unwrap();
+        let candidates = request.candidates(&version, &open(0..64), true).unwrap();
         assert_ne!(candidates, []);
-        let refusal = zk_schedule(&wide, &version, &OPEN);
+        let refusal = zk_schedule(&wide, &version, &open(0..64));
         assert!(matches!(refusal, Err(PlanError::NoSchedule)));
         version.r_log_cap = 10;
-        assert!(zk_schedule(&wide, &version, &OPEN).unwrap().is_some());
+        assert!(zk_schedule(&wide, &version, &open(0..64))
+            .unwrap()
+            .is_some());
     }
 
     // keep: (c) The price table reproduces the spec's two selector vectors and which of them
-    // fits at the cap and one unit below under each injected sampler estimate, and the smallest
-    // reservation, one MULW record, selects an unsplit witness and three pad splits.
+    // fits at the cap and one unit below under each injected sampler estimate; the key ranks
+    // them under synthetic closings; and the smallest reservation, one MULW record, selects an
+    // unsplit witness and three pad splits.
     #[test]
     fn selector_vectors_and_the_smallest_reservation() {
         // The selector vectors take a front end of 100 prime products, for one MUL record
@@ -841,18 +968,60 @@ mod tests {
         let pad = PadBlock::new(&mul.pads(9).unwrap()).unwrap();
         let pads = Chain::block(pad.start, pad.least_split, 9, &pricing, None).unwrap();
         let fixed = mul.fixed_work(&stubs, &pricing).unwrap();
-        let vectors = [[9, 9, 8], [8, 9, 9]].map(|rows| {
+        let floor = stubs
+            .auxiliary
+            .iter()
+            .map(|row| row.log_capacity)
+            .min()
+            .unwrap();
+        let tuples = [[9, 9, 8], [8, 9, 9]].map(|rows| {
             let y = pads.iter().find(|y| y.splits.rows == rows).unwrap();
-            let (work, _) = tuple_work(&Chain::stop(8), y, 9, &version, &stubs, &pricing).unwrap();
-            work + fixed
+            let x = &Chain::stop(8);
+            tuple_work(x, y, 9, (&version, floor), &stubs, &pricing)
+                .unwrap()
+                .0
         });
-        assert_eq!(vectors, [732_199, 639_860]);
-        let weight = |count| weigh(pricing.scale, count).unwrap();
-        let fits = |sampler, cap| vectors.map(|work| work + weight(sampler) <= weight(cap));
+        assert_eq!(tuples.map(|work| work + fixed), [732_199, 639_860]);
+        let fits = |sampler, cap| tuples.map(|w| fit(w, fixed, sampler, cap, &pricing).unwrap());
         let cap = version.zk_work_cap();
-        let sweep = [130_712, 134_405].map(|sampler| [cap, cap - 1].map(|c| fits(sampler, c)));
+        let sweep = [130_712, 134_405]
+            .map(|sampler| [cap, cap - 1].map(|c| fits(sampler, c).map(|w| w.is_some())));
         let fit = [[[true; 2], [false, true]], [[false, true], [false; 2]]];
         assert_eq!(sweep, fit);
+        // Both fit at U_s = 130,712. One byte less wins over less work, a cheaper later row
+        // of the capacity wins, equal prefixes fall to row order, and a tuple without a row
+        // at its capacity is rejected.
+        let buckets = mul.buckets(&version).unwrap();
+        let bucket = buckets.iter().find(|b| b.r_max == 9).unwrap();
+        let row = |log_capacity, whole| AuxiliaryRow {
+            log_capacity,
+            rate_log: 1,
+            closing: ExpectedBytes::new(whole, 0),
+            symbol_bytes: 0,
+        };
+        let ys = [[9, 9, 8], [8, 9, 9]].map(|rows| pads.iter().find(|y| y.splits.rows == rows));
+        let price = |rows: &[AuxiliaryRow], y: Option<&Chain>| {
+            let inputs = ZkInputs {
+                auxiliary: Box::leak(Box::from(rows)),
+                ..stubs
+            };
+            let pricer = Pricer::new(&mul, &version, &inputs).unwrap();
+            let priced = pricer.price(bucket, 130_712, (&Chain::stop(8), y.unwrap()), 9);
+            priced.unwrap().map(|(_, candidate)| candidate)
+        };
+        let [first, second] =
+            [(ys[0], 1_000), (ys[1], 1_001)].map(|(y, b)| price(&[row(17, b)], y));
+        let (first, second) = (first.unwrap(), second.unwrap());
+        assert!(first.work > second.work && first.key() < second.key());
+        let later = price(&[row(17, 2_000), row(17, 1_000)], ys[0]).unwrap();
+        assert_eq!(later.aux_rank, 1);
+        let tie = ZkCandidate {
+            pad: second.pad.clone(),
+            ..first.clone()
+        };
+        assert!(tie.key() < first.key());
+        let gap = [row(11, 0), row(13, 0)];
+        assert!(price(&gap, ys[0]).is_none() && price(&gap, ys[1]).is_some());
 
         let mut shape = IntegerShape {
             counts: [0; IntegerClass::COUNT],
@@ -889,8 +1058,9 @@ mod tests {
             selected.r,
             selected.r_max,
             selected.aux_log_capacity,
+            selected.aux_rank,
             selected.work,
         );
-        assert_eq!(summary, (9, 9, 17, 25_467));
+        assert_eq!(summary, (9, 9, 17, 0, 25_467));
     }
 }

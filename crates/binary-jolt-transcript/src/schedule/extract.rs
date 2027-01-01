@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use crate::sumcheck::BINARY_ROUND_ENCODING;
+use crate::sumcheck::{BINARY_ROUND_ENCODING, PHASE_SEPARATOR};
 use jolt_field::{CanonicalBytes, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{
@@ -419,7 +419,17 @@ impl Layout {
                 if self.claim.is_some() {
                     return Err(Failure::ClaimShape);
                 }
+                let (effects, separated) = match effects {
+                    [claims @ .., Event::Absorb(word)] if *word == PHASE_SEPARATOR => {
+                        (claims, true)
+                    }
+                    _ => (effects, false),
+                };
                 let inputs = self.absorbs(effects, fields, channels.inputs, FieldSource::Slots)?;
+                if separated {
+                    self.ops
+                        .push(Op::AbsorbWord(u64::from_le_bytes(PHASE_SEPARATOR)));
+                }
                 self.claim = Some(BatchClaim {
                     inputs,
                     coefficients: ValueRange {

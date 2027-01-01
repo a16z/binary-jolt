@@ -16,18 +16,21 @@ use crate::commitment::{BitsCommitmentScheme, Face, FaceClaim};
 use crate::continuation::Continuation;
 use crate::domain::{clear_ref, StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
-use crate::grinding::RoundBatch;
+use crate::grinding::{private_column_loss, RoundBatch};
 use crate::hosting::{bigint_record_bits, Hosting};
 use crate::points::PointsError;
 use crate::program::Program;
 use crate::proof::stream::{Channel, Source};
 use crate::public::bytecode::{packed_bytecode_columns, BytecodeView, HaltSuccessor};
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
+use crate::stages::engine::Decoded;
 use crate::stages::engine::{self, Batch, Endpoint, Evidence, Hosted, Instance, Members, Wire};
 use crate::stages::link::binary::gf::RecordReduction as ProductReduction;
 use crate::stages::link::binary::{self, BinaryRecordShape};
 use crate::stages::link::keccak_port::link::{LinkMember, LinkOutput, LINK_MEMBER_COUNT};
 use crate::stages::link::keccak_port::KeccakPortShape;
 use crate::stages::link::record::RecordRelation as Relation;
+use crate::stages::memory::prefix::grind_group;
 use crate::stages::memory::read::Output as MemoryReadBatchOutput;
 use crate::stages::memory::value::Output as MemoryValueBatchOutput;
 use crate::stages::reduce::ports::PortFamilies;
@@ -439,8 +442,9 @@ pub(crate) fn receive_endpoint<'a, S: BitsCommitmentScheme, D: StageDomain>(
 /// Exchanges a zero-knowledge row's endpoint vector before the `memory.bytecode` inputs.
 /// `exchange` returns the lanes that `domain` reads and the wire fields, which the transcript
 /// binds as `Tag(shape)` then `New(stage-send, V)`; the prover passes its clear lanes, the
-/// verifier the wire fields. Checks `v(v + 1) = 0` on each lane in order but the last,
-/// `p(r_3)`, which it obliges to the stall column at the router cycle point `r_3`.
+/// verifier the wire fields. In lane order, obliges each lane but the last to its bit of the
+/// shape stream's Endpoint range and checks `v(v + 1) = 0` on it, then obliges the last,
+/// `p(r_3)`, to the stall column at the router cycle point `r_3`.
 pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     r_3: &[F128],
@@ -462,14 +466,9 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     domain.receive(&event);
     let mut f = domain.private_vector(lanes)?.values;
     let p = f.pop().ok_or(ProofDecodeError::ProofShape)?;
-    let read = TraceRead::Cycle {
-        column: 0,
-        point: r_3.to_vec(),
-        shift: false,
-    };
-    domain.oblige_trace(|_| (p.clone(), read));
     let (zero, one) = (domain.constant(F128::zero()), domain.constant(F128::one()));
-    for lane in &f {
+    for (bit, lane) in (0..).zip(&f) {
+        domain.oblige_trace(|_| (lane.clone(), TraceRead::Endpoint { bit }));
         let flipped = domain.add(lane, &one);
         domain
             .product_into(lane.clone(), flipped, zero.clone())
@@ -483,6 +482,12 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
                 })
             })?;
     }
+    let read = TraceRead::Cycle {
+        column: 0,
+        point: r_3.to_vec(),
+        shift: false,
+    };
+    domain.oblige_trace(|_| (p.clone(), read));
     let h = f.split_off(64);
     let f = f.try_into().map_err(|_| ProofDecodeError::ProofShape)?;
     Ok(Some(HaltEndpoint { f, h, p }))
@@ -627,7 +632,12 @@ impl Group {
         Ok(groups)
     }
 
-    pub(crate) fn bigint(class: &BigintClassPlacement) -> Result<Self, ProofDecodeError> {
+    /// A bigint record class's group; on a zero-knowledge row it sends its split reads and
+    /// activity.
+    pub(crate) fn bigint(
+        class: &BigintClassPlacement,
+        hidden: bool,
+    ) -> Result<Self, ProofDecodeError> {
         let height = 1u64
             .checked_shl(bigint_record_bits(class)?)
             .filter(|&height| class.live() <= height)
@@ -640,7 +650,11 @@ impl Group {
                 class: class.ordinal(),
             },
             vec![degrees],
-            BigintRecordReduction::planned_claim_count(class),
+            if hidden {
+                BigintRecordReduction::hidden_claim_count(class)
+            } else {
+                BigintRecordReduction::planned_claim_count(class)
+            },
         ))
     }
 
@@ -648,8 +662,8 @@ impl Group {
     pub fn for_checked<S: BitsCommitmentScheme>(
         checked: &CheckedInputs<'_, S>,
     ) -> Result<Vec<Self>, ProofDecodeError> {
-        let hosting = checked.hosting()?;
-        Self::for_descriptor(checked.families(), &hosting, checked.port_families())
+        let (hosting, ports) = (checked.hosting()?, checked.port_families());
+        Self::for_row(checked.families(), &hosting, ports, checked.is_zero_knowledge())
     }
 
     /// Every hosted group of a statement's batch `memory.bytecode` in member
@@ -661,12 +675,21 @@ impl Group {
         hosting: &Hosting,
         ports: &PortFamilies,
     ) -> Result<Vec<Self>, ProofDecodeError> {
+        Self::for_row(descriptor, hosting, ports, false)
+    }
+
+    fn for_row(
+        descriptor: &FamilyDescriptor,
+        hosting: &Hosting,
+        ports: &PortFamilies,
+        hidden: bool,
+    ) -> Result<Vec<Self>, ProofDecodeError> {
         let shape = |_| ProofDecodeError::ProofShape;
         let keccak = descriptor.keccak_ports().iter().map(|table| &table.shape);
         let binary = binary::shapes(descriptor).map_err(shape)?;
         let mut groups = Self::records(keccak, descriptor.integer_placement(), &binary)?;
         for class in descriptor.bigint_placement().map_or(&[][..], |p| p.classes()) {
-            groups.push(Self::bigint(class)?);
+            groups.push(Self::bigint(class, hidden)?);
         }
         let families = ports.families().iter().zip(ports.relations());
         for ((geometry, relations), &fields) in families.zip(&ports.schedule().fields) {
@@ -1131,9 +1154,26 @@ pub fn events<S: BitsCommitmentScheme>(
 /// The output, each hosted family's span and every hosted endpoint.
 pub type Verified<V> = (Output<V>, Vec<Vec<V>>, Vec<Endpoint<V>>);
 
+/// Evidence whose stream carries a zero-knowledge proof's nonce before a static face's
+/// column point. A parsed clear proof has none.
+pub trait FaceGrind {
+    fn grind_face(&mut self, _stage: &str) -> Read<()> {
+        Err(ProofDecodeError::ProofShape.into())
+    }
+}
+
+impl<'a, S: Source<'a>, T: FieldTranscript<F128>> FaceGrind for Channel<'a, S, T> {
+    fn grind_face(&mut self, stage: &str) -> Read<()> {
+        grind_group(self, (stage, private_column_loss(0)))
+    }
+}
+
+#[cfg(any(test, feature = "test-utils", feature = "prover"))]
+impl<T> FaceGrind for Decoded<'_, T> {}
+
 /// Verifies batch `memory.bytecode` by [`verify_batch`], then draws a
 /// committed program's static column point and computes the folds.
-pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
+pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D> + FaceGrind>(
     checked: &'h CheckedInputs<'_, S>,
     inputs: AddressInputs<'h, D::Value>,
     challenges: &'h MemoryBytecodeBatchChallenges<F128>,
@@ -1142,8 +1182,12 @@ pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D>>(
 ) -> Read<Verified<D::Value>> {
     let (claims, points, spans, endpoints) =
         verify_batch(checked, inputs, challenges, shape, (&mut *evidence, &mut *domain))?;
-    let column_point = (checked.preprocessing().program().key())
-        .map(|_| static_columns(evidence.transcript(), Face::Bytecode))
+    let committed = checked.preprocessing().program().key().is_some();
+    if committed && checked.is_zero_knowledge() {
+        evidence.grind_face("memory.bytecode")?;
+    }
+    let column_point = committed
+        .then(|| static_columns(evidence.transcript(), Face::Bytecode))
         .transpose()?;
     let mut output = finish(
         domain,

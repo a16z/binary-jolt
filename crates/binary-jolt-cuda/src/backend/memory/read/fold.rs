@@ -64,7 +64,7 @@ impl ReadRegisters {
 }
 
 impl ReadLayout {
-    pub(super) fn prepare_registers<S: BitsCommitmentProver>(
+    pub(super) fn prepare_registers<S: BitsCommitmentScheme>(
         &self,
         ctx: &ProofContext,
         checked: &CheckedInputs<'_, S>,
@@ -94,7 +94,9 @@ impl ReadLayout {
             _ => return Err(device_error(shape_error())),
         };
         let constants = upload(ctx, self.constants, &constants).map_err(device_error)?;
-        let eq = upload(ctx, self.eq, &read_equality(reg.r_3())).map_err(device_error)?;
+        let eq_fields =
+            ram::point_fields(self.log_t) + ram::suffix_fields(self.log_t).map_err(device_error)?;
+        let eq = ctx.reserve(self.eq, eq_fields).map_err(device_error)?;
         let checkpoints = ctx
             .reserve(self.checkpoints, self.checkpoint_fields)
             .map_err(device_error)?;
@@ -115,7 +117,7 @@ impl ReadLayout {
         clippy::too_many_arguments,
         reason = "the admitted device batch and its inputs"
     )]
-    pub(super) fn fold<S: BitsCommitmentProver>(
+    pub(super) fn fold<S: BitsCommitmentScheme>(
         &self,
         session: &CudaSession<'_>,
         proof_scope: ProofScope,
@@ -152,13 +154,39 @@ impl ReadLayout {
         let ranges = RamRanges::upload(ctx, self.ranges, ranges, ram_bits).map_err(device_error)?;
         let gamma = upload(ctx, self.gamma, &[gamma]).map_err(device_error)?;
         let cycle = self.cycle_tables.prepare(ctx, ram.r_3(), ram_bits)?;
-        let source = tracing::info_span!("cuda.memory.read.upload.source")
-            .in_scope(|| self.source.prepare(session, witness, reg.r_bit(), expanded))?;
+        let source = tracing::info_span!(
+            "cuda.memory.read.upload.source",
+            cycles = witness.cycle_count(),
+            bytecode_rows = witness.bytecode().rows().len(),
+            gf_pairs = witness.gf_pairs().map_or(0, <[_]>::len)
+        )
+        .in_scope(|| self.source.prepare(session, witness, reg.r_bit(), expanded))?;
+        let output = batch
+            .ram_output_check
+            .as_ref()
+            .map(|output| {
+                tracing::info_span!("cuda.memory.read.upload.output").in_scope(|| {
+                    self.prepare_output(
+                        ctx,
+                        output,
+                        (&source.trace, &initial),
+                        expanded,
+                        built.as_ref(),
+                    )
+                })
+            })
+            .transpose()?;
         let address = self
             .address
             .prepare(
                 ctx,
-                ram.r_3(),
+                ReadPoints {
+                    cycle: &cycle.point,
+                    cycle_eq: &cycle.eq,
+                    registers: &registers.constants,
+                    register_eq: &registers.eq,
+                    output: output.as_ref().map(|o| (&o.tables.point, &o.tables.eq)),
+                },
                 AddressTables {
                     expanded: Some(expanded),
                     ports: built.as_ref().map(|b| b.address(q.as_ref())),
@@ -168,7 +196,7 @@ impl ReadLayout {
                     gamma: &gamma,
                     lift: &lift,
                     inc: &source.inc,
-                    compact_weights: Some(&cycle.a[0]),
+                    compact_weights: &cycle.a[0],
                     phase_scratch: [&cycle.a[1], &cycle.b[0], &cycle.b[1]],
                 },
             )
@@ -199,21 +227,6 @@ impl ReadLayout {
             cycle.windows,
         )
         .map_err(device_error)?;
-        let output = batch
-            .ram_output_check
-            .as_ref()
-            .map(|output| {
-                tracing::info_span!("cuda.memory.read.upload.output").in_scope(|| {
-                    self.prepare_output(
-                        ctx,
-                        output,
-                        (&source.trace, &initial),
-                        expanded,
-                        built.as_ref(),
-                    )
-                })
-            })
-            .transpose()?;
         let ram_output = output
             .as_ref()
             .map(|out| {

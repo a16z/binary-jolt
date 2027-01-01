@@ -22,14 +22,14 @@ use binary_jolt_arith::MAX_CHUNKS;
 use jolt_field::F128;
 use thiserror::Error;
 
+pub(crate) use self::admission::ORACLE_UPLOAD_BYTES;
 pub use self::admission::{fits, ARENA_RESERVE_BYTES, DEVICE_BYTES};
 use self::continuation::ContinuationLayouts;
 pub use self::continuation::{
     ContinuationPlanError, MAX_CHECKPOINTS_PER_CUT, RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
 };
-pub(crate) use self::release::StreamArtifacts;
 use self::release::StrictReleaseBinding;
-pub use self::release::{Rv64iPlanError, StrictReleaseCapacities};
+pub use self::release::{Rv64iPlanError, StreamArtifacts, StrictReleaseCapacities};
 pub use self::trace::ExpandRefusal;
 use self::whir::WhirExtents;
 use crate::backend::bitz::BitzLayouts;
@@ -41,7 +41,7 @@ use crate::device::table::DeviceCopy;
 use crate::device::whir::snapshot::ContinuationSlots;
 use crate::device::whir::{AuxiliaryWhir, OpeningPlan};
 
-const EXPAND: u32 = 0;
+pub(crate) const EXPAND: u32 = 0;
 pub(crate) const COMMIT: u32 = 1;
 // Populated M proofs expand the trace before the front gathers its records.
 pub(crate) const BITZ_FRONT: u32 = 2;
@@ -122,6 +122,15 @@ impl Shape {
         }
     }
 
+    /// A shape whose arena allocates only explicitly declared tables, without
+    /// full proof stage estimates.
+    #[cfg(test)]
+    pub fn tables_only(log_t: u32) -> Self {
+        let mut shape = Self::new(log_t, 1, Vec::new());
+        shape.storage = Storage::Oracles;
+        shape
+    }
+
     /// Runs `declare` on this shape and withdraws every table it declared when
     /// it fails.
     pub(crate) fn declaring<R, E>(
@@ -187,7 +196,7 @@ impl Shape {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-pub enum Refusal {
+pub enum BudgetError {
     #[error("a proof commits at least one sheet")]
     NoSheets,
     #[error("the shape's byte counts overflow the address space")]

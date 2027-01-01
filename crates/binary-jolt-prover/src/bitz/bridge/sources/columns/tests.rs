@@ -32,22 +32,23 @@ fn native_inc_reuse_requires_the_same_generated_column() {
         .take(cycles)
         .map(|row| foreign_witness.layout().inc(row))
         .collect();
-    assert!((0..cycles).any(|cycle| native.word(cycle) != foreign.word(cycle)));
+    assert!((0..cycles).any(|cycle| native.word(cycle).unwrap() != foreign.word(cycle).unwrap()));
     assert!(native.native_for(NativeKind::read(Read::Inc), trace));
     assert!(!foreign.native_for(NativeKind::read(Read::Inc), trace));
     assert_eq!(
         (0..cycles)
-            .map(|cycle| foreign.word(cycle))
+            .map(|cycle| foreign.word(cycle).unwrap())
             .collect::<Vec<_>>(),
         expected_foreign
     );
-    assert_eq!(foreign.to_vec(), expected_foreign);
+    assert_eq!(foreign.as_slice().unwrap(), expected_foreign.as_slice());
     assert!(!foreign.native_for(NativeKind::read(Read::Inc), trace));
 
     let word = TraceLayout::rs1_value();
     let native_word = ColumnValues::native(&current, cycles, NativeKind::Word(word));
     let foreign_word = ColumnValues::native(&foreign_witness, cycles, NativeKind::Word(word));
-    assert!((0..cycles).any(|cycle| native_word.word(cycle) != foreign_word.word(cycle)));
+    assert!((0..cycles)
+        .any(|cycle| native_word.word(cycle).unwrap() != foreign_word.word(cycle).unwrap()));
     assert!(native_word.native_for(NativeKind::Word(word), trace));
     assert!(!foreign_word.native_for(NativeKind::Word(word), trace));
     assert!(!native_word.native_for(NativeKind::Word(TraceLayout::rs2_value()), trace));
@@ -65,10 +66,10 @@ fn native_inc_reuse_requires_the_same_generated_column() {
     assert!(!foreign_output.native_for(NativeKind::affine(SourceId::RdOut).unwrap(), trace));
 
     let materialized = native.clone();
-    let _ = materialized.to_vec();
+    let _ = materialized.as_slice().unwrap();
     assert!(!materialized.native_for(NativeKind::read(Read::Inc), trace));
     let mut modified = ColumnValues::native(&current, cycles, NativeKind::read(Read::Inc));
-    modified[0] ^= 1;
+    modified.as_mut_slice().unwrap()[0] ^= 1;
     assert!(!modified.native_for(NativeKind::read(Read::Inc), trace));
     let other_kind =
         ColumnValues::native(&current, cycles, NativeKind::Word(TraceLayout::inc_word()));
@@ -82,7 +83,10 @@ fn native_inc_reuse_requires_the_same_generated_column() {
     Arc::make_mut(&mut supplied.bits)[0][0] ^= 1;
     let supplied_witness = Arc::new(supplied);
     let supplied = ColumnValues::native(&supplied_witness, cycles, NativeKind::read(Read::Inc));
-    assert_ne!(supplied.word(0), current.layout().inc(&current.bits()[0]));
+    assert_ne!(
+        supplied.word(0).unwrap(),
+        current.layout().inc(&current.bits()[0])
+    );
     assert!(!supplied.native_for(NativeKind::read(Read::Inc), trace));
     assert!(!ColumnValues::native(
         &supplied_witness,
@@ -90,6 +94,47 @@ fn native_inc_reuse_requires_the_same_generated_column() {
         NativeKind::affine(SourceId::RdOut).unwrap()
     )
     .native_for(NativeKind::affine(SourceId::RdOut).unwrap(), trace));
+}
+
+// keep: (c) A new packed flag needs its direct value checked on the skipped cycles.
+#[test]
+fn replay_suffix_matches_the_native_columns() {
+    let (_, _, witness) = fixture::program_fixture(Program::ByteCopy, 13);
+    let trace = fixture::narrow(&witness).view();
+    let layout = witness.layout();
+    let start = witness.view().replay_constant_tail.unwrap();
+    assert!(start > 0 && start < witness.cycle_count() / 2);
+    let flags: Vec<_> = (0..layout.columns())
+        .filter(|&bit| matches!(trace.layout().committed(bit), Some((_, 0))))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            layout.should_branch(),
+            layout.jalr_low_bit(),
+            layout.keys_differ()
+        ]
+    );
+    let mut ids = vec![
+        SourceId::ShouldBranch,
+        SourceId::JalrLowBit,
+        SourceId::KeysDiffer,
+        SourceId::Branch,
+        SourceId::Advice,
+        SourceId::Imm,
+    ];
+    for u in 0..layout.pos_ra().len() {
+        let digit = Below::new(u).unwrap();
+        ids.extend([SourceId::Position(digit), SourceId::PositionOneHot(digit)]);
+    }
+    let columns = NativeColumns::new(&witness, 13, &ids, &[]).unwrap();
+    for source in columns.sources {
+        let values = &source.values;
+        assert!(values.repeats_from(start));
+        assert!(!values.repeats_from(start - 1));
+        let value = values.word(start).unwrap();
+        assert!((start..witness.cycle_count()).all(|i| values.word(i).unwrap() == value));
+    }
 }
 
 #[test]
@@ -105,7 +150,11 @@ fn native_bit_aliases_require_the_same_uncached_rows() {
         witness.layout().keys_differ(),
     ] {
         let native = ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(column)));
-        assert_eq!(native.repeated_from(), witness.view().replay_constant_tail);
+        let start = witness.view().replay_constant_tail.unwrap();
+        assert!(native.repeats_from(start));
+        if let Some(before) = start.checked_sub(1) {
+            assert!(!native.repeats_from(before));
+        }
         assert!(native.same_native_bit(&native.clone(), column));
         let same_rows =
             ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(column)));
@@ -113,6 +162,7 @@ fn native_bit_aliases_require_the_same_uncached_rows() {
         let other_rows =
             ColumnValues::native(&foreign, cycles, NativeKind::read(Read::Column(column)));
         assert!(!native.same_native_bit(&other_rows, column));
+        assert!(!other_rows.repeats_from(0));
         assert!(!native.same_native_bit(&same_rows, column + 1));
         assert!(!native.same_native_bit(
             &ColumnValues::native(&witness, cycles / 2, NativeKind::read(Read::Column(column))),
@@ -127,24 +177,27 @@ fn native_bit_aliases_require_the_same_uncached_rows() {
             cycles,
             NativeKind::read(Read::Column(column)),
         );
-        assert_ne!(native.word(0), altered.word(0));
+        assert_ne!(native.word(0).unwrap(), altered.word(0).unwrap());
         assert!(!native.same_native_bit(&altered, column));
-        assert!(altered.repeated_from().is_none());
+        assert!(!altered.repeats_from(start));
 
         let materialized =
             ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(column)));
-        let _ = materialized.to_vec();
+        let _ = materialized.as_slice().unwrap();
         assert!(!native.same_native_bit(&materialized, column));
+        assert!(!materialized.repeats_from(start));
         let mut modified =
             ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(column)));
-        modified[0] ^= 1;
+        modified.as_mut_slice().unwrap()[0] ^= 1;
         assert!(!native.same_native_bit(&modified, column));
-        let copied: ColumnValues = (0..cycles).map(|cycle| native.word(cycle)).collect();
+        let copied: ColumnValues = (0..cycles)
+            .map(|cycle| native.word(cycle).unwrap())
+            .collect();
         assert!(!native.same_native_bit(&copied, column));
         let sparse = ColumnValues::sparse(
             cycles,
             (0..cycles)
-                .filter_map(|cycle| (native.word(cycle) != 0).then_some((cycle, 1)))
+                .filter_map(|cycle| (native.word(cycle).unwrap() != 0).then_some((cycle, 1)))
                 .collect(),
         );
         assert!(!native.same_native_bit(&sparse, column));
@@ -201,7 +254,7 @@ fn packed_bit_projections_preserve_sheet_word_and_backing_identity() {
                 (row[(column % SHEET_COLUMNS) / 64] >> (column % 64)) & 1
             );
             assert_eq!(
-                values[index].word(cycle),
+                values[index].word(cycle).unwrap(),
                 (projection.word(cycle) >> projection.bit()) & 1
             );
         }
@@ -222,13 +275,13 @@ fn packed_bit_projections_preserve_sheet_word_and_backing_identity() {
     let truncated = ColumnValues::native(&witness, cycles / 2, NativeKind::read(Read::Column(0)));
     assert!(!projections[0].same_word(&truncated.packed_bit(0).unwrap()));
     let cached = ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(0)));
-    let _ = cached.to_vec();
+    let _ = cached.as_slice().unwrap();
     assert!(cached.packed_bit(0).is_none());
-    assert!(cached.repeated_from().is_none());
+    assert!(!cached.repeats_from(cycles));
     assert!(cached.sheet_tile(0, cycles).is_none());
     assert!(truncated.sheet_tile(0, cycles).is_none());
     let mut mutated = ColumnValues::native(&witness, cycles, NativeKind::read(Read::Column(0)));
-    mutated[0] ^= 1;
+    mutated.as_mut_slice().unwrap()[0] ^= 1;
     assert!(mutated.packed_bit(0).is_none());
     assert!(mutated.sheet_tile(0, cycles).is_none());
     assert!(ColumnValues::from(vec![0; cycles]).packed_bit(0).is_none());
@@ -256,11 +309,11 @@ fn affine_packed_words_and_field_lifts_follow_the_catalogue_operands() {
         for source in &columns.sources {
             let mut values = source.values.clone();
             let mut gathered = [0; 4];
-            values.gather(&cycles, &mut gathered);
-            assert_eq!(gathered, cycles.map(|cycle| values.word(cycle)));
-            values[3] ^= 1;
-            values.gather(&cycles, &mut gathered);
-            assert_eq!(gathered, cycles.map(|cycle| values.word(cycle)));
+            values.gather(&cycles, &mut gathered).unwrap();
+            assert_eq!(gathered, cycles.map(|cycle| values.word(cycle).unwrap()));
+            values.as_mut_slice().unwrap()[3] ^= 1;
+            values.gather(&cycles, &mut gathered).unwrap();
+            assert_eq!(gathered, cycles.map(|cycle| values.word(cycle).unwrap()));
         }
         let mut points: Vec<Vec<_>> = (0..64)
             .map(|vertex| {
@@ -277,15 +330,17 @@ fn affine_packed_words_and_field_lifts_follow_the_catalogue_operands() {
         for point in points {
             let lift = WordLift::new(&point).unwrap();
             for cycle in 0..witness.cycle_count() {
-                let read = columns.reads.columns[0].values.word(cycle);
+                let read = columns.reads.columns[0].values.word(cycle).unwrap();
                 let read = match columns.reads.columns[0].read {
                     Read::Inc => lift.evaluate(read),
                     Read::Column(_) => F128::from_raw(u128::from(read)),
                 };
-                let expected =
-                    relation.evaluate(lift.evaluate(columns.sources[0].values.word(cycle)), read);
+                let expected = relation.evaluate(
+                    lift.evaluate(columns.sources[0].values.word(cycle).unwrap()),
+                    read,
+                );
                 assert_eq!(
-                    lift.evaluate(columns.sources[1].values.word(cycle)),
+                    lift.evaluate(columns.sources[1].values.word(cycle).unwrap()),
                     expected
                 );
             }
@@ -299,11 +354,14 @@ fn supplied_dense_clones_share_the_buffer_until_mutated() {
     let backing = values.as_ptr();
     let mut supplied = ColumnValues::from(values);
     let registered = supplied.clone();
-    assert_eq!(registered.as_ptr(), backing);
-    supplied[2] ^= 3;
-    assert_ne!(supplied.as_ptr(), registered.as_ptr());
-    assert_eq!(registered.word(2), 9);
-    assert_eq!(supplied.word(2), 10);
+    assert_eq!(registered.as_slice().unwrap().as_ptr(), backing);
+    supplied.as_mut_slice().unwrap()[2] ^= 3;
+    assert_ne!(
+        supplied.as_slice().unwrap().as_ptr(),
+        registered.as_slice().unwrap().as_ptr()
+    );
+    assert_eq!(registered.word(2).unwrap(), 9);
+    assert_eq!(supplied.word(2).unwrap(), 10);
 }
 
 // keep: (c) gathers agree with decoding the committed rows, including a supplied fetch that differs from replay
@@ -334,11 +392,11 @@ fn gather_uses_the_current_bytecode_and_bit_columns() {
         let columns = NativeColumns::new(&witness, cycles.ilog2() as usize, &sources, &[]).unwrap();
         for column in columns.sources {
             let mut output = vec![0; indices.len()];
-            column.values.gather(&indices, &mut output);
+            column.values.gather(&indices, &mut output).unwrap();
             assert!(output
                 .iter()
                 .zip(&indices)
-                .all(|(&value, &i)| value == column.values.word(i)));
+                .all(|(&value, &i)| value == column.values.word(i).unwrap()));
             assert_eq!(column.values.retained_bytes(), 0);
         }
     }
@@ -357,7 +415,7 @@ fn branch_reader_validates_fetches_after_the_requested_prefix() {
     for (i, row) in witness.bits()[..cycle].iter().enumerate() {
         let fetched = layout.bytecode_index(row) as usize;
         let branch = witness.bytecode().rows()[fetched].variant == Some(Variant::BLT);
-        assert_eq!(values.word(i), u64::from(branch));
+        assert_eq!(values.word(i).unwrap(), u64::from(branch));
     }
     assert_eq!(values.retained_bytes(), 0);
 
@@ -414,10 +472,10 @@ fn native_positions_read_the_linear_pos_digit_and_its_one_hot_word() {
             let linear = (0..chunk.bits()).fold(0, |digit, bit| {
                 digit | u64::from(chunk.digit_bit(row, bit).unwrap()) << bit
             });
-            assert_eq!(position.word(cycle), linear);
+            assert_eq!(position.word(cycle).unwrap(), linear);
             if let Ok(digit) = chunk.checked_digit(row) {
                 assert_eq!(linear, u64::from(digit));
-                assert_eq!(one_hot.word(cycle), 1 << digit);
+                assert_eq!(one_hot.word(cycle).unwrap(), 1 << digit);
             }
         }
     }

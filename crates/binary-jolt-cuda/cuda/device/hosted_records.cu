@@ -486,82 +486,76 @@ static_assert(kPortLanes == 8);
 
 struct HostedPortReplyArgs {
   const F128* partials;
-  const F128* interpolation;
   const F128* coefficient;
   F128* out;
   F128* claim_poly;
   const F128* prev_challenge;
   uint32_t blocks, width, degree, prev_width;
-  uint32_t skip_sample_one, reserved;
 };
 
-static_assert(sizeof(HostedPortReplyArgs) == 72);
+static_assert(sizeof(HostedPortReplyArgs) == 56);
 
-// Reduces stride-32 sample partials, optionally reconstructs `p(1) = claim ^ p(0)` from the
-// running unscaled member polynomial, interpolates in the polynomial basis, scales by the
-// batching coefficient, and writes the scheduled wire order `[c0, c2..cd, c1]`.
+struct PortReplies {
+  HostedPortReplyArgs jobs[bjc::compact_ports::kCompactMaxFusedMembers];
+};
+
+// One lane per node. The divided differences and Newton-to-monomial sweeps
+// use the previous step's neighbor, including across the omitted sample at one.
+__device__ __forceinline__ F128 port_interpolate(F128 v, unsigned k, unsigned width, F128Mul mul) {
+  for (unsigned m = 1; m < width; ++m) {
+    F128 prev{__shfl_up_sync(0xffffffffu, v.lo, 1), __shfl_up_sync(0xffffffffu, v.hi, 1)};
+    if (k >= m && k < width) {
+      const auto inv = bjc::bigint_ports::small_inv(k ^ (k - m));
+      v = mul(f128_add(v, prev), F128{inv.lo, inv.hi});
+    }
+  }
+  for (unsigned m = width - 1; m >= 2; --m) {
+    F128 next{__shfl_down_sync(0xffffffffu, v.lo, 1), __shfl_down_sync(0xffffffffu, v.hi, 1)};
+    if (k >= m - 1 && k + 1 < width)
+      v = f128_add(v, bjc::bigint_ports::mul_small(next, m - 1));
+  }
+  return v;
+}
+
 __global__ void __launch_bounds__(kBlockThreads, 2)
-    port_reply_kernel(HostedPortReplyArgs a, F128Mul mul) {
-  __shared__ F128 sums[kPortStride][kPortLanes];
-  __shared__ F128 raw[kPortStride];
-  __shared__ F128 samples[kPortStride];
-  __shared__ F128 claim_shared;
-  const unsigned k = threadIdx.x & (kPortStride - 1);
-  const unsigned lane = threadIdx.x >> 5;
-  const uint32_t eval_width = (a.skip_sample_one != 0u && a.width >= 2u) ? (a.width - 1u) : a.width;
+    port_reply_kernel(const __grid_constant__ PortReplies batch, F128Mul mul) {
+  const auto& a = batch.jobs[blockIdx.x];
+  __shared__ F128 sums[kPortLanes][kPortStride];
+  __shared__ F128 claim;
+  const unsigned k = threadIdx.x % kPortStride;
+  const unsigned lane = threadIdx.x / kPortStride;
+  const bool skip = a.width >= 2;
   F128 s{0, 0};
-  if (k < eval_width) {
+  if (k < a.width - unsigned(skip)) {
     for (uint32_t b = lane; b < a.blocks; b += kPortLanes)
       s = f128_add(s, a.partials[uint64_t(b) * kPortStride + k]);
   }
-  sums[k][lane] = s;
-  __syncthreads();
-  if (threadIdx.x < kPortStride) {
-    F128 total{0, 0};
-#pragma unroll
-    for (unsigned l = 0; l < kPortLanes; ++l) total = f128_add(total, sums[threadIdx.x][l]);
-    raw[threadIdx.x] = total;
-  }
-  if (a.skip_sample_one != 0u && threadIdx.x == 0u) {
-    F128 claim = a.claim_poly[0];
+  sums[lane][k] = s;
+  if (skip && threadIdx.x == 0) {
+    F128 value = a.claim_poly[0];
     if (a.prev_challenge != nullptr) {
       const F128 r = *a.prev_challenge;
-      claim = a.claim_poly[a.prev_width - 1u];
-      for (uint32_t idx = a.prev_width - 1u; idx > 0u; --idx) {
-        claim = f128_add(mul(claim, r), a.claim_poly[idx - 1u]);
-      }
+      value = a.claim_poly[a.prev_width - 1];
+      for (uint32_t idx = a.prev_width - 1; idx > 0; --idx)
+        value = f128_add(mul(value, r), a.claim_poly[idx - 1]);
     }
-    claim_shared = claim;
+    claim = value;
   }
   __syncthreads();
-  if (threadIdx.x < kPortStride) {
-    if (a.skip_sample_one != 0u && a.width >= 2u) {
-      if (threadIdx.x == 0u) {
-        samples[0] = raw[0];
-      } else if (threadIdx.x == 1u) {
-        samples[1] = f128_add(claim_shared, raw[0]);
-      } else if (threadIdx.x < a.width) {
-        samples[threadIdx.x] = raw[threadIdx.x - 1u];
-      } else {
-        samples[threadIdx.x] = {0, 0};
-      }
-    } else {
-      samples[threadIdx.x] = raw[threadIdx.x];
-    }
-  }
-  __syncthreads();
-  const F128 coefficient = *a.coefficient;
-  for (uint32_t j = threadIdx.x; j <= a.degree; j += blockDim.x) {
-    const uint32_t from = j == 0 ? 0 : (j == a.degree ? 1 : j + 1);
-    F128 unscaled{0, 0};
-    if (from < a.width) {
-      for (uint32_t i = 0; i < a.width; ++i)
-        unscaled = f128_add(unscaled, mul(samples[i], a.interpolation[i * kPortStride + from]));
-    }
-    if (a.skip_sample_one != 0u) {
-      a.claim_poly[from] = unscaled;
-    }
-    a.out[j] = (from < a.width) ? mul(unscaled, coefficient) : F128{0, 0};
+  if (lane != 0) return;
+  const unsigned sample = skip && k > 0 ? k - 1 : k;
+  F128 value{0, 0};
+#pragma unroll
+  for (unsigned l = 0; l < kPortLanes; ++l) value = f128_add(value, sums[l][sample]);
+  if (skip && k == 1) value = f128_add(claim, value);
+  const F128 coeff = port_interpolate(value, k, a.width, mul);
+  if (k <= a.degree) {
+    const F128 unscaled = k < a.width ? coeff : F128{0, 0};
+    // A constant round also sets the claim for its successor.
+    a.claim_poly[k] = unscaled;
+    // Wire order is [c0, c2..cd, c1].
+    const unsigned dst = k == 0 ? 0 : (k == 1 ? a.degree : k - 1);
+    a.out[dst] = mul(unscaled, *a.coefficient);
   }
 }
 
@@ -629,16 +623,19 @@ extern "C" int bjg_hosted_records_collect(const HostedCollectArgs* a, void* stre
   return cudaGetLastError();
 }
 
-extern "C" int bjg_hosted_ports_reply(const HostedPortReplyArgs* a, void* stream) {
-  if (a == nullptr || a->width == 0 || a->width > kPortStride || a->degree >= kPortStride ||
-      a->width > a->degree + 1 || a->blocks == 0 || a->partials == nullptr ||
-      a->interpolation == nullptr || a->coefficient == nullptr || a->out == nullptr ||
-      a->skip_sample_one > 1u ||
-      (a->skip_sample_one != 0u &&
-       (a->claim_poly == nullptr ||
-        (a->prev_challenge != nullptr && (a->prev_width == 0u || a->prev_width > kPortStride))))) {
+extern "C" int bjg_hosted_ports_reply(const HostedPortReplyArgs* jobs, unsigned count, void* stream) {
+  if (!jobs || count == 0 || count > bjc::compact_ports::kCompactMaxFusedMembers)
     return cudaErrorInvalidValue;
+  PortReplies batch{};
+  for (unsigned i = 0; i < count; ++i) {
+    const auto& a = jobs[i];
+    if (!a.width || a.width > kPortStride || a.degree >= kPortStride ||
+        a.width > a.degree + 1 || !a.blocks || !a.partials || !a.coefficient || !a.out ||
+        !a.claim_poly || a.prev_width > kPortStride ||
+        (a.prev_challenge != nullptr) != (a.prev_width != 0))
+      return cudaErrorInvalidValue;
+    batch.jobs[i] = a;
   }
-  port_reply_kernel<<<1, kBlockThreads, 0, cudaStream_t(stream)>>>(*a, multiplier());
+  port_reply_kernel<<<count, kBlockThreads, 0, cudaStream_t(stream)>>>(batch, multiplier());
   return cudaGetLastError();
 }

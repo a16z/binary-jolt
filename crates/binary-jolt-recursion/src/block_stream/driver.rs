@@ -74,11 +74,11 @@ fn read_thp_setting(name: &str) -> String {
     clippy::too_many_arguments,
     reason = "the shared stream driver keeps request, optional pre-admitted program, callbacks, and markers explicit"
 )]
-pub(super) fn prove_inner<'m>(
+pub(super) fn prove_inner<'m, P: CutPlanner>(
     request: ProgramRequest<'_>,
     prepared: Option<PreparedBlock<'_>>,
     admission: &Admission,
-    (proving, planner): (&impl ProvingBackend<Sink = ClearSends>, &impl CutPlanner),
+    (proving, planner): (&impl ProvingBackend<Sink = ClearSends>, &P),
     purpose: StreamPurpose<'_>,
     counters: Option<&BaseCounters>,
     start: impl FnOnce(&BlockSource<'_>, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
@@ -108,10 +108,10 @@ pub(super) fn prove_inner<'m>(
         replay_cuts,
         native_scout,
     } = request;
-    #[cfg(feature = "cuda-plan")]
+    #[cfg(feature = "cuda")]
     let prestarted;
     let (mut owned_program, borrowed_program, request_program) = if let Some(prepared) = prepared {
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         {
             prestarted = prepared.prestarted;
         }
@@ -127,7 +127,7 @@ pub(super) fn prove_inner<'m>(
             }
         }
     } else {
-        #[cfg(feature = "cuda-plan")]
+        #[cfg(feature = "cuda")]
         {
             prestarted = None;
         }
@@ -188,6 +188,7 @@ pub(super) fn prove_inner<'m>(
             sink: m.sink,
         }
     });
+    let recursive = !matches!(purpose, StreamPurpose::Flat(_));
     let release_immediately = matches!(purpose, StreamPurpose::Flat(None));
     let mut chunks = Vec::new();
     let mut proofs = Vec::new();
@@ -195,6 +196,7 @@ pub(super) fn prove_inner<'m>(
     let mut failure_stage: &'static str = "continuation.block.stream";
     let mut failure_cut: u32 = 0;
     let mut publish_proof = |ready: StreamChunk,
+                             terminal_count: Option<u32>,
                              (cut, declared): (ChunkCut, Option<CapacityProfile>),
                              common: &CheckedAdvisedExecution,
                              failure_stage: &mut &'static str,
@@ -371,6 +373,7 @@ pub(super) fn prove_inner<'m>(
             chunks: &mut chunks,
             proofs: &proofs,
             last,
+            terminal_count,
             cpu_prove_seconds: Some(prove.as_secs_f64()),
             timing,
         }))
@@ -410,7 +413,7 @@ pub(super) fn prove_inner<'m>(
         Ok(())
     };
     #[cfg(feature = "test-utils")]
-    let count_flags = !matches!(purpose, StreamPurpose::Flat(_)) || replay_cuts.is_some();
+    let count_flags = recursive || replay_cuts.is_some();
     let mut dropper = None;
     let proved = (|| -> StreamResult<()> {
         let (source, protected) = match (&owned_source, borrowed_program) {
@@ -442,64 +445,79 @@ pub(super) fn prove_inner<'m>(
         };
         let prover = builder.into_prover_with_backend(&backend, proving)?;
         let (builder, mut sealer) = prover.into_overlapped_parts();
-        if proving.continuation_snapshots().is_some() {
+        if proving.hooks().snapshots.is_some() {
             dropper = Some(sealer.spawn_dropper()?);
         }
         let mut stream = OverlappedStream::new()?;
         // A push can release the previous cut while retaining the current one.
         let mut planned = VecDeque::with_capacity(2);
         drop(setup);
-        let mut consume = |(witness, cut, declared, plan): PreparedChunk<_>| -> StreamResult<()> {
-            #[cfg(feature = "test-utils")]
-            let cut = {
+        let mut consume =
+            |(witness, cut, declared, plan): PreparedChunk<P::Plan, P::Chunk>| -> StreamResult<()> {
+                #[cfg(feature = "test-utils")]
                 let mut cut = cut;
-                if count_flags {
-                    cut.count_flags(witness.witness())?;
+                let index = P::chunk_statement(&witness)
+                    .continuation
+                    .as_ref()
+                    .map_or(0, Continuation::index);
+                // The last cut fixes the context for every leaf. Finish the preceding
+                // certificate now so its leaf can prepare during the last seal.
+                if recursive && cut.role == Role::Last && !planned.is_empty() {
+                    failure_stage = "continuation.certificate.drain";
+                    let count = index.checked_add(1).ok_or("chunk count overflow")?;
+                    let ready = stream.drain(&mut sealer)?.ok_or("missing pending chunk")?;
+                    publish_proof(
+                        ready,
+                        Some(count),
+                        planned.pop_front().ok_or("missing planned cut")?,
+                        sealer
+                            .advised_execution()
+                            .ok_or("missing advised execution")?,
+                        &mut failure_stage,
+                        &mut failure_cut,
+                        &mut marker_state,
+                    )?;
                 }
-                cut
-            };
-            let index = witness
-                .statement()
-                .continuation
-                .as_ref()
-                .map_or(0, Continuation::index);
-            planned.push_back((cut, declared));
-            failure_stage = "continuation.seal";
-            failure_cut = index;
-            let ready = planner.push(
-                plan,
-                preprocessing,
-                &mut stream,
-                &mut sealer,
-                witness,
-                counters,
-            )?;
-            if let Some(ready) = ready {
-                let common = sealer
-                    .advised_execution()
-                    .ok_or("missing advised execution")?;
-                publish_proof(
-                    ready,
-                    planned.pop_front().ok_or("missing planned cut")?,
-                    common,
-                    &mut failure_stage,
-                    &mut failure_cut,
-                    &mut marker_state,
+                failure_stage = "continuation.seal";
+                failure_cut = index;
+                let ready = planner.push(
+                    plan,
+                    preprocessing,
+                    &mut stream,
+                    &mut sealer,
+                    witness,
+                    #[cfg(feature = "test-utils")]
+                    count_flags.then_some(&mut cut),
+                    counters,
                 )?;
-            }
-            failure_stage = "continuation.block.stream";
-            failure_cut = index.saturating_add(1);
-            Ok(())
-        };
+                planned.push_back((cut, declared));
+                if let Some(ready) = ready {
+                    let common = sealer
+                        .advised_execution()
+                        .ok_or("missing advised execution")?;
+                    publish_proof(
+                        ready,
+                        None,
+                        planned.pop_front().ok_or("missing planned cut")?,
+                        common,
+                        &mut failure_stage,
+                        &mut failure_cut,
+                        &mut marker_state,
+                    )?;
+                }
+                failure_stage = "continuation.block.stream";
+                failure_cut = index.saturating_add(1);
+                Ok(())
+            };
         let expected = replay_cuts.map(|(_, cuts)| cuts);
         // Host sealing and expansion share Rayon and each needs a full witness slab.
         // Keep only the compact scout plan ahead. Resident snapshots can overlap both.
-        let run = if proving.continuation_snapshots().is_none() {
+        let run = if proving.hooks().snapshots.is_none() {
             trace.assemble_stream(
                 builder,
                 start,
                 planner,
-                #[cfg(feature = "cuda-plan")]
+                #[cfg(feature = "cuda")]
                 prestarted,
                 purpose,
                 expected,
@@ -515,7 +533,7 @@ pub(super) fn prove_inner<'m>(
                             builder,
                             start,
                             planner,
-                            #[cfg(feature = "cuda-plan")]
+                            #[cfg(feature = "cuda")]
                             prestarted,
                             purpose,
                             expected,
@@ -533,27 +551,34 @@ pub(super) fn prove_inner<'m>(
         }
         failure_stage = "continuation.certificate.drain";
         failure_cut = failure_cut.saturating_sub(1);
-        if let Some(last) = stream.drain(&mut sealer)? {
+        let drained = stream.drain(&mut sealer)?;
+        let last_publish = if let Some(last) = drained {
             let common = sealer
                 .advised_execution()
-                .ok_or("missing advised execution")?;
-            if let Err(error) = publish_proof(
-                last,
-                planned.pop_front().ok_or("missing final cut")?,
-                common,
-                &mut failure_stage,
-                &mut failure_cut,
-                &mut marker_state,
-            ) {
-                stream.cancel(&mut sealer);
-                return Err(error);
-            }
-        }
+                .ok_or("missing advised execution")?
+                .clone();
+            let cut = planned.pop_front().ok_or("missing final cut")?;
+            Some((last, cut, common))
+        } else {
+            None
+        };
         if !planned.is_empty() {
             return Err("unpublished planned cut".into());
         }
         tracing::info_span!("continuation.block.teardown", part = "stream")
             .in_scope(|| drop((planned, stream, sealer)));
+        planner.on_stream_closed();
+        if let Some((last, cut, common)) = last_publish {
+            publish_proof(
+                last,
+                None,
+                cut,
+                &common,
+                &mut failure_stage,
+                &mut failure_cut,
+                &mut marker_state,
+            )?;
+        }
         Ok(())
     })();
     tracing::info_span!("continuation.block.teardown", part = "source")
